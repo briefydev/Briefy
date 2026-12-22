@@ -77,7 +77,7 @@ type CardOptions = {
 /** The plan approved as the first answer would approve it, with nobody asked, and said in the digest. */
 const unattended = (o: CardOptions, goalId: string, plan: Plan, expected?: string): Approved => {
   const approval = accepted(plan, 'full-auto', expected);
-  o.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `approved the plan — ${plural(plan.tasks.length, 'task')}, run unattended`, outcome: 'allowed', rule: '', lift: '', until: 0, routine: false });
+  o.bus.emit({ type: 'supervisor.decided', taskId: goalId, what: `approved the plan — ${plural(plan.tasks.length, 'task')}, run unattended`, outcome: 'allowed', lift: '', until: 0 });
   return approval;
 };
 

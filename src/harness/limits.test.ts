@@ -274,7 +274,7 @@ const A_DAY = 86_400_000;
 
 /** `n` ordinary decisions on another task, each one a line of its own. */
 const decidedOnAnotherTask = (b: Booted, n: number): void => {
-  for (let i = 0; i < n; i += 1) b.bus.emit({ type: 'supervisor.decided', taskId: '9', what: `ran check ${String(i)}`, outcome: 'allowed', rule: '', lift: '', until: 0, routine: false });
+  for (let i = 0; i < n; i += 1) b.bus.emit({ type: 'supervisor.decided', taskId: '9', what: `ran check ${String(i)}`, outcome: 'allowed', lift: '', until: 0 });
 };
 
 /** The digest `/decisions` prints at `now`, line by line. */

@@ -13,7 +13,7 @@ import { verifyAnswer } from './worker-answer.js';
 import { beforeCompletion, completionRevision, recordCompletion, reportedBasis, resentBrief } from './task-completion.js';
 import type { Verification } from './verify.js';
 import type { Next } from './recourse.js';
-import { fromTheUser, taken } from './early-ask.js';
+import { fromTheUser, owedTo, taken, type Owed } from './early-ask.js';
 import { deferNativeCompletion } from '../memory/task-owner.js';
 import { taskStopReason } from './task-stop.js';
 import { CLOSING_TELLS } from './kept-session.js';
@@ -31,18 +31,15 @@ type Completions = {
   readonly finish: (p: Progress, outcome: Result<Report, string>, end: End) => Promise<Next>;
   readonly closeAfterPublication: (p: Progress, outcome: Result<Report, string>) => Promise<Result<Report, string>>;
 };
-export const createCompletions = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | 'curator' | 'repo'>, running: () => boolean, told: Map<string, string[]> = new Map(), retire?: (p: Progress) => Promise<void>): Completions => {
+export const createCompletions = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | 'curator' | 'repo'>, running: () => boolean, owed: Owed = owedTo(), retire?: (p: Progress) => Promise<void>): Completions => {
   const refs = new Map<string, CompletionRef>();
   const retryRequest = (p: Progress, retry: () => string): Next => {
     refs.delete(p.taskId);
     const saved = board(o, p.taskId, { state: 'running', fromStates: ['running', 'verifying'] });
     return saved.ok ? { retry: retry() } : { outcome: err(saved.error.message) };
   };
-  const steered = (p: Progress): Next | null => {
-    const messages = taken(told, p.taskId);
-    if (messages.length === 0) return null;
-    return retryRequest(p, () => fromTheUser(messages));
-  };
+  // Only a new tell asks for another turn; the words owed beside it go with it.
+  const steered = (p: Progress): Next | null => (owed.told.has(p.taskId) ? retryRequest(p, () => fromTheUser(taken(owed.told, p.taskId, owed))) : null);
   const refused = (p: Progress, why: string): Next => {
     const current = taskRequest(o.store, p.taskId);
     if (p.request === undefined || p.request === '' || !current.ok || current.value === p.request) return { outcome: err(why) };
@@ -100,7 +97,7 @@ export const createCompletions = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | '
     if (!result.ok) return null;
     const stopped = taskStopReason(o.store, p.taskId, p.stopRevision);
     if (stopped !== '') return err(stopped);
-    return (told.get(p.taskId)?.length ?? 0) > 0 ? err(pausedOutcome(CLOSING_TELLS)) : null;
+    return (owed.told.get(p.taskId)?.length ?? 0) > 0 ? err(pausedOutcome(CLOSING_TELLS)) : null;
   };
   const beforePublication = (p: Progress, result: Result<Report, string>, end: Publication): Next | null => {
     if (end.retired === true) {
@@ -140,7 +137,7 @@ export const createCompletions = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | '
     if (!ended.ok) return { result: err(cleanupHold(ended.error)), end: { ...end, touched: true } };
     // Instructions received while closing wait for the saved session, which reads them from the saved tells when it
     // is reopened; a closed worker gets no new turn.
-    const later = result.ok && (told.get(p.taskId)?.length ?? 0) > 0;
+    const later = result.ok && (owed.told.get(p.taskId)?.length ?? 0) > 0;
     return later ? { result: err(pausedOutcome(CLOSING_TELLS)), end: { ...end, touched: true } } : { result, end };
   };
   const retiredArtifact = async (p: Progress, result: Result<Report, string>, completion: CompletionRef | undefined): Promise<Result<Report, string>> =>

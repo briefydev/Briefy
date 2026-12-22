@@ -19,8 +19,9 @@ import { tryCatch } from '../core/result.js';
 import { contextOf, textDelta, thoughtOf, type Thought } from '../providers/claude-session.js';
 import { writingStep, type Writing } from '../providers/calling.js';
 import { cliNaming } from '../providers/claude-calls.js';
+import { lifecycleLine } from '../providers/claude-steered.js';
 import { fetchRefusal } from './fetch-site.js';
-import { denialOf, rateLimited, type SpawnOptions, type WorkerEvent } from './adapter.js';
+import { denialOf, rateLimited, type SpawnOptions, type SteeredLine, type WorkerEvent } from './adapter.js';
 import { walledCall } from './jail-calls.js';
 import { describePermission, inBackground } from './describe.js';
 import { fields } from '../core/json.js';
@@ -60,8 +61,8 @@ export type Marks = {
   background?: Set<string>;
   /** Each task the CLI started, by its call's tool-use id (S136): a later move to the background names the task alone. */
   tasks?: Map<string, string>;
-  /** The lines steered into the send that is running (`steerOn`) that no result has answered yet, each with the way its
-   *  words go back to the runner; absent between sends. */
+  /** The lines steered into the send that is running (`steerOn`) that no result has answered yet, each with what is
+   *  told of its end; absent between sends. */
   steered?: Steered;
   /** **This turn so far at list price** (step 4, 2026-10-13): each request priced off its own usage as it comes, once
    *  per message id, a sub-agent's too — priced on a billed session only, its tokens counted on every one. The vendor's figure comes with the turn's result,
@@ -287,32 +288,50 @@ const answers = (m: SDKMessage, uuid: string): boolean => m.type !== 'result' ||
 /** A turn nobody here sent still spent the task's money: its usage is kept, and nothing else of its result is. */
 const notOurs = (m: SDKMessage, s: Marks): readonly WorkerEvent[] => m.type === 'result' ? [usageEvent(m, s)] : [];
 
-type Steered = Map<string, () => void>;
+type Held = { readonly line: SteeredLine; begun: boolean };
+type Steered = Map<string, Held>;
 /** **A line steered into the send that is running** (`claude-protocol.ts steer`): the send then ends only once a result
  *  has answered it too — a line that came as the turn was ending is the turn after, and its answer is the send's.
- *  Decided at once, never across an await, so the result it races cannot be read in between. `back` hands its words
- *  back to the runner where no turn took them: a stop cancelled the line (`settles`), or the send ended first (`sendOn`). */
-export const steerOn = (s: Pick<Sending, 'q' | 'steered'>, text: string, back: () => void): boolean => {
+ *  Decided at once, never across an await, so the result it races cannot be read in between. Its end is told once: taken
+ *  where a turn began it (`begin`), back where none did — a stop cancelled it (`settles`), or the send ended first (`sendOn`). */
+export const steerOn = (s: Pick<Sending, 'q' | 'steered'>, text: string, line: SteeredLine): boolean => {
   const uuid = randomUUID();
   if (s.steered === undefined || s.q.steer?.(text, uuid) !== true) return false;
-  s.steered.set(uuid, back);
+  s.steered.set(uuid, { line, begun: false });
   return true;
 };
 
-/** The CLI's word that a stop cancelled a line no turn had begun (`cancel_queued`; measured on 2.1.341, 2026-12-10). */
-const cancelledLine = z.object({ type: z.literal('command_lifecycle'), state: z.literal('cancelled'), command_uuid: z.string() });
+/** A lifecycle frame about a line steered into this send, or null for any other frame. */
+const lifeOf = (m: SDKMessage, steered: Steered): { readonly id: string; readonly state: string } | null => {
+  const life = lifecycleLine.safeParse(m);
+  return life.success && steered.has(life.data.command_uuid) ? { id: life.data.command_uuid, state: life.data.state } : null;
+};
+
+/** A line a turn began is in the session's transcript from then on, whatever comes of that turn: taken, never back. */
+const begin = (held: Held | undefined): void => {
+  if (held === undefined || held.begun) return;
+  held.begun = true;
+  held.line.taken();
+};
+/** A line a stop cancelled is waited on no more, and is the runner's again where no turn began it. */
+const cancel = (steered: Steered, id: string): void => {
+  const held = steered.get(id);
+  steered.delete(id);
+  if (held !== undefined && !held.begun) held.line.back();
+};
 
 /** A result that answers the send's own line, or one steered into it. */
 const answersAny = (m: SDKMessage, uuid: string, steered: Steered): m is Extract<SDKMessage, { type: 'result' }> =>
   m.type === 'result' && (answers(m, uuid) || consumedIds(m).some((id) => steered.has(id)));
 
 /** What `m` settles of this send: `last` where it leaves nothing more to wait for — its own line answered, and every
- *  line steered answered or cancelled, a cancelled one's words handed back — `short` where it settles one short of that. */
+ *  line steered answered or cancelled — `short` where it settles one short of that. */
 const settles = (m: SDKMessage, uuid: string, steered: Steered, asked: { answered: boolean }): 'last' | 'short' | null => {
-  const gone = cancelledLine.safeParse(m), cancelled = gone.success && steered.has(gone.data.command_uuid) ? gone.data.command_uuid : null;
-  if (cancelled !== null) { steered.get(cancelled)?.(); steered.delete(cancelled); }
+  const life = lifeOf(m, steered);
+  if (life?.state === 'started') { begin(steered.get(life.id)); return null; }
+  if (life?.state === 'cancelled') cancel(steered, life.id);
   else if (!answersAny(m, uuid, steered)) return null;
-  else { asked.answered ||= answers(m, uuid); for (const id of consumedIds(m)) steered.delete(id); }
+  else { asked.answered ||= answers(m, uuid); for (const id of consumedIds(m)) { begin(steered.get(id)); steered.delete(id); } }
   return asked.answered && steered.size === 0 ? 'last' : 'short';
 };
 
@@ -323,8 +342,8 @@ export async function* sendOn(s: Sending, input: string, signal?: AbortSignal, r
   s.steered = steered;
   try { yield* sendOnce(s, input, steered, { signal, report }); } finally {
     if (s.steered === steered) delete s.steered;
-    // A line no turn answered before the send ended — its session closed, or its read was stopped — is the runner's again.
-    for (const back of steered.values()) back();
+    // A line no turn began before the send ended — its session closed, or its read was stopped — is the runner's again.
+    for (const held of steered.values()) if (!held.begun) held.line.back();
   }
 }
 

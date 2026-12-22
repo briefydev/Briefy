@@ -134,7 +134,7 @@ const acted = (o: Deps, p: Task, { v, report }: Refused, said: Settled & { reado
   const by = said.by ?? 'judge', failed = names(v);
   if (said.kind === 'retry') return { retry: `${verifierPrompt(v)}\nThe ${by}’s note: ${said.note}` };
   if (said.kind === 'accept') {
-    o.bus.emit({ type: 'supervisor.decided', taskId: p.taskId, what: `${ACCEPTED_OVER} ${names(v).join(', ')} failing — ${said.why}`, outcome: 'allowed', rule: '', lift: '', until: 0, routine: false });
+    o.bus.emit({ type: 'supervisor.decided', taskId: p.taskId, what: `${ACCEPTED_OVER} ${names(v).join(', ')} failing — ${said.why}`, outcome: 'allowed', lift: '', until: 0 });
     // Said on the row and to the chat, not only in the digest: the row read `done` over a `test ✗` (step 4, #179).
     const head = said.onBase === undefined ? acceptedOverRed(names(v)) : redAsBefore(said.onBase);
     o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `${head} — the ${by}: ${said.why}`, ...(said.onBase === undefined ? {} : { onBase: said.onBase }) });
@@ -165,7 +165,7 @@ const unasked = (v: Verification, taken: (why: string) => Next): Next =>
 const timedOut = async (o: Deps, p: Task, { v, report }: Refused): Promise<Next> => {
   const { late, text, again } = lateSaid(v);
   const taken = (why: string): Next => {
-    o.bus.emit({ type: 'supervisor.decided', taskId: p.taskId, what: `${ACCEPTED_OVER} ${late} timed out — ${why}`, outcome: 'allowed', rule: '', lift: '', until: 0, routine: false });
+    o.bus.emit({ type: 'supervisor.decided', taskId: p.taskId, what: `${ACCEPTED_OVER} ${late} timed out — ${why}`, outcome: 'allowed', lift: '', until: 0 });
     o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `accepted with full checks timed out: ${late} — ${why}` });
     return { outcome: ok(report) };
   };

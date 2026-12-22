@@ -489,13 +489,13 @@ const drained = async (events: AsyncGenerator<WorkerEvent>): Promise<readonly Wo
 describe('a line steered into the send that is running', () => {
   const steering = (results: (first: string, steered: string) => readonly SDKMessage[]) => {
     let first = '', steered = '', pulled: SDKMessage[] | null = null;
-    const took: boolean[] = [], back = vi.fn();
+    const took: boolean[] = [], back = vi.fn(), taken = vi.fn();
     const s = {
-      costSoFar: 0, sessionId: SESSION_ID, context: null, took, back,
+      costSoFar: 0, sessionId: SESSION_ID, context: null, took, back, taken,
       inbox: { push: (m: { readonly uuid?: string }): void => { first = m.uuid ?? ''; } },
       q: {
         next: (): Promise<IteratorResult<SDKMessage, void>> => {
-          if (pulled === null) { took.push(steerOn(s, 'and add a test', back)); pulled = [...results(first, steered)]; }
+          if (pulled === null) { took.push(steerOn(s, 'and add a test', { taken, back })); pulled = [...results(first, steered)]; }
           const m = pulled.shift();
           return Promise.resolve(m === undefined ? { done: true, value: undefined } : { done: false, value: m });
         },
@@ -507,11 +507,14 @@ describe('a line steered into the send that is running', () => {
   const said = (events: readonly WorkerEvent[]) => [events.filter((e) => e.type === 'output').length, events.filter((e) => e.type === 'error').map((e) => e.message)];
   // The CLI's word that a stop cancelled a line no turn had begun, as 2.1.341 sends it (2026-12-10).
   const cancelled = (uuid: string): SDKMessage => claudeSdkMessage({ type: 'command_lifecycle', command_uuid: uuid, state: 'cancelled', uuid: randomUUID() });
+  const begun = (uuid: string): SDKMessage => claudeSdkMessage({ type: 'command_lifecycle', command_uuid: uuid, state: 'started', uuid: randomUUID() });
+  /** How often the line was said taken, and how often given back. */
+  const ends = (s: ReturnType<typeof steering>): readonly number[] => [s.taken.mock.calls.length, s.back.mock.calls.length];
 
   it('ends at the one result that answers both its own line and the steered one', async () => {
     const s = steering((first, steered) => [{ ...answering(first), user_message_uuids: [first, steered] }]);
     const events = await drained(sendOn(s, 'a leg'));
-    expect([s.took, said(events), s.back.mock.calls.length, steerOn(s, 'after it', s.back)]).toEqual([[true], [1, []], 0, false]);
+    expect([s.took, said(events), ends(s), steerOn(s, 'after it', s)]).toEqual([[true], [1, []], [1, 0], false]);
   });
 
   // The review of 2026-12-10: a stop cleared the lines it waited on, and a steered line's own turn, stopped, ended in a
@@ -525,13 +528,24 @@ describe('a line steered into the send that is running', () => {
   ])('gives back a line %s, and reports from its own line', async (_when, results) => {
     const s = steering(results);
     const events = await drained(sendOn(s, 'a leg'));
-    expect([said(events), s.back.mock.calls.length]).toEqual([[1, []], 1]);
+    expect([said(events), ends(s)]).toEqual([[1, []], [0, 1]]);
+  });
+
+  // A daemon that stops mid-turn ends the send: a line the turn had begun is in the session's transcript, and is said
+  // heard once, as it begins — never given back for a second leg to read again.
+  it.each([
+    ['its session ended before any result named it', (first: string, steered: string): readonly SDKMessage[] => [begun(steered), answering(first)]],
+    ['a result then answered it', (first: string, steered: string): readonly SDKMessage[] => [answering(first), begun(steered), answering(steered)]],
+  ])('says a line taken once a turn begins it, and never gives it back: %s', async (_when, results) => {
+    const s = steering(results);
+    await drained(sendOn(s, 'a leg'));
+    expect(ends(s)).toEqual([1, 0]);
   });
 
   it('waits for the turn the steered line runs as, and reports from that one', async () => {
     const s = steering((first, steered) => [answering(first), { ...answering(steered), result: 'done with the test too' }]);
     const events = await drained(sendOn(s, 'a leg'));
-    expect([said(events), events.filter((e) => e.type === 'usage').length, s.back.mock.calls.length]).toEqual([[1, []], 2, 0]);
+    expect([said(events), events.filter((e) => e.type === 'usage').length, ends(s)]).toEqual([[1, []], 2, [1, 0]]);
   });
 });
 

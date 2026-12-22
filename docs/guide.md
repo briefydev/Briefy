@@ -290,7 +290,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
-  keeps its full original brief and your steering. `/pause g1` holds **Improve uploads** (g1) even while its card is up;
+  keeps its full original brief and your steering. A message counts as taken only once a worker answers the input
+  that carried it. Until then it is saved: a leg whose worker never answered hands it to the next leg or the next
+  model, and a restart of Briefy hands it to the task's next leg, once. One said as a run ends, before any leg took
+  it, goes with the task's next run: yours among your words above the task, Briefy's own to its first leg. `/pause g1` holds **Improve uploads** (g1) even while its card is up;
   `/resume g1` carries it on.
   Stopping a planning or other read-only task with `/kill` reports `killed by you: stopped with /kill`, without
   treating your stop as a recurring failure to fix.
@@ -332,6 +335,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   or on its branch.
 - **Any stopped task goes on.** When #3's checks refuse its report, or it stops on a conflict in its own brief,
   `/resume 3` sends it back with what stopped it, and `/resume 3 <what holds>` with your words. Its attempts start over.
+  Asked in the chat, a resume carries your words only where the chat passes whole lines you typed, as you typed them;
+  any other wording is Briefy's.
 
 In depth — merges and conflicts, processes, context and memory: [docs/how-it-works.md](how-it-works.md).
 
@@ -426,8 +431,10 @@ remember: answer in plain words and say the result first
 The chat's model keeps a rule when you ask it to, in your words. Every rule is pinned, as you wrote it, into each brief
 it applies to and into the chat's own instructions. Briefy never reads a rule's words to refuse, hold or allow
 anything. What must hold is a check declared in `.briefy.json`, which the gate runs. What Briefy itself does (the branch
-work lands on, how it merges, how many workers run, what work may spend) is a setting in `/settings` and `/budget`. A
-new rule applies to this repo or to every repo, as `/settings` says. A team's rules are the `ask` lines of its committed
+work lands on, how it merges, how many workers run, what work may spend) is a setting in `/settings` and `/budget`.
+Whatever is kept new — a rule, a note on how you like things, a fact about you, a reviewer's line you keep from a pull
+request, a lesson you say yes to — applies to this repo, or to every repo if `/settings` says so; a note stays a note,
+and is never turned into a rule. A team's rules are the `ask` lines of its committed
 `.briefy.json`, told the same way.
 
 Rules kept by an earlier version that enforced them are set right once, on the first start: a rule you said in the
@@ -444,7 +451,9 @@ that work in briefs and reviews; tasks in other planned work, or standalone task
 An instruction or reference kept for particular planned work reaches only its plan, implement, fix and review tasks,
 even when their wording differs. Instructions kept without that scope still follow topic recall.
 Briefy hands a task no past lessons: put what every task should know in the repo's AGENTS.md.
-`/memory` lists what Briefy keeps, `/why` says where a rule came from, `/forget` drops one.
+`/memory` lists what Briefy keeps, `/why` says where a rule came from, `/forget` drops one. A note the chat's model
+wrote down shows as `(chat)`: it lasts as long as your own, but it never takes the place of a line you typed or said
+yes to, and it is never the acceptance a task's work is judged by, as a correction you said yes to is.
 
 ## Beyond the terminal
 

@@ -347,7 +347,7 @@ export const gateOverLedger = (h: TestHarness, o: { readonly usd: number; readon
  *  first line whether or not anything hoisted it. */
 export const busyDayOverLedger = (h: TestHarness, o: { readonly usd: number; readonly dayUsd: number; readonly decisions: number }): Gate => {
   const gate = gateOverLedger(h, { usd: o.usd, dayUsd: o.dayUsd });
-  for (let i = 0; i < o.decisions; i += 1) h.bus.emit({ type: 'supervisor.decided', taskId: '9', what: 'pushed to origin', outcome: 'allowed', rule: 'never ask me', lift: '', until: 0, routine: false });
+  for (let i = 0; i < o.decisions; i += 1) h.bus.emit({ type: 'supervisor.decided', taskId: '9', what: 'pushed to origin', outcome: 'allowed', lift: '', until: 0 });
   return gate;
 };
 

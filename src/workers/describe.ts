@@ -150,8 +150,7 @@ export const describePermission = (tool: string, input: Record<string, unknown>,
  *  One row each here, and **a reach that only reads is never irreversible**: there is nothing for git to take back.
  *
  *  An editing session stays irreversible on purpose: it covers every command the session runs, a push among
- *  them, and declared reversible the gate called it routine and the digest folded it in with the edits (R20 pass
- *  7). The reach names the *kind* of reach and never this worker's own checkout — it is what a remembered
+ *  them. The reach names the *kind* of reach and never this worker's own checkout — it is what a remembered
  *  "always" is keyed on, and a path that would never exist twice made every new worker ask again (R27 session,
  *  §13). `input` still carries the exact worktree, which is what the card shows under `v`. */
 type SessionKind = 'edits' | 'reads';

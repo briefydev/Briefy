@@ -16,8 +16,8 @@ import { err, ok, type Result } from '../core/result.js';
 import { FOR_AN_UPDATE } from '../core/words.js';
 import { adapterOf, bootOn, capabilityNamed, checkpointEvent, MODEL_MOVED, observe, observeMany, oneStepWorker, quietWorker, reportEvent, reportWith, rowOf, toolEvent, untilEvent, type WorkerEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
-import { ADAPTER_IDS, identityOf, type Capability, type WorkerAdapter } from '../workers/adapter.js';
-import { commitFiles, fixtureRepo, gitSync, tempDir } from '../workers/fixture.js';
+import { ADAPTER_IDS, identityOf, type Capability, type SteeredLine, type WorkerAdapter } from '../workers/adapter.js';
+import { commitFiles, fixtureRepo, gitSync, tempDir, until } from '../workers/fixture.js';
 import type { Booted } from './boot.js';
 import { OWNERS_PRECEDENCE } from './brief.js';
 import { identify } from './identity.js';
@@ -28,6 +28,46 @@ import { UNDER_PLAN } from './task-controls.js';
 
 /** The subscription session adapter, by its place in the list: its name is not written outside `src/workers` (R18). */
 const [SESSION = 'codex'] = ADAPTER_IDS;
+
+/** Task 1 resumed on the daemon after a restart, run to its end, and that daemon stopped. */
+const resumedToEnd = async (second: Booted): Promise<void> => {
+  const over = untilEvent(second, (e) => (e.type === 'task.done' || e.type === 'task.failed') && e.taskId === '1');
+  await second.tasks.resume('1');
+  await over;
+  await second.stop();
+};
+
+/** A repo and a store for a daemon to restart on. */
+const restartable = async (): Promise<{ readonly repo: string; readonly db: string }> => ({ repo: await fixtureRepo({ 'README.md': 'base\n', '.briefy.json': '{"checks":[]}' }, 'base'), db: join(await tempDir(), 'store.sqlite') });
+
+/** A worker that reads the readme and holds each leg until its `legs` entry is let go; `ending` runs as a leg ends. */
+const heldReader = (inputs: string[], legs: readonly PromiseWithResolvers<undefined>[], ending: () => void = () => undefined): WorkerAdapter => adapterOf(() => async function* send(input: string) {
+  const at = inputs.push(input) - 1;
+  yield toolEvent('Read', { file_path: 'README.md' });
+  await legs[at]?.promise;
+  ending();
+  yield checkpointEvent('read the readme', ['read it']);
+});
+
+/** Task 1 run on `first`, once its worker is reading. */
+const reading = async (first: Booted): Promise<{ readonly runner: NonNullable<Booted['runner']>; readonly ran: Promise<unknown> }> => {
+  if (first.runner === null) throw new Error('no runner');
+  const ran = first.runner.run('1', 'read the readme', 'implement');
+  await untilEvent(first, (e) => e.type === 'worker.tool');
+  return { runner: first.runner, ran };
+};
+
+/** The daemon stopped while a leg is held, the leg then let go, and task 1 resumed on the next daemon, whose worker
+ *  reports at once: the input of each leg that daemon ran. */
+const restartedMidLeg = async (o: { readonly first: Booted; readonly ran: Promise<unknown>; readonly leg: PromiseWithResolvers<undefined> | undefined; readonly repo: string; readonly db: string }): Promise<readonly string[]> => {
+  const stopping = o.first.stop();
+  o.leg?.resolve(undefined);
+  await stopping;
+  await o.ran;
+  const later: string[] = [];
+  await resumedToEnd(await bootOn(o.repo, o.db, [adapterOf(() => async function* send(input: string) { later.push(input); yield await Promise.resolve(reportEvent('read it')); })]));
+  return later;
+};
 
 /** Task 1 as a restart leaves one it found stopped: `paused` with the worker that died on it, or — taken by no worker
  *  before the daemon stopped — `queued` with none, and the words that say how it starts. */
@@ -215,10 +255,7 @@ describe('a resume taken (row 41)', () => {
     const models: (string | null | undefined)[] = [];
     const second = await bootOn(repo, db, [adapterOf((o) => async function* send() { heads.push(gitSync(o.cwd, ['rev-parse', 'HEAD'])); yield await Promise.resolve(reportWith('read it', [])); }, capabilityNamed('codex', 'plan', ['model-a', 'model-b']))]);
     second.bus.subscribe((e) => { if (e.type === 'task.started' && e.taskId === '1') models.push(e.model); });
-    const over = untilEvent(second, (e) => (e.type === 'task.done' || e.type === 'task.failed') && e.taskId === '1');
-    await second.tasks.resume('1');
-    await over;
-    await second.stop();
+    await resumedToEnd(second);
     expect(heads[0]).toBe(gitSync(repo, ['rev-parse', 'feat/x']));
     expect(heads[0]).not.toBe(gitSync(repo, ['rev-parse', 'HEAD']));
     if (placed !== undefined) expect(models[0]).toBe(placed);
@@ -378,19 +415,105 @@ describe('a tell to a running task', () => {
     expect((await toldAtStart(MODEL_MOVED)).filter((e) => e.type === 'worker.rotated')).toHaveLength(1);
   });
 
-  it('said as its run ended, before any leg read it, rides the next run’s brief above the task — once, not at a leg it may never reach', async () => {
+  /** Task 1 run to its end, told as it ends by `tell`, and resumed: every input its worker was handed, and the bus. */
+  const toldAsItEnds = async (tell: (b: Booted) => void): Promise<{ readonly inputs: readonly string[]; readonly seen: readonly Stamped[] }> => {
     const inputs: string[] = [];
     const { b, seen } = await observe(recording(inputs, 0));
-    const once = b.bus.subscribe((e) => { if (e.type === 'task.done') { once(); b.tasks.tell(e.taskId, TOLD); } });
+    const once = b.bus.subscribe((e) => { if (e.type === 'task.done') { once(); tell(b); } });
     expect((await b.runner?.run('1', 'add auth to the api', 'implement'))?.ok).toBe(true);
     expect((await b.runner?.resume('1'))?.ok).toBe(true);
     await b.stop();
+    return { inputs, seen };
+  };
+
+  it('said as its run ended, before any leg read it, rides the next run’s brief above the task — once, not at a leg it may never reach', async () => {
+    const { inputs, seen } = await toldAsItEnds((b) => b.tasks.tell('1', TOLD));
     expect(toldOf(seen)).toEqual([TOLD]);
     expect(inputs).toHaveLength(2);
     const next = inputs[1] ?? '';
     expect(next.indexOf(OWNERS_PRECEDENCE)).toBeGreaterThan(0);
     expect(next.indexOf(OWNERS_PRECEDENCE)).toBeLessThan(next.indexOf(`you said: ${TOLD}`));
     expect(next).not.toContain('## from the user');
+  });
+
+  // Briefy's own words are in no owner history, so the run's end dropped them: the next run's first leg is handed them.
+  it('said by Briefy as its run ended, before any leg read it, reaches the next run’s first leg once, in `## from the user`', async () => {
+    const { inputs } = await toldAsItEnds((b) => b.runner?.tell('1', 'the answer is yes', 'briefy'));
+    expect(inputs.map((input) => input.split('the answer is yes').length - 1)).toEqual([0, 1]);
+    expect(inputs[1]).toContain('## from the user\n- the answer is yes');
+  });
+
+  // A tell kept for a running task's next leg lived in the runner's memory alone, and the daemon after a restart never
+  // handed it on: the person's words came back only as history, and Briefy's own were gone.
+  it('not yet read when the daemon restarts, reaches the next daemon’s first leg once; one a leg read is not handed again', async () => {
+    const { repo, db } = await restartable();
+    const inputs: string[] = [];
+    const legs = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
+    const first = await bootOn(repo, db, [heldReader(inputs, legs)]);
+    const { runner, ran } = await reading(first);
+    expect(first.tasks.tell('1', TOLD).ok).toBe(true);
+    legs[0]?.resolve(undefined);
+    await untilEvent(first, (e) => e.type === 'worker.tool' && inputs.length === 2);
+    expect([first.tasks.tell('1', 'keep it short').ok, runner.tell('1', 'the answer is yes', 'briefy').ok]).toEqual([true, true]);
+    const later = await restartedMidLeg({ first, ran, leg: legs[1], repo, db });
+    expect(inputs[1]).toContain(`## from the user\n- ${TOLD}`);
+    expect(later).toHaveLength(1);
+    const next = later[0] ?? '';
+    expect(next.slice(next.indexOf('## from the user'))).toBe('## from the user\n- keep it short\n- the answer is yes');
+    expect(['keep it short', 'the answer is yes', TOLD].map((words) => next.split(words).length - 1)).toEqual([1, 1, 1]);
+  });
+
+  // The words a leg's input carried were said heard as the input was made, or taken to be in its run's brief, and a
+  // daemon stopped before that leg's worker answered lost them: Briefy's own words are in no owner history to read back.
+  it('told while paused, in a resumed leg its worker never answered when the daemon stops, reach the next daemon’s first leg once', async () => {
+    const { repo, db } = await restartable();
+    const inputs: string[] = [], leg = Promise.withResolvers<undefined>();
+    const first = await bootOn(repo, db, [adapterOf(() => async function* send(input: string) { inputs.push(input); await leg.promise; yield* []; })]);
+    first.store.ensureTask('1', 'read the readme', 'implement');
+    first.store.updateTask('1', { state: 'paused' });
+    expect([first.tasks.tell('1', 'use pnpm').ok, first.runner?.tell('1', 'the answer is yes', 'briefy').ok]).toEqual([true, true]);
+    const ran = first.tasks.resume('1');
+    await until(() => inputs.length === 1, 10_000);
+    const later = await restartedMidLeg({ first, ran, leg, repo, db });
+    expect(inputs[0]).toContain('## from the user\n- use pnpm\n- the answer is yes');
+    expect(later.map((input) => input.slice(input.indexOf('## from the user')))).toEqual(['## from the user\n- use pnpm\n- the answer is yes']);
+    expect(['use pnpm', 'the answer is yes'].map((words) => (later[0] ?? '').split(words).length - 1)).toEqual([1, 1]);
+  });
+
+  it('told while running, in the next leg its worker never answered when the daemon stops, reach the next daemon’s first leg once', async () => {
+    const { repo, db } = await restartable();
+    const inputs: string[] = [], legs = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
+    const first = await bootOn(repo, db, [adapterOf(() => async function* send(input: string) {
+      const at = inputs.push(input) - 1;
+      if (at > 0) { await legs[at]?.promise; return; }
+      yield toolEvent('Read', { file_path: 'README.md' });
+      await legs[0]?.promise;
+      yield checkpointEvent('read the readme', ['read it']);
+    })]);
+    const { runner, ran } = await reading(first);
+    expect(runner.tell('1', 'the answer is yes', 'briefy').ok).toBe(true);
+    legs[0]?.resolve(undefined);
+    await until(() => inputs.length === 2, 10_000);
+    const later = await restartedMidLeg({ first, ran, leg: legs[1], repo, db });
+    expect(inputs[1]).toContain('## from the user\n- the answer is yes');
+    expect(later.map((input) => input.split('the answer is yes').length - 1)).toEqual([1]);
+  });
+
+  // A line steered into the running turn was said heard as soon as the CLI queued it, and a daemon stop, which ends the
+  // turn before it begins the line, lost it. Briefy's own words are used: they are in no owner history to read back.
+  it.each([
+    ['no turn began it', false, 1],
+    ['a turn began it', true, 0],
+  ])('steered into the running turn when the daemon restarts and %s, reaches the next daemon’s first leg only where no turn began it', async (_when, begun, times) => {
+    const { repo, db } = await restartable();
+    const leg = Promise.withResolvers<undefined>(), unbegun: SteeredLine[] = [];
+    const scripted = heldReader([], [leg], () => { for (const line of unbegun.splice(0)) line.back(); });
+    const steering: WorkerAdapter = { ...scripted, spawn: (o) => ({ ...scripted.spawn(o), steer: (_text: string, line: SteeredLine) => { if (begun) line.taken(); else unbegun.push(line); return true; } }) };
+    const first = await bootOn(repo, db, [steering]);
+    const { runner, ran } = await reading(first);
+    expect(runner.tell('1', 'the answer is yes', 'briefy')).toEqual(ok('task #1 reads your message in the turn it is running'));
+    const later = await restartedMidLeg({ first, ran, leg, repo, db });
+    expect(later.map((input) => input.split('the answer is yes').length - 1)).toEqual([times]);
   });
 });
 

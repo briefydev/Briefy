@@ -121,7 +121,8 @@ remember: answer in plain words and say the result first
 ```
 
 The chat's model keeps a rule when you ask it to, in your words, and every worker and the chat it applies to is told
-it as you wrote it. Briefy never reads a rule's words to refuse, hold or allow anything: what must hold is a check
+it as you wrote it. What is kept new — a rule, a note on how you like things, a reviewer's line you keep from a pull
+request — holds in the project it was said in, unless `/settings` keeps new memory for every project. Briefy never reads a rule's words to refuse, hold or allow anything: what must hold is a check
 declared in `.briefy.json`, and what Briefy itself does (where work lands, how it merges, how many workers run, what work
 may spend) is a setting in `/settings` and `/budget`. `/memory` lists what Briefy keeps, `/why` says where a rule came
 from, and `/forget` drops one.

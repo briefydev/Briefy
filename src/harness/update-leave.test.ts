@@ -9,7 +9,7 @@ import { gitSync, tempDir } from '../workers/fixture.js';
 import { filedTask, freshStore, recording } from './fixture.js';
 import { pausedForUpdate } from './restart.js';
 import { createLeaving, recheckOf } from './update-leave.js';
-import { observe, oneStepWorker } from '../evals/kit.js';
+import { adapterOf, observe, oneStepWorker, reportEvent } from '../evals/kit.js';
 import { paths } from '../core/paths.js';
 import * as verification from './verify.js';
 import { join } from 'node:path';
@@ -21,6 +21,7 @@ import { beginRetryDispatch, retryDispatchHold } from './retry-limits.js';
 import { taskRequest } from '../memory/task-completion.js';
 import type { Store } from '../memory/store.js';
 import { identify } from './identity.js';
+import type { Booted } from './boot.js';
 import { board } from './task-row.js';
 import { parseSpec, withSpec } from './spec.js';
 
@@ -183,45 +184,81 @@ it.each(['unchanged', 'steered', 'legacy'] as const)('replays a saved report onl
 });
 
 describe('a task resumed after an update cut its checks', () => {
+  type Resumed = Awaited<ReturnType<NonNullable<Booted['runner']>['resume']>>;
+  /** Task `id` as the runner compiled it, on a branch of its own. Ids no other test file uses: every file's runner
+   *  shares one home, and so its rechecks folder. */
+  const compiledTask = (b: Booted, id: string, branch: string, goalId?: string): void => {
+    // Verification was interrupted after compilation; its saved request includes that same worker-authored spec.
+    const spec = parseSpec(`Spec:\nWriter: worker ${id}\nSize: small`);
+    if (spec === null) throw new Error('missing compiled spec');
+    b.store.ensureTask(id, withSpec('add a README', spec), 'implement');
+    const base = gitSync(b.repo, ['rev-parse', 'HEAD']);
+    gitSync(b.repo, ['branch', branch]);
+    b.store.updateTask(id, { ...(goalId === undefined ? {} : { goalId }), repo: b.repo, branch, base });
+  };
+  /** The identity the runner stamps as it starts, stamped first, so the resume reads the request its report was saved under. */
+  const stamped = (b: Booted, id: string): void => {
+    const row = b.store.task(id); if (!row.ok || row.value === null) throw new Error('missing recheck task');
+    const identity = identify({ store: b.store, repo: b.repo }, { taskId: id, line: 'add a README', mode: 'implement' }, row.value);
+    b.store.updateTask(id, { rulesHash: identity.rulesHash, cardHash: identity.cardHash });
+  };
+  /** Its checks begun on the saved report, and the update's deadline reached; `meanwhile` runs between the two. */
+  const leftInChecks = async (b: Booted, id: string, meanwhile: () => void = () => undefined): Promise<void> => {
+    const leaving = createLeaving({ store: b.store, bus: b.bus, home: paths.home });
+    leaving.checking(id, REPORT, requestFor(b.store, id));
+    meanwhile();
+    await leaving.leave(id);
+  };
+  /** Resumed with its checks passing: `then` reads what came of it, and how many legs had run at each check. */
+  const resumedPassing = async (b: Booted, id: string, legs: () => number, then: (resumed: Resumed | undefined, atChecks: readonly number[]) => Promise<void>): Promise<void> => {
+    const atChecks: number[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'task.verifying' && e.taskId === id) atChecks.push(legs()); });
+    const checks = vi.spyOn(verification, 'verifyWorktree').mockResolvedValue({ passed: true, checks: [] });
+    try {
+      await then(await b.runner?.resume(id), atChecks);
+    } finally {
+      checks.mockRestore();
+      await b.stop();
+    }
+  };
+
   // The saved report is checked before any worker step, even with an earlier goal-red refusal on the row.
   // Recovery probing belongs to the path that opens a leg, so this recheck must not pay for it.
   it.each([{ id: '7301', earlier: 'goal-red refusal' }, { id: '7302', earlier: 'charged correction' }])('checks that report again before any leg, without probing or charging again (an earlier $earlier)', async ({ id, earlier }) => {
     const corrected = earlier === 'charged correction';
     let legs = 0;
     const { b } = await observe(oneStepWorker(async function* step() { legs += 1; await Promise.resolve(); yield* []; }));
-    if (!b.runner) throw new Error('no runner');
-    // Ids no other test file uses: every file's runner shares one home, and so its rechecks folder.
-    // Verification was interrupted after compilation; its saved request includes that same worker-authored spec.
-    const spec = parseSpec(`Spec:\nWriter: worker ${id}\nSize: small`);
-    if (spec === null) throw new Error('missing compiled spec');
-    b.store.ensureTask(id, withSpec('add a README', spec), 'implement');
     const goal = b.store.addGoal('ship the README');
     if (!goal.ok) throw goal.error;
     b.store.updateGoal(goal.value, { branch: 'main' });
-    const branch = 'feat/recheck-readme', base = gitSync(b.repo, ['rev-parse', 'HEAD']);
-    gitSync(b.repo, ['branch', branch]);
-    b.store.updateTask(id, { goalId: goal.value, repo: b.repo, branch, base });
-    const row = b.store.task(id); if (!row.ok || row.value === null) throw new Error('missing recheck task');
-    const identity = identify({ store: b.store, repo: b.repo }, { taskId: id, line: 'add a README', mode: 'implement' }, row.value);
-    b.store.updateTask(id, { rulesHash: identity.rulesHash, cardHash: identity.cardHash });
+    compiledTask(b, id, 'feat/recheck-readme', goal.value);
+    stamped(b, id);
     b.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence: 'FAIL client.test.ts', rule: '' }] });
-    const leaving = createLeaving({ store: b.store, bus: b.bus, home: paths.home });
-    leaving.checking(id, REPORT, requestFor(b.store, id));
-    if (corrected) chargedCorrection(b.store, id);
-    await leaving.leave(id);
+    await leftInChecks(b, id, () => { if (corrected) chargedCorrection(b.store, id); });
     if (!corrected) b.store.updateTask(id, { state: 'failed', summary: 'held: test unresolved — it reached the change, but it is red on the base too' });
-    const atChecks: number[] = [];
-    b.bus.subscribe((e) => { if (e.type === 'task.verifying' && e.taskId === id) atChecks.push(legs); });
-    const checks = vi.spyOn(verification, 'verifyWorktree').mockResolvedValue({ passed: true, checks: [] });
-    try {
-      const resumed = await b.runner.resume(id);
-      expect([resumed.ok, legs, atChecks, await recheckOf(id)]).toEqual([true, 0, [0], undefined]);
-      expect(resumed.ok && resumed.value.summary).toBe(REPORT.summary);
+    await resumedPassing(b, id, () => legs, async (resumed, atChecks) => {
+      expect([resumed?.ok, legs, atChecks, await recheckOf(id)]).toEqual([true, 0, [0], undefined]);
+      expect(resumed?.ok === true && resumed.value.summary).toBe(REPORT.summary);
       const after = b.store.taskRetries(id);
       expect(after.ok && after.value.state).toMatchObject({ retries: Number(corrected), status: 'clear' });
-    } finally {
-      checks.mockRestore();
-      await b.stop();
-    }
+    });
+  });
+
+  // A tell said before the checks began, and read by no leg, leaves the saved report's request standing, so the resume
+  // goes on from the checks; it was left where only a first leg's brief draws, and the task finished without it. The
+  // checks pass, and the words go to the worker's next turn, as a tell said during checks does.
+  it('hands a tell no leg read to the turn that follows its passing checks', async () => {
+    const id = '7303', told = 'keep the old API name';
+    const inputs: string[] = [];
+    const { b } = await observe(adapterOf(() => async function* send(input: string) { inputs.push(input); yield await Promise.resolve(reportEvent('kept the name')); }));
+    compiledTask(b, id, 'feat/recheck-told');
+    expect(b.runner?.tell(id, told).ok).toBe(true);
+    stamped(b, id);
+    b.store.updateTask(id, { state: 'verifying' });
+    await leftInChecks(b, id);
+    await resumedPassing(b, id, () => inputs.length, (_resumed, atChecks) => {
+      expect([atChecks, inputs.map((input) => input.split(told).length - 1)]).toEqual([[0, 1], [1]]);
+      return Promise.resolve();
+    });
   });
 });

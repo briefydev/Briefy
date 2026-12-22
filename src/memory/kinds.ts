@@ -63,8 +63,9 @@ export const measured = (why: string): boolean => /\d/u.test(why);
 export const SCOPED_KINDS: ReadonlySet<MemoryKind> = new Set(['project', 'decision']);
 
 /** Who a fact came from decides how long it lives (pain 3): people are believed until corrected; workers infer,
- *  so their facts expire unless reconfirmed; a scan is replaced by the next scan. */
-export const provenance = z.enum(['user', 'worker', 'scan', 'curator']);
+ *  so their facts expire unless reconfirmed; a scan is replaced by the next scan. `chat`: the chat's model wrote it
+ *  down from the conversation (`remember`) — kept as long as the person's own, and never taken for their words. */
+export const provenance = z.enum(['user', 'chat', 'worker', 'scan', 'curator']);
 export type Provenance = z.infer<typeof provenance>;
 
 export const proposalSchema = z.object({
@@ -77,11 +78,13 @@ export const proposalSchema = z.object({
   confidence: z.number().min(0).max(1).default(1),
   /** Decisions carry their reason; everything else leaves it empty. */
   why: z.string().default(''),
-  /** **Kept for the curator's repo alone, whatever its kind** (task row 53): a line `/import` read off the repo's own
-   *  instruction files or a CLI's notes for it. Left false, the kind decides (`SCOPED_KINDS`), as for a typed line. */
-  here: z.boolean().default(false),
+  /** **Where it holds** (task row 53). True: the curator's repo alone, whatever its kind — a line `/import` read off the
+   *  repo's own files. False: where its kind puts it (`SCOPED_KINDS`) — a row put back where it was. Left out: a new
+   *  line, which the person's `fresh` setting places (`curator.ts placed`), whoever proposed it. */
+  here: z.boolean().optional(),
 });
-export type Proposal = z.infer<typeof proposalSchema>;
+/** A proposal as the curator files it: its place decided. */
+export type Proposal = z.infer<typeof proposalSchema> & { readonly here: boolean };
 /** What callers pass: every field beyond the text may be left to its default. */
 export type ProposalInput = z.input<typeof proposalSchema>;
 

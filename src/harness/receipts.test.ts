@@ -44,7 +44,7 @@ import { ownersWord } from './answers.js';
 import { keptAfter, sessionReply } from './reopen.js';
 import { floorSpec, withSpec } from './spec.js';
 import { fixLineOf } from './fix-line.js';
-import { fromTheUser } from './early-ask.js';
+import { fromTheUser, owedTo } from './early-ask.js';
 import type { TaskRunner } from './tasks.js';
 import { CLOSING_TELLS, keptOn } from './kept-session.js';
 import type { Leased, Pool } from '../workers/pool.js';
@@ -147,7 +147,7 @@ it.each(['cleanup failure', 'late instructions'] as const)('holds completion bef
     if (why === 'cleanup failure') throw new Error('owned process is still running');
     told.set(h.id, ['keep the new request']);
   });
-  const completions = createCompletions(h, () => true, told, retire);
+  const completions = createCompletions(h, () => true, { ...owedTo(), told }, retire);
   try {
     const at = valueOf(await completions.before(p));
     expect(await completions.checked(p, { at, v: { passed: true, checks: [GREEN] } }, { outcome: ok(h.report) })).toEqual({ outcome: ok(h.report) });
@@ -278,7 +278,7 @@ describe('worker retirement races', () => {
     const h = await completionWork(), base = completionProgress(h, 'implement');
     const p = { ...base, lease: { ...base.lease, worker: { ...base.lease.worker, closesLeg: true as const } } };
     const retire = vi.fn(() => Promise.resolve());
-    const completions = createCompletions(h, () => true, new Map(), retire);
+    const completions = createCompletions(h, () => true, undefined, retire);
     try {
       if (ending === 'usage wait') valueOf(h.store.updateTask(h.id, { state: 'queued', fromStates: ['verifying'], lastAction: 'waiting for the usage window to reopen' }));
       expect(await completions.finish(p, err(reason), { touched, killed: false })).toEqual({ outcome: err(reason) });
@@ -364,7 +364,7 @@ describe('worker retirement races', () => {
       if ((close === 'sees a stop' || close === 'fails after stop') && row !== undefined) valueOf(requestTaskStop(h, row, 'stopped from the board'));
       return close.startsWith('fails') ? Promise.reject(new Error('owned process is still running')) : Promise.resolve();
     });
-    const completions = createCompletions(h, () => true, new Map(), retire);
+    const completions = createCompletions(h, () => true, undefined, retire);
     const words = { 'an untouched failure': 'route unavailable before its first response', 'a pause': pausedOutcome('the vendor stopped answering'), 'a failure': 'the worker fell over' } as const;
     try {
       const next = await completions.finish(completionProgress(h, 'implement'), err(words[leg]), { touched: leg !== 'an untouched failure', killed: false });
@@ -393,17 +393,17 @@ describe('worker retirement races', () => {
   it('pauses once for steering queued after the retirement queue check, without using the closed worker', async () => {
     const create = completionRun.createCompletions;
     let retired = false, queued = false, tell = (): void => undefined;
-    vi.spyOn(completionRun, 'createCompletions').mockImplementation((o, running, told, retire) => {
-      if (told !== undefined) {
-        const get = told.get.bind(told);
-        vi.spyOn(told, 'get').mockImplementation((id) => {
+    vi.spyOn(completionRun, 'createCompletions').mockImplementation((o, running, owed, retire) => {
+      if (owed !== undefined) {
+        const get = owed.told.get.bind(owed.told);
+        vi.spyOn(owed.told, 'get').mockImplementation((id) => {
           const words = get(id);
           // This callback runs after retiredResult read an empty queue, before its caller publishes.
           if (retired && !queued) { queued = true; queueMicrotask(() => { tell(); }); }
           return words;
         });
       }
-      return create(o, running, told, async (p) => { await retire?.(p); retired = true; });
+      return create(o, running, owed, async (p) => { await retire?.(p); retired = true; });
     });
     const h = await retiringTask(), message = 'Keep this instruction for the reopened session';
     const accepted: boolean[] = [];
