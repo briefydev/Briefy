@@ -772,6 +772,13 @@ describe('spares belong to the daemon, not to each repo', () => {
   const settled = (stands: readonly PoolStand[], want: number, onTasks = 0): Promise<boolean> =>
     until(() => idle(stands) === want && stands.reduce((sum, st) => sum + st.spawned.length - st.closed.length, 0) === want + onTasks, SPARES_WAIT_MS);
 
+  /** One task runs and the repo's spare is up, and the spare is still there after `ms`, longer than the idle time. */
+  const keepsSpare = async (stand: PoolStand, ms: number): Promise<void> => {
+    expect(await settled([stand], 1, 1)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    expect(stand.pool.spares(ADAPTER)).toBe(1);
+  };
+
   it('holds one spare for five repos that each ran a task — it was five — and keeps it where the last task was', async () => {
     const warmth = createWarmth({ idleMs: WORKER.idleSpareMs });
     const stands = await Promise.all([1, 2, 3, 4, 5].map(() => poolOn({ spareModel: () => null, warmth })));
@@ -806,10 +813,8 @@ describe('spares belong to the daemon, not to each repo', () => {
     const stand = await poolOn({ spareModel: () => null, warmth: createWarmth({ idleMs: 50 }) });
     const got = await stand.pool.acquire({ adapter: ADAPTER, taskId: '1', mode: 'implement', branch: 'feat/one' });
     if (!got.ok) throw new Error(got.error);
-    expect(await settled([stand], 1, 1)).toBe(true);
-    // While a task runs the clock does not: the spare is still there after longer than the idle time.
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(stand.pool.spares(ADAPTER)).toBe(1);
+    // While a task runs the clock does not.
+    await keepsSpare(stand, 200);
     await stand.pool.release(got.value);
     expect(await settled([stand], 0)).toBe(true);
     await stand.pool.close();
@@ -840,8 +845,8 @@ describe('spares belong to the daemon, not to each repo', () => {
     await stand.pool.release(first.value);
     const running = await second;
     if (!running.ok) throw new Error(running.error);
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    expect(stand.pool.spares(ADAPTER)).toBe(1);
+    // The spare the second task took is replaced first, as booting one takes seconds on a slow runner.
+    await keepsSpare(stand, 300);
     await stand.pool.close();
   });
 
