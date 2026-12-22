@@ -26,7 +26,7 @@ type Listing = {
 
 /** How many folders a walk reads at once. */
 const AT_ONCE = 64;
-const MODE = 0o7777, OWNER_RWX = 0o700, OWNER_RX = 0o500, OWNER_WX = 0o300, OWNER_R = 0o400;
+const MODE = 0o7777, OWNER_RWX = 0o700, OWNER_RX = 0o500, OWNER_WX = 0o300;
 /** Linux's flag for a handle that reads nothing, which any mode lets its owner open. */
 const O_PATH = 0o10_000_000;
 const UNSEEN = 'Briefy could not look there before the line, so it may be the user’s';
@@ -141,19 +141,6 @@ export const reposThere = async (folder: string): Promise<readonly string[]> => 
   return [...gits.keys()].map((rel) => join(root, rel));
 };
 
-/** Every folder in `at` opened to its owner and every file of one name made readable, where they are this user's: a
- *  copy across disks reads each, and the removal after it writes each folder. Never through a link; each mode set is
- *  the entry's own with the owner's bits added. */
-const openedWhole = async (at: string): Promise<void> => {
-  const s = await tryCatch(() => lstat(at));
-  if (!s.ok || s.value.isSymbolicLink() || (!s.value.isDirectory() && s.value.nlink > 1)) return;
-  const h = await given(at, idOf(s.value), s.value.isDirectory() ? OWNER_RWX : OWNER_R);
-  await h?.close();
-  if (!s.value.isDirectory()) return;
-  const names = await tryCatch(() => readdir(at));
-  for (const name of names.ok ? names.value : []) await openedWhole(join(at, name));
-};
-
 /** Why `rel` is not the entry the walk found, in the folder it found it in, with no link on the way; `gone` where it is
  *  not there. */
 const changed = async (source: string, rel: string, found: Entry): Promise<Stats | 'gone' | Left> => {
@@ -167,14 +154,12 @@ const changed = async (source: string, rel: string, found: Entry): Promise<Stats
 
 /** **One `.git` moved aside, whatever modes the line left it**: the folder it leaves, and a folder moved itself, opened
  *  to their owner for the move where they are this user's, each through a handle on the entry the walk found — the
- *  folder left put back after, and the entry where it did not go, while one set aside stays open to its owner — and
- *  across disks the whole of it opened. */
+ *  folder left put back after, and the entry where it did not go, while one set aside stays open to its owner — across
+ *  disks nothing below it is opened: a copy that meets a folder it cannot read stops, leaves the repo where it is, and says so. */
 const openedMove = async (root: string, rel: string, { there, found }: { readonly there: Stats; readonly found: Entry }, folder: string): Promise<Result<unknown, Error>> => {
   const source = join(root, rel);
-  const aside = await tryCatch(() => lstat(folder));
   const up = await given(dirname(source), found.within, OWNER_WX);
   const entry = there.isDirectory() ? await given(source, found.id, OWNER_RWX) : null;
-  if (aside.ok && aside.value.dev !== there.dev) await openedWhole(source);
   const r = await moved(root, rel, folder);
   await putBack(up);
   if (r.ok) await entry?.close();
