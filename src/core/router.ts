@@ -9,12 +9,13 @@ export type Route = { readonly kind: TurnKind; readonly rule: string };
 const DELEGATE = /^delegate:\s*\S/iu;
 
 /** Whether a line is a command: its first word is exactly a name in the table, or a cut name, which `noSuchCommand`
- *  answers. A near miss is chat. Words after a command that takes none are about something else: `/export endpoint returns 500`. */
+ *  answers. A near miss is chat. More words than the command reads are about something else: `/export endpoint returns
+ *  500`, `/kill 3 processes still hang after tests`. */
 const isCommand = (line: string): boolean => {
   const [name = '', ...rest] = line.trim().split(/\s+/u);
   if (!name.startsWith('/')) return false;
-  const spec = commandNamed(name);
-  return spec === null ? wasCut(name) : spec.args !== '' || rest.length === 0;
+  const spec = commandNamed(name), most = spec?.args === '' ? 0 : spec?.most;
+  return spec === null ? wasCut(name) : most === undefined || rest.length <= most;
 };
 
 export const route = (input: string): Route => {

@@ -141,9 +141,10 @@ describe('a name that is not a command', () => {
     expect(noSuchCommand('/hlep').split('\n')).toHaveLength(1);
   });
 
-  it('is a command when the command takes words, and chat when words follow one that takes none', () => {
+  it('is a command when the command reads every word after it, and chat when more follow than it reads', () => {
     expect(route('/export endpoint returns 500, fix it')).toEqual({ kind: 'chat', rule: 'default' });
-    expect(route('/merge 3 and then deploy it').kind).toBe('command');
+    for (const line of ['/merge 3 and then deploy it', '/kill 3 processes still hang after tests, fix it', '/status page returns 500', '/again codex 3 2 more']) expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' });
+    for (const line of ['/merge 3', '/kill 3', '/status details', '/again codex 3 2', '/effort fast on', '/undo 4 2']) expect(route(line).kind, line).toBe('command');
     expect(route('/export')).toEqual({ kind: 'command', rule: 'slash' });
     expect(route('/model add mine http://localhost:8080 MY_KEY').kind).toBe('command');
     expect(route('/review 4 again').kind).toBe('command');
