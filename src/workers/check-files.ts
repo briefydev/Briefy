@@ -1,7 +1,8 @@
 // **A declared check's own files**: the scripts, config and specs that make the check what the project approved —
 // the `own` globs `.briefy.json` lists, the files its command runs (its program where the shell reads it as a file, or
-// the file a runtime is given), and for a package script it runs, the files its definition runs the same way and the
-// manifest where the work changed that definition. A check whose own files a task changed runs with them as the landing
+// the file a runtime is given, behind assignments and wrappers such as `env`), and for a package script it runs, the
+// files its definition runs the same way and the manifest where the work changed that definition. Config a tool finds
+// on its own, and what a file it runs imports, are named in `own`. A check whose own files a task changed runs with them as the landing
 // branch has them, in a throwaway checkout, so a worker cannot pass it by rewriting the check or weakening a spec, and
 // the change itself is named on the verdict, on the merge line and to the reviewer.
 import { posix } from 'node:path';
@@ -21,29 +22,76 @@ const pathOf = (word: string): readonly string[] => {
   return /^[\w./-]+$/u.test(word) && !path.startsWith('/') && !path.startsWith('..') && !path.endsWith('/') && path !== '.' ? [path] : [];
 };
 
-/** Programs whose first operand is the file they run, after the verb listed where one stands first, as each says of
- *  itself: `node [options] [script.js]`, `bash [option] script-file` (and `sh`), `python3 [option] [file]`, `bun run
- *  <file or script>` or `bun <file>`, `deno run <file>`. Read only with no flag before it: a flag can make the operand
- *  something else, such as the tests `node --test` reads or the code `sh -c` runs. */
-const RUNTIMES: ReadonlyMap<string, readonly string[]> = new Map([['node', []], ['sh', []], ['bash', []], ['python3', []], ['bun', ['run']], ['deno', ['run']]]);
+/** A runtime whose operand is the file it runs, as each says of itself (`node --help`, `bash --help`, `python3 --help`,
+ *  `bun --help`, `deno run --help`): the verb its file follows where one stands first, and the flags after which no
+ *  operand is a file it runs (code given inline, a module by name, tests it only reads, a syntax check), as long
+ *  names and as short letters, which a cluster such as `-ec` may hold. */
+type Runtime = { readonly verbs: readonly string[]; readonly long: readonly string[]; readonly short: readonly string[] };
+const RUNTIMES: ReadonlyMap<string, Runtime> = new Map([
+  ['node', { verbs: [], long: ['--eval', '--print', '--check', '--test', '--run'], short: ['e', 'p', 'c'] }],
+  ['sh', { verbs: [], long: [], short: ['c', 's'] }],
+  ['bash', { verbs: [], long: [], short: ['c', 's'] }],
+  ['python3', { verbs: [], long: [], short: ['c', 'm'] }],
+  ['bun', { verbs: ['run'], long: ['--eval', '--print'], short: ['e', 'p'] }],
+  ['deno', { verbs: ['run'], long: [], short: [] }],
+]);
+/** Programs that run the rest of their words as a command, after flags and NAME=value words of their own: `env`,
+ *  `nice`, `nohup`, `time` and `exec` as POSIX gives them, and `cross-env`. */
+const WRAPPERS: ReadonlySet<string> = new Set(['env', 'cross-env', 'nice', 'nohup', 'time', 'exec']);
 
+const isFlag = (word: string): boolean => word.startsWith('-');
+/** A word as the program reading it takes it: a flag that carries its value after `=` is the flag, then the value. */
+const unjoined = (word: string): readonly string[] => (isFlag(word) && word.includes('=') ? [word.slice(0, word.indexOf('=')), word.slice(word.indexOf('=') + 1)] : [word]);
 /** A command line's simple commands, each as its words: the shell ends one at each of its control operators. */
-const commandsOf = (line: string): readonly (readonly string[])[] => line.split(/&&|\|\||[;|&]/u).map((command) => command.trim().split(/\s+/u).filter((word) => word !== ''));
+const commandsOf = (line: string): readonly (readonly string[])[] => line.split(/&&|\|\||[;|&]/u).map((command) => command.trim().split(/\s+/u).flatMap(unjoined).filter((word) => word !== ''));
+/** A NAME=value word, which the shell reads as an assignment before a command's name. */
+const isAssignment = (word: string): boolean => /^[A-Za-z_]\w*=/u.test(word);
 
-/** The first word at or after `from` that is no flag, or -1. */
-const wordAfter = (words: readonly string[], from: number): number => words.findIndex((word, at) => at >= from && !word.startsWith('-'));
-
-/** The repo path a simple command runs as a file: its program where the shell reads it as one — a `/` in it, never a
- *  name looked up on PATH — or the file a runtime is given to run. None for anything else: a name, an assignment, a
- *  quote, or what a program only reads, such as the sources a linter is given. */
-const fileRun = (words: readonly string[]): readonly string[] => {
-  const program = words[0] ?? '', verbs = RUNTIMES.get(program);
-  if (verbs === undefined) return program.includes('/') ? pathOf(program) : [];
-  const after = words.slice(1), operand = (verbs.includes(after[0] ?? '') ? after.slice(1) : after)[0] ?? '';
-  return operand.startsWith('-') ? [] : pathOf(operand);
+/** **Where a program's operand may stand**, at or after `from`: the first word that is no flag and not `skip`, and,
+ *  where a flag stands right before it, so that it may be that flag's value, the next such word too, and so on. None
+ *  after a flag `stop` says ends what it runs. */
+const operandsAt = (words: readonly string[], from: number, o: { readonly skip: (word: string) => boolean; readonly stop: (flag: string) => boolean }): readonly number[] => {
+  const at: number[] = [];
+  let valued = false;
+  for (const [i, word] of words.entries()) {
+    if (i < from) continue;
+    if (isFlag(word) && o.stop(word)) return at;
+    if (isFlag(word) || o.skip(word)) { valued = isFlag(word) && word !== '--'; continue; }
+    at.push(i);
+    if (!valued) return at;
+    valued = false;
+  }
+  return at;
 };
-/** The repo paths a command line runs as files, one for each of its simple commands at most. */
-const filesRun = (line: string): readonly string[] => commandsOf(line).flatMap(fileRun);
+const never = (): boolean => false;
+
+/** Where a simple command's programs stand: its first word past the assignments before it, or, where that is a
+ *  wrapper, the program it runs in turn. */
+const startsOf = (words: readonly string[], from = 0): readonly number[] => {
+  const first = words.findIndex((word, at) => at >= from && !isAssignment(word));
+  if (first < 0) return [];
+  return WRAPPERS.has(words[first] ?? '') ? operandsAt(words, first + 1, { skip: isAssignment, stop: never }).flatMap((at) => startsOf(words, at)) : [first];
+};
+
+/** Whether a runtime's flag ends what it runs from a file: one of its long names, or a cluster holding a short letter. */
+const stopsAt = (runtime: Runtime, flag: string): boolean =>
+  flag.startsWith('--') ? runtime.long.includes(flag) : runtime.short.some((letter) => flag.slice(1).includes(letter));
+/** The operands of a runtime at `from` that may be the file it runs, past the verb its file follows. */
+const runtimeOperands = (words: readonly string[], from: number, runtime: Runtime): readonly number[] => {
+  const at = operandsAt(words, from, { skip: never, stop: (flag) => stopsAt(runtime, flag) }), verb = at.find((i) => runtime.verbs.includes(words[i] ?? ''));
+  return verb === undefined ? at : [...at.filter((i) => i !== verb), ...runtimeOperands(words, verb + 1, { ...runtime, verbs: [] })];
+};
+
+/** The repo paths a program at `start` runs as a file: itself where the shell reads it as one — a `/` in it, never a
+ *  name looked up on PATH — or the file a runtime is given to run, with what a flag before it may have taken. None for
+ *  what a program only reads, such as the sources a linter is given. */
+const fileRun = (words: readonly string[], start: number): readonly string[] => {
+  const program = words[start] ?? '', runtime = RUNTIMES.get(program);
+  if (runtime === undefined) return program.includes('/') ? pathOf(program) : [];
+  return runtimeOperands(words, start + 1, runtime).flatMap((at) => pathOf(words[at] ?? ''));
+};
+/** The repo paths a command line runs as files. */
+const filesRun = (line: string): readonly string[] => commandsOf(line).flatMap((words) => startsOf(words).flatMap((at) => fileRun(words, at)));
 
 /** What a check's own files are read from: its `own` globs and its command lines. */
 type Made = { readonly own?: readonly string[] | undefined; readonly run: string; readonly full?: string | undefined; readonly scoped?: string | undefined; readonly wider?: string | undefined; readonly select?: string | undefined };
@@ -54,31 +102,23 @@ const linesOf = (c: Made): readonly string[] => [c.run, c.full, c.scoped, c.wide
  *  --noEmit` owns `scripts/tsc.sh` though `own` does not list it. */
 const ownGlobs = (c: Made): readonly string[] => [...(c.own ?? []), ...linesOf(c).flatMap(filesRun)];
 
-/** How npm and bun run a package script (`npm run --help`, `npm test --help`, `bun --help`, `bun run --help`): the
- *  commands after which its name comes, those that run one script of their own name, `bare` where any other word in
- *  that place names a script (`bun lint`), and the flags after which every name that follows is run. Flags may stand
- *  before either. */
-type Runner = { readonly run: readonly string[]; readonly alone: ReadonlyMap<string, string>; readonly bare: boolean; readonly many: readonly string[] };
-const RUNNERS: ReadonlyMap<string, Runner> = new Map([
-  ['npm', { run: ['run', 'run-script', 'rum', 'urn'], alone: new Map([['test', 'test'], ['tst', 'test'], ['t', 'test']]), bare: false, many: [] }],
-  ['bun', { run: ['run'], alone: new Map<string, string>(), bare: true, many: ['--parallel', '--sequential'] }],
-]);
+/** How npm and bun run a package script (`npm run --help`, `npm test --help`, `bun --help`, `bun run --help`): by a
+ *  word after the runner, up to `--` — after `run` or one of its aliases, alone as `npm test`, bare as `bun lint`, or
+ *  several after `--parallel` — and npm's own aliases of `test`. Every word there that is no flag is read as a name it
+ *  may run: one that is a verb, a flag's value (`npm run -w pkg lint`) or an argument can only add a name. */
+const RUNNERS: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map([['npm', new Map([['t', 'test'], ['tst', 'test']])], ['bun', new Map<string, string>()]]);
 const MANIFEST = 'package.json';
 /** The most of a manifest read: past it, the manifest is the check's own whole, as one whose scripts cannot be read. */
 const MANIFEST_BYTES = 1_048_576;
 
-/** The scripts a simple command runs where its word at `at` is a runner: the one named after a run command, or every
- *  one after a flag that runs several; the one a command or, where bare names run, a word in its place stands for. */
+/** The scripts a runner at `at` may run: every word after it that is no flag, up to `--`. */
 const namesAt = (words: readonly string[], at: number): readonly string[] => {
-  const runner = RUNNERS.get(words[at] ?? ''), verb = wordAfter(words, at + 1), word = words[verb];
-  if (runner === undefined || word === undefined) return [];
-  const alone = runner.bare ? word : runner.alone.get(word);
-  if (!runner.run.includes(word)) return alone === undefined ? [] : [alone];
-  const after = words.slice(verb + 1), names = after.filter((name) => !name.startsWith('-'));
-  return after.some((flag) => runner.many.includes(flag)) ? names : names.slice(0, 1);
+  const aliases = RUNNERS.get(words[at] ?? ''), end = words.indexOf('--', at);
+  if (aliases === undefined) return [];
+  return words.slice(at + 1, end < 0 ? words.length : end).filter((word) => !isFlag(word)).map((word) => aliases.get(word) ?? word);
 };
 /** The package scripts a line runs by name: `npm run -s lint` runs `lint`, `npm test` runs `test`, `bun lint` `lint`. */
-const scriptsNamed = (line: string): readonly string[] => commandsOf(line).flatMap((words) => words.flatMap((_, at) => namesAt(words, at)));
+const scriptsNamed = (line: string): readonly string[] => commandsOf(line).flatMap((words) => startsOf(words).flatMap((at) => namesAt(words, at)));
 
 /** The scripts a commit's or a tree's manifest defines; null where it has none git can show whole, or it does not parse. */
 const scriptsAt = async (cwd: string, ref: string): Promise<ReadonlyMap<string, string> | null> => {

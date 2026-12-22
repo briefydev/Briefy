@@ -21,7 +21,8 @@ import { admission, memoryBudget } from '../core/pressure.js';
 import { QUOTA } from '../core/budgets.js';
 import { taskIn } from '../memory/store.js';
 import { boardRowOf } from './board-list.js';
-import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
+import { callObserved, openCall, reservationIdentity } from './spend-reservation-fixture.js';
+import { closedUnknown } from './spend-reservations.js';
 import { withTaskOwner } from '../memory/task-owner.js';
 import { fakeDone } from './completion-fixture.js';
 import { requestTaskStop, resumeTaskRow } from './task-stop.js';
@@ -127,13 +128,16 @@ describe('a freed slot, by rank', () => {
       const first = { ...reservationIdentity(keyed.store, '1'), adapter: 'raw-openai', billed: true };
       const second = { ...reservationIdentity(keyed.store, '2'), adapter: 'raw-openai', billed: true };
       expect(keyed.gate.reserveToday(asked('1'), first.workerId, first)).toBe('');
-      expect(keyed.gate.reserveToday(asked('2'), second.workerId, second)).toContain('200000 reserved');
+      expect(keyed.gate.reserveToday(asked('2'), second.workerId, second)).toContain('200k of them held by work not yet settled');
       expect(open(keyed)).toEqual(['1']);
+      // A call still open under it when its leg ends keeps the claim on the store's record, never said: no row or reply carries it.
+      expect(keyed.store.beginSpendDispatch(first).ok).toBe(true);
+      const call = openCall(keyed.store, first);
       keyed.gate.settleSpend('1', first);
       expect(open(keyed)).toEqual(['1']);
-      // An unsettled claim stays on the store's record and is never said: no row or reply carries it (the 17-job matrix).
       expect(keyed.seen.seen.filter((e) => e.type === 'task.alert')).toEqual([]);
-      closedProducer(keyed.store, first);
+      callObserved(keyed.store, call, 'single-observed-fetch');
+      expect(keyed.store.endInvocation(call, { outcome: 'success' }).ok).toBe(true);
       keyed.gate.settleSpend('1', first);
       keyed.gate.settleSpend('1', first);
       expect(open(keyed)).toEqual([]);
@@ -232,15 +236,15 @@ describe('a freed slot, by rank', () => {
     };
     const spent = (tokens: number): void => { expect(store.addUsage({ taskId: null, workerId: 'raw-openai-9', path: 'worker', role: '', input: tokens, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 }).ok).toBe(true); };
     expect(open.map((taskId) => reserve(50, taskId))).toEqual(open.map(() => ''));
-    return { gateAt, reserve, spent };
+    return { store, gateAt, reserve, spent };
   };
 
   // A day its unsettled claims filled offered the ceiling and a dollar, which still left no room for the claim asked.
   it('holds a day its unsettled claims fill, and the lift it offers lets that work on', () => {
     const { reserve, spent } = claimsDay(['1', '2']);
-    // Filled to its line, the day is refused at the claim, which counts the claims open beside it.
+    // Filled to its line, the day is held, counting the claims open beside it, in the words every pause says it in.
     spent(7_500_000);
-    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 7500000 tokens spent and 500000 reserved by unresolved dispatches; nothing of the day\'s token limit on a key is left, on work that bills money (“/budget day 51” raises it, or /resume once a day has passed)');
+    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8000k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 51” raises it, or /resume once a day has passed)');
     // Past its line, it is refused before the claim, counting them the same.
     spent(400_000);
     expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8400k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 53” raises it, or /resume once a day has passed)');
@@ -258,11 +262,29 @@ describe('a freed slot, by rank', () => {
     expect([day.gateAt(54).overToday(asked('3')), day.reserve(54, '3')]).toEqual(['', '']);
   });
 
+  // At its line exactly, the day let a task past the pause it meets first and refused its claim, in other words.
+  it('holds a task at the day’s line before it claims as its claim would, and the one lift offered lets both on', () => {
+    const day = claimsDay(['1', '2']);
+    day.spent(7_500_000);
+    const held = '— held by the day’s ceiling: 8000k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 51” raises it, or /resume once a day has passed)';
+    expect([day.gateAt(50).overToday(asked('3')), day.reserve(50, '3')]).toEqual([held, held]);
+    expect([day.gateAt(51).overToday(asked('3')), day.reserve(51, '3')]).toEqual(['', '']);
+  });
+
+  // A leg on a raw route that ended with no call opened left its claim open, and its task's next leg waited for a restart.
+  it('closes the claim of a leg that ended with no call opened, so the task’s next leg claims', () => {
+    const day = claimsDay([]), gate = day.gateAt(50);
+    const first = { ...reservationIdentity(day.store, '4'), adapter: 'raw-openai', billed: true }, next = { ...first, dispatchId: 'dispatch-4-next' };
+    expect(gate.reserveToday(asked('4'), first.workerId, first)).toBe('');
+    gate.settleSpend('4', first);
+    expect([gate.reserveToday(asked('4'), next.workerId, next), closedUnknown(day.store, first)]).toEqual(['', true]);
+  });
+
   // A call refused by the day offered no more than a leg's lift, which a call larger than a token never fits.
   it('offers a call the day refuses a lift its whole size fits, its own leg’s claim aside', () => {
     const { reserve, spent } = claimsDay(['1']);
     spent(7_700_000);
-    expect(reserve(50, '1', 400_000)).toContain('7700000 tokens spent and 0 reserved by unresolved dispatches; nothing of the day\'s token limit on a key is left, on work that bills money (“/budget day 51” raises it');
+    expect(reserve(50, '1', 400_000)).toContain('7700k tokens on a key today, and a call of up to 400k, of a 8000k daily ceiling, on work that bills money (“/budget day 51” raises it');
     expect(reserve(51, '1', 400_000)).toBe('');
   });
 

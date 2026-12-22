@@ -203,7 +203,7 @@ describe('a call of a raw route’s leg', () => {
       expect(reserveDayTokens(store, ask, BUDGET.perDayUsd, now)).toMatchObject({ ok: true, value: { held: '' } });
       expect(callFit(store, ask, 900, at)).toMatchObject({ ok: true, value: { held: '' } });
       const over = callFit(store, ask, 1_100, at);
-      expect(over.ok && over.value.held).toContain('nothing of the day\'s token limit on a key is left');
+      expect(over.ok && over.value.held).toContain(', and a call of up to ');
     } finally { store.close(); }
   });
 

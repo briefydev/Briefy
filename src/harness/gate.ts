@@ -132,8 +132,8 @@ const rankOf = (store: Store, taskId: string, asked?: Rank): Rank => {
   return asked === 'review' || row.reviewOf !== null || isFixLine(row.brief) ? 'review' : 'build';
 };
 
-/** The command that lifts the day's ceiling (`/budget day`): a whole dollar past what holds the day, its unsettled
- *  claims and the one asked among it (`spend.ts dayHeld`, `spend-reservations.ts`), so keeping it lets the task on. */
+/** The command that lifts the day's ceiling (`/budget day`): a whole dollar past what the day's one token line needs
+ *  (`spend.ts keyLine`), which the spawn, a leg's claim and a call all read, so keeping it lets the task on. */
 const dayRule = (needUsd: number): string => `/budget day ${String(Math.floor(needUsd) + 1)}`;
 
 /** What holds a task of a goal the owner paused (S197), or '': read at the take, so one launched or resumed while its
@@ -251,8 +251,8 @@ export const createGate = (o: GateOptions): Gate => {
     }
     o.bus.emit({ type: 'wip.changed', ...all });
   };
-  const todayFor = (task: AssignTask, plan: readonly string[] | undefined, dispatchId?: string): string => {
-    const read = dayHeld(o.store, o.limits().dayUsd, Date.now(), { plan, dispatchId });
+  const todayFor = (task: AssignTask, plan: readonly string[] | undefined): string => {
+    const read = dayHeld(o.store, o.limits().dayUsd, Date.now(), { plan, taskId: task.taskId });
     if (!read.ok) return allowanceUnavailable(read.error);
     return read.value.over === '' ? '' : parkedByDay(task, read.value.over, read.value.needUsd);
   };
@@ -268,7 +268,7 @@ export const createGate = (o: GateOptions): Gate => {
   /** Every dispatch is counted under its request (`task-request.ts`), and only work on a key meets the day's tokens. Each
    *  call of a route that bounds its calls asks again, at its most tokens, and is not sent where it cannot fit. */
   const reserveToday = (task: AssignTask, workerId: string, dispatch: SpendDispatch): string => {
-    const held = todayFor(task, dispatch.billed ? undefined : [dispatch.adapter], dispatch.dispatchId);
+    const held = todayFor(task, dispatch.billed ? undefined : [dispatch.adapter]);
     if (held !== '') return held;
     const request = requestOfTask(o.store, task.taskId);
     if (!request.ok) log(`task #${task.taskId}: its request could not be bound: ${request.error.message}`);
@@ -283,7 +283,7 @@ export const createGate = (o: GateOptions): Gate => {
     const identity = reserved.get(dispatch.dispatchId);
     if (identity === undefined) return;
     // A claim not yet settled stays open in the store, which is its record. Nothing the person can act on, it is not said.
-    if (!settleReservation(o.store, identity)) return;
+    if (!settleReservation(o.store, identity, { ended: true })) return;
     reserved.delete(dispatch.dispatchId);
     if (closedUnknown(o.store, identity)) o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: UNREPORTED });
   };

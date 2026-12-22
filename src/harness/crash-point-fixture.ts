@@ -15,6 +15,7 @@ import { fakeDone } from './completion-fixture.js';
 import { publicationService } from './pr-publication-fixture.js';
 import type { Gh } from './gh.js';
 import { afterRestart } from './restart.js';
+import { reconcileReservations } from './spend-reservations.js';
 import { countsOf, preservedAfterBoot, snapshot } from './restart-proof-fixture.js';
 
 /** What every call of a crashed process meets: nothing it asks for happens any more. */
@@ -105,6 +106,7 @@ export const rebooted = (w: World): { readonly store: Store; readonly bus: Event
   w.revive();
   const before = snapshot(w.path), store = freshStore(w.path), bus = createBus(), seen: Stamped[] = [];
   bus.subscribe((e) => { seen.push(e); });
+  reconcileReservations(store);
   afterRestart(store, bus, w.repo, undefined);
   const counts = countsOf();
   preservedAfterBoot(before, snapshot(w.path), counts);

@@ -13,11 +13,11 @@ import { attempt, err, ok, type Result } from '../core/result.js';
 import { taskRows, type Store, type UsageRow } from '../memory/store.js';
 import { cachedInputRatio } from '../providers/models.js';
 import type { Usage } from '../providers/types.js';
-import { adapterOfRow, unpricedOnKey } from './key-spend.js';
+import { adapterOfRow } from './key-spend.js';
 import { callsUnreported, inputSide, usageTotals, type UsageRead, type UsageTotals } from './spend-usage.js';
 import { createWatch, type Before, type Spent, type TaskWatch } from './watch.js';
 import { pausedOutcome, type Leg, type Progress, type TaskRunnerOptions } from './legs.js';
-import { claimedToday, type SpendDispatch } from './spend-reservations.js';
+import { keyDayOf, type SpendDispatch } from './spend-reservations.js';
 import { taskStopReason } from './task-stop.js';
 import { legDispatched, legEnded } from './legs-usage.js';
 
@@ -196,9 +196,8 @@ const USD_DECIMALS = 2;
  *  dollars the gate holds, the token line, and the usage line `/status` says — so their totals reconcile. */
 export const dayStart = (now: number): number => now - MS_PER_DAY;
 
-/** The dollars this daemon spent in the last 24 hours, across every repo: the one reading of "today". The spawn
- *  gate (`overDay`) and the front's spend line both read it here, so the day a ceiling is held against and the
- *  day the chat says are the same day (2026-10-14: an all-time sum beside the day's ceiling read as the day's).
+/** The dollars this daemon spent in the last 24 hours, across every repo: the one reading of "today", so the day a
+ *  ceiling is held against and the day the chat says are the same day.
  *
  *  **Only money is in it** — every writer books a row's dollars as billed or as nothing: a plan's turn at `$0`
  *  however the CLI priced it (the stream worker's `paid`), a raw worker off a key only (`workers/raw.ts`), the
@@ -215,34 +214,33 @@ export const spentToday = (store: Store, now: number, on?: readonly string[]): n
  *  tokens that billed a key (`key-spend.ts billedAKey`), never a plan's: the limit that scales it lifts it. */
 export const dayTokens = (dayUsd: number): number => Math.round((BUDGET.perDayTokens * dayUsd) / BUDGET.perDayUsd);
 /** The day's dollars whose token line is `tokens`: what a ceiling must pass for that many tokens to fit (`gate.ts dayRule`). */
-export const dayUsdOf = (tokens: number): number => (tokens * BUDGET.perDayUsd) / BUDGET.perDayTokens;
+const dayUsdOf = (tokens: number): number => (tokens * BUDGET.perDayUsd) / BUDGET.perDayTokens;
 
-/** Everything this daemon has run today, against the two ceilings a day has: dollars where a vendor prices them, tokens
- *  where nothing does. `over`: '' while both hold; `needUsd`: what a ceiling must pass to let the work on.
- *
- *  The dollar half bounds money billed: a key, a metered endpoint, a plan's extra usage (`BUDGET.perDayUsd`). The token
- *  half bounds only the rows on a key no price is known for, which book `$0` (`providers/index.ts spentOn`). `plan`,
- *  the adapters a spawn on no key could land on, reads the day as that work's own: the dollars its own workers billed,
- *  and no token line, since a plan's tokens are bounded by its own window (`quota.ts`). Read over every row, free plan
- *  tokens would hold work that costs no dollar.
- *
- *  The day is the daemon's, across every repo: a ceiling that reset itself per repo would be one per repo. The spawn
- *  gate is the only caller (`harness/gate.ts`), so there is one reading of what a day costs. `on.dispatchId`: the
- *  dispatch asking, whose own claim is not counted against it (`spend-reservations.ts claimedToday`). */
-export const dayHeld = (store: Store, dayUsd: number, now: number, on: { readonly plan?: readonly string[] | undefined; readonly dispatchId?: string | undefined } = {}): Result<{ readonly over: string; readonly needUsd: number }, Error> => {
-  const { plan, dispatchId } = on;
+/** `over`: '' where the work fits, else why not; `needUsd`: the day's dollars past which it fits (`gate.ts dayRule`). */
+export type KeyLine = { readonly over: string; readonly needUsd: number };
+/** **The day's token line on a key, as every pause reads it**: tokens `spent`, `claimed` by work not yet settled, and
+ *  `ask`, the most the work asking adds: one token for a spawn or a leg's claim, a call's whole size for a call. */
+export const keyLine = (day: { readonly spent: number; readonly claimed: number }, ask: number, dayUsd: number): KeyLine => {
+  const tokens = day.spent + day.claimed, ceiling = dayTokens(dayUsd);
+  const unsettled = day.claimed > 0 ? `, ${thousands(day.claimed)} of them held by work not yet settled` : '', asked = ask > 1 ? `, and a call of up to ${thousands(ask)}` : '';
+  return { over: tokens + ask > ceiling ? `${thousands(tokens)} tokens on a key today${unsettled}${asked}, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: dayUsdOf(tokens + ask) };
+};
+
+/** Everything this daemon has run today, across every repo, against the two ceilings a day has: dollars billed (a key,
+ *  a metered endpoint, a plan's extra usage), and tokens on a key no price is known for, which book `$0`, read as a
+ *  claim reads them (`spend-reservations.ts keyDayOf`), the claim of the task `on.taskId` aside. `plan`, the adapters
+ *  a spawn on no key could land on, reads the day as that work's own: its workers' dollars and no token line, which a
+ *  plan's own window bounds (`quota.ts`). The spawn gate is the only caller (`harness/gate.ts`). */
+export const dayHeld = (store: Store, dayUsd: number, now: number, on: { readonly plan?: readonly string[] | undefined; readonly taskId?: string } = {}): Result<KeyLine, Error> => {
+  const { plan, taskId = '' } = on;
   const rows = store.usage({ since: dayStart(now) });
   if (!rows.ok) return rows;
   const mine = plan === undefined ? rows.value : rows.value.filter((r) => r.path === 'worker' && plan.includes(adapterOfRow(r)));
-  // Every claim on a key not yet settled, and every call that never said all it spent, holds the day as tokens, as a
-  // claim reads it, so the lift offered lets the claim on.
-  const held = attempt(() => (plan === undefined ? claimedToday(store, now, dispatchId) : 0));
-  if (!held.ok) return held;
+  const line = attempt(() => (plan === undefined ? keyDayOf(store, { dayUsd, now }, taskId) : null));
+  if (!line.ok) return line;
   const usd = mine.reduce((sum, row) => sum + row.costUsd, 0);
-  if (usd > dayUsd || plan !== undefined) return ok({ over: usd > dayUsd ? `$${usd.toFixed(USD_DECIMALS)} spent today, of a $${String(dayUsd)} daily ceiling` : '', needUsd: usd });
-  const tokens = rows.value.filter(unpricedOnKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, held.value), ceiling = dayTokens(dayUsd);
-  const unsettled = held.value > 0 ? `, ${thousands(held.value)} of them held by work not yet settled` : '';
-  return ok({ over: tokens > ceiling ? `${thousands(tokens)} tokens on a key today${unsettled}, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: Math.max(usd, dayUsdOf(tokens + 1)) });
+  if (usd > dayUsd || line.value === null) return ok({ over: usd > dayUsd ? `$${usd.toFixed(USD_DECIMALS)} spent today, of a $${String(dayUsd)} daily ceiling` : '', needUsd: usd });
+  return ok({ over: line.value.over, needUsd: Math.max(usd, line.value.needUsd) });
 };
 
-export { reserveDayTokens, settleReservation, reconcileReservations, type SpendDispatch } from './spend-reservations.js';
+export { reserveDayTokens, settleReservation, type SpendDispatch } from './spend-reservations.js';

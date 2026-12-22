@@ -186,12 +186,17 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command owns
   the file it runs without your naming it: its first word where that is a path to a file in the repo, such as
   `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, or the file it hands `node`, `sh`, `bash`, `python3`, `bun` or
-  `deno run` with no flag before it, such as `node scripts/check.mjs`. The files a command only reads, such as
-  `src/index.ts` in `eslint src/index.ts` or the tests in `node --test`, stay the task's, since the check is there to
-  read them. A command that runs a package script,
-  such as `npm run -s lint`, `npm test`, `bun run lint` or `bun lint`, owns the files the script's definition runs the
-  same way, its `pre` and `post` scripts' and those of the scripts it runs in turn included, and owns `package.json`
-  where the task changed one of those definitions; a change to `package.json` elsewhere, such as a new dependency,
+  `deno run`, such as `node scripts/check.mjs` or `sh -e scripts/check.sh`, a file a flag before it names too
+  (`node --import scripts/setup.mjs`), and behind `NAME=value`, `env` or `cross-env`. Where a flag before the file
+  takes no value, the word after the file is owned as well. The files a command only reads, such as
+  `src/index.ts` in `eslint src/index.ts`, and what follows a flag that runs no file, such as the tests in
+  `node --test` or the code in `sh -c`, stay the task's, since the check is there to read them. Config a tool finds on
+  its own, such as `tsconfig.json` or `vitest.config.ts`, and the files a script imports are owned only where `"own"`
+  names them. A command that runs a package script,
+  such as `npm run -s lint`, `npm test`, `npm run -w app lint`, `bun run lint` or `bun lint`, owns the files the
+  script's definition runs the same way, its `pre` and `post` scripts' and those of the scripts it runs in turn
+  included, every word after the runner read as a name it may run, and owns `package.json` where the task changed one
+  of those definitions; a change to `package.json` elsewhere, such as a new dependency,
   leaves the check as it is. Where a task changed one of a check's
   own files, its verifier runs that check whole
   with those files as the base has them, in a throwaway checkout of the task's work, so the work is held to the check

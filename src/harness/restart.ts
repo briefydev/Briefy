@@ -38,7 +38,6 @@ import { endLeftShellLines } from './shell.js';
 import { startFiledReview } from './review-size.js';
 import { claimPause, resumedUpdate } from './reopen.js';
 import { moveTask, rowSaved } from './task-row.js';
-import { reconcileReservations } from './spend.js';
 import { filedReview, ownsWork, rowsAtBoot, taskOwnership } from './work-owner.js';
 
 /** Boot repair is a durable fact, including metadata-only waits. Never resume after a refused repair. */
@@ -290,7 +289,6 @@ export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Po
     else if (repairIdle({ store, bus, onPerson, left: left.get(r.id) ?? [] }, r)) cut.push(r.id);
     inheritCheckout(pool, r, repo);
   }
-  reconcileReservations(store);
   // A kept short job is started from its own saved request (`startKept`), never refiled from the reviewed task's branch.
   return { cut, queued: inQueueOrder(store, queued), reread, refiled: rows.filter((r) => !userStopped(r) && filedReview(store, r, onPerson) && !untaken(r)).map((r) => r.id) };
 };

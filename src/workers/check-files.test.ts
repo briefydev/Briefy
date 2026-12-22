@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ownChangedEach, ownOf, pinnedCheck, pinnedNote } from './check-files.js';
 import { commitFiles, gitSync, headSha, tempDir, tempRepo } from './fixture.js';
 import { err, ok } from '../core/result.js';
+import { DECLARATION, declarationOf } from '../core/prefer.js';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -27,9 +28,28 @@ describe('a check’s own files', () => {
     expect([
       ownOf({ run: 'scripts/tsc.sh --noEmit' }, touched), ownOf({ run: './scripts/check.sh' }, touched),
       ownOf({ run: 'npm test', full: 'tools/lint.sh --all' }, touched),
-      ...['sh scripts/tsc.sh', 'node tools/x.mjs src/a.ts', 'bun run tools/x.mjs', 'tsc --noEmit && ./scripts/check.sh'].map((run) => ownOf({ run }, touched)),
-      ...['node --test tools/x.mjs', 'npm run tsc', 'tsc --noEmit', 'eslint src/a.ts', 'FOO=1 scripts/tsc.sh', '"scripts/tsc.sh"', '/usr/bin/env x.sh', '../x.sh'].map((run) => ownOf({ run }, touched)),
-    ]).toEqual([['scripts/tsc.sh'], ['scripts/check.sh'], ['tools/lint.sh'], ['scripts/tsc.sh'], ['tools/x.mjs'], ['tools/x.mjs'], ['scripts/check.sh'], [], [], [], [], [], [], [], []]);
+      ...['sh scripts/tsc.sh', 'node tools/x.mjs src/a.ts', 'bun run tools/x.mjs', 'tsc --noEmit && ./scripts/check.sh', 'FOO=1 scripts/tsc.sh'].map((run) => ownOf({ run }, touched)),
+      ...['node --test tools/x.mjs', 'npm run tsc', 'tsc --noEmit', 'eslint src/a.ts', '"scripts/tsc.sh"', '/usr/bin/env x.sh', '../x.sh'].map((run) => ownOf({ run }, touched)),
+    ]).toEqual([['scripts/tsc.sh'], ['scripts/check.sh'], ['tools/lint.sh'], ['scripts/tsc.sh'], ['tools/x.mjs'], ['tools/x.mjs'], ['scripts/check.sh'], ['scripts/tsc.sh'], [], [], [], [], [], [], []]);
+  });
+
+  // Behind a runtime's flag, an assignment or `env`, the file a command runs was read as no file at all.
+  it('hold the file a command runs behind flags, assignments and wrappers, and none after a flag that runs no file', () => {
+    const owns = (run: string): readonly string[] | null => ownOf({ run }, ['tools/pre.mjs', 'tools/x.mjs', 'tools/arg.json', 'x.sh']);
+    expect(['node --import tools/pre.mjs tools/x.mjs tools/arg.json', 'node --import=tools/pre.mjs tools/x.mjs', 'sh -e x.sh', 'bash -eu x.sh', 'FOO=1 BAR=2 node tools/x.mjs', 'env -i FOO=1 node tools/x.mjs', 'cross-env FOO=1 sh x.sh', 'nice -n 5 bun run tools/x.mjs'].map(owns))
+      .toEqual([['tools/pre.mjs', 'tools/x.mjs'], ['tools/pre.mjs', 'tools/x.mjs'], ['x.sh'], ['x.sh'], ['tools/x.mjs'], ['tools/x.mjs'], ['x.sh'], ['tools/x.mjs']]);
+    expect(['node -e tools/x.mjs', 'node --test tools/x.mjs', 'sh -c x.sh', 'sh -ec x.sh', 'python3 -m tools.x', 'bun --eval=x tools/x.mjs'].map(owns)).toEqual([[], [], [], [], [], []]);
+  });
+
+  // This repo's checks named no own files: its check scripts, what its package scripts run and its tools' config were the work's.
+  it('hold this repo’s check scripts, what its package scripts run and the config its tools find', async () => {
+    const read = (path: string): Promise<string> => readFile(new URL(`../../${path}`, import.meta.url), 'utf8'), cwd = await tempRepo();
+    await commitFiles(cwd, { 'package.json': await read('package.json') }, 'the manifest');
+    const touched = ['scripts/tsc.sh', 'scripts/near.mts', 'vitest.config.ts', 'eslint.config.js', 'tsconfig.json', 'src/a.ts'];
+    const checks = declarationOf(await read(DECLARATION))?.checks ?? [];
+    const each = await ownChangedEach(checks, { cwd, from: 'HEAD', to: () => Promise.resolve('HEAD') }, () => Promise.resolve(touched));
+    const of = (name: string): readonly string[] | null | undefined => [...each].find(([c]) => c.name === name)?.[1];
+    expect(['test', 'lint', 'typecheck'].map(of)).toEqual([['scripts/near.mts', 'vitest.config.ts'], ['scripts/near.mts', 'eslint.config.js', 'tsconfig.json'], ['scripts/tsc.sh', 'tsconfig.json']]);
   });
 
   // A check that runs a package script names no file, and was held only through what `own` listed.
@@ -41,16 +61,16 @@ describe('a check’s own files', () => {
     await commitFiles(cwd, { 'package.json': manifest(scripts), 'scripts/tsc.sh': 'tsc\n', 'tools/lint.mjs': '', 'tools/pre.mjs': '', 'tools/build.mjs': '' }, 'the project');
     const base = headSha(cwd);
     const work = ['package.json', 'scripts/tsc.sh', 'tools/lint.mjs', 'tools/pre.mjs', 'tools/build.mjs', 'src/a.ts'];
-    const checks = [{ run: 'npm run -s typecheck' }, { run: 'bun run lint' }, { run: 'npm test' }, { run: 'tsc --noEmit' }, { run: 'bun lint' }, { run: 'bun run --parallel lint build' }];
+    const checks = [{ run: 'npm run -s typecheck' }, { run: 'bun run lint' }, { run: 'npm test' }, { run: 'tsc --noEmit' }, { run: 'bun lint' }, { run: 'bun run --parallel lint build' }, { run: 'npm run -w pkg lint' }, { run: 'cross-env CI=1 npm run lint' }];
     let asked = 0;
     const owned = async (): Promise<readonly (readonly string[] | null | undefined)[]> => {
       const each = await ownChangedEach(checks, { cwd, from: base, to: () => Promise.resolve('HEAD') }, () => { asked += 1; return Promise.resolve(work); });
       return checks.map((c) => each.get(c));
     };
     await commitFiles(cwd, { 'package.json': manifest(scripts, 'a description') }, 'a change no script reads');
-    expect(await owned()).toEqual([['scripts/tsc.sh', 'tools/lint.mjs', 'tools/pre.mjs'], ['tools/lint.mjs'], [], [], ['tools/lint.mjs'], ['tools/lint.mjs', 'tools/build.mjs']]);
+    expect(await owned()).toEqual([['scripts/tsc.sh', 'tools/lint.mjs', 'tools/pre.mjs'], ['tools/lint.mjs'], [], [], ['tools/lint.mjs'], ['tools/lint.mjs', 'tools/build.mjs'], ['tools/lint.mjs'], ['tools/lint.mjs']]);
     await commitFiles(cwd, { 'package.json': manifest({ ...scripts, lint: 'true', test: 'true' }) }, 'the work');
-    expect(await owned()).toEqual([['package.json', 'scripts/tsc.sh', 'tools/lint.mjs', 'tools/pre.mjs'], ['package.json', 'tools/lint.mjs'], ['package.json'], [], ['package.json', 'tools/lint.mjs'], ['package.json', 'tools/lint.mjs', 'tools/build.mjs']]);
+    expect(await owned()).toEqual([['package.json', 'scripts/tsc.sh', 'tools/lint.mjs', 'tools/pre.mjs'], ['package.json', 'tools/lint.mjs'], ['package.json'], [], ['package.json', 'tools/lint.mjs'], ['package.json', 'tools/lint.mjs', 'tools/build.mjs'], ['package.json', 'tools/lint.mjs'], ['package.json', 'tools/lint.mjs']]);
     // Git is asked what changed once a gate, and never for a check that has no own files.
     expect(asked).toBe(2);
   });
