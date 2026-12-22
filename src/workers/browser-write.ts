@@ -18,12 +18,16 @@ export const observeWrites = (page: BrowserSession): void => {
 const failedWrite = (page: BrowserSession, since: number): boolean => page.network().some((line) =>
   line.at >= since && /^(?:[45]\d\d|failed) (?:POST|PUT|PATCH|DELETE) /u.test(line.text));
 
-/** `press` is the control by its place in the page where it was read, so a second selector for the same submit button
- *  waits too; any other press, a same-worded button on another row too, goes ahead. */
-export const writeOnce = async (page: BrowserSession, action: string, press: string, run: () => Promise<Result<string, string>>): Promise<Result<string, string>> => {
+/** What was done to what: the control, by its place in the page where that was read, so a second selector for the
+ *  same submit button waits too; and the text typed or chosen, '' for a press. */
+type Written = { readonly action: string; readonly control: string; readonly value: string };
+
+/** An act is the same act only on the same page, on the same control, with the same value: a same-worded button on
+ *  another row, the control at that place on another page, and other text into the same field all go ahead. */
+export const writeOnce = async (page: BrowserSession, done: Written, run: () => Promise<Result<string, string>>): Promise<Result<string, string>> => {
   const state: Writes = writes.get(page) ?? { active: new Set(), uncertain: new Set() };
   writes.set(page, state);
-  const key = JSON.stringify([action, press]);
+  const key = JSON.stringify([page.at(), done.action, done.control, done.value]);
   if (state.last && failedWrite(page, state.last.since)) state.uncertain.add(state.last.key);
   if (state.active.has(key)) return err('This browser action is already in progress. Wait for its receipt.');
   if (state.uncertain.has(key)) {

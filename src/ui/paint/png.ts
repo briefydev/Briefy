@@ -132,8 +132,10 @@ export const decodePng = (bytes: Buffer): Result<Pixels, string> => {
   const bpp = CHANNELS[header.colour];
   if (bpp === undefined) return err(`PNG colour type ${String(header.colour)} is not drawn`);
   if (header.width * header.height > MAX_PIXELS) return err(`${String(header.width)}×${String(header.height)} is more than a preview draws`);
-  // A corrupt stream throws inside zlib; a picture that cannot be decoded is a note, never a crashed client.
-  const decoded = attempt(() => unfilter(inflateSync(idat), header.width, header.height, bpp));
+  // A corrupt stream throws inside zlib; a picture that cannot be decoded is a note, never a crashed client. The data
+  // inflates to what the header declares and no more: each row's bytes and its filter byte.
+  const declared = header.height * (header.width * bpp + 1);
+  const decoded = attempt(() => unfilter(inflateSync(idat, { maxOutputLength: Math.max(1, declared) }), header.width, header.height, bpp));
   return decoded.ok ? ok({ width: header.width, height: header.height, rgba: toRgba(decoded.value, header.colour, chunks.value, header.width * header.height) }) : err(`not a PNG this can decode: ${decoded.error.message}`);
 };
 

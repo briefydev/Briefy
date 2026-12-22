@@ -5,6 +5,7 @@
 // The copy goes out as OSC 52 — the terminal puts it on the clipboard where it takes the sequence (kitty,
 // iTerm2, WezTerm, foot, Ghostty, xterm with it allowed) — and to the platform's own clipboard command beside
 // it, where the machine has one, so a terminal that ignores OSC 52 still gets the text. Never a dependency (R3).
+// A copy a pane's program asks for goes out as OSC 52 alone (`paneCopy`): your terminal's setting decides it.
 import type { Clicks } from './clicks.js';
 import { indexOfCell, placeOf } from '../ui/draft.js';
 import type { Cell, RowHit } from '../ui/paint/model.js';
@@ -26,6 +27,7 @@ import { isCall } from '../ui/screens/worker-thinking.js';
 import type { Ui } from '../ui/keymap.js';
 import type { Session } from './session.js';
 import { BEL, OSC } from './terminal.js';
+import { CLIP_MAX } from '../core/vt-talk.js';
 
 const DOUBLE = 2;
 
@@ -139,9 +141,22 @@ const CLIPBOARD: Readonly<Record<string, readonly (readonly string[])[]>> = {
 /** Runs a clipboard command with the text on its stdin, calling `failed` when it is missing or refuses. */
 type RunClipboard = (argv: readonly string[], text: string, failed: () => void) => void;
 
-/** The text to the clipboard: OSC 52 to the terminal, and the first platform command that works beside it. Success is silent. */
+/** A copy as OSC 52 to the terminal alone: whether it reaches the clipboard is that terminal's own setting. */
+export const sendCopy = (text: string, write: (bytes: string) => void): void => { write(`${OSC}52;c;${Buffer.from(text, 'utf8').toString('base64')}${BEL}`); };
+
+/** **A copy a pane's program asked for** (OSC 52): the text to pass on to your terminal, only from the pane you are
+ *  typing into and only where the pane held it, and the one line that says what became of it. It never goes to the
+ *  platform's clipboard command: a program's copy reaches the clipboard only where your terminal lets one. */
+export const paneCopy = (clip: { readonly text: string; readonly dropped?: number | undefined }, o: { readonly taskId: string; readonly typing: boolean }): { readonly text: string | null; readonly note: string } => {
+  const asked = `#${o.taskId} asked to copy ${String(clip.dropped ?? clip.text.length)} characters`;
+  if (clip.dropped !== undefined) return { text: null, note: `${asked}: not copied, a pane's copy is at most ${String(CLIP_MAX)}` };
+  if (!o.typing) return { text: null, note: `${asked}: not copied, you are not typing in its pane` };
+  return { text: clip.text, note: `${asked}: sent to your terminal, which sets the clipboard where it allows a program to (OSC 52)` };
+};
+
+/** Your own copy to the clipboard: OSC 52 to the terminal, and the first platform command that works beside it. Success is silent. */
 export const copyText = (text: string, o: { readonly write: (bytes: string) => void; readonly platform: string; readonly run?: RunClipboard }): void => {
-  o.write(`${OSC}52;c;${Buffer.from(text, 'utf8').toString('base64')}${BEL}`);
+  sendCopy(text, o.write);
   const tools = CLIPBOARD[o.platform] ?? [];
   const run = o.run ?? runClipboard;
   const attempt = (i: number): void => {

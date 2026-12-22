@@ -25,7 +25,7 @@ export type Tracking = 0 | 1000 | 1002 | 1003;
  *  change (mode 2031 — a CLI's `auto` theme asks again on the push). */
 export type Colours = 'unasked' | 'once' | 'live';
 /** What the program told its terminal that someone looking at it needs. `clip.seq` moves once per copy. */
-export type Said = { readonly title: string; /** The bells and notifications it has sent, and its progress (OSC 9;4): a room's signals where no hook speaks. */ readonly bells: number; readonly progress: number; readonly mouse: Tracking; readonly sgr: boolean; readonly sync: boolean; readonly clip: { readonly seq: number; readonly text: string } | null; /** How it wants its keys (rooms task row 2): the keyboard flags in force (`vt-keys.ts`), a paste bracketed (2004), its focus reported (1004). */ readonly keys: number; readonly paste: boolean; readonly focus: boolean; readonly colours: Colours };
+export type Said = { readonly title: string; /** The bells and notifications it has sent, and its progress (OSC 9;4): a room's signals where no hook speaks. */ readonly bells: number; readonly progress: number; readonly mouse: Tracking; readonly sgr: boolean; readonly sync: boolean; readonly clip: Clip | null; /** How it wants its keys (rooms task row 2): the keyboard flags in force (`vt-keys.ts`), a paste bracketed (2004), its focus reported (1004). */ readonly keys: number; readonly paste: boolean; readonly focus: boolean; readonly colours: Colours };
 
 const ESC = '\u001b';
 const CSI = `${ESC}[`;
@@ -36,8 +36,10 @@ const VERSION = `${ESC}P>|briefy${ST}`;
 const SET = 1;
 const RESET = 2;
 const TITLE_MAX = 256;
-/** A copy bigger than this is someone's whole file, not a selection; it is dropped rather than held. */
-const CLIP_MAX = 65_536;
+/** A copy bigger than this is someone's whole file, not a selection; it is counted rather than held, and the pane says so. */
+export const CLIP_MAX = 65_536;
+/** A copy the program asked for: its text, or for one over `CLIP_MAX` how many characters it was (`dropped`). */
+type Clip = { readonly seq: number; readonly text: string; readonly dropped?: number };
 /** Presses (X10's successor), presses and drags, every move: the three reports a program can ask for. */
 const PRESSES = 1000;
 const DRAGS = 1002;
@@ -101,7 +103,7 @@ export const asTracking = (n: number): Tracking => TRACKINGS.find((t) => t === n
 
 /** What this file keeps of one terminal; a full reset (RIS) starts it over, but for a copy already counted — the next
  *  would read as the one before — and colours already asked for. */
-type Kept = { title: string; bells: number; progress: number; sgr: boolean; themed: boolean; visible: boolean; asked: boolean; clip: { readonly seq: number; readonly text: string } | null };
+type Kept = { title: string; bells: number; progress: number; sgr: boolean; themed: boolean; visible: boolean; asked: boolean; clip: Clip | null };
 
 /** One terminal's talk: what it was told, the cursor's visibility, the pane's colours changing under the program, and
  *  each write seen before xterm reads it. */
@@ -112,7 +114,8 @@ const copied = (k: Kept, pt: string): void => {
   // A program asking for the clipboard's *contents* is never answered: what was copied last is the developer's.
   if (data === '?') return;
   const text = Buffer.from(data, 'base64').toString('utf8');
-  if (text.length <= CLIP_MAX) k.clip = { seq: (k.clip?.seq ?? 0) + 1, text };
+  const seq = (k.clip?.seq ?? 0) + 1;
+  k.clip = text.length <= CLIP_MAX ? { seq, text } : { seq, text: '', dropped: text.length };
 };
 
 /** The private modes a pane reads that xterm keeps to itself, as a program sets (`h`) or resets (`l`) them. */

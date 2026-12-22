@@ -193,11 +193,24 @@ document.addEventListener('keydown', (e) => { window.keys.push(e.key); }, true);
 /** Name-only steps and a covering dialog on one page: what is pressed, what keys reach it, what the dialog keeps. */
 const saveNames = async (opened: Awaited<ReturnType<typeof openedFixture>>, chrome: Parameters<typeof attachTab>[0]) => {
   const { tab, page } = opened;
-  const several = await tab.run([{ step: 'click', role: 'button', name: 'Save' }]);
+  const save = (): ReturnType<typeof tab.run> => tab.run([{ step: 'click', role: 'button', name: 'Save' }]);
+  const several = await save();
   expect(several).toMatchObject({ ok: true, value: { done: 0 } });
-  expect(ranError(several)).toMatch(/^step 1 click: button "Save" could be any of 2, none by exactly these words: button "Save as template" \[e\d+\] · button "Save draft" \[e\d+\] — name one by its ref$/u);
-  await evaluate(chrome, page, `document.querySelector('#exact').hidden = false`);
-  expect(ranError(await tab.run([{ step: 'click', role: 'button', name: 'Save' }]))).toBe('');
+  expect(ranError(several)).toMatch(/^step 1 click: nothing called button "Save" on this page; the nearest: button "Save as template" \[e\d+\].*; button "Save draft" \[e\d+\].* — name one by its ref$/u);
+  // One near name is no more the control than two are: it is listed with its ref, and nothing is pressed.
+  await evaluate(chrome, page, `document.querySelector('#draft').hidden = true`);
+  expect(ranError(await save())).toMatch(/^step 1 click: nothing called button "Save" on this page; the nearest: button "Save as template" \[e\d+\].* — name one by its ref$/u);
+  expect(await evaluate(chrome, page, 'window.pressed')).toEqual([]);
+  // Two called exactly that are listed too; the one the author names by its ref is the one pressed.
+  await evaluate(chrome, page, `document.querySelector('#exact').hidden = false; document.querySelector('#draft').hidden = false; document.querySelector('#draft').textContent = 'Save'`);
+  const twins = ranError(await save());
+  expect(twins).toMatch(/^step 1 click: button "Save" is the exact name of 2: button "Save" \[e\d+\].*; button "Save" \[e\d+\].* — name one by its ref$/u);
+  expect(await evaluate(chrome, page, 'window.pressed')).toEqual([]);
+  const second = [...twins.matchAll(/\[(e\d+)\]/gu)][1]?.[1] ?? '';
+  expect(ranError(await tab.run([{ step: 'click', ref: second }]))).toBe('');
+  expect(await evaluate(chrome, page, 'window.pressed')).toEqual(['exact']);
+  await evaluate(chrome, page, `document.querySelector('#draft').textContent = 'Save draft'; window.pressed.length = 0`);
+  expect(ranError(await save())).toBe('');
   expect(await evaluate(chrome, page, 'window.pressed')).toEqual(['exact']);
   await evaluate(chrome, page, `document.querySelector('#note').hidden = false; document.querySelector('textarea').value = 'unsaved words'`);
   const covered = await tab.run([{ step: 'click', role: 'button', name: 'Send' }]);

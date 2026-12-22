@@ -1,6 +1,8 @@
 // The offer under the latest reply, from the keys (T19 row 2; the decision card of 2026-10-22, `screens/offer-card.ts`):
 // its `↓` to step on, its letters, its numbers, its ↑/↓, its Enter and its Esc, all on the one reading of when the offer has the keys (R7). Split from
 // `keymap-cockpit.ts` at the 300-line cap.
+import { commandNamed } from '../core/commands.js';
+import { route } from '../core/router.js';
 import { offerLettersOf, offerOnOf } from './offer.js';
 import { decisionOf } from './screens/offer-card.js';
 import type { Command, KeyContext } from './keymap.js';
@@ -48,9 +50,15 @@ const numberOf = (input: string, d: NonNullable<ReturnType<typeof decisionOf>>):
   return n >= 1 && n <= d.options.length + 1 ? n - 1 : null;
 };
 
-/** A merge is never one key: its number steps onto it, and the same number or Enter takes it. */
-const numbered = (d: NonNullable<ReturnType<typeof decisionOf>>, o: { readonly at: number; readonly number: number; readonly on: number | null }): Command[] | null =>
-  d.options[o.number]?.line.startsWith('/merge ') === true && o.on !== o.number ? [patch({ offerOn: { at: o.at, index: o.number } })] : taken(d, o.number, o.at);
+/** Whether an offered line starts something no key takes back: a command the table declares as spending, publishing
+ *  or deleting, or words for the model, which start paid work. */
+const weighty = (line: string): boolean => route(line).kind !== 'command' || commandNamed(line.trim().split(/\s+/u)[0] ?? '')?.weighs !== undefined;
+
+/** Such a line is never one key: its number steps onto it, and the same number or Enter takes it. */
+const numbered = (d: NonNullable<ReturnType<typeof decisionOf>>, o: { readonly at: number; readonly number: number; readonly on: number | null }): Command[] | null => {
+  const option = d.options[o.number];
+  return option !== undefined && weighty(option.line) && o.on !== o.number ? [patch({ offerOn: { at: o.at, index: o.number } })] : taken(d, o.number, o.at);
+};
 
 /** `↑`/`↓` on the offer you stand on: the `→` walks down to `Not now` — a row of chips that asks nothing has one place
  *  — and `↑` off the first gives the keys back to the line (an index under zero, `offerOnOf`). */

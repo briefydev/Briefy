@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Look } from './hands.js';
-import { failedKind, heal, lineOf, nearWords, repeatKey, whyLine, type Obstacle } from './heal.js';
+import { failedKind, heal, lineOf, repeatKey, whyLine, type Obstacle } from './heal.js';
 import type { Ref } from '../browser/protocol.js';
 
 const look = (lines: readonly string[], fingerprint: string): Look => ({ kept: { tabId: 1, route: 0, routes: {}, refs: [], lines, fingerprint }, diff: [], text: '', title: '', where: 'https://app.example/' });
@@ -72,25 +72,15 @@ describe('a changed target requires a fresh plan instead of a refreshed guard', 
   });
 });
 
-describe('nearWords (T8: a kept flow\'s step by its words, on a page that renamed the element)', () => {
+describe('a step by its words that the page no longer has under them', () => {
   const ref = (name: string, role = 'button'): Ref => ({ ref: `e${name.length.toString()}`, role, name, box: { x: 0, y: 0, w: 1, h: 1 } });
   const on = (refs: readonly Ref[]): Look => ({ ...first, kept: { ...first.kept, refs } });
-  it('patches the step to the one element of its role that shares a word, and refuses none, several, or the same name', () => {
-    expect(nearWords({ step: 'click', role: 'button', name: 'Save changes' }, on([ref('Save'), ref('Cancel')]))).toEqual({ step: 'click', role: 'button', name: 'Save' });
-    expect(nearWords({ step: 'click', role: 'button', name: 'Continue now' }, on([ref('Continue'), ref('Continue', 'link')]))).toEqual({ step: 'click', role: 'button', name: 'Continue' });
-    // Any role when the step names none.
-    expect(nearWords({ step: 'click', name: 'Continue now' }, on([ref('Continue', 'link')]))).toEqual({ step: 'click', role: 'link', name: 'Continue' });
-    // Two that share a word: a guess between them is the loop the ladder refuses.
-    expect(nearWords({ step: 'click', role: 'button', name: 'Save changes' }, on([ref('Save'), ref('Save all')]))).toBeNull();
-    expect(nearWords({ step: 'click', role: 'button', name: 'Continue' }, on([ref('Next')]))).toBeNull();
-    expect(nearWords({ step: 'click', role: 'button', name: 'Continue' }, on([ref('Continue')]))).toBeNull();
-    expect(nearWords({ step: 'click', ref: 'e2' }, on([ref('Continue')]))).toBeNull();
-  });
-  it('is the text match rung for a step by its words that failed, after re-read', () => {
-    const page = on([ref('Save')]);
-    expect(heal(obstacle({ step: { step: 'click', role: 'button', name: 'Save changes' }, error: 'nothing called button "Save changes"', before: page, now: page, written: page }))).toEqual({ rung: 'text match', step: { step: 'click', role: 'button', name: 'Save' } });
-    expect(heal(obstacle({ step: { step: 'click', role: 'button', name: 'Publish' }, error: 'nothing called it', before: page, now: page, written: page }))).toEqual({ rung: 'choose', step: { step: 'click', role: 'button', name: 'Publish' } });
-    expect(heal(obstacle({ step: { step: 'click', role: 'button', name: 'Publish' }, error: 'nothing called it', before: page, now: page, written: page, tried: new Set(['choose']) })).rung).toBe('re-plan');
+  it('is never patched to a name that resembles them: the one near element is the choose rung\'s to pick, by ref', () => {
+    const named = { step: 'click', role: 'button', name: 'Save' } as const;
+    for (const page of [on([ref('Save as template')]), on([ref('Save as template'), ref('Save draft')]), on([ref('Cancel')])]) {
+      expect(heal(obstacle({ step: named, error: 'nothing called button "Save" on this page', before: page, now: page, written: page }))).toEqual({ rung: 'choose', step: named });
+      expect(heal(obstacle({ step: named, error: 'nothing called button "Save" on this page', before: page, now: page, written: page, tried: new Set(['choose']) })).rung).toBe('re-plan');
+    }
   });
 });
 

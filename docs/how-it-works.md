@@ -821,7 +821,9 @@ CLIs.
 - **Images**: every worker is sent text. An image you drop into the chat reaches the chat's own turn; in a line that
   asks for work it is copied into the project's `Files/` ([Files you drop](#files-you-drop)), where the worker reads
   it. Inside the jail the clipboard is not reachable, so pasting an image into a jailed CLI is
-  blocked; a typed file path has not been tried. Pictures a worker's CLI draws in its own terminal (the kitty graphics protocol, iTerm2's
+  blocked; a typed file path has not been tried. A copy a CLI asks its terminal for (OSC 52) is passed on to your
+  own terminal only from the pane you are typing in, so your terminal's setting decides whether it reaches the
+  clipboard. Each one is said in one line, and one over 65,536 characters is not copied. Pictures a worker's CLI draws in its own terminal (the kitty graphics protocol, iTerm2's
   inline images, sixel) stay on its pane: Briefy reads each one, keeps it on the row it was drawn at as that row
   scrolls back, and draws it again with your terminal's own picture protocol, or as one line with its size where your
   terminal draws none. A pane keeps at most 8 MB of pictures; past that the oldest becomes a line saying it was let go.

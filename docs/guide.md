@@ -141,6 +141,11 @@ Chat replies, task titles, notices, retry reasons and decision cards reflow to t
 it. Wrapped task titles stay clickable. Tables wrap within their columns, then stack as labelled fields when the
 pane is too narrow.
 
+An agent pane made shorter or narrower keeps what was on it. Lines on the agent's main screen are rewrapped to the
+new width, and the rows that no longer fit move into the pane's scrollback, where you can scroll back to them. Rows
+below the cursor are given up first, as in a terminal, and a full-screen view is redrawn by its program, not rewrapped.
+Rows already in the scrollback keep the width they had and are shown cut to a narrower pane until it is widened.
+
 When a check reports a named failing test and assertion, the work's failure message puts them before the
 counts and keeps their complete wording.
 
@@ -433,14 +438,16 @@ Briefy hands a task no past lessons: put what every task should know in the repo
   Controls marked “select by exact value” can select a requested value from their explicitly linked listbox.
   An already-open listbox can be selected without pressing or editing its hidden or covered opener.
   Duplicate matches, changed targets and unsupported popup styles stop for a fresh decision.
-  A step that names a control takes the control with exactly that name; when several only contain the name, it lists
-  them instead of pressing one. A pop-up over the control is named and left open, never closed for you.
+  A step presses a control by its reference from the page as read. A step that names a control instead takes it
+  only when exactly one control has exactly that name; a name that two controls share, or that others only
+  resemble, presses nothing and lists those controls with their references to choose from. A pop-up over the
+  control is named and left open, never closed for you.
   Pages already open before this feature was installed need a reload to load its browser helpers.
   Saved browser flows need checks of the final page's content to finish without another model check.
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
-  In an agent's own browser, a click whose result is unknown holds back only a repeat of that click until the page is
-  read again.
+  In an agent's own browser, a click, a typed text or a choice whose result is unknown holds back only a repeat of
+  that same act (the same control on the same page, with the same text) until the page is read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
 - **Another machine.** `briefy --host you@workstation` opens the cockpit here on that machine's daemon, over your own
@@ -484,6 +491,8 @@ Type `/` to find a command. Commands that need a target open a searchable form w
 Each command takes a fixed shape of words: a task, a number, one of a few words, or free text where the command is about text (`/tell 3 use the staging db`, `/race <what to build>`). A line that starts with a command's name and does not fit its shape is not run as the command; it goes to the chat as a sentence. `/kill 3` stops task 3, and `/kill 3 processes still hang` is a message to the chat.
 
 `/publish <name> [public]`, `/race <what to build>` and a new `/every <when> <line>` ask on a card first, on every permission mode. The publish card names the repository, its visibility and the folder it is created from; the race card names the work and the models it runs on; the schedule card names the line and its first run. Nothing is created, started or scheduled on any answer but yes, and with no client attached to answer, nothing happens.
+
+When a reply offers numbered next steps, a number takes a step that only reads or can be changed back, such as a diff or a pause. A step that starts paid work, publishes or merges, or deletes (resume, a fix request, merge, a pull request, drop) takes two keys: its number moves onto it, and the same number or Enter runs it.
 
 In `/mode`, arrows preview a choice, Enter applies it, and Esc keeps the current mode. Long results open in reading tabs. Use Page Up/Page Down to read and Esc to return to the form or Settings. Memory and model lists support `/` to search. Settings offers `?` for the full help or error message.
 

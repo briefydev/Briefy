@@ -79,6 +79,9 @@ describe('what a program tells its terminal', () => {
     t.write(`${E}]52;c;${Buffer.from('again').toString('base64')}${E}\\${E}c`);
     // A full reset is the screen's: the next copy is still counted after the last.
     expect(t.said().clip).toEqual({ seq: 2, text: 'again' });
+    // A copy too long to hold is counted, with its length and without its text, so the pane can say it was not copied.
+    t.write(`${E}]52;c;${Buffer.from('x'.repeat(70_000)).toString('base64')}${BEL}`);
+    expect(t.said().clip).toEqual({ seq: 3, text: '', dropped: 70_000 });
     t.write(`${E}[6n`);
   });
 

@@ -18,7 +18,7 @@ import { pressHovered } from './presses.js';
 const NO_COPY = { copy: (): void => undefined, attach: (): void => undefined, run: (): void => undefined };
 import { routeKey } from '../ui/keymap.js';
 import { keyContext, NO_KEYS } from '../evals/kit.js';
-import { copyText, jumpTurn, selectedText } from './select.js';
+import { copyText, jumpTurn, selectedText, sendCopy } from './select.js';
 import { cockpitScreen } from '../ui/screens/cockpit.js';
 
 const ESC = String.fromCharCode(27);
@@ -496,6 +496,10 @@ describe('text selected in a pane (T18 row 7)', () => {
     expect(ran[0]?.startsWith('pbcopy:')).toBe(true);
     copyText('x', { write: () => undefined, platform: 'plan9', run: () => { ran.push('never'); } });
     expect(ran).toHaveLength(1);
+    // A pane program's copy is the same sequence to the terminal, and nothing else.
+    const passed: string[] = [];
+    sendCopy('x', (b) => { passed.push(b); });
+    expect(passed).toEqual([`${head}${Buffer.from('x').toString('base64')}\u0007`]);
   });
 
   it('on Linux copies with the first clipboard command that runs, trying the next when one is missing', () => {

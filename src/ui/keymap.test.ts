@@ -481,7 +481,7 @@ describe('the decision under the latest reply (the design, 2026-10-22)', () => {
     const lines = (c: KeyContext): number => routeKey(c).filter((x) => x.type === 'line').length;
     const typed = (c: KeyContext, text: string): number => routeKey(c).filter((x) => x.type === 'edit' && x.action.type === 'insert' && x.action.text === text).length;
     expect(lines(keyContext({ input: '2', chips }))).toBe(1);
-    // A merge is never one key: its number steps onto it, and the same number again takes it.
+    // A merge publishes, so it is never one key: its number steps onto it, and the same number again takes it.
     expect(routeKey(keyContext({ input: '1', chips }))).toEqual([{ type: 'patch', patch: { offerOn: { at: 40, index: 0 } } }]);
     expect(routeKey(keyContext({ input: '1', chips, ui: on(0) }))).toEqual([{ type: 'line', text: '/merge 12' }]);
     expect(routeKey(keyContext({ input: '1', chips, ui: on(1) }))).toEqual([{ type: 'patch', patch: { offerOn: { at: 40, index: 0 } } }]);
@@ -545,6 +545,18 @@ describe('the chips under the latest reply (T19 row 2)', () => {
     // A number steps onto a merge before it takes it; past its options it is typed.
     expect(routeKey(keyContext({ input: '1', chips: merge }))).toEqual([{ type: 'patch', patch: { offerOn: { at: 9, index: 0 } } }]);
     expect(routeKey(keyContext({ input: '5', chips: merge }))).toContainEqual({ type: 'edit', action: { type: 'insert', text: '5' } });
+  });
+  it('never takes on one key a line that spends, publishes or deletes, by what its command declares; a read is one key', () => {
+    const offered = (line: string): { readonly first: ReturnType<typeof routeKey>; readonly second: ReturnType<typeof routeKey> } => {
+      const one = [{ key: 'r', label: 'Go on?', line, at: 9 }];
+      return { first: routeKey(keyContext({ input: '1', chips: one })), second: routeKey(keyContext({ input: '1', chips: one, ui: stood })) };
+    };
+    // Words for the model start paid work, as a command that declares it does.
+    for (const line of ['/resume 5', '/merge 12', '/pr 12', '/drop 12', '/race tidy the tests', 'fix the 2 findings of #23']) {
+      expect(offered(line).first).toEqual([{ type: 'patch', patch: { offerOn: { at: 9, index: 0 } } }]);
+      expect(offered(line).second).toEqual([{ type: 'line', text: line }]);
+    }
+    for (const line of ['/diff 23', '/report 23', '/pause 23']) expect(offered(line).first).toEqual([{ type: 'line', text: line }]);
   });
   it('a row of chips that asks nothing is stepped onto the same way, and its Enter is the submit it always was', () => {
     const plain = [{ key: 'd', label: 'Diff', line: '/diff 23', at: 9 }, { key: 'p', label: 'Pause', line: '/pause 23', at: 9 }];
