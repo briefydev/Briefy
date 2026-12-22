@@ -244,14 +244,16 @@ describe('raw worker tools', () => {
     } finally { useKeptOut([]); }
   });
 
-  /** A checkout with links out of it: to a key, to a file that is nobody's secret, to one outside every line, and to one of its own. */
+  /** A checkout with links out of it: to a key, to a note in the home, to a file outside the home that is nobody's
+   *  secret, to one outside every line, and to one of its own. */
   const linked = async (): Promise<{ readonly cwd: string; readonly home: string }> => {
-    const [cwd, home] = [await tempDir(), await tempDir()];
+    const [cwd, home, elsewhere] = [await tempDir(), await tempDir(), await tempDir()];
     await mkdir(join(home, '.ssh'));
     await writeFile(join(home, '.ssh', 'id_ed25519'), 'a key');
     await writeFile(join(home, 'notes.md'), 'yours');
+    await writeFile(join(elsewhere, 'theirs.txt'), 'theirs');
     await writeFile(join(cwd, 'own.txt'), 'mine');
-    for (const [name, to] of [['key', join(home, '.ssh', 'id_ed25519')], ['notes', join(home, 'notes.md')], ['hosts', '/etc/hosts'], ['own', join(cwd, 'own.txt')]] as const) await symlink(to, join(cwd, name));
+    for (const [name, to] of [['key', join(home, '.ssh', 'id_ed25519')], ['notes', join(home, 'notes.md')], ['theirs', join(elsewhere, 'theirs.txt')], ['hosts', '/etc/hosts'], ['own', join(cwd, 'own.txt')]] as const) await symlink(to, join(cwd, name));
     return { cwd, home };
   };
 
@@ -260,10 +262,11 @@ describe('raw worker tools', () => {
     const asked: string[] = [];
     const rules = jailRules({ backend: 'seatbelt', worktree: cwd, writable: [], net: 'none', home, denied: [], guarded: [], vendor: [] });
     const o: SpawnOptions = { ...spawnOptions(cwd, asked), jail: { ...unjailed(), backend: 'seatbelt', rules } };
-    const held = [await callRawTool(o, 'read_file', { path: 'key' }), await callRawTool(o, 'write_file', { path: 'hosts', content: 'x' }), await callRawTool(o, 'edit_file', { path: 'hosts', old: 'localhost', new: 'x' })];
-    expect(held.map((r) => !r.ok && r.error.startsWith('Briefy\'s jail keeps '))).toEqual([true, true, true]);
+    // The home is closed but for what a worker's tools need, so a note of yours there is kept like a key.
+    const held = [await callRawTool(o, 'read_file', { path: 'key' }), await callRawTool(o, 'read_file', { path: 'notes' }), await callRawTool(o, 'write_file', { path: 'hosts', content: 'x' }), await callRawTool(o, 'edit_file', { path: 'hosts', old: 'localhost', new: 'x' })];
+    expect(held.map((r) => !r.ok && r.error.startsWith('Briefy\'s jail keeps '))).toEqual([true, true, true, true]);
     expect(asked).toEqual([]);
-    expect(await callRawTool(o, 'read_file', { path: 'notes' })).toEqual({ ok: true, value: 'yours' });
+    expect(await callRawTool(o, 'read_file', { path: 'theirs' })).toEqual({ ok: true, value: 'theirs' });
     expect((await callRawTool(o, 'write_file', { path: 'own', content: 'changed' })).ok).toBe(true);
     expect(await readFile(join(cwd, 'own.txt'), 'utf8')).toBe('changed');
   });
