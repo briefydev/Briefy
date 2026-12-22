@@ -599,25 +599,6 @@ describe('rules.write', () => {
 // saying it had restored the one that had. `repo.restore` takes `{path}` for the neighbouring reason: the wire
 // picks an attachment by `params.repo` (`serve.ts repoOf`), so a call *about* another repo was routed to an
 // attachment that does not exist and answered "no repo attached at …".
-describe('the plan file', () => {
-  it('is the asked goal’s where two plans wait, and any waiting one where none is named', async () => {
-    const booted = await bootFront({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, preferred: null });
-    if (!booted.ok) throw new Error(booted.error);
-    const { store } = booted.value;
-    const [first, second] = ['ship the login', 'add a search'].map((line) => {
-      const added = store.addGoal(line);
-      if (!added.ok) throw added.error;
-      store.updateGoal(added.value, { state: 'awaiting' });
-      return added.value;
-    });
-    const plan = handlersFor(booted.value).handlers.get('plan.file');
-    const said = await Promise.all([{ goalId: first }, { goalId: second }, { goalId: 'g99' }].map(async (p) => plan?.(p)));
-    expect(said.map((r) => (r?.ok === true ? r.value : r?.error))).toEqual([planPath(first ?? '', 'ship the login'), planPath(second ?? '', 'add a search'), 'no plan is waiting for you']);
-    expect((await plan?.({}))?.ok).toBe(true);
-    await booted.value.stop();
-  });
-});
-
 describe('^Z after a project has left briefy', () => {
   it('puts back the project that left, never the one the line was typed in', async () => {
     const here = await tempRepo();
@@ -650,6 +631,30 @@ describe('^Z after a project has left briefy', () => {
   });
 });
 
+/** An attachment on a fresh repo, its store in memory. */
+const freshBoot = async (): Promise<Booted> => {
+  const booted = await bootFront({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, preferred: null });
+  if (booted.ok) return booted.value;
+  throw new Error(booted.error);
+};
+
+describe('the plan file', () => {
+  it('is the asked goal’s where two plans wait, and any waiting one where none is named', async () => {
+    const b = await freshBoot();
+    const [first, second] = ['ship the login', 'add a search'].map((line) => {
+      const added = b.store.addGoal(line);
+      if (!added.ok) throw added.error;
+      b.store.updateGoal(added.value, { state: 'awaiting' });
+      return added.value;
+    });
+    const plan = handlersFor(b).handlers.get('plan.file');
+    const said = await Promise.all([{ goalId: first }, { goalId: second }, { goalId: 'g99' }].map(async (p) => plan?.(p)));
+    expect(said.map((r) => (r?.ok === true ? r.value : r?.error))).toEqual([planPath(first ?? '', 'ship the login'), planPath(second ?? '', 'add a search'), 'no plan is waiting for you']);
+    expect((await plan?.({}))?.ok).toBe(true);
+    await b.stop();
+  });
+});
+
 // The owner, 2026-11-30: work starts with no card, so `^Z` takes back the line that started it — once, with a confirm
 // that comes down when your next line arrives and that takes nothing back where something newer happened under it.
 describe('^Z on a line you sent', () => {
@@ -658,10 +663,9 @@ describe('^Z on a line you sent', () => {
   const yes = (id: string, at: Booted): void => { at.asker.answer(id, 'y'); };
   /** An attachment with one line's task filed, its stops counted, and every card it raises answered by `answer`. */
   const lineFiled = async (answer: (questionId: string, b: Booted) => void): Promise<{ readonly b: Booted; readonly undo: () => Promise<unknown>; readonly kills: string[]; readonly handlers: ReturnType<typeof handlersFor>['handlers'] }> => {
-    const booted = await bootFront({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, preferred: null });
-    if (!booted.ok) throw new Error(booted.error);
+    const booted = await freshBoot();
     const kills: string[] = [];
-    const b: Booted = { ...booted.value, tasks: { ...booted.value.tasks, kill: (id) => { kills.push(id); return ok(`#${id} stopped`); } } };
+    const b: Booted = { ...booted, tasks: { ...booted.tasks, kill: (id) => { kills.push(id); return ok(`#${id} stopped`); } } };
     b.bus.subscribe((e) => { if (e.type === 'question.asked') answer(e.questionId, b); });
     b.bus.emit({ type: 'task.created', taskId: '1', brief: 'add a README', compiled: null, line });
     const { handlers } = handlersFor(b);

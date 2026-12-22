@@ -177,8 +177,7 @@ describe('briefy mcp, on stdio', () => {
     const refused = await s.ask({ jsonrpc: '2.0', id: null, method: 'x'.repeat(HOST.lineChars) });
     expect(refused['error']).toMatchObject({ code: -32700 });
     expect(JSON.stringify(refused['error'])).toContain('was not read');
-    const list = await s.ask({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-    expect(list['result']).toMatchObject({ tools: [{ name: 'say' }, { name: 'wait' }, { name: 'board' }] });
+    expect((await s.ask(call(3, 'board', {})))['result']).toMatchObject({ isError: false });
     await s.end();
   });
 

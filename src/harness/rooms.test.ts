@@ -206,12 +206,10 @@ describe('a room', () => {
   });
 
   onHost('raises its card again from the verdict on record where the commit is the one it read', async () => {
-    const h = await roomsOn(BACK);
-    const id = await opened(h);
-    writeFileSync(join(h.row(id).worktree ?? '', 'hello.txt'), 'hi\n');
+    const { h, id, at } = await oneRoom(BACK);
+    writeFileSync(join(at, 'hello.txt'), 'hi\n');
     expect((await h.rooms.done(id)).ok).toBe(true);
-    expect(await until(() => h.cards.length === 1, WAIT_MS)).toBe(true);
-    expect(await until(() => h.row(id).lastAction.startsWith('ready'), WAIT_MS)).toBe(true);
+    await says(h, id, 'ready');
     const upTo = gitSync(h.repo, ['rev-parse', h.row(id).branch ?? '']);
     h.store.updateTask(id, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: 1, upTo } });
     expect((await h.rooms.done(id)).ok).toBe(true);
