@@ -17,6 +17,7 @@ import { commandPrefix, sessionCommand } from './jail-prefix.js';
 import { bwrapArgs, jailFor, jailRules, outside, unjailed, type Jail, type JailSpec } from './jail.js';
 import { ended, needs, onHost, signalPid } from './jail-fixture.js';
 import { sharedWith } from './pool-shared.js';
+import { CLI_OWN } from '../providers/claude-own.js';
 import { carrySetup, jailedHooks, workerShares } from './worker-setup.js';
 
 /** A home with a key, a CLI login and a worktree of its own, all under a temp folder (`real` paths, as the kernel spells them). */
@@ -150,12 +151,18 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
   // from an allow-list read when they run, so a name only the CLI's environment holds reaches none of them.
   onHost('starts a command of a CLI with a wider environment from a worker’s names, the CLI’s own and the proxy alone', () => {
     const { home, worktree, spec } = w;
-    const script = commandPrefix(jailFor({ ...spec, home }), `row106-env-${String(process.pid)}`, '/bin/zsh', { env: { HTTPS_PROXY: 'http://proxy' }, keep: { names: ['CLAUDECODE'], prefixes: ['CLAUDE_'] } });
+    const script = commandPrefix(jailFor({ ...spec, home }), `row106-env-${String(process.pid)}`, '/bin/zsh', { env: { HTTPS_PROXY: 'http://proxy' }, keep: CLI_OWN });
     onTestFinished(() => { rmSync(script, { force: true }); });
-    const odd = `it's "$HOME"\nFAKE_LC=1 $(x)`;
+    // A line inside a value that spells a kept name sets nothing: `LC_GHOST` is no name of the environment.
+    const odd = `it's "$HOME"\nFAKE_LC=1 $(x)\nLC_GHOST=1`;
     const cli = { ...process.env, BRIEFY_CLI_ONLY_PROBE: 'seen', GITHUB_TOKEN: 'ghp_probe', CLAUDE_CODE_OAUTH_TOKEN: 'probe', CLAUDE_PROJECT_DIR: worktree, LC_PROBE: odd, HTTPS_PROXY: 'http://yours' };
-    const line = 'printf "%s|" "${BRIEFY_CLI_ONLY_PROBE-unset}" "${GITHUB_TOKEN-unset}" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" "${FAKE_LC-unset}" "$CLAUDE_PROJECT_DIR" "$LC_PROBE" "$HTTPS_PROXY" "${PATH:+path}"';
-    expect(execFileSync(script, [line], { cwd: worktree, env: cli, encoding: 'utf8' })).toBe(`unset|unset|unset|unset|${worktree}|${odd}|http://proxy|path|`);
+    const line = 'printf "%s|" "${BRIEFY_CLI_ONLY_PROBE-unset}" "${GITHUB_TOKEN-unset}" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" "${FAKE_LC-unset}" "${LC_GHOST-unset}" "$CLAUDE_PROJECT_DIR" "$LC_PROBE" "$HTTPS_PROXY" "${PATH:+path}"';
+    expect(execFileSync(script, [line], { cwd: worktree, env: cli, encoding: 'utf8' })).toBe(`unset|unset|unset|unset|unset|${worktree}|${odd}|http://proxy|path|`);
+    // What the CLI sets on its own commands reaches them, a session name too: git's editor, so a commit never waits on
+    // one, and the name its line reads Bun's options back from, without which that line refuses to run.
+    const own = { ...cli, GIT_EDITOR: 'true', CLAUDE_CODE_SESSION_ID: 'session-probe', __CLAUDE_CC_BUN_OPTIONS: '--no-install', TMPPREFIX: '/tmp/zsh' };
+    const ownLine = 'printf "%s|" "${GIT_EDITOR-unset}" "${CLAUDE_CODE_SESSION_ID-unset}" "${__CLAUDE_CC_BUN_OPTIONS-unset}" "${TMPPREFIX-unset}" "${GITHUB_TOKEN-unset}"';
+    expect(execFileSync(script, [ownLine], { cwd: worktree, env: own, encoding: 'utf8' })).toBe('true|session-probe|--no-install|/tmp/zsh|unset|');
   });
 
   onHost('reads the CLI’s own home and never rewrites its settings — its hooks still answered', () => {

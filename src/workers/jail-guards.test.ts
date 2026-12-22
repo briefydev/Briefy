@@ -60,6 +60,23 @@ describe('a guarded path in a writable checkout', () => {
     expect([rules.writes(join(c.worktree, '.github')), rules.writes(join(c.worktree, '.github', 'workflows', 'ci.yml')), rules.writes(c.settings)]).toEqual([false, true, false]);
   });
 
+  // A folder below the checkout with no settings folder yet stays where it is; a path not there, spelled through a link,
+  // is held where the kernel will spell it.
+  it('has the folders a guarded path not there lies in pinned on seatbelt, and is held as the disk spells it', async () => {
+    const c = await checkout();
+    const sub = join(c.worktree, 'sub');
+    mkdirSync(sub);
+    const linked = join(c.worktree, 'linked');
+    symlinkSync(sub, linked);
+    const p = seatbeltProfile(spec({ worktree: c.worktree, guarded: [join(sub, '.claude'), join(linked, '.mcp.json')] }));
+    const at = realpathSync(sub);
+    expect(p).toContain(`(literal "${at}")`);
+    expect(p).toContain(`(subpath "${at}/.claude")`);
+    expect(p).toContain(`(subpath "${at}/.mcp.json")`);
+    const rules = jailFor(spec({ worktree: c.worktree, guarded: [join(sub, '.claude')] })).rules;
+    expect([rules.writes(sub), rules.writes(join(sub, '.claude', 'settings.json')), rules.writes(join(sub, 'notes.md'))]).toEqual([false, false, true]);
+  });
+
   onHost('has them bound as mounts of themselves on bubblewrap, right after the checkout and before a hiding inside it', async () => {
     const c = await checkout();
     const hidden = join(c.worktree, '.github', 'copilot', 'secret');

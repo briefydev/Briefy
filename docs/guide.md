@@ -736,9 +736,12 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
   later too, and what that CLI loads from the folder (its settings folder, whole, and the servers `.mcp.json`
   names). The chat's own file edits, which run outside the sandbox, ask first for those same files, on every dial,
-  full-auto too, and on a disk that ignores case (the macOS default) also for those names spelled in another case. Of Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to it.
-  Its environment is a worker's: only the names a worker keeps, and on that CLI the names it sets for what it starts,
-  never one shaped like a key or token, whether Briefy's environment or that CLI's settings set it. A folder that is no
+  full-auto too, and on a disk that ignores case (the macOS default) also for those names spelled in another case. Of
+  Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to it.
+  Its environment is a worker's: only the names a worker keeps, and on that CLI the names it sets for what it starts
+  (git's editor, its session, Bun's options), never one shaped like a key or token, whether Briefy's environment or
+  that CLI's settings set it. On that CLI the same holds for its hooks and the servers it starts: a server's own `env`
+  entries reach it only where a worker keeps the name. A folder that is no
   repo is written but for the repos in it; a folder that holds your home is read-only, and the chat is told so. To push,
   pull or fetch a private repo, the chat uses its git tool, which asks first and runs as you. On Briefy's own chat
   shell, a command that must run as you, with your logins (a publish you asked for, a program that reaches your desk

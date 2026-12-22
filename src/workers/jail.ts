@@ -270,8 +270,9 @@ const dropsIn = (): readonly string[] => [join(paths.home, 'drops')];
 const readMounts = (s: JailSpec): readonly string[] => reals(existing([...dropsIn(), ...(s.reads ?? [])]).filter(notLink)).flatMap((d) => ['--ro-bind', d, d]);
 /** The daemon's answers to this jail's hooks, where it has any: read like a kept home, and never written (task row 116). */
 const answersIn = (s: JailSpec): readonly string[] => (s.answers === undefined ? [] : [s.answers]);
-/** What a process of the jail never writes: the guarded paths, and the answers. */
-const neverWritten = (s: JailSpec): readonly string[] => reals([...s.guarded, ...answersIn(s)]);
+/** What a process of the jail never writes: the guarded paths, and the answers, spelled as the disk has them so far — a
+ *  path not there yet under a link (`/tmp`, `/var`) is the place the kernel will match once it is made. */
+const neverWritten = (s: JailSpec): readonly string[] => [...s.guarded, ...answersIn(s)].map(onDiskSoFar);
 /** The pinned folders, as the disk has them: a room's held homes' (`JailSpec.pinned`), and every folder a guarded path lies
  *  in under a writable root (`jail-guards.ts`, task row 124). */
 const pinnedIn = (s: JailSpec): readonly string[] => [...reals(s.pinned ?? []), ...guardFolders(s), ...readOnlyParents(s)];

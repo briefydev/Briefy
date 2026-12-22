@@ -291,7 +291,11 @@ describe('a publish from the chat’s own shell', () => {
       // There too a servers file not there yet is held (`sandbox.ts cliSay`).
       if (!onBwrap) await said(`echo {} > ${FOLDER_SERVERS.toUpperCase()}`);
       if (!onBwrap) expect(['sub/.git', 'd/.git', FOLDER_SERVERS].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false]);
-    } finally { await endTurn(dir, 't1'); await endTurn(linked, 't1'); }
+      // A chat folder below the root with no settings folder yet stays where it is.
+      mkdirSync(join(dir, 'below'));
+      await said(`cd .. && mkdir -p t/${CONFIG_DIR} && echo {} > t/${CONFIG_DIR}/settings.json && mv below old && mv t below`, join(dir, 'below'));
+      expect([existsSync(join(dir, 'below', CONFIG_DIR)), existsSync(join(dir, 'old'))]).toEqual([false, false]);
+    } finally { await endTurn(dir, 't1'); await endTurn(linked, 't1'); await endTurn(join(dir, 'below'), 't1'); }
   }, 60_000);
 
     // Go's, Cargo's and the other tools' homes are Briefy's tool home, which the sandbox writes, as a worker's are: their

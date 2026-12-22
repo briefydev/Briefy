@@ -83,8 +83,10 @@ const plainWayTo = (s: JailSpec, path: string): readonly string[] | null => {
   return root !== null && way.every((d) => existsSync(d) && notLink(d)) ? way : null;
 };
 
-/** **The folders a guarded path there lies in**, as the disk has them: what seatbelt pins (`pinnedIn`), and bubblewrap. */
-export const guardFolders = (s: JailSpec): readonly string[] => [...new Set(existing(s.guarded).flatMap((p) => plainWayTo(s, p) ?? []).map(real))];
+/** **The folders a guarded path lies in, there or not**, as the disk has them: what seatbelt pins (`pinnedIn`), and
+ *  bubblewrap. A path not there is held by the folders down to it that are, so the folder it would be made in stays
+ *  where its reader looks. */
+export const guardFolders = (s: JailSpec): readonly string[] => [...new Set(s.guarded.flatMap((p) => plainWayTo(s, p) ?? []).map(real))];
 
 /** Whether `path` lies in the read-only checkout but none of its openings: nothing there makes it, and bubblewrap could
  *  not make a mount point there either, so the whole spawn would stop on it. */
