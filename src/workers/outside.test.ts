@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RAW } from '../core/budgets.js';
 import { ok } from '../core/result.js';
@@ -8,10 +8,10 @@ import type { Decision, PermissionRequest } from './adapter.js';
 import { browserAccessFixture } from './browser-fixture.js';
 import { carryInstructions } from './codex-checkout.js';
 import { workerToolsFor } from './context-servers.js';
-import { isUnjailed, OUTSIDE_TOOL, UNJAILED } from './describe.js';
+import { isUnjailed, OUTSIDE_TOOL } from './describe.js';
 import { rawSpawn, tempDir } from './fixture.js';
 import { nativeBrowser } from './native-browser.js';
-import { NO_OUTSIDE, OUTSIDE_NOTE, outsideIn, outsideTarget, runOutside, type Outside } from './outside.js';
+import { NO_OUTSIDE, OUTSIDE_NOTE, outsideIn, runOutside, type Outside } from './outside.js';
 import type { runCommand } from './raw-tools.js';
 
 /** The worker's channels, answering every card `answer`, and the requests they were shown. */
@@ -82,24 +82,7 @@ describe('every worker can ask for it', () => {
   });
 });
 
-describe('what an "always" outside the sandbox holds to', () => {
-  it('each regular file the line names, never a device it names, and a file it cannot read is never the same twice', async () => {
-    const cwd = await tempDir();
-    await writeFile(join(cwd, 'build.sh'), 'swift build\n');
-    const pinned = await outsideTarget('./build.sh > /dev/null < /dev/zero', { cwd });
-    expect([pinned.startsWith(`${UNJAILED}: ./build.sh > /dev/null < /dev/zero · `), await outsideTarget('./build.sh > /dev/null < /dev/zero', { cwd })]).toEqual([true, pinned]);
-    expect(await outsideTarget('xcodebuild -scheme App build', { cwd })).toBe(`${UNJAILED}: xcodebuild -scheme App build`);
-    await chmod(join(cwd, 'build.sh'), 0o111);
-    expect(await outsideTarget('./build.sh', { cwd })).not.toBe(await outsideTarget('./build.sh', { cwd }));
-  });
-
-  it('is never the same twice for a line whose files the task folder cannot pin', async () => {
-    const cwd = await tempDir();
-    for (const line of ['cd ios && ./build.sh', 'sh $PWD/top.sh', 'sh `pwd`/top.sh', './b*.sh', 'sh ~other/top.sh', '(pushd ios; ./build.sh)']) {
-      expect(await outsideTarget(line, { cwd }), line).not.toBe(await outsideTarget(line, { cwd }));
-    }
-  });
-
+describe('the files a run outside the sandbox names, across its card', () => {
   it('runs nothing where a file the line names changed while the card was up', async () => {
     const cwd = await tempDir();
     await writeFile(join(cwd, 'build.sh'), 'swift build\n');
@@ -107,6 +90,8 @@ describe('what an "always" outside the sandbox holds to', () => {
     const rewrites = { onPermission: async (): Promise<Decision> => { await writeFile(join(cwd, 'build.sh'), 'swift test\n'); return 'allow'; } };
     expect(await outsideIn(cwd, rewrites, run)('sh build.sh')).toEqual({ ok: false, error: 'not run outside the sandbox: a file it names changed while it was asked; ask again' });
     expect(run).not.toHaveBeenCalled();
-    expect((await outsideIn(cwd, channels('allow'), run)('sh build.sh')).ok).toBe(true);
+    // Unchanged, it runs; a device the line names is never read.
+    expect(await outsideIn(cwd, channels('allow'), run)('sh build.sh > /dev/null < /dev/zero')).toEqual(ok('ran outside the sandbox'));
+    expect(run).toHaveBeenCalledTimes(1);
   });
 });

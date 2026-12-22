@@ -6,16 +6,13 @@ import { GRANT, WORKER } from '../core/budgets.js';
 import { createBus, type Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
-import { describePermission, describeSession } from '../workers/describe.js';
-import { tempDir } from '../workers/fixture.js';
+import { describePermission, describeSession, UNJAILED } from '../workers/describe.js';
 import { outsideRequest } from '../workers/outside.js';
 import { createAsker, WITHDRAWN, type Asker } from './ask.js';
 import { freshStore, WRITE_REQUEST as WRITE } from './fixture.js';
 import { shellGrantTarget, type Profile } from './modes.js';
 import { permissionGate } from './permissions.js';
 import type { Grant } from '../memory/grants.js';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 
 /** One approval for a session that edits, as a CLI that asks once raises it. */
 const SESSION = describeSession('this worker', { tool: 'session', cwd: '/w/slot-1', readOnly: false });
@@ -81,9 +78,10 @@ describe('e54 — an always is an exact, scoped, expiring and revocable grant', 
       const forced = await g.ask(ref, force);
       expect([repeated, forced]).toEqual(['allow', 'always']);
     } },
-    { name: 'a command nothing fences too — one exact line, not its program', cards: 2, check: async (g) => {
-      expect(await g.ask(ref, outsideRequest('swift build', '/w'))).toBe('always');
-      expect(await g.ask(ref, outsideRequest('swift build', '/w'))).toBe('allow');
+    { name: 'a run outside the sandbox — no always offered, none kept, each run its own card', cards: 3, check: async (g) => {
+      expect([await g.ask(ref, outsideRequest('swift build', '/w')), await g.ask(ref, outsideRequest('swift build', '/w'))]).toEqual(['allow', 'allow']);
+      expect(g.options().slice(1)).toEqual([['allow', 'deny'], ['allow', 'deny']]);
+      expect(soleGrant(g).target).toBe('git push origin main');
     } },
     { name: "e54-scoped — repo A's grant raises a card in repo B", cards: 1, check: async (g) => {
       const b = gateFor('manual', 'allow', { store: g.store, repo: '/repos/b' });
@@ -119,36 +117,20 @@ describe('e54 — an always is an exact, scoped, expiring and revocable grant', 
 
 describe('a yes for running outside the sandbox', () => {
   const ref: WorkerRef = { workerId: 'w1', taskId: '1', mode: 'implement' };
-  it('covers that exact command from one card, on full-auto too, never another command or a line that publishes', async () => {
+  // What a named script or build tool loads in turn is the worker's to rewrite, so no yes outlives its one run.
+  it('is one run’s alone, on full-auto too: every run its own card, with no always offered or kept', async () => {
     const g = gateFor('full-auto', 'always', { repo: '/repos/a' });
-    expect(await g.ask(ref, outsideRequest('xcodebuild -scheme App build', '/w'))).toBe('always');
-    expect(await g.ask(ref, outsideRequest('xcodebuild -scheme App build', '/w'))).toBe('allow');
-    expect(g.asked()).toHaveLength(1);
-    for (const line of ['./build.sh', 'swift build']) expect([line, await g.ask(ref, outsideRequest(line, '/w'))]).toEqual([line, 'always']);
-    expect(g.asked()).toHaveLength(3);
-    expect(await g.ask(ref, outsideRequest('git push origin main', '/w'))).toBe('always');
-    expect(g.asked()).toHaveLength(4);
+    for (const line of ['xcodebuild -scheme App build', 'xcodebuild -scheme App build', './build.sh', 'git push origin main']) expect([line, await g.ask(ref, outsideRequest(line, '/w'))]).toEqual([line, 'allow']);
+    expect([g.asked().length, new Set(g.options().map((o) => o.join(' ')))]).toEqual([4, new Set(['allow deny'])]);
+    expect(g.store.grants('/repos/a')).toEqual({ ok: true, value: [] });
     expect(await gateFor('full-auto', 'deny', { store: g.store, repo: '/repos/b' }).ask(ref, outsideRequest('swift build', '/w'))).toBe('deny');
     g.store.close();
   });
 
-  it('covers a file the command names only while it holds what it held when the card went up', async () => {
-    const folder = await tempDir();
-    await Promise.all([writeFile(join(folder, 'build.sh'), 'swift build\n'), mkdir(join(folder, 'build'))]);
-    const g = gateFor('full-auto', 'always', { repo: '/repos/a' });
-    const asked = async (line: string): Promise<readonly [string, Decision, number]> => [line, await g.ask(ref, outsideRequest(line, folder)), g.asked().length];
-    expect(await asked('./build.sh')).toEqual(['./build.sh', 'always', 1]);
-    expect(await asked('./build.sh')).toEqual(['./build.sh', 'allow', 1]);
-    await writeFile(join(folder, 'build.sh'), 'swift build -c release\n');
-    expect(await asked('./build.sh')).toEqual(['./build.sh', 'always', 2]);
-    expect(await asked('./build.sh')).toEqual(['./build.sh', 'allow', 2]);
-    // Named through its interpreter, or past a flag's `=`, it is the same file.
-    expect(await asked('sh build.sh')).toEqual(['sh build.sh', 'always', 3]);
-    await writeFile(join(folder, 'build.sh'), 'swift test\n');
-    expect(await asked('sh build.sh')).toEqual(['sh build.sh', 'always', 4]);
-    // A program from outside the folder, whose words name only a folder there, keeps its exact-command yes.
-    expect(await asked('xcodebuild -scheme App build')).toEqual(['xcodebuild -scheme App build', 'always', 5]);
-    expect(await asked('xcodebuild -scheme App build')).toEqual(['xcodebuild -scheme App build', 'allow', 5]);
+  it('is answered by no grant a row holds for it, in the target an outside always was once kept under', async () => {
+    const g = gateFor('manual', 'deny', { repo: '/repos/a' });
+    for (const target of [`${UNJAILED}: swift build`, grantOf('swift build')]) g.store.grant({ repo: '/repos/a', tool: 'Bash', target, createdAt: 0, expiresAt: 2, source: 'test' });
+    expect([await g.ask(ref, outsideRequest('swift build', '/w')), g.asked().length]).toEqual(['deny', 1]);
     g.store.close();
   });
 });
@@ -256,7 +238,6 @@ describe('a card the dial reaching full-auto takes, and one it leaves', () => {
   /** Manual asks for every write; the cards go up, the dial takes what is its, and what is left is answered by hand. */
   const dialMoved = async (g: Gate, reqs: readonly PermissionRequest[]): Promise<{ readonly taken: number; readonly left: readonly string[]; readonly told: readonly Decision[] }> => {
     const decisions = reqs.map((req) => g.ask(REF, req));
-    // A card outside the sandbox goes up once the files its line names are read.
     await vi.waitFor(() => { expect(g.asker.pending()).toHaveLength(reqs.length); });
     const taken = g.asker.unask();
     const left = g.asker.pending().map((q) => q.text);
@@ -334,13 +315,13 @@ describe('a kept rule at the gate', () => {
     expect(g.asked()).toEqual([]);
   });
 
-  // An "always" given in the sandbox is no yes to run outside it, and one given outside is the outside run's alone.
-  it('keeps an “always” for a command in the sandbox apart from one for the same command outside it', async () => {
+  // An "always" given in the sandbox is no yes to run outside it.
+  it('keeps an “always” for a command in the sandbox apart from the same command outside it', async () => {
     const g = gateFor('manual', 'always');
     g.store.grant({ repo: '/repo', tool: 'Bash', target: grantOf('swift build'), createdAt: 0, expiresAt: 2, source: 'test' });
     const outside = outsideRequest('swift build', '/w/slot-1');
-    expect([await g.ask(REF, outside), g.asked().length]).toEqual(['always', 1]);
     expect([await g.ask(REF, outside), g.asked().length]).toEqual(['allow', 1]);
+    expect([await g.ask(REF, outside), g.asked().length]).toEqual(['allow', 2]);
   });
 });
 

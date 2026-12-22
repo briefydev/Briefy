@@ -400,11 +400,12 @@ const PERMISSION_TYPES: ReadonlySet<string> = new Set(['permission.request', 'pe
 const isPermissionEvent = (e: Stamped): e is PermissionEvent => PERMISSION_TYPES.has(e.type);
 
 /** A card is its id: the permission request and the question that answers it are one card, so the second one to
- *  arrive must not double it — the request carries the fuller text, so it wins (R27 session). */
+ *  arrive must not double it — the request carries the fuller text, so it wins (R27 session), and the question carries
+ *  the answers the gate takes, so its options win. */
 const withQuestion = (s: Screen, q: Question, onSeen: 'replace' | 'keep'): Screen => {
-  const seen = s.questions.some((x) => x.questionId === q.questionId);
-  if (seen && onSeen === 'keep') return s;
-  return { ...s, questions: seen ? s.questions.map((x) => (x.questionId === q.questionId ? q : x)) : [...s.questions, q] };
+  const seen = s.questions.find((x) => x.questionId === q.questionId);
+  const card = seen === undefined ? q : onSeen === 'keep' ? { ...seen, options: q.options } : { ...q, options: seen.options };
+  return { ...s, questions: seen === undefined ? [...s.questions, card] : s.questions.map((x) => (x === seen ? card : x)) };
 };
 
 /** The card is settled: gone from the open list and from the closing one alike, whichever it was on. */
