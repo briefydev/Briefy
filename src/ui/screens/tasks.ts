@@ -94,18 +94,23 @@ const taskRows = (t: Task, to: number, columns?: TaskColumns): readonly Row[] =>
 export type Tasks = {
   readonly repo: string;
   readonly slots: { readonly busy: number; readonly of: number };
+  /** The review places, beside the workers' (`core/semaphore.ts Lane`): absent while no review runs or waits. */
+  readonly reviews?: { readonly busy: number; readonly of: number };
   readonly today: string;
   /** The width this screen is drawn at. The spec's margin when nothing says otherwise. */
   readonly width?: number;
   readonly groups: readonly { readonly group: Group; readonly note: readonly Cell[]; readonly right: string; readonly tasks: readonly Task[] }[];
 };
 
-/** The slot gauge sits inside the header, left of today's spend: capacity, said as a picture and as a number. */
-const headCells = (v: Tasks): readonly Cell[] => {
-  const drawn = gauge(v.slots.busy / v.slots.of, SLOT_CELLS);
+/** One lane's places as a gauge: said as a picture and as a number. */
+const placeCells = (name: string, places: { readonly busy: number; readonly of: number }): readonly Cell[] => {
+  const drawn = gauge(places.busy / places.of, SLOT_CELLS);
   const on = drawn.replaceAll('▱', '');
-  return [c('t3', 'slots'), p(' '), c('accent', on), c('t4', drawn.slice(on.length)), p(' '), c('t2', `${String(v.slots.busy)}/${String(v.slots.of)}`), p('    '), c('t3', 'today'), p(' ')];
+  return [c('t3', name), p(' '), c('accent', on), c('t4', drawn.slice(on.length)), p(' '), c('t2', `${String(places.busy)}/${String(places.of)}`), p('    ')];
 };
+
+/** The slot gauge sits inside the header, left of today's spend: capacity, the reviews' beside the workers'. */
+const headCells = (v: Tasks): readonly Cell[] => [...placeCells('slots', v.slots), ...(v.reviews === undefined ? [] : placeCells('reviews', v.reviews)), c('t3', 'today'), p(' ')];
 
 const header = (v: Tasks): Row => rightAt(build('raise').put('plain', ' ').put('t1', 'tasks').put('plain', '  ').put('t3', v.repo), [...headCells(v), c('t2', v.today)], 'raise', widthOr(v.width));
 

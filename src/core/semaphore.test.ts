@@ -17,12 +17,28 @@ const clockOf = (): { now: () => number; tick: (ms: number) => void } => {
 
 const capsOf = (all: number, here: Readonly<Record<string, number>> = {}): SlotCaps => ({ all: () => all, here: (group) => here[group] ?? all });
 
-/** `all` places in each lane on a machine whose budget holds `fit` starts of 1000 MB each, and the order starts were granted in. */
-const weighed = (all: number, fit: number): { readonly s: Semaphore; readonly order: string[]; readonly wait: (p: Promise<void>, id: string) => void } => {
-  const MB = 1_048_576;
+type Recorded = { readonly s: Semaphore; readonly order: string[]; readonly wait: (p: Promise<void>, id: string) => void };
+/** A semaphore on `caps`, and the order starts were granted in. */
+const recorded = (caps: SlotCaps): Recorded => {
   const order: string[] = [];
-  const s = createSemaphore({ ...capsOf(all), memory: { budget: () => fit * 1000 * MB, cost: () => 1000 * MB } });
-  return { s, order, wait: (p, id) => void p.then(() => { order.push(id); }) };
+  return { s: createSemaphore(caps), order, wait: (p, id) => void p.then(() => { order.push(id); }) };
+};
+/** `all` places in each lane on a machine whose budget holds `fit` starts of 1000 MB each. */
+const weighed = (all: number, fit: number): Recorded => {
+  const MB = 1_048_576;
+  return recorded({ ...capsOf(all), memory: { budget: () => fit * 1000 * MB, cost: () => 1000 * MB } });
+};
+/** Two workers of repo-a running, and review r1 waiting behind them, placed as `start` says. */
+const reviewBehindTwo = async (m: Recorded, start?: () => Start): Promise<void> => {
+  await m.s.take('w1', 'repo-a');
+  await m.s.take('w2', 'repo-a');
+  m.wait(m.s.lane('review').take('r1', 'repo-a', 'review', start), 'r1');
+};
+/** w1 freed: who has started, how many reviews run, and the workers' places. */
+const w1Freed = async (m: Recorded): Promise<readonly unknown[]> => {
+  m.s.release('repo-a', 'w1');
+  await Promise.resolve();
+  return [m.order, m.s.reviews().taken, m.s.state()];
 };
 
 type World = { readonly s: Semaphore; readonly order: readonly string[]; readonly tick: (ms: number) => void };
@@ -752,16 +768,32 @@ describe('review places of their own', () => {
   });
 
   it('gives a worker’s freed bytes to a review waiting only on memory before the builds behind it', async () => {
-    const { s, order, wait } = weighed(2, 2);
-    await s.take('w1', 'repo-a');
-    await s.take('w2', 'repo-a');
-    wait(s.lane('review').take('r1', 'repo-a', 'review'), 'r1');
-    for (const id of ['w3', 'w4', 'w5']) wait(s.take(id, 'repo-a'), id);
+    const m = weighed(2, 2);
+    await reviewBehindTwo(m);
+    for (const id of ['w3', 'w4', 'w5']) m.wait(m.s.take(id, 'repo-a'), id);
     await Promise.resolve();
-    expect(s.blockedBy('r1')).toBe('memory');
-    s.release('repo-a', 'w1');
+    expect(m.s.blockedBy('r1')).toBe('memory');
+    expect(await w1Freed(m)).toEqual([['r1'], 1, { taken: 1, waiting: 3, limit: 2 }]);
+  });
+
+  // A review weighing three units, builds one, on a machine of four: two builds run, so a third fits beside them but
+  // not beside the review as well.
+  const MB = 1_048_576;
+  const units = (start?: Start): number => (start?.adapter === 'big' ? 3 : 1);
+  it.each([
+    ['bytes', 'memory', { memory: { budget: () => 4000 * MB, cost: (start?: Start) => units(start) * 1000 * MB } }],
+    ['cores', 'cpu', { cpu: { budget: () => 4, cost: units } }],
+  ] as const)('leaves the %s a heavier waiting review needs to it, so no lighter new build goes first', async (_, short, machine) => {
+    const m = recorded({ ...capsOf(4), ...machine });
+    await reviewBehindTwo(m, () => ({ adapter: 'big' }));
+    for (const id of ['w3', 'w4']) m.wait(m.s.take(id, 'repo-c'), id);
     await Promise.resolve();
-    expect([order, s.reviews().taken, s.state()]).toEqual([['r1'], 1, { taken: 1, waiting: 3, limit: 2 }]);
+    expect([m.order, m.s.blockedBy('r1'), m.s.blockedBy('w3'), m.s.state().taken]).toEqual([[], short, short, 2]);
+    expect(await w1Freed(m)).toEqual([['r1'], 1, { taken: 1, waiting: 2, limit: 4 }]);
+    // Once the review is done, the builds take what is left, as they always did.
+    m.s.release('repo-a', 'r1');
+    await Promise.resolve();
+    expect(m.order).toEqual(['r1', 'w3', 'w4']);
   });
 
   it('ages a build that reviews keep passing for the machine’s bytes, so it starts within a bounded count', async () => {

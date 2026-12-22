@@ -240,3 +240,7 @@ export const reviewPatch = (e: Extract<Stamped, { type: 'review.priced' | 'task.
   ...(e.type === 'task.reviewed' ? { ...standingRow({ ...e, room: was?.room === true }), fixedBy: e.fixTaskId } : {}),
   ...(e.type === 'task.review-accepted' ? { lastAction: e.noted ?? `Owner accepted open findings; follow-up tasks ${e.followups}` } : {}),
 });
+
+/** The places `wip.changed` says: the workers', and the reviews' where the record carries them (older ones do not). */
+export const slotsPatch = (t: Pick<Tree, 'reviews'>, e: Extract<Stamped, { type: 'wip.changed' }>): Pick<Tree, 'wip' | 'reviews'> =>
+  ({ wip: { taken: e.taken, waiting: e.waiting, limit: e.limit }, reviews: e.reviews ?? t.reviews });

@@ -101,11 +101,13 @@ describe('slot time left idle', () => {
     vi.useFakeTimers({ now: BOOT_AT + MINUTE });
     const bus = createBus();
     bus.subscribe((e) => said.push(e));
-    const stop = keepUpMarks({ bus, slots: { state: () => ({ taken: 1, waiting: 0, limit: 2 }) } });
+    const stop = keepUpMarks({ bus, slots: { state: () => ({ taken: 1, waiting: 0, limit: 2 }), reviews: () => ({ taken: 1, waiting: 1, limit: 2 }) } });
     vi.advanceTimersByTime(3 * UP.beatMs);
     stop();
     vi.advanceTimersByTime(UP.beatMs);
     expect(said.map((e) => e.type)).toEqual(['daemon.up', 'wip.changed', 'daemon.up', 'daemon.up', 'daemon.up']);
+    // The review places ride beside the workers'; the slot time is the workers' places alone.
+    expect(said[1]).toMatchObject({ taken: 1, limit: 2, reviews: { taken: 1, waiting: 1, limit: 2 } });
     const idle = idleOf(said, { from: BOOT_AT, to: BOOT_AT + MINUTE + 3 * UP.beatMs });
     expect(idle).toEqual({ slotMs: 60 * MINUTE, freeMs: 30 * MINUTE, waitedMs: 0, overMs: 0, downMs: 0, unknownMs: MINUTE, noCapMs: 0, why: {} });
   });

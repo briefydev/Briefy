@@ -19,7 +19,7 @@
 // when that process goes — closed, or exited by itself (`endingWith`, `terminal-attach.ts`).
 import { randomUUID } from 'node:crypto';
 import type { EventBus } from '../core/events.js';
-import type { Semaphore } from '../core/semaphore.js';
+import { placesNow, type Semaphore } from '../core/semaphore.js';
 import { plural } from '../core/words.js';
 import type { Forbid, SpawnOptions, WorkerRef } from './adapter.js';
 import { inBackground } from './describe.js';
@@ -62,7 +62,7 @@ export const endingWith = (o: Pick<SpawnOptions, 'forbid' | 'ended'>): { readonl
 type Options = {
   readonly repo: string;
   readonly bus: EventBus;
-  readonly fleet: Pick<Semaphore, 'borrow' | 'state'>;
+  readonly fleet: Pick<Semaphore, 'borrow' | 'state' | 'reviews'>;
   /** Sub-agents one worker may start, read at the call (P14). */
   readonly fanOut: () => number;
   readonly ref: (workerId: string) => WorkerRef;
@@ -82,7 +82,7 @@ export const createSubagents = (o: Options): Subagents => {
   const launching = new Set<string>();
   const say = (workerId: string): void => {
     o.bus.emit({ type: 'worker.subagents', taskId: o.ref(workerId).taskId ?? '', workerId, running: running.get(workerId)?.size ?? 0 });
-    o.bus.emit({ type: 'wip.changed', ...o.fleet.state() });
+    o.bus.emit({ type: 'wip.changed', ...placesNow(o.fleet) });
   };
   const giveBack = (workerId: string, id: string): void => {
     if (running.get(workerId)?.delete(id) !== true) return;

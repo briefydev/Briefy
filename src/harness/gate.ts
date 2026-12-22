@@ -17,7 +17,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { taskStopReason, taskStopRevision } from './task-stop.js';
 import { STARTING_ROW, stopWords } from '../core/words.js';
 import type { EventBus } from '../core/events.js';
-import { laneFor, QUEUE_FULL, type Lane, type Rank, type Semaphore } from '../core/semaphore.js';
+import { laneFor, placesNow, QUEUE_FULL, type Lane, type Rank, type Semaphore } from '../core/semaphore.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { doorsFull, lookDoors } from '../workers/env.js';
@@ -232,7 +232,7 @@ export const createGate = (o: GateOptions): Gate => {
     o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: STARTING_ROW });
   };
   const restamp = (): void => {
-    const all = o.slots.state();
+    const all = placesNow(o.slots);
     const here = o.slots.here(o.repo);
     const holds = o.holds();
     for (const id of waiting) {
@@ -240,7 +240,7 @@ export const createGate = (o: GateOptions): Gate => {
       const place = o.slots.positionOf(id);
       const held = o.slots.heldBy(id);
       const lane = o.slots.laneOf(id);
-      const line = held !== '' ? heldLine(held) : shutOr(id, place > 0 ? queuedLine({ here, all: lane === 'review' ? o.slots.reviews() : all, lane, place, holds, slowed, blocked: o.slots.blockedBy(id), rank: o.slots.rankOf(id) }) : '');
+      const line = held !== '' ? heldLine(held) : shutOr(id, place > 0 ? queuedLine({ here, all: lane === 'review' ? all.reviews : all, lane, place, holds, slowed, blocked: o.slots.blockedBy(id), rank: o.slots.rankOf(id) }) : '');
       if (line === '') continue;
       if (!board(o, id, { state: 'queued', fromStates: ['queued'], lastAction: line }).ok) continue;
       if (said.get(id) === line) continue;

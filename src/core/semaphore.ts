@@ -51,6 +51,8 @@
 // as many as the daemon's count of workers, and never against a repo's own count, which is its workers' alone. The
 // machine is still one: its bytes, its cores and a login's sessions are shared by both, so neither lane can overrun it.
 // It is still one queue: where both lanes wait on the machine, the better rank goes first and the one passed over ages.
+// A start leaves the bytes and cores of every better-standing waiter that has its own places, so a lighter build never
+// takes what a waiting review needs: it goes past one only where both fit beside what runs (backfill).
 import { CACHE } from './budgets.js';
 import type { Mode } from './intent.js';
 import type { Start } from './pressure.js';
@@ -168,12 +170,16 @@ export type Semaphore = {
 
 /** How many of one lane's places are taken, how many starts wait for one, and out of how many. */
 export type Places = { readonly taken: number; readonly waiting: number; readonly limit: number };
+/** What `wip.changed` says: the workers' places, and the reviews' beside them. */
+export const placesNow = (s: Pick<Semaphore, 'state' | 'reviews'>): Places & { readonly reviews: Places } => ({ ...s.state(), reviews: s.reviews() });
 
 /** Where a start would be placed, asked at a decision (`harness/gate.ts`: `assign.rank`'s first choice). */
 type Placing = () => Start | undefined;
 /** `passed` is how many grants went past it to a better rank while it was ready to take one (`AGING_PASSES`); `skipped`,
  *  how many went past it while only its bytes held it back (`RESERVE_PASSES`). */
 type Waiter = { readonly id: string; readonly group: string; readonly rank: Rank; readonly lane: Lane; readonly start: Placing | undefined; readonly go: () => void; readonly drop: (why: string) => void; passed: number; skipped: number };
+/** A start asking for a place: whose, for which repo, placed where, in which lane. */
+type Asking = Pick<Waiter, 'id' | 'group' | 'start' | 'lane'>;
 /** The bytes one start holds: its task's, or a sub-agent's `unit`, which its own give-back returns; a running check's
  *  hold no place, so no lane. */
 type Booking = { readonly id: string | null; readonly group: string | null; readonly lane: Lane | null; readonly bytes: number; readonly start: Start | undefined; readonly unit?: true };
@@ -202,6 +208,8 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
    *  is read off for the header and for its sub-agents. */
   const placed = new Map<string, Placed>();
   const runningIn = (group: string): number => running.get(group) ?? 0;
+  /** The rank a waiter stands in now: its own, raised by aging. */
+  const standing = (q: Waiter): number => (q.rank === 'first' ? rankAt('first') : Math.max(AGED_TOP, rankAt(q.rank) - Math.floor(q.passed / AGING_PASSES)));
   /** Each placement read in one call, and the cap it meets: a placement is `assign.rank`, which walks the ledger
    *  (`harness/assign.ts`), so a call asks each waiter once — never once per comparison. Null between calls. */
   let asked: Map<Placing | undefined, Read> | null = null;
@@ -215,28 +223,44 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
   };
   const booked: Booking[] = [];
   const reserved = (): number => booked.reduce((sum, b) => sum + b.bytes, 0);
-  /** Re-read running placements so a first CPU measurement also charges workers that started before it. Checks
-   *  remain in their own lane. One worker can always make progress, even if it alone exceeds the core budget. */
-  const cpuFits = (start: Start | undefined): boolean => {
-    const cores = caps.cpu?.cost(start);
-    const b = caps.cpu?.budget() ?? null;
-    if (cores === undefined || b === null || takenAll() === 0) return true;
-    const used = booked.filter((r) => r.group !== null).reduce((sum, r) => sum + (caps.cpu?.cost(r.start) ?? 1), 0);
-    return used + cores <= b;
-  };
-  const budget = (): number | null => caps.memory?.budget() ?? null;
   /** Room on the login this start is placed on: fewer of its adapter's starts run than that login holds. */
   const loginFits = (start: Start | undefined): boolean =>
     start === undefined || caps.login === undefined || [...placed.values()].filter((p) => p.start?.adapter === start.adapter).length < caps.login(start);
+  /** The cap a start meets, as its placement stands in this call. */
+  const capFor = (start: Placing | undefined): number => placing(start).cap;
+  /** A repo at its own cap does not take a freed worker's place, however long it has waited; a review is not held by it. */
+  const roomIn = (group: string, lane: Lane = 'work'): boolean => lane === 'review' || runningIn(group) < caps.here(group);
+  /** A place free in this lane under the cap this start meets. */
+  const placeIn = (lane: Lane, start: Placing | undefined): boolean => taken[lane] < capFor(start);
+  /** Every place this waiter meets has room: only the machine's bytes or cores can hold it back. */
+  const hasPlace = (q: Waiter): boolean => !held.has(q.id) && placeIn(q.lane, q.start) && roomIn(q.group, q.lane) && loginFits(placing(q.start).start);
+  /** The waiters a start standing at `rank` leaves the machine to: each other one standing better that has its places.
+   *  None for a start of no rank, which a sub-agent's unit and a waiter's own bytes-only count are. */
+  const ahead = (id: string | undefined, rank: number | undefined): readonly Waiter[] =>
+    rank === undefined ? [] : queue.filter((q) => q.id !== id && standing(q) < rank && hasPlace(q));
+  /** Re-read running placements so a first CPU measurement also charges workers that started before it. Checks
+   *  remain in their own lane. One worker can always make progress, even if it alone exceeds the core budget. */
+  const cpuFits = (start: Start | undefined, id?: string, rank?: number): boolean => {
+    const cores = caps.cpu?.cost(start);
+    const b = caps.cpu?.budget() ?? null;
+    if (cores === undefined || b === null) return true;
+    const left = ahead(id, rank).reduce((sum, q) => sum + (caps.cpu?.cost(placing(q.start).start) ?? 0), 0);
+    if (takenAll() === 0 && left === 0) return true;
+    const used = booked.filter((r) => r.group !== null).reduce((sum, r) => sum + (caps.cpu?.cost(r.start) ?? 1), 0);
+    return used + cores + left <= b;
+  };
+  const budget = (): number | null => caps.memory?.budget() ?? null;
   /** The waiter holding a reservation: the first only its bytes hold back that enough starts went past. */
   const reserving = (): Waiter | undefined => queue.find((q) => q.skipped >= RESERVE_PASSES && !held.has(q.id));
   /** These bytes fit beside every start booked — always, on a machine where nothing runs or no memory is read — and,
-   *  for any start but `id`'s, beside a reserving waiter's too. */
-  const fits = (bytes: number, id?: string): boolean => {
+   *  for any start but `id`'s, beside a reserving waiter's and those of every waiter `ahead` of `rank`. */
+  const fits = (bytes: number, id?: string, rank?: number): boolean => {
     const b = budget();
+    if (b === null) return true;
     const r = reserving();
-    const ahead = r === undefined || r.id === id ? 0 : placing(r.start).bytes;
-    return b === null || (reserved() === 0 && ahead === 0) || reserved() + bytes + ahead <= b;
+    const kept = new Set([...(r === undefined || r.id === id ? [] : [r]), ...ahead(id, rank)]);
+    const left = [...kept].reduce((sum, q) => sum + placing(q.start).bytes, 0);
+    return (reserved() === 0 && left === 0) || reserved() + bytes + left <= b;
   };
   /** As many wait as may, the bound read now: a new build start would join them, so it is refused instead. Never a
    *  better rank, never a start that had its place (`rejoin`), and never anyone already waiting. */
@@ -255,8 +279,6 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     taken[lane] = Math.max(0, taken[lane] - 1);
     if (lane === 'work') running.set(group, Math.max(0, runningIn(group) - 1));
   };
-  /** The cap a start meets, as its placement stands in this call. */
-  const capFor = (start: Placing | undefined): number => placing(start).cap;
   /** `decide` as one call: every placement asked inside it, however often, is read once. */
   const once =
     <A extends unknown[], T>(decide: (...a: A) => T) =>
@@ -269,10 +291,6 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
         asked = null;
       }
     };
-  /** A repo at its own cap does not take a freed worker's place, however long it has waited; a review is not held by it. */
-  const roomIn = (group: string, lane: Lane = 'work'): boolean => lane === 'review' || runningIn(group) < caps.here(group);
-  /** A place free in this lane under the cap this start meets. */
-  const placeIn = (lane: Lane, start: Placing | undefined): boolean => taken[lane] < capFor(start);
   /** Held back by its bytes alone: a slot and its repo have room. One heavier than the machine's share starts alone. */
   const bytesOnly = (q: Waiter): boolean => {
     const { bytes } = placing(q.start);
@@ -289,12 +307,13 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     booked.push({ id, group, lane, bytes: read.bytes, start: read.start });
     if (id !== '') placed.set(id, { start: read.start, lane });
   };
-  /** Room for this start now: its lane's count, its repo's, its login's, and the machine's bytes. */
-  const roomFor = (group: string, start: Placing | undefined, id: string, lane: Lane): boolean =>
-    placeIn(lane, start) && roomIn(group, lane) && loginFits(placing(start).start) && fits(placing(start).bytes, id) && cpuFits(placing(start).start);
+  /** Room for this start now: its lane's count, its repo's, its login's, and the machine's bytes and cores — those left to
+   *  the waiters standing better than `rank` too, where it is given. */
+  const roomFor = (q: Asking, rank?: number): boolean =>
+    placeIn(q.lane, q.start) && roomIn(q.group, q.lane) && loginFits(placing(q.start).start) && fits(placing(q.start).bytes, q.id, rank) && cpuFits(placing(q.start).start, q.id, rank);
   /** `take` for a new start, and for one that had its place (`rejoin`), which the queue's bound never refuses. */
   const enter = (bound: 'new' | 'kept', lane: Lane) => (id = '', group = '', rank: Rank = 'build', start?: Placing): Promise<void> => {
-    if (!held.has(id) && roomFor(group, start, id, lane)) {
+    if (!held.has(id) && roomFor({ id, group, start, lane }, rankAt(rank))) {
       grant(group, id, start, lane);
       return Promise.resolve();
     }
@@ -308,18 +327,19 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
    *  own cap holds its waiters out of the count, so its first-ranked task never holds another repo's build back — and
    *  so does a hold (S197), so a paused goal's work never holds an unrelated build back either. And so does the cap its
    *  own start meets (S213): a plan-slowed task waiting first never holds back one placed on a key — nor do the bytes it
-   *  books, so a heavy start the budget cannot cover yet never holds back a lighter one it can. */
-  const ready = (q: Waiter): boolean => !held.has(q.id) && roomFor(q.group, q.start, q.id, q.lane);
+   *  books, so a heavy start the budget cannot cover yet never holds back a lighter one of its rank it can. Ready is room
+   *  for it alone, so a grant to a better rank that it could otherwise have taken ages it (`passOver`). */
+  const ready = (q: Waiter): boolean => !held.has(q.id) && roomFor(q);
+  /** Ready, and leaving the machine to every waiter standing better: only such a waiter is in turn. */
+  const admissible = (q: Waiter): boolean => !held.has(q.id) && roomFor(q, standing(q));
 
-  /** The rank a waiter stands in now: its own, raised by aging. */
-  const standing = (q: Waiter): number => (q.rank === 'first' ? rankAt('first') : Math.max(AGED_TOP, rankAt(q.rank) - Math.floor(q.passed / AGING_PASSES)));
-  /** The best rank a ready waiter stands in, whichever lane it waits in. Being ready means its own lane has a place, so
-   *  a review never holds a build back from a worker's place: ranks meet only where both are short of the machine. */
+  /** The best rank an admissible waiter stands in, whichever lane it waits in. Its own lane has a place, so a review
+   *  never holds a build back from a worker's place: ranks meet only where both draw on the machine. */
   const inTurn = (): number | null => {
-    const ranks = queue.filter(ready).map(standing);
+    const ranks = queue.filter(admissible).map(standing);
     return ranks.length === 0 ? null : Math.min(...ranks);
   };
-  const canGo = (q: Waiter, rank: number | null): boolean => standing(q) === rank && ready(q);
+  const canGo = (q: Waiter, rank: number | null): boolean => standing(q) === rank && admissible(q);
   /** A place going to a waiter standing in `rank` passes over every ready waiter standing worse, in either lane, as both
    *  draw on the machine's bytes and cores: each ages by one, so a stream of reviews never holds a build back for ever. */
   const passOver = (rank: number): void => {
@@ -469,8 +489,8 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
       if (!roomIn(q.group, q.lane)) return 'here';
       if (!placeIn(q.lane, q.start)) return 'count';
       if (!loginFits(placing(q.start).start)) return 'login';
-      if (!fits(placing(q.start).bytes, q.id)) return 'memory';
-      return cpuFits(placing(q.start).start) ? '' : 'cpu';
+      if (!fits(placing(q.start).bytes, q.id, standing(q))) return 'memory';
+      return cpuFits(placing(q.start).start, q.id, standing(q)) ? '' : 'cpu';
     }),
     reserve: (bytes) => {
       const booking: Booking = { id: null, group: null, lane: null, bytes, start: undefined };

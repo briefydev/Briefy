@@ -86,7 +86,7 @@ export type PoolOptions = Pick<SpawnOptions, 'forbid'> & {
   /** The daemon's browsers, one per task that holds one (row 2): opened on a worker's first act, closed with the lease. */
   readonly browsers: Browsers;
   /** The daemon's ceiling, which a sub-agent takes a unit of while it runs (P15): the WIP semaphore every repo shares. */
-  readonly fleet: Pick<Semaphore, 'borrow' | 'state'>;
+  readonly fleet: Pick<Semaphore, 'borrow' | 'state' | 'reviews'>;
   /** How long a worker waits on a person before it checkpoints and exits (P15): `WORKER.parkAfterMs` on a daemon. */
   readonly parkAfterMs: number;
   /** The jail's one way out, by name (`egress.ts`): absent, a worker's https goes out directly, as it did. */
