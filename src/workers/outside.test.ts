@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { RAW } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
@@ -11,7 +12,7 @@ import { carryInstructions } from './codex-checkout.js';
 import { workerToolsFor } from './context-servers.js';
 import { isUnjailed, OUTSIDE_TOOL } from './describe.js';
 import { rawSpawn, tempDir } from './fixture.js';
-import { jailForCheckout, unjailed } from './jail.js';
+import { jailFor, jailForCheckout, unjailed, type Jail } from './jail.js';
 import { hostBackend, onHost } from './jail-fixture.js';
 import { nativeBrowser } from './native-browser.js';
 import { NO_OUTSIDE, OUTSIDE_NOTE, outsideIn, runOutside, type Outside } from './outside.js';
@@ -166,5 +167,56 @@ describe('what a run outside the sandbox runs on, and what comes back', () => {
     const ran = await outsideIn(cwd, plants, jail)('echo f > out/f; rm gone');
     expect(ran.ok ? '' : ran.error).toContain(', and what it changed there could not all be written back to this folder: ');
     expect([await readdir(target), existsSync(join(cwd, 'gone'))]).toEqual([[], false]);
+  });
+});
+
+/** A bubblewrap jail on `cwd` that writes `corner` beside it and no temp folder, so the folders `cwd` lies in are not its. */
+const bwrapOn = (cwd: string, corner: string): Jail =>
+  jailFor({ backend: 'bwrap', worktree: cwd, writable: [corner], temps: [corner], net: 'none', home: homedir(), denied: [], guarded: [], vendor: [] });
+
+/** A task folder whose `lib.sh` links to its `real.sh` by an absolute path, and a corner beside it its worker writes. */
+const linkedOut = async (): Promise<{ readonly cwd: string; readonly corner: string; readonly real: string }> => {
+  const [cwd, corner] = [await tempDir(), await tempDir()];
+  await writeFile(join(cwd, 'real.sh'), 'echo asked\n');
+  await symlink(join(cwd, 'real.sh'), join(cwd, 'lib.sh'));
+  return { cwd, corner, real: join(cwd, 'real.sh') };
+};
+
+describe('what a run outside the sandbox is shown on Linux', () => {
+  it('shows the copy at the folder’s own path, the worker’s other places read-only, so a path into the folder is pinned and asked about', async () => {
+    const { cwd, corner, real: named } = await linkedOut();
+    const seen: { copy?: string } = {};
+    const run = vi.fn<typeof runCommand>(async (place) => { seen.copy = await realpath(place); return ok('asked'); });
+    const asked = channels('allow');
+    const line = `sh lib.sh && sh ${named}`;
+    const ran = await outsideIn(cwd, asked, bwrapOn(cwd, corner), run)(line);
+    expect(ran).toEqual(ok(`ran outside the sandbox in a copy of this folder made at ${copyPlaceOf(cwd)}, seen at this folder’s own path\nasked`));
+    const [real, realCorner] = [await realpath(cwd), await realpath(corner)];
+    expect(asked.shown[0]?.blastRadius).toContain(`a copy of ${cwd} made as this card came up, which a later change to ${cwd} does not reach. The command sees it at ${real} itself, and every other place the worker writes is read-only to it.`);
+    const wrapped = run.mock.calls[0]?.[2].wrap('/bin/sh', ['-c', line]);
+    expect(wrapped?.file).toBe('bwrap');
+    const args = wrapped?.args.join(' ') ?? '';
+    expect(args).toContain(`--ro-bind-try ${realCorner} ${realCorner}`);
+    expect(args).not.toContain(`--ro-bind-try ${real} `);
+    expect(args.endsWith(`--bind ${seen.copy ?? ''} ${real} --chdir ${real} -- /bin/sh -c ${line}`)).toBe(true);
+  });
+
+  it('still asks about nothing that leads into another place the worker writes', async () => {
+    const { cwd, corner } = await linkedOut();
+    await symlink(join(corner, 'x.sh'), join(cwd, 'other.sh'));
+    const asked = channels('allow');
+    const refused = await outsideIn(cwd, asked, bwrapOn(cwd, corner), () => Promise.reject(new Error('ran')))(`PATH=${corner}:/usr/bin make`);
+    expect(refused.ok ? '' : refused.error).toMatch(/^not run outside the sandbox: it would read where this worker can still write, .*: other\.sh \(changeable at .*\), .* \(changeable at .*\)\. /u);
+    expect(asked.shown).toEqual([]);
+  });
+});
+
+describe.runIf(process.platform === 'linux')('a run outside the sandbox under bubblewrap, on this machine', () => {
+  onHost('reads the folder as it was at its card by an absolute path or a link to one, and cannot write where the worker writes', async () => {
+    const { cwd, corner, real } = await linkedOut();
+    const rewrites = { onPermission: async (): Promise<Decision> => { await writeFile(real, 'echo swapped\n'); return 'allow'; } };
+    const ran = await outsideIn(cwd, rewrites, bwrapOn(cwd, corner))(`sh lib.sh; sh ${real}; touch ${join(corner, 'made')} 2>/dev/null || echo shut`);
+    expect(ran.ok ? ran.value.split('\n').slice(1) : ran.error).toEqual(['asked', 'asked', 'shut']);
+    expect(existsSync(join(corner, 'made'))).toBe(false);
   });
 });

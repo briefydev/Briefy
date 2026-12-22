@@ -22,6 +22,7 @@ import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bri
 import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
 import { inScratch, jailTemps } from './scratch.js';
+import { viewingOf } from './jail-view.js';
 import { sbNet, sbString } from './jail-net.js';
 import { closedBy, entryClosed, holdsClosed, homeLine, homeOnBwrap, homeRule, lineOf, secretsOf, type HomeLine } from './jail-home.js';
 
@@ -156,6 +157,9 @@ export type Jail = {
    *  but for the folders `open` names in it (`cliOutside`) — the jail its commands' prefix enters, the rules its file tools
    *  are held to. The CLI itself is spawned through `outside`. */
   readonly forCli: (open: readonly string[]) => Jail;
+  /** **A run outside the jail, shown `copy` at `at`** (`jail-view.ts`): bubblewrap's own namespace for it, with every place
+   *  this jail writes read-only there; null where the backend draws no mounts to show it in. */
+  readonly viewing: ((copy: string, at: string) => (file: string, args: readonly string[]) => Jailed) | null;
 };
 
 /** What the jail lets a path be: read, written. */
@@ -580,7 +584,7 @@ const bubblewrapped = (s: JailSpec): Confined => {
   // into it reaches only the program and what it started, all inside the namespace (2026-09-26).
   const onTty = prefix.filter((a) => a !== NEW_SESSION);
   const wrapOnTty = held((file, args) => ({ file: 'bwrap', args: [...onTty, file, ...args] }));
-  return { backend: s.backend, net: s.net, bridge, wrap: egress === null ? wrap : held(wrap), wrapWorker: held(wrap), wrapOnTty };
+  return { backend: s.backend, net: s.net, bridge, wrap: egress === null ? wrap : held(wrap), wrapWorker: held(wrap), wrapOnTty, viewing: viewingOf(prefix) };
 };
 
 const confinement = (s: JailSpec): Confined => {
@@ -588,13 +592,13 @@ const confinement = (s: JailSpec): Confined => {
     case 'seatbelt': {
       const profile = seatbeltProfile(s);
       const wrap = (file: string, args: readonly string[]): Jailed => ({ file: SEATBELT, args: ['-p', profile, ...marked(s.store), file, ...args] });
-      return { backend: s.backend, net: s.net, bridge: null, wrap, wrapWorker: wrap, wrapOnTty: (file, args) => onOwnTty(profile, marked(s.store), file, args) };
+      return { backend: s.backend, net: s.net, bridge: null, wrap, wrapWorker: wrap, wrapOnTty: (file, args) => onOwnTty(profile, marked(s.store), file, args), viewing: null };
     }
     case 'bwrap':
       return bubblewrapped(s);
     case 'off': {
       const wrap = (file: string, args: readonly string[]): Jailed => ({ file, args });
-      return { backend: s.backend, net: s.net, bridge: null, wrap, wrapWorker: wrap, wrapOnTty: wrap };
+      return { backend: s.backend, net: s.net, bridge: null, wrap, wrapWorker: wrap, wrapOnTty: wrap, viewing: null };
     }
   }
 };
@@ -618,7 +622,7 @@ export const detectedJail = (spec: Omit<JailSpec, 'backend'>): Result<Jail, stri
 };
 
 /** No confinement, on purpose and named: the developer's own `!` shell runs in their own checkout as them. */
-export const unjailed = (): Jail => ({ backend: 'off', net: 'https', bridge: null, wrap: (file, args) => ({ file, args }), wrapWorker: (file, args) => ({ file, args }), wrapOnTty: (file, args) => ({ file, args }), forChecks: unjailed, rules: OPEN, forCli: () => unjailed() });
+export const unjailed = (): Jail => ({ backend: 'off', net: 'https', bridge: null, wrap: (file, args) => ({ file, args }), wrapWorker: (file, args) => ({ file, args }), wrapOnTty: (file, args) => ({ file, args }), forChecks: unjailed, rules: OPEN, forCli: () => unjailed(), viewing: null });
 
 /** A jail for a checkout the daemon verifies itself — a goal's integrated branch: same boundary, nothing extra. */
 export const jailForCheckout = (backend: JailBackend, worktree: string, git: { readonly writable: readonly string[]; readonly guarded: readonly string[]; readonly closed?: readonly string[]; readonly store?: JailSpec['store'] }): Jail =>

@@ -9,8 +9,9 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, chmod, lstat, mkdir, readdir, readlink, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { stderrOf } from '../core/git-output.js';
+import { within } from '../core/files.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { BE_BUN } from '../core/runtime.js';
@@ -87,13 +88,26 @@ const changeable = async (at: string, writes: Writes): Promise<boolean> => {
   return access(at, constants.W_OK).then(() => true, () => false);
 };
 
-/** **Where the worker could still change what a path leads to**: `path` walked from `copy` name by name, links
+/** **Where the run finds its folder**: `at`, as the run names it, holds `copy`, as the disk has it — the same place
+ *  where the run is simply started in the copy, the task's folder where a view shows the copy there (`jail-view.ts`). */
+export type Shown = { readonly at: string; readonly copy: string };
+/** The run's folder for the copy at `place`: the copy's own path, or `cwd` where a view shows the copy there; both as the
+ *  disk has them, as the kernel and bubblewrap take them. */
+export const shownOf = async (place: string, cwd: string | null): Promise<Shown> => {
+  const copy = await realpath(place);
+  return { copy, at: cwd === null ? copy : await realpath(cwd) };
+};
+/** Where a path the run names lies on the disk. */
+const diskOf = (shown: Shown, path: string): string => (within(path, shown.at) ? join(shown.copy, relative(shown.at, path)) : path);
+
+/** **Where the worker could still change what a path leads to**: `path` walked from the run's folder name by name, links
  *  followed, as the kernel walks it — the first place on the way the worker can change (a folder it can put another
- *  entry in, or the file or folder reached), or null for none. Inside `copy` every entry is Briefy's. A name that cannot
- *  be looked up, in a folder the worker cannot change, or a link loop, ends the walk where the run would fail on it too. */
-const changeableOn = async (path: string, copy: string, writes: Writes): Promise<string | null> => {
-  const its = (at: string): Promise<boolean> => (at === copy || at.startsWith(`${copy}${sep}`) ? Promise.resolve(false) : changeable(at, writes));
-  const walk: Walk = { at: isAbsolute(path) ? sep : copy, todo: namesOf(path), links: 0 };
+ *  entry in, or the file or folder reached), or null for none. Inside the copy every entry is Briefy's. A name that
+ *  cannot be looked up, in a folder the worker cannot change, or a link loop, ends the walk where the run would fail on
+ *  it too. */
+const changeableOn = async (path: string, shown: Shown, writes: Writes): Promise<string | null> => {
+  const its = (at: string): Promise<boolean> => { const disk = diskOf(shown, at); return within(disk, shown.copy) ? Promise.resolve(false) : changeable(disk, writes); };
+  const walk: Walk = { at: isAbsolute(path) ? sep : shown.at, todo: namesOf(path), links: 0, shown };
   for (let name = walk.todo.pop(); name !== undefined; name = walk.todo.pop()) {
     if (name === '..') { walk.at = dirname(walk.at); continue; }
     if (await its(walk.at)) return walk.at;
@@ -102,15 +116,15 @@ const changeableOn = async (path: string, copy: string, writes: Writes): Promise
   return (await its(walk.at)) ? walk.at : null;
 };
 
-/** A walk under way: the folder it is in, as the disk has it, the names still to take, the next one last, and the links
- *  followed so far. */
-type Walk = { at: string; readonly todo: string[]; links: number };
+/** A walk under way: the folder it is in, as the run names it, the names still to take, the next one last, the links
+ *  followed so far, and where the run finds its folder. */
+type Walk = { at: string; readonly todo: string[]; links: number; readonly shown: Shown };
 /** `name` taken from where the walk is; false where the walk ends there. */
 const onTo = async (walk: Walk, name: string): Promise<boolean> => {
-  const next = join(walk.at, name), s = await lstat(next).catch(() => null);
+  const next = join(walk.at, name), disk = diskOf(walk.shown, next), s = await lstat(disk).catch(() => null);
   if (s === null) return false;
   if (!s.isSymbolicLink()) { walk.at = next; return true; }
-  const to = await readlink(next).catch(() => null);
+  const to = await readlink(disk).catch(() => null);
   if (to === null || (walk.links += 1) > MOST.links) return false;
   walk.todo.push(...namesOf(to));
   if (isAbsolute(to)) walk.at = sep;
@@ -120,14 +134,16 @@ const onTo = async (walk: Walk, name: string): Promise<boolean> => {
 /** A path the run would read live: as the copy or the line names it, and the place the worker could change it at. */
 export type Live = { readonly named: string; readonly at: string };
 const HOME = '~/';
+/** A list of paths, as PATH and its kind write one. */
+const LIST = ':';
 /** What in the copy, and what the line names, leads where the worker can still change it: each link in the copy, and
- *  each word of the line as a path from the copy (`~/` the home, as the shell reads it). The copy is what the person is
- *  asked about; a way out of it to a place the worker writes would be read as that place is when the command runs. */
-export const liveIn = async (place: string, entries: ReadonlyMap<string, Entry>, words: readonly string[], writes: Writes): Promise<readonly Live[]> => {
-  const copy = await realpath(place);
+ *  each word of the line, and each path of a list in one, as a path from the run's folder (`~/` the home, as the shell
+ *  reads it). The copy is what the person is asked about; a way out of it to a place the worker writes would be read as
+ *  that place is when the command runs. */
+export const liveIn = async (shown: Shown, entries: ReadonlyMap<string, Entry>, words: readonly string[], writes: Writes): Promise<readonly Live[]> => {
   const links = [...entries].filter(([, e]) => e.kind === 'link').map(([rel]) => ({ named: rel, path: rel }));
-  const named = words.map((word) => ({ named: word, path: word.startsWith(HOME) ? join(homedir(), word.slice(HOME.length)) : word }));
-  const found = await Promise.all([...links, ...named].map(async (n) => ({ named: n.named, at: await changeableOn(n.path, copy, writes) })));
+  const named = words.flatMap((word) => word.split(LIST)).filter((w) => w !== '').map((word) => ({ named: word, path: word.startsWith(HOME) ? join(homedir(), word.slice(HOME.length)) : word }));
+  const found = await Promise.all([...links, ...named].map(async (n) => ({ named: n.named, at: await changeableOn(n.path, shown, writes) })));
   return found.filter((f): f is Live => f.at !== null);
 };
 
