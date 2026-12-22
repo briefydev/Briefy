@@ -1,17 +1,14 @@
-// **How much review a finished change gets at `medium`: measured, not guessed** (task row 60). The judge used to read
-// the task line, the size it was filed at and the paths its report named, and say `none`, `one-call` or `session`.
-// Past a trivial change the change itself says it now: the code lines it moved — added and removed, test files and the
-// lock file not counted, as the research counted them. At most `SMALL_CHANGE_LINES`, one call on another model (or in a
-// fresh session of the writer's own, where no other is set up: `review-state.ts quickReviewer`);
+// **How much review a finished change gets at `medium`: measured, not guessed.** Past a trivial change the change
+// itself says it: every line it moved, added and removed, tests and docs too. At most `SMALL_CHANGE_LINES`, one call on
+// another model (or a fresh session of the writer's own where no other is set up: `review-state.ts quickReviewer`);
 // more, a reviewer's session on the branch. Free, instant and the same every time: no model call before the review.
 //
-// Why the lines (row 60's research — this repo's history, two blind judges, kappa 0.74): the share of changes that
-// shipped a real bug rises with the lines they moved — 0.9% at 15-50, 3.1% at 51-100, 7.7% at 101-250, 11.4% at
-// 251-600, 29% past 600. A trivial change is not measured and not read: its size alone says it gets no review, and its
-// row says so in those words (`notReviewed`) — in the owner's own store every review waived was a trivial change's (4 of 4).
+// Why the lines: in this repo's history the share of changes that shipped a real bug rises with the lines they moved —
+// 0.9% at 15-50, 3.1% at 51-100, 7.7% at 101-250, 11.4% at 251-600, 29% past 600. A trivial change is not measured and
+// not read: its size alone says it gets no review, and its row says so (`notReviewed`).
 //
-// The lines measure code. A task that made a file — a film, a deck, a workbook, a PDF — is read by a reviewer's session
-// whatever its lines and its size, which opens what it made and checks it against what was asked (`depthOf`).
+// The lines measure code. A task that made a file, or whose filing asked for a full review, is read by a reviewer's
+// session whatever its lines (`depthOf`).
 import type { EventBus } from '../core/events.js';
 import type { Finding } from '../core/hunks.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
@@ -21,6 +18,7 @@ import { blockingIn, standingRow } from './severity.js';
 import { findingsOf, reviewOnRecord, runningReview } from './findings.js';
 import { madeDepthSaid } from '../core/made.js';
 import { madeOf } from './made-of.js';
+import { FILED_READ, filedEvent } from './filed-word.js';
 import { diffBase } from './diff-base.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { JobInput } from '../memory/short-jobs.js';
@@ -215,10 +213,9 @@ const measuredRead = async (d: DepthDeps, row: TaskRow): Promise<{ readonly read
 const quickRead = (d: DepthDeps, read: { readonly lines: number; readonly fix: boolean }): boolean => small(read.lines) && d.callable && (read.fix || d.previous === undefined);
 
 /** A change that made no file: its measured lines past a trivial change; the judge's call for a trivial one, or for a
- *  change whose diff cannot be read — exactly as before row 60, and never where a read of it is owed.
- *  **After a fix, the fix is what is measured** (the owner's go, 2026-12-03): the final race's one big change, 267
- *  lines, took a second full session for a fix of 9, and the reviews after a fix cost 304 s and 0.88M tokens in all.
- *  The review of a fix is asked about what moved since the commit its verdict read (`review.ts oneCall`), with that
+ *  change whose diff cannot be read, and never where a read of it is owed. **After a fix, the fix is what is measured**:
+ *  a second full session for a fix of a few lines cost as much as the first. Its review is asked about what moved
+ *  since the commit its verdict read (`review.ts oneCall`), with that
  *  verdict's findings beside it, so those lines say how much there is to read. */
 const measuredDepth = async (d: DepthDeps, row: TaskRow): Promise<Depth> => {
   const size = parseSpec(row.brief)?.size ?? 'large';
@@ -234,21 +231,21 @@ const measuredDepth = async (d: DepthDeps, row: TaskRow): Promise<Depth> => {
   return d.judge.depth({ size });
 };
 
-/** **How much review this finished change gets, said on its row.** A task that made a file — a film, a deck, a workbook,
- *  a PDF — is read by a reviewer's session, whatever its lines, its size and whether another model is callable (the walk
- *  of 2026-11-29: a new user asked for a 30-second Short, and the quick read of its 83 code lines passed the 15-second
- *  Reel it kept). The lines a change moved say how likely its code is to hide a bug — row 60's research read code bugs —
- *  and nothing of whether what it made is what was asked: a session opens the file, with the owner's words beside it
- *  (`kept-shown.ts`). What it made is the record's (`core/made.ts`); a change that made nothing is measured as before. */
+/** The person asked for this work to be reviewed in depth when it was filed (`delegate` `review`): a session reads it. */
+const askedFull = (store: Store, taskId: string): boolean => filedEvent(store, taskId, FILED_READ)?.review === 'full';
+const ASKED_FULL = 'review: full · you asked for a full review — a reviewer’s session reads the branch';
+
+/** **How much review this finished change gets, said on its row.** A task that made a file (a film, a deck, a PDF) or
+ *  whose filing asked for a full review is read by a reviewer's session, whatever its lines and size: the lines say how
+ *  likely code is to hide a bug, not whether what it made is what was asked (`kept-shown.ts`). Else it is measured. */
 export const depthOf = async (d: DepthDeps, row: TaskRow): Promise<Depth> => {
-  const made = madeDepthSaid(madeOf(d.store, row.id));
+  const made = madeDepthSaid(madeOf(d.store, row.id)) || (askedFull(d.store, row.id) ? ASKED_FULL : '');
   if (made === '') return measuredDepth(d, row);
   d.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: made });
   return 'session';
 };
 
-/** **A trivial change gets no review, unless it made a file** (`review.ts bySize`, own calls on): no judge is asked
- *  there, so its size alone decides. A review of it on record is owed a read, and a file it made is a session's
- *  (`depthOf`). */
+/** **A trivial change gets no review, unless it made a file or you asked for a full one** (`review.ts bySize`): no
+ *  judge is asked there, so its size alone decides. A review on record is owed a read; the other two are a session's. */
 export const waivedTrivial = (store: Store, row: TaskRow): boolean =>
-  parseSpec(row.brief)?.size === 'trivial' && reviewOnRecord(store, row.id) === null && madeOf(store, row.id).files.length === 0;
+  parseSpec(row.brief)?.size === 'trivial' && reviewOnRecord(store, row.id) === null && madeOf(store, row.id).files.length === 0 && !askedFull(store, row.id);

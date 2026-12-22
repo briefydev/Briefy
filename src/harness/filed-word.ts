@@ -8,6 +8,8 @@ import type { Store } from '../memory/store.js';
 const FILED_FROM = 'When this task was filed, the owner typed this to Briefy’s chat:';
 const FILED_NOTE = 'The chat, which had read the conversation before it, wrote the task below from that line for a worker. Where the task goes against the line, the line wins. What the line asks beyond the task is other work, not this task’s.';
 
+/** Events of a task read to find its filing: it is among a task's first few. */
+export const FILED_READ = 50;
 /** This row's own filing event, never one an older task of the same number left; null where it has none. */
 export const filedEvent = (store: Pick<Store, 'events' | 'task'>, taskId: string, limit: number): Extract<Stamped, { type: 'task.created' }> | null => {
   const task = store.task(taskId);

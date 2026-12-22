@@ -23,8 +23,8 @@ const MODE_HELP =
   'How the task runs, which decides what the worker may do: implement writes files and commits; investigate reads and reports; review judges a diff and may not change the code; run executes the project’s own tooling and commits nothing; browse drives a browser. Say it — you wrote the brief, so you know. Omitted, it is implement. With tasks, each piece names its own mode, and this is ignored.';
 
 /** The fields the call named, as the filing door reads them: only those it named. */
-const namedBy = (input: { readonly mode?: (typeof MODES)[number] | undefined; readonly onGoal?: string | undefined; readonly depends_on?: readonly string[] | undefined; readonly project?: string | undefined }): Pick<Said, 'mode' | 'onGoal' | 'dependsOn' | 'project'> => ({
-  ...(input.mode === undefined ? {} : { mode: input.mode }), ...(input.onGoal === undefined ? {} : { onGoal: input.onGoal }), ...(input.depends_on === undefined ? {} : { dependsOn: input.depends_on }), ...(input.project === undefined ? {} : { project: input.project }),
+const namedBy = (input: { readonly mode?: (typeof MODES)[number] | undefined; readonly onGoal?: string | undefined; readonly depends_on?: readonly string[] | undefined; readonly project?: string | undefined; readonly review?: 'full' | undefined }): Pick<Said, 'mode' | 'onGoal' | 'dependsOn' | 'project' | 'review'> => ({
+  ...(input.mode === undefined ? {} : { mode: input.mode }), ...(input.onGoal === undefined ? {} : { onGoal: input.onGoal }), ...(input.depends_on === undefined ? {} : { dependsOn: input.depends_on }), ...(input.project === undefined ? {} : { project: input.project }), ...(input.review === undefined ? {} : { review: input.review }),
 });
 
 export const delegate = defineTool({
@@ -43,6 +43,7 @@ export const delegate = defineTool({
     onGoal: z.string().regex(/^g\d+$/u).optional().describe('the id of a goal the board lists, not merged yet, that this change fixes or extends: it starts from that goal’s branch and lands back on it — say it whenever the work touches what only that goal built; the board names each goal’s state'),
     depends_on: z.array(z.string().regex(/^[1-9]\d*$/u)).optional().describe('IDs of already filed tasks whose results this task uses, e.g. ["3815"], never plan indexes. For "A, then B using A", file A first and pass its returned ID here when filing B on the same goal. B waits until A is reviewed and landed on that goal’s branch; words such as "after task #3815" in the brief do not create a wait. Omit for independent work.'),
     mode: z.enum(MODES).describe(MODE_HELP).optional(),
+    review: z.literal('full').optional().describe('"full" only where the user asked for this work to be reviewed carefully or in depth: a reviewer’s session reads it, however small. Left out, Briefy sizes the review by the change'),
     project: z.string().min(1).optional().describe('where this work belongs: a project you made before, by its name, or "new: <short name>" — a new project, its folder called that name (a few words: who or what it is for) — when the line is for another client or purpose than this folder, or where no project lives. Omitted, it is filed here, or where no project lives, in a new one named by the date'),
   }),
   permission: 'read',
@@ -53,7 +54,7 @@ export const delegate = defineTool({
   // front's own door files it — the composer's `+` and this call make the same task (`harness/delegated.ts`).
   // **The fields travel as fields** (tasks 2026-09-17 row 4): the compiler never sees them as prose to re-split.
   handler: async (input, ctx) => {
-    const plan = linked(input.tasks);
+    const linkedPlan = linked(input.tasks), plan = linkedPlan === null || input.review === undefined ? linkedPlan : { ...linkedPlan, review: input.review };
     return ok(await ctx.file(input.task, { ...namedBy(input), owner: ctx.turnLine === '' ? input.task : ctx.turnLine ?? input.task, ...(plan === null ? {} : { plan }), spec: { doneWhen: input.doneWhen, constraints: input.constraints } }));
   },
 });

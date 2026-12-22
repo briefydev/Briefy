@@ -12,7 +12,7 @@ import { parseWorkerOutput } from '../workers/report.js';
 import type { Finding } from '../core/hunks.js';
 import { findingsOf, foundLines } from './findings.js';
 import { fixesOf } from './review.js';
-import { filedEvent } from './filed-word.js';
+import { FILED_READ, filedEvent } from './filed-word.js';
 import { namesWork } from '../ui/links.js';
 import { REVIEW_UNREAD } from './reviewed.js';
 import { TESTS_CUT } from './test-files.js';
@@ -239,9 +239,8 @@ const testing = (store: Store, row: TaskRow): readonly string[] => [`- checks: $
 const FOOTER = '<sub>Opened by Briefy</sub>';
 
 /** The line that closes the issue the work was filed from, as its intake filed it (`Said.closes`): never read off the
- *  brief, where an issue's own words can name another. Its filing event is read among the task's first few. */
-const CREATED_READ = 50;
-const closing = (store: Store, taskId: string): readonly string[] => { const closes = filedEvent(store, taskId, CREATED_READ)?.closes; return closes === undefined ? [] : [closes, '']; };
+ *  brief, where an issue's own words can name another. */
+const closing = (store: Store, taskId: string): readonly string[] => { const closes = filedEvent(store, taskId, FILED_READ)?.closes; return closes === undefined ? [] : [closes, '']; };
 
 /** The whole body: the summary, the changes, the testing, a video it already carried, and one line at the foot. */
 export const proofBody = (store: Store, work: BodyInput): string => {

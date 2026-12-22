@@ -23,15 +23,15 @@ const PLAN: Plan = { tasks: [
   { line: 'Build import rejecting malformed data', mode: 'implement', depends_on: [0], adapter: 'fixture:writer' },
 ] };
 const goal = goalOf;
-const fixture = (store = freshStore()) => {
+const fixture = (store = freshStore(), plan: Plan = PLAN) => {
   const bus = createBus(), pin = vi.fn(() => ok('pinned')), seen: string[] = [];
   bus.subscribe((event) => { seen.push(event.type); });
   const made = store.addGoal('Build export and import', 'Preserve metadata; reject malformed data.');
   if (!made.ok) throw made.error;
   const id = made.value;
-  expect(store.updateGoal(id, { state: 'awaiting', repo: '/accepted-parts', plan: JSON.stringify(PLAN) }).ok).toBe(true);
+  expect(store.updateGoal(id, { state: 'awaiting', repo: '/accepted-parts', plan: JSON.stringify(plan) }).ok).toBe(true);
   const expected = goalApprovalBasis(store, goal(store, id));
-  const o = { store, bus, pin, approval: { expected, accepted: PLAN } };
+  const o = { store, bus, pin, approval: { expected, accepted: plan } };
   return { store, bus, pin, seen, id, o };
 };
 const approve = (f: ReturnType<typeof fixture>): readonly string[] => {
@@ -145,6 +145,17 @@ describe('immutable accepted goal parts', () => {
       expect(f.store.goalTasks(f.id)).toMatchObject({ value: [{ id: '1' }, { id: '2' }] });
       expect(f.seen.filter((type) => type === 'goal.approved')).toHaveLength(1);
       expect(f.seen.filter((type) => type === 'task.created')).toHaveLength(2);
+    } finally { f.store.close(); }
+  });
+
+  it('files every part with the full review the person asked for on the goal', () => {
+    const reviewed: Plan = { ...PLAN, review: 'full' };
+    const f = fixture(freshStore(), reviewed);
+    const asked: (string | undefined)[] = [];
+    f.bus.subscribe((event) => { if (event.type === 'task.created') asked.push(event.review); });
+    try {
+      expect(filePlanTasks(f.o, f.id, reviewed).ok).toBe(true);
+      expect(asked).toEqual(['full', 'full']);
     } finally { f.store.close(); }
   });
 

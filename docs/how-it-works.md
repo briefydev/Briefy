@@ -413,10 +413,11 @@ there too.
 **A reviewer session reads it, and is shown it.** A change whose result is a film or a deck is not reviewed by reading
 its diff: a slide's diff is markup, and whether the slide reads is seen. So a task that made a file — a film, a deck,
 a workbook, a PDF — is always read by a reviewer session, whatever its size and however few code lines it moved: the
-lines say how likely code is to hide a bug, not whether a film is what was asked. The quick read, one call on another
-model, is for changes that made no file and moved 250 lines or fewer, every line counted, tests and docs too; the
-quick reviewer reads the request, and where it asks for a thorough review, or the diff alone cannot settle it, the
-reviewer asks for a session, which then reads the branch. The task's row says why, and promises only what the reviewer can do: it opens
+lines say how likely code is to hide a bug, not whether a film is what was asked. Where you ask the chat to have the
+work reviewed carefully, it says so when it files the work, and a reviewer session reads it however small it is, a
+trivial change too. The quick read, one call on another model, is for changes that made no file and moved 250 lines or
+fewer, every line counted, tests and docs too; where the request asks for a thorough review, or the diff alone cannot
+settle it, the quick reviewer asks for a session, which then reads the branch. The task's row says why, and promises only what the reviewer can do: it opens
 the picture Briefy drew (a film's frames, a PDF's pages) —
 `review: full · it made a film — a reviewer opens its picture and checks it against what was asked` — or, for a file
 Briefy draws no picture of (a workbook, a .pptx deck), checks what Briefy measured of it. (A folder that turned own
