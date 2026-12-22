@@ -29,7 +29,7 @@ import { detectJailBackend, jailFor } from '../workers/jail.js';
 import { gitWritableOf } from '../workers/worktree.js';
 import { checkoutAt } from './throwaway.js';
 import { clean, command, touchedIn, type Check } from './verify.js';
-import { ownChanged, pinnedCheck } from '../workers/check-files.js';
+import { ownChangedAt, pinnedCheck } from '../workers/check-files.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 import { gateRecorder, receiptsFor, type GateProof } from './receipts.js';
@@ -120,7 +120,7 @@ const ranOnce = async (git: Git, repo: string, o: { readonly sha: string; readon
     const keep = await gateRecorder({ ...where, kind: scope === null ? 'full' : 'merge', ...(scope === null ? {} : { baseline: scope }) });
     const run = runnerIn(dir, { ...how, scope, ...(o.timed === undefined ? {} : { timed: o.timed }) });
     // One after another, each in the time its repo gives it (`core/series.ts`): side by side, main read red on a loaded machine.
-    const ran = run.ok ? await inSeries(o.checks, async (c) => { const paths = await ownChanged(c, () => touchedIn(repo, `${o.from}..${o.sha}`)); return paths?.length === 0 ? run.value(c) : pinnedWhole(git, c, { cwd: repo, ref: o.sha, from: o.from, paths }); }) : [{ name: 'jail', ok: false, evidence: run.error }];
+    const ran = run.ok ? await inSeries(o.checks, async (c) => { const paths = await ownChangedAt(c, { cwd: repo, from: o.from, to: () => Promise.resolve(o.sha) }, () => touchedIn(repo, `${o.from}..${o.sha}`)); return paths?.length === 0 ? run.value(c) : pinnedWhole(git, c, { cwd: repo, ref: o.sha, from: o.from, paths }); }) : [{ name: 'jail', ok: false, evidence: run.error }];
     const proof = how.receipted === true ? await keep(ran) : null;
     return { ran: ran.map((c) => (proof?.proof === undefined ? c : { ...c, proof: proof.proof })), scope };
   } finally {

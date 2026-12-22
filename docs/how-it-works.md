@@ -306,15 +306,19 @@ passed on the same committed tree before is not run again, and still says what t
   `.briefy.json` that does not read adds nothing.
 - A check's own files are the project's too: `"own"` lists the globs of the scripts, config and specs that make the
   check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch, and a command whose first word is a
-  path to a file in the repo (`scripts/tsc.sh`, `./scripts/check.sh`) owns that file unlisted; a word the shell looks
-  up on `PATH`, an interpreter's argument or a package script is not read. Where a task changed one, the verifier cuts
+  path to a file in the repo (`scripts/tsc.sh`, `./scripts/check.sh`) owns that file unlisted. A command that runs a
+  package script by npm's or bun's own form (`npm run [flags] <name>`, its aliases, `npm test`, `bun run <name>`)
+  owns every word of the definitions it runs that names a changed path, with their `pre` and `post` scripts and the
+  scripts they run in turn, read from `package.json` at the base; it owns `package.json` only where those definitions
+  differ between the base and the work. A word the shell looks up on `PATH`, or an interpreter's argument outside a
+  package script, is not read. Where a task changed one, the verifier cuts
   a throwaway checkout of the task's commit, lays those files there as the task's base has them, a file the task
   added taken away and one it deleted put back, runs the check whole in it, and removes it. The task's own checkout is
   never written, so a daemon that stops mid-run leaves nothing in it to be saved as the task's work. A red is red; a
   pass is a note that names the files, so it is never kept as proof of the tree as committed. The progress watch
   leaves such a check to the verifier. The merge gate does the same on the merged tree, with the files as the commit
   it lands on has them, and the chat's turn-end check runs in a throwaway of your checkout as it stands, those files
-  as `HEAD` has them. The merge line and the reviewer are told which files changed, and the reviewer reads that part
+  as `HEAD` has them and a new, untracked file among them taken away. The merge line and the reviewer are told which files changed, and the reviewer reads that part
   of the diff.
 - A task adds three checks at most, the first three it declares, and each runs no longer than the longest of the
   project's own checks may (its `minutes`, or five where it gives none). The line says how many more were not run:

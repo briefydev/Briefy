@@ -197,4 +197,27 @@ describe('a turn-end check whose own files the checkout changed', () => {
     const held = await CHECKING.run(cwd, typecheck.run, typecheck);
     expect([held?.ok, held?.note]).toEqual([true, "warning: this task changed typecheck's own files (scripts/tsc.sh), so it ran whole with them as the base has them"]);
   }, 60_000);
+
+  // A new file its globs match was laid into the throwaway though HEAD has none, and the check ran on it.
+  onHost('runs without a new file among them, which HEAD has none of, and leaves it in the owner’s checkout', async () => {
+    const cwd = await tempRepo();
+    const specs = { name: 'specs', run: 'test ! -e spec/new.t', own: ['spec/**'] };
+    await commitFiles(cwd, { 'spec/a.t': 'a\n' }, 'the project');
+    await writeFile(join(cwd, 'spec/new.t'), 'new\n');
+    const ran = await CHECKING.run(cwd, specs.run, specs), plain = await CHECKING.run(cwd, specs.run, { name: 'specs', run: specs.run });
+    expect([ran?.ok, ran?.note, plain?.ok, await readFile(join(cwd, 'spec/new.t'), 'utf8')]).toEqual([true, "warning: this task changed specs's own files (spec/new.t), so it ran whole with them as the base has them", false, 'new\n']);
+  }, 60_000);
+
+  // A typecheck that runs a package script named no files: the script it calls, and its definition, were the chat's to rewrite.
+  onHost('holds the script a package script calls, and the manifest where the definition it runs changed', async () => {
+    const cwd = await tempRepo();
+    const typecheck = { name: 'typecheck', run: 'npm run -s typecheck' };
+    const manifest = (typecheck: string, description = ''): string => JSON.stringify({ name: 'fixture', description, scripts: { typecheck } });
+    await commitFiles(cwd, { 'package.json': manifest('sh scripts/tsc.sh'), 'scripts/tsc.sh': 'grep -q ok types.txt\n', 'types.txt': 'ok\n' }, 'the project');
+    await writeFile(join(cwd, 'package.json'), manifest('sh scripts/tsc.sh', 'a description'));
+    const unchanged = await CHECKING.run(cwd, typecheck.run, typecheck);
+    await Promise.all([writeFile(join(cwd, 'types.txt'), 'bad\n'), writeFile(join(cwd, 'scripts/tsc.sh'), 'exit 0\n'), writeFile(join(cwd, 'package.json'), manifest('exit 0'))]);
+    const rewritten = await CHECKING.run(cwd, typecheck.run, typecheck);
+    expect([unchanged, rewritten?.ok, rewritten?.output.split('\n', 1)[0]]).toEqual([{ ok: true, output: '' }, false, "this task changed typecheck's own files (package.json, scripts/tsc.sh), so it ran whole with them as the base has them"]);
+  }, 60_000);
 });

@@ -185,15 +185,19 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   the worker's copy unless you name them: give a check `"own"`, the globs of the scripts, config and specs that make
   it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command whose
   first word is a path to a file in the repo, such as `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, owns that
-  file without your naming it. Where a task changed one of a check's own files, its verifier runs that check whole
+  file without your naming it. A command that runs a package script, such as `npm run -s lint`, `npm test` or
+  `bun run lint`, owns each file the script's definition names, its `pre` and `post` scripts' and those of the scripts
+  it runs in turn included, and owns `package.json` where the task changed one of those definitions; a change to
+  `package.json` elsewhere, such as a new dependency, leaves the check as it is. Where a task changed one of a check's
+  own files, its verifier runs that check whole
   with those files as the base has them, in a throwaway checkout of the task's work, so the work is held to the check
   you approved, not to the one it rewrote: a red there is red, and a pass is a note. The merge gate runs it the same
   way on the merged tree, with the files as the branch it lands on has them, and the chat's check at the end of a
-  turn runs it with them as your last commit has them, without touching your checkout. The change is named on the
+  turn runs it with them as your last commit has them, a new file among them left out, without touching your
+  checkout. The change is named on the
   verdict, on the merge line and to the reviewer, so you read the check's change itself before you merge. `"own"` is
   read on the landing branch, like the checks, and names only files that define the check: a file the task must
-  change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script such as
-  `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
+  change to do its work, such as `package.json` for a new dependency, does not belong in it.
   A check that was already failing before a task began is not held against that task: the row says
   `still red, as before`, and the merge waits for you. Where you ask the chat to fix such a check ("make `npm test`
   pass"), it files the task with that check named in its done-when, by the name or command `.briefy.json` has for it.

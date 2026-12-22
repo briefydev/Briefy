@@ -6,7 +6,8 @@
 // Passed: the turn ends, with the run drawn as one shell row and its fact. Failed: the stop is blocked once, with the
 // failing output, so the model fixes it; `stop_hook_active` keeps it to once. Failed the same way before the turn's first
 // change too: drawn, not sent back. No declared check, or a change to docs, media or data alone: nothing runs. A check
-// whose own files the checkout changed runs with them as HEAD has them, in a throwaway (`workers/check-files.ts`).
+// whose own files the checkout changed runs with them as HEAD has them, in a throwaway (`workers/check-files.ts`): a new
+// file among them, which HEAD has none of, is not there.
 import { randomUUID } from 'node:crypto';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { HookCallback, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -21,7 +22,7 @@ import { git } from '../core/git-output.js';
 import { err, type Result } from '../core/result.js';
 import { checkoutAt } from '../harness/throwaway.js';
 import { treeNow } from '../harness/work-now.js';
-import { ownOf, pinnedCheck, type Throwaway } from '../workers/check-files.js';
+import { ownChangedAt, pinnedCheck, type Throwaway } from '../workers/check-files.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { TIMED_OUT } from '../workers/raw-tools.js';
 import type { OwnDoor } from './types.js';
@@ -69,10 +70,9 @@ export const ranOf = (run: ShellRun): Ran | null => {
   return { ok: run.ok, output: run.output };
 };
 
-/** A throwaway checkout of `cwd` as it stands: `head`, with every file `git add -A` takes laid over it, read without
- *  writing `cwd` or its index (`harness/work-now.ts treeNow`). */
-const asItStands = async (cwd: string, head: string): Promise<Result<Throwaway, string>> => {
-  const tree = await treeNow(cwd, []);
+/** A throwaway checkout of `cwd` as it stands: `head`, with every file `git add -A` takes laid over it — `tree`, read
+ *  without writing `cwd` or its index (`harness/work-now.ts treeNow`). */
+const asItStands = async (cwd: string, head: string, tree: Result<string, string>): Promise<Result<Throwaway, string>> => {
   if (!tree.ok) return tree;
   const out = await checkoutAt(git, cwd, head);
   if (!out.ok) return out;
@@ -85,9 +85,9 @@ const asItStands = async (cwd: string, head: string): Promise<Result<Throwaway, 
 /** **The check with its own files as HEAD has them**, where the checkout changed one (`workers/check-files.ts`): run in a
  *  throwaway of the checkout as it stands, those files laid back as HEAD has them; the owner's checkout is never
  *  written. A pass says it ran so; a red is the check's own, said the same way. */
-const pinnedLook = async (cwd: string, command: string, c: DeclaredCheck, paths: readonly string[] | null): Promise<Ran | null> => {
+const pinnedLook = async (cwd: string, command: string, c: DeclaredCheck, o: { readonly paths: readonly string[] | null; readonly tree: () => Promise<Result<string, string>> }): Promise<Ran | null> => {
   const prefix = await daemonGit(cwd, ['rev-parse', '--show-prefix']);
-  const row = await pinnedCheck({ name: c.name, cwd, ref: 'HEAD', from: 'HEAD', paths, cut: (head) => asItStands(cwd, head) }, async (dir) => {
+  const row = await pinnedCheck({ name: c.name, cwd, ref: 'HEAD', from: 'HEAD', paths: o.paths, cut: async (head) => asItStands(cwd, head, await o.tree()) }, async (dir) => {
     const ran = ranOf(await lookFirst(join(dir, prefix.ok ? prefix.value : ''), command));
     return { name: c.name, ok: ran?.ok === true, evidence: ran?.output ?? '', said: ran !== null };
   });
@@ -95,16 +95,32 @@ const pinnedLook = async (cwd: string, command: string, c: DeclaredCheck, paths:
   return row.ok ? { ok: true, output: row.evidence, note: row.evidence.split('\n', 1).join('') } : { ok: false, output: row.evidence };
 };
 
-/** The paths the checkout changed of what HEAD tracks, from the repo's top; null where git could not say. */
-const changedNow = async (cwd: string): Promise<readonly string[] | null> => {
-  const r = await daemonGit(cwd, ['diff', '-z', '--name-only', '--no-renames', 'HEAD'], { raw: true });
-  return r.ok ? r.value.split('\0').filter((p) => p !== '') : null;
+/** The folder, from the repo's top, every path a glob matches sits under: its words before the first wildcard, to their
+ *  last `/`; a glob with none is its one path. */
+const folderOf = (glob: string): string => {
+  const fixed = glob.split(/[*?]/u, 1)[0] ?? '';
+  return fixed === glob ? glob : fixed.slice(0, fixed.lastIndexOf('/') + 1);
+};
+
+/** The paths the checkout changed from HEAD, from the repo's top: what HEAD tracks, and the new files `git add -A` would
+ *  take under the folders `globs` reach (`folderOf`), which the turn's end would otherwise lay into its throwaway; null
+ *  where git could not say. */
+const changedNow = async (cwd: string, globs: readonly string[]): Promise<readonly string[] | null> => {
+  const [tracked, fresh] = await Promise.all([
+    daemonGit(cwd, ['diff', '-z', '--name-only', '--no-renames', 'HEAD'], { raw: true }),
+    daemonGit(cwd, ['ls-files', '-z', '--others', '--exclude-standard', '--full-name', '--', ...globs.map((g) => `:(top,literal)${folderOf(g)}`)], { raw: true }),
+  ]);
+  return tracked.ok && fresh.ok ? [...tracked.value.split('\0'), ...fresh.value.split('\0')].filter((p) => p !== '') : null;
 };
 
 const jailedRun = async (cwd: string, command: string, check?: DeclaredCheck): Promise<Ran | null> => {
   if (!(await shellJail(cwd)).ok) return null;
-  const paths = check === undefined ? [] : ownOf(check, await changedNow(cwd));
-  return check === undefined || paths?.length === 0 ? ranOf(await lookFirst(cwd, command)) : pinnedLook(cwd, command, check, paths);
+  if (check === undefined) return ranOf(await lookFirst(cwd, command));
+  // The checkout as it stands, as one tree: read for its manifest where it changed, and laid into the throwaway.
+  let built: Promise<Result<string, string>> | undefined;
+  const tree = (): Promise<Result<string, string>> => (built ??= treeNow(cwd, []));
+  const paths = await ownChangedAt(check, { cwd, from: 'HEAD', to: async () => { const now = await tree(); return now.ok ? now.value.trim() : null; } }, (globs) => changedNow(cwd, globs));
+  return paths?.length === 0 ? ranOf(await lookFirst(cwd, command)) : pinnedLook(cwd, command, check, { paths, tree });
 };
 
 /** The turn's end as it runs for real: the repo's declared checks, run in the look jail. */
