@@ -32,8 +32,8 @@
 // side as it is cut (`cutClosed`); a folder under Briefy's worktrees that nothing pinned is refused. Only a tree
 // Briefy did not cut, the developer's own, is run as it stands. `test-policy.test.ts` counts every other way git is
 // run, file by file.
-import { readFileSync } from 'node:fs';
-import { access, lstat, readdir, realpath } from 'node:fs/promises';
+import { constants, readFileSync } from 'node:fs';
+import { access, lstat, open, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
@@ -212,22 +212,34 @@ const ownStoresIn = async (common: string): Promise<readonly Pin[]> => {
   return stores.flat();
 };
 
-/** Whether a checkout this process pinned to `gitdir` is still there: git prunes none of those, and the daemon's
- *  reads take its store in. */
-const pinnedThere = async (gitdir: string): Promise<boolean> => {
-  const held = [...pins].filter(([, pin]) => pin?.gitdir === gitdir).map(([path]) => path);
-  return (await Promise.all(held.map(async (path) => (await tryCatch(() => access(path))).ok))).some(Boolean);
+/** The most of a git dir's `gitdir` file read: a path's worth. */
+const NAMED_BYTES = 4096;
+
+/** **Whether `git worktree prune` keeps a git dir**: its `gitdir` file names a `.git` that is there, as git asks
+ *  (`should_prune_worktree`). The file is its worker's to write, so it is read only as itself, never through a link,
+ *  and a path's worth at most; one not read so counts as pruned, and its store is taken in. */
+const keptByPrune = async (gitdir: string): Promise<boolean> => {
+  const named = await tryCatch(async () => {
+    const file = await open(join(gitdir, 'gitdir'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const { bytesRead, buffer } = await file.read(Buffer.alloc(NAMED_BYTES), 0, NAMED_BYTES, 0);
+      return buffer.subarray(0, bytesRead).toString('utf8').trim();
+    } finally {
+      await file.close();
+    }
+  });
+  return named.ok && named.value !== '' && (await tryCatch(() => access(resolve(gitdir, named.value)))).ok;
 };
 
 /** **`git worktree prune`, every store it could drop taken in first.** The prune deletes the git dir of a checkout whose
  *  folder is gone, and its own store with it. The git dirs are read from your common dir, never from a checkout, and each
- *  that holds a store of its own is taken in by the jailed import, unless a checkout pinned to it is still there; one
- *  that fails is logged with what it drops. Run on the caller's runner, as git's other work in the repo is. */
+ *  that holds a store of its own and that the prune does not keep is taken in by the jailed import; one that fails is
+ *  logged with what it drops. Run on the caller's runner, as git's other work in the repo is. */
 export const worktreesPruned = async <E>(git: (cwd: string, args: readonly string[]) => Promise<Result<string, E>>, repo: string): Promise<Result<string, E>> => {
   const common = await git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   const stores = common.ok ? await ownStoresIn(common.value.trim()) : [];
   for (const pin of stores) {
-    if (await pinnedThere(pin.gitdir)) continue;
+    if (await keptByPrune(pin.gitdir)) continue;
     const taken = await storeTakenIn(pin.gitdir, pin, WORKER_CLOSED);
     if (!taken.ok) sayDropped(pin.gitdir, taken.error);
   }

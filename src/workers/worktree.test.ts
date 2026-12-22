@@ -481,9 +481,12 @@ describe('the shared git store a jailed worker is handed', () => {
   it('takes in the store of a checkout whose folder is gone before the sweep prunes its git dir', async () => {
     const repo = await tempRepo();
     const { w, gitdir, made } = await leftWith(repo, 'feat/gone', 'gone');
+    const stays = await leftWith(repo, 'feat/stays', 'stays');
     await rm(w.path, { recursive: true, force: true });
     await pruneSlots(repo, { named: () => [] });
     expect([existsSync(gitdir), git(repo, ['cat-file', '-t', made])]).toEqual([false, 'commit']);
+    // A checkout the prune keeps costs the sweep no import: the daemon's first read of it takes its store in.
+    expect([existsSync(stays.gitdir), spawnSync('git', ['-C', repo, 'cat-file', '-e', stays.made]).status !== 0]).toEqual([true, true]);
   });
 
   it('grants a checkout still being laid out no git, its guards kept', async () => {
