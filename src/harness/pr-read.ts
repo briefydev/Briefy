@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import type { Gh } from './gh.js';
-import { prFacts, type PrFacts } from '../core/rpc.js';
+import { prFactsRead, type PrFacts } from '../core/rpc.js';
 
 type CheckState = 'pass' | 'fail' | 'pending';
 export type PrCheck = {
@@ -98,7 +98,7 @@ const newestByName = (checks: readonly PrCheck[]): readonly PrCheck[] => [...new
 const hasMore = (v: unknown): boolean => at(v, 'pageInfo', 'hasNextPage') === true;
 const factsOf = (pr: Node, checks: readonly PrCheck[], contexts: unknown): Result<PrFacts, string> => {
   const threads = nodes(pr['reviewThreads']).filter((t) => t['isResolved'] === false);
-  const parsed = prFacts.safeParse({
+  const parsed = prFactsRead.safeParse({
     checks,
     reviewDecision: pr['reviewDecision'] ?? '',
     mergeability: pr['mergeable'] ?? 'UNKNOWN',

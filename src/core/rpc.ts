@@ -364,18 +364,23 @@ export const heldResult = z.array(heldTask);
 /** `prs.list` (the board, 2026-09-24): the pull requests this repo's work opened, as the watch keeps them — the
  *  state it last read, and the fix it has in flight. What the watch remembers to stay quiet (`seen`, `tries`)
  *  stays in the daemon. */
+const REVIEW_DECISIONS = ['', 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED'] as const;
+const MERGEABILITIES = ['MERGEABLE', 'CONFLICTING', 'UNKNOWN'] as const;
 /** The watch's last successful read. Missing means unread, not zero checks or zero comments. Page limits are
  *  explicit so a busy PR never claims that a partial list is complete. The board's details read this same object. */
 export const prFacts = z.object({
   checks: z.array(z.object({ name: z.string().min(1), state: wireEnum(['pass', 'fail', 'pending']), url: z.string() })).readonly(),
-  reviewDecision: wireEnum(['', 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']),
+  reviewDecision: wireEnum(REVIEW_DECISIONS),
   unresolvedComments: z.array(z.object({ thread: z.string(), body: z.string(), author: z.string(), path: z.string(), url: z.string() })).readonly(),
-  mergeability: wireEnum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
+  mergeability: wireEnum(MERGEABILITIES),
   mergeStateStatus: z.string(),
   checksTruncated: z.boolean(),
   commentsTruncated: z.boolean(),
 });
 export type PrFacts = z.infer<typeof prFacts>;
+/** The same facts as the daemon takes them from GitHub: it tells on only words it knows, so one it does not is refused
+ *  there, never passed on as a word of a newer build. */
+export const prFactsRead = prFacts.extend({ reviewDecision: exactEnum(REVIEW_DECISIONS), mergeability: exactEnum(MERGEABILITIES) });
 const prWire = z.object({ workId: z.string(), number: z.number(), url: z.string(), base: z.string(), branch: z.string(), state: z.string(), fixing: z.string(), facts: prFacts.optional(), readError: z.string().optional() });
 export const prsResult = z.array(prWire);
 export type PrWire = z.infer<typeof prWire>;
