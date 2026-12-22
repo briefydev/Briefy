@@ -553,6 +553,12 @@ describe('a turn whose connection drops', () => {
     expect(events.filter((e) => e.type === 'turn.retry')).toMatchObject([{ attempt: 1, of: 1, reason: 'The socket connection was closed unexpectedly.' }]);
   });
 
+  it('sends each round once more, a later round’s drop too', async () => {
+    const { result, events } = await asked(rounds([[drop], recalling(0), [drop], [{ type: 'delta', text: 'node is 24.' }]], []));
+    expect(result.ok && result.value.text).toBe('node is 24.');
+    expect(events.filter((e) => e.type === 'turn.retry')).toHaveLength(2);
+  });
+
   it('says in plain words that it dropped again, with the way to send it again', async () => {
     const { result, events } = await asked(dropping(2));
     expect(result.ok).toBe(false);
