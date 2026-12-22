@@ -7,7 +7,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { detectJailBackend, jailForCheckout, type JailBackend } from './jail.js';
+import { detectJailBackend, jailForCheckout, real, realBeside, type JailBackend } from './jail.js';
 import { execOff } from './spawn-off.js';
 import type { Pin } from './git-pins.js';
 
@@ -45,8 +45,9 @@ const takeIn = async (at: string, pin: Pin, closed: readonly string[]): Promise<
   const own = join(pin.gitdir, 'objects');
   const stamp = await stampOf(own);
   if (stamp === '' || taken.get(pin.gitdir) === stamp) return ok(undefined);
-  // It reads the checkout's git dirs as its worker reads them (`gitWritableOf`), and writes nothing.
-  const reader = jailForCheckout(backendNow(), at, { writable: [], guarded: [], linked: [pin.gitdir, pin.common] });
+  // It reads the checkout's git dirs as its worker reads them (`gitWritableOf`), and writes nothing: the gitdir its
+  // worker writes resolved beside itself, never through a link put in its place (`jail-home.ts Owned`).
+  const reader = jailForCheckout(backendNow(), at, { writable: [], guarded: [], linked: [realBeside(pin.gitdir), real(pin.common)] });
   // The checkout's own store alone: no shared store behind it, so `--local` leaves out whatever an alternate lends.
   const view = { GIT_DIR: pin.gitdir, GIT_COMMON_DIR: pin.common, GIT_OBJECT_DIRECTORY: own };
   const listing = reader.wrap('git', [...closed, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname)']);

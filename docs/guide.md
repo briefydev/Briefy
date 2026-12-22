@@ -591,13 +591,16 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   `~/Library/Java/JavaVirtualMachines`, Android Studio's SDK, Go's `~/sdk` toolchains, git's settings and the files
   they include, version managers' settings and installs, and each folder on your `PATH` itself, with the package a
   link in it runs. The rest of a dot-folder a `PATH` folder lies in stays hidden, so `~/.fly/bin` on your `PATH` leaves
-  `~/.fly`'s settings closed; a `bin` folder of an install outside the dot-folders opens that install, so
-  `~/miniconda3/bin` opens `~/miniconda3`. Your home, and the folders on the way to what is open, cannot be listed; the repository folder
+  `~/.fly`'s settings closed, and `~/Documents/bin` opens nothing else of `~/Documents`. A `PATH` folder named `bin` opens
+  the `lib` folder beside it, which its programs load, so `~/miniconda3/bin` opens `~/miniconda3/lib` and nothing else of
+  `~/miniconda3`. What the sandbox opens as the worker's own (its checkout, git folders, scratch) is opened as the path
+  itself: one the worker replaced with a link to another folder opens nothing of that folder in the next sandbox, and a
+  link in the repository's installed dependencies or source opens nothing it points at. Your home, and the folders on the way to what is open, cannot be listed; the repository folder
   the installed dependencies lie in can, names only, since a package resolver such as Bun's finds `node_modules` that way.
   `~/.cache` is hidden whole, since tools keep logins there too. Every command and check in a sandbox gets
   `XDG_CACHE_HOME` in a folder of its own: a task's in its scratch folder, emptied when the task ends, and each command
-  of Briefy's own checks and installs (a merge's gate, a goal's check, the chat's look at a page) a new, empty one,
-  removed when it ends, since those run the branch's code. An agent CLI that names its own `XDG_CACHE_HOME` keeps it.
+  of Briefy's own checks and installs (a merge's gate, a goal's check, the chat's look at a page) a new, empty one in
+  `/tmp`, removed when it ends or is stopped, since those run the branch's code. An agent CLI that names its own `XDG_CACHE_HOME` keeps it.
   What you installed under a cache is named to a sandboxed command by its tool's own variable and opened read-only:
   Playwright's browsers (`PLAYWRIGHT_BROWSERS_PATH`), Cypress's binary (`CYPRESS_CACHE_FOLDER`), Deno's modules
   (`DENO_DIR`), Puppeteer's browsers (`PUPPETEER_CACHE_DIR`), Corepack's package managers (`COREPACK_HOME`), Hugging

@@ -16,7 +16,7 @@ import { AGENT_HOMES } from './agent-homes.js';
 import type { JailSpec } from './jail.js';
 import { CONTAINER_HOMES } from './jail-containers.js';
 import { sbString } from './jail-net.js';
-import { foldersAbove, notLink, real, under } from './jail-paths.js';
+import { foldersAbove, notLink, real, realBeside, under } from './jail-paths.js';
 import { installedCaches } from './installed-caches.js';
 import { jailTemps } from './scratch.js';
 
@@ -98,19 +98,29 @@ const movedConfig = (home: string): string | null => {
   return [join(home, '.config'), home, sep].includes(resolve(moved)) ? null : moved;
 };
 
-/** The paths a jail reads or writes as its own, and what its checkout reads of its repo (`linked`). A folder a room shares
- *  is not one: it is opened after the secrets. */
-const ownedBy = (s: JailSpec): readonly string[] => [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.linked ?? []), ...(s.readOnly === undefined ? [] : [s.readOnly.root]), ...(s.closed ?? []), ...(s.temps ?? []), ...[s.scratch, s.goalFiles, s.cache].filter((p) => p !== undefined)];
+/** **What a line opens as the jail's own**, by who can move it. `vouched`: what no jail writes the place of — Briefy's
+ *  home, your temp folder, Briefy's own program, the checkout a look reads — followed through every link. `written`: the
+ *  roots a worker writes, and may replace with a link, resolved beside themselves (`realBeside`) as their write rules
+ *  are, so the next jail opens the link and never what it names. `exact`: spelled as the disk has them already, below a
+ *  root resolved once (`deps.ts linkedOf`), and never resolved again: a folder of the repo's tree may be a link a
+ *  landed commit made. A folder a room shares is none of these: it is opened after the secrets. */
+export type Owned = { readonly vouched: readonly string[]; readonly written?: readonly string[]; readonly exact?: readonly string[] };
+const ownedBy = (s: JailSpec): Owned => ({
+  vouched: [paths.home, ...(s.readOnly === undefined ? [] : [s.readOnly.root]), ...(s.closed ?? []), ...(s.cache === undefined ? [] : [s.cache]), ...jailTemps(s, () => []).own.filter((t) => s.temps?.includes(t) !== true)],
+  written: [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.temps ?? []), ...[s.scratch, s.goalFiles].filter((p) => p !== undefined)],
+  exact: s.linked ?? [],
+});
 
 /** **The line drawn through the home**: the `entries` of `homes`, and every entry of a moved `.config`, closed but `open`
  *  (each opened whole) and `through` (the folders above an opened one, passed through to it and never listed, but those
- *  `shown`). Each path as written and as resolved, so the kernel's spelling of one is in it. */
-export type HomeLine = { readonly entries: Entries; readonly homes: readonly string[]; readonly configs: readonly string[]; readonly open: readonly string[]; readonly through: readonly string[]; readonly shown: readonly string[] };
+ *  `shown`). Each path the kernel's spelling of it, and what no jail moves as written too; the `exact` ones among them
+ *  as their owner spelled them (`Owned`). */
+export type HomeLine = { readonly entries: Entries; readonly homes: readonly string[]; readonly configs: readonly string[]; readonly open: readonly string[]; readonly through: readonly string[]; readonly shown: readonly string[]; readonly exact: readonly string[] };
 
 /** **What the line opens of `home`**: the `OPEN` names, the files your git config reads, what you installed under a
- *  cache, the folders on your PATH and what a link in one runs, and each `owned` path itself: a checkout in
+ *  cache, the folders on your PATH and what a link in one runs, and each `owned` path itself (`Owned`): a checkout in
  *  `~/Documents/code` opens that folder, never the rest of `~/Documents`. */
-export const homeLine = (home: string, owned: readonly string[], entries: Entries, shown: readonly string[] = []): HomeLine => {
+export const homeLine = (home: string, owned: Owned, entries: Entries, shown: readonly string[] = []): HomeLine => {
   const moved = movedConfig(home);
   const homes = unique([home, real(home)]), configs = moved === null ? [] : unique([moved, real(moved)]);
   const placeOf = (path: string): string | null => {
@@ -120,22 +130,24 @@ export const homeLine = (home: string, owned: readonly string[], entries: Entrie
   const absolute = (rel: string): readonly string[] => [...homes.map((h) => join(h, rel)), ...(rel.startsWith(`.config${sep}`) ? configs.map((c) => join(c, rel.slice(`.config${sep}`.length))) : [])];
   const named = [...OPEN, ...[...gitReads(home), ...installedCaches(home).map((c) => c.dir)].flatMap((f) => placeOf(f) ?? [])];
   const partial = new Set(named.flatMap(parentsOf));
-  const kept = owned.flatMap((p) => [p, real(p)]).flatMap((p) => placeOf(p) ?? []);
+  const vouched = owned.vouched.flatMap((p) => placeOf(p) ?? []);
   const deeper = (path: string): boolean => { const rel = placeOf(path); return rel !== null && rel !== entryOf(rel, partial); };
-  const installRoot = (path: string): boolean => { const rel = placeOf(path); return rel !== null && !rel.startsWith('.'); };
-  const open = unique([...[...named, ...kept].flatMap(absolute), ...ranFrom(deeper, installRoot)].flatMap((p) => [p, real(p)]).filter((p) => placeOf(p) !== null));
+  const prefix = (path: string): boolean => { const rel = placeOf(path); return rel !== null && !rel.startsWith('.'); };
+  const followed = [...[...named, ...vouched].flatMap(absolute), ...ranFrom(deeper, prefix)].flatMap((p) => [p, real(p)]);
+  const own = [...(owned.written ?? []).map(realBeside), ...(owned.exact ?? [])];
+  const open = unique([...followed, ...own].filter((p) => placeOf(p) !== null));
   const through = unique(open.flatMap(foldersAbove).filter((p) => placeOf(p) !== null && !open.some((o) => within(p, o))));
-  return { entries, homes, configs, open, through, shown: unique(shown.flatMap((p) => [p, real(p)])).filter((p) => !homes.includes(p)) };
+  return { entries, homes, configs, open, through, shown: unique(shown).filter((p) => !homes.includes(p)), exact: owned.exact ?? [] };
 };
 
-/** **A folder on your PATH is opened itself**, never the dot folder it lies in: `~/.fly/bin` opens, `~/.fly`'s settings
- *  stay closed. A link in one runs what it names, and that lies with its package: the folder above the one it is in
- *  (`lib/node_modules/npm` for nvm's `npm`, a pipx venv), or its own folder where that one is a whole closed entry. A
- *  `bin` of an install outside the dot entries is its prefix's, whose programs read their `lib` beside it: Miniconda's
- *  `~/miniconda3/bin` opens `~/miniconda3` (`installRoot`). */
-const ranFrom = (deeper: (path: string) => boolean, installRoot: (path: string) => boolean): readonly string[] =>
+/** **A folder on your PATH is opened itself**, never the folder it lies in: `~/.fly/bin` opens, `~/.fly`'s settings stay
+ *  closed, and `~/Documents/bin` opens none of `~/Documents`. A link in one runs what it names, and that lies with its
+ *  package: the folder above the one it is in (`lib/node_modules/npm` for nvm's `npm`, a pipx venv), or its own folder
+ *  where that one is a whole closed entry. The `bin` of a prefix outside the dot entries runs programs that load the
+ *  `lib` beside it (Miniconda's Python its standard library), and that `lib` opens with it (`prefix`). */
+const ranFrom = (deeper: (path: string) => boolean, prefix: (path: string) => boolean): readonly string[] =>
   unique((process.env['PATH'] ?? '').split(delimiter).filter((d) => isAbsolute(d)).map((d) => resolve(d))).flatMap((dir) =>
-    [dir, ...(basename(dir) === 'bin' && installRoot(dirname(dir)) ? [dirname(dir)] : []), ...(deeper(join(dir, '_')) ? entriesOf(dir).map((name) => join(dir, name)).filter((p) => !notLink(p)).flatMap((p) => {
+    [dir, ...(basename(dir) === 'bin' && prefix(dirname(dir)) ? [join(dirname(dir), 'lib')] : []), ...(deeper(join(dir, '_')) ? entriesOf(dir).map((name) => join(dir, name)).filter((p) => !notLink(p)).flatMap((p) => {
       const to = real(p);
       return [[dirname(dirname(to)), dirname(to)].find(deeper) ?? to];
     }) : [])]);
@@ -181,7 +193,10 @@ const homeLayout = (line: HomeLine): { readonly roots: readonly string[]; readon
     const found = statSync(p, { throwIfNoEntry: false });
     return found?.isDirectory() === true || found?.isFile() === true ? ['--ro-bind', p, p] : [];
   };
-  const opened = [...line.open].filter(inLine).sort((a, b) => a.length - b.length).filter((p, i, all) => !all.slice(0, i).some((o) => within(p, o) && notLink(o)));
+  // An `exact` path is bound only where it is still the disk's own spelling, or a link made again: a bind follows every
+  // link in its source, and one a landed commit made in a folder of the repo's tree would bind what it names.
+  const onDisk = (p: string): boolean => !line.exact.includes(p) || !notLink(p) || real(p) === p;
+  const opened = [...line.open].filter((p) => inLine(p) && onDisk(p)).sort((a, b) => a.length - b.length).filter((p, i, all) => !all.slice(0, i).some((o) => within(p, o) && notLink(o)));
   return { roots: [home, ...configs], mounts: ['--tmpfs', home, ...configs.flatMap((c) => ['--tmpfs', c]), ...opened.flatMap(show)], sealed: [home, ...configs].flatMap((d) => ['--chmod', '0555', d]) };
 };
 
@@ -211,7 +226,7 @@ export const secretsOf = (home: string): readonly string[] => {
  *  path the jail names as its own (`ownedBy`), and the temp folders it writes, wherever your TMPDIR puts them. The folder
  *  that holds what a checkout reads of its repo is listed, not read: a resolver (Bun's) finds `node_modules` from a linked
  *  package's real path by listing the folders above it, as bubblewrap's tmpfs lists what it opens. */
-export const lineOf = (s: JailSpec): HomeLine => homeLine(s.home, [paths.home, ...ownedBy(s), ...jailTemps(s, () => []).own], 'every', (s.linked ?? []).map((p) => dirname(p)));
+export const lineOf = (s: JailSpec): HomeLine => homeLine(s.home, ownedBy(s), 'every', (s.linked ?? []).map((p) => dirname(p)));
 
 /** The home's line as bubblewrap draws it, where the home is not closed whole: its mounts `before` the jail's writable
  *  roots, or `after` them where one of those holds the home (a test's home in the runner's TMPDIR), with what of them lies

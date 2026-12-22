@@ -303,7 +303,7 @@ describe('worker environment', () => {
     // A merge's gate has neither a scratch nor a cache (`merge-after.ts runnerIn`), and runs the branch's code: its cache
     // is made for the one command, never shared with the next, never your closed `~/.cache`.
     const gate = jailFor({ backend: 'off', worktree: '/merge', writable: [], net: 'local', doors: [], home: '/merge', denied: [], guarded: [], vendor: [] });
-    expect(gate.wrap('/bin/true', []).args.slice(-5)).toEqual(['/bin/sh', '-c', expect.stringContaining('XDG_CACHE_HOME=$d'), 'own', '/bin/true']);
+    expect(gate.wrap('/bin/true', []).args.slice(-5)).toEqual(['/bin/sh', '-c', expect.stringContaining('XDG_CACHE_HOME=$p/cache'), 'own', '/bin/true']);
     // On a terminal it is only the default: a room's CLI that names its own keeps it.
     const tty = gate.wrapOnTty('/bin/true', []);
     expect(tty.args.slice(-5)).toEqual(['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'kept', '/bin/true']);
