@@ -692,15 +692,15 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   the installed dependencies lie in can, names only, since a package resolver such as Bun's finds `node_modules` that way.
   `~/.cache` is hidden whole, since tools keep logins there too. Every command and check in a sandbox gets
   `XDG_CACHE_HOME` in a folder of its own: a task's in its scratch folder, emptied when the task ends, and each command
-  of Briefy's own checks and installs (a merge's gate, a goal's check, the chat's look at a page) a new, empty one in
-  `/tmp`, removed when it ends or is stopped, since those run the branch's code. An agent CLI that names its own `XDG_CACHE_HOME` keeps it.
+  the chat runs and each of Briefy's own checks and installs (a merge's gate, a goal's check, the chat's look at a page)
+  a new, empty one in `/tmp`, removed when it ends or is stopped, since those run the branch's code. An agent CLI that names its own `XDG_CACHE_HOME` keeps it.
   What you installed under a cache is named to a sandboxed command by its tool's own variable and opened read-only:
   Playwright's browsers (`PLAYWRIGHT_BROWSERS_PATH`), Cypress's binary (`CYPRESS_CACHE_FOLDER`), Deno's modules
   (`DENO_DIR`), Puppeteer's browsers (`PUPPETEER_CACHE_DIR`), Corepack's package managers (`COREPACK_HOME`), Hugging
   Face's downloaded models (`HF_HUB_CACHE`, never the rest of `HF_HOME`, which holds your token) and torch's
   (`TORCH_HOME`), each where you set the variable or at the tool's own default; on macOS, node-gyp's headers in
-  `~/Library/Caches/node-gyp` too. Something else kept in `~/.cache` or `~/Library/Caches` is not seen in a sandbox: a
-  check that needs it finds it missing, and a check runs with no network to fetch it again. A file the browser
+  `~/Library/Caches/node-gyp` too. Something else kept in `~/.cache` or `~/Library/Caches` is not seen in a sandbox
+  (but for the chat's, which writes the download caches named below): a check that needs it finds it missing, and a check runs with no network to fetch it again. A file the browser
   uploads, drops or pastes for a goal is held to the same line. One from a closed folder is refused: attach it in the
   browser yourself, or drop it into the chat first. Known logins stay hidden inside what is open too, and so does your keychain. A file or
   folder made in your home after the worker starts is hidden as well.
@@ -721,9 +721,10 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **The chat's commands run in the sandbox.** On a chat with an API key or a local model (Briefy's own chat shell), on
   the chat on your plan's own CLI (its shell, and the hooks and servers it starts, through that CLI's own command
   prefix), and on the Codex chat on Briefy's ChatGPT plan or your OpenAI key (its whole Codex process, as a Codex worker
-  runs, with a Codex home of the chat's own: your `config.toml` copied in, no login, and its threads kept there rather
-  than in `~/.codex`), each command the chat runs is in the same sandbox as a worker's, in the project's folder: it can build, test,
-  commit and write the project, your temp folders and package caches, and reach the web through the proxy on a worker's
+  runs, with a Codex home Briefy keeps for these chats, one shared by all of them (`~/.briefy/vendor/chat-codex`): your
+  `config.toml` copied in, no login, and their threads kept there rather than in `~/.codex`), each command the chat runs is in the same sandbox as a worker's, in the project's folder: it can build, test,
+  commit and write the project, your temp folders and the package managers' download caches outside `~/.cache`
+  (npm's, Bun's, Cargo's and Go's, and on macOS pip's, Poetry's, Yarn's and pnpm's in `~/Library/Caches`), and reach the web through the proxy on a worker's
   terms. A site off the list, a git host or registry of your own or an address by number among them, is a card, once a
   site in a turn; nothing reads what passes there, so the card says a yes lets the command write there too. A code
   host's or registry's write is refused at the request whatever script, alias or program makes it, and no login rides

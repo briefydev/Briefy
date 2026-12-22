@@ -1,8 +1,9 @@
 // **Where any worker may write**, for a run outside every jail (`outside-copy.ts`): what a person was asked about must not
 // read a place a worker can change after the yes, and that is any worker's place, not only the asking one's. Every jail
 // this daemon builds records its own writable roots as it is built (`jail.ts jailRules`): a checkout, its git dir and
-// its corner of the shared store, its scratch, its goal's files, its CLI home and the tool home. A root stays recorded for
-// the daemon's life, since a jail's processes can outlive the object that built them.
+// its corner of the shared store, its scratch, its goal's files, its CLI home and the tool home. The chat's own jails
+// record nothing (`JailSpec.chat`): they write the person's own folder and package caches, which are no worker's places.
+// A root stays recorded for the daemon's life, since a jail's processes can outlive the object that built them.
 import { dirname, join } from 'node:path';
 import { paths } from '../core/paths.js';
 import { socketScratch } from './jail-backend.js';

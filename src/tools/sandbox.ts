@@ -180,6 +180,11 @@ const backendFor = (also: Required<SandboxAlso>): Result<JailBackend, string> =>
 };
 const NOTHING_ELSE: Required<SandboxAlso> = { vendor: [], doors: [], reads: [], programs: [] };
 
+/** **The download caches a chat's line writes**: the package managers' own, but none in `~/.cache`, which stays hidden
+ *  whole since tools keep logins there too. A line's tools find their cache there in the folder of its own the jail
+ *  names in `XDG_CACHE_HOME` (`workers/scratch.ts`). */
+export const chatCaches = (home: string = homedir()): readonly string[] => toolCaches(home).filter((cache) => !within(cache, join(home, '.cache')));
+
 /** **The sandbox for one line of the chat's**, or why there is none: no backend on this machine, or the sandbox turned
  *  off. `reach`: the line's card for a site off the list. `given`: what a harness run in it whole needs there. */
 export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso = {}): Promise<Result<Sandbox, string>> => {
@@ -191,9 +196,9 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const port = (await egress.listening?.()) ?? egress.port();
   const own = await ownHomeOf(root);
   const say = cliSay([cwd, root], backend.value);
-  const caches = toolCaches();
+  const caches = chatCaches();
   const jail = jailFor({
-    backend: backend.value, worktree: root, home: homedir(), vendor: also.vendor, pinned: also.vendor, denied: own.denied,
+    backend: backend.value, chat: true, worktree: root, home: homedir(), vendor: also.vendor, pinned: also.vendor, denied: own.denied,
     writable: [...stores, ...caches], guarded: [...guarded, ...say.guarded], blanks: [...hooks, ...say.blanks], reads: [...own.reads, ...also.reads], unwritten,
     ...(shut === null ? {} : { readOnly: { root, writable: caches.filter((cache) => within(cache, root)) } }),
     ...(also.programs.length === 0 ? {} : { shared: also.programs }),
