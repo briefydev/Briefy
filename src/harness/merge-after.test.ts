@@ -63,11 +63,13 @@ const AT: unknown = expect.any(Number);
 describe('the gate on the merged tree', () => {
   const DECLARED = (checks: readonly { readonly name: string; readonly run: string }[]): string => `${JSON.stringify({ checks })}\n`;
 
-  /** A developer's checkout on `main` declaring `guard`, and a worker's branch of a commit per file, not merged yet. */
+  /** A developer's checkout on `main` declaring `guard`, and a worker's branch of a commit per file, not merged yet.
+   *  `guard.sh` is the check's own, as the file its command runs; `work.sh`, which it runs in turn, is the work's. */
   const branched = async (branch: Readonly<Record<string, string>>): Promise<string> => {
     const repo = await tempRepo(mkdtempSync(join(dirname(tmpdir()), 'regate-')));
     await writeFile(join(repo, '.briefy.json'), DECLARED([{ name: 'guard', run: 'sh guard.sh' }]));
-    await writeFile(join(repo, 'guard.sh'), 'exit 0\n');
+    await writeFile(join(repo, 'guard.sh'), 'sh work.sh\n');
+    await writeFile(join(repo, 'work.sh'), 'exit 0\n');
     commitAll(repo, 'declare the guard');
     gitIn(repo, ['checkout', '-q', '-b', 'briefy/task-1']);
     for (const [path, text] of Object.entries(branch)) {
@@ -178,7 +180,7 @@ describe('the gate on the merged tree', () => {
   });
 
   onHost('runs them jailed, in a checkout of the merge of its own — never as the developer, in theirs', async () => {
-    const repo = await branched({ 'guard.sh': `touch ${JSON.stringify(join(dirname(tmpdir()), 'escaped'))} "$PWD/../ran"; exit 0\n` });
+    const repo = await branched({ 'work.sh': `touch ${JSON.stringify(join(dirname(tmpdir()), 'escaped'))} "$PWD/../ran"; exit 0\n` });
     const escaped = join(dirname(tmpdir()), 'escaped');
     const gated = await landed(repo, 'task');
     expect([gated.ok && gated.value.line, existsSync(escaped), existsSync(join(dirname(repo), 'ran'))]).toEqual(['guard ✓', false, false]);
@@ -189,7 +191,7 @@ describe('the gate on the merged tree', () => {
   // Its red is a check that ran: in a jail the trial's own jail cannot start and runs nothing (S168), so on the host only.
   onHost('leaves main where it was when the checks go red on the trial — no merge commit, and no revert after it', async () => {
     for (const kind of ['task', 'goal'] as const) {
-      const repo = await branched({ 'a.txt': 'a\n', 'guard.sh': 'exit 1\n' });
+      const repo = await branched({ 'a.txt': 'a\n', 'work.sh': 'exit 1\n' });
       const [main, log] = [gitIn(repo, ['rev-parse', 'main']), gitIn(repo, ['log', '--format=%s', 'main'])];
       const gated = await landed(repo, kind);
       expect([kind, gated.ok ? '' : gated.error]).toEqual([kind, expect.stringMatching(/^task #1 did not merge into main: red on the merged tree — guard ✗ .*; nothing landed$/u)]);

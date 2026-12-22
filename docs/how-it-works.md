@@ -305,13 +305,17 @@ passed on the same committed tree before is not run again, and still says what t
   check under one of the project's names is the project's, however the task rewrote or removed it, and a
   `.briefy.json` that does not read adds nothing.
 - A check's own files are the project's too: `"own"` lists the globs of the scripts, config and specs that make the
-  check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch, and a command whose first word is a
-  path to a file in the repo (`scripts/tsc.sh`, `./scripts/check.sh`) owns that file unlisted. A command that runs a
-  package script by npm's or bun's own form (`npm run [flags] <name>`, its aliases, `npm test`, `bun run <name>`)
-  owns every word of the definitions it runs that names a changed path, with their `pre` and `post` scripts and the
-  scripts they run in turn, read from `package.json` at the base; it owns `package.json` only where those definitions
-  differ between the base and the work. A word the shell looks up on `PATH`, or an interpreter's argument outside a
-  package script, is not read. Where a task changed one, the verifier cuts
+  check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch, and each simple command of a check's
+  lines owns the file it runs, unlisted: its program where that is a path to a file in the repo (`scripts/tsc.sh`,
+  `./scripts/check.sh`), or the first operand of a runtime that runs a file, as each one's usage says (`node`, `sh`,
+  `bash`, `python3`, `bun`, `bun run`, `deno run`), with no flag before it, since a flag can make it something else
+  (`node --test`, `sh -c`). The other operands are what the program reads, such as a linter's sources, and stay the
+  work's. A command that runs a package script by npm's or bun's own form (`npm run [flags]
+  <name>`, its aliases, `npm test`, `bun run <name>`, `bun <name>`, `bun run --parallel` or `--sequential` with several
+  names) owns the files the definitions it runs run the same way, with their `pre` and `post` scripts and the scripts
+  they run in turn, read from `package.json` at the base; it owns `package.json` only where those definitions differ
+  between the base and the work. A word the shell looks up on `PATH` that is no such runtime is not read. Where a task
+  changed one, the verifier cuts
   a throwaway checkout of the task's commit, lays those files there as the task's base has them, a file the task
   added taken away and one it deleted put back, runs the check whole in it, and removes it. The task's own checkout is
   never written, so a daemon that stops mid-run leaves nothing in it to be saved as the task's work. A red is red; a
@@ -681,7 +685,8 @@ control a route lacks is stated here rather than silently doing nothing.
   running can pass it. Dollar ceilings are advisory on every route. On a plan with nothing billed, no count of tokens
   stops anything. A task the day's limit pauses says the command that lifts it: `/budget day` with a whole dollar past
   what holds the day, its tokens counted in dollars as Briefy scales them: what it already spent, and on a key the
-  tokens other work has reserved and not yet settled plus what the paused work asks, so keeping it lets the task start.
+  tokens other work has reserved and not yet settled, and calls that never said all they spent, plus what the paused
+  work asks. The pause a task meets before it claims counts them the same, so keeping it lets the task start.
 
 Headless workers keep missing cache counts marked as unknown, including when a turn is interrupted. Reports
 show those totals as partial. Missing

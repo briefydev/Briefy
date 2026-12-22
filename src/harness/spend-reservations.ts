@@ -58,9 +58,8 @@ const mostTokens = (call: ReservedCall): number => call.reserved + (call.usd ===
 const stillHeld = (call: ReservedCall, most: number, proven: number): number => (call.usageState === 'complete' ? 0 : Math.max(0, most - proven)) + triesAfterFirst(call) * most;
 const tokensHeld = (call: ReservedCall): number => stillHeld(call, mostTokens(call), weighed(call.usage === null ? [] : [call.usage]));
 /** **What the day a call began in holds for it, on a key**, once it no longer runs here and its usage is not whole: its
- *  tokens, as its request holds them. Never dollars: a guess at what a cut call cost parked tasks at "$52.01" of a $50
- *  day that had booked $34.17 (2026-12-14). A lost leg's claim stays in its day the same way (`dayRoom`),
- *  and like a ledger row a call leaves the day a day after it began. A plan's call bills no key and is in no day's line. */
+ *  tokens, as its request holds them, never a guess at its dollars. Like a lost leg's claim and a ledger row, it leaves
+ *  the day a day after it began. A plan's call bills no key and is in no day's line. */
 export const callsToday = (store: Store, now: number): number => {
   const calls = store.lostCalls(dayStart(now));
   if (!calls.ok) throw calls.error;
@@ -68,17 +67,29 @@ export const callsToday = (store: Store, now: number): number => {
 };
 /** `holding`: the tokens spent and claimed that the day's line must pass, every claim not yet settled among them. */
 type Room = { readonly room: number; readonly over: string; readonly holding: number };
-/** One leg's slice of its day (250k weighted, above the p90 leg measured, 210,735 weighted, `estimate.ts budgetCap`,
- *  2026-11-03): a leg may spend past it — its rows count — but one leg never holds a whole day while its siblings wait
- *  (2026-12-13: on a key each leg claimed 3,000,000 tokens, and two of a goal's tasks never started). */
+/** One leg's slice of its day, above the p90 leg measured (`estimate.ts budgetCap`): a leg may spend past it, its rows
+ *  count, but one leg never holds a whole day while its siblings wait. */
 const LEG_SLICE = 250_000;
 type Day = { readonly dayUsd: number; readonly now: number };
+/** What holds the day's tokens on a key beside what it spent: every claim on a key not yet settled but `current`, the
+ *  lost claims made that day, and every lost call. */
+const claimedOn = (store: Store, claims: Claims, now: number): number =>
+  lostTokens(store, [...claims.open.filter((row) => row.id !== claims.current?.id), ...claims.lost.filter((row) => row.at >= dayStart(now))].filter((row) => workerOnAKey(row.workerId))) + callsToday(store, now);
+/** The same, read outside a claim for the spawn gate (`spend.ts dayHeld`), so a day its claims fill is held, and lifted,
+ *  as a claim would read it. `dispatchId`: the dispatch asking, whose own claim a claim does not count. */
+export const claimedToday = (store: Store, now: number, dispatchId?: string): number => {
+  const open = store.spendReservations();
+  if (!open.ok) throw open.error;
+  const lost = store.unknownReservations();
+  if (!lost.ok) throw lost.error;
+  return claimedOn(store, { open: open.value, lost: lost.value, current: open.value.find((row) => row.dispatchId === dispatchId) }, now);
+};
 /** What the day's tokens that billed a key have left (S115), every other claim on a key and every lost call aside. */
 const dayRoom = (store: Store, claims: Claims, at: Day): Room => {
   const rows = store.usage({ since: dayStart(at.now) });
   if (!rows.ok) throw rows.error;
   const spent = rows.value.filter(unpricedOnKey).reduce((total, row) => total + spentOf(row, cachedInputRatio(null)).weighted, 0);
-  const others = lostTokens(store, [...claims.open.filter((row) => row.id !== claims.current?.id), ...claims.lost.filter((row) => row.at >= dayStart(at.now))].filter((row) => workerOnAKey(row.workerId))) + callsToday(store, at.now);
+  const others = claimedOn(store, claims, at.now);
   return { room: dayTokens(at.dayUsd) - spent - others, holding: spent + others, over: `${String(spent)} tokens spent and ${String(others)} reserved by unresolved dispatches; nothing of the day's token limit on a key is left` };
 };
 /** A claim's answer: `held` '' where it was granted; `needUsd` only where the day's room refused it, the ceiling past

@@ -51,7 +51,7 @@ describe('a call that can no longer report all it spent', () => {
   const cutWords = (held: number, more = ''): unknown => expect.stringMatching(new RegExp(`^a chat answer was cut off when Briefy stopped; ${humanTokens(held)} tokens it reserved and did not report are counted as used${more} \\(call [\\w-]+\\)$`, 'u'));
   const FOR_ITS_TRIES = `, for the ${String(TRIES)} tries it may have made`;
   /** What holds work that can bill a key today, read `later` than now; `plan`, as work on those adapters alone reads it. */
-  const dayLine = (store: OpenStore, later = 0, plan?: readonly string[]) => { const day = dayHeld(store, BUDGET.perDayUsd, Date.now() + later, plan); return day.ok ? ok(day.value.over) : day; };
+  const dayLine = (store: OpenStore, later = 0, plan?: readonly string[]) => { const day = dayHeld(store, BUDGET.perDayUsd, Date.now() + later, { plan }); return day.ok ? ok(day.value.over) : day; };
 
   /** A store whose daemon died with one chat call open on each route, each `heard` events in, opened again by the next. */
   const diedOn = async (routes: readonly string[], o: { readonly heard?: readonly StreamEvent[]; readonly cost?: () => number } = {}) => {
@@ -182,14 +182,14 @@ describe('a call that can no longer report all it spent', () => {
     expect(store.endInvocation('lost', { outcome: 'cancelled' }).ok).toBe(true);
     const ask = reservationIdentity(store, '1');
     expect(reserveDayTokens(store, ask, BUDGET.perDayUsd, Date.now())).toMatchObject({ ok: true, value: { id: null } });
-    expect([dayLine(store), dayLine(store, 2 * DAY)]).toEqual([ok('8001k tokens on a key today, of a 8000k daily ceiling'), ok('')]);
+    expect([dayLine(store), dayLine(store, 2 * DAY)]).toEqual([ok('8001k tokens on a key today, 8001k of them held by work not yet settled, of a 8000k daily ceiling'), ok('')]);
   }));
 
   it('holds a row from before its dollars were kept as tokens, with the room to reason it left out', () => onLine((store, request) => {
     begun(store, request, { model: 'gpt-5-nano', tokens: 199_936_000 });
     expect(store.endInvocation('lost', { outcome: 'error' }).ok).toBe(true);
     expect(callsToday(store, Date.now())).toBe(200_000_000);
-    expect(dayLine(store)).toEqual(ok('200000k tokens on a key today, of a 8000k daily ceiling'));
+    expect(dayLine(store)).toEqual(ok('200000k tokens on a key today, 200000k of them held by work not yet settled, of a 8000k daily ceiling'));
   }));
 });
 

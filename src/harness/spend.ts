@@ -17,7 +17,7 @@ import { adapterOfRow, unpricedOnKey } from './key-spend.js';
 import { callsUnreported, inputSide, usageTotals, type UsageRead, type UsageTotals } from './spend-usage.js';
 import { createWatch, type Before, type Spent, type TaskWatch } from './watch.js';
 import { pausedOutcome, type Leg, type Progress, type TaskRunnerOptions } from './legs.js';
-import { callsToday, type SpendDispatch } from './spend-reservations.js';
+import { claimedToday, type SpendDispatch } from './spend-reservations.js';
 import { taskStopReason } from './task-stop.js';
 import { legDispatched, legEnded } from './legs-usage.js';
 
@@ -67,25 +67,12 @@ const thousands = (n: number): string => `${String(Math.round(n / KILO))}k`;
 
 /** The tokens a turn's usage spent on its way in, summed over every request the turn made.
  *
- *  **Whichever way the vendor counts its cache.** One vendor's `input` is the uncached part and its cache read is
- *  beside it; the other's `input` already includes what was read from cache (R20 review of this change: summing
- *  both counted the second vendor's cached tokens twice and killed at half the real spend). The input side of a
- *  turn is at least the larger of the two and at most their sum, so the budget takes the larger: exact for the
- *  inclusive count, and short only by the uncached input on the other — under one percent of the runaway leg
- *  measured, and the same absolute shortfall once the reads are weighted below.
- *
- *  **Spend, not context** (R20 pass 8, B6; ruled by the lane lead). When the stream began reporting the last
- *  request's context rather than the turn's summed input, the task budget kept summing that: twelve legs of a
- *  200k window can never reach 3,000,000, so a twelve-leg cap fired first and the budget meant nothing on any
- *  model that size. The budget bounds what a task *costs*, and the gauge bounds how big one session grows — two
- *  readings of the same usage event, kept apart here.
- *
- *  **Paid for, not read** (row 19, 2026-09-16). A worker re-reads its whole context from the cache on every tool
- *  turn, and the vendor bills that read at a fraction of an uncached token (`providers/models.ts`
- *  `cachedInputRatio` — a tenth across the table today). Counted at full weight, a healthy 50k-context worker
- *  "spent" 3,488,179 tokens in seventy honest turns and was killed at the 3M budget for money it never paid. So
- *  the cached part of the input side is taken at `cacheRatio`, and the full-weight sum rides beside it as `raw`
- *  for the ledger and the kill line: two readings of one event, neither of them invented. */
+ *  **Whichever way the vendor counts its cache**: one vendor's `input` leaves its cache reads out and the other's
+ *  includes them, so the input side is taken as the larger of the two, never their sum, which counted the second
+ *  vendor's reads twice. **Spend, not context**: the budget bounds what a task costs, summed over its requests, and the
+ *  gauge bounds how big one session grows. **Paid for, not read**: a cache read bills a fraction of an uncached token
+ *  (`providers/models.ts cachedInputRatio`), so it is weighted at `cacheRatio`, and the full-weight sum rides beside it
+ *  as `raw` for the ledger and the kill line. */
 export const spentOf = (u: Usage, cacheRatio: number): Spent => {
   const raw = inputSide(u);
   return { raw, weighted: raw - u.cacheRead * (1 - cacheRatio), cacheRatio };
@@ -240,18 +227,22 @@ export const dayUsdOf = (tokens: number): number => (tokens * BUDGET.perDayUsd) 
  *  tokens would hold work that costs no dollar.
  *
  *  The day is the daemon's, across every repo: a ceiling that reset itself per repo would be one per repo. The spawn
- *  gate is the only caller (`harness/gate.ts`), so there is one reading of what a day costs. */
-export const dayHeld = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): Result<{ readonly over: string; readonly needUsd: number }, Error> => {
+ *  gate is the only caller (`harness/gate.ts`), so there is one reading of what a day costs. `on.dispatchId`: the
+ *  dispatch asking, whose own claim is not counted against it (`spend-reservations.ts claimedToday`). */
+export const dayHeld = (store: Store, dayUsd: number, now: number, on: { readonly plan?: readonly string[] | undefined; readonly dispatchId?: string | undefined } = {}): Result<{ readonly over: string; readonly needUsd: number }, Error> => {
+  const { plan, dispatchId } = on;
   const rows = store.usage({ since: dayStart(now) });
   if (!rows.ok) return rows;
   const mine = plan === undefined ? rows.value : rows.value.filter((r) => r.path === 'worker' && plan.includes(adapterOfRow(r)));
-  // A call on a key that never said all it spent is held in the day it began, as tokens (`callsToday`).
-  const held = attempt(() => (plan === undefined ? callsToday(store, now) : 0));
+  // Every claim on a key not yet settled, and every call that never said all it spent, holds the day as tokens, as a
+  // claim reads it, so the lift offered lets the claim on.
+  const held = attempt(() => (plan === undefined ? claimedToday(store, now, dispatchId) : 0));
   if (!held.ok) return held;
   const usd = mine.reduce((sum, row) => sum + row.costUsd, 0);
   if (usd > dayUsd || plan !== undefined) return ok({ over: usd > dayUsd ? `$${usd.toFixed(USD_DECIMALS)} spent today, of a $${String(dayUsd)} daily ceiling` : '', needUsd: usd });
   const tokens = rows.value.filter(unpricedOnKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, held.value), ceiling = dayTokens(dayUsd);
-  return ok({ over: tokens > ceiling ? `${thousands(tokens)} tokens on a key today, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: Math.max(usd, dayUsdOf(tokens)) });
+  const unsettled = held.value > 0 ? `, ${thousands(held.value)} of them held by work not yet settled` : '';
+  return ok({ over: tokens > ceiling ? `${thousands(tokens)} tokens on a key today${unsettled}, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: Math.max(usd, dayUsdOf(tokens + 1)) });
 };
 
 export { reserveDayTokens, settleReservation, reconcileReservations, type SpendDispatch } from './spend-reservations.js';

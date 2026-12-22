@@ -183,12 +183,16 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   branch declares under a new name is run beside them and shown, three at most, as the task's own: red, it sends the
   work back, but it gates and vouches for nothing until it lands, also where that base declares none. The scripts a command calls are
   the worker's copy unless you name them: give a check `"own"`, the globs of the scripts, config and specs that make
-  it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command whose
-  first word is a path to a file in the repo, such as `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, owns that
-  file without your naming it. A command that runs a package script, such as `npm run -s lint`, `npm test` or
-  `bun run lint`, owns each file the script's definition names, its `pre` and `post` scripts' and those of the scripts
-  it runs in turn included, and owns `package.json` where the task changed one of those definitions; a change to
-  `package.json` elsewhere, such as a new dependency, leaves the check as it is. Where a task changed one of a check's
+  it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command owns
+  the file it runs without your naming it: its first word where that is a path to a file in the repo, such as
+  `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, or the file it hands `node`, `sh`, `bash`, `python3`, `bun` or
+  `deno run` with no flag before it, such as `node scripts/check.mjs`. The files a command only reads, such as
+  `src/index.ts` in `eslint src/index.ts` or the tests in `node --test`, stay the task's, since the check is there to
+  read them. A command that runs a package script,
+  such as `npm run -s lint`, `npm test`, `bun run lint` or `bun lint`, owns the files the script's definition runs the
+  same way, its `pre` and `post` scripts' and those of the scripts it runs in turn included, and owns `package.json`
+  where the task changed one of those definitions; a change to `package.json` elsewhere, such as a new dependency,
+  leaves the check as it is. Where a task changed one of a check's
   own files, its verifier runs that check whole
   with those files as the base has them, in a throwaway checkout of the task's work, so the work is held to the check
   you approved, not to the one it rewrote: a red there is red, and a pass is a note. The merge gate runs it the same

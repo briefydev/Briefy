@@ -38,11 +38,13 @@ import { holdSettings } from '../core/setting.js';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
-/** A developer on `main` with `dev` beside it, the repo's gate `guard` passing, and a worker's branch cut from dev. */
+/** A developer on `main` with `dev` beside it, the repo's gate `guard` passing, and a worker's branch cut from dev.
+ *  `guard.sh` is the check's own, as the file its command runs; `work.sh`, which it runs in turn, is the work's. */
 const repoWith = async (branch: Readonly<Record<string, string>>, onDev: Readonly<Record<string, string>> = {}): Promise<string> => {
   const repo = await tempRepo(mkdtempSync(join(dirname(tmpdir()), 'into-')));
   writeFileSync(join(repo, '.briefy.json'), declarationText([{ name: 'guard', run: 'sh guard.sh' }]));
-  writeFileSync(join(repo, 'guard.sh'), 'exit 0\n');
+  writeFileSync(join(repo, 'guard.sh'), 'sh work.sh\n');
+  writeFileSync(join(repo, 'work.sh'), 'exit 0\n');
   writeFileSync(join(repo, 'x.txt'), 'x\n');
   commitAll(repo, 'declare the guard');
   sh(repo, ['branch', 'dev']);
@@ -179,7 +181,7 @@ describe('work lands on the branch your setting names, past your checkout (row 9
   });
 
   onHost('holds the merge to the repo’s gate before dev moves: red, and dev is where it was', async () => {
-    const repo = await repoWith({ 'guard.sh': 'exit 1\n' });
+    const repo = await repoWith({ 'work.sh': 'exit 1\n' });
     const dev = tip(repo, 'dev');
     expect(await landElsewhere(git, repo, landing())).toEqual({ ok: false, error: 'task #1 did not merge into dev: red on the merged tree — guard ✗ (exited 1, saying nothing); nothing landed' });
     expect(tip(repo, 'dev')).toBe(dev);

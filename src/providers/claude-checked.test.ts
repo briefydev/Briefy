@@ -191,8 +191,9 @@ describe('a turn-end check whose own files the checkout changed', () => {
     const typecheck = { name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/**'] };
     await commitFiles(cwd, { 'scripts/tsc.sh': 'grep -q ok types.txt\n', 'types.txt': 'ok\n' }, 'the project');
     await Promise.all([writeFile(join(cwd, 'scripts/tsc.sh'), 'exit 0\n'), writeFile(join(cwd, 'types.txt'), 'bad\n')]);
+    // Unlisted in `own`, the file the command hands `sh` is the check's own all the same.
     const pinned = await CHECKING.run(cwd, typecheck.run, typecheck), plain = await CHECKING.run(cwd, typecheck.run, { name: 'typecheck', run: typecheck.run });
-    expect([pinned?.ok, pinned?.output.split('\n', 1)[0], plain?.ok, await readFile(join(cwd, 'scripts/tsc.sh'), 'utf8')]).toEqual([false, "this task changed typecheck's own files (scripts/tsc.sh), so it ran whole with them as the base has them", true, 'exit 0\n']);
+    expect([pinned?.ok, pinned?.output.split('\n', 1)[0], plain?.ok, await readFile(join(cwd, 'scripts/tsc.sh'), 'utf8')]).toEqual([false, "this task changed typecheck's own files (scripts/tsc.sh), so it ran whole with them as the base has them", false, 'exit 0\n']);
     await writeFile(join(cwd, 'types.txt'), 'ok\n');
     const held = await CHECKING.run(cwd, typecheck.run, typecheck);
     expect([held?.ok, held?.note]).toEqual([true, "warning: this task changed typecheck's own files (scripts/tsc.sh), so it ran whole with them as the base has them"]);

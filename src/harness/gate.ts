@@ -251,8 +251,8 @@ export const createGate = (o: GateOptions): Gate => {
     }
     o.bus.emit({ type: 'wip.changed', ...all });
   };
-  const todayFor = (task: AssignTask, plan: readonly string[] | undefined): string => {
-    const read = dayHeld(o.store, o.limits().dayUsd, Date.now(), plan);
+  const todayFor = (task: AssignTask, plan: readonly string[] | undefined, dispatchId?: string): string => {
+    const read = dayHeld(o.store, o.limits().dayUsd, Date.now(), { plan, dispatchId });
     if (!read.ok) return allowanceUnavailable(read.error);
     return read.value.over === '' ? '' : parkedByDay(task, read.value.over, read.value.needUsd);
   };
@@ -268,7 +268,7 @@ export const createGate = (o: GateOptions): Gate => {
   /** Every dispatch is counted under its request (`task-request.ts`), and only work on a key meets the day's tokens. Each
    *  call of a route that bounds its calls asks again, at its most tokens, and is not sent where it cannot fit. */
   const reserveToday = (task: AssignTask, workerId: string, dispatch: SpendDispatch): string => {
-    const held = todayFor(task, dispatch.billed ? undefined : [dispatch.adapter]);
+    const held = todayFor(task, dispatch.billed ? undefined : [dispatch.adapter], dispatch.dispatchId);
     if (held !== '') return held;
     const request = requestOfTask(o.store, task.taskId);
     if (!request.ok) log(`task #${task.taskId}: its request could not be bound: ${request.error.message}`);
@@ -282,9 +282,7 @@ export const createGate = (o: GateOptions): Gate => {
   const settleSpend = (taskId: string, dispatch: SpendDispatch): void => {
     const identity = reserved.get(dispatch.dispatchId);
     if (identity === undefined) return;
-    // A claim not yet settled stays open in the store (`spend_reservations`), which is its record. It is nothing the
-    // person can act on, so it is never said: the 17-job matrix (2026-11-30) drew "Spend remains reserved: exact producer
-    // closure…" in the conversation of three jobs on a plan, where every leg settles so.
+    // A claim not yet settled stays open in the store, which is its record. Nothing the person can act on, it is not said.
     if (!settleReservation(o.store, identity)) return;
     reserved.delete(dispatch.dispatchId);
     if (closedUnknown(o.store, identity)) o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: UNREPORTED });

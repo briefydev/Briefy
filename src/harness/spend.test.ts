@@ -21,7 +21,7 @@ import { reservationIdentity, closedProducer } from './spend-reservation-fixture
 import { fakeDone } from './completion-fixture.js';
 
 const overDay = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): string => {
-  const allowance = dayHeld(store, dayUsd, now, plan);
+  const allowance = dayHeld(store, dayUsd, now, { plan });
   return allowance.ok ? allowance.value.over : allowanceUnavailable(allowance.error);
 };
 
