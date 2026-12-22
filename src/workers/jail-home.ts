@@ -179,14 +179,18 @@ export const homeRule = (line: HomeLine): readonly string[] => {
   return [`(deny file-read* file-write* (require-all (require-any ${roots.join(' ')}) ${opened.join(' ')}))`, ...(listed.length === 0 ? [] : [`(deny file-read-data ${listed.map((p) => `(literal ${sbString(p)})`).join(' ')})`])];
 };
 
+/** The home's seal, given the folders hidden after its mounts: each a tmpfs that took what lay in it away. */
+type Seal = (hidden: readonly string[]) => readonly string[];
+const UNSEALED: Seal = () => [];
+
 /** **The line on bubblewrap**: the home a fresh tmpfs, the opened entries bound back read-only, a link made again as the
  *  link it is, parents before what is in them. Read as the home stands at the spawn: what is opened later is not there.
  *  `sealed` goes after the last mount into the home: its tmpfs takes no new entry, so a write to the home is refused as
  *  the root's read-only bind refused it, and the binds in it keep their own modes.
  *  Not a read-only remount: bubblewrap refused that one on the runner ("Unable to remount destination"). */
-const homeLayout = (line: HomeLine, own: readonly string[]): { readonly roots: readonly string[]; readonly mounts: readonly string[]; readonly sealed: readonly string[] } => {
+const homeLayout = (line: HomeLine, own: readonly string[]): { readonly roots: readonly string[]; readonly mounts: readonly string[]; readonly sealed: Seal } => {
   const home = real(line.homes[0] ?? sep);
-  if (home === sep || !isDir(home)) return { roots: [], mounts: [], sealed: [] };
+  if (home === sep || !isDir(home)) return { roots: [], mounts: [], sealed: UNSEALED };
   const configs = unique(line.configs.map(real)).filter((c) => isDir(c) && !within(home, c));
   const inLine = (p: string): boolean => inHome(home, p, line.entries) !== null || configs.some((c) => p !== c && within(p, c));
   const show = (p: string): readonly string[] => {
@@ -206,11 +210,13 @@ const homeLayout = (line: HomeLine, own: readonly string[]): { readonly roots: r
 
 /** **The home's tmpfs sealed**, after every mount into it: it and, where every entry is closed, the folders made in it on
  *  the way to what is bound there take no new entry, and those the line lists for their metadata alone (`listedBy`)
- *  cannot be listed either, as seatbelt reads them: each still passed through to what it holds. */
-const sealedOf = (line: HomeLine, home: string, bound: readonly string[], configs: readonly string[]): readonly string[] => {
+ *  cannot be listed either, as seatbelt reads them: each still passed through to what it holds. None inside a folder
+ *  hidden after them — a secret folder a PATH folder lies in, the TMPDIR a task's jail hides — whose tmpfs took it away:
+ *  bubblewrap stops the spawn on a chmod of what is not there. */
+const sealedOf = (line: HomeLine, home: string, bound: readonly string[], configs: readonly string[]): Seal => {
   const listed = new Set(listedBy(line));
   const made = line.entries === 'dots' ? [] : unique(bound.flatMap(foldersAbove).filter((d) => d !== home && within(d, home) && !bound.some((b) => within(d, b))));
-  return [home, ...made, ...configs].flatMap((d) => ['--chmod', listed.has(d) ? '0111' : '0555', d]);
+  return (hidden) => [home, ...made, ...configs].filter((d) => !hidden.some((h) => d !== h && within(d, h))).flatMap((d) => ['--chmod', listed.has(d) ? '0111' : '0555', d]);
 };
 
 /** Never readable by a worker, whatever the home's line opens — a folder on your PATH, a file your git config includes,
@@ -251,10 +257,11 @@ export const lineOf = (s: JailSpec): HomeLine => homeLine(s.home, ownedBy(s), on
 
 /** The home's line as bubblewrap draws it, where the home is not closed whole: its mounts `before` the jail's writable
  *  roots, or `after` them where one of those holds the home (a test's home in the runner's TMPDIR), with what of them lies
- *  in the home bound again; its seal; and whether a path is there to be hidden at all. */
-export const homeOnBwrap = (s: JailSpec, own: readonly string[]): { readonly line: HomeLine; readonly before: readonly string[]; readonly after: readonly string[]; readonly sealed: readonly string[]; readonly there: (path: string) => boolean } => {
-  const line = lineOf(s), { roots, mounts, sealed } = s.closed === undefined ? homeLayout(line, own) : { roots: [], mounts: [], sealed: [] }, shut = closedBy(line);
+ *  in the home bound again; its seal, told the folders hidden before those roots are bound and after; and whether a path
+ *  is there to be hidden at all. */
+export const homeOnBwrap = (s: JailSpec, own: readonly string[]): { readonly line: HomeLine; readonly before: readonly string[]; readonly after: readonly string[]; readonly sealed: (hidden: { readonly before: readonly string[]; readonly after: readonly string[] }) => readonly string[]; readonly there: (path: string) => boolean } => {
+  const line = lineOf(s), { roots, mounts, sealed } = s.closed === undefined ? homeLayout(line, own) : { roots: [], mounts: [], sealed: UNSEALED }, shut = closedBy(line);
   const held = roots.some((r) => own.some((o) => within(r, o)));
   const rebound = own.filter((o) => roots.some((r) => o !== r && within(o, r))).flatMap((o) => ['--bind', o, o]);
-  return { line, before: held ? [] : mounts, after: held ? [...mounts, ...rebound] : [], sealed, there: (path) => mounts.length === 0 || !shut(path) };
+  return { line, before: held ? [] : mounts, after: held ? [...mounts, ...rebound] : [], sealed: (hidden) => sealed(held ? hidden.after : [...hidden.before, ...hidden.after]), there: (path) => mounts.length === 0 || !shut(path) };
 };
