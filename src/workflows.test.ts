@@ -362,7 +362,7 @@ jobs:
 
   // A binary carries other projects' code, whose licences ask that their text goes where a copy goes. One machine of
   // the four writes the file, a machine the matrix really has, and uploads it or fails; the job that publishes
-  // attaches all it was handed.
+  // attaches the binaries and the notices by name, never the eval results CI hands it too.
   it('write the third-party notices once and put them on the release beside the binaries (scripts/notices.mts)', () => {
     const { jobs } = jobsOf(text('release.yml'));
     const build = jobs.get('binaries') ?? '';
@@ -373,7 +373,10 @@ jobs:
       expect.stringMatching(/^uses: actions\/upload-artifact@/u),
     ]);
     expect(build).toContain('        with: { name: third-party-notices, path: dist/THIRD-PARTY-NOTICES.txt, if-no-files-found: error }\n');
-    expect(jobs.get('publish')).toContain('gh release create "$GITHUB_REF_NAME" dist/* ');
+    const publish = jobs.get('publish') ?? '';
+    expect(publish).toContain('files="dist/briefy-* dist/THIRD-PARTY-NOTICES.txt"');
+    expect(publish).toContain('gh release create "$GITHUB_REF_NAME" $files ');
+    expect(publish).not.toContain('dist/*');
   });
 
   it('give the daily SDK job its write tokens only where no package runs, and keep none where the registry is asked (row 63)', () => {
