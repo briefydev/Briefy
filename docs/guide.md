@@ -425,8 +425,8 @@ Briefy hands a task no past lessons: put what every task should know in the repo
   Saved browser flows need checks of the final page's content to finish without another model check.
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
-  In an agent's own browser, a click whose result is unknown holds back only a repeat of that click until the page is
-  read again.
+  In an agent's own browser, a click, a typed text or a choice whose result is unknown holds back only a repeat of
+  that same act (the same control on the same page, with the same text) until the page is read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
 - **Another machine.** `briefy --host you@workstation` opens the cockpit here on that machine's daemon, over your own
