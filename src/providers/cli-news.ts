@@ -4,11 +4,11 @@
 // work. Each is said once: what `/update` listed is kept in the home, and the same version or model is not news again.
 // The pill that shows it is `clients/update-pill.ts`'s; nothing here is installed without `/update agents`.
 import { spawn } from 'node:child_process';
-import { open, readFile, writeFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { paths } from '../core/paths.js';
+import { paths, writeOwnerOnly } from '../core/paths.js';
 import { CHECK_EVERY_MS, newer } from '../core/update-check.js';
 import { asLaunched } from '../workers/owned.js';
 import { cliVersion } from './cli-bins.js';
@@ -94,7 +94,6 @@ export type CliNews = {
   readonly updateAll: () => Promise<string>;
 };
 
-
 export const cliNews = (d: CliNewsDeps): CliNews => {
   const file = d.file ?? join(paths.home, 'agent-news.json');
   const latest = d.latest ?? latestOf, update = d.update ?? ranUpdate;
@@ -107,7 +106,7 @@ export const cliNews = (d: CliNewsDeps): CliNews => {
   };
   const keep = async (next: Kept): Promise<void> => {
     kept = next;
-    await tryCatch(() => writeFile(file, JSON.stringify(next)));
+    await tryCatch(() => writeOwnerOnly(file, JSON.stringify(next)));
   };
   const behindOf = async (row: CliRelease): Promise<readonly Behind[]> => {
     const at = row.file();

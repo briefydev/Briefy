@@ -1,9 +1,10 @@
 // The repo's own test policy (AGENTS.md "Tests and evals", the owner, 2026-10-20), held by the compiler's reading of
 // every test file rather than by review. A test that needs a server or another program is `onHost`; a test that
 // only listens on and connects to a Unix socket is `onSocket` (`workers/jail-fixture.ts`).
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { type EvalHead, headerOf, policyBreaks } from './test-policy.js';
 
 /** Where a test gets a server or another program from, and by what names. A server listens only once a
@@ -398,5 +399,71 @@ describe('the test policy', () => {
     expect(headerOf(`${FLOW}\nimport x from 'y';\n// later`)).toBe(FLOW);
     const late = headerOf(`// E9 — what it gates.\nimport x from 'y';\n// User flow: too late.`);
     expect(policyBreaks(script(['e9']), CI, [{ name: 'e9', header: late }])).toEqual(['src/evals/e9 has no "// User flow:" line in its header (a CI eval)']);
+  });
+});
+
+// A file written in place is half a file to whoever reads it mid-write, and to the next start after a crash or a full
+// disk. Product code writes a file it will read again through `core/paths.ts` (`writeOwnerOnly`, `writeWhole`), which
+// replaces it whole. Every other write is counted here, file by file, against `direct-writes.json` (the worker adapters'
+// folder keeps its own, as only its file names may name a vendor): a count that rises
+// fails, and one that falls fails until it is written there, so a write taken out is never taken back. A write that
+// only ever makes a new file (`flag: 'wx'`) writes over nothing, and is not counted.
+const FS_MODULES: ReadonlySet<string> = new Set(['fs', 'fs/promises']);
+const WRITERS: ReadonlySet<string> = new Set(['writeFile', 'writeFileSync']);
+const PRODUCT = /^src\/(?!evals\/).*(?<!\.test|\.d|fixture|-fixture)\.tsx?$/u;
+
+/** Whether a call's options are an object literal that makes a new file or fails: `{ flag: 'wx' }`. */
+const makesNew = (call: ts.CallExpression): boolean =>
+  call.arguments.some((a) => ts.isObjectLiteralExpression(a) && a.properties.some((p) => ts.isPropertyAssignment(p) && p.name.getText() === 'flag' && ts.isStringLiteral(p.initializer) && p.initializer.text === 'wx'));
+
+/** The names a file binds to the file system's writers: each writer it imports, and each module it imports whole. */
+const writerNames = (source: ts.SourceFile): { readonly named: ReadonlySet<string>; readonly spaces: ReadonlySet<string> } => {
+  const named = new Set<string>();
+  const spaces = new Set<string>();
+  for (const s of source.statements) {
+    if (!ts.isImportDeclaration(s) || !ts.isStringLiteral(s.moduleSpecifier) || !FS_MODULES.has(bare(s.moduleSpecifier.text)) || s.importClause === undefined) continue;
+    for (const e of namedIn(s.importClause)) if (WRITERS.has(exportedAs(e))) named.add(e.name.text);
+    for (const space of spacesIn(s.importClause)) spaces.add(space);
+  }
+  return { named, spaces };
+};
+
+/** How many times a file writes a file in place. */
+const directWrites = (file: string, text: string): number => {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const { named, spaces } = writerNames(source);
+  if (named.size === 0 && spaces.size === 0) return 0;
+  const writes = (n: ts.Node): boolean => {
+    if (!ts.isCallExpression(n) || makesNew(n)) return false;
+    const callee = n.expression;
+    if (ts.isIdentifier(callee)) return named.has(callee.text);
+    return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && spaces.has(callee.expression.text) && WRITERS.has(callee.name.text);
+  };
+  return descendants(source).filter(writes).length;
+};
+
+describe('a file Briefy reads again is replaced whole, never written in place', () => {
+  it('counts a write by name, by an alias and through the module, and not one that only makes a new file', () => {
+    const text = [
+      "import { writeFile, writeFileSync as put } from 'node:fs';",
+      "import * as fs from 'node:fs/promises';",
+      "writeFile('a', 'b'); put('a', 'b'); await fs.writeFile('a', 'b');",
+      "writeFile('new', 'b', { flag: 'wx' }); await handle.writeFile('b'); other.writeFile('a');",
+    ].join('\n');
+    expect(directWrites('src/x.ts', text)).toBe(3);
+    expect(directWrites('src/y.ts', "import { writeOwnerOnly } from './core/paths.js';\nawait writeOwnerOnly('a', 'b');")).toBe(0);
+  });
+
+  it('holds every product file to its count', () => {
+    const counted = Object.fromEntries(
+      readdirSync('src', { recursive: true, encoding: 'utf8' })
+        .map((f) => `src/${f}`)
+        .filter((f) => PRODUCT.test(f))
+        .map((f): [string, number] => [f, directWrites(f, readFileSync(f, 'utf8'))])
+        .filter(([, n]) => n > 0)
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
+    const kept = (file: string): Record<string, number> => z.record(z.string(), z.number()).parse(JSON.parse(readFileSync(file, 'utf8')));
+    expect(counted).toEqual({ ...kept('src/direct-writes.json'), ...kept('src/workers/direct-writes.json') });
   });
 });

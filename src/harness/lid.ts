@@ -15,6 +15,7 @@
 import { mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Hold } from './awake.js';
+import { writeWhole } from '../core/paths.js';
 
 /** The two answers `briefy lid on` gives: on the charger only (the default), or on battery too (`--battery`). */
 export type LidWant = 'plugged' | 'battery';
@@ -110,7 +111,7 @@ export const lidHold = (home: string, every = BEAT_EVERY_MS): Hold => () => {
     const want = await lidMode(home);
     if (want === null || stopped) return;
     await mkdir(f.dir, { recursive: true });
-    await writeFile(f.want, want);
+    await writeWhole(f.want, want);
     const now = new Date();
     await utimes(f.beat, now, now).catch(async () => writeFile(f.beat, ''));
   };

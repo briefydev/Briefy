@@ -19,10 +19,10 @@
 // What it gives up (measured, same fixture): git refuses to move this checkout's HEAD across a commit that changes the
 // name whose file is not on disk (`Your local changes … would be overwritten`), as it refused every rebase before.
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readlink, realpath, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
-import { paths } from '../core/paths.js';
+import { paths, writeOwnerOnly } from '../core/paths.js';
 import { attempt, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { daemonGit } from './daemon-git.js';
@@ -66,7 +66,7 @@ const keep = async (key: string, record: Held | null): Promise<void> => {
   if (record === null) await rm(fileOf(key), { force: true });
   else {
     await mkdir(paths.unfaithful, { recursive: true });
-    await writeFile(fileOf(key), JSON.stringify(record));
+    await writeOwnerOnly(fileOf(key), JSON.stringify(record));
   }
   known.set(key, record);
 };

@@ -6,7 +6,7 @@ import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { paths } from './core/paths.js';
+import { paths, writeWhole } from './core/paths.js';
 import { err, ok, type Result } from './core/result.js';
 import { BATTERY_FLOOR, forgetLid, LID_LABEL, LID_PLIST, LID_SCRIPT, lidFiles, lidMode, lidPlist, lidScript, shWord, type LidWant } from './harness/lid.js';
 
@@ -63,7 +63,7 @@ const on = async (want: LidWant): Promise<Result<string, string>> => {
     await rm(temp, { recursive: true, force: true });
   }
   await mkdir(lidFiles(paths.home).dir, { recursive: true });
-  await writeFile(lidFiles(paths.home).mode, want);
+  await writeWhole(lidFiles(paths.home).mode, want);
   return ok(`lid-closed mode on: the Mac stays awake with the lid shut ${SAID[want]}, and sleeps normally within 30 s of the work ending. It also sleeps on low battery or when hot. briefy lid off takes it away.`);
 };
 

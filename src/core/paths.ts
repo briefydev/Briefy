@@ -1,7 +1,7 @@
 // Where the resident daemon keeps its socket and state; one place so every client agrees.
 import { accessSync, constants, existsSync, statSync, type Stats } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, open, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { HOST } from './budgets.js';
 import { attempt } from './result.js';
@@ -73,20 +73,40 @@ export const makeHome = async (home: string = HOME_DIR): Promise<void> => {
   await chmod(home, OWNER_ONLY_DIR).catch(() => undefined);
 };
 
-/** A file that carries a token, for its owner alone. Written beside it and renamed into place, so no reader ever
- *  sees half a file. */
-export const OWNER_ONLY = 0o600;
-export const writeOwnerOnly = async (file: string, text: string): Promise<void> => {
+/** **The one way Briefy writes a file it will read again.** Written beside its name, flushed to the disk, then renamed
+ *  onto it: a reader, a crash or a full disk finds the old file or the new one, never half of one. Through a link, the
+ *  file it names is the one replaced. `mode` null keeps the mode the file has, or the umask's for a new one. */
+const replaced = async (file: string, data: string | Uint8Array, mode: number | null): Promise<void> => {
   const target = await realpath(file).catch(() => file);
   const temp = `${target}.${String(process.pid)}.${randomUUID()}.tmp`;
+  const kept = mode ?? (await stat(target).then((s) => s.mode & MODE_BITS, () => null));
   try {
-    await writeFile(temp, text, { mode: OWNER_ONLY });
-    await chmod(temp, OWNER_ONLY);
+    await writeFile(temp, data, kept === null ? {} : { mode: kept });
+    if (kept !== null) await chmod(temp, kept);
+    await flushed(temp);
     await rename(temp, target);
   } finally {
     await rm(temp, { force: true });
   }
 };
+const MODE_BITS = 0o777;
+
+/** The file's bytes on the disk, not only in the system's memory: a rename is durable before what it names is. */
+const flushed = async (file: string): Promise<void> => {
+  const handle = await open(file, 'r+');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+};
+
+/** A file of Briefy's own state, for its owner alone: it may carry a token. */
+export const OWNER_ONLY = 0o600;
+export const writeOwnerOnly = (file: string, text: string): Promise<void> => replaced(file, text, OWNER_ONLY);
+
+/** A file other programs or people read too (a repo's declaration, an export, a pack): replaced whole, its mode kept. */
+export const writeWhole = (file: string, data: string | Uint8Array): Promise<void> => replaced(file, data, null);
 
 export const paths = {
   home: HOME_DIR,

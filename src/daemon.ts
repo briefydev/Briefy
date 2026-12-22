@@ -37,7 +37,7 @@ import { startRelayDial } from './harness/relay-dial.js';
 import { watchRelay } from './harness/relay-keys.js';
 import type { Doors } from './core/sealed-tokens.js';
 import { phoneReads, phoneRoute, startPhones, type PhoneReads } from './harness/relay-phones.js';
-import { readConfig } from './core/config.js';
+import { onSetAside, readConfig } from './core/config.js';
 import { exitCodeAtStop } from './harness/safe-update.js';
 import { importedBy } from './harness/portable.js';
 import { phoneAttaches } from './harness/phone-attach.js';
@@ -119,10 +119,16 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // asked for. A line begun in the composer warms one (`draft.begun`), seconds before the task it may file.
   // This host's load and free memory slow new worker starts here, and only here: every other boot states its own
   // (`harness/pressure.ts`).
+  // A settings file set aside is said in the log at once, and to the person once there is a bus to say it on.
+  const aside: string[] = [];
+  let sayAside = (line: string): void => { aside.push(line); };
+  onSetAside((line) => { log(line); sayAside(line); });
   const shared = await bootShared({ cwd, db: paths.db, workers: 'cold', load: machineLoad, memory: machineMemory });
   if (!shared.ok) return shared;
   // The daemon's checks wait in the machine's one line and are weighed into its one budget (`check-lane.ts`).
   ownCheckLane(shared.value); const { bus, asker } = shared.value;
+  sayAside = (detail) => { bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); };
+  aside.forEach(sayAside);
   // Cached lists and, on first native activation, its verified local catalog before any front attaches.
   // The native selection must not depend on discovery that only starts after attachment succeeds.
   await loadDiscovered(catalogPath(), { auth: shared.value.auth, bus, log });

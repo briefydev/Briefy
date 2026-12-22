@@ -3,7 +3,7 @@ import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, wri
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { homeUnusable, makeHome, socketTooLong, writeOwnerOnly } from './paths.js';
+import { homeUnusable, makeHome, socketTooLong, writeOwnerOnly, writeWhole } from './paths.js';
 import { insideJail, onHost } from '../workers/jail-fixture.js';
 
 describe('socket path', () => {
@@ -105,5 +105,24 @@ describe('the home and its token files are the owner’s alone', () => {
     expect(await readFile(at('linked/real.json'), 'utf8')).toBe('{"a":1}');
     expect((await lstat(at('linked/link.json'))).isSymbolicLink()).toBe(true);
     expect((await readdir(at('linked'))).toSorted()).toEqual(['link.json', 'real.json']);
+  });
+
+  it('replaces a file other programs read whole, keeping the mode it had and leaving nothing beside it', async () => {
+    await mkdir(at('shared'));
+    await writeFile(at('shared/run.sh'), 'old\n', { mode: 0o750 });
+    await writeWhole(at('shared/run.sh'), 'new\n');
+    await writeWhole(at('shared/made.txt'), new Uint8Array([104, 105]));
+    expect([await readFile(at('shared/run.sh'), 'utf8'), await modeOf(at('shared/run.sh')), await readFile(at('shared/made.txt'), 'utf8')]).toEqual(['new\n', 0o750, 'hi']);
+    expect((await readdir(at('shared'))).toSorted()).toEqual(['made.txt', 'run.sh']);
+  });
+
+  it('leaves the file as it was, and nothing beside it, when the new one cannot be written', async () => {
+    await mkdir(at('full'));
+    await writeFile(at('full/state.json'), '{"kept":true}');
+    await chmod(at('full'), 0o500);
+    await expect(writeOwnerOnly(at('full/state.json'), '{"kept":false}')).rejects.toThrow();
+    await chmod(at('full'), 0o700);
+    expect(await readFile(at('full/state.json'), 'utf8')).toBe('{"kept":true}');
+    expect(await readdir(at('full'))).toEqual(['state.json']);
   });
 });

@@ -1,6 +1,6 @@
 // The user's own choices (R22): which front to use, how tasks are assigned, what is reviewed. One small JSON file;
 // absence of a field means "the default".
-import { readFile, rename } from 'node:fs/promises';
+import { readFile, rename, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { DEFAULT_MARKS, DEFAULT_THEME } from './theme.js';
@@ -295,13 +295,13 @@ const alwaysBefore = (value: Record<string, unknown>): Record<string, unknown> =
   return { browser: { ...browser, always: 'own' } };
 };
 
-/** What the file holds, whether it was readable at all — a file that is not JSON is not a file to overwrite — whether
+/** What the file holds, whether it was readable at all — a file that is not a JSON object is not a file to overwrite — whether
  *  it was read, why it could not be opened when it exists (only a missing file is no settings), and its raw fields. */
 const readFileConfig = async (path: string): Promise<{ readonly config: Config; readonly readable: boolean; readonly read: boolean; readonly unopened?: string; readonly raw?: Record<string, unknown> }> => {
   const raw = await tryCatch(() => readFile(path, 'utf8'));
   if (!raw.ok) return { config: DEFAULTS, readable: true, read: false, ...('code' in raw.error && raw.error.code === 'ENOENT' ? {} : { unopened: raw.error.message }) };
   const json = attempt((): unknown => JSON.parse(raw.value));
-  return json.ok ? { config: salvage(json.value), readable: true, read: true, ...(isObject(json.value) ? { raw: json.value } : {}) } : { config: DEFAULTS, readable: false, read: false };
+  return json.ok && isObject(json.value) ? { config: salvage(json.value), readable: true, read: true, raw: json.value } : { config: DEFAULTS, readable: false, read: false };
 };
 
 /** This process's reads and writes of one config file, one at a time. */
@@ -333,6 +333,23 @@ export const heldConfig = (path: string): Promise<Config> => inTurn(path, async 
  *  settings, and a human can repair it by hand where a machine cannot (R27). */
 const UNREADABLE_SUFFIX = '.unreadable';
 
+const asideHeard = new Set<(line: string) => void>();
+/** Hears each file set aside, once, in one sentence a person can act on. */
+export const onSetAside = (hear: (line: string) => void): (() => void) => {
+  asideHeard.add(hear);
+  return () => asideHeard.delete(hear);
+};
+
+/** The unreadable file moved to a name of its own, never onto one kept earlier; why where it could not be moved. */
+const setAside = async (path: string): Promise<Result<void, string>> => {
+  const first = `${path}${UNREADABLE_SUFFIX}`;
+  const kept = (await tryCatch(() => stat(first))).ok ? `${first}.${String(Date.now())}` : first;
+  const moved = await tryCatch(() => rename(path, kept));
+  if (!moved.ok) return err(`${path} cannot be read as settings and could not be set aside (${moved.error.message}), so nothing was written over it`);
+  for (const hear of asideHeard) hear(`${path} could not be read as settings: it is kept as ${kept}, and a new file was written with the defaults`);
+  return ok(undefined);
+};
+
 /** The file's stamp while it still holds `text`, or undefined. A stamp taken after a write proves nothing alone:
  *  another process may have written between the two. So the stamp is taken first and the file read back after it —
  *  a write that landed before the stamp shows in the bytes, and one that lands after it moves the stamp. */
@@ -356,7 +373,8 @@ const written = async (path: string, patch: FilePatch): Promise<Result<void, str
   if (unopened !== undefined) return err(`${path} could not be read (${unopened}), so nothing was written over it`);
   const change = typeof patch === 'function' ? patch(config) : patch;
   if (change === null) return ok(undefined);
-  if (!readable) await tryCatch(() => rename(path, `${path}${UNREADABLE_SUFFIX}`));
+  const aside = readable ? ok(undefined) : await setAside(path);
+  if (!aside.ok) return aside;
   const next = { ...config, ...change };
   // A field this build cannot read (a newer build's, or a value it does not know) is written back as it was.
   const text = `${JSON.stringify({ ...next, ...Object.fromEntries(unreadFields(config).filter((key) => !(key in change)).map((key) => [key, raw?.[key]])) }, null, INDENT)}\n`;

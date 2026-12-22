@@ -11,10 +11,10 @@
 // killed outright left its rows running and the next boot paused and went on with them (`restart.ts cutShort`, E58).
 // At a stop the runner says nothing more of any task, so the store is what that crash leaves, and the boot's one way
 // takes it up.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EventBus } from '../core/events.js';
-import { OWNER_ONLY, paths } from '../core/paths.js';
+import { paths, writeOwnerOnly } from '../core/paths.js';
 import { attempt, err, tryCatch } from '../core/result.js';
 import { FOR_AN_UPDATE, resumeLift } from '../core/words.js';
 import type { Store } from '../memory/store.js';
@@ -59,7 +59,7 @@ const leaveTask = async (o: { readonly store: Store; readonly bus: EventBus; rea
     const file = fileOf(taskId, o.home ?? paths.home);
     const kept = await tryCatch(async () => {
       await mkdir(join(file, '..'), { recursive: true, mode: PRIVATE_DIR });
-      await writeFile(file, JSON.stringify(checking), { mode: OWNER_ONLY });
+      await writeOwnerOnly(file, JSON.stringify(checking));
     });
     if (!rowSaved(o.bus, taskId, kept)) throw kept.error;
   }
