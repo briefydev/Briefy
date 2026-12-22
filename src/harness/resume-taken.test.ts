@@ -9,6 +9,8 @@ import { fakeDone } from './completion-fixture.js';
 // task as paused, or stranded, in between; and its turn named no task, because a resume files none, so
 // `briefy say --wait "/resume N"` — what the paused exit tells you to run — had nothing to wait on.
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CONFIG } from '../core/config.js';
+import * as choices from './choices.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Stamped } from '../core/events.js';
@@ -179,15 +181,25 @@ describe('a resume taken (row 41)', () => {
   // The #1500 review: a review queued `against` the identity that wrote the branch keeps that too, so the next daemon
   // never places it on the model it reviews (A3, A11). The #1509 re-check: `identify` stamps a row's identity before its
   // branch is cut (`tasks.ts attempt`), and a row stopped between the two was cut from main all the same.
+  // A review has places of its own, which a repo's count of workers never holds: one is queued behind the daemon's one
+  // review place, held by another review.
   it.each([
-    { kind: 'work you asked for', mode: 'implement', reviewOf: null, placed: undefined, stamped: false },
-    { kind: 'a review filed against its writer', mode: 'review', reviewOf: '9', placed: 'model-a', stamped: false },
-    { kind: 'work stopped once its identity was stamped, before its branch was cut', mode: 'implement', reviewOf: null, placed: undefined, stamped: true },
-  ] as const)('of $kind, queued from a branch and paused there for an update, starts from that branch on the next daemon', async ({ mode, reviewOf, placed, stamped }) => {
+    { kind: 'work you asked for', mode: 'implement', reviewOf: null, placed: undefined, stamped: false, held: '1 of 1 running here' },
+    { kind: 'a review filed against its writer', mode: 'review', reviewOf: '9', placed: 'model-a', stamped: false, held: '1 of 1 reviews running' },
+    { kind: 'work stopped once its identity was stamped, before its branch was cut', mode: 'implement', reviewOf: null, placed: undefined, stamped: true, held: '1 of 1 running here' },
+  ] as const)('of $kind, queued from a branch and paused there for an update, starts from that branch on the next daemon', async ({ mode, reviewOf, placed, stamped, held }) => {
+    if (mode === 'review') vi.spyOn(choices, 'choices').mockResolvedValue({ ...choices.liveConfig({ ...DEFAULT_CONFIG, limits: { workers: 1 } }, () => Promise.resolve()), saved: { policy: 'balanced', pin: '' } });
+    try { await startsFromItsBranch({ mode, reviewOf, placed, stamped, held }); } finally { vi.restoreAllMocks(); }
+  });
+
+  /** Task 1 queued from `feat/x` behind task 0, paused there for an update, and resumed on the next daemon. Task 9, which
+   *  wrote `feat/x`, may land meanwhile and take its branch with it: where `feat/x` stood is read before anything runs. */
+  const startsFromItsBranch = async ({ mode, reviewOf, placed, stamped, held }: { readonly mode: 'implement' | 'review'; readonly reviewOf: string | null; readonly placed: string | undefined; readonly stamped: boolean; readonly held: string }): Promise<void> => {
     const repo = await fixtureRepo({ 'README.md': 'base\n', '.briefy.json': '{"checks":[],"limits":{"here":1}}' }, 'base');
     gitSync(repo, ['checkout', '-q', '-b', 'feat/x']);
     await commitFiles(repo, { 'auth.js': 'export const auth = 1;\n' }, 'the reviewed work');
     gitSync(repo, ['checkout', '-q', '-']);
+    const [branchTip, mainTip] = [gitSync(repo, ['rev-parse', 'feat/x']), gitSync(repo, ['rev-parse', 'HEAD'])];
     const db = join(await tempDir(), 'store.sqlite');
     let release = (): void => undefined;
     const ahead = new Promise<void>((r) => { release = r; });
@@ -200,9 +212,9 @@ describe('a resume taken (row 41)', () => {
     expect(fakeDone(first.store, '9', { branch: 'feat/x', adapter: 'codex', model: 'model-b' }).ok).toBe(true);
     first.store.ensureTask('1', 'review the auth work', mode);
     first.store.updateTask('1', { reviewOf });
-    const holding = first.runner.run('0', 'read the readme', 'implement');
+    const holding = first.runner.run('0', 'read the readme', mode);
     await untilEvent(first, (e) => e.type === 'task.started' && e.taskId === '0');
-    const queued = untilEvent(first, (e) => e.type === 'task.alert' && e.taskId === '1' && e.detail.includes('1 of 1 running here'));
+    const queued = untilEvent(first, (e) => e.type === 'task.alert' && e.taskId === '1' && e.detail.includes(held));
     const ran = first.runner.run('1', 'review the auth work', mode, { from: 'feat/x', ...(reviewOf === null ? {} : { against: identityOf('codex', 'model-b') }) });
     await queued;
     first.runner.pause('1', FOR_AN_UPDATE);
@@ -219,10 +231,9 @@ describe('a resume taken (row 41)', () => {
     await second.tasks.resume('1');
     await over;
     await second.stop();
-    expect(heads[0]).toBe(gitSync(repo, ['rev-parse', 'feat/x']));
-    expect(heads[0]).not.toBe(gitSync(repo, ['rev-parse', 'HEAD']));
+    expect([heads[0], heads[0] === mainTip]).toEqual([branchTip, false]);
     if (placed !== undefined) expect(models[0]).toBe(placed);
-  });
+  };
 
   // The #797 review: goals that could not be read were taken as "no goal branch", and the task was cut from main with
   // nothing said — S165 again, hidden. `/resume` refuses, saying why, and the row says it too; no worker starts.
