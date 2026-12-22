@@ -583,8 +583,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
 - **Your home is closed.** Everything in your home is hidden from a worker, `~/Documents`, `~/Downloads` and files at
-  its top included, but its own checkout, and for a task's checkout the repository's git folder and installed
-  dependencies it was made from (`node_modules`, `.venv`, `vendor` and the like) read-only, with the folders of the
+  its top included, but its own checkout, and for a checkout Briefy made (a task's, a merge gate's) the repository's
+  git folder and installed dependencies it was made from (`node_modules`, `.venv`, `vendor` and the like) read-only, with the folders of the
   repository an editable install names in them (a `.pth` file's `src`). A workspace package linked in `node_modules`
   points at the task's own copy of it. Also open: package caches (`.npm`, Maven's and Gradle's downloads), what tools
   install under `.local` and `~/Library` (Python's user packages, pnpm's store, mise's and uv's installs), JDKs in

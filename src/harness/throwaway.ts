@@ -4,7 +4,7 @@
 // developer's checkout or their packages. A merge into your checkout is made in one too, its trial (`merge-into.ts
 // landHere`), so a red gate never touches your branch.
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { removeTree } from '../core/files.js';
 import { homedir, tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -14,7 +14,7 @@ import { paths } from '../core/paths.js';
 import { mainCheckoutOf } from '../core/repo.js';
 import { ok, tryCatch, type Result } from '../core/result.js';
 import { cutClosed, uncut } from '../workers/daemon-git.js';
-import { installsFor, linkInto, markOf, recordCut, SPREAD, type Git as Runner } from '../workers/deps.js';
+import { installsFor, linkInto, markOf, SPREAD, type Git as Runner } from '../workers/deps.js';
 import { detectJailBackend, jailFor, real } from '../workers/jail.js';
 import { gitWritableOf } from '../workers/worktree.js';
 import { PACKAGE_LOCKS } from '../workers/kept-install.js';
@@ -113,20 +113,18 @@ export const reinstallIn = async (git: Git, repo: string, dir: string): Promise<
  *  whose packages the jail can read. */
 export const checkoutAt = async (git: Git, of: string, ref: string, o: { readonly packages?: boolean } = {}): Promise<Result<Throwaway, string>> => {
   const repo = mainCheckoutOf(of);
-  // The folder it is cut in goes with it — only the checkout went, and a day of gates left 164 empty ones.
-  const home = await mkdtemp(join(tmpdir(), 'briefy-checkout-'));
+  // Its folder goes with it (a day of gates left 164 empty ones), spelled as its pin is keyed (`cutClosed`, `gitWritableOf`).
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'briefy-checkout-')));
   const dir = join(home, 'app');
   const cut = await cutClosed(git, repo, dir, ref);
   if (!cut.ok) {
     await rm(home, { recursive: true, force: true });
     return cut;
   }
-  const forget = recordCut(dir, repo);
   if (o.packages !== false) await provide(git, repo, dir);
   return ok({
     dir,
     drop: async () => {
-      forget();
       await uncut(git, repo, dir);
       // What a gate ran here may still be writing its cache as it goes.
       await removeTree(home);

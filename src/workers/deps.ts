@@ -30,8 +30,7 @@ import { platform } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { paths } from '../core/paths.js';
-import { commonDirOf } from '../core/repo.js';
-import { cuts, reached } from './git-pins.js';
+import { reached } from './git-pins.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 
@@ -182,14 +181,6 @@ export const installStamp = async (worktree: string): Promise<readonly string[]>
     }));
   }));
   return stamped.flat();
-};
-
-/** A checkout cut from `repo` for checks alone, recorded as it is cut, before anything runs in it: what its jail reads of
- *  the repo (`gitWritableOf`). The returned call forgets it, as the checkout goes. */
-export const recordCut = (dir: string, repo: string): (() => void) => {
-  const at = resolve(dir), common = commonDirOf(repo);
-  cuts.set(at, { ...(common.ok ? { common: common.value } : {}), from: resolve(repo) });
-  return () => { cuts.delete(at); };
 };
 
 /** **What a checkout reads of the repo it was cut from** (`JailSpec.linked`): the git dir it shares — refs, packs and

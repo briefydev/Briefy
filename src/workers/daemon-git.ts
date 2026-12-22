@@ -44,7 +44,7 @@ import { execOff } from './spawn-off.js';
 import { pins, reached, type Pin } from './git-pins.js';
 import { noteReached } from './deps.js';
 import { storeTakenIn } from './store-import.js';
-export { cuts, pinnedGitdir, pinnedDirs } from './git-pins.js';
+export { pinnedGitdir, pinnedDirs, pinOf } from './git-pins.js';
 
 /** No hook or fsmonitor program at an in-tree path. Command-line `-c` wins over every config file, `config.worktree` too. */
 export const CLOSED: readonly string[] = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];

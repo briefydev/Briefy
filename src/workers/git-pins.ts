@@ -9,9 +9,6 @@ export type Pin = {
 };
 /** Null is a checkout nobody could vouch for. Only daemon-git records or moves pins. */
 export const pins = new Map<string, Pin | null>();
-/** **A checkout cut for checks alone** (`harness/throwaway.ts checkoutAt`): no git dir of it is written, so it has no pin,
- *  but its jail reads the store it shares and the packages linked in, as recorded when it was cut. */
-export const cuts = new Map<string, { readonly common?: string; readonly from: string }>();
 /** **What a repo's installed folders name in its own tree**, by its checkout: the folders its path files add (an editable
  *  install's source), read off the disk as its installs are placed (`deps.ts noteReached`). */
 export const reached = new Map<string, readonly string[]>();
@@ -21,7 +18,9 @@ export const reached = new Map<string, readonly string[]>();
 export const pinnedGitdir = (path: string): string | undefined => pins.get(resolve(path))?.gitdir;
 /** Both recorded git dirs for a checkout, or undefined where none were recorded or none could be vouched for —
  *  what the jail is built from (`gitWritableOf`), so a respawn never learns them from the worker's `.git`. */
-export const pinnedDirs = (path: string): Pin | undefined => {
-  const pin = pins.get(resolve(path)) ?? undefined;
-  return pin === undefined || pin.closed === true ? undefined : pin;
+export const pinnedDirs = (path: string): Pick<Pin, 'gitdir' | 'common'> | undefined => {
+  const pin = pinOf(path);
+  return pin === undefined || pin.closed === true ? undefined : { gitdir: pin.gitdir, common: pin.common };
 };
+/** The pin itself, a closed one's too: what a checkout reads of the repo it was cut from (`gitWritableOf`). */
+export const pinOf = (path: string): Pin | undefined => pins.get(resolve(path)) ?? undefined;

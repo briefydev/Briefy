@@ -16,7 +16,7 @@ import { freshenInstalled, installedIn, installInto, linkedIn, linkedOf, type Ig
 import { freshenedFor, providedFor } from './kept-install.js';
 import { advanceBranch } from './head.js';
 import { excludeOwnFiles, OWN_FILES } from './own-files.js';
-import { cuts, daemonGit, pinCheckout, pinnedDirs } from './daemon-git.js';
+import { daemonGit, pinCheckout, pinOf } from './daemon-git.js';
 import type { JailSpec } from './jail.js';
 import { cutHere, keep } from './branch-names.js';
 import { uniqueBranch } from '../core/branch.js';
@@ -562,11 +562,11 @@ const OWN: readonly string[] = [...OWN_REFS, 'packed-refs.lock'];
 /** **Read from the pin, never from the checkout** (§1.51). A respawn on the same checkout — the tester handing to
  *  the builder, a rotation, a resume — rebuilt this from the `.git` the last worker could rewrite, and the path
  *  that pointer named came back as a writable root of the next jail (and, with no common dir, a guard-free one).
- *  The pin is what Briefy recorded when it cut the checkout, or vouched for from the repo after a restart; a
- *  checkout with neither gets no git dir at all — its worker cannot commit, which is the side to fail on. */
+ *  The pin is what Briefy recorded when it cut the checkout, or vouched for from the repo after a restart; a gate's
+ *  throwaway (`closed`) writes none of it. One with neither gets no git dir at all: its worker cannot commit. */
 export const gitWritableOf = (worktree: string): Pick<JailSpec, 'writable' | 'guarded' | 'store' | 'linked'> => {
-  const pin = pinnedDirs(worktree), cut = cuts.get(resolve(worktree));
-  if (pin === undefined) return { writable: [], guarded: [], ...(cut === undefined ? {} : { linked: linkedOf(cut) }) };
+  const pin = pinOf(worktree);
+  if (pin === undefined || pin.closed === true) return { writable: [], guarded: [], ...(pin === undefined ? {} : { linked: linkedOf(pin) }) };
   // One dir for both means no store is shared with anyone: the gitdir is the whole of it, and the worktree's own.
   if (pin.common === pin.gitdir) return { writable: [pin.gitdir], guarded: [], linked: linkedOf({ from: pin.from }) };
   // Bubblewrap aborts a spawn on a bind whose source is missing and cannot open a path that is not there yet, so
