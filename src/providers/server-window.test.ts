@@ -1,6 +1,7 @@
 // A server added with `/model add`, stood in on loopback answering each server's own door in that server's shape: vLLM's
 // `/v1/models` model cards (vllm entrypoints/openai/models/serving.py), llama-server's `/props` (llama.cpp
-// tools/server/README.md), LM Studio's `/api/v1/models` (lmstudio.ai/docs/developer/rest/list) and Ollama's `/api/show`.
+// tools/server/README.md), LM Studio's `/api/v1/models` (lmstudio.ai/docs/developer/rest/list) and Ollama's `/api/ps`
+// and `/api/show`.
 import { afterEach, describe, expect, it } from 'vitest';
 import { eventStream, standIn, type Heard, type Said } from '../workers/fixture.js';
 import { NOTHING_SIGNED_IN, setEndpoints, type Endpoint } from './auth.js';
@@ -22,7 +23,7 @@ const SERVERS: Readonly<Record<string, (h: Heard) => Said | null>> = {
   lmstudio: (h) => (h.url === '/api/v1/models'
     ? json({ models: [{ type: 'llm', key: MODEL, display_name: 'Coder', loaded_instances: [{ id: MODEL, config: { context_length: 4096 } }], max_context_length: 262_144 }] })
     : null),
-  ollama: (h) => (h.url === '/api/show' ? json({ serving_context_length: 40_960 }) : null),
+  ollama: (h) => (h.url === '/api/show' ? json({ serving_context_length: 40_960 }) : h.url === '/api/ps' ? json({ models: [] }) : null),
   bare: (h) => (h.url === '/v1/models' ? json({ object: 'list', data: [{ id: MODEL, object: 'model' }] }) : null),
 };
 
@@ -83,7 +84,7 @@ describe('a model server of yours says the window it runs a model at', () => {
     setEndpoints([e]);
     const windows = await servedWindows(['a', 'b', 'c'].map((model) => ({ id: `openai-compat:many:${model}`, model })));
     expect([...windows.values()]).toEqual([null, null, null]);
-    expect(stand.heard.map((h) => h.url.replace(/\?.*$/u, '')).sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models']);
+    expect(stand.heard.map((h) => h.url.replace(/\?.*$/u, '')).sort()).toEqual(['/api/ps', '/api/v1/models', '/props', '/v1/models']);
   });
 
   it('doctor names each window, the server’s own fix for one too small, and the fallback where it names none', async () => {
@@ -101,24 +102,58 @@ describe('a model server of yours says the window it runs a model at', () => {
 
   it('the chat on it reads that window after each answer, and keeps it through one answer the server did not give', async () => {
     let down = false;
-    const stand = await standIn((h) => (h.url === '/v1/responses' ? answered : down ? refused : SERVERS['vllm']?.(h) ?? refused));
+    const stand = await standIn((h) => (h.url === '/v1/responses' ? answered : down ? { status: 503, type: 'text/plain', body: 'busy' } : SERVERS['lmstudio']?.(h) ?? refused));
     stands.push(stand);
-    const done = async (): Promise<StreamEvent | undefined> => (await chatOn({ name: 'vllm', url: `${stand.url}/v1`, key: 'none' }, '')).find((e) => e.type === 'done');
-    expect(await done()).toMatchObject({ reading: { window: 16_384 } });
+    const done = async (): Promise<StreamEvent | undefined> => (await chatOn({ name: 'lmstudio', url: `${stand.url}/v1`, key: 'none' }, '')).find((e) => e.type === 'done');
+    expect(await done()).toMatchObject({ reading: { window: 4096 } });
     down = true;
-    expect(await done()).toMatchObject({ reading: { window: 16_384 } });
+    const heard = stand.heard.length;
+    expect(await done()).toMatchObject({ reading: { window: 4096 } });
+    expect(stand.heard.slice(heard).map((h) => h.url)).toEqual(['/v1/responses', '/api/v1/models']);
   });
 
-  it('a chat turn asks only the doors the server has, and none where it has none', async () => {
+  it('a chat turn asks again only a door whose answer may change, and none the server lacks', async () => {
     const doorsHeard = async (name: string): Promise<readonly string[]> => {
       const stand = await standIn((h) => (h.url === '/v1/responses' ? answered : SERVERS[name]?.(h) ?? refused));
       stands.push(stand);
       for (let turn = 0; turn < 3; turn++) await chatOn({ name, url: `${stand.url}/v1`, key: 'none' }, '');
       return stand.heard.map((h) => h.url.replace(/\?.*$/u, '')).filter((u) => u !== '/v1/responses');
     };
-    expect([...(await doorsHeard('vllm'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models', '/v1/models', '/v1/models']);
-    expect([...(await doorsHeard('bare'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models', '/v1/models', '/v1/models']);
-    expect([...(await doorsHeard('none'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models']);
+    const once = ['/api/ps', '/api/v1/models', '/props', '/v1/models'];
+    expect([...(await doorsHeard('vllm'))].sort()).toEqual(once);
+    expect([...(await doorsHeard('bare'))].sort()).toEqual(once);
+    expect([...(await doorsHeard('none'))].sort()).toEqual(once);
+    expect([...(await doorsHeard('lmstudio'))].sort()).toEqual(['/api/ps', '/api/v1/models', '/api/v1/models', '/api/v1/models', '/props', '/v1/models']);
+  });
+
+  it('an Ollama that lacks one model still says the window of the others', async () => {
+    const stand = await standIn((h) => {
+      if (h.url === '/api/ps') return json({ models: [] });
+      if (h.url !== '/api/show') return refused;
+      return h.body['model'] === 'gone:latest' ? { status: 404, type: 'application/json', body: JSON.stringify({ error: "model 'gone:latest' not found" }) } : json({ serving_context_length: 8192 });
+    });
+    stands.push(stand);
+    setEndpoints([{ name: 'lan', url: `${stand.url}/v1`, key: 'none' }]);
+    const windows = await servedWindows(['gone', 'kept'].map((model) => ({ id: `openai-compat:lan:${model}`, model })));
+    expect([...windows.values()]).toEqual([null, 8192]);
+  });
+
+  it('a llama-server router is not made to load a model to say its window, and says it once the chat has', async () => {
+    let loaded = false;
+    const stand = await standIn((h) => {
+      if (h.url === '/v1/responses') {
+        loaded = true;
+        return answered;
+      }
+      if (!h.url.startsWith('/props?')) return refused;
+      if (new URLSearchParams(h.url.slice('/props?'.length)).get('autoload') !== 'false') loaded = true;
+      return loaded ? SERVERS['llama']?.(h) ?? refused : { status: 400, type: 'application/json', body: JSON.stringify({ error: { code: 400, message: 'model is not loaded', type: 'invalid_request_error' } }) };
+    });
+    stands.push(stand);
+    const e = { name: 'router', url: `${stand.url}/v1`, key: 'none' };
+    setEndpoints([e]);
+    expect([[...(await servedWindows([rowOf(e)])).values()], loaded]).toEqual([[null], false]);
+    expect((await chatOn(e, '')).find((ev) => ev.type === 'done')).toMatchObject({ reading: { window: 65_536 } });
   });
 
   it('a chat turn reads the window of a model the server loaded after the picker asked', async () => {

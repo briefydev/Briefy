@@ -414,9 +414,11 @@ one: vLLM's `/v1/models` (`max_model_len`), llama-server's `/props` (`n_ctx`), L
 model's `context_length`) and Ollama's own. The picker, `briefy doctor` and the chat's thread use that window, and a
 window too small is marked with that server's fix. A server that names none says `window unknown`, `briefy doctor`
 notes it without failing, and the chat goes by the model's window from the price list as before, or restarts its
-thread at 120,000 tokens where the list has none. After each answer the chat asks again every door the server has, so
-a model the server loads later, or a door that was slow once, still names its window; a door the server answered it
-does not have (404, 405, 410 or 501) is not asked again until the picker or doctor asks them all. When the worker you
+thread at 120,000 tokens where the list has none. Asking never loads a model: llama-server's router is asked with
+`autoload=false`. After each answer the chat asks again each door whose answer may change, so a model LM Studio,
+Ollama or a llama-server router loads later, or a door that was slow once, still names its window. A door the server
+answered it does not have (404, 405, 410 or 501), and a vLLM-style `/v1/models` list that has answered, are not asked
+again until the picker or doctor asks them all; Ollama's own doors count as missing only where `/api/ps` is. When the worker you
 chose for a role is not signed in inside Briefy, no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model

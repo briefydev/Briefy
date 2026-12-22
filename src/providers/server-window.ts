@@ -2,7 +2,7 @@
 // every door that names one; it answers its own and refuses the rest, so the answer, not the server's name, says which.
 import { z } from 'zod';
 import { attempt } from '../core/result.js';
-import { askJson, endpointsNow, lacks, ollamaServing, ollamaShown, ollamaWindow, readAs, type Answer, type AskOptions, type Endpoint } from './auth.js';
+import { askJson, endpointsNow, lacks, ollamaPs, ollamaServing, ollamaShow, ollamaWindow, readAs, tagged, type Answer, type AskOptions, type Endpoint } from './auth.js';
 import { LLAMA_WORDS, LMSTUDIO_WORDS, OLLAMA_WORDS, UNNAMED_WORDS, VLLM_WORDS, type ServedWindow, type WindowWords } from './local-window.js';
 
 /** A server of yours may be across a network, where Ollama's loopback ceiling is too short. */
@@ -16,25 +16,32 @@ const llamaProps = z.object({ default_generation_settings: z.object({ n_ctx: z.n
  *  it was trained on, not what it was loaded at, so it is never read as the window. */
 const lmstudioModels = z.object({ models: z.array(z.object({ key: z.string(), loaded_instances: z.array(z.object({ id: z.string(), config: z.object({ context_length: z.number() }) })) })) });
 
-/** One server as its doors are asked: `ask` may answer a door's GET once for every model on it. */
-type Server = { readonly base: string; readonly root: string; readonly key: string; readonly ask: (url: string) => Promise<Answer | null> };
-/** A door's answer for one model: undefined where the server says it has no such door, null where it named no window
- *  for the model or did not answer this time. */
-type Door = (s: Server, model: string) => Promise<number | null | undefined>;
+/** One server as its doors are asked: `ask` may answer a door once for every model on it. */
+type Server = { readonly base: string; readonly root: string; readonly ask: (url: string, sent?: unknown) => Promise<Answer | null> };
+/** What a door said for one model: `lacks` where the server has no such door; else the window it named, null where it
+ *  named none, and whether a later turn asks it again. */
+type Said = 'lacks' | { readonly window: number | null; readonly again: boolean };
+type Door = (s: Server, model: string) => Promise<Said>;
 
 const positive = (k: number | null | undefined): number | null => (k !== null && k !== undefined && k > 0 ? k : null);
 
-/** What a door said in `shape`, and the window `pick` reads from it. */
-const asked = async <T>(at: Promise<Answer | null>, shape: z.ZodType<T>, pick: (said: T) => number | null | undefined): Promise<number | null | undefined> => {
+/** What a door said in `shape`, and the window `pick` reads from it. A door that did not answer with a success is asked
+ *  again; one that answered in another shape is not this door, and `fixed` is one whose answer cannot change while the
+ *  server runs. */
+const asked = async <T>(at: Promise<Answer | null>, shape: z.ZodType<T>, pick: (said: T) => number | null | undefined, fixed = false): Promise<Said> => {
   const answer = await at;
-  if (lacks(answer)) return undefined;
-  const said = readAs(answer, shape)?.said ?? null;
-  return said === null ? null : positive(pick(said));
+  if (lacks(answer)) return 'lacks';
+  const read = readAs(answer, shape);
+  if (read === null) return { window: null, again: true };
+  return read.said === null ? { window: null, again: false } : { window: positive(pick(read.said)), again: !fixed };
 };
 
-const vllmDoor: Door = (s, model) => asked(s.ask(`${s.base}/models`), vllmModels, (said) => said.data.find((m) => m.id === model)?.max_model_len);
+/** Fixed: vLLM sets each card's window as it starts (`--max-model-len`), and no other server's list names one. */
+const vllmDoor: Door = (s, model) => asked(s.ask(`${s.base}/models`), vllmModels, (said) => said.data.find((m) => m.id === model)?.max_model_len, true);
 
-const llamaDoor: Door = (s, model) => asked(s.ask(`${s.root}/props?model=${encodeURIComponent(model)}`), llamaProps, (said) => said.default_generation_settings.n_ctx);
+/** `autoload=false`: a router asked of a model it has not loaded answers 400 rather than loading it (llama.cpp
+ *  tools/server/server-models.cpp `router_validate_model`), so asking the window does not load every model. */
+const llamaDoor: Door = (s, model) => asked(s.ask(`${s.root}/props?model=${encodeURIComponent(model)}&autoload=false`), llamaProps, (said) => said.default_generation_settings.n_ctx);
 
 /** The smallest window any loaded instance of the model runs at: a request may land on any of them. */
 const lmstudioDoor: Door = (s, model) => asked(s.ask(`${s.root}/api/v1/models`), lmstudioModels, (said) => {
@@ -42,9 +49,14 @@ const lmstudioDoor: Door = (s, model) => asked(s.ask(`${s.root}/api/v1/models`),
   return windows.length === 0 ? null : Math.min(...windows);
 });
 
+/** `/api/show`'s fixed window, else the running model's from `/api/ps`. Only `/api/ps`, asked of the server, says
+ *  whether it is Ollama: `/api/show` answers 404 for a model Ollama does not have (server/routes.go `ShowHandler`). */
 const ollamaDoor: Door = async (s, model) => {
-  const shown = await ollamaShown(model, { origin: s.root, key: s.key, ms: ASK_MS });
-  return shown === undefined ? undefined : positive(shown);
+  const name = tagged(model);
+  const running = await asked(s.ask(`${s.root}/api/ps`), ollamaPs, (said) => said.models?.find((m) => m.name === name)?.context_length);
+  if (running === 'lacks') return 'lacks';
+  const shown = await asked(s.ask(`${s.root}/api/show`, { model: name }), ollamaShow, (said) => said.serving_context_length);
+  return shown !== 'lacks' && shown.window !== null ? shown : running;
 };
 
 type Entry = readonly [Door, WindowWords];
@@ -54,37 +66,44 @@ const DOORS: readonly Entry[] = [[vllmDoor, VLLM_WORDS], [llamaDoor, LLAMA_WORDS
 /** The server's root: its OpenAI-compatible base one level up (`…/v1` → `…`), where the other doors are. */
 const rootOf = (base: string): string => new URL('..', `${base}/`).href.replace(/\/$/u, '');
 
-/** A server whose GETs are asked once while it stands: every model on it reads the same list. */
+/** A server whose doors are asked once while it stands: every model on it reads the same list. */
 const serverOf = (e: Pick<Endpoint, 'url' | 'key'>): Server | null => {
   const root = attempt(() => rootOf(e.url));
   if (!root.ok) return null;
   const once = new Map<string, Promise<Answer | null>>();
-  const o: AskOptions = { key: e.key, ms: ASK_MS };
-  const ask = (url: string): Promise<Answer | null> => {
-    const had = once.get(url) ?? askJson(url, o);
-    once.set(url, had);
+  const ask = (url: string, sent?: unknown): Promise<Answer | null> => {
+    const at = sent === undefined ? url : `${url} ${JSON.stringify(sent)}`;
+    const o: AskOptions = { key: e.key, ms: ASK_MS, sent };
+    const had = once.get(at) ?? askJson(url, o);
+    once.set(at, had);
     return had;
   };
-  return { base: e.url, root: root.value, key: e.key, ask };
+  return { base: e.url, root: root.value, ask };
 };
 
 /** The last window each server said for each model: one slow or failed answer is not a smaller window. */
 const last = new Map<string, ServedWindow>();
 const UNNAMED: ServedWindow = { window: null, words: UNNAMED_WORDS };
-const lastOf = (s: Server, model: string): ServedWindow => last.get(`${s.base} ${model}`) ?? UNNAMED;
+const keyOf = (s: Server, model: string): string => `${s.base} ${model}`;
 
-/** The doors each server did not say it lacks when last asked at every door: a chat turn asks only these
- *  (`turnWindow`). A door that named no window yet stays, as a model loads later, and so does one that did not answer. */
+/** The doors each server did not say it lacks when last asked at every door. */
 const doorsOf = new Map<string, readonly Entry[]>();
+/** The doors a chat turn asks again for each model on each server (`turnWindow`): its server's doors but those whose
+ *  answer cannot change. A door that names no window yet stays, as a model loads later, and so does one that did not
+ *  answer. */
+const againOf = new Map<string, readonly Entry[]>();
 
-/** One model's asking at `doors`: what it said, and the doors the server did not say it lacks. */
-type Asked = { readonly served: ServedWindow; readonly open: readonly Entry[] };
+/** One model's asking at `doors`: what it said, and the doors the server did not say it lacks. What each door said
+ *  sets the doors a turn asks again for the model. */
+type Asked = { readonly served: ServedWindow; readonly has: readonly Entry[] };
 
 const askDoors = async (s: Server, model: string, doors: readonly Entry[]): Promise<Asked> => {
-  const said = await Promise.all(doors.map(async (entry) => ({ entry, window: await entry[0](s, model) })));
-  const found = said.find((d) => typeof d.window === 'number');
-  if (typeof found?.window === 'number') last.set(`${s.base} ${model}`, { window: found.window, words: found.entry[1] });
-  return { served: lastOf(s, model), open: said.filter((d) => d.window !== undefined).map((d) => d.entry) };
+  const said = await Promise.all(doors.map(async (entry) => ({ entry, said: await entry[0](s, model) })));
+  const heard = said.flatMap(({ entry, said: d }) => (d === 'lacks' ? [] : [{ entry, window: d.window, again: d.again }]));
+  const found = heard.flatMap((d) => (d.window === null ? [] : [{ window: d.window, words: d.entry[1] }]))[0];
+  if (found !== undefined) last.set(keyOf(s, model), found);
+  againOf.set(keyOf(s, model), heard.filter((d) => d.again).map((d) => d.entry));
+  return { served: last.get(keyOf(s, model)) ?? UNNAMED, has: heard.map((d) => d.entry) };
 };
 
 type Ask = (s: Server, model: string) => Promise<ServedWindow>;
@@ -98,13 +117,13 @@ const onServer = async (e: Pick<Endpoint, 'url' | 'key'>, model: string, ask: As
 /** Every door at once, remembering which the server has for the turns after. */
 const learn: Ask = async (s, model) => {
   const asked = await askDoors(s, model, DOORS);
-  doorsOf.set(s.base, asked.open);
+  doorsOf.set(s.base, asked.has);
   return asked.served;
 };
 
-/** Only the doors the server has, and every door where it was not asked yet. */
-const askHad: Ask = async (s, model) => {
-  const doors = doorsOf.get(s.base);
+/** The doors left to ask for the model, else the server's, else every door where it was not asked yet. */
+const askAgain: Ask = async (s, model) => {
+  const doors = againOf.get(keyOf(s, model)) ?? doorsOf.get(s.base);
   return doors === undefined ? learn(s, model) : (await askDoors(s, model, doors)).served;
 };
 
@@ -113,9 +132,9 @@ const askHad: Ask = async (s, model) => {
  *  asks. */
 export const endpointWindow = (e: Pick<Endpoint, 'url' | 'key'>, model: string): Promise<ServedWindow> => onServer(e, model, learn);
 
-/** The same after each chat turn, at `askHad`'s doors: a turn does not wait on doors the server lacks. The picker and
- *  doctor ask every door again. */
-export const turnWindow = (e: Pick<Endpoint, 'url' | 'key'>, model: string): Promise<ServedWindow> => onServer(e, model, askHad);
+/** The same after each chat turn, at `askAgain`'s doors: a turn does not wait on doors the server lacks, nor on one
+ *  whose answer cannot change. The picker and doctor ask every door again. */
+export const turnWindow = (e: Pick<Endpoint, 'url' | 'key'>, model: string): Promise<ServedWindow> => onServer(e, model, askAgain);
 
 /** Every model's window on one server: the first asked at every door, the rest only at the doors the server has, so a
  *  server of many models is not asked at doors it lacks once a model. */
@@ -124,8 +143,8 @@ const serverWindows = async (e: Endpoint, models: readonly string[]): Promise<re
   const [first, ...rest] = models;
   if (s === null || first === undefined) return models.map((m) => [m, null]);
   const head = await askDoors(s, first, DOORS);
-  const tail = await Promise.all(rest.map(async (m) => [m, await askDoors(s, m, head.open)] as const));
-  doorsOf.set(s.base, head.open);
+  const tail = await Promise.all(rest.map(async (m) => [m, await askDoors(s, m, head.has)] as const));
+  doorsOf.set(s.base, head.has);
   return [[first, head.served.window], ...tail.map(([m, a]) => [m, a.served.window] as const)];
 };
 
