@@ -886,7 +886,9 @@ When you open a CLI yourself, more of it is yours:
   (Briefy moves that one to the worker's commits), and no remote-tracking ref: a `git fetch` there brings the commits
   in, says it could not update `origin/…`, and `git fetch --refmap= origin main` fetches into `FETCH_HEAD` alone. Its
   `config.worktree` is read-only, so `git config --worktree` and `git sparse-checkout set` are refused in a repo with
-  `extensions.worktreeConfig` on. On Linux a commit also prints git's note that it could not lock `packed-refs`; the
+  `extensions.worktreeConfig` on. Briefy writes that file again from yours, as `git worktree add` copies it, each time
+  it sets a checkout up, including a checkout from an earlier version when Briefy restarts. A restart waits for those
+  checkouts to be set up before it starts any worker. On Linux a commit also prints git's note that it could not lock `packed-refs`; the
   commit lands.
 - **Each work folder gets the packages its own lockfile names.** A task or an agent tab runs in a checkout of its
   own. Where your main folder's install is current for that checkout's lockfile (`package-lock.json`,

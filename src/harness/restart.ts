@@ -225,7 +225,7 @@ const inQueueOrder = (store: Store, rows: TaskRow[]): readonly TaskRow[] => {
 /** `queued`: the slot waits, with every saved short job no worker took (`untaken`), in their old queue order.
  *  `reread`: the reviews the last daemon left unfinished, taken up again (`review-left.ts leftReviews`).
  *  `refiled`: the reviews filed and never started (`filedReview`). */
-type Restarted = { readonly cut: readonly string[]; readonly queued: readonly TaskRow[]; readonly reread?: readonly string[]; readonly refiled?: readonly string[] };
+type Restarted = { readonly cut: readonly string[]; readonly queued: readonly TaskRow[]; readonly reread?: readonly string[]; readonly refiled?: readonly string[]; /** Waited for before any worker spawns (`pinCheckouts`). */ readonly laidOut: Promise<void> };
 /** A task the restart cut short is paused and said so, and true where that pause was written — all but a room,
  *  which is not paused (`rooms.ts revive`). */
 const cutShort = (store: Store, bus: EventBus, r: TaskRow, left: readonly string[]): boolean => {
@@ -250,14 +250,13 @@ const repairIdle = (o: { readonly store: Store; readonly bus: EventBus; readonly
   return cut;
 };
 
-/** **Every checkout the board names, pinned again from the repo's side** (§1.51) — a task's and a goal's, whatever
- *  its state, before anything reads one: the boot's reclaim, a `/diff`, a resume. The pins died with the process
- *  that cut them, and each `.git` has been a worker's to rewrite since; without this, the daemon's git there fell
- *  back to following it (`daemonGit`), and a respawn built its jail from it. The repo's own checkout is the
- *  developer's and is never a worker's to pin. A checkout whose git folder could not be laid out again is said on its row. */
-const pinCheckouts = (store: Store, bus: EventBus, repo: string, rows: readonly TaskRow[]): void => {
+/** **Every checkout the board names, pinned again from the repo's side** (§1.51), a task's and a goal's: each `.git`
+ *  has been a worker's to rewrite since its pin died with the last process. The repo's own checkout is never a worker's
+ *  to pin. A checkout whose git folder could not be laid out again is said on its row. Settles when every layout has:
+ *  the boot waits for that before any jail is built (`gitWritableOf`). */
+const pinCheckouts = async (store: Store, bus: EventBus, repo: string, rows: readonly TaskRow[]): Promise<void> => {
   const goals = store.goals();
-  for (const r of [...rows, ...(goals.ok ? goals.value : [])]) if (hasCheckout(r) && r.worktree !== repo) void pinFromRepo(r.worktree ?? '', repo).then((laid) => { if (!laid.ok) bus.emit({ type: 'task.alert', taskId: r.id, kind: 'declared', detail: laid.error.message }); });
+  await Promise.all([...rows, ...(goals.ok ? goals.value : [])].filter((r) => hasCheckout(r) && r.worktree !== repo).map((r) => pinFromRepo(r.worktree ?? '', repo).then((laid) => { if (!laid.ok) bus.emit({ type: 'task.alert', taskId: r.id, kind: 'declared', detail: laid.error.message }); })));
 };
 
 /** Unknown persisted states stay untouched, but every boot exposes them through the existing non-waiting diagnostic. */
@@ -279,7 +278,7 @@ export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Po
   endLeftShellLines(store, bus);
   const rows = rowsAtBoot(store, bus);
   reportUnknownStates(store, bus, repo, rows);
-  pinCheckouts(store, bus, repo, rows);
+  const laidOut = pinCheckouts(store, bus, repo, rows);
   const onPerson = cardHolds(store, rows), left = decisionsLeft(store);
   const cut: string[] = [], queued: TaskRow[] = [];
   for (const r of rows) {
@@ -291,7 +290,7 @@ export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Po
   }
   reconcileReservations(store);
   // A kept short job is started from its own saved request (`startKept`), never refiled from the reviewed task's branch.
-  return { cut, queued: inQueueOrder(store, queued), reread, refiled: rows.filter((r) => !userStopped(r) && filedReview(store, r, onPerson) && !untaken(r)).map((r) => r.id) };
+  return { laidOut, cut, queued: inQueueOrder(store, queued), reread, refiled: rows.filter((r) => !userStopped(r) && filedReview(store, r, onPerson) && !untaken(r)).map((r) => r.id) };
 };
 
 /** **When a vendor's window the last daemon waited on reopens** (`quota.ts windowUntil`), so a restart neither starts
@@ -306,7 +305,7 @@ type GoOn = { readonly store: Store; readonly bus: EventBus; readonly resume: (t
 /** What an update paused goes on by itself, and the reviews the last daemon left unsaid are asked again — a
  *  review is no merge: on any dial, read where one is already on record. So does a command the person had answered as
  *  taken, a `/merge`, that the last daemon never saw end (`front-actions.ts createLater`): they asked for it already. */
-const wake = (found: Restarted, o: GoOn, carried: ReadonlySet<string>): void => {
+const wake = (found: Omit<Restarted, 'laidOut'>, o: GoOn, carried: ReadonlySet<string>): void => {
   for (const id of o.updated) if (!carried.has(id)) void o.resume(id);
   if (o.review !== undefined) found.reread?.forEach(o.review);
   // …and a review filed and never started starts from where it was filed, as `/resume` starts it (`review.ts resumeFiled`).
@@ -316,7 +315,7 @@ const wake = (found: Restarted, o: GoOn, carried: ReadonlySet<string>): void => 
 };
 const unchangedQueueRow = (before: TaskRow, now: TaskRow | null): boolean =>
   now !== null && now.state === before.state && now.summary === before.summary && now.lastAction === before.lastAction && (now.stopRevision ?? 0) === (before.stopRevision ?? 0);
-export const goOn = (found: Restarted, o: GoOn, now: number = Date.now()): { readonly stop: () => void } => {
+export const goOn = (found: Omit<Restarted, 'laidOut'>, o: GoOn, now: number = Date.now()): { readonly stop: () => void } => {
   let stopped = false;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const carry = (r: TaskRow, queue: NonNullable<typeof o.queue>): void => {

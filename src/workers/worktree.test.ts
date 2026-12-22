@@ -411,6 +411,16 @@ describe('the shared git store a jailed worker is handed', () => {
     expect(git(repo, ['rev-parse', '--verify', 'refs/heads/later'])).toBe(git(repo, ['rev-parse', 'main']));
   });
 
+  it('grants a checkout still being laid out no git, its guards kept', async () => {
+    const { repo, wt } = await plainCheckout();
+    const common = realpathSync(join(repo, '.git'));
+    const laid = pinFromRepo(wt, repo);
+    expect(gitWritableOf(wt)).toMatchObject({ writable: [] });
+    expect(gitWritableOf(wt).guarded).toEqual(expect.arrayContaining(['refs', 'config', 'hooks'].map((p) => join(common, p))));
+    expect((await laid).ok).toBe(true);
+    expect(gitWritableOf(wt).writable).toContain(join(common, 'worktrees', 'wt'));
+  });
+
   it('keeps a checkout that is its own repo from writing its config, hooks or commondir', async () => {
     const repo = await tempRepo();
     const gitdir = realpathSync(join(repo, '.git'));
@@ -439,6 +449,27 @@ describe('the shared git store a jailed worker is handed', () => {
     expect(await daemonGit(wt, ['cat-file', '-p', blob])).toEqual({ ok: true, value: 'kept' });
     expect(git(repo, ['cat-file', '-p', blob])).toBe('kept');
     expect(git(wt, ['rev-parse', 'main'])).toBe(git(repo, ['rev-parse', 'main']));
+  });
+
+  it("makes a converted checkout's config.worktree again from yours, so a driver its worker planted runs nowhere", async () => {
+    const { repo, wt } = await plainCheckout();
+    const [gitdir = ''] = gitDirsOf(wt);
+    git(repo, ['config', 'extensions.worktreeConfig', 'true']);
+    git(repo, ['config', '--worktree', 'briefy.probe', 'kept']);
+    git(repo, ['config', '--worktree', 'core.worktree', realpathSync(repo)]);
+    // What a worker on the old layout could leave: a diff driver in the gitdir's config.worktree and the checkout naming it.
+    const marker = join(await tempDir(), 'ran');
+    const script = join(await tempDir(), 'driver.sh');
+    await writeFile(script, `#!/bin/sh\ntouch '${marker}'\ncat "$1"\n`, { mode: 0o755 });
+    await writeFile(join(gitdir, 'config.worktree'), `[diff "x"]\n\ttextconv = ${script}\n`);
+    await writeFile(join(wt, '.gitattributes'), '* diff=x\n');
+    git(wt, ['add', '.gitattributes']);
+    expect((await pinFromRepo(wt, repo)).ok).toBe(true);
+    // Yours, as `git worktree add` copies it: without `core.worktree`.
+    expect(git(repo, ['config', '--file', join(gitdir, 'config.worktree'), '--list'])).toBe('briefy.probe=kept');
+    expect(await daemonGit(wt, ['diff', '--cached', '--', '.gitattributes'])).toMatchObject({ ok: true });
+    expect(existsSync(marker)).toBe(false);
+    expect(git(wt, ['config', '--get', 'briefy.probe'])).toBe('kept');
   });
 });
 

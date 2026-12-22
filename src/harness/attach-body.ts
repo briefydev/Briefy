@@ -219,6 +219,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   // Everything the dial does about shadow, built where the pool and the config file both are (part E item 3).
   const dialled = dialledIn({ store, bus, repo: folder, profile: () => dial.profile, state: sh.shadow, pool: (p) => workers?.pool.dial(p), keep: () => shared.save((now) => ({ fullAuto: [...new Set([...now.fullAuto, folder])] })) });
   const cut = afterRestart(store, bus, repo, workers?.pool);
+  await cut.laidOut;
   reviveRooms(workers);
   // **One owner for the dial, and the event rides with the write** (R29). Three callers moved `dial.profile`
   // and none of them said so: a client's copy of the profile, fetched once at attach, was the only thing the

@@ -7,11 +7,12 @@
 // The folder and `commondir` are read-only to the worker (`gitWritableOf`): git reads refs through
 // `commondir` even where `GIT_COMMON_DIR` is set, so the daemon's pin (`daemon-git.ts`) holds only while that file and
 // the links it leads to are Briefy's.
-import type { Stats } from 'node:fs';
-import { lstat, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { constants, type Stats } from 'node:fs';
+import { copyFile, lstat, mkdir, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { pinnedDirs, type Pin } from './git-pins.js';
+import { execOff } from './spawn-off.js';
 
 /** The checkout's own common folder, inside its gitdir. */
 const OWN_COMMON = 'own-common';
@@ -27,7 +28,7 @@ const laying = new Map<string, Promise<Result<void, Error>>>();
 /** The layout under way for a checkout, if one is: its git waits for it (`daemon-git.ts`). */
 export const layingOut = (path: string): Promise<Result<void, Error>> | undefined => laying.get(resolve(path));
 
-/** A checkout's layout recorded as under way until it settles: no worker is spawned in it before (`gitWritableOf`). */
+/** A checkout's layout recorded as under way until it settles: its jail is granted no git dir before (`gitWritableOf`). */
 export const markLaying = (path: string, laid: Promise<Result<void, Error>>): void => {
   const at = resolve(path);
   laying.set(at, laid);
@@ -47,9 +48,9 @@ const freshFile = async (path: string, text: string): Promise<void> => {
   await writeFile(path, text, { flag: 'wx' });
 };
 
-/** What stands at `path`, not followed if it is a link; null where nothing does. */
-const standing = (path: string): Promise<Stats | null> =>
-  lstat(path).catch((e: unknown) => {
+/** What stands at `path`, not followed if it is a link (`look`, unless told to); null where nothing does. */
+const standing = (path: string, look: (path: string) => Promise<Stats> = lstat): Promise<Stats | null> =>
+  look(path).catch((e: unknown) => {
     if (e instanceof Error && 'code' in e && e.code === 'ENOENT') return null;
     throw e;
   });
@@ -62,11 +63,37 @@ const plainDir = async (path: string): Promise<void> => {
   await mkdir(path);
 };
 
-/** An empty `config.worktree` where there is none, so bubblewrap has a file to bind read-only; one that is a link is replaced. */
-const worktreeConfig = async (gitdir: string): Promise<void> => {
+/** An empty `config.worktree` where there is none, so bubblewrap has a file to bind read-only; one that is a link is
+ *  replaced. For a standalone checkout, whose gitdir is your own `.git`: its file is yours and kept. */
+const ownWorktreeConfig = async (gitdir: string): Promise<void> => {
   const path = join(gitdir, 'config.worktree');
   const at = await standing(path);
   if (at?.isFile() !== true) await freshFile(path, '');
+};
+
+/** `git config` on one file alone, run from your common dir: no checkout's own config is read along with it. */
+const configIn = async (common: string, file: string, args: readonly string[]): Promise<string> =>
+  (await execOff('git', ['config', '--file', file, ...args], { cwd: common })).stdout.trim();
+
+const isTrue = async (common: string, file: string, key: string): Promise<boolean> =>
+  (await configIn(common, file, ['--type=bool', '--default=false', '--get', key])) === 'true';
+
+/** **A linked checkout's `config.worktree`, made again from yours** as `git worktree add` makes it
+ *  (`copy_filtered_worktree_config`): with `extensions.worktreeConfig` on, a copy of your `config.worktree` without a
+ *  true `core.bare` or any `core.worktree`; otherwise empty. Never kept as found: the daemon's git reads this file,
+ *  and a checkout cut in the old layout had it writable to its worker. */
+const worktreeConfig = async ({ gitdir, common }: Pin): Promise<void> => {
+  const to = join(gitdir, 'config.worktree'), from = join(common, 'config.worktree');
+  await rm(to, { force: true });
+  const yours = (await standing(from, stat))?.isFile() === true && (await isTrue(common, join(common, 'config'), 'extensions.worktreeConfig'));
+  if (!yours) {
+    await writeFile(to, '', { flag: 'wx' });
+    return;
+  }
+  await copyFile(from, to, constants.COPYFILE_EXCL);
+  if (await isTrue(common, from, 'core.bare')) await configIn(common, to, ['--unset-all', 'core.bare']);
+  const names = (await configIn(common, from, ['--name-only', '--list', '-z'])).split('\0');
+  if (names.includes('core.worktree')) await configIn(common, to, ['--unset-all', 'core.worktree']);
 };
 
 /** The checkout's own store: its directories, and your store named behind it. */
@@ -92,11 +119,12 @@ const commonFolder = async (gitdir: string, common: string): Promise<void> => {
  *  where no worker is running in the checkout. */
 export const layOut = async (pin: Pin): Promise<Result<void, Error>> => {
   const laid = await tryCatch(async () => {
-    await worktreeConfig(pin.gitdir);
     if (standalone(pin)) {
+      await ownWorktreeConfig(pin.gitdir);
       await mkdir(join(pin.gitdir, 'hooks'), { recursive: true });
       return;
     }
+    await worktreeConfig(pin);
     await ownStore(pin.gitdir, pin.common);
     await commonFolder(pin.gitdir, pin.common);
     await freshFile(join(pin.gitdir, 'commondir'), `${OWN_COMMON}\n`);
@@ -129,9 +157,18 @@ const GITDIR_GUARDED: readonly string[] = ['config.worktree', 'commondir'];
  *  of yours, not even its own branch**: its HEAD is detached and the daemon moves the branch (`head.ts`). Its common
  *  folder, `commondir` and `config.worktree` stay read-only, so `git config --worktree` and `git sparse-checkout set`
  *  are refused in a repo with `extensions.worktreeConfig` on. */
-export const gitWritableOf = (worktree: string): { readonly writable: readonly string[]; readonly guarded: readonly string[] } => {
+export const gitWritableOf = (worktree: string): Grants => {
   const pin = pinnedDirs(worktree);
-  if (pin === undefined || laying.has(resolve(worktree))) return { writable: [], guarded: [] };
+  if (pin === undefined) return { writable: [], guarded: [] };
+  const { writable, guarded } = grantsOf(pin);
+  // The boot waits for its layouts before any jail is built (`restart.ts afterRestart`); one built meanwhile writes no
+  // git, and its guards stand.
+  return laying.has(resolve(worktree)) ? { writable: [], guarded } : { writable, guarded };
+};
+
+type Grants = { readonly writable: readonly string[]; readonly guarded: readonly string[] };
+
+const grantsOf = (pin: Pin): Grants => {
   const { gitdir, common } = pin;
   const own = GITDIR_GUARDED.map((p) => join(gitdir, p));
   // One dir for both means no store is shared with anyone: the gitdir is the whole of it, its config and hooks kept.
