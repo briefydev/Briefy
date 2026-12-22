@@ -10,6 +10,7 @@ import { fakeSession, tempDir, until } from './fixture.js';
 import { NO_GOALS } from './goal-tools.js';
 import { workerDrive } from '../drive/worker.js';
 import { writeWhole } from './hooks.js';
+import { stoodInPlace, workerFolders } from './jail-written-fixture.js';
 import * as hooks from './hooks.js';
 import type { Goals } from '../browser/goals.js';
 import { browserAccessFixture, goalMethodsFixture, goalResultFixture } from './browser-fixture.js';
@@ -27,7 +28,7 @@ const withAnswerEvents = async (run: (relay: AnswerRelay) => Promise<void>): Pro
   const pending: WaitingAsk[] = [];
   const watched = vi.spyOn(hooks, 'watchNamed').mockImplementation((root, list, handle) => {
     const close = vi.fn();
-    events.push({ published: readdirSync(root), emit: async () => { for (const name of list()) await handle(name); }, close });
+    events.push({ published: readdirSync(root), emit: async () => { for (const name of await list()) await handle(name); }, close });
     return { close };
   });
   const start: AnswerRelay['start'] = (text, options) => {
@@ -156,6 +157,19 @@ describe('askThroughDir · watchAsks', () => {
     // A run outside the sandbox has no browser or extension in it, and is not told it does.
     const outside = await askThroughDir(alone, { hands: 'outside', kind: 'do', text: 'swift build' }, { waitMs: 120 });
     expect(outside).toEqual({ ok: false, error: 'the daemon did not answer the outside run in time — is it running?' });
+  });
+
+  it('leaves a worker’s folder alone while it, or its home, is a link: no ask there is read, no answer written there, and it answers on once the folder is its own', async () => {
+    for (const linked of ['facts', 'home'] as const) {
+      const at = workerFolders('asks');
+      const heard: string[] = [];
+      const watch = watchAsks(at.dir, (ask) => { heard.push(ask.text); return Promise.resolve(`done: ${ask.text}`); });
+      const { left, other } = await stoodInPlace(linked, at, { name: 'browser-aaaaaa.json', text: JSON.stringify({ kind: 'read', text: 'other' }) });
+      const answered = await askThroughDir(at.dir, { hands: 'browser', kind: 'read', text: 'own' }, { waitMs: WAIT_MS });
+      watch.close();
+      rmSync(at.home, { recursive: true });
+      expect([linked, left, answered, heard, readdirSync(other)]).toEqual([linked, true, ok('done: own'), ['own'], ['browser-aaaaaa.json']]);
+    }
   });
 
   it('accepts only this request’s handoff tag and explains a caller missing continuation support', async () => {

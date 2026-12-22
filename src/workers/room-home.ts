@@ -2,8 +2,8 @@
 // into, its instructions carried over, and its hook files written whole. Each CLI's own module decides the names; the
 // home is the one the pool seeded with your login (`vendor-home.ts`), and a bare spawn gets an empty one.
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { isObject } from '../core/schema.js';
 import { attempt } from '../core/result.js';
 import { paths } from '../core/paths.js';
@@ -11,9 +11,11 @@ import { roomHookCommand, type Hook, type HookAnswer, type HookDialect } from '.
 import { FACTS_DIR, ROOM_BROWSER_NOTE } from './browser-asks.js';
 import type { HeldHook, SpawnOptions } from './adapter.js';
 import { carriedRules, NO_FOLLOW, regularText } from './rules-files.js';
-import { putAway, realFolders } from './jail-paths.js';
+import { putAway } from './jail-paths.js';
+import { foldersMade } from './jail-written.js';
 
 export { foldersDown, putAway, realFolders } from './jail-paths.js';
+export { foldersMade };
 
 /** The room's home and the folder its hooks write into, made — each a folder of its own (`foldersMade`). */
 export const roomHome = (o: Pick<SpawnOptions, 'vendorHome' | 'workerId'>): { readonly home: string; readonly facts: string } => {
@@ -21,21 +23,6 @@ export const roomHome = (o: Pick<SpawnOptions, 'vendorHome' | 'workerId'>): { re
   const facts = join(home, FACTS_DIR);
   foldersMade(facts);
   return { home, facts };
-};
-
-/** The vendor root `path` lies in, including the root itself, or null. */
-const vendorOf = (path: string): string | null => {
-  const vendor = join(paths.home, 'vendor');
-  const [id = ''] = relative(vendor, path).split(sep);
-  return id === '..' || isAbsolute(id) ? null : vendor;
-};
-
-/** `dir` made — in a room's home, every folder from the vendor root down to it a folder of its own (`realFolders`): the room's
- *  agent writes its home, and a link it left there took the daemon's next write wherever it pointed (task row 121). */
-export const foldersMade = (dir: string): void => {
-  const vendor = vendorOf(dir);
-  if (vendor === null) mkdirSync(dir, { recursive: true });
-  else realFolders(vendor, dir);
 };
 
 /** A file's text, or null where it is missing or blank. */

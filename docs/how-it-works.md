@@ -716,6 +716,14 @@ back to Codex's own sandbox, and the native Codex session does not start.
   `scale.pinLocal` is off. On Linux the jail has a local network of its own. `commands` means only the commands are
   held: to the proxy, or for key and local model workers to nothing past loopback. The agent's own calls leave
   directly.
+- **What the daemon does with what a worker wrote**: Briefy's own git in a task's checkout, or in a throwaway copy a
+  check ran in, goes by the git folder Briefy recorded when it cut that checkout, and runs no hook, filter or
+  file-watcher program the checkout names. A checkout under Briefy's worktrees whose git folder was never recorded,
+  or no longer matches, is refused with the reason. A worker on an API key or a local
+  model lists files inside its jail, as it reads and writes them. A worker's hook requests
+  and browser asks are read only from its own folder, as plain files of at most 32 MiB: while that folder or its
+  home is a link, nothing there is read or answered, and the daemon's log says so. A call the login forwarder
+  cannot read is closed and noted, and the forwarder carries the next one.
 - **Delivery with the jail off**: while `BRIEFY_JAIL=off`, Briefy does not merge, open a pull request, push or
   deploy on its own. Full-auto's merges and pull requests, a waiting pull request taken up after a restart, and the
   PR watch's merges and repair pushes stop with `the jail is off (BRIEFY_JAIL=off)` on the row. The same command
