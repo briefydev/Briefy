@@ -124,15 +124,9 @@ export const wireEnum = <const T extends readonly [string, ...string[]]>(values:
   z.union([z.enum(values), z.string().transform(unknown)]);
 
 /** **A word this side must know to act on it**: what a request asks for, or what the daemon itself decides by. One it
- *  does not know is refused, never guessed at. */
-export const exactEnum = <const T extends readonly [string, ...string[]]>(values: T): z.ZodEnum<{ [K in T[number]]: K }> => {
-  const made = z.enum(values);
-  exact.add(made);
-  return made;
-};
-const exact = new WeakSet<z.ZodType>();
-/** Whether an enum was made exact on purpose (`exactEnum`), not left closed by oversight. */
-export const isExact = (schema: z.ZodType): boolean => exact.has(schema);
+ *  does not know is refused, never guessed at. Named so a closed enum is one on purpose: `wire-schemas.test.ts` passes
+ *  only the enums made here. */
+export const exactEnum = <const T extends readonly [string, ...string[]]>(values: T): z.ZodEnum<{ [K in T[number]]: K }> => z.enum(values);
 
 /** A word as a person reads it: an unknown one as it was sent. */
 export const wordOf = (word: string): string => (isUnknown(word) ? rawOf(word) : word);

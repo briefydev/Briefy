@@ -1,10 +1,23 @@
 // Every word told over the wire or read back from the store is read through `wireEnum`, or is exact on purpose
 // (`exactEnum`). A closed enum in a reply or an event fails the whole of it on one word a newer build added.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { stampedSchema } from './events.js';
 import * as rpc from './rpc.js';
-import { isExact, isObject } from './schema.js';
+import { isObject } from './schema.js';
+
+// Which enums were made exact on purpose is this test's question alone, so it keeps the list: the product only makes them.
+const exact = vi.hoisted(() => new WeakSet<object>());
+vi.mock('./schema.js', async (load) => {
+  const real = await load<typeof import('./schema.js')>();
+  const exactEnum: typeof real.exactEnum = (values) => {
+    const made = real.exactEnum(values);
+    exact.add(made);
+    return made;
+  };
+  return { ...real, exactEnum };
+});
+const isExact = (schema: z.ZodType): boolean => exact.has(schema);
 
 /** What the daemon is asked: a request it does not understand is refused whole, so its enums stay closed. */
 const ASKED = /(?:Params|Ask)$|^request$/u;
