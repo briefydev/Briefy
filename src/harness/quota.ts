@@ -3,7 +3,8 @@
 import { apiLimits } from '../providers/keys.js';
 import { API_USAGE_LIMIT } from '../providers/key-limits.js';
 import { QUOTA } from '../core/budgets.js';
-import { endsAt } from '../core/pressure.js';
+import { endsAt, type QuotaReading } from '../core/pressure.js';
+import { isUnknown, wordOf } from '../core/schema.js';
 import type { EventBus } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { kOf } from '../ui/paint/units.js';
@@ -11,8 +12,6 @@ import { listOf, RATE_LIMIT, type AdapterId, type AdapterList, type WorkerAdapte
 import { planWindow } from '../workers/room-refusal.js';
 import { modelCapacity } from '../providers/retry.js';
 import { localMinute } from '../core/time.js';
-
-type QuotaView = Readonly<Record<string, { readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null }>>;
 
 export type Quota = {
   /** How full this adapter's window is: 0 is untouched, 1 is spent, Infinity is the vendor saying no (A6 reads it). */
@@ -25,7 +24,7 @@ export type Quota = {
   /** This failure was the adapter's vendor refusing more usage: its API answered 429 (`workers/adapter.ts rateLimited`),
    *  or the failure opens with a plan CLI's own limit line. Recorded the same way a signal is, so one backoff holds both (P14). */
   readonly refused: (id: AdapterId, error: string, now?: number) => boolean;
-  readonly view: () => QuotaView;
+  readonly view: () => Readonly<Record<string, Pick<QuotaReading, 'status' | 'utilization' | 'resetsAt'>>>;
   /** Stops hearing the vendors' signals: a body whose boot failed after it was made lets go of the bus (`attach-body.ts`). */
   readonly stop?: () => void;
 };
@@ -112,7 +111,7 @@ const spentSince = (store: Store, adapter: AdapterId, since: number): number => 
 const PERCENT = 100;
 
 /** A vendor's signal, and when it was heard: a no that named no reset ends by that clock. */
-type Heard = QuotaView[string] & { readonly heardAt: number; readonly window: string };
+type Heard = Omit<QuotaReading, 'adapter'>;
 
 /** The reset an undated refusal may borrow from the last reading: one still ahead — past, it would end the hold as it begins
  *  and the call would be made again at once, over and over — and, for a plan's own words, only a window that said no: an
@@ -169,8 +168,8 @@ export const createQuota = (adapters: AdapterList, store: Store, bus: EventBus):
     const cap = apiLimits.get(id);
     if (cap !== null) return apiLimits.said(cap);
     const signal = signalOf(id);
-    if (signal?.status === 'rejected') return 'quota rejected';
-    if (signal?.utilization !== null && signal?.utilization !== undefined) return `headroom ${String(Math.round((1 - signal.utilization) * PERCENT))}%`;
+    if (signal !== undefined && (signal.status === 'rejected' || isUnknown(signal.status))) return `quota ${wordOf(signal.status)}`;
+    if (typeof signal?.utilization === 'number') return `headroom ${String(Math.round((1 - signal.utilization) * PERCENT))}%`;
     // Our own spend, said in tokens: the score above divides it by the context window, which places a task but is no
     // plan's quota — `422% of a window spent` read as a plan four times over (S152).
     const a = listOf(adapters).find((x) => x.capability.id === id);
