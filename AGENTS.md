@@ -71,6 +71,10 @@ bun scripts/blocks.mts     # stops Briefy itself causes; include in every PR
 
 - Work in a separate git worktree on a branch, and deliver through a pull request into `main`. Related changes share
   one pull request.
+- Name the branch `type/what-it-does`, the way Briefy names its own task branches: the type is `feat`, `fix`,
+  `refactor`, `docs`, `test`, `chore` or `cut`, then one to six lowercase words joined by hyphens that say what
+  changes, as in `fix/review-sees-red`; no ids or tool names. A name already taken gets `-2`. A release branch is
+  `release/<version>`. The pre-push hook refuses a new branch named otherwise.
 - Read the code and its callers before changing it. Before changing a shared event, key or interface, find everything
   that produces and reads it.
 - Verify outside interfaces (CLIs, SDKs, APIs) against their installed source, their help or a safe real call.
