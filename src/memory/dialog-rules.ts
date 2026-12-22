@@ -8,7 +8,7 @@ import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { keepSetting, readConfig } from '../core/config.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
-import { paths } from '../core/paths.js';
+import { paths, writeWhole } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { EVERY, patched, settingPatchSchema, type SettingPatch, type Settings } from '../core/setting.js';
 import type { Memory, Store } from './store.js';
@@ -121,7 +121,7 @@ export const moveDialogRules = async (store: Pick<Store, 'byKind' | 'deleteMemor
     if (!kept.ok) return kept;
   }
   for (const row of move.moved) store.deleteMemory(row.id);
-  const marked = await tryCatch(() => writeFile(mark, `${new Date().toISOString()}\n${movedLine(move) ?? ''}`));
+  const marked = await tryCatch(() => writeWhole(mark, `${new Date().toISOString()}\n${movedLine(move) ?? ''}`));
   return marked.ok ? ok(undefined) : err(marked.error.message);
 };
 
@@ -138,7 +138,7 @@ export const sayMovedOnce = async (o: { readonly home: string }): Promise<string
   const [date = '', ...said] = kept.ok ? kept.value.split('\n') : [];
   const line = said.join('\n').trim();
   if (line === '') return null;
-  const cleared = await tryCatch(() => writeFile(mark, `${date}\n`));
+  const cleared = await tryCatch(() => writeWhole(mark, `${date}\n`));
   return cleared.ok ? line : `${line} This is said again at the next start: ${cleared.error.message}`;
 };
 
