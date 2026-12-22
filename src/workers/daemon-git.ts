@@ -24,7 +24,7 @@
 //     git keeps adding them and a driver's name is the attacker's to choose. It is: **the daemon's git reads no
 //     config the worker can write.** After the pin, the only config in reach is the shared store's (guarded
 //     read-only by the jail — the developer's, trusted) and per-worktree `config.worktree` (unread unless the
-//     developer themselves turned on `extensions.worktreeConfig`, which lives in that guarded store). WORKER_CLOSED
+//     developer themselves turned on `extensions.worktreeConfig`, which lives in that guarded store, and guarded too). WORKER_CLOSED
 //     covers what the pin cannot: hook and fsmonitor programs at in-tree paths, and submodules, whose config is the worker's.
 //
 // **Which pin answers.** A path is the checkout that holds it: its own pin, or the nearest folder above it with one, so
@@ -43,6 +43,7 @@ import { real, realBeside } from './jail.js';
 import { execOff } from './spawn-off.js';
 import { pins, type Pin } from './git-pins.js';
 import { storeTakenIn } from './store-import.js';
+import { commonNamed, layingOut, layOut, markLaying } from './checkout-common.js';
 export { pinnedGitdir, pinnedDirs } from './git-pins.js';
 
 /** No hook or fsmonitor program at an in-tree path. Command-line `-c` wins over every config file, `config.worktree` too. */
@@ -77,10 +78,21 @@ const UNVOUCHED = 'no git dir of its repo names this checkout back';
  *  the checkout, and the gitdir is that common dir's own `worktrees/<name>` — the name the checkout gives is
  *  only a key — taken only where that gitdir names this checkout back. Anything else is pinned as refused, so
  *  every `daemonGit` there answers SIGNPOST_MOVED and its jail opens no git dir (`gitWritableOf`), rather than
- *  following a pointer nobody can vouch for. A checkout this process pinned itself keeps that pin. */
-export const pinFromRepo = (path: string, repo: string): void => {
+ *  following a pointer nobody can vouch for. A checkout this process pinned itself keeps that pin.
+ *  A vouched checkout's git folder is laid out again (`checkout-common.ts`), which converts one cut in the old layout;
+ *  until that is done its git waits, and where it fails the pin is refused and the answer says why. */
+export const pinFromRepo = (path: string, repo: string): Promise<Result<void, Error>> => {
   const at = resolve(path);
-  if (!pins.has(at)) pins.set(at, vouched(at, repo));
+  if (pins.has(at)) return layingOut(at) ?? Promise.resolve(ok(undefined));
+  const pin = vouched(at, repo);
+  pins.set(at, pin);
+  if (pin === null) return Promise.resolve(ok(undefined));
+  const laid = layOut(pin).then((r) => {
+    if (!r.ok) pins.set(at, null);
+    return r;
+  });
+  markLaying(at, laid);
+  return laid;
 };
 
 /** The pin the repo vouches for, or null. The checkout is resolved beside itself (`realBeside`): its own directory is
@@ -103,13 +115,15 @@ const namedBy = (path: string): string | null => {
 
 /** How the on-disk signpost differs from what Briefy recorded, or null if it still matches. Read here only to
  *  *report* — never to decide where git runs; the pin does that. A worker that rewrote `.git` or `commondir` is
- *  named, not followed. Best-effort: an unreadable file reads as moved, which is the safe direction. */
+ *  named, not followed. `commondir` names the checkout's own common folder (`checkout-common.ts`), the one file git
+ *  reads refs through whatever the pin says. Best-effort: an unreadable file reads as moved, which is the safe direction. */
 const signpostMoved = (path: string, pin: Pin): string | null => {
   const named = namedBy(path);
   if (named !== pin.gitdir) return `.git names ${named ?? '(no gitdir file)'}, not ${pin.gitdir}`;
   const cd = readText(join(pin.gitdir, 'commondir'));
   const common = cd === null ? pin.gitdir : resolve(pin.gitdir, cd);
-  if (common !== pin.common) return `commondir names ${common}, not ${pin.common}`;
+  const want = commonNamed(pin);
+  if (common !== want) return `commondir names ${common}, not ${want}`;
   return null;
 };
 
@@ -187,6 +201,8 @@ export const daemonGit = async (path: string, args: readonly string[], io: Io = 
   const held = await heldAt(at);
   if (held === undefined) return (await cutByBriefy(at)) ? err(new Error(`${SIGNPOST_MOVED}: ${UNVOUCHED}`)) : runIn(['-C', at, ...WORKER_CLOSED, ...args], {}, io);
   const { root, pin } = held;
+  const laid = await (layingOut(root) ?? ok(undefined));
+  if (!laid.ok) return laid;
   if (pin === null) return err(new Error(`${SIGNPOST_MOVED}: ${UNVOUCHED}`));
   const moved = signpostMoved(root, pin);
   if (moved !== null) return err(new Error(`${SIGNPOST_MOVED}: ${moved}`));

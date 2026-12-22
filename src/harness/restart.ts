@@ -254,11 +254,10 @@ const repairIdle = (o: { readonly store: Store; readonly bus: EventBus; readonly
  *  its state, before anything reads one: the boot's reclaim, a `/diff`, a resume. The pins died with the process
  *  that cut them, and each `.git` has been a worker's to rewrite since; without this, the daemon's git there fell
  *  back to following it (`daemonGit`), and a respawn built its jail from it. The repo's own checkout is the
- *  developer's and is never a worker's to pin. */
-const pinCheckouts = (store: Store, repo: string, rows: readonly TaskRow[]): void => {
+ *  developer's and is never a worker's to pin. A checkout whose git folder could not be laid out again is said on its row. */
+const pinCheckouts = (store: Store, bus: EventBus, repo: string, rows: readonly TaskRow[]): void => {
   const goals = store.goals();
-  const paths = [...rows, ...(goals.ok ? goals.value : [])].flatMap((r) => (hasCheckout(r) && r.worktree !== repo ? [r.worktree ?? ''] : []));
-  for (const path of paths) pinFromRepo(path, repo);
+  for (const r of [...rows, ...(goals.ok ? goals.value : [])]) if (hasCheckout(r) && r.worktree !== repo) void pinFromRepo(r.worktree ?? '', repo).then((laid) => { if (!laid.ok) bus.emit({ type: 'task.alert', taskId: r.id, kind: 'declared', detail: laid.error.message }); });
 };
 
 /** Unknown persisted states stay untouched, but every boot exposes them through the existing non-waiting diagnostic. */
@@ -280,7 +279,7 @@ export const afterRestart = (store: Store, bus: EventBus, repo: string, pool: Po
   endLeftShellLines(store, bus);
   const rows = rowsAtBoot(store, bus);
   reportUnknownStates(store, bus, repo, rows);
-  pinCheckouts(store, repo, rows);
+  pinCheckouts(store, bus, repo, rows);
   const onPerson = cardHolds(store, rows), left = decisionsLeft(store);
   const cut: string[] = [], queued: TaskRow[] = [];
   for (const r of rows) {

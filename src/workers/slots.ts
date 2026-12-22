@@ -11,7 +11,8 @@ import { basename, dirname, join } from 'node:path';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { isOurDaemon, living } from '../pid.js';
-import { daemonGit, movePin } from './daemon-git.js';
+import { daemonGit, movePin, pinnedDirs } from './daemon-git.js';
+import { layOut } from './checkout-common.js';
 import { LOCKS, vacateInstalled } from './deps.js';
 import { advanceBranch } from './head.js';
 import { cutBy } from './reap.js';
@@ -80,9 +81,10 @@ export const slotFrom = async (w: Worktree, path: string, rules: Compiled): Prom
 /** What `git worktree add` writes into a checkout's own git dir and a slot keeps: the rest is git's to write again. */
 const FRESH_GITDIR: ReadonlySet<string> = new Set(['commondir', 'gitdir', 'HEAD']);
 
-/** The moved checkout's own git dir, as `git worktree add` makes it. Its worker could write there — a worktree config,
- *  a sparse-checkout list, index bits, a rebase or merge in progress, its reflog — and a slot cut new inherits none of
- *  it (review of #933). The index goes too: `reset` writes it again from the tree, reading the files, writing none. */
+/** The moved checkout's own git dir, as `git worktree add` makes it. Its worker could write there — a sparse-checkout
+ *  list, index bits, a rebase or merge in progress, its reflog, its object store — and a slot cut new inherits none of
+ *  it (review of #933). The index goes too: `reset` writes it again from the tree, reading the files, writing none.
+ *  The folder is then laid out again as a cut lays it out (`checkout-common.ts`), its objects long taken in. */
 const freshGitDir = async (path: string, from: string): Promise<Result<unknown, Error>> => {
   const dir = await daemonGit(path, ['rev-parse', '--absolute-git-dir']);
   if (!dir.ok) return dir;
@@ -91,7 +93,9 @@ const freshGitDir = async (path: string, from: string): Promise<Result<unknown, 
   const names = await tryCatch(() => readdir(at));
   if (!names.ok) return names;
   await Promise.all(names.value.filter((n) => !FRESH_GITDIR.has(n)).map((n) => rm(join(at, n), { recursive: true, force: true })));
-  return daemonGit(path, ['reset', '-q', from]);
+  const pin = pinnedDirs(path);
+  const laid = pin === undefined ? ok(undefined) : await layOut(pin);
+  return laid.ok ? daemonGit(path, ['reset', '-q', from]) : laid;
 };
 
 /** The moved checkout as a fresh slot's: at `from`, its own git dir as new, every untracked file gone, the installed

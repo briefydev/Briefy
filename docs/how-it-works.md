@@ -879,6 +879,15 @@ When you open a CLI yourself, more of it is yours:
   behind one adapter. One warm spare per adapter, in the repo that last had a task, hides the boot for a task that fits
   it. A spare a crashed daemon left unclaimed is removed at
   the next start; one a task holds, or one with uncommitted work, stays.
+- **A worker's git writes its own checkout and none of your `.git`.** Each checkout's git folder has a common folder
+  of its own: its objects go to the checkout's own store, which reads your store behind it, and every other entry links
+  to your `.git`, so your branches, config, hooks and remotes stay live in it. Briefy takes the worker's objects into
+  your store, checking each one's hash, before it reads the checkout. A worker writes no branch, not even its task's
+  (Briefy moves that one to the worker's commits), and no remote-tracking ref: a `git fetch` there brings the commits
+  in, says it could not update `origin/…`, and `git fetch --refmap= origin main` fetches into `FETCH_HEAD` alone. Its
+  `config.worktree` is read-only, so `git config --worktree` and `git sparse-checkout set` are refused in a repo with
+  `extensions.worktreeConfig` on. On Linux a commit also prints git's note that it could not lock `packed-refs`; the
+  commit lands.
 - **Each work folder gets the packages its own lockfile names.** A task or an agent tab runs in a checkout of its
   own. Where your main folder's install is current for that checkout's lockfile (`package-lock.json`,
   `pnpm-lock.yaml`, `yarn.lock` or `bun.lock`), its packages are linked in. Otherwise Briefy installs them once with

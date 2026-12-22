@@ -109,6 +109,3 @@ export const guardPinMounts = (s: JailSpec): readonly string[] => selfMounts([..
 
 /** Each blank to hold, an empty folder bound read-only where it would be. */
 export const blankMounts = (s: JailSpec): readonly string[] => blanksToHold(s).flatMap((b) => ['--ro-bind', emptyFolder(), realBeside(b)]);
-
-/** A checkout's git writes objects to its own store, never the shared one, which stays behind it to read. */
-export const storeEnv = (store: JailSpec['store']): readonly (readonly [string, string])[] => (store === undefined ? [] : [['GIT_OBJECT_DIRECTORY', store.own], ['GIT_ALTERNATE_OBJECT_DIRECTORIES', store.shared]]);

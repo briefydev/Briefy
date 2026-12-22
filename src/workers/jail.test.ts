@@ -9,8 +9,8 @@ import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
 import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailRules, keptFromWorkers, netFor, ownHome, ownHomeWall, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
-import { gitWritableOf } from './worktree.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
+import { gitWritableOf, ownCommonOf } from './checkout-common.js';
 import { insideJail, onHost } from './jail-fixture.js';
 import { BLOCK, osShuts, shutIn } from './jail-net-fixture.js';
 import { createScratches, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
@@ -605,26 +605,19 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(look.indexOf(`--ro-bind ${root} ${root}`)).toBeGreaterThan(look.lastIndexOf(`--bind ${root} `));
   });
 
-  onHost('opens the one directory a writable path that is not there yet is born in, and puts back what is in it', async () => {
-    // `packed-refs.lock` is a name and never a file: git creates it with O_EXCL, so bubblewrap has nothing to
-    // bind, and a read-only parent failed every `git branch -D` and every commit in the developer's store
-    // (CI, ubuntu — §25.33). Seatbelt's subpath rule covers a later creation and needs none of this.
+  onHost('opens no directory for a writable path that is not there yet, so a worker makes no new name in your .git', async () => {
+    // `packed-refs.lock` is a name and never a file: git creates it with O_EXCL, so bubblewrap has nothing to bind.
+    // Opening the directory it is born in let a worker make any other name there too — a `commondir` or `shallow` your
+    // own git would read. Seatbelt's subpath rule grants the one name and needs none of this.
     const wt = await tempDir();
     const common = await tempDir();
-    mkdirSync(join(common, 'refs', 'heads', 'briefy'), { recursive: true });
     writeFileSync(join(common, 'config'), 'x');
     const lock = join(common, 'packed-refs.lock');
-    const own = join(common, 'refs', 'heads', 'briefy');
-    const at = (p: string): string => realpathSync(common) + p.slice(common.length);
-    const args = bwrapArgs(spec({ backend: 'bwrap', worktree: wt, writable: [lock, own] })).join(' ');
-    // the directory the name is born in is open …
-    expect(args).toContain(`--bind ${at(common)} ${at(common)}`);
-    // … and everything already in it is mounted back read-only, so all it gains is the missing name
-    expect(args).toContain(`--ro-bind ${at(join(common, 'config'))} ${at(join(common, 'config'))}`);
-    expect(args).toContain(`--ro-bind ${at(join(common, 'refs'))} ${at(join(common, 'refs'))}`);
+    const at = realpathSync(common);
+    const args = bwrapArgs(spec({ backend: 'bwrap', worktree: wt, writable: [lock] })).join(' ');
+    expect(args).not.toContain(`--bind ${at} `);
     expect(args).not.toContain(lock);
-    // the worker's own corner is bound back writable *after* the covers, or the cover would shut it
-    expect(args.indexOf(`--bind ${at(own)} ${at(own)}`)).toBeGreaterThan(args.indexOf(`--ro-bind ${at(join(common, 'refs'))}`));
+    expect(args).not.toContain(join(at, 'config'));
   });
 
   // Every confined command steps down the scheduler first (`nice -n WORKER.niceness`, outside the sandbox), so a
@@ -717,7 +710,7 @@ const outsideScratch = (): string => mkdtempSync(join(dirname(tmpdir()), 'jail-r
 const inRepo = (repo: string, args: readonly string[]): string => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
 
 /** A repo outside scratch with one commit, `before` done to it, a task's pinned checkout of it, and that checkout's jail. */
-const jailedCheckout = (before: (repo: string) => void) => {
+const jailedCheckout = (before: (repo: string) => void): { readonly root: string; readonly repo: string; readonly wt: string } => {
   const root = outsideScratch();
   const [repo, wt] = [join(root, 'repo'), join(root, 'wt')];
   mkdirSync(repo, { recursive: true });
@@ -726,9 +719,17 @@ const jailedCheckout = (before: (repo: string) => void) => {
   commitAll(repo, 'init');
   before(repo);
   inRepo(repo, ['worktree', 'add', '-q', '-b', 'briefy/task-1', wt]);
-  pinFromRepo(wt, repo);
+  inRepo(wt, ['checkout', '-q', '--detach']);
+  return { root, repo, wt };
+};
+
+/** `jailedCheckout`'s checkout pinned as the pool pins it, laid out, and the jail it gets. */
+const pinnedJail = async (before: (repo: string) => void) => {
+  const { root, repo, wt } = jailedCheckout(before);
+  const laid = await pinFromRepo(wt, repo);
+  if (!laid.ok) throw laid.error;
   const git = gitWritableOf(wt);
-  const jail = jailFor(spec({ worktree: wt, writable: git.writable, ...(git.store === undefined ? {} : { store: git.store }), guarded: git.guarded, home: homedir() }));
+  const jail = jailFor(spec({ worktree: wt, writable: git.writable, guarded: git.guarded, home: homedir() }));
   // HOME is the throwaway root, so the developer's own git config cannot decide whether this passes.
   const inJail = (command: string, boundary = jail): { readonly status: number | null; readonly text: string } => {
     const w = boundary.wrap('/bin/sh', ['-c', command]);
@@ -789,8 +790,8 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     const w = jailFor(spec({ worktree: outsideScratch(), writable: [], home: homedir() })).wrap('/bin/sh', ['-c', 'git config --get gc.auto; git config --get maintenance.auto; git config --get repack.updateServerInfo']);
     expect(spawnSync(w.file, [...w.args], { encoding: 'utf8' }).stdout).toBe('0\nfalse\nfalse\n');
   });
-  onHost("lets builders commit, but reviews only read the checkout and shared git, with private scratch (bugs ledger 1)", () => {
-    const { root, repo, wt, git, jail, inJail } = jailedCheckout((at) => {
+  onHost("lets builders commit, but reviews only read the checkout and shared git, with private scratch (bugs ledger 1)", async () => {
+    const { root, repo, wt, git, jail, inJail } = await pinnedJail((at) => {
       inRepo(at, ['branch', 'production']);
       inRepo(at, ['tag', 'v1.0']);
     });
@@ -809,25 +810,24 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     expect([at('production'), at('v1.0'), at('main')]).toEqual([was, was, was]);
     expect(readFileSync(reflog, 'utf8')).not.toBe('');
 
-    // And the ordinary task is untouched: a commit of its own, a `briefy/` branch of its own — with not one word
-    // of refusal on the way, because an `error:` line on every commit reads to a worker as a commit that failed.
-    const worked = inJail('echo b > b.txt && git add b.txt && git -c user.email=t@t -c user.name=t commit -qm inside && git branch briefy/side HEAD');
+    // And the ordinary task is untouched: a commit of its own — with not one word of refusal on the way, because an
+    // `error:` line on every commit reads to a worker as a commit that failed.
+    const worked = inJail('echo b > b.txt && git add b.txt && git -c user.email=t@t -c user.name=t commit -qm inside');
     expect(worked.text, worked.text).toBe('');
     expect(worked.status).toBe(0);
-    expect(at('briefy/side')).not.toBe(was);
+    expect(inRepo(wt, ['rev-parse', 'HEAD'])).not.toBe(was);
     const pin = pinnedDirs(wt);
     if (pin === undefined) throw new Error('missing checkout pin');
     const vendor = join(root, 'vendor');
     mkdirSync(vendor);
     const scratch = mkdtempSync(join(tmpdir(), 'review-scratch-'));
-    const review = jailFor(spec({ worktree: wt, writable: git.writable, ...(git.store === undefined ? {} : { store: git.store }), guarded: [...git.guarded, ...guardedForReview({ review: true, worktree: wt })], vendor: [vendor], home: root }));
+    const review = jailFor(spec({ worktree: wt, writable: git.writable, guarded: [...git.guarded, ...guardedForReview({ review: true, worktree: wt })], vendor: [vendor], home: root }));
     const read = inJail('cat a.txt && git diff HEAD^ HEAD -- b.txt', review);
     expect(read.status, read.text).toBe(0);
     expect(read.text).toContain('+b');
     expect(read.text.startsWith('a')).toBe(true);
-    for (const command of ['echo changed > a.txt', 'echo new > new.txt', `echo changed > ${join(pin.gitdir, 'HEAD')}`, `echo changed > ${join(pin.common, 'refs/heads/briefy/side')}`, 'git update-ref refs/heads/briefy/review HEAD']) refused(command, review);
+    for (const command of ['echo changed > a.txt', 'echo new > new.txt', `echo changed > ${join(pin.gitdir, 'HEAD')}`, `echo changed > ${join(pin.common, 'refs/heads/briefy/task-1')}`, 'git update-ref refs/heads/briefy/review HEAD']) refused(command, review);
     expect(readFileSync(join(wt, 'a.txt'), 'utf8')).toBe('a');
-    expect(at('briefy/side')).toBe(inRepo(wt, ['rev-parse', 'HEAD']));
     const privateWrite = inJail(`echo state > ${join(vendor, 'session')} && echo scratch > ${join(scratch, 'out')}`, review);
     expect(privateWrite.status, privateWrite.text).toBe(0);
     expect(readFileSync(join(vendor, 'session'), 'utf8')).toBe('state\n');
@@ -837,13 +837,13 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
   });
 
   onHost('keeps the shared store read-only to a builder, whose objects land in its own store and come in re-hashed', async () => {
-    const { root, repo, wt, git, inJail } = jailedCheckout((at) => {
+    const { root, repo, wt, inJail } = await pinnedJail((at) => {
       inRepo(at, ['repack', '-q']);
       writeFileSync(join(at, 'b.txt'), 'b');
       commitAll(at, 'loose');
     });
     const objects = join(repo, '.git', 'objects');
-    const own = git.store?.own ?? '';
+    const own = join(pinnedDirs(wt)?.gitdir ?? '', 'objects');
     const loose = inRepo(repo, ['rev-parse', 'HEAD:b.txt']);
     const packed = inRepo(repo, ['rev-parse', 'HEAD^:a.txt']);
     const [fanOut, pack] = [join(objects, loose.slice(0, 2)), join(objects, 'pack')];
@@ -855,21 +855,45 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     const planted = `mkdir -p ${join(objects, packed.slice(0, 2))} && cp ${looseFile} ${join(objects, packed.slice(0, 2), packed.slice(2))}`;
     for (const command of [`rm -f ${looseFile}`, `chmod 644 ${looseFile}`, `rm -f ${pack}/pack-*.pack`, `rm -rf ${objects}`, `mv ${fanOut} ${aside}`, `mv ${objects} ${aside}`, planted, `cp ${pack}/pack-*.pack ${pack}/pack-new.pack`, `echo ${aside} > ${join(objects, 'info', 'alternates')}`]) expect([command, inJail(command).status]).not.toEqual([command, 0]);
     expect(held()).toBe(before);
-    // A fetch big enough to keep its pack, a commit and a repack all work, in the checkout's own store.
+    // A fetch big enough to keep its pack, a commit and a repack all work, in the checkout's own store. The fetch
+    // names no tracking ref to update, for it may write none of yours.
     const up = join(root, 'up');
     execFileSync('git', ['init', '-q', '-b', 'main', up]);
     for (let n = 0; n < 120; n += 1) writeFileSync(join(up, `f${String(n)}`), String(n));
     commitAll(up, 'upstream');
     inRepo(repo, ['remote', 'add', 'up', up]);
-    const worked = inJail('echo c > c.txt && git add c.txt && git -c user.email=t@t -c user.name=t commit -qm inside && git fetch -q up && git repack -q');
+    const worked = inJail('echo c > c.txt && git add c.txt && git -c user.email=t@t -c user.name=t commit -qm inside && git fetch -q --refmap= up main && git repack -q');
     expect(worked).toEqual({ status: 0, text: '' });
     expect(held()).toBe(before);
     expect(readdirSync(join(own, 'pack')).filter((name) => name.endsWith('.keep'))).toEqual([]);
     // The daemon's first read of the checkout brings them in, and your repo reads whole again.
     expect((await daemonGit(wt, ['cat-file', '-t', 'HEAD:c.txt']))).toEqual({ ok: true, value: 'blob' });
     expect(inRepo(repo, ['cat-file', '-t', inRepo(wt, ['rev-parse', 'HEAD:c.txt'])])).toBe('blob');
-    expect(inRepo(repo, ['fsck', '--no-progress'])).toBe('');
+    // Whole: nothing missing. What the fetch brought is taken in too, and no ref of yours names it, so it is dangling.
+    expect(inRepo(repo, ['fsck', '--no-progress', '--no-dangling'])).toBe('');
     for (const dir of [aside, root]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  onHost("keeps every ref of yours from a builder, its own branch and the remotes' too, and the folder its git reads them through", async () => {
+    const { root, repo, wt, inJail } = await pinnedJail((at) => {
+      inRepo(at, ['config', 'extensions.worktreeConfig', 'true']);
+      inRepo(at, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    });
+    const pin = pinnedDirs(wt);
+    if (pin === undefined) throw new Error('missing checkout pin');
+    const own = ownCommonOf(pin.gitdir), commondir = join(pin.gitdir, 'commondir');
+    const refs = (): string => inRepo(repo, ['for-each-ref', '--format=%(refname) %(objectname)']);
+    expect(inJail('git -c user.email=t@t -c user.name=t commit -q --allow-empty -m inside')).toEqual({ status: 0, text: '' });
+    const before = refs();
+    for (const command of [
+      'git update-ref refs/heads/briefy/task-1 HEAD', 'git branch briefy/other HEAD', 'git update-ref refs/remotes/origin/main HEAD', 'git update-ref -d refs/remotes/origin/main',
+      `echo x > ${join(pin.common, 'refs/remotes/origin/main')}`, `echo x >> ${join(pin.common, 'logs/refs/remotes/origin/main')}`, `echo x > ${join(pin.common, 'shallow')}`,
+      `echo x > ${commondir}`, `ln -sfn ${root} ${join(own, 'refs')}`, `rm ${join(own, 'refs')}`, `mv ${own} ${join(pin.gitdir, 'moved')}`, `echo x > ${join(own, 'new')}`,
+      'git config --worktree core.hooksPath /tmp', `echo x > ${join(pin.gitdir, 'config.worktree')}`,
+    ]) expect([command, inJail(command).status]).not.toEqual([command, 0]);
+    expect(refs()).toBe(before);
+    expect([readFileSync(commondir, 'utf8'), realpathSync(join(own, 'refs')), readFileSync(join(pin.gitdir, 'config.worktree'), 'utf8')]).toEqual(['own-common\n', realpathSync(join(pin.common, 'refs')), '']);
+    rmSync(root, { recursive: true, force: true });
   });
 
   onHost('runs one declared test in a read-only review checkout with private scratch', () => {

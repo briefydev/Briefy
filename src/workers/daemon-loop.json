@@ -23,7 +23,7 @@
   "src/workers/jail-paths.ts": {"fs": 7},
   "src/workers/jail-written.ts": {"fs": 3},
   "src/workers/jail-prefix.ts": {"fs": 5},
-  "src/workers/jail.ts": {"fs": 6},
+  "src/workers/jail.ts": {"fs": 3},
   "src/workers/keeper-lock.ts": {"fs": 4},
   "src/workers/kimi-room.ts": {"fs": 1},
   "src/workers/login-sweep.ts": {"fs": 4},
@@ -47,5 +47,5 @@
   "src/workers/vendor-home.ts": {"fs": 5},
   "src/workers/weigh.ts": {"fs": 1},
   "src/workers/worktree-include.ts": {"fs": 4},
-  "src/workers/worktree.ts": {"fs": 3}
+  "src/workers/worktree.ts": {"fs": 2}
 }

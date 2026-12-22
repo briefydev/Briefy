@@ -16,7 +16,7 @@ import { ok, tryCatch, type Result } from '../core/result.js';
 import { cutClosed, uncut } from '../workers/daemon-git.js';
 import { installsFor, linkInto, markOf, SPREAD, type Git as Runner } from '../workers/deps.js';
 import { detectJailBackend, jailFor, real } from '../workers/jail.js';
-import { gitWritableOf } from '../workers/worktree.js';
+import { gitWritableOf } from '../workers/checkout-common.js';
 import { PACKAGE_LOCKS } from '../workers/kept-install.js';
 import { command } from './verify.js';
 
