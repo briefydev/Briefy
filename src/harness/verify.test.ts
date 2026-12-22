@@ -1294,6 +1294,8 @@ describe('check execution evidence', () => {
       { v: { passed: false, checks: [result] }, report: report([]) }, { retries: 0, refused: '' });
     expect(onBase.mock.calls).toEqual([['1', [result]]]);
     expect('outcome' in next && next.outcome.ok).toBe(true);
+    // With no model for the judge nobody can say whether the task asked for it, so it is set apart, the row saying so.
+    expect(h.seen.flatMap((e) => (e.type === 'task.alert' ? [e.detail] : []))).toEqual(['accepted over red checks: test — the verifier: test failed the same way before this task began; no model is set up for the judge, so none could be asked whether the task asked for test to pass']);
     expect(result.execution).toEqual({ ran: [], setupFailed: ['src/cli.test.ts'], leftOut: [] });
   });
 

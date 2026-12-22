@@ -334,11 +334,12 @@ describe('raw worker tools', () => {
     expect(await listedBesideOwnStore(spawnOptions(await tempDir(), []), join(await tempDir(), 'FIRED'))).toEqual([{ ok: true, value: 'f.txt' }, false]);
   });
 
-  it('keep a guarded name that is itself a link to what is not there yet', async () => {
+  // A file made where the link points is what the guarded name then reads as, so that place is held too.
+  it('keep a guarded name that is itself a link to what is not there yet, and where it points', async () => {
     const { cwd, home } = await linked();
     await symlink(join(cwd, 'elsewhere.txt'), join(cwd, 'kept'));
     const rules = jailRules({ backend: 'seatbelt', worktree: cwd, writable: [], net: 'none', home, denied: [], guarded: [join(cwd, 'kept')], vendor: [] });
-    expect([rules.writes(join(cwd, 'kept')), rules.writes(join(cwd, 'elsewhere.txt'))]).toEqual([false, true]);
+    expect([rules.writes(join(cwd, 'kept')), rules.writes(join(cwd, 'elsewhere.txt')), rules.writes(join(cwd, 'other.txt'))]).toEqual([false, false, true]);
   });
 
   it('with no jail, still keep to the worktree’s own files', async () => {

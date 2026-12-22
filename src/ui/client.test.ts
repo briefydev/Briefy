@@ -419,7 +419,7 @@ describe('connect — an answer past the request ceiling', () => {
   });
 
   onHost('past its own ceiling is said to its caller, and the next answer still lands', async () => {
-    const st = await stand((socket, method, id) => socket.write(encode({ id, result: method === 'board.list' ? 'x'.repeat(HOST.answerChars) : 'fine' })));
+    const st = await stand((socket, method, id) => socket.write(encode({ id, result: method === 'board.list' ? 'x'.repeat(HOST.answerChars + 2 * 1024 * 1024) : 'fine' })));
     const r = await st.client.call('board.list');
     expect(r.ok ? '' : r.error).toContain('was not read');
     expect(await st.client.call('status')).toEqual({ ok: true, value: 'fine' });

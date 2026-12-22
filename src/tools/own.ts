@@ -36,8 +36,8 @@ const onEdit = onPath.extend({ change: z.unknown().optional() });
  *  write there is a card on every dial, as one to git's own files is, in any spelling the disk opens it by
  *  (`matchedOnDisk`). Where git cannot read the repo, nothing in the folder is said free. */
 const heldEdit = async (cwd: string, path: string): Promise<boolean> => {
-  const held = await heldPlaces(cwd), at = matchedOnDisk(resolve(cwd, path));
-  return held.ok ? held.value.some((place) => within(matchedOnDisk(place), at)) : inFolder(cwd, path);
+  const [held, at] = await Promise.all([heldPlaces(cwd), matchedOnDisk(resolve(cwd, path))]);
+  return held.ok ? (await Promise.all(held.value.map(matchedOnDisk))).some((place) => within(place, at)) : inFolder(cwd, path);
 };
 /** An edit's permission in its folder: a write, but a place `heldEdit` names is outward. */
 export const editPermission = async (path: string, place?: Pick<ToolContext, 'cwd'>): Promise<Permission> =>
@@ -55,7 +55,7 @@ const editAsked: Tool = asEdit;
  *  on every dial. **A new file in the home is a write** (the owner, 2026-12-05): it loses nothing, so the dial decides
  *  it — never one in git's store, Briefy's home, a dot or Library folder of the home, or a secret (`guarded`). */
 const editOutside = defineTool({ name: 'edit', description: 'a change outside this folder', schema: onEdit, permission: 'outward', cost: 'io', asked: (i) => `change ${i.path}, outside this folder?`, shown: (i) => i.change, handler: never,
-  permissionOf: async (i, place) => (guarded(i.path) || (await tryCatch(() => lstat(i.path))).ok || (place !== undefined && (await heldEdit(place.cwd, i.path))) ? 'outward' : 'write') });
+  permissionOf: async (i, place) => ((await guarded(i.path)) || (await tryCatch(() => lstat(i.path))).ok || (place !== undefined && (await heldEdit(place.cwd, i.path))) ? 'outward' : 'write') });
 
 /** A read, silent as `read_file` is. */
 const read = defineTool({ name: 'read_file', description: 'a read', schema: onPath, permission: 'read', cost: 'io', handler: never });
@@ -87,8 +87,8 @@ const other = defineTool({
 
 /** Whether `path` is inside `root`, by the paths they really have (a link that leads out is out), and in no git store
  *  at any depth, where a change is a repo's history and not a file. */
-export const inFolder = (root: string, path: string): boolean => {
-  const rel = relative(matchedOnDisk(root), matchedOnDisk(resolve(root, path)));
+export const inFolder = async (root: string, path: string): Promise<boolean> => {
+  const rel = relative(...(await Promise.all([matchedOnDisk(root), matchedOnDisk(resolve(root, path))])));
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).includes('.git');
 };
 
@@ -100,18 +100,18 @@ const homeKept = (at: string, home: string): boolean => {
   return !within(home, at) || top.startsWith('.') || top === 'Library';
 };
 /** A place past the folder no new file goes unasked: git's store, Briefy's home, `homeKept`, or a secret. */
-const guarded = (path: string): boolean => {
+const guarded = async (path: string): Promise<boolean> => {
   const at = onDiskSoFar(path);
-  return matchedOnDisk(path).split(sep).includes('.git') || within(onDiskSoFar(paths.home), at) || homeKept(at, onDiskSoFar(homedir())) || keptSecret(at);
+  return (await matchedOnDisk(path)).split(sep).includes('.git') || within(onDiskSoFar(paths.home), at) || homeKept(at, onDiskSoFar(homedir())) || keptSecret(at);
 };
 
 /** **An edit the dial may let through unasked** (the review of #562): inside a project folder, by real paths — never a
  *  folder that holds the home directory or Briefy's own home, or lies in either, or is a dot or Library folder of the
  *  home (but for the temp folder, wherever it lies) — and never a secret (`keptSecret`). Started in `~`, a change to
  *  `.ssh/authorized_keys`, `.zshenv` or a LaunchAgent is a card, as before. */
-export const freeEdit = (cwd: string, path: string): boolean => {
+export const freeEdit = async (cwd: string, path: string): Promise<boolean> => {
   const root = onDiskSoFar(cwd), home = onDiskSoFar(homedir()), own = onDiskSoFar(paths.home);
-  if (!inFolder(cwd, path) || within(root, home) || within(root, own) || within(own, root)) return false;
+  if (!(await inFolder(cwd, path)) || within(root, home) || within(root, own) || within(own, root)) return false;
   if (within(home, root) && homeKept(root, home) && !within(onDiskSoFar(tmpdir()), root)) return false;
   return !keptSecret(resolve(cwd, path));
 };
@@ -125,12 +125,14 @@ export const inScratch = (path: string): boolean => {
   if (within(own, at) || within(at, own) || keptSecret(at)) return false;
   return temps().some((t) => at !== t && within(t, at));
 };
+/** A call's tool and the input its card reads. */
+export type OwnDecided = { readonly tool: Tool; readonly input: unknown };
 /** An edit as the dial decides it: in the folder, a write or an edit `^Z` undoes; outside it, a card — but in the
  *  chat's own scratch (`inScratch`), an edit `^Z` undoes. */
-const editTool = ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>, cwd: string, o: { readonly scratch: boolean }): { readonly tool: Tool; readonly input: unknown } => {
+const editTool = async ({ path, change }: Extract<OwnCall, { readonly kind: 'edit' }>, cwd: string, o: { readonly scratch: boolean }): Promise<OwnDecided> => {
   const shown = change === undefined ? {} : { change };
-  if (!inFolder(cwd, path)) return { tool: o.scratch ? edit : editOutside, input: { path: resolve(cwd, path), ...shown } };
-  return { tool: freeEdit(cwd, path) ? edit : editAsked, input: { path: relative(cwd, resolve(cwd, path)), ...shown } };
+  if (!(await inFolder(cwd, path))) return { tool: o.scratch ? edit : editOutside, input: { path: resolve(cwd, path), ...shown } };
+  return { tool: (await freeEdit(cwd, path)) ? edit : editAsked, input: { path: relative(cwd, resolve(cwd, path)), ...shown } };
 };
 
 /** A read that holds a secret: a login or a key under the home, but for an agent CLI's skills and the like, and a
@@ -139,7 +141,7 @@ export const secretRead = (path: string): boolean => (secretPlace(path) && !agen
 
 /** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. A
  *  command is decided by what it does (`own-shell.ts`). */
-export const ownTool = (call: Exclude<OwnCall, { readonly kind: 'shell' }>, cwd: string, o: { readonly scratch: boolean } = { scratch: false }): { readonly tool: Tool; readonly input: unknown } => {
+export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>, cwd: string, o: { readonly scratch: boolean } = { scratch: false }): Promise<OwnDecided> => {
   switch (call.kind) {
     case 'edit':
       return editTool(call, cwd, o);
