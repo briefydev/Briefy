@@ -811,4 +811,34 @@ describe('review places of their own', () => {
     expect(order.filter((id) => id.startsWith('r'))).toHaveLength(4);
     expect(order.at(-1)).toBe('w1');
   });
+
+  // A waiter lighter starts kept passing reserves its bytes, and one standing better than it leaves the machine to the
+  // better ones it has. Where the two together pass the budget, each leaving room for the other held both for ever.
+  type Taker = (s: Semaphore, id: string, start?: () => Start) => Promise<void>;
+  const asBuild: Taker = (s, id, start) => s.take(id, 'repo-b', 'build', start);
+  const asReview: Taker = (s, id, start) => s.lane('review').take(id, 'repo-b', 'review', start);
+  const putFirst: Taker = (s, id, start) => {
+    const taking = asBuild(s, id, start);
+    s.first(id);
+    return taking;
+  };
+  it.each([
+    ['a build', 'a review', asBuild, asReview],
+    ['a review', 'a build put first', asReview, putFirst],
+  ] as const)('starts %s that reserved its bytes before %s standing better, where both do not fit', async (_, __, light, better) => {
+    const m = recorded({ ...capsOf(8), memory: { budget: () => 4000 * MB, cost: (start?: Start) => (start?.adapter === 'big' ? 3 : start?.adapter === 'mid' ? 2 : 1) * 1000 * MB } });
+    for (const id of ['l1', 'l2']) m.wait(light(m.s, id), id);
+    m.wait(light(m.s, 'heavy', () => ({ adapter: 'big' })), 'heavy');
+    for (const [gone, id] of [['', 'l3'], ['', 'l4'], ['l1', 'l5'], ['l2', 'l6']] as const) {
+      if (gone !== '') m.s.release('repo-b', gone);
+      m.wait(light(m.s, id), id);
+    }
+    m.wait(better(m.s, 'better', () => ({ adapter: 'mid' })), 'better');
+    for (const id of ['l3', 'l4', 'l5', 'l6']) m.s.release('repo-b', id);
+    await Promise.resolve();
+    expect([m.order.at(-1), m.s.blockedBy('better')]).toEqual(['heavy', 'memory']);
+    m.s.release('repo-b', 'heavy');
+    await Promise.resolve();
+    expect([m.order.slice(-2), m.s.state().waiting, m.s.reviews().waiting]).toEqual([['heavy', 'better'], 0, 0]);
+  });
 });

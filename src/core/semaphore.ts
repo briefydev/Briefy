@@ -52,7 +52,9 @@
 // machine is still one: its bytes, its cores and a login's sessions are shared by both, so neither lane can overrun it.
 // It is still one queue: where both lanes wait on the machine, the better rank goes first and the one passed over ages.
 // A start leaves the bytes and cores of every better-standing waiter that has its own places, so a lighter build never
-// takes what a waiting review needs: it goes past one only where both fit beside what runs (backfill).
+// takes what a waiting review needs: it goes past one only where both fit beside what runs (backfill). The waiter that
+// reserved its bytes leaves room for nobody, as every other start leaves room for it: who leaves room for whom then has
+// no cycle, so on an idle machine the waiter first in that order always starts.
 import { CACHE } from './budgets.js';
 import type { Mode } from './intent.js';
 import type { Start } from './pressure.js';
@@ -234,10 +236,13 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
   const placeIn = (lane: Lane, start: Placing | undefined): boolean => taken[lane] < capFor(start);
   /** Every place this waiter meets has room: only the machine's bytes or cores can hold it back. */
   const hasPlace = (q: Waiter): boolean => !held.has(q.id) && placeIn(q.lane, q.start) && roomIn(q.group, q.lane) && loginFits(placing(q.start).start);
+  /** The waiter holding a reservation: the first only its bytes hold back that enough starts went past. */
+  const reserving = (): Waiter | undefined => queue.find((q) => q.skipped >= RESERVE_PASSES && !held.has(q.id));
   /** The waiters a start standing at `rank` leaves the machine to: each other one standing better that has its places.
-   *  None for a start of no rank, which a sub-agent's unit and a waiter's own bytes-only count are. */
+   *  None for a start of no rank, which a sub-agent's unit and a waiter's own bytes-only count are, and none for the
+   *  reserving waiter: every other start leaves its bytes, so it leaving theirs too would hold both for ever. */
   const ahead = (id: string | undefined, rank: number | undefined): readonly Waiter[] =>
-    rank === undefined ? [] : queue.filter((q) => q.id !== id && standing(q) < rank && hasPlace(q));
+    rank === undefined || (id !== undefined && reserving()?.id === id) ? [] : queue.filter((q) => q.id !== id && standing(q) < rank && hasPlace(q));
   /** Re-read running placements so a first CPU measurement also charges workers that started before it. Checks
    *  remain in their own lane. One worker can always make progress, even if it alone exceeds the core budget. */
   const cpuFits = (start: Start | undefined, id?: string, rank?: number): boolean => {
@@ -250,8 +255,6 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     return used + cores + left <= b;
   };
   const budget = (): number | null => caps.memory?.budget() ?? null;
-  /** The waiter holding a reservation: the first only its bytes hold back that enough starts went past. */
-  const reserving = (): Waiter | undefined => queue.find((q) => q.skipped >= RESERVE_PASSES && !held.has(q.id));
   /** These bytes fit beside every start booked — always, on a machine where nothing runs or no memory is read — and,
    *  for any start but `id`'s, beside a reserving waiter's and those of every waiter `ahead` of `rank`. */
   const fits = (bytes: number, id?: string, rank?: number): boolean => {
