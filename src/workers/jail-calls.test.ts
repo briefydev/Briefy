@@ -146,6 +146,18 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     expect(run('cat a.ts && echo ok > made.txt && cat made.txt')).toBe('code\nok');
   });
 
+  // A CLI started with a wider environment than a worker's (the chat's, on the person's own settings): its commands start
+  // from an allow-list read when they run, so a name only the CLI's environment holds reaches none of them.
+  onHost('starts a command of a CLI with a wider environment from a worker’s names, the CLI’s own and the proxy alone', () => {
+    const { home, worktree, spec } = w;
+    const script = commandPrefix(jailFor({ ...spec, home }), `row106-env-${String(process.pid)}`, '/bin/zsh', { env: { HTTPS_PROXY: 'http://proxy' }, keep: { names: ['CLAUDECODE'], prefixes: ['CLAUDE_'] } });
+    onTestFinished(() => { rmSync(script, { force: true }); });
+    const odd = `it's "$HOME"\nFAKE_LC=1 $(x)`;
+    const cli = { ...process.env, BRIEFY_CLI_ONLY_PROBE: 'seen', GITHUB_TOKEN: 'ghp_probe', CLAUDE_CODE_OAUTH_TOKEN: 'probe', CLAUDE_PROJECT_DIR: worktree, LC_PROBE: odd, HTTPS_PROXY: 'http://yours' };
+    const line = 'printf "%s|" "${BRIEFY_CLI_ONLY_PROBE-unset}" "${GITHUB_TOKEN-unset}" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" "${FAKE_LC-unset}" "$CLAUDE_PROJECT_DIR" "$LC_PROBE" "$HTTPS_PROXY" "${PATH:+path}"';
+    expect(execFileSync(script, [line], { cwd: worktree, env: cli, encoding: 'utf8' })).toBe(`unset|unset|unset|unset|${worktree}|${odd}|http://proxy|path|`);
+  });
+
   onHost('reads the CLI’s own home and never rewrites its settings — its hooks still answered', () => {
     const { worktree, spec } = w;
     const cli = join(paths.home, 'vendor', `row106-cli-${String(process.pid)}`);

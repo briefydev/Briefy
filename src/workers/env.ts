@@ -22,8 +22,16 @@ import { doorRange, PRODUCTION_DOORS } from './door-range.js';
 import { doorProbes } from './door-probes.js';
 const KEEP: readonly string[] = ['PATH', 'HOME', 'USER', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR', 'TZ', 'NODE_OPTIONS', 'NVM_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'CI', 'COLUMNS', 'LINES', 'BRIEFY_OWNER', 'BRIEFY_JAILED', 'BRIEFY_WORKER_PATH', 'BRIEFY_WORKER_SHELL', 'COPILOT_BASH_PATH', ...INSTALLED_NAMES];
 const KEEP_PREFIX: readonly string[] = ['LC_', 'NVM_', 'npm_config_'];
-const SECRET = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|AUTH|COOKIE|SESSION)/iu;
+/** Matched in any case, anywhere in a name. */
+const SECRET_WORDS: readonly string[] = ['KEY', 'TOKEN', 'SECRET', 'PASSWORD', 'PASSWD', 'CREDENTIAL', 'PRIVATE', 'AUTH', 'COOKIE', 'SESSION'];
+const SECRET = new RegExp(`(${SECRET_WORDS.join('|')})`, 'iu');
 const SECRET_PREFIX: readonly string[] = ['AWS_', 'GCP_', 'GOOGLE_', 'AZURE_', 'GH_', 'GITHUB_', 'NPM_', 'DOCKER_', 'VERCEL_', 'SUPABASE_', 'STRIPE_', 'OPENAI_', 'ANTHROPIC_'];
+
+/** Environment names by whole name or by prefix. */
+export type Names = { readonly names: readonly string[]; readonly prefixes: readonly string[] };
+/** **A worker's environment, as rules**: the names it keeps, then the secret-shaped ones it drops though kept — for a
+ *  shell that applies them to an environment Briefy never sees (`jail-prefix.ts`). */
+export const WORKER_NAMES = { kept: { names: KEEP, prefixes: KEEP_PREFIX }, secret: { words: SECRET_WORDS, prefixes: SECRET_PREFIX } } as const;
 
 export const isSecret = (name: string): boolean => SECRET.test(name) || SECRET_PREFIX.some((p) => name.startsWith(p));
 const isKept = (name: string): boolean => KEEP.includes(name) || KEEP_PREFIX.some((p) => name.startsWith(p));
@@ -31,13 +39,6 @@ const isKept = (name: string): boolean => KEEP.includes(name) || KEEP_PREFIX.som
 /** Allowlist first, then a secret-shaped name is dropped even if it slipped through the allowlist. */
 export const workerEnv = (base: NodeJS.ProcessEnv = process.env): Record<string, string> =>
   Object.fromEntries(Object.entries(base).filter((e): e is [string, string] => typeof e[1] === 'string' && isKept(e[0]) && !isSecret(e[0])));
-
-/** The names of `base` a worker's environment drops: what a process started with the whole of it must unset before it
- *  hands a command on. */
-export const unkeptOf = (base: NodeJS.ProcessEnv = process.env): readonly string[] => {
-  const kept = workerEnv(base);
-  return Object.keys(base).filter((name) => !Object.hasOwn(kept, name));
-};
 
 const commandPath = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_PATH'] ?? env['PATH'] ?? '/usr/bin:/bin';
 const commandShell = (env: Readonly<Record<string, string>>): string => env['BRIEFY_WORKER_SHELL'] ?? env['SHELL'] ?? '/bin/zsh';

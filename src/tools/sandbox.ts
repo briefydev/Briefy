@@ -12,9 +12,9 @@
 // through that CLI's command prefix (`harness/own-door.ts`, `workers/jail-prefix.ts`); the Codex chat on a token
 // Briefy holds runs its whole process here (`providers/codex-jail.ts`).
 import { lstat, mkdir, readdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { paths } from '../core/paths.js';
+import { paths, toolHome } from '../core/paths.js';
 import { repoRoot } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { realOf, within } from '../harness/git-programs.js';
@@ -24,8 +24,9 @@ import { unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
 import { detectJailBackend, jailFor, ownLog, type JailBackend } from '../workers/jail.js';
+import { realFoldersAsync } from '../workers/jail-paths.js';
 import type { OwnSandbox, SandboxAlso } from '../providers/types.js';
-import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
+import { CONFIG_DIR, FOLDER_SERVERS } from '../workers/own-config.js';
 import { gitIn } from '../workers/worktree.js';
 import type { ToolContext } from './types.js';
 
@@ -135,14 +136,13 @@ const repoPlaces = async (root: string, backend: JailBackend): Promise<Result<Pl
 /** **What the plan's own CLI runs from a folder** (`FOLDER_SETTINGS`, `FOLDER_SERVERS`): its settings' `env` and hooks,
  *  and the servers it names, each time it opens there — the chat's own session among them, whose `env` could name
  *  another command prefix, and which reaches a server on the web with headers filled from its own environment. Never a
- *  line's to write. Bubblewrap binds only what is there, so there the settings folder is held whole, by an empty
- *  read-only one where it is not there yet (`JailSpec.blanks`), and a servers file only where it is there. */
+ *  line's to write. The settings folder is held whole, its own path with it, there or not. Bubblewrap binds only what
+ *  is there, so there it is held by an empty read-only one where it is not there yet (`JailSpec.blanks`), and a servers
+ *  file only where it is there. */
 const cliSay = (folders: readonly string[], backend: JailBackend): { readonly guarded: readonly string[]; readonly blanks: readonly string[] } => {
   const at = [...new Set(folders)];
-  const servers = at.map((f) => join(f, FOLDER_SERVERS));
-  if (backend === 'seatbelt') return { guarded: [...at.flatMap((f) => FOLDER_SETTINGS.map((file) => join(f, file))), ...servers], blanks: [] };
   const held = at.map((f) => join(f, CONFIG_DIR));
-  return { guarded: [...held, ...servers], blanks: held };
+  return { guarded: [...held, ...at.map((f) => join(f, FOLDER_SERVERS))], blanks: backend === 'seatbelt' ? [] : held };
 };
 
 const HOME_SHUT = 'it holds your home, whose settings run programs as you';
@@ -205,8 +205,10 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const say = cliSay([cwd, root], backend.value);
   if (shut === null) await madeBefore(say.blanks);
   const caches = chatCaches();
+  // The tool home is opened only where it is there; named in `cache`, its tools build there as a worker's do.
+  await realFoldersAsync(paths.home, toolHome());
   const jail = jailFor({
-    backend: backend.value, chat: true, worktree: root, home: homedir(), vendor: also.vendor, pinned: also.vendor, denied: own.denied,
+    backend: backend.value, chat: true, worktree: root, home: homedir(), cache: tmpdir(), vendor: also.vendor, pinned: also.vendor, denied: own.denied,
     writable: [...stores, ...caches], guarded: [...guarded, ...say.guarded], blanks: [...hooks, ...say.blanks], reads: [...own.reads, ...also.reads], unwritten,
     ...(shut === null ? {} : { readOnly: { root, writable: caches.filter((cache) => within(cache, root)) } }),
     ...(also.programs.length === 0 ? {} : { shared: also.programs }),
