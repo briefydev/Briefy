@@ -49,8 +49,8 @@ const proofOf = async (gh: Gh, cwd: string, pr: Askable): Promise<string> =>
 /** What the fix is told: the ask, every line comment on the PR — the review's, with its suggestions — and the tests
  *  that showed the defects, to keep: a defect a review found stays found. */
 const briefOf = async (gh: Gh, cwd: string, pr: Askable, ask: Ask): Promise<string> => {
-  const comments = await gh(cwd, ['api', `repos/{owner}/{repo}/pulls/${String(pr.number)}/comments`, '--paginate', '--jq', '.[] | "- \\(.path):\\(.line) \\(.body)"']);
-  const lines = comments.ok ? fitted(comments.value, COMMENTS_CHARS, () => `the rest: gh api repos/{owner}/{repo}/pulls/${String(pr.number)}/comments --paginate`) : '';
+  const route = `repos/{owner}/{repo}/pulls/${String(pr.number)}/comments`, comments = await gh(cwd, ['api', route, '--paginate', '--jq', '.[] | "- \\(.path):\\(.line) \\(.body)"']);
+  const lines = comments.ok ? fitted(comments.value, COMMENTS_CHARS, () => `the rest: gh api ${route} --paginate`) : '';
   const proof = fitted(await proofOf(gh, cwd, pr), COMMENTS_CHARS, () => `the rest is the PR's comment that starts "${PROOF_HEADING}": gh pr view ${String(pr.number)} --comments`);
   const kept = proof === '' ? [] : ['Each must-fix was written as a test and run on this code. Add every test below that failed, at its own path, as written, and make it pass:', proof];
   return briefLine({
