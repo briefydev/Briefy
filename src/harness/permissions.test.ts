@@ -6,7 +6,7 @@ import { GRANT, WORKER } from '../core/budgets.js';
 import { createBus, type Stamped } from '../core/events.js';
 import type { Store } from '../memory/store.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
-import { describePermission, describeSession } from '../workers/describe.js';
+import { describePermission, describeSession, worldChangeReach } from '../workers/describe.js';
 import { tempDir } from '../workers/fixture.js';
 import { outsideRequest } from '../workers/outside.js';
 import { createAsker, WITHDRAWN, type Asker } from './ask.js';
@@ -341,6 +341,18 @@ describe('a kept rule at the gate', () => {
     const outside = outsideRequest('swift build', '/w/slot-1');
     expect([await g.ask(REF, outside), g.asked().length]).toEqual(['always', 1]);
     expect([await g.ask(REF, outside), g.asked().length]).toEqual(['allow', 1]);
+  });
+
+  // An "always" on one press at a site would let the next press there through, a one-click buy among them.
+  it('offers no “always” on a press that changes a site, keeps none typed, and lets no grant cover one on any dial', async () => {
+    const press: PermissionRequest = { tool: 'mcp__briefy__browser_act', input: { action: 'click', selector: '#buy' }, what: 'click button "Buy now" at https://shop.example — it changes the site and needs your decision', blastRadius: worldChangeReach('https://shop.example'), reversible: false };
+    const g = gateFor('auto-edits', 'always');
+    g.store.grant({ repo: '/repo', tool: press.tool, target: press.blastRadius, createdAt: 0, expiresAt: 2, source: 'test' });
+    expect([await g.ask(REF, press), await g.ask(REF, press)]).toEqual(['allow', 'allow']);
+    expect(g.options()).toEqual([['allow', 'deny'], ['allow', 'deny']]);
+    const rows = g.store.grants('/repo');
+    expect(rows.ok ? rows.value.map((r) => r.source) : rows.error).toEqual(['test']);
+    expect(denialOf(await gateFor('full-auto', null, { store: g.store }).ask(REF, press))).toContain('parked because: outward — it changes https://shop.example');
   });
 });
 

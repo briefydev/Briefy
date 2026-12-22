@@ -18,7 +18,8 @@
 // else now is never pressed. One mirror per document (T38): a frame's gives its refs the frame's number —
 // `f3.e7` — and an iframe row the number of the frame it holds, both read off the frame script's mark
 // (`content-frame.ts`); the daemon walks the frames by those numbers and puts each frame's rows under its
-// iframe's line, never guessing which box is which. What is walked (T39) is the document as rendered — open
+// iframe's line, never guessing which box is which. What pressing an element pays with is the payment script's
+// (`content-payment.ts`), read through its mark. What is walked (T39) is the document as rendered — open
 // shadow roots and their slots as the tree script (`content-tree.ts`) walks them through its mark — so a web
 // component's fields have refs and names like any other, a path crosses the boundary as `x-form::shadow>…`,
 // and a cover is read down through the roots; a closed root stays the host's line alone.
@@ -35,7 +36,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   const MARK = '__briefyMirror';
   if (Reflect.has(globalThis, MARK)) return;
   Reflect.set(globalThis, MARK, true);
-  const LOOK_MARK = '__briefyLook', TREE_MARK = '__briefyTree';
+  const LOOK_MARK = '__briefyLook', TREE_MARK = '__briefyTree', PAYMENT_MARK = '__briefyPayment';
   const NAME_MAX = 60, VALUE_MAX = 60;
   const INTERACTIVE = 'a[href], button, input, select, textarea, [role], [tabindex], [contenteditable]';
   /** What gets a ref: the interactive elements, and every iframe (T38) — its line is where its frame's rows go. */
@@ -276,9 +277,10 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     }
     return dup;
   };
+  /** What pressing an element pays with, off the payment script's mark (`content-payment.ts`): nothing without it. */
+  const paidOf = (el: Element): Pick<Ref, 'pays' | 'form'> => { const v = callOn(PAYMENT_MARK, 'of', [el]), form = got(v, 'form'); return { ...(got(v, 'pays') === true ? { pays: true } : {}), ...(Array.isArray(form) ? { form: form.filter((n): n is number => typeof n === 'number') } : {}) }; };
   const snapshot = (filter: 'interactive' | 'all'): Answer => {
-    const rows = rowsOf(filter);
-    const dup = duplicated(rows);
+    const rows = rowsOf(filter), dup = duplicated(rows);
     const refs_: Ref[] = [];
     const lines: string[] = [];
     let chars = 0, more = 0;
@@ -290,7 +292,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
         continue;
       }
       if (row.entry !== null) {
-        refs_.push(row.entry);
+        refs_.push({ ...row.entry, ...paidOf(row.el) });
         guards.set(row.entry.ref, fields.get(row.el) ?? guardOf(row.el, row.entry));
       }
       lines.push(line);
@@ -299,7 +301,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
     if (more > 0) lines.push(`+${String(more)} more`);
     const observation = callOn(GUARDS, 'remember', [guards]);
     if (typeof observation !== 'string') return { of: 'error', code: 'stale', text: 'the original observations are not available in this document' };
-    return { of: 'snapshot', refs: refs_.map((ref) => ({ ...ref, observation })), text: lines.join('\n'), more, view: { w: window.innerWidth, h: window.innerHeight }, page: tree.page() };
+    return { of: 'snapshot', refs: refs_.map((ref) => ({ ...ref, observation })), text: lines.join('\n'), more, view: { w: window.innerWidth, h: window.innerHeight }, page: tree.page(), ...(callOn(PAYMENT_MARK, 'payment', []) === true ? { payment: true } : {}) };
   };
 
   /** The element a ref names, while it is in the document — any element ever given one, a cover (T37) among

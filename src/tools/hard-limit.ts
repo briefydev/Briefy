@@ -1,5 +1,5 @@
 // **The one reading of which commands ask first**, on every route and every dial (the owner, 2026-12-15): a line that
-// publishes or sends, spends, reads a secret, deletes past the project, runs as the administrator, changes the
+// publishes or sends, reads a secret, deletes past the project, runs as the administrator, changes the
 // machine's settings, or acts on another machine. Read in code, before anything runs; a fetch, an app opened, a
 // screenshot and a script are ordinary work, and run.
 import { access } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import { basename, resolve } from 'node:path';
 import { bodiesRun, bodiless, gitVerbAt } from '../core/shell-line.js';
 import { piecesOf, runsIn } from '../core/shell-pieces.js';
 import { scan } from '../core/shell-scan.js';
-import { opened, paysAt, secretReadIn } from '../harness/floors.js';
+import { opened, secretReadIn } from '../harness/floors.js';
 import { shellWords } from '../harness/shell.js';
 import { turnBegan } from '../harness/turn-scratch.js';
 import { sends } from '../harness/typed-reach.js';
@@ -43,7 +43,6 @@ const own = (place: string): boolean => ownHome(place) && !ownLog(place);
 /** Every piece of a text between quotes, spaces, `=` and the shell's joins. */
 const PIECES = /[\s'"=@:,;|&()<>`]+/u;
 
-export const SPENDS = 'it spends money';
 export const PUBLISHING = 'it publishes';
 /** Said of a line the scan could not read whole: a quote, a group or a heredoc left open, so a push may be hidden in it. */
 export const UNREAD_LINE = 'it could not be read whole, and may publish';
@@ -64,9 +63,10 @@ export const AT_ONCE: Readonly<Record<string, string>> = {
 export type Place = Pick<ToolContext, 'store' | 'repo' | 'cwd'>;
 type At = { readonly ctx: Place; readonly there: (path: string) => boolean };
 type Limit = (command: string, at: At) => string | undefined;
-const secretOrMoney: Limit = (command, { ctx, there }) => {
+// No word of a line shows that it pays, so none is read for it: the site a line reaches is the sandbox door's to ask
+// (`egress-policy.ts`).
+const secretOf: Limit = (command, { ctx, there }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
-  if (paysAt(command) !== null) return SPENDS;
   if (secretReadIn(req, there) !== null) return READS_SECRET;
   // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
   return placesOf(ctx.cwd, opened(command)).some((p) => secretPlace(p) && !agentShared(p)) ? KEYS : undefined;
@@ -113,7 +113,7 @@ const innerOf = (command: string, runs: readonly (readonly string[])[]): readonl
 const limitOf = (command: string, at: At): string | undefined => {
   const text = bodiless(command), runs = runsIn(text);
   return runs.map(runLimit).find((why) => why !== undefined)
-    ?? secretOrMoney(text, at)
+    ?? secretOf(text, at)
     ?? innerOf(command, runs).map((inner) => limitOf(inner, at)).find((why) => why !== undefined);
 };
 /** A line, and every line it runs inside it. */

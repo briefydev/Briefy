@@ -33,6 +33,24 @@ describe('merged (T38): the frames\' rows under their iframes\' lines', () => {
     expect(m.text.split('\n').slice(1, 4)).toEqual(['iframe "Payment" [e2]', '  iframe "Inner" [f3.e1]', '    button "Deep" [f5.e1]']);
     expect(m.refs.find((r) => r.ref === 'f5.e1')?.box).toEqual({ x: 11, y: 111, w: 9, h: 9 });
   });
+  it('a press pays where a frame inside its form, at any depth, holds a payment field; one with no form never does', () => {
+    const card = snap([ref('f5.e1', 'textbox', 'Card')], ['textbox "Card" [f5.e1]']);
+    const inner = snap([ref('f3.e1', 'iframe', 'Inner', { holds: 5 })], ['iframe "Inner" [f3.e1]']);
+    const provider = merged(inner, new Map([[5, { ...card, payment: true }]]));
+    const shop = snap([ref('e1', 'iframe', 'Provider', { holds: 3 }), ref('e2', 'button', 'Place', { form: [3] }), ref('e3', 'button', 'Next', { form: [] }), ref('e4', 'link', 'Home')], ['iframe "Provider" [e1]', 'button "Place" [e2]', 'button "Next" [e3]', 'link "Home" [e4]']);
+    const paid = (s: Snapshot): readonly string[] => s.refs.filter((r) => r.pays === true).map((r) => r.ref);
+    const m = merged(shop, new Map([[3, provider]]));
+    expect([m.payment, paid(m)]).toEqual([true, ['e2']]);
+    const plain = merged(shop, new Map([[3, merged(inner, new Map([[5, card]]))]]));
+    expect([plain.payment, paid(plain)]).toEqual([undefined, []]);
+  });
+  it('a press pays where a frame inside its form could not be read: one that answered nothing, at any depth, or one never asked', () => {
+    const paid = (s: Snapshot): readonly string[] => s.refs.filter((r) => r.pays === true).map((r) => r.ref);
+    const shop = snap([ref('e1', 'iframe', 'Provider', { holds: 3 }), ref('e2', 'button', 'Place', { form: [3] }), ref('e3', 'button', 'Cut', { form: [7] }), ref('e4', 'button', 'Home', { form: [] })], ['iframe "Provider" [e1]', 'button "Place" [e2]', 'button "Cut" [e3]', 'button "Home" [e4]']);
+    expect(paid(merged(shop, new Map([[3, null]])))).toEqual(['e2', 'e3']);
+    const inner = snap([ref('f3.e1', 'iframe', 'Inner', { holds: 5 })], ['iframe "Inner" [f3.e1]']);
+    expect(paid(merged(shop, new Map([[3, merged(inner, new Map([[5, null]]))]])))).toEqual(['e2', 'e3']);
+  });
 });
 
 describe('capped (T38): the page\'s caps over the merged tree', () => {

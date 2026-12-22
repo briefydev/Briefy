@@ -25,7 +25,8 @@ const FIVE_MS = 5;
 const LINE = /^(\S+) "([^"]*)" \[(e\d+)\]/u;
 
 /** A page as the fake extension mirrors it: its tree lines, its words, where it is. Mutable, so a batch can move it. */
-type Page = { lines: string[]; text: string };
+/** `paying`: the refs whose press the page read as submitting a payment field (`protocol.ts` `pays`). */
+type Page = { lines: string[]; text: string; paying?: readonly string[] };
 type Ran = Extract<Answer, { of: 'run' }>;
 type Rig = { readonly deps: DriveDeps; readonly link: Backend; readonly asked: Asked[]; readonly prompts: string[]; /** What the cheap door was asked: the validator's evidence, the choose rung's table (T47). */ readonly judged: string[]; readonly cards: PermissionRequest[]; readonly logged: string[]; readonly runs: Step[][] };
 type RigOptions = {
@@ -61,8 +62,8 @@ type RigOptions = {
 const refsOf = (lines: readonly string[]): Ref[] => lines.flatMap((l) => { const m = LINE.exec(l); return m === null ? [] : [{ ref: m[3] ?? '', role: m[1] ?? '', name: m[2] ?? '', box: { x: 0, y: 0, w: 10, h: 10 } }]; });
 const allDone = (steps: readonly Step[]): Ran => ({ of: 'run', done: steps.length, error: '', facts: [] });
 /** One press and a wait: the smallest plan. */
-const CLICK_WAIT = { steps: [{ step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] };
-const SELECT_MILK = { steps: [{ step: 'click', ref: 'e10' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
+const CLICK_WAIT = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] };
+const SELECT_MILK = { steps: [{ step: 'click', ref: 'e10', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
 const selectMilkUnless = (refusal: (screen: Page) => Ran | undefined): NonNullable<RigOptions['run']> => (steps, screen) => {
   const stopped = refusal(screen);
   if (stopped !== undefined) return stopped;
@@ -96,7 +97,7 @@ const rig = (o: RigOptions): Rig => {
       case 'navigate':
         return ok({ of: 'navigate', tabId: TAB, url: saidOn(call.url) });
       case 'snapshot':
-        return ok({ of: 'snapshot', refs: refsOf(o.page.lines), text: o.page.lines.join('\n'), more: 0 });
+        return ok({ of: 'snapshot', refs: refsOf(o.page.lines).map((r) => (o.page.paying?.includes(r.ref) === true ? { ...r, pays: true } : r)), text: o.page.lines.join('\n'), more: 0 });
       case 'get_text':
         return ok({ of: 'get_text', title: 'Fixture', text: o.page.text, table: null });
       case 'run':
@@ -163,11 +164,13 @@ const page = (): Page => ({ lines: ['textbox "New item" [e1]', 'button "Add" [e2
 /** Nothing kept as a flow for the page: a drive nobody verified teaches nothing. */
 const noFlow = (r: Rig): void => { expect(r.deps.flows.onSite('browser', 'https://app.example')).toEqual([]); };
 /** A press the permission gate held on `profile`: refused, or not pressed on full-auto, with one card for it and nothing run. */
-const heldAtGate = (r: Rig, got: Awaited<ReturnType<typeof driveGoal>>, o: { readonly profile: string; readonly goal: string; readonly step: string; readonly element: string }): void => {
+const CHANGES = 'it changes the site and needs your decision';
+const heldAtGate = (r: Rig, got: Awaited<ReturnType<typeof driveGoal>>, o: { readonly profile: string; readonly goal: string; readonly step: string; readonly element: string; readonly said?: string }): void => {
+  const said = o.said ?? CHANGES;
   expect(got.ok && got.value.done).toBe(false);
-  expect(got.ok && got.value.why).toContain(`${o.profile === 'full-auto' ? 'not pressed' : 'you refused'} ${o.step}: irreversible action needs your decision`);
+  expect(got.ok && got.value.why).toContain(`${o.profile === 'full-auto' ? 'not pressed' : 'you refused'} ${o.step}: ${said}`);
   expect(r.prompts).toHaveLength(1);
-  expect(r.cards).toEqual([{ tool: 'mcp__briefy__browser', input: { goal: o.goal, step: o.step }, what: `browser: ${o.step} on ${o.element} at https://app.example — irreversible action needs your decision`, blastRadius: worldChangeReach('https://app.example'), reversible: false }]);
+  expect(r.cards).toEqual([{ tool: 'mcp__briefy__browser', input: { goal: o.goal, step: o.step }, what: `browser: ${o.step} on ${o.element} at https://app.example — ${said}`, blastRadius: worldChangeReach('https://app.example'), reversible: false }]);
   expect(r.runs).toEqual([]);
 };
 const outcomeOf = async (r: Rig, a: Ask = ask()): Promise<Outcome> => {
@@ -414,7 +417,7 @@ describe('the existing driver in its worker’s next turn', () => {
   });
 
   it('keeps the off planner and validator, then runs the same flow with worker answers, schema recovery and zero supporting calls', async () => {
-    const plan = { steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] };
+    const plan = { steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] };
     const make = (): Rig => {
       const p = page();
       return rig({ page: p, plans: [plan], run: (steps) => { p.text = 'List\nmilk'; return allDone(steps); } });
@@ -463,7 +466,7 @@ describe('the existing driver in its worker’s next turn', () => {
       const got = await driveGoal({ ...r.deps, once: worker.once, cheap: worker.once }, ask());
       return got.ok ? got.value.line : got.error;
     });
-    const choosing = await answered(worker, planning, '{"steps":[{"step":"click","ref":"e9"},{"step":"wait","signal":"idle"},{"step":"expect","fact":"text","value":"milk"}]}');
+    const choosing = await answered(worker, planning, '{"steps":[{"step":"click","ref":"e9","does":"reads"},{"step":"wait","signal":"idle"},{"step":"expect","fact":"text","value":"milk"}]}');
     expect(choosing).toContain('pick the one element');
     expect(choosing).toContain('button \\"Add\\" [e2]');
     const finished = await answered(worker, choosing, 'e2');
@@ -479,7 +482,7 @@ describe('the existing driver in its worker’s next turn', () => {
       const flows = createFlows();
       flows.put({ hands: 'browser', origin: 'https://app.example', goal: ask().goal }, {
         start: ask().start,
-        steps: [{ step: 'type', name: 'New item', role: 'textbox', text: 'milk' }, { step: 'click', name: 'Add', role: 'button' }, { step: 'wait', signal: 'idle' }],
+        steps: [{ step: 'type', name: 'New item', role: 'textbox', text: 'milk' }, { step: 'click', name: 'Add', role: 'button', does: 'reads' }, { step: 'wait', signal: 'idle' }],
         prints: [null, null, null], requests: [],
       });
       return rig({ page: page(), plans: [], flows, routine: '{"routine":1,"values":["eggs"]}' });
@@ -652,7 +655,7 @@ describe('the existing driver in its worker’s next turn', () => {
 describe('driveGoal', () => {
   it('opens the page, plans once on the tree and the words with the site memory, runs the batch, and answers one line — its closing check the proof, no validator turn', async () => {
     const p = page();
-    const r = rig({ page: p, plans: [{ steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] }], run: (steps) => { p.text = 'List\nmilk'; return allDone(steps); } });
+    const r = rig({ page: p, plans: [{ steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] }], run: (steps) => { p.text = 'List\nmilk'; return allDone(steps); } });
     const done = await expectCompletion(r, { done: true });
     expect(done.line).toMatch(/^done: add milk to the list · 4 steps · 1 turn · \d+\.\d s \(model \d+\.\d · browser \d+\.\d\) · 3 calls$/u);
     // Browser speed (2026-10-05): the check after the plan's last act held on the screen the goal ended on — the
@@ -663,7 +666,7 @@ describe('driveGoal', () => {
     // A plan that only checked where it landed, or ended with no check at all, is still the validator's.
     for (const closing of [[{ step: 'expect', fact: 'route', value: '/list' }], []]) {
       const q = page();
-      const judged = rig({ page: q, plans: [{ steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, ...closing] }], run: (steps) => { q.text = 'List\nmilk'; return allDone(steps); } });
+      const judged = rig({ page: q, plans: [{ steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, ...closing] }], run: (steps) => { q.text = 'List\nmilk'; return allDone(steps); } });
       expect((await outcomeOf(judged)).findings.at(-1)).toEqual({ check: 'add milk to the list', ok: true });
       expect(judged.judged).toHaveLength(1);
       // …and the validator knows a goal that reads is reached when the screen shows the words, not when a step wrote a report.
@@ -677,7 +680,7 @@ describe('driveGoal', () => {
     expect(done.said).toEqual(['List', 'milk']);
     expect(r.prompts[0]).toContain('- the site is slow');
     expect(r.prompts[0]).toContain('Tree:\ntextbox "New item" [e1]');
-    expect(r.runs).toEqual([[{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }]]);
+    expect(r.runs).toEqual([[{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }]]);
     // The goal over, the tab is let go of — whatever woke or attached it (`extension/awake.ts`, T6 row 3).
     expect(r.asked.map((c) => c.type)).toEqual(['navigate', 'snapshot', 'get_text', 'run', 'snapshot', 'get_text', 'press']);
   });
@@ -700,7 +703,7 @@ describe('driveGoal', () => {
   });
 
   it('a check written for a page the plan never saw is no finding: the validator judges that page', async () => {
-    const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'selector', value: '#repo-list' }] }], run: (steps, p, push) => {
+    const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'selector', value: '#repo-list' }] }], run: (steps, p, push) => {
       push({ kind: 'route', data: { url: 'https://example.test/repos' } });
       p.text = 'Repositories\nBriefy\nlumen';
       return { of: 'run', done: steps.length - 1, error: `step ${String(steps.length)} expect: expected selector #repo-list, and it does not hold`, facts: [] };
@@ -712,7 +715,7 @@ describe('driveGoal', () => {
   });
 
   it('a batch ends on a wait; a failed expect is a finding and the validator still speaks; a wrong done fails', async () => {
-    const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }, { step: 'click', ref: 'e1' }] }, { steps: [] }], run: (steps) => (steps.some((s) => s.step === 'expect') ? { of: 'run', done: 2, error: 'step 3 expect: expected text milk, and it does not hold', facts: [] } : { of: 'run', done: 1, error: 'step 2 wait: idle did not come within 5000 ms', facts: [] }), verdict: '{"pass": false, "reason": "the list is still empty"}' });
+    const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }, { step: 'click', ref: 'e1', does: 'reads' }] }, { steps: [] }], run: (steps) => (steps.some((s) => s.step === 'expect') ? { of: 'run', done: 2, error: 'step 3 expect: expected text milk, and it does not hold', facts: [] } : { of: 'run', done: 1, error: 'step 2 wait: idle did not come within 5000 ms', facts: [] }), verdict: '{"pass": false, "reason": "the list is still empty"}' });
     const done = await outcomeOf(r);
     expect(done.done).toBe(false);
     expect(done.findings).toEqual([{ check: 'expect text milk', ok: false, why: 'step 3 expect: expected text milk, and it does not hold' }, { check: 'add milk to the list', ok: false, why: 'the list is still empty' }]);
@@ -726,7 +729,7 @@ describe('driveGoal', () => {
     const p = page();
     const learnt: (readonly [string, string])[] = [];
     const learned = 'a link’s address cannot be edited in place — add the new link, then remove the old';
-    const r = rig({ page: p, plans: [{ steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }], learned }], run: (steps) => { p.text = 'List\nmilk'; return allDone(steps); } });
+    const r = rig({ page: p, plans: [{ steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }], learned }], run: (steps) => { p.text = 'List\nmilk'; return allDone(steps); } });
     const done = await driveGoal({ ...r.deps, learn: (origin, fact) => { learnt.push([origin, fact]); } }, ask());
     expect(done.ok).toBe(true);
     expect(learnt).toEqual([['https://app.example', learned]]);
@@ -823,7 +826,7 @@ describe('driveGoal', () => {
     await outcomeOf(home);
     expect(home.asked.some((c) => c.type === 'navigate' && c.url === 'https://app.example/')).toBe(true);
     // The Dashboard that drew in three seconds: the idle ran out, the page is read as it is, and the plan goes on.
-    const slow = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e1' }, { step: 'wait', signal: 'route', value: '/done' }] }], run: (steps) => (steps[0]?.step === 'click' && steps[0].ref === 'e2' ? { of: 'run', done: 1, error: 'step 2 wait: idle did not come within 5000 ms', facts: [] } : { of: 'run', done: steps.length, error: '', facts: [] }) });
+    const slow = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e1', does: 'reads' }, { step: 'wait', signal: 'route', value: '/done' }] }], run: (steps) => (steps[0]?.step === 'click' && steps[0].ref === 'e2' ? { of: 'run', done: 1, error: 'step 2 wait: idle did not come within 5000 ms', facts: [] } : { of: 'run', done: steps.length, error: '', facts: [] }) });
     expect((await outcomeOf(slow)).done).toBe(true);
     expect(slow.logged).toContain('browser: wait: idle did not come within 5000 ms — the page is read as it is');
     expect(slow.runs.map((b) => b.map((x) => x.step))).toEqual([['click', 'wait'], ['click', 'wait']]);
@@ -832,7 +835,7 @@ describe('driveGoal', () => {
 
   it.each([true, false])('shares the remaining step budget across two continuations and stops there (finished: %s)', async (finished) => {
     const scrolled = { steps: [{ step: 'scroll', ref: 'e1', dir: 'down' }, { step: 'wait', signal: 'idle' }] };
-    const typed = { steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] };
+    const typed = { steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] };
     let verdicts = 0;
     const r = rig({ page: page(), plans: [scrolled, typed, CLICK_WAIT], verdict: JSON.stringify({ pass: finished, reason: finished ? 'milk is listed' : 'the form is still incomplete' }) });
     const cheap = r.deps.cheap;
@@ -852,7 +855,7 @@ describe('driveGoal', () => {
   it.each(['tree', 'text'] as const)('continues four form stages after completed actions and changed %s, within the same budget', async (changed) => {
     const controls = ['textbox "Form" [e1]', 'button "Next" [e2]'];
     const plans = Array.from({ length: 4 }, (_, i) => ({ steps: [
-      ...(changed === 'tree' ? CLICK_WAIT.steps : [{ step: 'key', text: ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'][i] }, { step: 'wait', signal: 'idle' }]),
+      ...(changed === 'tree' ? CLICK_WAIT.steps : [{ step: 'key', text: ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'][i], does: 'reads' }, { step: 'wait', signal: 'idle' }]),
       ...(i === 3 ? [{ step: 'expect', fact: 'text', value: 'Saved' }] : []),
     ] }));
     let stage = 0;
@@ -874,7 +877,7 @@ describe('driveGoal', () => {
   it('continues from a previously seen list to a different item after the ordinary continuations', async () => {
     const list = { lines: ['button "Open first" [e2]', 'button "Open second" [e4]'], text: 'List' };
     const states = [list, { lines: ['button "Back" [e3]'], text: 'First item' }, list, { lines: ['button "Back" [e3]'], text: 'Second item' }];
-    const plans = ['e1', 'e2', 'e3', 'e4'].map((ref, i) => ({ steps: [{ step: 'click', ref }, { step: 'wait', signal: 'idle' }, ...(i === 3 ? [{ step: 'expect', fact: 'text', value: 'Second item' }] : [])] }));
+    const plans = ['e1', 'e2', 'e3', 'e4'].map((ref, i) => ({ steps: [{ step: 'click', ref, does: 'reads' }, { step: 'wait', signal: 'idle' }, ...(i === 3 ? [{ step: 'expect', fact: 'text', value: 'Second item' }] : [])] }));
     const r = rig({ page: { lines: ['button "Open list" [e1]'], text: 'Home' }, plans, verdict: '{"pass": false, "reason": "the second item is not open"}', run: (steps, shown) => {
       const state = states.shift();
       if (state === undefined) throw new Error('No further page transition was requested.');
@@ -891,7 +894,7 @@ describe('driveGoal', () => {
 
   it.each(['waits', 'unchanged', 'earlier action'] as const)('stops after three plans when %s cannot justify further continuation', async (kind) => {
     const plans = Array.from({ length: 4 }, (_, i) => ({ steps: [
-      ...(kind === 'waits' || (kind === 'earlier action' && i === 2) ? [] : [{ step: 'key', text: ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'Escape'][i] }]),
+      ...(kind === 'waits' || (kind === 'earlier action' && i === 2) ? [] : [{ step: 'key', text: ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'Escape'][i], does: 'reads' }]),
       { step: 'wait', signal: 'idle' },
     ] }));
     let observed = 0;
@@ -913,7 +916,7 @@ describe('driveGoal', () => {
 
   it.each([false, true])('continues an explicit observation boundary on a changed view and preserves final proof (closing check: %s)', async (proof) => {
     const shown = page();
-    const finish = { steps: [{ step: 'click', ref: 'e10' }, { step: 'wait', signal: 'idle' }, ...(proof ? [{ step: 'expect', fact: 'text', value: 'milk' }] : [])], ...(proof ? { observe: true } : {}) };
+    const finish = { steps: [{ step: 'click', ref: 'e10', does: 'reads' }, { step: 'wait', signal: 'idle' }, ...(proof ? [{ step: 'expect', fact: 'text', value: 'milk' }] : [])], ...(proof ? { observe: true } : {}) };
     const r = rig({ page: shown, plans: [{ ...CLICK_WAIT, observe: true }, finish], run: (steps) => {
       if (steps[0]?.step === 'click' && steps[0].ref === 'e2') shown.lines = [...page().lines, 'region "Choices" [e9]', 'button "Use milk" [e10]'];
       else { shown.lines = page().lines; shown.text = 'List\nmilk'; }
@@ -969,7 +972,7 @@ describe('driveGoal', () => {
       shown.lines = pressed !== undefined && 'ref' in pressed && pressed.ref === 'e10' ? page().lines : [...page().lines, ...DATE];
       return allDone(steps);
     };
-    const r = rig({ page: shown, plans: [CLICK_WAIT, { steps: [{ step: 'click', ref: 'e10' }, { step: 'wait', signal: 'idle' }] }], run });
+    const r = rig({ page: shown, plans: [CLICK_WAIT, { steps: [{ step: 'click', ref: 'e10', does: 'reads' }, { step: 'wait', signal: 'idle' }] }], run });
     const done = await outcomeOf(r);
     expect(done.done).toBe(true);
     expect(r.prompts[1]).toContain('your plan ran to its end, and the plan opened dialog "Pick a date" [e9]: go on from it');
@@ -985,8 +988,8 @@ describe('driveGoal', () => {
   it.each(['step', 'budget', 'planner'])('keeps a continuation %s failure authoritative and never saves its unfinished flow', async (failure) => {
     const flows = createFlows();
     const next = failure === 'budget'
-      ? [...Array.from({ length: 12 }, () => [{ step: 'key', text: 'ArrowDown' }, { step: 'wait', signal: 'idle' }]).flat(), { step: 'key', text: 'Must not run' }]
-      : [{ step: 'click', ref: 'e10' }, { step: 'wait', signal: 'idle' }];
+      ? [...Array.from({ length: 12 }, () => [{ step: 'key', text: 'ArrowDown', does: 'reads' }, { step: 'wait', signal: 'idle' }]).flat(), { step: 'key', text: 'Must not run' }]
+      : [{ step: 'click', ref: 'e10', does: 'reads' }, { step: 'wait', signal: 'idle' }];
     let batches = 0;
     const r = rig({ page: page(), flows, plans: [CLICK_WAIT, { steps: next }], profile: () => 'manual', card: () => false, run: (steps, shown) => {
       batches += 1;
@@ -1006,7 +1009,7 @@ describe('driveGoal', () => {
   });
 
   it('a goal of a kind the site did before runs its routine with the new words — no planner turn, the validator every time, kept as its own (2026-09-24)', async () => {
-    const add = { steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] };
+    const add = { steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] };
     const r = rig({ page: page(), plans: [add] });
     expect((await outcomeOf(r)).done).toBe(true);
     const eggs = await outcomeOf(r, ask({ goal: 'add eggs to the list' }));
@@ -1043,7 +1046,7 @@ describe('driveGoal', () => {
     keys.forEach((key, index) => {
       flows.put(key, { start, ended: results, steps: [
         { step: 'type', role: 'textbox', name: 'Search', text: index === 0 ? 'milk' : 'eggs' },
-        { step: 'click', role: 'button', name: 'Search' },
+        { step: 'click', role: 'button', name: 'Search', does: 'reads' },
         { step: 'wait', signal: 'idle' },
         { step: 'expect', fact: 'route', value: '/results' },
       ], prints: [null, null, null, null], requests: [] });
@@ -1070,7 +1073,7 @@ describe('driveGoal', () => {
     }
     expect(r.prompts).toHaveLength(1);
     expect(r.runs.flat().filter((step) => step.step === 'type')).toEqual([{ step: 'type', role: 'textbox', name: 'Search', text: value }]);
-    expect(r.runs.flat().filter((step) => step.step === 'click')).toEqual([{ step: 'click', role: 'button', name: 'Search' }]);
+    expect(r.runs.flat().filter((step) => step.step === 'click')).toEqual([{ step: 'click', role: 'button', name: 'Search', does: 'reads' }]);
     expect(r.logged.some((line) => line.includes('proven — its own checks are proof'))).toBe(kind === 'proven');
     expect(flows.onSite('browser', origin).map((flow) => flow.goal)).toEqual(keys.map((key) => key.goal));
     expect(keys.map((key) => flows.get(key)?.okRuns)).toEqual(keys.map(() => 1));
@@ -1148,11 +1151,11 @@ describe('driveGoal', () => {
 
   it.each(['manual', 'full-auto'] as const)('worker look-ahead uses the permission gate on %s, never a model or the plan’s own prediction', async (profile) => {
     const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e3', outcome: 'every item goes' }] }], profile: () => profile, card: () => false });
-    heldAtGate(r, await driveGoal({ ...r.deps }, CLEAR), { profile, goal: CLEAR.goal, step: 'click e3', element: 'button "Delete all" [e3]' });
+    heldAtGate(r, await driveGoal({ ...r.deps }, CLEAR), { profile, goal: CLEAR.goal, step: 'click e3', element: 'button "Delete all" [e3]', said: `every item goes; ${CHANGES}` });
     expect(r.prompts.filter((p) => p.startsWith('Before a step'))).toEqual([]);
   });
 
-  it.each(['manual', 'full-auto'] as const)('worker Submit uses the %s permission gate without a carried outcome', async (profile) => {
+  it.each(['manual', 'full-auto'] as const)('a press that declares nothing is a change, held at the %s permission gate', async (profile) => {
     const screen = { ...page(), lines: ['button "Submit application" [e1]'] };
     const plans = [{ steps: [{ step: 'click', ref: 'e1' }] }];
     const request = ask({ goal: 'submit the application' });
@@ -1161,7 +1164,7 @@ describe('driveGoal', () => {
   });
 
   it('a hover the page ignored is made for real — the pointer moved there, nothing pressed — and the program goes on from the wait after it (T41)', async () => {
-    const plan = { steps: [{ step: 'hover', ref: 'e2' }, { step: 'wait', signal: 'selector', value: '#sub' }, { step: 'click', name: 'Pricing', role: 'link' }, { step: 'wait', signal: 'idle' }] };
+    const plan = { steps: [{ step: 'hover', ref: 'e2' }, { step: 'wait', signal: 'selector', value: '#sub' }, { step: 'click', name: 'Pricing', role: 'link', does: 'reads' }, { step: 'wait', signal: 'idle' }] };
     // The first program: the hover did nothing, the wait after it ran out — the runner's word for an ignored act.
     const IGNORED: Ran = { of: 'run', done: 1, error: 'step 2 wait: #sub did not come within 5000 ms', facts: [], untrusted: 0 };
     let programs = 0;
@@ -1178,7 +1181,7 @@ describe('driveGoal', () => {
     const opened: Fact = { kind: 'dialog', data: { open: true, text: 'Save it?', native: true, kind: 'confirm' } };
     const answered = (answer: 'accept' | 'dismiss'): Fact => ({ kind: 'dialog', data: { open: false, text: 'Save it?', native: true, kind: 'confirm', answer } });
     // A closing check on the route alone, so the validator reads the page (a content check held would be its own proof).
-    const planned = { steps: [{ step: 'click', ref: 'e2' }, { step: 'dialog', answer: 'accept' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'route', value: '/list' }] };
+    const planned = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'dialog', answer: 'accept' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'route', value: '/list' }] };
     // The backend takes the dialog step: the box heard during the click, answered as it says, the program whole.
     const p = page();
     const r = rig({ page: p, plans: [planned], run: (steps, pg, push) => { if (steps.some((x) => x.step === 'dialog')) { push(opened); push(answered('accept')); pg.text = 'List\nmilk'; } return allDone(steps); } });
@@ -1190,7 +1193,7 @@ describe('driveGoal', () => {
     expect(r.judged.at(-1)).toContain('dialog accept');
     // No dialog step: the box gets the default, the backend answers short of its steps with nothing wrong, and
     // the rest of the batch waits for the screen to be read again.
-    const unplanned = { steps: [{ step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
+    const unplanned = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
     const q = rig({ page: page(), plans: [unplanned], verdict: '{"pass": false, "reason": "the confirm was dismissed"}', run: (steps, _pg, push) => { if (steps[0]?.step === 'click') { push(opened); push(answered('dismiss')); return { of: 'run', done: 1, error: '', facts: [] }; } return { of: 'run', done: 1, error: 'step 2 expect: expected text milk, and it does not hold', facts: [] }; } });
     const not = await outcomeOf(q);
     expect(not.done).toBe(false);
@@ -1203,7 +1206,7 @@ describe('driveGoal', () => {
   });
 
   it('navigates inside the scope; outside it a read is refused and logged, a write is one card', async () => {
-    const inside = rig({ page: page(), plans: [{ steps: [{ step: 'navigate', url: 'https://app.example/settings' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] }] });
+    const inside = rig({ page: page(), plans: [{ steps: [{ step: 'navigate', url: 'https://app.example/settings' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] }] });
     expect((await outcomeOf(inside, ask({ goal: 'add milk on https://app.example/settings' }))).done).toBe(true);
     expect(inside.asked.flatMap((c) => (c.type === 'navigate' ? [c.url] : []))).toEqual(['https://app.example/list', 'https://app.example/settings']);
     const reads = rig({ page: page(), plans: [{ steps: [{ step: 'navigate', url: 'https://evil.example/x' }, { step: 'wait', signal: 'idle' }] }, { steps: [], note: 'nothing to do' }] });
@@ -1225,7 +1228,7 @@ describe('driveGoal', () => {
   });
 
   it('keeps the original observation through clock and stepping wrappers when later batches read the page again', async () => {
-    const plans = [{ steps: [{ step: 'click', ref: 'e1' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] }];
+    const plans = [{ steps: [{ step: 'click', ref: 'e1', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] }];
     const r = rig({ page: page(), plans, run: (steps, shown) => { shown.text = 'List\nmilk'; return allDone(steps); } });
     let reads = 0;
     const link: Backend = { ...r.link, ask: async (call) => {
@@ -1262,8 +1265,8 @@ describe('driveGoal', () => {
     const healed = await outcomeOf(stale);
     expect(healed.done).toBe(true);
     expect(moved).toBe(true);
-    expect(stale.runs.map((b) => b[0])).toEqual([{ step: 'click', ref: 'e2' }, { step: 'click', ref: 'e2' }, { step: 'click', ref: 'e2', role: 'button', name: 'Add' }]);
-    const still = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] }] });
+    expect(stale.runs.map((b) => b[0])).toEqual([{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'click', ref: 'e2', role: 'button', name: 'Add', does: 'reads' }]);
+    const still = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] }] });
     const stuck = await outcomeOf(still);
     expect(stuck.done).toBe(false);
     expect(stuck.why).toMatch(/^the same steps on the same screen were run already — tried re-plan in \d+ s$/u);
@@ -1326,7 +1329,7 @@ describe('driveGoal', () => {
   });
 
   it.each(['steps', 'time'] as const)('a preflight refusal keeps the original %s budget', (limit) => withDateClock(async () => {
-    const prefix = limit === 'steps' ? Array.from({ length: GOAL.steps - 2 }, () => ({ step: 'key', text: 'ArrowDown' })) : [];
+    const prefix = limit === 'steps' ? Array.from({ length: GOAL.steps - 2 }, () => ({ step: 'key', text: 'ArrowDown', does: 'reads' })) : [];
     const r = rig({ page: page(), plans: [{ steps: [...prefix, ...CLICK_WAIT.steps] }, SELECT_MILK], run: (_steps, shown) => {
       shown.lines = ['button "Use milk" [e10]'];
       if (limit === 'time') vi.setSystemTime(Date.now() + GOAL.ms);
@@ -1345,9 +1348,9 @@ describe('driveGoal', () => {
     expect((await outcomeOf(manual)).done).toBe(true);
     expect(manual.cards.map((c) => c.what)).toEqual(['browser: the plan for “add milk to the list” stalled — step 1 click: e2 is stale: the page no longer has it; try another way?']);
     // Twelve batches, then a question, then a plan of two more: the next batch cannot fit, so neither step runs.
-    const twelve = Array.from({ length: 12 }, () => [{ step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }]).flat();
+    const twelve = Array.from({ length: 12 }, () => [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }]).flat();
     let n = 0;
-    const long = rig({ page: p, plans: [{ steps: [...twelve, { step: 'ask', what: 'more' }] }, { steps: [{ step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] }], question: 'go on', profile: () => 'manual', run: (steps, pg) => { n += 1; pg.lines = [...pg.lines, `button "More ${String(n)}" [e${String(n + 9)}]`]; return allDone(steps); } });
+    const long = rig({ page: p, plans: [{ steps: [...twelve, { step: 'ask', what: 'more' }] }, { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] }], question: 'go on', profile: () => 'manual', run: (steps, pg) => { n += 1; pg.lines = [...pg.lines, `button "More ${String(n)}" [e${String(n + 9)}]`]; return allDone(steps); } });
     const spent = await outcomeOf(long);
     expect(spent.done).toBe(false);
     expect(spent.why).toMatch(/^the step budget \(25\) cannot fit the next 2 steps; 1 remain — tried nothing else in \d+ s$/u);
@@ -1357,7 +1360,7 @@ describe('driveGoal', () => {
   });
 
   it.each([24, 25])('counts the closing wait before dispatching a batch of %i actions', async (count) => {
-    const r = rig({ page: page(), plans: [{ steps: Array.from({ length: count }, () => ({ step: 'key', text: 'ArrowDown' })) }] });
+    const r = rig({ page: page(), plans: [{ steps: Array.from({ length: count }, () => ({ step: 'key', text: 'ArrowDown', does: 'reads' })) }] });
     const got = await outcomeOf(r);
     expect(got.done).toBe(count === 24);
     expect(r.runs.flat()).toHaveLength(count === 24 ? 25 : 0);
@@ -1370,7 +1373,7 @@ describe('driveGoal', () => {
 
   it.each([22, 23])('counts recovery navigation after %i completed steps before admitting the final batch', async (completed) => {
     const next = 'https://app.example/next';
-    const first = { steps: [...Array.from({ length: completed }, () => ({ step: 'key', text: 'ArrowDown' })), { step: 'click', ref: 'e9' }, { step: 'wait', signal: 'idle' }] };
+    const first = { steps: [...Array.from({ length: completed }, () => ({ step: 'key', text: 'ArrowDown', does: 'reads' })), { step: 'click', ref: 'e9', does: 'reads' }, { step: 'wait', signal: 'idle' }] };
     const r = rig({
       page: page(), plans: [first, CLICK_WAIT],
       // The keys completed; the missing ref has no words to heal by, and choose answers none.
@@ -1497,7 +1500,7 @@ describe('driveGoal', () => {
   it('the choose rung (T47): a step the words cannot find is put to the cheap door with the tree once, a ref on it patches the step and no re-plan is paid; an answer off the tree is none and the ladder climbs on', async () => {
     const p = page();
     // The plan names a ref the tree never had; the page does not move, so no re-read; no words, so no text match.
-    const ref = rig({ page: p, plans: [{ steps: [{ step: 'click', ref: 'e9' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] }], run: (steps, page) => { if (steps[0]?.step === 'click' && steps[0].ref === 'e9') return { of: 'run', done: 0, error: 'step 1 click: e9 is stale: the page no longer has it', facts: [] }; page.text = 'List\nmilk'; return allDone(steps); }, choose: 'the one is e2' });
+    const ref = rig({ page: p, plans: [{ steps: [{ step: 'click', ref: 'e9', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] }], run: (steps, page) => { if (steps[0]?.step === 'click' && steps[0].ref === 'e9') return { of: 'run', done: 0, error: 'step 1 click: e9 is stale: the page no longer has it', facts: [] }; page.text = 'List\nmilk'; return allDone(steps); }, choose: 'the one is e2' });
     const done = await outcomeOf(ref);
     expect(done.done).toBe(true);
     // The plan and the choose rung; the closing check held, so no validator.
@@ -1507,9 +1510,9 @@ describe('driveGoal', () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain('Goal: add milk to the list\nStep: click e9\nScreen: https://app.example/list\n\nTree:\ntextbox "New item" [e1]\nbutton "Add" [e2]');
     expect(ref.logged).toContain('browser: choose e2 "Add"');
-    expect(ref.runs.at(-1)).toEqual([{ step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }]);
+    expect(ref.runs.at(-1)).toEqual([{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }]);
     // A ref the tree does not list is none: the one re-plan, told what stopped, then the stop names the rung.
-    const off = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e9' }, { step: 'wait', signal: 'idle' }] }], run: () => ({ of: 'run', done: 0, error: 'step 1 click: e9 is stale: the page no longer has it', facts: [] }), choose: 'e77' });
+    const off = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e9', does: 'reads' }, { step: 'wait', signal: 'idle' }] }], run: () => ({ of: 'run', done: 0, error: 'step 1 click: e9 is stale: the page no longer has it', facts: [] }), choose: 'e77' });
     const stopped = await outcomeOf(off);
     expect(stopped.done).toBe(false);
     expect(stopped.why).toMatch(/^the same steps on the same screen were run already, after step 1 click: e9 is stale: the page no longer has it — tried choose · re-plan in \d+ s$/u);
@@ -1521,7 +1524,7 @@ describe('driveGoal', () => {
   it('a goal done once is a kept flow: the same goal on the same site runs by its words with no model turn, and a kept flow whose step stalls is healed on the ladder, never forgotten', async () => {
     const flows = createFlows();
     const p = page();
-    const plan = { steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
+    const plan = { steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
     const first = rig({ page: p, plans: [plan], flows });
     expect((await outcomeOf(first)).cost.turns).toBe(1);
     const again = rig({ page: page(), plans: [plan], flows });
@@ -1529,11 +1532,11 @@ describe('driveGoal', () => {
     expect(known.done).toBe(true);
     expect(known.cost).toEqual({ usd: 0, turns: 0 });
     expect(again.prompts).toEqual([]);
-    expect(again.runs).toEqual([[{ step: 'type', text: 'milk', role: 'textbox', name: 'New item' }, { step: 'click', role: 'button', name: 'Add' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }]]);
+    expect(again.runs).toEqual([[{ step: 'type', text: 'milk', role: 'textbox', name: 'New item' }, { step: 'click', role: 'button', name: 'Add', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }]]);
     expect(again.logged).toEqual(['browser: a known flow — 4 steps, no planner turn']);
     // The screen changed under the kept flow: the step climbs the ladder — no rung mends it in place, so the one
     // re-plan is asked with what ran — and the flow that got there supersedes the kept one, healed at that step.
-    const broke = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] }], flows, run: (steps) => (steps[0]?.step === 'type' ? { of: 'run', done: 0, error: 'step 1 type: no element called "New item"', facts: [] } : allDone(steps)) });
+    const broke = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] }], flows, run: (steps) => (steps[0]?.step === 'type' ? { of: 'run', done: 0, error: 'step 1 type: no element called "New item"', facts: [] } : allDone(steps)) });
     const replanned = await outcomeOf(broke);
     expect(replanned.done).toBe(true);
     // The choose rung was asked once and said none (T47), then the re-plan, then the validator.
@@ -1542,7 +1545,7 @@ describe('driveGoal', () => {
     expect(broke.prompts[0]).toContain('Then it stopped: type "New item" "milk": step 1 type: no element called "New item"');
     expect(broke.logged.at(-1)).toBe('browser: the flow is healed — 2 steps now for “add milk to the list” on https://app.example');
     const healed = flows.get({ hands: 'browser', origin: 'https://app.example', goal: 'add milk to the list' });
-    expect(healed?.steps).toEqual([{ step: 'click', role: 'button', name: 'Add' }, { step: 'wait', signal: 'idle' }]);
+    expect(healed?.steps).toEqual([{ step: 'click', role: 'button', name: 'Add', does: 'reads' }, { step: 'wait', signal: 'idle' }]);
     expect(healed?.prints).toEqual([{ text: 'Add', path: '' }, null]);
     // A kept flow that stops for good is retired: the next run plans afresh.
     const dead = rig({ page: page(), plans: [CLICK_WAIT], flows, run: () => ({ of: 'run', done: 0, error: 'step 1 click: no element called "Add"', facts: [] }) });
@@ -1554,7 +1557,7 @@ describe('driveGoal', () => {
 
   it('tells `stepping` each batch of the plan\'s steps as it starts — the plan\'s words, a kept secret by its key — for a chat\'s row (2026-10-06)', async () => {
     const told: string[][] = [];
-    const plan = { steps: [{ step: 'type', ref: 'e1', secret: 'password' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
+    const plan = { steps: [{ step: 'type', ref: 'e1', secret: 'password' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'expect', fact: 'text', value: 'milk' }] };
     const r = rig({ page: page(), plans: [plan] });
     await outcomeOf({ ...r, deps: { ...r.deps, stepping: (steps) => told.push(steps.map((x) => x.step === 'type' ? `type ${x.secret ?? x.text}` : x.step)) } });
     // One batch to the settle point, the check right behind it included (`driver.ts batchFrom`).
@@ -1619,16 +1622,49 @@ describe('driveGoal', () => {
     expect(fromPage.said?.length).toBeGreaterThan(0);
   });
 
-  it('a kept flow\'s press by its words is read like any other: "Place order" is the money card on every dial (security pass 2026-09-25)', async () => {
+  it('a kept flow\'s press is read like any other: one kept with no declaration is a site change, asked on its own card', async () => {
     const flows = createFlows();
     const shop = (): Page => ({ lines: ['textbox "Quantity" [e1]', 'button "Place order" [e4]'], text: 'Cart' });
     flows.put({ hands: 'browser', origin: 'https://app.example', goal: 'order more filters' }, { start: 'https://app.example/list', steps: [{ step: 'click', role: 'button', name: 'Place order' }, { step: 'wait', signal: 'idle' }], prints: [null, null], requests: [] });
     const r = rig({ page: shop(), plans: [], flows, card: () => false });
     const held = await outcomeOf(r, ask({ goal: 'order more filters' }));
-    expect(held.why).toMatch(/^not pressed click "Place order": it pays/u);
-    expect(r.cards.map((c) => c.what)).toEqual(['browser: click "Place order" on button "Place order" [e4] at https://app.example — it pays, and nothing here prices that']);
+    expect(held.why).toMatch(/^not pressed click "Place order": it changes the site and needs your decision/u);
+    expect(r.cards.map((c) => c.what)).toEqual(['browser: click "Place order" on button "Place order" [e4] at https://app.example — it changes the site and needs your decision']);
+    expect(r.cards.map((c) => c.blastRadius)).toEqual([worldChangeReach('https://app.example')]);
+    expect(r.runs).toEqual([]);
+  });
+
+  it('a press the page read as submitting a payment field is the money card, whatever its words; the same words with none run', async () => {
+    const checkout = (paying: readonly string[]): Page => ({ lines: ['textbox "Card" [e1]', 'button "Continue" [e2]'], text: 'Checkout', paying });
+    const r = rig({ page: checkout(['e2']), plans: [CLICK_WAIT], card: () => false });
+    const held = await outcomeOf(r, ask({ goal: 'finish the checkout' }));
+    expect(held.why).toMatch(/^not pressed click e2: it pays/u);
+    expect(r.cards.map((c) => [c.what, c.blastRadius])).toEqual([['browser: click e2 on button "Continue" [e2] at https://app.example — it pays, and nothing here prices that', paymentReach('https://app.example')]]);
+    expect(r.runs).toEqual([]);
+    const plain = rig({ page: checkout([]), plans: [CLICK_WAIT], card: () => false });
+    await outcomeOf(plain, ask({ goal: 'finish the checkout' }));
+    expect([plain.cards, plain.runs.length]).toEqual([[], 1]);
+  });
+
+  it('a press declared to pay is the money card with no card field in sight; a kept press declared to only read runs unasked', async () => {
+    const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'pays', outcome: 'the yearly plan is bought with the saved card' }] }], card: () => false });
+    const held = await outcomeOf(r, ask({ goal: 'buy the yearly plan' }));
+    expect(held.why).toMatch(/^not pressed click e2: the yearly plan is bought with the saved card; it pays/u);
     expect(r.cards.map((c) => c.blastRadius)).toEqual([paymentReach('https://app.example')]);
     expect(r.runs).toEqual([]);
+    const flows = createFlows();
+    flows.put({ hands: 'browser', origin: 'https://app.example', goal: 'open the list' }, { start: 'https://app.example/list', steps: [{ step: 'click', role: 'button', name: 'Add', does: 'reads' }, { step: 'wait', signal: 'idle' }], prints: [null, null], requests: [] });
+    const kept = rig({ page: page(), plans: [], flows, card: () => false });
+    await outcomeOf(kept, ask({ goal: 'open the list' }));
+    expect([kept.cards, kept.runs.length]).toEqual([[], 1]);
+  });
+
+  it.each(['manual', 'full-auto'] as const)('a goal its plan says will pay is the money card before any step runs, once a goal (%s)', async (profile) => {
+    const r = rig({ page: page(), plans: [{ ...CLICK_WAIT, pays: true }], profile: () => profile, card: () => profile !== 'full-auto' });
+    const got = await outcomeOf(r, ask({ goal: 'upgrade to the Pro plan' }));
+    expect(r.cards.map((c) => [c.what, c.blastRadius])).toEqual([['browser: upgrade to the Pro plan at https://app.example — its plan says this goal pays, and nothing here prices that', paymentReach('https://app.example')]]);
+    if (profile === 'full-auto') expect([got.done, got.why.startsWith('not started: upgrade to the Pro plan — its plan says this goal pays'), r.runs]).toEqual([false, true, []]);
+    else expect(r.runs.length).toBeGreaterThan(0);
   });
 
   it('a file goes into a page only when the person\'s words name it or this goal downloaded it: a card where the dial asks, refused on full-auto', async () => {
@@ -1645,7 +1681,7 @@ describe('driveGoal', () => {
     expect(asked.cards[0]?.what).toContain(cv);
     expect(set(asked)).toBe(false);
     // What this goal downloaded is its own to put elsewhere, with nobody asked.
-    const fetched = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }, { step: 'upload', ref: 'e1', files: [cv] }, { step: 'wait', signal: 'idle' }] }], cdp: picker, run: (steps, _p, push) => {
+    const fetched = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'upload', ref: 'e1', files: [cv] }, { step: 'wait', signal: 'idle' }] }], cdp: picker, run: (steps, _p, push) => {
       if (steps[0]?.step === 'click') push({ kind: 'download', data: { url: 'https://app.example/cv', name: 'cv.pdf', state: 'done', path: cv } });
       return allDone(steps);
     } });
@@ -1654,7 +1690,7 @@ describe('driveGoal', () => {
   });
 
   it('a kept login goes on the wire with the origin it was kept for: the runner types it there and nowhere else (T43)', async () => {
-    const plans = [{ steps: [{ step: 'type', ref: 'e1', secret: 'password' }, { step: 'click', ref: 'e2' }, { step: 'wait', signal: 'idle' }] }];
+    const plans = [{ steps: [{ step: 'type', ref: 'e1', secret: 'password' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] }];
     const r = rig({ page: page(), plans, secrets: (origin) => (origin === 'https://app.example' ? { username: 'ada', password: 'hunter2' } : null) });
     const outcome = await outcomeOf(r), flows = r.deps.flows.onSite('browser', 'https://app.example');
     expect([outcome.done, flows.length]).toEqual([true, 1]);
@@ -1665,7 +1701,7 @@ describe('driveGoal', () => {
 
   it('runs the browser\'s own hands between the runner\'s batches: a file into the picker, said to the validator (2026-09-24)', async () => {
     const cv = await aCv();
-    const plan = { steps: [{ step: 'click', ref: 'e2' }, { step: 'upload', ref: 'e1', files: [cv] }, { step: 'wait', signal: 'idle' }] };
+    const plan = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'upload', ref: 'e1', files: [cv] }, { step: 'wait', signal: 'idle' }] };
     const r = rig({ page: page(), plans: [plan], cdp: picker });
     const done = await outcomeOf(r, ask({ goal: `upload ${cv} as my CV` }));
     expect(done.done).toBe(true);

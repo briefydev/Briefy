@@ -57,7 +57,8 @@ export const observationsOn = (link: Pick<Backend, 'ask'>, tabId: () => number):
       if (!child.ok) return child;
       under.set(r.holds, child.value);
     }
-    return ok(under.size === 0 && !snap.refs.some((r) => r.role === 'iframe') ? snap : merged(snap, under));
+    // A press whose form holds a frame is read against that frame, even one the tree cut before its iframe's row.
+    return ok(under.size === 0 && !snap.refs.some((r) => r.role === 'iframe' || (r.form?.length ?? 0) > 0) ? snap : merged(snap, under));
   };
   /** Geometry may be fresh; the one target's semantic basis stays the original observation. */
   const treeFor = async (ref: string, observations: Observations): Promise<Result<Snapshot, string>> => {

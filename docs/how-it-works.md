@@ -796,7 +796,7 @@ measured.
 | --- | --- | --- |
 | The checkout | private data | — |
 | Browser `open`, `text`, `console`, `network`, `screenshot` on a page not on this machine | untrusted input | The page can only be loopback or a host the brief names |
-| Browser `click` on a page not on this machine | a change outside | Judged by the control's own words, with no look ahead: such a press, a submit among them, asks on a card; full-auto refuses it |
+| Browser `click` on a page not on this machine | a change outside | Judged by what the worker declares the click does, never by its words: one declared to change the site or pay, or one that declares nothing, asks on a card, and one that submits a card field is money; full-auto refuses it |
 | Browser `type` or `select` on a page not on this machine | a way out (a page can send as you type) | Judged before it acts, as a press is: it asks on a card; full-auto refuses it |
 | Web fetch | untrusted input and a way out (the URL carries data) | Codex worker: the proxy's card. The other vendor's CLI worker, headless: the same egress policy is asked in its hook (the list, a grant for this repo, or a card). Its attach terminal: you are at it, and the CLI's own prompts are yours |
 | Context servers (`/context add`) | untrusted input and a way out (its queries reach its server) | Allowed without a card. A server started by command runs in the jail on every route (on the other vendor's CLI through its command prefix, `jail-prefix.ts`), so a new site is the proxy's card. A server named by URL is reached at that URL alone, which you chose when you added it; on the other vendor's CLI routes that call leaves outside the proxy |

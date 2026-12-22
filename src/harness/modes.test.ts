@@ -41,10 +41,11 @@ describe('what a mode says', () => {
     for (const dial of ['manual', 'auto-edits', 'full-auto'] as const) expect([under(dial, 'implement', past), under(dial, 'implement', first), under(dial, 'review', past)], dial).toEqual(['ask', 'ask', 'deny']);
   });
 
-  it('allows the browser in every mode but review, and asks only what the browser layer marks or a goal that pays', () => {
+  it('allows the browser in every mode but review, and asks only what the browser layer marks, never a goal for its words', () => {
     for (const mode of EVERY_MODE) expect(ruleFor(mode, DO('open the cart')).verdict, mode).toBe(mode === 'review' ? 'ask' : 'allow');
     const press = { ...call('mcp__briefy__browser_act'), blastRadius: worldChangeReach('https://x.example.com') };
-    for (const dial of ['auto-edits', 'full-auto'] as const) expect([under(dial, 'browse', press), under(dial, 'browse', DO('buy a ticket'))], dial).toEqual(['ask', 'ask']);
+    // The goal's presses are read where the page is, each one that changes the site on its own card.
+    for (const dial of ['auto-edits', 'full-auto'] as const) expect([under(dial, 'browse', press), under(dial, 'browse', DO('buy a ticket'))], dial).toEqual(['ask', 'allow']);
     // A selector, a URL and a call's JSON are addressing, not consequence.
     expect(under('full-auto', 'browse', { ...call('mcp__briefy__browser_act'), input: { selector: 'button.delete', url: 'https://x.example.com/pay' } })).toBe('allow');
   });

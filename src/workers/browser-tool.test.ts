@@ -57,7 +57,7 @@ describe('task browser actions used by agents', () => {
     });
     const page = { ...session, click };
     const access = accessWith(page, null).access;
-    const submit = () => runBrowserAction(access, { action: 'click', selector: '#save' });
+    const submit = () => runBrowserAction(access, { action: 'click', selector: '#save', does: 'reads' });
     const first = submit();
     await entered.promise;
     expect(await submit()).toContain('already in progress');
@@ -65,8 +65,8 @@ describe('task browser actions used by agents', () => {
     expect(await first).toContain('connection lost');
     expect(await submit()).toContain('previous action may have reached');
     // Another selector for the same button is the same press; another button is not.
-    expect(await runBrowserAction(access, { action: 'click', selector: 'text=Save' })).toContain('previous action may have reached');
-    expect(await runBrowserAction(access, { action: 'click', selector: '#cancel' })).toBe('Todos — https://notes.example/');
+    expect(await runBrowserAction(access, { action: 'click', selector: 'text=Save', does: 'reads' })).toContain('previous action may have reached');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#cancel', does: 'reads' })).toBe('Todos — https://notes.example/');
     expect(click.mock.calls.map(([selector]) => selector)).toEqual(['#save', '#cancel']);
     await runBrowserAction(access, { action: 'text' });
     await submit();
@@ -77,9 +77,9 @@ describe('task browser actions used by agents', () => {
     const { session } = fakeSession({ where: 'https://notes.example/', controls: { '#save-1': 'button "Save"', '#save-2': 'button "Save"' }, places: { '#save-1': '1.0.0', '#save-2': '1.0.1' } });
     const click = vi.fn((selector: string) => selector === '#save-1' ? Promise.resolve(err('connection lost')) : session.click(selector));
     const access = accessWith({ ...session, click }, null).access;
-    expect(await runBrowserAction(access, { action: 'click', selector: '#save-1' })).toContain('connection lost');
-    expect(await runBrowserAction(access, { action: 'click', selector: '#save-1' })).toContain('previous action may have reached');
-    expect(await runBrowserAction(access, { action: 'click', selector: '#save-2' })).toBe('Todos — https://notes.example/');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#save-1', does: 'reads' })).toContain('connection lost');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#save-1', does: 'reads' })).toContain('previous action may have reached');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#save-2', does: 'reads' })).toBe('Todos — https://notes.example/');
   });
 
   it('holds back only the same act: the control at that place on another page, and other text into the same field, go ahead', async () => {
@@ -94,17 +94,17 @@ describe('task browser actions used by agents', () => {
       type: (_selector, text) => { typed.push(text); return Promise.resolve(typed.length === 1 ? err('Timeout 5000ms exceeded.') : ok('typed')); },
     };
     const access = accessWith(page, null).access;
-    expect(await runBrowserAction(access, { action: 'click', selector: '#open' })).toContain('connection lost');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#open', does: 'reads' })).toContain('connection lost');
     expect(await runBrowserAction(access, { action: 'type', selector: '#title', text: 'one' })).toContain('Timeout');
     // The same text into the same field waits for a read; other text does not.
     expect(await runBrowserAction(access, { action: 'type', selector: '#title', text: 'one' })).toContain('previous action may have reached');
     expect(await runBrowserAction(access, { action: 'type', selector: '#title', text: 'two' })).toBe('typed');
     expect(typed).toEqual(['one', 'two']);
     await runBrowserAction(access, { action: 'open', url: 'https://notes.example/b' });
-    expect(await runBrowserAction(access, { action: 'click', selector: '#next' })).toBe('Todos — https://notes.example/a');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#next', does: 'reads' })).toBe('Todos — https://notes.example/a');
     // Back on the page where the press failed, that press still waits.
     await runBrowserAction(access, { action: 'open', url: 'https://notes.example/a' });
-    expect(await runBrowserAction(access, { action: 'click', selector: '#open' })).toContain('previous action may have reached');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#open', does: 'reads' })).toContain('previous action may have reached');
   });
 
   it('on this machine a click that failed or missed stops only its own repeat', async () => {
@@ -227,21 +227,23 @@ describe('a press, judged where the page is (task #81)', () => {
     expect(gate.cards).toEqual([]);
   });
 
-  it('elsewhere the control’s own words are read — never the selector — and a Save runs without a card', async () => {
-    const { session, pressed, read } = fakeSession({ where: 'https://github.com/x/y/settings', controls: { 'button.delete': 'button "Save changes"' } });
+  it('elsewhere a click is read by what the worker declares — never its selector or its words — and one declared to only read runs without a card', async () => {
+    const { session, pressed, read } = fakeSession({ where: 'https://github.com/x/y/settings', controls: { 'button.delete': 'button "Delete this repository"' } });
     const gate = gateThat({ refusal: null });
-    expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector: 'button.delete' })).toBe('Todos — https://github.com/x/y/settings');
+    expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector: 'button.delete', does: 'reads' })).toBe('Todos — https://github.com/x/y/settings');
     expect(read).toEqual(['button.delete']);
     expect(pressed).toEqual(['button.delete']);
     expect(gate.cards).toEqual([]);
   });
 
-  it('a Delete on a real site is a card that names the origin and what the press does; the gate’s own words come back on a refusal', async () => {
-    const { session, pressed } = fakeSession({ where: 'https://github.com/x/y/settings', controls: { '#del': 'button "Delete this repository"' } });
+  it('a click declared to change a real site, or one that declares nothing, is a card that names the origin and what the press does; the gate’s own words come back on a refusal', async () => {
+    const { session, pressed } = fakeSession({ where: 'https://github.com/x/y/settings', controls: { '#del': 'button "Save changes"' } });
     const parked = gateThat({ refusal: 'parked because: outward — it changes https://github.com' });
-    expect(await runBrowserAction(accessWith(session, parked).access, { action: 'click', selector: '#del' })).toBe('click button "Delete this repository" at https://github.com — irreversible action needs your decision: not done — parked because: outward — it changes https://github.com');
+    expect(await runBrowserAction(accessWith(session, parked).access, { action: 'click', selector: '#del', does: 'changes' })).toBe('click button "Save changes" at https://github.com — it changes the site and needs your decision: not done — parked because: outward — it changes https://github.com');
+    expect(await runBrowserAction(accessWith(session, parked).access, { action: 'click', selector: '#del' })).toContain('not done — parked because: outward');
     expect(pressed).toEqual([]);
-    expect(parked.cards).toEqual([{ tool: BROWSER_TOOL_WIRE, input: { action: 'click', selector: '#del' }, what: 'click button "Delete this repository" at https://github.com — irreversible action needs your decision', blastRadius: worldChangeReach('https://github.com'), reversible: false }]);
+    const card = { tool: BROWSER_TOOL_WIRE, what: 'click button "Save changes" at https://github.com — it changes the site and needs your decision', blastRadius: worldChangeReach('https://github.com'), reversible: false };
+    expect(parked.cards).toEqual([{ ...card, input: { action: 'click', selector: '#del', does: 'changes' } }, { ...card, input: { action: 'click', selector: '#del', does: 'changes' } }]);
     // Allowed at the card — a person said yes — and the press runs.
     const allowed = gateThat({ refusal: null });
     expect(await runBrowserAction(accessWith(session, allowed).access, { action: 'click', selector: '#del' })).toBe('Todos — https://github.com/x/y/settings');
@@ -259,19 +261,20 @@ describe('a press, judged where the page is (task #81)', () => {
     expect([gate.cards.length, pressed]).toEqual([1, []]);
   });
 
-  it('money is named as money on its card, and its reach says it pays', async () => {
+  it('a press\'s words never make it money: a one-click "Pay now" with no card field is money only when declared to pay', async () => {
     const { session } = fakeSession({ where: 'https://shop.example/cart', controls: { '#pay': 'button "Pay now"', '#del': 'button "Remove item"' } });
-    const money = gateThat({ refusal: 'parked because: money' });
-    expect(await runBrowserAction(accessWith(session, money).access, { action: 'click', selector: '#pay' })).toContain('click button "Pay now" at https://shop.example — it pays, and nothing here prices that: not done — parked because: money');
-    expect(money.cards[0]?.blastRadius).toBe(paymentReach('https://shop.example'));
+    const gate = gateThat({ refusal: 'parked because: outward' });
+    expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector: '#pay' })).toContain('click button "Pay now" at https://shop.example — it changes the site and needs your decision: not done — parked because: outward');
+    expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector: '#del', does: 'pays' })).toContain('click button "Remove item" at https://shop.example — it pays, and nothing here prices that: not done');
+    expect(gate.cards.map((c) => c.blastRadius)).toEqual([worldChangeReach('https://shop.example'), paymentReach('https://shop.example')]);
   });
 
-  it('a press that submits a payment field pays, whatever its words', async () => {
+  it('a press that submits a payment field pays, whatever it declares', async () => {
     const { session, pressed } = fakeSession({ where: 'https://shop.example/checkout', controls: { '#next': 'button "Continue"', '#back': 'button "Continue"' }, paying: ['#next'] });
     const money = gateThat({ refusal: 'parked because: money' });
     const access = accessWith(session, money).access;
-    expect(await runBrowserAction(access, { action: 'click', selector: '#next' })).toBe('click button "Continue" at https://shop.example — it pays, and nothing here prices that: not done — parked because: money');
-    expect(await runBrowserAction(access, { action: 'click', selector: '#back' })).toBe('Todos — https://shop.example/checkout');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#next', does: 'reads' })).toBe('click button "Continue" at https://shop.example — it pays, and nothing here prices that: not done — parked because: money');
+    expect(await runBrowserAction(access, { action: 'click', selector: '#back', does: 'reads' })).toBe('Todos — https://shop.example/checkout');
     expect(money.cards.map((c) => c.blastRadius)).toEqual([paymentReach('https://shop.example')]);
     expect(pressed).toEqual(['#back']);
   });

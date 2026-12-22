@@ -149,7 +149,8 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 ## Beyond the terminal
 
 - **Browser.** Briefy works a page through its extension, a Chromium debug port, or a browser of its own
-  (`/browser`). A press like *Delete*, *Send* or *Pay* waits for you.
+  (`/browser`). Each press its model declares changes the site or pays waits for you, every time: no "always"
+  covers it.
 - **Phone.** `briefy pair` shows a QR code. The board and every card that needs you reach your phone sealed end to
   end (AES-256-GCM), under a key the relay never sees.
 - **Another machine.** `briefy --host you@workstation` opens the cockpit on that machine's daemon, over your own ssh.
@@ -163,7 +164,7 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 - **One worker CLI's own process runs outside the sandbox.** It must read your login. Every command it starts is in
   the sandbox, and a hook holds its file tools to the same lines.
 - **The chat's own commands run outside the sandbox.** They run as you, with your full reach, as in a terminal agent;
-  a card comes first for one that publishes, spends, reads a secret or deletes past the project; on full-auto a secret is not read, and said so at once. A task's
+  a card comes first for one that publishes, reads a secret or deletes past the project; on full-auto a secret is not read, and said so at once. A task's
   `briefy outside` run is outside it too. [The guide](docs/guide.md#safety) says which.
 - **Spend ceilings are advisory.** No agent route enforces a maximum per action, so a running turn can pass a ceiling.
 - **Exported keys.** A program can read keys `export`ed in the shell that started it. No sandbox stops that.

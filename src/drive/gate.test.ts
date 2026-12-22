@@ -5,92 +5,69 @@ import type { Ref } from '../browser/protocol.js';
 import { filesUnasked, gated, targetOf } from './gate.js';
 import type { Look } from './hands.js';
 import type { PlanStep } from './plan.js';
+import type { Does } from './steps.js';
 
 const ref = (r: string, role: string, name: string, box: Ref['box']): Ref => ({ ref: r, role, name, box });
 const REFS = [ref('e1', 'textbox', 'Message', { x: 0, y: 0, w: 400, h: 40 }), ref('e2', 'button', 'Send', { x: 400, y: 0, w: 60, h: 40 }), ref('e3', 'button', 'Place order', { x: 0, y: 100, w: 200, h: 40 }), ref('e4', 'region', 'Checkout', { x: 0, y: 80, w: 800, h: 200 }), ref('e5', 'searchbox', 'Search the shop', { x: 0, y: 300, w: 400, h: 40 }), ref('e6', 'textbox', 'Password', { x: 0, y: 350, w: 400, h: 40 })];
 const look = (where = 'https://shop.example/cart'): Look => ({ kept: { tabId: 1, route: 0, routes: {}, refs: REFS, lines: REFS.map((r) => `${r.role} "${r.name}" [${r.ref}]`), fingerprint: 'f' }, diff: [], text: '', title: '', where });
 const at = (steps: readonly PlanStep[], i = steps.length - 1, l = look()): boolean => gated(steps, i, l);
 
-describe('what a step will hit, read before it runs (security pass 2026-09-25)', () => {
+describe('what a step will hit, read before it runs', () => {
   it('a step by its words is read by the line it will find — a kept flow\'s, a routine\'s — and by its own words on a screen not seen yet', () => {
     expect(targetOf([{ step: 'click', name: 'Place order', role: 'button' }], 0, look())).toBe('button "Place order" [e3]');
     // The runner finds a name that holds the words: so does the gate.
     expect(targetOf([{ step: 'click', name: 'place' }], 0, look())).toBe('button "Place order" [e3]');
     expect(targetOf([{ step: 'click', name: 'Pay now', role: 'button' }], 0, look())).toBe('button "Pay now"');
-    expect(at([{ step: 'click', name: 'Place order', role: 'button' }])).toBe(true);
-    expect(at([{ step: 'click', name: 'Pay now', role: 'button' }])).toBe(true);
-    // …and by its look, where no name holds the words: a red icon is the Delete it is drawn as.
+    // …and by its look, where no name holds the words.
     const icon = look();
     const drawn: Look = { ...icon, kept: { ...icon.kept, lines: [...icon.kept.lines, 'button "Delete" [e7] red icon, header top-right'] } };
     expect(targetOf([{ step: 'click', name: 'red icon top-right' }], 0, drawn)).toBe('button "Delete" [e7] red icon, header top-right');
-    expect(at([{ step: 'click', name: 'red icon top-right' }], 0, drawn)).toBe(true);
   });
 
   it('a hand\'s pointer is read at every point: an element\'s line, or the smallest box a pixel lands in', () => {
     expect(targetOf([{ step: 'pointer', path: [{ ref: 'e3' }] }], 0, look())).toBe('button "Place order" [e3]');
     expect(targetOf([{ step: 'pointer', path: [{ x: 50, y: 120 }] }], 0, look())).toBe('button "Place order" [e3]');
     expect(targetOf([{ step: 'pointer', path: [{ x: 700, y: 900 }] }], 0, look())).toBeNull();
-    expect(at([{ step: 'pointer', path: [{ x: 50, y: 120 }] }])).toBe(true);
-    // A click or a stroke on nothing the tree lists is a canvas: a look ahead reads a pixel no better, and would stop it.
-    expect(at([{ step: 'pointer', path: [{ x: 700, y: 900 }] }])).toBe(false);
-    expect(at([{ step: 'pointer', path: [{ x: 700, y: 900 }, { x: 760, y: 950 }] }])).toBe(false);
-    // …unless its plan says it cannot be taken back: that is all there is to read.
-    expect(at([{ step: 'pointer', path: [{ x: 700, y: 900 }], outcome: 'the drawing is published' }])).toBe(true);
   });
 
-  it('a key goes where the plan last put the focus: Enter in a composer sends, and is read; Enter in a search or a sign-in is its form\'s, and is not', () => {
+  it('a key goes where the plan last put the focus', () => {
     const typed: PlanStep = { step: 'type', ref: 'e1', text: 'yes, approved' };
     expect(targetOf([typed, { step: 'key', text: 'Enter' }], 1, look())).toBe('textbox "Message" [e1]');
     expect(targetOf([{ step: 'click', ref: 'e2' }, { step: 'keys', text: 'Enter' }], 1, look())).toBe('button "Send" [e2]');
-    expect(at([{ step: 'click', ref: 'e2' }, { step: 'keys', text: 'Enter' }])).toBe(true);
-    // The chat box's Enter sends what it holds, with no outcome said and no Send pressed.
-    expect(at([typed, { step: 'key', text: 'Enter' }])).toBe(true);
-    expect(at([typed, { step: 'keys', text: 'mod+Enter' }])).toBe(true);
-    expect(at([typed, { step: 'key', text: 'Enter', outcome: 'the reply is sent to the thread' }])).toBe(true);
-    // A box typed into by its words on a screen not seen yet is a field all the same.
-    expect(at([{ step: 'type', name: 'Write a reply', text: 'yes' }, { step: 'key', text: 'Enter' }])).toBe(true);
-    // A Reply's box the plan typed into by no name is a composer too.
-    expect(at([{ step: 'click', ref: 'e3' }, { step: 'type', text: 'yes' }, { step: 'key', text: 'Enter' }])).toBe(true);
-    // Search, a sign-in, a list's pick, a key that only moves or types: the fast paths stay fast.
-    expect(at([{ step: 'type', ref: 'e5', text: 'socks' }, { step: 'key', text: 'Enter' }])).toBe(false);
-    expect(at([{ step: 'type', name: 'Search', role: 'searchbox', text: 'socks' }, { step: 'key', text: 'Enter' }])).toBe(false);
-    expect(at([{ step: 'type', name: 'Search messages', role: 'combobox', text: 'invoice' }, { step: 'keys', text: 'mod+Enter' }])).toBe(false);
-    expect(at([{ step: 'type', ref: 'e6', text: '', secret: 'password' }, { step: 'key', text: 'Enter' }])).toBe(false);
-    // A kept password typed into a box with no name is a sign-in, not a composer (T43).
-    const bare: Look = { ...look(), kept: { ...look().kept, lines: [...look().kept.lines, 'textbox "" [e8]'] } };
-    expect(at([{ step: 'type', ref: 'e8', text: '', secret: 'password' }, { step: 'key', text: 'Enter' }], 1, bare)).toBe(false);
-    expect(at([{ step: 'type', ref: 'e8', text: 'yes' }, { step: 'key', text: 'Enter' }], 1, bare)).toBe(true);
-    expect(at([typed, { step: 'keys', text: 'Tab' }])).toBe(false);
-    expect(at([typed, { step: 'keys', text: 'shift+Enter' }])).toBe(false);
-    // On this machine nothing is irreversible (#81): the task's own app.
-    expect(at([typed, { step: 'key', text: 'Enter', outcome: 'the reply is sent' }], 1, look('http://localhost:3000/'))).toBe(false);
+    expect(targetOf([typed, { step: 'keys', text: 'Tab' }], 1, look())).toBeNull();
   });
+});
 
-  it('a key no words can be read for is read: a shortcut on the page, a key with no focus the plan set', () => {
-    expect(at([{ step: 'click', ref: 'e3' }, { step: 'keys', text: 'Delete' }])).toBe(true);
-    expect(at([{ step: 'keys', text: '#' }])).toBe(true);
-    expect(at([{ step: 'keys', text: 'Escape' }])).toBe(false);
-    expect(at([{ step: 'keys', text: 'Delete' }], 0, look('http://127.0.0.1:5173/'))).toBe(false);
-    // Code may move the focus anywhere: past it, the plan no longer says where a key goes.
-    expect(at([{ step: 'type', ref: 'e5', text: 'socks' }, { step: 'code', js: 'document.querySelector("#msg").focus()' }, { step: 'key', text: 'Enter' }])).toBe(true);
-  });
-
-  it.each(['https://app.example/', 'com.example.app'])('Submit is gated for browser and device presses at %s, preserving the own-screen path', (where) => {
-    for (const step of ['click', 'tap', 'pointer'] as const) {
-      const steps: readonly PlanStep[] = [step === 'pointer' ? { step, path: [{ ref: 'e1' }] } : { step, ref: 'e1' }];
-      const screen = look(where);
-      const submit = { ...screen, kept: { ...screen.kept, lines: ['button "Submit application" [e1]'] } };
-      expect(gated(steps, 0, submit)).toBe(true);
-      expect(gated(steps, 0, submit, { own: true })).toBe(false);
-      expect(gated(steps, 0, { ...submit, where: 'http://localhost:3000/' })).toBe(false);
+describe('a press is read by what its model declared, and by the payment fields it submits', () => {
+  it('a press declared to only read runs; one declared to change or pay, or that declares nothing, is read first — whatever its words', () => {
+    const presses: readonly Extract<PlanStep, { step: 'click' | 'tap' | 'pointer' | 'keys' | 'key' | 'code' }>[] = [{ step: 'click', ref: 'e3' }, { step: 'click', name: 'Pay now', role: 'button' }, { step: 'tap', ref: 'e2' }, { step: 'pointer', path: [{ x: 700, y: 900 }] }, { step: 'keys', text: 'Tab' }, { step: 'key', text: 'Enter' }, { step: 'code', js: 'return document.title' }];
+    for (const press of presses) {
+      const as = (does: Does): PlanStep => ({ ...press, does });
+      expect([at([as('reads')]), at([as('changes')]), at([as('pays')]), at([press])]).toEqual([false, true, true, true]);
     }
+    // A step that presses nothing is never read for it: a type, a hover, a scroll.
+    expect([at([{ step: 'type', ref: 'e1', text: 'delete everything' }]), at([{ step: 'hover', ref: 'e3' }])]).toEqual([false, false]);
   });
 
-  it('code in the page is read off this machine, and on full-auto only where its plan says it cannot be taken back', () => {
-    const reads: readonly PlanStep[] = [{ step: 'code', js: 'return document.title' }];
-    expect([at(reads), gated(reads, 0, look(), { full: true })]).toEqual([true, false]);
-    const sends = { step: 'code' as const, js: 'document.forms[0].submit()', outcome: 'the application is submitted' };
-    expect([gated([sends], 0, look(), { full: true }), at([sends], 0, look('http://127.0.0.1:5173/'))]).toEqual([true, false]);
+  it('a press that submits a payment field is read whatever it declares: by its ref, its words, its point, or the focus a key lands on', () => {
+    const paying = look();
+    const card: Look = { ...paying, kept: { ...paying.kept, refs: paying.kept.refs.map((r) => (r.ref === 'e3' || r.ref === 'e1' ? { ...r, pays: true } : r)) } };
+    expect(at([{ step: 'click', ref: 'e3', does: 'reads' }], 0, card)).toBe(true);
+    expect(at([{ step: 'click', name: 'Place order', does: 'reads' }], 0, card)).toBe(true);
+    expect(at([{ step: 'pointer', path: [{ x: 50, y: 120 }], does: 'reads' }], 0, card)).toBe(true);
+    expect(at([{ step: 'type', ref: 'e1', text: '4242' }, { step: 'key', text: 'Enter', does: 'reads' }], 1, card)).toBe(true);
+    // A key that only moves submits nothing, and a press beside the card form is read by its own declaration.
+    expect(at([{ step: 'type', ref: 'e1', text: '4242' }, { step: 'keys', text: 'Tab', does: 'reads' }], 1, card)).toBe(false);
+    expect(at([{ step: 'click', ref: 'e2', does: 'reads' }], 0, card)).toBe(false);
+  });
+
+  it.each(['https://app.example/', 'com.example.app'])('on this machine nothing is read: the task\'s own app, never a page past it or a phone (%s)', (where) => {
+    for (const step of ['click', 'tap', 'pointer'] as const) {
+      const steps: readonly PlanStep[] = [step === 'pointer' ? { step, path: [{ ref: 'e1' }], does: 'changes' } : { step, ref: 'e1', does: 'changes' }];
+      expect(gated(steps, 0, look(where))).toBe(true);
+      expect(gated(steps, 0, look(where), { own: true })).toBe(false);
+      expect(gated(steps, 0, look('http://localhost:3000/'))).toBe(false);
+    }
   });
 });
 

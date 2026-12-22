@@ -1,32 +1,44 @@
-// Before a step that cannot be taken back (T5, D17) — a press on Delete, Pay, Send, Publish, Confirm — a card is raised
-// with what the step does on it. The worker's own prediction is never permission to press, so no model is asked to
-// look ahead first: every such press asks, or parks under full-auto. Money is named as money (§13).
+// Before a press that changes a site (T5, D17) a card is raised with what the press does. What it does is the field
+// the model that planned it declares (`steps.ts` `does`), never words Briefy reads off the control, and one page fact
+// stands beside it: a press that submits a payment field pays, whatever was declared. Every such press asks, or parks
+// under full-auto, and no standing "always" covers one (`permissions.ts`).
 import { isLoopbackUrl } from '../core/hosts.js';
-import { movesMoney } from '../core/money.js';
 import { paymentReach, worldChangeReach } from '../workers/describe.js';
+import { declaredOf, type Does } from './steps.js';
 import type { PlanStep } from './plan.js';
+import type { PermissionRequest } from '../workers/adapter.js';
 
-/** Words on a control that mean the page changes the world: matched on the element's line in the tree. */
-const IRREVERSIBLE = /\b(delete|remove|erase|destroy|wipe|reset|pay|purchase|buy|checkout|place order|order now|send|publish|post|transfer|withdraw|confirm|approve|unsubscribe|cancel (?:subscription|order|account)|deactivate|revoke|merge|deploy|release)\b/iu;
-const SUBMIT = /\bsubmit\b/iu;
+/** A press as it is judged: what its model declared, where the page is, and whether the page read it as submitting a
+ *  payment field (`protocol.ts` `pays`). */
+export type Press = { readonly does: Does; readonly where: string; readonly pays: boolean };
 
-/** **Whether pressing this control changes the world**, read on the control's own words — never on the selector
- *  that addresses it — and **never on this machine**: a page on loopback is the task's own app, its state is the
- *  diff, and the diff is the review (task #81; the owner, 2026-09-20). The one reading for the driver's steps and
- *  the worker's click tool (`workers/browser-tool.ts`): the two hands agree on what a press can do. */
-export const changesTheWorld = (where: string, line: string | null): boolean => line !== null && !isLoopbackUrl(where) && (IRREVERSIBLE.test(line) || movesMoney(line) || SUBMIT.test(line));
+/** **Whether a press changes the site**: as declared, or where it submits a payment field — and **never on this
+ *  machine**: a page on loopback is the task's own app, its state is the diff, and the diff is the review. The one
+ *  reading for the driver's steps and the worker's click tool (`workers/browser-tool.ts`). */
+export const changesTheSite = ({ does, where, pays }: Press): boolean => !isLoopbackUrl(where) && (pays || does !== 'reads');
 
-/** Whether a step presses something that cannot be taken back, read from the line the tree lists it under. A
- *  hover (T41) presses nothing: never. */
-/** The steps that press: a click, a tap, a key — and the browser's own hands' press and keys (2026-09-24). */
-const PRESSES: ReadonlySet<PlanStep['step']> = new Set(['click', 'tap', 'key', 'pointer', 'keys']);
-export const irreversible = (s: PlanStep, line: string | null, where: string): boolean => PRESSES.has(s.step) && changesTheWorld(where, line);
+/** The steps that press: a click, a tap, a key — and the browser's own hands' press, keys and code in the page. */
+const PRESSES: ReadonlySet<PlanStep['step']> = new Set(['click', 'tap', 'key', 'pointer', 'keys', 'code']);
+/** Whether a step presses something that changes the site. A hover presses nothing: never. */
+export const pressChanges = (s: PlanStep, at: Omit<Press, 'does'>): boolean => PRESSES.has(s.step) && changesTheSite({ ...at, does: declaredOf(s) });
 
 /** What such a press does, as its card says it and as the gate reads it from the reach: money as money, anything else
  *  as a decision that is yours. */
 export type Consequence = { readonly said: string; readonly reach: (origin: string) => string };
 const PAYS: Consequence = { said: 'it pays, and nothing here prices that', reach: paymentReach };
-const DECIDES: Consequence = { said: 'irreversible action needs your decision', reach: worldChangeReach };
-/** A press pays where what it submits holds a payment field, or where its own words say so: no page fact shows a
- *  payment method an account already holds, as a one-click buy uses. */
-export const consequenceOf = (line: string, submitsPayment = false): Consequence => (submitsPayment || movesMoney(line) ? PAYS : DECIDES);
+const DECIDES: Consequence = { said: 'it changes the site and needs your decision', reach: worldChangeReach };
+/** A press pays where it is declared to, or where what it submits holds a payment field. */
+export const consequenceOf = ({ does, pays }: Pick<Press, 'does' | 'pays'>): Consequence => (pays || does === 'pays' ? PAYS : DECIDES);
+
+/** What the plan says a step will do (T48), '' when it says nothing. */
+export const outcomeOf = (s: PlanStep): string => ('outcome' in s && typeof s.outcome === 'string' ? s.outcome : '');
+/** A planned press's consequence, as declared, its card saying the plan's own outcome first. */
+export const stepConsequence = (s: PlanStep, at: Pick<Press, 'pays'>): Consequence => {
+  const does = consequenceOf({ does: declaredOf(s), pays: at.pays }), outcome = outcomeOf(s);
+  return outcome === '' ? does : { ...does, said: `${outcome}; ${does.said}` };
+};
+
+/** What a goal's card says when its plan declares that reaching it pays. */
+export const GOAL_PAYS = 'its plan says this goal pays, and nothing here prices that';
+/** The card for such a goal, before any step runs: money at the site the hands are on. */
+export const goalPaysCard = (hands: string, goal: string, origin: string): PermissionRequest => ({ tool: `mcp__briefy__${hands}`, input: { goal }, what: `${hands}: ${goal} at ${origin} — ${GOAL_PAYS}`, blastRadius: paymentReach(origin), reversible: false });

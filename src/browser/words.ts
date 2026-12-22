@@ -2,7 +2,7 @@
 // holds — the verbs, the signals, the facts, the shape of an answer — and what it calls them in a card and a log
 // line. The rules are the browser's; the driver, the ladder and the budgets are the same for every hands.
 import { GOAL } from '../core/budgets.js';
-import { wordsOf, type Words } from '../drive/plan.js';
+import { DECLARE_RULE, wordsOf, type Words } from '../drive/plan.js';
 import { z } from 'zod';
 import type { askStep, navigateStep } from '../drive/steps.js';
 import { handStep, type HandStep } from './hand-steps.js';
@@ -11,10 +11,10 @@ import { step, type Step } from './protocol.js';
 /** A plan's steps are the runner's, the browser's own hands' (`hand-steps.ts`), and the two the daemon does itself. */
 export type BrowserPlanStep = Step | HandStep | z.output<typeof navigateStep> | z.output<typeof askStep>;
 
-const SHAPE = '{"steps":[{"step":"click","ref":"e7"},{"step":"wait","signal":"idle"},{"step":"expect","fact":"text","value":"Saved"}],"note":""}';
+const SHAPE = '{"steps":[{"step":"click","ref":"e7","does":"reads"},{"step":"wait","signal":"idle"},{"step":"expect","fact":"text","value":"Saved"}],"note":""}';
 
 /** Shared step grammar for the planner and generated site-module documentation. */
-export const BROWSER_STEP_RULE = 'Steps, in order: click {ref} · hover {ref} — the pointer over an element, for a menu or a tip that opens on hover: a title that navigates on click is hovered, not clicked, then wait for what opens (a selector, a text) and act on it · dialog {answer, text?} — the native box the click before it opens, answered · type {ref, text} — replaces what the field holds; typing alone does not open every suggestion picker · key {text} — one key or a chord on what has focus: Enter, Escape, Tab, ctrl+a · scroll {ref} or scroll {dir: "up"|"down"} · select {ref, value} — an option by its words · wait {signal: "route"|"idle"|"quiet"|"selector"|"text", value?, timeoutMs?} — a route change, the page done answering the last act (two quiet frames, nothing in flight), the page quiet for half a second, a CSS selector present, words on the page; at most 10000 ms · expect {fact: "route"|"text"|"selector"|"dialog"|"count", value, n?} — a check that must hold · navigate {url} · ask {what}.';
+export const BROWSER_STEP_RULE = 'Steps, in order: click {ref, does} · hover {ref} — the pointer over an element, for a menu or a tip that opens on hover: a title that navigates on click is hovered, not clicked, then wait for what opens (a selector, a text) and act on it · dialog {answer, text?} — the native box the click before it opens, answered · type {ref, text} — replaces what the field holds; typing alone does not open every suggestion picker · key {text, does} — one key or a chord on what has focus: Enter, Escape, Tab, ctrl+a · scroll {ref} or scroll {dir: "up"|"down"} · select {ref, value} — an option by its words · wait {signal: "route"|"idle"|"quiet"|"selector"|"text", value?, timeoutMs?} — a route change, the page done answering the last act (two quiet frames, nothing in flight), the page quiet for half a second, a CSS selector present, words on the page; at most 10000 ms · expect {fact: "route"|"text"|"selector"|"dialog"|"count", value, n?} — a check that must hold · navigate {url} · ask {what}.';
 
 const RULES: readonly string[] = [
   'You drive a web page in the user\'s own browser to reach one goal. Answer with one JSON object and nothing else: a step program the page runs by itself, with no round trip.',
@@ -29,7 +29,7 @@ const RULES: readonly string[] = [
   'Where a name alone would not tell an element apart, its line ends with what a person sees of it: its colour and kind (blue button, grey icon, toggle, dropdown), its place (header top-right, sidebar, bottom) and the nearest text (near "Auto-renew"). Use these to pick the element a goal describes by look. "(code name)" marks a name read off the app\'s code — a hint, not a label.',
   'After a click, a key or a navigate that changes the page, wait — "idle" for a page that stays, "route" for one that moves — before the next act. Ask for "quiet" only on a page that loads in pieces after its route, on timers, with nothing in flight. End with expect steps that prove the goal was reached: a text, a route, a selector.',
   'A click that opens a native box — the browser\'s own alert, confirm or prompt, or "leave this page?" — is followed by dialog {answer: "accept"|"dismiss", text?}: how the browser answers it (text: what a prompt is given), and the batch ends there. With no dialog step an alert and a leave-page box are accepted, a confirm and a prompt dismissed. The facts say "native confirm … opened / dismissed" when one was.',
-  'A click, a key or a code step that cannot be taken back — Delete, Remove, Send, Publish, Confirm, Merge, Deploy, Pay — carries "outcome": one sentence, what the site will do when it is pressed: {"step":"click","ref":"e9","outcome":"the repository x/y is deleted for good"}. It is read before the press; leave it off a step that can be undone.',
+  DECLARE_RULE,
   'An element inside an iframe is listed under the iframe\'s line, indented, with its frame in its ref — f3.e7: name it by that ref like any other. An iframe marked (closed) cannot be reached; do not plan into it.',
   'A step that stopped with "is covered by" names what was over the element — a banner, a modal, a sticky bar, with its ref: click that away first (its OK, its close, its X), wait, then do the step again.',
   `At most ${String(GOAL.steps)} steps. Never repeat a step that did nothing. Never navigate to a URL the goal did not name — but where the goal started is always yours to go back to.`,

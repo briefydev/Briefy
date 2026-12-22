@@ -2,9 +2,7 @@ Briefy's own calls run in workers, code rules and the chat's turn; there is no s
 
 The installed Codex chat keeps the CLI's own login and uses `briefy mcp` with the initiating turn's private tool-owner file. Each turn archives the front's thread to release its MCP child, then restores its history with fresh ownership on the next turn. The chat keeps the CLI's own sub-agent tool: what each sub-agent spends is counted in the turn that started it, and any still running is stopped with the turn, on Esc and at its end. A sub-agent stopped before it reported its usage leaves that turn's usage marked incomplete, never zero.
 
-The worker browser gate makes no look-ahead model call: an irreversible press uses the existing permission gate to ask or park, including when a plan supplies its own predicted outcome.
-
-The worker policy includes Submit controls in that same gate for browser clicks and device presses; the existing loopback/own-screen exception stays as before.
+The worker browser gate makes no look-ahead model call. Each press carries what its model declares it does (reads, changes the site, pays); a press declared to change or pay, or one that declares nothing, uses the existing permission gate to ask or park, for browser clicks and device presses alike. The existing loopback/own-screen exception stays as before.
 
 The task browser's screenshot tool returns the PNG itself over the existing MCP connection. Other worker CLIs can call that same tool through their existing facts-directory relay with `briefy browser act '{"action":"screenshot"}'` (or another browser-tool action); the reply saves the PNG inside that worker's writable facts directory for its own image reader. Capture, delivery and empty-image failures are reported explicitly. These direct acts use the existing browser scope and permission gate. On a page outside this machine a click that changes something goes to it; typing and choosing do not, and the browser reaches only the hosts the task or the person’s rules name.
 

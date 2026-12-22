@@ -8,13 +8,12 @@ import type { EventBus } from '../core/events.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { UNANSWERED_CALL, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { GRANT, WORKER } from '../core/budgets.js';
-import { movesMoney } from '../core/money.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
-import { browserChangesTheWorld, commandOf, paysByGoal, rulingUnder, shellGrantTarget, type Profile } from './modes.js';
+import { browserChangesTheWorld, commandOf, rulingUnder, shellGrantTarget, type Profile } from './modes.js';
 import { oneSpaced } from './shell-line.js';
 import { openSite, PARK_MS, secretReadIn } from './floors.js';
 import { nobodyAskedFor } from './never.js';
-import { AT_ONCE, lineLimit, runsLimited, SPENDS } from '../tools/hard-limit.js';
+import { AT_ONCE, lineLimit, runsLimited } from '../tools/hard-limit.js';
 import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
 import { outsideTarget } from '../workers/outside.js';
 import { EVERY_REPO } from '../memory/grants.js';
@@ -36,6 +35,10 @@ type Deps = {
 };
 
 const OPTIONS: readonly string[] = ['allow', 'deny', 'always'];
+/** A press that changes a site is asked press by press: an "always" for one would let the next press there through, a
+ *  one-click buy among them. So its card offers none, and no grant covers it, whatever a row says. */
+const ONCE: readonly string[] = ['allow', 'deny'];
+const askedEachTime = (req: PermissionRequest): boolean => browserChangesTheWorld(req);
 
 /** What a grant covers: for a shell tool the programs it runs, so an "always" actually holds for the next near-identical
  *  command (R27) — and the exact command where nothing fences it, or where it publishes or leaves this machine; the blast radius for
@@ -126,7 +129,8 @@ const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly t
   const target = typeof o.target === 'string' ? o.target : await o.target;
   deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, input: req.input });
   // One card, one id: the request the clients render and the question that answers it are the same thing.
-  const answered = deps.asker.ask(`${o.workerId}: ${req.what}`, OPTIONS, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, ...o.takes });
+  const options = askedEachTime(req) ? ONCE : OPTIONS;
+  const answered = deps.asker.ask(`${o.workerId}: ${req.what}`, options, { input: req.input, id: o.requestId, taskId: o.taskId, kind: 'permission', detail: { who: o.workerId, run: req.what, reach: req.blastRadius, reversible: req.reversible }, stopsWithTask: true, ...o.takes });
   const abandoned = downWhenAbandoned(deps, o.requestId, o.signal);
   const parked = new Promise<string>((resolve) => {
     setTimeout(() => {
@@ -135,14 +139,15 @@ const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly t
   });
   const answer = await Promise.race([answered, parked]);
   if (answer === UNASKED) sayTaken(deps, o, req);
-  const decision = abandoned() ? { refused: ABANDONED } : toDecision(answer);
+  const said = abandoned() ? { refused: ABANDONED } : toDecision(answer);
+  // A typed `always` still arrives where none was offered — answers are free text — and there it is the allow it says.
+  const decision = said === 'always' && !options.includes(said) ? 'allow' : said;
   deps.bus.emit({ type: 'permission.decision', requestId: o.requestId, decision: label(decision) });
   // A card its own clock refused comes down on every client and out of `status.pending`: the call it decided was not
   // run, so a late answer has nothing left to decide, and a card kept for one was restored to every client that
   // attached (loose-ends filing #1, M17). After the decision, because the room writes a refusal's row only for a card
   // still open when it arrives. A card answered any other way is closed already, and this finds nothing.
   deps.asker.answer(o.requestId, NO_CLIENT);
-  // A typed `always` still arrives where none was offered — answers are free text — and it stores nothing there.
   if (decision === 'always') deps.store.grant({ repo: grantRepo(deps, req), tool: req.tool, target, createdAt: o.now, expiresAt: o.now + GRANT.ttlMs, source: `permission:${o.workerId}` });
   return decision;
 };
@@ -166,12 +171,12 @@ type Held = { readonly because: 'money' | 'secret' | 'outward' | 'taint'; readon
 /** What lets a held call through: a dial below full-auto, which puts the same call on a card. */
 const OFF_THE_DIAL = '/mode auto-edits';
 
-/** A page's act that changes the world, or a goal that pays, at a site past this machine. */
+/** A page's act that changes the world at a site past this machine: money where its press submits a payment field. */
 const heldPage = (req: PermissionRequest): Held | null => {
   const origin = changesTheWorldOn(req);
   const site = openSite(`${origin ?? ''} ${req.what} ${JSON.stringify(req.input)}`);
   if (site === null) return null;
-  if (paysByGoal(req) || paysOn(req) || movesMoney(req.what)) return { because: 'money', why: `it would pay at ${site === '' ? 'a site Briefy cannot name' : site}`, lift: OFF_THE_DIAL };
+  if (paysOn(req)) return { because: 'money', why: `it would pay at ${site === '' ? 'a site Briefy cannot name' : site}`, lift: OFF_THE_DIAL };
   return origin === null ? null : { because: 'outward', why: `it changes ${origin}`, lift: OFF_THE_DIAL };
 };
 
@@ -181,7 +186,7 @@ const heldLine = async (deps: Deps, at: At, tainted: string | null): Promise<Hel
   const why = await lineLimit(commandOf(at.req), { store: deps.store, repo: deps.repo, cwd: cwd === '' ? deps.repo : cwd }, { temp: null, since: at.now });
   // The line itself before what the task read earlier: a line that reads a secret is that read, not one after it.
   if (why === null) return tainted === null ? null : { because: 'taint', why: `${tainted} was read earlier in this task, so what leaves now is not checkable from here`, lift: OFF_THE_DIAL };
-  return { because: why === SPENDS ? 'money' : why in AT_ONCE ? 'secret' : 'outward', why, lift: OFF_THE_DIAL };
+  return { because: why in AT_ONCE ? 'secret' : 'outward', why, lift: OFF_THE_DIAL };
 };
 
 const unfenced = (deps: Deps, req: PermissionRequest): boolean => isUnjailed(req) || deps.unfenced?.() === true;
@@ -210,8 +215,9 @@ const allowUnasked = (deps: Deps, at: At): Decision => {
 };
 
 /** The last stop before a card: an "always" the developer gave on some earlier day, scoped to one repo and one exact target
- *  (M14.0), and said where it covered the call. */
+ *  (M14.0), and said where it covered the call. None covers a press that changes a site (`ONCE`). */
 const byGrant = (deps: Deps, seen: Seen, at: At, pinned = at.target()): Promise<boolean> | boolean => {
+  if (askedEachTime(at.req)) return false;
   if (typeof pinned !== 'string') return pinned.then((read) => byGrant(deps, seen, at, read));
   const target = pinned;
   const held = deps.store.matchGrant({ repo: deps.repo, tool: at.req.tool, target, now: at.now });

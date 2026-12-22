@@ -1,6 +1,6 @@
 // **How a command of the chat's is decided, on every route**: a CLI's own shell (`own-shell.ts`) and Briefy's, for a
-// model that has none (`shell.ts`). One reading (`hard-limit.ts hardLimit`): a line that publishes, spends, reads a
-// secret or deletes past the project is a card. Every other line but a plain look is kept first, for `^Z`.
+// model that has none (`shell.ts`). One reading (`hard-limit.ts hardLimit`): a line that publishes, reads a secret or
+// deletes past the project is a card. Every other line but a plain look is kept first, for `^Z`.
 import { resolve } from 'node:path';
 import { nobodyAskedFor } from '../harness/never.js';
 import { inForce } from '../harness/shadow.js';

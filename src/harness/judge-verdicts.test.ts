@@ -6,7 +6,7 @@ import { permissionGate } from './permissions.js';
 import { bootHarness, keepRule } from './fixture.js';
 import { digestLines } from './digest.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
-import { describePermission, worldChangeReach } from '../workers/describe.js';
+import { describePermission, paymentReach, worldChangeReach } from '../workers/describe.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { outsideRequest } from '../workers/outside.js';
 import { codexApproval } from '../workers/codex.js';
@@ -22,7 +22,7 @@ const outside = (command: string): PermissionRequest => outsideRequest(command, 
 const SWIFT = outside('swift build'), PUSH = outside('git push origin briefy/t7');
 /** A press the browser layer says changes the world, at a site of somebody's. */
 const PRESS: PermissionRequest = { tool: 'mcp__briefy__browser_act', input: { url: 'https://feeds.example.com/x' }, what: 'click "Publish"', blastRadius: worldChangeReach('https://feeds.example.com'), reversible: false };
-const BUY: PermissionRequest = { ...PRESS, what: 'click "Buy" — it pays, and nothing here prices that' };
+const BUY: PermissionRequest = { ...PRESS, what: 'click "Buy" — it pays, and nothing here prices that', blastRadius: paymentReach('https://feeds.example.com') };
 
 /** In shadow the position in force is below the dial asked for. */
 const SHADOW = { profile: 'auto-edits', dial: 'full-auto' } as const;
@@ -93,6 +93,8 @@ describe('a page’s act that changes the world', () => {
     r.keep('feeds.example.com is fine');
     expect(await parked(r, PRESS)).toContain('parked because: outward');
     expect(await parked(r, BUY)).toContain('parked because: money — it would pay at feeds.example.com');
+    // Money is the reach the browser layer named, never a word in the card: a battery's charge level pays nothing.
+    expect(await parked(r, { ...PRESS, what: 'click "Battery charge level" — it changes the site and needs your decision' })).toContain('parked because: outward');
   });
 
   it('is nothing on this machine’s own page', async () => {
