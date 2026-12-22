@@ -417,8 +417,10 @@ Briefy hands a task no past lessons: put what every task should know in the repo
   Controls marked “select by exact value” can select a requested value from their explicitly linked listbox.
   An already-open listbox can be selected without pressing or editing its hidden or covered opener.
   Duplicate matches, changed targets and unsupported popup styles stop for a fresh decision.
-  A step that names a control takes the control with exactly that name; when several only contain the name, it lists
-  them instead of pressing one. A pop-up over the control is named and left open, never closed for you.
+  A step presses a control by its reference from the page as read. A step that names a control instead takes it
+  only when exactly one control has exactly that name; a name that two controls share, or that others only
+  resemble, presses nothing and lists those controls with their references to choose from. A pop-up over the
+  control is named and left open, never closed for you.
   Pages already open before this feature was installed need a reload to load its browser helpers.
   Saved browser flows need checks of the final page's content to finish without another model check.
   Reaching a URL alone is not proof of success, including when a flow worked before.

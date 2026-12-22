@@ -326,29 +326,27 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   };
   const MIN_WORD = 3;
   const wordsIn = (s: string): readonly string[] => s.toLowerCase().split(/[^a-z0-9]+/u).filter((w) => w.length >= MIN_WORD);
-  /** The element by what a person sees of it (T6): every word of `want` among its name and its look's words —
-   *  "blue save", "auto-renew toggle" — and only when one element answers; two is a guess. */
-  const byLook = (among: readonly Element[], want: string): Element | null => {
-    const words = wordsIn(want);
-    if (words.length === 0) return null;
-    const hits = among.filter((el) => {
-      const entry = entryOf(el);
-      const said = wordsIn([entry.name, entry.look?.colour ?? '', entry.look?.kind ?? '', entry.look?.place ?? '', entry.look?.near ?? ''].join(' '));
-      return words.every((w) => said.includes(w));
-    });
-    return hits.length === 1 ? (hits[0] ?? null) : null;
+  const lookWords = (el: Element): readonly string[] => { const e = entryOf(el); return wordsIn([e.name, e.look?.colour ?? '', e.look?.kind ?? '', e.look?.place ?? '', e.look?.near ?? ''].join(' ')); };
+  /** The elements a person could mean by `want` when none is called exactly that: the ones whose names hold it,
+   *  else the ones whose name and look (T6) hold every word of it — "blue save", "auto-renew toggle". */
+  const nearOf = (among: readonly Element[], want: string): readonly Element[] => {
+    const within = among.filter((el) => nameOf(el).toLowerCase().includes(want)), words = wordsIn(want);
+    return within.length > 0 || words.length === 0 ? within : among.filter((el) => words.every((w) => lookWords(el).includes(w)));
   };
-  /** The visible interactive element called `name`, of `role` when one is given: the first with the same words,
-   *  else the one whose words hold them, else the one its look describes. Several that only hold the words are
-   *  said as lines, for the step's author to choose among — "Save" is not "Save as template". */
-  const find = (role: string, name: string): Element | readonly string[] | null => {
+  /** How many candidates one answer lists; the rest are counted, and a read of the page lists them all. */
+  const CANDIDATES = 12;
+  /** Candidates as a step's author reads them: the snapshot's own lines, look and all — two with one name differ there. */
+  const linesOf = (els: readonly Element[]): string => [...els.slice(0, CANDIDATES).map((el) => refLine(entryOf(el), { shown: true })), ...(els.length > CANDIDATES ? [`+${String(els.length - CANDIDATES)} more, in the page as read`] : [])].join('; ');
+  /** The visible interactive element whose name is exactly `name`, of `role` when one is given, while one and
+   *  only one is. Anything else is the author's to choose by ref, never pressed here: the several called exactly
+   *  that (`same`, counted), or the ones that only resemble it — "Save" is not "Save as template". */
+  const find = (role: string, name: string): Element | { readonly same: boolean; readonly said: string } => {
     const want = collapse(name).toLowerCase();
     const among = listed('interactive').filter((el) => role === '' || roleOf(el) === role);
-    const same = among.find((el) => nameOf(el).toLowerCase() === want);
-    if (same !== undefined) return same;
-    const within = among.filter((el) => nameOf(el).toLowerCase().includes(want));
-    if (within.length > 1) return within.map(stepLine);
-    return within[0] ?? byLook(among, want);
+    const same = among.filter((el) => nameOf(el).toLowerCase() === want);
+    const [one] = same;
+    if (one !== undefined && same.length === 1) return one;
+    return same.length > 1 ? { same: true, said: `${String(same.length)}: ${linesOf(same)}` } : { same: false, said: linesOf(nearOf(among, want)) };
   };
   /** The first field of a ref's guard that is not what it was at the last snapshot (T46), said as
    *  `name "Save" → "Saving…"` — the words around it cut to where they differ — or null while the element
