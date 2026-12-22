@@ -17,20 +17,25 @@ started has no name a setting could require.
 
 ### Repository settings
 
-The workflow cannot turn these on. In **Settings → Branches → `main`** (or a ruleset on `main`):
+The workflow cannot turn these on. They are a ruleset on `main`, in **Settings → Rules → Rulesets**:
 
 | Setting | Value |
 |---|---|
 | Require a pull request before merging | on |
 | Require status checks to pass | on, with one required check: `landable` |
-| Require merge queue | on, merge method squash, "only merge non-failing pull requests" |
-| Do not allow bypassing the above settings | on, so an administrator's push is held to it too |
+| Require merge queue | on, merge method squash, "only merge non-failing pull requests", build concurrency 2 |
+| Bypass list | empty, so an administrator's push is held to it too |
+
+Each queue build takes 6 jobs at once, so two builds fit GitHub's limit of 20 with room for pull requests.
 
 Require no other check by name. A check that does not run for `merge_group` — the CLA bot's, a single test shard —
 would leave every queued pull request waiting for it.
 
-Until these are on, `main` is protected as before: the whole suite runs on `main` in a batch every two hours, and a
-red run names its suspects. The batch stays afterwards for macOS, which the queue does not run.
+The whole suite also runs on `main` in a batch, at most every two hours and only when `main` moved, and a red run
+names its suspects. Once a week it runs on macOS, which the queue does not.
+
+A job that is red on `main` itself is red in every queue build, so nothing lands until a pull request that fixes it
+does.
 
 ## Releasing
 
