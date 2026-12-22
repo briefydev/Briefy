@@ -69,7 +69,7 @@ const room = (o: { readonly taskless?: boolean; readonly dial?: Profile } = {}):
     refuse: (reason) => { refused = reason; },
     flush: () => answerer.flush?.(task),
     seen: h.seen,
-    ask: (question = QUESTION, options = OPTIONS, signal) => answerer.ask(task, question, options, signal),
+    ask: (question = QUESTION, options = OPTIONS, signal) => answerer.ask({ taskId: task, workerId: 'w' }, question, options, signal),
     reply: (answer) => asker.answer(asker.pending()[0]?.questionId ?? '', answer, 'owner'),
     cards: () => h.seen.flatMap((e) => (e.type === 'question.asked' ? [e.text] : [])),
     digest: () => digestLines(h.seen),

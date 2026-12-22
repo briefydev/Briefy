@@ -43,7 +43,7 @@ type Extra = Partial<Pick<Parameters<typeof createAnswerer>[0], 'dial' | 'superv
  *  the worker's stream hands it over. */
 const midTurn = (b: ReturnType<typeof boot>, extra: Extra = {}, vendor?: AbortSignal): { readonly answerer: ReturnType<typeof createAnswerer>; readonly said: Promise<string> } => {
   const answerer = createAnswerer({ ...b, ...extra });
-  return { answerer, said: answerer.ask('3', QUESTION, ['/v1', '/v2'], vendor) };
+  return { answerer, said: answerer.ask({ taskId: '3', workerId: 'w' }, QUESTION, ['/v1', '/v2'], vendor) };
 };
 
 /** A tick: what a card's raise is behind its ask, and a close behind the cancel that caused it. */
@@ -143,7 +143,7 @@ describe('worker questions', () => {
       ];
       for (const taskId of tasks) {
         supervisor.mockClear();
-        const answer = await answerer.ask(taskId, 'which command runs the database migrations?', []);
+        const answer = await answerer.ask({ taskId: taskId, workerId: 'w' }, 'which command runs the database migrations?', []);
         expect(answer, taskId).toContain('briefy answered this for you: consult the runbook');
         expect(supervisor, taskId).toHaveBeenCalledTimes(1);
       }
@@ -154,7 +154,7 @@ describe('worker questions', () => {
     const b = boot();
     const answerer = createAnswerer(b);
     b.store.close();
-    await expect(answerer.ask('3', QUESTION, [])).rejects.toThrow('database is not open');
+    await expect(answerer.ask({ taskId: '3', workerId: 'w' }, QUESTION, [])).rejects.toThrow('database is not open');
     expect(b.asker.pending()).toEqual([]);
   });
 
@@ -198,7 +198,42 @@ describe('worker questions', () => {
     const { b, answerer } = await ownerAsked();
     await answersV2(b, b.asker.pending()[0]?.questionId ?? '');
     expect(b.seen.some((e) => e.type === 'task.answered' && e.from === 'user')).toBe(true);
-    expect(await answerer.ask('3', QUESTION, [])).toBe('yes, /v2');
+    expect(await answerer.ask({ taskId: '3', workerId: 'w' }, QUESTION, [])).toBe('yes, /v2');
+  });
+
+  // Workers with no task — a browser's, a spare — each ask as themselves: the yes one of them was given is never the
+  // next one's answer, and it is let go when its worker is.
+  it('from a worker with no task are that worker’s own: its answer reaches no other worker, and goes when the worker does', async () => {
+    const b = boot();
+    const answerer = createAnswerer(b);
+    const ask = (workerId: string): Promise<string> => answerer.ask({ taskId: null, workerId }, 'may I push this branch?', ['yes', 'no']);
+    const first = ask('headless-1');
+    await tick();
+    b.asker.answer(b.asker.pending()[0]?.questionId ?? '', 'yes');
+    expect(await first).toBe('yes');
+    const second = ask('headless-2');
+    await tick();
+    expect(b.asker.pending()).toHaveLength(1);
+    b.asker.answer(b.asker.pending()[0]?.questionId ?? '', 'no');
+    expect(await second).toBe('no');
+    // The same worker asking again reads its own answer; gone, it is asked afresh, and a card it left up comes down.
+    expect(await ask('headless-1')).toBe('yes');
+    void answerer.ask({ taskId: null, workerId: 'headless-1' }, 'which port?', []);
+    await tick();
+    answerer.gone('headless-1');
+    expect(b.asker.pending()).toEqual([]);
+    void ask('headless-1');
+    await tick();
+    expect(b.asker.pending()).toHaveLength(1);
+  });
+
+  it('answered for a task are let go when the task ends: run again, the same words are a card again', async () => {
+    const { b, answerer } = await ownerAsked();
+    await answersV2(b, b.asker.pending()[0]?.questionId ?? '');
+    b.bus.emit({ type: 'task.failed', taskId: '3', message: 'the check is red' });
+    b.bus.emit({ type: 'task.started', taskId: '3', workerId: 'w', adapter: 'a', cwd: '/r', rulesHash: '', cardHash: '', reason: '', light: false });
+    expect(await answerer.ask({ taskId: '3', workerId: 'w' }, QUESTION, [])).toMatch(/The owner is being asked/u);
+    expect(asked(b)).toEqual([QUESTION]);
   });
 
   // The card is its task's, not one ask's (`createCards`): the checkpoint asking the same words while it is up raises no
@@ -312,7 +347,7 @@ describe('a question the last client left open', () => {
     expect(b.told).toEqual([toldTo('3', CLOCK_DEFAULT)]);
     expect(b.seen.filter((e) => e.type === 'task.answered')).toMatchObject([{ from: 'supervisor', answer: CLOCK_DEFAULT }]);
     // The same question from another task is a card again, not answered by a word nobody said.
-    void answerer.ask('4', QUESTION, []);
+    void answerer.ask({ taskId: '4', workerId: 'w' }, QUESTION, []);
     await vi.advanceTimersByTimeAsync(0);
     expect(asked(b)).toEqual([QUESTION]);
   });
@@ -340,7 +375,7 @@ describe('a question nobody answered in time', () => {
     expect(b.told).toEqual([toldTo('3', CLOCK_DEFAULT), reversed]);
     expect(sources(b)).toEqual(['supervisor', 'user', 'user']);
     // Another task asking the same words is asked on a card of its own: the answer was task 3's.
-    void answerer.ask('4', QUESTION, []);
+    void answerer.ask({ taskId: '4', workerId: 'w' }, QUESTION, []);
     await vi.advanceTimersByTimeAsync(0);
     expect([raised(b), asked(b)]).toEqual([2, [QUESTION]]);
   });
@@ -376,10 +411,10 @@ describe('a question nobody answered in time', () => {
     const b = boot();
     const answerer = createAnswerer(b);
     const up = (): readonly string[] => b.asker.pending().map((q) => `${q.taskId ?? ''} ${q.text.split('\n').at(-1) ?? ''}`);
-    void answerer.ask('3', QUESTION, []);
-    void answerer.ask('4', QUESTION, []);
+    void answerer.ask({ taskId: '3', workerId: 'w' }, QUESTION, []);
+    void answerer.ask({ taskId: '4', workerId: 'w' }, QUESTION, []);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
-    void answerer.ask('3', 'which port?', []);
+    void answerer.ask({ taskId: '3', workerId: 'w' }, 'which port?', []);
     await vi.advanceTimersByTimeAsync(0);
     void answerer.answer('3', ['should /users be versioned?']);
     await vi.advanceTimersByTimeAsync(0);
@@ -393,7 +428,7 @@ describe('a question nobody answered in time', () => {
     expect(closes).toHaveLength(3);
     expect(closes.join(' · ')).not.toMatch(/stop/u);
     // Taken down, it is nobody's answer: the same words from another task are a card again.
-    void answerer.ask('5', QUESTION, []);
+    void answerer.ask({ taskId: '5', workerId: 'w' }, QUESTION, []);
     await vi.advanceTimersByTimeAsync(0);
     expect(up()).toEqual([`4 ${QUESTION}`, `5 ${QUESTION}`]);
   });
@@ -405,9 +440,9 @@ describe('a question nobody answered in time', () => {
     vi.useFakeTimers();
     const b = boot();
     const answerer = createAnswerer(b);
-    for (const task of ['3', '4']) void answerer.ask(task, QUESTION, []);
+    for (const task of ['3', '4']) void answerer.ask({ taskId: task, workerId: 'w' }, QUESTION, []);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
-    const waiting = answerer.ask('5', QUESTION, []);
+    const waiting = answerer.ask({ taskId: '5', workerId: 'w' }, QUESTION, []);
     await vi.advanceTimersByTimeAsync(0);
     b.bus.emit({ type: 'task.done', taskId: '3', summary: 'delivered', confidence: 1, workerId: 'w3', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-3', firstDone: true, reviewOf: null });
     b.bus.emit({ type: 'task.failed', taskId: '4', message: 'the checks failed' });
@@ -445,7 +480,7 @@ describe('a question nobody answered in time', () => {
     const machine = createAsker(b.bus);
     void machine.ask('make this folder a repo?', ['y', 'n']);
     const answerer = createAnswerer({ ...b, asker: alsoAnswers(b.asker, machine) });
-    const parked = answerer.ask('3', QUESTION, []);
+    const parked = answerer.ask({ taskId: '3', workerId: 'w' }, QUESTION, []);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
     expect(await parked).toMatch(OWNER_ASKED);
     void answerer.answer('3', []);
@@ -457,16 +492,16 @@ describe('a question nobody answered in time', () => {
     vi.useFakeTimers();
     const b = boot();
     const answerer = createAnswerer(b);
-    void answerer.ask('3', QUESTION, []);
-    void answerer.ask('3', 'which port?', []);
+    void answerer.ask({ taskId: '3', workerId: 'w' }, QUESTION, []);
+    void answerer.ask({ taskId: '3', workerId: 'w' }, 'which port?', []);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
-    const theirs = answerer.ask('4', QUESTION, []);
+    const theirs = answerer.ask({ taskId: '4', workerId: 'w' }, QUESTION, []);
     await vi.advanceTimersByTimeAsync(0);
     expect(await theirs).toMatch(OWNER_ASKED);
     b.asker.answer(b.asker.pending().find((q) => q.taskId === '4')?.questionId ?? '', 'yes, /v2');
     await vi.advanceTimersByTimeAsync(0);
     expect(b.told).toContain(toldTo('4', 'yes, /v2'));
-    expect(await answerer.ask('3', QUESTION, [])).toBe(CLOCK_DEFAULT);
+    expect(await answerer.ask({ taskId: '3', workerId: 'w' }, QUESTION, [])).toBe(CLOCK_DEFAULT);
     expect(asked(b)).toEqual([QUESTION, 'which port?']);
   });
 
@@ -481,7 +516,7 @@ describe('a question nobody answered in time', () => {
     };
     const answerer = createAnswerer(b);
     b.bus.emit({ type: 'task.failed', taskId: '3', message: 'killed by you: stop' });
-    const said = answerer.ask('3', QUESTION, ['/v1', '/v2']);
+    const said = answerer.ask({ taskId: '3', workerId: 'w' }, QUESTION, ['/v1', '/v2']);
     await think();
     expect(b.asker.pending()).toEqual([]);
     expect(raised(b)).toBe(0);
@@ -489,7 +524,7 @@ describe('a question nobody answered in time', () => {
     expect([sources(b), b.told]).toEqual([[], []]);
     // Resumed — a `/resume`, or the retake after a lighter worker — it reads answers again, so its words are a card again.
     workerStarted(b.bus, '3');
-    void answerer.ask('3', QUESTION, ['/v1', '/v2']);
+    void answerer.ask({ taskId: '3', workerId: 'w' }, QUESTION, ['/v1', '/v2']);
     await think();
     expect(b.asker.pending().map((q) => q.taskId)).toEqual(['3']);
   });

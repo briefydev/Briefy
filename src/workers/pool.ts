@@ -54,6 +54,8 @@ export type PoolOptions = Pick<SpawnOptions, 'forbid'> & {
   /** A question a worker raised, with the options it offered (P1): answered from memory, by a card, or parked.
    *  Every adapter gets the same channel, because a question is the developer's whichever vendor asked it. */
   readonly onAsk: (ref: WorkerRef, question: string, options: readonly string[], signal?: AbortSignal) => Promise<string>;
+  /** A worker id the pool has let go of: whoever kept something by it lets go too. */
+  readonly onGone?: (workerId: string) => void;
   /** Re-read explicit standing restrictions for the worker’s current task before a native turn. */
   readonly sessionAuthority?: (ref: WorkerRef) => Result<number, string>; readonly nativeOwner?: NativeOwner;
   /** Evals and tests: parked worktrees go at close; the daemon keeps them for /diff and /merge. */
@@ -220,7 +222,7 @@ export const createPool = (o: PoolOptions): Pool => {
   /** The host's end of every port forwarded into a worker's namespace (T12): opened at spawn, dropped with it. */
   const forwards = forwardsOn();
   /** Everything the pool keeps about one worker id, dropped when that worker is gone for good. */
-  const forget = (workerId: string, why?: string): void => { tools.revoke(workerId); holds.forget(workerId, why); subagents.gone(workerId); forwards.drop(workerId); o.egress?.release?.(workerId); };
+  const forget = (workerId: string, why?: string): void => { tools.revoke(workerId); holds.forget(workerId, why); subagents.gone(workerId); forwards.drop(workerId); o.egress?.release?.(workerId); o.onGone?.(workerId); };
 
   /** The dial, fast mode, the colours and the context servers, as they stand at this spawn (§4). */
   const tuned = (): Pick<SpawnOptions, 'profile' | 'fast' | 'ground' | 'context'> => ({ profile: o.profile(), ...(o.fast?.() === true ? { fast: true } : {}), ...(o.ground === undefined ? {} : { ground: o.ground() }), ...(o.context === undefined ? {} : { context: o.context() }) });
