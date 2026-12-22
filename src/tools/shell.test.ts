@@ -113,8 +113,9 @@ describe('the shell tool', () => {
 
   it('reads a typed line as its yes only where the line is that command', () => {
     const named = (line: string): boolean => shell.namedBy?.({ command: 'caffeinate -d  -i -t 3600' }, line) === true;
-    for (const line of ['caffeinate -d -i -t 3600', 'run caffeinate -d -i -t 3600', 'Please run: `caffeinate -d -i -t 3600`', ' `caffeinate -d -i -t 3600` ']) expect(named(line), line).toBe(true);
-    for (const line of ['what does `caffeinate -d -i -t 3600` do?', 'caffeinate the session for an hour', 'run caffeinate -d -i -t 3600 and say when', '']) expect(named(line), line).toBe(false);
+    for (const line of ['caffeinate -d -i -t 3600', ' `caffeinate -d -i -t 3600` ']) expect(named(line), line).toBe(true);
+    // A line with words around the command is weighed like any call: no word before it is read as a yes.
+    for (const line of ['run caffeinate -d -i -t 3600', 'what does `caffeinate -d -i -t 3600` do?', 'caffeinate the session for an hour', '']) expect(named(line), line).toBe(false);
   });
 
   // The owner, 2026-12-15 ("end its entire clumsiness"): one line was tried in a jail, read by a second model, asked
@@ -239,7 +240,7 @@ describe('the shell on the dial', () => {
 
   onHost('asks nothing when the line typed is the command', async () => {
     const dir = await folder();
-    const typed = behindTheGate(dir, 'n', { turnLine: 'run echo typed' });
+    const typed = behindTheGate(dir, 'n', { turnLine: '`echo typed`' });
     expect(await typed.gate.call('c1', 'shell', { command: 'echo typed' })).toEqual({ ok: true, value: 'typed' });
     expect(typed.asked).toEqual([]);
   });
