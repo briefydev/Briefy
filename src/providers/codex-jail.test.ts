@@ -42,16 +42,6 @@ process.stdin.on('data', async (d) => {
 /** Whether this machine's sandbox is bubblewrap, where the chat's Codex runs as the person by design, saying why. */
 const onBwrap = ((here) => here.ok && here.value === 'bwrap')(boundary.detectJailBackend());
 
-/** What the chat's Codex in `dir` is given: how it is confined, and what it is told; or why it is not started. */
-const jailSaid = async (dir: string): Promise<unknown> => {
-  const own = createOwnDoor({ permits: askingPermits, context: () => toolCtx(dir) });
-  const bridge = await serveTools([], () => Promise.reject(new Error('no tool here')));
-  try {
-    const jail = await codexJail(own, bridge, process.execPath);
-    return jail.ok ? [jail.value.confined, ...jail.value.said] : jail.error;
-  } finally { await bridge.close(); }
-};
-
 describe('the chat’s Codex in Briefy’s sandbox', () => {
   it.skipIf(insideJail() || !sandboxBuilt() || onBwrap)('starts in the jail with its own home and a worker’s environment: past its folder unwritten, its bridge reached, the daemon’s key unseen', async () => {
     const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base');
@@ -98,6 +88,16 @@ describe('the chat’s Codex in Briefy’s sandbox', () => {
       await rm(installed, { recursive: true, force: true });
     }
   }, 60_000);
+
+  /** What the jail answers a chat in `dir`: no confinement and what the chat is told, or why it did not start. */
+  const jailSaid = async (dir: string): Promise<unknown> => {
+    const own = createOwnDoor({ permits: askingPermits, context: () => toolCtx(dir) });
+    const bridge = await serveTools([], () => Promise.reject(new Error('no tool here')));
+    try {
+      const jail = await codexJail(own, bridge, process.execPath);
+      return jail.ok ? [jail.value.confined, ...jail.value.said] : jail.error;
+    } finally { await bridge.close(); }
+  };
 
   // The same on the machine's own bubblewrap, unmocked: no jail is started, and the chat is told why.
   it.skipIf(insideJail() || !onBwrap)('starts nothing in the jail on this machine’s bubblewrap, and says it runs as the person', async () => {

@@ -158,7 +158,9 @@ describe('what a run outside the sandbox runs on, and what comes back', () => {
     await writeFile(join(cwd, 'real.sh'), 'echo asked\n');
     await Promise.all([symlink('real.sh', join(cwd, 'lib.sh')), symlink('/bin/sh', join(cwd, 'shell'))]);
     const jail = jailForCheckout(hostBackend(), cwd, { writable: [], guarded: [] });
-    expect(await outsideIn(cwd, channels('allow'), jail)('./shell lib.sh 2>/dev/null')).toEqual(ok(`ran outside the sandbox in ${copyPlaceOf(cwd)}, a copy of this folder\nasked`));
+    // Bubblewrap shows the command the copy at this folder's own path; elsewhere it runs at the copy's.
+    const where = jail.backend === 'bwrap' ? `a copy of this folder made at ${copyPlaceOf(cwd)}, seen at this folder’s own path` : `${copyPlaceOf(cwd)}, a copy of this folder`;
+    expect(await outsideIn(cwd, channels('allow'), jail)('./shell lib.sh 2>/dev/null')).toEqual(ok(`ran outside the sandbox in ${where}\nasked`));
   });
 
   onHost('counts a place the worker owns as one it can change, whatever its mode says now', async () => {
