@@ -4,6 +4,7 @@ import { commitFiles, fixtureRepo } from '../workers/fixture.js';
 import { adapterOf, observe, readIn, reportWith, runOne } from '../evals/kit.js';
 import { unattended } from '../evals/scripted.js';
 import { HEADLINE_CHARS, headlineOf } from '../workers/report.js';
+import { DECLARATION, declarationText } from './checks.js';
 
 const BUILT = 'export const dbl = (x) => x * 2;\n';
 
@@ -18,8 +19,8 @@ const summarising = async (summaries: readonly string[]): Promise<{ readonly ask
     if (readIn(o.cwd, 'dbl.mjs') !== BUILT) await commitFiles(o.cwd, { 'dbl.mjs': BUILT }, 'builder: dbl');
     yield reportWith(summaries[Math.min(asked.length, summaries.length) - 1] ?? '', ['dbl.mjs']);
   });
-  // No test script: the verifier has no check to run, so this reads the summary alone wherever the sandbox is.
-  const { b } = await observe(worker, await fixtureRepo({ 'package.json': JSON.stringify({ name: 't', type: 'module' }), 'dbl.mjs': 'export const dbl = () => 0;\n' }, 'base'));
+  // A check that passes in any sandbox: the summary is what this reads.
+  const { b } = await observe(worker, await fixtureRepo({ 'package.json': JSON.stringify({ name: 't', type: 'module' }), 'dbl.mjs': 'export const dbl = () => 0;\n', [DECLARATION]: declarationText([{ name: 'ran', run: 'true' }]) }, 'base'));
   await unattended(b);
   const r = await runOne(b, '1', 'make dbl double its number');
   await b.stop();
