@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RAW } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
@@ -119,7 +119,43 @@ describe('what a run outside the sandbox runs on, and what comes back', () => {
     const asked = channels('allow');
     const refused = await outsideIn(cwd, asked, unjailed(), run)('./tool');
     expect(refused.ok ? '' : refused.error).toMatch(/^not run outside the sandbox: this folder could not be copied to run it in: .*tool: Permission denied/u);
+    expect([asked.shown, run.mock.calls, existsSync(copyPlaceOf(cwd))]).toEqual([[], [], false]);
+  });
+
+  it('removes a copy whose run left folders read-only, so the next run is copied and run', async () => {
+    const cwd = await tempDir();
+    const outside = outsideIn(cwd, channels('allow'), unjailed());
+    try {
+      const first = await outside('mkdir -p cache/m && echo x > cache/m/f && chmod -R a-w cache/m');
+      expect(first.ok ? first.value : first.error).not.toContain('could not be removed');
+      expect(existsSync(copyPlaceOf(cwd))).toBe(false);
+      expect(await outside('true')).toEqual(ok(`ran outside the sandbox in ${copyPlaceOf(cwd)}, a copy of this folder`));
+    } finally {
+      await chmod(join(cwd, 'cache', 'm'), 0o755);
+    }
+  });
+
+  onHost('asks about nothing whose links or named paths lead where the worker can still write, and says which', async () => {
+    const cwd = await tempDir();
+    await Promise.all([writeFile(join(cwd, 'real.sh'), 'echo asked\n'), mkdir(join(cwd, 'lib'))]);
+    await Promise.all([symlink(join(cwd, 'real.sh'), join(cwd, 'lib.sh')), symlink('../real.sh', join(cwd, 'lib', 'up.sh'))]);
+    const [jail, asked] = [jailForCheckout(hostBackend(), cwd, { writable: [], guarded: [] }), channels('allow')];
+    const run = vi.fn<typeof runCommand>(() => Promise.resolve(ok('')));
+    const byLink = await outsideIn(cwd, asked, jail, run)('sh lib.sh');
+    expect(byLink.ok ? '' : byLink.error).toMatch(/^not run outside the sandbox: it would read where this worker can still write, .*: lib\.sh \(changeable at .*\)\. /u);
+    const byPath = await outsideIn(cwd, asked, jail, run)(`sh lib/up.sh && sh ${join(cwd, 'real.sh')}`);
+    expect(byPath.ok ? '' : byPath.error).toContain(`: lib.sh (changeable at `);
+    expect(byPath.ok ? '' : byPath.error).toContain(`, ${join(cwd, 'real.sh')} (changeable at `);
+    expect(byPath.ok ? '' : byPath.error).not.toContain('lib/up.sh');
     expect([asked.shown, run.mock.calls]).toEqual([[], []]);
+  });
+
+  onHost('runs a copy whose links lead only into it or where the worker cannot write', async () => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, 'real.sh'), 'echo asked\n');
+    await Promise.all([symlink('real.sh', join(cwd, 'lib.sh')), symlink('/bin/sh', join(cwd, 'shell'))]);
+    const jail = jailForCheckout(hostBackend(), cwd, { writable: [], guarded: [] });
+    expect(await outsideIn(cwd, channels('allow'), jail)('./shell lib.sh 2>/dev/null')).toEqual(ok(`ran outside the sandbox in ${copyPlaceOf(cwd)}, a copy of this folder\nasked`));
   });
 
   onHost('writes back through the worker’s own jail, so a link it put in its folder meanwhile leads nowhere', async () => {

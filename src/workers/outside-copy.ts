@@ -1,16 +1,21 @@
 // **The copy a run outside the sandbox runs in.** The task's folder is the worker's to rewrite, and what a build tool
 // loads from it in turn cannot be listed, so the command runs in a copy of the whole folder made as its card comes up,
 // kept in Briefy's home where no worker reads or writes: what the person may open from the card is what runs, however
-// the folder changes meanwhile. What the run changed in the copy is written back to the task's folder through the
-// worker's own jail, so a link the worker put in its folder leads that write nowhere the worker could not write itself.
+// the folder changes meanwhile. A link in the copy is the copy's own way out of it, so one leading where the worker
+// writes would let what the person opened change after all; `liveIn` finds those, and the line's own paths. What the run
+// changed in the copy is written back to the task's folder through the worker's own jail, so a link the worker put in
+// its folder leads that write nowhere the worker could not write itself.
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readdir, rm } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { constants } from 'node:fs';
+import { access, chmod, lstat, mkdir, readdir, readlink, realpath, rm } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, dirname, isAbsolute, join, sep } from 'node:path';
 import { stderrOf } from '../core/git-output.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { BE_BUN } from '../core/runtime.js';
 import type { Jail } from './jail.js';
+import { MOST, namesOf } from './jail-paths.js';
 import { execOff } from './spawn-off.js';
 
 /** One place per task folder, the same on every run: a build tool's caches keyed by its folder's path (Bazel's output
@@ -33,27 +38,100 @@ const cloned = async (from: string, to: string): Promise<boolean> =>
 const COPY = process.platform === 'darwin' ? ['-a'] : ['-a', '--reflink=auto'];
 const copied = async (from: string, to: string): Promise<Result<void, string>> => {
   if (await cloned(from, to)) return ok(undefined);
-  const cleared = await tryCatch(() => rm(to, { recursive: true, force: true }));
+  const cleared = await dropCopy(to);
   if (!cleared.ok) return err(cleared.error.message);
   const made = await tryCatch(() => execOff('cp', [...COPY, from, to]));
-  return made.ok ? ok(undefined) : err(stderrOf(made.error));
+  if (made.ok) return ok(undefined);
+  const left = await dropCopy(to);
+  return err(left.ok ? stderrOf(made.error) : `${stderrOf(made.error)}\nwhat was copied, at ${to}, could not be removed: ${left.error.message}`);
 };
 
+/** Briefy's alone: its owner's to list and change. */
+const OWNER_ALL = 0o700;
 /** A fresh copy of `cwd` at its place; one a stopped daemon left there goes first. */
 export const copyOf = async (cwd: string): Promise<Result<string, string>> => {
   const place = copyPlaceOf(cwd);
   const ready = await tryCatch(async () => {
-    await rm(place, { recursive: true, force: true });
-    await mkdir(dirname(place), { recursive: true, mode: 0o700 });
+    const dropped = await dropCopy(place);
+    if (!dropped.ok) throw dropped.error;
+    await mkdir(dirname(place), { recursive: true, mode: OWNER_ALL });
   });
   if (!ready.ok) return err(ready.error.message);
   const made = await copied(cwd, place);
   return made.ok ? ok(place) : made;
 };
 
-export const dropCopy = async (place: string): Promise<Result<void, Error>> => tryCatch(() => rm(place, { recursive: true, force: true }));
+/** The copy gone, folders a run left read-only (a Go module cache, a Bazel output) included: those are opened first,
+ *  as `rm` cannot empty them. */
+export const dropCopy = async (place: string): Promise<Result<void, Error>> => {
+  const gone = await tryCatch(() => rm(place, { recursive: true, force: true }));
+  if (gone.ok) return gone;
+  const opened = await tryCatch(() => openedBelow(place));
+  return opened.ok ? tryCatch(() => rm(place, { recursive: true, force: true })) : gone;
+};
 
-type Entry = { readonly kind: 'dir' | 'file' | 'link' | 'other'; readonly stamp: string };
+/** Every folder from `dir` down made the owner's to list and change, never through a link. */
+const openedBelow = async (dir: string): Promise<void> => {
+  await chmod(dir, OWNER_ALL);
+  const names = await readdir(dir, { withFileTypes: true });
+  await Promise.all(names.filter((d) => d.isDirectory()).map((d) => openedBelow(join(dir, d.name))));
+};
+
+/** Whether the worker can change what lies at `at`: its jail writes there and the disk lets its owner. A device's bytes
+ *  are the kernel's whoever writes them. */
+type Writes = (path: string) => boolean;
+const changeable = async (at: string, writes: Writes): Promise<boolean> => {
+  if (!writes(at)) return false;
+  const s = await lstat(at).catch(() => null);
+  if (s?.isCharacterDevice() === true || s?.isBlockDevice() === true) return false;
+  return access(at, constants.W_OK).then(() => true, () => false);
+};
+
+/** **Where the worker could still change what a path leads to**: `path` walked from `copy` name by name, links
+ *  followed, as the kernel walks it — the first place on the way the worker can change (a folder it can put another
+ *  entry in, or the file or folder reached), or null for none. Inside `copy` every entry is Briefy's. A name that cannot
+ *  be looked up, in a folder the worker cannot change, or a link loop, ends the walk where the run would fail on it too. */
+const changeableOn = async (path: string, copy: string, writes: Writes): Promise<string | null> => {
+  const its = (at: string): Promise<boolean> => (at === copy || at.startsWith(`${copy}${sep}`) ? Promise.resolve(false) : changeable(at, writes));
+  const walk: Walk = { at: isAbsolute(path) ? sep : copy, todo: namesOf(path), links: 0 };
+  for (let name = walk.todo.pop(); name !== undefined; name = walk.todo.pop()) {
+    if (name === '..') { walk.at = dirname(walk.at); continue; }
+    if (await its(walk.at)) return walk.at;
+    if (!(await onTo(walk, name))) return null;
+  }
+  return (await its(walk.at)) ? walk.at : null;
+};
+
+/** A walk under way: the folder it is in, as the disk has it, the names still to take, the next one last, and the links
+ *  followed so far. */
+type Walk = { at: string; readonly todo: string[]; links: number };
+/** `name` taken from where the walk is; false where the walk ends there. */
+const onTo = async (walk: Walk, name: string): Promise<boolean> => {
+  const next = join(walk.at, name), s = await lstat(next).catch(() => null);
+  if (s === null) return false;
+  if (!s.isSymbolicLink()) { walk.at = next; return true; }
+  const to = await readlink(next).catch(() => null);
+  if (to === null || (walk.links += 1) > MOST.links) return false;
+  walk.todo.push(...namesOf(to));
+  if (isAbsolute(to)) walk.at = sep;
+  return true;
+};
+
+/** A path the run would read live: as the copy or the line names it, and the place the worker could change it at. */
+export type Live = { readonly named: string; readonly at: string };
+const HOME = '~/';
+/** What in the copy, and what the line names, leads where the worker can still change it: each link in the copy, and
+ *  each word of the line as a path from the copy (`~/` the home, as the shell reads it). The copy is what the person is
+ *  asked about; a way out of it to a place the worker writes would be read as that place is when the command runs. */
+export const liveIn = async (place: string, entries: ReadonlyMap<string, Entry>, words: readonly string[], writes: Writes): Promise<readonly Live[]> => {
+  const copy = await realpath(place);
+  const links = [...entries].filter(([, e]) => e.kind === 'link').map(([rel]) => ({ named: rel, path: rel }));
+  const named = words.map((word) => ({ named: word, path: word.startsWith(HOME) ? join(homedir(), word.slice(HOME.length)) : word }));
+  const found = await Promise.all([...links, ...named].map(async (n) => ({ named: n.named, at: await changeableOn(n.path, copy, writes) })));
+  return found.filter((f): f is Live => f.at !== null);
+};
+
+export type Entry = { readonly kind: 'dir' | 'file' | 'link' | 'other'; readonly stamp: string };
 /** Every entry under `root` by its path from there, never through a link. Any write changes ctime, which no program sets,
  *  and a file put in another's place has another inode, so the stamp tells every change apart. */
 export const entriesOf = async (root: string): Promise<ReadonlyMap<string, Entry>> => {
