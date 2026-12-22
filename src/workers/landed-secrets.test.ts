@@ -30,6 +30,12 @@ describe('what a landing would add', () => {
     expect(await secretLanding(git, repo, [`${base}..HEAD`])).toBe(`the message of ${short(repo, 'HEAD~1')}, config.yml in ${first} hold ${HELD}`);
   });
 
+  onHost('reads a file git takes for binary as well', async () => {
+    const { repo, base } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' });
+    await commitFiles(repo, { 'blob.bin': `\0\x01${VALUE}\0` }, 'Add a blob');
+    expect(await secretLanding(git, repo, [`${base}..HEAD`])).toBe(`blob.bin in ${short(repo)} holds ${HELD}`);
+  });
+
   onHost('reads only what the range adds: a value already there, and its removal, land', async () => {
     const { repo, base } = await knowing('GOPROXY', { 'Makefile': `GOPROXY=${VALUE}\nall:\n\techo a\n` });
     await commitFiles(repo, { 'Makefile': `GOPROXY=${VALUE}\nall:\n\techo b\n` }, 'Echo b');

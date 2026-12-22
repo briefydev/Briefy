@@ -5,7 +5,7 @@ import { rm } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import type { EventBus, Stamped } from './core/events.js';
 import { homeUnusable, makeHome, paths, socketAnswers, socketTooLong } from './core/paths.js';
-import { homeSocketTooLong } from './workers/scratch.js'; import { learnKeptOut } from './workers/kept-out.js';
+import { homeSocketTooLong } from './workers/scratch.js'; import { judgeEnvNames, learnKeptOut } from './workers/kept-out.js';
 import { ok, type Result } from './core/result.js';
 import { claimHome } from './claim.js';
 import { isOurDaemon, living } from './pid.js';
@@ -132,6 +132,8 @@ const start = async (standing: (folder: string) => number, windows: () => number
   ownCheckLane(shared.value); const { bus, asker } = shared.value;
   sayAside = (detail) => { bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); };
   aside.forEach(sayAside);
+  // Which of those values are settings: the chat model's kept answers and your word, then the names not yet answered asked.
+  await judgeEnvNames({ store: shared.value.store, yours: async () => (await readConfig(paths.config)).envSecrets, said: (detail) => { log(detail); bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); } });
   // Cached lists and, on first native activation, its verified local catalog before any front attaches.
   // The native selection must not depend on discovery that only starts after attachment succeeds.
   await loadDiscovered(catalogPath(), { auth: shared.value.auth, bus, log });

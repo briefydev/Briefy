@@ -118,7 +118,7 @@ the branch the task lands on, even with both tips where they were.
 At an implement task's report, Briefy first commits its uncommitted work under the repository's Git identity and the
 owner's attribution preferences. A file with a secret-looking name, and a file of any name that holds a secret Briefy
 knows by where it came from (a value of your environment that no worker is given, as it is, percent-encoded or
-JSON-escaped) or a credential in its vendor's published format, are left out unless you say otherwise: one card names
+JSON-escaped, unless the chat model, asked by the variable's name alone, or you in `envSecrets` called it a setting) or a credential in its vendor's published format, are left out unless you say otherwise: one card names
 them and why, and asks whether to commit them too. Each file is read a piece at a time, a link by its own text and
 never what it points at. Leaving them out is the answer when nobody answers, the card's clock runs
 out or the dial is at full-auto; a stop while the card is up commits nothing at all. One left out is named in the
@@ -135,7 +135,8 @@ A worker's own `git commit` reaches its task's branch with no card, so what woul
 moves your branch (or the merge queue's), and before Briefy pushes a pull request's branch or a fix to one, each
 commit's message and the lines it adds are read for a secret Briefy knows or a credential in its format. A line that was
 already there is not read again; a merge is read for what it adds past the merge git would make itself. One that holds
-one stops the merge or the push, naming the file and the commit; nothing lands. A binary file has no lines to read.
+one stops the merge or the push, naming the file and the commit; nothing lands. A file git takes for binary is read as
+text too, so a NUL byte hides nothing after it.
 A key from your shell counts as held only in its vendor's key format,
 so a placeholder such as `OPENAI_API_KEY=ollama` for a local server is no key. It runs no checkout hooks. Worker-created commits still work; a clean tree adds no commit.
 Review, answer, run, investigate and browse tasks do not save changes. A failed save leaves the files in the worktree and holds

@@ -23,7 +23,7 @@ import { KEY_EFFORT, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
 import { runTurn, startedOf, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
-import { shownLess } from '../workers/mask.js';
+import { shownLess } from '../workers/mask.js'; import { chatIs } from '../workers/kept-out.js';
 import { picturesFull } from '../providers/picture.js';
 
 export const managed = (registry: Registry): ManagedTool[] =>
@@ -124,6 +124,8 @@ export const reopen = async (s: Session, reason: string, o: { readonly still?: (
  *  boots it now, while nobody waits on the first line (task row 81), and a path that guesses your next line is heard
  *  (task row 96). */
 export const readied = (s: Session): void => {
+  // The model the environment's variable names are asked of (`workers/kept-out.ts`).
+  chatIs(s.candidate);
   s.provider.warm?.();
   s.provider.hears?.((line) => {
     guessed(s, line);

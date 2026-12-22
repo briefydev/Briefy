@@ -620,7 +620,13 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   path on disk or part of a value workers get: a shorter value turns up in ordinary text by chance and one with a
   space is words, so following them would take ordinary files and output for secrets, and a variable that holds one
   is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker, but neither it nor
-  a read of its variable is held. Base64 and other encodings of a value are not followed. A secret Briefy knows is
+  a read of its variable is held. Which of the longer values are settings (`GOPROXY`, a terminal's bundle id) is asked
+  of the chat model once per variable, by the variable's name alone, never its value; the answer is kept in Briefy's
+  store and a notice names the variables it called settings. Until the model has answered, a value is a secret. A
+  setting's value is no longer hidden or held, and is still never given to a worker. Your word stands over the
+  model's: `"envSecrets": { "GOPROXY": false, "DEPLOY_TOKEN": true }` in `~/.briefy/config.json`, read when the daemon
+  starts and each time you open `briefy`. A key Briefy holds, and a credential in its vendor's format, stay secrets
+  whatever either says. Base64 and other encodings of a value are not followed. A secret Briefy knows is
   hidden from what the chat and Briefy's own workers read back, and a worker's output that holds one, or a credential
   in its format, taints its task as a read would. Briefy's own worker may not write `[secret hidden]` back over a file
   that holds the secret it stands for; it changes the lines around it instead. These secrets and credentials pasted into what you tell Briefy are
