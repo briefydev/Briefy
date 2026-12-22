@@ -586,9 +586,9 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   task while Briefy runs there: it looks every two minutes, at every open issue under the label, files the issue, posts
   "On it" on it under your login, and its pull request closes it. An issue's words past 4,000 characters are not in the
   task's brief: the brief ends with a line saying how much of the issue is shown and where the rest is. A card or an
-  answer longer than one Slack or Telegram message arrives as several, nothing left out. Briefy keeps which task it
-  filed for an issue, so an
-  issue is filed once even after that comment is edited or deleted; an issue carrying the comment of a Briefy on another
+  answer longer than one Slack or Telegram message arrives as several, nothing left out. When Briefy restarts, both
+  connect to it again on their own, and a message that did not reach Briefy is answered with why. Briefy keeps which
+  task it filed for an issue, so an issue is filed once even after that comment is edited or deleted; an issue carrying the comment of a Briefy on another
   machine is left to that one. Where the issues or their comments cannot be read, nothing is taken and Briefy says so
   once; where the comment cannot be posted, the task still runs and Briefy says so. `/linear` works the same way on
   Linear's issues. Remove the label to stop it for one issue; `/settings issues off` stops the

@@ -14,6 +14,7 @@ import { attachFolder } from '../engine/attach.js';
 import type { SecretStore } from '../memory/store-secrets.js';
 import { connect, type Client } from '../ui/client.js';
 import { inboundAnswer, outbound, sendAnswer, type Outbound } from './outbound.js';
+import { keepSeat, type Seat } from './seat.js';
 import { answeredOf, heardOf, messageOf, type Heard } from './slack-door.js';
 import { chatGate, pairingCode } from './telegram-door.js';
 
@@ -67,9 +68,8 @@ export type SlackDoor = { readonly code: string; readonly stop: () => void };
 
 type Tokens = { readonly bot: string; readonly app: string };
 
-/** The daemon's half: one seat on its socket, attached to the door's folder, whose events become messages. */
-const seated = (d: SlackDeps, post: (out: Outbound) => void): { readonly seat: (folder: string) => Promise<Client | null>; readonly close: () => void } => {
-  let client: Client | null = null;
+/** The daemon's half: a seat on its socket, attached to the door's folder, whose events become messages. */
+const seated = (d: SlackDeps, folder: string, post: (out: Outbound) => void): Seat => {
   let reply = '';
   /** A reply is said once, whole, when its turn ends; a card and a task's end as they happen (`outbound.ts`). */
   const forward = (e: Stamped): void => {
@@ -81,25 +81,23 @@ const seated = (d: SlackDeps, post: (out: Outbound) => void): { readonly seat: (
     if (e.type === 'turn.done') reply = '';
     if (out !== null) post(out);
   };
-  const seat = async (folder: string): Promise<Client | null> => {
-    if (client !== null) return client;
-    const c = await d.front();
-    if (!c.ok) {
-      d.log(`slack: the daemon's socket did not answer — ${c.error}`);
-      return null;
-    }
-    const at = await attachFolder(c.value, folder);
-    if (!at.ok) {
-      d.log(`slack: ${at.error}`);
-      post({ text: `${folder} could not be opened: ${at.error}` });
-      c.value.close();
-      return null;
-    }
-    c.value.onEvent(forward);
-    client = c.value;
-    return client;
-  };
-  return { seat, close: () => { client?.close(); } };
+  return keepSeat({
+    open: async () => {
+      const c = await d.front();
+      if (!c.ok) return c;
+      const at = await attachFolder(c.value, folder);
+      if (!at.ok) {
+        c.value.close();
+        return err(`${folder} could not be opened: ${at.error}`);
+      }
+      c.value.onEvent(forward);
+      return c;
+    },
+    lost: () => { reply = ''; },
+    log: (line) => { d.log(`slack: ${line}`); },
+    // Never what keeps the daemon's process up.
+    sleep: (ms) => new Promise((done) => { setTimeout(done, ms).unref(); }),
+  });
 };
 
 const openDoor = (d: SlackDeps, tokens: Tokens, first: Slack): SlackDoor => {
@@ -110,9 +108,12 @@ const openDoor = (d: SlackDeps, tokens: Tokens, first: Slack): SlackDoor => {
   let ws: Socket | null = null;
   const admit = chatGate<string>(first.user === '' ? null : first.user, code);
   const post = (out: Outbound): void => {
-    if (now.channel !== '') void slackCall(dial, tokens.bot, 'chat.postMessage', { channel: now.channel, ...messageOf(out) });
+    if (now.channel === '') return;
+    void slackCall(dial, tokens.bot, 'chat.postMessage', { channel: now.channel, ...messageOf(out) }).then((r) => {
+      if (!r.ok) d.log(`slack: a message was not posted — ${r.error}`);
+    });
   };
-  const daemon = seated(d, post);
+  const daemon = seated(d, first.folder, post);
   const line = async (h: Extract<Heard, { kind: 'line' }>): Promise<void> => {
     const seat = admit(h.user, h.text);
     if (seat === 'ignore') return;
@@ -124,13 +125,19 @@ const openDoor = (d: SlackDeps, tokens: Tokens, first: Slack): SlackDoor => {
       post({ text: PAIRED });
       return;
     }
-    void (await daemon.seat(now.folder))?.call('turn.run', { input: h.text, door: 'remote', via: 'slack' });
+    const said = await daemon.line(h.text, 'slack');
+    if (said !== null) post({ text: said });
   };
   const pressed = async (h: Extract<Heard, { kind: 'press' }>): Promise<void> => {
     const a = inboundAnswer(h.value);
-    const client = admit(h.user, undefined) === 'drive' && a !== null ? await daemon.seat(now.folder) : null;
-    if (client === null || a === null) return;
-    const refused = await sendAnswer(client.call, a);
+    if (admit(h.user, undefined) !== 'drive' || a === null) return;
+    // The card keeps its buttons where the daemon was never asked: the press can be made again.
+    const at = await daemon.ready();
+    if (!at.ok) {
+      post({ text: `Briefy did not get that answer: ${at.error}` });
+      return;
+    }
+    const refused = await sendAnswer(at.value.call, a);
     await slackCall(dial, tokens.bot, 'chat.update', { channel: h.channel, ts: h.ts, ...answeredOf(h.text, refused ?? a.answer) });
   };
   const later = (): void => {
@@ -161,7 +168,7 @@ const openDoor = (d: SlackDeps, tokens: Tokens, first: Slack): SlackDoor => {
   };
   void connect();
   // Seated at once when paired: a card raised before anyone writes still reaches the direct message.
-  if (first.user !== '') void daemon.seat(first.folder);
+  if (first.user !== '') void daemon.ready();
   return {
     code,
     stop: () => {

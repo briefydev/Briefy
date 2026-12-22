@@ -32,6 +32,7 @@
 // side as it is cut (`cutClosed`); a folder under Briefy's worktrees that nothing pinned is refused. Only a tree
 // Briefy did not cut, the developer's own, is run as it stands. `test-policy.test.ts` counts every other way git is
 // run, file by file.
+import { BUFFER_BYTES } from '../core/git-output.js';
 import { constants } from 'node:fs';
 import { access, lstat, mkdtemp, open, readdir, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -346,7 +347,7 @@ type Io = { readonly raw?: boolean; readonly input?: string; readonly index?: st
 const runIn = async (args: readonly string[], where: { readonly cwd?: string; readonly env?: Record<string, string> }, io: Io): Promise<Result<string, Error>> => {
   const { input, raw, index, ...bounds } = io;
   // Started on the process thread (`spawn-off.ts`), never on the daemon's loop; it writes `input` and closes git's stdin.
-  const r = await tryCatch(() => execOff('git', args, { ...bounds, ...(where.cwd === undefined ? {} : { cwd: where.cwd }), ...(input === undefined ? {} : { input }), env: { ...process.env, ...where.env, ...(index === undefined ? {} : { GIT_INDEX_FILE: index }) } }));
+  const r = await tryCatch(() => execOff('git', args, { maxBuffer: BUFFER_BYTES, ...bounds, ...(where.cwd === undefined ? {} : { cwd: where.cwd }), ...(input === undefined ? {} : { input }), env: { ...process.env, ...where.env, ...(index === undefined ? {} : { GIT_INDEX_FILE: index }) } }));
   if (!r.ok) return err(r.error);
   return ok(raw === true ? r.value.stdout : r.value.stdout.trim());
 };
