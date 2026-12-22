@@ -53,9 +53,16 @@ const HARNESS = [
  *  stdio server each ran through the prefix. The CLI itself runs as the person, on their login. A call of its shell is
  *  then `jailed`, so the door reads no publish off its words: the code-host door refuses one at the request. */
 type Sandboxed = { jailed: boolean; done: () => void };
-/** What the CLI tells the commands it starts of themselves, past a worker's names: its project folder, its session, a
- *  plugin's root, which a hook or a server of the person's reads. A worker's CLI hands its commands these too. */
-const CLI_OWN: Names = { names: ['CLAUDECODE'], prefixes: ['CLAUDE_'] };
+/** **What the CLI sets on the commands it starts, past a worker's names**, as its own code sets them on its Bash, its
+ *  hooks and its servers: git's editor, so a commit or a merge never waits on one; its session, effort and agent marks;
+ *  zsh's temp prefix; Bun's options and the name its line reads them back from, without which that line refuses to run;
+ *  the trace a command joins; and under `CLAUDE_` its project folder, process and a plugin's root. A worker's CLI hands
+ *  its commands these too. Each whole name here passes as the CLI set it; a `CLAUDE_` name only where it is not shaped
+ *  like a secret. */
+export const CLI_OWN: Names = {
+  names: ['CLAUDECODE', 'GIT_EDITOR', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED', 'AI_AGENT', 'TMPPREFIX', 'BUN_OPTIONS', '__CLAUDE_CC_BUN_OPTIONS', 'TRACEPARENT'],
+  prefixes: ['CLAUDE_'],
+};
 /** The environment the CLI is started with, and what the chat is told of it. */
 export type Shell = { readonly env: Readonly<Record<string, string>>; readonly said: string };
 const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> => {

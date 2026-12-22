@@ -108,17 +108,20 @@ const anyCase = (word: string): string => `*${Array.from(word, (c) => (c.toLower
 const patterns = (n: Names): readonly string[] => [...n.names, ...n.prefixes.map((p) => `${p}*`)];
 
 /** **The CLI's environment held to an allow-list**, read when the line runs: a name its settings or the CLI itself set
- *  is one Briefy never sees, so no list of names to drop could hold it. Each name `env` shows is kept where a worker's
- *  rules (`env.ts WORKER_NAMES`) or `also` keep it and it is not shaped like a secret, gathered as the arguments
- *  `env -i` starts the command with. The line, `$1`, is kept aside first. */
+ *  is one Briefy never sees, so no list of names to drop could hold it. Each name `env` shows is kept where it is one of
+ *  `also`'s whole names, the CLI's own, or where a worker's rules (`env.ts WORKER_NAMES`) or `also`'s prefixes keep it
+ *  and it is not shaped like a secret; gathered as the arguments `env -i` starts the command with. A name only a line
+ *  inside another's value spells is not set, so it is not made empty. The line, `$1`, is kept aside first. */
 const keptOnly = (also: Names): string => {
   const { kept, secret } = WORKER_NAMES;
   const secretShaped = [...secret.words.map(anyCase), ...secret.prefixes.map((p) => `${p}*`)];
+  const keep = `eval "[ -z \\"\\\${$name+set}\\" ] || set -- \\"\\$@\\" \\"$name=\\\${$name}\\""`;
+  const own = also.names.length === 0 ? '' : `${also.names.join('|')}) ${keep} ;; `;
   return [
     'line=$1',
     'set --',
     `for name in $(command -p env | command -p sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p'); do`,
-    `  case $name in ${secretShaped.join('|')}) ;; ${[...patterns(kept), ...patterns(also)].join('|')}) eval "set -- \\"\\$@\\" \\"$name=\\\${$name}\\"" ;; esac`,
+    `  case $name in ${own}${secretShaped.join('|')}) ;; ${[...patterns(kept), ...also.prefixes.map((p) => `${p}*`)].join('|')}) ${keep} ;; esac`,
     'done',
     '',
   ].join('\n');
