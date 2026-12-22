@@ -897,6 +897,14 @@ When you open a CLI yourself, more of it is yours:
   checkpoint asks, keeping completed work, token accounting and task limits across retries and live model changes.
   A full or unreachable model gets a two-minute cooldown; once you have said a task may move off a model that is
   down, new tasks start on its listed next model during that time, still limited to the same two models.
+- **A chat reply whose connection drops says so.** When a model's API answers nothing at all (the connection was cut
+  on the way), the same request is sent once more if no word of the reply had arrived, with the reason shown; cut a
+  second time, it says the connection dropped and how to send it again. A reply cut after it began is not sent again
+  by itself, since it cannot be picked up where it stopped: it says `The reply was cut off`, with the resend as your
+  step. A host that was never reached (no address, no route, nothing listening) says `Can't reach the model`. These
+  are read from the error's own code and status, never from its words.
+- **An API's 429 holds its route.** A worker on an API key whose API answers 429 holds that route as a usage refusal;
+  the same digits or the words "rate limit" in a failed task's error hold nothing.
 - **A plan's usage limit holds a task, never fails it.** When a worker's CLI says its included usage is unavailable
   or its plan's limit is hit (session, weekly or a model's own), while its worker starts or mid-turn, the task waits
   on the login you chose, never another one or a key. Its row says `quota: waiting 42 min — resumes 2026-11-02 13:54`

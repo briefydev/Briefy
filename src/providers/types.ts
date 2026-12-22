@@ -156,8 +156,9 @@ export type StreamEvent = (
   /** Output the vendor sent that Briefy does not model, said plainly and counted by CLI and version (`workers/plainly.ts`). */
   | { readonly type: 'unmodeled'; readonly kind: string; readonly text: string }
   /** `fault`: what failed, why and what to do now, where the code that caught it knows (`core/fault.ts`). `dropped`: the
-   *  connection failed with no answer from the API at all, so the same request may well go through again. */
-  | { readonly type: 'error'; readonly message: string; readonly fault?: Fault; readonly dropped?: true }
+   *  connection failed with no answer from the API at all, so the same request may well go through again. `status`: the
+   *  HTTP status the API answered with, where its SDK or CLI gives one. */
+  | { readonly type: 'error'; readonly message: string; readonly fault?: Fault; readonly dropped?: true; readonly status?: number }
 ) & { readonly usageObservation?: UsageObservation };
 
 /** dispatch: the harness runs tools between rounds · managed: the vendor loop runs them and we only observe · none. */

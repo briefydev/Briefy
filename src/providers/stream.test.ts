@@ -21,10 +21,29 @@ describe('a vendor’s failure, as its catcher says it', () => {
     expect(`${spent.fault?.what ?? ''} ${spent.fault?.next ?? ''}`).not.toMatch(/sign in|login|online|internet|API key|\/key/iu);
   });
 
-  it('says a network that never answered, in the words of the step that follows', () => {
+  /** What an SDK throws for a request the runtime could not make: its own connection error, the runtime's as its cause. */
+  const wrapped = (code: string): Error => new Error('Connection error.', { cause: Object.assign(new TypeError(`${code}: failed`), { code }) });
+
+  it('says a host that was never reached by the code the runtime threw, however its SDK wrapped it', () => {
     const away = { what: 'Can’t reach the model', why: 'The internet or DNS isn’t answering.', next: 'It goes again by itself once you’re back online', fix: null };
-    expect(failedEvent("API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)").fault).toEqual(away);
-    expect(failedEvent('stream disconnected before completion: failed to lookup address information').fault).toEqual(away);
+    for (const code of ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN']) {
+      expect([code, failedEvent('Connection error.', wrapped(code)).fault]).toEqual([code, away]);
+      expect([code, failedEvent(`${code}: failed`, Object.assign(new TypeError(`${code}: failed`), { code })).fault]).toEqual([code, away]);
+    }
+  });
+
+  // The words of an error once decided this: a failed call that only mentioned a network, or a connection cut on the
+  // way, was said offline and never sent again.
+  it('reads no network off an error’s words: the same words with no such code carry no fault', () => {
+    for (const words of ["API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)", 'Connection error.', 'fetch failed', 'read ECONNRESET', 'the test for "connection timed out" fails', 'could not resolve host in the fixture']) {
+      expect(failedEvent(words)).toEqual({ type: 'error', message: words });
+      expect(failedEvent(words, new Error(words))).toEqual({ type: 'error', message: words });
+    }
+  });
+
+  it('carries the status the API answered with, and none where it did not answer', () => {
+    expect(failedEvent('429 too many requests', Object.assign(new Error('429 too many requests'), { status: 429 }))).toEqual({ type: 'error', message: '429 too many requests', status: 429 });
+    expect(failedEvent('expected status 429 but received 200', new Error('expected status 429 but received 200'))).toEqual({ type: 'error', message: 'expected status 429 but received 200' });
   });
 
   it('leaves anything else its own words, with no fault to guess at', () => {
@@ -41,6 +60,24 @@ describe('a stream the connection dropped under', () => {
 
   it('is marked dropped where the API answered nothing, and not where it answered with a status', async () => {
     expect(await thrown(new Error('The socket connection was closed unexpectedly.'))).toEqual({ type: 'error', message: 'The socket connection was closed unexpectedly.', dropped: true });
-    expect(await thrown(Object.assign(new Error('400 bad request'), { status: 400 }))).toEqual({ type: 'error', message: '400 bad request' });
+    expect(await thrown(Object.assign(new Error('400 bad request'), { status: 400 }))).toEqual({ type: 'error', message: '400 bad request', status: 400 });
+  });
+
+  /** What each SDK and the runtime throw for a connection cut on the way, as read off both against a local stand-in. */
+  const reset = Object.assign(new TypeError('ECONNRESET: The socket connection was closed unexpectedly.'), { code: 'ECONNRESET' });
+  it.each([
+    ['an SDK’s connection error over a reset', new Error('Connection error.', { cause: reset })],
+    ['the runtime’s reset mid-stream', reset],
+    ['a bare fetch failure', new TypeError('fetch failed')],
+    ['an SDK’s own timeout', Object.assign(new Error('Request timed out.'), { name: 'APIConnectionTimeoutError' })],
+    ['a stream the peer ended', new TypeError('terminated')],
+  ])('is marked dropped, to be sent once more, for %s', async (_, cause) => {
+    expect(await thrown(cause)).toEqual({ type: 'error', message: cause.message, dropped: true });
+  });
+
+  it('is not sent again where the host was never reached: the fault says so', async () => {
+    const refused = new Error('Connection error.', { cause: Object.assign(new TypeError('ECONNREFUSED: Unable to connect.'), { code: 'ECONNREFUSED' }) });
+    expect(await thrown(refused)).toMatchObject({ type: 'error', message: 'Connection error.', fault: { what: 'Can’t reach the model' } });
+    expect(await thrown(refused)).not.toHaveProperty('dropped');
   });
 });

@@ -440,6 +440,13 @@ const FAILED_KINDS = ['error_during_execution', 'error_max_turns', 'error_max_bu
 const failedResult = (kind: typeof FAILED_KINDS[number] | 'success', base: typeof OK = OK): ResultMessage => kind === 'success' ? base : kind === 'api-error'
   ? { ...base, is_error: true, result: 'API request failed' }
   : { ...base, subtype: kind, is_error: true, errors: ['request stopped', 'retry unavailable'] };
+// The CLI names the status its API answered a failed turn with: a 429 holds the route, the digits in its words do not.
+it('says its route refused more usage where the failed result carries the API’s 429, and not for those words alone', () => {
+  const marks = { costSoFar: 0, sessionId: SESSION_ID, context: null };
+  const failed = (patch: Partial<typeof OK>): readonly WorkerEvent[] => fromMessage({ ...OK, is_error: true, result: 'API Error: 429 rate limited', ...patch }, { ...marks });
+  expect(failed({ api_error_status: 429 }).filter((e) => e.type === 'quota')).toEqual([{ type: 'quota', status: 'rejected', utilization: null, resetsAt: null, window: 'rate limit' }]);
+  for (const status of [undefined, null, 500]) expect([status, failed(status === undefined ? {} : { api_error_status: status }).filter((e) => e.type === 'quota')]).toEqual([status, []]);
+});
 const failureMessage = (kind: typeof FAILED_KINDS[number]): string => kind === 'api-error' ? 'API request failed' : `${kind}: request stopped; retry unavailable`;
 const workerMarks = (o: { readonly cumulative: boolean }, patch: Partial<Marks> = {}): Marks => ({ costSoFar: 0, sessionId: '', context: null, ...(o.cumulative ? { modelTotals: {} } : {}), ...patch });
 const answering = (uuid: string | undefined): SDKMessage => ({ ...OK, uuid: randomUUID(), ...(uuid === undefined ? {} : { user_message_uuid: uuid }) });

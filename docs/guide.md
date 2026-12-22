@@ -226,6 +226,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   matching error text alone does not combine them.
   A worker sign-in or usage refusal holds affected tasks behind one shared card for that incident, keeping their
   selected login and billing route. **Check again** rechecks readiness; **Keep paused** leaves them for you to resume.
+  A usage refusal is the vendor's own word: its plan's limit signal, its CLI's own limit line, or a 429 status on its
+  API's answer. A failed task whose error only mentions a rate limit, a quota or the number 429 is shown as it failed
+  and holds no route.
 - **One loop.** The lean loop was removed. A `.briefy.json` that still says `"loop": "lean"` reads as before: the
   key is ignored, the default path runs, and `briefy doctor` says so in one line.
 - **Bigger work becomes linked tasks.** The chat lists its pieces; Briefy files them as tasks on one goal, run at once

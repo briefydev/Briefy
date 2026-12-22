@@ -76,3 +76,19 @@ it('takes an answer in prose as the report only on work left to judge: its words
   expect(leg.end).toMatchObject({ type: 'output', source: 'prose', output: { kind: 'report', summary: 'Added retry handling.', confidence: 0, changes: [{ path: 'src/retry.ts', kind: 'added', added: 1, removed: 0 }] } });
   expect(notesOf(leg.end).slice(0, 2)).toEqual(['Added retry handling. Three tries.', 'It is done.']);
 });
+
+// An API's 429 is the status on its own answer. A failure that only says the digits is a failure like any other.
+it('says its route refused more usage when its API answered 429, and nothing of the kind for the same words with no status', async () => {
+  const failing = async (error: StreamEvent): Promise<readonly WorkerEvent[]> => {
+    const provider = standInProvider(async function* (): AsyncGenerator<StreamEvent> { yield await Promise.resolve(error); });
+    const worker = rawAdapter({ id: 'raw-openai', model: 'stand-in', window: 100_000, quota: 'api', open: () => provider }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }));
+    const events: WorkerEvent[] = [];
+    for await (const e of worker.send('do a thing')) events.push(e);
+    return events;
+  };
+  const refused = { type: 'quota', status: 'rejected', utilization: null, resetsAt: null, window: 'rate limit' };
+  expect(await failing({ type: 'error', message: '429 Too Many Requests', status: 429 })).toEqual([refused, { type: 'error', message: '429 Too Many Requests' }]);
+  for (const error of [{ type: 'error', message: 'expected status 429 but received 200' }, { type: 'error', message: '500 rate limit service is down', status: 500 }] as const) {
+    expect(await failing(error)).toEqual([{ type: 'error', message: error.message }]);
+  }
+});

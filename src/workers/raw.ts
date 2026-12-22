@@ -7,7 +7,7 @@ import { FINAL_MESSAGE_RULE } from '../core/worker-instructions.js';
 import { costUsd, outputRoom } from '../providers/models.js';
 import { asLines } from './render.js';
 import { addUsage, type ChatMessage, type ChatRequest, EMPTY_USAGE, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
-import type { AdapterId, Capability, SpawnOptions, WorkerAdapter, WorkerEvent, SendOptions } from './adapter.js';
+import { rateLimited, type AdapterId, type Capability, type SpawnOptions, type WorkerAdapter, type WorkerEvent, type SendOptions } from './adapter.js';
 import { callRawTool, RAW_TOOLS, REPORT_TOOL } from './raw-tools.js';
 import { shownTo } from './mask.js';
 import { NO_REPORT_ERROR, parseWorkerOutput, proseReport, type ReportContext } from './report.js';
@@ -55,7 +55,7 @@ const TASK_TOOLS = RAW_TOOLS.map((t) => t.spec);
 const TOOLS = [...TASK_TOOLS, REPORT_TOOL];
 const toolsOf = (report: ReportContext | undefined) => report === undefined ? TOOLS : TASK_TOOLS;
 
-type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly error: string | null; readonly invocationId: string | null; readonly usageKnown: boolean };
+type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly error: string | null; /** The status the API answered the failed round with, where it answered. */ readonly status?: number | undefined; readonly invocationId: string | null; readonly usageKnown: boolean };
 
 /** **A round's room** (task row 53): the vendor's agentic cap where the table knows the model's max (`outputRoom`), the
  *  old small cap where it does not. 4,000 for every model left a round at `medium` little room: a model's thinking, or
@@ -102,7 +102,7 @@ async function* round(provider: Provider, model: string, { shown, signal, report
   let usage = EMPTY_USAGE, usageKnown = false;
   let reading: Reading | null = null;
   let replay: readonly ReplayBlock[] | undefined;
-  let error: string | null = null;
+  let error: string | null = null, status: number | undefined;
   const request = requestOf(model, { shown, report });
   let invocationId: string | null = null;
   try {
@@ -116,12 +116,12 @@ async function* round(provider: Provider, model: string, { shown, signal, report
       // Not `({ usage, reading = null, replay } = ev)`: bun 1.4.2 loses a target after a default in a closure and threw
       // "replay is not defined" (reproduced alone, 2026-10-03).
       else if (ev.type === 'done') { [usage, reading, replay] = [ev.usage, ev.reading ?? null, ev.replay]; usageKnown = ev.usageKnown !== false; }
-      else if (ev.type === 'error') error = ev.message;
+      else if (ev.type === 'error') [error, status] = [ev.message, ev.status];
     }
   } catch (cause: unknown) {
     error = cause instanceof Error ? cause.message : String(cause);
   }
-  return { text, calls, usage, reading, replay, error, invocationId, usageKnown };
+  return { text, calls, usage, reading, replay, error, status, invocationId, usageKnown };
 }
 
 /** **The context is the one the provider measured** (`Reading`), never re-added here: each vendor counts its cache
@@ -160,6 +160,7 @@ async function* leg({ spec, provider, o, history }: Session, input: string, sign
     const r = yield* heldRound(provider, spec.model, { shown: shownTo(provider, history, RAW.keepOutputs), signal, report, invocation, spec, room });
     total = addUsage(total, r.usage);
     if (r.error !== null) {
+      yield* rateLimited(r.status);
       yield { type: 'error', message: r.error };
       return;
     }

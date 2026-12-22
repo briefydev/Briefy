@@ -564,6 +564,14 @@ describe('a turn whose connection drops', () => {
     expect(result.ok).toBe(false);
     expect(events.find((e) => e.type === 'turn.error')).toMatchObject({ fault: { what: 'The connection to the model dropped', why: 'Briefy sent the request once more, and it dropped again.', fix: { again: true } } });
   });
+
+  // A reply cannot be resumed where it stopped, so it is not sent again by itself: it is said cut, with the resend.
+  it('says a reply cut after it began was cut, sends nothing again, and offers the resend', async () => {
+    const { result, events } = await asked(rounds([[{ type: 'delta', text: 'node is' }, drop], [{ type: 'delta', text: ' never asked' }]], []));
+    expect(result.ok).toBe(false);
+    expect(events.filter((e) => e.type === 'turn.retry')).toEqual([]);
+    expect(events.find((e) => e.type === 'turn.error')).toMatchObject({ message: 'The socket connection was closed unexpectedly.', fault: { what: 'The reply was cut off', why: 'The connection to the model dropped after the answer had begun.', next: 'Send it again', fix: { again: true } } });
+  });
 });
 
 describe('a turn runs every round its model calls tools in, and never ends in silence (S66)', () => {
