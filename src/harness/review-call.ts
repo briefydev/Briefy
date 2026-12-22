@@ -8,7 +8,7 @@ import { REVIEW } from '../core/budgets.js';
 import { collide, sameModel, splitIdentity } from '../workers/adapter.js';
 import { err, ok, type Result } from '../core/result.js';
 import { FINDING_PLACED, findingSchema, type Finding } from '../workers/report.js';
-import { isBlocking, setDown, SEVERITIES } from './severity.js';
+import { isBlocking, SEVERITIES } from './severity.js';
 import { reviewerAsk, type ReviewerJob } from './review-session.js';
 import { lineOf } from '../providers/models.js';
 import { findingCheckSchema, REVIEW_CHECK_EXAMPLE } from '../workers/review-check.js';
@@ -27,8 +27,8 @@ const PREFIX = 'You are reviewing a change, not fixing it. You are shown the tas
 /** The severities come from `severity.ts`: the words the answer is judged by are the words it was asked for,
  *  and a vocabulary written twice is how a `must-fix` came back that no reader counted (T57 row 1). */
 const SHAPE = `Answer: {"findings":[{"path":"src/x.ts","line":12,"severity":"${SEVERITIES.join('|')}","claim":"what is wrong, with the evidence","input":"sum([1, 2]) returns 4, not 3","reach":"common|rare","check":${JSON.stringify(REVIEW_CHECK_EXAMPLE)}}]} — each blocker or must-fix with its check, a test that fails while the defect is there; an empty findings list when nothing is wrong. Add "session": true where the request asks for a thorough review, or this diff alone cannot settle it: a reviewer session then reads the branch. ${FINDING_PLACED}`;
-/** Each blocking finding names its own failing input and how often real use meets it: the reviewer weighs that in its
- *  severity, and `confirmedOnly` below reads only whether an input was named. */
+/** Each blocking finding names its own failing input and how often real use meets it: the reviewer weighs both in its
+ *  severity, and `asSaid` below reads only whether an input was named. */
 const CONFIRM = 'Before you call a finding blocker or must-fix, confirm it against the code shown: trace one concrete input through the changed lines to the wrong result, and put that input and result in "input". Then say in "reach" how often real use of this change meets that input: "common" for an ordinary call, value or command that real use makes; "rare" for an edge — numbers past 2^53, characters outside the Basic Multilingual Plane, unusual flags, aliases or wrappers, recursive or self-referencing corners, combinations nobody wrote a test for. List the common failure before the rare. A rare edge, a path you could not trace to a wrong result, a guess about code you were not shown, a style choice or a scope worry is a nit, never a blocker. An ask of the request the change leaves undone is no scope worry: it is a must-fix, with the ask quoted in "input".';
 
 /** Every item a finding, or the answer is not one: an item with no path or line was dropped here and the rest filed
@@ -37,11 +37,14 @@ const CONFIRM = 'Before you call a finding blocker or must-fix, confirm it again
 const answerSchema = z.object({ session: z.boolean().optional(), findings: z.array(findingSchema.extend({ input: z.string().optional(), reach: z.string().optional(), check: z.unknown().optional().transform((c) => (c === undefined ? undefined : findingCheckSchema.safeParse(c).data ?? null)) })) });
 type Answered = z.infer<typeof answerSchema>['findings'][number];
 
-/** A blocker that answers the confirmation but names no failing input is set down to a nit that says why — kept, never
- *  deleted. One in the older shape, with neither field, stands as it was said. */
-const confirmedOnly = (found: readonly Answered[]): readonly Finding[] => found.map(({ input, reach, ...f }): Finding => {
-  if (!isBlocking(f.severity) || (input === undefined && reach === undefined)) return f;
-  return (input?.trim() ?? '') === '' ? setDown(f, 'it names no input that goes wrong') : f;
+/** How a blocker that answered the confirmation with no failing input begins: said first, where no row clips it. */
+export const UNCONFIRMED = 'unconfirmed, as its reviewer named no input that goes wrong — ';
+/** **The severity is the reviewer's.** A blocker that answers the confirmation but names no failing input stays a
+ *  blocker and says so; one in the older shape, with neither field, stands as it was said. What settles a blocker is
+ *  its own check, run after its fix round (`round-check.ts`). */
+const asSaid = (found: readonly Answered[]): readonly Finding[] => found.map(({ input, reach, ...f }): Finding => {
+  const unnamed = isBlocking(f.severity) && (input !== undefined || reach !== undefined) && (input?.trim() ?? '') === '';
+  return unnamed ? { ...f, claim: `${UNCONFIRMED}${f.claim}` } : f;
 });
 const looseSchema = z.object({ findings: z.array(z.unknown()) });
 const saidIn = (item: unknown, key: string): string | null => (isObject(item) && typeof item[key] === 'string' ? item[key] : null);
@@ -165,12 +168,12 @@ export const pickReviewer = (models: readonly Offered[], wrote: string, options:
 const askOf = (i: CallInput): { readonly job: ReviewerJob | undefined; readonly prompt: string; readonly tokens: number } =>
   ({ job: i.job === undefined ? undefined : { ...i.job, wrote: i.wrote, answer: 'findings' }, prompt: oneCallPrompt(i), tokens: REVIEW.oneCallTokens });
 
-/** One call's answer read as its findings, each blocker on its own confirmation; an answer that is not findings is
+/** One call's answer read as its findings, each at its reviewer's severity; an answer that is not findings is
  *  the caller's cue for a session. */
 export const calledFrom = (said: { readonly text: string; readonly by: string }): Result<Called, string> => {
   const read = reviewJson(said.text, answerSchema);
   if (read === null) return err(notFindings(said.by, said.text));
-  return ok({ findings: confirmedOnly(read.findings), by: said.by, ...(read.session === true ? { session: true as const } : {}) });
+  return ok({ findings: asSaid(read.findings), by: said.by, ...(read.session === true ? { session: true as const } : {}) });
 };
 
 export const reviewInOneCall = async (i: CallInput): Promise<Result<Called, string>> => {

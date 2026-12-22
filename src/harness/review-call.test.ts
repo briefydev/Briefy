@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { requiredTask } from '../memory/task-completion.js';
 import { REVIEW } from '../core/budgets.js';
 import { err, ok } from '../core/result.js';
-import { calledFrom, oneCallPrompt, pickReviewer, reviewInOneCall } from './review-call.js';
+import { calledFrom, oneCallPrompt, pickReviewer, reviewInOneCall, UNCONFIRMED } from './review-call.js';
 import { assertReviewRoute, reviewerHarness } from './review-fixture.js';
 import { fileReviewTask, independentReviewAssignments, reviewerAsk, reviewLineOf } from './review-session.js';
 import { buildBrief } from './brief.js';
@@ -256,20 +256,26 @@ const filedName = (r: ReturnType<typeof reviewerHarness>, id: string) => {
 };
 
 // The one-call review is asked to confirm each blocker with a failing input and to weigh how often real use meets it.
-// Code reads only whether an input was named: the reviewer's own severity stands, whatever word it gave for reach.
-describe('a blocker stands only on its own confirmation', () => {
+// The reviewer's own severity stands, whatever it gave for input or reach: code only says where no input was named.
+describe('a blocker stands as its reviewer said it', () => {
   const answered = (finding: Record<string, unknown>) => {
     const asked = [oneCallPrompt({ line: 'l', diff: 'd', wrote: '' })];
     const called = calledFrom({ text: JSON.stringify({ findings: [{ path: 'src/a.js', line: 1, severity: 'must-fix', ...finding }] }), by: 'r:m' });
     return { asked, found: called.ok ? called.value.findings : [] };
   };
 
-  it('sets down a blocker that names no failing input to a nit that says why, and keeps it', () => {
+  it.each([
+    { case: 'an empty input', severity: 'must-fix', given: { input: '', reach: 'common' } },
+    { case: 'blanks for an input', severity: 'blocker', given: { input: '  ', reach: 'rare' } },
+    { case: 'a reach and no input', severity: 'blocker', given: { reach: 'common' } },
+  ])('keeps a blocker that names no failing input a blocker, and says it is unconfirmed ($case)', ({ severity, given }) => {
     const claim = 'This change is outside the task and was not finished.';
-    const { found } = answered({ claim, input: '', reach: 'common' });
-    expect(found.map((f) => [f.path, f.line, f.severity])).toEqual([['src/a.js', 1, 'nit']]);
-    expect(found[0]?.claim).toContain('not a blocker, as it names no input that goes wrong');
-    expect(found[0]?.claim).toContain(claim);
+    const { found } = answered({ claim, severity, ...given });
+    expect(found).toEqual([{ path: 'src/a.js', line: 1, severity, claim: `${UNCONFIRMED}${claim}` }]);
+  });
+
+  it('says nothing of a nit that names no input', () => {
+    expect(answered({ claim: 'A name could be shorter.', severity: 'nit', input: '' }).found).toEqual([{ path: 'src/a.js', line: 1, severity: 'nit', claim: 'A name could be shorter.' }]);
   });
 
   it.each([
