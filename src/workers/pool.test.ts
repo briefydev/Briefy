@@ -840,7 +840,10 @@ describe('spares belong to the daemon, not to each repo', () => {
     await stand.pool.release(first.value);
     const running = await second;
     if (!running.ok) throw new Error(running.error);
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // The spare the second task took is replaced first, as booting one takes seconds on a slow runner; then a task
+    // runs for twice the idle time and the replacement is still there.
+    expect(await settled([stand], 1, 1)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 300));
     expect(stand.pool.spares(ADAPTER)).toBe(1);
     await stand.pool.close();
   });
