@@ -579,7 +579,7 @@ describe('the front chat’s ledger row', () => {
     s.o.store.ensureTask('1', 'fix the parser', 'implement');
     expect(await asideFor(s, '1')('q', 64, 1000)).toEqual(ok('{"asked": true}'));
     const rows = s.o.store.usage({});
-    expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model])).toEqual([['1', 'front', 'plan-a:model-a', 'model-a']]);
+    expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model, r.askedModel])).toEqual([['1', 'front', 'plan-a:model-a', '', 'model-a']]);
   });
 
   // The environment's variable names were asked of the chat's model with nothing booked.
@@ -587,6 +587,6 @@ describe('the front chat’s ledger row', () => {
     const { s } = session(candidate('plan-a:model-a', () => answering('{"GOPROXY": false}')));
     expect(await asideFor(s, null)('q', 64, 1000)).toEqual(ok('{"GOPROXY": false}'));
     const rows = s.o.store.usage({});
-    expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model])).toEqual([[null, 'front', 'plan-a:model-a', 'model-a']]);
+    expect(rows.ok && rows.value.map((r) => [r.taskId, r.workerId, r.path, r.model, r.askedModel])).toEqual([[null, 'front', 'plan-a:model-a', '', 'model-a']]);
   });
 });

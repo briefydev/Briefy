@@ -107,6 +107,9 @@ const plain = { kind: z.string(), text: z.string() };
 const newsAbout = z.object({ taskId: z.string().optional(), failed: z.literal(true).optional() });
 export type NewsAbout = z.infer<typeof newsAbout>;
 
+/** A paid call about a pull request, made once: what it came to, or with `failed`, why it failed. */
+const paidOnPr = { number: z.number(), said: z.string(), failed: z.literal(true).optional() };
+
 const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.correction'), taskId: z.string(), taskAt: z.number(), revision: z.number().int().nonnegative(), retries: z.number().int().nonnegative(), startup: z.number().int().nonnegative(), cause: requestCause }),
   z.object({ type: z.literal('request.diagnostic'), request: z.object({ repo: z.string(), ref: z.string(), at: z.number(), origin: z.literal('front') }), taskId: z.string().optional(), work: z.object({ kind: wireEnum(['task', 'goal']), id: z.string(), at: z.number() }), source: z.object({ seq: z.number().int().positive(), type: wireEnum(['task.failed', 'task.correction', 'task.review-decision', 'goal.done', 'goal.dropped']) }), kind: wireEnum(['failure', 'correction', 'owner-needed']), cause: requestCause, classification: wireEnum(['rule', 'unknown']) }),
@@ -414,10 +417,10 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('memory.why'), id: z.number(), kind: z.string(), text: z.string(), bornAt: z.number(), source: z.string(), provenance: z.string(), why: z.string(), /** The repo the fact belongs to — `scope`, because `repo` is the envelope's stamp. */ scope: z.string().nullable() }),
   z.object({ type: z.literal('task.progress'), taskId: z.string(), check: z.string(), ok: z.boolean(), /** The run had no test in it (`harness/nothing-ran.ts`): no failure, and said as itself, never a pass. */ ungated: z.boolean().optional(), /** The run was killed at its time cap: neither a pass nor the work's failure. */ timedOut: z.boolean().optional(), ms: z.number(), runs: z.number(), /** What a red run said, bounded (`progress.ts` `excerpt`): the failing tests, else its first lines. Absent on a green one. */ excerpt: z.string().optional() }),
   /** A PR Briefy did not open, reviewed on GitHub at this head (`harness/pr-review.ts`): a head reviewed is never reviewed again. */
-  z.object({ type: z.literal('pr.reviewed'), number: z.number(), head: z.string(), said: z.string(), /** The review of this head was tried and failed: `said` is why. The head is done with either way (`harness/pr-review.ts`). */ failed: z.literal(true).optional() }),
+  z.object({ type: z.literal('pr.reviewed'), head: z.string(), ...paidOnPr }),
   /** A teammate's reply in a Briefy review thread, done with (`harness/pr-talk.ts`): answered, nothing to say, or given
-   *  up after a retry. A reply done with is never put to the reviewer again. */
-  z.object({ type: z.literal('pr.replied'), number: z.number(), reply: z.number(), said: z.string(), /** The answer failed, and `said` is why: the first is tried once more, the second is the last. */ failed: z.literal(true).optional() }),
+   *  up after a retry: the first `failed` one is tried once more, the second is the last. */
+  z.object({ type: z.literal('pr.replied'), reply: z.number(), ...paidOnPr }),
   z.object({ type: z.literal('review.priced'), inputReceipt: z.string().optional(), taskId: z.string(), reviewTaskId: z.string(), ms: z.number(), costUsd: z.number(), tokens: z.number() }),
   /** What a room did while you were away, said to the client that came back to it (rooms P2, task row 6): what you
    *  asked, what changed, what it waits on now — above the composer, gone at the first key. */
