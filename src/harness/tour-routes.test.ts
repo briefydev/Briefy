@@ -8,17 +8,17 @@ import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
 import { err, ok } from '../core/result.js';
 import { tourOffered } from '../core/rpc.js';
 import { KEYS } from '../providers/keys.js';
-import { CHAT_UNCHOSEN, NO_INSTALLED_CHAT } from '../providers/logins.js';
+import { CHAT_UNCHOSEN } from '../providers/logins.js';
 import type { Front } from './front.js';
 import { TOUR_METHODS, tourRoutes } from './tour-routes.js';
 
 /** What the card reads of the machine: the chat's list, and whether the plan login that runs tasks is signed in. */
 type Row = ReturnType<Front['list']>[number];
-type Machine = { readonly fronts?: readonly Row[]; readonly sessionLogin?: boolean };
+type Machine = { readonly fronts?: readonly Row[]; readonly sessionLogin?: boolean; readonly repo?: string };
 
 /** The real first-run route table, with stand-ins for the dry run and saved configuration. */
 const routesAt = (folder: string, m: Machine = {}): ReturnType<typeof tourRoutes> => {
-  const bare = { repo: '', folder, front: { list: () => m.fronts ?? [] }, auth: { sessionLogin: m.sessionLogin ?? false } };
+  const bare = { repo: m.repo ?? '', folder, front: { list: () => m.fronts ?? [] }, auth: { sessionLogin: m.sessionLogin ?? false } };
   const dryRun = { start: () => Promise.resolve(err('not in this test')), end: () => Promise.resolve() };
   return tourRoutes({ dryRun, config: () => DEFAULT_CONFIG, save: () => Promise.resolve(), store: { tasks: () => ok([]) }, of: () => bare });
 };
@@ -47,6 +47,17 @@ describe('the welcome card, in a folder git has never seen', () => {
   });
 });
 
+/** The card's no-chat line: its own short words, as the whole card fits an 80x24 pane (`tour-routes.ts`). */
+const NO_CHAT_YET = 'no chat model yet — `briefy doctor` says the ways to add one; the dry run needs none';
+
+// The post-task note about checks runs many rows; on the card it pushed the greeting off the top of an 80x24 pane.
+describe('the welcome card’s line about checks', () => {
+  it('says no checks are declared yet, in short, and how to declare them', async () => {
+    const said = await found(join(homedir(), 'code', 'snake'), { repo: 'snake' });
+    expect(said[2]).toBe('no checks declared yet — /checks ci has your agent declare them');
+  });
+});
+
 // First-run walk, 2026-11-16: the card read only the chat's list, so a machine signed in to its coding CLI and nothing
 // else was told `no model signed in yet` and to run the sign-in it had already done.
 describe('the welcome card’s line about the model', () => {
@@ -54,17 +65,17 @@ describe('the welcome card’s line about the model', () => {
   const cli: Row = { id: 'acp:cursor', model: 'default', mark: '◇', short: 'Cursor · installed CLI', quota: 'plan', priced: false, selected: false };
 
   // Own calls on, the default since 2026-11-16: the chat runs only in a CLI ready on its own login, and none is here.
-  it('says why there is no chat, and the two ways on, once, where own calls are on and no CLI is ready', async () => {
+  it('says there is no chat yet, and where the ways on are said, once, where own calls are on and no CLI is ready', async () => {
     const said = await found(here);
-    expect(said[0]).toBe(NO_INSTALLED_CHAT);
-    expect(said.filter((line) => line === NO_INSTALLED_CHAT)).toHaveLength(1);
+    expect(said[0]).toBe(NO_CHAT_YET);
+    expect(said.filter((line) => line === NO_CHAT_YET)).toHaveLength(1);
   });
 
   // Own calls on: that login's installed CLI is a chat row of its own wherever it is found (the owner, 2026-11-19).
   // The card never names the plan-chat switch there, which would change nothing.
   it('says the first line chooses the installed CLI, or why there is no chat, on a plan login with own calls on', async () => {
     expect((await found(here, { sessionLogin: true, fronts: [cli] }))[0]).toBe(CHAT_UNCHOSEN);
-    expect((await found(here, { sessionLogin: true }))[0]).toBe(NO_INSTALLED_CHAT);
+    expect((await found(here, { sessionLogin: true }))[0]).toBe(NO_CHAT_YET);
   });
 
   it('says the first line asks which installed CLI answers where some can and none is chosen', async () => {
