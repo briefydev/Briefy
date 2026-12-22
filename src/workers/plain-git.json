@@ -61,6 +61,8 @@
   "src/harness/shell-checkout.ts": 3,
   "src/harness/verify-sparse.ts": 2,
   "src/providers/claude-checked.ts": 1,
+  "src/tools/push-secrets.ts": 1,
+  "src/tools/sandbox.ts": 3,
   "src/workers/born.ts": 5,
   "src/workers/checkout-common.ts": 1,
   "src/workers/claude-code.ts": 1,
