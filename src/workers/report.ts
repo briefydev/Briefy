@@ -371,6 +371,18 @@ const salvaged = <T>(schema: z.ZodType<T>, value: Record<string, unknown>): { re
 const noted = (output: WorkerOutput, dropped: readonly string[]): WorkerOutput =>
   dropped.length === 0 || output.kind !== 'report' ? output : { ...output, notes: [output.notes ?? '', `Briefy dropped what the report schema refused — ${dropped.join('; ')}`].filter((n) => n !== '').join('\n\n') };
 
+/** What stands for the one field a kind cannot be read without, where its worker left it out. */
+export const NO_SUMMARY = 'no headline: the report had no summary';
+const REQUIRED: Readonly<Record<WorkerOutput['kind'], readonly [field: string, standIn: string]>> = { report: ['summary', NO_SUMMARY], checkpoint: ['goal', ''] };
+
+/** **The one required field left out is not the whole output**: everything else the worker said is kept, the field
+ *  stood in for and named. An output that said nothing else is left to be refused: there is nothing to keep. */
+const required = (said: Record<string, unknown>, kind: WorkerOutput['kind']): { readonly value: Record<string, unknown>; readonly dropped: readonly string[] } => {
+  const [field, standIn] = REQUIRED[kind];
+  const alone = Object.keys(said).every((key) => key === 'kind' || key === 'brief' || key === field);
+  return typeof said[field] === 'string' || alone ? { value: said, dropped: [] } : { value: { ...said, [field]: standIn }, dropped: [`${field}: left out`] };
+};
+
 /** Structured SDK output keeps its schema. Only a report context lets a worker finish with prose; no runner path supplies one since the lean loop was removed. */
 export const parseWorkerOutput = (raw: unknown, context?: ReportContext): WorkerOutput | null => {
   const source = withChecks(contextualSource(raw, context));
@@ -380,8 +392,9 @@ export const parseWorkerOutput = (raw: unknown, context?: ReportContext): Worker
   const value: unknown = withFacts(withFindings(withKinds(source)));
   const wire = isObject(value) ? salvaged(wireSchema, value) : null;
   if (wire === null) return null;
-  const parsed = salvaged(workerOutputSchema, { ...defined(wire.data), ...(wire.data.kind === 'report' && !findingsValid ? { findingsSourceValid: false } : {}), ...unheldIn(source) });
-  return parsed === null ? null : contextualOutput(noted(parsed.data, [...wire.dropped, ...parsed.dropped]), context);
+  const said = required(defined(wire.data), wire.data.kind);
+  const parsed = salvaged(workerOutputSchema, { ...said.value, ...(wire.data.kind === 'report' && !findingsValid ? { findingsSourceValid: false } : {}), ...unheldIn(source) });
+  return parsed === null ? null : contextualOutput(noted(parsed.data, [...wire.dropped, ...said.dropped, ...parsed.dropped]), context);
 };
 
 // The worker owns its words; the daemon supplies the committed file list (`committed.ts`).
