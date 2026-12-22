@@ -24,7 +24,7 @@ import { createSemaphore } from '../core/semaphore.js';
 import { handlersFor } from './handlers.js';
 import { emptyTree, reduceTree } from '../ui/tree.js';
 import type { Stamped } from '../core/events.js';
-import type { WorkerAdapter } from '../workers/adapter.js';
+import { rateLimited, type WorkerAdapter } from '../workers/adapter.js';
 import { withoutHostDoors } from './model-fixture.js';
 
 beforeEach(withoutHostDoors);
@@ -405,22 +405,28 @@ describe('a vendor that says not yet', () => {
     await b.stop();
   });
 
-  it('backs off per adapter on a 429 an adapter answered with', async () => {
-    // What an API path does when the window is shut: the request is made, and the vendor answers 429.
-    const refusing = adapterOf(
+  it('backs off per adapter on a 429 an adapter answered with, and not on a failure that only says the digits', async () => {
+    // What an API path does when the window is shut: the request is made, and the vendor answers 429. The status on
+    // that answer is the signal; the same words with no status are a failure like any other.
+    const failing = (status: number | null): WorkerAdapter => adapterOf(
       () =>
         async function* send(): AsyncGenerator<WorkerEvent> {
           await Promise.resolve();
+          yield* rateLimited(status);
           throw new Error('429 Too Many Requests');
-          yield toolEvent('Read');
         },
     );
-    const { b } = await observe(refusing);
-    await started(b);
-    const held = b.quota?.backoff(['codex']) ?? { ms: 0, line: '' };
-    expect(held.ms).toBeGreaterThan(0);
-    expect(held.line).toMatch(/^quota: waiting \d+ (s|min)$/u);
-    await b.stop();
+    const held = async (status: number | null): Promise<{ readonly ms: number; readonly line: string }> => {
+      const { b } = await observe(failing(status));
+      await started(b);
+      const backoff = b.quota?.backoff(['codex']) ?? { ms: 0, line: '' };
+      await b.stop();
+      return backoff;
+    };
+    const refused = await held(429);
+    expect(refused.ms).toBeGreaterThan(0);
+    expect(refused.line).toMatch(/^quota: waiting \d+ (s|min)$/u);
+    expect(await held(null)).toMatchObject({ ms: 0, line: '' });
   });
 });
 
