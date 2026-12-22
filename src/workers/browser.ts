@@ -12,7 +12,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import type { Browser, BrowserContext, FrameLocator, JSHandle, Locator, Page } from 'playwright-core';
+import type { Browser, BrowserContext, ElementHandle, FrameLocator, Locator, Page } from 'playwright-core';
 import { BROWSER } from '../core/budgets.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { lookScript } from '../browser/page-scripts.js';
@@ -165,38 +165,45 @@ const placeIn = (node: unknown): string => {
   return at.join('.');
 };
 
-/** A press's form owner, as the platform names it: the form its `form=` attribute names, else the form around a
- *  form-associated control; null for any other element. Run in the page, so it reads the DOM through `Reflect`. */
-const formOwnerOf = (node: unknown): unknown => {
-  const owner: unknown = Reflect.get(Object(node), 'form');
-  return typeof owner === 'object' ? owner : null;
+/** Whether a press has a form owner, as the platform names it: the form its `form=` attribute names, else the form
+ *  around a form-associated control. Run in the page, so it reads the DOM through `Reflect`. */
+const hasFormOwner = (node: unknown): boolean => {
+  const form: unknown = Reflect.get(globalThis, 'HTMLFormElement');
+  return typeof form === 'function' && Reflect.get(Object(node), 'form') instanceof form;
 };
-const isNull = (value: unknown): boolean => value === null;
-/** Whether one of these fields is owned by the form, wherever in the document it stands. Run in the page. */
-const ownedBy = (fields: readonly unknown[], form: unknown): boolean => fields.some((f) => Reflect.get(Object(f), 'form') === form);
-/** Which of these frames stand inside the form, shadow roots crossed. Run in the page. */
-const insideOf = (frames: readonly unknown[], form: unknown): readonly boolean[] => frames.map((f) => {
-  for (let n: unknown = f; typeof n === 'object' && n !== null; n = Reflect.get(n, 'parentNode') ?? Reflect.get(n, 'host')) if (n === form) return true;
-  return false;
-});
+/** Which of these payment fields or frames a press with a form owner submits. Each goes with its own form owner where
+ *  the platform names one; a frame never has one, nor a field in a shadow root, so either goes with the form it stands
+ *  in, shadow roots crossed. A press submits what goes with its form; one that stands in no form, as a `form=` button
+ *  may, also anything no form owns, which its script collects. Run in the page, so whole in itself. */
+const submittedWith = (nodes: readonly unknown[], press: unknown): readonly boolean[] => {
+  const formType: unknown = Reflect.get(globalThis, 'HTMLFormElement');
+  const isForm = (n: unknown): boolean => typeof formType === 'function' && n instanceof formType;
+  const standsIn = (node: unknown): unknown => {
+    for (let n: unknown = Reflect.get(Object(node), 'parentNode'); typeof n === 'object' && n !== null; n = Reflect.get(n, 'parentNode') ?? Reflect.get(n, 'host')) if (isForm(n)) return n;
+    return null;
+  };
+  const ownerOf = (n: unknown): unknown => { const form: unknown = Reflect.get(Object(n), 'form'); return isForm(form) ? form : null; };
+  const owner = ownerOf(press), loose = standsIn(press) === null;
+  return nodes.map((n) => { const own = ownerOf(n); return own === owner || (own === null && (loose || standsIn(n) === owner)); });
+};
 
-/** Whether a press submits a payment field. One with a form owner submits that form's fields, wherever they stand, and
- *  the frames inside it; one with none submits the whole page — a pay button outside a form submits the card fields
- *  its script collects, often in a payment provider's frame. */
-const formPays = async (page: Page, owner: JSHandle): Promise<boolean> => {
-  if (await page.locator(PAYMENT_FIELD).evaluateAll(ownedBy, owner)) return true;
+/** Whether a press submits a payment field. One with a form owner submits what goes with that form; one with none
+ *  submits the whole page — a pay button outside a form submits the card fields its script collects, often in a
+ *  payment provider's frame. */
+const formPays = async (page: Page, press: ElementHandle): Promise<boolean> => {
+  if ((await page.locator(PAYMENT_FIELD).evaluateAll(submittedWith, press)).some(Boolean)) return true;
   const frames = page.locator('iframe, frame');
-  for (const [i, inside] of (await frames.evaluateAll(insideOf, owner)).entries()) {
-    if (inside && await holdsPaymentField(frames.nth(i).contentFrame())) return true;
+  for (const [i, submitted] of (await frames.evaluateAll(submittedWith, press)).entries()) {
+    if (submitted && await holdsPaymentField(frames.nth(i).contentFrame())) return true;
   }
   return false;
 };
 const submitsPayment = async (page: Page, control: Locator): Promise<boolean> => {
-  const owner = await control.evaluateHandle(formOwnerOf);
+  const press = await control.elementHandle({ timeout: BROWSER.actMs });
   try {
-    return await owner.evaluate(isNull) ? await holdsPaymentField(page.locator(':root')) : await formPays(page, owner);
+    return await press.evaluate(hasFormOwner) ? await formPays(page, press) : await holdsPaymentField(page.locator(':root'));
   } finally {
-    await owner.dispose();
+    await press.dispose();
   }
 };
 

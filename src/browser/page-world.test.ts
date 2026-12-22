@@ -181,17 +181,19 @@ onHost('descendant names preserve content order, composed children and stale-cli
   expect(groups.flatMap((g) => g.samples.map((sample) => [sample.caseId, sample.ok]))).toEqual([['content-names', true]]);
 }, 120_000);
 
-// The paired browser reads a press's payment fact as the worker's own browser does (`workers/browser.ts`): the form
-// the press owns by the platform, the fields that form owns wherever they stand, the frames inside it — and with no
-// form, the whole page.
+// The paired browser reads a press's payment fact as the worker's own browser does (`workers/browser.ts`): what goes
+// with the form the press owns by the platform — the fields it owns wherever they stand, a shadow root's field and a
+// frame by the form they stand in, and for a press in no form anything no form owns — and with no form, the whole page.
 const checkoutPage = fixturePage('Checkout', `<main>
 <form><input autocomplete="cc-number" aria-label="Card"><button>Continue</button></form>
 <form><iframe src="/card" title="Provider"></iframe><button>Place</button></form>
 <form><iframe src="/plain" title="Plain"></iframe><button>Next</button></form>
 <form id="card"><input autocomplete="cc-exp" aria-label="Expiry"></form><form><button form="card">Pay elsewhere</button></form>
 <form><input form="away" autocomplete="cc-csc" aria-label="Code"><button>Save</button></form><form id="away"></form>
+<form><x-card></x-card><button>Card on file</button></form>
+<form id="contact"><input autocomplete="email" aria-label="Email"></form><div><iframe src="/card" title="Loose"></iframe></div><button form="contact">Go on</button>
 <a href="/home">Home</a>
-</main>`);
+</main>`, `customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<input autocomplete="cc-number" aria-label="Saved card">'; } });`);
 const plainCheckout = fixturePage('Plain checkout', '<main><form><iframe src="/plain" title="Plain"></iframe><button>Next</button></form><a href="/home">Home</a></main>');
 
 onHost('a press pays where its form, the frames inside it, or with no form the page, holds a payment field', async () => {
@@ -207,7 +209,7 @@ onHost('a press pays where its form, the frames inside it, or with no form the p
           return look.value.kept.refs.filter((r) => r.role === 'button' || r.role === 'link').map((r) => [r.name, r.pays === true] as const);
         } finally { opened.value.tab.close(); }
       };
-      expect(await paid('/')).toEqual([['Continue', true], ['Place', true], ['Next', false], ['Pay elsewhere', true], ['Save', false], ['Home', true]]);
+      expect(await paid('/')).toEqual([['Continue', true], ['Place', true], ['Next', false], ['Pay elsewhere', true], ['Save', false], ['Card on file', true], ['Go on', true], ['Home', true]]);
       expect(await paid('/plain-checkout')).toEqual([['Next', false], ['Home', false]]);
       return held([['payment facts', true]]);
     }],

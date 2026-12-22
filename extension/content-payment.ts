@@ -1,10 +1,12 @@
-// What a press pays with (`protocol.ts` `pays`), beside the mirror in the isolated world, one per document. An
-// element's form owner is the platform's — the form its `form=` attribute names, else the form around a
-// form-associated control — never the form it happens to stand in. A press with an owner submits the payment fields
-// that form owns, wherever they stand, and the frames inside it, by the numbers the frame script gave them
-// (`content-frame.ts`), for the daemon to read; a press with none submits the whole page. The document's payment
-// fields and iframes are walked once a snapshot, through the tree script's mark (`content-tree.ts`), shadow roots
-// and all. The mirror (`content-mirror.ts`) reads each listed element's fact through the mark this leaves.
+// What a press pays with (`protocol.ts` `pays`), beside the mirror in the isolated world, one per document. A press's
+// form is the platform's form owner — the form its `form=` attribute names, else the form around a form-associated
+// control. A payment field goes with its own form owner; a frame never has one, nor a field in a shadow root, so either
+// goes with the form it stands in, shadow roots crossed. A press with an owner submits what goes with that form — its
+// frames by the numbers the frame script gave them (`content-frame.ts`), for the daemon to read — and, standing in no
+// form itself, also anything no form owns, which its script collects; a press with no owner submits the whole page. The
+// document's payment fields and iframes are walked once a snapshot, through the tree script's mark
+// (`content-tree.ts`), shadow roots and all. The mirror (`content-mirror.ts`) reads each listed element's fact
+// through the mark this leaves.
 //
 // **Injected as a function** (`chrome.scripting.executeScript({ func })`, `pages.ts`): the body is serialised
 // and run in the page, so it reaches nothing outside itself — only its argument; types are erased and free.
@@ -41,14 +43,19 @@ export const installPayment = (paymentField: string): void => {
     queueMicrotask(() => { kept = null; });
     return kept;
   };
-  const framesIn = (owner: HTMLFormElement, frames: readonly Element[]): readonly number[] => frames
-    .filter((f) => markCall('__briefyTree', 'holds', [owner, f]) === true)
-    .flatMap((f) => { const n = markCall('__briefyFrame', 'holds', [f]); return typeof n === 'number' ? [n] : []; });
+  const parentOf = (el: Element): Element | null => { const up = markCall('__briefyTree', 'parentOf', [el]); return up instanceof Element ? up : null; };
+  const standsIn = (el: Element): HTMLFormElement | null => {
+    for (let up = parentOf(el); up !== null; up = parentOf(up)) if (up instanceof HTMLFormElement) return up;
+    return null;
+  };
+  const frameNumber = (f: Element): readonly number[] => { const n = markCall('__briefyFrame', 'holds', [f]); return typeof n === 'number' ? [n] : []; };
 
   const of = (el: Element): Pick<Ref, 'pays' | 'form'> => {
     const { fields, frames } = scan(), owner = formOf(el);
     if (owner === null) return fields.length > 0 ? { pays: true } : {};
-    return { ...(fields.some((f) => formOf(f) === owner) ? { pays: true } : {}), form: [...framesIn(owner, frames)] };
+    const loose = standsIn(el) === null;
+    const submitted = (n: Element): boolean => { const own = formOf(n); return own === owner || (own === null && (loose || standsIn(n) === owner)); };
+    return { ...(fields.some(submitted) ? { pays: true } : {}), form: frames.filter(submitted).flatMap(frameNumber) };
   };
   const mark: PaymentMark = { of, payment: () => scan().fields.length > 0 };
   Reflect.set(globalThis, MARK, mark);

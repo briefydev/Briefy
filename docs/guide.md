@@ -453,10 +453,11 @@ Briefy hands a task no past lessons: put what every task should know in the repo
   press like *Delete*, *Send* or *Pay* waits for you. Your browser and a worker's own browser also hold any press that
   submits a card field as a payment, whatever the button says. A card field is a form field marked for a card
   number, expiry, security code or payment amount. A press submits the fields of the form it belongs to, even when
-  the button sits outside that form and names it with `form=`, and the frames inside that form, such as a payment
-  provider's. A press that belongs to no form submits the whole page. Full-auto never lets a payment through. On a
-  phone, apps do not mark their card fields where Briefy can read them, so a press is held as a payment only by its
-  words. `/login <site>` keeps a password sealed; the model never sees it.
+  the button sits outside that form and names it with `form=`. A field inside a web component, and a frame such as a
+  payment provider's, belongs to the form it stands in; a button that stands in no form also submits every field and
+  frame no form owns. A press that belongs to no form submits the whole page. Full-auto never lets a payment
+  through. On a phone, apps do not mark their card fields where Briefy can read them, so a press is held as a
+  payment only by its words. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.
   A run task whose worker leaves the app answering on the task's `$PORT` is checked in the paired browser when it
