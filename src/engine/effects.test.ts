@@ -830,21 +830,21 @@ describe('the effects', () => {
   };
 
   /** A started task whose terminal answers with the copy `clip` holds now, and one tick of that terminal. */
-  type Clip = { seq: number; text: string } | null;
+  type Clip = { seq: number; text: string; dropped?: number } | null;
   const clipping = (taskId: string, o: { readonly room?: true } = {}) => {
     const room = o.room === true;
     let clip: Clip = null;
-    const { s, fx, copied } = setup((m) => (m === 'task.screen' ? { rows: [], size: { cols: 1, rows: 1 }, cursor: { row: 0, col: 0, visible: false }, last: '', clip } : null));
+    const { s, fx, copied, said } = setup((m) => (m === 'task.screen' ? { rows: [], size: { cols: 1, rows: 1 }, cursor: { row: 0, col: 0, visible: false }, last: '', clip } : null));
     const workerId = `${room ? 'room' : 'w'}-${taskId}`;
     s.event(asStamped({ type: 'task.created', taskId, brief: 'fix the parser', compiled: null, mode: 'implement' }, { seq: 1, repo: '/demo' }));
     s.event(asStamped({ type: 'task.started', taskId, workerId, adapter: room ? 'vendor-cli' : 'raw-openai', cwd: '/demo', rulesHash: '', cardHash: '', reason: '', light: false, ...(room ? { room: true } : {}) }, { seq: 2, repo: '/demo' }));
-    return { s, copied, clip: (next: Clip) => { clip = next; }, moved: () => screenTick({ s, fx }, workerId) };
+    return { s, copied, said, clip: (next: Clip) => { clip = next; }, moved: () => screenTick({ s, fx }, workerId) };
   };
 
   // Task row 7: a program on the terminal you are typing into asks for a copy (OSC 52) and gets it — once, and
   // never the one it had made before you attached.
-  it('copies what the attached terminal asked to copy, each copy once, never the one from before the attach', async () => {
-    const { s, copied, clip, moved } = clipping('7');
+  const attachedCopy = async () => {
+    const { s, copied, said, clip, moved } = clipping('7');
     clip({ seq: 3, text: 'from before' });
     s.patch({ attached: '7', focus: 'pty' });
     await moved();
@@ -854,15 +854,30 @@ describe('the effects', () => {
     await moved();
     await moved();
     expect(copied).toEqual(['npm test']);
+    return { s, copied, said, clip, moved };
+  };
+  it('copies what the attached terminal asked to copy, each copy once, never the one from before the attach', async () => {
+    await attachedCopy();
+  });
+
+  it('says each copy a pane asked for in one line: the one passed on, and the one too long to pass on', async () => {
+    const { copied, said, clip, moved } = await attachedCopy();
+    const notes = (): readonly string[] => said.filter((line) => line.includes('asked to copy'));
+    expect(notes()).toEqual(['#7 asked to copy 8 characters: sent to your terminal, which sets the clipboard where it allows a program to (OSC 52)']);
+    clip({ seq: 5, text: '', dropped: 70_000 });
+    await moved();
+    expect(copied).toEqual(['npm test']);
+    expect(notes()[1]).toBe('#7 asked to copy 70000 characters: not copied, a pane\'s copy is at most 65536');
   });
 
   it('copies nothing from a room on screen whose keys are not yours, and the first copy from the one you type in', async () => {
-    const { s, copied, clip, moved } = clipping('8', { room: true });
+    const { s, copied, said, clip, moved } = clipping('8', { room: true });
     await moved();
     clip({ seq: 1, text: 'behind your back' });
     await moved();
     expect(s.state().extra.screens['8']?.clip).toEqual({ seq: 1, text: 'behind your back' });
     expect(copied).toEqual([]);
+    expect(said).toContain('#8 asked to copy 16 characters: not copied, you are not typing in its pane');
     s.patch({ attached: '8', focus: 'pty' });
     clip({ seq: 2, text: 'npm test' });
     await moved();

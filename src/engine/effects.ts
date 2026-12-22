@@ -72,7 +72,7 @@ const movedOnto = (o: { readonly first: boolean; readonly selected: string | nul
   return o.first ? o.running.values().next().value : o.fresh[0];
 };
 
-export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly changed: () => void; readonly setMouse: (on: boolean) => void; /** Text to the clipboard, said in the corner (`select.ts copyText`). */ readonly copy: (text: string) => void; /** One line into the conversation and the corner: what changed under you without your asking. */ readonly say: (text: string) => void; /** The model list read again (`picks.ts refetch`). */ readonly fronts?: () => void }): Effects => {
+export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly changed: () => void; readonly setMouse: (on: boolean) => void; /** A pane program's copy, on to your terminal (`select.ts sendCopy`). */ readonly copy: (text: string) => void; /** One line into the conversation and the corner: what changed under you without your asking. */ readonly say: (text: string) => void; /** The model list read again (`picks.ts refetch`). */ readonly fronts?: () => void }): Effects => {
   const { client } = s.props;
   const repoAt = landedKeys();
   let underAsked: string | null = null;
@@ -270,9 +270,9 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
     for (const taskId of wanted) askScreen(taskId);
   };
 
-  // A program's copy (OSC 52) reaches the clipboard only from the pane you are typing into.
+  // A program's copy (OSC 52) is passed on only from the pane you are typing into; every one is said, passed on or not.
   const resize = resizeEffect(s, client);
-  const askScreen = screenFetch({ extra: () => s.state().extra, setExtra: s.setExtra }, { client, changed: () => { o.changed(); resize(); }, copy: (taskId, text) => { if (s.state().ui.focus === 'pty' && s.state().ui.attached === taskId) o.copy(text); }, wanted: (taskId) => screenAsked.split(':')[0]?.split(',').includes(taskId) === true });
+  const askScreen = screenFetch({ extra: () => s.state().extra, setExtra: s.setExtra }, { client, changed: () => { o.changed(); resize(); }, copy: o.copy, say: o.say, typing: (taskId) => s.state().ui.focus === 'pty' && s.state().ui.attached === taskId, wanted: (taskId) => screenAsked.split(':')[0]?.split(',').includes(taskId) === true });
 
   /** The three surfaces a command opens (pass 4 §2): its own module, because this file is at the 300-line rule
    *  and a file at its cap is split rather than squeezed. */

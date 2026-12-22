@@ -225,8 +225,9 @@ const run = z.object({
   inverse: z.boolean().default(false),
   blink: z.boolean().default(false),
 });
-/** The text a program asked its terminal to copy (OSC 52), counted so a client copies each one once. */
-const copied = z.object({ seq: z.number(), text: z.string() });
+/** The text a program asked its terminal to copy (OSC 52), counted so a client copies each one once. `dropped`: the
+ *  characters of a copy too long to hold, whose text is not sent. */
+const copied = z.object({ seq: z.number(), text: z.string(), dropped: z.number().optional() });
 /** A picture the program drew (`vt-pictures.ts`): its top row counted from the first row that ever left the screen,
  *  its cell and box, its pixels, and its PNG — in a frame only where the client may not have it yet — or why it is held
  *  without one. */
