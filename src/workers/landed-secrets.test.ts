@@ -84,6 +84,28 @@ describe('what a landing would add', () => {
     expect(await secretLanding(git, repo, ['x..HEAD'])).toBe(`blob.bin in ${merge}, config.json in ${merge} hold ${HELD}`);
   });
 
+  onHost('reads a merge of three parents too large to show against all at once against one parent at a time', async () => {
+    const { repo, base } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' });
+    // A git with a smaller bound: each side's file fits one read, the merge shown against every parent does not.
+    const bound = 64 * 1024;
+    const bounded = (cwd: string, args: readonly string[]): ReturnType<typeof git> => git(cwd, args, bound);
+    const large = (name: string, lines: number): string => Array.from({ length: lines }, (_v, i) => `${name} line ${String(i)}\n`).join('');
+    for (const side of ['x', 'y', 'z']) {
+      gitIn(repo, ['checkout', '-q', '-b', side, base]);
+      await commitFiles(repo, { [`${side}.txt`]: large(side, 3000) }, side);
+    }
+    gitIn(repo, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'merge', '-q', '-m', 'Merge three', 'x', 'y']);
+    expect(gitIn(repo, ['rev-list', '--parents', '-1', 'HEAD']).split(' ')).toHaveLength(4);
+    // A clean merge adds no line of its own: it lands.
+    expect(await secretLanding(bounded, repo, [`${base}..HEAD`])).toBeNull();
+    gitIn(repo, ['checkout', '-q', '-b', 'w', 'z']);
+    gitIn(repo, ['merge', '-q', '--no-commit', 'x', 'y']);
+    await commitFiles(repo, { 'blob.bin': `\0\x01${VALUE}\0`, 'notes.txt': large('notes', 3000), 'huge.txt': large('huge', 7000) }, `Merge three again\n\n${TOKEN}`);
+    const merge = short(repo);
+    // What the merge adds itself is read, a file git takes for binary too; one no read can show is named.
+    expect(await secretLanding(bounded, repo, ['z..HEAD'])).toBe(`the message of ${merge}, blob.bin in ${merge} hold ${HELD}; what it would land could not be read for secrets: huge.txt in ${headSha(repo).slice(0, 10)}: that is more than 16 MB of output — too much to read here`);
+  });
+
   onHost('names a file git shows as binary with none of its lines, and reads the rest of its commit', async () => {
     const { repo, base } = await knowing('DB_PASSWORD', { 'a.txt': 'a\n' });
     await commitFiles(repo, { 'blob.bin': `\0\x01${VALUE}\0`, 'config.yml': `password: ${VALUE}\n` }, 'Wire the config');

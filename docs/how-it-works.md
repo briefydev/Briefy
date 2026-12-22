@@ -140,7 +140,9 @@ that was already there is not read again; a merge of two is read for what it add
 and a merge of more parents against each parent in turn, for every line none of its parents holds. Replace refs are
 not followed, and a first commit is read whatever your git config says. The commits are read in batches, a batch git
 cannot show in one read is read again in halves down to one file of one commit, and any part that still cannot be read
-stops the merge or the push, named with git's reason. A push
+stops the merge or the push, named with git's reason. A merge of more parents too large to show against all of them at
+once is read against one parent at a time, in the files that differ from every parent: a clean one adds nothing past
+its message. A push
 reads every commit past the branches the remote itself lists (`git ls-remote`), fetching the ones this repo lacks as
 objects alone, never past `refs/remotes`, which any fetch writes. One that holds one stops the merge or the push,
 naming the file and the commit; nothing lands. A file git takes for binary is read as text too, in a merge as in any
