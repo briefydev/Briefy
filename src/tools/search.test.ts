@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { fixtureRepo } from '../workers/fixture.js';
 import { toolCtx as ctx } from './fixture.js';
 import { listFilesTool } from './list_files.js';
+import { readFileTool } from './read_file.js';
 import { search } from './search.js';
 
 const RUNBOOK = { 'docs/runbook.md': '## Uploads\nThe max upload size is 25 MB.\n' };
@@ -36,5 +37,15 @@ describe('search', () => {
     expect(files).not.toContain('built/c.js');
     const listed = await listFilesTool.invoke({ from: 1 }, ctx(repo));
     expect(listed.ok && listed.value).toMatchObject({ files: files.slice(1), total: files.length });
+  });
+
+  // A hit's line was cut at 200 characters with nothing said, and the cut could halve an emoji.
+  it('says where a long hit goes on, never cutting inside an emoji, and a read from there has the rest', async () => {
+    const line = `  ${'a'.repeat(199)}😀 the needle${'b'.repeat(300)}`;
+    const repo = await fixtureRepo({ 'wide.txt': `${line}\nshort needle\n` }, 'wide');
+    const r = await search.invoke({ pattern: 'needle' }, ctx(repo));
+    expect(r.ok ? r.value : r.error).toEqual({ hits: [{ path: 'wide.txt', line: 1, text: 'a'.repeat(199), nextChar: 201 }, { path: 'wide.txt', line: 2, text: 'short needle' }] });
+    const rest = await readFileTool.invoke({ path: 'wide.txt', from_line: 1, from_char: 201 }, ctx(repo));
+    expect(rest.ok && rest.value).toMatchObject({ text: `1: 😀 the needle${'b'.repeat(300)}\n2: short needle` });
   });
 });
