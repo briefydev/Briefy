@@ -739,6 +739,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   project brings, or on Linux one it makes there) is moved after the line into `~/.briefy/set-aside`, never deleted,
   and the line's answer and a row of yours in the chat say where; one that could not be moved is named on that row,
   in red, with why. A `.git` you had before the line stays as it is, wherever the line moves the folder that holds it.
+  A folder of yours that cannot be read or passed is opened to you for the look and closed again after it, its mode
+  always changed on the folder itself, never through a link. On macOS a folder closed even to you for reading cannot
+  be opened that way: it is named instead, and a repo in it is moved once a later line opens the folder.
   A line left running is looked at as its start is answered, and again when it ends or is stopped: a repo it makes
   meanwhile stays until then, and one still running when Briefy stops is not looked at again. A repo anyone makes below
   the project while a line runs, you too, is taken for the line's. The chat's own file edits, which run outside the

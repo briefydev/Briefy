@@ -1,7 +1,7 @@
 // One command on this machine, as the user (task row 84), for a model with no shell of its own: run once, as the person,
 // a card first only for what the one reading names (`hard-limit.ts`) or the dial keeps — and never from a phone.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
@@ -22,6 +22,7 @@ import { useKeptOut } from '../core/secrets.js';
 import * as repos from '../core/repo.js';
 import * as worktree from '../workers/worktree.js';
 import * as boundary from '../workers/jail.js';
+import * as aside from '../workers/ignored-aside.js';
 import { SEEN } from '../harness/show-file.js';
 import { recording } from '../harness/fixture.js';
 import { askedOf, asksFirst } from './weighed.js';
@@ -78,13 +79,13 @@ const asideIn = (answer: string): string => {
   return at < 0 ? '' : answer.slice(at).split(/[\s,":]/u)[0] ?? '';
 };
 
-/** The gate at full-auto on `dir`, its lines run as they are on this machine taken as one with `backend`, only the jail
- *  left out, and each row its bus says of a line's repos (`chat.repos`). */
-const reposRows = (dir: string, backend: 'bwrap' | 'seatbelt'): ReturnType<typeof behindTheGate> & { readonly rows: readonly Stamped[] } => {
+/** The gate at full-auto on `dir`, its cards answered `answer`, its lines run as they are on this machine taken as one
+ *  with `backend`, only the jail left out, and each row its bus says of a line's repos (`chat.repos`). */
+const reposRows = (dir: string, backend: 'bwrap' | 'seatbelt', answer = 'n'): ReturnType<typeof behindTheGate> & { readonly rows: readonly Stamped[] } => {
   const [run, start] = [runner.runShell, runner.startShell];
   sandboxedRuns(ok(backend)).mockImplementation((cwd, command, _jail, o) => run(cwd, command, undefined, o));
   vi.spyOn(runner, 'startShell').mockImplementation((cwd, command, _jail, o) => start(cwd, command, undefined, o));
-  const at = behindTheGate(dir, 'n', dialAt('full-auto'));
+  const at = behindTheGate(dir, answer, dialAt('full-auto'));
   const rows: Stamped[] = [];
   at.ctx.bus.subscribe((e) => { if (e.type === 'chat.repos') rows.push(e); });
   return { ...at, rows };
@@ -391,20 +392,51 @@ describe('a publish from the chat’s own shell', () => {
     writeFileSync(join(dir, 'pointer', '.git'), 'gitdir: /nowhere\n');
     const theirs = ['.git', 'vendor/.git', 'pointer/.git'], ids = (paths: readonly string[]): readonly number[] => paths.map((p) => lstatSync(join(dir, p)).ino);
     const was = ids(theirs);
-    const { rows, ...at } = reposRows(dir, backend);
+    // A folder closed whole leaves no copy for ^Z, so a line after it asks first: yes.
+    const { rows, ...at } = reposRows(dir, backend, 'y');
+    // Only Linux holds by a handle a folder its owner cannot read (`repos-aside.ts held`): elsewhere one closed whole is
+    // named, and what it hid is moved once a line opens it.
+    const opensClosed = process.platform === 'linux';
     try {
-      const line = 'git init -q sub && git init -q locked/r && chmod a-w locked/r/.git locked/r && echo x > vendor/made.txt && mv vendor lib && mkdir hard && ln pointer/.git hard/.git';
+      const closed = 'git init -q hide/r && chmod 000 hide && git init -q g/p/r && chmod a-x g';
+      const line = `git init -q sub && git init -q locked/r && chmod a-w locked/r/.git locked/r && echo x > vendor/made.txt && mv vendor lib && mkdir hard && ln pointer/.git hard/.git && ${closed}`;
       const made = JSON.stringify(await at.gate.call('m', 'shell', { command: line }));
-      const folder = asideIn(made), went = ['sub/.git', 'locked/r/.git', 'hard/.git'];
-      expect([went.map((p) => existsSync(join(dir, p))), went.map((p) => existsSync(join(folder, p))), went.map((p) => made.includes(p))]).toEqual([[false, false, false], [true, true, true], [true, true, true]]);
-      // The folder the line left read-only is again as it left it.
-      expect(statSync(join(dir, 'locked', 'r')).mode & 0o222).toBe(0);
+      const folder = asideIn(made), went = ['sub/.git', 'locked/r/.git', 'hard/.git', 'g/p/r/.git'];
+      expect([went.map((p) => existsSync(join(dir, p))), went.map((p) => existsSync(join(folder, p))), went.map((p) => made.includes(p))]).toEqual([[false, false, false, false], [true, true, true, true], [true, true, true, true]]);
+      // The folders the line left closed are again as it left them.
+      expect([statSync(join(dir, 'locked', 'r')).mode & 0o222, statSync(join(dir, 'g')).mode & 0o777, statSync(join(dir, 'hide')).mode & 0o777]).toEqual([0, 0o644, 0]);
       expect([ids(['.git', 'lib/.git', 'pointer/.git']), existsSync(join(dir, 'lib', 'made.txt')), ['lib/.git', 'pointer/.git'].map((p) => made.includes(p))]).toEqual([was, true, [false, false]]);
-      expect(rows).toMatchObject([{ type: 'chat.repos', command: line, folder, moved: 3, left: 0 }]);
+      expect([existsSync(join(folder, 'hide', 'r', '.git')), made.includes('hide (Briefy could not look inside it')]).toEqual([opensClosed, !opensClosed]);
+      expect(rows).toMatchObject([{ type: 'chat.repos', command: line, folder, moved: opensClosed ? 5 : 4, left: opensClosed ? 0 : 1 }]);
+      // A line that opens it again leaves nothing it hid below the root.
+      const opened = JSON.stringify(await at.gate.call('o', 'shell', { command: 'chmod 755 hide' }));
+      expect([existsSync(join(dir, 'hide', 'r', '.git')), existsSync(join(asideIn(opened), 'hide', 'r', '.git'))]).toEqual([false, !opensClosed]);
       // A line that makes none says nothing of repos.
       expect(asideIn(JSON.stringify(await at.gate.call('n', 'shell', { command: 'true' })))).toBe('');
-      expect(rows).toHaveLength(1);
-    } finally { chmodSync(join(dir, 'locked', 'r'), 0o755); vi.restoreAllMocks(); await endTurn(dir, 't1'); }
+      expect(rows).toHaveLength(opensClosed ? 1 : 2);
+    } finally {
+      for (const p of ['locked/r', 'hide', 'g']) chmodSync(join(dir, p), 0o755);
+      vi.restoreAllMocks();
+      await endTurn(dir, 't1');
+    }
+  });
+
+  // A link a program still running swaps in for a folder after Briefy checked it never turns a mode change elsewhere:
+  // each is made, and put back, through a handle on the folder the walk found.
+  it('changes no mode through a link swapped in for the folder a repo leaves', async () => {
+    const dir = await repo(), outside = await folder();
+    chmodSync(outside, 0o700);
+    const { rows, ...at } = reposRows(dir, 'bwrap');
+    const move = aside.moved;
+    vi.spyOn(aside, 'moved').mockImplementation(async (from, name, to) => {
+      if (name === 'd/.git') { renameSync(join(dir, 'd'), join(dir, 'd.old')); symlinkSync(outside, join(dir, 'd')); }
+      return move(from, name, to);
+    });
+    try {
+      const made = JSON.stringify(await at.gate.call('m', 'shell', { command: 'git init -q d && chmod 577 d' }));
+      expect([statSync(outside).mode & 0o7777, statSync(join(dir, 'd.old')).mode & 0o7777, existsSync(join(dir, 'd.old', '.git'))]).toEqual([0o700, 0o577, true]);
+      expect([made.includes('d/.git'), rows]).toMatchObject([true, [{ moved: 0, left: 1 }]]);
+    } finally { chmodSync(join(dir, 'd.old'), 0o755); vi.restoreAllMocks(); await endTurn(dir, 't1'); }
   });
 
   // A line left running is looked at as its start is answered, and again as it ends, by itself or stopped: what it
