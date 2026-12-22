@@ -23,11 +23,11 @@ describe('the tasks a line is waited on for', () => {
     h.store.close();
   });
 
-  it('leave a race’s attempts to the last, as one piece of work', () => {
+  it('leave a race’s attempts to the last, as one piece of work', async () => {
     const h = bootHarness();
     const filed: string[] = [];
     h.bus.subscribe((e) => { if (e.type === 'task.created') filed.push(e.taskId); });
-    startRace({ store: h.store, bus: h.bus, tasks: { ...noTasks, adapters: () => ['codex', 'raw-openai'], pin: () => ok(''), start: () => undefined } }, 'add a dark mode toggle');
+    await startRace({ store: h.store, bus: h.bus, tasks: { ...noTasks, adapters: () => ['codex', 'raw-openai'], pin: () => ok(''), start: () => undefined }, ask: () => Promise.resolve('race') }, 'add a dark mode toggle');
     expect(filed).toHaveLength(2);
     expect(filingIn(h.store)(filed)).toEqual({ filed });
     h.store.close();

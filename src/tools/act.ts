@@ -5,13 +5,12 @@
 // "kill 77, drop its branch, and tell me what 76 found" — three calls, one turn.
 import { z } from 'zod';
 import { PROFILES } from '../harness/modes.js';
-import { publishArgs } from '../harness/publish-repo.js';
 import { notFromAPhone } from '../core/relay.js';
 import type { Result } from '../core/result.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
 
-/** The verbs, each the command it becomes. `merge` and `pr` keep the cards their commands already raise — a dirty
- *  checkout — and `pr` is outward, so it is a card on every dial (§13). */
+/** The verbs, each the command it becomes. `merge`, `publish` and `race` keep the cards their commands raise — a dirty
+ *  checkout, the repository made, the models a race spends on — and `pr` is outward, so it is a card on every dial (§13). */
 const VERBS = ['kill', 'pause', 'resume', 'drop', 'merge', 'pr', 'publish', 'tell', 'mode', 'review', 'report', 'diff', 'trace', 'race', 'every', 'audit', 'show', 'undo'] as const;
 type Verb = (typeof VERBS)[number];
 
@@ -32,10 +31,11 @@ const PERMISSION: Readonly<Record<Verb, Permission>> = {
   // `/drop` throws work away: it deletes the branch on origin and closes the PR, so it asks first, as `pr` does.
   drop: 'outward',
   pr: 'outward',
-  publish: 'outward',
-  // A race is work the owner's line asked for, run as tasks are: no card on top of the line (`race.ts`).
-  race: 'yours',
-  // A line on a clock is the owner's line, filed later through the same door: each run is carded as that line is.
+  // Each asks on its command's own card, whoever sent the line (`publish-repo.ts`, `race.ts`): a card here would be a second.
+  publish: 'ask',
+  race: 'ask',
+  // A line on a clock is set on its command's own card (`every.ts`), and each run is carded as that line is. Taking one
+  // off asks nothing there, so the verb stays the owner's line's.
   every: 'yours',
   // A window on the person's own screen (`harness/show-file.ts`): asked for in their line, and nobody's on a turn
   // nobody typed — news that lands at night opens no Finder.
@@ -57,10 +57,10 @@ const TAKES_ID: ReadonlySet<Verb> = new Set(['kill', 'pause', 'resume', 'drop', 
 const HELP = [
   'kill/pause/resume a task (id, or all; resume text: what holds now, when its brief was wrong; for a task that waits for the user’s word, the words of their line exactly as they typed them, never yours) · drop a task (branch, PR, checkout) · merge a done task',
   '· pr pushes a done task or goal, opens its pull request, and on full-auto merges it once its checks are green',
-  '· publish creates this folder’s GitHub repository (text: the name the user gave or the folder’s, and public if asked; private otherwise) and pushes the branch — when the user asks for a repo on GitHub',
+  '· publish creates this folder’s GitHub repository (text: the name the user gave or the folder’s, and public if asked; private otherwise) and pushes the branch, once the user says yes on its card — when the user asks for a repo on GitHub',
   'tell says words to a running worker (id + text), or keeps them on a running goal (g3) as the owner\'s word for its later tasks · mode moves the dial (' + PROFILES.join('/') + '); to full-auto it only puts it there: the user switches it on · review reviews a task now',
-  '· race (text: the work) runs it on every worker model here at once and ships the best by evidence — when the user asks for the best attempt, a race, or several models on one task',
-  '· every (text: "<when> <the work>", when = night, hour, week, day 06:30 or a weekday with a time; text "" lists them) files the work at that time as if typed — when the user asks for something regularly or on a schedule',
+  '· race (text: the work) runs it on every worker model here at once and ships the best by evidence, once the user says yes on its card — when the user asks for the best attempt, a race, or several models on one task',
+  '· every (text: "<when> <the work>", when = night, hour, week, day 06:30 or a weekday with a time; text "" lists them) files the work at that time as if typed, once the user says yes on its card — when the user asks for something regularly or on a schedule',
   'report/diff/trace read one task: its full report (changes, decisions, findings, lessons); its diff; its last events.',
   '· audit runs this repo’s own dependency audit (no id) and lists its known vulnerabilities — when the user asks about vulnerable, outdated or insecure dependencies.',
   // The owner, 2026-11-29: the chat ran `open -R` in its jailed shell, read exit 0 and said Finder was open. Nothing was.
@@ -69,30 +69,10 @@ const HELP = [
   '· undo (no id or text) takes back the newest step, as ^Z does, not /undo — only when the user asks to take something back; say what its answer says.',
 ].join(' ');
 
-/** Read as `/publish` reads it (`publishArgs`): the name, and its visibility beside it — the card said "admin-dashboard-7
- *  private" as a name when the model put the word in the text (proof run 7, 2026-09-26). */
-const publishAsked = (text: string): string => {
-  const asked = publishArgs(text.split(/\s+/u));
-  return `create the ${asked?.visibility ?? 'private'} GitHub repository ${asked === null ? 'named after this folder' : `“${asked.name}”`} on your account and push this folder to it?`;
-};
-
-/** **The owner's line already said it** (row 12, proof run 20): "create a new private GitHub repo named
- *  admin-dashboard-20" was typed, and the card asked it again. The line names this publish when it says GitHub and
- *  repo, holds the name as a word of its own, and says public exactly when the act would make a public one. */
-const publishNamed = (text: string, line: string): boolean => {
-  const asked = publishArgs(text.split(/\s+/u));
-  if (asked === null) return false;
-  // A word's closing marks go from the first of them: tried from each, a word of 20k stops cost its square (row 41).
-  const words = new Set(line.toLowerCase().split(/\s+/u).map((w) => w.replace(/^[^\p{L}\p{N}]+/u, '').replace(/(?<![^\p{L}\p{N}])[^\p{L}\p{N}]+$/u, '')));
-  const repo = words.has('repo') || words.has('repository');
-  return repo && words.has('github') && words.has(asked.name.toLowerCase()) && words.has('public') === (asked.visibility === 'public');
-};
-
 /** The card's words for the verbs that raise one: what leaves the machine, and a checkout going for good. */
 const askedOf = (input: { readonly verb: Verb; readonly id: string; readonly text: string }): string => {
   const id = input.id.trim().replace(/^#/u, '');
   const text = input.text.trim();
-  if (input.verb === 'publish') return publishAsked(text);
   // Asked before origin is read: a folder or another host gets the push alone (`pr-open.ts pushOnly`), so no GitHub is promised.
   if (input.verb === 'pr') return `push #${id}’s branch to origin, and open its pull request where origin is on GitHub?`;
   if (input.verb === 'drop') return `throw #${id} away — stop it, close its PR, delete its branch and checkout?`;
@@ -129,7 +109,6 @@ export const act = defineTool({
   cost: 'free',
   permissionOf: (input) => PERMISSION[input.verb],
   asked: (input) => askedOf(input),
-  named: (input, line) => input.verb === 'publish' && publishNamed(input.text, line),
   recovers: (input) => (input.verb === 'resume' ? input.id.trim().replace(/^#/u, '') : null),
   handler: async (input, ctx) => {
     if (input.verb === 'undo') return undone(input, ctx);

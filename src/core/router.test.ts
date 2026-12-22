@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import { route } from './router.js';
+import { misfit, route } from './router.js';
 
 describe('E1 routing corpus', () => {
   const row = z.object({ id: z.string(), input: z.string() });
@@ -34,6 +34,39 @@ describe('the router', () => {
       'never use any', 'Stop removing co-author lines when we squash', 'for the team page, never show member emails',
       'turn on full auto', 'Turn off the feature flag in settings.ts',
     ]);
+  });
+
+  // Each of these ran its command: `/publish the release notes on the public site` made a public repository named
+  // `the`, `/tell me why the build fails` told a task called `me`, `/budget is too tight` set nothing and said so.
+  it('hands the chat a sentence that starts with a command’s name, whatever the command', () => {
+    toChat([
+      '/export endpoint returns 500, fix it', '/publish endpoint returns 500, fix it', '/publish the release notes on the public site', '/publish the release',
+      '/tell me why the build fails', '/budget is too tight for this sprint', '/kill 3 processes still hang', '/resume the work on auth', '/model is wrong here',
+      '/role of the reviewer is unclear', '/pr description is too long', '/merge conflict in pool.ts', '/every test fails on main', '/model what is sonnet doing',
+      '/status page is broken', '/help me fix the login page', '/drop table users', '/review the PR for auth', '/login page is down', '/update the readme',
+      '/use strict mode in all files', '/audit log is empty', '/checks are failing on main', '/agents are slow', '/import path is wrong', '/done with this, next fix auth',
+      '/first fix the test', '/key is missing from env', '/context menu does not open', '/record button is stuck', '/replay attack on the token', '/mode switch fails',
+      '/effort estimate is off for this', '/theme colors are wrong', '/pin the dependency', '/trace shows nothing', '/diff is empty', '/learn from this mistake',
+      '/eye of the tiger', '/slack is down', '/linear issue 5 is wrong', '/browser tab crashes', '/github actions are red', '/relay is down', '/study this file',
+      '/room for improvement', '/drive me crazy', '/dismiss the dialog on load', '/decisions are in the doc', '/models are slow', '/marks are wrong', '/chatgpt is better',
+      '/switch statement is wrong', '/into the void', '/rename the function foo to bar', '/again and again it fails', '/turns out it is broken', '/undo the last change please',
+      '/failures in CI today', '/suggest a fix for this', '/remove the old file', '/recheck all of them', '/pause for a second', '/report on the outage',
+      '/codex-login fails every time', '/memory leak in the worker', '/init script fails', '/kill everything',
+    ]);
+  });
+
+  it('still reads a command’s own line, free words where it takes them, and a worker by the name it goes by', () => {
+    const crew = { workers: () => ['limiter'] };
+    for (const line of ['/tell 3 use the staging db', '/tell limiter use the staging db', '/kill limiter', '/publish demo', '/publish demo public', '/race condition in the pool', '/every night run the audit', '/settings fast mode', '/why never push to main', '/show My Notes/plan.md', '/repo My Project']) {
+      expect(route(line, crew), line).toEqual({ kind: 'command', rule: 'slash' });
+    }
+    // The same name with no worker going by it is a word like any other.
+    toChat(['/tell limiter use the staging db', '/kill limiter']);
+  });
+
+  it('says which lines name a command and read as something else, for the clients that open screens on commands', () => {
+    expect(['/settings', '/merge 3', '/health is down', '/hlep', 'tell #3 go on', '/board', ''].filter((line) => misfit(line))).toEqual([]);
+    expect(['/report on the outage', '/memory leak in the worker', '/trace shows nothing', '/status page is broken'].filter((line) => !misfit(line))).toEqual([]);
   });
 
   it('files the composer\'s `+` typed out, with no model on the path', () => {

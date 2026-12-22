@@ -62,7 +62,7 @@ const autoRaced = (d: { readonly store: Store; readonly bus: EventBus; readonly 
   if (worthTwo(row, d.profile())) secondAttempt(d, row);
 };
 
-type Racing = { readonly store: Store; readonly bus: EventBus; readonly tasks: TaskControls; readonly parentRequest?: RequestIdentity | undefined };
+type Racing = { readonly store: Store; readonly bus: EventBus; readonly tasks: TaskControls; readonly parentRequest?: RequestIdentity | undefined; /** The card a race is agreed to on: it spends once per attempt. */ readonly ask: Pick };
 /** Every attempt of one race spends one request: the line's, or else the first attempt's (`accounting-parent.ts`). */
 const attemptFiled = (d: Racing, file: () => Result<string, Error>, first: string | undefined): Result<string, Error> => {
   const asked = d.parentRequest;
@@ -73,11 +73,15 @@ const attemptFiled = (d: Racing, file: () => Result<string, Error>, first: strin
 /** Who runs a race here: every worker adapter signed in, or the only one twice — two tries on one model. */
 const runnersOf = (adapters: readonly string[]): readonly string[] => (adapters.length === 1 ? [...adapters, ...adapters] : adapters);
 
-/** `/race <line>`: one attempt per worker adapter, each pinned to its own. */
-export const startRace = (d: Racing, line: string): Result<string, string> => {
+const RACE = 'race', CANCEL = 'cancel';
+/** `/race <line>`: one attempt per worker adapter, each pinned to its own, once you agree on a card that names the work
+ *  and each model an attempt spends on. */
+export const startRace = async (d: Racing, line: string): Promise<Result<string, string>> => {
   const adapters = runnersOf(d.tasks.adapters());
   if (line.trim() === '') return err('usage: /race <what to build> — the same work on every worker model here, the best by evidence goes out');
   if (adapters.length < MIN_ATTEMPTS) return err('a race needs a worker model signed in — this machine has none');
+  const card = `Run “${line.trim()}” as ${String(adapters.length)} attempts at once, on ${[...new Set(adapters)].join(' and ')}? Each attempt spends its model’s usage, and the best by evidence goes out.`;
+  if ((await d.ask(card, [RACE, CANCEL])) !== RACE) return err('no race was started');
   const rows = taskRows(d.store);
   const id = nextRace(rows);
   const intent = compileIntent(line.trim());

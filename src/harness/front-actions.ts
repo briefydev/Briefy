@@ -21,8 +21,8 @@ import { workNamed } from './review-name.js';
 /** `+` files a line as a task unless it is a slash command. */
 const FORCEABLE: ReadonlySet<TurnKind> = new Set<TurnKind>(['chat']);
 
-export const forcedKind = (input: string, forced: 'task' | undefined): TurnKind => {
-  const read = route(input).kind;
+export const forcedKind = (input: string, forced: 'task' | undefined, known?: Parameters<typeof route>[1]): TurnKind => {
+  const read = route(input, known).kind;
   return forced !== undefined && FORCEABLE.has(read) ? forced : read;
 };
 

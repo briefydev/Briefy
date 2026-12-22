@@ -6,6 +6,7 @@ import { paths } from '../core/paths.js';
 import { err } from '../core/result.js';
 import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { NO_CLIENT, WITHDRAWN } from './ask.js';
 import { dueWithin, lastDue, runSchedules, scheduleCommand, schedulePreview, whenOf } from './every.js';
 
 // A config of this file's own: what it archives is no other test's to meet.
@@ -50,19 +51,37 @@ it('previews the daemon time zone and next run without creating a schedule', () 
   expect(schedulePreview('', at(7)).valid).toBe(false);
 });
 
+const yes = (): Promise<string> => Promise.resolve('schedule');
+
 describe('a line on a clock', () => {
+  // It runs with nobody there and spends each time: `/every day the build breaks` set one with no question asked.
+  it('is set only by a yes on one card that says the line, the time and that each run spends', async () => {
+    const folder = `/every-card-${String(Date.now())}`;
+    const cards: (readonly [string, readonly string[]])[] = [];
+    for (const answer of ['cancel', NO_CLIENT, WITHDRAWN, '']) {
+      const ask = (text: string, options: readonly string[]): Promise<string> => { cards.push([text, options]); return Promise.resolve(answer); };
+      expect(await scheduleCommand(folder, ['day', '06:30', 'the', 'build', 'breaks'], { ask, now: at(7) })).toBe('nothing was scheduled');
+    }
+    expect(cards[0]).toEqual([`Run “the build breaks” every day 06:30, as if you typed it each time, first at ${new Date(at(6, 30, 27)).toLocaleString()}? Each run spends usage, until /every off.`, ['schedule', 'cancel']]);
+    expect(await scheduleCommand(folder, [], { ask: yes })).toContain('nothing here runs on a clock');
+    // Listing, taking off and a line it cannot read set nothing, and ask nothing.
+    const never = (): Promise<string> => Promise.reject(new Error('no card is due'));
+    expect(await scheduleCommand(folder, ['off', '1'], { ask: never })).toContain('there is no 1');
+    expect(await scheduleCommand(folder, ['sometimes', 'x'], { ask: never })).toContain('usage: /every');
+  });
+
   it('is set, listed and taken off by folder; a new one waits for its next time', async () => {
     const folder = `/every-${String(Date.now())}`;
-    expect(await scheduleCommand(folder, ['night', 'keep', 'dependencies', 'fresh'], at(5))).toContain('every night: “keep dependencies fresh”');
-    expect(await scheduleCommand(folder, [])).toBe('1. every night: keep dependencies fresh');
-    expect(await scheduleCommand(`${folder}-other`, [])).toContain('nothing here runs on a clock');
-    expect(await scheduleCommand(folder, ['off', '1'])).toBe('off: every night: keep dependencies fresh');
-    expect(await scheduleCommand(folder, ['sometimes', 'x'])).toContain('usage: /every');
+    expect(await scheduleCommand(folder, ['night', 'keep', 'dependencies', 'fresh'], { ask: yes, now: at(5) })).toContain('every night: “keep dependencies fresh”');
+    expect(await scheduleCommand(folder, [], { ask: yes })).toBe('1. every night: keep dependencies fresh');
+    expect(await scheduleCommand(`${folder}-other`, [], { ask: yes })).toContain('nothing here runs on a clock');
+    expect(await scheduleCommand(folder, ['off', '1'], { ask: yes })).toBe('off: every night: keep dependencies fresh');
+    expect(await scheduleCommand(folder, ['sometimes', 'x'], { ask: yes })).toContain('usage: /every');
   });
 
   it('is filed once when its time comes, however many times it was missed', async () => {
     const folder = `/every-run-${String(Date.now())}`;
-    await scheduleCommand(folder, ['hour', 'triage', 'new', 'issues'], at(3, 10));
+    await scheduleCommand(folder, ['hour', 'triage', 'new', 'issues'], { ask: yes, now: at(3, 10) });
     const filed: string[] = [];
     let now = at(3, 30);
     const clock = runSchedules({ folder, file: () => (line) => { filed.push(line); return Promise.resolve('→ filed'); }, now: () => now, everyMs: 3_600_000 });
@@ -79,7 +98,7 @@ describe('a line on a clock', () => {
   const overdue = async (name: string, file?: (line: string) => Promise<string>): Promise<{ readonly folder: string; readonly filed: string[]; readonly clock: () => ReturnType<typeof runSchedules> }> => {
     const folder = `/every-${name}-${String(Date.now())}`;
     const filed: string[] = [];
-    await scheduleCommand(folder, ['hour', 'the', 'first', 'line'], at(3, 10));
+    await scheduleCommand(folder, ['hour', 'the', 'first', 'line'], { ask: yes, now: at(3, 10) });
     const filing = (line: string): Promise<string> => { filed.push(line); return file?.(folder) ?? Promise.resolve('→ filed'); };
     return { folder, filed, clock: () => runSchedules({ folder, file: () => filing, now: () => at(7, 5), everyMs: 3_600_000 }) };
   };
@@ -109,8 +128,8 @@ describe('a line on a clock', () => {
   });
 
   it('is not filed once it was taken off, though the look had read it', async () => {
-    const o = await overdue('off', (folder) => scheduleCommand(folder, ['off', '2']));
-    await scheduleCommand(o.folder, ['hour', 'the', 'second', 'line'], at(3, 10));
+    const o = await overdue('off', (folder) => scheduleCommand(folder, ['off', '2'], { ask: yes }));
+    await scheduleCommand(o.folder, ['hour', 'the', 'second', 'line'], { ask: yes, now: at(3, 10) });
     await runs(o, ['the first line']);
   });
 
@@ -126,7 +145,7 @@ describe('a line on a clock', () => {
 
   it('waits while its folder is out of the sidebar, and says so', async () => {
     const o = await overdue('left');
-    await heldUntilBack(o, o.folder, async () => { expect(await scheduleCommand(o.folder, [])).toContain('out of the sidebar'); });
+    await heldUntilBack(o, o.folder, async () => { expect(await scheduleCommand(o.folder, [], { ask: yes })).toContain('out of the sidebar'); });
   });
 
   it('set from a subfolder by an earlier build still runs and can be taken off', async () => {
@@ -134,7 +153,7 @@ describe('a line on a clock', () => {
     const clock = runSchedules({ folder: `${o.folder}-root`, cwd: o.folder, file: () => (line) => { o.filed.push(line); return Promise.resolve('→ filed'); }, now: () => at(7, 5), everyMs: 3_600_000 });
     await ticked(clock);
     expect(o.filed).toEqual(['the first line']);
-    expect(await scheduleCommand(`${o.folder}-root`, ['off', '1'], at(8), o.folder)).toBe('off: every hour: the first line');
+    expect(await scheduleCommand(`${o.folder}-root`, ['off', '1'], { ask: yes, now: at(8), cwd: o.folder })).toBe('off: every hour: the first line');
   });
 
   it('kept under a subfolder of a folder out of the sidebar is not filed', async () => {

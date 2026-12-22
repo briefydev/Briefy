@@ -1,8 +1,6 @@
-// **Work on a clock** (the owner, 2026-09-26: ahead of Superset, whose automations "run agent sessions on a schedule:
-// triage issues overnight, draft the weekly changelog, keep dependencies fresh"). `/every night <line>` — or `hour`,
-// `day 06:30`, `monday 09:00`, `week` — files the line through the front's own door at that time, as if it were typed
-// then: planned, reviewed, gated and merged like any line. A time the daemon slept through runs once when it wakes,
-// never once per time missed. Kept in the config by folder, as the dial is.
+// Work on a clock: `/every night <line>` — or `hour`, `day 06:30`, `monday 09:00`, `week` — files the line through the
+// front's own door at that time, as if it were typed then: planned, reviewed, gated and merged like any line. A time the
+// daemon slept through runs once when it wakes, never once per time missed. Kept in the config by folder, as the dial is.
 import { heldConfig, readWhole, writeConfig, type Config } from '../core/config.js';
 import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
@@ -129,21 +127,26 @@ const takenOff = async (here: readonly Kept[], n: string): Promise<string> => {
   return saved.ok ? `off: every ${gone.when}: ${gone.line}` : saved.error;
 };
 
-const setOn = async (s: Kept, first: number): Promise<string> => {
+type Asking = { /** The card a new line is set on. */ readonly ask: (text: string, options: readonly string[]) => Promise<string>; readonly now?: number; /** Where the folder was opened, a subfolder of it perhaps. */ readonly cwd?: string };
+const ADD = 'schedule', CANCEL = 'cancel';
+
+/** A new line is set only by a yes on its card: it spends each time it runs, with nobody there. */
+const setOn = async (ask: Asking['ask'], s: Kept, first: number): Promise<string> => {
+  const at = new Date(first).toLocaleString();
+  if ((await ask(`Run “${s.line}” every ${s.when}, as if you typed it each time, first at ${at}? Each run spends usage, until /every off.`, [ADD, CANCEL])) !== ADD) return 'nothing was scheduled';
   const saved = await writeConfig(paths.config, ({ schedules }) => ({ schedules: [...schedules, s] }));
-  return saved.ok ? `every ${s.when}: “${s.line}” — filed then as if you typed it, first at ${new Date(first).toLocaleString()}${await waits(s.folder)}` : saved.error;
+  return saved.ok ? `every ${s.when}: “${s.line}” — filed then as if you typed it, first at ${at}${await waits(s.folder)}` : saved.error;
 };
 
-/** `/every …`: set one, list them, or take one off. A new one first runs at its next time, never at once. `cwd`: where
- *  the folder was opened, a subfolder of it perhaps. */
-export const scheduleCommand = async (folder: string, rest: readonly string[], now = Date.now(), cwd = folder): Promise<string> => {
-  const kept = await mine(folder, cwd);
+/** `/every …`: set one, list them, or take one off. A new one first runs at its next time, never at once. */
+export const scheduleCommand = async (folder: string, rest: readonly string[], d: Asking): Promise<string> => {
+  const now = d.now ?? Date.now(), kept = await mine(folder, d.cwd ?? folder);
   if (rest.length === 0) return listed(folder, kept);
   if (rest[0] === 'off') return takenOff(kept, rest[1] ?? '');
   const read = whenOf(rest);
   const line = rest.slice(read?.used ?? 0).join(' ').trim();
   if (read === null || line === '') return USAGE;
-  return setOn({ folder, when: rest.slice(0, read.used).join(' '), line, last: now }, nextAfter(read.when, now));
+  return setOn(d.ask, { folder, when: rest.slice(0, read.used).join(' '), line, last: now }, nextAfter(read.when, now));
 };
 
 const dueNow = (s: Kept, now: number): boolean => {

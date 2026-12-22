@@ -88,7 +88,8 @@ want first. [The guide](docs/guide.md#uninstall) covers `briefy lid off`, the br
 <img alt="The Briefy cockpit 64 seconds into the filmed run: two workers in the sidebar, the chat with the plan, its three tasks and the first finished task, and the board with three tasks under Working" src="docs/readme/cockpit.svg" width="880">
 
 1. **Route.** A slash command from the command table, with only the words it takes, is handled with no model call.
-   Every other line goes to the chat's model. A question gets an answer. A small change the chat makes itself, in your folder, and <kbd>^Z</kbd> undoes it. Bigger work becomes
+   Every other line goes to the chat's model, a sentence that happens to start with a command's name included.
+   `/publish`, `/race` and a new `/every` schedule ask on a card before they create a repository or spend usage. A question gets an answer. A small change the chat makes itself, in your folder, and <kbd>^Z</kbd> undoes it. Bigger work becomes
    a task.
 2. **Plan.** Larger work becomes several tasks on one shared branch. A task that needs another task's result starts
    when that task has landed there.

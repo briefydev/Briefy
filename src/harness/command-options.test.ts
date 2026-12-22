@@ -5,6 +5,8 @@ import { commandOptions } from './command-options.js';
 import { scheduleCommand } from './every.js';
 import { commandChoices, schedulePreviewResult } from '../core/command-options.js';
 
+const yes = (): Promise<string> => Promise.resolve('schedule');
+
 describe('guided command read-only data', () => {
   it('previews checkout removal by the task title and keeps its full consequences visible', async () => {
     const b = await offlineFront();
@@ -25,7 +27,7 @@ describe('guided command read-only data', () => {
 
   it('returns named schedules scoped to this folder and refuses an unknown source', async () => {
     const b = await offlineFront();
-    await scheduleCommand(b.folder, ['night', 'Refresh', 'fixture']);
+    await scheduleCommand(b.folder, ['night', 'Refresh', 'fixture'], { ask: yes });
     const table = new Map(settingsHandlers(b));
     const options = table.get('command.options');
     const reply = await options?.({ source: 'schedule' });

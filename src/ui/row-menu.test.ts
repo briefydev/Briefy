@@ -132,6 +132,8 @@ describe('/diff <id> opens the pane rather than asking for the change as text', 
     expect(routeLine('/diff ETH-check', ctx({ rows })).opens?.selected).toBe('58');
     expect(routeLine('/diff #58', ctx({ rows })).opens?.selected).toBe('58');
     expect(routeLine('/diff 61', ctx({ rows })).opens?.selected).toBe('61');
+    // A word no worker goes by names no task: the line is a sentence for the chat, and no pane opens on it.
+    expect(routeLine('/diff conflicts', ctx({ rows }))).toEqual({ go: 'turn', id: '' });
   });
 
   it('is a whole line about one task — `/diff` alone is still the daemon’s', () => {

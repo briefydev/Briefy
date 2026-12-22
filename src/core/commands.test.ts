@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
-import { argSlots, commandNamed, COMMANDS, GROUPS, helpText, MENU_COMMANDS, noSuchCommand, requiredArgs, taskSlot, usageOf } from './commands.js';
+import { commandNamed, COMMANDS, formOf, GROUPS, helpText, MENU_COMMANDS, noSuchCommand, requiredArgs, usageOf, type Known } from './commands.js';
 import { route } from './router.js';
 import { slashItems } from '../ui/menu.js';
 
@@ -102,30 +102,66 @@ describe('the registry is in group order', () => {
 // forty-five lines, none of them saying the name was wrong or naming it back, and the request gone with it.
 // The router is right to send these here (`/usage` and `/compact` are commands, E1 e1-080/084); the answer was
 // what was wrong.
-// S22: a line that starts with a /command and goes on with sentences runs the command bare and drops the words. Either
-// hand the whole line to the chat, or run the command and say the words were not read.
-describe('the words a command declares (S22)', () => {
-  it('counts a bracketed group as one, however many words it holds', () => {
-    const slots = (name: string): number => {
-      const c = commandNamed(name);
-      return c === null ? -1 : argSlots(c);
-    };
-    expect([slots('/model'), slots('/context'), slots('/chatgpt'), slots('/browser')]).toEqual([1, 1, 1, 1]);
-    expect([slots('/status'), slots('/rename'), slots('/resume'), slots('/again')]).toEqual([1, 2, 2, 3]);
+// S22: a line that starts with a /command and goes on with sentences ran the command bare and dropped the words, and
+// `/publish the release notes on the public site` made a public repository named `the`. Every command says what words it
+// takes, and a line is the command's only where each word stands in a slot that takes it.
+describe('the words a command takes', () => {
+  const CREW: Known = { workers: () => ['limiter'] };
+  const fits = (line: string, known?: Known): boolean => {
+    const [name = '', ...words] = line.split(' ');
+    const command = commandNamed(name);
+    return command !== null && formOf(command, words, known) !== null;
+  };
+
+  // The walk a new command cannot pass without a shape: a row with no form, an empty closed set or free text before
+  // another word fails here, as does a row whose hint needs more words than any form holds.
+  it('declares a shape for every command, and no shape its hint cannot be typed in', () => {
+    for (const c of COMMANDS) {
+      expect(c.takes.length, c.name).toBeGreaterThan(0);
+      // Free text only ends a form, and a closed set is never empty and holds single lowercase words.
+      expect(c.takes.flatMap((form) => form.slice(0, -1).filter((slot) => slot.is === 'text')), c.name).toEqual([]);
+      const sets = c.takes.flat().flatMap((slot) => (slot.is === 'one' ? [slot.of] : []));
+      expect(sets.filter((of) => of.length === 0 || of.some((w) => w !== w.toLowerCase() || /\s/u.test(w))), c.name).toEqual([]);
+      expect(c.args === '' ? c.takes : [[]], c.name).toEqual([[]]);
+      expect(Math.max(...c.takes.map((form) => (form.at(-1)?.is === 'text' ? Infinity : form.length))), c.name).toBeGreaterThanOrEqual(requiredArgs(c).length);
+      // The bare name is always the command's: one that needs a word answers its usage.
+      expect(fits(c.name), c.name).toBe(true);
+    }
+  });
+
+  it('takes a task by its number, its goal id, or the name a worker goes by now', () => {
     for (const name of ['/diff', '/merge', '/pr', '/report', '/drop', '/resume', '/pause', '/recheck']) {
       const command = commandNamed(name);
       expect(command, name).not.toBeNull();
       if (command === null) continue;
       expect(requiredArgs(command), name).toEqual(['id']);
       expect(usageOf(command), name).toContain(`usage: ${name} <id>`);
-      expect(taskSlot(command), name).toBe(name === '/recheck' ? -1 : 0);
-      for (const id of ['7', 'g3', 'limiter']) expect(route(`${name} ${id}`)).toEqual({ kind: 'command', rule: 'slash' });
+      for (const id of ['7', '#7', 'g3', 'limiter', 'LIMITER']) expect(route(`${name} ${id}`, CREW), `${name} ${id}`).toEqual({ kind: 'command', rule: 'slash' });
+      // A word no worker goes by is no task: the line is a sentence.
+      for (const word of ['limiter', 'conflicts', 'it']) expect(route(`${name} ${word}`), `${name} ${word}`).toEqual({ kind: 'chat', rule: 'default' });
     }
-    for (const name of ['/forget', '/use', '/tell', '/again']) {
-      const command = commandNamed(name);
-      expect(command, name).not.toBeNull();
-      if (command !== null) expect(taskSlot(command), name).toBe(name === '/tell' ? 0 : name === '/again' ? 1 : -1);
-    }
+  });
+
+  it('reads a closed set in any case, a number with its mark, and free text only where a command takes it', () => {
+    expect(['/mode PLAN', '/theme Clay', '/budget $5', '/budget 2.50', '/review pr #12', '/replay #3 http://localhost:3000', '/kill ALL'].filter((line) => !fits(line))).toEqual([]);
+    expect(['/mode planning', '/budget five', '/budget 5 usd', '/review pr twelve', '/turns 3 two', '/effort fast on', '/pause every'].filter((line) => fits(line))).toEqual([]);
+    expect(['/tell 3 use the new endpoint, and keep the old one', '/resume 3 the port is free now', '/race add a dark mode toggle', '/why never push to main', '/every night run the audit', '/dismiss 4 2 it is intended'].filter((line) => !fits(line))).toEqual([]);
+  });
+
+  // Every line a client builds for a person has to be its command's still: the forms, the row menu, the keys.
+  it('fits every line the client builds', () => {
+    const built = [
+      '/why m17', '/forget m17', '/repo briefy', '/repo add', '/repo add /Users/me/My Projects/app', '/repo archive briefy', '/repo remove /r/p map', '/publish demo', '/publish demo public', '/record http://localhost:3000', '/record off',
+      '/replay http://localhost:3000 #2', '/replay all', '/replay #2', '/export', '/checks write', '/role worker', '/role worker clear', '/role reviewer codex-native', '/kill all', '/drop 4', '/done 4', '/resume 4 the port is free', '/pause 4', '/pause all',
+      '/first 4', '/recheck g3', '/trace 4', '/turns 4', '/turns 4 2', '/undo 4 2', '/again codex 4 2', '/race add a dark mode toggle', '/every', '/every day 06:30 run the audit', '/every monday run the audit', '/every off 2', '/failures days', '/failures sizes',
+      '/review 4', '/review 4 again', '/review pr 12', '/review prs off', '/dismiss 4 2 it is intended', '/pin repo codex', '/pin 4 codex', '/pin repo', '/pin 4', '/linear connect', '/linear team ENG', '/linear off', '/linear forget', '/slack connect', '/slack off',
+      '/browser pair', '/browser open', '/browser close', '/browser always own', '/browser always off', '/login github.com', '/login forget github.com', '/key openai', '/key openai on', '/key openai off', '/key gpt forget', '/key openai pick', '/key off', '/key on',
+      '/context add docs https://docs.example/mcp', '/context add local npx -y some-server --stdio', '/context drop docs', '/model add mine http://localhost:8080 MY_KEY', '/model worker', '/chatgpt sign in', '/drive codex', '/drive login codex', '/drive keys 4',
+      '/drive revoke 4', '/drive revoke all', '/drive race codex gemini fix the flaky test', '/room codex', '/status details', '/memory rule', '/help /merge', '/help work', '/help all', '/update agents', '/settings chat keep', '/settings phone on', '/settings plan-chat off',
+      '/settings models', '/settings fast mode', '/effort high', '/effort fast ask', '/suggest off', '/review on', '/theme paper', '/marks symbols', '/github ask', '/eye on', '/eye status', '/learn idle on', '/codex-login native', '/codex-login stop off', '/codex-login stop 80',
+      '/codex-login keep-going', '/mode full-auto', '/budget 5', '/budget day 20', '/into 4 release', '/rename 4 auth fix', '/switch 4 codex high keep the tests', '/tell 4 rebase onto main', '/show src/core', '/show My Notes/plan.md', '/use codex-thread:gpt-5.6-luna',
+    ];
+    expect(built.filter((line) => !fits(line, CREW))).toEqual([]);
   });
 });
 
@@ -144,7 +180,7 @@ describe('a name that is not a command', () => {
   it('is a command when the command reads every word after it, and chat when more follow than it reads', () => {
     expect(route('/export endpoint returns 500, fix it')).toEqual({ kind: 'chat', rule: 'default' });
     for (const line of ['/merge 3 and then deploy it', '/kill 3 processes still hang after tests, fix it', '/status page returns 500', '/again codex 3 2 more']) expect(route(line), line).toEqual({ kind: 'chat', rule: 'default' });
-    for (const line of ['/merge 3', '/kill 3', '/status details', '/again codex 3 2', '/effort fast on', '/undo 4 2']) expect(route(line).kind, line).toBe('command');
+    for (const line of ['/merge 3', '/kill 3', '/status details', '/again codex 3 2', '/effort fast yes', '/undo 4 2']) expect(route(line).kind, line).toBe('command');
     expect(route('/export')).toEqual({ kind: 'command', rule: 'slash' });
     expect(route('/model add mine http://localhost:8080 MY_KEY').kind).toBe('command');
     expect(route('/review 4 again').kind).toBe('command');
