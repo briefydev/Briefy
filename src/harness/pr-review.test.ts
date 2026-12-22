@@ -14,35 +14,23 @@ import { answeringReviews, assertReviewRoute, reviewerHarness } from './review-f
 import { taskIn } from '../memory/store.js';
 import { fakeDone } from './completion-fixture.js';
 
-const DIFF = [
-  'diff --git a/src/a.ts b/src/a.ts',
-  '--- a/src/a.ts',
-  '+++ b/src/a.ts',
-  '@@ -1,3 +1,4 @@',
-  ' const a = 1;',
-  '-const b = 2;',
-  '+const b = 3;',
-  '+const c = b / 0;',
-  ' export { a };',
-  'diff --git a/README.md b/README.md',
-  '--- a/README.md',
-  '+++ b/README.md',
-  '@@ -10,1 +10,2 @@',
-  ' # title',
-  '+more',
-  '',
-].join('\n');
+/** A pull request's files as GitHub lists them: one page of two. */
+const FILES = [
+  { filename: 'src/a.ts', status: 'modified', patch: ['@@ -1,3 +1,4 @@', ' const a = 1;', '-const b = 2;', '+const b = 3;', '+const c = b / 0;', ' export { a };'].join('\n') },
+  { filename: 'README.md', status: 'modified', patch: ['@@ -10,1 +10,2 @@', ' # title', '+more'].join('\n') },
+];
+const listing = (args: readonly string[]): boolean => args[0] === 'api' && (args[1] ?? '').endsWith('/files');
 
 /** What GitHub was sent, read back as the API takes it. */
 const posting = z.object({ commit_id: z.string(), event: z.string(), body: z.string(), comments: z.array(z.object({ path: z.string(), line: z.number(), side: z.string(), body: z.string() })) });
 
 const PR: Foreign = { number: 7, title: 'divide things', body: 'it divides', author: 'someone', head: 'abc123' };
 
-/** A `gh` that answers the diff and the list, and keeps the review it was asked to post. */
+/** A `gh` that answers the files and the list, and keeps the review it was asked to post. */
 const fakeGh = (open: readonly Foreign[] = [PR]): { readonly gh: Gh; readonly posted: unknown[] } => {
   const posted: unknown[] = [];
   const gh: Gh = (_cwd, args): Promise<Result<string, string>> => {
-    if (args[0] === 'pr' && args[1] === 'diff') return Promise.resolve(ok(DIFF));
+    if (listing(args)) return Promise.resolve(ok(JSON.stringify([FILES])));
     if (args[0] === 'pr' && args[1] === 'list') return Promise.resolve(ok(JSON.stringify(open.map((p) => ({ number: p.number, title: p.title, body: p.body, author: { login: p.author }, headRefOid: p.head, isDraft: false })))));
     if (args[0] === 'api' && args.includes('--input')) posted.push(JSON.parse(readFileSync(args[args.indexOf('--input') + 1] ?? '', 'utf8')));
     return Promise.resolve(ok(args[0] === 'api' && !args.includes('--input') ? '[]' : ''));
@@ -72,23 +60,44 @@ const lookedTwice = async (o: { readonly gh: Gh; readonly cwd: string; readonly 
 
 describe('a diff, read for review', () => {
   it('knows which new lines each file shows — the lines a comment may sit on', () => {
-    const files = filesIn(DIFF);
+    const files = filesIn(FILES);
     expect(files.map((f) => [f.path, [...f.lines]])).toEqual([['src/a.ts', [1, 2, 3, 4]], ['README.md', [10, 11]]]);
   });
 
+  // git writes `"a/caf\303\251.ts"` in a diff's header for a name with an accent, and a name with a space ambiguously:
+  // read off the header, the first was left out of the review and nothing said so.
+  it('reviews a file whose name has an accent, a space or a quote, and says which file came with no text diff', async () => {
+    const named = [
+      { filename: 'src/café.ts', status: 'added', patch: '@@ -0,0 +1 @@\n+const a = 1;' },
+      { filename: 'docs/a b/sp ace.md', status: 'modified', patch: '@@ -1 +1 @@\n-old\n+new' },
+      { filename: 'q"uote.ts', status: 'added', patch: '@@ -0,0 +1 @@\n+const q = 1;' },
+      { filename: 'logo.png', status: 'added' },
+    ];
+    const quoted = ['diff --git "a/src/caf\\303\\251.ts" "b/src/caf\\303\\251.ts"', 'new file mode 100644', '--- /dev/null', '+++ "b/src/caf\\303\\251.ts"', '@@ -0,0 +1 @@', '+const a = 1;', 'diff --git a/docs/a b/sp ace.md b/docs/a b/sp ace.md', '--- a/docs/a b/sp ace.md\t', '+++ b/docs/a b/sp ace.md\t', '@@ -1 +1 @@', '-old', '+new', ''].join('\n');
+    const r = reviewerHarness({ answer: JSON.stringify({ summary: 's', files: [], findings: [{ path: 'src/café.ts', line: 1, severity: 'nit', claim: 'a', suggestion: '' }, { path: 'docs/a b/sp ace.md', line: 1, severity: 'nit', claim: 'b', suggestion: '' }] }) });
+    const fake = fakeGh();
+    const gh: Gh = (cwd, args) => (listing(args) ? Promise.resolve(ok(JSON.stringify([named]))) : args[1] === 'diff' ? Promise.resolve(ok(quoted)) : fake.gh(cwd, args));
+    expect((await reviewPr({ gh, cwd: '/r', job: r.job }, PR)).ok).toBe(true);
+    const prompt = r.starts[0]?.line ?? '';
+    for (const name of ['src/café.ts', 'docs/a b/sp ace.md', 'q"uote.ts']) expect(prompt).toContain(`diff of ${name} (`);
+    expect(prompt).toContain('diff of logo.png (added)\nGitHub sent no text diff of this file');
+    expect(posting.parse(fake.posted[0]).comments.map((c) => c.path)).toEqual(['src/café.ts', 'docs/a b/sp ace.md']);
+    expect(filesIn(Array.from({ length: 3000 }, (_, i) => ({ filename: `f${String(i)}`, status: 'added' }))).at(-1)?.text).toBe('GitHub lists at most 3000 files of a pull request: any past these were not read');
+  });
+
   it('is read in batches that each fit one call, a file too big for one read whole in pieces that keep its line numbers', () => {
-    const files = filesIn(DIFF);
+    const files = filesIn(FILES);
     const big = files[0]?.text.length ?? 0;
     expect(batches(files, big + 1).map((b) => b.length)).toEqual([1, 1]);
     expect(batches(files, 10_000).map((b) => b.length)).toEqual([2]);
     const added = Array.from({ length: 3000 }, (_, i) => `+line ${String(i + 1)}`);
-    const [huge] = filesIn(`diff --git a/big.ts b/big.ts\n--- a/big.ts\n+++ b/big.ts\n@@ -0,0 +1,3000 @@\n${added.join('\n')}\n`);
+    const [huge] = filesIn([{ filename: 'big.ts', status: 'added', patch: `@@ -0,0 +1,3000 @@\n${added.join('\n')}` }]);
     const pieces = batches(huge === undefined ? [] : [huge], 4000).flat();
     expect(pieces.length).toBeGreaterThan(1);
     expect(pieces.flatMap((p) => p.text.split('\n').filter((l) => l.startsWith('+line')))).toEqual(added);
-    expect(pieces.every((p) => p.text.startsWith('diff --git a/big.ts b/big.ts') && p.text.length <= 4100)).toBe(true);
+    expect(pieces.every((p) => p.text.startsWith('diff of big.ts (added)\n') && p.text.length <= 4100)).toBe(true);
     const second = pieces[1]?.text.split('\n') ?? [];
-    expect(second[3]).toBe(`@@ -0 +${String(Number(second[4]?.slice('+line '.length)))} @@ (the hunk goes on)`);
+    expect(second[1]).toBe(`@@ -0 +${String(Number(second[2]?.slice('+line '.length)))} @@ (the hunk goes on)`);
   });
 });
 
@@ -198,7 +207,7 @@ const askedOn = (head: string, comments: readonly Comment[], said: string[]): Gh
   if (args[1] === 'list') return Promise.resolve(ok(JSON.stringify([{ number: 9, title: 'x', body: '', author: { login: 'them' }, headRefOid: head, headRefName: 'teammate/x', isCrossRepository: false, isDraft: false }])));
   if (args[0] === 'api' && (args[1] ?? '').includes('/issues/9/comments')) return Promise.resolve(ok(JSON.stringify(args.includes('--slurp') ? [comments] : comments)));
   if (args[0] === 'pr' && args[1] === 'comment') said.push(args[args.indexOf('--body') + 1] ?? '');
-  return Promise.resolve(ok(args[1] === 'diff' ? DIFF : ''));
+  return Promise.resolve(ok(listing(args) ? JSON.stringify([FILES]) : ''));
 };
 
 describe('a review in a repo whose team has talked back', () => {
@@ -245,6 +254,14 @@ const fixLanded = async (o: { readonly jail?: 'off'; readonly card?: 'allow' | '
   return { said, head, fix, tip: gitSync(origin, ['rev-parse', 'teammate/x']), row: taskIn(h.store, '1') };
 };
 
+/** The briefs of the fixes two looks file on what `gh` shows. */
+const fixBriefs = async (gh: Gh): Promise<readonly string[]> => {
+  const started: string[] = [];
+  const reviews = await lookedTwice({ gh, cwd: '/r', h: bootHarness(), start: (_id, line) => started.push(line) });
+  reviews.stop();
+  return started;
+};
+
 // `@briefy fix` (`pr-review-fix.ts`): a teammate's ask, fixed on their own branch and answered.
 describe('a teammate asking Briefy to fix their PR', () => {
   it('files one fix on the PR head, pushes it to their branch when it lands, and answers the ask', async () => {
@@ -274,12 +291,25 @@ describe('a teammate asking Briefy to fix their PR', () => {
   it('is told the proof’s tests to keep — and the proof, which names the ask, is never an ask itself', async () => {
     const head = 'feedbeef00';
     const proof = `### Briefy proof · 1 of 1 must-fix shown failing on \`${head.slice(0, 8)}\`\n\nRun: \`node proof/one.mjs\` — then @briefy fix`;
-    const gh = askedOn(head, [{ id: 1, body: '@briefy fix please', assoc: 'OWNER' }, { id: 2, body: proof, assoc: 'OWNER' }], []);
-    const started: string[] = [];
-    const reviews = await lookedTwice({ gh, cwd: '/r', h: bootHarness(), start: (_id, line) => started.push(line) });
+    const started = await fixBriefs(askedOn(head, [{ id: 1, body: '@briefy fix please', assoc: 'OWNER' }, { id: 2, body: proof, assoc: 'OWNER' }], []));
     expect(started).toHaveLength(1);
     expect(started[0]).toContain('Add every test below that failed');
     expect(started[0]).toContain('Run: `node proof/one.mjs`');
-    reviews.stop();
+  });
+
+  // The review's comments and the proof were each cut at 6,000 characters with nothing said, a test cut mid-line with
+  // them, and only the first page of 30 comments was ever asked for.
+  it('is told how much of a long review and a long proof it is shown, and the command that has the rest of each', async () => {
+    const head = 'feedbeef00';
+    const proof = `### Briefy proof · 1 of 1 must-fix shown failing on \`${head.slice(0, 8)}\`\n\n${'expect(one()).toBe(1); // 😀\n'.repeat(260)}`;
+    const comments = Array.from({ length: 200 }, (_, i) => `- src/a.ts:${String(i)} this line is wrong, and here is why`).join('\n');
+    const asked: string[][] = [];
+    const base = askedOn(head, [{ id: 1, body: '@briefy fix please', assoc: 'OWNER' }, { id: 2, body: proof, assoc: 'OWNER' }], []);
+    const gh: Gh = (cwd, args) => { asked.push([...args]); return (args[1] ?? '').endsWith('/pulls/9/comments') ? Promise.resolve(ok(comments)) : base(cwd, args); };
+    const brief = (await fixBriefs(gh))[0] ?? '';
+    expect(asked.find((a) => (a[1] ?? '').endsWith('/pulls/9/comments'))).toContain('--paginate');
+    expect(brief).toMatch(new RegExp(`this line is wrong, and here is why\\n(?:\\| )?\\[\\d+ of ${String(comments.length)} characters shown; the rest: gh api repos/\\{owner\\}/\\{repo\\}/pulls/9/comments --paginate\\]`, 'u'));
+    expect(brief).toMatch(new RegExp(`// 😀\\n(?:\\| )?\\[\\d+ of ${String(proof.length)} characters shown; the rest is the PR's comment that starts "### Briefy proof": gh pr view 9 --comments\\]`, 'u'));
+    expect(brief.isWellFormed()).toBe(true);
   });
 });

@@ -8,6 +8,7 @@
 // twice. Not the HTML mark GitHub keeps (`OWN_MARK`): Linear's editor may drop an HTML comment, and a mark that is
 // gone is an issue taken again at every look.
 import { z } from 'zod';
+import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import { everyLook, type Away, type Looks } from './looks.js';
 
@@ -65,7 +66,7 @@ const openIssues = async (d: { readonly key: string; readonly dial: Dial }, team
 };
 
 /** The line an issue is filed as: its title, its words, and the reference its PR fixes. */
-const lineOf = (i: Issue): string => [i.title, '', (i.description ?? '').slice(0, BODY_CHARS), '', linearRef(i.identifier)].join('\n');
+const lineOf = (i: Issue): string => [i.title, '', fitted(i.description ?? '', BODY_CHARS, () => `the rest is on ${linearRef(i.identifier)}`), '', linearRef(i.identifier)].join('\n');
 
 /** `key` and `team` are read at every look — a key forgotten or a team unbound a minute ago counts now; `file` is the
  *  front's door, and absent — no front up — nothing is taken. */

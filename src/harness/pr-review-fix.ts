@@ -8,6 +8,7 @@
 import type { PublishingDoor } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { briefLine } from '../core/intent.js';
+import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import type { StartTask } from '../tools/types.js';
@@ -48,9 +49,9 @@ const proofOf = async (gh: Gh, cwd: string, pr: Askable): Promise<string> =>
 /** What the fix is told: the ask, every line comment on the PR — the review's, with its suggestions — and the tests
  *  that showed the defects, to keep: a defect a review found stays found. */
 const briefOf = async (gh: Gh, cwd: string, pr: Askable, ask: Ask): Promise<string> => {
-  const comments = await gh(cwd, ['api', `repos/{owner}/{repo}/pulls/${String(pr.number)}/comments`, '--jq', '.[] | "- \\(.path):\\(.line) \\(.body)"']);
-  const lines = comments.ok ? comments.value.slice(0, COMMENTS_CHARS) : '';
-  const proof = (await proofOf(gh, cwd, pr)).slice(0, COMMENTS_CHARS);
+  const comments = await gh(cwd, ['api', `repos/{owner}/{repo}/pulls/${String(pr.number)}/comments`, '--paginate', '--jq', '.[] | "- \\(.path):\\(.line) \\(.body)"']);
+  const lines = comments.ok ? fitted(comments.value, COMMENTS_CHARS, () => `the rest: gh api repos/{owner}/{repo}/pulls/${String(pr.number)}/comments --paginate`) : '';
+  const proof = fitted(await proofOf(gh, cwd, pr), COMMENTS_CHARS, () => `the rest is the PR's comment that starts "${PROOF_HEADING}": gh pr view ${String(pr.number)} --comments`);
   const kept = proof === '' ? [] : ['Each must-fix was written as a test and run on this code. Add every test below that failed, at its own path, as written, and make it pass:', proof];
   return briefLine({
     task: [`Fix PR #${String(pr.number)} (${pr.title}) on its own branch, as a teammate asked: "${ask.body.trim()}"`, 'The review on it said:', lines, ...kept].join('\n'),

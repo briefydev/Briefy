@@ -4,6 +4,7 @@
 // and the merge closes the issue. Applying a label takes triage rights, so the label is someone with a say asking.
 // Taken is on GitHub itself — Briefy's own comment on the issue — so a restart or a second daemon never takes it twice.
 import { z } from 'zod';
+import { fitted } from '../core/fit.js';
 import { attempt } from '../core/result.js';
 import { featureOn, heldConfig } from '../core/config.js';
 import { paths } from '../core/paths.js';
@@ -46,7 +47,7 @@ export const commentBodies = async (gh: Gh, cwd: string, n: number): Promise<rea
 const taken = async (gh: Gh, cwd: string, n: number): Promise<boolean> => (await commentBodies(gh, cwd, n))?.some((b) => b.includes(OWN_MARK)) ?? true;
 
 /** The line the issue is filed as: its title, its words, and the reference its PR closes. */
-const lineOf = (i: Issue): string => [i.title, '', i.body.slice(0, BODY_CHARS), '', issueRef(i.number)].join('\n');
+const lineOf = (i: Issue): string => [i.title, '', fitted(i.body, BODY_CHARS, () => `the rest: gh issue view ${String(i.number)}`), '', issueRef(i.number)].join('\n');
 
 export type IssueTaker = Looks;
 

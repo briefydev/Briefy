@@ -7,6 +7,7 @@
 // whole hand-over there; a room with no word of its own types it as its first words, as every switch did before. Your
 // line, where you gave one, is its first words. The same CLI on another model or effort takes its own session up again
 // on it, with nothing to hand over and nothing lost.
+import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
 import { cliFace } from '../providers/index.js';
 import { shortOf } from '../providers/models.js';
@@ -97,7 +98,7 @@ export const batonOf = (o: BatonOf): string => {
   const [head, tail] = [[headOf(o, form)], tailOf(o, form)];
   // Its room: the cap, less every line around it, the blank line and the heading's line end with them.
   const said = form === 'word' ? [] : dialogue(o.turns, BATON_CHARS - [...head, '', '', ...tail].join('\n').length);
-  return [...head, ...(said.length === 0 ? [] : ['', ASKED, ...said]), ...tail].join('\n').slice(0, BATON_CHARS);
+  return fitted([...head, ...(said.length === 0 ? [] : ['', ASKED, ...said]), ...tail].join('\n'), BATON_CHARS, () => 'the rest did not fit a hand-over: ask the developer for it');
 };
 
 /** Why this room is not switched now, or null: a room at work has one driver, and the same CLI with nothing chosen

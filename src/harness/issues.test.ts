@@ -59,6 +59,14 @@ describe('an issue labelled briefy', () => {
     expect(await filedOver(gh, '→ implement #7')).toEqual([]);
   });
 
+  // An issue's words past 4,000 characters were dropped with nothing said.
+  it('is filed with how much of a long body is shown and the command that has the rest', async () => {
+    const body = `${'a requirement on its own line\n'.repeat(133)}${'x'.repeat(8)}😀 and the last requirement`;
+    const [filed] = await filedOver(oneIssue({ title: 'Long', body }, []), '→ implement #7');
+    expect(filed).toContain(`\n[3930 of ${String(body.length)} characters shown; the rest: gh issue view 12]\n\n${issueRef(12)}`);
+    expect(filed?.isWellFormed()).toBe(true);
+  });
+
   it('is filed once through the front’s door and answered on the issue — never taken twice', async () => {
     const comments: string[] = [];
     const filed = await filedOver(oneIssue({ title: 'Add a dark mode toggle', body: 'On the settings page.' }, comments), '→ implement #7: Add a dark mode toggle; On the settings page.; GitHub issue #12');

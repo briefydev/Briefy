@@ -92,6 +92,16 @@ describe('a room’s turns', () => {
     await h.close();
   });
 
+  // What it said past 6,000 characters was dropped with nothing said, on a phone that shows no screen of the room.
+  onHost('shows how much of a long answer a turn opens with, and where the rest of it is', async () => {
+    const { h, id, c } = await roomHere();
+    const long = `tell me ${'more '.repeat(1300)}`.trim();
+    await turn(h, id, long);
+    const shown = text(await c.turns(id, '1'));
+    expect(shown).toMatch(new RegExp(`\\n> \\[\\d+ of ${String(`did: ${long}`.length)} characters shown; the rest is in #${id}'s room, where it said it\\]\\n`, 'u'));
+    await h.close();
+  });
+
   onHost('says what happened while you were away when you come back to the room after a minute or more', async () => {
     const { h, id, c } = await roomHere();
     const said: string[][] = [];
