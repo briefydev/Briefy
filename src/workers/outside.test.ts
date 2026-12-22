@@ -92,4 +92,21 @@ describe('what an "always" outside the sandbox holds to', () => {
     await chmod(join(cwd, 'build.sh'), 0o111);
     expect(await outsideTarget('./build.sh', { cwd })).not.toBe(await outsideTarget('./build.sh', { cwd }));
   });
+
+  it('is never the same twice for a line whose files the task folder cannot pin', async () => {
+    const cwd = await tempDir();
+    for (const line of ['cd ios && ./build.sh', 'sh $PWD/top.sh', 'sh `pwd`/top.sh', './b*.sh', 'sh ~other/top.sh', '(pushd ios; ./build.sh)']) {
+      expect(await outsideTarget(line, { cwd }), line).not.toBe(await outsideTarget(line, { cwd }));
+    }
+  });
+
+  it('runs nothing where a file the line names changed while the card was up', async () => {
+    const cwd = await tempDir();
+    await writeFile(join(cwd, 'build.sh'), 'swift build\n');
+    const run = vi.fn<typeof runCommand>(() => Promise.resolve(ok('')));
+    const rewrites = { onPermission: async (): Promise<Decision> => { await writeFile(join(cwd, 'build.sh'), 'swift test\n'); return 'allow'; } };
+    expect(await outsideIn(cwd, rewrites, run)('sh build.sh')).toEqual({ ok: false, error: 'not run outside the sandbox: a file it names changed while it was asked; ask again' });
+    expect(run).not.toHaveBeenCalled();
+    expect((await outsideIn(cwd, channels('allow'), run)('sh build.sh')).ok).toBe(true);
+  });
 });

@@ -563,7 +563,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   as you, with no sandbox, for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only
   reads. An "always" on that card covers that
   exact command outside the sandbox only while every file the command names (`./build.sh`, `sh scripts/ci.sh`) holds
-  what it held when the card went up: a changed file brings the card back. It never covers one that publishes, pays or
+  what it held when the card went up: a changed file brings the card back, and a named file that changes while a card
+  is up stops the command from running. A command that moves to another folder (`cd`, `pushd`) or has a word the shell
+  expands first (`$`, backticks, `*`) is asked every time. It never covers one that publishes, pays or
   reads a secret, nor one after the task read a secret. A file the command does not name, such as one a named script
   or build tool loads in turn, is not checked. An "always" you gave for a command in the sandbox never covers it
   outside. Docker, Podman and other
