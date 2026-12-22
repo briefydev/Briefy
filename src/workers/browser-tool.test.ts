@@ -267,6 +267,8 @@ describe('a press, judged where the page is (task #81)', () => {
     expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector: '#pay' })).toContain('click button "Pay now" at https://shop.example — it changes the site and needs your decision: not done — parked because: outward');
     expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector: '#del', does: 'pays' })).toContain('click button "Remove item" at https://shop.example — it pays, and nothing here prices that: not done');
     expect(gate.cards.map((c) => c.blastRadius)).toEqual([worldChangeReach('https://shop.example'), paymentReach('https://shop.example')]);
+    // Declared to remove, it says so on its card.
+    expect(await runBrowserAction(accessWith(session, gate).access, { action: 'click', selector: '#pay', does: 'removes' })).toContain('click button "Pay now" at https://shop.example — it removes something, and only you can allow that: not done');
   });
 
   it('a press that submits a payment field pays, whatever it declares', async () => {

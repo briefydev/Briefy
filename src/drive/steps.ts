@@ -18,8 +18,9 @@ export const WAIT_DEFAULT_MS = 5000;
 export const named = { ref: z.string().optional(), name: z.string().optional(), role: z.string().optional() };
 
 /** What a press does, as the model that plans it declares: `reads` leaves the site as it was, `changes` changes it
- *  (a send, a save, a delete, a booking), `pays` spends money. Briefy reads this field, never the control's words. */
-export const pressDoes = z.enum(['reads', 'changes', 'pays']);
+ *  (a send, a save, a booking), `removes` takes something away (a delete, a discard, an unfollow, a revoke), `pays`
+ *  spends money. Briefy reads this field, never the control's words. */
+export const pressDoes = z.enum(['reads', 'changes', 'removes', 'pays']);
 export type Does = z.infer<typeof pressDoes>;
 /** A declaration left out, or one no value names, is a change: nothing says the press only reads. */
 export const declaredOf = (s: object): Does => {

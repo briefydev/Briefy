@@ -25,8 +25,9 @@ const FIVE_MS = 5;
 const LINE = /^(\S+) "([^"]*)" \[(e\d+)\]/u;
 
 /** A page as the fake extension mirrors it: its tree lines, its words, where it is. Mutable, so a batch can move it. */
-/** `paying`: the refs whose press the page read as submitting a payment field (`protocol.ts` `pays`). */
-type Page = { lines: string[]; text: string; paying?: readonly string[] };
+/** `paying`: the refs whose press the page read as submitting a payment field (`protocol.ts` `pays`); `payment`: the
+ *  page holds one (`protocol.ts` snapshot `payment`). */
+type Page = { lines: string[]; text: string; paying?: readonly string[]; payment?: true };
 type Ran = Extract<Answer, { of: 'run' }>;
 type Rig = { readonly deps: DriveDeps; readonly link: Backend; readonly asked: Asked[]; readonly prompts: string[]; /** What the cheap door was asked: the validator's evidence, the choose rung's table (T47). */ readonly judged: string[]; readonly cards: PermissionRequest[]; readonly logged: string[]; readonly runs: Step[][] };
 type RigOptions = {
@@ -60,6 +61,7 @@ type RigOptions = {
 };
 
 const refsOf = (lines: readonly string[]): Ref[] => lines.flatMap((l) => { const m = LINE.exec(l); return m === null ? [] : [{ ref: m[3] ?? '', role: m[1] ?? '', name: m[2] ?? '', box: { x: 0, y: 0, w: 10, h: 10 } }]; });
+const snapshotOf = (page: Page): Answer => ({ of: 'snapshot', refs: refsOf(page.lines).map((r) => (page.paying?.includes(r.ref) === true ? { ...r, pays: true } : r)), text: page.lines.join('\n'), more: 0, ...(page.payment === undefined ? {} : { payment: page.payment }) });
 const allDone = (steps: readonly Step[]): Ran => ({ of: 'run', done: steps.length, error: '', facts: [] });
 /** One press and a wait: the smallest plan. */
 const CLICK_WAIT = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] };
@@ -97,7 +99,7 @@ const rig = (o: RigOptions): Rig => {
       case 'navigate':
         return ok({ of: 'navigate', tabId: TAB, url: saidOn(call.url) });
       case 'snapshot':
-        return ok({ of: 'snapshot', refs: refsOf(o.page.lines).map((r) => (o.page.paying?.includes(r.ref) === true ? { ...r, pays: true } : r)), text: o.page.lines.join('\n'), more: 0 });
+        return ok(snapshotOf(o.page));
       case 'get_text':
         return ok({ of: 'get_text', title: 'Fixture', text: o.page.text, table: null });
       case 'run':
@@ -792,24 +794,38 @@ describe('driveGoal', () => {
     expect([kept.prompts[1]?.includes('the login for this site is kept by the user'), kept.prompts[1]?.includes('never asked')]).toEqual([true, false]);
   });
 
-  it('a removal the person never asked for is theirs on every dial: the press is one card, the planner\'s ask goes to them (2026-09-24, LinkedIn)', async () => {
+  it('a press declared to remove something is the person\'s on every dial and every page, their own words on its card (2026-09-24, LinkedIn)', async () => {
     const edit = ask({ goal: 'edit the list title; if it cannot be edited, delete the list', said: 'edit my list title to Groceries' });
-    const press = { steps: [{ step: 'click', ref: 'e3', outcome: 'every item goes' }, { step: 'wait', signal: 'idle' }] };
+    const press = { steps: [{ step: 'click', ref: 'e3', does: 'removes', outcome: 'every item goes' }, { step: 'wait', signal: 'idle' }] };
+    const removal = 'every item goes; it removes something, and only you can allow that; you asked: “edit my list title to Groceries”';
     const refused = rig({ page: page(), plans: [press], card: () => false });
     const held = await outcomeOf(refused, edit);
-    expect(refused.cards[0]?.what).toBe('browser: click e3 on button "Delete all" [e3] at https://app.example — every item goes; you asked: “edit my list title to Groceries” — nothing in it asks to remove anything');
-    expect(held.why).toMatch(/^not pressed: click e3 — every item goes/u);
+    expect(refused.cards[0]?.what).toBe(`browser: click e3 on button "Delete all" [e3] at https://app.example — ${removal}`);
+    expect(held.why).toContain(`not pressed click e3: ${removal}`);
     expect(refused.runs).toEqual([]);
     // Allowed, it runs.
     const allowed = rig({ page: page(), plans: [press] });
     expect((await outcomeOf(allowed, edit)).done).toBe(true);
     expect(allowed.cards).toHaveLength(1);
-    // The planner's "should I delete it?" on full-auto is the person's to answer, and their words reach the planner.
-    const asks = rig({ page: page(), plans: [{ steps: [{ step: 'ask', what: 'The title cannot be edited in place. Should I delete the list and add a new one?' }] }, { steps: [], note: 'the user said no' }], question: 'no, leave it' });
+    // On this machine's own pages, where no other press is asked, a removal still is.
+    const local = rig({ page: page(), plans: [press], card: () => false });
+    const own = await outcomeOf(local, { ...edit, start: 'http://localhost:3000/list' });
+    expect([own.done, local.cards[0]?.what, local.runs]).toEqual([false, `browser: click e3 on button "Delete all" [e3] at http://localhost:3000 — ${removal}`, []]);
+    // The same press declared to change, its words saying "Delete", is no removal: the words are never read.
+    const changes = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e3', does: 'changes' }, { step: 'wait', signal: 'idle' }] }] });
+    await outcomeOf(changes, edit);
+    expect(changes.cards.map((c) => c.what)).toEqual([`browser: click e3 on button "Delete all" [e3] at https://app.example — ${CHANGES}`]);
+    const ownChange = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e3', does: 'changes' }, { step: 'wait', signal: 'idle' }] }] });
+    await outcomeOf(ownChange, { ...edit, start: 'http://localhost:3000/list' });
+    expect([ownChange.cards, ownChange.runs.length]).toEqual([[], 1]);
+    // The planner's words reach it; its "should I delete it?" on full-auto is decided alone, and the removal it then
+    // plans is the press above, carded.
+    const asks = rig({ page: page(), plans: [{ steps: [{ step: 'ask', what: 'The title cannot be edited in place. Should I delete the list and add a new one?' }] }, press], card: () => false });
     await outcomeOf(asks, edit);
     expect(asks.prompts[0]).toContain("The user's own words (they rule; the goal is a helper's reading of them): edit my list title to Groceries");
     expect(asks.prompts[0]).toContain('Started at: https://app.example/list');
-    expect(asks.prompts[1]).toContain('the user answered: no, leave it');
+    expect(asks.prompts[1]).toContain('nobody is asked on full-auto');
+    expect([asks.cards.map((c) => c.what), asks.runs.flat().filter((x) => x.step === 'click')]).toEqual([[`browser: click e3 on button "Delete all" [e3] at https://app.example — ${removal}`], []]);
   });
 
   it('a navigate goes only where somebody gave, and a settle that ran out is no failure (2026-09-24, DevShow)', async () => {
@@ -1646,6 +1662,27 @@ describe('driveGoal', () => {
     expect([plain.cards, plain.runs.length]).toEqual([[], 1]);
   });
 
+  it('a press no element can be named for, on a page that holds a payment field, is the money card whatever it declares', async () => {
+    const checkout: Page = { lines: ['textbox "Card number" [e1]', 'textbox "CVC" [e2]', 'button "Help" [e3]'], text: 'Checkout', paying: ['e1', 'e2'], payment: true };
+    const checkedOut = async (page: Page, steps: readonly object[]): Promise<Rig & { readonly why: string }> => {
+      const r = rig({ page, plans: [{ steps: [...steps, { step: 'wait', signal: 'idle' }] }], card: () => false });
+      return { ...r, why: (await outcomeOf(r, ask({ goal: 'finish the checkout' }))).why };
+    };
+    // A re-plan's first key, with no step of the plan putting the focus anywhere; code in the page; a key after code.
+    const blind = [[{ step: 'key', text: 'Enter', does: 'reads' }], [{ step: 'code', js: 'document.forms[0].requestSubmit()', does: 'reads' }], [{ step: 'type', ref: 'e2', text: '123' }, { step: 'code', js: 'return 1', does: 'reads' }, { step: 'key', text: 'Enter', does: 'reads' }]];
+    for (const steps of blind) {
+      const r = await checkedOut(checkout, steps);
+      const money = /^not pressed (?:key Enter|code \d+ chars): it pays, and nothing here prices that/u;
+      expect([r.why, r.cards.map((c) => c.blastRadius)]).toEqual([expect.stringMatching(money), [paymentReach('https://app.example')]]);
+      // Neither the key nor the code reached the page: no runner step pressed, no debugger call made.
+      expect([r.runs.flat().some((x) => x.step === 'key'), r.asked.some((c) => c.type === 'cdp')]).toEqual([false, false]);
+    }
+    // The same key on a page that holds none runs as declared, and so does a press placed beside the card fields.
+    const plain = await checkedOut({ lines: checkout.lines, text: checkout.text }, [{ step: 'key', text: 'Enter', does: 'reads' }]);
+    const beside = await checkedOut(checkout, [{ step: 'click', ref: 'e3', does: 'reads' }]);
+    expect([plain.cards, plain.runs.length, beside.cards, beside.runs.length]).toEqual([[], 1, [], 1]);
+  });
+
   it('a press declared to pay is the money card with no card field in sight; a kept press declared to only read runs unasked', async () => {
     const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'pays', outcome: 'the yearly plan is bought with the saved card' }] }], card: () => false });
     const held = await outcomeOf(r, ask({ goal: 'buy the yearly plan' }));
@@ -1701,7 +1738,7 @@ describe('driveGoal', () => {
 
   it('runs the browser\'s own hands between the runner\'s batches: a file into the picker, said to the validator (2026-09-24)', async () => {
     const cv = await aCv();
-    const plan = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'upload', ref: 'e1', files: [cv] }, { step: 'wait', signal: 'idle' }] };
+    const plan = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'upload', ref: 'e1', files: [cv], does: 'reads' }, { step: 'wait', signal: 'idle' }] };
     const r = rig({ page: page(), plans: [plan], cdp: picker });
     const done = await outcomeOf(r, ask({ goal: `upload ${cv} as my CV` }));
     expect(done.done).toBe(true);

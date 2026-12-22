@@ -1,10 +1,10 @@
 // What a step is read by before it runs. What a press does is the field its model declared (`steps.ts` `does`); the
 // gate reads the page for one fact beside it — whether the press submits a payment field — and for the line its card
 // names. A step names its control by a ref, by its words (a kept flow's, a routine's, a plan's next screen), by a
-// hand's points, or not at all: a key goes where the focus is. Each way is read to the line the tree lists the
-// element under, so no way of naming a press escapes its form's payment fact. The removal floor reads the plan's
-// outcome against the person's own words (`removal.ts`). The files a page is given are the ones the person named or
-// this goal downloaded: a path the planner got from a page's words is theirs to allow.
+// hand's points, or not at all: a key goes where the focus is. Each way is read to the element the tree lists, and a
+// press no element can be named for — a key whose focus no step set, code in the page, a point over nothing listed —
+// carries the page's own payment fact, so no way of naming a press escapes it. The files a page is given are the ones
+// the person named or this goal downloaded: a path the planner got from a page's words is theirs to allow.
 import { homedir } from 'node:os';
 import { basename, extname } from 'node:path';
 import { isHand, pathOf, type HandStep, type Point } from '../browser/hand-steps.js';
@@ -13,8 +13,9 @@ import { isLoopbackUrl } from '../core/hosts.js';
 import type { Look } from './hands.js';
 import { lineOf } from './heal.js';
 import type { PlanStep } from './plan.js';
-import { askedWords, removes } from './removal.js';
-import { outcomeOf, pressChanges } from './simulate.js';
+import { askedWords } from './removal.js';
+import { isPress, pressChanges } from './simulate.js';
+import { declaredOf } from './steps.js';
 
 /** What a line lists: the element's role and its name. */
 const LINE = /^\s*(\S+) "([^"]*)"/u;
@@ -44,8 +45,13 @@ const atPoint = (look: Look, p: Point): readonly string[] => {
   return found(under === undefined ? null : lineOf(look, under.ref));
 };
 
-/** Where a hand lands: a pointer at every point of its path, the rest at their one point, keys and code nowhere. */
-const handAt = (s: HandStep, look: Look): readonly string[] => (s.step === 'pointer' ? s.path.flatMap((p) => atPoint(look, p)) : 'ref' in s || 'x' in s ? atPoint(look, s) : []);
+/** Where a hand lands: a pointer at every point of its path, a drag where it takes hold and where it lets go, the rest
+ *  at their one point, keys and code nowhere. */
+const handAt = (s: HandStep, look: Look): readonly string[] => {
+  if (s.step === 'pointer') return s.path.flatMap((p) => atPoint(look, p));
+  if (s.step === 'drag') return [s, s.to].flatMap((p) => atPoint(look, p));
+  return 'ref' in s || 'x' in s ? atPoint(look, s) : [];
+};
 
 /** The lines of what one step names itself: its ref's, else its words', else its hand's points. */
 const namedBy = (s: PlanStep, look: Look): readonly string[] => {
@@ -88,11 +94,14 @@ const focusOf = (steps: readonly PlanStep[], at: number, look: Look): readonly s
  *  they submit no form, so they carry no payment fact. */
 const MOVES = /^(?:shift\+)?(?:tab|esc(?:ape)?|(?:arrow)?(?:up|down|left|right)|page ?(?:up|down)|home|end)$/iu;
 
+const keyOf = (s: PlanStep): string | null => (s.step === 'key' || s.step === 'keys' ? s.text : null);
+const onlyMoves = (s: PlanStep): boolean => MOVES.test(keyOf(s) ?? '');
+
 /** The lines a step will hit, as the tree lists them. */
 const targetLines = (steps: readonly PlanStep[], at: number, look: Look): readonly string[] => {
   const s = steps[at];
-  const key = s?.step === 'key' || s?.step === 'keys' ? s.text : null;
-  return s === undefined ? [] : key === null ? namedBy(s, look) : MOVES.test(key) ? [] : focusOf(steps, at, look);
+  if (s === undefined || onlyMoves(s)) return [];
+  return keyOf(s) === null ? namedBy(s, look) : focusOf(steps, at, look);
 };
 /** The words a step will hit — null when it names nothing the screen or the plan can say. */
 export const targetOf = (steps: readonly PlanStep[], at: number, look: Look): string | null => {
@@ -100,17 +109,24 @@ export const targetOf = (steps: readonly PlanStep[], at: number, look: Look): st
   return lines.length === 0 ? null : lines.join(' · ');
 };
 /** Whether a step's press submits a payment field, as the page itself was read (`protocol.ts` `pays`): any element it
- *  lands on. A screen that carries no such fact — a phone's — says no. */
-export const paysOf = (steps: readonly PlanStep[], at: number, look: Look): boolean =>
-  targetLines(steps, at, look).map(refOfLine).some((ref) => ref !== null && look.kept.refs.some((r) => r.ref === ref && r.pays === true));
+ *  lands on. A press that lands on no element this screen lists — a key whose focus no step of the plan set, code in
+ *  the page, a point over nothing, words not on this screen — has only the page's own fact: it pays where the page
+ *  holds a payment field or a frame no script could read (`tree.ts payment`). A key that only moves submits nothing.
+ *  A screen that carries no such fact — a phone's — says no. */
+export const paysOf = (steps: readonly PlanStep[], at: number, look: Look): boolean => {
+  const s = steps[at];
+  if (s === undefined || onlyMoves(s)) return false;
+  const hit = targetLines(steps, at, look).map((line) => look.kept.refs.find((r) => r.ref === refOfLine(line)));
+  return hit.length === 0 || hit.includes(undefined) ? look.kept.payment === true : hit.some((r) => r?.pays === true);
+};
 
-/** Whether a step is read before it runs: any step its plan says removes something, and — off this machine (`own`:
- *  a page on loopback, the task's own app, #81) — a press its model did not declare reads only, or one that submits
- *  a payment field. */
+/** Whether a step is read before it runs: a press its model declared to remove something, on any page, and — off this
+ *  machine (`own`: a page on loopback, the task's own app, #81) — a press its model did not declare reads only, or one
+ *  that submits a payment field. */
 export const gated = (steps: readonly PlanStep[], at: number, look: Look, o: { readonly own?: boolean } = {}): boolean => {
   const s = steps[at];
-  if (s === undefined) return false;
-  if (removes(outcomeOf(s))) return true;
+  if (s === undefined || !isPress(s)) return false;
+  if (declaredOf(s) === 'removes') return true;
   return !(o.own ?? isLoopbackUrl(look.where)) && pressChanges(s, { where: look.where, pays: paysOf(steps, at, look) });
 };
 

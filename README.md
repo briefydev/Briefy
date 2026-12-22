@@ -149,8 +149,8 @@ local model on Ollama, or any OpenAI-compatible server (`/model add <name> <url>
 ## Beyond the terminal
 
 - **Browser.** Briefy works a page through its extension, a Chromium debug port, or a browser of its own
-  (`/browser`). Each press its model declares changes the site or pays waits for you, every time: no "always"
-  covers it.
+  (`/browser`). Each press its model declares changes the site, removes something or pays waits for you, every
+  time: no "always" covers it.
 - **Phone.** `briefy pair` shows a QR code. The board and every card that needs you reach your phone sealed end to
   end (AES-256-GCM), under a key the relay never sees.
 - **Another machine.** `briefy --host you@workstation` opens the cockpit on that machine's daemon, over your own ssh.

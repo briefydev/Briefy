@@ -451,12 +451,15 @@ Briefy hands a task no past lessons: put what every task should know in the repo
 - **Your browser, signed in as you.** Ask, *"check that the pricing page lists three plans"*, and Briefy
   works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). The model
   that plans each press (the planner of a browser or phone goal, or a worker clicking in its own browser) declares
-  what the press does: it only reads, it changes the site (a send, a save, a delete, a booking), or it pays. Briefy
-  reads that declaration, never the words on the button. A press declared to change the site, or one that declares
-  nothing, waits for you: below full-auto each such press is its own card, with no "always" to answer it, and
-  full-auto holds it. A press declared to pay is held as a payment, and so is a goal whose plan says that reaching it
-  pays; full-auto never lets a payment through. A press on this machine's own pages (`localhost`) is the task's own
-  app and is not asked. Beside the declaration, your browser and a worker's own browser hold a press that submits a
+  what the press does: it only reads, it changes the site (a send, a save, a booking), it removes something (a
+  delete, an unfollow, a revoke), or it pays. A press is a click, a tap, a key, a swipe, a drag, a drop, a file put
+  into a picker, a paste or code run in the page; typing and choosing a value are not presses, the press that sends
+  them is. Briefy reads that declaration, never the words on the button. A press declared to change the site or
+  remove something, or one that declares nothing, waits for you: below full-auto each such press is its own card,
+  with no "always" to answer it, and full-auto holds it. A press declared to remove something waits for you on this
+  machine's own pages too, and its card shows your own words beside it. A press declared to pay is held as a payment,
+  and so is a goal whose plan says that reaching it pays; full-auto never lets a payment through. Any other press on
+  this machine's own pages (`localhost`) is the task's own app and is not asked. Beside the declaration, your browser and a worker's own browser hold a press that submits a
   card field as a payment, whatever was declared. A card field is a form field marked for a card number, expiry,
   security code or payment amount. A press submits the fields of the form it belongs to, even when the button sits
   outside that form and names it with `form=`. A field inside a web component, and a frame such as a payment
@@ -464,7 +467,9 @@ Briefy hands a task no past lessons: put what every task should know in the repo
   submits every field and frame no form owns. A control that is no form control of its own, such as a box made to
   act as a button or a button inside a web component, submits the form it stands in. What a page's script does on a
   press is not known before it runs, so every press in a form with a card field counts, a radio or a checkbox too,
-  and a frame in that form that Briefy cannot read counts as one holding a card field. On a phone, apps do not mark
+  and a frame in that form that Briefy cannot read counts as one holding a card field. A press Briefy cannot place on
+  an element, such as a key where the plan never put the focus or code run in the page, is held as a payment on any
+  page that holds a card field or a frame Briefy cannot read. On a phone, apps do not mark
   their card fields where Briefy can read them, so there a payment is held by its declaration alone. `/login <site>` keeps a password sealed; the model never sees it.
   `/browser pair` writes one small helper file into your browsers' own folders, so the extension can find Briefy;
   nothing is written there before you ask.

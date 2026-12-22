@@ -18,8 +18,8 @@ import { failedKind, heal, repeatKey, whyLine, type Healing, type Obstacle, type
 import { filesUnasked, gated, paysOf, targetOf } from './gate.js';
 import { planSteps, shownWords, stepSaid, type Before, type Planned, type PlanInput, type PlanStep, type RunStep } from './plan.js';
 import { inScope, isWrite, scopeOf, scopeSaid, siteOf, writesAfter, type Scope } from './scope.js';
-import { GOAL_PAYS, goalPaysCard, outcomeOf, stepConsequence } from './simulate.js';
-import { removalUnasked, unaskedSaid } from './removal.js';
+import { GOAL_PAYS, goalPaysCard, stepConsequence } from './simulate.js';
+import { yourWords } from './removal.js';
 import { given } from './addresses.js';
 import type { Ask, DriveDeps, Finding } from './drive.js';
 
@@ -260,8 +260,9 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     s.reread = true;
     return againAfter({ said: 'the planner said the page had not drawn — read again, no card', failed: `you said: ${what} — the page was given time and read again; plan on what it shows now, and never ask the user to wait for a page` });
   };
-  /** An ask the planner answers itself: a decision on full-auto, never a login or a code only the person holds. */
-  const decides = (step: Extract<PlanStep, { step: 'ask' }>): boolean => d.profile() === 'full-auto' && step.for !== 'login' && step.for !== 'code' && !removalUnasked(ask, step.what);
+  /** An ask the planner answers itself: a decision on full-auto, never a login or a code only the person holds. A
+   *  removal it decides on stays the person's: the press it plans is declared `removes`, and carded on every dial. */
+  const decides = (step: Extract<PlanStep, { step: 'ask' }>): boolean => d.profile() === 'full-auto' && step.for !== 'login' && step.for !== 'code';
   /** An `ask` on full-auto (the owner, 2026-09-24: "I'm in fully auto mode and it keeps asking me"): nobody is
    *  asked a decision. The screen is read again and the planner decides as a careful user would — twice at most.
    *  A secret only the person holds — a login nobody kept, a code, a CAPTCHA — is no decision, and is still asked. */
@@ -291,14 +292,12 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     const files = unasked(s.at);
     if (files.length > 0) return filesIn(step, files, origin);
     const line = targetOf(s.steps, s.at, s.look) ?? stepSaid(step);
-    // A removal the person's words never asked for is theirs to allow on every dial, as money is (`removal.ts`).
-    if (removalUnasked(ask, `${line} ${outcomeOf(step)}`)) return unaskedRemoval(step, line, origin);
     return pressAfterLook(step, { line, origin });
   };
   /** The prediction and its permission outcome, shared by freshly planned and kept steps. */
   const pressAfterLook = async (step: RunStep, at: { readonly line: string; readonly origin: string }): Promise<Stop | null> => {
     const { line, origin } = at;
-    const does = stepConsequence(step, { pays: paysOf(s.steps, s.at, s.look) });
+    const does = stepConsequence(step, { pays: paysOf(s.steps, s.at, s.look), asked: yourWords(ask) });
     // The worker's unsettled prediction reaches the same gate as its tools: ask, or park on full-auto.
     if (!(await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${does.said}`, does.reach(origin)))) return stop(`${d.profile() === 'full-auto' ? 'not pressed' : 'you refused'} ${stepSaid(step)}: ${does.said}`);
     return cleared();
@@ -316,11 +315,6 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     const what = `${stepSaid(step)} at ${origin} — ${files.join(', ')}: a file your words never named`;
     if (d.profile() === 'full-auto') return stop(`not put in: ${what}, and full-auto asks nobody — name it in your own line`);
     return (await carded(step, what, worldChangeReach(origin))) ? cleared() : stop(`you refused ${what}`);
-  };
-  /** A press that takes away what the person never asked to lose: one card, whatever the dial; refused, the goal stops. */
-  const unaskedRemoval = async (step: RunStep, line: string, origin: string): Promise<Stop | null> => {
-    const why = `${outcomeOf(step) || 'it removes something'}; ${unaskedSaid(ask)}`;
-    return (await carded(step, `${stepSaid(step)} on ${line} at ${origin} — ${why}`, worldChangeReach(origin))) ? cleared() : stop(`not pressed: ${stepSaid(step)} — ${why}`);
   };
   /** A settle that ran out: said, the page read as it is, and the plan goes on past the wait — a wait this driver
    *  added to a batch is nobody's step, and the plan's next step is not skipped for it. */

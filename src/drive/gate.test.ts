@@ -39,14 +39,43 @@ describe('what a step will hit, read before it runs', () => {
 });
 
 describe('a press is read by what its model declared, and by the payment fields it submits', () => {
-  it('a press declared to only read runs; one declared to change or pay, or that declares nothing, is read first — whatever its words', () => {
-    const presses: readonly Extract<PlanStep, { step: 'click' | 'tap' | 'pointer' | 'keys' | 'key' | 'code' }>[] = [{ step: 'click', ref: 'e3' }, { step: 'click', name: 'Pay now', role: 'button' }, { step: 'tap', ref: 'e2' }, { step: 'pointer', path: [{ x: 700, y: 900 }] }, { step: 'keys', text: 'Tab' }, { step: 'key', text: 'Enter' }, { step: 'code', js: 'return document.title' }];
+  it('a press declared to only read runs; one declared to change, remove or pay, or that declares nothing, is read first — whatever its words', () => {
+    const presses: readonly Extract<PlanStep, { step: 'click' | 'tap' | 'swipe' | 'pointer' | 'drag' | 'drop' | 'upload' | 'paste' | 'keys' | 'key' | 'code' }>[] = [
+      { step: 'click', ref: 'e3' }, { step: 'click', name: 'Pay now', role: 'button' }, { step: 'tap', ref: 'e2' }, { step: 'swipe', ref: 'e2', dir: 'left' }, { step: 'pointer', path: [{ x: 700, y: 900 }] },
+      { step: 'drag', ref: 'e2', to: { ref: 'e4' } }, { step: 'drop', ref: 'e4', files: ['/tmp/a.png'] }, { step: 'upload', ref: 'e2', files: ['/tmp/a.png'] }, { step: 'paste', text: 'hi' },
+      { step: 'keys', text: 'Tab' }, { step: 'key', text: 'Enter' }, { step: 'code', js: 'return document.title' },
+    ];
     for (const press of presses) {
       const as = (does: Does): PlanStep => ({ ...press, does });
-      expect([at([as('reads')]), at([as('changes')]), at([as('pays')]), at([press])]).toEqual([false, true, true, true]);
+      expect([press.step, at([as('reads')]), at([as('changes')]), at([as('removes')]), at([as('pays')]), at([press])]).toEqual([press.step, false, true, true, true, true]);
     }
-    // A step that presses nothing is never read for it: a type, a hover, a scroll.
-    expect([at([{ step: 'type', ref: 'e1', text: 'delete everything' }]), at([{ step: 'hover', ref: 'e3' }])]).toEqual([false, false]);
+    // A step that presses nothing is never read for it: a value typed or chosen, a hover, a scroll, the wheel.
+    const none: readonly PlanStep[] = [{ step: 'type', ref: 'e1', text: 'delete everything' }, { step: 'select', ref: 'e1', value: 'Delete' }, { step: 'hover', ref: 'e3' }, { step: 'scroll', dir: 'down' }, { step: 'wheel', ref: 'e4', deltaY: 100 }];
+    expect(none.map((s) => at([s]))).toEqual(none.map(() => false));
+  });
+
+  it('a press no element can be named for carries the page\'s own payment fact: a blind key, code, a point over nothing, words not on the screen', () => {
+    const paying = look();
+    const holds: Look = { ...paying, kept: { ...paying.kept, refs: paying.kept.refs.map((r) => (r.ref === 'e1' ? { ...r, pays: true } : r)), payment: true } };
+    const blind: readonly (readonly PlanStep[])[] = [
+      [{ step: 'key', text: 'Enter', does: 'reads' }],
+      [{ step: 'code', js: 'document.forms[0].requestSubmit()', does: 'reads' }],
+      [{ step: 'type', ref: 'e1', text: '4242' }, { step: 'code', js: 'return 1', does: 'reads' }, { step: 'key', text: 'Enter', does: 'reads' }],
+      [{ step: 'type', ref: 'e1', text: '4242' }, { step: 'navigate', url: 'https://shop.example/pay' }, { step: 'key', text: 'Enter', does: 'reads' }],
+      [{ step: 'pointer', path: [{ x: 700, y: 900 }], does: 'reads' }],
+      [{ step: 'click', name: 'Pay now', does: 'reads' }],
+      [{ step: 'paste', text: '4242', does: 'reads' }],
+    ];
+    for (const steps of blind) expect([steps.at(-1)?.step, at(steps, steps.length - 1, holds), at(steps, steps.length - 1, look())]).toEqual([steps.at(-1)?.step, true, false]);
+    // A press placed beside the payment fields, and a key that only moves, go by their declaration.
+    expect([at([{ step: 'click', ref: 'e2', does: 'reads' }], 0, holds), at([{ step: 'keys', text: 'Tab', does: 'reads' }], 0, holds)]).toEqual([false, false]);
+  });
+
+  it('a press declared to remove something is read on this machine too, where no other press is', () => {
+    for (const where of ['http://localhost:3000/', 'https://shop.example/cart']) {
+      expect(gated([{ step: 'click', ref: 'e3', does: 'removes' }], 0, look(where), { own: true })).toBe(true);
+      expect(gated([{ step: 'click', ref: 'e3', does: 'changes' }], 0, look(where), { own: true })).toBe(false);
+    }
   });
 
   it('a press that submits a payment field is read whatever it declares: by its ref, its words, its point, or the focus a key lands on', () => {
