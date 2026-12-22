@@ -50,4 +50,18 @@ describe('what the gates read', () => {
     expect(run(12, '1.23')).not.toBe(run(1, '1.23'));
     expect(run(1, '1.23')).toBe(run(1, '9.87'));
   });
+
+  // No runner's count is read: whatever a red check printed is compared with its clock masked, so a count in any
+  // dialect that drops is progress, and the same count on another clock is the same failure.
+  it.each([
+    { runner: 'playwright', said: (n: number, took: string) => `  ${String(n)} failed\n  300 passed (${took}s)` },
+    { runner: 'PHPUnit', said: (n: number, took: string) => `Time: 00:00:${took}, Memory: 8.00 MB\nTests: 312, Assertions: 900, Failures: ${String(n)}.` },
+    { runner: 'Gradle', said: (n: number, took: string) => `312 tests completed, ${String(n)} failed\nBUILD FAILED in ${took}s` },
+    { runner: 'go test', said: (n: number, took: string) => `${'--- FAIL: TestSum (0.00s)\n'.repeat(n)}FAIL\tgithub.com/x/y\t${took}s` },
+    { runner: 'tsc', said: (n: number, took: string) => `Found ${String(n)} errors in 3 files.\nDone in ${took}s` },
+  ])('reads $runner going from 12 red to 1 as progress, with no count of its own', ({ said }) => {
+    const key = (n: number, took: string): string => failureKey([{ name: 'test', ok: false, evidence: said(n, took) }]);
+    expect(key(12, '41.2')).not.toBe(key(1, '41.2'));
+    expect(key(12, '41.2')).toBe(key(12, '40.1'));
+  });
 });

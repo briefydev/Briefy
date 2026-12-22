@@ -13,6 +13,11 @@ import { withoutAnsi } from '../workers/filter.js';
 const pastTime = (ms: number): string => `stopped at ${shortClock(ms)}${PAST_TIME}`;
 const PAST_TIME = ': it ran past its time';
 
+/** **A run's words as two runs of one thing compare**: what a clock measured is masked — a time of day, a number with
+ *  a time unit, any decimal — and nothing else. A count stays, in whatever words its runner says it: 12 failing then 1
+ *  is another output (`arbiter.ts failureKey`, `base-red.ts`). */
+export const unclocked = (said: string): string => said.replace(/(?<![\d.])(?:\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?|\d+\.\d+(?:\s?m?s\b)?|\d+\s?m?s\b)/gu, '#');
+
 /** Whether a check's evidence says it was stopped at its time limit (`failedBy`), whatever limit its repo gave it. */
 export const ranPastTime = (evidence: string): boolean => evidence.startsWith(STOPPED) && evidence.split('\n')[0]?.includes(PAST_TIME) === true;
 const SAID_LAST = ' — it said last: ';

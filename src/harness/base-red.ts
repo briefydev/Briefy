@@ -6,7 +6,7 @@
 import { inSeries } from '../core/series.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
-import { loadedRunOf } from './check-words.js';
+import { loadedRunOf, unclocked } from './check-words.js';
 import { taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
 import { runnerIn } from './merge-after.js';
 import { failedCasesOf, withFiles } from './red-alone.js';
@@ -29,8 +29,7 @@ const NONE: BaseRed = { branch: '', red: [] };
 const filesOf = (c: Check): readonly string[] => [...new Set([...(c.failing ?? []), ...(c.execution?.setupFailed ?? [])])];
 
 /** What a run printed, with what differs between two runs of the same thing taken out: its folder, its clock. */
-const plain = (said: string, dir: string): string =>
-  said.replaceAll(dir, '.').replace(/(?<!\d)(?:\d{1,2}:\d{2}:\d{2}|\d+(?:\.\d+)?\s?m?s\b)/gu, '#').trim();
+const plain = (said: string, dir: string): string => unclocked(said.replaceAll(dir, '.')).trim();
 
 type Ran = { readonly check: Check; readonly dir: string };
 /** The cases a run failed, by full name; null where it did not count them or names fewer than it counted. */
