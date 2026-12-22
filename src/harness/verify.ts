@@ -276,7 +276,7 @@ type Wants = { readonly wants: 'no commit' } | { readonly wants: 'a commit'; rea
 
 /** The files a report claims: its commits' list and what it named besides them (`unheld`), so a report on an empty
  *  branch that names files is still told they are not on it. */
-const claimedBy = (report: Report): number => report.changes.length + (report.unheld?.length ?? 0);
+export const claimedBy = (report: Report): number => report.changes.length + (report.unheld?.length ?? 0);
 
 const EMPTY_BRANCH = 'nothing was committed — the branch is exactly its base';
 /** Commits that come to no change. Their count is left out: a worker that takes its work out once more is one failure

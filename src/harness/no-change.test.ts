@@ -5,6 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Store } from '../memory/store.js';
+import { WITHDRAWN } from './ask.js';
 import { adapterOf, mustBoot, NO_AUTH, rowOf } from '../evals/kit.js';
 import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
 import { commitAll, fixtureRepo, GREEN, RED_TEST, redRepo } from '../workers/fixture.js';
@@ -50,19 +51,21 @@ const asGoalPart = (store: Pick<Store, 'addGoal' | 'updateGoal' | 'ensureTask' |
 };
 
 /** `line` run as task 1 in `repo` (absent, one that declares no check): what the worker was sent, where the row ended and what was said on it. */
-const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promise<{ readonly sent: readonly string[]; readonly state: string; readonly summary: string; readonly brief: string; readonly failedChecks: readonly string[]; readonly notes: readonly string[] }> => {
+const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promise<{ readonly sent: readonly string[]; readonly state: string; readonly summary: string; readonly brief: string; readonly failedChecks: readonly string[]; readonly notes: readonly string[]; readonly cards: readonly string[] }> => {
   const cwd = await (repo ?? fixtureRepo({ 'a.txt': 'a\n' }, 'base'));
-  const sent: string[] = [], notes: string[] = [];
+  const sent: string[] = [], notes: string[] = [], cards: string[] = [];
   const b = await mustBoot({ adapters: [held?.work === undefined ? recording(sent, () => undefined) : working(sent, held.work)], cwd, db: ':memory:', auth: NO_AUTH, preferred: null, workers: 'cold' });
   const failedChecks: string[] = [];
   b.bus.subscribe((e) => { if (e.type === 'task.verified') failedChecks.push(...e.checks.filter((c) => !c.ok).map((c) => c.evidence)); if (e.type === 'task.alert') notes.push(e.detail); });
+  // A card nobody would answer is answered as a task that was stopped while it stood.
+  b.bus.subscribe((e) => { if (e.type === 'question.asked') { cards.push(e.text); b.asker.answer(e.questionId, WITHDRAWN); } });
   if (b.runner === null) throw new Error('this boot has no runner');
   asGoalPart(b.store, line, held);
   await b.runner.run('1', line, 'implement');
   const row = rowOf(b, '1');
   await b.stop();
   if (row === null) throw new Error('the run left no task row');
-  return { sent, state: row.state, summary: row.summary, brief: row.brief, failedChecks, notes };
+  return { sent, state: row.state, summary: row.summary, brief: row.brief, failedChecks, notes, cards };
 };
 
 describe('a line that asks for no change', () => {
@@ -108,16 +111,19 @@ describe('a line that asks for no change', () => {
     expect(out.sent[1]).toContain('The verifier rejected the report');
   }, 60_000);
 
-  it('names the check that was red before the task in the note, where its Done when does not name it', async () => {
+  // A red declared check holds: with no change and a check red as before the task, the task waits on the person's card,
+  // on the dial a folder starts on too, and no further worker round is spent.
+  it('holds a no-change report for the person where a check its Done when does not name is red, and never ends it done', async () => {
     const out = await ranWith('Hello', undefined, redRepo('unnamed'));
-    expect([out.state, out.sent.length]).toEqual(['done', 1]);
-    expect(out.notes).toContain('nothing to do here: “nothing to do here: the line is a greeting and asks for no repo change” — finished with no change; test failed the same way before this task began');
+    expect(out.cards).toEqual(['finished with no change — test failed the same way before this task began']);
+    expect([out.state === 'done', out.sent.length]).toEqual([false, 1]);
+    expect(out.summary).toContain('held: finished with no change — test failed the same way before this task began');
   }, 60_000);
 
   it('names the checks that passed on the unchanged tree in the note', async () => {
     const green = fixtureRepo({ 'a.txt': 'a\n', '.briefy.json': JSON.stringify({ checks: [{ name: 'present', run: 'test -f a.txt' }] }) }, 'base');
     const out = await ranWith('Hello', undefined, green);
-    expect(out.state).toBe('done');
+    expect([out.state, out.cards]).toEqual(['done', []]);
     expect(out.notes).toContain('nothing to do here: “nothing to do here: the line is a greeting and asks for no repo change” — finished with no change; present passed on the unchanged tree');
   }, 60_000);
 

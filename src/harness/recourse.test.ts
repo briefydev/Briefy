@@ -9,6 +9,7 @@ import type { Report } from '../workers/report.js';
 import type { Check, Verification } from './verify.js';
 import { pausedOutcome } from './legs.js';
 import { err, ok } from '../core/result.js';
+import { OWNER_ACCEPTED } from '../core/words.js';
 
 const REPORT: Report = { kind: 'report', summary: 'done: the sum test passes', changes: [{ path: 'sum.mjs', kind: 'modified', note: '' }], decisions: ['kept node:test'], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] };
 
@@ -285,12 +286,25 @@ describe('an empty branch whose report claims no change, beside what its checks 
   const BARE = bare('nothing was committed — the branch is exactly its base, so there is nothing to merge'), IDLE: Report = { ...REPORT, changes: [], summary: 'It is there already' };
   const NOTE = 'nothing to do here: “It is there already” — finished with no change';
 
-  it('ends done with the check red before the task named, and no judge', async () => {
-    const h = bootHarness(), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not asked' } }), l = fresh();
-    const next = await afterRefusal({ ...h, judge, onBase: onBase([{ name: 'test', tests: 1 }]) }, TASK, { v: { passed: false, checks: [BARE, RED] }, report: IDLE }, l);
-    expect(next).toEqual({ outcome: ok(IDLE) });
+  // A red declared check holds: red on the unchanged tree as before the task, it is the person's to take or send back,
+  // on full-auto too. No judge is asked, and no worker round is spent until they say so.
+  it.each([
+    ['accept', { outcome: ok(IDLE) }, [`${NOTE}; test failed the same way before this task began — ${OWNER_ACCEPTED}`]],
+    [WITHDRAWN, { outcome: err('held: finished with no change — test failed the same way before this task began — the task was stopped') }, []],
+  ] as const)('is held on the owner’s card where a check is red as before the task, whatever the dial: %s', async (answer, ending, notes) => {
+    const h = answering(bootHarness(), answer), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not asked' } }), l = fresh();
+    const next = await afterRefusal({ ...h, judge, nobodyAsked: () => true, onBase: onBase([{ name: 'test', tests: 1 }]) }, TASK, { v: { passed: false, checks: [BARE, RED] }, report: IDLE }, l);
+    expect(next).toEqual(ending);
     expect([l.retries, asked.recourse]).toEqual([0, []]);
-    expect(alerts(h)).toEqual([`${NOTE}; test failed the same way before this task began`]);
+    const card = h.seen.find((e) => e.type === 'question.asked');
+    expect(card?.type === 'question.asked' && [card.text, card.options]).toEqual(['finished with no change — test failed the same way before this task began', ['retry', 'accept']]);
+    expect(alerts(h)).toEqual(notes);
+  });
+
+  it('goes back with both rows where the owner sends it back from that card', async () => {
+    const h = answering(bootHarness(), 'retry');
+    const next = await afterRefusal({ ...h, onBase: onBase([{ name: 'test', tests: 1 }]) }, TASK, { v: { passed: false, checks: [BARE, RED] }, report: IDLE }, fresh());
+    expect('retry' in next ? next.retry : '').toContain('- committed: nothing was committed — the branch is exactly its base, so there is nothing to merge\n- test: FAIL sum.test.mjs > adds');
   });
 
   it('goes back with both named where a red check was not red before the task, or is the task’s own to turn green', async () => {
@@ -300,12 +314,21 @@ describe('an empty branch whose report claims no change, beside what its checks 
     expect(alerts(h)).toEqual([]);
   });
 
-  it('names the checks that passed and the one that only ran past its time, which proved nothing of a tree nobody changed', async () => {
+  it('ends done at once only where every check passed, and names them', async () => {
     const h = bootHarness(), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not asked' } });
-    const checks: readonly Check[] = [BARE, { name: 'lint', ok: true, declared: true, evidence: 'clean' }, { name: 'docs', ok: true, declared: true, ungated: true, evidence: 'not applicable' }, { name: 'test', ok: false, declared: true, timedOut: true, evidence: 'timed out' }];
+    const checks: readonly Check[] = [BARE, { name: 'lint', ok: true, declared: true, evidence: 'clean' }, { name: 'docs', ok: true, declared: true, ungated: true, evidence: 'not applicable' }];
     expect(await afterRefusal({ ...h, judge }, TASK, { v: { passed: false, checks }, report: IDLE }, fresh())).toEqual({ outcome: ok(IDLE) });
-    expect(asked.recourse).toEqual([]);
-    expect(alerts(h)).toEqual([`${NOTE}; lint passed on the unchanged tree; test ran past its time limit and proved nothing`]);
+    expect([asked.recourse, alerts(h)]).toEqual([[], [`${NOTE}; lint passed on the unchanged tree`]]);
+  });
+
+  // A check that only ran past its time proved nothing of the unchanged tree: the timed-out card, as for any work.
+  it('puts a check that only ran past its time to the timed-out card, never a done with a note', async () => {
+    const h = answering(bootHarness(), 'accept');
+    const checks: readonly Check[] = [BARE, { name: 'test', ok: false, declared: true, timedOut: true, evidence: 'timed out' }];
+    expect(await afterRefusal(h, TASK, { v: { passed: false, checks }, report: IDLE }, fresh())).toEqual({ outcome: ok(IDLE) });
+    const card = h.seen.find((e) => e.type === 'question.asked');
+    expect(card?.type === 'question.asked' && card.text).toBe('`test` timed out — not failed; nothing failed');
+    expect(alerts(h)).toEqual([`accepted with full checks timed out: test — ${OWNER_ACCEPTED}`]);
   });
 });
 
