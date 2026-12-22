@@ -30,11 +30,11 @@ describe('an agent CLI\'s own folders, as the chat reads them', () => {
     expect(agentShared(join(skills, 'key'), dir)).toBe(false);
   });
 
-  it('decides the chat\'s read of a skill as a plain read, and of a login as a card', () => {
-    const skill = ownTool({ kind: 'read', path: join(homedir(), '.claude', 'skills', 'xlsx', 'SKILL.md') }, '/repo');
+  it('decides the chat\'s read of a skill as a plain read, and of a login as a card', async () => {
+    const skill = await ownTool({ kind: 'read', path: join(homedir(), '.claude', 'skills', 'xlsx', 'SKILL.md') }, '/repo');
     expect(skill.tool.permission).toBe('read');
     for (const login of [join(homedir(), '.claude', '.credentials.json'), join(homedir(), '.codex', 'auth.json')]) {
-      const secret = ownTool({ kind: 'read', path: login }, '/repo');
+      const secret = await ownTool({ kind: 'read', path: login }, '/repo');
       expect(secret.tool.permission, login).toBe('outward');
       expect(secret.tool.askedOf?.(secret.input), login).toBe(`read ${login}? It holds secrets.`);
     }
