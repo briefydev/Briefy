@@ -18,6 +18,7 @@ import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { lookScript } from '../browser/page-scripts.js';
 import { isLoopback } from '../core/hosts.js';
 import { pageControls } from './browser-controls.js';
+import { browserProxy, type Reach } from './browser-proxy.js';
 import { DOORS } from './env.js';
 
 /** What a page did, one line each, newest last: what the worker reads back and the report can quote. */
@@ -128,16 +129,20 @@ const wire = (page: Page, logs: { readonly console: Line[]; readonly network: Li
   });
 };
 
+/** Whether this session may reach an address — loopback, a host the task was granted, never a port of Briefy's doors —
+ *  and a refusal kept in the network log with the rule that would lift it. The page's routes and the proxy both ask it. */
+export const reachOf = (o: Pick<SessionOptions, 'allow' | 'lift'>, network: Line[]): Reach => (what, url) => {
+  const host = hostOf(url);
+  if (host.ok && (isLoopback(host.value) || o.allow(host.value))) return true;
+  keep(network, `refused ${what} ${url} — ${host.ok ? o.lift(host.value) : host.error}`);
+  return false;
+};
+
 /** Every request the browser makes, not only the ones the worker asked for: a script, a window it opens or a socket that
- *  reaches a host the task was not granted is refused, and the network log says so. Service workers are off, whose own
- *  requests no route sees. */
-const onlyAllowed = async (context: BrowserContext, o: SessionOptions, network: Line[]): Promise<void> => {
-  const open = (what: string, url: string): boolean => {
-    const host = hostOf(url);
-    if (host.ok && (isLoopback(host.value) || o.allow(host.value))) return true;
-    keep(network, `refused ${what} ${url} — ${host.ok ? o.lift(host.value) : host.error}`);
-    return false;
-  };
+ *  reaches a host the task was not granted is refused at the page, with the reason. A redirect's next hop is not asked
+ *  of a route; the proxy the browser is started behind judges that one, and every other (`browser-proxy.ts`). Service
+ *  workers are off, whose own requests no route sees. */
+const onlyAllowed = async (context: BrowserContext, open: Reach): Promise<void> => {
   await context.route('**/*', (route) => (open(route.request().method(), route.request().url()) ? route.continue() : route.abort('blockedbyclient')));
   await context.routeWebSocket(/./u, (socket) => { if (open('WS', socket.url())) socket.connectToServer(); else void socket.close(); });
 };
@@ -175,16 +180,23 @@ export const openBrowserSession = async (o: SessionOptions): Promise<Result<Brow
   const installed = await browserInstalled();
   if (!installed.ok) return installed;
   const { chromium } = await import('playwright-core');
+  const logs: { readonly console: Line[]; readonly network: Line[] } = { console: [], network: [] };
+  const open = reachOf(o, logs.network);
+  const proxy = await tryCatch(() => browserProxy(open));
+  if (!proxy.ok) return err(`the browser did not start: ${proxy.error.message}`);
   const launched = await tryCatch(async (): Promise<{ readonly browser: Browser; readonly context: BrowserContext; readonly page: Page }> => {
-    const browser = await chromium.launch({ headless: true });
+    // No bypass is named, so loopback goes through the proxy too.
+    const browser = await chromium.launch({ headless: true, proxy: { server: `http://127.0.0.1:${String(proxy.value.port)}` } });
     const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: BROWSER.width, height: BROWSER.height } });
     return { browser, context, page: await context.newPage() };
   });
-  if (!launched.ok) return err(`the browser did not start: ${launched.error.message.split('\n')[0] ?? ''}`);
+  if (!launched.ok) {
+    proxy.value.close();
+    return err(`the browser did not start: ${launched.error.message.split('\n')[0] ?? ''}`);
+  }
   const { browser, context, page } = launched.value;
-  const logs: { readonly console: Line[]; readonly network: Line[] } = { console: [], network: [] };
   wire(page, logs);
-  await onlyAllowed(context, o, logs.network);
+  await onlyAllowed(context, open);
   // The look script on every document, so a nameless control can still be named; a build without it names none.
   const look = await lookScript();
   if (look.ok) await page.addInitScript(look.value);
@@ -250,6 +262,7 @@ export const openBrowserSession = async (o: SessionOptions): Promise<Result<Brow
     network: () => logs.network,
     close: async () => {
       await tryCatch(() => browser.close());
+      proxy.value.close();
     },
   });
 };
