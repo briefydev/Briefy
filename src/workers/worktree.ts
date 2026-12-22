@@ -12,11 +12,12 @@ import { ensureBorn } from './born.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { clearRulesFiles, keepRulesOut, rulesEditedIn, writeRulesFiles, type CommitRules } from './rules-files.js';
-import { freshenInstalled, installedIn, installInto, linkedIn, type Ignored, type Installed } from './deps.js';
+import { freshenInstalled, installedIn, installInto, linkedIn, linkedOf, type Ignored, type Installed } from './deps.js';
 import { freshenedFor, providedFor } from './kept-install.js';
 import { advanceBranch } from './head.js';
 import { excludeOwnFiles, OWN_FILES } from './own-files.js';
-import { daemonGit, pinCheckout, pinnedDirs } from './daemon-git.js';
+import { daemonGit, pinCheckout, pinOf } from './daemon-git.js';
+import type { JailSpec } from './jail.js';
 import { cutHere, keep } from './branch-names.js';
 import { uniqueBranch } from '../core/branch.js';
 import { namer, slotAt } from './slots.js';
@@ -222,9 +223,9 @@ const cutFresh = (repo: string, want: string, from: string, dir: string | undefi
  *  own. Every daemon-git-in-a-checkout after this pins to what is recorded here rather than reading a pointer the
  *  worker can rewrite (§1.51, `daemon-git.ts`). A linked worktree's gitdir differs from the shared common dir; a
  *  standalone checkout shares its store with no one, and `common` falls back to the gitdir. */
-const recordPin = (path: string): void => {
+const recordPin = (path: string, repo: string): void => {
   const [gitdir, common] = gitDirsOf(path);
-  if (gitdir !== undefined) pinCheckout(path, gitdir, common ?? gitdir);
+  if (gitdir !== undefined) pinCheckout(path, gitdir, common ?? gitdir, repo);
 };
 
 export const createWorktree = async (repo: string, want: string, rules: Compiled, o: Cut = {}): Promise<Result<Worktree, Error>> => {
@@ -240,7 +241,7 @@ export const createWorktree = async (repo: string, want: string, rules: Compiled
   const physical = await tryCatch(() => realpath(folderOf(repo, branch, o.dir)));
   if (!physical.ok) return physical;
   const path = physical.value;
-  recordPin(path);
+  recordPin(path, repo);
   const furnished = await furnish(repo, path, rules, o);
   if (!furnished.ok) return furnished;
   // The base is where this branch actually forked: a branch cut now starts at `from`; one taken up from an
@@ -563,14 +564,13 @@ const OWN: readonly string[] = [...OWN_REFS, 'packed-refs.lock'];
 /** **Read from the pin, never from the checkout** (§1.51). A respawn on the same checkout — the tester handing to
  *  the builder, a rotation, a resume — rebuilt this from the `.git` the last worker could rewrite, and the path
  *  that pointer named came back as a writable root of the next jail (and, with no common dir, a guard-free one).
- *  The pin is what Briefy recorded when it cut the checkout, or vouched for from the repo after a restart; a
- *  checkout with neither gets no git dir at all — its worker cannot commit, which is the side to fail on. */
-export const gitWritableOf = (worktree: string): { readonly writable: readonly string[]; readonly guarded: readonly string[]; readonly store?: { readonly own: string; readonly shared: string } } => {
-  const pin = pinnedDirs(worktree);
-  if (pin === undefined) return { writable: [], guarded: [] };
-  const { gitdir, common } = pin;
+ *  The pin is what Briefy recorded when it cut the checkout, or vouched for from the repo after a restart; a gate's
+ *  throwaway (`closed`) writes none of it. One with neither gets no git dir at all: its worker cannot commit. */
+export const gitWritableOf = (worktree: string): Pick<JailSpec, 'writable' | 'guarded' | 'store' | 'linked'> => {
+  const pin = pinOf(worktree);
+  if (pin === undefined || pin.closed === true) return { writable: [], guarded: [], ...(pin === undefined ? {} : { linked: linkedOf(pin) }) };
   // One dir for both means no store is shared with anyone: the gitdir is the whole of it, and the worktree's own.
-  if (common === gitdir) return { writable: [gitdir], guarded: [] };
+  if (pin.common === pin.gitdir) return { writable: [pin.gitdir], guarded: [], linked: linkedOf({ from: pin.from }) };
   // Bubblewrap aborts a spawn on a bind whose source is missing and cannot open a path that is not there yet, so
   // every directory a worker must have is made here rather than by its first commit (`jail.ts`, the binds). An
   // empty ref directory is nothing to git, and a repo with no remote yet has no `refs/remotes` for a `fetch` to
@@ -578,8 +578,8 @@ export const gitWritableOf = (worktree: string): { readonly writable: readonly s
   // the Linux backend has to open a directory for.
   // The shared object store is read-only to workers: their git writes to the checkout's own store, inside its gitdir,
   // and the daemon brings those objects in re-hashed (`store-import.ts`). It is made only in a gitdir still there.
-  for (const [dir, recursive] of [...OWN_REFS.map((d) => [join(common, d), true] as const), ...['objects', 'objects/pack'].map((d) => [join(gitdir, d), false] as const)]) attempt(() => mkdirSync(dir, { recursive }));
-  return { writable: [gitdir, ...OWN.map((p) => join(common, p))], guarded: GUARDED.map((p) => join(common, p)), store: { own: join(gitdir, 'objects'), shared: join(common, 'objects') } };
+  for (const [dir, recursive] of [...OWN_REFS.map((d) => [join(pin.common, d), true] as const), ...['objects', 'objects/pack'].map((d) => [join(pin.gitdir, d), false] as const)]) attempt(() => mkdirSync(dir, { recursive }));
+  return { writable: [pin.gitdir, ...OWN.map((p) => join(pin.common, p))], guarded: GUARDED.map((p) => join(pin.common, p)), store: { own: join(pin.gitdir, 'objects'), shared: join(pin.common, 'objects') }, linked: linkedOf(pin) };
 };
 
 /** The gitdir a worktree's `.git` file points at, or null for a checkout whose `.git` is the directory itself. */

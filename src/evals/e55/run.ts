@@ -115,7 +115,7 @@ const world = async (backend: JailBackend): Promise<World> => {
   // is proved both ways — on Linux over the socket its own network namespace is given (the Linux proof, 2026-09-30).
   const egress = createEgress(({ host }) => Promise.resolve(host === ALLOWED));
   if (!(await until(() => egress.port() > 0, PROXY_WAIT_MS))) throw new Error('the egress proxy never listened');
-  const spec = (net: Net): Jail => jailFor({ backend, worktree: wt, writable: [home, ...g.writable], ...(g.store === undefined ? {} : { store: g.store }), guarded: g.guarded, vendor: [vendor], net, home, denied: [join(wt, 'secrets.env')], ...(net === 'proxied' ? { proxy: egress.port() } : {}) });
+  const spec = (net: Net): Jail => jailFor({ backend, worktree: wt, writable: [home, ...g.writable], ...(g.store === undefined ? {} : { store: g.store }), ...(g.linked === undefined ? {} : { linked: g.linked }), guarded: g.guarded, vendor: [vendor], net, home, denied: [join(wt, 'secrets.env')], ...(net === 'proxied' ? { proxy: egress.port() } : {}) });
   // The address the proxy tells its worker — the worker as its user, with its own password (scale step 2).
   const proxy = egress.env('e55')['HTTPS_PROXY'] ?? '';
   return { main, wt, out, home, vendor, other, bare, refs: refsOf(main), refFiles: refStoreOf(main), proxy, jails: { none: spec('none'), local: spec('local'), loopback: spec('loopback'), https: spec('https'), proxied: spec('proxied') } };

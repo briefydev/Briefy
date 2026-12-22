@@ -12,7 +12,7 @@ import { notFromAPhone } from '../core/relay.js';
 import { riskOf } from '../core/secrets.js';
 import type { OwnCall } from '../providers/types.js';
 import { agentShared } from '../workers/agent-homes.js';
-import { keptFromWorkers, secretPlace } from '../workers/jail.js';
+import { keptSecret, secretPlace } from '../workers/jail.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
 import { defineTool, inWords, type Tool } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
@@ -88,18 +88,18 @@ const homeKept = (at: string, home: string): boolean => {
 /** A place past the folder no new file goes unasked: git's store, Briefy's home, `homeKept`, or a secret. */
 const guarded = (path: string): boolean => {
   const at = onDiskSoFar(path);
-  return at.split(sep).includes('.git') || within(onDiskSoFar(paths.home), at) || homeKept(at, onDiskSoFar(homedir())) || keptFromWorkers(at);
+  return at.split(sep).includes('.git') || within(onDiskSoFar(paths.home), at) || homeKept(at, onDiskSoFar(homedir())) || keptSecret(at);
 };
 
 /** **An edit the dial may let through unasked** (the review of #562): inside a project folder, by real paths — never a
  *  folder that holds the home directory or Briefy's own home, or lies in either, or is a dot or Library folder of the
- *  home (but for the temp folder, wherever it lies) — and never a secret a worker may not read (`keptFromWorkers`). Started in `~`, a change to
+ *  home (but for the temp folder, wherever it lies) — and never a secret (`keptSecret`). Started in `~`, a change to
  *  `.ssh/authorized_keys`, `.zshenv` or a LaunchAgent is a card, as before. */
 export const freeEdit = (cwd: string, path: string): boolean => {
   const root = onDiskSoFar(cwd), home = onDiskSoFar(homedir()), own = onDiskSoFar(paths.home);
   if (!inFolder(cwd, path) || within(root, home) || within(root, own) || within(own, root)) return false;
   if (within(home, root) && homeKept(root, home) && !within(onDiskSoFar(tmpdir()), root)) return false;
-  return !keptFromWorkers(resolve(cwd, path));
+  return !keptSecret(resolve(cwd, path));
 };
 
 /** The temp folders the chat may make its scratch in, as the disk spells them: the system's own and `/tmp`. */
@@ -108,7 +108,7 @@ const temps = (): readonly string[] => [...new Set([tmpdir(), '/tmp'].map(onDisk
  *  decided as edits `^Z` undoes. Never Briefy's home or a secret. */
 export const inScratch = (path: string): boolean => {
   const at = onDiskSoFar(path), own = onDiskSoFar(paths.home);
-  if (within(own, at) || within(at, own) || keptFromWorkers(at)) return false;
+  if (within(own, at) || within(at, own) || keptSecret(at)) return false;
   return temps().some((t) => at !== t && within(t, at));
 };
 /** An edit as the dial decides it: in the folder, a write or an edit `^Z` undoes; outside it, a card — but in the

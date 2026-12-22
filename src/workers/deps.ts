@@ -25,12 +25,13 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, type Dirent } from 'node:fs';
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { platform } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { LOCK_FILES } from '../core/changes.js';
 import { paths } from '../core/paths.js';
+import { reached } from './git-pins.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 
@@ -86,14 +87,43 @@ const holdsPackages = async (repo: string, name: string): Promise<boolean> => {
   return entries.ok && entries.value.some(aPackage);
 };
 
+const within = (dir: string, at: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
+
+/** **A link of the install points where it points from the checkout**: what it names in the repo's tree is the
+ *  checkout's own. A workspace package (`node_modules/@app/ui -> ../../packages/ui`) is the checkout's `packages/ui`,
+ *  as an install in the checkout would link it, never the repo's checkout, which is closed to the jail; a link out of
+ *  the repo names the same place. Made relative, so the checkout can move. */
+const linkAgain = async (from: string, to: string, link: string, place: string): Promise<void> => {
+  const at = resolve(dirname(link), await readlink(link));
+  await symlink(within(from, at) ? relative(dirname(place), join(to, relative(from, at))) : at, place);
+};
+
+/** An entry made in `to` as the repo has it: a link made again (`linkAgain`), anything else linked to the repo's own. */
+const placeEntry = async (from: string, to: string, rel: string): Promise<void> => {
+  const source = join(from, rel);
+  return (await lstat(source)).isSymbolicLink() ? linkAgain(from, to, source, join(to, rel)) : symlink(source, join(to, rel));
+};
+
+/** A package of the spread placed (`placeEntry`), or a folder holding links — a scope (`@app`), `.bin` — spread once more. */
+const spreadEntry = async (from: string, to: string, rel: string): Promise<void> => {
+  const source = join(from, rel), entry = await lstat(source);
+  const inside = entry.isDirectory() ? await readdir(source, { withFileTypes: true }) : [];
+  if (!inside.some((e) => e.isSymbolicLink())) return placeEntry(from, to, rel);
+  await mkdir(join(to, rel));
+  await Promise.all(inside.map((child) => placeEntry(from, to, join(rel, child.name))));
+};
+
 /** One installed folder linked from `from` into `to`: `node_modules` a package at a time, any other one whole. False
  *  where it could not be made — not an error: the worker installs, as it did before, and says so. */
 export const linkInto = async (from: string, to: string, name: string): Promise<boolean> => {
-  if (name !== SPREAD) return (await tryCatch(() => symlink(join(from, name), join(to, name), 'dir'))).ok;
+  if (name !== SPREAD) {
+    await noteReached(from);
+    return (await tryCatch(() => symlink(join(from, name), join(to, name), 'dir'))).ok;
+  }
   const made = await tryCatch(async () => {
     await mkdir(join(to, name));
     const entries = (await readdir(join(from, name))).filter(aPackage);
-    await Promise.all(entries.map((entry) => symlink(join(from, name, entry), join(to, name, entry))));
+    await Promise.all(entries.map((entry) => spreadEntry(from, to, join(name, entry))));
     await writeFile(join(to, name, LINKS_MARK), join(from, name));
   });
   return made.ok;
@@ -154,6 +184,39 @@ export const installStamp = async (worktree: string): Promise<readonly string[]>
   return stamped.flat();
 };
 
+/** **What a checkout reads of the repo it was cut from** (`JailSpec.linked`): the git dir it shares — refs, packs and
+ *  config its git reads past the corners it writes — the installed folders linked in from that repo's checkout, and the
+ *  folders of its tree those name by a path file (`noteReached`). The rest of the repo's checkout is no part of the
+ *  work, and stays closed with the home. */
+export const linkedOf = ({ common, from }: { readonly common?: string; readonly from?: string | undefined }): readonly string[] =>
+  [...(common === undefined ? [] : [common]), ...(from === undefined ? [] : [...[...INSTALLED].map((name) => join(from, name)), ...(reached.get(resolve(from)) ?? [])])];
+
+/** A path file holds a folder a line; a line that starts `import` is code, and `#` a comment (`site` module). A larger
+ *  file is no path file. */
+const PTH_BYTES = 65_536;
+const pthFolders = async (site: string, name: string): Promise<readonly string[]> => {
+  const file = join(site, name), size = await stat(file).then((f) => f.size, () => PTH_BYTES + 1);
+  if (!name.endsWith('.pth') || size > PTH_BYTES) return [];
+  const text = await readFile(file, 'utf8').catch(() => '');
+  return text.split('\n').map((line) => line.trim()).filter((line) => line !== '' && !line.startsWith('#') && !/^import[ \t]/u.test(line)).map((line) => resolve(site, line));
+};
+/** The site folders of a Python environment: `lib/python3.x/site-packages`. */
+const sitesOf = async (env: string): Promise<readonly string[]> =>
+  (await readdir(join(env, 'lib')).catch(() => [])).map((version) => join(env, 'lib', version, 'site-packages'));
+
+/** **What the repo's installed folders name in its own tree, recorded for its checkouts' jails** (`linkedOf`): an
+ *  editable install — uv's, poetry's, `pip install -e` — puts a path file in the environment naming the repo's source
+ *  (`repo/src`, or the repo's root for a flat layout), which the jail closes with the home. Each folder is read from the
+ *  path files themselves, never guessed; one inside an installed folder is opened with it already. Read as the repo's installs are placed in a
+ *  checkout, and for a checkout pinned again after a restart (`daemon-git.ts pinFromRepo`). */
+export const noteReached = async (repo: string): Promise<void> => {
+  const at = resolve(repo), envs = [...INSTALLED].filter((name) => name !== SPREAD).map((name) => join(at, name));
+  const sites = (await Promise.all(envs.map(sitesOf))).flat();
+  const named = (await Promise.all(sites.map(async (site) => (await Promise.all((await readdir(site).catch(() => [])).map((name) => pthFolders(site, name)))).flat()))).flat();
+  const folders = [...new Set(named)].filter((f) => within(at, f) && !envs.some((e) => within(e, f)));
+  reached.set(at, folders);
+};
+
 /** Whether a name is one of the installed folders a checkout holds as Briefy's copy of the repo's own. */
 export const isInstalledName = (name: string): boolean => INSTALLED.has(name);
 
@@ -180,8 +243,10 @@ const placed = async (repo: string, worktree: string, name: string): Promise<key
 };
 
 /** A new checkout's installed folders: cloned for a spare, linked on the path of a task (see the file comment). */
-export const installInto = async (repo: string, worktree: string, ignored: Ignored, o: { readonly clone?: true }): Promise<Installed> =>
-  o.clone === true ? cloneInstalled(repo, worktree, ignored) : { linked: await linkInstalled(repo, worktree, ignored), cloned: [] };
+export const installInto = async (repo: string, worktree: string, ignored: Ignored, o: { readonly clone?: true }): Promise<Installed> => {
+  await noteReached(repo);
+  return o.clone === true ? cloneInstalled(repo, worktree, ignored) : { linked: await linkInstalled(repo, worktree, ignored), cloned: [] };
+};
 
 /** For a spare: each installed folder cloned where the disk can, linked where it cannot. */
 const cloneInstalled = async (repo: string, worktree: string, ignored: Ignored): Promise<Installed> => {

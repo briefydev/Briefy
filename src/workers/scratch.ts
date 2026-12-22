@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { real, realBeside, realFolders } from './jail-paths.js';
-import type { Jail } from './jail.js';
+import { installedCaches } from './installed-caches.js';
+import type { Jail, Jailed } from './jail.js';
 import { SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
 
 const PRIVATE = 0o700;
@@ -71,9 +72,38 @@ const inheritedTemp = (scratch?: string): { readonly own: readonly string[]; rea
 export const jailTemps = (s: { readonly temps?: readonly string[]; readonly scratch?: string }, vendor: () => readonly string[]): { readonly own: readonly string[]; readonly hidden: readonly string[]; readonly vendor: readonly string[] } =>
   s.temps === undefined ? { ...inheritedTemp(s.scratch), vendor: vendor() } : { own: s.temps, hidden: [], vendor: [] };
 
-/** Wrapped commands include checks spawned by the daemon, whose own environment has another TMPDIR. */
-export const inScratch = (wrap: Jail['wrap'], scratch?: string, goalFiles?: string, cache?: string): Jail['wrap'] => scratch === undefined && goalFiles === undefined && cache === undefined ? wrap : (file, args) =>
-  wrap('/usr/bin/env', [...Object.entries(scratchEnv(scratch, goalFiles, cache)).map(([k, v]) => `${k}=${v}`), file, ...args]);
+/** **XDG's cache for what runs in the jail** is its jail's own: a task's in its scratch, that task's alone and gone with
+ *  it; a jail given its own `temps` (a typed chat line's) in the first of them, the one place it writes. A jail with
+ *  neither — the daemon's own: a merge's gate, a goal's check, an install, the chat's look — runs the branch's code, so
+ *  each command it runs has a fresh one, made in its temp folder and removed when it ends: no gate leaves in it what a
+ *  later one runs (`FRESH`). Never your own `~/.cache`, where tools keep logins and pre-commit the hooks your next commit
+ *  runs (`jail-home.ts`): what you installed there is named by its tool's own variable instead (`installedCaches`). Named
+ *  by the jail's own wrapping alone, never in a CLI's environment: a CLI that runs outside the jail would read a cache
+ *  its workers write. */
+type Wrapped = { readonly home: string; readonly scratch?: string | undefined; readonly goalFiles?: string | undefined; readonly cache?: string | undefined; readonly temps?: readonly string[] | undefined };
+const cacheHome = (s: Wrapped): string | null => {
+  if (s.temps !== undefined) return s.temps[0] === undefined ? null : join(s.temps[0], 'cache');
+  return s.scratch === undefined ? null : join(s.scratch, 'cache');
+};
+
+/** A room's CLI on a terminal may name a cache folder of its own (`room-home.ts xdgRoom`): the jail's is its default, set
+ *  where the CLI's environment names none. */
+const CACHE_DEFAULT = ': "${XDG_CACHE_HOME:=$0}"; export XDG_CACHE_HOME; exec "$@"';
+/** One command's own cache, made inside the jail and removed when the command ends; a command killed leaves it to the
+ *  system's sweep of its temp folder. `$0` says whether a cache the environment names is kept (a CLI on a terminal). */
+const FRESH = '[ "$0" = kept ] && [ -n "${XDG_CACHE_HOME:-}" ] && exec "$@"; d=$(mktemp -d "${TMPDIR:-/tmp}/briefy-cache.XXXXXX") || exit 1; XDG_CACHE_HOME=$d; export XDG_CACHE_HOME; "$@"; s=$?; rm -rf "$d"; exit "$s"';
+
+/** Wrapped commands include checks spawned by the daemon, whose own environment has another TMPDIR. A command, a check and
+ *  a CLI spawned off a terminal take the jail's XDG cache; a CLI on one (`kept`) takes it where it names none. */
+export const inScratch = (wrap: Jail['wrap'], s: Wrapped, o: { readonly kept: boolean }): Jail['wrap'] => {
+  const xdg = cacheHome(s), installed = installedCaches(s.home).flatMap((c) => (c.name === undefined ? [] : [[c.name, c.dir] as const]));
+  const set = [...installed, ...Object.entries(scratchEnv(s.scratch, s.goalFiles, s.cache)), ...(xdg === null || o.kept ? [] : [['XDG_CACHE_HOME', xdg] as const])].map(([k, v]) => `${k}=${v}`);
+  const named = (file: string, args: readonly string[]): Jailed => (set.length === 0 ? { file, args } : { file: '/usr/bin/env', args: [...set, file, ...args] });
+  const shell = (line: string, zero: string): Jail['wrap'] => (file, args) => { const n = named(file, args); return wrap('/bin/sh', ['-c', line, zero, n.file, ...n.args]); };
+  if (xdg === null) return shell(FRESH, o.kept ? 'kept' : 'own');
+  if (o.kept) return shell(CACHE_DEFAULT, xdg);
+  return set.length === 0 ? wrap : (file, args) => { const n = named(file, args); return wrap(n.file, n.args); };
+};
 
 export type Scratches = { readonly for: (checkout: string) => string; readonly drop: (checkout: string) => void; readonly close: () => void };
 

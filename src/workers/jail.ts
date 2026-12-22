@@ -23,7 +23,7 @@ import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
 import { inScratch, jailTemps } from './scratch.js';
 import { sbNet, sbString } from './jail-net.js';
-import { closedBy, entryClosed, holdsClosed, homeLine, homeOnBwrap, homeRule, lineOf, secretsOf, type HomeLine } from './jail-home.js';
+import { closedBy, entryClosed, holdsClosed, homeLine, homeOnBwrap, homeRule, lineOf, listedBy, secretsOf, type HomeLine } from './jail-home.js';
 
 export type JailBackend = 'seatbelt' | 'bwrap' | 'off';
 
@@ -48,6 +48,9 @@ export type JailSpec = {
   readonly writable: readonly string[];
   /** Where the checkout's git writes objects, and the shared store it reads behind them (`gitWritableOf`). */
   readonly store?: { readonly own: string; readonly shared: string };
+  /** **What the checkout reads of its repo and never writes** (`gitWritableOf`): the git dir it shares, and the installed
+   *  folders linked in from the repo's own checkout (`deps.ts`). The rest of that checkout stays closed with the home. */
+  readonly linked?: readonly string[];
   /** Chat commands keep this checkout read-only, with only ignored build folders writable. */
   readonly readOnly?: { readonly root: string; readonly writable: readonly string[] };
   readonly net: Net;
@@ -187,9 +190,10 @@ const TTY_MARK = '/dev/__briefy_tty__';
 const OWN_TTY = '/dev/tty';
 
 /** Writable under home: the package managers' caches — a worker that cannot write its npm cache cannot run the
- *  repo's own checks. Not `~/.cache` wholesale: pre-commit's cache there runs unjailed at the developer's next
- *  commit (R20 review). Not `~/.bun` or `~/.yarn`: a program put in their `bin` runs outside the jail at the person's
- *  next command; bun's and yarn's caches go to the tool home (`scratch.ts toolHomeEnv`). */
+ *  repo's own checks. Not `~/.cache`: pre-commit's cache there runs unjailed at the developer's next commit, and what
+ *  runs in the jail caches in a folder of its jail's instead (`scratch.ts cacheHome`). Not `~/.bun` or `~/.yarn`: a program
+ *  put in their `bin` runs outside the jail at the person's next command; bun's and yarn's caches go to the tool home
+ *  (`scratch.ts toolHomeEnv`). */
 const VENDOR_DIRS: readonly string[] = ['.npm', '.local/share/pnpm'];
 /** Briefy's tool home, opened as the worktree is (it lies in Briefy's own home, closed to every jail), wherever the
  *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. */
@@ -203,19 +207,19 @@ export const scratchDirs = (): readonly string[] => [...existing(TMP_DIRS), tmpd
 /** What a worker may reach on the network, from who makes its model calls and what the task is for. */
 export const netFor = (network: WorkerNetwork, mode: string): Net => (network === 'self' ? 'https' : mode === 'run' ? 'loopback' : 'none');
 
-/** Whether the jail keeps a path from every worker — a login, a key, a token under the home, and Briefy's own home
- *  but for its worktrees, each its own worker's to read, and what the person dropped — by the path it really has, so a link to one is one. What
- *  the daemon reads into a page for a goal (a file uploaded, dropped, pasted: `browser/hand-run.ts`) keeps to the
- *  same line: it never reads for a caller what no worker may. */
-export const keptFromWorkers = (path: string, home: string = homedir()): boolean => secretPlace(path, home) || ownHome(path);
+/** Whether the jail keeps a path from every worker — `keptSecret`, and each entry of the home its line closes: `~/Documents`
+ *  — by the path it really has, so a link to one is one. What the daemon reads into a page for a goal (a file uploaded,
+ *  dropped, pasted: `browser/hand-run.ts`) keeps to the same line: it never reads for a caller what no worker may. */
+export const keptFromWorkers = (path: string, home: string = homedir()): boolean => keptSecret(path, home) || closedBy(homeLine(home, [paths.home, tmpdir()], 'every'))(onDiskSoFar(path));
+/** A secret, or Briefy's own home but its worktrees and drops: kept even from what the person hands over (`harness/
+ *  dropped.ts`) and the chat's unasked edits (`tools/own.ts`). A file they drop from `~/Downloads` is no secret. */
+export const keptSecret = (path: string, home: string = homedir()): boolean => secretPlace(path, home) || ownHome(path);
 /** `path` is one of `dirs` or under one. A file not made yet is placed by the folders it would be in: a home under /tmp
  *  is /private/tmp's on macOS. */
-const liesIn = (path: string, dirs: readonly string[]): boolean => {
-  const at = onDiskSoFar(path);
-  return dirs.map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`));
-};
-/** A login, a key, a token or a shell rc under the home (`secretsOf`): the half of `keptFromWorkers` that is a secret. */
-export const secretPlace = (path: string, home: string = homedir()): boolean => liesIn(path, secretsOf(home)) || closedBy(homeLine(home, [paths.home]))(onDiskSoFar(path));
+const liesIn = (path: string, dirs: readonly string[]): boolean => { const at = onDiskSoFar(path); return dirs.map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`)); };
+/** A login, a key, a token or a shell rc under the home (`secretsOf`): the half of `keptSecret` that is a secret. The
+ *  temp folder is none, wherever your TMPDIR puts it. */
+export const secretPlace = (path: string, home: string = homedir()): boolean => liesIn(path, secretsOf(home)) || closedBy(homeLine(home, [paths.home, tmpdir()], 'dots'))(onDiskSoFar(path));
 /** Briefy's own home but for its worktrees, the goals' files and what the person dropped: its settings and records. */
 export const ownHome = (path: string): boolean => liesIn(path, [paths.home]) && !liesIn(path, [paths.worktrees, paths.goalFiles, ...dropsIn()]);
 
@@ -353,9 +357,10 @@ export const jailRules = (s: JailSpec): JailRules => {
   const inside = (at: string, dirs: readonly string[]): boolean => dirs.some((d) => at === d || at.startsWith(d.endsWith(sep) ? d : `${d}${sep}`));
   const owners = [real(paths.toolOwners)];
   const secret = (at: string): boolean => inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
+  const listed = new Set(listedBy(line));
   const reads = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
-    if ([at, ...through].some(secret)) return false;
+    if ([at, ...through].some(secret) || listed.has(at)) return false;
     if (inside(at, own) || inside(at, kept) || inside(at, shared)) return true;
     if (closedTo !== null && inside(at, [real(s.home)]) && !inside(at, closedTo)) return false;
     return !inside(at, [briefy]);
@@ -548,8 +553,8 @@ export const jailFor = (spec: JailSpec): Jail => {
   const guarded = spec.shells === undefined || spec.guarded.includes(spec.shells) ? spec : { ...spec, guarded: [...spec.guarded, spec.shells] };
   const s = guarded.goalFiles === undefined || guarded.writable.includes(guarded.goalFiles) ? guarded : { ...guarded, writable: [...guarded.writable, guarded.goalFiles] };
   const confined = confinement(s);
-  const wrap = (f: Jail['wrap']): Jail['wrap'] => { const run = inScratch(f, s.scratch, s.goalFiles, s.cache); return (file, args) => gentle(run(file, args)); };
-  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: wrap(confined.wrap), wrapWorker: wrap(confined.wrapWorker), wrapOnTty: wrap(confined.wrapOnTty), forChecks: () => (s.net === 'local' && s.doors?.length === 0 ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open) => jailFor({ ...s, cliOutside: { open } }) };
+  const wrap = (f: Jail['wrap'], o: { readonly kept: boolean }): Jail['wrap'] => { const run = inScratch(f, s, o); return (file, args) => gentle(run(file, args)); };
+  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: wrap(confined.wrap, { kept: false }), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (s.net === 'local' && s.doors?.length === 0 ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open) => jailFor({ ...s, cliOutside: { open } }) };
   specifications.set(jail, s); return jail;
 };
 
@@ -621,5 +626,5 @@ export const detectedJail = (spec: Omit<JailSpec, 'backend'>): Result<Jail, stri
 export const unjailed = (): Jail => ({ backend: 'off', net: 'https', bridge: null, wrap: (file, args) => ({ file, args }), wrapWorker: (file, args) => ({ file, args }), wrapOnTty: (file, args) => ({ file, args }), forChecks: unjailed, rules: OPEN, forCli: () => unjailed() });
 
 /** A jail for a checkout the daemon verifies itself — a goal's integrated branch: same boundary, nothing extra. */
-export const jailForCheckout = (backend: JailBackend, worktree: string, git: { readonly writable: readonly string[]; readonly guarded: readonly string[]; readonly closed?: readonly string[]; readonly store?: JailSpec['store'] }): Jail =>
-  jailFor({ backend, worktree, writable: git.writable, net: 'none', home: homedir(), denied: [], guarded: git.guarded, vendor: [], cache: tmpdir(), ...(git.closed === undefined ? {} : { closed: git.closed }), ...(git.store === undefined ? {} : { store: git.store }) });
+export const jailForCheckout = (backend: JailBackend, worktree: string, git: { readonly writable: readonly string[]; readonly guarded: readonly string[]; readonly closed?: readonly string[] } & Pick<JailSpec, 'store' | 'linked'>): Jail =>
+  jailFor({ backend, worktree, writable: git.writable, net: 'none', home: homedir(), denied: [], guarded: git.guarded, vendor: [], cache: tmpdir(), ...(git.closed === undefined ? {} : { closed: git.closed }), ...(git.store === undefined ? {} : { store: git.store }), ...(git.linked === undefined ? {} : { linked: git.linked }) });

@@ -159,7 +159,7 @@ describe('the browser\'s own hands (2026-09-24: "it should be able to do anythin
     expect(stale.ok ? '' : stale.error).toBe('e9 is stale: the page no longer has it');
   });
 
-  it('never reads into a page what the jail keeps from a worker: Briefy\'s own home, a key, a login — not through a link either', async () => {
+  it('never reads into a page what the jail keeps from a worker: Briefy\'s own home, a key, a login, your documents — not through a link either', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'briefy-hands-'));
     await mkdir(paths.home, { recursive: true });
     const key = join(paths.home, 'secrets.key');
@@ -169,7 +169,7 @@ describe('the browser\'s own hands (2026-09-24: "it should be able to do anythin
     // Refused before a box is asked for or a byte is read: nothing reaches the page.
     const r = recorder();
     const deps: HandDeps = { debug: r.debug, boxes: () => Promise.reject(new Error('no box is asked for')), scroll: () => Promise.resolve(), mac: true };
-    for (const files of [[key], [link], [join('~', '.ssh', 'id_rsa')], [join('~', '.aws', 'credentials')]]) {
+    for (const files of [[key], [link], [join('~', '.ssh', 'id_rsa')], [join('~', '.aws', 'credentials')], [join('~', 'Documents', 'tax.pdf')]]) {
       const got = await runHand(deps, { step: 'upload', ref: 'e3', files });
       expect(got.ok ? '' : got.error).toMatch(/: the jail keeps it from every worker, and Briefy reads none of those into a page — attach it by hand$/u);
       const pasted = await runHand(deps, { step: 'paste', files });

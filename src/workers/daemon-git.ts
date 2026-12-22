@@ -43,9 +43,10 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { spelledInside } from '../core/same-path.js';
 import { real, realBeside } from './jail.js';
 import { execOff } from './spawn-off.js';
-import { pins, type Pin } from './git-pins.js';
+import { pins, reached, type Pin } from './git-pins.js';
+import { noteReached } from './deps.js';
 import { storeTakenIn } from './store-import.js';
-export { pinnedGitdir, pinnedDirs } from './git-pins.js';
+export { pinnedGitdir, pinnedDirs, pinOf } from './git-pins.js';
 
 /** No hook or fsmonitor program at an in-tree path. Command-line `-c` wins over every config file, `config.worktree` too. */
 export const CLOSED: readonly string[] = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
@@ -55,8 +56,8 @@ const WORKER_CLOSED: readonly string[] = [...CLOSED, '-c', 'diff.ignoreSubmodule
 /** Record where a checkout's git *actually* lives, read from git at creation — before the worker exists, so the
  *  `.git` file it reads is still Briefy's own. Called by `createWorktree` the moment after `git worktree add`.
  *  `common` falls back to `gitdir` for a standalone (non-linked) checkout, which shares its store with no one. */
-export const pinCheckout = (path: string, gitdir: string, common: string): void => {
-  pins.set(resolve(path), { gitdir: resolve(gitdir), common: resolve(common) });
+export const pinCheckout = (path: string, gitdir: string, common: string, from: string): void => {
+  pins.set(resolve(path), { gitdir: resolve(gitdir), common: resolve(common), from: resolve(from) });
 };
 
 /** A checkout `git worktree move`d by Briefy (a finished task's, made a warm slot — `slots.ts slotFrom`): its git dir
@@ -83,6 +84,8 @@ const UNVOUCHED = 'no git dir of its repo names this checkout back';
 export const pinFromRepo = (path: string, repo: string): void => {
   const at = resolve(path);
   if (!pins.has(at)) pins.set(at, vouched(at, repo));
+  // What the repo's installs name in its tree died with that process too: read again, off the boot's path.
+  if (repo !== '' && !reached.has(resolve(repo))) void noteReached(repo);
 };
 
 /** The pin the repo vouches for, or null. The checkout is resolved beside itself (`realBeside`): its own directory is
@@ -94,7 +97,7 @@ const vouched = (at: string, repo: string): Pin | null => {
   const common = real(store.value);
   const gitdir = join(common, 'worktrees', basename(named));
   const back = readText(join(gitdir, 'gitdir'));
-  return back !== null && resolve(gitdir, back) === join(realBeside(at), '.git') ? { gitdir, common } : null;
+  return back !== null && resolve(gitdir, back) === join(realBeside(at), '.git') ? { gitdir, common, from: resolve(repo) } : null;
 };
 
 /** The gitdir a checkout's `.git` file names, or null where it names none. */

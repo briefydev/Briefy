@@ -593,13 +593,32 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   `.codex/config.toml` names stay off.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
-- **Your home's dot-files are closed.** Every dot-file and dot-folder in your home is hidden from a worker, but package
-  caches (`.npm`, `.cache`, Maven's and Gradle's downloads), what tools install under `.local` (Python's user packages,
-  pnpm's store, mise's and uv's installs), git's settings and the files they include, version managers' settings and
-  installs, and each folder on your `PATH` itself, with the package a link in it runs. The rest of a dot-folder a `PATH`
-  folder lies in stays hidden, so `~/.fly/bin` on your `PATH` leaves `~/.fly`'s settings closed. Known logins stay
-  hidden inside what is open too. A dot-file made after the worker starts is hidden as well. Your home's other folders
-  stay readable; on Linux, one made in your home after the worker starts is not there for it until the next one.
+- **Your home is closed.** Everything in your home is hidden from a worker, `~/Documents`, `~/Downloads` and files at
+  its top included, but its own checkout, and for a checkout Briefy made (a task's, a merge gate's) the repository's
+  git folder and installed dependencies it was made from (`node_modules`, `.venv`, `vendor` and the like) read-only, with the folders of the
+  repository an editable install names in them (a `.pth` file's `src`). A workspace package linked in `node_modules`
+  points at the task's own copy of it. Also open: package caches (`.npm`, Maven's and Gradle's downloads), what tools
+  install under `.local` and `~/Library` (Python's user packages, pnpm's store, mise's and uv's installs), JDKs in
+  `~/Library/Java/JavaVirtualMachines`, Android Studio's SDK, Go's `~/sdk` toolchains, git's settings and the files
+  they include, version managers' settings and installs, and each folder on your `PATH` itself, with the package a
+  link in it runs. The rest of a dot-folder a `PATH` folder lies in stays hidden, so `~/.fly/bin` on your `PATH` leaves
+  `~/.fly`'s settings closed; a `bin` folder of an install outside the dot-folders opens that install, so
+  `~/miniconda3/bin` opens `~/miniconda3`. Your home, and the folders on the way to what is open, cannot be listed; the repository folder
+  the installed dependencies lie in can, names only, since a package resolver such as Bun's finds `node_modules` that way.
+  `~/.cache` is hidden whole, since tools keep logins there too. Every command and check in a sandbox gets
+  `XDG_CACHE_HOME` in a folder of its own: a task's in its scratch folder, emptied when the task ends, and each command
+  of Briefy's own checks and installs (a merge's gate, a goal's check, the chat's look at a page) a new, empty one,
+  removed when it ends, since those run the branch's code. An agent CLI that names its own `XDG_CACHE_HOME` keeps it.
+  What you installed under a cache is named to a sandboxed command by its tool's own variable and opened read-only:
+  Playwright's browsers (`PLAYWRIGHT_BROWSERS_PATH`), Cypress's binary (`CYPRESS_CACHE_FOLDER`), Deno's modules
+  (`DENO_DIR`), Puppeteer's browsers (`PUPPETEER_CACHE_DIR`), Corepack's package managers (`COREPACK_HOME`), Hugging
+  Face's downloaded models (`HF_HUB_CACHE`, never the rest of `HF_HOME`, which holds your token) and torch's
+  (`TORCH_HOME`), each where you set the variable or at the tool's own default; on macOS, node-gyp's headers in
+  `~/Library/Caches/node-gyp` too. Something else kept in `~/.cache` or `~/Library/Caches` is not seen in a sandbox: a
+  check that needs it finds it missing, and a check runs with no network to fetch it again. A file the browser
+  uploads, drops or pastes for a goal is held to the same line. One from a closed folder is refused: attach it in the
+  browser yourself, or drop it into the chat first. Known logins stay hidden inside what is open too, and so does your keychain. A file or
+  folder made in your home after the worker starts is hidden as well.
 - **What Briefy itself calls out to, and how to stop it.** No telemetry. Beside the models and CLIs you chose (a key
   you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out, and an
   install made with the one-line installer then updates itself between agent turns; and once a day it fetches a public

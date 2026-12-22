@@ -43,9 +43,10 @@ beforeEach(async () => {
 });
 
 describe('the jail’s lines, asked of a path', () => {
-  it('reads anything but a login, a key and Briefy’s home — a link to a key is the key', () => {
+  it('reads its checkout and the system, nothing of your home it does not open, nor Briefy’s home — a link to a key is the key', () => {
     const { home, worktree, r } = w;
-    expect([join(worktree, 'a.ts'), join(home, 'code', 'notes.md'), '/usr/bin/env'].map(r.reads)).toEqual([true, true, true]);
+    expect([join(worktree, 'a.ts'), '/usr/bin/env'].map(r.reads)).toEqual([true, true]);
+    expect(r.reads(join(home, 'code', 'notes.md'))).toBe(false);
     expect([join(home, '.ssh', 'id_ed25519'), join(home, '.claude', '.credentials.json'), join(home, '.codex', 'auth.json'), join(home, 'Library', 'Keychains', 'login.keychain-db'), join(worktree, 'looks-harmless'), join(paths.home, 'briefy.sqlite')].map(r.reads)).toEqual([false, false, false, false, false, false]);
   });
 
@@ -60,8 +61,8 @@ describe('the jail’s lines, asked of a path', () => {
 
   it('searches from a folder only where nothing under it is closed', () => {
     const { home, worktree, r } = w;
-    expect([worktree, join(home, 'code')].map(r.searches)).toEqual([true, true]);
-    expect([home, join(home, '.ssh'), '/'].map(r.searches)).toEqual([false, false, false]);
+    expect(r.searches(worktree)).toBe(true);
+    expect([home, join(home, 'code'), join(home, '.ssh'), '/'].map(r.searches)).toEqual([false, false, false, false]);
   });
 
   it('holds nothing where there is no jail: BRIEFY_JAIL=off, and the developer’s own shell', () => {

@@ -4,7 +4,7 @@
 // second half of the pair goes red with the escape it named.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { existsSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { git as sharedGit } from '../core/git-output.js';
 import { paths } from '../core/paths.js';
@@ -164,7 +164,9 @@ describe('daemon-git: a tree every jail writes', () => {
     expect((await cutClosed(sharedGit, repo, dir, 'HEAD')).ok).toBe(true);
     const pinned = await daemonGit(dir, ['rev-parse', '--absolute-git-dir']);
     expect(pinned.ok && pinned.value.startsWith(join(git(repo, ['rev-parse', '--absolute-git-dir']), 'worktrees'))).toBe(true);
-    expect([gitWritableOf(dir), await workerTree(dir)]).toEqual([{ writable: [], guarded: [] }, true]);
+    // Its jail writes none of its git dir, and reads the store it shares as a task's checkout does.
+    const given = gitWritableOf(dir), common = realpathSync(join(repo, '.git'));
+    expect([given.writable, given.guarded, given.linked?.[0], await workerTree(dir)]).toEqual([[], [], common, true]);
     // The tree's own `.git` gone, a store in its place whose config names a program: plain git there runs it.
     rmSync(join(dir, '.git'));
     for (const name of ['held.txt', '.gitattributes']) rmSync(join(dir, name), { force: true });

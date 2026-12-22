@@ -263,7 +263,10 @@ describe('worker environment', () => {
         expect([env['TMPDIR'], env['TMP'], env['TEMP']]).toEqual([scratch, scratch, scratch]);
         expect([env['BRIEFY_SOCKET_SCRATCH'], env['GOCACHE']]).toEqual([scratch, join(toolHome(), 'go-build')]);
         const wrapped = boundary.wrap('/bin/true', []);
-        expect(wrapped.args.slice(-13)).toEqual([`TMPDIR=${scratch}`, `TMP=${scratch}`, `TEMP=${scratch}`, `BRIEFY_SOCKET_SCRATCH=${scratch}`, ...toolArgs(), '/bin/true']);
+        expect(wrapped.args.slice(-14)).toEqual([`TMPDIR=${scratch}`, `TMP=${scratch}`, `TEMP=${scratch}`, `BRIEFY_SOCKET_SCRATCH=${scratch}`, ...toolArgs(), `XDG_CACHE_HOME=${join(scratch, 'cache')}`, '/bin/true']);
+        // A CLI's own environment names no cache a worker writes, and a room's CLI on a terminal keeps the one it names.
+        expect(env['XDG_CACHE_HOME']).toBeUndefined();
+        expect(boundary.wrapOnTty('/bin/true', []).args.filter((a) => a.startsWith('XDG_CACHE_HOME='))).toEqual([]);
       }
       expect(process.env['TMPDIR']).toBe(inherited);
       // A daemon reattaching a resident room must reconstruct the very same directory.
@@ -290,7 +293,25 @@ describe('worker environment', () => {
     // go-http (2026-12-05): the goal check failed at setup on ~/Library/Caches a moment after its task's check passed.
     // It runs offline, on the caches its tasks' runs left warm in the one tool home.
     const jail = jailForCheckout('off', '/goal/branch', { writable: [], guarded: [] });
-    for (const boundary of [jail, jail.forChecks()]) expect(boundary.wrap('/bin/true', []).args.slice(-9)).toEqual([...toolArgs(), '/bin/true']);
+    for (const boundary of [jail, jail.forChecks()]) {
+      const args = boundary.wrap('/bin/true', []).args, env = args.lastIndexOf('/usr/bin/env');
+      expect([args.slice(env - 4, env + 1), args.slice(-9)]).toEqual([['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'own', '/usr/bin/env'], [...toolArgs(), '/bin/true']]);
+    }
+  });
+
+  it('gives each command of the daemon’s own jails a cache of its own, a merge’s gate as a goal’s check', () => {
+    // A merge's gate has neither a scratch nor a cache (`merge-after.ts runnerIn`), and runs the branch's code: its cache
+    // is made for the one command, never shared with the next, never your closed `~/.cache`.
+    const gate = jailFor({ backend: 'off', worktree: '/merge', writable: [], net: 'local', doors: [], home: '/merge', denied: [], guarded: [], vendor: [] });
+    expect(gate.wrap('/bin/true', []).args.slice(-5)).toEqual(['/bin/sh', '-c', expect.stringContaining('XDG_CACHE_HOME=$d'), 'own', '/bin/true']);
+    // On a terminal it is only the default: a room's CLI that names its own keeps it.
+    const tty = gate.wrapOnTty('/bin/true', []);
+    expect(tty.args.slice(-5)).toEqual(['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'kept', '/bin/true']);
+  });
+
+  it('keeps the variables that name where you installed a tool’s browsers or models, as you set them', () => {
+    const named = { PLAYWRIGHT_BROWSERS_PATH: '0', PUPPETEER_CACHE_DIR: '/opt/pptr', HF_HUB_CACHE: 'models', TORCH_HOME: '/opt/torch', HF_HOME: '/opt/hf' };
+    expect(workerEnv({ PATH: '/bin', ...named })).toEqual({ PATH: '/bin', PLAYWRIGHT_BROWSERS_PATH: '0', PUPPETEER_CACHE_DIR: '/opt/pptr', HF_HUB_CACHE: 'models', TORCH_HOME: '/opt/torch' });
   });
 
   it('keeps what a shell needs and drops every secret-shaped name', () => {

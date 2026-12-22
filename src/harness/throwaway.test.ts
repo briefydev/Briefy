@@ -1,7 +1,7 @@
 // A throwaway checkout: what a film's side is served from and what the re-gate runs a merge's checks in — code
 // nobody has read, so nothing of it runs while the checkout is cut, and nothing it writes reaches the owner's own.
 import { describe, expect, it, vi } from 'vitest';
-import { chmodSync, existsSync, lstatSync, mkdirSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -12,6 +12,7 @@ import { checkoutAt, reinstallIn } from './throwaway.js';
 import { onHost } from '../workers/jail-fixture.js';
 import * as verifier from './verify.js';
 import { installsFor, keyOf, MADE_FROM } from '../workers/deps.js';
+import { gitWritableOf } from '../workers/worktree.js';
 
 /** A throwaway checkout of the repo's HEAD, or the test stops. */
 const cutAt = async (repo: string): Promise<{ readonly value: { readonly dir: string; readonly drop: () => Promise<void> } }> => {
@@ -150,6 +151,15 @@ describe('a throwaway checkout', () => {
     const read = await daemonGit(out.value.dir, ['rev-parse', 'HEAD']);
     await out.value.drop();
     expect([cut, read.ok, !read.ok && read.error.message.includes(SIGNPOST_MOVED), await workerTree(out.value.dir)]).toEqual([true, false, true, false]);
+  });
+
+  // The home is closed to its gate's jail: what it reads of the repo is named to it, never written, the rest stays closed.
+  it('gives its gate’s jail the repo’s store and installed folders to read, and none of its git dir to write', async () => {
+    const repo = await tempRepo(), out = await cutAt(repo), git = gitWritableOf(out.value.dir);
+    await out.value.drop();
+    const common = realpathSync(join(repo, '.git')), at = realpathSync(repo);
+    expect([git.writable, git.guarded, git.linked?.includes(common), git.linked?.includes(join(at, 'node_modules')), git.linked?.some((p) => p === at)]).toEqual([[], [], true, true, false]);
+    expect(gitWritableOf(out.value.dir)).toEqual({ writable: [], guarded: [] });
   });
 });
 

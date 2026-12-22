@@ -8,7 +8,7 @@ import { paths, toolHome } from '../core/paths.js';
 import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
-import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailRules, keptFromWorkers, netFor, ownHome, ownHomeWall, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
+import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, ownHomeWall, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
 import { gitWritableOf } from './worktree.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { insideJail, onHost } from './jail-fixture.js';
@@ -32,6 +32,8 @@ const hostBackend = (): JailBackend => {
 /** A home nobody has, and not under macOS's `/home`: that one is the automounter's, every lookup under it took ~9 ms,
  *  and a profile resolves dozens of paths — 0.7 s a profile here against ~1 ms under a real home (row 53), and a test
  *  that built ten timed out under the full suite. */
+/** A command of a jail with no scratch, run in a cache of its own (`scratch.ts FRESH`). */
+const FRESH: readonly unknown[] = ['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'own'];
 const spec = (over: Partial<JailSpec> = {}): JailSpec => ({ backend: 'seatbelt', worktree: '/wt/task-1', writable: ['/repo/.git'], net: 'none', home: '/Users/dev', denied: [], guarded: [], vendor: [], ...over });
 
 describe('the jail', () => {
@@ -58,12 +60,16 @@ describe('the jail', () => {
 
   it('writes a seatbelt profile that denies by default, hides secrets and Briefy home, and opens only the worktree and the tool home', () => {
     mkdirSync(toolHome(), { recursive: true });
-    const p = seatbeltProfile(spec());
+    const p = seatbeltProfile(spec({ scratch: '/tmp/scratch-1' }));
     expect(p.startsWith('(version 1)\n(deny default)')).toBe(true);
+    // The whole home is closed by one rule, and the logins by name besides, whatever the line opens.
+    const home = '(deny file-read* file-write* (require-all (require-any (regex #"^/Users/dev/")';
+    expect(p).toContain(home);
     expect(p).toContain('(deny file-read* file-write* (subpath "/Users/dev/.ssh")');
     expect(p).toContain('"/Users/dev/.netrc"');
     expect(p).toContain(`(allow file-read* file-write* (subpath "/wt/task-1") (subpath "/repo/.git") (subpath "${realpathSync(toolHome())}"))`);
-    // the secrets are denied last, so a writable home never re-opens them
+    // the home and the secrets are denied after the worker's own paths, so a writable home never re-opens them
+    expect(p.indexOf(home)).toBeGreaterThan(p.indexOf('/wt/task-1'));
     expect(p.lastIndexOf('/Users/dev/.ssh')).toBeGreaterThan(p.indexOf('/wt/task-1'));
     expect(p).toContain('(subpath "/Users/dev/.local/share/briefy-native-profiles")');
     expect(p).toContain('(deny network*)');
@@ -79,6 +85,7 @@ describe('the jail', () => {
     const p = seatbeltProfile(spec());
     const rules = jailRules(spec());
     const held = { '.ssh': '.ssh/id_ed25519', '.config/gh': '.config/gh/hosts.yml', '.git-credentials': '.git-credentials', '.config/git/credentials': '.config/git/credentials', '.netrc': '.netrc' };
+    expect(p).toContain('(regex #"^/Users/dev/")');
     for (const [where, file] of Object.entries(held)) {
       expect(p, where).toContain(`(subpath "/Users/dev/${where}")`);
       expect(rules.reads(join('/Users/dev', file)), file).toBe(false);
@@ -94,6 +101,8 @@ describe('the jail', () => {
     try {
       const p = seatbeltProfile(spec());
       const rules = jailRules(spec());
+      // The moved folder is closed whole but what the line opens, and its logins by name besides.
+      expect(p).toContain('(regex #"^/opt/cfg/")');
       for (const [where, file] of Object.entries({ gh: 'gh/hosts.yml', 'git/credentials': 'git/credentials' })) {
         expect(p, where).toContain(`(subpath "/opt/cfg/${where}")`);
         expect(rules.reads(join('/opt/cfg', file)), file).toBe(false);
@@ -421,7 +430,8 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(loop).toContain('(allow network-outbound (remote ip "localhost:*"))');
     expect(loop).toContain('(allow signal (target same-sandbox))');
     expect(loop).not.toContain('signal sysctl-read');
-    // guarded last of all file rules: after the secrets, before the network
+    // guarded last of all file rules: after the home's line and the secrets, before the network
+    expect(loop.lastIndexOf('/repo/.git/hooks')).toBeGreaterThan(loop.lastIndexOf('(regex #"^/Users/dev/")'));
     expect(loop.lastIndexOf('/repo/.git/hooks')).toBeGreaterThan(loop.lastIndexOf('/Users/dev/.ssh'));
     expect(loop).toMatch(/\(deny file-write\* \(subpath "\/repo\/.git\/hooks"\) \(subpath "\/repo\/.git\/config"\)\)/u);
     expect(loop).toContain('(subpath "/Users/dev/.briefy/vendor/w1")');
@@ -647,11 +657,11 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     // Its checks have a network of their own with nothing carried in: on Linux there is no door of Briefy's to reach.
     const checks = bw.forChecks().wrap('/bin/sh', ['-c', 'npm test']).args;
     expect([checks.includes('--unshare-net'), checks.join(' ').includes(realpathSync(way.dir))]).toEqual([true, false]);
-    expect(checks.slice(-4)).toEqual(['--', '/bin/sh', '-c', 'npm test']);
+    expect(checks.slice(-8)).toEqual(['--', ...FRESH, '/bin/sh', '-c', 'npm test']);
     // Before the proxy listens there is no way out at all: the jail fails closed, never open.
     const closed = jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'proxied', proxy: 0 })).wrap('/bin/sh', ['-c', 'ls']).args;
     expect(closed).toContain('--unshare-net');
-    expect(closed.slice(-4)).toEqual(['--', '/bin/sh', '-c', 'ls']);
+    expect(closed.slice(-8)).toEqual(['--', ...FRESH, '/bin/sh', '-c', 'ls']);
   });
 
   onHost("carries a `run` task's port into a bubblewrap namespace, and only there (T12): the bridge bound, the forwarder the worker's background job, a command wrapped bare", async () => {
@@ -663,16 +673,19 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(bound).toContain(`--bind ${realpathSync(join(paths.bridges, '47123'))} ${realpathSync(join(paths.bridges, '47123'))}`);
     expect(bound).toContain('--unshare-net');
     // The shell holds the forwarder in the background on the worker's own runtime, then becomes the worker.
-    const tail = bw.wrapWorker('node', ['server.js']).args.slice(-7);
+    const tail = bw.wrapWorker('node', ['server.js']).args.slice(-11);
     // It waits — at most 2 s — for the forwarder to say it listens, so the program's first call finds the way open.
-    expect(tail).toEqual(['/bin/sh', '-c', expect.stringMatching(/^BUN_BE_BUN=1 "\$1" -e "\$2" >\/dev\/null 2>&1 & i=0; while \[ ! -e \/tmp\/\.briefy-forward \].* done; shift 2 && exec "\$0" "\$@"$/u), 'node', process.execPath, expect.stringContaining(`n.connect(47123,'127.0.0.1')`), 'server.js']);
+    expect(tail).toEqual(['/bin/sh', '-c', expect.stringMatching(/^BUN_BE_BUN=1 "\$1" -e "\$2" >\/dev\/null 2>&1 & i=0; while \[ ! -e \/tmp\/\.briefy-forward \].* done; shift 2 && exec "\$0" "\$@"$/u), '/bin/sh', process.execPath, expect.stringContaining(`n.connect(47123,'127.0.0.1')`), ...FRESH.slice(1), 'node', 'server.js']);
     // On its own pty the worker keeps that pty as its terminal (Ctrl+C, job control): the one flag that took it is
     // left out, and nothing else differs. Every other command keeps its own session.
-    const worker = bw.wrapWorker('node', ['server.js']);
+    const worker = bw.wrapWorker('node', ['server.js']), tty = bw.wrapOnTty('node', ['server.js']);
+    const flags = (args: readonly string[]): readonly string[] => args.slice(0, args.indexOf('--'));
     expect(worker.args).toContain('--new-session');
-    expect(bw.wrapOnTty('node', ['server.js'])).toEqual({ ...worker, args: worker.args.filter((a) => a !== '--new-session') });
+    expect([tty.file, flags(tty.args)]).toEqual([worker.file, flags(worker.args).filter((a) => a !== '--new-session')]);
+    // …where the CLI's own environment names none: a room's may (`room-home.ts xdgRoom`).
+    expect(tty.args.slice(flags(tty.args).length)).toEqual(['--', ...tail.slice(0, 6), '-c', expect.stringContaining('mktemp -d'), 'kept', 'node', 'server.js']);
     // A command of the worker's — a check, a tool call — starts no forwarder: its namespace ends with it.
-    expect(bw.wrap('/bin/sh', ['-c', 'ls']).args.slice(-4)).toEqual(['--', '/bin/sh', '-c', 'ls']);
+    expect(bw.wrap('/bin/sh', ['-c', 'ls']).args.slice(-8)).toEqual(['--', ...FRESH, '/bin/sh', '-c', 'ls']);
     // No port, or a net with the host's loopback: no bridge, and the worker is wrapped like any command.
     expect(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'loopback' })).bridge).toBeNull();
     expect(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'https', port: 47123 })).bridge).toBeNull();
@@ -692,11 +705,12 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(sb.args.slice(0, 4)).toEqual([...step, '/usr/bin/sandbox-exec', '-p']);
     // git's own upkeep off inside (the third walk: a room's commit printed "error: task 'pack-refs' failed").
     const upkeep = [['GIT_CONFIG_COUNT', '3'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false'], ['GIT_CONFIG_KEY_2', 'repack.updateServerInfo'], ['GIT_CONFIG_VALUE_2', 'false']];
-    expect(sb.args.slice(-12)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), '/bin/sh', '-c', 'ls']);
+    const xdg = FRESH;
+    expect(sb.args.slice(-16)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), ...xdg, '/bin/sh', '-c', 'ls']);
     const bw = jailFor(spec({ backend: 'bwrap' })).wrap('/bin/sh', ['-c', 'ls']);
     expect(bw.args.slice(0, 3)).toEqual([...step, 'bwrap']);
-    expect(bw.args.slice(-28)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', '/bin/sh', '-c', 'ls']);
-    expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, '/bin/sh', '-c', 'ls'] });
+    expect(bw.args.slice(-32)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', ...xdg, '/bin/sh', '-c', 'ls']);
+    expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, ...xdg, '/bin/sh', '-c', 'ls'] });
     // The developer's own shell is theirs, at their own priority.
     expect(unjailed().wrap('git', ['status'])).toEqual({ file: 'git', args: ['status'] });
   });
@@ -728,7 +742,7 @@ const jailedCheckout = (before: (repo: string) => void) => {
   inRepo(repo, ['worktree', 'add', '-q', '-b', 'briefy/task-1', wt]);
   pinFromRepo(wt, repo);
   const git = gitWritableOf(wt);
-  const jail = jailFor(spec({ worktree: wt, writable: git.writable, ...(git.store === undefined ? {} : { store: git.store }), guarded: git.guarded, home: homedir() }));
+  const jail = jailFor(spec({ worktree: wt, writable: git.writable, ...(git.store === undefined ? {} : { store: git.store }), ...(git.linked === undefined ? {} : { linked: git.linked }), guarded: git.guarded, home: homedir() }));
   // HOME is the throwaway root, so the developer's own git config cannot decide whether this passes.
   const inJail = (command: string, boundary = jail): { readonly status: number | null; readonly text: string } => {
     const w = boundary.wrap('/bin/sh', ['-c', command]);
@@ -786,8 +800,9 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     expect(spawnSync(w.file, [...w.args], { encoding: 'utf8' }).stdout).toBe('seatbelt');
   });
   onHost('runs git inside with its automatic upkeep off, as git itself reads its config', () => {
-    const w = jailFor(spec({ worktree: outsideScratch(), writable: [], home: homedir() })).wrap('/bin/sh', ['-c', 'git config --get gc.auto; git config --get maintenance.auto; git config --get repack.updateServerInfo']);
-    expect(spawnSync(w.file, [...w.args], { encoding: 'utf8' }).stdout).toBe('0\nfalse\nfalse\n');
+    const worktree = outsideScratch();
+    const w = jailFor(spec({ worktree, writable: [], home: homedir() })).wrap('/bin/sh', ['-c', 'git config --get gc.auto; git config --get maintenance.auto; git config --get repack.updateServerInfo']);
+    expect(spawnSync(w.file, [...w.args], { encoding: 'utf8', cwd: worktree }).stdout).toBe('0\nfalse\nfalse\n');
   });
   onHost("lets builders commit, but reviews only read the checkout and shared git, with private scratch (bugs ledger 1)", () => {
     const { root, repo, wt, git, jail, inJail } = jailedCheckout((at) => {
@@ -820,7 +835,7 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     const vendor = join(root, 'vendor');
     mkdirSync(vendor);
     const scratch = mkdtempSync(join(tmpdir(), 'review-scratch-'));
-    const review = jailFor(spec({ worktree: wt, writable: git.writable, ...(git.store === undefined ? {} : { store: git.store }), guarded: [...git.guarded, ...guardedForReview({ review: true, worktree: wt })], vendor: [vendor], home: root }));
+    const review = jailFor(spec({ worktree: wt, writable: git.writable, ...(git.store === undefined ? {} : { store: git.store }), ...(git.linked === undefined ? {} : { linked: git.linked }), guarded: [...git.guarded, ...guardedForReview({ review: true, worktree: wt })], vendor: [vendor], home: root }));
     const read = inJail('cat a.txt && git diff HEAD^ HEAD -- b.txt', review);
     expect(read.status, read.text).toBe(0);
     expect(read.text).toContain('+b');
@@ -855,8 +870,9 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     const planted = `mkdir -p ${join(objects, packed.slice(0, 2))} && cp ${looseFile} ${join(objects, packed.slice(0, 2), packed.slice(2))}`;
     for (const command of [`rm -f ${looseFile}`, `chmod 644 ${looseFile}`, `rm -f ${pack}/pack-*.pack`, `rm -rf ${objects}`, `mv ${fanOut} ${aside}`, `mv ${objects} ${aside}`, planted, `cp ${pack}/pack-*.pack ${pack}/pack-new.pack`, `echo ${aside} > ${join(objects, 'info', 'alternates')}`]) expect([command, inJail(command).status]).not.toEqual([command, 0]);
     expect(held()).toBe(before);
-    // A fetch big enough to keep its pack, a commit and a repack all work, in the checkout's own store.
-    const up = join(root, 'up');
+    // A fetch big enough to keep its pack, a commit and a repack all work, in the checkout's own store. The upstream lies
+    // outside the home, which the jail closes whole but for what it opens: a test's root is in its own home.
+    const up = mkdtempSync(join('/tmp', 'jail-up-'));
     execFileSync('git', ['init', '-q', '-b', 'main', up]);
     for (let n = 0; n < 120; n += 1) writeFileSync(join(up, `f${String(n)}`), String(n));
     commitAll(up, 'upstream');
@@ -869,7 +885,7 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     expect((await daemonGit(wt, ['cat-file', '-t', 'HEAD:c.txt']))).toEqual({ ok: true, value: 'blob' });
     expect(inRepo(repo, ['cat-file', '-t', inRepo(wt, ['rev-parse', 'HEAD:c.txt'])])).toBe('blob');
     expect(inRepo(repo, ['fsck', '--no-progress'])).toBe('');
-    for (const dir of [aside, root]) rmSync(dir, { recursive: true, force: true });
+    for (const dir of [aside, root, up]) rmSync(dir, { recursive: true, force: true });
   });
 
   onHost('runs one declared test in a read-only review checkout with private scratch', () => {
@@ -978,11 +994,17 @@ describe('the package managers’ homes a jail opens', () => {
   });
 });
 
-// The home is closed by dot entry and opened by what tools need: a login list missed `.zshenv`, `.pgpass` and the rest.
-// A folder on PATH opens itself, never the dot folder it lies in, whose settings can hold a token.
-describe("the home's dot entries", () => {
-  const LOGINS = ['.zshenv', '.zlogin', '.bash_login', '.pgpass', '.vault-token', '.s3cfg', '.config/hub', '.m2/settings.xml', '.gradle/gradle.properties', '.zsh_history', '.mytool/config.yml', '.mytool/lib/x', '.local/share/app/data', '.local/state/x', '.nodeish/settings'];
-  const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.cache/x', '.local/bin/tool', '.local/lib/python3/site.py', '.local/share/pnpm/x', '.mytool/bin/tool', '.nodeish/v1/lib/node_modules/npm/bin/cli.js', '.nodeish/v1/lib/node_modules/npm/lib/x', '.config/composer/vendor/bin/x', 'code/readme'];
+// The home is closed whole and opened by what tools need: a login list missed `.zshenv`, `.pgpass` and the rest, and a
+// dot-entry line left `~/Documents` and a token saved in the home open. A folder on PATH opens itself, never the folder it
+// lies in, whose settings can hold a token. `~/.cache` stays closed whole, logins kept in it with it: what runs in the
+// jail caches in a folder of its own, and what you installed there is named by its tool's own variable.
+describe("the home's line", () => {
+  const LOGINS = ['.zshenv', '.zlogin', '.bash_login', '.pgpass', '.vault-token', '.s3cfg', '.config/hub', '.m2/settings.xml', '.gradle/gradle.properties', '.zsh_history', '.mytool/config.yml', '.mytool/lib/x', '.local/share/app/data', '.local/state/x', '.nodeish/settings', '.cache/huggingface/token', '.cache/pre-commit/repo/hook', '.cache/x', 'Documents/notes.txt', 'Downloads/a.pdf', 'token.txt', 'code/readme', 'Library/Application Support/app/x', 'Library/Keychains/login.keychain-db'];
+  /** Where Playwright keeps its browsers when nothing names a folder: the tool's own default on this platform. */
+  const BROWSERS = process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright';
+  const CACHES = process.platform === 'darwin' ? 'Library/Caches' : '.cache';
+  const INSTALLED = [`${BROWSERS}/chromium-1/x`, `${CACHES}/Cypress/13.0.0/x`, `${CACHES}/deno/remote/x`, '.cache/node/corepack/pnpm/9.0.0/x', '.cache/huggingface/hub/models--x/blob', '.cache/torch/hub/checkpoints/x'];
+  const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.local/bin/tool', '.local/lib/python3/site.py', '.local/share/pnpm/x', 'Library/Python/3.15/lib/x', 'Library/pnpm/store/x', '.mytool/bin/tool', '.nodeish/v1/lib/node_modules/npm/bin/cli.js', '.nodeish/v1/lib/node_modules/npm/lib/x', '.config/composer/vendor/bin/x', 'miniconda3/bin/python', 'miniconda3/lib/python3.12/os.py', 'sdk/go1.22.0/src/x', 'Library/Java/JavaVirtualMachines/x.jdk/x', 'Library/Android/sdk/x', ...INSTALLED];
   const homeWith = async (): Promise<string> => {
     const home = realpathSync(await tempDir());
     for (const file of [...LOGINS, ...TOOLS, '.other/x']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
@@ -992,19 +1014,28 @@ describe("the home's dot entries", () => {
     symlinkSync('../lib/node_modules/npm/bin/cli.js', join(home, '.nodeish', 'v1', 'bin', 'npm'));
     return home;
   };
-  const onPath = (home: string): void => { vi.stubEnv('PATH', [...['.mytool/bin', '.config/composer/vendor/bin', '.local/bin', '.nodeish/v1/bin'].map((d) => join(home, d)), process.env['PATH'] ?? ''].join(delimiter)); };
+  /** Your PATH, and no variable of the tools' moving their folders: each default is what is read. */
+  const onPath = (home: string): void => {
+    vi.stubEnv('PATH', [...['.mytool/bin', '.config/composer/vendor/bin', '.local/bin', '.nodeish/v1/bin', 'miniconda3/bin'].map((d) => join(home, d)), process.env['PATH'] ?? ''].join(delimiter));
+    for (const name of ['XDG_CACHE_HOME', 'PLAYWRIGHT_BROWSERS_PATH', 'CYPRESS_CACHE_FOLDER', 'DENO_DIR', 'COREPACK_HOME', 'PUPPETEER_CACHE_DIR', 'HF_HUB_CACHE', 'HUGGINGFACE_HUB_CACHE', 'HF_HOME', 'TORCH_HOME']) vi.stubEnv(name, undefined);
+  };
 
-  it('closes every dot entry but caches, git’s settings and what your PATH runs, on both backends', async () => {
+  it('closes every entry but caches, git’s settings, what you installed under a cache and what your PATH runs, on both backends', async () => {
     const home = await homeWith();
     onPath(home);
     try {
       const rules = jailRules(spec({ home }));
-      for (const file of LOGINS) {
-        expect(rules.reads(join(home, file)), file).toBe(false);
-        expect(keptFromWorkers(join(home, file), home), file).toBe(true);
-      }
+      for (const file of LOGINS) expect(rules.reads(join(home, file)), file).toBe(false);
+      // A login is a secret to read; the rest of your home is closed to a worker, read for none, and yours to hand over.
+      for (const file of LOGINS.filter((f) => f.startsWith('.') || f.startsWith('Library/Keychains'))) expect(keptSecret(join(home, file), home), file).toBe(true);
+      for (const file of ['Documents/notes.txt', 'Downloads/a.pdf', 'code/readme']) expect([keptSecret(join(home, file), home), keptFromWorkers(join(home, file), home)], file).toEqual([false, true]);
+      for (const file of TOOLS) expect(keptFromWorkers(join(home, file), home), file).toBe(false);
       expect(rules.reads(join(home, '.other/x'))).toBe(false);
       for (const file of TOOLS) expect(rules.reads(join(home, file)), file).toBe(true);
+      // The home and a folder passed through to what is opened are never listed.
+      for (const dir of ['', '.cache', '.cache/huggingface', 'Library']) expect(rules.reads(join(home, dir)), dir).toBe(false);
+      const profile = seatbeltProfile(spec({ home }));
+      expect(profile).toContain(`(deny file-read-data (literal "${home}")`);
       const list = bwrapArgs({ ...spec({ home }), backend: 'bwrap' }), args = list.join(' ');
       expect(args).toContain(`--tmpfs ${home} `);
       // The home's tmpfs takes no new entry once every mount into it is made, and lies over any root that holds it.
@@ -1014,25 +1045,41 @@ describe("the home's dot entries", () => {
       const into = (a: string, i: number): boolean => a.startsWith(`${home}/`) && (['--ro-bind', '--bind', '--symlink'].includes(list[i - 2] ?? '') || list[i - 1] === '--tmpfs');
       expect(list.findLastIndex(into)).toBeGreaterThan(0);
       expect(sealed).toBeGreaterThan(list.findLastIndex(into));
-      for (const open of ['code', '.gitconfig', '.cache', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
-      for (const closed of ['.pgpass', '.other', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings']) expect(args, closed).not.toContain(join(home, closed));
+      for (const open of ['.gitconfig', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm', BROWSERS, '.cache/huggingface/hub', '.cache/torch']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
+      for (const closed of ['code', 'Documents', 'Downloads', 'token.txt', '.pgpass', '.other', '.cache/x', '.cache/huggingface/token', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings']) expect(args, closed).not.toContain(join(home, closed));
     } finally { vi.unstubAllEnvs(); }
   });
 
-  it('closes a dot entry made after the jail drew its lines', async () => {
+  it('closes an entry made after the jail drew its lines', async () => {
     const home = await homeWith();
     const rules = jailRules(spec({ home }));
-    for (const file of ['.later', '.local/share/later/x', '.m2/later.xml']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
-    expect(['.later', '.local/share/later/x', '.m2/later.xml', '.cache/later'].map((file) => rules.reads(join(home, file)))).toEqual([false, false, false, true]);
+    for (const file of ['.later', '.local/share/later/x', '.m2/later.xml', 'later/x']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
+    expect(['.later', '.local/share/later/x', '.m2/later.xml', '.cache/later', 'later/x'].map((file) => rules.reads(join(home, file)))).toEqual([false, false, false, false, false]);
   });
 
-  it('leaves a dot folder open that holds the jail’s own checkout', async () => {
-    const home = await homeWith();
-    const rules = jailRules(spec({ home, worktree: join(home, '.other', 'wt') }));
-    expect([rules.reads(join(home, '.other', 'x')), rules.reads(join(home, '.pgpass'))]).toEqual([true, false]);
+  // A home of no test's TMPDIR, which every jail writes as scratch: what the line opens is read, and never written.
+  it('opens the jail’s own checkout and what it reads of its repo, never what lies beside them', () => {
+    const code = '/Users/dev/Documents/code', repo = join(code, 'repo');
+    const rules = jailRules(spec({ worktree: join(code, 'wt'), writable: [], linked: [join(repo, '.git'), join(repo, 'node_modules')] }));
+    expect(['wt/x', 'repo/.git/HEAD', 'repo/node_modules/a/index.js'].map((f) => rules.reads(join(code, f)))).toEqual([true, true, true]);
+    expect(['repo/.env', 'repo/src/a.ts', 'other/x', '', '..', '../notes.txt'].map((f) => rules.reads(join(code, f)))).toEqual([false, false, false, false, false, false]);
+    expect([rules.writes(join(code, 'wt', 'y')), rules.writes(join(repo, 'node_modules', 'a', 'y'))]).toEqual([true, false]);
+    // The repo's folder is listed, as a resolver finds `node_modules` from a linked package; the folder above it is not.
+    const listing = seatbeltProfile(spec({ worktree: join(code, 'wt'), writable: [], linked: [join(repo, '.git'), join(repo, 'node_modules')] })).split('\n').find((l) => l.startsWith('(deny file-read-data (literal')) ?? '';
+    expect([rules.reads(repo), listing.includes(`(literal "${repo}")`), listing.includes(`(literal "${code}")`)]).toEqual([true, false, true]);
   });
 
-  onHost('lets git read its config and the file it includes, and nothing else of the home, inside the jail', async () => {
+  onHost('lists the folder a checkout’s linked packages lie in, and reads nothing else of it', async () => {
+    const home = await homeWith(), worktree = await tempDir(), repo = join(home, 'code', 'repo');
+    for (const file of ['.env', 'node_modules/a/index.js']) { mkdirSync(dirname(join(repo, file)), { recursive: true }); writeFileSync(join(repo, file), 'x'); }
+    const jail = jailFor(spec({ backend: hostBackend(), home, worktree, writable: [], linked: [join(repo, 'node_modules')] }));
+    const run = (file: string, args: readonly string[]) => { const w = jail.wrap(file, args); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS }); };
+    const listed = run('/bin/ls', ['-a', repo]);
+    expect([listed.status, listed.stdout.split('\n').includes('node_modules')], listed.stderr).toEqual([0, true]);
+    expect([run('/bin/cat', [join(repo, 'node_modules', 'a', 'index.js')]).stdout, run('/bin/cat', [join(repo, '.env')]).stdout, run('/bin/ls', [join(home, 'code')]).status === 0]).toEqual(['x', '', false]);
+  });
+
+  onHost('lets git read its config and the file it includes, a tool what you installed, and nothing else of the home, inside the jail', async () => {
     const backend = hostBackend();
     const home = await homeWith(), worktree = await tempDir();
     onPath(home);
@@ -1042,11 +1089,43 @@ describe("the home's dot entries", () => {
       const spawn = (w: ReturnType<typeof wrapped>) => spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS });
       const run = (file: string, args: readonly string[]) => spawn(wrapped(file, args));
       const git = run('git', ['config', '--global', '--includes', 'user.name']); expect(git.stdout.trim(), git.stderr).toBe('Dev');
-      for (const file of ['.pgpass', '.mytool/config.yml', '.local/share/app/data']) expect(run('/bin/cat', [join(home, file)]).stdout, file).toBe('');
-      for (const file of ['code/readme', '.mytool/bin/tool', '.local/bin/tool', '.nodeish/v1/bin/npm']) expect(run('/bin/cat', [join(home, file)]).stdout, file).toBe('x');
+      for (const file of ['.pgpass', '.mytool/config.yml', '.local/share/app/data', '.cache/huggingface/token', 'code/readme', 'Documents/notes.txt', 'token.txt']) expect(run('/bin/cat', [join(home, file)]).stdout, file).toBe('');
+      for (const file of ['.mytool/bin/tool', '.local/bin/tool', '.nodeish/v1/bin/npm', 'miniconda3/lib/python3.12/os.py', 'sdk/go1.22.0/src/x']) expect(run('/bin/cat', [join(home, file)]).stdout, file).toBe('x');
+      for (const dir of [home, join(home, 'Documents')]) expect(run('/bin/ls', [dir]).status, dir).not.toBe(0);
+      // Each tool is told where you keep what it installed, and reads it there; your Hugging Face token stays closed.
+      const told = run('/bin/sh', ['-c', 'printf "%s|%s|%s|%s|%s|%s" "$PLAYWRIGHT_BROWSERS_PATH" "$CYPRESS_CACHE_FOLDER" "$DENO_DIR" "$COREPACK_HOME" "$HF_HUB_CACHE" "$TORCH_HOME"; cat "$HF_HUB_CACHE/models--x/blob" "$PLAYWRIGHT_BROWSERS_PATH/chromium-1/x" "$CYPRESS_CACHE_FOLDER/13.0.0/x" "$DENO_DIR/remote/x" "$COREPACK_HOME/pnpm/9.0.0/x"']);
+      expect(told.stdout, told.stderr).toBe(`${[BROWSERS, `${CACHES}/Cypress`, `${CACHES}/deno`, '.cache/node/corepack', '.cache/huggingface/hub', '.cache/torch'].map((d) => join(home, d)).join('|')}xxxxx`);
       const later = wrapped('/bin/cat', [join(home, '.later')]);
       writeFileSync(join(home, '.later'), 'x');
       expect(spawn(later).stdout).toBe('');
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  onHost('gives a task’s commands a cache in its scratch, each command of the daemon’s own jails a fresh one, and none your ~/.cache', async () => {
+    const backend = hostBackend();
+    const home = await homeWith(), worktree = await tempDir(), scratch = await tempDir();
+    mkdirSync(toolHome(), { recursive: true });
+    const runIn = (jail: Jail) => (line: string) => { const w = jail.wrap('/bin/sh', ['-c', line]); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS }); };
+    const task = runIn(jailFor(spec({ backend, home, worktree, writable: [scratch], scratch }))), daemon = runIn(jailFor(spec({ backend, home, worktree })));
+    const made = task('mkdir -p "$XDG_CACHE_HOME/probe" && printf %s "$XDG_CACHE_HOME"');
+    expect(made.stdout, made.stderr).toBe(join(scratch, 'cache'));
+    expect(existsSync(join(scratch, 'cache', 'probe'))).toBe(true);
+    // A gate runs the branch's code: what one command leaves in its cache, the next never finds, and none is left behind.
+    const gate = daemon('mkdir -p "$XDG_CACHE_HOME/node/corepack" && touch "$XDG_CACHE_HOME/node/corepack/pnpm" && printf %s "$XDG_CACHE_HOME"');
+    expect(gate.status, gate.stderr).toBe(0);
+    expect(gate.stdout).toMatch(/briefy-cache\./u);
+    expect(existsSync(gate.stdout)).toBe(false);
+    const later = daemon('printf %s "$XDG_CACHE_HOME"; ls "$XDG_CACHE_HOME/node/corepack/pnpm"');
+    expect([later.stdout === gate.stdout, later.status === 0]).toEqual([false, false]);
+    for (const run of [task, daemon]) expect(run(`mkdir ${join(home, '.cache', 'probe')}`).status).not.toBe(0);
+    expect(existsSync(join(home, '.cache', 'probe'))).toBe(false);
+  });
+
+  onHost('gives a room’s CLI on a terminal its jail’s cache where the CLI’s own environment names none', async () => {
+    const worktree = await tempDir(), scratch = await tempDir();
+    const tty = jailFor(spec({ backend: 'off', worktree, writable: [scratch], scratch })).wrapOnTty('/bin/sh', ['-c', 'printf %s "$XDG_CACHE_HOME"']);
+    const said = (env: NodeJS.ProcessEnv): string => spawnSync(tty.file, [...tty.args], { cwd: worktree, encoding: 'utf8', env, timeout: RUN_MS }).stdout;
+    const none = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'XDG_CACHE_HOME'));
+    expect([said(none), said({ ...none, XDG_CACHE_HOME: '/room/cache' })]).toEqual([join(scratch, 'cache'), '/room/cache']);
   });
 });
