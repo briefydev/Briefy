@@ -2,7 +2,7 @@
 // connection that opened the socket and streamed without a newline used to be buffered for ever — 100 MB of it
 // took the daemon from 27 MB of RSS to 520 MB and its round trip from 9 ms to 30 ms, for every repo and every
 // other client on the machine (measured 2026-09-04, R27).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { encode, frontListResult, frontToolsParams, lineSplitter, statusResult } from './rpc.js';
 import { readStamped, stampedSchema } from './events.js';
 import { onUnread, unreadTotal } from './schema.js';
@@ -69,6 +69,17 @@ describe('the wire splitter', () => {
     const out = split(chunk);
     expect(out.lines).toHaveLength(2);
     expect(out.overflowed).toBe(false);
+  });
+
+  it('reads a long line once, however many pieces it comes in', () => {
+    const split = lineSplitter();
+    const pieces = [...Array.from({ length: 500 }, () => 'x'.repeat(100)), '\n'];
+    const read = vi.spyOn(String.prototype, 'split');
+    const lines = pieces.flatMap((piece) => split(piece).lines);
+    const chars = read.mock.contexts.reduce((sum, text) => sum + text.length, 0);
+    read.mockRestore();
+    expect(lines).toEqual(['x'.repeat(50_000)]);
+    expect(chars).toBe(50_001);
   });
 
   it('says so and forgets the remainder once a line passes the cap', () => {

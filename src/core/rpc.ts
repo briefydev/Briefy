@@ -46,20 +46,30 @@ export type Split = { readonly lines: readonly string[]; readonly overflowed: bo
  *  a newline grew the shared daemon without limit and slowed every other client on it (R27, 2026-09-04). What is left
  *  of a dropped line goes with it, up to its newline: read as a line of its own it was garbage. */
 export const lineSplitter = (max: number = HOST.lineChars): ((chunk: string) => Split) => {
-  let rest = '';
+  // The unfinished line in the pieces it came in, joined once at its newline: joined at each piece, a long line cost
+  // its length squared where a socket hands over a few KB at a time.
+  let held: string[] = [];
+  let size = 0;
   let dropping = false;
+  const hold = (rest: string): void => {
+    held = [rest];
+    size = rest.length;
+  };
   return (chunk) => {
-    const parts = (rest + chunk).split('\n');
-    rest = parts.pop() ?? '';
-    if (dropping && parts.length > 0) {
+    const parts = chunk.includes('\n') ? (held.join('') + chunk).split('\n') : null;
+    if (parts === null) {
+      held.push(chunk);
+      size += chunk.length;
+    } else hold(parts.pop() ?? '');
+    if (dropping && parts !== null) {
       parts.shift();
       dropping = false;
     }
-    const overflowed = !dropping && rest.length > max;
-    const cut = overflowed ? rest.slice(0, CUT_CHARS) : '';
+    const overflowed = !dropping && size > max;
+    const cut = overflowed ? held.join('').slice(0, CUT_CHARS) : '';
     dropping ||= overflowed;
-    if (dropping) rest = '';
-    return { lines: parts.filter((l) => l !== ''), overflowed, cut };
+    if (dropping) hold('');
+    return { lines: (parts ?? []).filter((l) => l !== ''), overflowed, cut };
   };
 };
 
