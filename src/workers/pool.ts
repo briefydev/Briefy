@@ -23,8 +23,7 @@ import { guardedForReview, jailFor, netFor, type Jail, type JailBackend } from '
 import { answersFor, factsHeld, vendorHomeFor } from './vendor-home.js';
 import { existsSync } from 'node:fs';
 import { bornWithConsent } from './born.js';
-import { createWorktree, gitIn, movedHead, rebaseWorktree, removeWorktree, renameBranch, worktreeRoot, type Worktree } from './worktree.js';
-import { gitWritableOf } from './checkout-common.js';
+import { createWorktree, gitIn, movedHead, rebaseWorktree, removeWorktree, renameBranch, worktreeRoot, type Worktree } from './worktree.js'; import { gitWritableOf } from './checkout-common.js';
 import { join } from 'node:path';
 import { pruneSlots, slotFrom, slotNames, type Prune } from './slots.js'; import { toTask, type Said } from './ignored-aside.js';
 import type { Warmth } from './warmth.js';
