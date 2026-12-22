@@ -20,7 +20,7 @@ const probe = async (protocol: number): Promise<Found> => {
   const read = answer.ok && answer.value !== null ? identity.safeParse(answer.value) : null;
   if (answer.ok && answer.value === null) return null;
   if (read?.success === true && read.data.protocol === protocol) return read.data;
-  const locked = lockedBy(place);
+  const locked = await lockedBy(place);
   return { lost: answer.ok ? 'the holder identity is unreadable; its live files were kept' : answer.error, pid: locked.ok ? locked.value : null };
 };
 const joined = (h: Holders, found: Found): Holders => {

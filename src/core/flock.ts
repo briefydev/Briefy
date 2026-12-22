@@ -75,3 +75,15 @@ export const lockWatch = async (file: string): Promise<(() => boolean) | null> =
     return failed === lib.value.busy;
   };
 };
+
+/** Whether another process holds `file` locked alone, asked of the kernel once: false where none does or there is no
+ *  such file, null where this machine cannot ask. Never makes the file. */
+export const lockHeld = async (file: string): Promise<boolean | null> => {
+  const lib = await native();
+  if (!lib.ok) return null;
+  const fd = await tryCatch(() => promisify(open)(file, constants.O_RDONLY | constants.O_NOFOLLOW));
+  if (!fd.ok) return false;
+  const failed = lib.value.flock(fd.value, LOCK_SH | LOCK_NB);
+  await promisify(close)(fd.value);
+  return failed === lib.value.busy;
+};

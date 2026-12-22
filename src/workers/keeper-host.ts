@@ -7,7 +7,7 @@ import { onPlanLimit } from '../providers/plan-limits.js';
 import { createBus } from '../core/events.js';
 import { guardCrashes } from '../core/crash.js';
 import { logInto } from '../core/log.js';
-import { makeHome, OWNER_ONLY, paths, socketAnswers } from '../core/paths.js';
+import { makeHome, OWNER_ONLY, paths, socketAnswers, writeOwnerOnly } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import type { SpawnOptions, WorkerAdapter } from './adapter.js';
@@ -80,11 +80,11 @@ export const serveKeeper = async (): Promise<void> => {
   await makeHome();
   chmodSync(paths.home, PRIVATE_DIR);
   const place = placeOf(PROTOCOL);
-  const unlock = keeperLock(place.lock);
-  if (unlock === null) return;
-  process.once('exit', unlock);
+  const lock = await keeperLock(place, (line) => { logInto(paths.log, line); });
+  if (lock === null) return;
   const socket = place.socket;
-  if ((await socketAnswers(socket)).answering) { unlock(); return; }
+  if ((await socketAnswers(socket)).answering) { await lock.release(); return; }
+  await writeOwnerOnly(place.pid, String(process.pid));
   rmSync(socket, { force: true });
   const rooms = new Map<string, HeldRoom>();
   const peers = new Set<KeeperPeer>();
@@ -203,7 +203,7 @@ export const serveKeeper = async (): Promise<void> => {
     }, () => { peers.delete(peer); if (owner === peer) owner = null; });
     peers.add(peer);
   });
-  const cleanup = (): void => { for (const file of [socket, place.pid, place.token]) rmSync(file, { force: true }); unlock(); };
+  const cleanup = (): void => { for (const file of [socket, place.pid, place.token]) rmSync(file, { force: true }); void lock.release(); };
   const idle = setInterval(() => {
     if (owner !== null || rooms.size > 0 || working > 0) return;
     clearInterval(idle);
@@ -212,8 +212,5 @@ export const serveKeeper = async (): Promise<void> => {
   idle.unref();
   // The token is on disk before anyone can connect, readable by its owner alone, in a home its jails never see.
   writeFileSync(place.token, token, { mode: OWNER_ONLY });
-  server.listen(socket, () => {
-    chmodSync(socket, OWNER_ONLY);
-    writeFileSync(place.pid, String(process.pid), { mode: OWNER_ONLY });
-  });
+  server.listen(socket, () => { chmodSync(socket, OWNER_ONLY); });
 };

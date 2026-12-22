@@ -6,7 +6,7 @@
   "src/workers/dry-run.ts": 1,
   "src/workers/held-hooks.ts": 1,
   "src/workers/jail-prefix.ts": 1,
-  "src/workers/keeper-host.ts": 2,
+  "src/workers/keeper-host.ts": 1,
   "src/workers/kept-install.ts": 1,
   "src/workers/login-sweep.ts": 1,
   "src/workers/own-config.ts": 1,
