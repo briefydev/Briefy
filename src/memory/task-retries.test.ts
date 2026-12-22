@@ -97,13 +97,13 @@ describe('durable task correction counters', () => {
   it('keeps the judge’s answer to whether the task asked for a check to pass across a reopen and a fresh start', () => {
     onDisk((path) => {
       const store = freshStore(path), at = loaded(store);
-      const saved = store.keepTaskRetries(at.identity, at.state.revision, { ...at.state, wanted: { test: true } });
+      const saved = store.keepTaskRetries(at.identity, at.state.revision, { ...at.state, wanted: { of: 'read', asked: { test: true } } });
       if (!saved.ok) throw saved.error;
       store.close();
       readReopened(path, (after) => {
         const read = loaded(after), fresh = after.freshTaskRetries(read.identity, read.state.revision);
-        expect([read.state.wanted, fresh.ok ? fresh.value.wanted : fresh.error]).toEqual([{ test: true }, { test: true }]);
-        expect(loaded(after).state.wanted).toEqual({ test: true });
+        expect([read.state.wanted, fresh.ok ? fresh.value.wanted : fresh.error]).toEqual([{ of: 'read', asked: { test: true } }, { of: 'read', asked: { test: true } }]);
+        expect(loaded(after).state.wanted).toEqual({ of: 'read', asked: { test: true } });
       });
     });
   });

@@ -1099,21 +1099,28 @@ When you open a CLI yourself, more of it is yours:
 - **A check that was already red is not the task's, unless the task asked for it to pass.** When a check refuses a
   report, Briefy runs that check once more on the commit the task started from, on the failing files alone where the
   check names them. Every failing case failing there too, by its full name, or the same words from a run that names no
-  case or never started, means the failure was there before the task began. Briefy then asks the judge, in one call on
-  your chat's model with no tools, whether the task as it was filed asked for that check to pass. It asks once for each
-  such check in a task, and keeps the answer for the task's later rounds. Where it did, the red is the task's and goes
-  back to the agent like any other (below), and the row says
+  case or never started, means the failure was there before the task began. A check the task's own done-when names
+  is the task's to turn green and is never set apart this way: when the chat files a task whose ask is to make a
+  failing check pass, it gives that check's name or command as a done-when entry of its own, exactly as `.briefy.json`
+  has it (`test`, `npm test`), and Briefy compares the entry with the declared name and command. For any other such
+  check, Briefy asks the judge whether the task asked for that check to pass. The judge reads the task as it was filed
+  and everything you have said to it since (your `/tell` and `/resume` words and your answers on its cards, which win
+  over the filed words). It is one call on your chat's model, through that model's door with no tools, booked on the
+  task as the chat's own calls are and held while your plan's usage limit is reached. Briefy asks once for each such
+  check and keeps the answer for the task's later rounds. Once you say more to the task, it asks again. Where the task
+  asked, the red is the task's and goes back to the agent like any other (below), and the row says
   `test failed the same way before this task began, and the task asked for it to pass — the worker’s to answer`.
   Where it did not, the report is taken, not sent back, and the row says
   `still red, as before: 2 tests already failing on main`. It is still red, so full-auto does not merge it;
   where the run counts no cases, or was stopped at its time limit, it says
   `accepted over red checks: test — the verifier: test failed the same way before this task began`. Where the judge
-  gives no answer (a chat model with no tool-free door, such as integrated plan chat (`/settings plan-chat on`), a call
-  that fails, or an answer that is neither yes nor no), the check is taken as red before, and the row adds why:
+  gives no answer, the check is taken as red before, and the row adds why. That happens when the chat is not up yet,
+  when its model has no door without tools (an agent chat such as Cursor or Copilot, or integrated plan chat,
+  `/settings plan-chat on`), when the call fails, or when the answer is neither yes nor no. The row then adds
   `; the judge could not say whether the task asked for it to pass (test: …)`. A later round asks again.
 - **Any other red goes back to the agent that did the work**, with the check's own output, for at most two more tries:
-  a new failing case, a failing test the task itself changed, a check red before that the task asked to pass, or a run
-  on the starting commit that could not be read.
+  a new failing case, a failing test the task itself changed, a check the task's done-when names, a check red before
+  that the task asked to pass, or a run on the starting commit that could not be read.
   The same check failing with the same output twice ends the tries: the two outputs are compared with only their
   clock masked (times of day, durations, decimals), so a failing count that changed, in any runner's words, is
   progress and not a repeat. Then a card comes up where you can be asked:

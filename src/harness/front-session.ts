@@ -18,6 +18,8 @@ import { heardBack, heldFault, KEYS, onPlan, spentHold, spentPlanIn } from '../p
 import { type ChatMessage, type Dispatch, type Effort, type Image, type ManagedTool, type Provider } from '../providers/types.js';
 import type { Registry } from '../tools/registry.js';
 import { spend } from './aside.js';
+import type { Once } from './answerer.js';
+import { askedOn } from '../providers/answers.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
 import { KEY_EFFORT, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
@@ -79,19 +81,18 @@ export type Session = {
   recent: Carried[];
   /** The recap the next turn opens a thread with, once — a restarted one, or a boot's first; null when there is none. */
   carry: string | null;
-  /** The effort level this session was last set to (2026-09-25), so it is told only when the dial moves. */
+  /** The effort level this session was last set to, so it is told only when the dial moves. */
   tunedTo?: ModelEffort;
   /** Set while a closing thread writes its account of itself (`restart`): no tool of ours answers it then, so it
    *  can draw no card and act on nothing. */
   accounting?: boolean;
   /** Lines said to the running turn on a path Briefy runs the tools for (`turn.ts saidSince`): emptied as it takes them. */
   readonly inbox: string[];
-  /** The newest turn run on this thread: what a guess its path makes after the turn is a guess about (task row 96). */
+  /** The newest turn run on this thread: what a guess its path makes after the turn is a guess about. */
   last?: string;
 };
 
-/** **The path's own guess at your next line** (task row 96): its CLI makes one after a turn, and it is the turn's guess
- *  unless `/suggest off`. Briefy makes none of its own. */
+/** **The path's own guess at your next line**, made after a turn, unless `/suggest off`. Briefy makes none of its own. */
 const guessed = (s: Session, line: string): void => {
   if (s.last === undefined || s.o.tasks.suggestMode() === 'off') return;
   s.o.bus.emit({ type: 'front.suggested', turnId: s.last, line });
@@ -108,8 +109,7 @@ export const open = (s: Session, candidate: Candidate, reason: string): void => 
   delete s.tunedTo;
 };
 
-/** **The same model on a new thread** (task row 104): the old one closed first, then nothing of it carried — on every
- *  path alike, since a vendor's thread or session is a new one on each open and a window's history starts empty. */
+/** **The same model on a new thread**: the old one closed first, then nothing of it carried, on every path alike. */
 export const reopen = async (s: Session, reason: string, o: { readonly still?: () => boolean } = {}): Promise<void> => {
   // A close that failed has still let go of the thread: the new one opens whatever it said.
   await tryCatch(() => s.provider.close());
@@ -120,9 +120,8 @@ export const reopen = async (s: Session, reason: string, o: { readonly still?: (
   s.carry = null;
 };
 
-/** A session's provider, newly opened — the first at boot (`front.ts`) and every one after: a path on a warm process
- *  boots it now, while nobody waits on the first line (task row 81), and a path that guesses your next line is heard
- *  (task row 96). */
+/** A session's provider, newly opened: a path on a warm process boots it while nobody waits on the first line, and a
+ *  path that guesses your next line is heard. */
 export const readied = (s: Session): void => {
   s.provider.warm?.();
   s.provider.hears?.((line) => {
@@ -140,8 +139,7 @@ const dialed = (s: Session): ModelEffort | null => {
   return chosen === null && own ? null : levelFor(chosen ?? KEY_EFFORT, factsOf(s.candidate.model)?.efforts ?? null);
 };
 
-/** **The effort dial reaches the chat** (the owner, 2026-09-25: "effort for both front chat and workers"): the level
- *  set on a session that takes one mid-flight, when the dial moved since it was last told — never on every turn. */
+/** **The effort dial reaches the chat**: set on a session that takes one mid-flight, only when the dial moved. */
 const tuned = async (s: Session): Promise<void> => {
   const level = dialed(s);
   if (s.provider.tune === undefined || level === null || s.tunedTo === level) return;
@@ -164,8 +162,7 @@ const carryOver = (s: Session, why: string, held = ''): Kept => {
   return { carried: carried.length };
 };
 
-/** Asked of a thread about to close (task row 95): the turns alone, 300 characters a side, were all a fresh thread
- *  kept, so every file it had read and every fact it had found was gone. */
+/** Asked of a thread about to close, so a fresh one keeps the facts found and not only the turns. */
 const ACCOUNT_ASK = [
   'This conversation restarts now, to keep it short, and the next one starts from what you write here.',
   'Write what it must know to carry on: what the user is working on and wants, the facts found (paths, numbers, times,',
@@ -185,18 +182,16 @@ const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> =
   return said.value.text.trim();
 };
 
-/** **A checkpoint, never a compaction** (T67 row 3): the vendor keeps
- *  the thread, so nothing on this side ever trimmed it — the drive's front read 140k of 200k after ~20 turns and
- *  carried 69 % across a relaunch. Past `TurnResult.limit` the thread closes, a fresh one opens on the same
- *  model, and its first message carries the old thread's account of itself and the newest turns; the bar hears it
- *  (`front.restarted`). */
+/** **A checkpoint, never a compaction**: the vendor keeps the thread, so nothing here trims it. Past `TurnResult.limit` it
+ *  closes, a fresh one opens on the same model with the old one's account of itself and the newest turns, and the bar
+ *  hears it (`front.restarted`). */
 const restart = async (s: Session, held: number, parent: RequestIdentity): Promise<void> => {
   s.accounting = true;
   const account = await accountOf(s, parent).finally(() => {
     s.accounting = false;
   });
   open(s, s.candidate, 'restarted to keep the thread short');
-  // The ledger's counts are 0 since 2026-12-13: it is the chat CLI's own conversation now (`core/events.ts`).
+  // The ledger's counts are 0: the conversation is the chat CLI's own (`core/events.ts`).
   s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held, ...carryOver(s, 'to keep it short', account), decisions: 0, facts: 0, asks: 0 });
 };
 
@@ -223,13 +218,11 @@ const ended = (open: Reading, e: Extract<Stamped, { type: 'turn.done' | 'turn.er
   else if (e.moved !== true) keep({ asked: open.asked, said: `${open.said}${open.said === '' ? '' : ' '}(this turn failed: ${e.message})` });
 };
 
-/** **The front remembers across restarts** (task row 52, item 7). Every line and every answer is in the transcript
- *  (`keep-log.ts`), and the front still opened blank at every daemon start — the conversation gone at each restart,
- *  though the store held all of it. Its newest answered turns are read back from this folder's own rows (the store
- *  is the attachment's view) in one bounded read, and the first turn opens with them the way a restarted thread
- *  does. Nothing a card masked is read: a secret is a `question.answered`, never a turn row (`ask.ts`). */
+/** **The front remembers across restarts**: its newest answered turns are read back from this folder's own transcript
+ *  rows in one bounded read, and the first turn opens with them as a restarted thread does. Nothing a card masked is
+ *  read: a secret is a `question.answered`, never a turn row (`ask.ts`). */
 export const resumed = (s: Session): void => {
-  // From where the conversation starts (task row 104): a `/clear` before this boot is a clear after it too.
+  // From where the conversation starts: a `/clear` before this boot is a clear after it too.
   const read = s.o.store.recent(TURN_ROWS, RECAP_ROWS, undefined, sinceStart(s.o.store, folderKey(s.o.cwd, s.o.repo)));
   const turns: Carried[] = [];
   let open: Reading | null = null;
@@ -242,16 +235,13 @@ export type Turn = { readonly parentRequest?: RequestIdentity; readonly turnId: 
 
 /** The ways a provider says the login behind it no longer works — vendor wording, so the net is wide. */
 const LOGIN_FAILED = /authenticat|oauth|unauthori[sz]ed|\b401\b|api key|token expired|not logged in|please run \/login/iu;
-/** A login that no longer works — never a plan whose usage is spent, though its words say "use an API key instead"
- *  (S206): a fresh session cannot help that, and a sign-in card sent the owner to `! codex login`. */
+/** A login that no longer works, never a plan whose usage is spent: a fresh session or a sign-in card cannot help that. */
 export const loginFailed = (error: string): boolean => LOGIN_FAILED.test(error) && !error.includes('subscription_sharing_unsupported_capability') && spentPlanIn(error) === undefined;
 /** The vendor family a candidate id names, before its model — everything up to the first colon. */
 const family = (id: string): string => id.split(':')[0] ?? id;
 
-/** **The chat thinks at the dial's level** (task row 95), as near as its model offers one (`levelFor`): it was sent
- *  its path's fastest, so a Codex thread or an API key answered at the least reasoning its model takes whatever the
- *  dial said. Briefy's own news keeps the fastest — a line about running work wants no deep thought. A session that
- *  holds its effort itself takes the dial through `tune` instead (`tuned`). */
+/** **The chat thinks at the dial's level**, as near as its model offers one (`levelFor`). A session that holds its effort
+ *  itself takes the dial through `tune` instead (`tuned`). */
 const effortOf = (s: Session): Effort => dialed(s) ?? s.candidate.effort;
 
 /** What every turn on the session sends, whichever thread it runs on. */
@@ -277,16 +267,24 @@ const shared = (s: Session, { turnId, kind, input, from, content, images, signal
   cwd: s.o.cwd,
 });
 
-/** What a call on the front's session spent, kept as the front's: a turn's, and a closing thread's account — under the
- *  model the call was sent to, or `/status` says the row's model was not recorded (review of #448). */
-const metered = (s: Session, parent: RequestIdentity): Provider => {
+/** What a call on the front's model spent, kept as the front's: a turn's, a closing thread's account, and an aside made for
+ *  a task (`taskId`), under the model it was sent to so `/status` can name it. */
+const metered = (s: Session, parent: RequestIdentity, on: { readonly provider: Provider; readonly taskId: string | null } = { provider: s.provider, taskId: null }): Provider => {
   const candidate = s.candidate;
-  return invocationProvider(s.provider, { store: s.o.store, parent, dispatchId: null, taskId: null, goalId: null, workerId: 'front', path: candidate.id, role: 'front', model: candidate.model, cost: (usage) => spentOn(candidate, usage), reserve: mostReserved });
+  return invocationProvider(on.provider, { store: s.o.store, parent, dispatchId: null, taskId: on.taskId, goalId: null, workerId: 'front', path: candidate.id, role: 'front', model: candidate.model, cost: (usage) => spentOn(candidate, usage), reserve: mostReserved });
 };
 
-/** The line at `at` as it was sent, the recap in front of it. A thread the vendor keeps holds that first message for
- *  its life; one kept here (`window`) kept the bare line, and on an API path the carried turns were gone after one
- *  answer (task row 52). */
+/** **One question for a task, outside the conversation**, on the chat's model as it stands (`answers.ts askedOn`): held as
+ *  a turn is while its plan's usage is spent, and booked on the task, so a key's spend reaches the day's limit and `/report`. */
+export const asideFor = (s: Session, taskId: string): Once => (prompt, tokens, ms) => {
+  const parent = accountingParent(s.o.store, s.o.repo, { taskId });
+  if (!parent.ok) return Promise.resolve(err(parent.error.message));
+  const c = s.candidate;
+  return onPlan(c.id, () => askedOn(c, (provider) => metered(s, parent.value, { provider, taskId }))(prompt, tokens, ms));
+};
+
+/** The line at `at` as it was sent, the recap in front of it, so a history kept here holds the carried turns as a
+ *  vendor's thread holds its first message. */
 const opened = (messages: readonly ChatMessage[], at: number, carry: string | null): readonly ChatMessage[] =>
   carry === null ? messages : messages.map((m, i) => (i === at && m.role === 'user' ? { ...m, content: `${carry}\n\n${m.content}` } : m));
 

@@ -36,8 +36,11 @@ type RecourseAsk = {
 
 type DepthAsk = { readonly size: Size };
 
-/** A declared check red the same way before the task began: the task as it was filed, and the check by name and command. */
-type WantedAsk = { readonly task: string; readonly check: string; readonly run: string };
+/** A declared check red the same way before the task began: the task as it was filed, what its owner has said to it since
+ *  (`goal-requirements.ts ownerSaid`, '' for nothing), and the check by name and command. */
+type WantedAsk = { readonly taskId: string; readonly task: string; readonly owner: string; readonly check: string; readonly run: string };
+/** The judge's model, asked on a task's behalf: its spend is that task's. */
+export type JudgeModel = (taskId: string) => Once;
 
 export type Arbiter = {
   readonly recourse: (ask: RecourseAsk) => Promise<Recourse>;
@@ -70,25 +73,26 @@ const wantedPrompt = (a: WantedAsk): string => [
   'A coding task was finished with one of the repository\'s own declared checks red, and that check was red the same way before the task began.',
   'Say whether the task asked for this check to pass: to make it green, or to fix what it tests. Answer with {"asked": true} or {"asked": false} and nothing else.',
   `The task, as it was filed:\n${a.task}`,
+  ...(a.owner === '' ? [] : [`What its owner has said to it since, which wins over the filed words:\n${a.owner}`]),
   `The check: ${a.check}, which runs \`${a.run}\``,
 ].join('\n\n');
 
-/** Gate (b) on `once`, the judge's model, its answer one line of JSON; with no model there is no answer, and the caller says so. */
-const wantedOn = (once: Once | undefined) => async (a: WantedAsk): Promise<Result<boolean, string>> => {
-  if (once === undefined) return err('no model is set up for the judge');
-  const said = await once(wantedPrompt(a), GOAL.judgeTokens);
+/** Gate (b) on `model`, the judge's, its answer one line of JSON; with no model there is no answer, and the caller says so. */
+const wantedOn = (model: JudgeModel | undefined) => async (a: WantedAsk): Promise<Result<boolean, string>> => {
+  if (model === undefined) return err('no model is set up for the judge');
+  const said = await model(a.taskId)(wantedPrompt(a), GOAL.judgeTokens);
   if (!said.ok) return said;
   const answer = reviewJson(said.value, wantedSchema);
   return answer === null ? err('its model answered something other than {"asked": true} or {"asked": false}') : ok(answer.asked);
 };
 
-/** The judge's gates: a spent loop asks where somebody can, a red-before check is put to `once`, and the review is the size's. */
-export const arbiterOn = (once?: Once): Arbiter => ({
+/** The judge's gates: a spent loop asks where somebody can, a red-before check is put to `model`, and the review is the size's. */
+export const arbiterOn = (model?: JudgeModel): Arbiter => ({
   recourse: (ask) => {
     const fallback = defaultRecourse(ask);
     return Promise.resolve(fallback.kind === 'kill' && ask.canAsk ? { kind: 'ask' } : fallback);
   },
-  wanted: wantedOn(once),
+  wanted: wantedOn(model),
   depth: (ask) => Promise.resolve(defaultDepth(ask.size)),
 });
 

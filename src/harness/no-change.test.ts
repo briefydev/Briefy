@@ -11,7 +11,7 @@ import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
 import { commitAll, fixtureRepo, GREEN, RED_TEST, redRepo } from '../workers/fixture.js';
 import { emptyReport, type Report } from '../workers/report.js';
 import { ok } from '../core/result.js';
-import type { Once } from './answerer.js';
+import type { JudgeModel } from './arbiter.js';
 
 /** A worker that keeps every line it is sent, calls `heard`, and reports at once. */
 const recording = (sent: string[], heard: () => void): WorkerAdapter =>
@@ -58,7 +58,7 @@ const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promi
   const cwd = await (repo ?? fixtureRepo({ 'a.txt': 'a\n' }, 'base'));
   const sent: string[] = [], notes: string[] = [], cards: string[] = [];
   let judged = 0;
-  const judgeModel: Once = () => { judged += 1; return Promise.resolve(ok(JSON.stringify({ asked: held?.asked ?? false }))); };
+  const judgeModel: JudgeModel = () => () => { judged += 1; return Promise.resolve(ok(JSON.stringify({ asked: held?.asked ?? false }))); };
   const b = await mustBoot({ adapters: [held?.work === undefined ? recording(sent, () => undefined) : working(sent, held.work)], cwd, db: ':memory:', auth: NO_AUTH, preferred: null, workers: 'cold', judgeModel });
   const failedChecks: string[] = [];
   b.bus.subscribe((e) => { if (e.type === 'task.verified') failedChecks.push(...e.checks.filter((c) => !c.ok).map((c) => c.evidence)); if (e.type === 'task.alert') notes.push(e.detail); });

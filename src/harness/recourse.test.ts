@@ -2,7 +2,7 @@
 // is shown, and the card an `ask` raises.
 import { describe, expect, it } from 'vitest';
 import { UNASKED, WITHDRAWN } from './ask.js';
-import { answering, bootHarness, judgeSaying } from './fixture.js';
+import { answering, bootHarness, judgeSaying, recordedHarness } from './fixture.js';
 import { arbiterOn, type Arbiter } from './arbiter.js';
 import type { ReadBase } from './base-red.js';
 import { afterRefusal, type Refusals } from './recourse.js';
@@ -268,13 +268,13 @@ describe('a check already red before the task began', () => {
   const judgeOn = ({ asked }: { readonly asked: boolean | readonly boolean[] }): { readonly judge: Arbiter; readonly asks: () => number } => {
     let n = 0;
     const said = typeof asked === 'boolean' ? [asked] : asked;
-    return { judge: arbiterOn(() => { n += 1; return Promise.resolve(ok(JSON.stringify({ asked: said[Math.min(n, said.length) - 1] }))); }), asks: () => n };
+    return { judge: arbiterOn(() => () => { n += 1; return Promise.resolve(ok(JSON.stringify({ asked: said[Math.min(n, said.length) - 1] }))); }), asks: () => n };
   };
   it('is set apart where the task did not ask for it to pass: the report is taken, said still red as before, with no retry', async () => {
     const h = bootHarness(), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not asked' } }), l = fresh();
     const next = await afterRefusal({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED] }, report: REPORT }, l);
     expect(next).toEqual({ outcome: ok(REPORT) });
-    expect([l.retries, asked.recourse, asked.wanted]).toEqual([0, [], [{ task: TASK.line, check: 'test', run: 'node --test sum.test.mjs' }]]);
+    expect([l.retries, asked.recourse, asked.wanted]).toEqual([0, [], [{ taskId: '1', task: TASK.line, owner: '', check: 'test', run: 'node --test sum.test.mjs' }]]);
     expect(alerts(h)).toEqual(['still red, as before: 1 test already failing on main — the verifier: test failed the same way before this task began']);
   });
 
@@ -302,6 +302,26 @@ describe('a check already red before the task began', () => {
     await backThenFailed({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]), nobodyAsked: () => true });
     expect(asks()).toBe(1);
     expect(alerts(h)).toEqual(['test failed the same way before this task began, and the task asked for it to pass — the worker’s to answer']);
+  });
+
+  it('is asked again once the owner has spoken to the task since, their words shown, and goes back where they asked for it', async () => {
+    const h = recordedHarness(), { judge, asked } = judgeSaying({ wanted: ok(false) }), l = fresh();
+    const deps = { ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]), nobodyAsked: () => true }, refused = { v: { passed: false, checks: [RED] }, report: REPORT };
+    expect(await afterRefusal(deps, TASK, refused, l)).toEqual({ outcome: ok(REPORT) });
+    expect(await afterRefusal(deps, TASK, refused, l)).toEqual({ outcome: ok(REPORT) });
+    h.bus.emit({ type: 'task.told', taskId: '1', text: 'also make the failing test suite green' });
+    const again = { ...refused, v: { passed: false, checks: [{ ...RED, evidence: 'FAIL sum.test.mjs > adds two' }] } };
+    const back = await afterRefusal({ ...deps, judge: arbiterOn(() => () => Promise.resolve(ok('{"asked": true}'))) }, TASK, again, l);
+    expect('retry' in back ? back.retry : '').toContain('- test: FAIL sum.test.mjs > adds two');
+    expect(asked.wanted.map((a) => a.owner)).toEqual(['']);
+    expect(l.wanted?.asked).toEqual({ test: true });
+  });
+
+  it('shows the judge what the owner has said to the task', async () => {
+    const h = recordedHarness(), { judge, asked } = judgeSaying({ wanted: ok(false) });
+    h.bus.emit({ type: 'task.told', taskId: '1', text: 'also make the failing test suite green' });
+    await afterRefusal({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED] }, report: REPORT }, fresh());
+    expect(asked.wanted[0]?.owner).toContain('you said: also make the failing test suite green');
   });
 
   it('stays apart, said why, where the judge’s model gives no answer', async () => {

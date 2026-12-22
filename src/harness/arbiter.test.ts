@@ -27,10 +27,10 @@ describe('gate (a): a report the verifier refused', () => {
 });
 
 describe('gate (b): a declared check red the same way before the task began', () => {
-  const RED = { task: 'make the sum test pass', check: 'test', run: 'node --test sum.test.mjs' };
+  const RED = { taskId: '1', task: 'make the sum test pass', owner: '', check: 'test', run: 'node --test sum.test.mjs' };
   const saying = (said: Result<string, string>): { readonly judge: ReturnType<typeof arbiterOn>; readonly prompts: string[] } => {
     const prompts: string[] = [];
-    return { prompts, judge: arbiterOn((prompt) => { prompts.push(prompt); return Promise.resolve(said); }) };
+    return { prompts, judge: arbiterOn(() => (prompt) => { prompts.push(prompt); return Promise.resolve(said); }) };
   };
 
   it('asks its model once, with the task and the check, and reads its yes or no', async () => {
@@ -39,6 +39,13 @@ describe('gate (b): a declared check red the same way before the task began', ()
     expect(yes.prompts).toHaveLength(1);
     expect(yes.prompts[0]).toContain('The task, as it was filed:\nmake the sum test pass');
     expect(yes.prompts[0]).toContain('The check: test, which runs `node --test sum.test.mjs`');
+    expect(yes.prompts[0]).not.toContain('its owner has said');
+  });
+
+  it('shows its model what the owner has said to the task since it was filed, as the words that win', async () => {
+    const { judge, prompts } = saying(ok('{"asked": true}'));
+    await judge.wanted({ ...RED, task: 'fix the parser bug', owner: '- 10:02 you said: also make the failing test suite green' });
+    expect(prompts[0]).toContain('What its owner has said to it since, which wins over the filed words:\n- 10:02 you said: also make the failing test suite green');
   });
 
   it('gives no answer, and says why, where there is no model, the model fails or answers anything else', async () => {

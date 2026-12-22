@@ -10,8 +10,9 @@ import type { Store } from './store.js';
 
 const stateSchema = z.object({ revision: z.number().int().nonnegative(), known: z.boolean(), retries: z.number().int().nonnegative(), refused: z.string(), startup: z.number().int().nonnegative(), startupRetried: z.boolean(), disputed: z.boolean(), rewritten: z.boolean(), reportRetried: z.boolean(), status: z.enum(['clear', 'failed', 'issued']), grant: z.string(), activeRun: z.string(), /** What the issued correction tells its worker beyond the task's own words; absent where no record keeps it. Optional, not
  *  defaulted: a row written before it must read back as the same text its update is compared with. */ sent: z.string().optional(),
-  /** The judge's answer, by check, to whether the task asked for a check red before it began to pass: one question a task. */
-  wanted: z.record(z.string(), z.boolean()).optional() });
+  /** The judge's answer, by check, to whether the task asked for a check red before it began to pass, and the hash of what
+   *  it read of the task (`harness/recourse.ts setApart`): one question while that stands. */
+  wanted: z.object({ of: z.string(), asked: z.record(z.string(), z.boolean()) }).optional() });
 export type RetryState = z.infer<typeof stateSchema>;
 export type RetryIdentity = { readonly taskId: string; readonly taskAt: number; readonly stopRevision: number; readonly ownerRevision: number; readonly ownerToken: string; readonly request: string };
 export type TaskRetryStore = {
