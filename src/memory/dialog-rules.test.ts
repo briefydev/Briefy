@@ -32,6 +32,11 @@ const homeOf = async (): Promise<{ readonly home: string; readonly config: strin
   const home = await tempDir();
   return { home, config: join(home, 'config.json') };
 };
+/** The move at this home, and the settings its config file holds after it. */
+const movedAt = async (h: ReturnType<typeof bootHarness>, at: { readonly home: string; readonly config: string }): Promise<unknown> => {
+  expect(await moveDialogRules(h.store, at)).toEqual({ ok: true, value: undefined });
+  return (await readConfig(at.config)).prefer;
+};
 const rulesIn = (h: ReturnType<typeof bootHarness>): readonly string[] => {
   const rows = h.store.byKind('rule');
   return rows.ok ? rows.value.map((m) => m.text) : [];
@@ -44,9 +49,7 @@ describe('the dialog’s rule rows, moved to settings', () => {
       ['new rules apply to every project', null], ['run at most 3 workers in this project', API], ['run at most 4 workers globally', null],
       ['spend up to $12.5 per planned work', null], ['spend up to $40 a day', null], ['allow co-author lines', null],
     ]);
-    const at = await homeOf();
-    expect(await moveDialogRules(h.store, at)).toEqual({ ok: true, value: undefined });
-    expect((await readConfig(at.config)).prefer).toEqual({
+    expect(await movedAt(h, await homeOf())).toEqual({
       '': { coauthor: 'on', way: 'squash', fresh: 'everywhere', workers: 4, goalUsd: 12.5, dayUsd: 40 },
       [API]: { way: 'rebase', into: 'dev', here: 3 },
     });
@@ -107,8 +110,7 @@ describe('the dialog’s rule rows, moved to settings', () => {
     row('spend up to $15 per planned work', 'turn:t6');
     const at = await homeOf();
     await writeFile(at.config, JSON.stringify({ prefer: { [API]: { dayUsd: 10 } }, limits: { dayUsd: 30 } }));
-    expect(await moveDialogRules(h.store, at)).toEqual({ ok: true, value: undefined });
-    expect((await readConfig(at.config)).prefer).toEqual({ [API]: { dayUsd: 8 }, '': { goalUsd: 15 } });
+    expect(await movedAt(h, at)).toEqual({ [API]: { dayUsd: 8 }, '': { goalUsd: 15 } });
     expect(settingIn('dayUsd', API)).toEqual({ value: 8, here: true });
     const left = ['spend up to $9999 a day', 'spend up to $1 a day', 'spend up to $2 a day', 'spend up to $9999 a day', 'spend up to $80 a day', 'spend up to $25 a day', 'spend up to $40 per planned work'];
     expect(rulesIn(h)).toEqual(left);

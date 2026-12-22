@@ -50,6 +50,9 @@ const MARK = 'rules-told';
 /** The commands that hold, as settings, what rules once held. */
 const NOW_HELD_BY = 'spend limits are /budget <usd> and /budget day <usd>, /github local keeps pushes on this machine, and the rest of what Briefy does is in /settings';
 
+/** Rules as a notice names them: each in quotes, as it was kept. */
+const named = (rules: readonly Pick<Memory, 'text'>[]): string => rules.map((m) => `“${m.text}”`).join(', ');
+
 const patchOf = (lines: readonly Line[], text: string): SettingPatch | null => {
   for (const [line, patch] of lines) {
     const m = line.exec(text);
@@ -96,13 +99,12 @@ const dialogSettings = (store: Pick<Store, 'byKind'>, held: { readonly settings:
 /** The mark that this home's old rules were moved, so no rule's words are read at a later start. Under its date it
  *  holds what the move has still to say. */
 const MOVED = 'rules-moved';
-const quoted = (rows: readonly Memory[]): string => rows.map((m) => `“${m.text}”`).join(', ');
 
 /** What the move did, in words; null where it moved nothing and left nothing. */
 const movedLine = ({ moved, raising }: Move): string | null => {
   const said = [
-    moved.length === 0 ? '' : `Moved once from your rules to settings: ${quoted(moved)} · /settings shows them`,
-    raising.length === 0 ? '' : `Not moved, and still only told as a rule: ${quoted(raising)} · it asks for more than the limit in force, and only /budget <usd> or /budget day <usd> raises one`,
+    moved.length === 0 ? '' : `Moved once from your rules to settings: ${named(moved)} · /settings shows them`,
+    raising.length === 0 ? '' : `Not moved, and still only told as a rule: ${named(raising)} · it asks for more than the limit in force, and only /budget <usd> or /budget day <usd> raises one`,
   ].filter((line) => line !== '');
   return said.length === 0 ? null : `${said.join('. ')}.`;
 };
@@ -154,7 +156,7 @@ const toldRules = (store: Pick<Store, 'byKind' | 'targetsBefore'>): Result<Told,
 };
 
 const toldLine = ({ rules, known }: Told): string =>
-  `${known ? 'These rules held an act before and are now only told to workers and the chat' : 'Your rules are now told to workers and the chat, and nothing enforces them'}: ${rules.map((m) => `“${m.text}”`).join(', ')} · ${NOW_HELD_BY}.`;
+  `${known ? 'These rules held an act before and are now only told to workers and the chat' : 'Your rules are now told to workers and the chat, and nothing enforces them'}: ${named(rules)} · ${NOW_HELD_BY}.`;
 
 /** **Once per home, at boot, after the move**: the words that name each rule that held an act before, or null where
  *  none did or this home was told before. A store it cannot read is said, and tried again at the next start. */
