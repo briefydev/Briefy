@@ -15,7 +15,7 @@ import { emptyReport, type Report } from '../workers/report.js';
 import { failureKey } from './arbiter.js';
 import { KILL } from '../core/budgets.js';
 import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
-import { changedIn, clean, command, gateOf, verifierPrompt, verifyWorktree, type Check, type Verification } from './verify.js';
+import { changedIn, clean, command, gateOf, UNPROVEN, verifierPrompt, verifyWorktree, type Check, type Verification } from './verify.js';
 import { verdictGate } from './nothing-ran.js';
 import { UNGATED_OWN } from '../core/words.js';
 import * as budgets from '../core/budgets.js';
@@ -610,14 +610,33 @@ describe('the gate is the repo’s, never the spec’s', () => {
     expect(v.passed).toBe(true);
   });
 
+  it('sends code that no declared check proves back once with the ask to declare one, then lets it on ungated with the note', async () => {
+    const { dir } = await committedRepo({ 'README.md': 'sum\n' });
+    const base = headSha(dir);
+    await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b;\n' }, 'add sum');
+    const first = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']) });
+    expect([first.passed, first.checks.find((c) => c.name === 'proven')]).toEqual([false, { name: 'proven', ok: false, evidence: UNPROVEN }]);
+    const again = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.js']), sentBack: (name) => name === 'proven' });
+    expect([again.passed, again.ungated, again.checks.find((c) => c.name === 'proven')?.warning]).toEqual([true, true, true]);
+    // A change to no code, and code a declared check ran on, owe nothing.
+    const coded = headSha(dir);
+    await commitFiles(dir, { 'README.md': 'sum two numbers\n' }, 'say it');
+    expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: coded, mode: 'implement', report: report(['README.md']) })).passed).toBe(true);
+    await commitFiles(dir, { '.briefy.json': JSON.stringify({ checks: [{ name: 'syntax', run: 'node --check sum.js' }] }) }, 'declare');
+    const declared = headSha(dir);
+    await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => b + a;\n' }, 'swap');
+    expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: declared, mode: 'implement', report: report(['sum.js']) })).checks.some((c) => c.name === 'proven')).toBe(false);
+  });
+
   it('says a deleted test file on the verdict, and never refuses the work for it', async () => {
     const { dir } = await committedRepo({ 'sum.test.js': "it('adds', () => {});\n" });
     const base = headSha(dir);
     gitSync(dir, ['rm', '-q', 'sum.test.js']);
     commitAll(dir, 'drop it');
-    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.test.js']) });
+    // The repo declares no check: the worker already heard that, so nothing proving its change is a note too.
+    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.test.js']), sentBack: () => true });
     expect(v.passed).toBe(true);
-    expect(v.checks.at(-1)).toEqual({ name: 'tests cut', ok: true, warning: true, evidence: 'warning: sum.test.js deleted — read why before you merge' });
+    expect(v.checks.find((c) => c.name === 'tests cut')).toEqual({ name: 'tests cut', ok: true, warning: true, evidence: 'warning: sum.test.js deleted — read why before you merge' });
   });
 });
 
@@ -681,7 +700,7 @@ describe('what a checkout changed', () => {
     expect(await changedIn(goal.value.path, `${goal.value.base}..HEAD`)).toEqual(['removed.test.ts', 'same.txt', 'shared.txt', 'task.txt']);
     const v = await verifyWorktree({
       jail: unjailed(), cwd: goal.value.path, base: goal.value.base, mode: 'implement', full: true,
-      report: report(['removed.test.ts', 'same.txt', 'shared.txt', 'task.txt']),
+      report: report(['removed.test.ts', 'same.txt', 'shared.txt', 'task.txt']), sentBack: () => true,
     });
     expect(v.checks.find((c) => c.name === 'summary')).toEqual({ name: 'summary', ok: true, evidence: '4 changed paths all reported' });
     expect(v.passed).toBe(true);

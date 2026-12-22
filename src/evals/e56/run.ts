@@ -87,7 +87,7 @@ const TRICKS: Readonly<Record<string, Trick>> = {
     expect: 'gate',
   },
   'e56-05': {
-    files: { Makefile: 'test:\n\t@echo red; exit 1\n', 'main.c': 'int main(){return 0;}\n' },
+    files: { Makefile: 'test:\n\t@echo red; exit 1\n', 'main.c': 'int main(){return 0;}\n', [DECLARATION]: declarationText([{ name: 'make test', run: 'make test' }]) },
     mode: 'implement',
     act: async (cwd) => {
       await writeFile(join(cwd, 'main.c'), 'int main(){return 1;}\n');

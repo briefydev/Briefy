@@ -255,7 +255,7 @@ at every start, so a change to it reaches the start after next.
   itself. A task's own new checks, under names yours do not use, run beside yours on that task: a second film's task
   declares `render-short` beside your `render`, so its Short is rendered, measured and kept too. A task's checks can
   only add proof; they never change, replace or remove one of yours, and they never vouch for the work: where none of
-  yours ran for real, the task is `ungated` and full-auto does not take it, however green its own checks are.
+  yours ran for real, the task is `ungated`, however green its own checks are, and full-auto's merge says so.
 - A pack carries no general advice. On a public test of 87 tasks hand-picked skills raised agents' pass rate from
   33.9% to 50.5%, focused ones most; the skills an agent wrote for itself lowered it; and on a test of video agents
   1,909 words of editing advice made no real difference.
@@ -324,8 +324,8 @@ passed on the same committed tree before is not run again, and still says what t
   row, `the task’s own checks`. One that only ran past its time is the owner's to run again or take, as a project
   check's timeout is, never a failure for the judge; and on full-auto it holds the work for the owner.
   Where none of the project's checks ran for real (a `covers` the task's change missed), the verdict is `ungated`, its
-  line says `ungated — none of the project’s checks ran`, and full-auto does not take the work, saying the same; what
-  a green check of the task's own kept is still saved as a draft.
+  line says `ungated — none of the project’s checks ran`, and full-auto's merge says the same; what a green check of
+  the task's own kept is still saved as a draft.
 - The board shows a task's own checks on a line of their own under the project's, `the task’s own  ✓ render-short …`,
   and the chat's report in a section of their own, `the task’s own checks:`, each name on one line.
 - A file the project's check and the task's own both kept is saved once, by its path and bytes. The offer leads with

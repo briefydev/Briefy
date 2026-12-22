@@ -1,16 +1,10 @@
 // A turn that made, changed or tried to file something ends with one line of facts Briefy measured, never the model's
 // words: tests run after the last code change, files made with their measures, work it could not file (`receipt`).
-import { extname } from 'node:path';
 import type { EventBus, Stamped } from '../core/events.js';
+import { isCode } from '../core/changes.js';
 import { isObject } from '../core/schema.js';
 import { madeThisTurn, type MadeFact } from './made-here.js';
 
-/** The extensions of source code. Docs, media, data and settings are not here: a change to them alone is not code. */
-const CODE: ReadonlySet<string> = new Set([
-  'ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'vue', 'svelte', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'kts', 'scala',
-  'swift', 'm', 'mm', 'c', 'h', 'cc', 'cpp', 'hpp', 'cs', 'fs', 'vb', 'php', 'ex', 'exs', 'erl', 'zig', 'dart', 'lua', 'clj', 'hs', 'ml', 'sh',
-]);
-export const isCode = (path: string): boolean => CODE.has(extname(path).slice(1).toLowerCase());
 
 /** The id prefix of the test run Briefy makes itself at a turn's end (the chat's checked hook, `providers/`): never a vendor's. */
 export const CHECKED_ID = 'checked-';

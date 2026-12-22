@@ -19,7 +19,7 @@ import { realOf } from './git-programs.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { MAX_BYTES, MAX_ENTRIES } from './goal-external-files.js';
 import { holdsAHome } from './shell.js';
-import { isCode } from './turn-checked.js';
+import { isCode } from '../core/changes.js';
 
 /** Where the files the chat changed are kept as they were, under Briefy's home: swept a week on (`earlier-life.ts`). */
 export const EDITS = 'edits';

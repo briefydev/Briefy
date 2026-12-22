@@ -11,6 +11,7 @@ import type { Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { numbersMasked } from './arbiter.js';
 import { ranNothing } from './nothing-ran.js';
+import { isCode } from '../core/changes.js';
 import { addedAt, broughtAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, nameSaid, type DeclaredCheck } from './checks.js';
 import { isFlaky } from './steady.js';
 import { lateAlone, saidTimedOut, timedOutBeside } from './verify-scope.js';
@@ -270,13 +271,17 @@ const assumptions = (spec: Spec | null, report: Report): readonly Check[] => {
   return [warned('assumptions', missing.length === 0 ? null : `the report does not restate: ${missing.join(' · ')}`, `${String(carried.length)} assumption${carried.length === 1 ? '' : 's'} restated`)];
 };
 
+/** **Code that nothing declared proves** goes back once with the brief's own ask (`brief.ts ONCE_RULE`), then on as
+ *  `ungated` with this note (`onceOnly`): Briefy never guesses a project's tests, the worker who ran them declares them. */
+export const UNPROVEN = `no check is declared in ${DECLARATION} and the branch brought none, so nothing Briefy runs proves this change: add the check that does to its "checks", or say in your report why none can`;
+
 /** What the branch changed, judged: the summary check first — it is the one the caller places among the others —
- *  then what the change cut from the test files. A diff that could not be read is one check and nothing more. */
-const whatChanged = async (o: { readonly cwd: string; readonly base: string; readonly report: Report }): Promise<readonly Check[]> => {
+ *  then what the change cut from the test files, and code no check ran on. A diff that could not be read is one check. */
+const whatChanged = async (o: { readonly cwd: string; readonly base: string; readonly report: Report; readonly nothingRan: boolean }): Promise<readonly Check[]> => {
   const changed = o.base === '' ? null : await changedIn(o.cwd, `${o.base}..HEAD`);
   if (changed === null) return [{ name: 'summary', ok: o.base === '', evidence: o.base === '' ? 'no base recorded' : 'could not read the diff' }];
-  const cut = await testsCut(o.cwd, o.base, changed);
-  return [summarised(changed, o.report), warned(TESTS_CUT, cut === '' ? null : `${cut} — read why before you merge`, 'no test file cut')];
+  const cut = await testsCut(o.cwd, o.base, changed), unproven = o.nothingRan && changed.some(isCode);
+  return [summarised(changed, o.report), warned(TESTS_CUT, cut === '' ? null : `${cut} — read why before you merge`, 'no test file cut'), ...(unproven ? [{ name: 'proven', ok: false, evidence: UNPROVEN }] : [])];
 };
 
 export type VerifyInput = { readonly cwd: string; /** Whether the worker has heard this check of Briefy's own already: what it finds now is a note (`onceOnly`). */ readonly sentBack?: ((check: string) => boolean) | undefined; readonly base: string; readonly mode: Mode; readonly report: Report; readonly jail: Jail; /** The task's own brief: its constraints and its request's lines. */ readonly brief?: string; /** This task's signed identity (§5): a report may answer this brief or say nothing, never another one. */ readonly briefId?: string; /** The repository the checkout was cut from (`Worktree.repo`, Briefy's own record): the one place a sparse checkout is read from. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly repo?: string; /** A run task's checks in the paired Chrome (T5, `browse-run.ts`): the app on the task's port, driven on the brief. Absent — an eval, a daemon with no goals — and a run task verifies as it always did. */ readonly browse?: () => Promise<readonly Check[]>; /** Every check's full form, its scoped form never — what `/merge` runs on the merged tree (`merge-after.ts`). */ readonly full?: true; /** Every file a goal changed, for the declared test check to reach on its combined branch; empty where it changed none. */ readonly goalTests?: readonly string[]; /** The commit the checks are read at — the tip of the branch the task lands on (`checks.ts taskChecks`); absent, the base. */ readonly checksRef?: string; /** A task's own checkout: its packages brought to its lockfile before its checks run (`worktree.ts freshenInstalls`), said on the contract's line; `before` is called just before what it holds is swapped. A goal's is reinstalled by its caller (`goal-check.ts`); a room's is left as it is, for nothing tells Briefy what the person runs there. */ readonly ownInstall?: { readonly before: () => void } };
@@ -478,7 +483,7 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, brief = ''
   // The tree is read before any check runs, so what a check leaves behind (`.build/`, `__pycache__`) is never the work's.
   // The checks read the checkout and never the report (`gate-run.ts`), each pass on this tree taken from its receipt.
   const tidy = await clean(cwd, repo), { contract, ran, own, keep } = await gateChecks({ cwd, base, jail, repo, full, goalTests, checksRef });
-  const [summary, ...deeper] = await whatChanged({ cwd, base, report });
+  const [summary, ...deeper] = await whatChanged({ cwd, base, report, nothingRan: ran.length === 0 && contract.ok });
   // Nothing on the branch is no work, whatever is said of it; a file left beside the commits is a note once it was sent back.
   const committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), ran, own);
   const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...assumptions(parseSpec(brief), report), ...deeper.map((c) => onceOnly(c, { sentBack }))];
