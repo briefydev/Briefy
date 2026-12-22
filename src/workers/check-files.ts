@@ -1,10 +1,12 @@
 // **A declared check's own files**: the scripts, config and specs that make the check what the project approved —
 // the `own` globs `.briefy.json` lists, the files its command runs (its program where the shell reads it as a file, or
-// the file a runtime is given, behind assignments and wrappers such as `env`), and for a package script it runs, the
-// files its definition runs the same way and the manifest where the work changed that definition. Config a tool finds
-// on its own, and what a file it runs imports, are named in `own`. A check whose own files a task changed runs with them as the landing
-// branch has them, in a throwaway checkout, so a worker cannot pass it by rewriting the check or weakening a spec, and
-// the change itself is named on the verdict, on the merge line and to the reviewer.
+// the file a runtime is given, behind assignments and wrappers such as `env`), the config a runner or runtime it runs
+// reads by itself (`CONFIG`), and for a package script it runs, the files its definition runs the same way and the
+// manifest where the work changed that definition. Config any other tool finds on its own, and what a file it runs
+// imports, are named in `own`. A check whose own files a task changed runs as the task left them and again with them as
+// the landing branch has them, in a throwaway checkout, and is red where either is: a worker cannot pass it by
+// rewriting the check or weakening a spec, nor slip a broken program past a check whose command runs it. The change
+// itself is named on the verdict, on the merge line and to the reviewer.
 import { posix } from 'node:path';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
@@ -35,6 +37,10 @@ const RUNTIMES: ReadonlyMap<string, Runtime> = new Map([
   ['bun', { verbs: ['run'], long: ['--eval', '--print'], short: ['e', 'p'] }],
   ['deno', { verbs: ['run'], long: [], short: [] }],
 ]);
+/** **The config a program reads by itself from where it runs**, as each says of itself: npm's per-project `.npmrc`
+ *  (`npm help npmrc`), which npx reads too; bun's `bunfig.toml` and the `.env` files it loads unless told not to (`bun
+ *  --help`: `--config`, `--no-env-file`); deno's `deno.json` or `deno.jsonc` (`deno run --help`: `--no-config`). */
+const CONFIG: ReadonlyMap<string, readonly string[]> = new Map([['npm', ['.npmrc']], ['npx', ['.npmrc']], ['bun', ['bunfig.toml', '.env', '.env.*']], ['deno', ['deno.json', 'deno.jsonc']]]);
 /** Programs that run the rest of their words as a command, after flags and NAME=value words of their own: `env`,
  *  `nice`, `nohup`, `time` and `exec` as POSIX gives them, and `cross-env`. */
 const WRAPPERS: ReadonlySet<string> = new Set(['env', 'cross-env', 'nice', 'nohup', 'time', 'exec']);
@@ -90,8 +96,8 @@ const fileRun = (words: readonly string[], start: number): readonly string[] => 
   if (runtime === undefined) return program.includes('/') ? pathOf(program) : [];
   return runtimeOperands(words, start + 1, runtime).flatMap((at) => pathOf(words[at] ?? ''));
 };
-/** The repo paths a command line runs as files. */
-const filesRun = (line: string): readonly string[] => commandsOf(line).flatMap((words) => startsOf(words).flatMap((at) => fileRun(words, at)));
+/** The repo paths a command line runs as files, and the config its programs read by themselves, as globs. */
+const filesRun = (line: string): readonly string[] => commandsOf(line).flatMap((words) => startsOf(words).flatMap((at) => [...fileRun(words, at), ...(CONFIG.get(words[at] ?? '') ?? [])]));
 
 /** What a check's own files are read from: its `own` globs and its command lines. */
 type Made = { readonly own?: readonly string[] | undefined; readonly run: string; readonly full?: string | undefined; readonly scoped?: string | undefined; readonly wider?: string | undefined; readonly select?: string | undefined };
@@ -234,19 +240,25 @@ type Pinned<C extends Row> = C & { readonly pinned: readonly string[]; readonly 
 type Unlaid = { readonly name: string; readonly ok: false; readonly unrun: true; readonly notChecked: true; readonly evidence: string };
 const unlaid = (name: string, why: string): Unlaid => ({ name, ok: false, unrun: true, notChecked: true, evidence: `not run: its own files, which this task changed, could not be laid as the base has them — ${why}` });
 
-/** **A check's row once it ran with its own files pinned**: the files named first. Its pass is a note, never proof of
- *  the tree as committed: it vouches for the check the project approved, and the change the task made to it is for a
- *  person to read. A red stays red. */
+/** **A check's row once it ran with its own files pinned**, after it passed as the task left them: the files named
+ *  first. Its pass is a note, never proof of the tree as committed: it vouches for the check the project approved, and
+ *  the change the task made to it is for a person to read. A red stays red. */
 const pinnedRow = <C extends Row>(ran: C, paths: readonly string[]): Pinned<C> => {
-  const said = `this task changed ${ran.name}'s own files (${named(paths)}), so it ran whole with them as the base has them`;
+  const said = `this task changed ${ran.name}'s own files (${named(paths)}), so after it passed as the task left them it ran whole with them as the base has them`;
   return { ...ran, pinned: paths, ...(ran.ok ? { warning: true as const, evidence: `warning: ${said}\n${ran.evidence}` } : { evidence: `${said}\n${ran.evidence}` }) };
 };
+/** A check red as the task left its own files: its own row, the files named first. Its command may run the very
+ *  program the task changed, such as `bun src/cli.ts --version`, which only this run reads as the task wrote it. */
+const leftRed = <C extends Row>(ran: C, paths: readonly string[]): C => ({ ...ran, evidence: `this task changed ${ran.name}'s own files (${named(paths)}), and as it left them the check failed\n${ran.evidence}` });
 
-/** **A check run with the own files a task changed, `paths`, as `from` has them**, in the throwaway checkout `cut`
- *  makes of `ref` as `cwd` reads it: its row, or why it could not be run so — null where git did not say what the task
- *  changed. */
-export const pinnedCheck = async <C extends Row>(o: { readonly name: string; readonly cwd: string; readonly ref: string; readonly from: string; readonly paths: readonly string[] | null; readonly cut: (sha: string) => Promise<Result<Throwaway, string>> }, run: (dir: string) => Promise<C>): Promise<Pinned<C> | Unlaid> => {
+/** **A check whose own files a task changed, `paths`**: run first as the task left them, `asLeft`, and where that passed,
+ *  again with those files as `from` has them, in the throwaway checkout `cut` makes of `ref` as `cwd` reads it. Red
+ *  where either run is, so it never vouches for less than either did alone. Its row, or why it could not be run so —
+ *  null where git did not say what the task changed. */
+export const pinnedCheck = async <C extends Row>(o: { readonly name: string; readonly cwd: string; readonly ref: string; readonly from: string; readonly paths: readonly string[] | null; readonly cut: (sha: string) => Promise<Result<Throwaway, string>>; readonly asLeft: () => Promise<C> }, run: (dir: string) => Promise<C>): Promise<Pinned<C> | Unlaid | C> => {
   if (o.paths === null) return unlaid(o.name, 'git did not say what the task changed');
+  const left = await o.asLeft();
+  if (!left.ok) return leftRed(left, o.paths);
   const at = await daemonGit(o.cwd, ['rev-parse', '--verify', '--end-of-options', `${o.ref}^{commit}`]);
   const r = at.ok ? await pinnedRun(() => o.cut(at.value), { from: o.from, paths: o.paths }, run) : err(at.error.message);
   return r.ok ? pinnedRow(r.value, o.paths) : unlaid(o.name, r.error);
@@ -255,5 +267,5 @@ export const pinnedCheck = async <C extends Row>(o: { readonly name: string; rea
 /** What a verdict's rows say of check files the task changed, as the merge line's note and the reviewer read it: '' for none. */
 export const pinnedNote = (checks: readonly { readonly name: string; readonly pinned?: readonly string[] | undefined }[]): string => {
   const said = checks.flatMap((c) => (c.pinned === undefined || c.pinned.length === 0 ? [] : [`${c.name}: ${named(c.pinned)}`]));
-  return said.length === 0 ? '' : `this task changed files its declared checks run, and they ran as the base has them — ${said.join(' · ')}`;
+  return said.length === 0 ? '' : `this task changed files its declared checks run, and they ran as it left them and as the base has them — ${said.join(' · ')}`;
 };

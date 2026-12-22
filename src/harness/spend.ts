@@ -218,12 +218,12 @@ const dayUsdOf = (tokens: number): number => (tokens * BUDGET.perDayUsd) / BUDGE
 
 /** `over`: '' where the work fits, else why not; `needUsd`: the day's dollars past which it fits (`gate.ts dayRule`). */
 export type KeyLine = { readonly over: string; readonly needUsd: number };
-/** **The day's token line on a key, as every pause reads it**: tokens `spent`, `claimed` by work not yet settled, and
- *  `ask`, the most the work asking adds: one token for a spawn or a leg's claim, a call's whole size for a call. */
-export const keyLine = (day: { readonly spent: number; readonly claimed: number }, ask: number, dayUsd: number): KeyLine => {
+/** **The day's token line on a key, as every pause reads it**: tokens `spent`, `claimed` by work not yet settled, `ask`,
+ *  the least the work adds to go on (a token for a spawn or claim, a call's size), and its lift sized for `want`. */
+export const keyLine = (day: { readonly spent: number; readonly claimed: number }, ask: number, dayUsd: number, want = ask): KeyLine => {
   const tokens = day.spent + day.claimed, ceiling = dayTokens(dayUsd);
   const unsettled = day.claimed > 0 ? `, ${thousands(day.claimed)} of them held by work not yet settled` : '', asked = ask > 1 ? `, and a call of up to ${thousands(ask)}` : '';
-  return { over: tokens + ask > ceiling ? `${thousands(tokens)} tokens on a key today${unsettled}${asked}, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: dayUsdOf(tokens + ask) };
+  return { over: tokens + ask > ceiling ? `${thousands(tokens)} tokens on a key today${unsettled}${asked}, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: dayUsdOf(tokens + Math.max(ask, want)) };
 };
 
 /** Everything this daemon has run today, across every repo, against the two ceilings a day has: dollars billed (a key,

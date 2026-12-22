@@ -57,7 +57,7 @@ import { answerLease, answerRunner, answerStandins, withoutHostDoors } from './m
 import { forRepo } from '../memory/store-repo.js';
 import { ownedTaskRun, ownsWork, taskOwnership } from './work-owner.js';
 import { claimNativeAssignment, withTaskOwner } from '../memory/task-owner.js';
-import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
+import { reservationIdentity, closedProducer, openCall } from './spend-reservation-fixture.js';
 import { reserveDayTokens } from './spend.js';
 import { BUDGET } from '../core/budgets.js';
 import { heldByTheDay } from './park.js';
@@ -1713,10 +1713,12 @@ describe('spend reservations a restart finds', () => {
   /** A daemon's start over the store file `db`, with no repo attached yet. */
   const started = async (db: string): Promise<Shared> => { quietBoots(); return sharedOn({ cwd: await tempDir(), db, auth: NO_AUTH, workers: 'none', preferred: null }); };
 
-  it('settles only exact closed producer evidence, and closes every other claim it finds as unknown, still counted', async () => {
+  // A claim whose leg never installed a producer made no call, yet a restart closed it as unknown and counted it all day.
+  it('settles exact closed producer evidence and a claim no call opened under, and closes every other as unknown, still counted', async () => {
     const db = join(await tempDir(), 'claims.db'), before = freshStore(db);
-    claimed(before, 'lost'); claimed(before, 'unaccounted'); claimed(before, 'live'); claimed(before, 'gone');
+    claimed(before, 'lost'); claimed(before, 'unaccounted'); claimed(before, 'live'); claimed(before, 'gone'); claimed(before, 'idle');
     closedProducer(before, reservationIdentity(before, 'lost'));
+    for (const taskId of ['unaccounted', 'live', 'gone']) { expect(before.beginSpendDispatch(reservationIdentity(before, taskId)).ok).toBe(true); openCall(before, reservationIdentity(before, taskId)); }
     before.close();
     for (let boot = 0; boot < 2; boot += 1) {
       const shared = await started(db);

@@ -317,14 +317,17 @@ passed on the same committed tree before is not run again, and still says what t
   reads every word after the runner up to `--` as a name it may run, a flag's value such as `npm run -w app lint`'s
   among them, and owns the files the definitions it runs run the same way, with their `pre` and `post` scripts and the scripts
   they run in turn, read from `package.json` at the base; it owns `package.json` only where those definitions differ
-  between the base and the work. A word the shell looks up on `PATH` that is no such runtime is not read. Where a task
-  changed one, the verifier cuts
+  between the base and the work. It owns the config its runners and runtimes read by themselves from where they run, as
+  each one's usage says: `.npmrc` for `npm` and `npx`, `bunfig.toml` and the `.env` files for `bun`, `deno.json` and
+  `deno.jsonc` for `deno`. A word the shell looks up on `PATH` that is no such runtime is not read. Where a task
+  changed one, the verifier first runs the check as the task left it, as it would any other: a red there is red, so a
+  check whose command runs the very program the task changed still runs the task's program. Where that passed, it cuts
   a throwaway checkout of the task's commit, lays those files there as the task's base has them, a file the task
   added taken away and one it deleted put back, runs the check whole in it, and removes it. The task's own checkout is
   never written, so a daemon that stops mid-run leaves nothing in it to be saved as the task's work. A red is red; a
-  pass is a note that names the files, so it is never kept as proof of the tree as committed. The progress watch
+  pass of both runs is a note that names the files, so it is never kept as proof of the tree as committed. The progress watch
   leaves such a check to the verifier. The merge gate does the same on the merged tree, with the files as the commit
-  it lands on has them, and the chat's turn-end check runs in a throwaway of your checkout as it stands, those files
+  it lands on has them, and the chat's turn-end check runs in your checkout, then in a throwaway of it as it stands, those files
   as `HEAD` has them and a new, untracked file among them taken away. The merge line and the reviewer are told which files changed, and the reviewer reads that part
   of the diff.
 - A task adds three checks at most, the first three it declares, and each runs no longer than the longest of the
@@ -690,7 +693,8 @@ control a route lacks is stated here rather than silently doing nothing.
   what holds the day, its tokens counted in dollars as Briefy scales them: what it already spent, and on a key the
   tokens other work has reserved and not yet settled, and calls that never said all they spent, plus what the paused
   work asks. The pause a task meets before it claims, its claim and each call it makes read one token line, said in the
-  same words, so keeping the lift any of them offers lets the task start.
+  same words. The lift the first two offer leaves room for a leg's whole share of the day, so the leg's calls fit in
+  it too; a call's own pause offers room for that call.
 
 Headless workers keep missing cache counts marked as unknown, including when a turn is interrupted. Reports
 show those totals as partial. Missing
@@ -1215,8 +1219,9 @@ When you open a CLI yourself, more of it is yours:
   the installed producer to close, every exact invocation to persist terminal usage and consumer closure, and
   explicit single observed SDK fetch coverage with no redirect. Hidden or repeated transport attempts and missing
   usage keep a key worker's claim held; a CLI turn's claim closes on the usage it booked, or as unknown and still
-  counted. A key worker's leg that ends before any call opened closes its claim as unknown and still counted, so the
-  task's next leg can claim. A daemon's start closes what the process before it left open, once; attaching another
+  counted. A key worker's claim that no call ever opened under, its leg ended or its process gone, is settled at
+  nothing, since a call installs its producer before it is sent and an ended leg refuses one, so the task's next leg
+  can claim and the day counts nothing for it. A daemon's start closes what the process before it left open, once; attaching another
   repo leaves the claims of the work already running alone. For a CLI turn this is advisory admission, not a finite per-action cap, and none of it is a statement of all
   remote billing. Chat replies and Briefy's own side calls on a key reserve their most tokens, which the day counts until
   their usage is in; they are never refused for it. A key worker's call the day cannot hold is not sent.

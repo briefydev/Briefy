@@ -190,17 +190,20 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   (`node --import scripts/setup.mjs`), and behind `NAME=value`, `env` or `cross-env`. Where a flag before the file
   takes no value, the word after the file is owned as well. The files a command only reads, such as
   `src/index.ts` in `eslint src/index.ts`, and what follows a flag that runs no file, such as the tests in
-  `node --test` or the code in `sh -c`, stay the task's, since the check is there to read them. Config a tool finds on
-  its own, such as `tsconfig.json` or `vitest.config.ts`, and the files a script imports are owned only where `"own"`
-  names them. A command that runs a package script,
+  `node --test` or the code in `sh -c`, stay the task's, since the check is there to read them. A command also owns
+  the config its runner or runtime reads by itself from where it runs: `.npmrc` for `npm` and `npx`, `bunfig.toml`
+  and the `.env` files for `bun`, `deno.json` or `deno.jsonc` for `deno`. Config any other tool finds on its own,
+  such as `tsconfig.json` or `vitest.config.ts`, and the files a script imports are owned only where `"own"` names
+  them. A command that runs a package script,
   such as `npm run -s lint`, `npm test`, `npm run -w app lint`, `bun run lint` or `bun lint`, owns the files the
   script's definition runs the same way, its `pre` and `post` scripts' and those of the scripts it runs in turn
   included, every word after the runner read as a name it may run, and owns `package.json` where the task changed one
   of those definitions; a change to `package.json` elsewhere, such as a new dependency,
   leaves the check as it is. Where a task changed one of a check's
-  own files, its verifier runs that check whole
+  own files, its verifier runs that check as the task left it, then whole
   with those files as the base has them, in a throwaway checkout of the task's work, so the work is held to the check
-  you approved, not to the one it rewrote: a red there is red, and a pass is a note. The merge gate runs it the same
+  you approved, not to the one it rewrote, and a check whose command runs the program the task changed, such as
+  `bun src/cli.ts --version`, still runs the task's program: a red in either run is red, and a pass is a note. The merge gate runs it the same
   way on the merged tree, with the files as the branch it lands on has them, and the chat's check at the end of a
   turn runs it with them as your last commit has them, a new file among them left out, without touching your
   checkout. The change is named on the

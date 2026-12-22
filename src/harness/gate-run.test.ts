@@ -99,7 +99,7 @@ describe('a declared check runs with its own files as the base has them', () => 
 
   it('runs the base’s script where the work rewrote it to pass, red, whatever the branch declares, and puts the work’s back', async () => {
     const t = await worked({ 'scripts/tsc.sh': 'exit 0\n', 'types.txt': 'bad\n', '.briefy.json': JSON.stringify({ checks: [{ name: 'typecheck', run: 'sh scripts/tsc.sh' }] }) });
-    expect([t.v.passed, t.row?.ok, t.row?.pinned, t.row?.evidence.split('\n')[0]]).toEqual([false, false, ['scripts/tsc.sh'], "this task changed typecheck's own files (scripts/tsc.sh), so it ran whole with them as the base has them"]);
+    expect([t.v.passed, t.row?.ok, t.row?.pinned, t.row?.evidence.split('\n')[0]]).toEqual([false, false, ['scripts/tsc.sh'], "this task changed typecheck's own files (scripts/tsc.sh), so after it passed as the task left them it ran whole with them as the base has them"]);
     expect([await readFile(join(t.cwd, 'scripts/tsc.sh'), 'utf8'), t.status]).toEqual(['exit 0\n', '']);
   });
 
@@ -109,7 +109,13 @@ describe('a declared check runs with its own files as the base has them', () => 
     expect(t.row?.evidence.startsWith("warning: this task changed typecheck's own files (scripts/new.sh, scripts/old.sh, scripts/tsc.sh)")).toBe(true);
     expect([existsSync(join(t.cwd, 'scripts/new.sh')), existsSync(join(t.cwd, 'scripts/old.sh')), t.status]).toEqual([true, false, '']);
     // What the merge line and the reviewer are told comes from the verdict's rows as the event keeps them.
-    expect(pinnedNote(verifiedRows(t.v).checks)).toBe('this task changed files its declared checks run, and they ran as the base has them — typecheck: scripts/new.sh, scripts/old.sh, scripts/tsc.sh');
+    expect(pinnedNote(verifiedRows(t.v).checks)).toBe('this task changed files its declared checks run, and they ran as it left them and as the base has them — typecheck: scripts/new.sh, scripts/old.sh, scripts/tsc.sh');
+  });
+
+  // Run only as the base had it, a program a check's command runs passed where the task broke it: boot's own `src/cli.ts`.
+  it('holds the work to its check as it left the check’s own files too, red where it broke the program the check runs', async () => {
+    const t = await worked({ 'scripts/tsc.sh': 'exit 3\n' });
+    expect([t.v.passed, t.row?.ok, t.row?.pinned, t.row?.evidence.split('\n')[0]]).toEqual([false, false, undefined, "this task changed typecheck's own files (scripts/tsc.sh), and as it left them the check failed"]);
   });
 
   it('leaves such a check to the verifier on the watch, and runs one whose own files the work left alone as before', async () => {

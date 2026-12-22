@@ -241,43 +241,53 @@ describe('a freed slot, by rank', () => {
 
   // A day its unsettled claims filled offered the ceiling and a dollar, which still left no room for the claim asked.
   it('holds a day its unsettled claims fill, and the lift it offers lets that work on', () => {
-    const { reserve, spent } = claimsDay(['1', '2']);
+    const { store, reserve, spent } = claimsDay(['1', '2']);
     // Filled to its line, the day is held, counting the claims open beside it, in the words every pause says it in.
     spent(7_500_000);
-    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8000k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 51” raises it, or /resume once a day has passed)');
+    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8000k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 52” raises it, or /resume once a day has passed)');
     // Past its line, it is refused before the claim, counting them the same.
     spent(400_000);
-    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8400k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 53” raises it, or /resume once a day has passed)');
-    // The ceiling and a dollar still holds it; the dollar offered is the first that does not.
-    expect([reserve(51, '3'), reserve(52, '3')].map((held) => held.includes('“/budget day 53” raises it'))).toEqual([true, true]);
-    expect(reserve(53, '3')).toBe('');
+    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8400k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 55” raises it, or /resume once a day has passed)');
+    // The ceiling and a dollar still holds it; the lift offered lets the leg on with its whole slice.
+    expect([reserve(51, '3'), reserve(52, '3')].map((held) => held.includes('“/budget day 55” raises it'))).toEqual([true, true]);
+    expect(reserve(55, '3')).toBe('');
+    expect(store.spendReservations()).toMatchObject(ok(expect.arrayContaining([expect.objectContaining({ taskId: '3', tokens: 250_000 })])));
   });
 
   // Spent alone past the line, the first hold a task met counted no claim, so its lift paused the task again at its claim.
   it('counts the unsettled claims in the hold a task meets before it claims, so its lift lets the task on', () => {
     const day = claimsDay(['1', '2']);
     day.spent(8_100_000);
-    expect(day.gateAt(50).overToday(asked('3'))).toBe('— held by the day’s ceiling: 8600k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 54” raises it, or /resume once a day has passed)');
-    expect(day.reserve(53, '3')).toContain('“/budget day 54” raises it');
-    expect([day.gateAt(54).overToday(asked('3')), day.reserve(54, '3')]).toEqual(['', '']);
+    expect(day.gateAt(50).overToday(asked('3'))).toBe('— held by the day’s ceiling: 8600k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 56” raises it, or /resume once a day has passed)');
+    expect(day.reserve(53, '3')).toContain('“/budget day 56” raises it');
+    expect([day.gateAt(56).overToday(asked('3')), day.reserve(56, '3')]).toEqual(['', '']);
   });
 
   // At its line exactly, the day let a task past the pause it meets first and refused its claim, in other words.
   it('holds a task at the day’s line before it claims as its claim would, and the one lift offered lets both on', () => {
     const day = claimsDay(['1', '2']);
     day.spent(7_500_000);
-    const held = '— held by the day’s ceiling: 8000k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 51” raises it, or /resume once a day has passed)';
+    const held = '— held by the day’s ceiling: 8000k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 52” raises it, or /resume once a day has passed)';
     expect([day.gateAt(50).overToday(asked('3')), day.reserve(50, '3')]).toEqual([held, held]);
-    expect([day.gateAt(51).overToday(asked('3')), day.reserve(51, '3')]).toEqual(['', '']);
+    expect([day.gateAt(52).overToday(asked('3')), day.reserve(52, '3')]).toEqual(['', '']);
   });
 
-  // A leg on a raw route that ended with no call opened left its claim open, and its task's next leg waited for a restart.
-  it('closes the claim of a leg that ended with no call opened, so the task’s next leg claims', () => {
+  // The lift a spawn offered fitted one token, so on a route that bounds each call the leg's first call paused it again.
+  it('offers at the first pause a lift the leg’s first call fits in too', () => {
+    const day = claimsDay([]);
+    day.spent(8_100_000);
+    expect(day.gateAt(50).overToday(asked('5'))).toContain('8100k tokens on a key today, of a 8000k daily ceiling, on work that bills money (“/budget day 53” raises it');
+    expect([day.gateAt(53).overToday(asked('5')), day.reserve(53, '5'), day.reserve(53, '5', 150_000)]).toEqual(['', '', '']);
+  });
+
+  // A leg on a raw route that ended with no call opened left its claim open, and its task's next leg waited for a restart;
+  // then closed it as unknown, so the day counted a slice no call spent.
+  it('settles the claim of a leg that ended with no call opened at nothing, so the task’s next leg claims', () => {
     const day = claimsDay([]), gate = day.gateAt(50);
     const first = { ...reservationIdentity(day.store, '4'), adapter: 'raw-openai', billed: true }, next = { ...first, dispatchId: 'dispatch-4-next' };
     expect(gate.reserveToday(asked('4'), first.workerId, first)).toBe('');
     gate.settleSpend('4', first);
-    expect([gate.reserveToday(asked('4'), next.workerId, next), closedUnknown(day.store, first)]).toEqual(['', true]);
+    expect([gate.reserveToday(asked('4'), next.workerId, next), closedUnknown(day.store, first), day.store.unknownReservations()]).toEqual(['', false, ok([])]);
   });
 
   // A call refused by the day offered no more than a leg's lift, which a call larger than a token never fits.

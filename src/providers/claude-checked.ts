@@ -82,15 +82,16 @@ const asItStands = async (cwd: string, head: string, tree: Result<string, string
   return err(laid.error.message);
 };
 
-/** **The check with its own files as HEAD has them**, where the checkout changed one (`workers/check-files.ts`): run in a
- *  throwaway of the checkout as it stands, those files laid back as HEAD has them; the owner's checkout is never
- *  written. A pass says it ran so; a red is the check's own, said the same way. */
+/** **The check with its own files as HEAD has them**, where the checkout changed one (`workers/check-files.ts`): run as
+ *  the checkout stands, then in a throwaway of it with those files laid back as HEAD has them; the owner's checkout is
+ *  never written. A pass says it ran so; a red is the check's own, said the same way. */
 const pinnedLook = async (cwd: string, command: string, c: DeclaredCheck, o: { readonly paths: readonly string[] | null; readonly tree: () => Promise<Result<string, string>> }): Promise<Ran | null> => {
   const prefix = await daemonGit(cwd, ['rev-parse', '--show-prefix']);
-  const row = await pinnedCheck({ name: c.name, cwd, ref: 'HEAD', from: 'HEAD', paths: o.paths, cut: async (head) => asItStands(cwd, head, await o.tree()) }, async (dir) => {
-    const ran = ranOf(await lookFirst(join(dir, prefix.ok ? prefix.value : ''), command));
+  const look = async (dir: string): Promise<{ readonly name: string; readonly ok: boolean; readonly evidence: string; readonly said: boolean }> => {
+    const ran = ranOf(await lookFirst(dir, command));
     return { name: c.name, ok: ran?.ok === true, evidence: ran?.output ?? '', said: ran !== null };
-  });
+  };
+  const row = await pinnedCheck({ name: c.name, cwd, ref: 'HEAD', from: 'HEAD', paths: o.paths, cut: async (head) => asItStands(cwd, head, await o.tree()), asLeft: () => look(cwd) }, (dir) => look(join(dir, prefix.ok ? prefix.value : '')));
   if ('said' in row && !row.said) return null;
   return row.ok ? { ok: true, output: row.evidence, note: row.evidence.split('\n', 1).join('') } : { ok: false, output: row.evidence };
 };

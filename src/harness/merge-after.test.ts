@@ -334,16 +334,25 @@ describe('a check run in a throwaway checkout', () => {
 
 // A worker rewrote the script behind the typecheck to pass; the merge's gate runs the one the branch it lands on has.
 describe('the merge gate and a check’s own files', () => {
-  onHost('runs a check with its own files as the landing commit has them, never as the work brought them', async () => {
+  /** A repo of `project`, then the work's commit of `work` over it: where its diff starts, and its commit. */
+  const worked = async (project: Readonly<Record<string, string>>, work: Readonly<Record<string, string>>): Promise<{ readonly repo: string; readonly from: string; readonly sha: string }> => {
     const repo = await tempRepo();
     await mkdir(join(repo, 'scripts'), { recursive: true });
-    await Promise.all([writeFile(join(repo, 'scripts/tsc.sh'), 'grep -q ok types.txt\n'), writeFile(join(repo, 'types.txt'), 'ok\n')]);
-    commitAll(repo, 'the project');
-    const from = gitIn(repo, ['rev-parse', 'HEAD']);
-    await Promise.all([writeFile(join(repo, 'scripts/tsc.sh'), 'exit 0\n'), writeFile(join(repo, 'types.txt'), 'bad\n')]);
-    commitAll(repo, 'the work');
-    const sha = gitIn(repo, ['rev-parse', 'HEAD']), checks = [{ name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/*.sh'] }];
+    const laid = async (files: Readonly<Record<string, string>>, message: string): Promise<string> => { await Promise.all(Object.entries(files).map(([path, text]) => writeFile(join(repo, path), text))); commitAll(repo, message); return gitIn(repo, ['rev-parse', 'HEAD']); };
+    return { repo, from: await laid(project, 'the project'), sha: await laid(work, 'the work') };
+  };
+
+  onHost('runs a check with its own files as the landing commit has them, never as the work brought them', async () => {
+    const { repo, from, sha } = await worked({ 'scripts/tsc.sh': 'grep -q ok types.txt\n', 'types.txt': 'ok\n' }, { 'scripts/tsc.sh': 'exit 0\n', 'types.txt': 'bad\n' });
+    const checks = [{ name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/*.sh'] }];
     const held = await ranIn(git, repo, { sha, from, checks }), alone = await ranIn(git, repo, { sha, from: sha, checks });
     expect([held.map((c) => [c.ok, c.pinned]), alone.map((c) => [c.ok, c.pinned]), gitIn(repo, ['worktree', 'list']).split('\n').length]).toEqual([[[false, ['scripts/tsc.sh']]], [[true, undefined]], 1]);
+  }, 60_000);
+
+  // Run only as the landing commit had it, the program a check's command runs passed though the work broke it.
+  onHost('holds the merge to the check as the work left its own files too', async () => {
+    const { repo, from, sha } = await worked({ 'scripts/boot.sh': 'exit 0\n' }, { 'scripts/boot.sh': 'exit 3\n' });
+    const held = await ranIn(git, repo, { sha, from, checks: [{ name: 'boot', run: 'sh scripts/boot.sh' }] });
+    expect(held.map((c) => [c.ok, c.pinned, c.evidence.split('\n', 1)[0]])).toEqual([[false, undefined, "this task changed boot's own files (scripts/boot.sh), and as it left them the check failed"]]);
   }, 60_000);
 });

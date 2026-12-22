@@ -197,6 +197,8 @@ describe('a claim the ledger settles', () => {
   it('closes a claim a restart finds open as unknown, booked rows or not, and keeps the rest of it counted', () => { fromFirstLeg((store, first) => {
     const invoked = reservationIdentity(store, '3');
     expect(reserveDayTokens(store, invoked, BUDGET.perDayUsd, Date.now())).toMatchObject({ ok: true, value: { held: '' } });
+    // Its producer installed, a call may have opened under it before the stop.
+    expect(store.beginSpendDispatch(invoked).ok).toBe(true);
     booked(store, first, 50_000);
     for (let boot = 0; boot < 2; boot += 1) expect(reconcileReservations(store).length).toBe(boot === 0 ? 2 : 0);
     // Both are unknown, as no stopped process proves them: the ledger claim's 200k still counted beside the 80k the
