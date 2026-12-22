@@ -94,6 +94,20 @@ describe('durable task correction counters', () => {
     } finally { store.close(); }
   });
 
+  it('keeps the judge’s answer to whether the task asked for a check to pass across a reopen and a fresh start', () => {
+    onDisk((path) => {
+      const store = freshStore(path), at = loaded(store);
+      const saved = store.keepTaskRetries(at.identity, at.state.revision, { ...at.state, wanted: { test: true } });
+      if (!saved.ok) throw saved.error;
+      store.close();
+      readReopened(path, (after) => {
+        const read = loaded(after), fresh = after.freshTaskRetries(read.identity, read.state.revision);
+        expect([read.state.wanted, fresh.ok ? fresh.value.wanted : fresh.error]).toEqual([{ test: true }, { test: true }]);
+        expect(loaded(after).state.wanted).toEqual({ test: true });
+      });
+    });
+  });
+
   it('cannot roll counters or one-shot flags back after an issued correction', () => {
     const store = freshStore(), at = loaded(store);
     try {

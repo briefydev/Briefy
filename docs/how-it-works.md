@@ -1091,25 +1091,29 @@ When you open a CLI yourself, more of it is yours:
   changes none beyond its base, or the checkout holds uncommitted files, the task is sent back at once without running
   any check. Where the report lists no change, each declared check runs once on the tree as it stands. Only where
   every one passes, or none is declared, does the task end `nothing to do here`, its note naming the checks that
-  passed. A check red there as it was before the task began holds the task for you, on full-auto too: a card says
-  `finished with no change — test failed the same way before this task began`, and **retry** sends it back to the
-  worker with what failed while **accept** takes it as done with that said. A red check that is the task's own, below,
-  goes back to the worker. A check that only ran past its time limit raises the same card any timed-out check does.
-- **A check that was already red is not the task's.** When a check refuses a report, Briefy runs that check once more on
-  the commit the task started from, on the failing files alone where the check names them. Every failing case failing
-  there too, by its full name, or the same words from a run that names no case or never started, means the failure was
-  there before the task began. The report is taken, not sent back, and the row says
+  passed. A check red there as it was before the task began, and not asked to pass (below), holds the task for you,
+  on full-auto too: a card says `finished with no change — test failed the same way before this task began`, and
+  **retry** sends it back to the worker with what failed while **accept** takes it as done with that said. A red check
+  that is the task's own, below, goes back to the worker. A check that only ran past its time limit raises the same
+  card any timed-out check does.
+- **A check that was already red is not the task's, unless the task asked for it to pass.** When a check refuses a
+  report, Briefy runs that check once more on the commit the task started from, on the failing files alone where the
+  check names them. Every failing case failing there too, by its full name, or the same words from a run that names no
+  case or never started, means the failure was there before the task began. Briefy then asks the judge, in one call on
+  your chat's model with no tools, whether the task as it was filed asked for that check to pass. It asks once for each
+  such check in a task, and keeps the answer for the task's later rounds. Where it did, the red is the task's and goes
+  back to the agent like any other (below), and the row says
+  `test failed the same way before this task began, and the task asked for it to pass — the worker’s to answer`.
+  Where it did not, the report is taken, not sent back, and the row says
   `still red, as before: 2 tests already failing on main`. It is still red, so full-auto does not merge it;
   where the run counts no cases, or was stopped at its time limit, it says
-  `accepted over red checks: test — the verifier: test failed the same way before this task began`.
-  A check the task's own done-when names is never set apart this way. When the chat files a task whose ask is to make
-  a failing check pass, it gives that check's name or command as a done-when entry of its own, exactly as
-  `.briefy.json` has it (`test`, `npm test`). That says the task is there to turn the check green, so a red there
-  goes back to the worker however long it has been red. Briefy compares the entry with the declared name and command
-  and reads no other words of the brief for this.
+  `accepted over red checks: test — the verifier: test failed the same way before this task began`. Where the judge
+  gives no answer (a chat model with no tool-free door, such as integrated plan chat (`/settings plan-chat on`), a call
+  that fails, or an answer that is neither yes nor no), the check is taken as red before, and the row adds why:
+  `; the judge could not say whether the task asked for it to pass (test: …)`. A later round asks again.
 - **Any other red goes back to the agent that did the work**, with the check's own output, for at most two more tries:
-  a new failing case, a failing test the task itself changed, a check the task's done-when names, or a run on the
-  starting commit that could not be read.
+  a new failing case, a failing test the task itself changed, a check red before that the task asked to pass, or a run
+  on the starting commit that could not be read.
   The same check failing with the same output twice ends the tries: the two outputs are compared with only their
   clock masked (times of day, durations, decimals), so a failing count that changed, in any runner's words, is
   progress and not a repeat. Then a card comes up where you can be asked:

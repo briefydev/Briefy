@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
-import { answers } from './answers.js';
+import { answers, askedOn } from './answers.js';
 import { offlineCandidate } from './offline.js';
 import { EMPTY_USAGE, type ChatRequest, type Provider, type StreamEvent } from './types.js';
 import type { Candidate } from './index.js';
@@ -39,5 +39,30 @@ describe('a picked model asked one word (prove before ready, 2026-12-11)', () =>
     expect(await answers({ ...r.c, model: 'default' }, 1000, { cli })).toEqual(ok(12));
     expect(await answers({ ...r.c, model: 'haiku' }, 1000, { cli })).toEqual(ok(12));
     expect([seen, r.asked]).toEqual([[null, 'haiku'], []]);
+  });
+});
+
+describe('one question asked for its whole answer (the judge’s, `harness/arbiter.ts`)', () => {
+  it('asks the row’s tool-free door once with no tools, closes it, and gives back every word', async () => {
+    const r = row('codex-thread:m', [{ type: 'delta', text: '{"asked": ' }, { type: 'delta', text: 'true}' }, { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }]);
+    expect(await askedOn(r.c)('q', 64, 1000)).toEqual(ok('{"asked": true}'));
+    expect(r.asked.map((q) => [q.messages, q.tools, q.maxOutputTokens])).toEqual([[[{ role: 'user', content: 'q' }], [], 64]]);
+    expect(r.closed()).toBe(1);
+  });
+
+  it('asks the installed CLI in its print mode, the question whole, by the model it was picked on', async () => {
+    const seen: [string | null, string][] = [];
+    const said = (model: string | null, q: { readonly prompt: string }): Promise<Result<string, string>> => { seen.push([model, q.prompt]); return Promise.resolve(ok('{"asked": false}')); };
+    const r = row('claude-binary:cli', []), cli = { ...r.c, sealed: null };
+    expect(await askedOn({ ...cli, model: 'default' }, { said })('q', 64)).toEqual(ok('{"asked": false}'));
+    expect(await askedOn({ ...cli, model: 'haiku' }, { said })('q', 64)).toEqual(ok('{"asked": false}'));
+    expect([seen, r.asked]).toEqual([[[null, 'q'], ['haiku', 'q']], []]);
+  });
+
+  it('asks nothing of a row with no tool-free door, or of the stand-in where nothing is signed in, and says so', async () => {
+    const r = row('claude-session:m', []);
+    expect(await askedOn({ ...r.c, sealed: null })('q', 64)).toEqual(err('the chat’s model (claude-session:m) has no tool-free door to ask through'));
+    expect(await askedOn(offlineCandidate())('q', 64)).toEqual(err('no model is signed in'));
+    expect(r.asked).toEqual([]);
   });
 });

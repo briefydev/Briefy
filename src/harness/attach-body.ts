@@ -130,10 +130,10 @@ const bootWorkers = async (o: BootOptions, auth: AuthStatus, deps: WorkerDeps & 
     // reads the dial as asked for** (the owner, 2026-09-14): the gate is handed it beside the dial in force, as the
     // answerer and the compiler are, so full-auto asks nobody in shadow either (`boot-wires.test.ts`).
     const acting = (): Profile => inForce(deps.profile(), deps.shadow());
-    // **One judge at the three gates** (fix 3, `arbiter.ts`): on the same aside the classifier and the answerer ride, so
+    // **One judge at the three gates** (fix 3, `arbiter.ts`): its one model call rides the chat's own model as an aside, so
     // no provider of its own. Whether anyone is asked is the dial as asked for, read once here for the compiler's card
     // and the judge's `ask` alike (R7).
-    const judge = arbiterOn();
+    const judge = arbiterOn(deps.judgeModel);
     const nobodyAsked = (): boolean => nobodyAskedFor(deps.profile());
     const gate = permissionGate({ store: deps.store, bus: deps.bus, asker: deps.asker, repo: deps.repo, profile: acting, dial: deps.profile, unfenced: () => process.env['BRIEFY_JAIL'] === 'off' });
     // **The daemon's browser, one per task** (row 2): a page a worker drives from inside its jail, on the hosts its
@@ -186,7 +186,7 @@ type Parts = { readonly store: Store; readonly asker: Asker; readonly curator: C
  *  which they reach a front that is built after them. */
 const workerDeps = (sh: Shell, { store, asker, curator, repo }: Parts): Parameters<typeof bootWorkers>[2] => {
   const { shared, bus, dial } = sh;
-  return { store, bus, loginEvents: shared.bus, asker, curator, config: shared.config, profile: () => dial.profile, ground: () => groundOf(themeOf(shared.config().theme)), effort: () => dial.effort, fast: () => fastOn(shared.config(), dial.effort), context: () => shared.config().context, egress: egressRulesOf(shared.config().scale), keepRooms: () => shared.config().scale.releaseRooms, repo, slots: shared.slots, limits: shared.limits, warmth: shared.warmth, saved: { ...shared.saved, pin: pinFor(shared.config(), repo) }, save: (patch) => shared.save(patch.pin === undefined ? patch : { pins: { ...shared.config().pins, [repo]: patch.pin } }), keep: shared.save, roles: sh.roles, shadow: sh.shadow };
+  return { store, bus, loginEvents: shared.bus, asker, curator, config: shared.config, judgeModel: sh.o.judgeModel ?? ((prompt, tokens, ms) => sh.frontRef.current?.aside(prompt, tokens, ms) ?? Promise.resolve(err('the chat is not up yet'))), profile: () => dial.profile, ground: () => groundOf(themeOf(shared.config().theme)), effort: () => dial.effort, fast: () => fastOn(shared.config(), dial.effort), context: () => shared.config().context, egress: egressRulesOf(shared.config().scale), keepRooms: () => shared.config().scale.releaseRooms, repo, slots: shared.slots, limits: shared.limits, warmth: shared.warmth, saved: { ...shared.saved, pin: pinFor(shared.config(), repo) }, save: (patch) => shared.save(patch.pin === undefined ? patch : { pins: { ...shared.config().pins, [repo]: patch.pin } }), keep: shared.save, roles: sh.roles, shadow: sh.shadow };
 };
 
 /** Which repo this folder holds now, settled before the card is compiled from its rows (`renew.ts`), then its workers.
@@ -270,7 +270,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
   const quiet = (): void => {
     if (quieted) return;
     quieted = true;
-    late?.restarting.stop(); workers?.runner.stop(); for (const running of late?.loops ?? [dialled, giveBack, told]) running.stop();
+    late?.restarting.stop(); workers?.runner.stop(); for (const running of late?.loops ?? [giveBack, told]) running.stop();
   };
   let stopping: Promise<void> | undefined;
   // Goal stop aborts its calls and checks; both loops drain cancellation cleanup before storage closes.
@@ -309,7 +309,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     // review, a `/tell` or a reversal has to know it exists (R16). It proposes; the owner's `y` keeps.
     const loop = createLoop({ store, bus, curator, asker, repo, quiet: () => nobodyAskedFor(dial.profile) });
     dial.loop = loop;
-    late = { restarting, review, goals, road, loops: [goals, review, disposition, loop, road, dialled, giveBack, told, spilled] };
+    late = { restarting, review, goals, road, loops: [goals, review, disposition, loop, road, giveBack, told, spilled] };
     return Object.assign(body, { goals, prs: road });
   };
   const body: Body = { repo, mark, store, asker, curator, workers, tasks, offer, segments: segments(o.cwd, store, repo), chatDrive: chat.chatDrive, finish, quiet, stop };

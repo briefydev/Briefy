@@ -283,7 +283,7 @@ const TEST = { name: 'test', ok: false, evidence: 'FAIL sum.test.mjs', failing: 
 const LINTED: Verification = { passed: false, checks: [LINT] };
 const LATE: Verification = { passed: false, timedOut: true, checks: [{ name: 'test', ok: true, scoped: true, evidence: 'ok' }, { name: 'lint', ok: false, timedOut: true, evidence: 'timed out' }] };
 type Accepting = { readonly v: Verification; readonly says: readonly Recourse[]; readonly answer?: string; readonly by?: 'owner'; readonly nobody?: true };
-const redBefore: ReadBase = (_id, red) => Promise.resolve({ branch: 'main', red: red.filter((c) => c.name === 'test').map((c) => ({ name: c.name, tests: 1 })) });
+const redBefore: ReadBase = (_id, red) => Promise.resolve({ branch: 'main', red: red.filter((c) => c.name === 'test').map((c) => ({ name: c.name, run: 'node --test', tests: 1 })) });
 /** A refused report taken by the product's own recourse, its events kept, and the task finished on it. */
 const acceptRefused = async (h: Rig, o: Accepting): Promise<void> => {
   const bus = createBus((e) => h.store.nextSeq(e)), asker = createAsker(bus), words = [...o.says];
