@@ -18,7 +18,7 @@ import { workerEnv } from './env.js';
 import { heldDoors } from './egress-fixture.js';
 import { NO_GOALS } from './goal-tools.js';
 import { jailedAt, rawSpawn, screenText, tempDir, until } from './fixture.js';
-import { standInCli } from './room-fixture.js';
+import { briefyProgram, standInCli } from './room-fixture.js';
 import { REFUSAL_STILL_MS } from './room-refusal.js';
 import type { Titles } from './room-signals.js';
 import { roomTerminal, type RoomTerminal } from './room-terminal.js';
@@ -101,7 +101,8 @@ const bareRoom = async (program: (heard: string) => string, o: Pick<RoomTerminal
   const facts = join(dir, 'facts');
   mkdirSync(facts);
   const log = join(dir, 'heard');
-  const room = roomTerminal({ ...rawSpawn({ cwd: dir, onPermission: () => Promise.resolve('allow') }), workerId: 'room-bare', jail: jailedAt(dir), ...o, capability: claudeCodeAdapter.capability, file: process.execPath, args: ['-e', program(JSON.stringify(log))], env: { ...workerEnv(), TERM: 'xterm-256color' }, factsDir: facts, titles: o.titles ?? null, floor: 'deny' });
+  // Its program may load Briefy's own code, as a room's `briefy` command does.
+  const room = roomTerminal({ ...rawSpawn({ cwd: dir, onPermission: () => Promise.resolve('allow') }), workerId: 'room-bare', jail: jailedAt(dir, { shared: briefyProgram() }), ...o, capability: claudeCodeAdapter.capability, file: process.execPath, args: ['-e', program(JSON.stringify(log))], env: { ...workerEnv(), TERM: 'xterm-256color' }, factsDir: facts, titles: o.titles ?? null, floor: 'deny' });
   return { room, log, facts };
 };
 

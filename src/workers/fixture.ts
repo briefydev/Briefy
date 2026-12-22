@@ -308,8 +308,9 @@ export const refStoreOf = (repo: string): string =>
 /** A worker's terminal with nothing on it: what a test needs when the question is only whether one is open (R7 —
  *  the attach test and the park test both need one, and jscpd is a gate). */
 /** The jail a test's program runs in: its own folder, nothing else writable, no network — and, for a program whose hooks
- *  wait on the daemon, the folder their answers come from (`vendor-home.ts answersFor`, task row 116). */
-export const jailedAt = (cwd: string, more: Pick<JailSpec, 'answers'> = {}): Jail => {
+ *  wait on the daemon, the folder their answers come from (`vendor-home.ts answersFor`, task row 116); for one that runs
+ *  Briefy's own code, the folders that code is read from (`room-fixture.ts briefyProgram`). */
+export const jailedAt = (cwd: string, more: Pick<JailSpec, 'answers' | 'shared'> = {}): Jail => {
   const jail = detectedJail({ worktree: cwd, writable: [], guarded: [], vendor: [], net: 'none', home: homedir(), denied: [], ...more });
   if (!jail.ok) throw new Error(jail.error);
   return jail.value;
