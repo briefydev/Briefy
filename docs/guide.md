@@ -641,18 +641,29 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   home, where no worker reads or writes (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in
   the copy, so the files in the copy are the folder as it was when you were asked, scripts and the files they load by a
   path inside it included (a `Makefile`, `package.json` or `Package.swift`), whatever the worker changes after.
+  - Git's own files for the task's folder live in its git dir, which the worker writes, so that is copied beside the
+    copy too, and the copy's `.git` names that copy, with the repository's shared store Briefy recorded when it made
+    the checkout. A git command the run makes reads the task's git state as it was when you were asked. What the run
+    changes there (a commit, a staged file) is not kept. The task branch's own ref in the shared store is read as it is
+    when the command runs.
   - On Linux the command runs in a mount namespace of its own (bubblewrap), with your rights and network. It sees the
-    copy at the task folder's own path, so any path into that folder reads the copy, and every other place the worker
-    can write is read-only to it: a write there, such as to the npm cache, fails. The paths it prints name the task's
+    copy at the task folder's own path, so any path into that folder reads the copy, and every place any worker can
+    write is read-only to it: a write there, such as to the npm cache, fails. The paths it prints name the task's
     folder. A program that gains rights as it starts (`sudo`, a setuid program) cannot gain them there.
   - On macOS, which has no such namespace, the command runs at the copy's own path, and the paths it prints name the
     copy.
-  - Before the card, Briefy follows every link in the copy and every path the line names, as the system would, a list
-    such as `PATH=a:b` path by path. Where one leads to a place the worker can write outside what the command sees as
-    its folder (its temp folders, the package caches, and on macOS the task's own folder), the command is not run and
-    you are not asked, and the worker is told which ones and where.
+  - Before the card, Briefy follows, as the system would, every link in the copy and in its git dir's copy, git's own
+    links (a `.git` file, a `commondir`), and every path the line names. A word is read as a path from each of its
+    letters on, so a path glued to a flag (`-f/path`, `-I/path`) counts, and a list such as `PATH=a:b` is read path by
+    path. Where one leads to a place a worker can write outside what the command sees as its folder, the command is
+    not run and you are not asked, and the worker is told which ones and where. That is any worker's place, not only
+    the asking one's: each sandbox Briefy builds records the places it writes (the task's folder, its git dir and its
+    corner of the shared store, its temp folders, its goal's files, its CLI home, the package caches and Briefy's tool
+    home), and on macOS the task's own folder is one. A place a worker writes counts even when its mode says read-only
+    now, since a worker runs as you and can set the mode back.
   - What a program reads from such a place by a path of its own, or by one the shell works out when it runs
-    (`$TMPDIR/x`), is read as it is then. The card says what is pinned and what is read live.
+    (`$TMPDIR/x`), is read as it is then. The card says what is pinned, what is read live, and names the folders
+    workers' places are made in.
   - On macOS the copy is a clone that shares the files' blocks: on this repository's checkout, about 23,000 files, a
     run that does nothing took 4.7 to 6.4 seconds more on a heavily loaded machine. Elsewhere it is
     `cp -a --reflink=auto`, which shares blocks only where the filesystem can and copies them where it cannot. A

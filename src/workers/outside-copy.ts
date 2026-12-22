@@ -1,13 +1,15 @@
 // **The copy a run outside the sandbox runs in.** The task's folder is the worker's to rewrite, and what a build tool
 // loads from it in turn cannot be listed, so the command runs in a copy of the whole folder made as its card comes up,
 // kept in Briefy's home where no worker reads or writes: what the person may open from the card is what runs, however
-// the folder changes meanwhile. A link in the copy is the copy's own way out of it, so one leading where the worker
-// writes would let what the person opened change after all; `liveIn` finds those, and the line's own paths. What the run
-// changed in the copy is written back to the task's folder through the worker's own jail, so a link the worker put in
-// its folder leads that write nowhere the worker could not write itself.
+// the folder changes meanwhile. Git's own files for the folder lie in the worker's git dir, which it writes, so they are
+// copied beside it and the copy's `.git` names that copy, with the store Briefy pinned when it cut the checkout. A link
+// in the copy, and git's own links, are the copy's ways out of it, so one leading where any worker writes would let what
+// the person opened change after all; `liveIn` finds those, and the line's own paths. What the run changed in the copy
+// is written back to the task's folder through the worker's own jail, so a link the worker put in its folder leads that
+// write nowhere the worker could not write itself.
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, chmod, lstat, mkdir, readdir, readlink, realpath, rm } from 'node:fs/promises';
+import { access, chmod, lstat, mkdir, open, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { stderrOf } from '../core/git-output.js';
@@ -17,6 +19,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { BE_BUN } from '../core/runtime.js';
 import type { Jail } from './jail.js';
 import { MOST, namesOf } from './jail-paths.js';
+import type { Pin } from './git-pins.js';
 import { execOff } from './spawn-off.js';
 
 /** One place per task folder, the same on every run: a build tool's caches keyed by its folder's path (Bazel's output
@@ -39,18 +42,25 @@ const cloned = async (from: string, to: string): Promise<boolean> =>
 const COPY = process.platform === 'darwin' ? ['-a'] : ['-a', '--reflink=auto'];
 const copied = async (from: string, to: string): Promise<Result<void, string>> => {
   if (await cloned(from, to)) return ok(undefined);
-  const cleared = await dropCopy(to);
+  const cleared = await dropTree(to);
   if (!cleared.ok) return err(cleared.error.message);
   const made = await tryCatch(() => execOff('cp', [...COPY, from, to]));
   if (made.ok) return ok(undefined);
-  const left = await dropCopy(to);
+  const left = await dropTree(to);
   return err(left.ok ? stderrOf(made.error) : `${stderrOf(made.error)}\nwhat was copied, at ${to}, could not be removed: ${left.error.message}`);
 };
 
 /** Briefy's alone: its owner's to list and change. */
 const OWNER_ALL = 0o700;
-/** A fresh copy of `cwd` at its place; one a stopped daemon left there goes first. */
-export const copyOf = async (cwd: string): Promise<Result<string, string>> => {
+/** Git's own links, which it follows on any call as the kernel follows a link: a `.git` file names the git dir it
+ *  stands for (`gitdir: <path>`), and a git dir's `commondir` names the store it shares. */
+const GITFILE = '.git', GITDIR_LEAD = 'gitdir: ', COMMONDIR = 'commondir';
+/** Where the copy's git dir is kept: beside the copy, in its place's folder. */
+export const gitCopyOf = (place: string): string => `${place}.git`;
+
+/** A fresh copy of `cwd` at its place, and of its pinned git dir beside it where it has one (`daemon-git.ts`); what a
+ *  stopped daemon left there goes first. */
+export const copyOf = async (cwd: string, git: Pick<Pin, 'gitdir' | 'common'> | undefined): Promise<Result<string, string>> => {
   const place = copyPlaceOf(cwd);
   const ready = await tryCatch(async () => {
     const dropped = await dropCopy(place);
@@ -59,16 +69,38 @@ export const copyOf = async (cwd: string): Promise<Result<string, string>> => {
   });
   if (!ready.ok) return err(ready.error.message);
   const made = await copied(cwd, place);
-  return made.ok ? ok(place) : made;
+  if (!made.ok) return made;
+  const pinned = git === undefined ? ok(undefined) : await gitCopied(place, git);
+  return pinned.ok ? ok(place) : err(`its git dir ${git?.gitdir ?? ''} could not be copied: ${pinned.error}`);
 };
 
-/** The copy gone, folders a run left read-only (a Go module cache, a Bazel output) included: those are opened first,
+/** The checkout's git dir copied beside the copy, its store the pinned one, and the copy's `.git` naming it: what the
+ *  worker writes to its git dir after the card, `commondir` and per-worktree config included, reaches no git the run
+ *  calls. Each file is put in place of what the copy held there, never written through it. */
+const gitCopied = async (place: string, git: Pick<Pin, 'gitdir' | 'common'>): Promise<Result<void, string>> => {
+  const made = await copied(git.gitdir, gitCopyOf(place));
+  if (!made.ok) return made;
+  const put = await tryCatch(async () => {
+    if (git.common !== git.gitdir) await fileIn(join(gitCopyOf(place), COMMONDIR), `${git.common}\n`);
+    await fileIn(join(place, GITFILE), `${GITDIR_LEAD}${gitCopyOf(place)}\n`);
+  });
+  return put.ok ? ok(undefined) : err(put.error.message);
+};
+const fileIn = async (file: string, text: string): Promise<void> => {
+  await rm(file, { recursive: true, force: true });
+  await writeFile(file, text, { flag: 'wx' });
+};
+
+/** The copy, its git dir and its archive gone: the place's whole folder. */
+export const dropCopy = (place: string): Promise<Result<void, Error>> => dropTree(dirname(place));
+
+/** A tree gone, folders a run left read-only (a Go module cache, a Bazel output) included: those are opened first,
  *  as `rm` cannot empty them. */
-export const dropCopy = async (place: string): Promise<Result<void, Error>> => {
-  const gone = await tryCatch(() => rm(place, { recursive: true, force: true }));
+const dropTree = async (at: string): Promise<Result<void, Error>> => {
+  const gone = await tryCatch(() => rm(at, { recursive: true, force: true }));
   if (gone.ok) return gone;
-  const opened = await tryCatch(() => openedBelow(place));
-  return opened.ok ? tryCatch(() => rm(place, { recursive: true, force: true })) : gone;
+  const opened = await tryCatch(() => openedBelow(at));
+  return opened.ok ? tryCatch(() => rm(at, { recursive: true, force: true })) : gone;
 };
 
 /** Every folder from `dir` down made the owner's to list and change, never through a link. */
@@ -78,14 +110,15 @@ const openedBelow = async (dir: string): Promise<void> => {
   await Promise.all(names.filter((d) => d.isDirectory()).map((d) => openedBelow(join(dir, d.name))));
 };
 
-/** Whether the worker can change what lies at `at`: its jail writes there and the disk lets its owner. A device's bytes
- *  are the kernel's whoever writes them. */
+/** Whether a worker can change what lies at `at`: a worker's jail writes there, and its owner is the person, whose rights
+ *  every worker has (a mode bit is no pin: the owner sets it back), or the disk lets the person write it now. A device's
+ *  bytes are the kernel's whoever writes them. */
 type Writes = (path: string) => boolean;
 const changeable = async (at: string, writes: Writes): Promise<boolean> => {
   if (!writes(at)) return false;
   const s = await lstat(at).catch(() => null);
-  if (s?.isCharacterDevice() === true || s?.isBlockDevice() === true) return false;
-  return access(at, constants.W_OK).then(() => true, () => false);
+  if (s === null || s.isCharacterDevice() || s.isBlockDevice()) return false;
+  return s.uid === process.getuid?.() || access(at, constants.W_OK).then(() => true, () => false);
 };
 
 /** **Where the run finds its folder**: `at`, as the run names it, holds `copy`, as the disk has it — the same place
@@ -100,10 +133,10 @@ export const shownOf = async (place: string, cwd: string | null): Promise<Shown>
 /** Where a path the run names lies on the disk. */
 const diskOf = (shown: Shown, path: string): string => (within(path, shown.at) ? join(shown.copy, relative(shown.at, path)) : path);
 
-/** **Where the worker could still change what a path leads to**: `path` walked from the run's folder name by name, links
- *  followed, as the kernel walks it — the first place on the way the worker can change (a folder it can put another
+/** **Where a worker could still change what a path leads to**: `path` walked from the run's folder name by name, links
+ *  followed, as the kernel walks it — the first place on the way a worker can change (a folder it can put another
  *  entry in, or the file or folder reached), or null for none. Inside the copy every entry is Briefy's. A name that
- *  cannot be looked up, in a folder the worker cannot change, or a link loop, ends the walk where the run would fail on
+ *  cannot be looked up, in a folder no worker can change, or a link loop, ends the walk where the run would fail on
  *  it too. */
 const changeableOn = async (path: string, shown: Shown, writes: Writes): Promise<string | null> => {
   const its = (at: string): Promise<boolean> => { const disk = diskOf(shown, at); return within(disk, shown.copy) ? Promise.resolve(false) : changeable(disk, writes); };
@@ -131,20 +164,82 @@ const onTo = async (walk: Walk, name: string): Promise<boolean> => {
   return true;
 };
 
-/** A path the run would read live: as the copy or the line names it, and the place the worker could change it at. */
+/** A path the run would read live: as the copy or the line names it, and the place a worker could change it at. */
 export type Live = { readonly named: string; readonly at: string };
+/** Something the run could follow out of the copy, and the paths it may stand for: one for a link, every tail for a
+ *  word of the line. */
+type Named = { readonly named: string; readonly paths: readonly string[] };
 const HOME = '~/';
 /** A list of paths, as PATH and its kind write one. */
 const LIST = ':';
-/** What in the copy, and what the line names, leads where the worker can still change it: each link in the copy, and
- *  each word of the line, and each path of a list in one, as a path from the run's folder (`~/` the home, as the shell
- *  reads it). The copy is what the person is asked about; a way out of it to a place the worker writes would be read as
- *  that place is when the command runs. */
-export const liveIn = async (shown: Shown, entries: ReadonlyMap<string, Entry>, words: readonly string[], writes: Writes): Promise<readonly Live[]> => {
-  const links = [...entries].filter(([, e]) => e.kind === 'link').map(([rel]) => ({ named: rel, path: rel }));
-  const named = words.flatMap((word) => word.split(LIST)).filter((w) => w !== '').map((word) => ({ named: word, path: word.startsWith(HOME) ? join(homedir(), word.slice(HOME.length)) : word }));
-  const found = await Promise.all([...links, ...named].map(async (n) => ({ named: n.named, at: await changeableOn(n.path, shown, writes) })));
-  return found.filter((f): f is Live => f.at !== null);
+/** Every path a piece of a word may stand for: a program takes a path glued to its flag (`-f/x`, `-I/x`, `-Wl,/x`), so
+ *  each tail of it is one, `~/` the home as the shell reads it. */
+const tailsOf = (piece: string): readonly string[] =>
+  Array.from({ length: piece.length }, (_, from) => piece.slice(from)).map((tail) => (tail.startsWith(HOME) ? join(homedir(), tail.slice(HOME.length)) : tail));
+const wordsNamed = (words: readonly string[]): readonly Named[] =>
+  [...new Set(words.flatMap((word) => word.split(LIST)).filter((w) => w !== ''))].map((piece) => ({ named: piece, paths: tailsOf(piece) }));
+
+/** A tree copied in Briefy's home: where it lies, and how a path the run names reaches it — '' for the task's folder,
+ *  named from the run's folder, or the tree's own place for one named by its absolute path. */
+export type Tree = { readonly root: string; readonly from: string; readonly entries: ReadonlyMap<string, Entry> };
+const pathIn = (tree: Tree, rel: string): string => (tree.from === '' ? rel : join(tree.from, rel));
+
+const linksIn = (tree: Tree): readonly Named[] =>
+  [...tree.entries].filter(([, e]) => e.kind === 'link').map(([rel]) => ({ named: pathIn(tree, rel), paths: [pathIn(tree, rel)] }));
+
+/** The first line of a small file of the copy, or of a git dir no worker can change, never through a link at its own
+ *  name; null where it cannot be opened, as git then reads nothing there either. */
+const firstLineOf = async (file: string): Promise<string | null> => {
+  const opened = await tryCatch(() => open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK));
+  if (!opened.ok) return null;
+  const bytes = Buffer.alloc(MOST.chars);
+  const read = await tryCatch(() => opened.value.read(bytes, 0, MOST.chars, 0)).finally(() => opened.value.close());
+  if (!read.ok) throw read.error;
+  return bytes.subarray(0, read.value.bytesRead).toString('utf8').split('\n')[0]?.trim() ?? null;
+};
+/** Where a git link in `folder` (a path the run names) leads, as git reads `text`: from that folder. */
+const ledFrom = (folder: string, text: string): string => (isAbsolute(text) ? text : `${folder}${sep}${text}`);
+/** The path one git link's file holds, from the folder it lies in; null for a file that is not one. */
+const gitLinkOf = async (disk: string, named: string): Promise<Named | null> => {
+  const name = basename(named), text = name === GITFILE || name === COMMONDIR ? await firstLineOf(disk) : null;
+  if (text === null || text === '') return null;
+  const to = name === COMMONDIR ? text : text.startsWith(GITDIR_LEAD) ? text.slice(GITDIR_LEAD.length).trim() : null;
+  return to === null ? null : { named, paths: [ledFrom(dirname(named), to)] };
+};
+/** Git's links in a tree: each `.git` file and each `commondir`. */
+const gitLinksIn = async (tree: Tree): Promise<readonly Named[]> => {
+  const files = [...tree.entries].filter(([rel, e]) => e.kind === 'file' && [GITFILE, COMMONDIR].includes(basename(rel)));
+  const found = await Promise.all(files.map(([rel]) => gitLinkOf(join(tree.root, rel), pathIn(tree, rel))));
+  return found.filter((f) => f !== null);
+};
+/** The `commondir` of each git dir a `.git` file in the copies names outside them: git reads it there too. */
+const commonsOf = async (shown: Shown, gitfiles: readonly Named[], trees: readonly Tree[]): Promise<readonly Named[]> => {
+  const outside = gitfiles.filter((g) => basename(g.named) === GITFILE).flatMap((g) => g.paths).map((p) => (isAbsolute(p) ? p : `${shown.at}${sep}${p}`));
+  const there = outside.filter((p) => !trees.some((t) => within(diskOf(shown, p), t.root)));
+  const found = await Promise.all(there.map((p) => gitLinkOf(diskOf(shown, `${p}${sep}${COMMONDIR}`), `${p}${sep}${COMMONDIR}`)));
+  return found.filter((f) => f !== null);
+};
+
+/** The first of `named` that leads where a worker can still change it. */
+const liveOf = async (named: readonly Named[], shown: Shown, writes: Writes): Promise<readonly Live[]> => {
+  const found = await Promise.all(named.map(async (n) => {
+    const ats = await Promise.all(n.paths.map((path) => changeableOn(path, shown, writes)));
+    const at = ats.find((a) => a !== null);
+    return at === undefined ? null : { named: n.named, at };
+  }));
+  return found.filter((f) => f !== null);
+};
+
+/** What in the copies, and what the line names, leads where a worker can still change it: each link in them, each of
+ *  git's own links and the store a git dir they name shares, and each path a word of the line, or a path of a list in
+ *  one, may stand for. The copy is what the person is asked about; a way out of it to a place a worker writes would be
+ *  read as that place is when the command runs. Git's links are followed once the rest are found pinned, since a git
+ *  dir is read only where no worker can change it. */
+export const liveIn = async (shown: Shown, trees: readonly Tree[], words: readonly string[], writes: Writes): Promise<readonly Live[]> => {
+  const gitLinks = (await Promise.all(trees.map(gitLinksIn))).flat();
+  const first = await liveOf([...trees.flatMap(linksIn), ...gitLinks, ...wordsNamed(words)], shown, writes);
+  const found = first.length > 0 ? first : await liveOf(await commonsOf(shown, gitLinks, trees), shown, writes);
+  return found.filter((f, n) => found.findIndex((g) => g.named === f.named) === n);
 };
 
 export type Entry = { readonly kind: 'dir' | 'file' | 'link' | 'other'; readonly stamp: string };

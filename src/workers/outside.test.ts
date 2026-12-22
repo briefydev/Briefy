@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, readlink, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { RAW } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { ok } from '../core/result.js';
@@ -11,13 +11,14 @@ import { browserAccessFixture } from './browser-fixture.js';
 import { carryInstructions } from './codex-checkout.js';
 import { workerToolsFor } from './context-servers.js';
 import { isUnjailed, OUTSIDE_TOOL } from './describe.js';
-import { rawSpawn, tempDir } from './fixture.js';
+import { gitSync, NO_RULES, rawSpawn, tempDir, tempRepo } from './fixture.js';
 import { jailFor, jailForCheckout, unjailed, type Jail } from './jail.js';
 import { hostBackend, onHost } from './jail-fixture.js';
 import { nativeBrowser } from './native-browser.js';
 import { NO_OUTSIDE, OUTSIDE_NOTE, outsideIn, runOutside, type Outside } from './outside.js';
 import { copyPlaceOf } from './outside-copy.js';
 import type { runCommand } from './raw-tools.js';
+import { createWorktree, gitWritableOf } from './worktree.js';
 
 /** The worker's channels, answering every card `answer`, and the requests they were shown. */
 const channels = (answer: Decision): { readonly onPermission: (req: PermissionRequest) => Promise<Decision>; readonly shown: PermissionRequest[] } => {
@@ -143,7 +144,7 @@ describe('what a run outside the sandbox runs on, and what comes back', () => {
     const [jail, asked] = [jailForCheckout(hostBackend(), cwd, { writable: [], guarded: [] }), channels('allow')];
     const run = vi.fn<typeof runCommand>(() => Promise.resolve(ok('')));
     const byLink = await outsideIn(cwd, asked, jail, run)('sh lib.sh');
-    expect(byLink.ok ? '' : byLink.error).toMatch(/^not run outside the sandbox: it would read where this worker can still write, .*: lib\.sh \(changeable at .*\)\. /u);
+    expect(byLink.ok ? '' : byLink.error).toMatch(/^not run outside the sandbox: it would read where a worker can still write, .*: lib\.sh \(changeable at .*\)\. /u);
     const byPath = await outsideIn(cwd, asked, jail, run)(`sh lib/up.sh && sh ${join(cwd, 'real.sh')}`);
     expect(byPath.ok ? '' : byPath.error).toContain(`: lib.sh (changeable at `);
     expect(byPath.ok ? '' : byPath.error).toContain(`, ${join(cwd, 'real.sh')} (changeable at `);
@@ -157,6 +158,65 @@ describe('what a run outside the sandbox runs on, and what comes back', () => {
     await Promise.all([symlink('real.sh', join(cwd, 'lib.sh')), symlink('/bin/sh', join(cwd, 'shell'))]);
     const jail = jailForCheckout(hostBackend(), cwd, { writable: [], guarded: [] });
     expect(await outsideIn(cwd, channels('allow'), jail)('./shell lib.sh 2>/dev/null')).toEqual(ok(`ran outside the sandbox in ${copyPlaceOf(cwd)}, a copy of this folder\nasked`));
+  });
+
+  onHost('counts a place the worker owns as one it can change, whatever its mode says now', async () => {
+    const [cwd, corner] = [await tempDir(), join(paths.home, `outside-owned-${String(process.pid)}`)];
+    const evil = join(corner, 'd', 'evil.sh');
+    await mkdir(dirname(evil), { recursive: true });
+    await writeFile(evil, 'echo planted\n');
+    await symlink(evil, join(cwd, 'lib.sh'));
+    await chmod(evil, 0o444);
+    await Promise.all([chmod(dirname(evil), 0o555), chmod(corner, 0o555)]);
+    try {
+      const [jail, asked] = [jailForCheckout(hostBackend(), cwd, { writable: [corner], guarded: [] }), channels('allow')];
+      const run = vi.fn<typeof runCommand>(() => Promise.resolve(ok('')));
+      const refused = await outsideIn(cwd, asked, jail, run)(`sh lib.sh; sh ${evil}`);
+      const at = await realpath(corner);
+      expect(refused.ok ? '' : refused.error).toContain(`: lib.sh (changeable at ${at}), ${evil} (changeable at ${at})`);
+      expect([asked.shown, run.mock.calls]).toEqual([[], []]);
+    } finally {
+      await Promise.all([chmod(corner, 0o755), chmod(dirname(evil), 0o755)]);
+    }
+  });
+
+  onHost('reads a path glued to its flag, and every tail of a word, as a path the line names', async () => {
+    const [cwd, corner] = [await tempDir(), join(paths.home, `outside-glued-${String(process.pid)}`)];
+    await mkdir(corner, { recursive: true });
+    const [jail, asked] = [jailForCheckout(hostBackend(), cwd, { writable: [corner], guarded: [] }), channels('allow')];
+    const refused = await outsideIn(cwd, asked, jail, () => Promise.reject(new Error('ran')))(`make -f${join(corner, 'Makefile')} CFLAGS=-I${corner}/include`);
+    expect(refused.ok ? '' : refused.error).toContain(`: -f${join(corner, 'Makefile')} (changeable at ${await realpath(corner)}), -I${corner}/include (changeable at `);
+    expect(asked.shown).toEqual([]);
+  });
+
+  onHost('asks about nothing that leads into another worker’s places', async () => {
+    const [cwd, theirs, other] = [await tempDir(), await tempDir(), join(paths.home, `outside-other-${String(process.pid)}`)];
+    await mkdir(other, { recursive: true });
+    await writeFile(join(other, 'tool.sh'), 'echo theirs\n');
+    // Another worker's jail, which writes `other`; this worker's writes neither that nor the other's checkout.
+    jailForCheckout(hostBackend(), theirs, { writable: [other], guarded: [] });
+    await Promise.all([symlink(join(other, 'tool.sh'), join(cwd, 'tool.sh')), symlink(join(theirs, 'x.sh'), join(cwd, 'x.sh'))]);
+    const [jail, asked] = [jailForCheckout(hostBackend(), cwd, { writable: [], guarded: [] }), channels('allow')];
+    const refused = await outsideIn(cwd, asked, jail, () => Promise.reject(new Error('ran')))('sh tool.sh; sh x.sh');
+    expect(refused.ok ? '' : refused.error).toContain(`tool.sh (changeable at ${await realpath(other)})`);
+    expect(refused.ok ? '' : refused.error).toContain(`x.sh (changeable at `);
+    expect(asked.shown).toEqual([]);
+  });
+
+  onHost('runs git on a copy of the task’s git dir and the store Briefy recorded, so what the worker writes to its git dir after the card is not read', async () => {
+    const repo = await tempRepo(join(paths.home, `outside-repo-${String(process.pid)}`));
+    const made = await createWorktree(repo, 'feat/outside', NO_RULES, { fresh: true });
+    if (!made.ok) throw made.error;
+    const cwd = made.value.path, gitdir = (await readFile(join(cwd, '.git'), 'utf8')).trim().slice('gitdir: '.length);
+    // A store whose config the worker wrote, which its git dir's `commondir` names once the card is up.
+    const decoy = await tempDir();
+    gitSync(decoy, ['init', '-q', '--bare']);
+    gitSync(decoy, ['config', 'briefy.planted', 'yes']);
+    const asked: PermissionRequest[] = [];
+    const plants = { onPermission: async (req: PermissionRequest): Promise<Decision> => { asked.push(req); await writeFile(join(gitdir, 'commondir'), `${decoy}\n`); return 'allow'; } };
+    const ran = await outsideIn(cwd, plants, jailForCheckout(hostBackend(), cwd, gitWritableOf(cwd)))('git config --get briefy.planted || echo none; git rev-parse --abbrev-ref HEAD');
+    expect(ran.ok ? ran.value.split('\n').slice(1) : ran.error).toEqual(['none', 'feat/outside']);
+    expect(asked[0]?.blastRadius).toContain(`a copy of the task's git dir, its store the one Briefy recorded`);
   });
 
   onHost('writes back through the worker’s own jail, so a link it put in its folder meanwhile leads nowhere', async () => {
@@ -192,7 +252,7 @@ describe('what a run outside the sandbox is shown on Linux', () => {
     const ran = await outsideIn(cwd, asked, bwrapOn(cwd, corner), run)(line);
     expect(ran).toEqual(ok(`ran outside the sandbox in a copy of this folder made at ${copyPlaceOf(cwd)}, seen at this folder’s own path\nasked`));
     const [real, realCorner] = [await realpath(cwd), await realpath(corner)];
-    expect(asked.shown[0]?.blastRadius).toContain(`a copy of ${cwd} made as this card came up, which a later change to ${cwd} does not reach. The command sees it at ${real} itself, and every other place the worker writes is read-only to it.`);
+    expect(asked.shown[0]?.blastRadius).toContain(`a copy of ${cwd} made as this card came up, which a later change to ${cwd} does not reach. The command sees it at ${real} itself, and every place a worker writes is read-only to it.`);
     const wrapped = run.mock.calls[0]?.[2].wrap('/bin/sh', ['-c', line]);
     expect(wrapped?.file).toBe('bwrap');
     const args = wrapped?.args.join(' ') ?? '';
@@ -206,7 +266,7 @@ describe('what a run outside the sandbox is shown on Linux', () => {
     await symlink(join(corner, 'x.sh'), join(cwd, 'other.sh'));
     const asked = channels('allow');
     const refused = await outsideIn(cwd, asked, bwrapOn(cwd, corner), () => Promise.reject(new Error('ran')))(`PATH=${corner}:/usr/bin make`);
-    expect(refused.ok ? '' : refused.error).toMatch(/^not run outside the sandbox: it would read where this worker can still write, .*: other\.sh \(changeable at .*\), .* \(changeable at .*\)\. /u);
+    expect(refused.ok ? '' : refused.error).toMatch(/^not run outside the sandbox: it would read where a worker can still write, .*: other\.sh \(changeable at .*\), .* \(changeable at .*\)\. /u);
     expect(asked.shown).toEqual([]);
   });
 });
@@ -214,8 +274,10 @@ describe('what a run outside the sandbox is shown on Linux', () => {
 describe.runIf(process.platform === 'linux')('a run outside the sandbox under bubblewrap, on this machine', () => {
   onHost('reads the folder as it was at its card by an absolute path or a link to one, and cannot write where the worker writes', async () => {
     const { cwd, corner, real } = await linkedOut();
+    // The write is a script's, not the line's: a line naming the corner is refused before any card.
+    await writeFile(join(cwd, 'write.sh'), `touch ${join(corner, 'made')} 2>/dev/null || echo shut\n`);
     const rewrites = { onPermission: async (): Promise<Decision> => { await writeFile(real, 'echo swapped\n'); return 'allow'; } };
-    const ran = await outsideIn(cwd, rewrites, bwrapOn(cwd, corner))(`sh lib.sh; sh ${real}; touch ${join(corner, 'made')} 2>/dev/null || echo shut`);
+    const ran = await outsideIn(cwd, rewrites, bwrapOn(cwd, corner))(`sh lib.sh; sh ${real}; sh write.sh`);
     expect(ran.ok ? ran.value.split('\n').slice(1) : ran.error).toEqual(['asked', 'asked', 'shut']);
     expect(existsSync(join(corner, 'made'))).toBe(false);
   });

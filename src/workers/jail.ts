@@ -23,7 +23,8 @@ import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
 import { inScratch, jailTemps } from './scratch.js';
 import { viewingOf } from './jail-view.js';
-import { sbNet, sbString } from './jail-net.js';
+import { recordWritten } from './worker-places.js';
+import { literals, sbNet, sbString, subpaths } from './jail-net.js';
 import { closedBy, entryClosed, holdsClosed, homeLine, homeOnBwrap, homeRule, lineOf, secretsOf, type HomeLine } from './jail-home.js';
 
 export type JailBackend = 'seatbelt' | 'bwrap' | 'off';
@@ -252,8 +253,6 @@ const covers = (dir: string): readonly string[] =>
     .filter((p) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === false)
     .flatMap((p) => ['--ro-bind', p, p]);
 
-const subpaths = (dirs: readonly string[]): string => dirs.map((d) => `(subpath ${sbString(d)})`).join(' ');
-
 /** The seatbelt profile (macOS). Later rules win: everything readable, Briefy's own home denied, the worktree
  *  allowed on top of that (it lives under that home) — and the developer's secrets denied last, so no writable
  *  path ever re-opens them. The one corner of them opened after is a folder a room shares (`sharedOf`), which
@@ -325,8 +324,6 @@ export const seatbeltProfile = (s: JailSpec): string => {
   ].join('\n');
 };
 
-const literals = (paths: readonly string[]): string => paths.map((p) => `(literal ${sbString(p)})`).join(' ');
-
 /** **A folder of yours a room shares** (task row 52), resolved beside itself as every root a worker writes is — and
  *  only one that holds nothing hidden: a folder holding a secret, Briefy's home or the home itself would open it whole.
  *  Asked of each path as written and as resolved, so no spelling of one hides that it holds the other. */
@@ -345,7 +342,8 @@ const OPEN: JailRules = { reads: () => true, writes: () => true, searches: () =>
 /** **The profile's own lines, asked of one path** (task row 106): the order `seatbeltProfile` writes them in — Briefy's
  *  home closed but its own worktrees and homes, the worker's own paths and the scratch written, the secrets closed last
  *  and the folder a room shares opened after them, the guarded paths never written — read on the path as the disk has it,
- *  so a link to a secret is the secret. Bubblewrap draws the same lines by mounts. */
+ *  so a link to a secret is the secret. Bubblewrap draws the same lines by mounts. Its writable roots are recorded as a
+ *  worker's (`worker-places.ts`), for a run outside every jail. */
 export const jailRules = (s: JailSpec): JailRules => {
   const { hidden, secrets, own, kept, scratch, line } = linesOf(s);
   const shared = sharedOf(s, hidden, secrets, line), homeClosed = closedBy(line);
@@ -355,6 +353,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const readOnly = s.readOnly === undefined ? null : { root: real(s.readOnly.root), writable: s.readOnly.writable.map(realBeside) };
   const pinned = new Set(pinnedIn(s));
   const inside = (at: string, dirs: readonly string[]): boolean => dirs.some((d) => at === d || at.startsWith(d.endsWith(sep) ? d : `${d}${sep}`));
+  recordWritten(readOnly === null ? own : [...own.filter((o) => !inside(o, [readOnly.root])), ...readOnly.writable]);
   const owners = [real(paths.toolOwners)];
   const secret = (at: string): boolean => inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
   const reads = (path: string): boolean => {

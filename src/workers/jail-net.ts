@@ -13,6 +13,9 @@ const HTTPS_PORT = 443;
 const RESOLVER_SOCKET = '/private/var/run/mDNSResponder';
 
 export const sbString = (path: string): string => `"${path.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+/** A profile's filters for each path and what lies under it, or for each path alone. */
+export const subpaths = (dirs: readonly string[]): string => dirs.map((d) => `(subpath ${sbString(d)})`).join(' ');
+export const literals = (paths: readonly string[]): string => paths.map((p) => `(literal ${sbString(p)})`).join(' ');
 
 /** `(allow network* (local ip "localhost:*"))` was every outbound connection there is — measured by the R20
  *  review: the loopback profile fetched example.com. Inbound and bind on localhost, outbound to localhost, and
