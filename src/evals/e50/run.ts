@@ -3,7 +3,6 @@
 // asked to stop and its row says stopped once the worker has; a task with no worker is stopped now; a finished
 // one has nothing to stop; a goal stops every live task of it. A stop that is reported and does not happen is a
 // failure, not a race.
-import { KILL } from '../../core/budgets.js';
 import { tempRepo } from '../../workers/fixture.js';
 import type { Booted } from '../../harness/boot.js';
 import { sleep } from '../../core/time.js';
@@ -167,19 +166,21 @@ const isWaiting = (b: Booted, id: string): boolean => {
   return rows.ok && rows.value.some((r) => r.id === id && r.lastAction.startsWith('queued ·'));
 };
 
-/** The seventh task waits on the WIP semaphore: killed there, it leaves the queue and never takes a slot. */
+/** The task one past the daemon's own WIP limit, which is what its machine holds, waits on the semaphore: killed
+ *  there, it leaves the queue and never takes a slot. */
 const waiting = async (b: Booted): Promise<Verdict> => {
+  const last = String(b.front.settings.fleet().wip.limit + 1);
   let starts = 0;
-  const unsubscribe = b.bus.subscribe((e) => { if (e.type === 'task.started' && e.taskId === '7') starts += 1; });
-  const ids = Array.from({ length: KILL.wipLimit + 1 }, (_, i) => String(i + 1));
+  const unsubscribe = b.bus.subscribe((e) => { if (e.type === 'task.started' && e.taskId === last) starts += 1; });
+  const ids = Array.from({ length: Number(last) }, (_, i) => String(i + 1));
   const runs = ids.flatMap((id) => (b.runner ? [b.runner.run(id, `task ${id}`, 'implement')] : []));
-  for (let i = 0; i < POLLS && !isWaiting(b, '7'); i += 1) await sleep(SETTLE_MS);
-  const said = b.tasks.kill('7');
+  for (let i = 0; i < POLLS && !isWaiting(b, last); i += 1) await sleep(SETTLE_MS);
+  const said = b.tasks.kill(last);
   await Promise.all(runs);
   unsubscribe();
-  const then = `${taskState(b, '7')}: ${rowSummary(b, '7')} · worker starts: ${String(starts)}`;
+  const then = `${taskState(b, last)}: ${rowSummary(b, last)} · worker starts: ${String(starts)}`;
   // Durable stop authority supplies the reason; zero starts proves the queued task never reached a worker.
-  return verdict(said, then, { honest: said.ok && said.value.includes('out of the queue') && taskState(b, '7') === 'failed' && rowSummary(b, '7').includes('stopped by you') && starts === 0 });
+  return verdict(said, then, { honest: said.ok && said.value.includes('out of the queue') && taskState(b, last) === 'failed' && rowSummary(b, last).includes('stopped by you') && starts === 0 });
 };
 
 const CASES: Readonly<Record<string, (b: Booted, repo: string) => Verdict | Promise<Verdict>>> = {
