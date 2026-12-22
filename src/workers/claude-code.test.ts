@@ -274,13 +274,17 @@ describe('a headless worker’s home', () => {
   // plugins it carried are loaded beside the repo's packs.
   it('loads your plugins it carried, and heads its first turn, and no later one, with what it left out', async () => {
     vi.mocked(carrySetup).mockResolvedValueOnce({ plugins: ['/home/your-plugins/kit'], said: ['your skill runs left out: it starts a program of its own', 'your plugin kit@m comes without hooks'] });
-    await withBinary({ packs: ['/briefy/packs/video'] }, async (worker, run) => {
-      const turns = [await eventsOf(worker), await eventsOf(worker)];
-      expect(turns[0]?.[0]).toEqual({ type: 'unmodeled', kind: 'setup', text: 'your skill runs left out: it starts a program of its own · your plugin kit@m comes without hooks' });
-      expect(turns.map((events) => events.filter((e) => e.type === 'unmodeled' && e.kind === 'setup').length)).toEqual([1, 0]);
-      expect(turns.map((events) => events.filter((e) => e.type === 'output').length)).toEqual([1, 1]);
-      expect(run.args.flatMap((a, i) => (run.args[i - 1] === '--plugin-dir' ? [a] : []))).toEqual(['/briefy/packs/video', '/home/your-plugins/kit']);
-    });
+    // The stand-in CLI, never the one on this machine's PATH: a runner with none would start no process at all.
+    installedClaude();
+    try {
+      await withBinary({ packs: ['/briefy/packs/video'] }, async (worker, run) => {
+        const turns = [await eventsOf(worker), await eventsOf(worker)];
+        expect(turns[0]?.[0]).toEqual({ type: 'unmodeled', kind: 'setup', text: 'your skill runs left out: it starts a program of its own · your plugin kit@m comes without hooks' });
+        expect(turns.map((events) => events.filter((e) => e.type === 'unmodeled' && e.kind === 'setup').length)).toEqual([1, 0]);
+        expect(turns.map((events) => events.filter((e) => e.type === 'output').length)).toEqual([1, 1]);
+        expect(run.args.flatMap((a, i) => (run.args[i - 1] === '--plugin-dir' ? [a] : []))).toEqual(['/briefy/packs/video', '/home/your-plugins/kit']);
+      });
+    } finally { vi.restoreAllMocks(); }
   });
 });
 
