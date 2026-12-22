@@ -1,8 +1,13 @@
 // What a first commit must never swallow without it being said out loud (bugs.md row 4: a live `.env` and a
 // private key went into "first commit (briefy initialised this repo)" with nothing but a count on screen).
 import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ignoreFor } from './ignore.js';
-import { credentialsHidden, riskOf } from './secrets.js';
+import { credentialsHidden, fileHolds, riskOf } from './secrets.js';
+import { tempDir } from '../workers/fixture.js';
+import { onHost } from '../workers/jail-fixture.js';
 
 describe('what is risky in a working tree', () => {
   it('knows a secret by its name, wherever it sits', () => {
@@ -61,3 +66,22 @@ describe('a credential in words someone typed', () => {
     expect(credentialsHidden('<div class="sk-folding-cube sk-chasing-dots-wrapper">', [])).toBe('<div class="sk-folding-cube sk-chasing-dots-wrapper">');
   });
 });
+
+describe('a key in what git would commit', () => {
+  it('reads a plain file in pieces, a link by its own text, and nothing else', async () => {
+    const dir = await tempDir(), key = 'k3y-held-by-briefy', at = (name: string): string => join(dir, name);
+    await writeFile(at('across'), `${'x'.repeat(65_536 - 4)}${key}`);
+    await writeFile(at('clean'), 'nothing here');
+    await symlink(at('across'), at('to-file'));
+    await symlink(key, at('named'));
+    const holds = await Promise.all(['across', 'clean', 'to-file', 'named', 'gone'].map((name) => fileHolds(at(name), [key])));
+    expect(holds).toEqual([true, false, false, true, false]);
+  });
+
+  onHost('never opens a pipe, so a planted one cannot hang the save', async () => {
+    const pipe = join(await tempDir(), 'pipe');
+    execFileSync('mkfifo', [pipe]);
+    expect(await fileHolds(pipe, ['k3y-held-by-briefy'])).toBe(false);
+  });
+});
+

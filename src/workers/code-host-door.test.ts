@@ -15,7 +15,9 @@ import { roomAuthority } from './room-authority.js';
 describe('what a worker may do on a code host', () => {
   it.each([
     ['github.com', 'GET', '/o/r.git/info/refs?service=git-upload-pack', null],
-    ['github.com', 'POST', '/o/r.git/git-upload-pack', null],
+    ['github.com', 'POST', '/o/r.git/git-upload-pack', null, 'application/x-git-upload-pack-request'],
+    ['github.com', 'POST', '/o/r.git/git-upload-pack', 'a POST to /o/r.git/git-upload-pack'],
+    ['gitlab.com', 'POST', '/api/v4/projects/1/repository/files/git-upload-pack', 'a POST to /api/v4/projects/1/repository/files/git-upload-pack', 'application/json'],
     ['api.github.com', 'GET', '/repos/o/r', null],
     ['registry.npmjs.org', 'POST', '/-/npm/v1/security/advisories/bulk', null],
     ['github.com', 'GET', '/o/r.git/info/refs?service=git-receive-pack', 'a git push'],
@@ -31,8 +33,8 @@ describe('what a worker may do on a code host', () => {
     ['rubygems.org', 'POST', '/api/v1/gems', 'a POST to /api/v1/gems'],
     ['index.crates.io', 'GET', '/se/rd/serde', null],
     ['rubygems.org', 'GET', '/info/rails', null],
-  ])('%s %s %s → %s', (host, method, url, said) => {
-    expect(writeOf(host, method, url)).toBe(said);
+  ])('%s %s %s → %s', (...[host, method, url, said, type]: readonly [string, string, string, string | null, string?]) => {
+    expect(writeOf(host, method, url, type)).toBe(said);
   });
 });
 
@@ -74,7 +76,8 @@ describe('the code-host door, end to end', () => {
     });
     const call = async (method: string, path: string): Promise<{ readonly status: number; readonly body: string }> => {
       const res = await new Promise<IncomingMessage>((resolve, reject) => {
-        const req = request({ host: '127.0.0.1', port: portOf(proxy), servername: 'github.com', ca: host.authority.pem, method, path, headers: { host: 'github.com', authorization: 'token planted' } }, resolve);
+        const headers = { host: 'github.com', authorization: 'token planted', 'content-type': 'application/x-git-upload-pack-request' };
+        const req = request({ host: '127.0.0.1', port: portOf(proxy), servername: 'github.com', ca: host.authority.pem, method, path, headers }, resolve);
         req.on('error', reject);
         req.end();
       });
@@ -88,8 +91,9 @@ describe('the code-host door, end to end', () => {
       const push = await call('POST', '/o/r.git/git-receive-pack');
       expect(push.status).toBe(403);
       expect(push.body).toContain('a git push');
-      // The planted token never reaches the host, even on a call that passes.
-      expect(host.seen).toEqual(['POST /o/r.git/git-upload-pack no login']);
+      expect((await call('GET', '/api/v4/projects/1?private_token=planted&ref=main&access_token=planted')).status).toBe(200);
+      // The planted token never reaches the host, in a header or the query, even on a call that passes.
+      expect(host.seen).toEqual(['POST /o/r.git/git-upload-pack no login', 'GET /api/v4/projects/1?ref=main no login']);
       expect(host.door('example.com')).toBeNull();
     } finally {
       host.close();

@@ -5,12 +5,12 @@
 // verifier as a report the harness writes from git — every changed path, a summary that says what happened, and no
 // confidence — and the repo's own checks decide, exactly as they would for a report the worker wrote. A leg with
 // nothing committed stays the failure it was: there is nothing to judge.
-import { lstat, readFile } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import { refRootOf } from '../core/branch.js';
 import { wholeSubject } from '../core/phrase.js';
-import { riskOf } from '../core/secrets.js';
+import { filesHolding, riskOf } from '../core/secrets.js';
 import { keysHeld } from '../providers/keys.js';
 import { taskTrace } from '../workers/coauthor.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -254,12 +254,7 @@ const toKeep = async (cwd: string, omitted: readonly string[]): Promise<Result<{
   if (!status.ok) return err(status.error.message);
   const changed = named(status.value, true).filter((p) => !omitted.includes(p));
   const [left, paths] = [changed.filter((p) => riskOf(p) === 'secret'), changed.filter((p) => riskOf(p) !== 'secret')];
-  const keys = keysHeld();
-  const held = keys.length === 0 ? [] : await Promise.all(paths.map(async (p) => {
-    const body = await readFile(join(cwd, p)).catch(() => null);
-    return body !== null && keys.some((key) => body.includes(key));
-  }));
-  const keyed = paths.filter((_p, i) => held[i] === true);
+  const keyed = await filesHolding(cwd, paths, keysHeld());
   if (keyed.length > 0) return err(`${keyed.join(', ')} ${keyed.length === 1 ? 'holds' : 'hold'} a key Briefy holds, so nothing is committed: take the key out and read it from the environment`);
   return ok({ paths, unkept: left.length === 0 ? '' : ` Left in the worktree as secrets by their names: ${left.join(', ')}.` });
 };

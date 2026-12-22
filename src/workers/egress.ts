@@ -168,6 +168,9 @@ const target = (raw: string, protocol: 'http:' | 'https:'): URL | null => {
   return url?.protocol === protocol && url.hostname !== '' && url.port !== '0' ? url : null;
 };
 
+/** The host as the list, the doors and the card name it: brackets off, and the root's trailing dot, the same host. */
+const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/gu, '').replace(/\.$/u, '');
+
 /** An https tunnel, opened only where the policy lets the host through. */
 const tunnel = async (ways: Ways, req: IncomingMessage, client: Socket, head: Buffer): Promise<void> => {
   client.on('error', () => client.destroy());
@@ -176,7 +179,7 @@ const tunnel = async (ways: Ways, req: IncomingMessage, client: Socket, head: Bu
     client.end(BAD_TARGET);
     return;
   }
-  const host = url.hostname.replace(/^\[|\]$/gu, '');
+  const host = hostOf(url);
   const port = Number(url.port || HTTPS);
   const who = ways.who(req);
   if (port !== HTTPS || !(await allowed(ways, host, who))) {
@@ -214,7 +217,7 @@ const carry = async (ways: Ways, req: IncomingMessage, res: ServerResponse): Pro
     res.writeHead(FORBIDDEN, { 'content-type': 'text/plain' }).end(UNREADABLE);
     return;
   }
-  const host = url.hostname.replace(/^\[|\]$/gu, '');
+  const host = hostOf(url);
   const port = Number(url.port || HTTP);
   const who = ways.who(req);
   // A host any door answers as is reached over https alone, whoever asks.

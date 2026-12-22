@@ -548,7 +548,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   a program written on the line runs as a script does. A git push is the exception on Briefy's own shell (a chat on an
   API key or a local model): git asks at the push itself, so one from a script, an alias or another program takes the
   card too, naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's
-  git 2.50 does not), and a push with `--no-verify` skips it. Never from a phone. On Cursor and Copilot the card comes only
+  git 2.50 does not; `briefy doctor` says so on its git line), and a push with `--no-verify` skips it. Never from a phone. On Cursor and Copilot the card comes only
   for the calls their CLI asks about; what it allows by itself, Briefy shows and does not hold.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. Below
@@ -563,7 +563,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   as you, with no sandbox, for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only
   reads. An "always" on that card covers that
   exact command outside the sandbox only while every file the command names (`./build.sh`, `sh scripts/ci.sh`) holds
-  what it held when the card went up: a changed file brings the card back. It never covers one that publishes, pays or
+  what it held when the card went up: a changed file brings the card back, and a named file that changes while a card
+  is up stops the command from running. A command that moves to another folder (`cd`, `pushd`) or has a word the shell
+  expands first (`$`, backticks, `*`) is asked every time. It never covers one that publishes, pays or
   reads a secret, nor one after the task read a secret. A file the command does not name, such as one a named script
   or build tool loads in turn, is not checked. An "always" you gave for a command in the sandbox never covers it
   outside. Docker, Podman and other

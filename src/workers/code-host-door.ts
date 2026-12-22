@@ -30,17 +30,22 @@ const FORBIDDEN = 403;
 /** The headers a login rides in, dropped from every call the door carries. */
 const LOGIN_HEADERS: ReadonlySet<string> = new Set(['authorization', 'cookie', 'proxy-authorization', 'private-token', 'x-api-key']);
 
-/** A POST that only reads: `git fetch` and `git clone` ask for their pack by POST (git's smart HTTP protocol), and
- *  `npm audit` posts the lockfile's names to read advisories back. */
-const readingPost = (host: string, path: string): boolean =>
-  path.endsWith('/git-upload-pack') || (['npmjs.org', 'npmjs.com', 'yarnpkg.com'].some((npm) => host === npm || host.endsWith(`.${npm}`)) && path.startsWith('/-/npm/v1/security/'));
+/** The query keys a login rides in on these hosts' APIs, dropped as the login headers are. */
+const LOGIN_KEYS: readonly string[] = ['private_token', 'access_token', 'job_token'];
+/** git's own type for the pack a fetch asks for (gitprotocol-http(5)). */
+const UPLOAD_PACK = 'application/x-git-upload-pack-request';
+
+/** A POST that only reads: `git fetch` and `git clone` ask for their pack by POST in git's own type, and `npm audit`
+ *  posts the lockfile's names to read advisories back. */
+const readingPost = (host: string, path: string, type: string): boolean =>
+  (path.endsWith('/git-upload-pack') && type === UPLOAD_PACK) || (['npmjs.org', 'npmjs.com', 'yarnpkg.com'].some((npm) => host === npm || host.endsWith(`.${npm}`)) && path.startsWith('/-/npm/v1/security/'));
 const pushes = (path: string, query: string): boolean => path.endsWith('/git-receive-pack') || /(?:^|&)service=git-receive-pack(?:&|$)/u.test(query);
 
-/** Null for a call a reader makes; else what it would write, in the words the refusal says. */
-export const writeOf = (host: string, method: string, url: string): string | null => {
+/** Null for a call a reader makes; else what it would write, in the words the refusal says. `type`: its content type. */
+export const writeOf = (host: string, method: string, url: string, type = ''): string | null => {
   const [path = '', query = ''] = url.split('?');
   if (pushes(path, query)) return 'a git push';
-  if (READS.has(method) || (method === 'POST' && readingPost(host, path))) return null;
+  if (READS.has(method) || (method === 'POST' && readingPost(host, path, type.split(';')[0]?.trim().toLowerCase() ?? ''))) return null;
   return `a ${method} to ${path}`;
 };
 
@@ -90,10 +95,18 @@ export const codeHostTrust = (): Readonly<Record<string, string>> => {
   return { SSL_CERT_FILE: bundle, GIT_SSL_CAINFO: bundle, CURL_CA_BUNDLE: bundle, REQUESTS_CA_BUNDLE: bundle, NODE_EXTRA_CA_CERTS: bundle, npm_config_cafile: bundle, CARGO_HTTP_CAINFO: bundle };
 };
 
-/** One call through the door: refused with its reason, or carried on to the host as it came. */
+/** `url` with no login in its query; as it came where it holds none. */
+const loginsOff = (url: string): string => {
+  const at = url.indexOf('?'), query = new URLSearchParams(at < 0 ? '' : url.slice(at + 1));
+  if (!LOGIN_KEYS.some((key) => query.has(key))) return url;
+  for (const key of LOGIN_KEYS) query.delete(key);
+  return `${url.slice(0, at)}${query.size === 0 ? '' : `?${query.toString()}`}`;
+};
+
+/** One call through the door: refused with its reason, or carried on to the host as it came, its logins off. */
 const carry: Carry = (req, res, to) => {
   const host = (req.headers.host ?? to.host).replace(/:\d+$/u, '');
-  const write = writeOf(host, req.method ?? 'GET', req.url ?? '/');
+  const write = writeOf(host, req.method ?? 'GET', req.url ?? '/', req.headers['content-type']);
   if (write !== null) {
     res.writeHead(FORBIDDEN, { 'content-type': 'text/plain' }).end(`Briefy refused ${write} on ${host}: a worker reads code hosts and never writes to them; Briefy delivers the work itself.\n`);
     return;
@@ -101,7 +114,7 @@ const carry: Carry = (req, res, to) => {
   // No login rides through: a worker holds none to these hosts (the jail hides gh's and git's), so a header that
   // carries one is a token it found — it would read a private repo, or write by a POST the rules let through.
   const headers = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !LOGIN_HEADERS.has(name)));
-  const up = (to.secure ? secure : plain)({ host: to.host, port: to.port, method: req.method, path: req.url, headers, servername: host }, answerInto(res));
+  const up = (to.secure ? secure : plain)({ host: to.host, port: to.port, method: req.method, path: loginsOff(req.url ?? '/'), headers, servername: host }, answerInto(res));
   up.on('error', () => res.destroy());
   req.pipe(up);
 };

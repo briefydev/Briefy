@@ -33,30 +33,43 @@ export const outsideRequest = (command: string, cwd: string): PermissionRequest 
   ({ tool: 'Bash', input: { command, cwd }, what: `run outside the sandbox: ${command}`, blastRadius: `${UNJAILED}, in ${cwd}`, reversible: false });
 
 const HOME = '~/';
-/** **What an "always" outside the sandbox holds to**: the exact command and the content of every file it names, as they
- *  read now. The worker can rewrite a file its command names, so a yes given to one content must not run another: a
- *  changed file is another target, and takes the card again. A word names a file only where a regular file answers to it
- *  from the task's folder; what a program goes on to load is not read into the line. */
-export const outsideTarget = async (command: string, input: unknown): Promise<string> => {
-  const cwd = typeof input === 'object' && input !== null && 'cwd' in input ? String(input.cwd) : '';
+/** A line whose files the task's folder cannot pin: it moves to another folder, or the shell expands a word first. */
+const MOVES: ReadonlySet<string> = new Set(['cd', 'pushd', 'popd']);
+const unpinned = (command: string): boolean => /[$`*?[]|~(?!\/)/u.test(command) || pathWordsOf(command).some((word) => MOVES.has(word));
+
+/** The digest of every file `command` names from `cwd`, as they read now: '' for none, null where the folder cannot pin
+ *  them or one cannot be read as a file. A word names a file only where a regular file answers to it from the task's
+ *  folder; what a program goes on to load is not read into the line. */
+const filesNamed = async (command: string, cwd: string): Promise<string | null> => {
+  if (unpinned(command)) return null;
   const named: (readonly [string, string])[] = [];
   for (const word of new Set(pathWordsOf(command))) {
     const digest = await contentOf(word.startsWith(HOME) ? join(homedir(), word.slice(HOME.length)) : resolve(cwd, word));
+    if (digest === UNREADABLE) return null;
     if (digest !== null) named.push([word, digest]);
   }
-  return named.length === 0 ? `${UNJAILED}: ${command}` : `${UNJAILED}: ${command} · its files as read then: sha256 ${createHash('sha256').update(JSON.stringify(named)).digest('hex')}`;
+  return named.length === 0 ? '' : createHash('sha256').update(JSON.stringify(named)).digest('hex');
 };
 
+/** **What an "always" outside the sandbox holds to**: the exact command and the content of every file it names, as they
+ *  read now. The worker can rewrite a file its command names, so a yes given to one content must not run another: a
+ *  changed file is another target, and takes the card again; a line whose files cannot be pinned asks every time. */
+export const outsideTarget = async (command: string, input: unknown): Promise<string> => {
+  const files = await filesNamed(command, typeof input === 'object' && input !== null && 'cwd' in input ? String(input.cwd) : '');
+  if (files === null) return `${UNJAILED}: ${command} · ${randomUUID()}`;
+  return files === '' ? `${UNJAILED}: ${command}` : `${UNJAILED}: ${command} · its files as read then: sha256 ${files}`;
+};
+
+const UNREADABLE = 'unreadable';
 /** A regular file's digest, null where no file answers to the path. Opened without waiting, and looked at through the
- *  handle that reads it, so a pipe or device put in its place is never read; one there but not readable as a file gets a
- *  digest no later read repeats, so no "always" covers it. */
+ *  handle that reads it, so a pipe or device put in its place is never read. */
 const contentOf = async (path: string): Promise<string | null> => {
   if ((await stat(path).catch(() => null))?.isFile() !== true) return null;
   const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK).catch(() => null);
   try {
-    return file !== null && (await file.stat()).isFile() ? await digestOf(file) : randomUUID();
+    return file !== null && (await file.stat()).isFile() ? await digestOf(file) : UNREADABLE;
   } catch {
-    return randomUUID();
+    return UNREADABLE;
   } finally {
     await file?.close();
   }
@@ -88,9 +101,12 @@ const stoppedBy = (signal: AbortSignal) => (child: ChildProcess): Owned => {
 
 /** A worker's way outside, in its task folder, decided on its own channels. `run` is a seam for tests. */
 export const outsideIn = (cwd: string, channels: Pick<SpawnOptions, 'onPermission'>, run = runCommand): Outside => async (command, signal) => {
+  const asked = await filesNamed(command, cwd);
   const refused = denialOf(await channels.onPermission(outsideRequest(command, cwd), signal));
   if (refused !== null) return err(`${NOT_RUN}${refused}`);
   if (signal?.aborted === true) return err(`${NOT_RUN}the worker stopped before it started`);
+  // What runs is what was asked about: a file the line names that changed meanwhile is not run.
+  if ((await filesNamed(command, cwd)) !== asked) return err(`${NOT_RUN}a file it names changed while it was asked; ask again`);
   const ran = await run(cwd, command, unjailed(), { ms: RAW.outsideMs, ...(signal === undefined ? {} : { own: stoppedBy(signal) }) });
   return ran.ok ? ok(ran.value === '' ? RAN : `${RAN}\n${ran.value}`) : err(`${RAN}, and it failed\n${ran.error}`);
 };

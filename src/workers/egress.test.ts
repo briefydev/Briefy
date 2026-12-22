@@ -92,6 +92,9 @@ describe('the egress proxy', () => {
       expect((await send('example.com:22', 'CONNECT')).status).toBe('HTTP/1.1 403 Forbidden');
       expect((await send('http://registry.npmjs.org/@types%2fnode')).status).toBe(403);
       expect(door).toHaveBeenCalledWith('registry.npmjs.org', 'w-authority');
+      // The root's trailing dot names the same host, and the same door meets it.
+      expect((await send('http://registry.npmjs.org./x')).status).toBe(403);
+      expect(door).toHaveBeenLastCalledWith('registry.npmjs.org', 'w-authority');
       expect((await send('http://example.com/x?mail=a@b.c')).status).toBe(403);
       expect((await send('http://github.com:8080/')).status).toBe(403);
       expect((await send('http://github.com:8080/', 'GET', false)).status).toBe(403);

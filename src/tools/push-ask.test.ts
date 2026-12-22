@@ -4,7 +4,8 @@ import { chmodSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { branchesIn, remotePair } from './fixture.js';
-import { pushAsks, pushSaid, type Push } from './push-ask.js';
+import { pushAsks, pushSaid, runsConfigHooks, type Push } from './push-ask.js';
+import { tempDir } from '../workers/fixture.js';
 
 /** Whether git, run with `env` added, ended well. */
 const went = (cwd: string, args: readonly string[], env: Readonly<Record<string, string>>): Promise<boolean> =>
@@ -47,3 +48,14 @@ describe('a push asked at git’s own signal', () => {
     } finally { await pushes.close(); }
   });
 });
+
+describe('whether a git runs the push signal', () => {
+  it('says yes only where a shell ran the hook set in config, never for a git that says its arguments back', async () => {
+    const dir = await tempDir();
+    const git = (name: string, body: string): string => { const file = join(dir, name); writeFileSync(file, `#!/bin/sh\n${body}\n`); chmodSync(file, 0o755); return file; };
+    const runs = git('runs', 'for a in "$@"; do case "$a" in hook.briefy-probe.command=*) sh -c "${a#hook.briefy-probe.command=}";; esac; done');
+    const echoes = git('echoes', 'echo "$@"; echo "$@" >&2');
+    expect(await Promise.all([runs, echoes, join(dir, 'none')].map(runsConfigHooks))).toEqual([true, false, false]);
+  });
+});
+
