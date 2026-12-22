@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { ignoreFor } from './ignore.js';
 import { credentialsHidden, fileHolds, riskOf } from './secrets.js';
 import { tempDir } from '../workers/fixture.js';
+import { onHost } from '../workers/jail-fixture.js';
 
 describe('what is risky in a working tree', () => {
   it('knows a secret by its name, wherever it sits', () => {
@@ -73,9 +74,14 @@ describe('a key in what git would commit', () => {
     await writeFile(at('clean'), 'nothing here');
     await symlink(at('across'), at('to-file'));
     await symlink(key, at('named'));
-    execFileSync('mkfifo', [at('pipe')]);
-    const holds = await Promise.all(['across', 'clean', 'to-file', 'named', 'pipe', 'gone'].map((name) => fileHolds(at(name), [key])));
-    expect(holds).toEqual([true, false, false, true, false, false]);
+    const holds = await Promise.all(['across', 'clean', 'to-file', 'named', 'gone'].map((name) => fileHolds(at(name), [key])));
+    expect(holds).toEqual([true, false, false, true, false]);
+  });
+
+  onHost('never opens a pipe, so a planted one cannot hang the save', async () => {
+    const pipe = join(await tempDir(), 'pipe');
+    execFileSync('mkfifo', [pipe]);
+    expect(await fileHolds(pipe, ['k3y-held-by-briefy'])).toBe(false);
   });
 });
 
