@@ -150,10 +150,10 @@ describe('briefy mcp, on stdio', () => {
     await s.ask({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25' } });
     await s.ask({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
     await s.ask({ jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: META } });
-    // Captured from the unchanged stdio server before B2, and again when its words came to name the review and `tasks`: count the actual wire, including its newline.
+    // Captured from the unchanged stdio server before B2, and again when its words came to name the review and `tasks`, and when the board came to page: count the actual wire, including its newline.
     expect(s.bytes.map((bytes) => [Buffer.byteLength(bytes), createHash('sha256').update(bytes).digest('hex')])).toEqual([
       [456, '230d4c881aa94b6c33362b3d1e645c460772cce8456be9082e94005d8613d7a5'],
-      [2229, 'edba88ade8bafc2cadd28377a0cae5d47eac88f4e971b63f4e7145f4ea415b75'],
+      [2725, 'cae3056900325a4b83987be3a0b8a1a7cada833e2d0b064a82729d5370a71b7d'],
       [537, 'e6e485ca8d6e6ce13a8464644f8c9bfbaa0e73458c27dbc5e27091687b6d5e75'],
     ]);
     expect(connect).toHaveBeenCalledTimes(0);
@@ -191,9 +191,13 @@ describe('briefy mcp, on stdio', () => {
     expect(textOf(await s.ask(call(1, 'say', { line: 'add a --dry-run flag, with a test' })))).toEqual({ text: '→ implement #9', task: '9' });
     expect(d.lines).toEqual(['add a --dry-run flag, with a test']);
     expect(textOf(await s.ask(call(2, 'board', {})))).toEqual({
-      tasks: [{ id: '7', state: 'running', brief: 'add a --dry-run flag', branch: 'briefy/7-flag', checkout: '/w/7', summary: '', pr: 'https://github.com/o/r/pull/4' }, { id: '8', state: 'running', brief: 'push it', branch: null, checkout: null, summary: '', pr: null }, { id: '5', state: 'paused', brief: 'cut over', branch: 'briefy/7-flag', checkout: '/w/7', summary: 'paused by a restart — /resume 5', pr: null }],
+      tasks: [{ id: '7', state: 'running', brief: 'add a --dry-run flag', branch: 'briefy/7-flag', checkout: '/w/7', summary: '', pr: 'https://github.com/o/r/pull/4', more: '[20 of 32 characters of the brief shown; board with task "7" has it whole]' }, { id: '8', state: 'running', brief: 'push it', branch: null, checkout: null, summary: '', pr: null }, { id: '5', state: 'paused', brief: 'cut over', branch: 'briefy/7-flag', checkout: '/w/7', summary: 'paused by a restart — /resume 5', pr: null }],
+      total: 3,
       cards: [{ task: '8', question: 'git push?', options: ['allow', 'deny'] }],
     });
+    // What a row left out is one call away, whole; a task the board does not have is said.
+    expect(textOf(await s.ask(call(3, 'board', { task: '7' })))).toEqual({ tasks: [{ id: '7', state: 'running', brief: 'add a --dry-run flag\nwith a test', branch: 'briefy/7-flag', checkout: '/w/7', summary: '', pr: 'https://github.com/o/r/pull/4' }] });
+    expect(JSON.stringify(await s.ask(call(4, 'board', { task: '99' })))).toContain('no task 99 on the board');
     await s.end();
   });
 

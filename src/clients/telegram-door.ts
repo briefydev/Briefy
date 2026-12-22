@@ -12,6 +12,7 @@
 // `telegramOf` now, made until Telegram answers it, and the updates loop outlives any outage.
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { fit, partsOf } from '../core/fit.js';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import type { Client } from '../ui/client.js';
 import { inboundAnswer, sendAnswer, type Outbound } from './outbound.js';
@@ -51,8 +52,9 @@ export const botOf = (dial: typeof fetch, token: string): Bot => async (method, 
 
 /** How long Telegram may hold one poll open before it answers with nothing. */
 const POLL_TIMEOUT_S = 30;
-/** Telegram takes 4096 characters in a message; a card longer than this is cut. */
-const MAX_TEXT = 3500;
+/** The Bot API's cap on a message: `sendMessage` takes a `text` of "1-4096 characters". Longer words go out as
+ *  several messages, nothing left out. */
+const MAX_TEXT = 4096;
 
 const updateSchema = z.object({
   update_id: z.number(),
@@ -76,13 +78,13 @@ const updatesIn = (got: Result<unknown, string>): Result<readonly Update[], stri
   return read.success ? ok(read.data.result) : err(`Telegram refused getUpdates: ${refusalOf(got.value) ?? 'an answer this relay cannot read'}`);
 };
 
-/** One message for the chat: its words, and a card's answers as buttons that carry `<questionId>|<answer>` back
- *  (`outbound.ts inboundAnswer`) — none on a card with nothing to press (`outbound.ts card`). */
-export const messageTo = (chatId: number, out: Outbound): Readonly<Record<string, unknown>> => ({
-  chat_id: chatId,
-  text: out.text.slice(0, MAX_TEXT),
-  ...(out.options && out.questionId !== undefined ? { reply_markup: { inline_keyboard: [out.options.map((o) => ({ text: o, callback_data: `${out.questionId ?? ''}|${o}` }))] } } : {}),
-});
+/** The messages for the chat, in order: its words, in as many messages as Telegram's cap makes of them, and under the
+ *  last a card's answers as buttons that carry `<questionId>|<answer>` back (`outbound.ts inboundAnswer`) — none on a
+ *  card with nothing to press (`outbound.ts card`). */
+export const messagesTo = (chatId: number, out: Outbound): readonly Readonly<Record<string, unknown>>[] => {
+  const buttons = out.options && out.questionId !== undefined ? { reply_markup: { inline_keyboard: [out.options.map((o) => ({ text: o, callback_data: `${out.questionId ?? ''}|${o}` }))] } } : {};
+  return partsOf(out.text, MAX_TEXT).map((text, i, all) => ({ chat_id: chatId, text, ...(i === all.length - 1 ? buttons : {}) }));
+};
 
 /** How long the relay waits before it tries Telegram again: a second after a first failure, twice the last wait after
  *  each failure in a row, and never more than a minute — a blip costs a second, an outage one try a minute. */
@@ -139,7 +141,8 @@ export const telegramOf = (bot: Bot, p: Patience): { readonly post: Post; readon
   return { post, poll };
 };
 
-/** The Bot API's cap on a press's notice: `answerCallbackQuery` takes a `text` of "0-200 characters". */
+/** The Bot API's cap on a press's notice: `answerCallbackQuery` takes a `text` of "0-200 characters". The notice is
+ *  the start of a sentence the chat has whole (`answerPress` says it there first). */
 const NOTICE_CHARS = 200;
 
 /** A press of a card's button: Telegram's id for it, and the `<questionId>|<answer>` it carries (`outbound.ts`). */
@@ -156,5 +159,5 @@ export const answerPress = async (o: { readonly post: Post; readonly press: Pres
   const answer = inboundAnswer(o.press.data);
   const refused = answer === null || o.call === null ? null : await sendAnswer(o.call, answer);
   if (refused !== null) o.say(refused);
-  await o.post('answerCallbackQuery', { callback_query_id: o.press.id, ...(refused === null ? {} : { text: refused.slice(0, NOTICE_CHARS) }) });
+  await o.post('answerCallbackQuery', { callback_query_id: o.press.id, ...(refused === null ? {} : { text: fit(refused, NOTICE_CHARS).text }) });
 };
