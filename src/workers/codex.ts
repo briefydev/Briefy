@@ -11,7 +11,7 @@ import type { SpawnOptions } from './adapter.js';
 import { gitDirsOf } from './worktree.js';
 import { hooksFileIn, holdCodexCalls, type HeldCalls } from './codex-hooks.js';
 import { carryInstructions, untrustedLine } from './codex-checkout.js';
-import { packSkills } from './codex-skills.js';
+import { codexShares, handSkills } from './codex-skills.js';
 import { heldFile, writeMade } from './room-home.js';
 import { attempt, ok, tryCatch, type Result } from '../core/result.js';
 import { WORKER } from '../core/budgets.js';
@@ -338,6 +338,8 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
   room: codexRoom(CAPABILITY),
   // The worker's call hook, in its home as the room's is: read-only to its jail, so no call of its can rewrite the hook.
   held: heldFile(hooksFileIn),
+  // Your own Codex skills, read where they live.
+  shares: codexShares,
   spawn: (given) => {
     const { o, carried } = takenUp(given, { folder: 'sessions', file: (id) => `${id}.jsonl`, nested: true });
     /** The turn running now, cut by `interrupt` (row 50): a thread aborted mid-turn resumes whole, measured on 0.157.1. */
@@ -386,8 +388,8 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
       // The checkout's instructions, carried into the home before every turn, the task's rules as they now stand.
       return gate.then(async (refused) => {
         if (refused !== null) return refused;
-        // The repo's packs as skills of its home (`codex-skills.ts packSkills`), before its first turn.
-        catalog ??= prepareCatalog(file, o.vendorHome).then(async (problem) => { if (problem === null) await packSkills(o.vendorHome, o.packs ?? []); return problem; });
+        // The repo's packs and your own skills as skills of its home (`codex-skills.ts handSkills`), before its first turn.
+        catalog ??= prepareCatalog(file, o.vendorHome).then(async (problem) => { if (problem === null) await handSkills(o.vendorHome, o.packs ?? []); return problem; });
         return await catalog ?? carryInstructions(o.vendorHome, o.cwd);
       });
     };

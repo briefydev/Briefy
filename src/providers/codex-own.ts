@@ -10,15 +10,16 @@
 //
 // Your own MCP servers are on, every call of theirs asked: on codex 0.166.0 a server in `prompt` mode asks before each
 // call (`mcpServer/elicitation/request`, its kind `mcp_tool_call`), after its item started; a declined call never
-// reaches the server.
+// reaches the server. An older Codex asks the same as a question of the item; both are read by `codex-tool-asks.ts`.
 //
 // What stays off: what acts where no ask reaches (apps and plugins, whose tools ask nothing of the client), the CLI's
 // own agents, browser, computer use, pictures and goals, its auto-reviewer (it would answer asks in Briefy's place), its
 // hooks, and anything a newer CLI adds until it is read here (R23).
-import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { isObject } from '../core/schema.js';
-import type { Answerer, Notice } from './codex-app.js';
+import type { Answerer, AppServer, Notice } from './codex-app.js';
+import { err, ok, type Result } from '../core/result.js';
+import { toolAskOf, type ToolAsk } from './codex-tool-asks.js';
 import { actionsOf, commandOf, deltaOf, list, onlyReads, pathOfAction, pathsOf } from './command-actions.js';
 import { shownPath, type OwnCall, type OwnDoor, type StreamEvent } from './types.js';
 import { CODEX_SPEAKER, plainly, typeIn } from '../workers/plainly.js';
@@ -57,13 +58,6 @@ type ServerCalls = { readonly started: Map<string, Item>; readonly drawn: Set<st
 
 /** What a server's call gave back: its error, else its content. */
 const outcomeOf = (item: Item): unknown => (isObject(item['error']) ? item['error']['message'] : isObject(item['result']) ? item['result']['content'] : undefined);
-
-/** The started, undrawn call an approval is about. Its ask names the server and the arguments, not the call, so where
- *  calls of different tools could be it, it is none. */
-const askedCall = (calls: ServerCalls, server: string, args: unknown): [string, Item] | null => {
-  const could = [...calls.started].filter(([id, item]) => !calls.drawn.has(id) && item['server'] === server && isDeepStrictEqual(item['arguments'], args));
-  return new Set(could.map(([, item]) => item['tool'])).size === 1 ? could[0] ?? null : null;
-};
 
 /** What each kind of item the CLI runs puts in the chat pane, at its start and at its end. */
 const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly done: boolean; readonly refused: string; readonly changes: Map<string, readonly string[]>; readonly calls: ServerCalls; readonly cwd: string }) => void>> = {
@@ -111,7 +105,7 @@ export const unreadItem = (n: Notice): readonly StreamEvent[] => {
 export type CodexHarness = { readonly answer: Answerer; readonly observe: (n: Notice) => void };
 
 const MCP_CONFIG = z.object({ mcp_servers: z.record(z.string(), z.object({ tools: z.record(z.string(), z.unknown()).optional() }).loose()).optional() });
-export const MCP_LAYERS = z.object({ config: MCP_CONFIG, layers: z.array(z.object({ name: z.object({ type: z.string() }).loose(), config: MCP_CONFIG })) });
+const MCP_LAYERS = z.object({ config: MCP_CONFIG, layers: z.array(z.object({ name: z.object({ type: z.string() }).loose(), config: MCP_CONFIG })) });
 type McpLayers = z.infer<typeof MCP_LAYERS>;
 type McpConfig = z.infer<typeof MCP_CONFIG>;
 const configsOf = (read: McpLayers): readonly McpConfig[] => [read.config, ...read.layers.map((l) => l.config)];
@@ -131,13 +125,20 @@ const askingServers = (read: McpLayers): Servers => {
 };
 /** The person's servers as a thread in its own harness runs them (`codex-thread.ts installedSettings`): on, every call
  *  asked, but the folder's. */
-export const harnessServers = (read: McpLayers): Servers => ({ ...askingServers(read), ...off(folderServers(read)) });
+const harnessServers = (read: McpLayers): Servers => ({ ...askingServers(read), ...off(folderServers(read)) });
 /** Every server off, where Briefy's tools are all a thread holds: nobody answers its asks. */
-export const serversOff = (read: McpLayers): Servers => off(namesIn(configsOf(read)));
+const serversOff = (read: McpLayers): Servers => off(namesIn(configsOf(read)));
 
-/** The approval a server's call asks for, and the answers that let it run or not. */
-const SERVER_ASK = 'mcpServer/elicitation/request';
-const serverReply = (refused: string | null) => ({ action: refused === null ? 'accept' : 'decline', content: null, _meta: null });
+/** **The person's MCP servers, as a chat thread runs them**, read off every layer of the config its process loads:
+ *  `asked`, in its own harness, each call asks whatever that config approves, and is put to the same card as every
+ *  other call; else they are off. */
+export const personServers = async (server: AppServer, cwd: string, o: { readonly asked: boolean }): Promise<Result<Servers, string>> => {
+  const read = await server.call('config/read', { cwd, includeLayers: true });
+  if (!read.ok) return err(`cannot inspect MCP configuration: ${read.error}`);
+  const layers = MCP_LAYERS.safeParse(read.value);
+  if (!layers.success) return err('cannot inspect MCP configuration: missing or invalid layers');
+  return ok(o.asked ? harnessServers(layers.data) : serversOff(layers.data));
+};
 
 export const codexHarness = (own: OwnDoor, cwd: string): CodexHarness => {
   /** Each file change's paths, by its item, from its start until its ask is answered. */
@@ -155,24 +156,22 @@ export const codexHarness = (own: OwnDoor, cwd: string): CodexHarness => {
     if (paths.length === 0) return 'Briefy could not read which file this changes';
     return refusalOf(own, paths.map((path, i) => [{ kind: 'edit', path }, `${item}:${String(i)}`] as const));
   };
-  /** A server's call, drawn and put to the dial by the name every other route gives it. Any other
-   *  request of a server (a form of its own) is refused by the process's own answer. */
-  const serverAnswer = async (p: Readonly<Record<string, unknown>>): Promise<Readonly<Record<string, unknown>> | null> => {
-    const meta = isObject(p['_meta']) ? p['_meta'] : {};
-    if (meta['codex_approval_kind'] !== 'mcp_tool_call') return null;
-    const server = text(p['serverName']), asked = askedCall(calls, server, meta['tool_params']);
-    if (asked === null) return serverReply('Briefy could not read which tool this call runs');
-    const [id, item] = asked;
-    const call: OwnCall = { kind: 'other', name: `mcp__${server}__${text(item['tool'])}`, input: item['arguments'] };
-    own.seen(id, call, { name: call.name, input: call.input });
-    calls.drawn.add(id);
-    const refused = await refusalOf(own, [[call, id]]);
-    if (refused !== null) refusals.set(id, refused);
-    return serverReply(refused);
+  /** A server's call, drawn and put to the dial by the name every other route gives it. */
+  const serverAnswer = async (ask: ToolAsk): Promise<Readonly<Record<string, unknown>> | null> => {
+    const item = ask.item === null ? undefined : calls.started.get(ask.item);
+    if (ask.item === null || item === undefined) return ask.reply('Briefy could not read which tool this call runs');
+    const call: OwnCall = { kind: 'other', name: `mcp__${text(item['server'])}__${text(item['tool'])}`, input: item['arguments'] };
+    own.seen(ask.item, call, { name: call.name, input: call.input });
+    calls.drawn.add(ask.item);
+    const refused = await refusalOf(own, [[call, ask.item]]);
+    if (refused !== null) refusals.set(ask.item, refused);
+    return ask.reply(refused);
   };
   return {
+    // Any other request of a server (a form of its own) is refused by the process's own answer.
     answer: async (method, p) => {
-      if (method === SERVER_ASK) return serverAnswer(p);
+      const tool = toolAskOf(method, p, [...calls.started].filter(([id]) => !calls.drawn.has(id)));
+      if (tool !== null) return serverAnswer(tool);
       if (method !== 'item/commandExecution/requestApproval' && method !== 'item/fileChange/requestApproval') return null;
       const refused = await decide(method, p);
       if (refused !== null) refusals.set(text(p['itemId']), refused);

@@ -357,7 +357,7 @@ export type SpawnOptions = {
   /** The developer's code-context servers as they stand at this spawn (`context-servers.ts`); absent is none. */
   readonly context?: readonly ContextServer[];
   /** The folders of the packs this repo declares (`workers/packs.ts`), handed to the CLI the way it takes them:
-   *  plugins, or skills in its home (`codex-skills.ts packSkills`). */
+   *  plugins, or skills in its home (`codex-skills.ts handSkills`). */
   readonly packs?: readonly string[];
   /** Every byte a terminal's program writes, as it writes it: the capture oracle's tape (E159), which records a
    *  vendor CLI as its room sees it. Absent on every spawn but that one. */
@@ -653,7 +653,8 @@ export type WorkerAdapter = {
    *  (`RoomDoor.held`) — the Codex exec worker's call hook, which every call of its is asked through. */
   readonly held?: (home: string) => readonly HeldHook[];
   /** Folders of yours its CLI's commands read in the jail though a hidden folder holds them, and never write (`jail.ts
-   *  shared`): the scripts your Claude Code hooks run (`worker-setup.ts hookScripts`). Absent for every other adapter. */
+   *  shared`): the scripts your Claude Code hooks run and the skills it reads where they live (`worker-setup.ts
+   *  workerShares`), your own Codex skills (`codex-skills.ts codexShares`). Absent for every other adapter. */
   readonly shares?: (home: string) => readonly string[];
   /** Sessions the vendor's own tool left behind for this directory, newest first — what adoption can take over. */
   sessions?(dir: string): Promise<readonly SessionInfo[]>;

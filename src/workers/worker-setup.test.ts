@@ -2,9 +2,10 @@
 // start a program outside the jail, hand a command a key, answer a permission for Briefy, or switch its hooks or jail off.
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { carryRepo, carrySetup, hookScripts, jailedHooks, projectSetup, stillAsks, workerSettings, workerSetupCheck } from './worker-setup.js';
+import { carryRepo, carrySetup, hookScripts, jailedHooks, projectSetup, stillAsks, workerSettings, workerSetupCheck, workerShares } from './worker-setup.js';
+import { seedOwnConfig } from './own-config.js';
 import { tempDir } from './fixture.js';
 
 const hook = [{ hooks: [{ type: 'command', command: 'true' }] }];
@@ -67,24 +68,43 @@ describe('the developer’s hooks, as a headless worker runs them', () => {
     expect(hookScripts(from)).toEqual([]);
     writeFileSync(join(own, 'settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [shell] }] } }));
     expect(hookScripts(from)).toEqual([join(own, 'hooks')]);
+    // …and the folders their skills are kept in, which a worker reads where they live.
+    expect(workerShares(from)).toEqual([join(own, 'hooks'), join(own, 'skills'), join(from, '.agents', 'skills')]);
   });
 });
 
 describe('the developer’s setup, carried into a worker’s home', () => {
-  it('brings their skills and instructions, and drops one they have since removed', async () => {
+  const READS = (): boolean => true;
+  it('reads their skills where they live, copies their instructions, and drops a skill they have since removed', async () => {
     const from = await tempDir(), home = await tempDir(), own = join(from, '.claude');
     mkdirSync(join(own, 'skills', 'deploy'), { recursive: true });
     writeFileSync(join(own, 'skills', 'deploy', 'SKILL.md'), '# deploy');
     writeFileSync(join(own, 'CLAUDE.md'), 'answer in plain words');
     writeFileSync(join(own, 'settings.json'), JSON.stringify({ model: 'opus', env: { MY_TOKEN: 't' } }));
-    await carrySetup(home, from);
+    await carrySetup(home, READS, from);
     const carried = (...path: readonly string[]): string => readFileSync(join(home, ...path), 'utf8');
     expect([carried('skills', 'deploy', 'SKILL.md'), carried('CLAUDE.md')]).toEqual(['# deploy', 'answer in plain words']);
+    expect(lstatSync(join(home, 'skills', 'deploy', 'SKILL.md')).isSymbolicLink()).toBe(true);
+    // A change they make is read as it is now, with no worker started again.
+    writeFileSync(join(own, 'skills', 'deploy', 'SKILL.md'), '# deploy, changed');
+    expect(carried('skills', 'deploy', 'SKILL.md')).toBe('# deploy, changed');
     expect(carried('settings.json')).not.toContain('MY_TOKEN');
     expect(statSync(join(home, 'settings.json')).mode & 0o777).toBe(0o600);
     rmSync(join(own, 'skills', 'deploy'), { recursive: true });
-    await carrySetup(home, from);
+    await carrySetup(home, READS, from);
     expect(existsSync(join(home, 'skills', 'deploy'))).toBe(false);
+  });
+
+  it('takes the place of a copy an earlier worker of this home was given, and the attach terminal writes nothing through the links', async () => {
+    const from = await tempDir(), home = await tempDir(), skill = join(from, '.claude', 'skills', 'deploy');
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(skill, 'SKILL.md'), '# deploy');
+    mkdirSync(join(home, 'skills', 'deploy'), { recursive: true });
+    writeFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), '# an old copy');
+    await carrySetup(home, READS, from);
+    expect(readFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), 'utf8')).toBe('# deploy');
+    seedOwnConfig(home, from, { read: workerSettings, skills: 'linked' });
+    expect([lstatSync(join(home, 'skills', 'deploy', 'SKILL.md')).isSymbolicLink(), readFileSync(join(skill, 'SKILL.md'), 'utf8')]).toEqual([true, '# deploy']);
   });
 
   it.each(['hooks:\n  Stop: []', 'mcpServers:\n  - s', '"hooks": {}', '  hooks:\n    Stop: []'])('leaves out a skill, linked in or not, whose head has %j, and keeps the rest', async (head) => {
@@ -94,22 +114,32 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     writeFileSync(join(elsewhere, 'SKILL.md'), `--- \nname: runs\n${head}\n---\nrun it`);
     symlinkSync(elsewhere, join(skills, 'runs'));
     symlinkSync(join(elsewhere, 'gone'), join(skills, 'broken'));
-    await carrySetup(home, from);
-    expect([existsSync(join(home, 'skills', 'plain', 'SKILL.md')), existsSync(join(home, 'skills', 'runs', 'SKILL.md'))]).toEqual([true, false]);
+    await carrySetup(home, READS, from);
+    expect([existsSync(join(home, 'skills', 'plain', 'SKILL.md')), existsSync(join(home, 'skills', 'runs')), existsSync(join(home, 'skills', 'broken'))]).toEqual([true, false, false]);
   });
 
-  it('brings a plugin kept in their skills folder as plain skills, with nothing that switches it on', async () => {
+  it('leaves out a skill kept where the worker’s jail does not read, and reads one linked in from where it does', async () => {
+    const from = await tempDir(), home = await tempDir(), closed = await tempDir(), open = await tempDir(), skills = join(from, '.claude', 'skills');
+    mkdirSync(skills, { recursive: true });
+    for (const dir of [closed, open]) writeFileSync(join(dir, 'SKILL.md'), '# skill');
+    symlinkSync(closed, join(skills, 'hidden'));
+    symlinkSync(open, join(skills, 'shared'));
+    await carrySetup(home, (path) => !path.startsWith(closed), from);
+    expect([existsSync(join(home, 'skills', 'hidden')), readFileSync(join(home, 'skills', 'shared', 'SKILL.md'), 'utf8')]).toEqual([false, '# skill']);
+  });
+
+  it('brings a plugin kept in their skills folder as a plain skill, with nothing that switches it on', async () => {
     const from = await tempDir(), home = await tempDir(), tools = join(from, '.claude', 'skills', 'tools');
     mkdirSync(join(tools, '.claude-plugin'), { recursive: true });
     writeFileSync(join(tools, '.claude-plugin', 'plugin.json'), '{"name":"tools"}');
     writeFileSync(join(tools, 'SKILL.md'), '# tools');
-    await carrySetup(home, from);
+    await carrySetup(home, READS, from);
     expect([existsSync(join(home, 'skills', 'tools', 'SKILL.md')), existsSync(join(home, 'skills', 'tools', '.claude-plugin'))]).toEqual([true, false]);
   });
 
   it('starts a worker whose developer has no setup at all', async () => {
     const home = await tempDir();
-    await carrySetup(home, await tempDir());
+    await carrySetup(home, READS, await tempDir());
     expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'))).toEqual({ disableSkillShellExecution: true, permissions: {} });
   });
 });

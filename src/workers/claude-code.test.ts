@@ -17,7 +17,7 @@ import { useKeyRing } from '../providers/keys.js';
 import { textOnlyReach } from './claude-reach.js';
 import { attachArgs, claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import { claudeKeyReady } from './claude-key.js';
-import { hookScripts } from './worker-setup.js';
+import { workerShares } from './worker-setup.js';
 import { blankScreen, rawSpawn, tempDir } from './fixture.js';
 import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
 import type { BrowserAccess, BrowserInput } from './browser-tool.js';
@@ -225,9 +225,9 @@ describe('a Claude worker reads the repo’s instructions and none of its settin
     expect(options['settingSources']).toEqual(['user']);
     expect(options['plugins']).toBeUndefined();
     // No hook is switched off: those of yours that run inside the jail are all its home's settings hold
-    // (`worker-setup.ts jailedHooks`), and their scripts are read there.
+    // (`worker-setup.ts jailedHooks`), and their scripts are read there, as their skills are where they live.
     expect(options['settings']).toBeUndefined();
-    expect([claudeCodeAdapter.shares, claudeCodeKeyAdapter.shares]).toEqual([hookScripts, hookScripts]);
+    expect([claudeCodeAdapter.shares, claudeCodeKeyAdapter.shares]).toEqual([workerShares, workerShares]);
     expect(options['additionalDirectories']).toEqual([cwd]);
     expect(options['env']).toMatchObject({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' });
     // …which is why its brief does not send it to read them again (decision 26, `brief.ts RULES_REFERENCE`), either way.

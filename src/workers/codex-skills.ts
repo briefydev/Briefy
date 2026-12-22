@@ -12,13 +12,19 @@
 // folder deep, to a folder of skills. So each pack's `skills` folder is linked into the worker's private home as
 // `skills/briefy-<pack>`: the same files the first CLI is handed as a plugin, read where the jail already lets them be
 // read, and copied nowhere. A `-c skills.config` path names a skill to turn off; it adds none outside those roots.
+//
+// **Your own Codex skills reach the worker the same way** (`handSkills`): `skills/briefy-yours` links to the skills folder
+// of your own Codex home, which its jail reads and never writes (`codexShares`), as it does `~/.agents/skills`. Measured on 0.177.1 through
+// `skills/list`: each skill there is read as yours, by the path it lives at, and the `.system` folder your Codex keeps
+// its own skills in is passed over, the worker's own taking its place.
 import { readdirSync } from 'node:fs';
-import { mkdir, readdir, readlink, symlink, unlink } from 'node:fs/promises';
+import { mkdir, readdir, readlink, stat, symlink, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { log } from '../core/log.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { onPath } from '../providers/cli-bins.js';
+import { codexHome } from '../providers/login-homes.js';
 import { textIn } from './room-home.js';
 
 /** The folders Codex reads skills from, a room's worktree at `cwd`: yours, then the repo's. */
@@ -45,16 +51,27 @@ export const unrunnable = (cwd: string, home: string = homedir(), found: (comman
 export const skillsOff = (files: readonly string[]): readonly string[] =>
   files.length === 0 ? [] : ['-c', `skills.config=[${files.map((f) => `{path = ${JSON.stringify(f)}, enabled = false}`).join(', ')}]`];
 
-/** A link of Briefy's own in a worker's Codex home: one pack's skills. */
+/** A link of Briefy's own in a worker's Codex home: one pack's skills, or your own. */
 const PACK_LINK = 'briefy-';
+const YOURS = `${PACK_LINK}yours`;
 
-/** **The repo's packs, as skills of a Codex worker's home**: `<home>/skills/briefy-<pack>` links to each pack's
- *  `skills` folder, and a link of Briefy's to a pack no longer handed is taken away. A link that cannot be made is
- *  said in the daemon's log and the turn goes on without it, as a plugin folder the first CLI cannot read would. */
-export const packSkills = async (home: string | null, packs: readonly string[]): Promise<void> => {
+/** Your own Codex home's skills folder, where your skills live. */
+const yourSkills = (from: string): string => join(codexHome(process.env, from), 'skills');
+
+/** The folders of yours a Codex worker's jail reads (`WorkerAdapter.shares`): your own Codex skills, and the
+ *  `.agents/skills` folder Codex reads from your home, where skill installers keep theirs. */
+export const codexShares = (from: string = homedir()): readonly string[] => [yourSkills(from), join(from, '.agents', 'skills')];
+
+/** **The repo's packs and your own skills, as skills of a Codex worker's home**: `<home>/skills/briefy-<pack>` links to
+ *  each pack's `skills` folder and `briefy-yours` to your own (`yours`, where you keep any), and a link of Briefy's no
+ *  longer wanted is taken away. A link that cannot be made is said in the daemon's log and the turn goes on without it,
+ *  as a plugin folder the first CLI cannot read would. */
+export const handSkills = async (home: string | null, packs: readonly string[], yours: string = yourSkills(homedir())): Promise<void> => {
   if (home === null) return;
   const skills = join(home, 'skills');
-  const wanted = new Map(packs.map((dir) => [`${PACK_LINK}${basename(dir)}`, join(dir, 'skills')]));
+  const kept = await tryCatch(() => stat(yours));
+  if (!kept.ok && !('code' in kept.error && kept.error.code === 'ENOENT')) log(`skills: ${home} is handed none of yours — ${kept.error.message}`);
+  const wanted = new Map<string, string>([...packs.map((dir) => [`${PACK_LINK}${basename(dir)}`, join(dir, 'skills')] as const), ...(kept.ok ? [[YOURS, yours] as const] : [])]);
   const linked = await tryCatch(async () => {
     await mkdir(skills, { recursive: true });
     const stale = (await readdir(skills, { withFileTypes: true })).filter((entry) => entry.isSymbolicLink() && entry.name.startsWith(PACK_LINK) && !wanted.has(entry.name));

@@ -3,12 +3,18 @@
 // them, so the same request met a lesser agent here than in your own terminal. Never the repo's: those sources stay
 // closed (`claude-home.ts INSTRUCTIONS_ONLY`).
 //
+// **Your skills are read where they live, never copied** (`linkSkills`): the CLI follows a link in its skills folder, to
+// a skill's folder or to a file in one, and its jail reads the folders your skills are kept in and nothing of them is
+// written (`workerShares`). Measured on the CLI 2.1.325 with a stand-in config: of a skill it reads only its own
+// `SKILL.md`, and a `.claude-plugin` at its top switches it on as a plugin, hooks and all — one deeper switches nothing,
+// and a `SKILL.md` deeper is no skill. So each skill is a folder of links to what it holds, less that entry.
+//
 // **Your hooks run in the jail.** The CLI itself runs outside it, and only a command it starts through its shell prefix
 // goes in: a bash command hook with no `args` (`inJail`). One with `args` or run by PowerShell is started directly, and
 // an http, agent or MCP tool hook runs from the CLI's own process, so those stay out and are said. Their scripts in
 // `~/.claude/hooks` are opened to the jail to read (`hookScripts`). Your plugins stay in your rooms (`claude-room.ts`),
 // a plugin kept in your skills folder comes as plain skills, and a skill, command or agent that declares `hooks` or
-// `mcpServers` of its own stays out and is said. Of your other settings only `KEPT` is read: the rest can hold a key,
+// `mcpServers` of its own stays out and is said, as does a skill kept where the jail does not read. Of your other settings only `KEPT` is read: the rest can hold a key,
 // name a helper to run, answer a permission for you, or turn Briefy's hooks or jail off. Your deny and ask rules come
 // along. A skill can allow its own commands, so `stillAsks` sends every command and edit to Briefy's gate whatever the
 // CLI would have let through, and a command written into its text, which the CLI runs past that gate, is not run
@@ -21,7 +27,7 @@
 // jail (`jail-prefix.ts`).
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { constants } from 'node:fs';
-import { cp, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { log } from '../core/log.js';
@@ -33,10 +39,13 @@ import { PLANS_DIR } from './claude-home.js';
 import { headKeys } from './front-matter.js';
 import { CONFIG_DIR, objectAt, SETTINGS } from './own-config.js';
 
+const SKILLS = 'skills';
 /** What a plugin folder holds that starts no program, each replaced whole: one you removed goes with the next worker. */
-const PARTS: readonly string[] = ['skills', 'commands', 'agents', 'output-styles'];
-/** What you wrote for your own agent. */
-const CARRIED: readonly string[] = ['CLAUDE.md', ...PARTS];
+const PARTS: readonly string[] = [SKILLS, 'commands', 'agents', 'output-styles'];
+/** What you wrote for your own agent, copied: your skills are linked (`linkSkills`). */
+const CARRIED: readonly string[] = ['CLAUDE.md', ...PARTS.filter((part) => part !== SKILLS)];
+/** The entry of a folder that makes the CLI load it as a plugin. */
+const PLUGIN = '.claude-plugin';
 /** The settings a worker reads as they are, none of which runs a program, holds a key or answers a permission. */
 const KEPT: ReadonlySet<string> = new Set(['model', 'outputStyle', 'language', 'attribution', 'includeCoAuthoredBy', 'respectGitignore', 'theme', 'editorMode']);
 /** The repo's copy in a worker's home, in a folder named as the one it came from: the CLI names a plugin by its folder,
@@ -96,6 +105,13 @@ export const workerSettings = (own: Readonly<Record<string, unknown>>): Readonly
 export const hookScripts = (from: string = homedir()): readonly string[] =>
   (Object.keys(jailedHooks(objectAt(join(from, CONFIG_DIR, SETTINGS))?.['hooks']).kept).length > 0 ? [join(from, CONFIG_DIR, 'hooks')] : []);
 
+/** **Where your skills are kept, for a worker's jail to read** (`WorkerAdapter.shares`): your CLI's own skills folder,
+ *  and the one the Agent Skills installers keep a skill in and link it to your CLI's from. Read, never written. */
+const skillHomes = (from: string): readonly string[] => [join(from, CONFIG_DIR, SKILLS), join(from, '.agents', SKILLS)];
+
+/** The folders of yours a worker's jail reads: your hooks' scripts, and your skills. */
+export const workerShares = (from: string = homedir()): readonly string[] => [...hookScripts(from), ...skillHomes(from)];
+
 /** The head of a skill, command or agent: what stands between its two `---` lines. */
 const headOf = (text: string): string => (/^﻿?---[ \t]*\r?\n/u.test(text) ? text.split(/^---[ \t]*\r?$/mu)[1] ?? '' : '');
 /** The keys of a head that start a program of their own. */
@@ -135,11 +151,49 @@ const copyIn = async (dir: string, to: string, names: readonly string[], o: { re
   return [...failed, ...out];
 };
 
-/** Your setup copied into a worker's `home`. Nothing here stops a worker: what could not be copied, and what stays out, is
- *  said in the log, and it starts without it. */
-export const carrySetup = async (home: string, from: string = homedir()): Promise<void> => {
+const missing = (e: Error): boolean => 'code' in e && e.code === 'ENOENT';
+
+/** Why one skill of yours stays out of a worker, or null where it comes: one kept where the jail does not read, and one
+ *  whose `SKILL.md` starts a program. A link that leads nowhere is no skill. */
+const skillOut = async (name: string, real: string, reads: (path: string) => boolean): Promise<string | null> => {
+  if (!reads(real)) return `your skill ${name} left out: it is kept in ${real}, which a worker’s sandbox does not read`;
+  const head = await tryCatch(() => readFile(join(real, 'SKILL.md'), 'utf8'));
+  if (!head.ok) return missing(head.error) ? null : `your skill ${name} left out: ${head.error.message}`;
+  return startsAProgram(headOf(head.value)) ? `your skill ${name} left out: it starts a program of its own, which would run outside the jail` : null;
+};
+
+/** One skill of yours, as a folder in the worker's skills of links to what it holds where it lives, less what would
+ *  switch it on as a plugin. Returns what stays out, and why. */
+const linkSkill = async (at: string, to: string, reads: (path: string) => boolean): Promise<readonly string[]> => {
+  const real = await tryCatch(() => realpath(at));
+  if (!real.ok) return missing(real.error) ? [] : [`your skill ${basename(at)} left out: ${real.error.message}`];
+  if (!(await stat(real.value)).isDirectory()) return [];
+  const out = await skillOut(basename(at), real.value, reads);
+  if (out !== null) return [out];
+  const entries = (await readdir(real.value)).filter((entry) => entry !== PLUGIN);
+  await mkdir(to);
+  await Promise.all(entries.map((entry) => symlink(join(at, entry), join(to, entry))));
+  return [];
+};
+
+/** **Your skills, linked into a worker's `home` where they live** (see the file comment), each laid out again for each
+ *  worker: one you removed goes, one you changed is read as it is now. `reads`: the worker's jail's own reading of a path. */
+export const linkSkills = async (home: string, reads: (path: string) => boolean, from: string = homedir()): Promise<readonly string[]> => {
+  const mine = join(from, CONFIG_DIR, SKILLS), to = join(home, SKILLS);
+  const names = await tryCatch(async () => { await rm(to, { recursive: true, force: true }); await mkdir(to, { recursive: true }); return readdir(mine); });
+  if (!names.ok) return missing(names.error) ? [] : [`your skills left out: ${names.error.message}`];
+  const lines = await Promise.all(names.value.map(async (name) => {
+    const linked = await tryCatch(() => linkSkill(join(mine, name), join(to, name), reads));
+    return linked.ok ? linked.value : [`your skill ${name} left out: ${linked.error.message}`];
+  }));
+  return lines.flat();
+};
+
+/** Your setup carried into a worker's `home`, your skills linked as its jail reads them (`reads`). Nothing here stops a
+ *  worker: what could not be carried, and what stays out, is said in the log, and it starts without it. */
+export const carrySetup = async (home: string, reads: (path: string) => boolean, from: string = homedir()): Promise<void> => {
   const dir = join(from, CONFIG_DIR);
-  const lines = await copyIn(dir, home, CARRIED, { whose: '' });
+  const lines = [...await copyIn(dir, home, CARRIED, { whose: '' }), ...await linkSkills(home, reads, from)];
   const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(objectAt(join(dir, SETTINGS)) ?? {})), { mode: OWNER_ONLY }));
   said([...lines, settings.ok ? '' : settings.error.message]);
 };

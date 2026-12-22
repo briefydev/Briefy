@@ -50,6 +50,7 @@ const toolAsk = (call: string): Params => ({ itemId: call, questions: [toolQuest
 const COMMAND = 'item/commandExecution/requestApproval';
 const CHANGE = 'item/fileChange/requestApproval';
 const QUESTION = 'item/tool/requestUserInput';
+const ELICIT = 'mcpServer/elicitation/request';
 
 describe('the native thread’s asks', () => {
   it('declines a move of HEAD and accepts an ordinary command, asking the owner’s rules once each', async () => {
@@ -83,12 +84,17 @@ describe('the native thread’s asks', () => {
     expect(t.rules).not.toHaveBeenCalled();
   });
 
-  it('puts a context tool to the owner’s rules by the name every route gives it, and lets it run only as asked', async () => {
+  const elicited = (server: string, args: unknown): Params => ({ serverName: server, mode: 'form', message: 'Allow?', requestedSchema: { type: 'object', properties: {} }, _meta: { codex_approval_kind: 'mcp_tool_call', tool_params: args } });
+  // Codex 0.163.0 asks a question of the call's item; a newer one its server's elicitation, naming the server and the
+  // arguments alone. Either reaches the owner's rules, and a call it never saw start is refused unasked.
+  it.each([
+    { shape: 'a question of its item', method: QUESTION, ask: (id: string) => toolAsk(id), allowed: (id: string) => ({ answers: { [`mcp_tool_call_approval_${id}`]: { answers: ['Allow'] } } }), refused: null },
+    { shape: 'the elicitation a newer Codex sends', method: ELICIT, ask: (id: string) => elicited(id === 'call_9' ? 'other' : 'probe', id === 'call_1' ? { target: 'prod' } : { q: 'x' }), allowed: () => ({ action: 'accept', content: null, _meta: null }), refused: { action: 'decline', content: null, _meta: null } },
+  ])('puts a context tool asked as $shape to the owner’s rules by the name every route gives it, and lets it run only as asked', async ({ method, ask, allowed, refused }) => {
     const t = thread((tool) => (tool === 'mcp__probe__deploy' ? 'never deploy' : null));
     t.started({ type: 'mcpToolCall', id: 'call_1', server: 'probe', tool: 'deploy', arguments: { target: 'prod' }, status: 'inProgress' });
     t.started({ type: 'mcpToolCall', id: 'call_2', server: 'probe', tool: 'search', arguments: { q: 'x' }, status: 'inProgress' });
-    expect(await t.ask(QUESTION, toolAsk('call_1'))).toBeNull();
-    expect(await t.ask(QUESTION, toolAsk('call_2'))).toEqual({ answers: { mcp_tool_call_approval_call_2: { answers: ['Allow'] } } });
+    expect(await Promise.all(['call_1', 'call_2', 'call_9'].map((id) => t.ask(method, ask(id))))).toEqual([refused, allowed('call_2'), refused]);
     expect(t.rules.mock.calls).toEqual([['mcp__probe__deploy', { target: 'prod' }, undefined], ['mcp__probe__search', { q: 'x' }, undefined]]);
   });
 
@@ -96,7 +102,7 @@ describe('the native thread’s asks', () => {
     const t = thread();
     t.started({ type: 'mcpToolCall', id: 'call_1', server: 'probe', tool: 'search', arguments: {}, status: 'inProgress' });
     const mixed = { itemId: 'call_1', questions: [toolQuestion('call_1'), { id: 'pick', options: [{ label: 'Allow' }] }] };
-    expect(await Promise.all([t.ask(QUESTION, mixed), t.ask('mcpServer/elicitation/request', {}), t.ask('item/permissions/requestApproval', {})])).toEqual([null, null, null]);
+    expect(await Promise.all([t.ask(QUESTION, mixed), t.ask(ELICIT, { serverName: 'probe', mode: 'form', message: 'a form of its own', requestedSchema: {} }), t.ask('item/permissions/requestApproval', {})])).toEqual([null, null, null]);
     t.close();
     expect([t.held.answer, t.held.heard]).toEqual([null, null]);
     expect(t.rules).not.toHaveBeenCalled();

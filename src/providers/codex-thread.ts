@@ -20,7 +20,7 @@ import { capabilityOf } from './models.js';
 import { warmServer, type AppServer, type Notice } from './codex-app.js';
 import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
 import { relayed, watchAgents } from './codex-agents.js';
-import { codexHarness, HARNESS_SAID, harnessServers, KEPT_ON, MCP_LAYERS, serversOff, type CodexHarness } from './codex-own.js';
+import { codexHarness, HARNESS_SAID, KEPT_ON, personServers, type CodexHarness } from './codex-own.js';
 import { frontFeaturesOff, onOwner, sealedConfig, untrusted, type Sealed } from './codex-sealed.js';
 import { serveTools, type McpHttp } from './mcp-http.js';
 import { failedEvent } from './stream.js';
@@ -192,17 +192,14 @@ const dynamicNative = (opts: CodexOptions): boolean => opts.native !== undefined
  *  The bridge's launch — the verb, its owner file, its home — is every bridge's (`core/runtime.ts turnBridge`): left
  *  to inherit a home, this one went to the daemon in `~/.briefy` (2026-11-15, eight of eight bench chat turns failed). */
 const installedSettings = async (opts: CodexOptions, req: ChatRequest, bridge: { readonly name: string; readonly file: string }, server: AppServer): Promise<Readonly<Record<string, unknown>>> => {
-  const read = await server.call('config/read', { cwd: opts.cwd, includeLayers: true }); if (!read.ok) throw new Error(`cannot inspect MCP configuration: ${read.error}`);
-  const layers = MCP_LAYERS.safeParse(read.value); if (!layers.success) throw new Error('cannot inspect MCP configuration: missing or invalid layers');
-  const own = opts.own !== undefined;
-  const servers = own ? harnessServers(layers.data) : serversOff(layers.data);
-  if (Object.hasOwn(servers, bridge.name)) throw new Error('owned MCP bridge name is already configured');
+  const own = opts.own !== undefined, servers = await personServers(server, opts.cwd, { asked: own }); if (!servers.ok) throw new Error(servers.error);
+  if (Object.hasOwn(servers.value, bridge.name)) throw new Error('owned MCP bridge name is already configured');
   const launch = turnBridge(bridge.file, own ? { ownTools: true } : {});
   const h = own ? HARNESSED : BRIDGED;
   return { cwd: opts.cwd, sandbox: h.sandbox, approvalPolicy: h.approvalPolicy, allowProviderModelFallback: false, ...(own ? {} : { environments: [] }),
     developerInstructions: [req.prefix, toolsSaid(toolsOf(opts), bridge.name), ...h.said].join('\n\n'),
     config: { ...LISTS_OURS, features: offFor(LISTS_OURS.features, { own }), web_search: h.webSearch, project_doc_max_bytes: 0, projects: untrusted(opts.cwd),
-      mcp_servers: { ...servers, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } },
+      mcp_servers: { ...servers.value, [bridge.name]: { ...launch, cwd: opts.cwd, required: true, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } },
     } };
 };
 
@@ -215,22 +212,26 @@ const modelEffort = (opts: CodexOptions): string => zeroReasoning(opts.answersOn
 /** None for the login's own default where its model is not known here: it keeps its own. */
 const namedEffort = (opts: CodexOptions): string | undefined => (opts.model === null && opts.answersOn === undefined ? undefined : modelEffort(opts));
 
+const mcpServersOf = (config: Settings): Settings => (isObject(config['mcp_servers']) ? config['mcp_servers'] : {});
+/** A thread in its own harness, whose asks its door answers. */
+const harnessed = (opts: CodexOptions): boolean => opts.own !== undefined && opts.sealed !== true;
 /** What the thread is opened with: its instructions are the first request's prefix, as they were its first message. */
-const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, req: ChatRequest, launch: Launch): Promise<Readonly<Record<string, unknown>>> => {
-  if (dynamicNative(opts)) return codexDynamicSettings({ cwd: opts.cwd, prefix: req.prefix, tools: hosting?.tools ?? [], effort: namedEffort(opts), config: launch.config });
+const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, { req, launch, server }: { readonly req: ChatRequest; readonly launch: Launch; readonly server: AppServer }): Promise<Result<Settings, string>> => {
+  if (dynamicNative(opts)) return ok(codexDynamicSettings({ cwd: opts.cwd, prefix: req.prefix, tools: hosting?.tools ?? [], effort: namedEffort(opts), config: launch.config }));
+  const servers = await personServers(server, opts.cwd, { asked: harnessed(opts) }); if (!servers.ok) return servers;
   const mcp = hosting === null ? null : await (hosting.served ??= serveTools(hosting.tools, hosting.dispatch));
   // The token comes through the helper, never the config: the config is the CLI's command line (`mcp-http.ts`).
   const config = mcp === null ? launch.config : { features: launch.features, mcp_servers: { briefy: { url: mcp.url, http_headers_helper: mcp.headersHelper, tool_timeout_sec: TOOL_SECONDS, startup_timeout_sec: STARTUP_SECONDS, default_tools_approval_mode: 'approve' } } };
-  const h = opts.own !== undefined && opts.sealed !== true ? HARNESSED : LOOKING;
-  return {
+  const h = harnessed(opts) ? HARNESSED : LOOKING;
+  return ok({
     cwd: opts.cwd,
     sandbox: h.sandbox,
     approvalPolicy: h.approvalPolicy,
     developerInstructions: [req.prefix, ...(hosting === null ? [] : [toolsSaid(hosting.tools)]), ...h.said].join('\n\n'),
     // The repo's AGENTS.md is the prefix's to carry (`prefix-segments.ts` notes, task row 95), on every path alike:
     // codex read it a second time from `cwd` (measured 2026-10-08: its codeword answered; with 0, "NONE").
-    config: { model_reasoning_effort: modelEffort(opts), web_search: h.webSearch, project_doc_max_bytes: 0, ...config },
-  };
+    config: { model_reasoning_effort: modelEffort(opts), web_search: h.webSearch, project_doc_max_bytes: 0, ...config, mcp_servers: { ...servers.value, ...mcpServersOf(config) } },
+  });
 };
 
 type Settings = Readonly<Record<string, unknown>>;
@@ -274,14 +275,16 @@ const answererFor = (opts: CodexOptions, hosting: Hosting | null, harness: Codex
   dynamicNative(opts) && hosting !== null ? codexDynamicAnswer(hosting.tools, hosting.dispatch) : harness?.answer ?? null;
 
 type Opening = { readonly req: ChatRequest; readonly gone: Thread | null; readonly harness: CodexHarness | null; readonly connection?: AppServer; readonly ownerFile: string | undefined };
-const baseFor = async (opts: CodexOptions, hosting: Hosting | null, launch: Launch, o: Opening & { readonly connection: AppServer; readonly bridge: string }): Promise<Settings> =>
-  o.ownerFile === undefined ? o.gone?.settings ?? (await settingsOf(opts, hosting, o.req, launch)) : installedSettings(opts, o.req, { name: o.bridge, file: o.ownerFile }, o.connection);
+const baseFor = async (opts: CodexOptions, hosting: Hosting | null, launch: Launch, o: Opening & { readonly connection: AppServer; readonly bridge: string }): Promise<Result<Settings, string>> =>
+  o.ownerFile !== undefined ? ok(await installedSettings(opts, o.req, { name: o.bridge, file: o.ownerFile }, o.connection)) : o.gone === null ? settingsOf(opts, hosting, { req: o.req, launch, server: o.connection }) : ok(o.gone.settings);
+/** The installed chat's bridge: a random name reserved for it, kept across a resume. */
+const bridgeName = (opts: CodexOptions, gone: Thread | null): string => (!installedMcp(opts) ? '' : gone?.bridge ?? `briefy_${randomUUID().replaceAll('-', '')}`);
 /** The thread, on this binary's warm process — a sealed one on its own (`codex-sealed.ts`): its asks answered by its own harness, where it runs in one. */
 const openThread = async (opts: CodexOptions, hosting: Hosting | null, o: Opening): Promise<Result<Thread, string>> => {
   const launch = await launchOf(opts, o.connection); if (!launch.ok) return launch;
   const server = o.connection === undefined ? await warmServer(launch.value.bin, launch.value.server) : ok(o.connection); if (!server.ok) return server;
-  const bridge = installedMcp(opts) ? (o.gone === null ? `briefy_${randomUUID().replaceAll('-', '')}` : o.gone.bridge) : ''; const base = await baseFor(opts, hosting, launch.value, { ...o, connection: server.value, bridge });
-  const { r, kept } = await begun(server.value, opts, { base, gone: o.gone });
+  const bridge = bridgeName(opts, o.gone), settings = await baseFor(opts, hosting, launch.value, { ...o, connection: server.value, bridge }); if (!settings.ok) return settings;
+  const base = settings.value, { r, kept } = await begun(server.value, opts, { base, gone: o.gone });
   const thread = r.ok ? threadOf(server.value, r.value, { kept, base, bridge, gone: installedMcp(opts) ? o.gone : null }) : r;
   const answerer = answererFor(opts, hosting, o.harness);
   if (thread.ok && answerer !== null) thread.value.unasked = server.value.asks(thread.value.id, answerer);

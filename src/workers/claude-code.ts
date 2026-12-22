@@ -35,7 +35,7 @@ import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
 import { mcpConfigFile, seedOwnConfig, type McpFile } from './own-config.js';
-import { carryRepo, carrySetup, hookScripts, projectSetup, stillAsks, workerSettings, type ProjectSetup } from './worker-setup.js';
+import { carryRepo, carrySetup, projectSetup, stillAsks, workerSettings, workerShares, type ProjectSetup } from './worker-setup.js';
 import { claudeRoom } from './claude-room.js';
 import { cacheLife, CLIENT_APP, HEADLESS_SHELL, INSTRUCTIONS_ONLY, NO_MARKETPLACE, NO_MEMORY, QUIET_CLI, seededHome, SESSIONS, WORKER_TOOLS_OFF } from './claude-home.js';
 import { takenUp } from './session-carry.js';
@@ -240,15 +240,15 @@ export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly sessio
  *  its screen is used: Briefy never types into it, and its `send` is never called. */
 const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly home: string; readonly sessionId: string; readonly commands: Readonly<Record<string, string>>; readonly jail: Jail }): Worker => {
   // Its file tools held by a wall the CLI itself asks over HTTP, which nothing in the jail can answer (`wall-hook.ts`).
-  const wall = wallHook({ rules: w.jail.rules, cwd: o.cwd }), servers = mcpConfigFile(seedOwnConfig(w.home, undefined, workerSettings));
+  const wall = wallHook({ rules: w.jail.rules, cwd: o.cwd }), servers = mcpConfigFile(seedOwnConfig(w.home, undefined, { read: workerSettings, skills: 'linked' }));
   const terminal = ptyWorker({
     ...o,
     // The CLI outside the jail, as the headless session is (task row 106): its commands are the jail's through `commands`.
     jail: outside(w.jail),
     capability: CAPABILITY,
     file: CLI,
-    // The developer at their own CLI (task row 7): their settings, skills and servers come with them (`own-config.ts`),
-    // less what `worker-setup.ts` keeps out, since the headless session may still be reading this home's settings,
+    // The developer at their own CLI (task row 7): their settings and servers come with them (`own-config.ts`), their
+    // skills linked where they live, less what `worker-setup.ts` keeps out, since the headless session may still be reading this home's settings,
     // and the CLI's own prompts are theirs to answer, in this pane — never a card of Briefy's beside it.
     args: attachArgs(o, w.facts, { session: w.sessionId, mcp: servers.path, wall: wall.hooks }),
     present: true,
@@ -330,8 +330,8 @@ const projectSessions = async (dir: string) => {
 };
 
 const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
-  // Your hooks run in its jail, so the jail reads their scripts.
-  capability: pay.capability, shares: hookScripts,
+  // Your hooks run in its jail, so the jail reads their scripts, and your skills, read where they live.
+  capability: pay.capability, shares: workerShares,
   // Your own CLI in a room of its own (rooms P1b, task row 4): `claude-room.ts` — on your plan's sign-in alone.
   ...(pay.room ? { room: claudeRoom(CAPABILITY) } : {}),
   sessions: async (dir) => pay.capability.quota === 'plan'
@@ -412,7 +412,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
     let servers = mcpConfigFile(null); const opened = (setup: Setup): ClaudeQuery => (binary ? binaryQuery(o, options, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...options, ...workerServers(o, sdk, setup) })));
     // …and the servers its CLI starts itself, yours here and the context ones, in their file.
-    const q = lazyClaudeQuery(async () => { await carried; const [, project] = await Promise.all([carrySetup(home), o.textOnly === true ? { plugin: null, servers: {} } : projectSetup(o.cwd).then((found) => carryRepo(home, found))]); servers = mcpConfigFile(o.textOnly === true ? null : { ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }); return opened({ project, servers }); });
+    const q = lazyClaudeQuery(async () => { await carried; const [, project] = await Promise.all([carrySetup(home, jail.rules.reads), o.textOnly === true ? { plugin: null, servers: {} } : projectSetup(o.cwd).then((found) => carryRepo(home, found))]); servers = mcpConfigFile(o.textOnly === true ? null : { ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }); return opened({ project, servers }); });
     // The session is persisted into the worker's own home on purpose: `--resume` is what opens a real terminal
     // on it, and a session that was never written cannot be resumed at all (the SDK's own note).
     // A resumed one's running total starts from what its transcript saved, which is not this worker's to bill (S161).

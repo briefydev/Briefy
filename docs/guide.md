@@ -213,7 +213,12 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), your
   plugins, a skill, command or agent that declares hooks or MCP servers of its own, and one the repo links in from
   outside its checkout. Your `env` values and allow rules are left out too, since every command and edit is still
-  Briefy's to rule on. `/context add` names one more server for every worker.
+  Briefy's to rule on. `/context add` names one more server for every worker. Your skills are read where you keep
+  them, never copied: a change you make reaches the next worker, and the sandbox reads your skills folder, and the
+  `.agents/skills` folder skill installers keep theirs in, but never writes them. A skill kept anywhere else the
+  sandbox does not read is left out, and the log says so.
+- **The Codex worker reads your own Codex skills** where your Codex keeps them (its home's `skills` folder, and
+  `.agents/skills` in your home), read-only in its sandbox.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
   worker started on that same CLI gets Briefy's packs (`video`, `excel`, `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
   `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](how-it-works.md#packs).
@@ -578,8 +583,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   Unreadable request authorities are refused without a permission card.
 - **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex
   config names, outside the sandbox as your CLI does. Each of their tool calls goes to Briefy's permission gate and its card
-  first, as in the other chats, whatever approval your config gives that server or tool. The servers the folder's own
-  `.codex/config.toml` names stay off.
+  first, as in the other chats, whatever approval your config gives that server or tool, on your ChatGPT login as on
+  the installed CLI, and in whichever form your Codex version asks it. The servers the folder's own
+  `.codex/config.toml` names stay off, and so do all of yours on a chat that has nobody to answer their asks.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
 - **Your home's dot-files are closed.** Every dot-file and dot-folder in your home is hidden from a worker, but package

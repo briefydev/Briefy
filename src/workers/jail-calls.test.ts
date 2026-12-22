@@ -14,10 +14,10 @@ import { attempt } from '../core/result.js';
 import { walledCall } from './jail-calls.js';
 import { tempDir, until } from './fixture.js';
 import { commandPrefix, sessionCommand } from './jail-prefix.js';
-import { bwrapArgs, jailFor, jailRules, outside, unjailed, type JailSpec } from './jail.js';
+import { bwrapArgs, jailFor, jailRules, outside, unjailed, type Jail, type JailSpec } from './jail.js';
 import { ended, needs, onHost, signalPid } from './jail-fixture.js';
 import { sharedWith } from './pool-shared.js';
-import { jailedHooks } from './worker-setup.js';
+import { jailedHooks, linkSkills, workerShares } from './worker-setup.js';
 
 /** A home with a key, a CLI login and a worktree of its own, all under a temp folder (`real` paths, as the kernel spells them). */
 const world = async (): Promise<{ readonly home: string; readonly worktree: string; readonly spec: JailSpec }> => {
@@ -120,6 +120,13 @@ describe('a tool call held to those lines', () => {
 // The proof the owner asked for (task row 106, ORDER 4): a hijacked agent's shell, run through the prefix as Claude Code
 // runs every command, reads no login. A dummy Keychain item stands for the real one, which is never touched.
 describe.runIf(process.platform === 'darwin')('a command through the prefix, on this Mac', () => {
+  /** A line run as the CLI runs each command, through the jail's prefix, from `cwd`. */
+  const prefixed = (jail: Jail, who: string, cwd: string): ((line: string) => string) => {
+    const script = commandPrefix(jail, `${who}-${String(process.pid)}`, '/bin/zsh');
+    onTestFinished(() => { rmSync(script, { force: true }); });
+    return (line) => execFileSync(script, [line], { cwd, encoding: 'utf8' }).trim();
+  };
+
   onHost('runs inside the seatbelt: no Keychain item, no CLI login, no key — and the worktree as usual', (ctx) => {
     const { home, worktree, spec } = w;
     const script = commandPrefix(jailFor({ ...spec, home }), `row106-${String(process.pid)}`, '/bin/zsh');
@@ -172,6 +179,25 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     expect(run(opened, `echo planted > ${join(scripts, 'guard.sh')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
     // Without the folder opened the script is not there to read, and the hook fails, which the CLI takes for a refusal.
     expect(run(prefixed([], 'no-hooks'), `${command} 2>/dev/null || echo UNREAD`)).toBe('UNREAD');
+  });
+
+  onHost('runs a skill of yours from where it lives, linked into the worker’s home, and never writes it', async () => {
+    const { home, worktree, spec } = w;
+    const vendor = join(paths.home, 'vendor', `skills-${String(process.pid)}`);
+    mkdirSync(vendor, { recursive: true });
+    onTestFinished(() => { rmSync(vendor, { recursive: true, force: true }); });
+    // One kept where an installer keeps it and linked into your CLI's folder, one kept in another CLI's home.
+    const kept = join(home, '.agents', 'skills', 'deploy'), other = join(home, '.codex', 'skills', 'review'), skills = join(home, '.claude', 'skills');
+    for (const dir of [kept, other, skills]) mkdirSync(dir, { recursive: true });
+    for (const dir of [kept, other]) { writeFileSync(join(dir, 'SKILL.md'), '# a skill'); writeFileSync(join(dir, 'run.sh'), 'echo ran'); }
+    symlinkSync(kept, join(skills, 'deploy'));
+    symlinkSync(other, join(skills, 'review'));
+    const jail = jailFor({ ...spec, home, vendor: [vendor], ...sharedWith(null, [], [], { shares: () => workerShares(home) }) });
+    expect(await linkSkills(vendor, jail.rules.reads, home)).toEqual([`your skill review left out: it is kept in ${realpathSync(other)}, which a worker’s sandbox does not read`]);
+    const run = prefixed(jail, 'skills', worktree);
+    expect(run(`sh ${join(vendor, 'skills', 'deploy', 'run.sh')}`)).toBe('ran');
+    expect(run(`echo planted > ${join(vendor, 'skills', 'deploy', 'run.sh')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
+    expect(run(`cat ${join(other, 'run.sh')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
   });
 });
 

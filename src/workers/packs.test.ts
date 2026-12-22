@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir, until } from './fixture.js';
 import { packsOf, repoPacks } from './packs.js';
-import { packSkills } from './codex-skills.js';
+import { handSkills } from './codex-skills.js';
 
 /** A shipped-packs folder holding one pack, `video`, with one skill, and one folder that is no pack: it has no
  *  `pack.json`. `to` is where packs are laid out. */
@@ -81,7 +81,7 @@ describe('the packs Briefy ships', () => {
   it('reaches a Codex worker’s home too, every shipped skill under its pack’s link', async () => {
     const [to, home] = [await tempDir(), await tempDir()];
     const every = await repoPacks('/repo', () => Promise.resolve(undefined), { to });
-    await packSkills(home, every());
+    await handSkills(home, every(), join(home, 'none of yours'));
     const linked = await readdir(join(home, 'skills'));
     expect(linked.sort()).toEqual(['briefy-excel', 'briefy-presentations', 'briefy-video']);
     for (const link of linked) expect((await readdir(join(home, 'skills', link))).sort()).toEqual((await readdir(join(to, link.slice('briefy-'.length), 'skills'))).sort());

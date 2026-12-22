@@ -64,11 +64,15 @@ export const sweepMcpConfigs = async (since: number): Promise<void> => {
   }
 };
 
+/** How a terminal takes the developer's settings, and whether their skills are already linked into its home: a worker's
+ *  are (`worker-setup.ts linkSkills`), and a copy over those links would write through them into the developer's own. */
+type Seeding = { readonly read: typeof terminalSettings; readonly skills: 'copied' | 'linked' };
+
 /** The developer's own config copied into `home`, their settings as `read` gives them; the MCP servers they added for
  *  themselves, for `mcpConfigFile`, or null when they have none. */
-export const seedOwnConfig = (home: string, from: string = homedir(), read = terminalSettings): Readonly<Record<string, unknown>> | null => {
+export const seedOwnConfig = (home: string, from: string = homedir(), { read, skills }: Seeding = { read: terminalSettings, skills: 'copied' }): Readonly<Record<string, unknown>> | null => {
   const dir = join(from, CONFIG_DIR);
-  for (const name of CARRIED) {
+  for (const name of skills === 'copied' ? CARRIED : CARRIED.filter((n) => n !== 'skills')) {
     const at = join(dir, name);
     if (existsSync(at)) cpSync(at, join(home, name), { recursive: true, force: true, mode: constants.COPYFILE_FICLONE });
   }

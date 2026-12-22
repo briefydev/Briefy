@@ -1,9 +1,9 @@
 // The skills a Codex room leaves off (task row 36): those whose allowed commands the room cannot run — Superset's
 // `superset-browser` on a machine with no `superset` — read from yours and the repo's, as Codex reads them.
-import { mkdirSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { commandsOf, packSkills, skillsOff, unrunnable } from './codex-skills.js';
+import { codexShares, commandsOf, handSkills, skillsOff, unrunnable } from './codex-skills.js';
 import { roomArgs } from './codex-room.js';
 import { tempDir } from './fixture.js';
 
@@ -50,10 +50,25 @@ describe('the packs a Codex worker is handed', () => {
     const [home, packs] = [await tempDir(), await tempDir()];
     write(join(home, 'skills'), 'mine', skill('description: yours'));
     symlinkSync(join(packs, 'old', 'skills'), join(home, 'skills', 'briefy-old'));
-    await packSkills(home, [join(packs, 'video'), join(packs, 'excel')]);
+    await handSkills(home, [join(packs, 'video'), join(packs, 'excel')], join(packs, 'none of yours'));
     expect(readdirSync(join(home, 'skills')).sort()).toEqual(['briefy-excel', 'briefy-video', 'mine']);
     expect(readlinkSync(join(home, 'skills', 'briefy-video'))).toBe(join(packs, 'video', 'skills'));
-    await packSkills(home, []);
+    await handSkills(home, [], join(packs, 'none of yours'));
     expect(readdirSync(join(home, 'skills'))).toEqual(['mine']);
+  });
+});
+
+describe('your own Codex skills, in a worker', () => {
+  it('are read where they live: a link to your Codex home’s skills, which its jail reads, gone once you keep none', async () => {
+    const [home, own] = [await tempDir(), await tempDir()];
+    const yours = join(own, '.codex', 'skills');
+    write(yours, 'deploy', skill('description: yours'));
+    await handSkills(home, [], yours);
+    expect(readlinkSync(join(home, 'skills', 'briefy-yours'))).toBe(yours);
+    expect(readdirSync(join(home, 'skills', 'briefy-yours'))).toEqual(['deploy']);
+    rmSync(yours, { recursive: true });
+    await handSkills(home, [], yours);
+    expect(readdirSync(join(home, 'skills'))).toEqual([]);
+    expect(codexShares(own)).toEqual([process.env['CODEX_HOME'] === undefined ? yours : join(process.env['CODEX_HOME'], 'skills'), join(own, '.agents', 'skills')]);
   });
 });
