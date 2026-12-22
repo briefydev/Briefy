@@ -14,8 +14,10 @@ import type { Answer, Ref } from '../browser/protocol.js';
 export type Snapshot = Extract<Answer, { of: 'snapshot' }>;
 
 /** A snapshot as the daemon keeps it: whose tab, under which route — the count of `route` facts seen on that tab
- *  when it was taken, `routes` the same by frame (T38) — and its fingerprint, the key of D8's never-repeat set. */
-type Kept = { readonly tabId: number; readonly route: number; readonly routes: Readonly<Record<string, number>>; readonly refs: readonly Ref[]; readonly lines: readonly string[]; readonly fingerprint: string };
+ *  when it was taken, `routes` the same by frame (T38) — its fingerprint, the key of D8's never-repeat set, and
+ *  `payment`, the page's own fact that it or a frame holds a payment field or a frame could not be read
+ *  (`protocol.ts`): what a press no element can be named for is read by (`gate.ts paysOf`). */
+type Kept = { readonly tabId: number; readonly route: number; readonly routes: Readonly<Record<string, number>>; readonly refs: readonly Ref[]; readonly lines: readonly string[]; readonly fingerprint: string; readonly payment?: true };
 
 type Stale = { readonly code: 'stale' | 'unknown'; readonly ref: string };
 
@@ -86,7 +88,7 @@ export const createTrees = (): Trees => {
       // What the page looks like leads the lines (`content-tree.ts page`): read with the rest, diffed with the rest, and in
       // the fingerprint — a theme toggled or a sidebar collapsed is a screen that changed, never "stuck" (proof run 13).
       const lines = [...(s.page === undefined || s.page === '' ? [] : [s.page]), ...linesOf(s.text)];
-      const now: Kept = { tabId, route: routeOf(tabId, TOP), routes: routesOf(tabId), refs: s.refs, lines, fingerprint: fingerprint(lines) };
+      const now: Kept = { tabId, route: routeOf(tabId, TOP), routes: routesOf(tabId), refs: s.refs, lines, fingerprint: fingerprint(lines), ...(s.payment === true ? { payment: true } : {}) };
       kept.set(tabId, now);
       return { kept: now, diff: diffTrees(before?.lines ?? [], now.lines) };
     },
@@ -99,7 +101,7 @@ export const createTrees = (): Trees => {
     },
     named: (tabId, refs, lines) => {
       const before = kept.get(tabId);
-      const now: Kept = { tabId, route: before?.route ?? routeOf(tabId, TOP), routes: before?.routes ?? routesOf(tabId), refs, lines, fingerprint: fingerprint(lines) };
+      const now: Kept = { tabId, route: before?.route ?? routeOf(tabId, TOP), routes: before?.routes ?? routesOf(tabId), refs, lines, fingerprint: fingerprint(lines), ...(before?.payment === true ? { payment: true } : {}) };
       kept.set(tabId, now);
       return now;
     },

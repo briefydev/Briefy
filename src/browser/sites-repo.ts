@@ -50,7 +50,7 @@ const readme = (): string =>
     '',
     '- `origin`: the site. `goals`: by the goal\'s words, each a function of the context returning the steps. `test`: true when the screen the daemon shows it (`ctx.tree`, one element a line as `role "name" [ref]`) is the site as the module knows it — run once a day before the module is used.',
     '- A step names its element by `role` and `name` — never by a ref, which is one read\'s numbering.',
-    '- Each press keeps the `does` it ran with — `reads`, `changes` or `pays`. A press with none is taken as a change, and the daemon asks before it.',
+    '- Each press keeps the `does` it ran with — `reads`, `changes`, `removes` or `pays`. A press with none is taken as a change, and the daemon asks before it.',
     `- ${BROWSER_STEP_RULE}`,
     '- The module imports nothing and runs with no network: it is data with a little logic, checked by `node check.ts`.',
     '',

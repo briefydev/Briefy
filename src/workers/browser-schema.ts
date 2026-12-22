@@ -4,7 +4,7 @@ import { GOAL } from '../core/budgets.js';
 import { pressDoes } from '../drive/steps.js';
 
 /** What a click does, as the worker declares it: Briefy asks before every click not declared to only read. */
-const clickDoes = pressDoes.optional().describe('for click: what the click does — reads (only reads or moves around: opens a page, a tab, a menu), changes (leaves something changed: sends, saves, posts, deletes, books), pays (spends money). Left out, it is taken as changes; Briefy asks the user before every click that changes or pays.');
+const clickDoes = pressDoes.optional().describe('for click: what the click does — reads (only reads or moves around: opens a page, a tab, a menu), changes (leaves something changed: sends, saves, posts, books), removes (takes something away: deletes, discards, unfollows, revokes), pays (spends money). Left out, it is taken as changes; Briefy asks the user before every click that changes, removes or pays.');
 
 const nextField = z.discriminatedUnion('action', [
   z.object({ action: z.literal('click'), selector: z.string().min(1), does: clickDoes }),
