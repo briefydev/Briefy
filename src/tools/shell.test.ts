@@ -25,7 +25,7 @@ import * as boundary from '../workers/jail.js';
 import { SEEN } from '../harness/show-file.js';
 import { recording } from '../harness/fixture.js';
 import { askedOf, asksFirst } from './weighed.js';
-import { chatCaches, chatSandbox } from './sandbox.js';
+import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { anyWorkerWrites } from '../workers/worker-places.js';
 
@@ -46,6 +46,13 @@ import { endTurn, turnFolder, turnScratch } from '../harness/turn-scratch.js';
 
 /** A folder of the test's own, as `pwd` names it. */
 const folder = async (): Promise<string> => realpathSync(await tempDir());
+/** A repo of the test's own, as `pwd` names it. */
+const repo = async (): Promise<string> => realpathSync(await fixtureRepo({ 'a.txt': 'one\n' }, 'base'));
+/** Whether this machine's sandbox is bubblewrap, which binds only what is there (`sandbox.ts repoPlaces`): it keeps the
+ *  git store read-only whole and a folder that is no repo read-only, and gives a line a /tmp of its own (`jail.ts`). */
+const onBwrap = ((here) => here.ok && here.value === 'bwrap')(boundary.detectJailBackend());
+/** What a line's answer says where the sandbox kept a folder that is no repo read-only. */
+const NO_REPO = 'it is no git repo, and this machine’s sandbox cannot keep the repos below it from a line';
 
 /** The front's gate on a context of this test's, every card it raised kept and answered `answer`. */
 const behindTheGate = (dir: string, answer: string, turn: Partial<ToolContext> = {}): { readonly asked: string[]; readonly gate: Dispatcher; readonly ctx: ToolContext } => {
@@ -70,7 +77,7 @@ const pidOf = (r: Awaited<ReturnType<typeof shell.invoke>>): number => Number(/p
 
 describe('the shell tool', () => {
   onHost('runs one line in the repo’s folder and answers what it printed, or how it ended', async () => {
-    const dir = await folder();
+    const dir = await repo();
     const ctx = toolCtx(dir);
     expect(await shell.invoke({ command: 'pwd && echo hi' }, ctx)).toEqual({ ok: true, value: `${dir}\nhi` });
     expect(await shell.invoke({ command: 'true' }, ctx)).toEqual({ ok: true, value: 'exit 0, no output' });
@@ -80,7 +87,7 @@ describe('the shell tool', () => {
   });
 
   onHost('starts a command that keeps running, answers its pid at once, leaves it running, and stops it when asked', async () => {
-    const ctx = toolCtx(await folder());
+    const ctx = toolCtx(await repo());
     const r = await shell.invoke({ command: 'sleep 30', background: true }, ctx);
     const pid = pidOf(r);
     // At once, by the command itself: answered while the 30 s sleep it started is still alive, not after it ended.
@@ -137,9 +144,11 @@ describe('the shell tool', () => {
   it('runs each line once in the sandbox, with no card for a publish, and one outside it only on a yes', async () => {
     const run = sandboxedRuns();
     const start = vi.spyOn(runner, 'startShell').mockResolvedValue(ok(123));
+    // A small folder of its own, which a copy holds for ^Z on any disk: this checkout is past the cap where none clones.
+    const dir = await folder();
     try {
       const asked: string[] = [];
-      const ctx = { ...toolCtx(), ...dialAt('auto-edits'), ask: (text: string) => { asked.push(text); return Promise.resolve('n'); } };
+      const ctx = { ...toolCtx(dir), ...dialAt('auto-edits'), ask: (text: string) => { asked.push(text); return Promise.resolve('n'); } };
       expect(await shell.invoke({ command: 'npm test' }, ctx)).toEqual({ ok: true, value: 'done' });
       expect(await shell.invoke({ command: 'npm publish' }, ctx)).toEqual({ ok: true, value: 'done' });
       expect(await shell.invoke({ command: 'npm publish', outside: true }, ctx)).toEqual({ ok: false, error: 'denied by user: shell' });
@@ -161,7 +170,7 @@ describe('the shell tool', () => {
       expect(await shell.invoke({ command: 'pgrep Finder' }, yes)).toEqual({ ok: true, value: 'done' });
       expect(asked.slice(1)).toEqual([`${OUTSIDE}: open reaches your desk, which the sandbox closes. Run “open notes.md”?`, `${OUTSIDE}: pgrep reaches your desk, which the sandbox closes. Run “pgrep Finder”?`]);
       expect(run.mock.calls.slice(-2).map(([, , jail]) => jail)).toEqual([undefined, undefined]);
-    } finally { await endTurn(toolCtx().cwd, 't1'); vi.restoreAllMocks(); }
+    } finally { await endTurn(dir, 't1'); vi.restoreAllMocks(); }
   });
 
   // Review of task #2651 (src/tools/shell.ts:71): the handler ran a typed or approved line with no abort signal, so
@@ -267,15 +276,18 @@ describe('a publish from the chat’s own shell', () => {
     const said = async (command: string, cwd = dir): Promise<string> => JSON.stringify(await (cwd === dir ? at : behindTheGate(cwd, 'n', dialAt('full-auto'))).gate.call('c', 'shell', { command }));
     const store = join(dir, '.git', 'worktrees', 'linked');
     try {
-      await said('echo two > a.txt && git -c user.name=t -c user.email=t@t commit -qam two');
+      const committed = await said('echo two > a.txt && git -c user.name=t -c user.email=t@t commit -qam two');
       await said('echo three > a.txt && git -c user.name=t -c user.email=t@t commit -qam three', linked);
-      expect([gitIn(dir, ['log', '-1', '--format=%s']), gitIn(linked, ['log', '-1', '--format=%s'])]).toEqual(['two', 'three']);
+      // Bubblewrap keeps the store read-only whole, and the answer says so and names the git tool.
+      expect([gitIn(dir, ['log', '-1', '--format=%s']), gitIn(linked, ['log', '-1', '--format=%s']), committed.includes(STORE_SHUT)]).toEqual(onBwrap ? ['base', 'base', true] : ['two', 'three', false]);
       const config = readFileSync(join(dir, '.git', 'config'), 'utf8'), pointer = readFileSync(join(store, 'commondir'), 'utf8');
       const cli = FOLDER_SETTINGS.map((file) => `mkdir -p ${CONFIG_DIR} && echo {} > ${file}`);
       for (const write of ['echo x >> .git/config', 'echo x > .git/hooks/pre-commit', 'echo x >> inc.cfg', 'echo /tmp > .git/commondir', 'mkdir -p .git/modules/m', 'git init -q sub', 'mkdir -p d && echo gitdir: /tmp > d/.git', 'mkdir e && mv e d/.git', `touch ${join(homedir(), 'briefy-sandbox-probe')}`, ...cli]) await said(write);
       for (const write of [`echo /tmp > ${join(store, 'commondir')}`, `echo x > ${join(store, 'config.worktree')}`]) await said(write, linked);
       expect([readFileSync(join(dir, '.git', 'config'), 'utf8'), readFileSync(join(dir, 'inc.cfg'), 'utf8'), readFileSync(join(store, 'commondir'), 'utf8'), at.asked]).toEqual([config, '', pointer, []]);
-      expect(['.git/hooks/pre-commit', '.git/commondir', '.git/modules', 'sub/.git', 'd/.git', ...FOLDER_SETTINGS].map((p) => existsSync(join(dir, p))).concat(existsSync(join(store, 'config.worktree')), existsSync(join(homedir(), 'briefy-sandbox-probe')))).toEqual([false, false, false, false, false, false, false, false, false]);
+      expect(['.git/hooks/pre-commit', '.git/commondir', '.git/modules', ...FOLDER_SETTINGS].map((p) => existsSync(join(dir, p))).concat(existsSync(join(store, 'config.worktree')), existsSync(join(homedir(), 'briefy-sandbox-probe')))).toEqual([false, false, false, false, false, false, false]);
+      // Seatbelt's patterns hold a repo made below the root; bubblewrap binds only what is there (`sandbox.ts repoPlaces`).
+      if (!onBwrap) expect(['sub/.git', 'd/.git'].map((p) => existsSync(join(dir, p)))).toEqual([false, false]);
     } finally { await endTurn(dir, 't1'); await endTurn(linked, 't1'); }
   }, 60_000);
 
@@ -285,8 +297,10 @@ describe('a publish from the chat’s own shell', () => {
     gitIn(dir, ['init', '-q', 'inner']);
     const at = behindTheGate(dir, 'n', dialAt('full-auto'));
     try {
-      await at.gate.call('w', 'shell', { command: 'echo x >> inner/.git/config; touch inner/.git/hooks/pre-commit; git init -q other; touch made.txt' });
-      expect(['inner/.git/hooks/pre-commit', 'other/.git', 'made.txt'].map((p) => existsSync(join(dir, p)))).toEqual([false, false, true]);
+      const wrote = await at.gate.call('w', 'shell', { command: 'echo x >> inner/.git/config; touch inner/.git/hooks/pre-commit; git init -q other; touch made.txt' });
+      // Bubblewrap has no pattern for the repos below, so the folder is read-only there, and the answer says why.
+      expect(['inner/.git/hooks/pre-commit', 'other/.git', 'made.txt'].map((p) => existsSync(join(dir, p)))).toEqual([false, false, !onBwrap]);
+      expect(JSON.stringify(wrote).includes(NO_REPO)).toBe(onBwrap);
       expect(readFileSync(join(dir, 'inner', '.git', 'config'), 'utf8')).not.toContain('x\n');
       const box = await chatSandbox(homedir(), () => Promise.resolve(false));
       if (box.ok) box.value.done();
@@ -308,7 +322,7 @@ describe('a publish from the chat’s own shell', () => {
       const args = repo.ok ? repo.value.jail.wrap('/bin/sh', []).args : [];
       const boundReadOnly = (path: string): boolean => args.some((a, at) => a === '--ro-bind' && args[at + 1] === path && args[at + 2] === path);
       expect([boundReadOnly(join(dir, '.git')), boundReadOnly(join(dir, 'sub', '.git')), repo.ok ? repo.value.shut : repo.error]).toEqual([true, true, null]);
-      // The CLI's settings folder, not there yet, is held by an empty read-only one.
+      // The CLI's settings folder, made empty where it was not there, is bound read-only.
       expect(args.some((a, at) => a === '--ro-bind' && args[at + 2] === join(dir, CONFIG_DIR))).toBe(true);
       expect(bare.ok ? bare.value.shut : bare.error).toBe('it is no git repo, and this machine’s sandbox cannot keep the repos below it from a line');
       for (const box of [repo, bare]) if (box.ok) box.value.done();
@@ -539,7 +553,7 @@ describe('Briefy’s own home in the chat’s sandbox', () => {
     mkdirSync(paths.home, { recursive: true });
     writeFileSync(note, '{"limit":200}\n');
     writeFileSync(log, 'started\n');
-    const dir = await folder();
+    const dir = await repo();
     const at = behindTheGate(dir, 'n', dialAt('full-auto'));
     const run = (command: string): ReturnType<Dispatcher['call']> => at.gate.call('w', 'shell', { command });
     try {
@@ -633,6 +647,11 @@ describe('an undo snapshot instead of a card', () => {
       const before = contents(dir);
       const at = watched(dir, 'auto-edits');
       const r = await at.gate.call('m', 'shell', { command });
+      // Bubblewrap keeps a folder that is no repo read-only: nothing changes, and the answer says why.
+      if (onBwrap && i % 2 === 1) {
+        expect([r.ok, at.asked.length, JSON.stringify(r).includes(NO_REPO), contents(dir)], command).toEqual([false, 0, true, before]);
+        continue;
+      }
       expect([r.ok, at.asked.length, r.ok && String(r.value).includes('^Z takes it back')], command).toEqual([true, 0, true]);
       expect(contents(dir), command).not.toEqual(before);
       await tookBack(at);
@@ -663,9 +682,10 @@ describe('an undo snapshot instead of a card', () => {
     const dir = await fixtureRepo(FILES, 'base');
     writeFileSync(join(dir, 'a.jpg'), 'changed'); writeFileSync(join(dir, 'new.txt'), 'mine');
     const before = contents(dir), at = watched(dir, 'full-auto');
-    await at.gate.call('g', 'shell', { command: 'git checkout -- . && git clean -fd' });
-    expect([at.asked.length, existsSync(join(dir, 'new.txt')), readFileSync(join(dir, 'a.jpg'), 'utf8')]).toEqual([0, false, 'jpg a']);
-    await tookBack(at);
+    const threw = await at.gate.call('g', 'shell', { command: 'git checkout -- . && git clean -fd' });
+    // Bubblewrap keeps the git store read-only, so git throws nothing away there, and the answer names the git tool.
+    expect([at.asked.length, existsSync(join(dir, 'new.txt')), readFileSync(join(dir, 'a.jpg'), 'utf8'), JSON.stringify(threw).includes(STORE_SHUT)]).toEqual(onBwrap ? [0, true, 'changed', true] : [0, false, 'jpg a', false]);
+    if (!onBwrap) await tookBack(at);
     expect(contents(dir)).toEqual(before);
     expect(await cardsFor(dir, 'full-auto', { command: 'git stash drop' })).toBe(1);
   });
@@ -790,7 +810,8 @@ describe('the turn’s own scratch folder', () => {
       expect(await door.permit({ kind: 'edit', path: `${at}/cap.py` })).toBeNull();
       expect(await door.permit({ kind: 'edit', path: `${at}/old.txt` })).toBeNull();
       await gate.call('w', 'shell', { command: `echo x > ${at}/old.txt && rm -rf ${at}` });
-      expect([asked.length, existsSync(at)]).toEqual([0, false]);
+      // On bubblewrap a line's /tmp is a tmpfs of its own: the host's is out of its reach, and $TMPDIR is the turn's.
+      expect([asked.length, existsSync(at)]).toEqual([0, onBwrap]);
     } finally { rmSync(at, { recursive: true, force: true }); await endTurn(dir, 't1'); }
   });
 

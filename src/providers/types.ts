@@ -52,8 +52,8 @@ export const OWN_SHELLS: ReadonlySet<string> = new Set([...OWN_DOES, 'shell']);
 export const OWN_RUNS: ReadonlySet<string> = new Set([...OWN_SHELLS, 'git']);
 
 /** The sandbox a harness's own commands run in: the jail, what they alone are told (their proxy), and its end. `shut`:
- *  why the folder is read-only there, or null. */
-export type OwnSandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly done: () => void };
+ *  why the folder is read-only there, or null; `storeShut`: why its git store is, where the folder is written. */
+export type OwnSandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly storeShut?: string; readonly done: () => void };
 /** What a harness that runs inside the sandbox whole needs there past its commands' own: `vendor`, its own home, written
  *  and pinned, as a worker's is, since the daemon writes in it by its path; `doors`, Briefy's ports it reaches (its login forwarder, its tool bridge); `reads`, files of Briefy's home it reads;
  *  `programs`, the folder its own program lies in, read where that lies in a hidden folder (`~/.codex/packages`). */
@@ -61,10 +61,12 @@ export type SandboxAlso = { readonly vendor?: readonly string[]; readonly doors?
 
 /** What a harness's model is told of where its commands run: in Briefy's sandbox, or as the person where there is none.
  *  `commands`: what it calls them. */
-export const whereCommandsRun = (box: Result<Pick<OwnSandbox, 'shut'>, string>, commands: string): string => {
+export const whereCommandsRun = (box: Result<Pick<OwnSandbox, 'shut' | 'storeShut'>, string>, commands: string): string => {
   if (!box.ok) return `${commands} run as the user, outside any sandbox: ${box.error}.`;
-  const shut = box.value.shut === null ? '' : ` It keeps this folder read-only: ${box.value.shut}.`;
-  return `${commands} run in Briefy’s sandbox: they write this folder, its git store and temp, and nothing else of the user’s; the user’s logins and keys are hidden from them; code hosts and package registries take reads alone, with no login, so a push, a publish or a fetch of a private repo is refused there. Fetch, pull and push with your git tool, which asks the user and runs as them. A site off Briefy’s list asks the user first.${shut}`;
+  const { shut, storeShut } = box.value;
+  const store = storeShut === undefined ? ', its git store' : '';
+  const why = shut !== null ? ` It keeps this folder read-only: ${shut}.` : storeShut === undefined ? '' : ` It keeps the git store read-only: ${storeShut}. Commit, stash, switch and the like with your git tool.`;
+  return `${commands} run in Briefy’s sandbox: they write this folder${store} and temp, and nothing else of the user’s; the user’s logins and keys are hidden from them; code hosts and package registries take reads alone, with no login, so a push, a publish or a fetch of a private repo is refused there. Fetch, pull and push with your git tool, which asks the user and runs as them. A site off Briefy’s list asks the user first.${why}`;
 };
 
 /** What a harness that runs its own tools reaches Briefy through (task row 99). */

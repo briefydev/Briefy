@@ -121,7 +121,7 @@ describe('what a run outside the sandbox runs on, and what comes back', () => {
     const run = vi.fn<typeof runCommand>(() => Promise.resolve(ok('')));
     const asked = channels('allow');
     const refused = await outsideIn(cwd, asked, unjailed(), run)('./tool');
-    expect(refused.ok ? '' : refused.error).toMatch(/^not run outside the sandbox: this folder could not be copied to run it in: .*tool: Permission denied/u);
+    expect(refused.ok ? '' : refused.error).toMatch(/^not run outside the sandbox: this folder could not be copied to run it in: .*\/tool\b.*: Permission denied/u);
     expect([asked.shown, run.mock.calls, existsSync(copyPlaceOf(cwd))]).toEqual([[], [], false]);
   });
 

@@ -11,7 +11,7 @@
 // through the git tool. The chat on the plan's own CLI runs its commands here too, the whole session on one caller,
 // through that CLI's command prefix (`harness/own-door.ts`, `workers/jail-prefix.ts`); the Codex chat on a token
 // Briefy holds runs its whole process here (`providers/codex-jail.ts`).
-import { lstat, readdir } from 'node:fs/promises';
+import { lstat, mkdir, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { paths } from '../core/paths.js';
@@ -67,10 +67,12 @@ const chatProxy = (): Egress => {
 };
 
 /** What a line writes and what git runs from there unasked. `unwritten`: patterns no line writes (`JailSpec.unwritten`);
- *  `shut`: why the folder is read-only, or null. */
-type Places = { readonly root: string; readonly stores: readonly string[]; readonly guarded: readonly string[]; readonly hooks: readonly string[]; readonly unwritten: readonly string[]; readonly shut: string | null };
-const placesIn = (root: string, o: Partial<Omit<Places, 'root'>>): Places => ({ root, stores: [], guarded: [], hooks: [], unwritten: [], shut: null, ...o });
+ *  `shut`: why the folder is read-only, or null; `storeShut`: why its git store is, where the folder is written. */
+type Places = { readonly root: string; readonly stores: readonly string[]; readonly guarded: readonly string[]; readonly hooks: readonly string[]; readonly unwritten: readonly string[]; readonly shut: string | null; readonly storeShut: string | null };
+const placesIn = (root: string, o: Partial<Omit<Places, 'root'>>): Places => ({ root, stores: [], guarded: [], hooks: [], unwritten: [], shut: null, storeShut: null, ...o });
 const readOnly = (root: string, why: string): Places => placesIn(root, { shut: why });
+/** Why the git store is read-only on bubblewrap, which holds only what is there (`repoPlaces`). */
+export const STORE_SHUT = 'this machine’s sandbox (bubblewrap) cannot keep what git would run as the user from a line written there';
 
 /** A path as a pattern matches it literally. */
 const literally = (path: string): string => path.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -125,7 +127,7 @@ const repoPlaces = async (root: string, backend: JailBackend): Promise<Result<Pl
   const stores = [...new Set([gitdir, common])];
   const own = [...configs.value, join(gitdir, 'config.worktree'), join(gitdir, 'commondir'), join(common, 'commondir'), join(common, 'modules'), ...submodules.value];
   const guarded = [...hookDirs, ...own, ...(file ? [pointer] : [])];
-  if (backend !== 'seatbelt') return ok(placesIn(root, { guarded: [...guarded, ...stores], hooks: hookDirs }));
+  if (backend !== 'seatbelt') return ok(placesIn(root, { guarded: [...guarded, ...stores], hooks: hookDirs, storeShut: STORE_SHUT }));
   const [realRoot, realCommon] = await Promise.all([realOf(root), realOf(common)]);
   return ok(placesIn(root, { stores, guarded, hooks: hookDirs, unwritten: [reposBelow(realRoot, { self: false }), worktreePointers(realCommon)] }));
 };
@@ -180,6 +182,11 @@ const backendFor = (also: Required<SandboxAlso>): Result<JailBackend, string> =>
 };
 const NOTHING_ELSE: Required<SandboxAlso> = { vendor: [], doors: [], reads: [], programs: [] };
 
+/** **The CLI's settings folder made, empty, before the line** (bubblewrap): bubblewrap makes a blank's mount point on the
+ *  disk as the line starts, after its undo snapshot, which then counted that empty folder as the line's change. Made
+ *  here it is there before, and held read-only over itself as a guarded path. Never where the folder is read-only. */
+const madeBefore = async (blanks: readonly string[]): Promise<void> => { for (const blank of blanks) await tryCatch(() => mkdir(blank)); };
+
 /** **The download caches a chat's line writes**: the package managers' own, but none in `~/.cache`, which stays hidden
  *  whole since tools keep logins there too. A line's tools find their cache there in the folder of its own the jail
  *  names in `XDG_CACHE_HOME` (`workers/scratch.ts`). */
@@ -191,11 +198,12 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const also = { ...NOTHING_ELSE, ...given };
   const backend = backendFor(also);
   if (!backend.ok) return backend;
-  const { root, stores, guarded, hooks, unwritten, shut } = await placesOf(cwd, backend.value);
+  const { root, stores, guarded, hooks, unwritten, shut, storeShut } = await placesOf(cwd, backend.value);
   const egress = chatProxy();
   const port = (await egress.listening?.()) ?? egress.port();
   const own = await ownHomeOf(root);
   const say = cliSay([cwd, root], backend.value);
+  if (shut === null) await madeBefore(say.blanks);
   const caches = chatCaches();
   const jail = jailFor({
     backend: backend.value, chat: true, worktree: root, home: homedir(), vendor: also.vendor, pinned: also.vendor, denied: own.denied,
@@ -209,7 +217,7 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const caller = `chat-${String(callers)}`;
   lines.set(caller, reach);
   const done = (): void => { lines.delete(caller); egress.release?.(caller); };
-  return ok({ jail, env: egress.env(caller), shut, done });
+  return ok({ jail, env: egress.env(caller), shut, ...(storeShut === null ? {} : { storeShut }), done });
 };
 
 /** **The sandbox a harness's own commands run in for its whole session** (`harness/own-door.ts`): one caller on the proxy

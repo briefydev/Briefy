@@ -469,6 +469,10 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
   const within = (p: string): boolean => ownPaths.some((o) => p === o || p.startsWith(`${o}${sep}`));
   const tmpfs = (list: readonly string[]): readonly string[] => list.flatMap((d) => ['--tmpfs', d]);
   const owners = reals(existing([paths.toolOwners]));
+  // Briefy's home, a tmpfs here, is sealed last as seatbelt reads it: passed through to what is bound in it, never listed.
+  // Not where another hiding holds it: bubblewrap stops the spawn on a chmod of what a tmpfs took away.
+  const hiddenAfter = [...dirs.filter(within), ...owners];
+  const briefySealed = reals(existing([paths.home])).filter((b) => ![...dirs, ...owners].some((h) => b.startsWith(`${h}${sep}`))).flatMap((b) => ['--chmod', '0111', b]);
   // A namespace per boundary, as far as bubblewrap can express one:
   //  · pid, always — without it a worker can signal any process on the machine, the daemon included, which is
   //    what seatbelt's `(allow signal (target same-sandbox))` says and what E55 asserts on both.
@@ -508,7 +512,8 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...shared,
     ...hideFiles,
     ...tmpfs(owners),
-    ...home.sealed({ before: dirs.filter((d) => !within(d)), after: [...dirs.filter(within), ...owners] }),
+    ...home.sealed({ before: dirs.filter((d) => !within(d)), after: hiddenAfter }),
+    ...briefySealed,
     ...isolated,
     '--setenv', JAILED, 'bwrap',
     ...gitEnv().flatMap(([name, value]) => ['--setenv', name, value]),
