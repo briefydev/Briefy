@@ -430,11 +430,16 @@ Briefy hands a task no past lessons: put what every task should know in the repo
 - **Another machine.** `briefy --host you@workstation` opens the cockpit here on that machine's daemon, over your own
   ssh. Its tasks, sandbox and logins stay there.
 - **Your other agents and scripts.** `briefy mcp` makes Briefy an MCP server (`say`, `wait`, `board`);
-  `briefy say "<line>" --wait --json` files work from a script; [docs/sdk.md](sdk.md) covers the socket API.
+  `briefy say "<line>" --wait --json` files work from a script; [docs/sdk.md](sdk.md) covers the socket API. `board`
+  answers the newest 30 tasks with the `total`, and `next` is the `from` that gets the 30 before them; a row shows the
+  first line of its brief and the start of its summary, says in `more` when either is longer, and `task` gets one
+  task's whole.
 - **Work that arrives by itself.** `/every night <line>` runs a line on a clock; `/linear` turns labelled Linear issues
   into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
   task while Briefy runs there: it looks every two minutes, posts "On it" on the issue under your login, files the
-  issue, and its pull request closes it. An issue already carrying that comment is never taken again; where the comment
+  issue, and its pull request closes it. An issue's words past 4,000 characters are not in the task's brief: the brief
+  ends with a line saying how much of the issue is shown and where the rest is. A card or an answer longer than one
+  Slack or Telegram message arrives as several, nothing left out. An issue already carrying that comment is never taken again; where the comment
   cannot be posted, nothing is filed. Remove the label to stop it for one issue; `/settings issues off` stops the
   intake in every repo, and a repo's folder in `"issuesOff": ["/path/to/repo"]` in `~/.briefy/config.json` stops it
   there alone.

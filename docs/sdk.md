@@ -9,7 +9,7 @@ Three ways in, simplest first:
 | Way | For | How |
 |---|---|---|
 | `briefy say "<line>" --wait --json` | a script, a CI step, a skill | one shell line; the JSON answer is `{text, task, status, branch, sha}` — and `tasks` where it waits on several ([how it ends](#how-briefy-say-ends)) |
-| `briefy mcp` | an agent that speaks MCP | tools `say`, `wait`, `board` on stdio; started by Briefy as a chat turn's bridge (with that turn's private owner file), that turn's own registry and permissions instead (see `skills/INSTALL_FOR_AGENTS.md`) |
+| `briefy mcp` | an agent that speaks MCP | tools `say`, `wait`, `board` on stdio (`board` pages with `from` and reads one task whole with `task`); started by Briefy as a chat turn's bridge (with that turn's private owner file), that turn's own registry and permissions instead (see `skills/INSTALL_FOR_AGENTS.md`) |
 | the socket (this page) | a tool of your own | every method below, and every event as it happens |
 
 Two checks hold this page to the code, each with a gap. The method tables (`src/harness/handlers.test.ts`) leave out
