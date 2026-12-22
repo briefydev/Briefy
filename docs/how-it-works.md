@@ -1251,9 +1251,10 @@ When you open a CLI yourself, more of it is yours:
   itself a cache with a `CACHEDIR.TAG` (cargo's `target/`, pytest's and mypy's caches); the tool that made them makes
   them again. Any other install (`vendor/`, `venv/`, one with no lockfile beside it) and a build's output such as
   `out/` or `dist/` are kept. The same happens when `^Z` takes back a line's project with its tasks' checkouts, when
-  `/repo remove` gives back a project's checkouts (the answer names what was kept), and when a checkout git no longer
-  knows is swept (read by its own `.gitignore` files, said in the daemon's log). Where something cannot be moved, the
-  checkout stays with it, and the note says what and why. Nothing removes the kept folders; delete them yourself when
+  `/repo remove` gives back a project's checkouts (the answer names what was kept), when you answer `delete` for a
+  deleted folder's checkouts (said in each task's note), and when a sweep removes checkouts whose repo is gone or that
+  git no longer knows (read by their own `.gitignore` files, said in the daemon's log). Where something cannot be
+  moved, the checkout stays with it, and the note says what and why. Nothing removes the kept folders; delete them yourself when
   you are done with them.
   Reopening needs the same CLI that
   wrote the session, one whose sessions Briefy can reopen (both Codex routes and the other vendor's CLI), and the same checkout.

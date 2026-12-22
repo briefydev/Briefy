@@ -245,7 +245,8 @@ const linkOnTheWay = async (root: string, name: string): Promise<string | null> 
   return null;
 };
 
-const crossDevice = (e: Error): boolean => 'code' in e && e.code === 'EXDEV';
+/** Whether the error is the system's `code`. */
+const coded = (e: Error, code: string): boolean => 'code' in e && e.code === code;
 
 /** Moved, never copied where a rename can: a link as itself. Across disks a copy, links as links, then the removal. */
 const moved = async (root: string, name: string, folder: string): Promise<Result<unknown, Error>> => {
@@ -255,7 +256,7 @@ const moved = async (root: string, name: string, folder: string): Promise<Result
   const made = await tryCatch(() => mkdir(dirname(to), { recursive: true, mode: PRIVATE_DIR }));
   if (!made.ok) return made;
   const renamed = await tryCatch(() => rename(from, to));
-  if (renamed.ok || !crossDevice(renamed.error)) return renamed;
+  if (renamed.ok || !coded(renamed.error, 'EXDEV')) return renamed;
   const copied = await tryCatch(() => cp(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false }));
   return copied.ok ? tryCatch(() => rm(from, { recursive: true, force: true })) : copied;
 };
@@ -337,18 +338,12 @@ const saidOf = (aside: Result<Aside, Error>, said: Said): Result<Aside, Error> =
   return aside.value.failed.length === 0 ? aside : err(new Error(`could not keep ${withWhy(aside.value.failed)}, so the checkout stays`));
 };
 
-/** Set aside, as its own git reads the checkout, and what was kept said (`saidOf`). */
-export const asideSaid = async (path: string, said: Said): Promise<Result<Aside, Error>> => saidOf(await setIgnoredAside(path, inCheckout(path)), said);
-
-/** **Set aside before a checkout goes whole, its git with it** (`/repo remove`, the sweep of checkouts git no longer
- *  knows): read by its own git, else — gone or refused — by an empty store's (`withEmptyStore`). Its record of the cut
- *  goes once nothing is left to keep. */
-export const asideLast = async (path: string, said: Said): Promise<Result<Aside, Error>> => {
-  const forget = await atCutForgetter(path);
+/** **The one step every removal of a task checkout takes first**, and a checkout made a warm slot: what git ignores that
+ *  its task made set aside, and what was kept said (`saidOf`). Read by its own git, else — gone or refused, its repo
+ *  moved or deleted — by an empty store's (`withEmptyStore`): the side that loses nothing. */
+export const asideSaid = async (path: string, said: Said): Promise<Result<Aside, Error>> => {
   const own = await setIgnoredAside(path, inCheckout(path));
-  const aside = saidOf(own.ok ? own : await withEmptyStore(path, (git) => setIgnoredAside(path, git)), said);
-  if (aside.ok) await forget();
-  return aside;
+  return saidOf(own.ok ? own : await withEmptyStore(path, (git) => setIgnoredAside(path, git)), said);
 };
 
 /** How many folders a look for checkouts under one folder opens before it stops and says so. */
@@ -367,17 +362,30 @@ const checkoutsUnder = async (dir: string): Promise<Result<readonly string[], Er
   return ok(found);
 };
 
-/** Every checkout under `dir` set aside before the folder goes whole (`asideLast`); the first that could not be, said and
- *  handed back. A folder already gone has nothing in it to keep. */
-export const asideUnder = async (dir: string, said: Said): Promise<Result<unknown, Error>> => {
-  if (!(await tryCatch(() => access(dir))).ok) return ok(null);
-  const found = await checkoutsUnder(dir);
+/** **A folder of task checkouts removed whole, their git with them** (`/repo remove`, the sweeps of checkouts whose
+ *  repo is gone, a gone folder's checkouts you said delete): every checkout under it set aside first (`asideSaid`), as
+ *  `cut.ts removed` does for one git still knows, and their records of the cut forgotten once it is gone. Where one
+ *  could not be, nothing goes and the reason is handed back for the caller to say. A link goes as itself. */
+export const goneWhole = async (dir: string, said: Said): Promise<Result<unknown, Error>> => {
+  const at = await tryCatch(() => lstat(dir));
+  if (!at.ok) return coded(at.error, 'ENOENT') ? ok(null) : at;
+  const found = at.value.isDirectory() ? await checkoutsUnder(dir) : ok([]);
   if (!found.ok) return found;
+  const forgets = await Promise.all(found.value.map(atCutForgetter));
   for (const path of found.value) {
-    const aside = await asideLast(path, said);
+    const aside = await asideSaid(path, said);
     if (!aside.ok) return aside;
   }
-  return ok(null);
+  const gone = await tryCatch(() => removeTree(dir));
+  if (gone.ok) await Promise.all(forgets.map((forget) => forget()));
+  return gone;
+};
+
+/** Removed whole by a sweep no task or row asked for (`goneWhole`): what was kept, and why it stays, said to the log. */
+export const sweptWhole = async (dir: string): Promise<boolean> => {
+  const gone = await goneWhole(dir, toLog);
+  if (!gone.ok) log(`${dir} was not removed: ${gone.error.message}`);
+  return gone.ok;
 };
 
 /** Before a checkout's removal: set aside and said, or — where something could not be — the reason said and handed back,

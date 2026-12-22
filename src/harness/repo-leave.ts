@@ -16,8 +16,6 @@ import { existsSync } from 'node:fs';
 import { basename, isAbsolute, join } from 'node:path';
 import { sameKey } from '../core/same-path.js';
 import { holdingsOf, releaseHoldings, unsavedIn, type Holdings } from './repo-holdings.js';
-import { asideUnder } from '../workers/ignored-aside.js';
-import { err } from '../core/result.js';
 import type { Elsewhere, KnownRepo } from './repo-rows.js';
 import type { Asker } from './ask.js';
 import type { EventBus } from '../core/events.js';
@@ -150,12 +148,11 @@ export const removeRepo = async (o: LeaveAsk, target: string): Promise<string> =
   const holdings = { ...measured, unsaved: await unsavedIn(measured.dir, o.elsewhere.held()) };
   const answer = await o.asker.ask(cardText(found, holdings, o.home), [TAKE_IT, LEAVE_IT], { kind: 'question', consequences: cost(holdings) });
   if (answer !== TAKE_IT) return `${found.name} is still here — nothing was touched`;
-  // What git ignores that a task made goes aside first, and is said after (`ignored-aside.ts asideUnder`).
+  // What git ignores that a task made goes aside first, and is said after (`ignored-aside.ts goneWhole`).
   const kept: string[] = [];
-  const aside = await asideUnder(holdings.dir, (k) => { kept.push(k); });
-  const given = aside.ok ? await releaseHoldings(holdings) : err(aside.error.message);
+  const given = await releaseHoldings(holdings, (k) => { kept.push(k); });
   const also = kept.map((k) => ` · ${k}`).join('');
-  if (!given.ok) return `${found.name} is still here — ${underHome(holdings.dir, o.home)} could not be removed: ${given.error}${also}`;
+  if (!given.ok) return `${found.name} is still here — ${underHome(holdings.dir, o.home)} could not be removed: ${given.error.message}${also}`;
   await left(o, found, { removed: true, worktrees: holdings.worktrees, bytes: holdings.bytes });
   return `${removedLine(found, holdings, o.home)}${also}`;
 };

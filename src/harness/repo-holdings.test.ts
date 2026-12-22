@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { heldCheckouts, holdingsOf, releaseHoldings, sweepDangling } from './repo-holdings.js';
 import { worktreeRoot } from '../workers/worktree.js';
 import { paths } from '../core/paths.js';
+import { toLog } from '../workers/ignored-aside.js';
 import { freshStore } from './fixture.js';
 import type { Store, TaskRow } from '../memory/store.js';
 
@@ -60,14 +61,14 @@ describe('releaseHoldings', () => {
     const root = home();
     worktreeIn(root, '/Users/dev/code/going', 'task-1', KB);
     const staying = worktreeIn(root, '/Users/dev/code/staying', 'task-1', KB);
-    const given = await releaseHoldings(await holdingsOf('/Users/dev/code/going', root));
+    const given = await releaseHoldings(await holdingsOf('/Users/dev/code/going', root), toLog);
     expect(given.ok).toBe(true);
     expect(existsSync(worktreeRoot('/Users/dev/code/going', root))).toBe(false);
     expect(readdirSync(staying)).toEqual(['blob.bin']);
   });
 
   it('is content with a repo that had nothing to give back', async () => {
-    expect((await releaseHoldings(await holdingsOf('/Users/dev/code/never', home()))).ok).toBe(true);
+    expect((await releaseHoldings(await holdingsOf('/Users/dev/code/never', home()), toLog)).ok).toBe(true);
   });
 });
 
