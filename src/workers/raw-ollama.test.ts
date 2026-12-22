@@ -3,7 +3,8 @@
 // openai/responses.go:1199 and :1985; api/types.go `Summary` reads the uncached part as prompt_eval_count − cached) —
 // and its `/api/ps` in its own: each loaded model as `name:tag`, with the window it runs at (api/types.go:857).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NOTHING_SIGNED_IN, ollamaServing, ollamaWindows, ollamaWindow } from '../providers/auth.js';
+import { NOTHING_SIGNED_IN, ollamaServing, ollamaWindow } from '../providers/auth.js';
+import { servedWindows } from '../providers/server-window.js';
 import { roleLogins } from '../providers/native-chat.js';
 import { candidates } from '../providers/index.js';
 import { openaiProvider } from '../providers/openai.js';
@@ -86,7 +87,7 @@ describe('a local worker reads the window Ollama runs its model at', () => {
     const stand = await standIn((h) => (h.url === '/api/show' ? { status: 200, type: 'application/json', body: JSON.stringify({ serving_context_length: fixed[String(h.body['model'])] }) } : { status: 500, type: 'text/plain', body: 'none loaded' }));
     vi.stubEnv('OLLAMA_HOST', stand.url);
     expect([await ollamaServing('big'), await ollamaServing('small'), await ollamaServing('stock')]).toEqual([32_768, 4096, null]);
-    expect([...(await ollamaWindows([{ id: 'ollama:big', model: 'big' }, { id: 'anthropic-api:m', model: 'm' }])).entries()]).toEqual([['ollama:big', 32_768]]);
+    expect([...(await servedWindows([{ id: 'ollama:big', model: 'big' }, { id: 'anthropic-api:m', model: 'm' }])).entries()]).toEqual([['ollama:big', 32_768]]);
     const auth = { ...NOTHING_SIGNED_IN, ollama: true, ollamaModels: ['big', 'small', 'stock'] };
     const rows = await roleLogins(['big', 'small', 'stock'].map((m) => ({ role: 'front' as const, model: `ollama:${m}` })), auth, { held: false, signedIn: false });
     stand.close();
@@ -94,7 +95,7 @@ describe('a local worker reads the window Ollama runs its model at', () => {
     expect(rows.map((r) => [r.ready, r.line])).toEqual([
       [true, 'front: ollama:big — local model · 32,768-token window'],
       [false, 'front: ollama:small — local model · 4,096-token window, too small for Briefy’s chat — start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more)'],
-      [false, 'front: ollama:stock — local model · window not fixed: Ollama picks it as it loads the model, 4,096 tokens with under 23 GiB of GPU memory — start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more)'],
+      [false, 'front: ollama:stock — local model · window unknown: Ollama picks it as it loads the model, 4,096 tokens with under 23 GiB of GPU memory — start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more)'],
     ]);
   });
 

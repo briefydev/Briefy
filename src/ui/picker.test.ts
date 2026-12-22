@@ -80,7 +80,7 @@ describe('what the picker’s tick means', () => {
     const base = list();
     const local: FrontListResult['fronts'][number] = { id: 'ollama:m', model: 'm', short: 'm', mark: '', quota: 'local', priced: false, selected: false };
     const drawn = (window?: number | null): string => opts(picker(0, { ...base, fronts: [...base.fronts, window === undefined ? local : { ...local, window }] })).at(-1) ?? '';
-    expect([drawn(32_768), drawn(4096), drawn(null), drawn()].map((row) => row.replace(/^\s*\d+\.\s+m\s*/u, ''))).toEqual(['32,768-token window', '4,096-token window, too small', 'window not fixed', '']);
+    expect([drawn(32_768), drawn(4096), drawn(null), drawn()].map((row) => row.replace(/^\s*\d+\.\s+m\s*/u, ''))).toEqual(['32,768-token window', '4,096-token window, too small', 'window unknown', '']);
   });
 
   it('a worker waiting on a sign-in inside Briefy says so, never that it is not installed', () => {

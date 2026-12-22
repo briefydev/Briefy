@@ -4,6 +4,7 @@
 import { leftOut } from '../core/left-out.js';
 import { describe, expect, it } from 'vitest';
 import { eventStream, standIn } from '../workers/fixture.js';
+import { OLLAMA_WORDS } from './local-window.js';
 import { openaiProvider } from './openai.js';
 import { NO_PRICES, setPrices } from './prices.js';
 import type { ChatRequest, ReplayBlock, StreamEvent } from './types.js';
@@ -44,14 +45,14 @@ describe('a local model whose window the chat does not fit', () => {
   const failed = async (prefix: string): Promise<StreamEvent | undefined> => {
     const stand = await standIn(() => eventStream([{ type: 'response.failed', response: { id: 'r1', model: 'qwen3:8b', output: [], error: { code: 'server_error', message: 'request (5000 tokens) exceeds the available context size (4096 tokens)' } } }]));
     const events: StreamEvent[] = [];
-    for await (const event of openaiProvider('test-key', `${stand.url}/v1`, () => Promise.resolve(4096)).stream({ model: 'qwen3:8b', prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: 'none' })) events.push(event);
+    for await (const event of openaiProvider('test-key', `${stand.url}/v1`, () => Promise.resolve({ window: 4096, words: OLLAMA_WORDS })).stream({ model: 'qwen3:8b', prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: 'none' })) events.push(event);
     stand.close();
     return events.find((e) => e.type === 'error');
   };
 
   it('says the window the server runs it at and the fix, not only the server’s words', async () => {
     const big = await failed('p'.repeat(20_000));
-    expect(big).toMatchObject({ type: 'error', fault: { what: 'The chat does not fit in this model’s window', next: 'Start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more), or choose a model whose num_ctx is bigger with /use' } });
+    expect(big).toMatchObject({ type: 'error', fault: { what: 'The chat does not fit in this model’s window', next: 'Start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more), or choose a model with a bigger window with /use' } });
     expect(big?.type === 'error' && big.fault?.why).toMatch(/^qwen3:8b runs with a 4,096-token window, and this chat needs about 5,0\d\d\.$/u);
     expect(await failed('p')).not.toHaveProperty('fault');
   });

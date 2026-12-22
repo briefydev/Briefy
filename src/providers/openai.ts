@@ -6,7 +6,7 @@ import { once, streamOn, type Step } from './stream.js';
 import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
 import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { approxTokens } from '../core/tokens.js';
-import { CONTEXT_SETTING } from './local-window.js';
+import type { ServedWindow } from './local-window.js';
 import type { Fault } from '../core/fault.js';
 
 /** One cache key per user keeps OpenAI's automatic prefix cache routed to the same shard. */
@@ -138,22 +138,23 @@ async function* streamOpenai(client: () => Promise<Client>, req: ChatRequest, si
   yield* withCoverage(events, observed, (event) => (event.type === 'done' ? { usage: event.usageKnown === false ? null : event.usage, completeness: event.usageKnown === false ? 'unknown' as const : 'complete' as const, terminal: true } : event.usageObservation));
 }
 
-/** What a server says of the window it runs a model at, asked once its answer is in: Ollama says it at a door of
- *  its own (`auth.ts` `ollamaWindow`); the vendor's API says none. */
-type WindowOf = (model: string) => Promise<number | null>;
+/** What a server says of the window it runs a model at, asked once its answer is in, at a door of its own
+ *  (`server-window.ts`); the vendor's API says none. */
+type WindowOf = (model: string) => Promise<ServedWindow>;
 
 /** A failed request larger than the window the server says it runs the model at: that, and the fix, in plain words. */
-const unfitted = (window: number | null, req: ChatRequest): Fault | null => {
+const unfitted = ({ window, words }: ServedWindow, req: ChatRequest): Fault | null => {
   const asked = approxTokens(`${req.prefix}${JSON.stringify(req.messages)}${JSON.stringify(req.tools)}`);
   if (window === null || asked < window) return null;
   const n = (k: number): string => k.toLocaleString('en-US');
-  return { what: 'The chat does not fit in this model’s window', why: `${req.model} runs with a ${n(window)}-token window, and this chat needs about ${n(asked)}.`, next: `Start Ollama with ${CONTEXT_SETTING} (or more), or choose a model whose num_ctx is bigger with /use`, fix: null };
+  const next = [words.fix, 'choose a model with a bigger window with /use'].filter((w) => w !== '').join(', or ');
+  return { what: 'The chat does not fit in this model’s window', why: `${req.model} runs with a ${n(window)}-token window, and this chat needs about ${n(asked)}.`, next: `${next.charAt(0).toUpperCase()}${next.slice(1)}`, fix: null };
 };
 
 /** The answer's reading with the window the server says, where it says one (task row 52), and a failure the window explains. */
 async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, req: ChatRequest): AsyncGenerator<StreamEvent> {
   for await (const ev of events) {
-    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: await windowOf(req.model) } };
+    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: (await windowOf(req.model)).window } };
     else if (ev.type === 'error' && ev.fault === undefined) {
       const fault = unfitted(await windowOf(req.model), req);
       yield fault === null ? ev : { ...ev, fault };
