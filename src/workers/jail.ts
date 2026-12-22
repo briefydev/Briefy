@@ -444,9 +444,8 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
   // in a project under /tmp, bound as a mount of its own, could not be removed ("Device or resource busy"), and the
   // line after the `rm` read it as still there (CI near, ubuntu, 2026-12-01).
   // A writable path not there is bound by nothing: bubblewrap binds only what is there, and the directory it would be
-  // born in stays as the root has it, read-only. `packed-refs.lock` is one: on Linux a worker's git says it could not
-  // take that lock, and its commit lands all the same (`checkout-common.ts gitWritableOf`). Opening the directory instead let a
-  // worker make any new name in your `.git`.
+  // born in stays as the root has it, read-only. Opening that directory instead let a worker make any new name in your
+  // `.git`.
   // Mount order is the whole boundary here, because a later mount covers an earlier one. A directory that has to
   // be hidden *inside* a path the worker writes — the secrets in a home it owns — must be hidden after that path
   // is bound, or the bind puts them back (E55 read a planted key straight out of `.codex` on Linux). A directory

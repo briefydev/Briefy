@@ -2,7 +2,15 @@
 import { resolve } from 'node:path';
 
 /** The real git directories for a checkout, captured the one moment they are honest — see `pinCheckout`. */
-export type Pin = { readonly gitdir: string; readonly common: string; /** A tree cut for code nobody has read, in the scratch every jail writes: no jail is given its git dir. */ readonly closed?: true };
+export type Pin = {
+  readonly gitdir: string;
+  readonly common: string;
+  /** A tree cut for code nobody has read, in the scratch every jail writes: no jail is given its git dir. */
+  readonly closed?: true;
+  /** A checkout on a branch (a goal's), whose store is yours: a commit there moves a branch of yours, so it never has a
+   *  store of its own (`checkout-common.ts commonNamed`). */
+  readonly shared?: true;
+};
 /** Null is a checkout nobody could vouch for. Only daemon-git records or moves pins. */
 export const pins = new Map<string, Pin | null>();
 

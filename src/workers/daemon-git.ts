@@ -33,8 +33,9 @@
 // Briefy did not cut, the developer's own, is run as it stands. `test-policy.test.ts` counts every other way git is
 // run, file by file.
 import { readFileSync } from 'node:fs';
-import { realpath } from 'node:fs/promises';
+import { access, realpath } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
+import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
 import { commonDirOf } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
@@ -43,7 +44,7 @@ import { real, realBeside } from './jail.js';
 import { execOff } from './spawn-off.js';
 import { pins, type Pin } from './git-pins.js';
 import { storeTakenIn } from './store-import.js';
-import { commonNamed, layingOut, layOut, markLaying } from './checkout-common.js';
+import { commonNamed, layingOut, layOut, markLaying, ownStoreOf } from './checkout-common.js';
 export { pinnedGitdir, pinnedDirs } from './git-pins.js';
 
 /** No hook or fsmonitor program at an in-tree path. Command-line `-c` wins over every config file, `config.worktree` too. */
@@ -54,8 +55,10 @@ const WORKER_CLOSED: readonly string[] = [...CLOSED, '-c', 'diff.ignoreSubmodule
 /** Record where a checkout's git *actually* lives, read from git at creation — before the worker exists, so the
  *  `.git` file it reads is still Briefy's own. Called by `createWorktree` the moment after `git worktree add`.
  *  `common` falls back to `gitdir` for a standalone (non-linked) checkout, which shares its store with no one. */
-export const pinCheckout = (path: string, gitdir: string, common: string): void => {
-  pins.set(resolve(path), { gitdir: resolve(gitdir), common: resolve(common) });
+export const pinCheckout = (path: string, gitdir: string, common: string, how: Pick<Pin, 'shared'> = {}): Pin => {
+  const pin = { gitdir: resolve(gitdir), common: resolve(common), ...how };
+  pins.set(resolve(path), pin);
+  return pin;
 };
 
 /** A checkout `git worktree move`d by Briefy (a finished task's, made a warm slot — `slots.ts slotFrom`): its git dir
@@ -81,10 +84,11 @@ const UNVOUCHED = 'no git dir of its repo names this checkout back';
  *  following a pointer nobody can vouch for. A checkout this process pinned itself keeps that pin.
  *  A vouched checkout's git folder is laid out again (`checkout-common.ts`), which converts one cut in the old layout;
  *  until that is done its git waits, and where it fails the pin is refused and the answer says why. */
-export const pinFromRepo = (path: string, repo: string): Promise<Result<void, Error>> => {
+export const pinFromRepo = (path: string, repo: string, how: Pick<Pin, 'shared'> = {}): Promise<Result<void, Error>> => {
   const at = resolve(path);
   if (pins.has(at)) return layingOut(at) ?? Promise.resolve(ok(undefined));
-  const pin = vouched(at, repo);
+  const vouch = vouched(at, repo);
+  const pin = vouch === null ? null : { ...vouch, ...how };
   pins.set(at, pin);
   if (pin === null) return Promise.resolve(ok(undefined));
   const laid = layOut(pin).then((r) => {
@@ -139,7 +143,8 @@ const readText = (file: string): string | null => {
  *  caller's runner. Cut with every hook off: `git worktree add` runs post-checkout, and where `core.hooksPath` is a
  *  folder the repo tracks the hook is the branch's own, and would run as the owner, unjailed. Pinned from the repo's
  *  side before anything runs in it, and `closed`: it lies in the scratch every jail writes, so no jail is given its
- *  git dir and the daemon's git there never reads the `.git` it holds. */
+ *  git dir and the daemon's git there never reads the `.git` it holds. Its store is yours, never laid out as a
+ *  worker's is (`checkout-common.ts commonNamed`). */
 export const cutClosed = async <E>(git: (cwd: string, args: readonly string[]) => Promise<Result<string, E>>, repo: string, dir: string, ref: string): Promise<Result<string, E>> => {
   const cut = await git(repo, [...CLOSED, 'worktree', 'add', '--detach', dir, ref]);
   if (!cut.ok) return cut;
@@ -155,6 +160,31 @@ export const uncut = async <E>(git: (cwd: string, args: readonly string[]) => Pr
   const gone = await git(repo, ['worktree', 'remove', '--force', dir]);
   pins.delete(await besideItself(resolve(dir)));
   return gone;
+};
+
+/** The pin a checkout has under either spelling of its path; undefined where it has none. */
+const pinOf = async (at: string): Promise<Pin | null | undefined> => {
+  for (const key of [at, await besideItself(at)]) if (pins.has(key)) return pins.get(key) ?? null;
+  return undefined;
+};
+
+/** **A checkout's own objects taken into your store before git removes it** (`removeWorktree`, and the sweeps of what a
+ *  previous process left): its own store goes with its git dir, so what its worker wrote is kept where git's own
+ *  recovery (`git fsck --lost-found`) finds it, as before each checkout had a store of its own. Read through its pin, or
+ *  one its repo vouches for (`repo`, '' where the caller knows none). A checkout nobody vouches for has no store Briefy
+ *  may read: its removal is logged with what it drops. An import that fails holds the removal, and says why. */
+export const takenInBeforeRemoval = async (path: string, repo: string): Promise<Result<void, Error>> => {
+  const at = resolve(path);
+  if (!(await tryCatch(() => access(at))).ok) return ok(undefined);
+  const known = await pinOf(at);
+  const pin = known === undefined ? vouched(at, repo) : known;
+  if (pin === null) {
+    log(`${at} goes with whatever its own git store held: no git dir of its repo vouches for it, so nothing there is read`);
+    return ok(undefined);
+  }
+  if (!ownStoreOf(pin)) return ok(undefined);
+  const laid = await (layingOut(at) ?? ok(undefined));
+  return laid.ok ? storeTakenIn(at, pin, WORKER_CLOSED) : laid;
 };
 
 /** A pin and the checkout it is for. */

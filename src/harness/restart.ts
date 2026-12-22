@@ -250,13 +250,13 @@ const repairIdle = (o: { readonly store: Store; readonly bus: EventBus; readonly
   return cut;
 };
 
-/** **Every checkout the board names, pinned again from the repo's side** (§1.51), a task's and a goal's: each `.git`
- *  has been a worker's to rewrite since its pin died with the last process. The repo's own checkout is never a worker's
- *  to pin. A checkout whose git folder could not be laid out again is said on its row. Settles when every layout has:
- *  the boot waits for that before any jail is built (`gitWritableOf`). */
+/** **Every checkout the board names, pinned again from the repo's side** (§1.51): each `.git` has been a worker's to
+ *  rewrite since its pin died with the last process; a goal's is on its branch and keeps your store (`Pin.shared`). The
+ *  repo's own checkout is never pinned. A git folder not laid out again is said on its row. Settles when every layout
+ *  has: the boot waits for that before any jail is built (`gitWritableOf`). */
 const pinCheckouts = async (store: Store, bus: EventBus, repo: string, rows: readonly TaskRow[]): Promise<void> => {
-  const goals = store.goals();
-  await Promise.all([...rows, ...(goals.ok ? goals.value : [])].filter((r) => hasCheckout(r) && r.worktree !== repo).map((r) => pinFromRepo(r.worktree ?? '', repo).then((laid) => { if (!laid.ok) bus.emit({ type: 'task.alert', taskId: r.id, kind: 'declared', detail: laid.error.message }); })));
+  const goals = store.goals(), task: { readonly shared?: true } = {}, goal: { readonly shared?: true } = { shared: true };
+  await Promise.all([...rows.map((r) => ({ r, how: task })), ...(goals.ok ? goals.value : []).map((r) => ({ r, how: goal }))].filter(({ r }) => hasCheckout(r) && r.worktree !== repo).map(({ r, how }) => pinFromRepo(r.worktree ?? '', repo, how).then((laid) => { if (!laid.ok) bus.emit({ type: 'task.alert', taskId: r.id, kind: 'declared', detail: laid.error.message }); })));
 };
 
 /** Unknown persisted states stay untouched, but every boot exposes them through the existing non-waiting diagnostic. */

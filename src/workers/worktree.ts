@@ -16,7 +16,7 @@ import { freshenInstalled, installedIn, installInto, linkedIn, type Ignored, typ
 import { freshenedFor, providedFor } from './kept-install.js';
 import { advanceBranch } from './head.js';
 import { excludeOwnFiles, OWN_FILES } from './own-files.js';
-import { daemonGit, pinCheckout, pinnedDirs } from './daemon-git.js';
+import { daemonGit, pinCheckout, takenInBeforeRemoval } from './daemon-git.js';
 import { layOut } from './checkout-common.js';
 import { cutHere, keep } from './branch-names.js';
 import { uniqueBranch } from '../core/branch.js';
@@ -223,21 +223,20 @@ const cutFresh = (repo: string, want: string, from: string, dir: string | undefi
  *  worker can rewrite (§1.51, `daemon-git.ts`). A linked worktree's gitdir differs from the shared common dir; a
  *  standalone checkout shares its store with no one, and `common` falls back to the gitdir. Its git folder is then laid
  *  out as a worker gets it (`checkout-common.ts`). */
-const recordPin = (path: string): Promise<Result<void, Error>> => {
+const recordPin = (path: string, o: Cut): Promise<Result<void, Error>> => {
   const [gitdir, common] = gitDirsOf(path);
   if (gitdir === undefined) return Promise.resolve(ok(undefined));
-  pinCheckout(path, gitdir, common ?? gitdir);
-  const pin = pinnedDirs(path);
-  return pin === undefined ? Promise.resolve(ok(undefined)) : layOut(pin);
+  // Only a detached checkout is a worker's: one on a branch keeps your store (`Pin.shared`).
+  return layOut(pinCheckout(path, gitdir, common ?? gitdir, o.detach === true ? {} : { shared: true }));
 };
 
 /** A new checkout's folder, pinned and laid out, by the path it really has. Resolved while the checkout is still
  *  trusted: rules.write checks the physical directory, so its pin and the path handed to callers must use that same
  *  spelling (e.g. /tmp and /private/tmp on macOS). */
-const pinnedAt = async (folder: string): Promise<Result<string, Error>> => {
+const pinnedAt = async (folder: string, o: Cut): Promise<Result<string, Error>> => {
   const physical = await tryCatch(() => realpath(folder));
   if (!physical.ok) return physical;
-  const laid = await recordPin(physical.value);
+  const laid = await recordPin(physical.value, o);
   return laid.ok ? physical : laid;
 };
 
@@ -249,7 +248,7 @@ export const createWorktree = async (repo: string, want: string, rules: Compiled
   const cut = await cutFor(repo, want, { from, fresh: o.fresh === true, dir: o.dir, slot: o.slot === true });
   if (!cut.ok) return cut;
   const { branch, forked } = cut.value;
-  const pinned = await pinnedAt(folderOf(repo, branch, o.dir));
+  const pinned = await pinnedAt(folderOf(repo, branch, o.dir), o);
   if (!pinned.ok) return pinned;
   const path = pinned.value;
   const furnished = await furnish(repo, path, rules, o);
@@ -295,16 +294,19 @@ export const furnish = async (repo: string, path: string, rules: Compiled, o: Pi
 const detachHead = (path: string, o: Cut): Promise<Result<string, Error>> => (o.detach === true ? daemonGit(path, ['update-ref', '--no-deref', 'HEAD', 'HEAD']) : Promise.resolve(ok('')));
 
 /** A checkout's folder made ready: its parent there, and a checkout a dead process left behind in it dropped — the
- *  branch keeps whatever it had. */
-export const clearedFor = async (repo: string, path: string): Promise<void> => {
+ *  branch keeps whatever it had, and your store what its own store held. */
+export const clearedFor = async (repo: string, path: string): Promise<Result<void, Error>> => {
   await mkdir(dirname(path), { recursive: true });
-  if ((await left(path), await tryCatch(() => access(path))).ok) await gitIn(repo, ['worktree', 'remove', '--force', path]);
+  if (!(await left(path), await tryCatch(() => access(path))).ok) return ok(undefined);
+  const kept = await takenInBeforeRemoval(path, repo);
+  return kept.ok ? gitIn(repo, ['worktree', 'remove', '--force', path]).then(() => kept) : kept;
 };
 
 /** The checkout itself: a fresh branch at `from`, or the branch an earlier run of the same task left behind.
  *  `fresh` says which, because it is what decides where the base is read from. */
 const checkoutAt = async (repo: string, branch: string, path: string, from: string): Promise<Result<string, Error>> => {
-  await clearedFor(repo, path);
+  const cleared = await clearedFor(repo, path);
+  if (!cleared.ok) return cleared;
   // A branch from an earlier run of the same task keeps its work; check it out instead of failing. A path git
   // still has on file but that no longer exists is pruned first, or the retry fails for the same reason.
   const created = await added(repo, path, from, { how: ['-b', branch] });
@@ -391,8 +393,9 @@ export const removeWorktree = async (w: Worktree, o: Uncommitted = { uncommitted
   // comes through this one function.
   await advanceBranch(w);
   if (o.uncommitted === 'keep' && !(await clearedToGo(w.path))) return err(new Error(HOLDS_WORK));
+  const kept = await takenInBeforeRemoval(w.path, w.repo);
   // The worktree knows its own repo; a caller without it (the results loop) passes the path alone.
-  const gone = await removed(w.repo === '' ? w.path : w.repo, w.path, o.uncommitted === 'discard' ? ['--force'] : []);
+  const gone = kept.ok ? await removed(w.repo === '' ? w.path : w.repo, w.path, o.uncommitted === 'discard' ? ['--force'] : []) : kept;
   if (gone.ok) await Promise.all([pruneUp(dirname(w.path)), emptyCliTemp(onDiskSoFar(w.path))]);
   return gone.ok ? ok(undefined) : gone;
 };

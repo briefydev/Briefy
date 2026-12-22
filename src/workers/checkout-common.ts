@@ -38,8 +38,20 @@ export const markLaying = (path: string, laid: Promise<Result<void, Error>>): vo
 /** Whether a checkout's gitdir is its own repo, sharing its store with no one. */
 const standalone = (pin: Pin): boolean => pin.common === pin.gitdir;
 
-/** The common dir a pinned checkout's `commondir` must name: its own folder, or none at all for a standalone one. */
-export const commonNamed = (pin: Pin): string => (standalone(pin) ? pin.gitdir : ownCommonOf(pin.gitdir));
+/** Whether a linked checkout keeps your store as its own, never laid out as a worker's: one on a branch (`Pin.shared`),
+ *  where a commit moves a branch of yours and so must land in your store; and a closed one, a gate's throwaway, whose
+ *  git dir no jail writes and whose commits (a merge's trial, `merge-into.ts landHere`) must outlive it. */
+const yoursAlone = (pin: Pin): boolean => pin.closed === true || pin.shared === true;
+
+/** Whether a pinned checkout has a store of its own, which goes with its git dir. */
+export const ownStoreOf = (pin: Pin): boolean => !standalone(pin) && !yoursAlone(pin);
+
+/** The common dir a pinned checkout's `commondir` must name: its own folder; none at all for a standalone one; your
+ *  `.git` for one whose store is yours. */
+export const commonNamed = (pin: Pin): string => {
+  if (standalone(pin)) return pin.gitdir;
+  return yoursAlone(pin) ? pin.common : ownCommonOf(pin.gitdir);
+};
 
 /** A file made new, never written through: whatever stood at the path, a link included, is removed first, and `wx`
  *  refuses anything put there since. */
@@ -125,6 +137,7 @@ export const layOut = async (pin: Pin): Promise<Result<void, Error>> => {
       return;
     }
     await worktreeConfig(pin);
+    if (yoursAlone(pin)) return;
     await ownStore(pin.gitdir, pin.common);
     await commonFolder(pin.gitdir, pin.common);
     await freshFile(join(pin.gitdir, 'commondir'), `${OWN_COMMON}\n`);
@@ -136,13 +149,11 @@ export const layOut = async (pin: Pin): Promise<Result<void, Error>> => {
  *  none of it. `refs` and `logs` were once handed over whole, and inside the jail `git branch -f production HEAD`
  *  repointed a branch that was not even checked out, `git tag -f v1.0` moved a tag and `: > .git/logs/HEAD` erased the
  *  reflog (bugs ledger 1). Listed so they stay read-only where your repo lies under a writable root (`/tmp`): elsewhere
- *  the default already refuses them, seatbelt denying a write nothing allows and bubblewrap binding the root read-only. */
-const GUARDED: readonly string[] = ['hooks', 'config', 'config.worktree', 'commondir', 'info', 'HEAD', 'index', 'description', 'packed-refs', 'shallow', 'refs', 'logs', 'objects'];
-/** What a worker writes of your `.git`: the one name every `git commit` locks to drop `AUTO_MERGE`, which an `error:`
- *  line on every commit would otherwise follow. Its roll-up can never land, because `packed-refs` itself is guarded.
- *  Seatbelt grants the name alone; bubblewrap cannot bind a file not there, so on Linux the lock is refused and git
- *  says so, the commit landing all the same (`jail.ts bwrapArgs`). */
-const LOCK = 'packed-refs.lock';
+ *  the default already refuses them, seatbelt denying a write nothing allows and bubblewrap binding the root read-only.
+ *  `packed-refs.lock` too: a worker holding it would stall every ref deletion and `pack-refs` of yours. Each worker
+ *  commit then prints git's error that it could not take that lock to drop `AUTO_MERGE`, and lands all the same; the
+ *  worker is told so once (`rules-files.ts HANDS_OFF`). */
+const GUARDED: readonly string[] = ['hooks', 'config', 'config.worktree', 'commondir', 'info', 'HEAD', 'index', 'description', 'packed-refs', 'packed-refs.lock', 'shallow', 'refs', 'logs', 'objects'];
 /** Of the checkout's own gitdir, what its git reads and Briefy's decides by: the per-worktree config, and `commondir`,
  *  through which git reads refs even where `GIT_COMMON_DIR` is set (`daemon-git.ts`). */
 const GITDIR_GUARDED: readonly string[] = ['config.worktree', 'commondir'];
@@ -156,7 +167,8 @@ const GITDIR_GUARDED: readonly string[] = ['config.worktree', 'commondir'];
  *  A worker writes its own gitdir — its HEAD, index and reflog, and the object store its commits land in — and **no ref
  *  of yours, not even its own branch**: its HEAD is detached and the daemon moves the branch (`head.ts`). Its common
  *  folder, `commondir` and `config.worktree` stay read-only, so `git config --worktree` and `git sparse-checkout set`
- *  are refused in a repo with `extensions.worktreeConfig` on. */
+ *  are refused in a repo with `extensions.worktreeConfig` on. No lock of yours is writable either, `packed-refs.lock`
+ *  among them. */
 export const gitWritableOf = (worktree: string): Grants => {
   const pin = pinnedDirs(worktree);
   if (pin === undefined) return { writable: [], guarded: [] };
@@ -173,5 +185,5 @@ const grantsOf = (pin: Pin): Grants => {
   const own = GITDIR_GUARDED.map((p) => join(gitdir, p));
   // One dir for both means no store is shared with anyone: the gitdir is the whole of it, its config and hooks kept.
   if (standalone(pin)) return { writable: [gitdir], guarded: [...own, join(gitdir, 'config'), join(gitdir, 'hooks')] };
-  return { writable: [gitdir, join(common, LOCK)], guarded: [...own, ownCommonOf(gitdir), ...GUARDED.map((p) => join(common, p))] };
+  return { writable: [gitdir], guarded: [...own, ownCommonOf(gitdir), ...GUARDED.map((p) => join(common, p))] };
 };

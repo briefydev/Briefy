@@ -62,6 +62,7 @@
   "src/harness/verify-sparse.ts": 2,
   "src/providers/claude-checked.ts": 1,
   "src/workers/born.ts": 5,
+  "src/workers/checkout-common.ts": 1,
   "src/workers/claude-code.ts": 1,
   "src/workers/cut.ts": 5,
   "src/workers/daemon-git.ts": 1,

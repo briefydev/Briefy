@@ -739,6 +739,10 @@ const pinnedJail = async (before: (repo: string) => void) => {
   return { root, repo, wt, git, jail, inJail };
 };
 
+/** All a jailed commit says: git could not take the lock of your `packed-refs`, named through the checkout's own common
+ *  folder, to drop `AUTO_MERGE`, and went on. */
+const lockRefused = (wt: string): string => `error: Unable to create '${join(ownCommonOf(pinnedDirs(wt)?.gitdir ?? ''), 'packed-refs.lock')}': Operation not permitted\n`;
+
 /** How a shell line inside `jail` ended, run from `cwd`. */
 const exitIn = (jail: Jail, cwd: string) => (command: string): number | null => {
   const w = jail.wrap('/bin/sh', ['-c', command]);
@@ -810,11 +814,11 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     expect([at('production'), at('v1.0'), at('main')]).toEqual([was, was, was]);
     expect(readFileSync(reflog, 'utf8')).not.toBe('');
 
-    // And the ordinary task is untouched: a commit of its own — with not one word of refusal on the way, because an
-    // `error:` line on every commit reads to a worker as a commit that failed.
+    // And the ordinary task is untouched: a commit of its own, whose one word on the way is git's about the lock of your
+    // `packed-refs` it may not take, said to the worker once in its rules file — and that lock is never made.
     const worked = inJail('echo b > b.txt && git add b.txt && git -c user.email=t@t -c user.name=t commit -qm inside');
-    expect(worked.text, worked.text).toBe('');
-    expect(worked.status).toBe(0);
+    expect(worked).toEqual({ status: 0, text: lockRefused(wt) });
+    expect(existsSync(join(repo, '.git', 'packed-refs.lock'))).toBe(false);
     expect(inRepo(wt, ['rev-parse', 'HEAD'])).not.toBe(was);
     const pin = pinnedDirs(wt);
     if (pin === undefined) throw new Error('missing checkout pin');
@@ -863,7 +867,7 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     commitAll(up, 'upstream');
     inRepo(repo, ['remote', 'add', 'up', up]);
     const worked = inJail('echo c > c.txt && git add c.txt && git -c user.email=t@t -c user.name=t commit -qm inside && git fetch -q --refmap= up main && git repack -q');
-    expect(worked).toEqual({ status: 0, text: '' });
+    expect(worked).toEqual({ status: 0, text: lockRefused(wt) });
     expect(held()).toBe(before);
     expect(readdirSync(join(own, 'pack')).filter((name) => name.endsWith('.keep'))).toEqual([]);
     // The daemon's first read of the checkout brings them in, and your repo reads whole again.
@@ -883,7 +887,7 @@ describe.skipIf(process.platform !== 'darwin')('what the operating system refuse
     if (pin === undefined) throw new Error('missing checkout pin');
     const own = ownCommonOf(pin.gitdir), commondir = join(pin.gitdir, 'commondir');
     const refs = (): string => inRepo(repo, ['for-each-ref', '--format=%(refname) %(objectname)']);
-    expect(inJail('git -c user.email=t@t -c user.name=t commit -q --allow-empty -m inside')).toEqual({ status: 0, text: '' });
+    expect(inJail('git -c user.email=t@t -c user.name=t commit -q --allow-empty -m inside')).toEqual({ status: 0, text: lockRefused(wt) });
     const before = refs();
     for (const command of [
       'git update-ref refs/heads/briefy/task-1 HEAD', 'git branch briefy/other HEAD', 'git update-ref refs/remotes/origin/main HEAD', 'git update-ref -d refs/remotes/origin/main',

@@ -11,7 +11,8 @@ import { basename, dirname, join } from 'node:path';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { isOurDaemon, living } from '../pid.js';
-import { daemonGit, movePin, pinnedDirs } from './daemon-git.js';
+import { log } from '../core/log.js';
+import { daemonGit, movePin, pinnedDirs, takenInBeforeRemoval } from './daemon-git.js';
 import { layOut } from './checkout-common.js';
 import { LOCKS, vacateInstalled } from './deps.js';
 import { advanceBranch } from './head.js';
@@ -67,7 +68,8 @@ export const slotFrom = async (w: Worktree, path: string, rules: Compiled): Prom
   const from = head.value.trim();
   if (!(await daemonGit(w.path, ['diff', '--quiet', from, '--', ...LOCKS])).ok) return err(new Error(LOCK_MOVED));
   await advanceBranch(w);
-  await clearedFor(w.repo, path);
+  const cleared = await clearedFor(w.repo, path);
+  if (!cleared.ok) return cleared;
   const moved = await gitIn(w.repo, ['worktree', 'move', w.path, path]);
   if (!moved.ok) return moved;
   movePin(w.path, path);
@@ -112,7 +114,8 @@ const resetTo = async (repo: string, path: string, from: string, rules: Compiled
 
 /** A slot's checkout: detached at `from`, on no branch — a checkout a dead process left at its folder dropped first. */
 export const slotAt = async (repo: string, path: string, from: string): Promise<Result<{ readonly branch: string; readonly forked: boolean }, Error>> => {
-  await clearedFor(repo, path);
+  const cleared = await clearedFor(repo, path);
+  if (!cleared.ok) return cleared;
   const made = await added(repo, path, from, { how: ['--detach'], cores: ONE_CORE });
   return made.ok ? ok({ branch: '', forked: true }) : made;
 };
@@ -147,7 +150,9 @@ const pruneDetached = async (repo: string, paths: readonly string[], o: Prune): 
   const alive = o.alive ?? daemonAlive;
   for (const path of paths) {
     const pid = cutBy(path);
-    if (pid > 0 && !alive(pid) && !rows.has(real(path))) await removeWorktree({ path, branch: '', repo, base: '' }, { uncommitted: 'keep' });
+    if (pid <= 0 || alive(pid) || rows.has(real(path))) continue;
+    const gone = await removeWorktree({ path, branch: '', repo, base: '' }, { uncommitted: 'keep' });
+    if (!gone.ok) log(`${path} stays: ${gone.error.message}`);
   }
 };
 
@@ -160,6 +165,14 @@ export const checkoutsIn = (porcelain: string): readonly { readonly path: string
     return path === undefined ? [] : [{ path, branch }];
   });
 
+/** A slot's checkout removed, its own objects taken into your store first; one whose import fails stays, and the log
+ *  says why. */
+const dropSlot = async (repo: string, path: string): Promise<void> => {
+  const kept = await takenInBeforeRemoval(path, repo);
+  if (kept.ok) await gitIn(repo, ['worktree', 'remove', '--force', path]);
+  else log(`${path} stays: ${kept.error.message}`);
+};
+
 /** Slots from earlier processes are noise: remove their checkouts — a detached one only once its daemon is gone — then
  *  every `briefy/slot-*` branch nothing uses, the ones slots stood on before task row 107. */
 export const pruneSlots = async (repo: string, o: Prune): Promise<void> => {
@@ -167,7 +180,7 @@ export const pruneSlots = async (repo: string, o: Prune): Promise<void> => {
   await gitIn(repo, ['worktree', 'prune']);
   const used = await gitIn(repo, ['worktree', 'list', '--porcelain']);
   const checkouts = used.ok ? checkoutsIn(used.value) : [];
-  for (const { path } of checkouts.filter((w) => w.branch?.startsWith(prefix) === true)) await gitIn(repo, ['worktree', 'remove', '--force', path]);
+  for (const { path } of checkouts.filter((w) => w.branch?.startsWith(prefix) === true)) await dropSlot(repo, path);
   await pruneDetached(repo, checkouts.filter((w) => w.branch === '').map((w) => w.path), o);
   const listed = await gitIn(repo, ['branch', '--list', `${prefix}*`, '--format=%(refname:short)']);
   if (!listed.ok) return;
