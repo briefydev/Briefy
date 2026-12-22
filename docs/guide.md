@@ -603,21 +603,27 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   identity at all, `briefy <briefy@localhost>`. A repository that names its own identity is left as it is. The copy
   stays if you later change your global identity: `git config --local --unset user.name` and the same for `user.email`
   remove it.
-- **Briefy's own chat shell runs in the sandbox.** On a chat with an API key or a local model, each command the chat
-  runs is in the same sandbox as a worker's, in the project's folder: it can build, test, commit and write the project,
-  your temp folders and package caches, and reach the web through the proxy on a worker's terms. A site off the list,
-  a git host or registry of your own among them, is a card for that command, once a site; a code host's or registry's
-  write is refused at the request whatever script, alias or program makes it, and with the door off
-  (`BRIEFY_CODE_HOST_DOOR=0`) those hosts are cards too. Nothing your own git runs later is the command's to write:
-  git's settings and every file they include, its hooks, the files that point git at another store, a submodule's
-  store, and any repo below the project, made later too. Briefy's own home, your home's dot-files and your logins are
-  closed to it. A folder that is no repo is written but for the repos in it; a folder that holds your home is read-only,
-  and the answer says so. To push, the chat uses its git tool, which asks first. A command that must run as you, with
-  your logins (a publish you asked for, a program that reaches your desk such as `open`, `osascript` or `pgrep`), runs
-  outside the sandbox once you say yes on a card, on every dial, full-auto too; the card shows the whole command.
+- **The chat's commands run in the sandbox.** On a chat with an API key or a local model (Briefy's own chat shell), and
+  on the chat on your plan's own CLI (its shell, and the hooks and servers it starts, through that CLI's own command
+  prefix), each command the chat runs is in the same sandbox as a worker's, in the project's folder: it can build, test,
+  commit and write the project, your temp folders and package caches, and reach the web through the proxy on a worker's
+  terms. A site off the list, a git host or registry of your own or an address by number among them, is a card, once a
+  site in a turn; nothing reads what passes there, so the card says a yes lets the command write there too. A code
+  host's or registry's write is refused at the request whatever script, alias or program makes it, and no login rides
+  there, so a private repo is not fetched either; with the door off (`BRIEFY_CODE_HOST_DOOR=0`) those hosts are cards
+  too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
+  include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
+  later too, and that CLI's settings in the folder (its `settings.json` and `settings.local.json`). Of
+  Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to it. A folder that is no
+  repo is written but for the repos in it; a folder that holds your home is read-only, and the chat is told so. To push,
+  pull or fetch a private repo, the chat uses its git tool, which asks first and runs as you. On Briefy's own chat
+  shell, a command that must run as you, with your logins (a publish you asked for, a program that reaches your desk
+  such as `open`, `osascript` or `pgrep`), runs outside the sandbox once you say yes on a card, on every dial,
+  full-auto too; the card shows the whole command. That CLI's chat runs its commands without your shell's aliases
+  and functions, which your shell's startup files hold.
   On Linux (bubblewrap) the sandbox binds paths, not patterns, so it holds those lines another way: the git store is
   read-only, so the chat commits with its git tool and no repo a command makes below the project becomes a submodule
-  of it; a folder that is no repo is read-only; and a command has a network
+  of it; a folder that is no repo is read-only; that CLI's settings folder in the project is read-only whole; and a command has a network
   of its own, so a server one command leaves running, or a database on your machine's localhost, is not reached from
   the next one (run such a command with `outside`). Where the machine has no sandbox (Windows, or `BRIEFY_JAIL=off`),
   a command runs as you, read as a signed-in CLI's are below, and its answer says it ran outside any sandbox. A line you
@@ -632,9 +638,10 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   nothing. Such credentials pasted into what you tell Briefy are hidden before your words reach a brief or a review.
   This is a reading of the command's text: a script can do what its line does not say, and a program written on the
   line runs as a script does. Never from a phone.
-- **A chat on a signed-in agent CLI runs its own shell.** Its commands run as you, as in that CLI; Briefy reads each
+- **A chat on Codex, Cursor or Copilot runs its own shell.** Its commands run as you, as in that CLI; Briefy reads each
   one first and holds one that publishes, spends, reads a secret or deletes past the project for your card. That is a
-  reading of the command's text, as above. On Cursor and Copilot the card comes only for the calls their CLI asks
+  reading of the command's text, as above. Codex starts its commands from its own process, with no prefix Briefy
+  could wrap them in. On Cursor and Copilot the card comes only for the calls their CLI asks
   about; what it allows by itself, Briefy shows and does not hold.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What

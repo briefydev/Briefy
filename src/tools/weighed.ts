@@ -23,12 +23,12 @@ const dialOf = (ctx: ToolContext): 'auto-edits' | 'full-auto' | null => {
   return ctx.turnKind === 'event' && dial !== 'full-auto' ? null : dial;
 };
 
-/** Why this command asks, or null where it runs unasked; `snap` is the project kept for it. `jailed`: it runs in the
- *  chat's sandbox (`sandbox.ts`), which decides what it publishes and keeps Briefy's own home from its writes. */
-export const weighed = async (call: Command, ctx: ToolContext, jailed = false): Promise<{ readonly why: string | null; readonly snap: Snap | null }> => {
+/** Why this command asks, or null where it runs unasked; `snap` is the project kept for it. A command `jailed` runs in
+ *  Briefy's sandbox (`sandbox.ts`), which decides what it publishes and keeps Briefy's own home from it. */
+export const weighed = async (call: Command, ctx: ToolContext): Promise<{ readonly why: string | null; readonly snap: Snap | null }> => {
   const { command } = call;
   const dial = dialOf(ctx);
-  const limit = await hardLimit(command, ctx, await turnScratch(ctx.cwd, ctx.turnId), jailed);
+  const limit = await hardLimit(command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call.jailed === true);
   if (limit !== null) return { why: limit, snap: null };
   const req = describePermission('Bash', { command }, ctx.cwd);
   if (plainlyLooks(req)) return { why: null, snap: null };
@@ -39,7 +39,7 @@ export const weighed = async (call: Command, ctx: ToolContext, jailed = false): 
 /** **Whether a call is the person's to answer, whatever the CLI's own settings allow** (2026-12-16): a folder's allow list
  *  let `gh repo create --public` and `cat .env` run with no card. A hard limit, or a secret. */
 export const asksFirst = async (call: OwnCall, ctx: ToolContext): Promise<boolean> => {
-  if (call.kind === 'shell') return (await hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId))) !== null;
+  if (call.kind === 'shell') return (await hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call.jailed === true)) !== null;
   return call.kind === 'read' && secretRead(resolve(ctx.cwd, call.path));
 };
 
@@ -53,8 +53,6 @@ export const skipped = (why: string | null, ctx: ToolContext): string | null => 
 export const skippedRead = (path: string, ctx: ToolContext): string | null =>
   secretRead(resolve(ctx.cwd, path)) && nobodyAskedFor(ctx.tasks.profile()) ? `not read: ${path} holds secrets, and on full-auto nobody is asked. The user can open it themselves. Say so once in your answer and carry on with the rest.` : null;
 
-const SHOWN_CHARS = 160;
-/** The card's question: why it asks, then the command, shortened — a long one filled the card and cut its reason off —
- *  but `whole` for a line that runs outside the sandbox, where the yes is to every word of it. */
-export const askedOf = (command: string, why: string | null, o: { readonly whole?: boolean } = {}): string =>
-  `${why === null || why === '' ? 'run' : `${why.charAt(0).toUpperCase()}${why.slice(1)}. Run`} “${o.whole === true || command.length <= SHOWN_CHARS ? command : `${command.slice(0, SHOWN_CHARS)}…`}”?`;
+/** The card's question: why it asks first, then the whole command, since the yes is to every word of it. */
+export const askedOf = (command: string, why: string | null): string =>
+  `${why === null || why === '' ? 'run' : `${why.charAt(0).toUpperCase()}${why.slice(1)}. Run`} “${command}”?`;

@@ -110,9 +110,9 @@ export type JailSpec = {
    *  CLI's held hook files (`held-hooks.ts`). A process of the jail makes and changes what lies in them; the folder itself
    *  stays where the CLI reads it. Seatbelt denies writes to the folder's own path, last; bubblewrap makes each a mount. */
   readonly pinned?: readonly string[];
-  /** **Folders of Briefy's own home read and never written**: the chat's shell reads Briefy's settings and records as
-   *  the person does (`tools/sandbox.ts`). Seatbelt alone, where a socket there stays closed by the network rules; on
-   *  bubblewrap a socket is reached on a read-only mount, so there the home stays hidden. Absent for every other jail. */
+  /** **Files of Briefy's own home read and never written**: its logs, which the chat's shell reads as the person does
+   *  (`tools/sandbox.ts`); the rest of that home holds logins, keys and tokens. Files alone, bound read-only on either
+   *  backend. Absent for every other jail. */
   readonly reads?: readonly string[];
   /** **Paths never written, by pattern** (regular expressions over the path as the disk has it): what no list of paths
    *  can hold, such as a `.git` made later at any depth. Seatbelt alone; bubblewrap binds paths, never patterns, so a
@@ -257,13 +257,15 @@ const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly se
   const hidden = [...secretsOf(s.home), paths.toolOwners, ...s.denied];
   // A CLI outside the jail keeps its home to read, and only the folders it names in it to write (`cliOutside`).
   const homes = s.cliOutside === undefined ? { own: s.vendor, kept: [] } : { own: s.cliOutside.open, kept: s.vendor };
-  return { line: lineOf(s), hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own, ...toolHomeOf(s)].map(realBeside), kept: [...homes.kept, ...answersIn(s), ...dropsIn(), ...(s.backend === 'seatbelt' ? s.reads ?? [] : [])].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
+  return { line: lineOf(s), hidden, secrets: reals(hidden), own: [s.worktree, ...s.writable, ...homes.own, ...toolHomeOf(s)].map(realBeside), kept: [...homes.kept, ...answersIn(s), ...dropsIn(), ...(s.reads ?? [])].map(realBeside), scratch: reals([...(s.temps ?? scratchDirs()), '/dev', ...jailTemps(s, () => existing(under(s.home, VENDOR_DIRS))).vendor]) };
 };
 
 /** **What the person dropped or pasted, read by every worker and written by none** (`ui/drop.ts`, a phone's picture): kept in
  *  Briefy's home, which is closed, so a worker asked to look at a screenshot could not open it (2026-12-13). Read as it
  *  stands at the spawn: one dropped later lands in the same folder. */
 const dropsIn = (): readonly string[] => [join(paths.home, 'drops')];
+/** What the person dropped, and the files of Briefy's home a jail reads (`JailSpec.reads`), bound read-only. */
+const readMounts = (s: JailSpec): readonly string[] => reals(existing([...dropsIn(), ...(s.reads ?? [])]).filter(notLink)).flatMap((d) => ['--ro-bind', d, d]);
 /** The daemon's answers to this jail's hooks, where it has any: read like a kept home, and never written (task row 116). */
 const answersIn = (s: JailSpec): readonly string[] => (s.answers === undefined ? [] : [s.answers]);
 /** What a process of the jail never writes: the guarded paths, and the answers. */
@@ -505,7 +507,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...vendor,
     ...way,
     ...answersMounts(s),
-    ...reals(existing(dropsIn()).filter(notLink)).flatMap((d) => ['--ro-bind', d, d]),
+    ...readMounts(s),
     ...pinnedMounts(s),
     ...guardedMounts(s),
     ...blankMounts(s),

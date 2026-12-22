@@ -5,7 +5,7 @@ import { it, type TestContext } from 'vitest';
 import type { z } from 'zod';
 import { attempt } from '../core/result.js';
 import { ended as unreaped } from '../pid.js';
-import { JAILED, socketScratch } from './jail-backend.js';
+import { detectJailBackend, JAILED, socketScratch } from './jail-backend.js';
 
 /** Whether this run is inside a Briefy jail: the mark it set, whichever backend. */
 export const insideJail = (env: NodeJS.ProcessEnv = process.env): boolean => (env[JAILED] ?? '') !== '';
@@ -15,6 +15,9 @@ export const insideJail = (env: NodeJS.ProcessEnv = process.env): boolean => (en
  *  the merge gate's jailed checks too; it runs on the host in `scripts/gate.sh --full`, the full run `.githooks/pre-push`
  *  starts after a push to dev or main. */
 export const onHost = it.skipIf(insideJail());
+
+/** Whether this machine builds Briefy's sandbox: a backend, and not turned off. */
+export const sandboxBuilt = (): boolean => { const here = detectJailBackend(); return here.ok && here.value !== 'off'; };
 
 /** Only a socket fixture using mkdtemp(tmpdir()), with no host process, terminal or nested sandbox. A lease's
  *  scratch opt-in runs it under the real jail; an old jail without that grant keeps it skipped. No permission mock. */

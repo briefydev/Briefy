@@ -5,9 +5,12 @@
 // The code hosts and package registries on the list are met at the code-host door (`workers/code-host-door.ts`): a
 // push, a publish or any other write there is refused at the request, whatever command, script or alias made it, and
 // no login rides through; with the door off, they are cards too. What the person's own git runs later is never the
-// line's to write: git's config, hooks and the files that point git at a store, in this repo and in any repo below.
-// A push or a publish the person allows runs outside the sandbox, as them, one line on their card (`shell.ts`).
-import { lstat } from 'node:fs/promises';
+// line's to write: git's config, hooks and the files that point git at a store, in this repo and in any repo below, nor
+// what the plan's own CLI runs from the folder's settings. Of Briefy's own home a line reads its logs alone.
+// A push or a publish the person allows runs outside the sandbox, as them, one line on their card (`shell.ts`), or
+// through the git tool. The chat on the plan's own CLI runs its commands here too, the whole session on one caller,
+// through that CLI's command prefix (`harness/own-door.ts`, `workers/jail-prefix.ts`).
+import { lstat, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { paths } from '../core/paths.js';
@@ -19,14 +22,32 @@ import { toolCaches } from '../harness/typed-reach.js';
 import { unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
-import { detectJailBackend, jailFor, type Jail, type JailBackend } from '../workers/jail.js';
+import { detectJailBackend, jailFor, ownLog, type JailBackend } from '../workers/jail.js';
+import type { OwnSandbox } from '../providers/types.js';
+import { CONFIG_DIR, FOLDER_SETTINGS } from '../workers/own-config.js';
 import { gitIn } from '../workers/worktree.js';
+import type { ToolContext } from './types.js';
 
 /** A line's sandbox: the jail it runs in, what it is told past its own environment — the proxy and the door's trust —
  *  why its folder is read-only where it is, and `done`, which ends its say on the proxy. */
-export type Sandbox = { readonly jail: Jail; readonly env: Readonly<Record<string, string>>; readonly shut: string | null; readonly done: () => void };
-/** A line's answer on a site off the list, `host:port`: its card, asked once a site. */
+export type Sandbox = OwnSandbox;
+/** A line's answer on a site off the list, `host:port`: its card. */
 export type Reach = (site: string) => Promise<boolean>;
+
+/** **A site off the list is a card**, as a worker's is (`harness/egress-policy.ts`), asked once a site in a turn. Nothing
+ *  reads what passes there, so the card says a yes lets the line write there too: a code host reached by its address,
+ *  or one of the person's own, takes a push on that yes. `who`: what reaches it, as the card names it. */
+export const siteCards = (context: () => ToolContext, who: string): Reach => {
+  const said = new Map<string, Promise<boolean>>();
+  let turn = '';
+  return (site) => {
+    const ctx = context();
+    if (ctx.turnId !== turn) { said.clear(); turn = ctx.turnId; }
+    const asked = said.get(site) ?? ctx.ask(`${who} reaches ${site}, a site off Briefy’s list. Briefy does not read what it sends there, so a yes lets it write there too: a push, a post, a publish. Allow it?`, ['y', 'n']).then((answer) => answer === 'y');
+    said.set(site, asked);
+    return asked;
+  };
+};
 
 /** Each running line's own caller on the proxy, by the password only it is told, and its card for a site. */
 const lines = new Map<string, Reach>();
@@ -108,6 +129,17 @@ const repoPlaces = async (root: string, backend: JailBackend): Promise<Result<Pl
   return ok(placesIn(root, { stores, guarded, hooks: hookDirs, unwritten: [reposBelow(realRoot, { self: false }), worktreePointers(realCommon)] }));
 };
 
+/** **What the plan's own CLI runs from a folder's own settings** (`FOLDER_SETTINGS`): their `env` and hooks, each
+ *  time it opens there — the chat's own session among them, whose `env` could name another command prefix. Never a
+ *  line's to write. Bubblewrap binds only what is there, so there the folder is held whole, by an empty read-only one
+ *  where it is not there yet (`JailSpec.blanks`). */
+const cliSay = (folders: readonly string[], backend: JailBackend): { readonly guarded: readonly string[]; readonly blanks: readonly string[] } => {
+  const at = [...new Set(folders)];
+  if (backend === 'seatbelt') return { guarded: at.flatMap((f) => FOLDER_SETTINGS.map((file) => join(f, file))), blanks: [] };
+  const held = at.map((f) => join(f, CONFIG_DIR));
+  return { guarded: held, blanks: held };
+};
+
 const HOME_SHUT = 'it holds your home, whose settings run programs as you';
 const NO_PATTERNS = 'it is no git repo, and this machine’s sandbox cannot keep the repos below it from a line';
 /** **The folder a line writes, and what stays the person's**: the repo's root where the chat's folder is in one. A
@@ -124,12 +156,12 @@ const placesOf = async (cwd: string, backend: JailBackend): Promise<Places> => {
   return repo.ok ? repo.value : readOnly(root, `git could not read it: ${repo.error}`);
 };
 
-/** **Briefy's own home, read and never written**: the settings and records the person's shell reads (`JailSpec.reads`).
- *  Where the folder holds that home, it is written by nothing, though the folder is. */
-const ownHomeOf = async (backend: JailBackend, root: string): Promise<{ readonly reads: readonly string[]; readonly guarded: readonly string[] }> => {
-  if (backend !== 'seatbelt') return { reads: [], guarded: [] };
-  const [folder, own] = await Promise.all([realOf(root), realOf(paths.home)]);
-  return { reads: [paths.home], guarded: within(own, folder) ? [paths.home] : [] };
+/** **Briefy's own home, hidden but for its logs** (`ownLog`): the rest holds logins, keys and tokens. Where the folder
+ *  holds that home, it is hidden there too, though the folder is written. */
+const ownHomeOf = async (root: string): Promise<{ readonly reads: readonly string[]; readonly denied: readonly string[] }> => {
+  const [folder, own, names] = await Promise.all([realOf(root), realOf(paths.home), tryCatch(() => readdir(paths.home))]);
+  if (!names.ok) return { reads: [], denied: [] };
+  return { reads: names.value.map((name) => join(paths.home, name)).filter(ownLog), denied: within(own, folder) ? [paths.home] : [] };
 };
 
 /** **The sandbox for one line of the chat's**, or why there is none: no backend on this machine, or the sandbox turned
@@ -141,11 +173,12 @@ export const chatSandbox = async (cwd: string, reach: Reach): Promise<Result<San
   const { root, stores, guarded, hooks, unwritten, shut } = await placesOf(cwd, backend.value);
   const egress = chatProxy();
   const port = (await egress.listening?.()) ?? egress.port();
-  const own = await ownHomeOf(backend.value, root);
+  const own = await ownHomeOf(root);
+  const say = cliSay([cwd, root], backend.value);
   const caches = toolCaches();
   const jail = jailFor({
-    backend: backend.value, worktree: root, home: homedir(), vendor: [], denied: [],
-    writable: [...stores, ...caches], guarded: [...guarded, ...own.guarded], blanks: hooks, reads: own.reads, unwritten,
+    backend: backend.value, worktree: root, home: homedir(), vendor: [], denied: own.denied,
+    writable: [...stores, ...caches], guarded: [...guarded, ...say.guarded], blanks: [...hooks, ...say.blanks], reads: own.reads, unwritten,
     ...(shut === null ? {} : { readOnly: { root, writable: caches.filter((cache) => within(cache, root)) } }),
     // The proxy is its one way out, and of Briefy's own ports the only one it reaches.
     net: 'proxied', proxy: port, doors: [port],
@@ -156,3 +189,7 @@ export const chatSandbox = async (cwd: string, reach: Reach): Promise<Result<San
   const done = (): void => { lines.delete(caller); egress.release?.(caller); };
   return ok({ jail, env: egress.env(caller), shut, done });
 };
+
+/** **The sandbox a harness's own commands run in for its whole session** (`harness/own-door.ts`): one caller on the proxy
+ *  until `done`, and a card for a site asked in the turn that reaches it. */
+export const sessionSandbox = (context: () => ToolContext): Promise<Result<Sandbox, string>> => chatSandbox(context().cwd, siteCards(context, 'A command the chat runs'));

@@ -168,17 +168,21 @@ describe('the jail', () => {
   });
 
   // The two halves of what a worker never reads, told apart for the chat's own commands (the owner, 2026-12-16).
-  it('tells a secret place from Briefy’s own home, and opens that home to reads alone where a jail asks it on seatbelt', () => {
+  it('tells a secret place from Briefy’s own home, and opens files of that home to reads alone where a jail asks, on both backends', () => {
     const places = ['/Users/dev/.ssh/id_rsa', paths.db, join(paths.worktrees, 'app', 'a.ts'), join(paths.home, 'drops', 'x.png')];
     expect(places.map((p) => [secretPlace(p, '/Users/dev'), ownHome(p), keptFromWorkers(p, '/Users/dev')])).toEqual([[true, false, true], [false, true, true], [false, false, false], [false, false, false]]);
-    const record = join(paths.home, 'briefy.sqlite'), owners = join(paths.toolOwners, 'turn');
-    const asked = jailFor(spec({ reads: [paths.home] })).rules;
-    expect([asked.reads(record), asked.writes(record), asked.reads(owners)]).toEqual([true, false, false]);
-    const before = seatbeltProfile(spec()).split('\n');
-    const added = seatbeltProfile(spec({ reads: [paths.home] })).split('\n').filter((line) => !before.includes(line));
-    expect(added.map((line) => [line.startsWith('(allow file-read* '), line.endsWith(`(subpath "${real(paths.home)}"))`)])).toEqual([[true, true]]);
-    // Bubblewrap reaches a socket on a read-only mount: there the home stays hidden.
-    expect(bwrapArgs(spec({ backend: 'bwrap', reads: [paths.home] }))).toEqual(bwrapArgs(spec({ backend: 'bwrap' })));
+    const log = join(paths.home, `jail-test-${String(process.pid)}.log`), record = join(paths.home, 'briefy.sqlite');
+    mkdirSync(paths.home, { recursive: true });
+    writeFileSync(log, '');
+    try {
+      const asked = jailFor(spec({ reads: [log] })).rules;
+      expect([asked.reads(log), asked.writes(log), asked.reads(record)]).toEqual([true, false, false]);
+      const before = seatbeltProfile(spec()).split('\n');
+      const added = seatbeltProfile(spec({ reads: [log] })).split('\n').filter((line) => !before.includes(line));
+      expect(added.map((line) => [line.startsWith('(allow file-read* '), line.includes(`(subpath "${real(log)}")`)])).toEqual([[true, true]]);
+      const bound = bwrapArgs(spec({ backend: 'bwrap', reads: [log] }));
+      expect(bound.some((a, at) => a === '--ro-bind' && bound[at + 1] === real(log) && bound[at + 2] === real(log))).toBe(true);
+    } finally { rmSync(log, { force: true }); }
   });
 
   // What no list of paths holds — a `.git` made later at any depth — is held by a pattern, on seatbelt alone.

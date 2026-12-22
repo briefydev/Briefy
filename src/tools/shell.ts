@@ -12,7 +12,7 @@ import { measuring } from '../harness/made-here.js';
 import { scratchEnv, turnScratch } from '../harness/turn-scratch.js';
 import { settleSnap } from '../harness/snapshot.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
-import { chatSandbox, type Reach, type Sandbox } from './sandbox.js';
+import { chatSandbox, siteCards, type Sandbox } from './sandbox.js';
 import { askedOf, skipped, weighed, type Snap } from './weighed.js';
 
 /** The command in backticks, alone on the line. */
@@ -23,7 +23,7 @@ const typedAs = (line: string): string => spaced(spaced(line).replace(TICKED, '$
 
 export const shell = measuring(defineTool({
   name: 'shell',
-  description: 'One command on this machine, run by /bin/sh in this folder, in a sandbox: tests, builds, git status and commits, files and media (ffmpeg), the web. It writes this folder, its git store and temp, and nothing else of the user’s: never git’s config or hooks, or a repo below this one; their logins and keys are hidden; code hosts and package registries take reads alone, so a push or a publish is refused there, and a site off Briefy’s list asks the user first. outside: true runs the one line outside the sandbox, as the user, with their logins, once they allow it on a card: a push or publish they asked for, or a tool the sandbox stops (ssh, a database past this machine, an app). Push a branch with the git tool where you can. One that spends, reads a secret, or deletes past the project asks the user first; what another deletes or replaces in the project is kept for ^Z, unless the project is too big to copy; for a command in the background, only what it changes as it starts. A command that keeps running goes with background: true. $TMPDIR is emptied when the turn ends.',
+  description: 'One command on this machine, run by /bin/sh in this folder, in a sandbox: tests, builds, git status and commits, files and media (ffmpeg), the web. It writes this folder, its git store and temp, and nothing else of the user’s: never git’s config or hooks, or a repo below this one; their logins and keys are hidden; code hosts and package registries take reads alone, with no login, so a push or a publish is refused there and a private repo is not fetched: fetch, pull and push with the git tool, which asks the user and runs as them. A site off Briefy’s list asks the user first. outside: true runs the one line outside the sandbox, as the user, with their logins, once they allow it on a card: a push or publish they asked for, or a tool the sandbox stops (ssh, a database past this machine, an app). One that spends, reads a secret, or deletes past the project asks the user first; what another deletes or replaces in the project is kept for ^Z, unless the project is too big to copy; for a command in the background, only what it changes as it starts. A command that keeps running goes with background: true. $TMPDIR is emptied when the turn ends.',
   schema: z.object({
     command: z.string().min(1).describe('one shell line, as typed at a terminal'),
     background: z.boolean().optional().describe('true for a command that keeps running: started, left running, answered with its pid'),
@@ -46,7 +46,7 @@ export const shell = measuring(defineTool({
     const typed = typedAs(ctx.turnLine ?? '') === spaced(input.command);
     const where = typed ? null : await whereOf(input, ctx);
     const box = boxOf(where);
-    const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}) }, ctx, box !== undefined);
+    const { why, snap } = await weighed({ kind: 'shell', command: input.command, ...(background ? { background } : {}), ...(box === undefined ? {} : { jailed: true }) }, ctx);
     const no = await refusedAt(where, input.command, why, ctx);
     if (no !== null) { box?.done(); return err(no); }
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
@@ -63,29 +63,19 @@ const OUTSIDE = 'it runs outside Briefy’s sandbox, as you, with your logins';
 type Where = { readonly sandbox: Sandbox } | { readonly outside: string } | { readonly open: string };
 const whereOf = async (input: { readonly command: string; readonly outside?: boolean | undefined }, ctx: ToolContext): Promise<Where> => {
   if (input.outside === true) return { outside: OUTSIDE };
-  const sandbox = await chatSandbox(ctx.cwd, reachOf(input.command, ctx));
+  const sandbox = await chatSandbox(ctx.cwd, siteCards(() => ctx, `“${input.command}”`));
   if (!sandbox.ok) return { open: sandbox.error };
   const desk = deskProgram(input.command);
   if (desk === undefined) return { sandbox: sandbox.value };
   sandbox.value.done();
   return { outside: `${OUTSIDE}: ${desk} reaches your desk, which the sandbox closes` };
 };
-/** **A site off the list is the line's card**, as a worker's is (`harness/egress-policy.ts`): asked once a site, while
- *  the line runs. */
-const reachOf = (command: string, ctx: ToolContext): Reach => {
-  const said = new Map<string, Promise<boolean>>();
-  return (site) => {
-    const asked = said.get(site) ?? ctx.ask(askedOf(command, `it reaches ${site}, a site off Briefy’s list`), ['y', 'n']).then((answer) => answer === 'y');
-    said.set(site, asked);
-    return asked;
-  };
-};
 const boxOf = (where: Where | null): Sandbox | undefined => (where !== null && 'sandbox' in where ? where.sandbox : undefined);
 /** Why a line does not run where it would, or null: a typed line runs; one outside the sandbox asks for that, every
  *  time; any other asks only where the reading's `why` says so. */
 const refusedAt = (where: Where | null, command: string, why: string | null, ctx: ToolContext): Promise<string | null> => {
   if (where === null) return Promise.resolve(null);
-  return 'outside' in where ? refused(command, where.outside, ctx, { whole: true }) : refused(command, why, ctx);
+  return refused(command, 'outside' in where ? where.outside : why, ctx);
 };
 /** What the answer says of where the line ran, past its output: a folder the sandbox kept read-only, or no sandbox. */
 const noteOf = (where: Where | null): string | null => {
@@ -98,9 +88,9 @@ const noted = (answer: Result<string, string>, note: string | null): Result<stri
   return answer.ok ? toolOk(`${answer.value}\n${note}`) : err(`${answer.error}\n${note}`);
 };
 /** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's
- *  no. A line outside the sandbox is a card on every dial, its every word on it (`whole`). */
-const refused = async (command: string, why: string | null, ctx: ToolContext, o: { readonly whole?: boolean } = {}): Promise<string | null> =>
-  why === null ? null : skipped(why, ctx) ?? (await ctx.ask(askedOf(command, why, o), ['y', 'n']) === 'y' ? null : 'denied by user: shell');
+ *  no. A line outside the sandbox is a card on every dial. */
+const refused = async (command: string, why: string | null, ctx: ToolContext): Promise<string | null> =>
+  why === null ? null : skipped(why, ctx) ?? (await ctx.ask(askedOf(command, why), ['y', 'n']) === 'y' ? null : 'denied by user: shell');
 
 /** A line run here, foreground or left running, in `box` where one is given, else as the person. */
 type Run = (command: string, ctx: ToolContext, box?: Sandbox) => Promise<Result<string, string>>;

@@ -100,13 +100,15 @@ export const sessionEnded = async (script: string): Promise<void> => {
 };
 
 /** **A one-line script that enters the jail** — a CLI's own (`codex.ts`), or the prefix for a CLI's commands — under
- *  Briefy's home, which the jail hides: `exec` of the jailed command, `tail` after it ("$@", or "$1"). */
-export const jailScript = (name: string, jailed: Jailed, tail: string, options: { readonly note?: string; readonly session?: boolean } = {}): string => {
-  const { note = '', session = false } = options;
+ *  Briefy's home, which the jail hides: `exec` of the jailed command, `tail` after it ("$@", or "$1"). `env`: set for
+ *  what it runs, over what the CLI's own environment says. */
+export const jailScript = (name: string, jailed: Jailed, tail: string, options: { readonly note?: string; readonly session?: boolean; readonly env?: Readonly<Record<string, string>> } = {}): string => {
+  const { note = '', session = false, env = {} } = options;
   const dir = join(paths.home, 'jails');
   mkdirSync(dir, { recursive: true });
   const script = join(dir, `${name}.sh`);
-  const prefix = session ? `${BE_BUN}=1 BRIEFY_SESSION_RECEIPT=${quoted(`${script}.exit`)} ` : '';
+  const set = Object.entries(env).map(([key, value]) => `${key}=${quoted(value)} `).join('');
+  const prefix = `${set}${session ? `${BE_BUN}=1 BRIEFY_SESSION_RECEIPT=${quoted(`${script}.exit`)} ` : ''}`;
   const run = session ? sessionCommand(jailed) : jailed;
   const command = [run.file, ...run.args];
   writeFileSync(script, `#!/bin/sh\n${note === '' ? '' : `# ${note}\n`}${prefix}exec ${command.map(quoted).join(' ')} ${tail}\n`, { mode: OWNER_RUNS });
@@ -114,13 +116,13 @@ export const jailScript = (name: string, jailed: Jailed, tail: string, options: 
   return script;
 };
 
-/** The prefix for one worker or room: the line the CLI hands it, run by `shell` inside `jail`, every process under it the
- *  jail's. */
-export const commandPrefix = (jail: Jail, who: string, shell: string): string => jailScript(`${who}-commands`, jail.wrap(shell, ['-c']), '"$1"', { note: `Every command ${who}'s CLI runs, in Briefy's jail (CLAUDE_CODE_SHELL_PREFIX).` });
+/** The prefix for one worker, room or chat: the line the CLI hands it, run by `shell` inside `jail` with `env`, every
+ *  process under it the jail's. */
+export const commandPrefix = (jail: Jail, who: string, shell: string, env: Readonly<Record<string, string>> = {}): string => jailScript(`${who}-commands`, jail.wrap(shell, ['-c']), '"$1"', { note: `Every command ${who}'s CLI runs, in Briefy's jail (CLAUDE_CODE_SHELL_PREFIX).`, env });
 
 /** What a Claude Code outside the jail is started with so its commands are inside it: the prefix, and the shell it writes
- *  its lines for named, so the two can never differ. */
-export const jailedCommands = (jail: Jail, who: string): Readonly<Record<string, string>> => {
+ *  its lines for named, so the two can never differ. `env`: what its commands alone are told, such as their proxy. */
+export const jailedCommands = (jail: Jail, who: string, env: Readonly<Record<string, string>> = {}): Readonly<Record<string, string>> => {
   const shell = commandShell(spawnEnv({ port: 0, jail }));
-  return { CLAUDE_CODE_SHELL: shell, CLAUDE_CODE_SHELL_PREFIX: commandPrefix(jail, who, shell) };
+  return { CLAUDE_CODE_SHELL: shell, CLAUDE_CODE_SHELL_PREFIX: commandPrefix(jail, who, shell, env) };
 };
