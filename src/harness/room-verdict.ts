@@ -8,6 +8,7 @@ import type { Leased } from '../workers/pool.js';
 import type { RoomState } from '../workers/room-signals.js';
 import { roomDone, roomReady, type Checked, type DoneDeps, type Read } from './room-done.js';
 import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
+import { isUnknown, rawOf, type Unknown } from '../core/schema.js';
 
 /** What a verdict needs of a room: its lease, whether it is open and at rest, what its CLI last claimed, and its
  *  checked `/done` that waits on the review. */
@@ -25,7 +26,8 @@ export type Verdicts = {
 };
 
 /** Why no model read a room's work, as its card says it. */
-const unread = (why: Unread, brief: string): string => {
+const unread = (why: Unread | Unknown, brief: string): string => {
+  if (isUnknown(why)) return `nothing read this: ${rawOf(why)}`;
   if (why === 'waived') return `${notReviewed(brief)} — /review <task> again buys one`;
   return why === 'off' ? 'the review dial is off — /review on turns it on' : NOTHING_TO_READ[why];
 };

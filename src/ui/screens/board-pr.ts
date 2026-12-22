@@ -8,10 +8,12 @@ import { inkOf } from '../theme.js';
 import { boardFacts } from './board-index.js';
 import type { BoardRow } from './board-model.js';
 import type { FrameInput } from './frame.js';
+import { forWord, isUnknown, wordOf } from '../../core/schema.js';
 
 const REVIEWS: Readonly<Record<PrFacts['reviewDecision'], string>> = {
   '': 'no review decision', APPROVED: 'approved', CHANGES_REQUESTED: 'changes requested', REVIEW_REQUIRED: 'review required',
 };
+const CHECK_SAID: Readonly<Record<string, string>> = { pending: 'running', pass: 'passed', fail: 'failed' };
 const MERGE: Readonly<Record<PrFacts['mergeability'], string>> = {
   MERGEABLE: 'mergeable', CONFLICTING: 'conflicts', UNKNOWN: 'mergeability pending',
 };
@@ -25,7 +27,8 @@ const TITLE_FLOOR = 8;
 const TITLE_ROOM = 24;
 const checksOf = (facts: PrFacts): { readonly pass: number; readonly fail: number; readonly pending: number; readonly full: string } => {
   const counts = { pass: 0, fail: 0, pending: 0 };
-  for (const check of facts.checks) counts[check.state]++;
+  // A state this build does not know has not passed: it is counted with the ones still running.
+  for (const check of facts.checks) counts[isUnknown(check.state) ? 'pending' : check.state]++;
   const more = facts.checksTruncated ? '+' : '';
   return { ...counts, full: `Checks: ${String(counts.pass)} passed, ${String(counts.fail)} failed, ${String(counts.pending)} running${more}` };
 };
@@ -34,16 +37,16 @@ const boardPrFacts = (pr: PrWire): readonly Cell[] => {
   const facts = pr.facts;
   if (facts === undefined) return [c('t3', pr.readError ? `GitHub unavailable: ${pr.readError}` : 'GitHub status has not been read yet')];
   const checks = checksOf(facts);
-  const review = REVIEWS[facts.reviewDecision];
+  const review = forWord(REVIEWS, facts.reviewDecision, wordOf(facts.reviewDecision));
   const count = facts.unresolvedComments.length;
   const comments = `${String(count)}${facts.commentsTruncated ? '+' : ''} unresolved comment${count === 1 ? '' : 's'}`;
-  const merge = MERGE[facts.mergeability];
+  const merge = forWord(MERGE, facts.mergeability, wordOf(facts.mergeability));
   const words = [
     checks.full,
     `Review: ${review}`,
     comments,
     `${merge}${facts.mergeStateStatus === '' ? '' : ` (${facts.mergeStateStatus.toLowerCase()})`}`,
-    ...facts.checks.map((check) => `${check.name}: ${check.state === 'pending' ? 'running' : check.state === 'pass' ? 'passed' : 'failed'}`),
+    ...facts.checks.map((check) => `${check.name}: ${forWord(CHECK_SAID, check.state, wordOf(check.state))}`),
     ...facts.unresolvedComments.slice(0, COMMENT_PREVIEWS).map((comment) => clipWords(
       `${comment.author || 'reviewer'}${comment.path === '' ? '' : ` on ${comment.path}`}: ${comment.body}`.replace(/\s+/gu, ' '),
       COMMENT_PREVIEW_COLS,
@@ -78,7 +81,7 @@ const blocksOf = (facts: PrFacts): readonly Status[] => {
   const held = conflicts || facts.reviewDecision === 'REVIEW_REQUIRED' ? undefined : HELD[facts.mergeStateStatus];
   return [
     ...(conflicts ? [MERGES.CONFLICTING] : []),
-    ...some(counted(checks.fail, cutChecks), 'failed', 'failed'), ...REVIEW_BLOCKS[facts.reviewDecision],
+    ...some(counted(checks.fail, cutChecks), 'failed', 'failed'), ...forWord(REVIEW_BLOCKS, facts.reviewDecision, []),
     ...some(counted(checks.pending, cutChecks), 'running', 'working'),
     ...some(counted(count, { cut: facts.commentsTruncated }), count === 1 && !facts.commentsTruncated ? 'comment' : 'comments', 'idle'),
     ...(held === undefined ? [] : [held]),
@@ -86,7 +89,7 @@ const blocksOf = (facts: PrFacts): readonly Status[] => {
 };
 /** With nothing in its way, GitHub's own word; never mergeable over a list that was cut. */
 const clearOf = (facts: PrFacts): Status =>
-  facts.mergeability === 'MERGEABLE' && (facts.checksTruncated || facts.commentsTruncated) ? IDLE('more to read') : MERGES[facts.mergeability];
+  facts.mergeability === 'MERGEABLE' && (facts.checksTruncated || facts.commentsTruncated) ? IDLE('more to read') : forWord(MERGES, facts.mergeability, MERGES.UNKNOWN);
 /** What a row says: an unread one first, then Briefy's own work on it, then what GitHub says blocks it. */
 const saidOf = (pr: PrWire, own: Status): readonly Status[] => {
   if (pr.readError) return [{ text: 'unavailable', state: own.state }];

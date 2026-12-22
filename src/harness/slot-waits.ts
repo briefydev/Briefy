@@ -7,6 +7,7 @@
 // work the semaphore counted with no alert in the log, is of unknown kind: said as that, never guessed.
 import type { Stamped } from '../core/events.js';
 import type { Wait } from '../core/wait.js';
+import { isUnknown } from '../core/schema.js';
 
 /** What held one waiting task: its wait's kind, capacity told apart by what it waits on, or `unknown`. */
 export type Why = 'slot' | 'memory' | 'repo' | 'held' | 'quota' | 'dependency' | 'unknown';
@@ -27,7 +28,7 @@ export const WAIT_EVENTS: readonly string[] = ['task.alert', ...WAIT_ENDS];
 /** A wait on a slot: its kind, capacity named by what it waits on. A card or a check is a task past its start — it
  *  waits for no slot — and so is none. */
 const whyOf = (w: Wait): Why | null => {
-  if (w.kind === 'card' || w.kind === 'evidence' || w.kind === 'vendor') return null;
+  if (w.kind === 'card' || w.kind === 'evidence' || w.kind === 'vendor' || isUnknown(w.kind)) return null;
   if (w.kind !== 'capacity') return w.kind;
   return w.on === 'memory' || w.on === 'repo' ? w.on : 'slot';
 };

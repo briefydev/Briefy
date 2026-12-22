@@ -6,6 +6,7 @@
 //
 // Nothing here is estimated: a field the CLI did not say is absent, and the card leaves its row out.
 import { z } from 'zod';
+import { wireEnum } from './schema.js';
 
 /** One window of a plan: how much of it is used (0–100, as its CLI says it), when it starts over (epoch ms), and how
  *  long it is, in minutes — 300 for the 5-hour one, 10080 for the week. */
@@ -20,11 +21,11 @@ export const meterSchema = z.object({
   /** When allowance was observed at its source, independently of the context request. */
   limitsAt: z.number().nonnegative().optional(),
   /** Missing allowance is not an empty account or unlimited access. */
-  allowanceState: z.enum(['awaiting', 'unavailable', 'reported']).optional(),
+  allowanceState: wireEnum(['awaiting', 'unavailable', 'reported']).optional(),
   /** Telemetry only: no account credentials are read to obtain these readings. */
-  source: z.enum(['statusline', 'rollout']).optional(),
+  source: wireEnum(['statusline', 'rollout']).optional(),
   /** Billing explicitly known by the room, or by a reported subscription window. */
-  billing: z.enum(['api', 'plan', 'local']).optional(),
+  billing: wireEnum(['api', 'plan', 'local']).optional(),
   /** A connection identity supplied by the room, never inferred from a model or provider name. */
   allowanceScope: z.string().optional(),
   /** The prompt cache: warm until `until` (epoch ms), or cold (`null`). Absent where the CLI does not say. */

@@ -9,6 +9,7 @@ import { attempt, err, ok, tryCatch, type Result } from './result.js';
 import { gitSaid } from './sentences.js';
 import { megabytes, plural } from './words.js';
 import { localDay } from './time.js';
+import { rawOf, type Unknown } from './schema.js';
 
 const exec = promisify(execFile);
 
@@ -251,7 +252,7 @@ export const asideLabel = (folder: string, until: number): string => `${basename
  *  it. `new`: a different repo at a path briefy knew; `legacy`: rows from before marks existed, on a folder that
  *  was rebuilt; `bare`: the folder holds no git project now and what was here is set aside; `moved`: a repo's id
  *  turned up at a new path, its rows came along; `back`: a repo put back where its set-aside rows were. */
-export type Renewed = { readonly name: string; readonly label: string; readonly tasks: number; readonly facts: number; readonly how: 'new' | 'legacy' | 'bare' | 'moved' | 'back'; readonly from?: string | undefined };
+export type Renewed = { readonly name: string; readonly label: string; readonly tasks: number; readonly facts: number; readonly how: 'new' | 'legacy' | 'bare' | 'moved' | 'back' | Unknown; readonly from?: string | undefined };
 
 export const renewedLine = (e: Renewed): string => {
   const kept = `${plural(e.tasks, 'task')} and ${plural(e.facts, 'note')}`;
@@ -268,6 +269,8 @@ export const renewedLine = (e: Renewed): string => {
       return `${e.name} is ${e.from ?? e.name}, moved — its ${kept} came along`;
     case 'back':
       return `${e.name} is back — its ${kept} are back with it`;
+    default:
+      return `${e.name} changed where it stands (${rawOf(e.how)}) — /repo lists what briefy keeps for it, as "${e.label}"`;
   }
 };
 

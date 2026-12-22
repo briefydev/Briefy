@@ -7,7 +7,7 @@ import { browserState, tabContext } from '../browser/protocol.js';
 import { nativeUsageSchema } from './meter.js';
 import { boardRow } from './board-row.js';
 import { waitingLine } from './events.js';
-import { eachOf } from './schema.js';
+import { eachOf, exactEnum, wireEnum } from './schema.js';
 import { settingPatchSchema } from './setting.js';
 import { MADE_TYPES } from './made.js';
 import { updateShown } from './update-check.js';
@@ -64,7 +64,7 @@ const toolOwner = z.string().min(TOOL_OWNER_CHARS);
 export const cancelParams = z.object({ turnId: z.string().min(1) });
 /** What a stop that names no turn is answered: the client is older than its daemon, and runs again for the new one. */
 export const STOP_NAMES_TURN = 'upgrade required: a stop names the turn it is for (turn.cancel {turnId}) — this client is older than briefy here; run briefy again for the new one';
-export const turnParams = z.object({ input: z.string().min(1), kind: z.enum(['task']).optional(), /** The client a line came by when it is not the person's own composer (front-door E2). */ via: z.enum(['say', 'mcp']).optional(), context: tabContext.optional(), door: z.enum(['here', 'remote']).optional(), ref: z.string().min(1).optional(), toolOwner: toolOwner.optional(), /** Pictures sent with the line by a client with no disk here (a phone): kept and mentioned by `harness/sent-pictures.ts`, which holds the limits. */ images: z.array(z.object({ mediaType: z.enum(['image/jpeg', 'image/png']), data: z.string().min(1) })).optional() });
+export const turnParams = z.object({ input: z.string().min(1), kind: exactEnum(['task']).optional(), /** The client a line came by when it is not the person's own composer (front-door E2). */ via: exactEnum(['say', 'mcp']).optional(), context: tabContext.optional(), door: exactEnum(['here', 'remote']).optional(), ref: z.string().min(1).optional(), toolOwner: toolOwner.optional(), /** Pictures sent with the line by a client with no disk here (a phone): kept and mentioned by `harness/sent-pictures.ts`, which holds the limits. */ images: z.array(z.object({ mediaType: exactEnum(['image/jpeg', 'image/png']), data: z.string().min(1) })).optional() });
 export const joinParams = z.object({ ref: z.string().min(1) });
 /** The initiating client supplies an opaque capability when opening its turn; only its bridge may list that
  *  turn's token or call its tools. Arguments reach the tool's own validator unchanged. */
@@ -88,17 +88,17 @@ export const turnResult = z.object({ text: z.string().default(''), filed: z.arra
 /** A named line as `action.get` and `action.list` answer it (front-door E1): its words, when it was taken, where it is —
  *  `taken` while it is answered still, `answered`, `refused` (its answer was a refusal), `cut` (a Briefy that took it
  *  stopped before it answered) — what it answered, and the tasks it filed or resumed. */
-export const requestRow = z.object({ ref: z.string(), input: z.string(), at: z.number(), phase: z.enum(['taken', 'answered', 'refused', 'cut']), answer: z.string(), filed: z.array(z.string()), goal: z.string().optional(), tasks: severalTasks });
+export const requestRow = z.object({ ref: z.string(), input: z.string(), at: z.number(), phase: wireEnum(['taken', 'answered', 'refused', 'cut']), answer: z.string(), filed: z.array(z.string()), goal: z.string().optional(), tasks: severalTasks });
 export type RequestRow = z.infer<typeof requestRow>;
 /** A card, by the id it was asked with: what `question.why` reads, and what `question.answer` answers. */
 export const cardParams = z.object({ questionId: z.string() });
 export const answerParams = cardParams.extend({ answer: z.string() });
 export const rulesParams = z.object({ dir: z.string().min(1), project: z.string().min(1) });
 
-const pendingQuestion = z.object({ questionId: z.string(), text: z.string(), options: z.array(z.string()), /** The folder it is about, as an attachment is keyed (`core/same-path.ts folderKey`); absent on the machine's own card, and from an older daemon. */ repo: z.string().optional(), input: z.unknown().optional(), taskId: z.string().optional(), goalId: z.string().optional(), kind: z.enum(['permission', 'question', 'plan']).optional().catch(undefined), /** The words are a password (T43): a card restored after a reattach still takes them as dots — the asker always kept the mark, and this schema dropped it. */ secret: z.literal(true).optional(), /** What each answer costs, keyed by the answer: a card restored after a reattach says the same thing it said when it was raised. */ consequences: z.record(z.string(), z.string()).optional(), outcomes: z.record(z.string(), z.string()).optional(), /** A permission's own facts, so a card restored after a reattach still says what it costs and still offers `v` and `e` (R29). */ detail: z.object({ who: z.string(), run: z.string(), reach: z.string(), reversible: z.boolean() }).optional() });
+const pendingQuestion = z.object({ questionId: z.string(), text: z.string(), options: z.array(z.string()), /** The folder it is about, as an attachment is keyed (`core/same-path.ts folderKey`); absent on the machine's own card, and from an older daemon. */ repo: z.string().optional(), input: z.unknown().optional(), taskId: z.string().optional(), goalId: z.string().optional(), kind: wireEnum(['permission', 'question', 'plan']).optional().catch(undefined), /** The words are a password (T43): a card restored after a reattach still takes them as dots — the asker always kept the mark, and this schema dropped it. */ secret: z.literal(true).optional(), /** What each answer costs, keyed by the answer: a card restored after a reattach says the same thing it said when it was raised. */ consequences: z.record(z.string(), z.string()).optional(), outcomes: z.record(z.string(), z.string()).optional(), /** A permission's own facts, so a card restored after a reattach still says what it costs and still offers `v` and `e` (R29). */ detail: z.object({ who: z.string(), run: z.string(), reach: z.string(), reversible: z.boolean() }).optional() });
 /** Where a repo stands with full-auto (part E item 3, split 3), as `status` says it on attach and `shadow.changed`
  *  says it after: the dial dialog's rate and whether the switch may be taken. */
-const shadowStatus = z.object({ state: z.enum(['off', 'shadow', 'live']).catch('off'), line: z.string().default(''), mayConfirm: z.boolean().default(false) });
+const shadowStatus = z.object({ state: exactEnum(['off', 'shadow', 'live']).catch('off'), line: z.string().default(''), mayConfirm: z.boolean().default(false) });
 /** What the cockpit keeps of its edges (T20): the sidebar's columns, the dock's rows, the diff pane's columns. One
  *  shape for the config file, `cockpit.sizes` (which writes it) and `status` (which answers it), so no reader
  *  can want a field the writer never sends (R29). A field left out is that edge at its default. */
@@ -106,7 +106,7 @@ const shadowStatus = z.object({ state: z.enum(['off', 'shadow', 'live']).catch('
  *  the rectangle between two children — which way, the first child's share, and the two. The wire's own copy of
  *  the shape, so a daemon never reaches into the client's screens for a type. */
 type PaneTree = { readonly pane: string } | { readonly dir: 'beside' | 'under'; readonly at: number; readonly a: PaneTree; readonly b: PaneTree };
-const paneTree: z.ZodType<PaneTree> = z.lazy(() => z.union([z.object({ pane: z.string().min(1) }), z.object({ dir: z.enum(['beside', 'under']), at: z.number().min(0).max(1), a: paneTree, b: paneTree })]));
+const paneTree: z.ZodType<PaneTree> = z.lazy(() => z.union([z.object({ pane: z.string().min(1) }), z.object({ dir: exactEnum(['beside', 'under']), at: z.number().min(0).max(1), a: paneTree, b: paneTree })]));
 export const cockpitSizes = z.object({
   sidebar: z.number().int().positive().optional(),
   dock: z.number().int().positive().optional(),
@@ -126,14 +126,14 @@ export const pairingResult = z.string();
 export const frontParams = z.object({ id: z.string().min(1), fresh: z.boolean().optional() });
 /** `priced`: in the R23 table; a row a sign-in offers beyond it says "price unknown" on an API key (2026-09-16).
  *  `local`: a model on this machine, $0 (D18) — a client older than the word reads the row as unknown, not as paid. */
-const frontOption = z.object({ id: z.string(), model: z.string(), mark: z.string().default(''), short: z.string().default(''), quota: z.enum(['plan', 'api', 'local']), priced: z.boolean().default(true), selected: z.boolean(), /** What pays for it, by name (task row 125). */ paid: z.string().optional(), /** Default connection whose allowance this front shares with its CLI rooms. */ allowanceAdapter: z.string().optional(), /** Public installed-CLI facts; null means unknown, absence means an older daemon or a legacy row. */ login: z.object({ signedIn: z.boolean().nullable(), billing: z.enum(['plan', 'api']).nullable(), plan: z.string().nullable() }).optional(), /** A local model's window as Ollama will serve it; null where it picks one only as it loads the model, absent for any other row. */ window: z.number().nullable().optional() });
+const frontOption = z.object({ id: z.string(), model: z.string(), mark: z.string().default(''), short: z.string().default(''), quota: exactEnum(['plan', 'api', 'local']), priced: z.boolean().default(true), selected: z.boolean(), /** What pays for it, by name (task row 125). */ paid: z.string().optional(), /** Default connection whose allowance this front shares with its CLI rooms. */ allowanceAdapter: z.string().optional(), /** Public installed-CLI facts; null means unknown, absence means an older daemon or a legacy row. */ login: z.object({ signedIn: z.boolean().nullable(), billing: exactEnum(['plan', 'api']).nullable(), plan: z.string().nullable() }).optional(), /** A local model's window as Ollama will serve it; null where it picks one only as it loads the model, absent for any other row. */ window: z.number().nullable().optional() });
 /** One role's row (16.5): what answers it, which rule decided, and the picker row that stands for it ('' = none). */
 /** `sizes`: what the role runs on smaller tasks where that is not `model` (`harness/roles.ts withSizes`); absent from an older daemon. */
 const roleRow = z.object({ role: z.string(), model: z.string(), by: z.string(), why: z.string(), front: z.string(), sizes: z.array(z.object({ size: z.string(), model: z.string() })).optional() });
 /** Your own API key as every surface says it (task row 109, `providers/keys.ts`): its name, whether it is on, and where it comes
  *  from — your shell or Briefy's sealed store. Never the key, nor any part of it. */
-const keyRow = z.object({ vendor: z.string(), name: z.string(), state: z.enum(['none', 'on', 'off']), source: z.enum(['', 'env', 'sealed']), /** On, and refused by its vendor at the last ask of its model list: the picker offers a new paste. Absent from an older daemon. */ refused: z.boolean().optional(), perk: z.string().optional(), /** What Briefy billed it since the 1st of this month (task row 125). */ spentUsd: z.number().optional() });
-export const frontListResult = z.object({ notice: z.string().optional(), chosen: z.boolean(), fronts: z.array(frontOption), roles: z.array(roleRow).default([]), nativeUsage: nativeUsageSchema.nullable().optional(), /** Each key, for the picker's own rows (task row 109): a vendor with none offers one. Absent from an older daemon. */ keys: z.array(keyRow).optional(), /** Whether a task filed here now has a worker to run on: what the new-task box reads to know Briefy can take one (`ui/capsule.ts briefyReady`). Absent with no pool, and from an older daemon. */ tasks: z.boolean().optional(), /** Each agent's name, mark and what pays for it (task row 125): what the sidebar says under it. */ workers: z.array(z.object({ id: z.string(), name: z.string(), mark: z.string(), paid: z.string() })).optional() });
+const keyRow = z.object({ vendor: z.string(), name: z.string(), state: exactEnum(['none', 'on', 'off']), source: exactEnum(['', 'env', 'sealed']), /** On, and refused by its vendor at the last ask of its model list: the picker offers a new paste. Absent from an older daemon. */ refused: z.boolean().optional(), perk: z.string().optional(), /** What Briefy billed it since the 1st of this month (task row 125). */ spentUsd: z.number().optional() });
+export const frontListResult = z.object({ notice: z.string().optional(), chosen: z.boolean(), fronts: eachOf(frontOption), roles: z.array(roleRow).default([]), nativeUsage: nativeUsageSchema.nullable().optional(), /** Each key, for the picker's own rows (task row 109): a vendor with none offers one. Absent from an older daemon. */ keys: eachOf(keyRow).optional(), /** Whether a task filed here now has a worker to run on: what the new-task box reads to know Briefy can take one (`ui/capsule.ts briefyReady`). Absent with no pool, and from an older daemon. */ tasks: z.boolean().optional(), /** Each agent's name, mark and what pays for it (task row 125): what the sidebar says under it. */ workers: z.array(z.object({ id: z.string(), name: z.string(), mark: z.string(), paid: z.string() })).optional() });
 export const roleParams = z.object({ role: z.string().min(1), id: z.string().default('') });
 export type FrontListResult = z.infer<typeof frontListResult>;
 /** `task.switch` (row 50): the adapter, and — each absent for unchanged — the model, the effort ('' is the dial's again)
@@ -165,15 +165,15 @@ export type RoomPick = { readonly model?: string | undefined; readonly effort?: 
 const loginProgram = z.object({ command: z.string().min(1), args: z.array(z.string()), headless: z.array(z.string()).optional(), plan: z.string().optional() });
 /** Where a CLI's rooms stand on a login (`room-login.ts RoomWay`): absent is ready; `signs-in` runs `signIn` first; `key`
  *  takes the key `asks` names, in the form. */
-const roomWayFields = { login: z.enum(['signs-in', 'key']).optional(), signIn: loginProgram.optional(), asks: z.string().optional(), make: z.string().optional() };
+const roomWayFields = { login: exactEnum(['signs-in', 'key']).optional(), signIn: loginProgram.optional(), asks: z.string().optional(), make: z.string().optional() };
 /** `task.room`'s answer where the room waits on a login (`room-login.ts roomGate`): nothing opened yet — with the CLI's
  *  adapter, as the form's offers name it, and its name as the screen says it. */
-export const roomWaits = z.object({ login: z.enum(['signs-in', 'key']), signIn: loginProgram.optional(), asks: z.string().optional(), id: z.string(), name: z.string() });
+export const roomWaits = z.object({ login: exactEnum(['signs-in', 'key']), signIn: loginProgram.optional(), asks: z.string().optional(), id: z.string(), name: z.string() });
 export type RoomWaits = z.infer<typeof roomWaits>;
 /** `room.clis`: what the `+` form offers — each CLI a room opens on here, and the models it can start on with the
  *  efforts each takes; its name and mark as the form shows it, and why it cannot open here where it cannot (task
  *  row 64). Absent from an older daemon: the form says the id, unmarked. */
-export const roomClisResult = z.array(z.object({ id: z.string(), models: z.array(z.object({ model: z.string(), efforts: z.array(z.string()) })).default([]), name: z.string().optional(), mark: z.string().optional(), warm: z.literal(true).optional(), unavailable: z.string().optional(), ...roomWayFields }));
+export const roomClisResult = eachOf(z.object({ id: z.string(), models: z.array(z.object({ model: z.string(), efforts: z.array(z.string()) })).default([]), name: z.string().optional(), mark: z.string().optional(), warm: z.literal(true).optional(), unavailable: z.string().optional(), ...roomWayFields }));
 export type RoomClis = z.infer<typeof roomClisResult>;
 /** Its answer: the room's task, what the room says as it opens where its CLI will ask you to sign in, and its CLI's
  *  mark, which its tab wears (task row 64). */
@@ -278,7 +278,7 @@ export type FrameWire = z.input<typeof frameResult>;
 const TAIL_MAX = 2000;
 const TAIL_DEFAULT = 400;
 export const tailParams = z.object({ limit: z.number().int().positive().max(TAIL_MAX).default(TAIL_DEFAULT) });
-export const profileParams = z.object({ profile: z.enum(['manual', 'auto-edits', 'full-auto', 'plan']) });
+export const profileParams = z.object({ profile: exactEnum(['manual', 'auto-edits', 'full-auto', 'plan']) });
 export const boardResult = eachOf(boardRow);
 export type BoardRow = z.infer<typeof boardRow>;
 /** One canonical saved worker report, read separately from the board rows. */
@@ -337,7 +337,7 @@ export type PreviewResult = z.infer<typeof previewResult>;
 export const imageParams = z.object({ taskId: z.string().min(1), path: z.string().min(1) });
 /** The most base64 characters one picture carries: past it the Mac makes the picture smaller, or refuses it. */
 export const TASK_IMAGE_CHARS = 200_000;
-export const taskImageResult = z.object({ path: z.string(), mediaType: z.enum(['image/jpeg', 'image/png']), width: z.number(), height: z.number(), /** The file's own size on disk, before it was made smaller. */ bytes: z.number(), base64: z.string().max(TASK_IMAGE_CHARS) });
+export const taskImageResult = z.object({ path: z.string(), mediaType: wireEnum(['image/jpeg', 'image/png']), width: z.number(), height: z.number(), /** The file's own size on disk, before it was made smaller. */ bytes: z.number(), base64: z.string().max(TASK_IMAGE_CHARS) });
 export type TaskImage = z.infer<typeof taskImageResult>;
 /** `project.roots` and `project.create` (the owner, 2026-11-24: start a project from the phone). A caller never names a
  *  path: it picks a place by the id this Mac listed, and the Mac makes the folder there (`harness/project-create.ts`). */
@@ -351,7 +351,7 @@ export type ProjectCreated = { readonly repo: string; readonly name: string };
 /** `repos.list`: every repo this daemon has run a task for **whose folder is still there**, with its columns
  *  counted (13.8). A folder that is gone is not a place you can go, so it is not a row (§P4); `/repo` lists
  *  those under their own heading. */
-const repoSummary = z.object({ repo: z.string(), name: z.string(), attached: z.boolean(), tasks: z.number(), counts: z.record(z.string(), z.number()), /** The branch its checkout is on: the rail's second line for a repo row (31.2). Empty when HEAD is detached or unreadable. */ branch: z.string().default(''), /** The folder the repo sits in, home-shortened (`~/Desktop`) — what the second line adds when two repos share a name (§P4). */ parent: z.string().default(''), /** What git makes of the folder (§4b): a repo with commits, one `git init` has made and nothing committed in, or one git has never seen. The row's second line says each in its own words rather than calling all three `no git`. */ git: z.enum(['repo', 'unborn', 'none', 'unknown']).default('repo'), /** How the folder's own process is, where it runs in one (`harness/repo-hosts.ts`): `failed` once it stopped past its restarts. Absent for a folder the daemon runs itself. */ host: z.enum(['starting', 'up', 'restarting', 'failed', 'stopped']).optional() });
+const repoSummary = z.object({ repo: z.string(), name: z.string(), attached: z.boolean(), tasks: z.number(), counts: z.record(z.string(), z.number()), /** The branch its checkout is on: the rail's second line for a repo row (31.2). Empty when HEAD is detached or unreadable. */ branch: z.string().default(''), /** The folder the repo sits in, home-shortened (`~/Desktop`) — what the second line adds when two repos share a name (§P4). */ parent: z.string().default(''), /** What git makes of the folder (§4b): a repo with commits, one `git init` has made and nothing committed in, or one git has never seen. The row's second line says each in its own words rather than calling all three `no git`. */ git: wireEnum(['repo', 'unborn', 'none', 'unknown']).default('repo'), /** How the folder's own process is, where it runs in one (`harness/repo-hosts.ts`): `failed` once it stopped past its restarts. Absent for a folder the daemon runs itself. */ host: wireEnum(['starting', 'up', 'restarting', 'failed', 'stopped']).optional() });
 export const reposResult = z.array(repoSummary);
 /** `daemon.held`: each task holding a worker or a program on this daemon now — what a stop would cut (`harness/held-work.ts`).
  *  `since`: when its worker took it, where the runner knows. */
@@ -366,10 +366,10 @@ export const heldResult = z.array(heldTask);
 /** The watch's last successful read. Missing means unread, not zero checks or zero comments. Page limits are
  *  explicit so a busy PR never claims that a partial list is complete. The board's details read this same object. */
 export const prFacts = z.object({
-  checks: z.array(z.object({ name: z.string().min(1), state: z.enum(['pass', 'fail', 'pending']), url: z.string() })).readonly(),
-  reviewDecision: z.enum(['', 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']),
+  checks: z.array(z.object({ name: z.string().min(1), state: wireEnum(['pass', 'fail', 'pending']), url: z.string() })).readonly(),
+  reviewDecision: wireEnum(['', 'APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']),
   unresolvedComments: z.array(z.object({ thread: z.string(), body: z.string(), author: z.string(), path: z.string(), url: z.string() })).readonly(),
-  mergeability: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
+  mergeability: wireEnum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']),
   mergeStateStatus: z.string(),
   checksTruncated: z.boolean(),
   commentsTruncated: z.boolean(),
@@ -438,21 +438,21 @@ export const settingsView = z.object({
   off: z.array(z.string()).default([]),
   nativeCodex: z.object({ enabled: z.boolean(), stopAt: z.number().nullable(), noticeChoice: z.string(), command: z.string(), usage: nativeUsageSchema.nullable() }).optional(),
   /** Your own API keys (task row 109): name, on or off, and where each comes from — never a key. Absent from an older daemon. */
-  keys: z.array(keyRow).optional(),
+  keys: eachOf(keyRow).optional(),
   /** **Your settings that set how Briefy works** (`core/setting.ts`): where a new rule holds, and each setting in force
    *  with where it holds. A daemon that
    *  predates them says nothing, which reads as no rule. */
   rules: z
     .object({
-      fresh: z.enum(['here', 'everywhere']).catch('everywhere'),
-      held: eachOf(z.object({ kind: z.enum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), where: z.enum(['here', 'everywhere']) })),
+      fresh: exactEnum(['here', 'everywhere']).catch('everywhere'),
+      held: eachOf(z.object({ kind: exactEnum(['fresh', 'coauthor', 'into', 'way']), value: z.string(), where: exactEnum(['here', 'everywhere']) })),
       /** Whether this folder can keep a rule for itself (task row 97): a folder git has never seen keeps every rule everywhere. */
       here: z.boolean().default(true),
     })
     .default({ fresh: 'everywhere', held: [], here: true }),
   /** Each CLI you can drive here, by name, and where it stands on a login (sign in on the fly): information only — the
    *  `+` form signs it in as it opens. */
-  drives: eachOf(z.object({ name: z.string(), login: z.enum(['ready', 'signs-in', 'key']), plan: z.string().optional() })).default([]),
+  drives: eachOf(z.object({ name: z.string(), login: exactEnum(['ready', 'signs-in', 'key']), plan: z.string().optional() })).default([]),
   about: z.object({ version: z.string(), build: z.string(), bootAt: z.number(), home: z.string(), jail: z.string(), latest: z.string(), checkedAt: z.number().default(0), checks: z.boolean(), /** `update.auto`: a found release installs itself. */ auto: z.boolean().default(true), /** The config file's fields that could not be read, each at its default (`config.ts unreadFields`). */ skipped: z.array(z.string()).default([]) }),
 });
 export type SettingsView = z.infer<typeof settingsView>;

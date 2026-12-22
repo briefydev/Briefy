@@ -4,6 +4,7 @@
 // what the heartbeat means is `clients/browser.ts`; what a page looks like as data — refs and facts (T4) — is the
 // second half of this file, and `browser/tree.ts` reads it.
 import { z } from 'zod';
+import { wireEnum } from '../core/schema.js';
 import { attempt } from '../core/result.js';
 import { CHARS_PER_TOKEN } from '../core/tokens.js';
 import { expectShape, foreseen, keyStep, named, typeStep, WAIT_DEFAULT_MS, waitShape } from '../drive/steps.js';
@@ -330,7 +331,7 @@ export type ToPanel = z.infer<typeof toPanel>;
  *  socket — or 0 while none is up. */
 /** `ours` and `waiting` (T42): how many of the tabs are Briefy's own, and how many callers wait for a turn behind
  *  the `GOAL.tabs` at once. */
-export const browserState = z.object({ state: z.enum(['not paired', 'connected', 'disconnected']), tabs: z.number(), port: z.number(), recording: z.string().default(''), own: z.number().default(0), door: z.string().default(''), doorTabs: z.number().default(0), ours: z.number().default(0), waiting: z.number().default(0) });
+export const browserState = z.object({ state: wireEnum(['not paired', 'connected', 'disconnected']), tabs: z.number(), port: z.number(), recording: z.string().default(''), own: z.number().default(0), door: z.string().default(''), doorTabs: z.number().default(0), ours: z.number().default(0), waiting: z.number().default(0) });
 export type BrowserState = z.infer<typeof browserState>;
 
 /** A ping every twenty seconds: Chrome ≥ 116 keeps a service worker alive while its socket is exchanging messages,

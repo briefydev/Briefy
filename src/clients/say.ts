@@ -23,6 +23,7 @@ import { atCard, bareAnswer } from './say-answer.js';
 import { askedAbout, REQUEST_EXIT, requestWords } from './say-request.js';
 import { cardElsewhere } from './say-card.js';
 import { openAgain, sayJson, waitOn, type Said, type WaitBudget, type WaitOn } from './wait.js';
+import { forWord, type Unknown } from '../core/schema.js';
 
 export type SayArgs = {
   readonly line: string;
@@ -119,7 +120,7 @@ const failedSaid = (d: Pick<Deps, 'out' | 'fail'>, a: Pick<SayArgs, 'json'>, err
 /** **A card the line's own turn stops on ends the say** (outside test, 2026-12-11): the first line in a new folder asked
  *  which CLI chats, and `say` sat on that card with no word and no end. A card of this repo's chat — one no task or goal
  *  holds — is said with where it is answered, and stays open in briefy; the turn goes on there once it is. */
-type Card = { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly kind?: 'permission' | 'question' | 'plan' | undefined; readonly taskId?: string | undefined; readonly goalId?: string | undefined; readonly repo?: string | undefined };
+type Card = { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly kind?: 'permission' | 'question' | 'plan' | Unknown | undefined; readonly taskId?: string | undefined; readonly goalId?: string | undefined; readonly repo?: string | undefined };
 const chatCard = (q: Card, repo: string): Said | null => q.taskId !== undefined || q.goalId !== undefined || q.repo !== repo ? null :
   { text: q.text, task: null, status: 'asked', branch: '', sha: '', card: { questionId: q.questionId, text: q.text, options: [...q.options], ...(q.kind === undefined ? {} : { kind: q.kind }) } };
 const orCard = async (c: Holder, repo: string, turn: ReturnType<typeof runTurn>): Promise<Awaited<ReturnType<typeof runTurn>> | Said> => {
@@ -213,7 +214,7 @@ const lookedUp = async (c: Holder, ref: string, o: Saying): Promise<number> => {
   const going = goingOf(row.value.filed, row.value.goal, row.value.tasks);
   if (o.a.wait && row.value.phase === 'answered' && going.task !== null) return spoken(await afterTurn(c, { text: row.value.answer, ...going }, o), { ...o, task: going.task });
   o.d.out(o.a.json ? JSON.stringify(row.value) : requestWords(row.value));
-  return REQUEST_EXIT[row.value.phase];
+  return forWord(REQUEST_EXIT, row.value.phase, FAILED_EXIT);
 };
 
 /** `briefy say`, end to end: connect, attach here, the bare answer or the turn, the wait; what was said goes to

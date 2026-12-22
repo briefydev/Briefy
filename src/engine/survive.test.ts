@@ -5,7 +5,10 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import { attempt } from '../core/result.js';
-import { alone, applied, BUGS, survive, Unapplied } from './survive.js';
+import { encode } from '../core/rpc.js';
+import { unreadTotal } from '../core/schema.js';
+import { readLine } from '../ui/client.js';
+import { alone, applied, BUGS, cannotShow, survive, Unapplied } from './survive.js';
 import { openTerminal } from './terminal.js';
 import { clientLogFrom, Exited, fakeTermIo, spyExit } from './loop-fixture.js';
 import { mount } from './drive-fixture.js';
@@ -16,6 +19,21 @@ const ALT_OFF = '\u001b[?1049l';
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+// A newer daemon's event this window has no reader for was dropped into the client log alone: nothing on the screen
+// said anything was missing.
+describe('what a window is sent and cannot show', () => {
+  it('is said with its count as the count moves, and an event replayed is not counted again', () => {
+    const said: string[] = [];
+    survive((text) => said.push(text));
+    const before = unreadTotal();
+    const newer = (seq: number): string => encode({ method: 'event', params: { type: 'task.teleported', taskId: '7', seq, at: 1 } }).trimEnd();
+    const reader = { answer: (): void => undefined, event: (): void => undefined };
+    for (const line of [newer(9101), newer(9101), newer(9102)]) readLine(line, reader);
+    expect(said).toEqual([cannotShow(before + 1), cannotShow(before + 2)]);
+    expect(cannotShow(1)).toBe('1 item this version cannot show — this window is older than its daemon; run briefy again for the new one');
+  });
 });
 
 describe('a bug in the client', () => {
