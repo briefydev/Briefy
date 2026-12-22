@@ -10,12 +10,12 @@ import { editPermission, freeEdit, inFolder } from './own.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
 
 /** The file inside the folder, or why it is not one this tool may change. */
-const placeOf = (cwd: string, path: string): Result<string, string> => {
+const placeOf = async (cwd: string, path: string): Promise<Result<string, string>> => {
   const at = resolve(cwd, path);
   const rel = relative(cwd, at);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return err(`${path} is outside this folder: edit_file changes files in it only`);
   if (rel.split(sep).includes('.git')) return err('git’s own files are not edit_file’s: use git');
-  return inFolder(cwd, path) ? { ok: true, value: at } : err(`${path} leads outside this folder: edit_file changes files in it only`);
+  return (await inFolder(cwd, path)) ? { ok: true, value: at } : err(`${path} leads outside this folder: edit_file changes files in it only`);
 };
 
 /** How many times `piece` stands in `text`. */
@@ -35,8 +35,8 @@ const changed = (at: string, input: Change): Result<string, string> => {
 };
 
 /** The change made, in a line, or why it was not. */
-const change = (input: Change, ctx: Pick<ToolContext, 'cwd' | 'bus' | 'turnId' | 'run'>): Result<string, string> => {
-  const place = placeOf(ctx.cwd, input.path);
+const change = async (input: Change, ctx: Pick<ToolContext, 'cwd' | 'bus' | 'turnId' | 'run'>): Promise<Result<string, string>> => {
+  const place = await placeOf(ctx.cwd, input.path);
   if (!place.ok) return place;
   const after = changed(place.value, input);
   if (!after.ok) return after;
@@ -59,5 +59,5 @@ export const editFile: UndoableEdit = { ...defineTool({
   cost: 'io',
   asked: (i) => `change ${i.path}?`,
   shown: (i) => ({ file_path: i.path, old_string: i.old, new_string: i.new }),
-  handler: (input, ctx) => Promise.resolve(change(input, ctx)),
+  handler: (input, ctx) => change(input, ctx),
 }), undoable: (raw, cwd) => freeEdit(cwd, typeof raw === 'object' && raw !== null && 'path' in raw && typeof raw.path === 'string' ? raw.path : '') };

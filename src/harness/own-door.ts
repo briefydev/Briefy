@@ -11,7 +11,7 @@ import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
-import { inFolder, inScratch, ownRefusal, ownTool } from '../tools/own.js';
+import { inFolder, inScratch, ownRefusal, ownTool, type OwnDecided } from '../tools/own.js';
 import { nativeCommand } from '../tools/own-shell.js';
 import { asksFirst, skipped, skippedRead, type Snap } from '../tools/weighed.js';
 import { sessionSandbox } from '../tools/sandbox.js';
@@ -72,7 +72,7 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
   const lines = new Map<string, string>();
   /** The project kept before a command that may lose a file, until its answer comes back (`tools/own-shell.ts`). */
   const snaps = new Map<string, { readonly snap: Snap; readonly command: string }>();
-  const dialled = async ({ tool, input }: ReturnType<typeof ownTool>, ctx: ToolContext): Promise<string | null> => {
+  const dialled = async ({ tool, input }: OwnDecided, ctx: ToolContext): Promise<string | null> => {
     const decision = await o.permits(tool, input, ctx);
     return decision === 'allow' ? null : decision.refused;
   };
@@ -82,9 +82,9 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
     return refused;
   };
-  const edited = (call: Extract<OwnCall, { readonly kind: 'edit' }>, ctx: ToolContext): Promise<string | null> => {
-    const scratch = !inFolder(ctx.cwd, call.path) && inScratch(resolve(ctx.cwd, call.path));
-    return dialled(ownTool(call, ctx.cwd, { scratch }), ctx);
+  const edited = async (call: Extract<OwnCall, { readonly kind: 'edit' }>, ctx: ToolContext): Promise<string | null> => {
+    const scratch = !(await inFolder(ctx.cwd, call.path)) && inScratch(resolve(ctx.cwd, call.path));
+    return dialled(await ownTool(call, ctx.cwd, { scratch }), ctx);
   };
   return {
     measured: async (id) => {
@@ -98,7 +98,7 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     permit: async (call, _signal, callId) => {
       const ctx = callId === undefined ? o.context() : forCall(o.context(), callId);
       if (call.kind === 'shell') return ownRefusal(call, { remote: ctx.turnDoor === 'remote' }) ?? command(call, ctx, callId);
-      return call.kind === 'edit' ? edited(call, ctx) : (call.kind === 'read' ? skippedRead(call.path, ctx) : null) ?? dialled(ownTool(call, ctx.cwd), ctx);
+      return call.kind === 'edit' ? edited(call, ctx) : (call.kind === 'read' ? skippedRead(call.path, ctx) : null) ?? dialled(await ownTool(call, ctx.cwd), ctx);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
     sandbox: (also) => sessionSandbox(o.context, also),
