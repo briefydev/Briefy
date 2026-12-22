@@ -7,6 +7,7 @@ import { NOTHING_SIGNED_IN, setEndpoints, type Endpoint } from './auth.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import { candidates } from './index.js';
 import { roleLogins } from './native-chat.js';
+import { NO_PRICES, setPrices } from './prices.js';
 import { servedWindows } from './server-window.js';
 import type { StreamEvent } from './types.js';
 
@@ -23,6 +24,15 @@ const SERVERS: Readonly<Record<string, (h: Heard) => Said | null>> = {
     : null),
   ollama: (h) => (h.url === '/api/show' ? json({ serving_context_length: 40_960 }) : null),
   bare: (h) => (h.url === '/v1/models' ? json({ object: 'list', data: [{ id: MODEL, object: 'model' }] }) : null),
+};
+
+/** Servers that load the model on its first chat request and only then say its window: LM Studio's JIT loading, and an
+ *  Ollama whose window is fixed by neither the model nor `OLLAMA_CONTEXT_LENGTH` (`/api/show` then names none). */
+const LOADED_ON_CHAT: Readonly<Record<string, (loaded: boolean, h: Heard) => Said | null>> = {
+  lmstudio: (loaded, h) => (h.url === '/api/v1/models'
+    ? json({ models: [{ type: 'llm', key: MODEL, display_name: 'Coder', loaded_instances: loaded ? [{ id: MODEL, config: { context_length: 4096 } }] : [], max_context_length: 262_144 }] })
+    : null),
+  ollama: (loaded, h) => (h.url === '/api/show' ? json({}) : h.url === '/api/ps' ? json({ models: loaded ? [{ name: `${MODEL}:latest`, context_length: 4096 }] : [] }) : null),
 };
 
 const answered = eventStream([
@@ -43,6 +53,7 @@ afterEach(() => {
   for (const s of stands.splice(0)) s.close();
   setEndpoints([]);
   setCatalog(EMPTY_CATALOG);
+  setPrices(NO_PRICES);
 });
 
 /** One chat turn on the server's row, opened the way the picker opens it, and every event it said. */
@@ -84,7 +95,7 @@ describe('a model server of yours says the window it runs a model at', () => {
       [false, '16,384-token window, too small for Briefy’s chat — start vLLM with --max-model-len 32,768 (or more)'],
       [true, '65,536-token window'],
       [false, '4,096-token window, too small for Briefy’s chat — load the model with lms load --context-length 32,768 (or more)'],
-      [true, 'window unknown: the server names none, so Briefy restarts the chat’s thread at 120,000 tokens'],
+      [true, 'window unknown: the server names none, so Briefy uses the model’s window from the price list, or restarts the chat’s thread at 120,000 tokens where it lists none'],
     ]);
   });
 
@@ -98,7 +109,7 @@ describe('a model server of yours says the window it runs a model at', () => {
     expect(await done()).toMatchObject({ reading: { window: 16_384 } });
   });
 
-  it('a chat turn asks only the door that named the window, and no door where none did', async () => {
+  it('a chat turn asks only the doors the server has, and none where it has none', async () => {
     const doorsHeard = async (name: string): Promise<readonly string[]> => {
       const stand = await standIn((h) => (h.url === '/v1/responses' ? answered : SERVERS[name]?.(h) ?? refused));
       stands.push(stand);
@@ -106,7 +117,47 @@ describe('a model server of yours says the window it runs a model at', () => {
       return stand.heard.map((h) => h.url.replace(/\?.*$/u, '')).filter((u) => u !== '/v1/responses');
     };
     expect([...(await doorsHeard('vllm'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models', '/v1/models', '/v1/models']);
-    expect([...(await doorsHeard('bare'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models']);
+    expect([...(await doorsHeard('bare'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models', '/v1/models', '/v1/models']);
+    expect([...(await doorsHeard('none'))].sort()).toEqual(['/api/show', '/api/v1/models', '/props', '/v1/models']);
+  });
+
+  it('a chat turn reads the window of a model the server loaded after the picker asked', async () => {
+    const read = async (name: string): Promise<readonly unknown[]> => {
+      let loaded = false;
+      const stand = await standIn((h) => {
+        if (h.url !== '/v1/responses') return LOADED_ON_CHAT[name]?.(loaded, h) ?? refused;
+        loaded = true;
+        return answered;
+      });
+      stands.push(stand);
+      const e = { name, url: `${stand.url}/v1`, key: 'none' };
+      setEndpoints([e]);
+      const picker = [...(await servedWindows([rowOf(e)])).values()];
+      const turn = (await chatOn(e, '')).find((ev) => ev.type === 'done');
+      return [...picker, turn?.type === 'done' ? turn.reading?.window : 'no answer'];
+    };
+    expect(await read('lmstudio')).toEqual([null, 4096]);
+    expect(await read('ollama')).toEqual([null, 4096]);
+  });
+
+  it('a chat turn asks again a door that failed when the picker asked', async () => {
+    let failing = true;
+    const stand = await standIn((h) => {
+      if (h.url === '/v1/responses') return answered;
+      if (h.url !== '/v1/models' || !failing) return SERVERS['vllm']?.(h) ?? refused;
+      failing = false;
+      return { status: 503, type: 'text/plain', body: 'loading model' };
+    });
+    stands.push(stand);
+    const e = { name: 'vllm', url: `${stand.url}/v1`, key: 'none' };
+    setEndpoints([e]);
+    expect([...(await servedWindows([rowOf(e)])).values()]).toEqual([null]);
+    expect((await chatOn(e, '')).find((ev) => ev.type === 'done')).toMatchObject({ reading: { window: 16_384 } });
+  });
+
+  it('the chat on a server that names no window goes by the price list’s window for the model', async () => {
+    setPrices({ at: 'today', from: 'models.dev', models: { [MODEL]: { provider: 'openai', usdPerMTok: { input: 1, cachedInput: 0.1, output: 2 }, maxOutput: 8192, context: 128_000, fastestEffort: null } } });
+    expect((await chatOn(await serve('bare'), '')).find((ev) => ev.type === 'done')).toMatchObject({ reading: { window: 128_000 } });
   });
 
   it('a failure past that window names the server’s own fix', async () => {

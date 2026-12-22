@@ -13,13 +13,15 @@ const SMALLEST_PICKED = 4096;
 
 /** How a server is started with a bigger window, what is said where it names none, and whether the chat fits then:
  *  each server's own, chosen by the door that answered (`server-window.ts`). Ollama picks a window itself, often too
- *  small; a server that names none leaves the chat its fixed thread size, which is a note, not a fault. */
+ *  small; a server that names none leaves the chat the price list's window or its fixed thread size, which is a note,
+ *  not a fault. */
 export type WindowWords = { readonly fix: string; readonly unnamed: string; readonly unnamedFits: boolean };
 /** The window a server says it runs a model at, null where it says none, in that server's words. */
 export type ServedWindow = { readonly window: number | null; readonly words: WindowWords };
 
-/** Where a server names no window, the chat restarts its thread at the fixed size (`FRONT.threadTokens`). */
-const ASSUMED = `Briefy restarts the chat’s thread at ${n(FRONT.threadTokens)} tokens`;
+/** Where a server names no window, the chat goes by the price list's window for the model (`openai.ts` `windowed`),
+ *  else restarts its thread at the fixed size (`FRONT.threadTokens`). */
+const ASSUMED = `Briefy uses the model’s window from the price list, or restarts the chat’s thread at ${n(FRONT.threadTokens)} tokens where it lists none`;
 
 /** Ollama's fix is the context length every model it serves runs at, in the server's own words. */
 export const OLLAMA_WORDS: WindowWords = {

@@ -167,10 +167,11 @@ const unfitted = ({ window, words }: ServedWindow, req: ChatRequest): Fault | nu
   return { what: 'The chat does not fit in this model’s window', why: `${req.model} runs with a ${n(window)}-token window, and this chat needs about ${n(asked)}.`, next: `${next.charAt(0).toUpperCase()}${next.slice(1)}`, fix: null };
 };
 
-/** The answer's reading with the window the server says, where it says one (task row 52), and a failure the window explains. */
+/** The answer's reading with the window the server says, where it says one, else the price list's for the model that
+ *  served it; and a failure the server's window explains. */
 async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, req: ChatRequest): AsyncGenerator<StreamEvent> {
   for await (const ev of events) {
-    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: (await windowOf(req.model)).window } };
+    if (ev.type === 'done' && ev.reading !== undefined) yield { ...ev, reading: { ...ev.reading, window: (await windowOf(req.model)).window ?? ev.reading.window } };
     else if (ev.type === 'error' && ev.fault === undefined) {
       const fault = unfitted(await windowOf(req.model), req);
       yield fault === null ? ev : { ...ev, fault };

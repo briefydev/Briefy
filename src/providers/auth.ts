@@ -94,19 +94,35 @@ const ollamaShow = z.object({ serving_context_length: z.number().optional() });
 /** How one door of a model server is asked: `key`, the server's own, sent the way its OpenAI-compatible root takes it. */
 export type AskOptions = { readonly sent?: unknown; readonly key?: string; readonly ms?: number };
 
-/** One door of a model server, asked under `ms`: null when nothing answered, else the JSON it said — null inside when
- *  it said something that was not JSON. */
-export const askJson = async (url: string, o: AskOptions = {}): Promise<{ readonly json: unknown } | null> => {
+/** What one door of a model server answered: its HTTP status, whether that is a success, and the JSON of a success —
+ *  null where it was not JSON. */
+export type Answer = { readonly status: number; readonly ok: boolean; readonly json: unknown };
+
+/** One door of a model server, asked under `ms`: null when nothing answered in time. */
+export const askJson = async (url: string, o: AskOptions = {}): Promise<Answer | null> => {
   const headers = o.key === undefined ? {} : { authorization: `Bearer ${o.key}` };
   const res = await tryCatch(() => fetch(url, { signal: AbortSignal.timeout(o.ms ?? PROBE_TIMEOUT_MS), headers, ...(o.sent === undefined ? {} : { method: 'POST', body: JSON.stringify(o.sent) }) }));
-  if (!res.ok || !res.value.ok) return null;
+  if (!res.ok) return null;
+  if (!res.value.ok) return { status: res.value.status, ok: false, json: null };
   const body = await tryCatch((): Promise<unknown> => res.value.json());
-  return { json: body.ok ? body.value : null };
+  return { status: res.value.status, ok: true, json: body.ok ? body.value : null };
 };
 
-/** What a door said, read in `shape`: null inside where it said something else. */
-export const readAs = <T>(asked: { readonly json: unknown } | null, shape: z.ZodType<T>): { readonly said: T | null } | null => {
-  if (asked === null) return null;
+const HTTP_NOT_FOUND = 404;
+const HTTP_METHOD_NOT_ALLOWED = 405;
+const HTTP_GONE = 410;
+const HTTP_NOT_IMPLEMENTED = 501;
+/** The statuses by which an HTTP server says it has no such resource or method (RFC 9110 15.5.5, 15.5.6, 15.5.11,
+ *  15.6.2). Any other failure, a slow answer included, says nothing about which doors the server has. */
+const ABSENT = new Set([HTTP_NOT_FOUND, HTTP_METHOD_NOT_ALLOWED, HTTP_GONE, HTTP_NOT_IMPLEMENTED]);
+
+/** Whether the server said it has no such door. */
+export const lacks = (asked: Answer | null): boolean => asked !== null && ABSENT.has(asked.status);
+
+/** What a door said, read in `shape`: null where it did not answer with a success, null inside where it said
+ *  something else. */
+export const readAs = <T>(asked: Answer | null, shape: z.ZodType<T>): { readonly said: T | null } | null => {
+  if (asked?.ok !== true) return null;
   const parsed = shape.safeParse(asked.json);
   return { said: parsed.success ? parsed.data : null };
 };
@@ -153,11 +169,12 @@ export const ollamaServing = async (model: string, at: OllamaAt = {}): Promise<n
   return shown === undefined ? ollamaWindow(model, at) : shown;
 };
 
-/** The same, undefined where no Ollama answered `/api/show`: a server of yours that is not one is not asked again. */
+/** The same, undefined where the server says it has no `/api/show`: a server of yours that is not Ollama is not asked
+ *  there again. */
 export const ollamaShown = async (model: string, at: OllamaAt = {}): Promise<number | null | undefined> => {
-  const shown = await askAt(`${at.origin ?? ollamaOrigin()}/api/show`, ollamaShow, { ...at, sent: { model: tagged(model) } });
-  if (shown === null) return undefined;
-  const fixed = shown.said?.serving_context_length ?? 0;
+  const shown = await askJson(`${at.origin ?? ollamaOrigin()}/api/show`, { ...at, sent: { model: tagged(model) } });
+  if (lacks(shown)) return undefined;
+  const fixed = readAs(shown, ollamaShow)?.said?.serving_context_length ?? 0;
   return fixed > 0 ? fixed : ollamaWindow(model, at);
 };
 
