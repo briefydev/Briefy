@@ -84,6 +84,9 @@ export const rewind = (db: Db, version: number): void => {
   db.exec('DROP TABLE IF EXISTS commands');
   // …and the commands taken for later (`store-later.ts`, 2026-10-28), made beside the schema the same way.
   db.exec('DROP TABLE IF EXISTS later');
+  // …and the issue a task was filed for (`store-issues.ts`) and the notices said once (`store-notices.ts`), likewise.
+  db.exec('DROP TABLE IF EXISTS task_issues');
+  db.exec('DROP TABLE IF EXISTS notices');
   // And the repo index (`store-events.ts EVENTS_BY_REPO`, 2026-10-23): made beside the schema too, at every writer's open.
   db.exec('DROP INDEX IF EXISTS events_repo_type');
   // …and the index of the receipts events refer to (`store-receipts.ts EVENTS_BY_RECEIPT`), made the same way.
