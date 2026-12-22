@@ -30,8 +30,8 @@ const nobodyTyped = (ctx: ToolContext): boolean => ctx.turnKind === 'event' && i
  *  typed this turn named that very act (`ToolDef.named`). A `yours` act is
  *  the developer's own line made real, so it raises no card at all — and is refused outright where there was no
  *  line (2026-09-22 row 1). */
-/** The typed line was the yes: a `yours` act always, an `outward` one where the line named that very act (the
- *  repo, on GitHub) — a card on top would be a second ask. */
+/** The typed line was the yes: a `yours` act always, an `outward` one where the line named that very act — a
+ *  card on top would be a second ask. */
 const lineAsked = (tool: Tool, input: unknown, ctx: ToolContext, permission: Permission): boolean =>
   permission === 'yours' || (permission === 'outward' && tool.namedBy?.(input, ctx.turnLine ?? '') === true);
 
