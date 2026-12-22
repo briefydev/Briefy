@@ -11,7 +11,7 @@ import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { WORKER } from '../core/budgets.js';
-import { daemonCache, paths, toolHome } from '../core/paths.js';
+import { paths, toolHome } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
 import { blankMounts, guardFolders, guardPinMounts, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules, storeEnv } from './jail-guards.js';
@@ -196,9 +196,8 @@ const OWN_TTY = '/dev/tty';
  *  (`scratch.ts toolHomeEnv`). */
 const VENDOR_DIRS: readonly string[] = ['.npm', '.local/share/pnpm'];
 /** Briefy's tool home, opened as the worktree is (it lies in Briefy's own home, closed to every jail), wherever the
- *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. A jail of the daemon's
- *  own, with no task's scratch, has the daemon's XDG cache too (`scratch.ts cacheHome`). */
-const toolHomeOf = (s: Pick<JailSpec, 'temps' | 'scratch'>): readonly string[] => (s.temps === undefined ? existing([toolHome(), ...(s.scratch === undefined ? [daemonCache()] : [])]) : []);
+ *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. */
+const toolHomeOf = (s: Pick<JailSpec, 'temps'>): readonly string[] => (s.temps === undefined ? existing([toolHome()]) : []);
 /** Scratch every process needs; the platform's own tmp roots and whatever TMPDIR resolves to. */
 const TMP = '/tmp', TMP_DIRS: readonly string[] = [TMP, '/private/tmp', '/private/var/folders', '/var/folders'];
 /** The scratch a worker writes freely, as the jail opens it: the card (`describe.ts`) reads this one list, so a log
@@ -208,19 +207,17 @@ export const scratchDirs = (): readonly string[] => [...existing(TMP_DIRS), tmpd
 /** What a worker may reach on the network, from who makes its model calls and what the task is for. */
 export const netFor = (network: WorkerNetwork, mode: string): Net => (network === 'self' ? 'https' : mode === 'run' ? 'loopback' : 'none');
 
-/** Whether the jail keeps a path from every worker as a secret — a login, a key, a token under the home, and Briefy's own
- *  home but for its worktrees, each its own worker's to read, and what the person dropped — by the path it really has, so
- *  a link to one is one. What the daemon reads into a page for a goal (a file uploaded, dropped, pasted:
- *  `browser/hand-run.ts`) keeps to the same line: it never reads a secret for a caller. The rest of your home is closed to
- *  a worker too (`jail-home.ts`), and is yours to hand over: a file you drop or name from `~/Downloads` is no secret. */
-export const keptFromWorkers = (path: string, home: string = homedir()): boolean => secretPlace(path, home) || ownHome(path);
+/** Whether the jail keeps a path from every worker — `keptSecret`, and each entry of the home its line closes: `~/Documents`
+ *  — by the path it really has, so a link to one is one. What the daemon reads into a page for a goal (a file uploaded,
+ *  dropped, pasted: `browser/hand-run.ts`) keeps to the same line: it never reads for a caller what no worker may. */
+export const keptFromWorkers = (path: string, home: string = homedir()): boolean => keptSecret(path, home) || closedBy(homeLine(home, [paths.home, tmpdir()], 'every'))(onDiskSoFar(path));
+/** A secret, or Briefy's own home but its worktrees and drops: kept even from what the person hands over (`harness/
+ *  dropped.ts`) and the chat's unasked edits (`tools/own.ts`). A file they drop from `~/Downloads` is no secret. */
+export const keptSecret = (path: string, home: string = homedir()): boolean => secretPlace(path, home) || ownHome(path);
 /** `path` is one of `dirs` or under one. A file not made yet is placed by the folders it would be in: a home under /tmp
  *  is /private/tmp's on macOS. */
-const liesIn = (path: string, dirs: readonly string[]): boolean => {
-  const at = onDiskSoFar(path);
-  return dirs.map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`));
-};
-/** A login, a key, a token or a shell rc under the home (`secretsOf`): the half of `keptFromWorkers` that is a secret. The
+const liesIn = (path: string, dirs: readonly string[]): boolean => { const at = onDiskSoFar(path); return dirs.map(onDiskSoFar).some((dir) => at === dir || at.startsWith(`${dir}${sep}`)); };
+/** A login, a key, a token or a shell rc under the home (`secretsOf`): the half of `keptSecret` that is a secret. The
  *  temp folder is none, wherever your TMPDIR puts it. */
 export const secretPlace = (path: string, home: string = homedir()): boolean => liesIn(path, secretsOf(home)) || closedBy(homeLine(home, [paths.home, tmpdir()], 'dots'))(onDiskSoFar(path));
 /** Briefy's own home but for its worktrees, the goals' files and what the person dropped: its settings and records. */

@@ -41,7 +41,8 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { spelledInside } from '../core/same-path.js';
 import { real, realBeside } from './jail.js';
 import { execOff } from './spawn-off.js';
-import { pins, type Pin } from './git-pins.js';
+import { pins, reached, type Pin } from './git-pins.js';
+import { noteReached } from './deps.js';
 import { storeTakenIn } from './store-import.js';
 export { cuts, pinnedGitdir, pinnedDirs } from './git-pins.js';
 
@@ -81,6 +82,8 @@ const UNVOUCHED = 'no git dir of its repo names this checkout back';
 export const pinFromRepo = (path: string, repo: string): void => {
   const at = resolve(path);
   if (!pins.has(at)) pins.set(at, vouched(at, repo));
+  // What the repo's installs name in its tree died with that process too: read again, off the boot's path.
+  if (repo !== '' && !reached.has(resolve(repo))) void noteReached(repo);
 };
 
 /** The pin the repo vouches for, or null. The checkout is resolved beside itself (`realBeside`): its own directory is

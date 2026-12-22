@@ -9,7 +9,7 @@
 // bubblewrap shows the home as a fresh tmpfs with the opened ones bound back read-only (`homeLayout`).
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readlinkSync, statSync } from 'node:fs';
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { paths } from '../core/paths.js';
 import { NATIVE_PROFILES } from '../providers/login-homes.js';
 import { AGENT_HOMES } from './agent-homes.js';
@@ -27,10 +27,12 @@ import { jailTemps } from './scratch.js';
  *  user packages, pnpm's store, mise's and uv's installs; its `bin` opens where it is on your PATH. On macOS the same
  *  two live in `Library`: a framework Python's user packages (`site.getuserbase()`) and pnpm's store (`@pnpm/config`
  *  `getDataDir`). A version manager's installs, which its shims run, and Composer's packages, which its `vendor/bin`
- *  scripts include. */
+ *  scripts include. The SDKs found where their tools look and run from no PATH folder: JDKs where macOS's `java_home`
+ *  looks (`.jdks` is IntelliJ's on Linux), Android Studio's SDK on each platform, and Go's `golang.org/dl` toolchains. */
 const OPEN: readonly string[] = [
   '.npm', '.gitconfig', '.config/git', '.config/mise', '.tool-versions', '.rustup', '.jdks', '.m2/repository', '.gradle/caches', '.gradle/wrapper', '.nuget/packages', '.terminfo', '.CFUserTextEncoding',
   '.local/lib', '.local/share/pnpm', '.local/share/mise', '.local/share/uv/python', '.local/share/uv/tools', 'Library/Python', 'Library/pnpm',
+  'Library/Java/JavaVirtualMachines', 'Library/Android/sdk', 'Android/Sdk', 'sdk',
   '.nvm/versions', '.pyenv', '.rbenv', '.nodenv', '.goenv', '.asdf', '.volta', '.sdkman/candidates', '.config/composer/vendor', '.composer/vendor',
 ];
 
@@ -120,17 +122,20 @@ export const homeLine = (home: string, owned: readonly string[], entries: Entrie
   const partial = new Set(named.flatMap(parentsOf));
   const kept = owned.flatMap((p) => [p, real(p)]).flatMap((p) => placeOf(p) ?? []);
   const deeper = (path: string): boolean => { const rel = placeOf(path); return rel !== null && rel !== entryOf(rel, partial); };
-  const open = unique([...[...named, ...kept].flatMap(absolute), ...ranFrom(deeper)].flatMap((p) => [p, real(p)]).filter((p) => placeOf(p) !== null));
+  const installRoot = (path: string): boolean => { const rel = placeOf(path); return rel !== null && !rel.startsWith('.'); };
+  const open = unique([...[...named, ...kept].flatMap(absolute), ...ranFrom(deeper, installRoot)].flatMap((p) => [p, real(p)]).filter((p) => placeOf(p) !== null));
   const through = unique(open.flatMap(foldersAbove).filter((p) => placeOf(p) !== null && !open.some((o) => within(p, o))));
   return { entries, homes, configs, open, through };
 };
 
 /** **A folder on your PATH is opened itself**, never the dot folder it lies in: `~/.fly/bin` opens, `~/.fly`'s settings
  *  stay closed. A link in one runs what it names, and that lies with its package: the folder above the one it is in
- *  (`lib/node_modules/npm` for nvm's `npm`, a pipx venv), or its own folder where that one is a whole closed entry. */
-const ranFrom = (deeper: (path: string) => boolean): readonly string[] =>
+ *  (`lib/node_modules/npm` for nvm's `npm`, a pipx venv), or its own folder where that one is a whole closed entry. A
+ *  `bin` of an install outside the dot entries is its prefix's, whose programs read their `lib` beside it: Miniconda's
+ *  `~/miniconda3/bin` opens `~/miniconda3` (`installRoot`). */
+const ranFrom = (deeper: (path: string) => boolean, installRoot: (path: string) => boolean): readonly string[] =>
   unique((process.env['PATH'] ?? '').split(delimiter).filter((d) => isAbsolute(d)).map((d) => resolve(d))).flatMap((dir) =>
-    [dir, ...(deeper(join(dir, '_')) ? entriesOf(dir).map((name) => join(dir, name)).filter((p) => !notLink(p)).flatMap((p) => {
+    [dir, ...(basename(dir) === 'bin' && installRoot(dirname(dir)) ? [dirname(dir)] : []), ...(deeper(join(dir, '_')) ? entriesOf(dir).map((name) => join(dir, name)).filter((p) => !notLink(p)).flatMap((p) => {
       const to = real(p);
       return [[dirname(dirname(to)), dirname(to)].find(deeper) ?? to];
     }) : [])]);

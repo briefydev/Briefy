@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { diskClones } from './fixture.js';
-import { freshenInstalled, installedDirs, installedIn, installInto, linkInstalled, sharedRule, withShared } from './deps.js';
+import { freshenInstalled, installedDirs, installedIn, installInto, linkedOf, linkInstalled, sharedRule, withShared } from './deps.js';
 
 /** `node_modules` is given a package: a folder holding none is not an install (`deps.ts holdsPackages`). */
 const repoWith = async (dirs: readonly string[]): Promise<string> => {
@@ -90,6 +90,37 @@ describe('what a fresh checkout is missing', () => {
     // Written through a link, this folder would land in the owner's install.
     await mkdir(join(worktree, 'node_modules', '.vite-temp'));
     expect(existsSync(join(owner, 'node_modules', '.vite-temp'))).toBe(false);
+  });
+
+  // The jail closes the repo's own checkout: an install linking back into its tree (a workspace package) is pointed at
+  // the checkout's own tree, as an install in the checkout would link it — the task's code, not the repo's.
+  it('points a workspace package’s link, and the `.bin` that runs it, at the checkout’s own tree', async () => {
+    const { repo, worktree } = await pair();
+    for (const root of [repo, worktree]) {
+      await mkdir(join(root, 'packages', 'ui'), { recursive: true });
+      await writeFile(join(root, 'packages', 'ui', 'cli.js'), root === repo ? 'repo' : 'checkout');
+    }
+    await mkdir(join(repo, 'node_modules', '@app'), { recursive: true });
+    await symlink(join('..', '..', 'packages', 'ui'), join(repo, 'node_modules', '@app', 'ui'));
+    await mkdir(join(repo, 'node_modules', '.bin'));
+    await symlink(join('..', '@app', 'ui', 'cli.js'), join(repo, 'node_modules', '.bin', 'ui'));
+    expect(await linkInstalled(repo, worktree, ignoresAll)).toEqual(['node_modules']);
+    const read = (...rel: string[]): string => readFileSync(join(worktree, 'node_modules', ...rel), 'utf8');
+    expect([read('@app', 'ui', 'cli.js'), read('.bin', 'ui')]).toEqual(['checkout', 'checkout']);
+    expect(realpathSync(join(worktree, 'node_modules', 'is-odd'))).toBe(realpathSync(join(repo, 'node_modules', 'is-odd')));
+  });
+
+  // An editable install (uv, poetry, `pip install -e`) names the repo's source in a path file: the jail opens what it
+  // names, read from the file, and nothing else of the repo's checkout.
+  it('records the folders of the repo a path file of its environment names, for its checkouts’ jails', async () => {
+    const repo = await repoWith(['.venv/lib/python3.12/site-packages', 'src/app']), worktree = await mkdtemp(join(tmpdir(), 'briefy-wt-'));
+    await writeFile(join(repo, '.venv/lib/python3.12/site-packages/_app.pth'), `${join(repo, 'src')}\nimport _virtualenv\n# a note\n/elsewhere/lib\n../../../outside\n../../../../../beside\n`);
+    await installInto(repo, worktree, ignoresAll, {});
+    const linked = linkedOf({ from: repo });
+    expect(linked).toContain(join(repo, 'src'));
+    // Past the installed folders themselves: the source alone — no code line, comment, place outside the repo, or one in
+    // the environment.
+    expect(linked.filter((p) => dirname(p) !== repo || basename(p) === 'src')).toEqual([join(repo, 'src')]);
   });
 
   it('never fails a worktree over a link it could not make', async () => {

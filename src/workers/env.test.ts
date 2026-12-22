@@ -13,7 +13,7 @@ import { closed, heldDoors, holding } from './egress-fixture.js';
 import { insideJail, onHost } from './jail-fixture.js';
 import { createScratches } from './scratch.js';
 import { jailFor, jailForCheckout, jailSpecOf } from './jail.js';
-import { daemonCache, paths, toolHome } from '../core/paths.js';
+import { paths, toolHome } from '../core/paths.js';
 import { JAILED, SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
 import { testRoot } from '../../vitest.config.js';
 import { sbNet } from './jail-net.js';
@@ -293,17 +293,20 @@ describe('worker environment', () => {
     // go-http (2026-12-05): the goal check failed at setup on ~/Library/Caches a moment after its task's check passed.
     // It runs offline, on the caches its tasks' runs left warm in the one tool home.
     const jail = jailForCheckout('off', '/goal/branch', { writable: [], guarded: [] });
-    for (const boundary of [jail, jail.forChecks()]) expect(boundary.wrap('/bin/true', []).args.slice(-10)).toEqual([...toolArgs(), `XDG_CACHE_HOME=${daemonCache()}`, '/bin/true']);
+    for (const boundary of [jail, jail.forChecks()]) {
+      const args = boundary.wrap('/bin/true', []).args, env = args.lastIndexOf('/usr/bin/env');
+      expect([args.slice(env - 4, env + 1), args.slice(-9)]).toEqual([['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'own', '/usr/bin/env'], [...toolArgs(), '/bin/true']]);
+    }
   });
 
-  it('gives every jail of the daemon’s own the daemon’s XDG cache, a merge’s gate as a goal’s check', () => {
-    // A merge's gate has neither a scratch nor a cache (`merge-after.ts runnerIn`): a check there finds the cache its
-    // goal's check finds, never your closed `~/.cache`.
+  it('gives each command of the daemon’s own jails a cache of its own, a merge’s gate as a goal’s check', () => {
+    // A merge's gate has neither a scratch nor a cache (`merge-after.ts runnerIn`), and runs the branch's code: its cache
+    // is made for the one command, never shared with the next, never your closed `~/.cache`.
     const gate = jailFor({ backend: 'off', worktree: '/merge', writable: [], net: 'local', doors: [], home: '/merge', denied: [], guarded: [], vendor: [] });
-    expect(gate.wrap('/bin/true', []).args.slice(-3)).toEqual(['/usr/bin/env', `XDG_CACHE_HOME=${daemonCache()}`, '/bin/true']);
+    expect(gate.wrap('/bin/true', []).args.slice(-5)).toEqual(['/bin/sh', '-c', expect.stringContaining('XDG_CACHE_HOME=$d'), 'own', '/bin/true']);
     // On a terminal it is only the default: a room's CLI that names its own keeps it.
     const tty = gate.wrapOnTty('/bin/true', []);
-    expect(tty.args.slice(-5)).toEqual(['/bin/sh', '-c', ': "${XDG_CACHE_HOME:=$0}"; export XDG_CACHE_HOME; exec "$@"', daemonCache(), '/bin/true']);
+    expect(tty.args.slice(-5)).toEqual(['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'kept', '/bin/true']);
   });
 
   it('keeps the variables that name where you installed a tool’s browsers or models, as you set them', () => {

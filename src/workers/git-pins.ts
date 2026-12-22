@@ -12,6 +12,9 @@ export const pins = new Map<string, Pin | null>();
 /** **A checkout cut for checks alone** (`harness/throwaway.ts checkoutAt`): no git dir of it is written, so it has no pin,
  *  but its jail reads the store it shares and the packages linked in, as recorded when it was cut. */
 export const cuts = new Map<string, { readonly common?: string; readonly from: string }>();
+/** **What a repo's installed folders name in its own tree**, by its checkout: the folders its path files add (an editable
+ *  install's source), read off the disk as its installs are placed (`deps.ts noteReached`). */
+export const reached = new Map<string, readonly string[]>();
 
 /** The recorded git dir for a checkout, or undefined — for callers that watch it (`followHead`) and must not
  *  learn it from the worker's own `.git`. */

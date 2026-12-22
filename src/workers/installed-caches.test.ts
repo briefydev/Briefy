@@ -10,13 +10,17 @@ const homeWith = async (dirs: readonly string[]): Promise<string> => {
   for (const dir of dirs) mkdirSync(join(home, dir), { recursive: true });
   return home;
 };
-const BROWSERS = process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright';
+const CACHES = process.platform === 'darwin' ? 'Library/Caches' : '.cache';
+const BROWSERS = `${CACHES}/ms-playwright`;
 
 describe('what you installed under a cache', () => {
   it('is each tool’s default folder that is there, named by the variable its tool reads', async () => {
-    const home = await homeWith([BROWSERS, '.cache/puppeteer', '.cache/huggingface/hub', '.cache/torch']);
+    const home = await homeWith([BROWSERS, `${CACHES}/Cypress`, `${CACHES}/deno`, '.cache/node/corepack', '.cache/puppeteer', '.cache/huggingface/hub', '.cache/torch']);
     expect(installedCaches(home, {})).toEqual([
       { name: 'PLAYWRIGHT_BROWSERS_PATH', dir: join(home, BROWSERS) },
+      { name: 'CYPRESS_CACHE_FOLDER', dir: join(home, CACHES, 'Cypress') },
+      { name: 'DENO_DIR', dir: join(home, CACHES, 'deno') },
+      { name: 'COREPACK_HOME', dir: join(home, '.cache/node/corepack') },
       { name: 'PUPPETEER_CACHE_DIR', dir: join(home, '.cache/puppeteer') },
       { name: 'HF_HUB_CACHE', dir: join(home, '.cache/huggingface/hub') },
       { name: 'TORCH_HOME', dir: join(home, '.cache/torch') },
