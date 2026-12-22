@@ -19,7 +19,7 @@ import { type ChatMessage, type Dispatch, type Effort, type Image, type ManagedT
 import type { Registry } from '../tools/registry.js';
 import { spend } from './aside.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
-import { levelFor, type ModelEffort } from './effort.js';
+import { KEY_EFFORT, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
 import { runTurn, startedOf, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
@@ -131,12 +131,13 @@ export const readied = (s: Session): void => {
   s.provider.speaks?.((words) => { s.spoke?.(words); });
 };
 
-/** The dial's level as near as the chat's model offers one (`levelFor`): `xhigh` and `max` only where its provider
- *  listed them. Null where the model takes no effort, and where nobody chose one here and the chat is a CLI with a level
- *  of its own: `medium` was set over a person's `xhigh` before every line, and the same model was weaker here. */
+/** The effort chosen here, as near as the chat's model offers one (`levelFor`). With none chosen: nothing for a chat
+ *  that is a CLI with a level of its own, and `KEY_EFFORT` for a model Briefy calls itself. Null where the model takes
+ *  no effort. */
 const dialed = (s: Session): ModelEffort | null => {
   const own = s.provider.tune !== undefined || s.candidate.model === 'default';
-  return own && s.o.tasks.effortChosen?.() === false ? null : levelFor(s.o.tasks.effort(), factsOf(s.candidate.model)?.efforts ?? null);
+  const chosen = s.o.tasks.effort();
+  return chosen === null && own ? null : levelFor(chosen ?? KEY_EFFORT, factsOf(s.candidate.model)?.efforts ?? null);
 };
 
 /** **The effort dial reaches the chat** (the owner, 2026-09-25: "effort for both front chat and workers"): the level

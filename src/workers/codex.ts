@@ -27,7 +27,7 @@ import { codexRoom } from './codex-room.js';
 import { describeSession } from './describe.js';
 import { NO_REPORT_ERROR, parseWorkerOutput, workerOutputStrictSchema, type ReportContext } from './report.js';
 import { exitFault } from './codex-exit.js';
-import { CODEX_EFFORT, CODEX_MODELS, tierFor } from './roles.js';
+import { CODEX_MODELS } from './roles.js';
 import { takenUp } from './session-carry.js';
 import { readRoomCatalog, roomCatalogFile } from './codex-room-catalog.js';
 import { codexTurnUsage } from './codex-usage.js';
@@ -354,7 +354,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
     // On a token Briefy holds (task row 106, `openai-plan.ts`): the plan you consented to, or your key — a placeholder in
     // the process, the token in the daemon's forwarder alone. No `auth.json` of yours is read or copied.
     const login = codexOnToken(o.workerId);
-    const codex = new Codex({ codexPathOverride: script, env: { ...spawnEnv(o), ...(o.vendorHome === null ? {} : { CODEX_HOME: o.vendorHome }), ...(facts === null ? {} : { [FACTS_ENV]: facts }), ...login.env }, config: { model_reasoning_effort: CODEX_EFFORT[tierFor(o.mode)], ...catalogConfig(o.vendorHome), ...contextConfig(o.context ?? []), ...NO_PLUGINS, ...login.config, ...CODEX_SHELL_CONFIG } });
+    const codex = new Codex({ codexPathOverride: script, env: { ...spawnEnv(o), ...(o.vendorHome === null ? {} : { CODEX_HOME: o.vendorHome }), ...(facts === null ? {} : { [FACTS_ENV]: facts }), ...login.env }, config: { ...catalogConfig(o.vendorHome), ...contextConfig(o.context ?? []), ...NO_PLUGINS, ...login.config, ...CODEX_SHELL_CONFIG } });
     const options = {
       workingDirectory: o.cwd,
       ...(o.model === undefined ? {} : { model: o.model }),

@@ -1,18 +1,7 @@
-// Tiers by mode (pain 6): a review gets the strong tier, everything else the default. This decides *reasoning
-// effort* and nothing else — the model itself is the role table's, and only the role table's (harness/roles.ts).
-// It used to name a model here too, which the table never saw, so a review whose model fell out on a fallback
-// path silently ran on the strongest tier with nothing on screen saying so.
-// Vendor aliases live here, in the workers boundary, as dated facts (R23), never as rules elsewhere.
-import type { Mode } from '../core/intent.js';
+// The models each vendor's sign-in can put on a worker, as dated facts, never as rules elsewhere. Which one a role
+// runs is the role table's (harness/roles.ts); how hard it thinks is your choice or the CLI's own setting.
 import { bareModel, lineOf } from '../providers/models.js';
 import { priceOf } from '../providers/prices.js';
-
-export type Tier = 'default' | 'strong';
-
-export const tierFor = (mode: Mode): Tier => (mode === 'review' ? 'strong' : 'default');
-
-/** Codex reasoning effort per tier (verified 2026-08-26). */
-export const CODEX_EFFORT: Readonly<Record<Tier, 'medium' | 'high'>> = { default: 'medium', strong: 'high' };
 
 /** The models a Claude plan sign-in can put on a worker, in the order a reviewer tries them (the ids the session
  *  provider names, verified 2026-08-30; whether the CLI accepts each as `--model` is E17's to assert, on demand):

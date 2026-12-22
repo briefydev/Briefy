@@ -135,21 +135,32 @@ const chosenBare = (i: RoleInput, role: Role, id: string): boolean => {
 const lineOn = (i: RoleInput, role: Role, id: string): { readonly model: string; readonly line: ModelLine; readonly why: string } | null => {
   const a = adapterOf(i, id);
   if ((role !== 'worker' && role !== 'reviewer') || a === undefined || (a.billed === true && !chosenBare(i, role, id))) return null;
-  const want = lineWanted(i.workerModel ?? DEFAULT_WORKER_MODEL, { role });
+  const want = lineWanted(i.workerModel ?? DEFAULT_WORKER_MODEL);
   if (want === null) return null;
   const model = newestOfLine(a.models, want.line);
   return model === null ? null : { model, line: want.line, why: want.why };
 };
 
-/** A worker or reviewer row on the worker model's line. A model you chose for the role outranks it — an adapter you
- *  chose without one does not — and a reviewer keeps its own row where the line would have it read its own writer's
- *  model: independence comes first. */
+/** A row that names an adapter and no model, named as far as the machine can say: a worker on the model answering
+ *  you, a role that must differ on that adapter's first model that is not its writer's. */
+const filled = (i: RoleInput, row: RoleRow, against: string): RoleRow => {
+  const { adapter, model } = splitIdentity(row.model);
+  if (model !== '') return row;
+  if (row.role === 'worker') return { ...row, model: named(i, adapter) };
+  const on = adapterOf(i, adapter);
+  const apart = mustDiffer(row.role) && on !== undefined ? apartIn(on, splitIdentity(against)) : null;
+  return apart === null ? row : { ...row, model: identityOf(adapter, apart.model) };
+};
+
+/** A worker or reviewer row on the worker model's line, where you picked one. A model you chose for the role outranks
+ *  it — an adapter you chose without one does not — and a reviewer keeps its own row where the line would have it read
+ *  its own writer's model: independence comes first. */
 const lined = (i: RoleInput, row: RoleRow, against: string): RoleRow => {
   const { adapter, model } = splitIdentity(row.model);
   if (row.model === '' || (row.by === 'chosen for this role' && model !== '')) return row;
   const on = lineOn(i, row.role, adapter);
-  if (on === null) return row.role === 'worker' && model === '' ? { ...row, model: named(i, adapter) } : row;
-  if (row.role === 'reviewer' && collide(against, identityOf(adapter, on.model))) return row;
+  if (on === null) return filled(i, row, against);
+  if (row.role === 'reviewer' && collide(against, identityOf(adapter, on.model))) return filled(i, row, against);
   return { ...row, model: identityOf(adapter, on.model), why: `${row.why} · ${on.why}`, line: on.line };
 };
 
@@ -304,8 +315,10 @@ export const modelSaid = (row: Pick<RoleRow, 'model'>): string => nameOf(row.mod
  *  and how to get it back. */
 const PLAIN_BY: Readonly<Record<string, string>> = { 'pinned to this task': 'you pinned this task to it', 'chosen for this role': 'you chose it', 'pinned for this repo': 'this repo is pinned to it', 'follows the model you chose': 'the same as your chat', 'measured in this repo': 'it has finished the most work here' };
 const APART: Readonly<Partial<Record<Role, string>>> = { reviewer: "never the writer's model" };
-/** The one reason, or '' where nothing was chosen: a reason is said where it is yours, or where something was lost. */
-const reasonOf = (row: RoleRow, rows: readonly RoleRow[]): string => {
+/** **The one reason a role runs what it does, for every surface** — `/role`, `/model`, `/models`, and the picker and
+ *  settings rows, which are sent it (`handlers.ts front.list`). '' where nothing was chosen: a reason is said where it
+ *  is yours, or where something was lost. */
+export const reasonOf = (row: RoleRow, rows: readonly RoleRow[]): string => {
   const apart = APART[row.role];
   if (row.why === NONE_CHOSEN) return '';
   if (LOST_BY.has(row.by)) return row.why;
@@ -314,8 +327,7 @@ const reasonOf = (row: RoleRow, rows: readonly RoleRow[]): string => {
   return collapses(rows).includes(row.role) ? `this CLI has one model, so it ${INDEPENDENT[row.role] ?? ''} — /role ${row.role} <model> names another` : apart;
 };
 
-/** **What a role runs, and why, said once for every surface** (`/model`, `/models`, `/role`): `reviewer: sonnet-5-5 —
- *  never the writer's model`. */
+/** What a role runs, and why (`reasonOf`): `reviewer: sonnet-5-5 — never the writer's model`. */
 export const roleRunsSaid = (row: RoleRow, rows: readonly RoleRow[]): string => {
   const why = row.model === '' ? '' : reasonOf(row, rows);
   return `${ROLE_LABEL[row.role]}: ${row.model !== '' ? `${nameOf(row.model)}${why === '' ? '' : ` — ${why}`}` : row.why === KEY_ONLY ? KEY_ONLY : 'nothing signed in here can run it'}`;

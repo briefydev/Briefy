@@ -13,7 +13,7 @@ import { nativeWeeklyQuota } from '../providers/native-limits.js';
 import { codexAdapterFor, codexApproval } from './codex.js';
 import { denialOf, type RouteControls, type SendOptions, type Worker, type WorkerAdapter, type WorkerEvent } from './adapter.js';
 import { answerAsk, FACTS_DIR, watchAsks } from './browser-asks.js';
-import { CODEX_EFFORT, CODEX_MODELS, tierFor } from './roles.js';
+import { CODEX_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf } from '../providers/catalog.js';
 import { modelCapacity } from '../providers/retry.js';
 import { NO_REPORT } from './report.js';
@@ -75,7 +75,8 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
     let resumed = resume !== undefined;
     let cancel: AbortController | null = null;
     let model = o.model;
-    let effort: string | null = CODEX_EFFORT[tierFor(o.mode)];
+    // None until one is chosen: the thread then thinks at the level the person's own Codex config sets.
+    let effort: string | null = null;
     let closed = false;
     let closing: Promise<void> | null = null;
     let starting: Promise<Result<NativeLease, string>> | null = null;

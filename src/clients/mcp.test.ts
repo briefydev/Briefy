@@ -18,6 +18,7 @@ import { EMPTY_USAGE, type Provider, type StreamEvent } from '../providers/types
 import type { CandidateContext } from '../providers/index.js';
 import { onlyModel } from '../harness/model-fixture.js';
 import { bootHarness, noTasks } from '../harness/fixture.js';
+import type { Effort } from '../harness/effort.js';
 import { createFront, type FrontOptions } from '../harness/front.js';
 import { handlersFor } from '../harness/handlers.js';
 import { createElsewhere } from '../harness/repo-rows.js';
@@ -246,7 +247,10 @@ describe('briefy mcp, on stdio', () => {
 const FLEET: FrontOptions['fleet'] = () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 1, holds: 1, note: '', settings: {} }, quota: '' });
 
 /** A real front and dispatcher, with a saved repo choice, a held model stream and no process, network or account. */
-const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: CandidateContext) => Provider; readonly front?: Partial<FrontOptions> } = {}) => {
+/** The level an ACP prompt names, or null where it names none. */
+const effortSaid = (prompt: string): string | null => /Effort preference: (\w+)\./u.exec(prompt)?.[1] ?? null;
+
+const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: CandidateContext) => Provider; readonly front?: Partial<FrontOptions>; readonly effort?: Effort | null } = {}) => {
   const h = bootHarness();
   let feed = channel<StreamEvent>();
   let running: Promise<Result<unknown, string>> | null = null;
@@ -260,7 +264,7 @@ const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: C
       return Promise.resolve(ok({ cwd: ctx.cwd, turnId: ctx.turnId, kind: ctx.turnKind, line: ctx.turnLine, door: ctx.turnDoor, stopped: ctx.signal?.aborted }));
     },
   })]);
-  const tasks = { ...noTasks, resume: (taskId: string) => {
+  const tasks = { ...noTasks, effort: () => options.effort ?? null, resume: (taskId: string) => {
     h.bus.emit({ type: 'task.resumed', taskId });
     return Promise.resolve(ok(`resumed #${taskId}`));
   } };
@@ -423,7 +427,8 @@ describe('the chat’s own tools over stdio', () => {
     } finally { lease.close(); await room.close(); }
   });
 
-  it.each([['Cursor', '/installed/agent', ['acp']], ['Copilot', '/installed/copilot', ['--acp']]])('%s files a task through ACP’s private-file MCP bridge and streams its acknowledgement', async (_name, bin, args) => {
+  // One with no effort chosen in Briefy, one with: the prompt names a level only where the person chose it here.
+  it.each<[string, string, string[], Effort | null]>([['Cursor', '/installed/agent', ['acp'], null], ['Copilot', '/installed/copilot', ['--acp'], 'high']])('%s files a task through ACP’s private-file MCP bridge and streams its acknowledgement', async (_name, bin, args, effort) => {
     const git = vi.spyOn(worktree, 'gitIn').mockResolvedValue(ok('test-head'));
     const identity = vi.spyOn(worktree, 'ensureCommitIdentity').mockResolvedValue(ok('configured'));
     const declared = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ source: 'none', checks: [], note: 'no checks' });
@@ -432,13 +437,14 @@ describe('the chat’s own tools over stdio', () => {
     const room = chatRoom(cwd, false, {
       open: (ctx) => acpProvider({ ...ctx, bin, args }),
       front: { repo: cwd },
+      effort,
     });
     let bridge: Awaited<ReturnType<typeof wired>> | null = null;
     try {
       room.type('could you explain the implementation?');
       const prompt = await Promise.race([cli.prompts, room.result().then((result) => { throw new Error(`ACP turn ended before prompting: ${JSON.stringify(result)}`); })]);
       const content = z.object({ prompt: z.array(z.object({ type: z.literal('text'), text: z.string() })) }).parse(prompt.params).prompt;
-      expect(content.map((part) => part.text).join('')).toContain('Effort preference: medium.');
+      expect(effortSaid(content.map((part) => part.text).join(''))).toBe(effort);
       const descriptor = z.object({ mcpServers: z.array(z.object({ name: z.string(), env: z.array(z.object({ name: z.string(), value: z.string() })) })) }).parse(cli.calls.find((c) => c.method === 'session/new')?.params).mcpServers[0];
       const file = descriptor?.env.find((e) => e.name === 'BRIEFY_TOOL_OWNER_FILE')?.value;
       if (file === undefined) throw new Error('ACP did not hand MCP its private file');

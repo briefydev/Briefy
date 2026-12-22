@@ -158,7 +158,7 @@ describe('/settings as text, for a client with no dialogs', () => {
     try {
       const said = turnText(await b.front.run(`/settings ${tab}`));
       expect(said).toMatch(/^settings for /u);
-      expect(said).toContain('work · mode full-auto · effort medium');
+      expect(said).toContain('work · mode full-auto · effort own');
       expect(said).toContain('work lands squashed, planned work by merge commit');
       expect(said).not.toMatch(/\bgoal\b/u);
       expect(said).toContain(`models · ${PLAN_CHAT_NAME} off · /settings plan-chat on|off`);

@@ -98,9 +98,9 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   /** A run task's checks in the paired Chrome at its report (T5, `browse-run.ts`), on the task's port and brief.
    *  Absent — an eval, a test — and a run task verifies as it always did. */
   readonly browse?: (p: { readonly taskId: string; readonly port: number; readonly brief: string; readonly cwd: string; readonly mode: Mode; readonly drive?: Result<DriveTurn, string> }) => Promise<readonly Check[]>;
-  /** **The repo's effort dial** (2026-09-25), read as every leg starts: how hard that leg's model thinks. Absent — an
-   *  eval, a test — and a leg runs on whatever its spawn chose, as every leg did before the dial. */
-  readonly effort?: () => Effort;
+  /** **The effort chosen for this repo**, read as every leg starts; null where none is, and the leg's CLI keeps the
+   *  level its own settings give it. Absent — an eval, a test — reads the same. */
+  readonly effort?: () => Effort | null;
   /** How long a turn may go silent before its session is replaced from its checkout (`WORKER.turnTimeoutMs`); a test seam. */
   readonly turnMs?: number | undefined;
   /** Current worker allowance, reread after tuning and immediately before dispatch. */
@@ -298,8 +298,10 @@ export type LegOptions = { readonly input: string; readonly onAlert: (a: Alert) 
 
 const tuned = async (o: LegEnv, p: Progress): Promise<void> => {
   if (p.lease.worker.tune === undefined) return;
+  // The task's own effort, else the one chosen here; with neither, no call at all, so the CLI keeps its own level.
+  const chosen = o.effort?.() ?? null;
   if (p.effort !== undefined) await p.lease.worker.tune({ effort: p.effort });
-  else if (o.effort !== undefined) await p.lease.worker.tune({ effort: legEffort(o.effort(), { role: p.role, mode: p.mode, line: p.line, model: p.lease.model }) });
+  else if (chosen !== null) await p.lease.worker.tune({ effort: legEffort(chosen, p.lease.model) });
 };
 
 export const leg = async (o: LegEnv, p: Progress, options: LegOptions): Promise<Leg & { readonly on: Progress }> => {

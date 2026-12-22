@@ -420,8 +420,7 @@ fewer, every line counted, tests and docs too; where the request asks for a thor
 settle it, the quick reviewer asks for a session, which then reads the branch. The task's row says why, and promises only what the reviewer can do: it opens
 the picture Briefy drew (a film's frames, a PDF's pages) —
 `review: full · it made a film — a reviewer opens its picture and checks it against what was asked` — or, for a file
-Briefy draws no picture of (a workbook, a .pptx deck), checks what Briefy measured of it. (A folder that turned own
-calls off and set `/effort low` keeps the one quick read it chose for every change.) A fix filed as its own task is
+Briefy draws no picture of (a workbook, a .pptx deck), checks what Briefy measured of it. A fix filed as its own task is
 re-checked in one call; that call is shown what the fix made, in the same words, after what the review had found.
 
 Every review checks each thing the request asks for, in its own words, beside the spec's Accept and Omission lines,

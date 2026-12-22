@@ -30,7 +30,7 @@ const tab = (role: Role): number => SHOWN_ROLES.indexOf(role);
  *  dialog's own width is held under (§6), and where the `/` menu lays its rows out. */
 const WIDTHS = { cols: 94, dock: 90, menuRoom: 7 };
 
-const list = (over: Partial<FrontListResult> = {}): FrontListResult => ({ ...frontList({ worker: 'v:big', by: 'chosen for this role' }), ...over });
+const list = (over: Partial<FrontListResult> = {}): FrontListResult => ({ ...frontList({ worker: 'v:big', by: 'chosen for this role', said: 'you chose it' }), ...over });
 
 type Drawn = { readonly title: string; readonly lines: readonly string[]; readonly sections: readonly string[]; readonly section?: number };
 const drawnOf = (modal: ReturnType<typeof modalsOf>[number] | undefined): Drawn => ({ title: modal?.title ?? '', lines: (modal?.cells ?? []).map((row) => row.map((cell) => cell.text).join('')), sections: modal?.sections ?? [], ...(modal?.section === undefined ? {} : { section: modal.section }) });
@@ -54,13 +54,13 @@ describe('what the picker’s tick means', () => {
     expect(opts(you)[1]).not.toContain('✔');
   });
 
-  it('for a role it is the row that role runs on, with the rule that decided it', () => {
+  it('for a role it is the row that role runs on, with the reason the daemon decided it by', () => {
     const worker = picker(tab('worker'));
     expect(worker.title).toBe('model for worker');
     // The front's own row loses the tick here: this dialog is not about the front.
     expect(opts(worker)[0]).not.toContain('✔');
     expect(opts(worker)[1]).toContain('✔');
-    expect(opts(worker)[1]).toMatch(/✔\s+chosen$/u);
+    expect(opts(worker)[1]).toMatch(/✔\s+you chose it$/u);
   });
 
   it('draws one tab per role, and lights the one the dialog is for', () => {
@@ -71,7 +71,7 @@ describe('what the picker’s tick means', () => {
 
   it('a role that fell back says so rather than reading as a choice', () => {
     expect(opts(picker(tab('reviewer')))[1]).toContain('✔');
-    expect(opts(picker(tab('reviewer')))[1]).toMatch(/✔\s+fell back — not installed$/u);
+    expect(opts(picker(tab('reviewer')))[1]).toMatch(/✔\s+w:big is not installed any more$/u);
     // The supervisor has no tab (task row 60): it is Briefy's own brain, and follows Briefy's model.
     expect(tab('supervisor')).toBe(-1);
   });
@@ -84,15 +84,21 @@ describe('what the picker’s tick means', () => {
   });
 
   it('a worker waiting on a sign-in inside Briefy says so, never that it is not installed', () => {
-    expect(opts(picker(tab('worker'), frontList({ worker: 'v:big', by: 'signed out' })))[1]).toMatch(/✔\s+not signed in here$/u);
+    const said = 'w is not signed in inside Briefy — /login signs it in';
+    expect(opts(picker(tab('worker'), frontList({ worker: 'v:big', by: 'signed out', said })))[1]).toMatch(/✔\s+w is not signed in inside Briefy — \/login signs it in$/u);
   });
 
-  // First-time walk, 2026-11-28: the reviewer tab said "follows you" on a model chosen to differ from the worker's.
-  it('says why a worker runs its model, and why a reviewer differs, in words a first day reads', () => {
-    const base = frontList({ worker: 'v:big', by: 'measured in this repo' });
-    const apart = { ...base, roles: base.roles.map((r) => (r.role === 'reviewer' ? { ...r, by: 'follows the model you chose' } : r)) };
-    expect(opts(picker(tab('worker'), base))[1]).toMatch(/✔\s+did the most work here$/u);
-    expect(opts(picker(tab('reviewer'), apart))[1]).toMatch(/✔\s+never the worker’s model$/u);
+  // The row says the daemon's own reason (`harness/roles.ts reasonOf`), the one `/role` prints: a table of its own here
+  // said "never the worker's model" of a reviewer that `/role` said reviews itself.
+  it('says the reason the daemon sent for a role, word for word, and its rule only where an older daemon sent none', () => {
+    const base = frontList({ worker: 'v:big', by: 'measured in this repo', said: 'it has finished the most work here' });
+    const itself = 'this CLI has one model, so it reviews itself — /role reviewer <model> names another';
+    const reviewer = (said?: string): FrontListResult => ({ ...base, roles: base.roles.map((r) => (r.role === 'reviewer' ? { role: r.role, model: r.model, by: 'follows the model you chose', why: r.why, front: r.front, ...(said === undefined ? {} : { said }) } : r)) });
+    expect(opts(picker(tab('worker'), base))[1]).toMatch(/✔\s+it has finished the most work here$/u);
+    expect(opts(picker(tab('reviewer'), reviewer('never the writer\'s model')))[1]).toMatch(/✔\s+never the writer's model$/u);
+    // Past the row's width it goes on under itself, whole (`dialog.ts options`).
+    expect(picker(tab('reviewer'), reviewer(itself)).lines.join(' ').replace(/\s+/gu, ' ')).toContain(itself);
+    expect(opts(picker(tab('reviewer'), reviewer()))[1]).toMatch(/✔\s+follows the model you chose$/u);
   });
 
   // Task row 125: the first start is a welcome — one line, no role chips; the roles follow what answers you.
@@ -196,7 +202,7 @@ describe('public installed-CLI status', () => {
     expect(words).not.toMatch(/Sign in with this CLI|Could not confirm sign-in|payment unknown|pay per use/u);
     expect(words).not.toContain('unconfirmed');
     expect(opts(picker(tab('worker'), fronts)).map((line) => line.includes('✔'))).toEqual([false, true]);
-    expect(opts(picker(tab('worker'), fronts))[1]).toContain('chosen');
+    expect(opts(picker(tab('worker'), fronts))[1]).toContain('you chose it');
   });
 
   it('keeps wrapped explanations outside choice numbering and hit rows', () => {

@@ -23,7 +23,7 @@ import { roleCommand } from './role-command.js';
 import { asProfile, PROFILES, type Profile } from './modes.js';
 import { phoneDialRefusal } from './phone-dial.js';
 import { asReviewMode } from './review.js';
-import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf } from './effort.js';
+import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf, OWN_EFFORT } from './effort.js';
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
 import { marksSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
@@ -228,12 +228,13 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   // `/review 6` used to file a *second paid review* over three `must-fix` already in the store — the one command
   // whose own event line reads "`/review 6` reads them" was the most expensive way not to (row 2). It reads the
   // record now; `again` is the word that spends.
-  // The effort dial (the owner, 2026-09-25): the word, what it buys, and the fast-mode question the first time it is low.
+  // The effort dial: the word, what it buys, `own` for none chosen, and the fast-mode question the first time it is low.
   '/effort': async (o, _front, rest) => {
-    if (rest.length === 0) return `${effortLine(o.tasks.effort())}${o.tasks.effortChosen?.() === false ? ' · not chosen here: tasks use medium, and a chat on your own CLI keeps that CLI’s level' : ''}`;
+    if (rest.length === 0) return effortLine(o.tasks.effort());
     if (rest[0] === FAST) return fastSaid(o, rest[1] ?? '');
+    if (rest[0] === OWN_EFFORT) return o.tasks.setEffort(null);
     const wanted = asEffort(rest[0] ?? '');
-    return wanted === null ? `usage: /effort ${EFFORTS.join('|')} — ${effortLine(o.tasks.effort())}` : o.tasks.setEffort(wanted);
+    return wanted === null ? `usage: /effort ${[...EFFORTS, OWN_EFFORT].join('|')} — ${effortLine(o.tasks.effort())}` : o.tasks.setEffort(wanted);
   },
   '/review': async (o, _front, rest) => {
     const wanted = asReviewMode(rest[0] ?? '');

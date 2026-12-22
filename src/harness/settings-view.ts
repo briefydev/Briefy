@@ -9,6 +9,7 @@
 //
 // **Never a secret** (the security floor): a door is `connected` because a token is kept for it (`hasDoor`, which does
 // not open it), a login is its site's name, and a relay is `set up` — no token, key or password crosses this line.
+import { OWN_EFFORT } from './effort.js';
 import { heldConfig, publishingIn, unreadFields } from '../core/config.js';
 import { paths } from '../core/paths.js';
 import { folderKey, repoKey } from '../core/same-path.js';
@@ -65,7 +66,7 @@ export const readSettings = async (d: ViewDeps): Promise<SettingsView> => {
   const folder = repoKey(d.cwd);
   const { limits, holds } = d.fleet().view;
   return {
-    effort: d.tasks.effort(),
+    effort: d.tasks.effort() ?? OWN_EFFORT,
     review: d.tasks.reviewMode(),
     suggest: d.tasks.suggestMode(),
     prReviews: config.prReviews.includes(folder), publishing: publishingIn(config, folderKey(d.cwd, d.repo ?? '')) ?? 'ask',

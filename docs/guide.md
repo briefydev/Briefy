@@ -156,8 +156,8 @@ your line
    ↓  worker     builds in its own worktree and branch, every command in the sandbox
    ↓  checks     YOUR test · lint · typecheck, as the branch it lands on declares them
    ↓  reviewer   another model reads the diff; a must-fix goes back for repair
-                 (by default, a family with only one model reviews itself, and a task sized
-                 trivial from its words, like "add an MIT LICENSE", gets no review)
+                 (never the model that wrote it; by default, a family with only one
+                 model reviews itself)
    ↓  you        /diff · /merge · /pr
 ```
 
@@ -263,7 +263,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   and never past branch protection; once merged, its branch is deleted on GitHub, never the repo's default or a
   protected one, and a delete that fails is a note), and `local` merges only on your machine. `/github pr|merge|local` or Settings → Work → Send to GitHub changes it,
   `/github ask` asks again before the next push, and `briefy doctor` shows it.
-  `/effort low…max` trades speed for care. `/review off` skips the review.
+  `/effort low…max` sets how hard the models think; until you choose one, each agent CLI keeps the level its own
+  settings give it, and `/effort own` goes back to that. `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
@@ -353,7 +354,7 @@ start Ollama with `OLLAMA_CONTEXT_LENGTH=32768`. When the worker you chose for a
 no longer here, or on an API key you switched off, `/model` says which, and before work runs on another model a card
 asks whether it may. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker auto` runs it on what is here. `/model` opens the picker, one
-tab per role; `/models` prints every model and what each role runs on, including the model smaller tasks run on;
+tab per role; `/models` prints every model and what each role runs on;
 `/role reviewer <model>` changes one.
 
 Codex agent tabs check the installed CLI's model settings before opening and send effort settings in the format accepted by
@@ -487,7 +488,7 @@ Reloading the client keeps an open form's purpose, selected agent and model, cur
 | `/tell` · `/pause` · `/resume` · `/kill` | steer a running task |
 | `/drive <cli>` · `/done` | drive your own agent CLI, then have it checked |
 | `/review` · `/checks` | a task's review · what a task here must pass |
-| `/mode` · `/effort` | how much a worker may do · how careful |
+| `/mode` · `/effort` | how much a worker may do · how hard the models think |
 | `/model` · `/models` · `/role` · `/key` | which models answer and work · your API keys |
 | `/memory` · `/why` · `/forget` | what Briefy keeps for you |
 | `/budget [day] [usd]` | what was spent and the two spend limits · set the limit for planned work, or with `day` the day's |
