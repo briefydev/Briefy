@@ -309,13 +309,18 @@ describe('config', () => {
     expect(writes()).toBe(before + 1);
   });
 
+  /** The file as another build left it, and what reading it says from here on. */
+  const written = async (path: string, text: string): Promise<{ readonly said: string[]; readonly stop: () => void }> => {
+    await writeFile(path, text);
+    const said: string[] = [];
+    return { said, stop: onConfigNote((line) => said.push(line)) };
+  };
+
   it('reads a file a newer build wrote without rewriting it, says so once, and never writes its version down', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-ahead-')), 'config.json');
     // `forgotten` is a name a step of this build's would take away: no step runs on a file that has had them all.
     const text = JSON.stringify({ version: VERSION + 3, marks: 'symbols', forgotten: ['/b'], aNewerField: { x: 1 } });
-    await writeFile(path, text);
-    const said: string[] = [];
-    const stop = onConfigNote((line) => said.push(line));
+    const { said, stop } = await written(path, text);
     expect([await readConfig(path), await heldConfig(path), await readConfig(path)].map((c) => [c.marks, c.version, c.archived])).toEqual(Array(3).fill(['symbols', VERSION + 3, []]));
     expect(await readFile(path, 'utf8')).toBe(text);
     expect(said).toEqual([`${path} was written by a newer Briefy (settings version ${String(VERSION + 3)}, this one reads ${String(VERSION)}): it is read for the settings this version knows and left as it is`]);
@@ -329,9 +334,7 @@ describe('config', () => {
   it('reads a file it could not rewrite as if it had been, says so once, and takes the steps again at the next read', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'briefy-cfg-stuck-steps-')), 'config.json');
     const text = JSON.stringify({ forgotten: ['/b'] });
-    await writeFile(path, text);
-    const said: string[] = [];
-    const stop = onConfigNote((line) => said.push(line));
+    const { said, stop } = await written(path, text);
     vi.mocked(rename).mockRejectedValueOnce(new Error('EROFS')).mockRejectedValueOnce(new Error('EROFS'));
     expect([(await readConfig(path)).archived, (await readConfig(path)).archived]).toEqual([['/b'], ['/b']]);
     expect(await readFile(path, 'utf8')).toBe(text);

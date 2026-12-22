@@ -1,3 +1,4 @@
+import { reportJson } from '../harness/fixture.js';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { anthropicProvider } from '../providers/anthropic.js';
@@ -110,7 +111,7 @@ describe('the controls a route declares', () => {
 describe('the model a route\'s usage names', () => {
   afterEach(() => { vi.unstubAllEnvs(); });
   const ASKED = 'asked-model';
-  const REPORT = JSON.stringify({ kind: 'report', summary: 'done', changes: [], decisions: [], open_questions: [], lessons: [], confidence: 1, done_when: [], findings: [] });
+  const REPORT = reportJson([], 'done');
   /** One answer that ends the leg, in the Responses shape, naming `model` as the one that served it. */
   const responded = (model: string): Said => eventStream([
     { type: 'response.output_item.done', output_index: 0, item: { type: 'function_call', id: 'fc_1', call_id: 'c1', name: 'report', arguments: REPORT, status: 'completed' } },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { claimHome, type Claim } from './claim.js';
 import { lockWatch } from './core/flock.js';
 import { tempDir, until } from './workers/fixture.js';
-import { onHost } from './workers/jail-fixture.js';
+import { onHost, saidBy } from './workers/jail-fixture.js';
 
 /** A home of the test's own: nobody answers on it, no daemon works in it, and no pid is a daemon of ours. */
 const home = async (over: Partial<Claim> = {}): Promise<Claim> => {
@@ -25,12 +25,7 @@ const DEAD_PID = '2147483646';
 const holder = async (c: Claim): Promise<ChildProcess> => {
   const claim = fileURLToPath(new URL('./claim.ts', import.meta.url));
   const program = `const { claimHome } = await import(${JSON.stringify(claim)}); const held = await claimHome({ lock: ${JSON.stringify(c.lock)}, pid: ${JSON.stringify(c.pid)}, waitMs: 0, answers: () => Promise.resolve(false), working: () => Promise.resolve(null), daemon: () => false, log: () => undefined }); console.log(held === null ? 'left' : 'held'); setInterval(() => undefined, 1000);`;
-  const child = spawn(process.execPath, ['-e', program], { stdio: ['ignore', 'pipe', 'inherit'] });
-  child.stdout.setEncoding('utf8');
-  let said = '';
-  child.stdout.on('data', (chunk: string) => { said += chunk; });
-  expect(await until(() => said.trim() === 'held', 10_000)).toBe(true);
-  return child;
+  return saidBy(['-e', program], 'held');
 };
 
 describe('claiming a home', () => {

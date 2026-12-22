@@ -1,7 +1,7 @@
 // Which holder owns a protocol's rooms is the kernel's word: a killed holder leaves nothing that is read to decide,
 // and a holder from before the kernel's lock is still left its rooms while it lives.
 import { describe, expect, it } from 'vitest';
-import { spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { lockedBy } from './keeper-contact.js';
 import { keeperLock } from './keeper-lock.js';
 import { placeOf, PROTOCOL, type Place } from './keeper-place.js';
-import { tempDir, until } from './fixture.js';
-import { onHost } from './jail-fixture.js';
+import { tempDir } from './fixture.js';
+import { onHost, saidBy } from './jail-fixture.js';
 
 const place = async (): Promise<Place> => placeOf(PROTOCOL, await tempDir());
 const quiet = (): void => undefined;
@@ -22,12 +22,7 @@ const DEAD_PID = '2147483646';
 const holder = async (p: Place): Promise<ChildProcess> => {
   const file = (name: string): string => JSON.stringify(fileURLToPath(new URL(name, import.meta.url)));
   const program = `const { keeperLock } = await import(${file('./keeper-lock.ts')}); const { writeOwnerOnly } = await import(${file('../core/paths.ts')}); const held = await keeperLock(${JSON.stringify(p)}, () => undefined); if (held !== null) await writeOwnerOnly(${JSON.stringify(p.pid)}, String(process.pid)); console.log(held === null ? 'refused' : 'held'); setInterval(() => undefined, 1000);`;
-  const child = spawn(process.execPath, ['-e', program], { stdio: ['ignore', 'pipe', 'inherit'] });
-  child.stdout.setEncoding('utf8');
-  let said = '';
-  child.stdout.on('data', (chunk: string) => { said += chunk; });
-  expect(await until(() => said.trim() === 'held', 10_000)).toBe(true);
-  return child;
+  return saidBy(['-e', program], 'held');
 };
 
 describe('the room holder’s lock', () => {
