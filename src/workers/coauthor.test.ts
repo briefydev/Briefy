@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { branchOf, uniqueBranch } from '../core/branch.js';
 import { BRIEFY_COAUTHOR, carriedOf, coauthorLine } from './coauthor.js';
 import { commitFiles, gitIn, tempDir, tempRepo } from './fixture.js';
 import { insideJail } from './jail-fixture.js';
@@ -219,7 +220,7 @@ describe.skipIf(insideJail())('this repo’s pre-push hook on pushed messages (R
     gitIn(repo, ['remote', 'add', 'origin', origin]);
     for (const n of ['1', '2', '3']) gitIn(repo, ['commit', '-q', '--allow-empty', '-m', `Old work ${n}\n\n${BRIEFY_COAUTHOR}`]);
     gitIn(repo, ['push', '-q', '--no-verify', 'origin', 'main']);
-    gitIn(repo, ['checkout', '-qb', 'feat/x']);
+    gitIn(repo, ['checkout', '-qb', 'feat/parser-fix']);
     mkdirSync(join(repo, '.notes'));
     writeFileSync(join(repo, '.notes', 'plan.txt'), 'plan\n');
     gitIn(repo, ['add', '.notes']);
@@ -229,7 +230,45 @@ describe.skipIf(insideJail())('this repo’s pre-push hook on pushed messages (R
     copyFileSync(join(process.cwd(), '.githooks', 'pre-push'), join(hooks, 'pre-push'));
     writeFileSync(join(hooks, 'commit-msg'), `#!/bin/sh\nhead -n 1 "$1" >> '${runs}'\n`);
     const tip = gitIn(repo, ['rev-parse', 'HEAD']);
-    const run = ran(spawnSync('sh', [join(hooks, 'pre-push'), 'origin', origin], { cwd: repo, encoding: 'utf8', input: `refs/heads/feat/x ${tip} refs/heads/feat/x ${'0'.repeat(40)}\n` }));
+    const run = ran(spawnSync('sh', [join(hooks, 'pre-push'), 'origin', origin], { cwd: repo, encoding: 'utf8', input: `refs/heads/feat/parser-fix ${tip} refs/heads/feat/parser-fix ${'0'.repeat(40)}\n` }));
     expect({ ...run, runs: readFileSync(runs, 'utf8') }).toEqual({ code: 1, said: 'blocked (R18): private paths in pushed commits\n.notes/plan.txt\n', runs: 'Fix the parser\n' });
+  });
+});
+
+/** This repo's pre-push hook making the new remote branch `name` from a fresh repo's one commit. */
+const newBranch = async (name: string): Promise<{ readonly code: number | null; readonly said: string }> => {
+  const repo = await tempRepo();
+  const tip = gitIn(repo, ['rev-parse', 'HEAD']);
+  const zero = '0'.repeat(40);
+  return ran(spawnSync('sh', [join(process.cwd(), '.githooks', 'pre-push'), 'origin', 'url'], { cwd: repo, encoding: 'utf8', input: `refs/heads/main ${tip} refs/heads/${name} ${zero}\n` }));
+};
+
+describe.skipIf(insideJail())('this repo’s pre-push hook on a new branch’s name', () => {
+  it.each(['fix/review-sees-red', 'refactor/one-path', 'test/order', 'fix/parser', 'fix/e9-eval', 'feat/add-x-2', 'cut/one-review-path', 'docs/install-on-linux', 'feat/a-b-c-d-e-f-2', 'release/0.4.0', 'main', 'queue/task-7', 'briefy/slot-1'])('lets %s through', async (name) => {
+    expect(await newBranch(name)).toEqual({ code: 0, said: '' });
+  });
+
+  it.each(['open-findings', 'integrate/audit-15', 'worktree-agent-aa73dec2', 'fix/Review-sees-red', 'fix/under_score', 'fix/-lead', 'fix/a-b-c-d-e-f-g-h', 'wip/try-this-out', 'feat/', 'release/next'])('refuses %s, saying how to name it', async (name) => {
+    expect(await newBranch(name)).toEqual({ code: 1, said: `blocked: branch ${name}: name it type/what-it-does (feat, fix, refactor, docs, test, chore or cut, then 1 to 6 lowercase words joined by hyphens), or release/<version>\n` });
+  });
+
+  it('lets through every name Briefy cuts for its own task branches, a clash’s -2 included', async () => {
+    const cut = [
+      branchOf({ mode: 'implement', line: 'fix: login redirect' }),
+      branchOf({ mode: 'implement', line: 'refactor(pool): one path' }),
+      branchOf({ mode: 'implement', line: 'test: order' }),
+      branchOf({ mode: 'implement', line: 'Build the 404 page with status tabs' }),
+      branchOf({ mode: 'review', line: 'Look at why e9 fails' }),
+      uniqueBranch(branchOf({ mode: 'implement', line: 'Add dark mode' }), ['feat/add-dark-mode']),
+    ];
+    expect(cut).toEqual(['fix/login-redirect', 'refactor/pool-one-path', 'test/order', 'feat/build-404-page', 'chore/look-why-e9-fails', 'feat/add-dark-mode-2']);
+    for (const name of cut) expect(await newBranch(name)).toEqual({ code: 0, said: '' });
+  });
+
+  it('still takes a push to a branch that already exists under an older name', async () => {
+    const repo = await tempRepo();
+    const tip = gitIn(repo, ['rev-parse', 'HEAD']);
+    const run = ran(spawnSync('sh', [join(process.cwd(), '.githooks', 'pre-push'), 'origin', 'url'], { cwd: repo, encoding: 'utf8', input: `refs/heads/main ${tip} refs/heads/sec-fixes ${tip}\n` }));
+    expect(run).toEqual({ code: 0, said: '' });
   });
 });

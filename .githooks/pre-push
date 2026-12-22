@@ -10,6 +10,20 @@ msg=$(mktemp)
 trap 'rm -f "$msg"' EXIT
 while read -r _lref lsha _rref rsha; do
   [ "$lsha" = "$zero" ] && continue
+  # Branch names (AGENTS.md), the grammar Briefy's own task branches are cut in (src/core/branch.ts): held only where
+  # a push makes a new branch, so older branches and other people's pull request branches still take pushes. main,
+  # dev, the queue's and Briefy's warm slots are named by tools.
+  if [ "$rsha" = "$zero" ]; then
+    case "$_rref" in
+      refs/heads/main | refs/heads/dev | refs/heads/queue/* | refs/heads/briefy/*) ;;
+      refs/heads/*)
+        name=${_rref#refs/heads/}
+        printf '%s\n' "$name" | grep -qE '^((feat|fix|refactor|docs|test|chore|cut)/[a-z0-9]+(-[a-z0-9]+){0,6}|release/[0-9]+\.[0-9]+\.[0-9]+)$' || {
+          printf 'blocked: branch %s: name it type/what-it-does (feat, fix, refactor, docs, test, chore or cut, then 1 to 6 lowercase words joined by hyphens), or release/<version>\n' "$name" >&2
+          status=1
+        } ;;
+    esac
+  fi
   # Every branch is held to the commits the remote has not got (`--not --remotes`, git-lfs's own walk) and
   # each one's files (`-c` keeps a merge's own): never every commit to the root (1,817 matching on main, a commit-msg run
   # each, 25 minutes a push), nor `git diff <sha>`, which diffs the working tree.
