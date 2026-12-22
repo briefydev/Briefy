@@ -464,7 +464,11 @@ ends the wait at once, and nothing is sent. A message told to it, or a switch of
 is sent with the brief the first was given. A model whose output limit Briefy's price table does not know may write in
 one answer what its request leaves of the window its local server reports, else 4,000 tokens; an answer that stops at
 that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
-where the server drops the start of the conversation to go on, is said as well. When the worker you chose for a role is
+where the server drops the start of the conversation to go on, is said as well, also where the request alone reached
+the window and the server reports only what it kept. A request that leaves an answer no room in the window its local
+server last said is not sent: the server is asked its window again, as it may run the model at a bigger one since, and
+where the request still does not fit, the chat or worker says the window, about how much it needs, and the fix. A model
+Ollama has not loaded since a restart is read at the window Ollama fixes for it, such as `OLLAMA_CONTEXT_LENGTH`. When the worker you chose for a role is
 not signed in inside Briefy, no longer here, or on an API key you switched off, `/model` says which, and before work
 runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
