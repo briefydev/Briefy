@@ -6,7 +6,8 @@ import { rawSpawn } from './fixture.js';
 import type { SendOptions, WorkerEvent } from './adapter.js';
 import { rawAdapter } from './raw.js';
 import { EVIDENCE_RULE } from '../core/worker-instructions.js';
-import { CHECKPOINT_PROMPT, confidenceOf, cutToHeadline, emptyReport, FACTS_PROMPT, HEADLINE_CHARS, headlineFault, headlineOf, NO_HEADLINE, outputShapesFor, parseWorkerOutput, reportingEvents, REPORT_PROMPT, tickOf, workerOutputJsonSchema, workerOutputStrictSchema, type ReportContext, NO_SUMMARY } from './report.js';
+import { CHECKPOINT_PROMPT, confidenceOf, cutToHeadline, emptyReport, FACTS_PROMPT, HEADLINE_CHARS, headlineFault, headlineOf, NO_HEADLINE, outputShapesFor, parseWorkerOutput, reportingEvents, REPORT_PROMPT, tickOf, workerOutputJsonSchema, workerOutputStrictSchema, type ReportContext } from './report.js';
+import { NO_SUMMARY } from './report-salvage.js';
 
 const OUTPUT_SHAPES = outputShapesFor('implement');
 
@@ -389,6 +390,18 @@ describe('raw final message reporting', () => {
     const { events, requests } = await runFinal(text, undefined);
     expect(requests).toHaveLength(1);
     expect(events.at(-1)).toMatchObject({ type: 'output', source: 'final-message', output: { kind: 'report', summary: 'Added retries' } });
+  });
+  // An object an answer quoted had no kind, yet the context made it the report: a confidence of 1 from a config line, or
+  // no report at all, and the words that answered were lost.
+  it.each([
+    'The config now reads {"confidence": 1, "decisions": ["retry thrice"]} and the retries pass.',
+    'Set it to {"summary": "y"} in package.json, and the retries pass.',
+    'package.json now has {"name":"a","version":"2"}; the retries pass.',
+  ])('takes the words of an answer quoting an object with no kind as its report, and the object as nothing: %s', async (text) => {
+    const context = { brief: 'current.signed' };
+    const { events } = await runFinal(text, context);
+    expect(events.at(-1)).toMatchObject({ type: 'output', source: 'final-message', output: { kind: 'report', brief: 'current.signed', notes: text, confidence: null, decisions: [] } });
+    expect(parseWorkerOutput(text)).toBeNull();
   });
   it.each(['', '{"summary":', JSON.stringify(emptyReport({ summary: 'Added retries', brief: 'wrong.signed' }))])('reports unusable final input under a report context to the caller: %s', async (text) => {
     const { events, requests } = await runFinal(text, { brief: 'current.signed' });

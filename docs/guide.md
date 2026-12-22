@@ -325,7 +325,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   plain words instead of a report, even after being asked once more for one, has those words taken as its report
   when it left work: its changed files are read from its commits, and the repo's checks decide, as for any report.
   A report written as JSON counts wherever it starts in the worker's last words: the first JSON object there that fits
-  the report schema, after a sentence or inside a code fence. A task filed to read rather than build (investigate,
+  the report schema, after a sentence or inside a code fence. Inside a sentence, only an object that names its `kind`
+  counts; one the answer quotes without a kind, a config line or an example, stays part of its words. A task filed to read rather than build (investigate,
   review, run, browse, or a goal's planner or judge) has its words taken as its report even with nothing changed,
   since the answer is the whole of its work; a review given this way never counts as a clean one. An implement task
   with no work left stops without a report.

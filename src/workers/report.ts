@@ -6,6 +6,7 @@ import { clipWords } from '../ui/paint/lay.js';
 import { keptWithCommits, workLeft } from './committed.js';
 import type { Worker, WorkerEvent, SendOptions } from './adapter.js';
 import { findingCheckSchema, REVIEW_CHECK_EXAMPLE } from './review-check.js';
+import { noted, required, salvaged } from './report-salvage.js';
 import type { Mode } from '../core/intent.js';
 import type { Result } from '../core/result.js';
 import { tryAgain } from '../core/fault.js';
@@ -306,17 +307,23 @@ export const reportRefused = (error: string | null): boolean =>
 /** Words that answer, as opposed to a structured report that failed its schema. */
 const isProse = (text: string): boolean => text !== '' && text !== 'null' && !['{', '[', '```'].some((start) => text.startsWith(start));
 
+/** An object that says which output it is. */
+const named = (value: unknown): boolean => isObject(value) && typeof value['kind'] === 'string';
+
 /** **What a final message may hold, in the order it is read**: the whole of it as JSON; else each object in it wherever
  *  it starts — a report after "Here is my report:" was read as no report; else, where a report context lets a worker
- *  finish in prose and it wrote no object at all, its words. */
+ *  finish in prose and it wrote no report object, its words. The kind is decided here: only a message that is its
+ *  object (whole, or opening with it) may leave the kind to the context. An object inside prose without a kind is
+ *  something the answer quotes — a config, an example — and was taken as the report, its words lost. */
 function* finalSources(raw: unknown, context: ReportContext | undefined): Generator {
   if (typeof raw !== 'string') { yield raw; return; }
   const text = raw.trim();
   const json = parseJson(text);
   if (json !== null) { yield json; return; }
+  const prose = isProse(text);
   let found = false;
-  for (const value of objectsIn(text)) { found = true; yield value; }
-  if (!found && context !== undefined && context.checkpoint !== true && isProse(text)) yield { kind: 'report', summary: headlineOf(text), notes: text };
+  for (const value of objectsIn(text)) if (!prose || named(value)) { found = true; yield value; }
+  if (!found && context !== undefined && context.checkpoint !== true && prose) yield { kind: 'report', summary: headlineOf(text), notes: text };
 }
 
 const answersContext = (source: Record<string, unknown>, context: ReportContext): boolean => {
@@ -343,43 +350,6 @@ const unheldIn = (source: unknown): { readonly unheld?: string[] } => {
   const list = isObject(source) ? source['unheld'] : undefined;
   const paths = Array.isArray(list) ? list.filter((p): p is string => typeof p === 'string') : [];
   return paths.length === 0 ? {} : { unheld: paths };
-};
-
-/** The value without each part an issue names: the item of a list an issue is inside, else the whole field. `kind`
- *  is never dropped: without it nothing says what the output is. */
-const without = (value: Record<string, unknown>, issues: readonly z.core.$ZodIssue[]): Record<string, unknown> => {
-  const items = new Set(issues.flatMap(({ path: [key, at] }) => (typeof key === 'string' && typeof at === 'number' && Array.isArray(value[key]) ? [`${key}:${String(at)}`] : [])));
-  const fields = new Set(issues.flatMap(({ path: [key, at] }) => (typeof key === 'string' && key !== 'kind' && !(typeof at === 'number' && Array.isArray(value[key])) ? [key] : [])));
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !fields.has(key)).map(([key, v]) => [key, Array.isArray(v) ? v.filter((_, i) => !items.has(`${key}:${String(i)}`)) : v]));
-};
-/** **One bad field is not the whole report**: a confidence of 85, a change without its note or a list given as text
- *  was refused with everything else the worker said. Each part the schema refuses is dropped and named, the rest kept;
- *  null only where nothing is left to drop. */
-const salvaged = <T>(schema: z.ZodType<T>, value: Record<string, unknown>): { readonly data: T; readonly dropped: readonly string[] } | null => {
-  const dropped: string[] = [];
-  for (let current = value; ;) {
-    const read = schema.safeParse(current);
-    if (read.success) return { data: read.data, dropped };
-    const next = without(current, read.error.issues);
-    if (JSON.stringify(next) === JSON.stringify(current)) return null;
-    dropped.push(...read.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`));
-    current = next;
-  }
-};
-/** What was dropped, kept in the report's notes, so the trace says why a field the worker wrote is not there. */
-const noted = (output: WorkerOutput, dropped: readonly string[]): WorkerOutput =>
-  dropped.length === 0 || output.kind !== 'report' ? output : { ...output, notes: [output.notes ?? '', `Briefy dropped what the report schema refused — ${dropped.join('; ')}`].filter((n) => n !== '').join('\n\n') };
-
-/** What stands for the one field a kind cannot be read without, where its worker left it out. */
-export const NO_SUMMARY = 'no headline: the report had no summary';
-const REQUIRED: Readonly<Record<WorkerOutput['kind'], readonly [field: string, standIn: string]>> = { report: ['summary', NO_SUMMARY], checkpoint: ['goal', ''] };
-
-/** **The one required field left out is not the whole output**: everything else the worker said is kept, the field
- *  stood in for and named. An output that said nothing else is left to be refused: there is nothing to keep. */
-const required = (said: Record<string, unknown>, kind: WorkerOutput['kind']): { readonly value: Record<string, unknown>; readonly dropped: readonly string[] } => {
-  const [field, standIn] = REQUIRED[kind];
-  const alone = Object.keys(said).every((key) => key === 'kind' || key === 'brief' || key === field);
-  return typeof said[field] === 'string' || alone ? { value: said, dropped: [] } : { value: { ...said, [field]: standIn }, dropped: [`${field}: left out`] };
 };
 
 /** One source read against the schema: its output, or null where it does not fit. */

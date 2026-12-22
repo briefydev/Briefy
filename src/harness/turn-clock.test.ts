@@ -21,6 +21,7 @@ import { givenBack, modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.
 import type { Provider, StreamEvent } from '../providers/types.js';
 import { rawAdapter } from '../workers/raw.js';
 import { standInProvider } from './request-fixture.js';
+import { NO_MID_TURN_STOP } from './pause-hold.js';
 import { vendorWaiting } from './silence.js';
 import { mustBoot, NO_AUTH, rowOf, toolEvent } from '../evals/kit.js';
 import { SCRIPTED } from '../evals/scripted.js';
@@ -417,11 +418,15 @@ describe('a turn past its clock', () => {
   }, 60_000);
 
   // Nothing stopped a leg waiting its turn: a raw worker's interrupt did nothing, and the wait held the clocks.
-  it('ends a task killed while it waits for the model at once, and never asks the model', async () => {
+  // Its reply said the stop waits for the turn to end, though the stop ends the wait before anything is sent.
+  it.each([
+    { stop: 'kill', ended: 'killed by you: stopped from the board' },
+    { stop: 'pause', ended: 'paused by you; /resume to continue' },
+  ] as const)('ends a task stopped by $stop while it waits for the model at once, says so, and never asks the model', async ({ stop, ended }) => {
     const { local, s } = await waitingOnLocalModel();
-    s.b.tasks.kill('7');
+    const said = s.b.tasks[stop]('7');
     const outcome = await s.running;
-    expect(outcome.ok ? '' : outcome.error).toBe('killed by you: stopped from the board');
+    expect([said.ok ? said.value.includes(NO_MID_TURN_STOP) : said.error, outcome.ok ? '' : outcome.error]).toEqual([false, ended]);
     local.giveBack();
     await new Promise((resolve) => setTimeout(resolve, FIRST_EVENT_MS));
     expect(local.asked()).toBe(0);
