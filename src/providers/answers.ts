@@ -6,11 +6,9 @@
 // tools, an ephemeral thread on Codex), else a fresh connection of its own — never the chat's session, whose thread
 // would keep the question. Closed at the first word.
 import { LATENCY } from '../core/budgets.js';
-import { log } from '../core/log.js';
-import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { spend } from '../harness/aside.js';
 import { cliAnswers, cliSaid } from './cli-answers.js';
-import { collectText } from './stream.js';
 import type { Candidate } from './index.js';
 import { modelTurn, WAITS_FOR_MODEL, type ModelTurn } from './model-turns.js';
 import type { Provider } from './types.js';
@@ -88,35 +86,27 @@ export const answers = (c: Candidate, ms: number = c.proof === undefined ? PROOF
   return onItsCli(c) ? (o.cli ?? cliAnswers)(cliModel(c), ms) : streamed(c, ms, o.late);
 };
 
-/** **One question, its whole answer**, as the judge asks one (`harness/arbiter.ts`): the installed CLI in print mode, every
- *  other row through its sealed door, the one door built with no tool of any kind (`Candidate.sealed`), its calls put
- *  through `meter` (`harness/front-session.ts asideFor`) and closed after. A row with no sealed door (an ACP agent,
- *  integrated plan chat) is not asked, and says so: its other doors run the agent's own tools in the person's folder. */
-export const askedOn = (c: Candidate, meter: (door: Provider) => Provider, o: Seams = {}) => async (prompt: string, maxOutputTokens: number, ms: number = c.proof === undefined ? PROOF_MS : CLI_PROOF_MS): Promise<Result<string, string>> => {
+/** **The door a row is asked one question on**, with no tool of any kind: `print`, the installed CLI's print mode, or
+ *  its sealed door (`Candidate.sealed`); else why it is asked nothing. A row with neither (an ACP agent, integrated plan
+ *  chat) is not asked: its other doors run the agent's own tools in the person's folder. */
+export const toolFreeDoor = (c: Candidate): Result<'print' | (() => Provider), string> => {
   if (c.id.startsWith('none:')) return err('no model is signed in');
-  if (onItsCli(c)) return (o.said ?? cliSaid)(cliModel(c), { system: 'Answer in the form the message asks for, and nothing else.', prompt }, ms);
-  if (c.sealed === null) return err(`the chat’s model (${c.id}) has no tool-free door to ask through`);
-  const said = await spend(meter(c.sealed()), { model: c.model, prefix: '', messages: [{ role: 'user', content: prompt }], tools: [], maxOutputTokens, effort: 'none' }, AbortSignal.timeout(ms));
-  return said.ok ? ok(said.value.text) : said;
+  if (onItsCli(c)) return ok('print');
+  return c.sealed === null ? err(`the chat’s model (${c.id}) has no tool-free door to ask through`) : ok(c.sealed);
 };
 
-/** A question put outside the conversation: `system` says how to answer, `prompt` is what is asked. */
-export type Question = { readonly system: string; readonly prompt: string; readonly maxOutputTokens: number };
-
-/** **The row's answer to one question**, on the doors its pick's check uses and never on its conversation's own: the
- *  installed CLI in print mode with no tools, else the proof's door or the sealed one. A row with neither is not asked,
- *  for its conversation's session holds tools. */
-export const askedOf = async (c: Candidate, q: Question, ms: number, o: Seams = {}): Promise<Result<string, string>> => {
-  if (c.id.startsWith('none:')) return err('no model is signed in');
-  if (onItsCli(c)) return (o.said ?? cliSaid)(cliModel(c), q, ms);
-  const door = c.proof ?? c.sealed;
-  if (door === null) return err(`${c.id} has no door without tools to ask on`);
-  const provider = door();
+/** **One question, its whole answer**, as the judge and the environment's variable names ask one (`harness/arbiter.ts`,
+ *  `workers/kept-out.ts`): the installed CLI in print mode, every other row through its sealed door alone, its calls
+ *  put through `meter` (`harness/front-session.ts asideFor`) and closed after. On a local model the question waits its
+ *  turn as any conversation does (`model-turns.ts`), and its clock starts once it is sent. */
+export const askedOn = (c: Candidate, meter: (door: Provider) => Provider, o: Seams = {}) => async (prompt: string, maxOutputTokens: number, ms: number = c.proof === undefined ? PROOF_MS : CLI_PROOF_MS): Promise<Result<string, string>> => {
+  const way = toolFreeDoor(c);
+  if (!way.ok) return way;
+  if (way.value === 'print') return (o.said ?? cliSaid)(cliModel(c), { system: 'Answer in the form the message asks for, and nothing else.', prompt }, ms);
+  const door = way.value();
+  const giveBack = await modelTurn(door, c.model).taken;
   try {
-    const said = await tryCatch(() => collectText(provider, { model: c.model, prefix: '', messages: [{ role: 'user', content: `${q.system}\n\n${q.prompt}` }], tools: [], maxOutputTokens: q.maxOutputTokens, effort: 'none' }, AbortSignal.timeout(ms)));
-    if (!said.ok) return err(said.error.message);
-    return said.value.ok ? ok(said.value.value.text) : said.value;
-  } finally {
-    await provider.close().catch((cause: unknown) => { log(`${c.id}'s door did not close after a question: ${cause instanceof Error ? cause.message : String(cause)}`); });
-  }
+    const said = await spend(meter(door), { model: c.model, prefix: '', messages: [{ role: 'user', content: prompt }], tools: [], maxOutputTokens, effort: 'none' }, AbortSignal.timeout(ms));
+    return said.ok ? ok(said.value.text) : said;
+  } finally { giveBack(); }
 };

@@ -4,10 +4,12 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
 import { seedStore } from '../memory/fixture.js';
+import { askedOn } from '../providers/answers.js';
 import { askedRow, replying } from '../providers/answers-fixture.js';
+import type { Candidate } from '../providers/index.js';
 import type { StreamEvent } from '../providers/types.js';
 import { tempDir } from './fixture.js';
-import { keptOutOf } from './kept-out.js';
+import { keptOutOf, type Ask } from './kept-out.js';
 
 describe('the environment kept out of workers', () => {
   it('knows each value it keeps out by the value, whatever its format: never one a worker gets, a place, or one too short to follow', async () => {
@@ -25,6 +27,8 @@ const fresh = async (): Promise<{ readonly kept: typeof import('./kept-out.js');
   vi.resetModules();
   return { kept: await import('./kept-out.js'), keys: await import('../providers/keys.js') };
 };
+/** How the session puts a question to `c` (`front-session.ts asideFor`), unmetered here. */
+const askOf = (c: Candidate): Ask => askedOn(c, (door) => door);
 /** A chat model whose door without tools answers `reply`. */
 const chatModel = (id: string, reply: string): ReturnType<typeof askedRow> => askedRow(id, replying(reply));
 const GOPROXY = 'https://proxy.golang.org,direct', TOKEN = 'q8Zr-31kd-Lw0p-77xa-Hc2n';
@@ -44,7 +48,7 @@ describe('which environment variables hold a secret, asked of the chat model by 
     expect(keys.secretsHidden(`${GOPROXY} ${TOKEN}`)).toBe('[secret hidden] [secret hidden]');
     expect(keys.keyVariables(['GOPROXY', 'DEPLOY_TOKEN'])).toEqual(['GOPROXY', 'DEPLOY_TOKEN']);
     const chat = chatModel('openai-api:m', '```json\n{"GOPROXY": false, "DEPLOY_TOKEN": true}\n```');
-    kept.chatIs(chat.c);
+    kept.chatIs(chat.c, askOf(chat.c));
     await vi.waitFor(() => { expect(said).toHaveLength(1); });
     const sent = JSON.stringify(chat.asked);
     expect([sent.includes('GOPROXY'), sent.includes('DEPLOY_TOKEN'), sent.includes(GOPROXY), sent.includes(TOKEN), chat.asked.map((q) => q.tools)]).toEqual([true, true, false, false, [[]]]);
@@ -60,7 +64,7 @@ describe('which environment variables hold a secret, asked of the chat model by 
     const { kept, keys } = await fresh(), chat = chatModel('openai-api:m', '{}');
     await kept.judgeEnvNames({ store, yours: () => Promise.resolve({ GOPROXY: true }), said: () => undefined });
     await kept.takeShellEnv(SHELL);
-    kept.chatIs(chat.c);
+    kept.chatIs(chat.c, askOf(chat.c));
     expect(chat.asked).toEqual([]);
     expect(keys.secretsHidden(`${GOPROXY} ${TOKEN}`)).toBe('[secret hidden] [secret hidden]');
     await kept.judgeEnvNames({ store, yours: () => Promise.resolve({ DEPLOY_TOKEN: false }), said: () => undefined });
@@ -71,11 +75,11 @@ describe('which environment variables hold a secret, asked of the chat model by 
     const { kept, keys, store, said } = await judging();
     await kept.learnKeptOut(SHELL);
     const vague = chatModel('openai-api:vague', 'GOPROXY looks like a setting to me.');
-    kept.chatIs(vague.c);
+    kept.chatIs(vague.c, askOf(vague.c));
     await vi.waitFor(() => { expect(vague.closed()).toBe(1); });
     expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), store.envNamesJudged()]).toEqual(['[secret hidden] [secret hidden]', ok(new Map())]);
     const next = chatModel('openai-api:next', '{"GOPROXY": false}');
-    kept.chatIs(next.c);
+    kept.chatIs(next.c, askOf(next.c));
     await vi.waitFor(() => { expect(said).toHaveLength(1); });
     expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), next.asked]).toEqual([`${GOPROXY} [secret hidden]`, [expect.anything()]]);
   });
@@ -84,12 +88,29 @@ describe('which environment variables hold a secret, asked of the chat model by 
     const { kept, keys, said } = await judging();
     await kept.learnKeptOut(SHELL);
     const events: StreamEvent[] = [{ type: 'error', message: 'the network is down' }], chat = askedRow('openai-api:m', events);
-    kept.chatIs(chat.c);
+    kept.chatIs(chat.c, askOf(chat.c));
     await vi.waitFor(() => { expect(said.map((line) => line.includes('the network is down'))).toEqual([true]); });
     expect([said[0]?.includes('2 environment variables'), keys.secretsHidden(`${GOPROXY} ${TOKEN}`)]).toEqual([true, '[secret hidden] [secret hidden]']);
     events.splice(0, events.length, ...replying('{"GOPROXY": false, "DEPLOY_TOKEN": true}'));
     expect(await kept.takeShellEnv(SHELL)).toEqual(ok(0));
     await vi.waitFor(() => { expect(said).toHaveLength(2); });
     expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), chat.asked.length]).toEqual([`${GOPROXY} [secret hidden]`, 2]);
+  });
+
+  // An agent chat's only door besides its conversation runs the agent with its own tools in the person's folder.
+  it('asks nothing of a chat model with no door without tools, keeps every value a secret, says so once, and asks the next model', async () => {
+    const { kept, keys, said } = await judging();
+    await kept.learnKeptOut(SHELL);
+    const agent = askedRow('acp:cursor', replying('{"GOPROXY": false}')), c = { ...agent.c, sealed: null, proof: agent.c.open };
+    kept.chatIs(c, askOf(c));
+    await vi.waitFor(() => { expect(said).toHaveLength(1); });
+    expect([said[0]?.startsWith('acp:cursor is not asked whether environment variables hold secrets (the chat’s model (acp:cursor) has no tool-free door to ask through)'), agent.asked, keys.secretsHidden(`${GOPROXY} ${TOKEN}`)]).toEqual([true, [], '[secret hidden] [secret hidden]']);
+    expect(await kept.takeShellEnv({ ...SHELL, OTHER_TOKEN: 'Zx81-Qp02-Lm77-Rt45-Kd19' })).toEqual(ok(1));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect([said.length, agent.asked]).toEqual([1, []]);
+    const next = chatModel('openai-api:next', '{"GOPROXY": false}');
+    kept.chatIs(next.c, askOf(next.c));
+    await vi.waitFor(() => { expect(said).toHaveLength(2); });
+    expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), JSON.stringify(next.asked).includes('OTHER_TOKEN')]).toEqual([`${GOPROXY} [secret hidden]`, true]);
   });
 });

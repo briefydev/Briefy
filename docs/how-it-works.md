@@ -1197,7 +1197,8 @@ When you open a CLI yourself, more of it is yours:
   check, Briefy asks the judge whether the task asked for that check to pass. The judge reads the task as it was filed
   and everything you have said to it since (your `/tell` and `/resume` words and your answers on its cards, which win
   over the filed words). It is one call on your chat's model, through that model's door with no tools, booked on the
-  task as the chat's own calls are and held while your plan's usage limit is reached. Briefy asks once for each such
+  task as the chat's own calls are, held while your plan's usage limit is reached, and on a local model sent in its
+  turn, as any conversation on it is. Briefy asks once for each such
   check and keeps the answer for the task's later rounds. Once you say more to the task, it asks again. Where the task
   asked, the red is the task's and goes back to the agent like any other (below), and the row says
   `test failed the same way before this task began, and the task asked for it to pass — the worker’s to answer`.

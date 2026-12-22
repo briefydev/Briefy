@@ -124,8 +124,8 @@ export const reopen = async (s: Session, reason: string, o: { readonly still?: (
 /** A session's provider, newly opened: a path on a warm process boots it while nobody waits on the first line, and a
  *  path that guesses your next line is heard. */
 export const readied = (s: Session): void => {
-  // The model the environment's variable names are asked of (`workers/kept-out.ts`).
-  chatIs(s.candidate);
+  // The model the environment's variable names are asked of (`workers/kept-out.ts`), as any aside is.
+  chatIs(s.candidate, asideFor(s, null));
   s.provider.warm?.();
   s.provider.hears?.((line) => {
     guessed(s, line);
@@ -275,10 +275,10 @@ const metered = (s: Session, parent: RequestIdentity, on: { readonly provider: P
   return invocationProvider(on.provider, { store: s.o.store, parent, dispatchId: null, taskId: on.taskId, goalId: null, workerId: 'front', path: candidate.id, role: 'front', model: candidate.model, cost: (usage) => spentOn(candidate, usage), reserve: mostReserved });
 };
 
-/** **One question for a task, outside the conversation**, on the chat's model as it stands (`answers.ts askedOn`): held as
- *  a turn is while its plan's usage is spent, and booked on the task, so a key's spend reaches the day's limit and `/report`. */
-export const asideFor = (s: Session, taskId: string): Once => (prompt, tokens, ms) => {
-  const parent = accountingParent(s.o.store, s.o.repo, { taskId });
+/** **One question outside the conversation**, on the chat's model as it stands (`answers.ts askedOn`): held as a turn is
+ *  while its plan's usage is spent, and booked on its task or else the front, so its spend reaches the limit and `/report`. */
+export const asideFor = (s: Session, taskId: string | null): Once => (prompt, tokens, ms) => {
+  const parent = accountingParent(s.o.store, s.o.repo, taskId === null ? {} : { taskId });
   if (!parent.ok) return Promise.resolve(err(parent.error.message));
   const c = s.candidate;
   return onPlan(c.id, () => askedOn(c, (provider) => metered(s, parent.value, { provider, taskId }))(prompt, tokens, ms));
