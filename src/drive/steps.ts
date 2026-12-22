@@ -39,7 +39,10 @@ export const expectShape = { step: z.literal('expect'), value: z.string(), n: z.
 /** The daemon's two: `navigate` to a URL — the daemon holds the scope (D6) — and `ask`, when the goal needs
  *  something the screen and the goal do not hold. */
 export const navigateStep = z.object({ step: z.literal('navigate'), url: z.string() });
-export const askStep = z.object({ step: z.literal('ask'), what: z.string() });
+/** `for`: who answers it. `login` the site's sign-in, typed by Briefy where one is kept; `code` a code or CAPTCHA only the
+ *  person holds; `page` a screen not drawn yet or a tree to read again, the driver's own to wait for; `choice` a decision
+ *  the person's words leave open, made alone on full-auto. Left out, a choice. */
+export const askStep = z.object({ step: z.literal('ask'), what: z.string(), for: z.enum(['login', 'code', 'page', 'choice']).catch('choice') });
 
 /** How long a run may take on top of the call's own timeout: its waits, each at its own `timeoutMs`. */
 export const runExtraMs = (steps: readonly { readonly step: string; readonly timeoutMs?: number | undefined }[]): number => steps.reduce((ms, s) => ms + (s.step === 'wait' ? (s.timeoutMs ?? WAIT_DEFAULT_MS) : 0), 0);

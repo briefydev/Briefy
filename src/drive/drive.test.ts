@@ -738,7 +738,7 @@ describe('driveGoal', () => {
   });
 
   it('asks what the planner lacks, plans again with the answer, and stops when nobody answers', async () => {
-    const plans = [{ steps: [{ step: 'ask', what: 'the password for ada@example.com' }] }, { steps: [{ step: 'type', ref: 'e1', text: 'hunter2' }, { step: 'wait', signal: 'idle' }] }];
+    const plans = [{ steps: [{ step: 'ask', what: 'the password for ada@example.com', for: 'login' }] }, { steps: [{ step: 'type', ref: 'e1', text: 'hunter2' }, { step: 'wait', signal: 'idle' }] }];
     const told = rig({ page: page(), plans, question: 'hunter2' });
     const done = await outcomeOf(told);
     expect(done.done).toBe(true);
@@ -751,7 +751,7 @@ describe('driveGoal', () => {
   });
 
   it('reads a page the planner says has not drawn again, and asks nobody — a card with only "skip" held a goal 41 s', async () => {
-    const plans = [{ steps: [{ step: 'ask', what: 'The Featured list has not rendered yet — re-run once it is loaded' }] }, { steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'wait', signal: 'idle' }] }];
+    const plans = [{ steps: [{ step: 'ask', what: 'The Featured list has not rendered yet — re-run once it is loaded', for: 'page' }] }, { steps: [{ step: 'type', ref: 'e1', text: 'milk' }, { step: 'wait', signal: 'idle' }] }];
     const r = rig({ page: page(), plans });
     const done = await outcomeOf(r);
     expect(done.done).toBe(true);
@@ -761,7 +761,7 @@ describe('driveGoal', () => {
     const twice = rig({ page: page(), plans: [plans[0], plans[0]], profile: () => 'manual' });
     expect((await outcomeOf(twice)).why).toMatch(/^needs The Featured list has not rendered yet/u);
     // "reload the tree after scrolling so I can name the edit button" is the driver's too (2026-09-24).
-    const tree = rig({ page: page(), plans: [{ steps: [{ step: 'ask', what: 'The Featured section is not in the page tree yet — reload the tree after scrolling' }] }, plans[1]], question: 'do whatever' });
+    const tree = rig({ page: page(), plans: [{ steps: [{ step: 'ask', what: 'The Featured section is not in the page tree yet — reload the tree after scrolling', for: 'page' }] }, plans[1]], question: 'do whatever' });
     expect((await outcomeOf(tree)).done).toBe(true);
     expect(tree.prompts[1]).toContain('the page was given time and read again');
   });
@@ -780,6 +780,13 @@ describe('driveGoal', () => {
     const manual = rig({ page: page(), plans: [decide, add], question: 'the first', profile: () => 'manual' });
     await outcomeOf(manual);
     expect(manual.prompts[1]).toContain('the user answered: the first');
+    // A code only the person holds is theirs on full-auto too; a login the store keeps is typed by Briefy, nobody asked.
+    const code = rig({ page: page(), plans: [{ steps: [{ step: 'ask', what: 'the code sent by text', for: 'code' }] }, add], question: '424242' });
+    await outcomeOf(code);
+    expect(code.prompts[1]).toContain('the user answered: 424242');
+    const kept = rig({ page: page(), plans: [{ steps: [{ step: 'ask', what: 'the sign-in', for: 'login' }] }, add], question: 'never asked' });
+    expect((await outcomeOf({ ...kept, deps: { ...kept.deps, login: () => true } })).done).toBe(true);
+    expect([kept.prompts[1]?.includes('the login for this site is kept by the user'), kept.prompts[1]?.includes('never asked')]).toEqual([true, false]);
   });
 
   it('a removal the person never asked for is theirs on every dial: the press is one card, the planner\'s ask goes to them (2026-09-24, LinkedIn)', async () => {

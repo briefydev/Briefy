@@ -25,16 +25,6 @@ import type { Ask, DriveDeps, Finding } from './drive.js';
 
 const MS_PER_S = 1000;
 const IDLE: RunStep = { step: 'wait', signal: 'idle' };
-/** An `ask` that wants the site's login: a password, a username, an email to sign in with. */
-const asksForLogin = (what: string): boolean => /password|passphrase|passcode|username|user name|sign[- ]?in|log[- ]?in|credential|email/iu.test(what);
-/** An `ask` that only says the page has not drawn yet — "re-run once the Featured list is loaded" went up as a card
- *  with nothing to answer but skip, and held the goal 41 s (2026-09-24). Waiting is the driver's, not the person's. */
-const NOT_DRAWN = /\b(?:not|n't)\s+(?:yet\s+)?(?:rendered|loaded|drawn|visible|shown|listed|populated)\b|\bstill\s+loading\b|\bspinner\b|\bonce\b.{0,60}\b(?:loads|loaded|rendered|renders|visible|appears)\b/iu;
-/** …or asks for the tree read again — "reload the tree after scrolling so I can name the edit button" went up as a
- *  card on full-auto (2026-09-24). Reading the screen is the driver's, never the person's. */
-const TREE_ASK = /\b(?:page\s+)?tree\b|\brefs?\b|\bre-?(?:read|load)\b|\bafter\s+scrolling\b/iu;
-/** What only the person holds: a code sent to them, a CAPTCHA — asked on every dial, as a login is. */
-const ONLY_THEIRS = /captcha|one[- ]time|\botp\b|2fa|two[- ]factor|verification|security code|\bsms\b|authenticator/iu;
 /** Asks a full-auto goal answers itself, re-planning on the screen read again: then it stops. */
 const ALONE_MAX = 2;
 const SETTLE: RunStep = { step: 'wait', signal: 'quiet' };
@@ -260,10 +250,8 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     s.reread = true;
     return againAfter({ said: 'the planner said the page had not drawn — read again, no card', failed: `you said: ${what} — the page was given time and read again; plan on what it shows now, and never ask the user to wait for a page` });
   };
-  /** An ask that is the driver's to answer, once a goal: wait for the page, read the tree again. */
-  const drivers = (what: string): boolean => !s.reread && (NOT_DRAWN.test(what) || TREE_ASK.test(what));
-  /** An ask the planner answers itself: a decision on full-auto, never a secret only the person holds. */
-  const decides = (what: string): boolean => d.profile() === 'full-auto' && !ONLY_THEIRS.test(what) && !asksForLogin(what) && !removalUnasked(ask, what);
+  /** An ask the planner answers itself: a decision on full-auto, never a login or a code only the person holds. */
+  const decides = (step: Extract<PlanStep, { step: 'ask' }>): boolean => d.profile() === 'full-auto' && step.for !== 'login' && step.for !== 'code' && !removalUnasked(ask, step.what);
   /** An `ask` on full-auto (the owner, 2026-09-24: "I'm in fully auto mode and it keeps asking me"): nobody is
    *  asked a decision. The screen is read again and the planner decides as a careful user would — twice at most.
    *  A secret only the person holds — a login nobody kept, a code, a CAPTCHA — is no decision, and is still asked. */
@@ -275,9 +263,10 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   /** An `ask` for a login the store keeps is the daemon's to answer (T43): no card, the planner told to type
    *  the two as secrets. Anything else — a code, a CAPTCHA, a site with no login kept — is the person's. */
   const askStep = async (step: Extract<PlanStep, { step: 'ask' }>): Promise<Stop | null> => {
-    if (drivers(step.what)) return reread(step.what);
-    const kept = asksForLogin(step.what) && d.login?.(siteOf(hands.where())) === true;
-    if (decides(step.what)) return alone(step.what);
+    // A page not drawn is the driver's to wait for and read again, once a goal: never the person's.
+    if (step.for === 'page' && !s.reread) return reread(step.what);
+    const kept = step.for === 'login' && d.login?.(siteOf(hands.where())) === true;
+    if (decides(step)) return alone(step.what);
     const answer = kept ? LOGIN_KEPT : await d.question(step.what);
     if (answer === '') return stop(`needs ${step.what}`);
     s.askedFor = !kept;

@@ -135,7 +135,7 @@ describe('stepSaid', () => {
     expect(stepSaid({ step: 'wait', signal: 'idle' })).toBe('wait idle');
     expect(stepSaid({ step: 'expect', fact: 'count', value: 'li', n: 3 })).toBe('expect count li ×3');
     expect(stepSaid({ step: 'navigate', url: 'https://x.example/' })).toBe('navigate https://x.example/');
-    expect(stepSaid({ step: 'ask', what: 'the password' })).toBe('ask the password');
+    expect(stepSaid({ step: 'ask', what: 'the password', for: 'login' })).toBe('ask the password');
   });
 });
 
