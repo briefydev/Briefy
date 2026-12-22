@@ -8,7 +8,7 @@ import { offlineFront, turnText } from './fixture.js';
 import { fakeWorkerDone } from './completion-fixture.js';
 import { NO_INSTALLED_CHAT } from '../providers/logins.js';
 import { commandNamed, COMMANDS } from '../core/commands.js';
-import { EFFORTS, FAST_WORDS } from './effort.js';
+import { EFFORTS, FAST_WORDS, OWN_EFFORT } from './effort.js';
 import { PROFILES } from './modes.js';
 import { SUGGEST_MODES } from './suggest-mode.js';
 import { KEPT_DOORS } from '../browser/backend.js';
@@ -503,7 +503,7 @@ describe('the words a command takes', () => {
     return slot?.is === 'one' ? [...slot.of].sort() : null;
   };
   it('are the words its handler reads, where the handler keeps the list', () => {
-    expect(setAt('/effort', 0, 0)).toEqual([...EFFORTS].sort());
+    expect(setAt('/effort', 0, 0)).toEqual([...EFFORTS, OWN_EFFORT].sort());
     expect(setAt('/effort', 1, 1)).toEqual([...FAST_WORDS].sort());
     expect(setAt('/mode', 0, 0)).toEqual([...PROFILES].sort());
     expect(setAt('/suggest', 0, 0)).toEqual([...SUGGEST_MODES].sort());

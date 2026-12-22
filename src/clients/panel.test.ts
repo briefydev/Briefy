@@ -110,7 +110,9 @@ describe('rowsOf', () => {
       review: { state: 'reviewed', blocking: 1, other: 2, confidence: 0.8, upTo: 'abc123' },
       plan: { done: 2, total: 5 },
     };
-    expect(boardRow.safeParse({ ...older, ...facts, review: { ...facts.review, state: 'done' } }).success).toBe(false);
+    // A review state this build has no name for is a newer build's word: the row still reads, the word kept as sent.
+    expect(boardRow.parse({ ...older, ...facts, review: { ...facts.review, state: 'done' } }).review?.state).toBe('unknown:done');
+    expect(boardRow.safeParse({ ...older, ...facts, review: { ...facts.review, blocking: -1 } }).success).toBe(false);
     for (const raw of [older, { ...older, ...facts }]) {
       // The eval fixture produces rows; boardRow and the RPC/event readers parse them.
       const parsed = boardRow.parse(raw);
