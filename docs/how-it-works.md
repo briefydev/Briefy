@@ -318,8 +318,15 @@ passed on the same committed tree before is not run again, and still says what t
   among them, and owns the files the definitions it runs run the same way, with their `pre` and `post` scripts and the scripts
   they run in turn, read from `package.json` at the base; it owns `package.json` only where those definitions differ
   between the base and the work. It owns the config its runners and runtimes read by themselves from where they run, as
-  each one's usage says: `.npmrc` for `npm` and `npx`, `bunfig.toml` and the `.env` files for `bun`, `deno.json` and
-  `deno.jsonc` for `deno`. A word the shell looks up on `PATH` that is no such runtime is not read. Where a task
+  each one documents its lookup: npm's per-project `.npmrc` (`npm help npmrc`), which `npx` reads too; bun's
+  `bunfig.toml` and `tsconfig.json`, the defaults `bun --help` gives `--config` and `--tsconfig-override`, and the
+  `.env` files it loads unless `--no-env-file`; deno's `deno.json` and `deno.jsonc` (`deno run --help`). node reads
+  none unless a flag names it. A word the shell looks up on `PATH` that is no such runtime is not read. The task's gate
+  reads, beside what the task committed, every file its checkout holds that git does not track, ignored ones too, so a
+  `.env` a worker left there is an own file the task changed. What a file a check runs imports is not read: a file a
+  check runs may be the very program it tests (boot's `src/cli.ts`), so only the project can say which modules make
+  the check, and lists them under `own`. This repo lists every module its test runner and `scripts/near.mts` load
+  before any test file, and `src/workers/check-files.test.ts` fails where one is missing. Where a task
   changed one, the verifier first runs the check as the task left it, as it would any other: a red there is red, so a
   check whose command runs the very program the task changed still runs the task's program. Where that passed, it cuts
   a throwaway checkout of the task's commit, lays those files there as the task's base has them, a file the task

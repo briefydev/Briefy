@@ -118,6 +118,18 @@ describe('a declared check runs with its own files as the base has them', () => 
     expect([t.v.passed, t.row?.ok, t.row?.pinned, t.row?.evidence.split('\n')[0]]).toEqual([false, false, undefined, "this task changed typecheck's own files (scripts/tsc.sh), and as it left them the check failed"]);
   });
 
+  // An ignored `.env` the worker left in its checkout passed a check whose program loads it by itself: no commit held it.
+  it('runs a check as the base has it without an own file the work left untracked, red where only that file passed it', async () => {
+    const cwd = await tempRepo(), check = { name: 'typecheck', run: 'sh scripts/tsc.sh', own: ['scripts/**', '.env'] };
+    await commitFiles(cwd, { '.gitignore': '.env\n', '.briefy.json': JSON.stringify({ checks: [check] }), 'scripts/tsc.sh': '[ -f .env ] && . ./.env; [ "$PASS" = 1 ] || grep -q ok types.txt\n', 'types.txt': 'ok\n' }, 'the project');
+    const base = headSha(cwd);
+    await commitFiles(cwd, { 'types.txt': 'bad\n' }, 'the work');
+    await writeFile(join(cwd, '.env'), 'PASS=1\n');
+    const v = await verifyWorktree({ cwd, base, mode: 'implement', jail: unjailed(), report: emptyReport({ summary: 'the work', changes: [{ path: 'types.txt', kind: 'modified', note: '' }] }) });
+    const row = v.checks.find((c) => c.name === 'typecheck');
+    expect([v.passed, row?.ok, row?.pinned, await readFile(join(cwd, '.env'), 'utf8')]).toEqual([false, false, ['.env'], 'PASS=1\n']);
+  });
+
   it('leaves such a check to the verifier on the watch, and runs one whose own files the work left alone as before', async () => {
     const t = await worked({ 'scripts/tsc.sh': 'exit 0\n' });
     expect((await gateChecks({ cwd: t.cwd, base: t.base, jail: unjailed(), signal: new AbortController().signal })).ran).toEqual([]);

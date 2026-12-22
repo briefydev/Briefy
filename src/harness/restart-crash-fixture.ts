@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
 import { toError } from '../core/result.js';
-import { markOf, OWNER, thisOwner } from '../workers/owned.js';
+import { markOf, OWNER, thisOwner } from '../workers/owner-mark.js';
 import { PROCESS_CUTS, processProof, invariantCounts } from './restart-proof-fixture.js';
 
 type Proof = z.infer<typeof processProof>;

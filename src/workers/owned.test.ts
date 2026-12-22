@@ -12,7 +12,8 @@ import { err, ok, type Result } from '../core/result.js';
 import { tempDir, tempRepo, until } from './fixture.js';
 import { spawnEnv } from './env.js';
 import { ended, onHost, signalGroup, signalPid } from './jail-fixture.js';
-import { asLaunched, endLeg, endLegConfirmed, etimeSeconds, fenceIn, footprint, heldTable, legMark, markOf, OWNER, ownChildren, ownerOf, procRow, psRow, strays, sweepEvery, sweepStrays, sweptStraysLine, thisOwner, tooSlowToJudge, type Fence, type Held, type Sweeper } from './owned.js';
+import { endLeg, endLegConfirmed, etimeSeconds, fenceIn, footprint, heldTable, legMark, ownerOf, procRow, psRow, strays, sweepEvery, sweepStrays, sweptStraysLine, tooSlowToJudge, type Fence, type Held, type Sweeper } from './owned.js';
+import { asLaunched, markOf, OWNER, ownChildren, thisOwner } from './owner-mark.js';
 import { darwinVariables } from './process-env.js';
 
 afterEach(() => {
@@ -354,7 +355,7 @@ describe('the sweep', () => {
   // The Done-when's own case, on the machine: a marked child, its owner killed, the sweep — and an unmarked process
   // beside it untouched.
   onHost('stops a marked child once its owner is killed, and leaves an unmarked process alive', async () => {
-    const owned = new URL('./owned.ts', import.meta.url).pathname;
+    const owned = new URL('./owner-mark.ts', import.meta.url).pathname;
     const script = `const { ownChildren } = await import(${JSON.stringify(owned)}); ownChildren(); const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { detached: true, stdio: 'ignore' }); console.log(c.pid); setInterval(() => undefined, 1000);`;
     const owner = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'ignore'] });
     const child = await new Promise<number>((resolve) => owner.stdout.once('data', (d: Buffer) => { resolve(Number(d.toString().trim())); }));

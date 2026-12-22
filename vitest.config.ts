@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 import VitestStartReporter from './scripts/vitest-start-reporter.js';
 import { walledHomes } from './src/providers/login-homes.js';
 import { JAILED, socketScratch } from './src/workers/jail-backend.js';
-import { ownChildren } from './src/workers/owned.js';
+import { ownChildren } from './src/workers/owner-mark.js';
 
 // The harness tests boot daemons, spawn processes and wait on real files: 5 s is a fast laptop's budget, not a
 // loaded CI runner's, and a test whose own `waitFor` budget equalled the timeout could never reach it (CI).

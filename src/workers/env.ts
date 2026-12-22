@@ -14,7 +14,7 @@ import { ok, err, tryCatch, type Result } from '../core/result.js';
 import { quoted } from '../core/shell.js';
 import { onPathAsync } from '../providers/cli-bins.js';
 import type { Jail } from './jail.js';
-import { OWNER } from './owned.js';
+import { OWNER } from './owner-mark.js';
 import { scratchEnv } from './scratch.js';
 import { execOff } from './spawn-off.js';
 import { doorRange, PRODUCTION_DOORS } from './door-range.js';

@@ -24,7 +24,7 @@ import { defaultBrowser } from '../browser/default-browser.js';
 import { fromHost, HOST_NAME, toHost, type FromHost } from '../browser/protocol.js';
 import { DIST } from '../browser/page-scripts.js';
 import { compiled, self } from '../core/runtime.js';
-import { asLaunched } from '../workers/owned.js';
+import { asLaunched } from '../workers/owner-mark.js';
 import { HOST_PROGRAM_SOURCE } from './host-program.js';
 import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';

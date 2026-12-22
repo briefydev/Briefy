@@ -14,7 +14,7 @@ import { execFile } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { asLaunched } from '../workers/owned.js';
+import { asLaunched } from '../workers/owner-mark.js';
 
 /** **What an answer that asked the file manager adds**: that nothing here sees a window. Said where it is true, after the
  *  ask, so the chat that reads it says what was done; the act's description said it before any call, apart from it. */

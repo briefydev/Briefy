@@ -16,7 +16,7 @@ import { workerEnv } from '../workers/env.js';
 import { gitVerbAt } from '../core/shell-line.js'; import { headOf, segmentsOf, wordsOf } from './shell-line.js';
 import { detectJailBackend, jailFor, unjailed, type Jail } from '../workers/jail.js';
 import { agentReads } from '../workers/agent-homes.js';
-import { asLaunched } from '../workers/owned.js';
+import { asLaunched } from '../workers/owner-mark.js';
 import { runCommand, type Owned } from '../workers/raw-tools.js';
 import { shellCheckout } from './shell-checkout.js';
 import { lookOf } from './shell-look.js';

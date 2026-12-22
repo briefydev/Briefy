@@ -191,10 +191,13 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   takes no value, the word after the file is owned as well. The files a command only reads, such as
   `src/index.ts` in `eslint src/index.ts`, and what follows a flag that runs no file, such as the tests in
   `node --test` or the code in `sh -c`, stay the task's, since the check is there to read them. A command also owns
-  the config its runner or runtime reads by itself from where it runs: `.npmrc` for `npm` and `npx`, `bunfig.toml`
-  and the `.env` files for `bun`, `deno.json` or `deno.jsonc` for `deno`. Config any other tool finds on its own,
-  such as `tsconfig.json` or `vitest.config.ts`, and the files a script imports are owned only where `"own"` names
-  them. A command that runs a package script,
+  the config its runner or runtime reads by itself from where it runs, by the lookup each one documents: `.npmrc` for
+  `npm` and `npx`, `bunfig.toml`, `tsconfig.json` and the `.env` files for `bun`, `deno.json` or `deno.jsonc` for
+  `deno`. In the task's gate that includes such a file the task left in its checkout without committing it, an
+  ignored `.env` among them. Config any other tool finds on its own, such as `vitest.config.ts`, and the files a
+  script imports are owned only where `"own"` names them: name there the files your test runner loads before any test
+  file (its config, its setup files, the script that starts it) and every module they import, since a change to any
+  of them changes what the check runs. A command that runs a package script,
   such as `npm run -s lint`, `npm test`, `npm run -w app lint`, `bun run lint` or `bun lint`, owns the files the
   script's definition runs the same way, its `pre` and `post` scripts' and those of the scripts it runs in turn
   included, every word after the runner read as a name it may run, and owns `package.json` where the task changed one

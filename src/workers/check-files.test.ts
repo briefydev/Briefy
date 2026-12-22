@@ -3,11 +3,48 @@ import { ownChangedEach, ownOf, pinnedCheck, pinnedNote } from './check-files.js
 import { commitFiles, gitSync, headSha, tempDir, tempRepo } from './fixture.js';
 import { err, ok } from '../core/result.js';
 import { DECLARATION, declarationOf } from '../core/prefer.js';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, normalize } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 type Row = { readonly name: string; readonly ok: boolean; readonly evidence: string };
+
+/** A file the runtime loads as a module, as a path inside the checkout. */
+const MODULE = /^[\w./-]+\.[cm]?[jt]s$/u;
+/** The module a node loads as it runs, if it loads one: an import or a re-export that is not type-only, or `import()`
+ *  of a literal. */
+const loadedBy = (node: ts.Node): ts.Expression | undefined => {
+  if (ts.isImportDeclaration(node)) return node.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword ? undefined : node.moduleSpecifier;
+  if (ts.isExportDeclaration(node)) return node.isTypeOnly ? undefined : node.moduleSpecifier;
+  return ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : undefined;
+};
+/** The relative specifiers a module loads as it runs, read by the compiler, so a comment or a string is never one. */
+const specsIn = (node: ts.Node, source: ts.SourceFile): readonly string[] => {
+  const spec = loadedBy(node);
+  return [...(spec !== undefined && ts.isStringLiteral(spec) && spec.text.startsWith('.') ? [spec.text] : []), ...node.getChildren(source).flatMap((child) => specsIn(child, source))];
+};
+const loadsOf = (text: string): readonly string[] => {
+  const source = ts.createSourceFile('m.ts', text, ts.ScriptTarget.Latest, true);
+  return specsIn(source, source);
+};
+/** A relative specifier as the file it names, as TypeScript's NodeNext resolution maps `.js` to `.ts`. */
+const resolvedIn = (root: string, from: string, spec: string): string | undefined => {
+  const path = normalize(join(dirname(from), spec));
+  return [path, path.replace(/\.js$/u, '.ts'), path.replace(/\.mjs$/u, '.mts'), path.replace(/\.cjs$/u, '.cts')].find((p) => existsSync(join(root, p)));
+};
+/** Every repo module `seeds` load as they run, however far down, the seeds among them. */
+const loadedFrom = (root: string, seeds: readonly string[]): readonly string[] => {
+  const seen = new Set<string>();
+  const visit = (path: string): void => {
+    if (seen.has(path)) return;
+    seen.add(path);
+    for (const spec of loadsOf(readFileSync(join(root, path), 'utf8'))) { const next = resolvedIn(root, path, spec); if (next !== undefined) visit(next); }
+  };
+  seeds.forEach(visit);
+  return [...seen];
+};
 /** A detached checkout of `sha` beside `cwd`, removed by its `drop`, as the gate cuts one (`harness/throwaway.ts`). */
 const cutBeside = (cwd: string) => async (sha: string) => {
   const dir = join(await tempDir(), 'app');
@@ -42,31 +79,40 @@ describe('a check’s own files', () => {
     expect(['node -e tools/x.mjs', 'node --test tools/x.mjs', 'sh -c x.sh', 'sh -ec x.sh', 'python3 -m tools.x', 'bun --eval=x tools/x.mjs'].map(owns)).toEqual([[], [], [], [], [], []]);
   });
 
-  // An npm check passed with a `.npmrc` the work added, and a bun one with its `bunfig.toml`: config the runner reads by
-  // itself from where it runs, which no command names.
+  // An npm check passed with a `.npmrc` the work added, and a bun one with its `bunfig.toml` or its `tsconfig.json`
+  // paths: config the runner reads by itself from where it runs, which no command names.
   it('hold the config a runner or runtime the command runs reads by itself, and none another tool reads', () => {
-    const touched = ['.npmrc', 'bunfig.toml', '.env', '.env.test', 'deno.json', 'deno.jsonc', 'sub/.npmrc', 'sub/bunfig.toml'];
+    const touched = ['.npmrc', 'bunfig.toml', 'tsconfig.json', '.env', '.env.test', 'deno.json', 'deno.jsonc', 'sub/.npmrc', 'sub/bunfig.toml'];
     expect(['npm run -s lint', 'CI=1 npx eslint src', 'bun x.ts', 'env FOO=1 bun run lint', 'deno run x.ts', 'eslint .', 'node x.mjs'].map((run) => ownOf({ run }, touched)))
-      .toEqual([['.npmrc'], ['.npmrc'], ['bunfig.toml', '.env', '.env.test'], ['bunfig.toml', '.env', '.env.test'], ['deno.json', 'deno.jsonc'], [], []]);
+      .toEqual([['.npmrc'], ['.npmrc'], ['bunfig.toml', 'tsconfig.json', '.env', '.env.test'], ['bunfig.toml', 'tsconfig.json', '.env', '.env.test'], ['deno.json', 'deno.jsonc'], [], []]);
   });
 
   // This repo's checks named no own files: its check scripts, what its package scripts run and its tools' config were the work's.
   it('hold this repo’s check scripts, what its package scripts run and the config its tools find', async () => {
     const read = (path: string): Promise<string> => readFile(new URL(`../../${path}`, import.meta.url), 'utf8'), cwd = await tempRepo();
     await commitFiles(cwd, { 'package.json': await read('package.json') }, 'the manifest');
-    const touched = ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/tsc.sh', 'scripts/near.mts', 'scripts/import-boundary.mts', 'scripts/vitest-start-reporter.js', 'src/test-near.ts', 'vitest.config.ts', 'eslint.config.js', 'tsconfig.json', 'src/a.ts', 'src/cli.ts'];
+    const touched = ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/tsc.sh', 'scripts/near.mts', 'scripts/import-boundary.mts', 'scripts/vitest-start-reporter.ts', 'src/test-near.ts', 'src/workers/owner-mark.ts', 'vitest.config.ts', 'eslint.config.js', 'tsconfig.json', 'src/a.ts', 'src/cli.ts'];
     const checks = declarationOf(await read(DECLARATION))?.checks ?? [];
     const each = await ownChangedEach(checks, { cwd, from: 'HEAD', to: () => Promise.resolve('HEAD') }, () => Promise.resolve(touched));
     const of = (name: string): readonly string[] | null | undefined => [...each].find(([c]) => c.name === name)?.[1];
     expect(['test', 'lint', 'typecheck', 'boot', 'dup', 'skills'].map(of)).toEqual([
-      ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/near.mts', 'scripts/vitest-start-reporter.js', 'src/test-near.ts', 'vitest.config.ts'],
+      ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/near.mts', 'scripts/vitest-start-reporter.ts', 'src/test-near.ts', 'src/workers/owner-mark.ts', 'vitest.config.ts', 'tsconfig.json'],
       ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/near.mts', 'scripts/import-boundary.mts', 'src/test-near.ts', 'eslint.config.js', 'tsconfig.json'],
       ['.npmrc', 'scripts/tsc.sh', 'tsconfig.json'],
       // The program boot runs is its own file too: a task that changes it meets boot as it left it as well (`pinnedCheck`).
-      ['bunfig.toml', '.env.local', 'src/cli.ts'],
+      ['bunfig.toml', '.env.local', 'tsconfig.json', 'src/cli.ts'],
       ['.npmrc'],
       ['.npmrc'],
     ]);
+  });
+
+  // The product modules the test runner's config and `scripts/near.mts` import were no check's own: a task could change
+  // what the runner loads before any test file and pass. Every module a declared own module loads as it runs (a type-only
+  // import loads nothing) is declared beside it.
+  it('hold every module this repo’s runners load before any test file', async () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url)), checks = declarationOf(await readFile(join(root, DECLARATION), 'utf8'))?.checks ?? [];
+    const unowned = checks.flatMap((c) => { const loaded = loadedFrom(root, (c.own ?? []).filter((path) => MODULE.test(path))); return (ownOf(c, loaded) ?? []).length === loaded.length ? [] : [`${c.name}: ${loaded.filter((path) => !(ownOf(c, [path]) ?? []).includes(path)).join(', ')}`]; });
+    expect(unowned).toEqual([]);
   });
 
   // A check that runs a package script names no file, and was held only through what `own` listed.

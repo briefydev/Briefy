@@ -3,7 +3,9 @@
 // the file a runtime is given, behind assignments and wrappers such as `env`), the config a runner or runtime it runs
 // reads by itself (`CONFIG`), and for a package script it runs, the files its definition runs the same way and the
 // manifest where the work changed that definition. Config any other tool finds on its own, and what a file it runs
-// imports, are named in `own`. A check whose own files a task changed runs as the task left them and again with them as
+// imports, are named in `own`: a file a check runs may be the program it tests, so only the project can say which
+// modules make the check. A task's gate reads its checkout's untracked files beside its commits (`andUntracked`).
+// A check whose own files a task changed runs as the task left them and again with them as
 // the landing branch has them, in a throwaway checkout, and is red where either is: a worker cannot pass it by
 // rewriting the check or weakening a spec, nor slip a broken program past a check whose command runs it. The change
 // itself is named on the verdict, on the merge line and to the reviewer.
@@ -11,6 +13,7 @@ import { posix } from 'node:path';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { daemonGit } from './daemon-git.js';
+import { OWN_FILES } from './own-files.js';
 
 /** A glob as a pattern: `**` across folders, `*` and `?` inside one. */
 export const globOf = (glob: string): RegExp => {
@@ -37,10 +40,12 @@ const RUNTIMES: ReadonlyMap<string, Runtime> = new Map([
   ['bun', { verbs: ['run'], long: ['--eval', '--print'], short: ['e', 'p'] }],
   ['deno', { verbs: ['run'], long: [], short: [] }],
 ]);
-/** **The config a program reads by itself from where it runs**, as each says of itself: npm's per-project `.npmrc`
- *  (`npm help npmrc`), which npx reads too; bun's `bunfig.toml` and the `.env` files it loads unless told not to (`bun
- *  --help`: `--config`, `--no-env-file`); deno's `deno.json` or `deno.jsonc` (`deno run --help`: `--no-config`). */
-const CONFIG: ReadonlyMap<string, readonly string[]> = new Map([['npm', ['.npmrc']], ['npx', ['.npmrc']], ['bun', ['bunfig.toml', '.env', '.env.*']], ['deno', ['deno.json', 'deno.jsonc']]]);
+/** **The config a program reads by itself where a check runs it**, by the lookup each documents: npm's per-project
+ *  `.npmrc`, at the project's root beside `package.json` (`npm help npmrc`, "Per-project config file"), which `npx`, npm's
+ *  `exec`, reads too; bun's `$cwd/bunfig.toml` and `$cwd/tsconfig.json`, which `--config` and `--tsconfig-override` name
+ *  as their defaults, and the `.env` files it loads unless `--no-env-file` (`bun --help`); deno's `deno.json` or
+ *  `deno.jsonc`, found unless `--no-config` (`deno run --help`). node reads none unless a flag names it (`node --help`). */
+const CONFIG: ReadonlyMap<string, readonly string[]> = new Map([['npm', ['.npmrc']], ['npx', ['.npmrc']], ['bun', ['bunfig.toml', 'tsconfig.json', '.env', '.env.*']], ['deno', ['deno.json', 'deno.jsonc']]]);
 /** Programs that run the rest of their words as a command, after flags and NAME=value words of their own: `env`,
  *  `nice`, `nohup`, `time` and `exec` as POSIX gives them, and `cross-env`. */
 const WRAPPERS: ReadonlySet<string> = new Set(['env', 'cross-env', 'nice', 'nohup', 'time', 'exec']);
@@ -192,6 +197,16 @@ export const ownOf = (c: Made, touched: readonly string[] | null): readonly stri
   return touched === null ? null : touched.filter((path) => globs.some((g) => g.test(path)));
 };
 
+/** The most of the list of what a checkout holds untracked that is read: past it, git is taken as not saying. */
+const UNTRACKED_BYTES = 1_048_576;
+/** **`touched` and what the checkout holds that git does not track**, ignored files too, a folder it tracks nothing in as
+ *  one entry, Briefy's own files in it aside (`own-files.ts`): a file a worker left beside its commits that a runner
+ *  still reads where it runs, such as an ignored `.env` bun loads. Null where either could not be said. */
+export const andUntracked = async (cwd: string, touched: () => Promise<readonly string[] | null>): Promise<readonly string[] | null> => {
+  const [made, left] = await Promise.all([touched(), daemonGit(cwd, ['ls-files', '-z', '--others', '--directory', ...OWN_FILES.map((name) => `--exclude=/${name}`)], { raw: true, maxBuffer: UNTRACKED_BYTES })]);
+  return made === null || !left.ok ? null : [...made, ...left.value.split('\0').filter((path) => path !== '')];
+};
+
 /** `ownChangedAt` for each of `checks`, one after another, git asked what changed once at most. */
 export const ownChangedEach = async <C extends Made>(checks: readonly C[], at: ScriptsAt, touched: () => Promise<readonly string[] | null>): Promise<ReadonlyMap<C, readonly string[] | null>> => {
   let asked: Promise<readonly string[] | null> | undefined;
@@ -207,14 +222,21 @@ const named = (paths: readonly string[]): string => `${paths.slice(0, NAMED).joi
 /** A checkout made for one run and removed after (`harness/throwaway.ts checkoutAt`). */
 export type Throwaway = { readonly dir: string; readonly drop: () => Promise<void> };
 
-/** `paths` in the throwaway `dir` as `from` has them: each one git tracks there restored, and gone where `from` lacks it;
- *  one it does not track is new on top of what was cut, which `from` lacks too (`from` is what was cut, or what it was
- *  forked from), so it is removed. A file's name is never read as a pathspec pattern. */
+/** NUL-separated names git lists in `dir`, a file's name never read as a pathspec pattern. */
+const listed = async (dir: string, args: readonly string[], paths: readonly string[]): Promise<Result<ReadonlySet<string>, Error>> => {
+  const out = await daemonGit(dir, ['--literal-pathspecs', ...args, '--', ...paths], { raw: true });
+  return out.ok ? ok(new Set(out.value.split('\0').filter((path) => path !== ''))) : out;
+};
+
+/** `paths` in the throwaway `dir` as `from` has them: each one git tracks there or `from` holds restored, and gone where
+ *  `from` lacks it; one it does not track is new on top of what was cut, which `from` lacks too (`from` is what was cut,
+ *  or what it was forked from), so it is removed. One neither holds, such as an ignored file a worker left in its own
+ *  checkout, is already absent. */
 const layFrom = async (dir: string, o: { readonly from: string; readonly paths: readonly string[] }): Promise<Result<unknown, Error>> => {
-  const listed = await daemonGit(dir, ['--literal-pathspecs', 'ls-files', '-z', '--others', '--exclude-standard', '--', ...o.paths], { raw: true });
-  if (!listed.ok) return listed;
-  const fresh = new Set(listed.value.split('\0').filter((path) => path !== '')), known = o.paths.filter((path) => !fresh.has(path));
-  const cleaned = fresh.size === 0 ? ok('') : await daemonGit(dir, ['--literal-pathspecs', 'clean', '-f', '-q', '--', ...fresh]);
+  const [fresh, cut, kept] = await Promise.all([listed(dir, ['ls-files', '-z', '--others', '--exclude-standard'], o.paths), listed(dir, ['ls-files', '-z'], o.paths), listed(dir, ['ls-tree', '-r', '-z', '--name-only', o.from], o.paths)]);
+  if (!fresh.ok || !cut.ok || !kept.ok) return !fresh.ok ? fresh : !cut.ok ? cut : kept;
+  const known = o.paths.filter((path) => !fresh.value.has(path) && (cut.value.has(path) || kept.value.has(path)));
+  const cleaned = fresh.value.size === 0 ? ok('') : await daemonGit(dir, ['--literal-pathspecs', 'clean', '-f', '-q', '--', ...fresh.value]);
   if (!cleaned.ok || known.length === 0) return cleaned;
   return daemonGit(dir, ['--literal-pathspecs', 'restore', `--source=${o.from}`, '--worktree', '--', ...known]);
 };

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { built } from './build-info.js';
 import { paths } from './paths.js';
 import { withoutSession } from '../workers/env.js';
-import { asLaunched } from '../workers/owned.js';
+import { asLaunched } from '../workers/owner-mark.js';
 import { launcherOf } from './versions.js';
 import { SAMPLE_INTERVAL } from './held-by.js';
 
@@ -66,7 +66,7 @@ export const turnBridge = (ownerFile: string, o: { /** The CLI holds its own fil
  *  revive starts through too), and an update's successor, started as the old daemon's process ends
  *  (`harness/safe-update.ts`). Every daemon launch is this one, so its environment is scrubbed here (R7, S144): no
  *  agent session's marks, every other entry as it was (`workers/env.ts withoutSession`), and the mark its starter was
- *  launched with, so a successor is never its predecessor's stray (`workers/owned.ts asLaunched`). */
+ *  launched with, so a successor is never its predecessor's stray (`workers/owner-mark.ts asLaunched`). */
 export const spawnDaemon = (log: number, daemon: Command = self('daemon')): ChildProcess => {
   const child = spawn(daemon.file, [...daemon.args], { detached: true, stdio: ['ignore', log, log], cwd: process.cwd(), env: withoutSession(asLaunched({ ...SAMPLE_INTERVAL, ...daemon.env })) });
   child.unref();
