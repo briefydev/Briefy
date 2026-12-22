@@ -91,12 +91,14 @@ describe('/study', () => {
     await cleanRounds(w, 2);
     // One slot of two taken, nothing waiting, written before the week and holding through it (`slot-idle.ts`), and the
     // daemon up only for its last two hours: one life beating every ten minutes until now (`up-marks.ts`). Up: 2 h of
-    // 2 slots, 4 slot-hours, half free; the other 166 h of the week the daemon was not known up.
-    w.bus.emit({ type: 'wip.changed', taken: 1, waiting: 0, limit: 2 });
+    // 2 slots, 4 slot-hours, half free; the other 166 h of the week the daemon was not known up. The review places the
+    // same record carries are counted apart: none of 2 taken, all 4 place-hours free.
+    w.bus.emit({ type: 'wip.changed', taken: 1, waiting: 0, limit: 2, reviews: { taken: 0, waiting: 0, limit: 2 } });
     const since = Date.now() - 2 * 60 * MINUTE;
     for (let beat = 0; beat <= 12; beat += 1) w.store.appendEvent(stampedSchema.parse({ type: 'daemon.up', since, at: since + beat * UP.beatMs, seq: 1000 + beat, repo: '' }));
     const text = studyText(w);
     expect(text).toContain('slot time, last 7 days: 50% free of 4.0 slot-hours — 0% while work waited, 50% with nothing waiting · 166.0 h the daemon was down or not known up, unavailable');
+    expect(text).toContain('review place time, last 7 days: 100% free of 4.0 slot-hours — 0% while work waited, 100% with nothing waiting · 166.0 h');
     expect(text).toContain('agents: 2 merged — 2 by your card, 0 taken by themselves');
     expect(text).toContain('your active minutes per merged change: 2 (by hand 2');
     expect(text).toContain('clean rounds in a row: 2');

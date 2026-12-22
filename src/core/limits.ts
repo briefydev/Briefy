@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { BUDGET, KILL, WORKER } from './budgets.js';
 import { isLoginWhy } from './pressure.js';
 import { plural } from './words.js';
-import type { Rank } from './semaphore.js';
+import type { Lane, Rank } from './semaphore.js';
 
 /** Everything the owner may set. `here` is the one number that was never a constant at all: the WIP limit is
  *  the daemon's, across every repo it serves (§13), so a task in repo B waited behind six in repo A with no
@@ -258,9 +258,15 @@ const holdsThis = (why: string, blocked: 'memory' | 'cpu' | 'count' | 'here' | '
   return blocked === undefined || (!why.startsWith('memory ') && !why.startsWith('CPU '));
 };
 
+/** How a queued row opens: `queued · `, then the rank it waits in where one is known. */
+const headOf = (rank: Rank | null | undefined): string => `${QUEUED}${rank === undefined || rank === null ? '' : `${RANK_SAID[rank]} · `}`;
+
 export const queuedLine = (o: {
+  /** The repo's own count of workers, which never holds a review. */
   readonly here: { readonly running: number; readonly limit: number };
+  /** The places of the lane it waits in (`core/semaphore.ts Lane`): a worker's unless `lane` says review. */
   readonly all: { readonly taken: number; readonly limit: number };
+  readonly lane?: Lane | null;
   readonly place: number;
   /** How many workers this machine holds at once (`machineHolds`): the daemon's limit when that is the one in the way. */
   readonly holds: number;
@@ -268,15 +274,16 @@ export const queuedLine = (o: {
    *  as the plan's pace or the machine's load does. */
   readonly slowed?: string;
   /** The rank it waits in (S58, `core/semaphore.ts RANKS`): said first, so a row behind a review reads why it is. */
-  readonly rank?: Rank;
+  readonly rank?: Rank | null;
   /** The semaphore's actual admission hold for this waiter, rather than a guess from the displayed count. */
   readonly blocked?: 'memory' | 'cpu' | 'count' | 'here' | 'login' | '';
 }): string => {
-  const head = `${QUEUED}${o.rank === undefined ? '' : `${RANK_SAID[o.rank]} · `}`;
+  const head = headOf(o.rank);
   if (o.blocked === 'cpu' || o.blocked === 'memory') return `${head}${placeSaid(o.place)} for a slot · ${budgetWait(o.blocked, o.slowed)}`;
-  if (o.here.running >= o.here.limit && o.here.limit < o.all.limit) return `${head}${String(o.here.running)} of ${String(o.here.limit)} running here`;
+  if (o.lane !== 'review' && o.here.running >= o.here.limit && o.here.limit < o.all.limit) return `${head}${String(o.here.running)} of ${String(o.here.limit)} running here`;
   const slowed = (o.slowed ?? '').split(', ').filter((why) => holdsThis(why, o.blocked)).join(', ');
-  const holder = slowed !== '' ? `slowed: ${slowed}` : o.all.limit >= o.holds ? `this machine holds ${String(o.holds)}` : `${String(o.all.taken)} of ${String(o.all.limit)} running`;
+  const what = o.lane === 'review' ? ' reviews' : '';
+  const holder = slowed !== '' ? `slowed: ${slowed}` : o.all.limit >= o.holds ? `this machine holds ${String(o.holds)}${what}` : `${String(o.all.taken)} of ${String(o.all.limit)}${what} running`;
   return `${head}${placeSaid(o.place)} for a slot · ${holder}`;
 };
 

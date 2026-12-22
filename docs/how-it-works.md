@@ -1051,13 +1051,27 @@ When you open a CLI yourself, more of it is yours:
   whose terminal you opened — is not said. These worker readings do not feed start admission.
 - **The machine sets how many run at once.** Unless a setting or the repo names a number, the daemon runs as
   many workers as this machine holds: the smaller of what its memory share holds and its cores less one.
+- **Reviews have places of their own.** As many reviews may run at once as workers may, counted apart: a review never
+  waits for a worker's place, and a repo's own worker limit counts only its workers. Reviews and workers still share
+  the machine's memory, its cores and a login's sessions, so a review on a full machine waits and its row says
+  `memory budget in use`. `/status details` says both counts: `fleet · 3/4 running · 1 queued` and
+  `reviews · 1/4 running · 0 queued`. The tasks screen's header draws the review places beside the workers' while a
+  review runs or waits: `slots ▰▰▰▱ 3/4    reviews ▰▱▱▱ 1/4`. On a screen too narrow for the gauges it says the
+  numbers alone, `slots 3/4  reviews 1/4`, and where those do not fit beside the title either they wrap onto the next
+  row. `/study` counts the review places' time apart from the workers', on a `review place time` line of its own.
 - **Settings are keys, not sentences.** The settings dialog keeps its choices — the co-author line, how and where
   work merges, where a new rule is kept, the worker counts and the two spend limits — under `prefer` in
   `~/.briefy/config.json`, by project (`""` for every project). A rule that names one of these is
   told to agents as text and sets nothing. The dialog once kept these as rule lines; each such line it wrote moves to its setting once, at the next start.
 - **The queue goes by need.** Of the waiting tasks that can start now, a freed slot goes first to one you put ahead
   with `/first`, then to a review or a review's fix, filed as its own task or sent back into the task's own session,
-  then to build work.
+  then to build work. A review waits only behind other reviews, for a review place:
+  `queued · review · next for a slot · 4 of 4 reviews running`. Reviews and workers still share the machine's
+  memory and cores: where they are short, the freed bytes go to the better rank in either lane, and a new build takes
+  none a waiting review needs. It starts beside the review only where both fit, so a review never waits behind new
+  builds. A heavier task that four lighter starts went past while only memory held it keeps that memory, from a review
+  too, and starts first once it fits: so one heavy task never waits for ever, and two waiting tasks never each wait
+  for the other's memory.
   Waiting moves a task up: for every four slots that went past it to a better rank while it could have started, it
   climbs one rank, as far as a review's and never to `/first`. So reviews, by rank alone, delay build work
   but never hold it back for ever: a task that has climbed goes before newer work of its repo in that rank. Its row

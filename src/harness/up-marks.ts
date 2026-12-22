@@ -6,7 +6,7 @@
 // read at the last beat, at most one beat early), a life whose beat went quiet (the machine asleep, the loop stalled),
 // and before the first mark. A reader says that time as unavailable, never as idle or busy (`slot-idle.ts`).
 import type { EventBus, Stamped } from '../core/events.js';
-import type { Semaphore } from '../core/semaphore.js';
+import { placesNow, type Semaphore } from '../core/semaphore.js';
 
 /** When this process started: what `status.bootAt` and the settings' about say, and each mark's `since`. */
 export const BOOT_AT = Math.round(performance.timeOrigin);
@@ -19,12 +19,12 @@ export const UP: { readonly beatMs: number; readonly gapMs: number } = { beatMs:
 
 /** The boot's mark and the slots this life starts with — a new semaphore, so the last life's record does not hold
  *  over it — then a mark every `everyMs`. The answer stops the beat. */
-export const keepUpMarks = (o: { readonly bus: Pick<EventBus, 'emit'>; readonly slots: Pick<Semaphore, 'state'>; readonly everyMs?: number }): (() => void) => {
+export const keepUpMarks = (o: { readonly bus: Pick<EventBus, 'emit'>; readonly slots: Pick<Semaphore, 'state' | 'reviews'>; readonly everyMs?: number }): (() => void) => {
   const mark = (): void => {
     o.bus.emit({ type: 'daemon.up', since: BOOT_AT });
   };
   mark();
-  o.bus.emit({ type: 'wip.changed', ...o.slots.state() });
+  o.bus.emit({ type: 'wip.changed', ...placesNow(o.slots) });
   const beat = setInterval(mark, o.everyMs ?? UP.beatMs);
   beat.unref();
   return () => {

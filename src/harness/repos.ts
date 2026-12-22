@@ -260,7 +260,7 @@ export const createRepos = (o: ReposOptions): Repos => {
   const queued = async (folder: string, afterMs: number): Promise<Pick<RepoHolds, 'waiting' | 'schedules'>> => {
     const schedules = dueWithin((await schedulesKept(folder))?.running ?? [], afterMs, Date.now());
     const { slots } = o.shared;
-    const rows = slots.state().waiting === 0 ? null : forRepo(o.shared.store, folder).tasks();
+    const rows = slots.state().waiting + slots.reviews().waiting === 0 ? null : forRepo(o.shared.store, folder).tasks();
     const waiting = rows?.ok === true ? rows.value.filter((r) => slots.positionOf(r.id) > 0).length : 0;
     return { waiting, schedules };
   };

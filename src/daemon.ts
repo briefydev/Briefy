@@ -279,7 +279,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
     onClientGone: () => asker.denyAll(), offers: () => offersOf(shared.value.config().scale), opened: () => { void notice.check(); }, once: commands, grace: (ms) => cardsGrace({ ...shared.value.config(), relay: dial.relay() ?? shared.value.config().relay }, ms),
     awake,
     // The file is read first: what holds the daemon is then asked at the moment it decides.
-    holds: async () => ({ schedules: dueWithin((await schedulesKept())?.running ?? [], IDLE_MS, Date.now()), working: awake.holding() || laterRunning().length > 0, waiting: shared.value.slots.state().waiting, phone: dial.phone(), browser: browserLink()?.status().state === 'connected', learning: learning() }),
+    holds: async () => ({ schedules: dueWithin((await schedulesKept())?.running ?? [], IDLE_MS, Date.now()), working: awake.holding() || laterRunning().length > 0, waiting: shared.value.slots.state().waiting + shared.value.slots.reviews().waiting, phone: dial.phone(), browser: browserLink()?.status().state === 'connected', learning: learning() }),
     touch: repos.touch,
     stop: async () => {
       dial.stop();

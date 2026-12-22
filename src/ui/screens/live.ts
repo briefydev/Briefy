@@ -209,6 +209,8 @@ export const liveTasks = (i: LiveInput): Tasks => {
   return {
     repo: i.repo,
     slots: { busy: i.tree.wip.taken, of: i.tree.wip.limit },
+    // Review places are drawn only while one is taken or waited for: an idle lane says nothing.
+    ...(i.tree.reviews.taken + i.tree.reviews.waiting === 0 ? {} : { reviews: { busy: i.tree.reviews.taken, of: i.tree.reviews.limit } }),
     today: todayOf(i.tree),
     groups: GROUPS.map((group) => ({ group, note: [], right: '', tasks: tasks.filter((t) => t.group === group) })).filter((g) => g.tasks.length > 0),
   };

@@ -17,7 +17,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { taskStopReason, taskStopRevision } from './task-stop.js';
 import { STARTING_ROW, stopWords } from '../core/words.js';
 import type { EventBus } from '../core/events.js';
-import { QUEUE_FULL, type Rank, type Semaphore } from '../core/semaphore.js';
+import { laneFor, placesNow, QUEUE_FULL, type Lane, type Rank, type Semaphore } from '../core/semaphore.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { AdapterId } from '../workers/adapter.js';
 import { doorsFull, lookDoors } from '../workers/env.js';
@@ -56,7 +56,7 @@ export type DoorLook = { readonly look: () => Promise<void> | null; readonly ful
 /** A task looking at or waiting on the block: the words a kill or a `/pause` stopped it in ('' until one does), and
  *  what wakes its wait to say them. */
 type Doorway = { stopped: string; wake: () => void };
-type Holding = { readonly start: () => Start | undefined; readonly asked: Rank | undefined };
+type Holding = { readonly start: () => Start | undefined; readonly asked: Rank | undefined; readonly lane: Lane };
 
 export type GateOptions = {
   readonly store: Store;
@@ -169,16 +169,16 @@ export const createGate = (o: GateOptions): Gate => {
     throw new Error(why === undefined ? KILLED_QUEUED : pausedOutcome(why));
   };
   /** A new start meets the queue's bound; one that had its place rejoins past it. */
-  const enterFor = (place: { readonly kept: boolean } | undefined): Semaphore['take'] => (place?.kept === true ? o.slots.rejoin : o.slots.take);
+  const enterFor = (place: { readonly kept: boolean } | undefined, lane: Lane): Semaphore['take'] => (place?.kept === true ? o.slots.lane(lane).rejoin : o.slots.lane(lane).take);
   /** Recheck after every grant: /pause may have landed before its promise continuation. Its slot given back, it takes
    *  its place again as a kept start, which the queue's bound never refuses. */
-  const grantedUnderPause = async (taskId: string, rank: Rank, start: () => Placement | undefined): Promise<void> => {
+  const grantedUnderPause = async (taskId: string, rank: Rank, start: () => Placement | undefined, lane: Lane): Promise<void> => {
     let paused = goalHold(o.store, taskId);
     while (paused !== '') {
       o.slots.hold(taskId, paused);
       o.slots.release(o.repo, taskId);
       restamp();
-      await o.slots.rejoin(taskId, o.repo, rank, start);
+      await o.slots.lane(lane).rejoin(taskId, o.repo, rank, start);
       paused = goalHold(o.store, taskId);
     }
   };
@@ -232,16 +232,15 @@ export const createGate = (o: GateOptions): Gate => {
     o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: STARTING_ROW });
   };
   const restamp = (): void => {
-    const all = o.slots.state();
+    const all = placesNow(o.slots);
     const here = o.slots.here(o.repo);
     const holds = o.holds();
     for (const id of waiting) {
       const slowed = slowedFor(id);
       const place = o.slots.positionOf(id);
-      const rank = o.slots.rankOf(id) ?? undefined;
       const held = o.slots.heldBy(id);
-      const blocked = o.slots.blockedBy(id);
-      const line = held !== '' ? heldLine(held) : shutOr(id, place > 0 ? queuedLine({ here, all, place, holds, slowed, blocked, ...(rank === undefined ? {} : { rank }) }) : '');
+      const lane = o.slots.laneOf(id);
+      const line = held !== '' ? heldLine(held) : shutOr(id, place > 0 ? queuedLine({ here, all: lane === 'review' ? all.reviews : all, lane, place, holds, slowed, blocked: o.slots.blockedBy(id), rank: o.slots.rankOf(id) }) : '');
       if (line === '') continue;
       if (!board(o, id, { state: 'queued', fromStates: ['queued'], lastAction: line }).ok) continue;
       if (said.get(id) === line) continue;
@@ -324,7 +323,7 @@ export const createGate = (o: GateOptions): Gate => {
       }
       if (gaveBack === undefined || stopped()) return;
       // Started work taking its slot back: kept, so a full queue never strands it mid-run.
-      await o.slots.rejoin(taskId, o.repo, rankOf(o.store, taskId, gaveBack.asked), gaveBack.start);
+      await o.slots.lane(gaveBack.lane).rejoin(taskId, o.repo, rankOf(o.store, taskId, gaveBack.asked), gaveBack.start);
       givenBack.delete(taskId);
       holding.set(taskId, gaveBack);
     },
@@ -343,26 +342,26 @@ export const createGate = (o: GateOptions): Gate => {
       } finally {
         dooring.delete(taskId);
       }
-      // The repo is the slot's group (M17 E6): when this one frees, a waiting task of the same repo is worth
-      // more than the queue's head, because the bytes in front of its ask are still warm in the provider's
-      // cache. It is also which cap applies — the daemon's, or this repo's own (P14).
-      // The rank (S58) is read off the row at the take: a review or a fix goes ahead of new build work.
+      // The repo is the slot's group (M17 E6): a waiting task of the repo that frees it has a warm cache, and its cap is the
+      // daemon's or this repo's own (P14). The rank (S58) is read off the row: a review or a fix goes ahead of new build
+      // work. The lane is read off the mode: a review takes a review's place, which no repo's count of workers holds.
       const held = goalHold(o.store, taskId);
       if (held !== '') o.slots.hold(taskId, held);
       const start = (): Placement | undefined => o.assign.rank(task)[0];
+      const lane = laneFor(task.mode);
       starts.set(taskId, start);
-      const slot = enterFor(place)(taskId, o.repo, rankOf(o.store, taskId, rank), start);
+      const slot = enterFor(place, lane)(taskId, o.repo, rankOf(o.store, taskId, rank), start);
       // Every take until it settles: `restamp` says nothing of a task with no place.
       waiting.add(taskId);
       restamp();
       try {
         await slot;
         checkStop(true);
-        if (goalHold(o.store, taskId) !== '') await grantedUnderPause(taskId, rankOf(o.store, taskId, rank), start);
+        if (goalHold(o.store, taskId) !== '') await grantedUnderPause(taskId, rankOf(o.store, taskId, rank), start, lane);
         checkStop(true);
         checkGrantedSpend(task);
         // A carried `/first` is spent once it has its slot, as one typed here is.
-        holding.set(taskId, { start, asked: rank === 'first' ? undefined : rank });
+        holding.set(taskId, { start, asked: rank === 'first' ? undefined : rank, lane });
         // Out of the queue, its line is over: an open client drew `next for a slot` with the slot already taken,
         // through the compile and the worker's boot (R20 review). A task killed in the queue never gets here.
         if (said.has(taskId)) {

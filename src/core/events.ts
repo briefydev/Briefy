@@ -342,7 +342,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  the next client to attach; a fact rides its own event (R29). `task.verified` ends it. Empty for a task whose
    *  mode runs no checks. */
   z.object({ type: z.literal('task.verifying'), taskId: z.string(), checks: z.array(z.string()) }),
-  z.object({ type: z.literal('wip.changed'), taken: z.number(), waiting: z.number(), limit: z.number() }),
+  z.object({ type: z.literal('wip.changed'), taken: z.number(), waiting: z.number(), limit: z.number(), /** The review places, counted apart from the workers' (`core/semaphore.ts Lane`). Absent on records written before reviews had their own. */ reviews: z.object({ taken: z.number(), waiting: z.number(), limit: z.number() }).optional() }),
   /** The daemon is up, as it has been since `since`, the moment its process started: said at boot and every ten
    *  minutes after, and kept, so a later reader knows when it was down (`harness/up-marks.ts`, front-door E6). No
    *  screen draws it and no client replays it. */

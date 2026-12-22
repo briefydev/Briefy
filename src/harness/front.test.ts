@@ -84,7 +84,7 @@ describe('the repo’s explicit CLI chat choice', () => {
       theme: () => DEFAULT_THEME, chooseTheme: () => Promise.resolve(0),
       offer: () => Promise.resolve(err('not offered')), context: { servers: () => [], keep: () => Promise.resolve() },
       elsewhere: createElsewhere({ ...settings, store: h.store }), addEndpoint: () => Promise.resolve(err('not added')),
-      fleet: () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 1, holds: 1, note: '', settings: {} }, quota: '' }),
+      fleet: () => ({ wip: { taken: 0, waiting: 0, limit: 1 }, reviews: { taken: 0, waiting: 0, limit: 1 }, view: { limits: DEFAULT_LIMITS, asked: 1, holds: 1, note: '', settings: {} }, quota: '' }),
       ...more,
     });
     if (!made.ok) throw new Error(made.error);
