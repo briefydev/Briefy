@@ -53,6 +53,9 @@ export type JailSpec = {
   readonly linked?: readonly string[];
   /** Chat commands keep this checkout read-only, with only ignored build folders writable. */
   readonly readOnly?: { readonly root: string; readonly writable: readonly string[] };
+  /** **The chat's own** (`tools/sandbox.ts`, `harness/shell.ts`): lines run for the person in their own folder, never a
+   *  worker's code, so its writable roots are not recorded as a worker's places (`worker-places.ts`). */
+  readonly chat?: true;
   readonly net: Net;
   /** The home whose secrets are hidden and whose vendor state directories stay writable. */
   readonly home: string;
@@ -339,7 +342,7 @@ const OPEN: JailRules = { reads: () => true, writes: () => true, searches: () =>
  *  home closed but its own worktrees and homes, the worker's own paths and the scratch written, the secrets closed last
  *  and the folder a room shares opened after them, the guarded paths never written — read on the path as the disk has it,
  *  so a link to a secret is the secret. Bubblewrap draws the same lines by mounts. Its writable roots are recorded as a
- *  worker's (`worker-places.ts`), for a run outside every jail. */
+ *  worker's (`worker-places.ts`), for a run outside every jail, unless the jail is the chat's own (`JailSpec.chat`). */
 export const jailRules = (s: JailSpec): JailRules => {
   const { hidden, secrets, own, kept, scratch, line } = linesOf(s);
   const shared = sharedOf(s, hidden, secrets, line), homeClosed = closedBy(line);
@@ -350,7 +353,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const pinned = new Set(pinnedIn(s));
   const patterns = (s.unwritten ?? []).map((pattern) => new RegExp(pattern, 'u'));
   const inside = (at: string, dirs: readonly string[]): boolean => dirs.some((d) => at === d || at.startsWith(d.endsWith(sep) ? d : `${d}${sep}`));
-  recordWritten(readOnly === null ? own : [...own.filter((o) => !inside(o, [readOnly.root])), ...readOnly.writable]);
+  if (s.chat !== true) recordWritten(readOnly === null ? own : [...own.filter((o) => !inside(o, [readOnly.root])), ...readOnly.writable]);
   const owners = [real(paths.toolOwners)];
   const secret = (at: string): boolean => inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
   const listed = new Set(listedBy(line));

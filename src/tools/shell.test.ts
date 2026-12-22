@@ -25,7 +25,9 @@ import * as boundary from '../workers/jail.js';
 import { SEEN } from '../harness/show-file.js';
 import { recording } from '../harness/fixture.js';
 import { askedOf, asksFirst } from './weighed.js';
-import { chatSandbox } from './sandbox.js';
+import { chatCaches, chatSandbox } from './sandbox.js';
+import { toolCaches } from '../harness/typed-reach.js';
+import { anyWorkerWrites } from '../workers/worker-places.js';
 
 /** What a card for a line outside the sandbox says first. */
 const OUTSIDE = 'It runs outside Briefy’s sandbox, as you, with your logins';
@@ -311,6 +313,27 @@ describe('a publish from the chat’s own shell', () => {
       expect(bare.ok ? bare.value.shut : bare.error).toBe('it is no git repo, and this machine’s sandbox cannot keep the repos below it from a line');
       for (const box of [repo, bare]) if (box.ok) box.value.done();
     } finally { vi.restoreAllMocks(); }
+  });
+
+  // A run outside every jail refuses to read a worker's places, and reads the person's folder and package caches live:
+  // the chat's own sandbox writes those, and records none of them as a worker's. A worker's jail still records its own.
+  it('records none of the chat sandbox’s places as a worker’s, and a worker’s jail its own', async () => {
+    vi.spyOn(boundary, 'detectJailBackend').mockReturnValue(ok('bwrap'));
+    const [dir, theirs] = [realpathSync(await fixtureRepo({ 'a.txt': 'one\n' }, 'base')), await folder()];
+    try {
+      const box = await chatSandbox(dir, () => Promise.resolve(false));
+      if (box.ok) box.value.done();
+      boundary.jailForCheckout('bwrap', theirs, { writable: [], guarded: [] });
+      const chats = [dir, join(dir, '.git'), ...toolCaches().map((c) => realpathSync(c))];
+      expect([box.ok ? box.value.shut : box.error, chats.filter(anyWorkerWrites), anyWorkerWrites(theirs)]).toEqual([null, [], true]);
+    } finally { vi.restoreAllMocks(); }
+  });
+
+  // `~/.cache` holds logins too, so it stays hidden whole: a line's tools cache there in a folder of the line's own.
+  it('writes the package managers’ download caches from a chat’s line, never one in ~/.cache', async () => {
+    const home = await tempDir();
+    for (const d of ['Library/Caches/pip', '.cache/pip', '.cache/uv', '.npm/_cacache']) mkdirSync(join(home, d), { recursive: true });
+    expect(chatCaches(home)).toEqual(['Library/Caches/pip', '.npm/_cacache'].map((d) => join(home, d)));
   });
 
   // A site off Briefy's list is the line's card, as a worker's is, once a site; so is a code host with the door off.

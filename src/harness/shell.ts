@@ -131,7 +131,7 @@ export const shellJail = async (cwd: string): Promise<Result<Jail, string>> => {
   const checkout = await shellCheckout(cwd);
   if (!checkout.ok) return checkout;
   const { repo, builds, guarded } = checkout.value;
-  return ok(jailFor({ backend: backend.value, worktree: repo, home: homedir(), guarded, vendor: [], writable: builds, net: 'local', denied: [], shared: await agentReads(), readOnly: { root: repo, writable: builds } }));
+  return ok(jailFor({ backend: backend.value, chat: true, worktree: repo, home: homedir(), guarded, vendor: [], writable: builds, net: 'local', denied: [], shared: await agentReads(), readOnly: { root: repo, writable: builds } }));
 };
 
 /** The words of a command line as the shell splits them, quotes taken off: enough to tell what a word is to its

@@ -8,9 +8,9 @@
 // neither: the shell of a chat on your own Codex login, Cursor or Copilot, whose CLI holds a sign-in a sandbox around it
 // would hand to its commands, where it is all that stands before a push; Briefy's own chat shell's line run as the
 // person, whose push git also brings to `push-ask.ts`; any chat's where the machine has no sandbox; and a worker's where
-// the sandbox is off, which a card asks or full-auto parks. It also keeps an "always" from covering a line that
-// publishes: a worker's run outside the sandbox (`permissions.ts byGrant`), and one inside it whose door is off, held to
-// that line alone (`runsLimited`).
+// the sandbox is off, which a card asks or full-auto parks. It also holds an "always" for a line that publishes to that
+// line alone (`runsLimited`, `permissions.ts targetOf`). A worker's run outside the sandbox needs no reading for that:
+// no "always" ever covers one (`permissions.ts ONCE`).
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, resolve } from 'node:path';

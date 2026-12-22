@@ -71,7 +71,7 @@ describe('the front prefix', () => {
     expect(act.description.match(/exactly as they typed them/gu)).toHaveLength(1);
     const line = 'resume 15: the imports still name the renamed .js files, so point them at the .ts ones';
     expect([ownWords(line, line), ownWords('the imports still name the renamed .js files, so point them at the .ts ones', line), ownWords('Fix the .js imports to .ts', line)]).toEqual([true, false, false]);
-    expect(shell.description).toContain('One that spends, reads a secret, or deletes past the project asks the user first');
+    expect(shell.description).toContain('One that reads a secret or deletes past the project asks the user first');
     expect(shell.description).toContain('outside: true runs the one line outside the sandbox');
     expect(act.description).toContain('with no card, the way to put a file on their screen');
     expect(delegate.description).toContain('doneWhen (each outcome the user asked for');
