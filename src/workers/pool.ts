@@ -27,7 +27,7 @@ import { createWorktree, gitIn, movedHead, rebaseWorktree, removeWorktree, renam
 import { join } from 'node:path';
 import { pruneSlots, slotFrom, slotNames, type Prune } from './slots.js'; import { toTask, type Said } from './ignored-aside.js';
 import type { Warmth } from './warmth.js';
-import { residentOf } from './weigh.js';
+import { weighAfter } from './weigh.js';
 import { commitRules, type CommitRules } from './rules-files.js';
 import { createScratches, goalFilesIn, type GoalFiles } from './scratch.js'; import { packsAt, preparedFor, preparedOn, reachFor, sharedWith, yoursOf, type Prepared } from './pool-shared.js';
 import { createWorkerTools, type ToolBridge } from '../providers/mcp-rpc.js';
@@ -203,16 +203,11 @@ export const createPool = (o: PoolOptions): Pool => {
   /** What a spare weighs, read once it has booted and only while it is still a spare — a claimed one is a worker
    *  on a task, which weighs what its task makes it weigh (P15). Into the ceiling, and onto the `ready` event. */
   const weighLater = (l: Leased): void => {
-    const timer = setTimeout(() => {
-      timers.delete(timer);
-      void residentOf(l.worktree.path).then((bytes) => {
-        if (bytes === null || bytes <= 0 || closed || spares.get(l.adapter)?.includes(l) !== true) return;
-        o.weigh.into(l.adapter, bytes);
-        o.bus.emit({ type: 'pool.state', adapter: l.adapter, state: 'ready', spares: spares.get(l.adapter)?.length ?? 0, residentMb: Math.round(bytes / BYTES_PER_MB) });
-      });
-    }, o.weigh.afterMs);
-    timer.unref();
-    timers.add(timer);
+    weighAfter({ timers, afterMs: o.weigh.afterMs, dir: l.worktree.path }, (bytes) => {
+      if (closed || spares.get(l.adapter)?.includes(l) !== true) return;
+      o.weigh.into(l.adapter, bytes);
+      o.bus.emit({ type: 'pool.state', adapter: l.adapter, state: 'ready', spares: spares.get(l.adapter)?.length ?? 0, residentMb: Math.round(bytes / BYTES_PER_MB) });
+    });
   };
 
   const refOf = (workerId: string): WorkerRef => ({ workerId, taskId: tasks.get(workerId)?.taskId ?? null, mode: tasks.get(workerId)?.mode ?? 'implement' });

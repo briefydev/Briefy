@@ -267,7 +267,7 @@ describe('a question whose task was stopped under its card', () => {
     const { said } = midTurn(b, { dial: () => 'full-auto', supervisor: () => Promise.resolve({ text: '/v2', reason: 'the routes are public' }) });
     expect(await said).toBe('briefy answered this for you: /v2 (the routes are public)');
     expect([raised(b), sources(b)]).toEqual([0, ['supervisor']]);
-    expect(b.seen.find((e) => e.type === 'decision.made')).toMatchObject({ answer: '/v2', rule: '' });
+    expect(b.seen.find((e) => e.type === 'decision.made')).toMatchObject({ answer: '/v2', reason: 'the routes are public' });
   });
 
   it('takes down only the cards its run waits on: a card about the task nobody runs on outlives it', () => {
@@ -314,8 +314,8 @@ describe('a question whose card the dial took on its way to full-auto', () => {
     await tick();
     expect(b.told).toEqual([toldTo('3', 'briefy answered this for you: /v2 (answered by the supervisor when you moved to full-auto: the routes are public)')]);
     expect([raised(b), sources(b), b.asker.pending()]).toEqual([1, ['supervisor'], []]);
-    // The dial, not a rule of the owner's: the digest line names none, and the card came down on every client.
-    expect(b.seen.find((e) => e.type === 'decision.made')).toMatchObject({ answer: '/v2', rule: '' });
+    // The dial is named as why, and the card came down on every client.
+    expect(b.seen.find((e) => e.type === 'decision.made')).toMatchObject({ answer: '/v2', reason: 'answered by the supervisor when you moved to full-auto: the routes are public' });
     expect(b.seen.flatMap((e) => (e.type === 'question.answered' ? [e.answer] : []))).toEqual([UNASKED]);
   });
 

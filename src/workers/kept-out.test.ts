@@ -41,6 +41,14 @@ const judging = async (): Promise<Awaited<ReturnType<typeof fresh>> & { readonly
   return { ...modules, store, said };
 };
 
+/** The chat moves to a model that answers GOPROXY holds a setting, and is heard once `said` has `lines` lines. */
+const nextModelHeard = async (judged: Awaited<ReturnType<typeof judging>>, lines: number): Promise<ReturnType<typeof chatModel>> => {
+  const next = chatModel('openai-api:next', '{"GOPROXY": false}');
+  judged.kept.chatIs(next.c, askOf(next.c));
+  await vi.waitFor(() => { expect(judged.said).toHaveLength(lines); });
+  return next;
+};
+
 describe('which environment variables hold a secret, asked of the chat model by name', () => {
   it('follows every value until the chat model answers, sends it names alone, keeps its answer and follows only secrets', async () => {
     const { kept, keys, store, said } = await judging();
@@ -72,15 +80,13 @@ describe('which environment variables hold a secret, asked of the chat model by 
   });
 
   it('keeps every value a secret where the reply cannot be read, and asks the next chat model again', async () => {
-    const { kept, keys, store, said } = await judging();
+    const judged = await judging(), { kept, keys, store } = judged;
     await kept.learnKeptOut(SHELL);
     const vague = chatModel('openai-api:vague', 'GOPROXY looks like a setting to me.');
     kept.chatIs(vague.c, askOf(vague.c));
     await vi.waitFor(() => { expect(vague.closed()).toBe(1); });
     expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), store.envNamesJudged()]).toEqual(['[secret hidden] [secret hidden]', ok(new Map())]);
-    const next = chatModel('openai-api:next', '{"GOPROXY": false}');
-    kept.chatIs(next.c, askOf(next.c));
-    await vi.waitFor(() => { expect(said).toHaveLength(1); });
+    const next = await nextModelHeard(judged, 1);
     expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), next.asked]).toEqual([`${GOPROXY} [secret hidden]`, [expect.anything()]]);
   });
 
@@ -99,7 +105,7 @@ describe('which environment variables hold a secret, asked of the chat model by 
 
   // An agent chat's only door besides its conversation runs the agent with its own tools in the person's folder.
   it('asks nothing of a chat model with no door without tools, keeps every value a secret, says so once, and asks the next model', async () => {
-    const { kept, keys, said } = await judging();
+    const judged = await judging(), { kept, keys, said } = judged;
     await kept.learnKeptOut(SHELL);
     const agent = askedRow('acp:cursor', replying('{"GOPROXY": false}')), c = { ...agent.c, sealed: null, proof: agent.c.open };
     kept.chatIs(c, askOf(c));
@@ -108,9 +114,7 @@ describe('which environment variables hold a secret, asked of the chat model by 
     expect(await kept.takeShellEnv({ ...SHELL, OTHER_TOKEN: 'Zx81-Qp02-Lm77-Rt45-Kd19' })).toEqual(ok(1));
     await new Promise((resolve) => setImmediate(resolve));
     expect([said.length, agent.asked]).toEqual([1, []]);
-    const next = chatModel('openai-api:next', '{"GOPROXY": false}');
-    kept.chatIs(next.c, askOf(next.c));
-    await vi.waitFor(() => { expect(said).toHaveLength(2); });
+    const next = await nextModelHeard(judged, 2);
     expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), JSON.stringify(next.asked).includes('OTHER_TOKEN')]).toEqual([`${GOPROXY} [secret hidden]`, true]);
   });
 });

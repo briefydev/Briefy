@@ -25,12 +25,19 @@ export const turnOf = (key: string): { readonly busy: boolean; readonly taken: P
 };
 
 /** Runs `work` after whatever is already queued for `key`, and never before it. A rejection upstream does not
- *  cancel what is waiting: the queue is about ordering, not about outcome, and each caller keeps its own result. */
+ *  cancel what is waiting: the queue is about ordering, not about outcome, and each caller keeps its own result.
+ *  It chains on the same map as `turnOf` but not through its `taken`, whose extra hop would start work on a free
+ *  key later than the caller's next tick. */
 export const oneAtATime = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
-  const giveBack = await turnOf(key).taken;
+  const before = running.get(key);
+  const mine = (async () => {
+    await before?.catch(() => undefined);
+    return work();
+  })();
+  running.set(key, mine);
   try {
-    return await work();
+    return await mine;
   } finally {
-    giveBack();
+    if (running.get(key) === mine) running.delete(key);
   }
 };
