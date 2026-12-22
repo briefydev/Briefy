@@ -9,14 +9,16 @@ import type { EventLog } from './store-events.js';
 import type { Store } from './store.js';
 
 const stateSchema = z.object({ revision: z.number().int().nonnegative(), known: z.boolean(), retries: z.number().int().nonnegative(), refused: z.string(), startup: z.number().int().nonnegative(), startupRetried: z.boolean(), disputed: z.boolean(), rewritten: z.boolean(), reportRetried: z.boolean(), status: z.enum(['clear', 'failed', 'issued']), grant: z.string(), activeRun: z.string(), /** What the issued correction tells its worker beyond the task's own words; absent where no record keeps it. Optional, not
- *  defaulted: a row written before it must read back as the same text its update is compared with. */ sent: z.string().optional() });
+ *  defaulted: a row written before it must read back as the same text its update is compared with. */ sent: z.string().optional(),
+  /** The judge's answer, by check, to whether the task asked for a check red before it began to pass: one question a task. */
+  wanted: z.record(z.string(), z.boolean()).optional() });
 export type RetryState = z.infer<typeof stateSchema>;
 export type RetryIdentity = { readonly taskId: string; readonly taskAt: number; readonly stopRevision: number; readonly ownerRevision: number; readonly ownerToken: string; readonly request: string };
 export type TaskRetryStore = {
   readonly taskRetries: (taskId: string) => Result<{ readonly identity: RetryIdentity; readonly state: RetryState }, Error>;
   readonly reportRetrySpent: (taskId: string) => Result<boolean, Error>;
   readonly endTaskRetryAttempt: (identity: RetryIdentity, run: string) => Result<void, Error>;
-  /** A resumed task's corrections, started over; the one review follow-up a request has stays spent. */
+  /** A resumed task's corrections, started over; the one review follow-up a request has stays spent, and the judge's answers stay. */
   readonly freshTaskRetries: (identity: RetryIdentity, expected: number) => Result<RetryState, Error>;
   readonly keepTaskRetries: (identity: RetryIdentity, expected: number, state: RetryState) => Result<RetryState, Error>;
 };
@@ -95,7 +97,7 @@ export const taskRetryStore = (db: Db, stores: Deps): TaskRetryStore => {
         if (Number(save.run(JSON.stringify(next), identity.taskId, identity.taskAt, JSON.stringify(before)).changes) !== 1) throw new Error('attempt closure was refused');
       });
     }),
-    freshTaskRetries: (identity, expected) => attempt(() => write(identity, expected, (before) => ({ ...initial({ known: true }), reportRetried: before.reportRetried }))),
+    freshTaskRetries: (identity, expected) => attempt(() => write(identity, expected, (before) => ({ ...initial({ known: true }), reportRetried: before.reportRetried, ...(before.wanted === undefined ? {} : { wanted: before.wanted }) }))),
     keepTaskRetries: (identity, expected, next) => attempt(() => write(identity, expected, (before) => {
       const state = stateSchema.parse(next);
       guardReportRetry(identity.taskId, before, state);

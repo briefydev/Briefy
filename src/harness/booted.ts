@@ -36,6 +36,7 @@ import { NO_WORKER, type Assign, type Policy, type RoleReads } from './assign.js
 import type { Rooms } from './rooms.js';
 import type { TaskRunner } from './tasks.js';
 import type { Arbiter } from './arbiter.js';
+import type { Once } from './answerer.js';
 import type { Semaphore } from '../core/semaphore.js';
 import type { Fleet } from './limits.js';
 import type { Warmth } from '../workers/warmth.js';
@@ -69,6 +70,8 @@ export type BootOptions = {
   readonly workers?: 'warm' | 'cold' | 'none';
   /** Test seam: replace the vendor adapters. */
   readonly adapters?: readonly WorkerAdapter[];
+  /** Test seam: the model the judge asks (`arbiter.ts` gate b). Omitted, the chat's own (`front.ts aside`). */
+  readonly judgeModel?: Once;
   /** Test seam: state the machine instead of reading the host (P14). The suite ran on a 2-core runner and the
    *  ceiling — correctly — held every second task; an eval asserting scheduling must say what machine it means. */
   readonly machine?: Machine;
@@ -170,7 +173,7 @@ export type RoleDeps = Required<RoleReads>;
 
 /** What `boot.ts bootWorkers` is handed: the repo's own store, bus and asker, the daemon's shared limits, and the boxes
  *  through which it reaches a front that is built after it. Here rather than beside it for the reason this file gives. */
-export type WorkerDeps = { store: Store; config: () => Config; bus: EventBus; asker: Asker; curator: Curator; profile: () => Profile; /** The colours the panes are painted in, told to a program on a worker's real terminal (`vt-talk.ts`). */ ground: () => Ground; /** The effort chosen here, or null for none: every leg reads it as it starts, and the pool reads fast mode off it at a spawn. */ effort: () => Effort | null; /** Whether a spawn goes in fast mode now: the dial at `low` and the owner's yes (`effort.ts wantsFast`). */ fast: () => boolean; /** The developer's code-context servers (`/context`), read at each spawn. */ context: () => readonly ContextServer[]; repo: string; slots: Semaphore; limits: Fleet; warmth: Warmth; saved: { policy: Policy; pin: string }; save: (patch: { policy?: Policy; pin?: string }) => Promise<void>; /** The live config's own save, for the owner's model-fallback and plan-move answers (`capacity.ts`, `plan-move.ts`). */ keep: (patch: ConfigPatch) => Promise<void>; roles: RoleDeps; /** The proxy's rules for this repo's workers, from the config (scale step 2): read when the pool is made. */ egress?: EgressRules; /** A graceful stop lets the holder's rooms run on (`scale.releaseRooms`), read at the stop. */ keepRooms?: () => boolean; /** Where this repo stands with full-auto (part E item 3, split 3). The gate and the pool read `inForce` off it — full-auto asked for is not full-auto in force. Whether anyone is asked is not read off it: that is the dial as asked for (`never.ts nobodyAskedFor`). */ shadow: () => ShadowState };
+export type WorkerDeps = { store: Store; config: () => Config; bus: EventBus; /** The model the judge asks: the chat's own (`front.ts aside`), or a test's. */ judgeModel: Once; asker: Asker; curator: Curator; profile: () => Profile; /** The colours the panes are painted in, told to a program on a worker's real terminal (`vt-talk.ts`). */ ground: () => Ground; /** The effort chosen here, or null for none: every leg reads it as it starts, and the pool reads fast mode off it at a spawn. */ effort: () => Effort | null; /** Whether a spawn goes in fast mode now: the dial at `low` and the owner's yes (`effort.ts wantsFast`). */ fast: () => boolean; /** The developer's code-context servers (`/context`), read at each spawn. */ context: () => readonly ContextServer[]; repo: string; slots: Semaphore; limits: Fleet; warmth: Warmth; saved: { policy: Policy; pin: string }; save: (patch: { policy?: Policy; pin?: string }) => Promise<void>; /** The live config's own save, for the owner's model-fallback and plan-move answers (`capacity.ts`, `plan-move.ts`). */ keep: (patch: ConfigPatch) => Promise<void>; roles: RoleDeps; /** The proxy's rules for this repo's workers, from the config (scale step 2): read when the pool is made. */ egress?: EgressRules; /** A graceful stop lets the holder's rooms run on (`scale.releaseRooms`), read at the stop. */ keepRooms?: () => boolean; /** Where this repo stands with full-auto (part E item 3, split 3). The gate and the pool read `inForce` off it — full-auto asked for is not full-auto in force. Whether anyone is asked is not read off it: that is the dial as asked for (`never.ts nobodyAskedFor`). */ shadow: () => ShadowState };
 
 /** What a folder that is not a repo is told, by the pool and by every repo call (`handlers.ts`): one sentence. It names
  *  `/init`, as the README, the doctor and the git card do, and not a bare `git init`: `/init` also writes the

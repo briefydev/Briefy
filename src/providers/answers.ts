@@ -6,7 +6,8 @@
 // tools, an ephemeral thread on Codex), else a fresh connection of its own — never the chat's session, whose thread
 // would keep the question. Closed at the first word.
 import { err, ok, type Result } from '../core/result.js';
-import { cliAnswers } from './cli-answers.js';
+import { spend } from '../harness/aside.js';
+import { cliAnswers, cliSaid } from './cli-answers.js';
 import type { Candidate } from './index.js';
 
 /** How long the pick waits on the word (measured: 3 s on a warm plan login, 12 ms to "Not logged in"); a slower model is said so. */
@@ -15,7 +16,10 @@ const PROOF_MS = 20_000;
 const CLI_PROOF_MS = 60_000;
 const QUESTION = 'Reply with the single word ok.';
 
-type Seams = { readonly cli?: typeof cliAnswers };
+type Seams = { readonly cli?: typeof cliAnswers; readonly said?: typeof cliSaid };
+/** The installed CLI's rows are asked in its print mode, by the model they were picked on (`cli-answers.ts`). */
+const onItsCli = (c: Candidate): boolean => c.id.startsWith('claude-binary:');
+const cliModel = (c: Candidate): string | null => (c.model === 'default' ? null : c.model);
 
 const streamed = async (c: Candidate, ms: number): Promise<Result<number, string>> => {
   const started = Date.now();
@@ -38,5 +42,17 @@ const streamed = async (c: Candidate, ms: number): Promise<Result<number, string
 export const answers = (c: Candidate, ms: number = c.proof === undefined ? PROOF_MS : CLI_PROOF_MS, o: Seams = {}): Promise<Result<number, string>> => {
   // The stand-in where nothing is signed in answers with sign-in words (`offline.ts`): an answer, but no model's.
   if (c.id.startsWith('none:')) return Promise.resolve(err('no model is signed in'));
-  return c.id.startsWith('claude-binary:') ? (o.cli ?? cliAnswers)(c.model === 'default' ? null : c.model, ms) : streamed(c, ms);
+  return onItsCli(c) ? (o.cli ?? cliAnswers)(cliModel(c), ms) : streamed(c, ms);
+};
+
+/** **One question, its whole answer**, as the judge asks one (`harness/arbiter.ts`): the installed CLI in print mode,
+ *  every other row through its sealed door, else the door a pick's check asks through — never the chat's session, and
+ *  closed after. A row with none of these (integrated plan chat) is not asked, and says so. */
+export const askedOn = (c: Candidate, o: Seams = {}) => async (prompt: string, maxOutputTokens: number, ms: number = c.proof === undefined ? PROOF_MS : CLI_PROOF_MS): Promise<Result<string, string>> => {
+  if (c.id.startsWith('none:')) return err('no model is signed in');
+  if (onItsCli(c)) return (o.said ?? cliSaid)(cliModel(c), { system: 'Answer in the form the message asks for, and nothing else.', prompt }, ms);
+  const door = c.sealed ?? c.proof ?? null;
+  if (door === null) return err(`the chat’s model (${c.id}) has no tool-free door to ask through`);
+  const said = await spend(door(), { model: c.model, prefix: '', messages: [{ role: 'user', content: prompt }], tools: [], maxOutputTokens, effort: 'none' }, AbortSignal.timeout(ms));
+  return said.ok ? ok(said.value.text) : said;
 };

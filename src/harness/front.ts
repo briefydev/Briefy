@@ -17,6 +17,8 @@ import { acpInstallation } from '../providers/acp.js';
 import type { Billing, Provider } from '../providers/types.js';
 import type { ToolContext } from '../tools/types.js';
 import { ownAnswer } from './ask.js';
+import { askedOn } from '../providers/answers.js';
+import type { Once } from './answerer.js';
 import { markedTells, ownedPlans } from './tell-card.js';
 import { heldOffer } from './offer-init.js';
 import type { FleetStatus } from './limits.js';
@@ -105,6 +107,8 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   readonly chooseRole: (role: Role, model: string) => Promise<void>;
   /** Every candidate id this machine can run: the namespace a front or supervisor choice must come from. */
   readonly candidates: () => readonly string[];
+  /** One call outside the conversation, on the chat's model as it stands (`providers/answers.ts askedOn`). */
+  readonly aside: Once;
   /** Every front this machine can run, ranked, with the live one marked. */
   readonly list: () => readonly FrontOption[];
   /** The chat `/settings chat keep` would be — the older list's pick, as a kept chat's line finds it (`providers/front.ts
@@ -386,6 +390,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       resumed(session);
     }),
     candidates: () => available().map((c) => c.id),
+    aside: (prompt, tokens, ms) => askedOn(session.candidate)(prompt, tokens, ms),
     list: () => listCandidates(available()).map((c) => ({ id: c.id, model: c.model, mark: c.mark, short: c.short, quota: c.quota, priced: c.priced, selected: c.id === session.candidate.id })),
     keeps: () => { const c = chooseFront(legacy(), preferred())?.candidate; return c === undefined ? null : { model: c.model, quota: c.quota }; },
     loginStatus: async () => {

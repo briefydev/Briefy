@@ -1,12 +1,17 @@
-// The arbiter (the owner's fix 3, 2026-09-16): **one judge, called only at gates**, and by Briefy's code alone. The
-// worker's own session holds every judgement a model could add, so no model is asked here:
+// The arbiter: **one judge, called only at gates**. Two gates are code; one asks a model:
 //
 //   (a) a report the verifier refused → `retry(note)` · `accept` · `ask` · `kill`: the loop's own retry until it is
 //       spent, and **the same check failing twice with the same output never runs a third time** — that is the
 //       owner's rule. A spent loop asks where somebody can be asked (not full-auto).
+//   (b) a declared check red the same way before the task began → whether the task asked for it to pass: one call on
+//       the judge's model, since only the task's own words can say so (`recourse.ts answered`).
 //   (c) a task done → `none` · `one-call` · `session`: the review the task's size alone earns (`review.ts`).
-import { KILL } from '../core/budgets.js';
+import { z } from 'zod';
+import { GOAL, KILL } from '../core/budgets.js';
 import { unclocked } from '../core/check-words.js';
+import { err, ok, type Result } from '../core/result.js';
+import type { Once } from './answerer.js';
+import { reviewJson } from './review-output.js';
 
 export type Size = 'trivial' | 'small' | 'large';
 const SIZES: readonly Size[] = ['trivial', 'small', 'large'];
@@ -31,8 +36,13 @@ type RecourseAsk = {
 
 type DepthAsk = { readonly size: Size };
 
+/** A declared check red the same way before the task began: the task as it was filed, and the check by name and command. */
+type WantedAsk = { readonly task: string; readonly check: string; readonly run: string };
+
 export type Arbiter = {
   readonly recourse: (ask: RecourseAsk) => Promise<Recourse>;
+  /** Whether the task asked for this check to pass, or why the judge's model gave no answer. */
+  readonly wanted: (ask: WantedAsk) => Promise<Result<boolean, string>>;
   readonly depth: (ask: DepthAsk) => Promise<Depth>;
 };
 
@@ -55,12 +65,30 @@ const defaultDepth = (size: Size): Depth => {
   return size === 'small' ? 'one-call' : 'session';
 };
 
-/** The judge's two gates, in code: a spent loop asks where somebody can, and the review is the size's. */
-export const arbiterOn = (): Arbiter => ({
+const wantedSchema = z.object({ asked: z.boolean() });
+const wantedPrompt = (a: WantedAsk): string => [
+  'A coding task was finished with one of the repository\'s own declared checks red, and that check was red the same way before the task began.',
+  'Say whether the task asked for this check to pass: to make it green, or to fix what it tests. Answer with {"asked": true} or {"asked": false} and nothing else.',
+  `The task, as it was filed:\n${a.task}`,
+  `The check: ${a.check}, which runs \`${a.run}\``,
+].join('\n\n');
+
+/** Gate (b) on `once`, the judge's model, its answer one line of JSON; with no model there is no answer, and the caller says so. */
+const wantedOn = (once: Once | undefined) => async (a: WantedAsk): Promise<Result<boolean, string>> => {
+  if (once === undefined) return err('no model is set up for the judge');
+  const said = await once(wantedPrompt(a), GOAL.judgeTokens);
+  if (!said.ok) return said;
+  const answer = reviewJson(said.value, wantedSchema);
+  return answer === null ? err('its model answered something other than {"asked": true} or {"asked": false}') : ok(answer.asked);
+};
+
+/** The judge's gates: a spent loop asks where somebody can, a red-before check is put to `once`, and the review is the size's. */
+export const arbiterOn = (once?: Once): Arbiter => ({
   recourse: (ask) => {
     const fallback = defaultRecourse(ask);
     return Promise.resolve(fallback.kind === 'kill' && ask.canAsk ? { kind: 'ask' } : fallback);
   },
+  wanted: wantedOn(once),
   depth: (ask) => Promise.resolve(defaultDepth(ask.size)),
 });
 
