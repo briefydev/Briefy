@@ -359,7 +359,7 @@ export type SpawnOptions = {
   /** The developer's code-context servers as they stand at this spawn (`context-servers.ts`); absent is none. */
   readonly context?: readonly ContextServer[];
   /** The folders of the packs this repo declares (`workers/packs.ts`), handed to the CLI the way it takes them:
-   *  plugins, or skills in its home (`codex-skills.ts packSkills`). */
+   *  plugins, or skills in its home (`codex-skills.ts handSkills`). */
   readonly packs?: readonly string[];
   /** Every byte a terminal's program writes, as it writes it: the capture oracle's tape (E159), which records a
    *  vendor CLI as its room sees it. Absent on every spawn but that one. */
@@ -407,7 +407,8 @@ export type WorkerEvent =
   | { readonly type: 'result'; readonly id: string; readonly tail: string; readonly ok: boolean; /** …and its last lines (T18 row 2): the block the pane draws under a command, the error a failed call opens on. */ readonly lines: readonly string[]; /** The test run its whole output was (design #286 slice 9), read before its lines were cut. */ readonly tests?: TestRun; /** Only its launch (S136): the call runs on in the background, and its end is a second result. */ readonly background?: true; /** An edit's first changed line, in the file before and after, off the CLI's own patch: the pane numbers its hunk. */ readonly start?: { readonly old: number; readonly new: number } }
   /** A picture a call gave back (T18 row 9): the PNG, base64, with its size — drawn under the call in the pane. */
   | { readonly type: 'image'; readonly id: string; readonly png: string; readonly width: number; readonly height: number }
-  /** Vendor output Briefy does not model (`plainly.ts`): its kind and what it carried, shown as a plain row. */
+  /** Vendor output Briefy does not model (`plainly.ts`), or what the worker's setup left out (`setup-said.ts`): its kind
+   *  and what it carried, shown as a plain row. */
   | { readonly type: 'unmodeled'; readonly kind: string; readonly text: string }
   /** contextTokens: the last request's context, when the path exposes it; null means unknown. */
   /** model: what the vendor says actually served the turn — null when it does not say (E13 compares it). */
@@ -540,6 +541,8 @@ export type RoomNews =
   /** What its CLI says it has left — its context and its plan's windows (task row 115, `room-meter.ts`). */
   | { readonly kind: 'meter'; readonly meter: Meter }
   | { readonly kind: 'exit'; readonly code: number | null; readonly said: string }
+  /** What its home was made ready without (`RoomDoor.prepare`), said on its row before its CLI starts. */
+  | { readonly kind: 'setup'; readonly said: string }
   /** The daemon's own, never a holder's (scale step 3, `keeper-move.ts`): the room is idle on a holder of an older
    *  protocol — close it there and open it on its session in this daemon's. */
   | { readonly kind: 'move' };
@@ -590,7 +593,9 @@ export type RoomSignIn = { readonly command: string; readonly args: readonly str
 export type RoomDoor = {
   /** Its terminal can be held outside the daemon; custom and embedded doors stay in their caller. */
   readonly resident?: true;
-  readonly prepare?: () => Promise<void>;
+  /** Made ready before it opens, in the room's `home`, as its jail reads (`reads`): your skills, where they live. Returns
+   *  what it left out, and why (`RoomNews` `setup`). */
+  readonly prepare?: (room: { readonly home: string; readonly reads: (path: string) => boolean }) => Promise<readonly string[]>;
   readonly ready: () => Promise<Result<RoomCli, string>>;
   /** Where your own copy of the CLI is, and how it is updated: what the update notice reads (`providers/cli-news.ts`). */
   readonly release?: Omit<CliRelease, 'name'>;
@@ -655,8 +660,10 @@ export type WorkerAdapter = {
    *  (`RoomDoor.held`) — the Codex exec worker's call hook, which every call of its is asked through. */
   readonly held?: (home: string) => readonly HeldHook[];
   /** Folders of yours its CLI's commands read in the jail though a hidden folder holds them, and never write (`jail.ts
-   *  shared`): the scripts your Claude Code hooks run (`worker-setup.ts hookScripts`). Absent for every other adapter. */
-  readonly shares?: (home: string) => readonly string[];
+   *  shared`), found before each spawn (`pool-shared.ts preparedFor`): the scripts your Claude Code hooks run and your
+   *  skills where they live (`worker-setup.ts workerShares`), your Codex skills (`codex-skills.ts codexShares`). Absent
+   *  for every other adapter. */
+  readonly shares?: (home: string) => Promise<readonly string[]>;
   /** Sessions the vendor's own tool left behind for this directory, newest first — what adoption can take over. */
   sessions?(dir: string): Promise<readonly SessionInfo[]>;
   /** Absent where the vendor's CLI cannot host a room yet. */

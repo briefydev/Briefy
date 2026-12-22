@@ -409,14 +409,31 @@ describe('a Codex worker’s plan-compatible model catalog', () => {
   });
 
   // The packs reached Claude Code's workers alone (`--plugin-dir`); Codex reads `$CODEX_HOME/skills` as yours.
+  /** A worker of `home` handed the video pack, laid out in the folder returned. */
+  const packed = async (home: string): Promise<{ readonly worker: Worker; readonly to: string }> => {
+    const to = await tempDir(), { dirs } = await packsOf(['video'], { to });
+    return { worker: codexAdapterFor(null).spawn({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), vendorHome: home, packs: dirs }), to };
+  };
   it('finds the repo’s packs as skills of its home before its first turn', async () => {
-    const home = await tempDir(), to = await tempDir();
-    const { dirs } = await packsOf(['video'], { to });
-    const worker = codexAdapterFor(null).spawn({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), vendorHome: home, packs: dirs });
+    const home = await tempDir(), { worker, to } = await packed(home);
     try {
       expect(existsSync(join(home, 'skills', 'briefy-video'))).toBe(false);
       await unmeteredReport(worker, 'cut the reel');
       expect(readFileSync(join(home, 'skills', 'briefy-video', 'make-reel', 'SKILL.md'), 'utf8')).toBe(readFileSync(join(to, 'video', 'skills', 'make-reel', 'SKILL.md'), 'utf8'));
+    } finally { await worker.close(); }
+  });
+
+  it('heads its first turn, and no later one, with what it could not hand its home', async () => {
+    // A folder where the pack's link goes: the link cannot be made.
+    const home = await tempDir();
+    mkdirSync(join(home, 'skills', 'briefy-video'), { recursive: true });
+    const { worker } = await packed(home);
+    const turn = async (): Promise<readonly WorkerEvent[]> => { const events: WorkerEvent[] = []; for await (const event of worker.send('cut the reel')) events.push(event); return events; };
+    try {
+      const [first, second] = [await turn(), await turn()];
+      const head = first[0];
+      expect(head?.type === 'unmodeled' ? [head.kind, head.text.includes('the repo’s packs left out: EEXIST')] : head).toEqual(['setup', true]);
+      expect([first, second].map((events) => events.filter((e) => e.type === 'unmodeled').length)).toEqual([1, 0]);
     } finally { await worker.close(); }
   });
 

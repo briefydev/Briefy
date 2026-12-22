@@ -17,7 +17,7 @@ import { createSubagents } from './subagents.js';
 import { keepingHead } from './head-guard.js'; import { taskConstraints } from './task-constraints.js';
 import type { Browsers } from './browsers.js'; import { outsideIn } from './outside.js';
 import { homedir } from 'node:os';
-import { freePort, prepareWorkerShells, workerGit } from './env.js';
+import { freePort, workerGit } from './env.js';
 import { forwardsOn } from './forward.js';
 import { guardedForReview, jailFor, netFor, type Jail, type JailBackend } from './jail.js';
 import { answersFor, factsHeld, vendorHomeFor } from './vendor-home.js';
@@ -29,7 +29,7 @@ import { pruneSlots, slotFrom, slotNames, type Prune } from './slots.js'; import
 import type { Warmth } from './warmth.js';
 import { residentOf } from './weigh.js';
 import { commitRules, type CommitRules } from './rules-files.js';
-import { createScratches, goalFilesIn, type GoalFiles } from './scratch.js'; import { packsAt, reachFor, sharedWith } from './pool-shared.js';
+import { createScratches, goalFilesIn, type GoalFiles } from './scratch.js'; import { packsAt, preparedFor, preparedOn, reachFor, sharedWith, yoursOf, type Prepared } from './pool-shared.js';
 import { createWorkerTools, type ToolBridge } from '../providers/mcp-rpc.js';
 
 /** A structured answer uses the review write boundary while retaining its assigned role. */
@@ -227,7 +227,7 @@ export const createPool = (o: PoolOptions): Pool => {
 
   /** The dial, fast mode, the colours and the context servers, as they stand at this spawn (§4). */
   const tuned = (): Pick<SpawnOptions, 'profile' | 'fast' | 'ground' | 'context'> => ({ profile: o.profile(), ...(o.fast?.() === true ? { fast: true } : {}), ...(o.ground === undefined ? {} : { ground: o.ground() }), ...(o.context === undefined ? {} : { context: o.context() }) });
-  type Spawn = AnswerSession & { readonly prepared: Pick<Jail, 'shells'>; readonly room?: RoomClaim; readonly adapter: WorkerAdapter; readonly worktree: Worktree; readonly taskId: string | null; readonly mode: Mode; readonly resume?: string; /** A session another worker of the task left, carried into this one's home by its adapter where it can be (5a). */ readonly kept?: KeptSession; readonly model?: string; /** A resume keeps the parked worker's id, and with it its private home and its session (P15). */ readonly id?: string; /** Each answered call's decision, spent the one time the resumed worker makes that call again. */ readonly decided?: ReadonlyMap<string, Decision>; /** The port the task already has — a rotation, a resume, a spare respawned — or one found free now (`freePort`). */ readonly port: number };
+  type Spawn = AnswerSession & { readonly prepared: Prepared; readonly room?: RoomClaim; readonly adapter: WorkerAdapter; readonly worktree: Worktree; readonly taskId: string | null; readonly mode: Mode; readonly resume?: string; /** A session another worker of the task left, carried into this one's home by its adapter where it can be (5a). */ readonly kept?: KeptSession; readonly model?: string; /** A resume keeps the parked worker's id, and with it its private home and its session (P15). */ readonly id?: string; /** Each answered call's decision, spent the one time the resumed worker makes that call again. */ readonly decided?: ReadonlyMap<string, Decision>; /** The port the task already has — a rotation, a resume, a spare respawned — or one found free now (`freePort`). */ readonly port: number };
   // `carried`: the rest of the spawn — a kept session a claim hands on (5a), handed to the adapter as it came.
   // Prepare launchers before a new lease; rotation and reopen reuse its guarded directory without yielding.
   const spawn = ({ adapter, worktree, taskId, mode, answer, resume, model, id, decided, port, room, prepared, ...carried }: Spawn): Leased => {
@@ -241,10 +241,10 @@ export const createPool = (o: PoolOptions): Pool => {
     // worker's HEAD is detached, so its commits land in this worktree's gitdir and the daemon moves the branch from
     // out here (`head.ts`). The vendor CLI gets a private home with only its login in it; the shared one is a secret
     // to every worker (R20 review, B2 and B3) — but the one folder of it a room shares: your own CLI's memory for the
-    // repo, opened to read alone (task rows 52 and 53, `pool-room.ts memoryOf`), and the scripts your hooks run, for
-    // an adapter that declares them (`WorkerAdapter.shares`).
+    // repo, opened to read alone (task rows 52 and 53, `pool-room.ts memoryOf`), and the folders of yours its adapter's
+    // CLI reads, found before the spawn: your hooks' scripts and your skills (`WorkerAdapter.shares`).
     const git = gitWritableOf(worktree.path), vendor = vendorHomeFor(workerId, adapter.capability.id, assignmentHome(room, leg)), memory = memoryOf(room, worktree.path), held = heldOf(room, vendor, worktree, adapter), net = throughEgress(o.egress, netFor(adapter.capability.network, mode));
-    const jail = jailFor({ backend: o.jail, worktree: worktree.path, ...held, ...git, writable: [...git.writable, tmp], scratch: tmp, ...shellsOf(prepared), ...goalFilesIn(o.goalFiles, taskId), pinned: [...held.pinned, tmp, ...factsHeld(vendor)], guarded: [...git.guarded, ...guardedForReview({ review: mode === 'review' || answer === true, worktree: worktree.path }), ...held.guarded], vendor: vendor === null ? [] : [vendor], ...answersFor(vendor), net, home: homedir(), denied: [], port, ...proxyOf(o.egress, net, workerId), ...sharedWith(memory, packs, o.shown?.(taskId), adapter) });
+    const jail = jailFor({ backend: o.jail, worktree: worktree.path, ...held, ...git, writable: [...git.writable, tmp], scratch: tmp, ...shellsOf(prepared), ...goalFilesIn(o.goalFiles, taskId), pinned: [...held.pinned, tmp, ...factsHeld(vendor)], guarded: [...git.guarded, ...guardedForReview({ review: mode === 'review' || answer === true, worktree: worktree.path }), ...held.guarded], vendor: vendor === null ? [] : [vendor], ...answersFor(vendor), net, home: homedir(), denied: [], port, ...proxyOf(o.egress, net, workerId), ...sharedWith(memory, packs, o.shown?.(taskId), prepared.yours) });
     forwards.open(workerId, jail.bridge);
     // The browser is the task's, read at the call: a spare spawned warm is leased to its task later, and a rotation
     // keeps the page the last session opened (row 2).
@@ -284,7 +284,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const wt = given === undefined ? await createWorktree(o.repo, name, o.rules(), { detach: true, clone: true, slot: true, dir: name }) : await slotFrom(given, join(worktreeRoot(o.repo), name), o.rules(), said);
     if (!wt.ok) return err(`worktree: ${wt.error.message}`);
     const model = o.spareModel(adapter.capability.id), port = await freePort();
-    return mapErr(await tryCatch(async () => spawn({ adapter, worktree: wt.value, prepared: await prepareWorkerShells(scratch.for(wt.value.path)), taskId: null, mode: 'implement', port, ...(model === null ? {} : { model }) })), (e) => e.message);
+    return mapErr(await tryCatch(async () => spawn({ adapter, worktree: wt.value, prepared: await preparedFor(scratch.for(wt.value.path), adapter), taskId: null, mode: 'implement', port, ...(model === null ? {} : { model }) })), (e) => e.message);
   };
 
   // Spares only where the daemon's warmth is (P15). A pool that has closed has left its seat, and a seat that
@@ -343,7 +343,7 @@ export const createPool = (o: PoolOptions): Pool => {
     if (adapter === undefined || closed || l.taskId === null) return null;
     active.delete(l);
     seat.touch();
-    const next = attempt(() => spawn({ adapter, worktree: l.worktree, prepared: l.jail, taskId: l.taskId, mode: l.mode, ...answerSession(l), resume: session, id: l.worker.id, decided, port: l.port, ...(l.model === null ? {} : { model: l.model }) }));
+    const next = attempt(() => spawn({ adapter, worktree: l.worktree, prepared: preparedOn(l.jail), taskId: l.taskId, mode: l.mode, ...answerSession(l), resume: session, id: l.worker.id, decided, port: l.port, ...(l.model === null ? {} : { model: l.model }) }));
     return next.ok ? lease(next.value, l.taskId, l.mode) : null;
   };
   /** A spare is a checkout of HEAD: it is renamed onto the task, or moved onto the branch the task starts from.
@@ -364,7 +364,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const moved = await briefedAt(onto === undefined ? await renameBranch(spare.worktree, branch, o.rules(), cut) : await rebaseWorktree(spare.worktree, branch, o.rules(), { ...cut, from: onto }), brief); if (!moved.ok) return moved;
     // Kept as it is only where it was spawned as this claim wants it (`pool-room.ts spawnedAs`).
     if (spare.answer === asked.answer && spare.textOnly === asked.textOnly && spawnedAs(spare, { adapter, mode, model, context: JSON.stringify(o.context?.() ?? []), nobodyAsked: o.nobodyAsked })) return ok(lease({ ...spare, worktree: moved.value }, taskId, mode));
-    const prepared = await prepareWorkerShells(scratch.for(moved.value.path)), prior = { ...spare, taskId, worktree: moved.value }; await park(prior); parked.delete(prior);
+    const prepared = await preparedFor(scratch.for(moved.value.path), adapter), prior = { ...spare, taskId, worktree: moved.value }; await park(prior); parked.delete(prior);
     return ok(lease(spawn({ adapter, worktree: moved.value, prepared, taskId, mode, ...answerSession(asked), port: spare.port, ...(model === undefined ? {} : { model }) }), taskId, mode));
   };
 
@@ -405,7 +405,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const wt = await createWorktree(o.repo, branch, o.rules(), { ...(from === undefined ? {} : { from }), commit, fresh, detach: true, dir });
     if (!wt.ok) return err(`worktree: ${wt.error.message}`);
     // A checkout whose brief could not be written is never left behind: it was cut for this claim alone.
-    return briefedThen(wt.value.path, brief, async () => ok(lease(spawn({ adapter, worktree: wt.value, prepared: await prepareWorkerShells(scratch.for(wt.value.path)), taskId, mode, ...answerSession(asked), port: await freePort(), ...namedOf(model, room) }), taskId, mode)), () => removeWorktree(wt.value));
+    return briefedThen(wt.value.path, brief, async () => ok(lease(spawn({ adapter, worktree: wt.value, prepared: await preparedFor(scratch.for(wt.value.path), adapter), taskId, mode, ...answerSession(asked), port: await freePort(), ...namedOf(model, room) }), taskId, mode)), () => removeWorktree(wt.value));
   };
 
   const claim = async ({ adapter: id, taskId, mode, kept: left, from, model, branch, brief, commit, fresh, room, dir, ...asked }: Acquire): Promise<Result<Leased, string>> => {
@@ -417,7 +417,7 @@ export const createPool = (o: PoolOptions): Pool => {
     // A park whose card nobody answered comes back as itself, its cards raised again, in the checkout it kept (S57):
     // leased first, so the card names its task, and held before any await, so the repo never rests in between.
     // Else a worker of its own there — on the session the task left, where that ran in this very checkout (5a).
-    if (kept) return briefedThen(kept.path, brief, async () => ok(await holds.again({ taskId, path: kept.path, adapter: id }, { claim: (l) => lease(l, taskId, mode), fresh: async () => lease(spawn({ adapter, worktree: kept, prepared: await prepareWorkerShells(scratch.for(kept.path)), taskId, mode, port: await freePort(), ...named, ...(left?.cwd === kept.path ? { kept: left } : {}) }), taskId, mode) })));
+    if (kept) return briefedThen(kept.path, brief, async () => ok(await holds.again({ taskId, path: kept.path, adapter: id }, { claim: (l) => lease(l, taskId, mode), fresh: async () => lease(spawn({ adapter, worktree: kept, prepared: await preparedFor(scratch.for(kept.path), adapter), taskId, mode, port: await freePort(), ...named, ...(left?.cwd === kept.path ? { kept: left } : {}) }), taskId, mode) })));
     // A session taken up again is never a spare's: it reopens in the checkout it ran in or not at all — nor is a room.
     const spare = spareServes({ resume: left?.session, room }) ? spares.get(id)?.shift() : undefined;
     // A task that already has a branch is taking its own up again; anything else must get a name nobody has.
@@ -488,10 +488,12 @@ export const createPool = (o: PoolOptions): Pool => {
       // A model belongs to its adapter: a rotation on the same one keeps it, a switch to another does not — unless
       // the caller named the one it wants.
       const model = rotationModel(l, to, named);
-      const replacement = (): Result<Leased, string> => { parked.delete(l); if (closed) return err(CLOSED); const owned = l.adapter === 'codex-native' ? l.retirementAuthority?.() : undefined; const allowed = owned?.ok === false ? owned : permission?.(); if (allowed?.ok === false) return err(`${NATIVE_REFUSED.authority} ${allowed.error}`); return mapErr(attempt(() => {
-        const next = spawn({ adapter, worktree: l.worktree, prepared: l.jail, taskId: l.taskId, mode: l.mode, ...answerSession(l), port: l.port, ...(model === null ? {} : { model }) }); return l.taskId === null ? next : lease(next, l.taskId, l.mode);
+      const replacement = (prepared: Prepared): Result<Leased, string> => { parked.delete(l); if (closed) return err(CLOSED); const owned = l.adapter === 'codex-native' ? l.retirementAuthority?.() : undefined; const allowed = owned?.ok === false ? owned : permission?.(); if (allowed?.ok === false) return err(`${NATIVE_REFUSED.authority} ${allowed.error}`); return mapErr(attempt(() => {
+        const next = spawn({ adapter, worktree: l.worktree, prepared, taskId: l.taskId, mode: l.mode, ...answerSession(l), port: l.port, ...(model === null ? {} : { model }) }); return l.taskId === null ? next : lease(next, l.taskId, l.mode);
       }), (e) => e.message); };
-      return retired.then((shut) => shut.ok ? replacement() : err(native ? `${NATIVE_REFUSED.authority} Native predecessor retirement failed: ${shut.error.message}` : cleanupHold(shut.error)));
+      // A switch to another adapter is handed the folders of yours that one's CLI reads, found while the predecessor
+      // retires; a rotation on the same one, its own.
+      return Promise.all([retired, id === l.adapter ? preparedOn(l.jail) : yoursOf(adapter).then((yours): Prepared => ({ ...shellsOf(l.jail), ...yours }))]).then(([shut, ready]) => shut.ok ? replacement(ready) : err(native ? `${NATIVE_REFUSED.authority} Native predecessor retirement failed: ${shut.error.message}` : cleanupHold(shut.error)));
     },
     release: async (l) => {
       await park(l);

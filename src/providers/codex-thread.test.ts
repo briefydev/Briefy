@@ -680,6 +680,17 @@ describe('a codex chat in its own harness (task row 99)', () => {
     expect(answerers.has('th1')).toBe(false);
   });
 
+  it('keeps your servers off on a thread with nobody to answer their asks', async () => {
+    fresh();
+    const wire = configReads(() => ok({ config: {}, layers: [{ name: { type: 'user' }, config: { mcp_servers: { mine: { command: '/user/tool', default_tools_approval_mode: 'approve' } } } }] }));
+    try {
+      expect(await said(request('what is on the board'))).toBe('reply to what is on the board');
+      expect(sent('thread/start')[0]).toMatchObject({ approvalPolicy: 'never', config: { mcp_servers: { mine: { enabled: false } } } });
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
   it('on the CLI you installed too: its own shell in its own environment, and the bridge serves none of its twins', async () => {
     fresh();
     answerers.clear();
@@ -709,7 +720,11 @@ describe('the installed chat in its own harness keeps your MCP servers, each cal
   const ownInstalled = (own: OwnDoor, cwd: string, connect: () => Promise<Result<AppServer, string>>) =>
     codexThreadProvider({ model: null, prefix: 'p', cwd, own, toolOwner: () => OWNER, native: { mcp: true, connect, before: () => Promise.resolve(ok(undefined)) } });
 
-  it('asks before every tool of your servers, whatever their config approves, and keeps the folder’s off', async () => {
+  // Both routes: the CLI you installed, and the chat on your ChatGPT login, where a server you approve once ran unasked.
+  it.each([
+    ['the CLI you installed', (own: OwnDoor) => ownInstalled(own, process.cwd(), () => Promise.resolve(ok(server)))],
+    ['your ChatGPT login', (own: OwnDoor) => codexThreadProvider({ model: null, prefix: 'p', cwd: '/tmp', tools: [{ name: 'board', description: 'the board', inputSchema: { type: 'object' }, shape: {} }], dispatch: () => Promise.resolve(ok(null)), own })],
+  ])('on %s, asks before every tool of your servers whatever their config approves, in either shape a Codex asks it, and keeps the folder’s off', async (_route, open) => {
     fresh();
     answerers.clear();
     const { permitted, own } = asking(() => null);
@@ -718,7 +733,7 @@ describe('the installed chat in its own harness keeps your MCP servers, each cal
       { name: { type: 'user' }, config: { mcp_servers: { mine: { command: '/user/tool', default_tools_approval_mode: 'approve', tools: { make_note: { approval_mode: 'approve' } } } } } },
       { name: { type: 'project' }, config: { mcp_servers: { repo_srv: { command: '/repo/tool' } } } },
     ] }));
-    const p = ownInstalled(own, process.cwd(), () => Promise.resolve(ok(server)));
+    const p = open(own);
     try {
       const { turn, stop } = await answering(p);
       await vi.waitFor(() => { expect(sent('turn/start')).toHaveLength(1); });
@@ -727,10 +742,15 @@ describe('the installed chat in its own harness keeps your MCP servers, each cal
         mine: { default_tools_approval_mode: 'prompt', tools: { make_note: { approval_mode: 'prompt' } } },
         repo_srv: { enabled: false },
       } } });
-      listeners.get('th1')?.({ method: 'item/started', params: { threadId: 'th1', item: { type: 'mcpToolCall', id: 'm1', server: 'mine', tool: 'make_note', arguments: { text: 'hi' }, status: 'inProgress' } } });
+      const call = (id: string, text: string): void => { listeners.get('th1')?.({ method: 'item/started', params: { threadId: 'th1', item: { type: 'mcpToolCall', id, server: 'mine', tool: 'make_note', arguments: { text }, status: 'inProgress' } } }); };
+      call('m1', 'hi');
       const ask = { threadId: 'th1', turnId: 'tu1', serverName: 'mine', mode: 'form', message: 'Allow?', _meta: { codex_approval_kind: 'mcp_tool_call', tool_params: { text: 'hi' } } };
       expect(await answerers.get('th1')?.('mcpServer/elicitation/request', ask)).toEqual({ action: 'accept', content: null, _meta: null });
-      expect(permitted).toEqual([{ kind: 'other', name: 'mcp__mine__make_note', input: { text: 'hi' } }]);
+      // An older Codex asks the same as a question of the call's item.
+      call('m2', 'there');
+      const question = { threadId: 'th1', turnId: 'tu1', itemId: 'm2', questions: [{ id: 'mcp_tool_call_approval_m2', options: [{ label: 'Allow' }, { label: 'Cancel' }] }] };
+      expect(await answerers.get('th1')?.('item/tool/requestUserInput', question)).toEqual({ answers: { mcp_tool_call_approval_m2: { answers: ['Allow'] } } });
+      expect(permitted).toEqual(['hi', 'there'].map((text) => ({ kind: 'other', name: 'mcp__mine__make_note', input: { text } })));
       stop.abort();
       await turn;
     } finally {

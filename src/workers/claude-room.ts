@@ -7,8 +7,9 @@
 //   Its folder is the room's, and the CLI's own switch points it at your login (`login-homes.ts sharedLogin`): no new
 //   sign-in, and no copy of it anywhere.
 //
-// - **Your settings, never the repo's.** Your own settings, skills, commands, agents and MCP servers are copied into
-//   the room's private home (`own-config.ts`) and read as the user source; the repo's settings and `.mcp.json` are
+// - **Your settings, never the repo's.** Your own settings, commands, agents and MCP servers are copied into the room's
+//   private home (`own-config.ts`) and read as the user source, and your skills are read where they live (`prepare`,
+//   `skill-links.ts`), as your own CLI runs them; the repo's settings and `.mcp.json` are
 //   never loaded — a repo's settings approved commands, ran their own hooks and pointed the login elsewhere (the
 //   security pass of 2026-09-25). Its CLAUDE.md is read as instructions, as a worker's is.
 // - **Your permission mode.** No mode flag is passed and never a bypass one: the CLI starts in the mode your own
@@ -28,6 +29,7 @@
 //   (`claude-memory.ts`, `jail.ts sharedRules`): what you taught your CLI reaches the room, and nothing a room writes
 //   reaches your CLI. On Linux too: bubblewrap binds the folder back read-only (`jail.ts bwrapArgs`, task row 53).
 import { join } from 'node:path';
+import { log } from '../core/log.js';
 import { ok, type Result } from '../core/result.js';
 import { newer } from '../core/update-check.js';
 import { claudeExecutable, onPath, pickedBin } from '../providers/cli-bins.js';
@@ -45,6 +47,8 @@ import { cliLogin } from '../providers/claude-status.js';
 import { outside } from './jail.js';
 import { jailedCommands } from './jail-prefix.js';
 import { seedOwnConfig } from './own-config.js';
+import { laySkills } from './skill-links.js';
+import { ownSkills } from './worker-setup.js';
 import { leftOutNote, pluginFlags, vetPlugins } from './own-plugins.js';
 import { ROOM_TERMINAL } from './pty-worker.js';
 import type { Titles } from './room-signals.js';
@@ -155,6 +159,11 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
   // A switch to it is the same chat (task row 122): proven on 2.1.296, 2026-10-10 (`room-chat.ts`).
   chat: '2.1.296',
   memory: (checkout, cli) => (newer(MEMORY_FROM, cli.version) ? null : sharedMemoryOf(checkout)),
+  prepare: async ({ home, reads }) => {
+    const left = await laySkills(ownSkills(), join(home, 'skills'), { reads });
+    for (const line of left) log(`your skills, in a room: ${line}`);
+    return left;
+  },
   open: (o, r) => {
     // Its commands and its file tools in the jail (task row 106) — the tools held by a wall the CLI itself asks over HTTP,
     // which nothing in the jail can answer for Briefy (`wall-hook.ts`).

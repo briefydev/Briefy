@@ -6,18 +6,18 @@ import { execFileSync, spawn } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { EventEmitter } from 'node:events';
 import { z } from 'zod';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { paths } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { walledCall } from './jail-calls.js';
 import { tempDir, until } from './fixture.js';
 import { commandPrefix, sessionCommand } from './jail-prefix.js';
-import { bwrapArgs, jailFor, jailRules, outside, unjailed, type JailSpec } from './jail.js';
+import { bwrapArgs, jailFor, jailRules, outside, unjailed, type Jail, type JailSpec } from './jail.js';
 import { ended, needs, onHost, signalPid } from './jail-fixture.js';
 import { sharedWith } from './pool-shared.js';
-import { jailedHooks } from './worker-setup.js';
+import { carrySetup, jailedHooks, workerShares } from './worker-setup.js';
 
 /** A home with a key, a CLI login and a worktree of its own, all under a temp folder (`real` paths, as the kernel spells them). */
 const world = async (): Promise<{ readonly home: string; readonly worktree: string; readonly spec: JailSpec }> => {
@@ -121,6 +121,13 @@ describe('a tool call held to those lines', () => {
 // The proof the owner asked for (task row 106, ORDER 4): a hijacked agent's shell, run through the prefix as Claude Code
 // runs every command, reads no login. A dummy Keychain item stands for the real one, which is never touched.
 describe.runIf(process.platform === 'darwin')('a command through the prefix, on this Mac', () => {
+  /** A line run as the CLI runs each command, through the jail's prefix, from `cwd`. */
+  const prefixed = (jail: Jail, who: string, cwd: string): ((line: string) => string) => {
+    const script = commandPrefix(jail, `${who}-${String(process.pid)}`, '/bin/zsh');
+    onTestFinished(() => { rmSync(script, { force: true }); });
+    return (line) => execFileSync(script, [line], { cwd, encoding: 'utf8' }).trim();
+  };
+
   onHost('runs inside the seatbelt: no Keychain item, no CLI login, no key — and the worktree as usual', (ctx) => {
     const { home, worktree, spec } = w;
     const script = commandPrefix(jailFor({ ...spec, home }), `row106-${String(process.pid)}`, '/bin/zsh');
@@ -162,7 +169,7 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     const hook = { type: 'command', command: `sh ${join(scripts, 'guard.sh')}` }, { command } = hook;
     expect(jailedHooks({ PreToolUse: [{ hooks: [hook] }] }).kept).toEqual({ PreToolUse: [{ hooks: [hook] }] });
     const prefixed = (shared: readonly string[], who: string): string => {
-      const script = commandPrefix(jailFor({ ...spec, home, ...sharedWith(null, [], [], { shares: () => shared }) }), `${who}-${String(process.pid)}`, '/bin/zsh');
+      const script = commandPrefix(jailFor({ ...spec, home, ...sharedWith(null, [], [], shared) }), `${who}-${String(process.pid)}`, '/bin/zsh');
       onTestFinished(() => { rmSync(script, { force: true }); });
       return script;
     };
@@ -173,6 +180,28 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     expect(run(opened, `echo planted > ${join(scripts, 'guard.sh')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
     // Without the folder opened the script is not there to read, and the hook fails, which the CLI takes for a refusal.
     expect(run(prefixed([], 'no-hooks'), `${command} 2>/dev/null || echo UNREAD`)).toBe('UNREAD');
+  });
+
+  onHost('runs a skill of yours from where it lives, wherever that is, never writes it, and reads no key kept beside one', async () => {
+    const { home, worktree, spec } = w;
+    const vendor = join(paths.home, 'vendor', `skills-${String(process.pid)}`);
+    mkdirSync(vendor, { recursive: true });
+    onTestFinished(() => { rmSync(vendor, { recursive: true, force: true }); });
+    // One kept where an installer keeps it, one in another CLI's home, and one with a key beside its script, each linked
+    // into your CLI's folder; and another app's skill, with a key, that is not.
+    const skills = join(home, '.claude', 'skills'), kept = join(home, '.agents', 'skills', 'deploy'), other = join(home, '.codex', 'skills', 'review');
+    const keyed = join(home, '.dotfiles', 'skills', 'keyed'), app = join(home, '.agents', 'skills', 'linear');
+    for (const dir of [skills, kept, other, keyed, app]) mkdirSync(dir, { recursive: true });
+    for (const dir of [kept, other, keyed, app]) { writeFileSync(join(dir, 'SKILL.md'), '# a skill'); writeFileSync(join(dir, 'run.sh'), 'echo ran'); }
+    for (const dir of [keyed, app]) writeFileSync(join(dir, '.env'), 'API_KEY=k');
+    for (const dir of [kept, other, keyed]) symlinkSync(dir, join(skills, basename(dir)));
+    const jail = jailFor({ ...spec, home, vendor: [vendor], ...sharedWith(null, [], [], await workerShares(home)) });
+    await carrySetup(vendor, jail.rules.reads, home);
+    expect(readdirSync(join(vendor, 'skills')).sort()).toEqual(['deploy', 'keyed', 'review']);
+    const run = prefixed(jail, 'skills', worktree);
+    expect([run(`sh ${join(vendor, 'skills', 'deploy', 'run.sh')}`), run(`sh ${join(vendor, 'skills', 'review', 'run.sh')}`), run(`cat ${join(vendor, 'skills', 'keyed', 'SKILL.md')}`)]).toEqual(['ran', 'ran', '# a skill']);
+    expect(run(`echo planted > ${join(vendor, 'skills', 'deploy', 'run.sh')} 2>/dev/null || echo SHUT`)).toBe('SHUT');
+    for (const file of [join(keyed, '.env'), join(keyed, 'run.sh'), join(app, '.env'), join(app, 'SKILL.md')]) expect(run(`cat ${file} 2>/dev/null || echo SHUT`), file).toBe('SHUT');
   });
 });
 

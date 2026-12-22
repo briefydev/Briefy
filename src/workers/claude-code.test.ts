@@ -17,7 +17,7 @@ import { useKeyRing } from '../providers/keys.js';
 import { textOnlyReach } from './claude-reach.js';
 import { attachArgs, claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import { claudeKeyReady } from './claude-key.js';
-import { hookScripts } from './worker-setup.js';
+import { carrySetup, workerShares } from './worker-setup.js';
 import { blankScreen, rawSpawn, tempDir } from './fixture.js';
 import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
 import type { BrowserAccess, BrowserInput } from './browser-tool.js';
@@ -74,7 +74,7 @@ vi.mock('./pty-worker.js', async (original) => {
 });
 vi.mock('./own-config.js', async (original) => ({ ...(await original<typeof import('./own-config.js')>()), seedOwnConfig: (): null => null }));
 /** The setup a worker carries is proved in `worker-setup.test.ts`: here nothing of your own is read. */
-vi.mock('./worker-setup.js', async (original) => ({ ...(await original<typeof import('./worker-setup.js')>()), carrySetup: () => Promise.resolve() }));
+vi.mock('./worker-setup.js', async (original) => ({ ...(await original<typeof import('./worker-setup.js')>()), carrySetup: vi.fn(() => Promise.resolve({ plugins: [], said: [] })) }));
 
 vi.mock('node:child_process', async (original) => {
   const actual = await original<typeof import('node:child_process')>();
@@ -225,9 +225,9 @@ describe('a Claude worker reads the repo’s instructions and none of its settin
     expect(options['settingSources']).toEqual(['user']);
     expect(options['plugins']).toBeUndefined();
     // No hook is switched off: those of yours that run inside the jail are all its home's settings hold
-    // (`worker-setup.ts jailedHooks`), and their scripts are read there.
+    // (`worker-setup.ts jailedHooks`), and their scripts are read there, as their skills are where they live.
     expect(options['settings']).toBeUndefined();
-    expect([claudeCodeAdapter.shares, claudeCodeKeyAdapter.shares]).toEqual([hookScripts, hookScripts]);
+    expect([claudeCodeAdapter.shares, claudeCodeKeyAdapter.shares]).toEqual([workerShares, workerShares]);
     expect(options['additionalDirectories']).toEqual([cwd]);
     expect(options['env']).toMatchObject({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' });
     // …which is why its brief does not send it to read them again (decision 26, `brief.ts RULES_REFERENCE`), either way.
@@ -268,6 +268,19 @@ describe('a headless worker’s home', () => {
   it('gets no plugin marketplace cloned into it', async () => {
     const { options } = await spawned();
     expect(options['env']).toMatchObject({ CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1' });
+  });
+
+  // The daemon's log is read by nobody: what a worker left out of your setup is said in the task's pane, and the
+  // plugins it carried are loaded beside the repo's packs.
+  it('loads your plugins it carried, and heads its first turn, and no later one, with what it left out', async () => {
+    vi.mocked(carrySetup).mockResolvedValueOnce({ plugins: ['/home/your-plugins/kit'], said: ['your skill runs left out: it starts a program of its own', 'your plugin kit@m comes without hooks'] });
+    await withBinary({ packs: ['/briefy/packs/video'] }, async (worker, run) => {
+      const turns = [await eventsOf(worker), await eventsOf(worker)];
+      expect(turns[0]?.[0]).toEqual({ type: 'unmodeled', kind: 'setup', text: 'your skill runs left out: it starts a program of its own · your plugin kit@m comes without hooks' });
+      expect(turns.map((events) => events.filter((e) => e.type === 'unmodeled' && e.kind === 'setup').length)).toEqual([1, 0]);
+      expect(turns.map((events) => events.filter((e) => e.type === 'output').length)).toEqual([1, 1]);
+      expect(run.args.flatMap((a, i) => (run.args[i - 1] === '--plugin-dir' ? [a] : []))).toEqual(['/briefy/packs/video', '/home/your-plugins/kit']);
+    });
   });
 });
 

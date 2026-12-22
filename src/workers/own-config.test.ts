@@ -18,14 +18,14 @@ const developer = async (servers: Record<string, unknown> | null): Promise<strin
 };
 
 describe("the developer's own config, on the terminal they drive", () => {
-  it('carries their settings, skills and memory, leaving out how the CLI signs in and the plugins it cannot load', async () => {
+  it('carries their settings and memory, leaving out how the CLI signs in, the plugins it cannot load, and their skills, read where they live', async () => {
     const from = await developer(null);
     const home = await tempDir();
     expect(seedOwnConfig(home, from)).toBeNull();
     const settings: unknown = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
     expect(settings).toEqual({ theme: 'dark', env: { MY_TOKEN: 't' }, hooks: { Stop: [] } });
     expect(statSync(join(home, 'settings.json')).mode & 0o777).toBe(0o600);
-    expect(readFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), 'utf8')).toBe('# deploy');
+    expect(existsSync(join(home, 'skills'))).toBe(false);
     expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe('answer in plain words');
   });
 

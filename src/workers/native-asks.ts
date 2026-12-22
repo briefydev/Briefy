@@ -9,7 +9,8 @@
 // started its item, with absolute paths, before it asked, and a declined one was not written; a context server's tool
 // asked as a question `mcp_tool_call_approval_<call>` once its server's mode was `prompt`, after its item started, and
 // refused, the server was never called — in `approve`, the mode every other route gives it, it ran unasked. A declined
-// call reaches the model as "rejected by user"; the turn goes on.
+// call reaches the model as "rejected by user"; the turn goes on. A newer Codex asks the same approval as the server's
+// elicitation; both shapes are read by `providers/codex-tool-asks.ts`.
 //
 // What asks nothing here, by the owner policy: sub-agents are off (`multi_agent`, and the catalog's
 // `multi_agent_version`), so no `spawn_agent` is offered — measured, the tools were `exec_command`, `write_stdin`,
@@ -21,15 +22,12 @@ import { isObject } from '../core/schema.js';
 import { log } from '../core/log.js';
 import type { Answerer, AppServer, Notice } from '../providers/codex-app.js';
 import { commandOf, list, pathsOf } from '../providers/command-actions.js';
+import { toolAskOf } from '../providers/codex-tool-asks.js';
 import { heldRefusal, type CallHolder, type HeldCall } from './codex-hooks.js';
 import type { NativeBrowser } from './native-browser.js';
 
 type Params = Readonly<Record<string, unknown>>;
 type Reply = Readonly<Record<string, unknown>> | null;
-
-/** The question a context server's tool call is asked as, its call id after it; and the option that lets it run. */
-const TOOL_ASK = 'mcp_tool_call_approval_';
-const ALLOW = 'Allow';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -51,48 +49,52 @@ const commandCall = (p: Params): HeldCall => ['Bash', { command: text(p['command
 const refusalOf = (o: CallHolder, calls: readonly HeldCall[] | undefined): string | null =>
   calls === undefined || calls.length === 0 ? 'Briefy could not read what this call would change' : heldRefusal(o, calls);
 
-/** A context tool's approval questions, every one of them; none where any question is something else. */
-const toolAsks = (p: Params): readonly string[] => {
-  const questions = list(p['questions']);
-  const tools = questions.filter((q) => text(q['id']).startsWith(TOOL_ASK) && list(q['options']).some((option) => option['label'] === ALLOW));
-  return tools.length > 0 && tools.length === questions.length ? tools.map((q) => text(q['id'])) : [];
+/** The calls of an item that started and has not ended. */
+const callsIn = (started: ReadonlyMap<string, Params>, id: string | null): readonly HeldCall[] | undefined => {
+  const item = id === null ? undefined : started.get(id);
+  return item === undefined ? undefined : askedOf(item) ?? undefined;
 };
 
-type Asked = { readonly o: CallHolder; readonly started: ReadonlyMap<string, readonly HeldCall[]>; readonly p: Params };
-type Ask = { readonly why: (a: Asked) => string | null; readonly yes: (p: Params) => Reply; readonly no: Reply };
-const ACCEPT = { decision: 'accept' } as const;
-const DECLINE = { decision: 'decline' } as const;
-/** Each ask by its method: why it is refused (null lets it run), the answer that lets it run, and the one that does not
- *  (none is a refusal: `codex-app.ts` answers an error, which the CLI reads as cancelled). */
-const ASKS: Readonly<Record<string, Ask>> = {
+type Asked = { readonly o: CallHolder; readonly started: ReadonlyMap<string, Params>; readonly p: Params };
+/** Why each ask is refused by its method, null to let it run: a refusal is declined, a yes accepted. */
+const ASKS: Readonly<Record<string, (a: Asked) => string | null>> = {
   // Input typed into a running command names no command to read: refused (and with terminals off it reaches none).
-  'item/commandExecution/requestApproval': { why: ({ o, p }) => (p['kind'] === 'command' ? refusalOf(o, [commandCall(p)]) : 'terminal input is not read by Briefy'), yes: () => ACCEPT, no: DECLINE },
+  'item/commandExecution/requestApproval': ({ o, p }) => (p['kind'] === 'command' ? refusalOf(o, [commandCall(p)]) : 'terminal input is not read by Briefy'),
   // A grant of a whole root is more than the change asked about: refused.
-  'item/fileChange/requestApproval': { why: ({ o, p, started }) => (typeof p['grantRoot'] === 'string' ? 'a write grant beyond this change' : refusalOf(o, started.get(text(p['itemId'])))), yes: () => ACCEPT, no: DECLINE },
-  'item/tool/requestUserInput': { why: ({ o, p, started }) => (toolAsks(p).length === 0 ? 'Briefy answers no question of a worker here' : refusalOf(o, started.get(text(p['itemId'])))), yes: (p) => ({ answers: Object.fromEntries(toolAsks(p).map((id) => [id, { answers: [ALLOW] }])) }), no: null },
+  'item/fileChange/requestApproval': ({ o, p, started }) => (typeof p['grantRoot'] === 'string' ? 'a write grant beyond this change' : refusalOf(o, callsIn(started, text(p['itemId'])))),
+};
+
+/** Why an ask is refused, null to let it run, and its reply: a context tool's in whichever shape the running Codex
+ *  asks it (`codex-tool-asks.ts`), a command's or a change's as a decision, and none to anything else (`codex-app.ts`
+ *  answers an error, which the CLI reads as cancelled). */
+const verdictOf = (a: Asked, method: string): { readonly why: string | null; readonly reply: Reply } => {
+  const tools = new Map([...a.started].filter(([, item]) => item['type'] === 'mcpToolCall'));
+  const tool = toolAskOf(method, a.p, tools);
+  if (tool !== null) { const why = refusalOf(a.o, callsIn(tools, tool.item)); return { why, reply: tool.reply(why) }; }
+  const ask = ASKS[method];
+  if (ask === undefined) return { why: 'Briefy answers nothing else here', reply: null };
+  const why = ask(a);
+  return { why, reply: { decision: why === null ? 'accept' : 'decline' } };
 };
 
 /** The answer to one ask; a refusal is logged with its reason, which the model is not told. */
 const answerOf = (a: Asked, method: string): Reply => {
-  const ask = ASKS[method];
-  const why = ask === undefined ? 'Briefy answers nothing else here' : ask.why(a);
-  if (ask !== undefined && why === null) return ask.yes(a.p);
-  log(`native ask refused ${JSON.stringify({ method, threadId: text(a.p['threadId']), itemId: text(a.p['itemId']), why })}`);
-  return ask?.no ?? null;
+  const { why, reply } = verdictOf(a, method);
+  if (why !== null) log(`native ask refused ${JSON.stringify({ method, threadId: text(a.p['threadId']), itemId: text(a.p['itemId']), why })}`);
+  return reply;
 };
 
-/** Each item's calls, from its start until it ends: the ask that follows names only the item. */
-const tracking = (started: Map<string, readonly HeldCall[]>) => (n: Notice): void => {
+/** Each item that asks, from its start until it ends: the ask that follows names only the item, or its arguments. */
+const tracking = (started: Map<string, Params>) => (n: Notice): void => {
   const item = n.params['item'];
   if (!isObject(item) || typeof item['id'] !== 'string') return;
   if (n.method === 'item/completed') started.delete(item['id']);
-  const calls = n.method === 'item/started' ? askedOf(item) : null;
-  if (calls !== null) started.set(item['id'], calls);
+  if (n.method === 'item/started' && askedOf(item) !== null) started.set(item['id'], item);
 };
 
 /** The thread's asks answered while it is leased: what it returns stops answering, and its asks are refused after. */
 export const nativeAsks = (server: AppServer, threadId: string, o: CallHolder, browser?: NativeBrowser): (() => void) => {
-  const started = new Map<string, readonly HeldCall[]>();
+  const started = new Map<string, Params>();
   const unlisten = server.listen(threadId, tracking(started));
   const answer: Answerer = (method, p) => method === 'item/tool/call' && browser !== undefined && p['threadId'] === threadId
     ? browser.call(p) : Promise.resolve(answerOf({ o, started, p }, method));

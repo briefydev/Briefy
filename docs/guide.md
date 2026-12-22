@@ -211,10 +211,21 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   agents too, each name led by the repo's config folder. Your hooks run inside the sandbox: each command hook run by
   bash and each prompt hook in your settings. Keep their scripts in the `hooks` folder of your CLI's config folder,
   which the sandbox can read; the rest of that folder it cannot. Left out, since they would run outside the sandbox with nobody there: a hook with
-  `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), your
-  plugins, a skill, command or agent that declares hooks or MCP servers of its own, and one the repo links in from
-  outside its checkout. Your `env` values and allow rules are left out too, since every command and edit is still
-  Briefy's to rule on. `/context add` names one more server for every worker.
+  `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), a skill,
+  command or agent that declares hooks or MCP servers of its own or whose front matter does not read as one YAML
+  mapping, and one the repo links in from outside its checkout. Each plugin you enabled comes as its skills, commands,
+  agents and output styles alone, under its own name; where they name the plugin's own folder, they name the one it is
+  installed in, read where it is. Nothing else of it loads in a worker: its hooks, settings, MCP and language servers and the rest
+  of its manifest stay out. Your `env` values and allow rules are left out too, since every command and edit is still
+  Briefy's to rule on. `/context add` names one more server for every worker. Your skills are read where you keep
+  them, never copied, in a worker and in a room: each skill's folder is opened to the sandbox to read, never to write,
+  and a change you make reaches the next one opened. A file in it named like a key or a login stays closed, with the
+  files beside it. A worker loads the `SKILL.md` it checked when it started, so a skill that later gains hooks does
+  not run them there. What a worker leaves out of your setup, and why, is the first row of its first turn in the
+  task's pane, and is in the log. What a room's sandbox does not read of your skills is said on the room's row as it
+  opens.
+- **The Codex worker reads your own skills** where you keep them (your Codex home's `skills` folder, and
+  `.agents/skills` in your home), in the same way, and says on its first turn what it could not take.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
   worker started on that same CLI gets Briefy's packs (`video`, `excel`, `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
   `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](how-it-works.md#packs).
@@ -589,8 +600,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   Unreadable request authorities are refused without a permission card.
 - **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex
   config names, outside the sandbox as your CLI does. Each of their tool calls goes to Briefy's permission gate and its card
-  first, as in the other chats, whatever approval your config gives that server or tool. The servers the folder's own
-  `.codex/config.toml` names stay off.
+  first, as in the other chats, whatever approval your config gives that server or tool, on your ChatGPT login as on
+  the installed CLI, and in whichever form your Codex version asks it. The servers the folder's own
+  `.codex/config.toml` names stay off, and so do all of yours on a chat that has nobody to answer their asks.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
 - **Your home is closed.** Everything in your home is hidden from a worker, `~/Documents`, `~/Downloads` and files at
