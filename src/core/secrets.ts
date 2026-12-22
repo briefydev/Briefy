@@ -186,12 +186,27 @@ const WHY = { named: 'named as secrets are', holding: 'holds a value of your env
 export const secretFiles = async (cwd: string, paths: readonly string[], values: { readonly known: readonly string[]; readonly held: readonly string[] }): Promise<{ readonly secret: readonly SecretFile[]; readonly keyed: readonly string[] }> => {
   const there = await Promise.all(paths.map(async (p) => riskOf(p) === 'secret' && !(await gone(join(cwd, p)))));
   const named = paths.filter((_p, i) => there[i] === true), rest = paths.filter((p) => !named.includes(p));
-  const holding = await filesHolding(cwd, rest, { keys: values.known.flatMap(formsOf) });
-  const formatted = await filesHolding(cwd, rest.filter((p) => !holding.includes(p)), { keys: [], formats: true });
+  // One read of each file for both; only a file that holds either is read again, to say which.
+  const known = { keys: values.known.flatMap(formsOf) }, hits = await filesHolding(cwd, rest, { ...known, formats: true });
+  const holding = await filesHolding(cwd, hits, known), formatted = hits.filter((p) => !holding.includes(p));
   const heldKeys = { keys: values.held.flatMap(formsOf) }, namedHeld = await filesHolding(cwd, named, heldKeys);
   const namedAs = (path: string): SecretFile => (namedHeld.includes(path) ? { path, why: WHY.held, held: true } : { path, why: WHY.named });
   const secret = [...named.map(namedAs), ...holding.map((path) => ({ path, why: WHY.holding })), ...formatted.map((path) => ({ path, why: WHY.formatted }))];
   return { secret, keyed: await filesHolding(cwd, holding, heldKeys) };
+};
+
+/** The `paths` that fit in `budget` bytes by their `sizes`, smallest first, so one large file never leaves the small
+ *  ones unread; and the rest, largest first, which are not read and must be said. */
+export const withinBudget = (paths: readonly string[], sizes: readonly number[], budget: number): { readonly read: readonly string[]; readonly unread: readonly string[] } => {
+  const bySize = paths.map((path, i) => ({ path, size: sizes[i] ?? 0 })).sort((a, b) => a.size - b.size);
+  const read = new Set<string>();
+  let total = 0;
+  for (const f of bySize) {
+    total += f.size;
+    if (total > budget) break;
+    read.add(f.path);
+  }
+  return { read: paths.filter((p) => read.has(p)), unread: bySize.filter((f) => !read.has(f.path)).reverse().map((f) => f.path) };
 };
 
 /** Whether a text holds one of `known` in any of its forms, or a credential by its format. */

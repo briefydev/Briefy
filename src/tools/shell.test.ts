@@ -17,6 +17,7 @@ import { insideJail, onHost, signalPid } from '../workers/jail-fixture.js';
 import * as runner from '../harness/shell.js';
 import { lookOf, NO_JAIL_STARTED } from '../harness/shell-look.js';
 import { err, ok } from '../core/result.js';
+import { useKeptOut } from '../core/secrets.js';
 import * as repos from '../core/repo.js';
 import * as worktree from '../workers/worktree.js';
 import * as boundary from '../workers/jail.js';
@@ -212,12 +213,16 @@ describe('the shell tool', () => {
 });
 
 describe('a push in a line, asked as git starts it', () => {
-  it('asks at a push the line’s words do not show, and once at one they do', async () => {
-    const { work, remote } = await remotePair();
+  /** A repo and its remote, a script in it that pushes, and a context whose cards take `answers` in turn. */
+  const shipping = async (answers: string[]): Promise<{ readonly work: string; readonly remote: string; readonly asked: string[]; readonly ctx: ToolContext }> => {
+    const { work, remote } = await remotePair(), asked: string[] = [];
     writeFileSync(join(work, 'ship.sh'), '#!/bin/sh\ngit push -q origin HEAD:main\n');
     chmodSync(join(work, 'ship.sh'), 0o755);
-    const asked: string[] = [], answers = ['n', 'y'];
-    const ctx: ToolContext = { ...toolCtx(work), ...dialAt('auto-edits'), ask: (text) => { asked.push(text); return Promise.resolve(answers.shift() ?? 'n'); } };
+    return { work, remote, asked, ctx: { ...toolCtx(work), ...dialAt('auto-edits'), ask: (text) => { asked.push(text); return Promise.resolve(answers.shift() ?? 'n'); } } };
+  };
+
+  it('asks at a push the line’s words do not show, and once at one they do', async () => {
+    const { work, remote, asked, ctx } = await shipping(['n', 'y']);
     try {
       const refused = await shell.invoke({ command: './ship.sh' }, ctx);
       expect([refused.ok, branchesIn(remote)]).toEqual([false, '']);
@@ -225,6 +230,21 @@ describe('a push in a line, asked as git starts it', () => {
       expect((await shell.invoke({ command: 'git push -q origin HEAD:main' }, ctx)).ok).toBe(true);
       expect([asked.length, branchesIn(remote)]).toEqual([2, 'main']);
     } finally { await endTurn(work, 't1'); }
+  });
+
+  it('reads what a push would publish for secrets before it goes, a push its card named too, and says why it did not', async () => {
+    const { work, remote, asked, ctx } = await shipping(['y', 'y']), value = 'kept-out-fixture-value-0123456789';
+    writeFileSync(join(work, 'config.yml'), `password: ${value}\n`);
+    spawnSync('git', ['-C', work, 'add', 'config.yml']);
+    spawnSync('git', ['-C', work, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'Wire the config']);
+    useKeptOut([{ said: 'the value of DB_PASSWORD', value }]);
+    try {
+      for (const command of ['./ship.sh', 'git push -q origin HEAD:main']) {
+        const r = await shell.invoke({ command }, ctx);
+        expect([r.ok, JSON.stringify(r).includes('not pushed: config.yml in')], command).toEqual([false, true]);
+      }
+      expect([asked.length, branchesIn(remote)]).toEqual([1, '']);
+    } finally { useKeptOut([]); await endTurn(work, 't1'); }
   });
 });
 

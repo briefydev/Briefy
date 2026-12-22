@@ -15,6 +15,7 @@ import { notOnGithub } from '../harness/pr-publication.js';
 import { pushedOnly } from '../harness/pr-publication-remote.js';
 import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
 import { pushSaid } from './git-push-said.js';
+import { pushHeld } from './push-secrets.js';
 
 const OUTPUT_CHARS = 12_000;
 
@@ -223,11 +224,21 @@ const prTail = (input: Chain): string | null => {
 const RANK: readonly Permission[] = ['read', 'ask', 'write', 'outward'];
 const chainPermission = (input: Chain): Permission =>
   commandsIn(input).map(gitPermission).reduce((was, p) => (RANK.indexOf(p) > RANK.indexOf(was) ? p : was), 'read');
+/** Why the line, where it is a push, must not go (`push-secrets.ts`); null for any other line. */
+const heldPush = (repo: string, args: readonly string[]): Promise<string | null> => {
+  const line = verbOf(args);
+  return line.verb === 'push' ? pushHeld(repo, line) : Promise.resolve(null);
+};
+/** git as this tool runs it: a push only once what it would publish holds no secret. */
+const ranGit = async (repo: string, args: readonly string[]): ReturnType<typeof shutGit> => {
+  const held = await heldPush(repo, args);
+  return held === null ? shutGit(repo, args) : err(new Error(`not pushed: ${held}`));
+};
 /** The commands run in order; the first that fails ends them. What each said, and whether all went through. */
 const ranInOrder = async (repo: string, commands: readonly (readonly string[])[]): Promise<{ readonly said: string; readonly ok: boolean }> => {
   const said: string[] = [];
   for (const args of commands) {
-    const ran = await shutGit(repo, args);
+    const ran = await ranGit(repo, args);
     said.push(`$ git ${args.join(' ')}\n${ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value)) : clip(ran.error.message)}`);
     if (!ran.ok) return { said: [...said, 'stopped: the rest did not run'].join('\n'), ok: false };
   }
@@ -247,8 +258,11 @@ const afterIt = async (repo: string): Promise<string> => {
 
 /** What one line said, and after a write the checkout as it stands; `more`, what follows a write that went through. */
 const ranSaid = async (repo: string, args: readonly string[], more?: () => Promise<string>): Promise<string> => {
-  // No hook runs here, git-lfs's pre-push among them: a repo's LFS files are sent first, or the push does not go.
+  // No hook runs here, git-lfs's pre-push among them: a repo's LFS files are sent first, or the push does not go. What
+  // the push would publish is read for secrets before either.
   const { verb, rest } = verbOf(args);
+  const held = await heldPush(repo, args);
+  if (held !== null) return `not pushed: ${held}`;
   const lfs = await lfsFirst(repo, verb, rest);
   if (lfs !== null) return lfs;
   const ran = await shutGit(repo, args);

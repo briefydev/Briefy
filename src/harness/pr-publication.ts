@@ -9,7 +9,7 @@ import type { Gh } from './gh.js';
 import { publicationEvidence, type PublicationProof } from './pr-publication-evidence.js';
 import { originPlace } from './pr-publication-remote.js';
 import { git } from './results.js';
-import { secretLanding } from '../workers/landed-secrets.js';
+import { secretPushing } from '../workers/landed-secrets.js';
 
 const remote = z.object({ nameWithOwner: z.string().regex(/^[\w.-]+\/[\w.-]+$/u), url: z.url() });
 export type Publication = {
@@ -68,15 +68,15 @@ export const publicationOf = async (d: { readonly store: Store }, gh: Gh, repo: 
   if (!target.ok) return err(target.error.message);
   const words = wordsOf(d.store, at.workId);
   if (!words.ok) return words;
-  const tip = await verifiedTip(d.store, repo, at);
+  const tip = await verifiedTip(d.store, repo, { ...at, remote: transport.value });
   if (!tip.ok) return tip;
   return ok({ workId: at.workId, transport: transport.value, target: target.value, head: at.head, base: at.base, sha: tip.value.sha, ...words.value, evidence: tip.value.key, evidenceDisposition: tip.value.disposition });
 };
-/** The branch's commit with the evidence that verified it, on every remote: a running or failed task has none. */
-export const verifiedTip = async (store: Store, repo: string, at: { readonly workId: string; readonly branch: string }): Promise<Result<PublicationProof & { readonly sha: string }, string>> => {
+/** The branch's commit with its evidence (a running or failed task has none), once what it sends `remote` holds no secret. */
+export const verifiedTip = async (store: Store, repo: string, at: { readonly workId: string; readonly branch: string; readonly remote: string }): Promise<Result<PublicationProof & { readonly sha: string }, string>> => {
   const tip = await git(repo, ['rev-parse', '--verify', '--end-of-options', `${at.branch}^{commit}`]);
   if (!tip.ok) return tip;
-  const sha = tip.value.trim(), evidence = publicationEvidence(store, at.workId, sha), secret = await secretLanding(git, repo, [sha, '--not', '--remotes']);
+  const sha = tip.value.trim(), evidence = publicationEvidence(store, at.workId, sha), secret = await secretPushing(git, repo, at.remote, [sha]);
   if (secret !== null) return err(`not published: ${secret}`);
   return evidence.ok ? ok({ ...evidence.value, sha }) : err(evidence.error.message);
 };

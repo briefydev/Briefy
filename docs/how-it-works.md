@@ -132,11 +132,15 @@ any other name stops the save with the file named. A secret Briefy knows, or a c
 worker's commit message or summary is hidden in the message Briefy commits, as in the landing's own message.
 
 A worker's own `git commit` reaches its task's branch with no card, so what would leave is read first: before a merge
-moves your branch (or the merge queue's), and before Briefy pushes a pull request's branch or a fix to one, each
-commit's message and the lines it adds are read for a secret Briefy knows or a credential in its format. A line that was
-already there is not read again; a merge is read for what it adds past the merge git would make itself. One that holds
-one stops the merge or the push, naming the file and the commit; nothing lands. A file git takes for binary is read as
-text too, so a NUL byte hides nothing after it.
+moves your branch (or the merge queue's), and before any push Briefy or its chat makes (a pull request's branch, a fix
+to one, the chat's git tool, and a push git starts from the chat's shell line, where git runs hooks set in config),
+each commit's message and the lines it adds are read for a secret Briefy knows or a credential in its format. A line
+that was already there is not read again; a merge is read for what it adds past the merge git would make itself. A push
+reads every commit past the branches the remote itself lists (`git ls-remote`), fetching the ones this repo lacks as
+objects alone, never past `refs/remotes`, which any fetch writes. One that holds one stops the merge or the push,
+naming the file and the commit; nothing lands. A file git takes for binary is read as text too, so a NUL byte hides
+nothing after it, and a file whose name git quotes is read as any other. A push you typed yourself is yours and is not
+read.
 A key from your shell counts as held only in its vendor's key format,
 so a placeholder such as `OPENAI_API_KEY=ollama` for a local server is no key. It runs no checkout hooks. Worker-created commits still work; a clean tree adds no commit.
 Review, answer, run, investigate and browse tasks do not save changes. A failed save leaves the files in the worktree and holds
@@ -155,7 +159,9 @@ on a disk inside this machine (apfs or hfs marked local in `mount`; on Linux ext
 outside `/Users/Shared` and an iCloud-synced Desktop or Documents. A network share is refused in words, with nothing
 written; a FAT or exFAT disk, a folder over 2 GB, a repo you `git init`-ed yourself with no commit, `/init`, and a folder
 whose safety net a `^Z` took back keep the card. A secret that would be committed, by its name or by what the file
-holds (a secret Briefy knows by where it came from, or a credential in its vendor's format), keeps its ⚠ card on every dial; Esc
+holds (a secret Briefy knows by where it came from, or a credential in its vendor's format), keeps its ⚠ card on every dial,
+and so does a file too large to read for secrets in time: the files are read smallest first up to 256 MiB in all, and
+the card names the largest left unread; Esc
 takes it down as a no. A failed first commit is one line with the reason and the fix. `^Z` takes the line back: its
 tasks stop, and the `.git` Briefy made and its `.gitignore` go, while the safety net holds only Briefy's first commit,
 no remote or stash, and no task's copy holds work; your files stay as they are.

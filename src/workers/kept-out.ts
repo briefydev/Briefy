@@ -46,7 +46,8 @@ export type Judge = {
 };
 let judge: Judge | null = null;
 let chat: Candidate | null = null;
-/** Names being asked now, and names a model left unanswered in this daemon's life: asked again of the next model. */
+/** Names being asked now, and names a model saw and left unanswered in this daemon's life: asked again of the next
+ *  model. A question that failed leaves its names to be asked again at the next chance. */
 const flying = new Set<string>(), unanswered = new Set<string>();
 
 /** How many names one question carries, and how long it may take. */
@@ -81,11 +82,15 @@ const answersIn = (reply: string, names: readonly string[]): ReadonlyMap<string,
 const settingsSaid = (names: readonly string[]): string =>
   `The chat model judged ${names.join(', ')} ${names.length === 1 ? 'a setting' : 'settings'}, not secrets: Briefy no longer hides their values or holds work that shows them. Workers are still not given them. To make one a secret again, set "envSecrets": { "<NAME>": true } in ${paths.config}.`;
 
-const askBatch = async (c: Candidate, j: Judge, names: readonly string[]): Promise<void> => {
+const unaskedSaid = (id: string, names: readonly string[], why: string): string =>
+  `${id} could not be asked whether ${names.length === 1 ? 'an environment variable holds a secret' : `${String(names.length)} environment variables hold secrets`} (${why}), so their values stay secrets: hidden, and holding work that shows them. It is asked again the next time briefy is opened. To settle one yourself, set "envSecrets": { "<NAME>": false } in ${paths.config}.`;
+
+/** One batch asked; why not, where the question failed. */
+const askBatch = async (c: Candidate, j: Judge, names: readonly string[]): Promise<string | null> => {
   const asked = await tryCatch(() => askedOf(c, questionOf(names), ASK_MS));
-  names.forEach((n) => { flying.delete(n); unanswered.add(n); });
   const reply = asked.ok ? asked.value : err(asked.error.message);
-  if (!reply.ok) { log(`${String(names.length)} environment variable names were not answered by ${c.id}, so their values stay secrets: ${reply.error}`); return; }
+  if (!reply.ok) return reply.error;
+  names.forEach((n) => unanswered.add(n));
   const answers = answersIn(reply.value, names);
   for (const [name, secret] of answers) {
     const kept = j.store.judgeEnvName(name, secret);
@@ -97,6 +102,7 @@ const askBatch = async (c: Candidate, j: Judge, names: readonly string[]): Promi
   publish();
   const settings = [...answers].filter(([name, secret]) => !secret && yours[name] === undefined).map(([name]) => name);
   if (settings.length > 0) j.said(settingsSaid(settings));
+  return null;
 };
 
 /** Every learnt name no one has answered, put to the chat model, a batch at a time. */
@@ -106,7 +112,9 @@ const askNames = async (): Promise<void> => {
   const names = [...new Set(learnt.flatMap((k) => k.variable ?? []))].filter((n) => yours[n] === undefined && !judged.has(n) && !flying.has(n) && !unanswered.has(n));
   names.forEach((n) => flying.add(n));
   const batches = Array.from({ length: Math.ceil(names.length / NAMES_A_QUESTION) }, (_v, i) => names.slice(i * NAMES_A_QUESTION, (i + 1) * NAMES_A_QUESTION));
-  await batches.reduce((before, batch) => before.then(() => askBatch(c, j, batch)), Promise.resolve());
+  // The first question that fails ends this round: the rest would fail alike, and the person is told once.
+  const failed = await batches.reduce<Promise<string | null>>((before, batch) => before.then((why) => why ?? askBatch(c, j, batch)), Promise.resolve(null)).finally(() => { names.forEach((n) => flying.delete(n)); });
+  if (failed !== null) j.said(unaskedSaid(c.id, names.filter((n) => !judged.has(n) && !unanswered.has(n)), failed));
 };
 const asking = (): void => { void askNames().catch((cause: unknown) => { log(`environment variable names were not asked about: ${cause instanceof Error ? cause.message : String(cause)}`); }); };
 
