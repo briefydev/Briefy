@@ -39,11 +39,9 @@ export const foldersMade = (dir: string): void => {
   else realFolders(vendor, dir);
 };
 
-/** The folders that decide where `dir` is: in a worker's home every one from the vendor root down, elsewhere `dir`. */
-const downTo = (dir: string): readonly string[] => {
-  const vendor = vendorOf(dir);
-  return vendor === null ? [dir] : foldersDown(vendor, dir);
-};
+/** The folders that decide where `dir` is: every one from `root` down — in a worker's home, its vendor root — and
+ *  elsewhere `dir`. */
+const downTo = (dir: string, root: string | null): readonly string[] => (root === null ? [dir] : foldersDown(root, dir));
 
 /** A file here as it was read: its bytes, and what the open file said of itself. */
 type ReadWritten = { readonly bytes: Buffer; readonly stat: Stats };
@@ -74,7 +72,8 @@ export type JailWritten = {
   readonly has: (name: string) => Promise<boolean>;
 };
 
-export const jailWritten = (dir: string): JailWritten => {
+/** `root`: the folder the jail writes beneath, such as a task's checkout, where `dir` is no worker's home. */
+export const jailWritten = (dir: string, root: string | null = vendorOf(dir)): JailWritten => {
   const at = (name: string): string => join(dir, name);
   /** Said once for as long as it stays so. */
   let said = false;
@@ -84,7 +83,7 @@ export const jailWritten = (dir: string): JailWritten => {
   };
   /** Whether every folder down to `dir` is a folder of its own now. A missing one is a folder not made or taken away. */
   const own = async (): Promise<boolean> => {
-    for (const folder of downTo(dir)) {
+    for (const folder of downTo(dir, root)) {
       const found = await tryCatch(() => lstat(folder));
       if (found.ok && found.value.isDirectory()) continue;
       if (found.ok && !said) log(`${dir} (a folder a jail writes) is left alone: ${folder} is not a folder of its own`);

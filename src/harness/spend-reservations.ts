@@ -9,7 +9,7 @@ import { taskRequest } from '../memory/task-completion.js';
 import type { Usage } from '../providers/types.js';
 import { SDK_RETRIES } from '../providers/fetch-observation.js';
 import { cachedInputRatio, outputRoom } from '../providers/models.js';
-import { dayStart, dayTokens, spentOf } from './spend.js';
+import { dayStart, dayTokens, keyLine, spentOf, type KeyLine } from './spend.js';
 import { billedAKey, unpricedOnKey, workerOnAKey } from './key-spend.js';
 import { humanTokens } from './front-format.js';
 
@@ -58,54 +58,73 @@ const mostTokens = (call: ReservedCall): number => call.reserved + (call.usd ===
 const stillHeld = (call: ReservedCall, most: number, proven: number): number => (call.usageState === 'complete' ? 0 : Math.max(0, most - proven)) + triesAfterFirst(call) * most;
 const tokensHeld = (call: ReservedCall): number => stillHeld(call, mostTokens(call), weighed(call.usage === null ? [] : [call.usage]));
 /** **What the day a call began in holds for it, on a key**, once it no longer runs here and its usage is not whole: its
- *  tokens, as its request holds them. Never dollars: a guess at what a cut call cost parked tasks at "$52.01" of a $50
- *  day that had booked $34.17 (2026-12-14). A lost leg's claim stays in its day the same way (`dayRoom`),
- *  and like a ledger row a call leaves the day a day after it began. A plan's call bills no key and is in no day's line. */
+ *  tokens, as its request holds them, never a guess at its dollars. Like a lost leg's claim and a ledger row, it leaves
+ *  the day a day after it began. A plan's call bills no key and is in no day's line. */
 export const callsToday = (store: Store, now: number): number => {
   const calls = store.lostCalls(dayStart(now));
   if (!calls.ok) throw calls.error;
   return calls.value.filter(billedAKey).reduce((total, call) => total + tokensHeld(call), 0);
 };
-type Room = { readonly room: number; readonly over: string };
-/** One leg's slice of its day (250k weighted, above the p90 leg measured, 210,735 weighted, `estimate.ts budgetCap`,
- *  2026-11-03): a leg may spend past it — its rows count — but one leg never holds a whole day while its siblings wait
- *  (2026-12-13: on a key each leg claimed 3,000,000 tokens, and two of a goal's tasks never started). */
+/** One leg's slice of its day, above the p90 leg measured (`estimate.ts budgetCap`): a leg may spend past it, its rows
+ *  count, but one leg never holds a whole day while its siblings wait. A day's lift leaves room for it, so its calls fit. */
 const LEG_SLICE = 250_000;
 type Day = { readonly dayUsd: number; readonly now: number };
-/** What the day's tokens that billed a key have left (S115), every other claim on a key and every lost call aside. */
-const dayRoom = (store: Store, claims: Claims, at: Day): Room => {
+/** What holds the day's tokens on a key beside what it spent: every claim on a key not yet settled but `current`, the
+ *  claim of the task asking, the lost claims made that day, and every lost call. */
+const claimedOn = (store: Store, claims: Claims, now: number): number =>
+  lostTokens(store, [...claims.open.filter((row) => row.id !== claims.current?.id), ...claims.lost.filter((row) => row.at >= dayStart(now))].filter((row) => workerOnAKey(row.workerId))) + callsToday(store, now);
+/** The day's line on a key for work asking `ask`, its lift sized for `want` (`spend.ts keyLine`), and what it has left. */
+const LEG = { ask: 1, want: LEG_SLICE };
+const roomFor = (store: Store, claims: Claims, at: Day, need: { readonly ask: number; readonly want: number }): { readonly line: KeyLine; readonly left: number } => {
   const rows = store.usage({ since: dayStart(at.now) });
   if (!rows.ok) throw rows.error;
-  const spent = rows.value.filter(unpricedOnKey).reduce((total, row) => total + spentOf(row, cachedInputRatio(null)).weighted, 0);
-  const others = lostTokens(store, [...claims.open.filter((row) => row.id !== claims.current?.id), ...claims.lost.filter((row) => row.at >= dayStart(at.now))].filter((row) => workerOnAKey(row.workerId))) + callsToday(store, at.now);
-  return { room: dayTokens(at.dayUsd) - spent - others, over: `${String(spent)} tokens spent and ${String(others)} reserved by unresolved dispatches; nothing of the day's token limit on a key is left` };
+  const day = { spent: rows.value.filter(unpricedOnKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, 0), claimed: claimedOn(store, claims, at.now) };
+  return { line: keyLine(day, need.ask, at.dayUsd, need.want), left: dayTokens(at.dayUsd) - day.spent - day.claimed };
 };
+/** The same line read outside a claim, for the spawn gate (`spend.ts dayHeld`), as the claim of the task `taskId` would read it. */
+export const keyDayOf = (store: Store, at: Day, taskId: string): KeyLine => {
+  const open = store.spendReservations(), lost = store.unknownReservations();
+  if (!open.ok) throw open.error;
+  if (!lost.ok) throw lost.error;
+  return roomFor(store, { open: open.value, lost: lost.value, current: open.value.find((row) => row.taskId === taskId) }, at, LEG).line;
+};
+/** A claim's answer: `held` '' where it was granted; `needUsd` only where the day's room refused it, the ceiling past
+ *  which the day holds every open claim and this one too (`gate.ts dayRule`). Any other refusal no ceiling lifts. */
+type Claimed<Id> = { readonly held: string; readonly id: Id; readonly needUsd?: number };
+const answered = <Id>(saved: Result<SpendReservation | string, Error>, needUsd: number | undefined, id: (claim: SpendReservation) => Id): Result<Claimed<Id | null>, Error> =>
+  !saved.ok ? saved : ok(typeof saved.value !== 'string' ? { held: '', id: id(saved.value) } : needUsd === undefined ? { held: saved.value, id: null } : { held: saved.value, id: null, needUsd });
 
 /** Every unresolved claim stays in the balance, irrespective of its age. Exact source receipts alone credit it. A claim
  *  closed as unknown stays in the day it was made. */
-export const reserveDayTokens = (store: Store, ask: Ask, dayUsd: number, now: number): Result<{ readonly held: string; readonly id: number | null }, Error> => {
+export const reserveDayTokens = (store: Store, ask: Ask, dayUsd: number, now: number): Result<Claimed<number | null>, Error> => {
   // A claim this task's last leg left open is settled first, or closed as unknown where nothing can prove it any more.
   const prior = store.spendReservations();
   for (const row of prior.ok ? prior.value.filter((r) => r.taskId === ask.taskId && r.dispatchId !== ask.dispatchId) : []) settleReservation(store, row);
+  let needUsd: number | undefined;
   const saved = store.reserveSpend(ask, (open, current, lost) => {
     const request = taskRequest(store, ask.taskId);
     if (!request.ok) throw request.error;
     if (request.value !== ask.requestHash) throw new Error('spend request authority changed before dispatch');
-    const day = dayRoom(store, { open, lost, current }, { dayUsd, now });
-    return day.room < 1 ? day.over : Math.min(day.room, current === undefined ? LEG_SLICE : outstanding(store, current));
+    const room = roomFor(store, { open, lost, current }, { dayUsd, now }, LEG);
+    if (room.line.over === '') return Math.min(room.left, current === undefined ? LEG_SLICE : outstanding(store, current));
+    needUsd = room.line.needUsd;
+    return room.line.over;
   });
-  return saved.ok ? ok(typeof saved.value === 'string' ? { held: saved.value, id: null } : { held: '', id: saved.value.id }) : saved;
+  return answered(saved, needUsd, (claim) => claim.id);
 };
 
 /** **One call of a running leg, on a route that bounds each call** (`workers/raw.ts`): `call`, its most input and output,
  *  must fit what the day has left beside every other leg and call, its own leg's claim aside, or it is not sent. The
  *  claim is raised to hold it, so every other leg and call counts it until its usage is proven. */
-export const callFit = (store: Store, ask: Ask, call: number, at: Day): Result<{ readonly held: string; readonly id: null }, Error> => {
+export const callFit = (store: Store, ask: Ask, call: number, at: Day): Result<Claimed<null>, Error> => {
+  let needUsd: number | undefined;
   const saved = store.growSpend(ask, (open, current, lost) => {
-    const day = dayRoom(store, { open, lost, current }, at);
-    return day.room < call ? day.over : current.tokens - outstanding(store, current) + call;
+    const room = roomFor(store, { open, lost, current }, at, { ask: call, want: call });
+    if (room.line.over === '') return current.tokens - outstanding(store, current) + call;
+    needUsd = room.line.needUsd;
+    return room.line.over;
   });
-  return saved.ok ? ok({ held: typeof saved.value === 'string' ? saved.value : '', id: null }) : saved;
+  return answered(saved, needUsd, () => null);
 };
 
 /** **A ledger claim closes when its leg ends**: settled where the leg booked rows under its dispatch, each with its cache
@@ -127,12 +146,12 @@ const closeUnknown = (store: Store, claim: SpendReservation): true => {
   return true;
 };
 
-/** A raw claim, settled where every call under it proved its usage after its dispatch ended; else unknown once its
- *  dispatch ended with no call under it still open, or once the process that could prove one is gone. A dispatch not
- *  ended may still begin a call, so it stays open and its task's replacement is refused. */
+/** A raw claim, settled where its dispatch ended and every call under it proved its usage, none where no producer, which
+ *  a call installs before it opens (`raw.ts sendRaw`), was; else unknown once no call under it is still open, or once the
+ *  process that could prove one is gone. A dispatch not ended may still begin a call, so it stays open. */
 const closeRaw = (store: Store, claim: SpendReservation, o: { readonly gone: boolean }): boolean => {
   const calls = claim.producer === null ? [] : sourceUsage(store, claim);
-  if (claim.producer === 'raw-openai-invocation' && claim.endedAt !== null && calls.every(complete)) {
+  if ((claim.producer === null || claim.producer === 'raw-openai-invocation') && claim.endedAt !== null && calls.every(complete)) {
     const closed = store.settleSpend(claim);
     if (!closed.ok) throw closed.error;
     return closed.value === 1;
@@ -140,18 +159,21 @@ const closeRaw = (store: Store, claim: SpendReservation, o: { readonly gone: boo
   return (o.gone || (claim.endedAt !== null && calls.every((row) => row.consumerOutcome !== null))) && closeUnknown(store, claim);
 };
 
+/** A raw claim whose leg ended, or whose process died with no producer: its dispatch fenced, so no call opens under it. */
+const fenced = (store: Store, claim: SpendReservation): SpendReservation => { const ended = claim.endedAt === null ? store.endSpendDispatch(claim) : ok(undefined); if (!ended.ok) throw ended.error; return { ...claim, endedAt: claim.endedAt ?? Date.now() }; };
+
 /** A raw OpenAI producer is durably installed before any call and fenced closed before any refund. A ledger claim is
  *  closed by its leg's end, settled or as unknown (`closeLedger`). A raw claim no proof can settle any more — its
  *  dispatch ended and every call under it ended, one cut off without its usage — closes as unknown: true where it is
- *  no longer open. `gone`: the process that could prove it has stopped, so a call still open never will. */
-export const settleReservation = (store: Store, identity: SpendIdentity, o: { readonly gone?: boolean } = {}): boolean => {
+ *  no longer open. `gone`: the process that could prove it has stopped, so a call still open never will; `ended`: its leg. */
+export const settleReservation = (store: Store, identity: SpendIdentity, o: { readonly gone?: boolean; readonly ended?: boolean } = {}): boolean => {
   const settled = store.transaction(() => attempt(() => {
     const open = store.spendReservations();
     if (!open.ok) throw open.error;
     const claim = open.value.find((row) => matches(row, identity)), gone = o.gone === true;
     if (claim === undefined) return false;
     if (claim.proof === 'ledger') { closeLedger(store, claim, gone ? 'unknown' : undefined); return true; }
-    return closeRaw(store, claim, { gone });
+    return closeRaw(store, o.ended === true || (gone && claim.producer === null) ? fenced(store, claim) : claim, { gone });
   }));
   return settled.ok && settled.value;
 };

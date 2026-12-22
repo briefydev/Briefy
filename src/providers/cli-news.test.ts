@@ -7,7 +7,7 @@ import { ok } from '../core/result.js';
 import * as bins from './cli-bins.js';
 import { cliNews, driftLines, packageIn, ranApart, type CliRelease } from './cli-news.js';
 import { onHost } from '../workers/jail-fixture.js';
-import { OWNER, ownChildren } from '../workers/owned.js';
+import { OWNER, ownChildren } from '../workers/owner-mark.js';
 
 const ROWS: readonly CliRelease[] = [
   { name: 'Alpha', file: () => '/cli/alpha', update: 'alpha update', pkg: 'alpha' },

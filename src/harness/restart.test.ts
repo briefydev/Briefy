@@ -15,7 +15,8 @@ import { fileReviewTask } from './review-session.js';
 import type { TaskRunner } from './tasks.js';
 import * as restart from './restart.js';
 import { spawn } from 'node:child_process';
-import { markOf, OWNER, THIS_FENCE } from '../workers/owned.js';
+import { THIS_FENCE } from '../workers/owned.js';
+import { markOf, OWNER } from '../workers/owner-mark.js';
 import { ended, onHost, signalPid } from '../workers/jail-fixture.js';
 import { announce, oneRun, pausedOutcome } from './legs.js';
 import { createPrWatch } from './pr-watch.js';
@@ -58,7 +59,7 @@ import { answerLease, answerRunner, answerStandins, withoutHostDoors } from './m
 import { forRepo } from '../memory/store-repo.js';
 import { ownedTaskRun, ownsWork, taskOwnership } from './work-owner.js';
 import { claimNativeAssignment, withTaskOwner } from '../memory/task-owner.js';
-import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
+import { reservationIdentity, closedProducer, openCall } from './spend-reservation-fixture.js';
 import { reserveDayTokens } from './spend.js';
 import { BUDGET } from '../core/budgets.js';
 import { heldByTheDay } from './park.js';
@@ -1716,18 +1717,33 @@ describe('spend reservations a restart finds', () => {
   };
   const open = (store: Store): readonly string[] => { const rows = store.spendReservations(); if (!rows.ok) throw rows.error; return rows.value.map((r) => r.taskId); };
 
-  it('settles only exact closed producer evidence, and closes every other claim it finds as unknown, still counted', () => {
-    const store = freshStore(), { bus } = recording();
+  /** A daemon's start over the store file `db`, with no repo attached yet. */
+  const started = async (db: string): Promise<Shared> => { quietBoots(); return sharedOn({ cwd: await tempDir(), db, auth: NO_AUTH, workers: 'none', preferred: null }); };
+
+  // A claim whose leg never installed a producer made no call, yet a restart closed it as unknown and counted it all day.
+  it('settles exact closed producer evidence and a claim no call opened under, and closes every other as unknown, still counted', async () => {
+    const db = join(await tempDir(), 'claims.db'), before = freshStore(db);
+    claimed(before, 'lost'); claimed(before, 'unaccounted'); claimed(before, 'live'); claimed(before, 'gone'); claimed(before, 'idle');
+    closedProducer(before, reservationIdentity(before, 'lost'));
+    for (const taskId of ['unaccounted', 'live', 'gone']) { expect(before.beginSpendDispatch(reservationIdentity(before, taskId)).ok).toBe(true); openCall(before, reservationIdentity(before, taskId)); }
+    before.close();
+    for (let boot = 0; boot < 2; boot += 1) {
+      const shared = await started(db);
+      try {
+        const unknown = shared.store.unknownReservations();
+        expect([open(shared.store), unknown.ok && unknown.value.map((r) => r.taskId)]).toEqual([[], ['unaccounted', 'live', 'gone']]);
+      } finally { await shared.close(); }
+    }
+  });
+
+  // A repo attached beside running work closed the claims of the legs the daemon ran, so each one's next call was refused.
+  it('leaves the claims of the work this daemon runs open when another repo attaches', async () => {
+    const db = join(await tempDir(), 'live.db'), shared = await started(db);
     try {
-      claimed(store, 'lost'); claimed(store, 'unaccounted'); claimed(store, 'live'); claimed(store, 'gone');
-      closedProducer(store, reservationIdentity(store, 'lost'));
-      const settle = vi.spyOn(store, 'settleSpend');
-      for (let boot = 0; boot < 2; boot += 1) {
-        afterRestart(store, bus, REPO, undefined);
-        const unknown = store.unknownReservations();
-        expect([open(store), unknown.ok && unknown.value.map((r) => r.taskId)]).toEqual([[], ['unaccounted', 'live', 'gone']]);
-        expect(settle).toHaveBeenCalledTimes(1);
-      }
-    } finally { store.close(); }
+      claimed(shared.store, 'running');
+      const attached = await attachedTo(shared, { cwd: await tempRepo(), db, auth: NO_AUTH, workers: 'none', preferred: null });
+      expect([open(shared.store), shared.store.unknownReservations()]).toEqual([['running'], ok([])]);
+      await attached.stop();
+    } finally { await shared.close(); }
   });
 });

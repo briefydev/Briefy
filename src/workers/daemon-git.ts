@@ -50,6 +50,10 @@ import { ImportFailed, storeTakenIn } from './store-import.js';
 import { commonNamed, layingOut, layOut, markLaying, ownStoreOf } from './checkout-common.js';
 export { pinnedGitdir, pinnedDirs, pinOf } from './git-pins.js';
 
+/** The most of a listing of a checkout's files git writes, read on the process thread where only the records a caller
+ *  keeps cross (`Io.keep`): about a hundred bytes a file, so some ten million files. */
+export const LISTING_BYTES = 1_073_741_824;
+
 /** No hook or fsmonitor program at an in-tree path. Command-line `-c` wins over every config file, `config.worktree` too. */
 export const CLOSED: readonly string[] = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
 /** A worker's checkout also keeps git out of its submodules, whose config the worker writes. */

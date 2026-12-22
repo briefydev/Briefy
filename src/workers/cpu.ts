@@ -3,7 +3,8 @@
 // costly facts, a process's mark (`owned.ts`), only for the few that spent much (`harness/cpu-budget.ts`).
 import { readFile, readdir } from 'node:fs/promises';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { etimeSeconds, OWNER, psLines } from './owned.js';
+import { etimeSeconds, psLines } from './owned.js';
+import { OWNER } from './owner-mark.js';
 import { darwinVariables } from './process-env.js';
 
 /** One process's CPU so far: its pid, the second it started — a reused pid is another process — its seconds of CPU and a

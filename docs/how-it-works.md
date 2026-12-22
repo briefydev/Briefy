@@ -331,16 +331,40 @@ passed on the same committed tree before is not run again, and still says what t
   check under one of the project's names is the project's, however the task rewrote or removed it, and a
   `.briefy.json` that does not read adds nothing.
 - A check's own files are the project's too: `"own"` lists the globs of the scripts, config and specs that make the
-  check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch, and a command whose first word is a
-  path to a file in the repo (`scripts/tsc.sh`, `./scripts/check.sh`) owns that file unlisted; a word the shell looks
-  up on `PATH`, an interpreter's argument or a package script is not read. Where a task changed one, the verifier cuts
+  check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch, and each simple command of a check's
+  lines owns the file it runs, unlisted: its program where that is a path to a file in the repo (`scripts/tsc.sh`,
+  `./scripts/check.sh`), past `NAME=value` words and wrappers that run a command (`env`, `cross-env`, `nice`, `nohup`,
+  `time`, `exec`), or the operand of a runtime that runs a file, as each one's usage says (`node`, `sh`, `bash`,
+  `python3`, `bun`, `bun run`, `deno run`). A word right after one of its flags may be that flag's value, such as the
+  module `node --import` loads, so it is owned and the next word too; a flag that makes the operand something else
+  (`node --test`, `node -e`, `sh -c`, `python3 -m`) ends it. The other operands are what the program reads, such as a
+  linter's sources, and stay the work's. A command that runs a package script by npm's or bun's own form (`npm run
+  [flags] <name>`, its aliases, `npm test`, `bun run <name>`, `bun <name>`, `bun run --parallel` with several names)
+  reads every word after the runner up to `--` as a name it may run, a flag's value such as `npm run -w app lint`'s
+  among them, and owns the files the definitions it runs run the same way, with their `pre` and `post` scripts and the scripts
+  they run in turn, read from `package.json` at the base; it owns `package.json` only where those definitions differ
+  between the base and the work. It owns the config its runners and runtimes read by themselves from where they run, as
+  each one documents its lookup: npm's per-project `.npmrc` (`npm help npmrc`), which `npx` reads too; bun's
+  `bunfig.toml` and `tsconfig.json`, the defaults `bun --help` gives `--config` and `--tsconfig-override`, and the
+  `.env` files it loads unless `--no-env-file`; deno's `deno.json` and `deno.jsonc` (`deno run --help`). node reads
+  none unless a flag names it. A word the shell looks up on `PATH` that is no such runtime is not read. The task's gate
+  reads, beside what the task committed, every file its checkout holds under a check's own globs that git does not
+  track, ignored ones too, so a `.env` a worker left there is an own file the task changed. Git is asked only where
+  the globs reach, so files ignored elsewhere, however many, are never listed. What Briefy put in the checkout is not
+  the task's: its own files, the installs it links, and a copy `.worktreeinclude` made that still holds your file's
+  bytes, read never through a link. What a file a check runs imports is not read: a file a
+  check runs may be the very program it tests (boot's `src/cli.ts`), so only the project can say which modules make
+  the check, and lists them under `own`. This repo lists every module its test runner and `scripts/near.mts` load
+  before any test file, and `src/workers/check-files.test.ts` fails where one is missing. Where a task
+  changed one, the verifier first runs the check as the task left it, as it would any other: a red there is red, so a
+  check whose command runs the very program the task changed still runs the task's program. Where that passed, it cuts
   a throwaway checkout of the task's commit, lays those files there as the task's base has them, a file the task
   added taken away and one it deleted put back, runs the check whole in it, and removes it. The task's own checkout is
   never written, so a daemon that stops mid-run leaves nothing in it to be saved as the task's work. A red is red; a
-  pass is a note that names the files, so it is never kept as proof of the tree as committed. The progress watch
+  pass of both runs is a note that names the files, so it is never kept as proof of the tree as committed. The progress watch
   leaves such a check to the verifier. The merge gate does the same on the merged tree, with the files as the commit
-  it lands on has them, and the chat's turn-end check runs in a throwaway of your checkout as it stands, those files
-  as `HEAD` has them. The merge line and the reviewer are told which files changed, and the reviewer reads that part
+  it lands on has them, and the chat's turn-end check runs in your checkout, then in a throwaway of it as it stands, those files
+  as `HEAD` has them and a new, untracked file among them taken away. The merge line and the reviewer are told which files changed, and the reviewer reads that part
   of the diff.
 - A task adds three checks at most, the first three it declares, and each runs no longer than the longest of the
   project's own checks may (its `minutes`, or five where it gives none). The line says how many more were not run:
@@ -702,7 +726,11 @@ control a route lacks is stated here rather than silently doing nothing.
   with its work kept. `advisory` means the day's limit stops new work once reported usage reaches it, and a turn already
   running can pass it. Dollar ceilings are advisory on every route. On a plan with nothing billed, no count of tokens
   stops anything. A task the day's limit pauses says the command that lifts it: `/budget day` with a whole dollar past
-  what the day already spent, its tokens counted in dollars as Briefy scales them.
+  what holds the day, its tokens counted in dollars as Briefy scales them: what it already spent, and on a key the
+  tokens other work has reserved and not yet settled, and calls that never said all they spent, plus what the paused
+  work asks. The pause a task meets before it claims, its claim and each call it makes read one token line, said in the
+  same words. The lift the first two offer leaves room for a leg's whole share of the day, so the leg's calls fit in
+  it too; a call's own pause offers room for that call.
 
 Headless workers keep missing cache counts marked as unknown, including when a turn is interrupted. Reports
 show those totals as partial. Missing
@@ -1274,7 +1302,10 @@ When you open a CLI yourself, more of it is yours:
   the installed producer to close, every exact invocation to persist terminal usage and consumer closure, and
   explicit single observed SDK fetch coverage with no redirect. Hidden or repeated transport attempts and missing
   usage keep a key worker's claim held; a CLI turn's claim closes on the usage it booked, or as unknown and still
-  counted. For a CLI turn this is advisory admission, not a finite per-action cap, and none of it is a statement of all
+  counted. A key worker's claim that no call ever opened under, its leg ended or its process gone, is settled at
+  nothing, since a call installs its producer before it is sent and an ended leg refuses one, so the task's next leg
+  can claim and the day counts nothing for it. A daemon's start closes what the process before it left open, once; attaching another
+  repo leaves the claims of the work already running alone. For a CLI turn this is advisory admission, not a finite per-action cap, and none of it is a statement of all
   remote billing. Chat replies and Briefy's own side calls on a key reserve their most tokens, which the day counts until
   their usage is in; they are never refused for it. A key worker's call the day cannot hold is not sent.
 - **Correction limits belong to one start of a task.** Verifier retries, report/headline rewrites,

@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { paths, writeOwnerOnly } from '../core/paths.js';
 import { CHECK_EVERY_MS, newer } from '../core/update-check.js';
-import { asLaunched } from '../workers/owned.js';
+import { asLaunched } from '../workers/owner-mark.js';
 import { cliVersion } from './cli-bins.js';
 import { plainCounts, type PlainCounts } from './plain-output.js';
 

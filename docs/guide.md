@@ -184,17 +184,37 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   branch declares under a new name is run beside them and shown, three at most, as the task's own: red, it sends the
   work back, but it gates and vouches for nothing until it lands, also where that base declares none. The scripts a command calls are
   the worker's copy unless you name them: give a check `"own"`, the globs of the scripts, config and specs that make
-  it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command whose
-  first word is a path to a file in the repo, such as `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, owns that
-  file without your naming it. Where a task changed one of a check's own files, its verifier runs that check whole
+  it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command owns
+  the file it runs without your naming it: its first word where that is a path to a file in the repo, such as
+  `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, or the file it hands `node`, `sh`, `bash`, `python3`, `bun` or
+  `deno run`, such as `node scripts/check.mjs` or `sh -e scripts/check.sh`, a file a flag before it names too
+  (`node --import scripts/setup.mjs`), and behind `NAME=value`, `env` or `cross-env`. Where a flag before the file
+  takes no value, the word after the file is owned as well. The files a command only reads, such as
+  `src/index.ts` in `eslint src/index.ts`, and what follows a flag that runs no file, such as the tests in
+  `node --test` or the code in `sh -c`, stay the task's, since the check is there to read them. A command also owns
+  the config its runner or runtime reads by itself from where it runs, by the lookup each one documents: `.npmrc` for
+  `npm` and `npx`, `bunfig.toml`, `tsconfig.json` and the `.env` files for `bun`, `deno.json` or `deno.jsonc` for
+  `deno`. In the task's gate that includes such a file the task left in its checkout without committing it, an
+  ignored `.env` among them, but not what Briefy put there: its own files, the installs it links, and a copy
+  `.worktreeinclude` made that still holds your own file. Config any other tool finds on its own, such as `vitest.config.ts`, and the files a
+  script imports are owned only where `"own"` names them: name there the files your test runner loads before any test
+  file (its config, its setup files, the script that starts it) and every module they import, since a change to any
+  of them changes what the check runs. A command that runs a package script,
+  such as `npm run -s lint`, `npm test`, `npm run -w app lint`, `bun run lint` or `bun lint`, owns the files the
+  script's definition runs the same way, its `pre` and `post` scripts' and those of the scripts it runs in turn
+  included, every word after the runner read as a name it may run, and owns `package.json` where the task changed one
+  of those definitions; a change to `package.json` elsewhere, such as a new dependency,
+  leaves the check as it is. Where a task changed one of a check's
+  own files, its verifier runs that check as the task left it, then whole
   with those files as the base has them, in a throwaway checkout of the task's work, so the work is held to the check
-  you approved, not to the one it rewrote: a red there is red, and a pass is a note. The merge gate runs it the same
+  you approved, not to the one it rewrote, and a check whose command runs the program the task changed, such as
+  `bun src/cli.ts --version`, still runs the task's program: a red in either run is red, and a pass is a note. The merge gate runs it the same
   way on the merged tree, with the files as the branch it lands on has them, and the chat's check at the end of a
-  turn runs it with them as your last commit has them, without touching your checkout. The change is named on the
+  turn runs it with them as your last commit has them, a new file among them left out, without touching your
+  checkout. The change is named on the
   verdict, on the merge line and to the reviewer, so you read the check's change itself before you merge. `"own"` is
   read on the landing branch, like the checks, and names only files that define the check: a file the task must
-  change to do its work, such as `package.json` for a new dependency, does not belong in it. Unnamed, a script such as
-  `package.json`'s `test` is the worker's copy, so read an edit to it before you merge.
+  change to do its work, such as `package.json` for a new dependency, does not belong in it.
   A check that was already failing before a task began is not held against that task: the row says
   `still red, as before`, and the merge waits for you. The exception is a task that asked for that check to pass
   ("make `npm test` pass"). The chat files such a task with the check named in its done-when, by the name or command

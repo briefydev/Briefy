@@ -31,7 +31,6 @@ import { pausedOutcome, queuedPaused } from './legs.js';
 import { waitFor } from '../core/wait.js';
 import { goalHeld, heldByTheDay, pastTheDay, pausedByOwner } from './park.js';
 import { allowanceUnavailable, dayHeld, reserveDayTokens, settleReservation, type SpendDispatch } from './spend.js';
-import { PRIOR_OPEN } from '../memory/spend-reservations.js';
 import { askOf, callFit } from './spend-reservations.js';
 import { board } from './task-row.js';
 
@@ -133,8 +132,8 @@ const rankOf = (store: Store, taskId: string, asked?: Rank): Rank => {
   return asked === 'review' || row.reviewOf !== null || isFixLine(row.brief) ? 'review' : 'build';
 };
 
-/** The command that lifts the day's ceiling (`/budget day`): a whole dollar past what the day already spent
- *  (`spend.ts dayHeld`), so keeping it lets the held task on. */
+/** The command that lifts the day's ceiling (`/budget day`): a whole dollar past what the day's one token line needs
+ *  (`spend.ts keyLine`), which the spawn, a leg's claim and a call all read, so keeping it lets the task on. */
 const dayRule = (needUsd: number): string => `/budget day ${String(Math.floor(needUsd) + 1)}`;
 
 /** What holds a task of a goal the owner paused (S197), or '': read at the take, so one launched or resumed while its
@@ -252,14 +251,14 @@ export const createGate = (o: GateOptions): Gate => {
     o.bus.emit({ type: 'wip.changed', ...all });
   };
   const todayFor = (task: AssignTask, plan: readonly string[] | undefined): string => {
-    const read = dayHeld(o.store, o.limits().dayUsd, Date.now(), plan);
+    const read = dayHeld(o.store, o.limits().dayUsd, Date.now(), { plan, taskId: task.taskId });
     if (!read.ok) return allowanceUnavailable(read.error);
     return read.value.over === '' ? '' : parkedByDay(task, read.value.over, read.value.needUsd);
   };
   const overToday = (task: AssignTask): string => { const placed = o.assign.rank(task); return todayFor(task, placed.some((p) => p.billed === true) ? undefined : placed.map((p) => p.adapter)); };
-  const parkedByDay = (task: AssignTask, over: string, needUsd = o.limits().dayUsd): string => {
-      // A call still open is no day's ceiling: neither raising the day nor a day passing lets it go on.
-      if (over === PRIOR_OPEN) return over;
+  const parkedByDay = (task: AssignTask, over: string, needUsd: number | undefined): string => {
+      // A refusal that is not the day's (a call still open) is said as it is: no ceiling, and no day passing, lifts it.
+      if (needUsd === undefined) return over;
       const lift = dayRule(needUsd);
       o.bus.emit({ type: 'supervisor.decided', taskId: task.taskId, what: pastTheDay(over), outcome: 'parked', lift, until: 0 });
       return heldByTheDay(over, lift);
@@ -277,15 +276,13 @@ export const createGate = (o: GateOptions): Gate => {
     const claim = dispatch.call === undefined ? reserveDayTokens(o.store, askOf(identity, dispatch), o.limits().dayUsd, Date.now()) : callFit(o.store, askOf(identity, dispatch), dispatch.call, { dayUsd: o.limits().dayUsd, now: Date.now() });
     if (!claim.ok) return allowanceUnavailable(claim.error);
     if (claim.value.id !== null) reserved.set(dispatch.dispatchId, identity);
-    return claim.value.held === '' ? '' : parkedByDay(task, claim.value.held);
+    return claim.value.held === '' ? '' : parkedByDay(task, claim.value.held, claim.value.needUsd);
   };
   const settleSpend = (taskId: string, dispatch: SpendDispatch): void => {
     const identity = reserved.get(dispatch.dispatchId);
     if (identity === undefined) return;
-    // A claim not yet settled stays open in the store (`spend_reservations`), which is its record. It is nothing the
-    // person can act on, so it is never said: the 17-job matrix (2026-11-30) drew "Spend remains reserved: exact producer
-    // closure…" in the conversation of three jobs on a plan, where every leg settles so.
-    if (!settleReservation(o.store, identity)) return;
+    // A claim not yet settled stays open in the store, which is its record. Nothing the person can act on, it is not said.
+    if (!settleReservation(o.store, identity, { ended: true })) return;
     reserved.delete(dispatch.dispatchId);
     if (closedUnknown(o.store, identity)) o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: UNREPORTED });
   };

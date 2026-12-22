@@ -13,11 +13,11 @@ import { attempt, err, ok, type Result } from '../core/result.js';
 import { taskRows, type Store, type UsageRow } from '../memory/store.js';
 import { cachedInputRatio } from '../providers/models.js';
 import type { Usage } from '../providers/types.js';
-import { adapterOfRow, unpricedOnKey } from './key-spend.js';
+import { adapterOfRow } from './key-spend.js';
 import { callsUnreported, inputSide, usageTotals, type UsageRead, type UsageTotals } from './spend-usage.js';
 import { createWatch, type Before, type Spent, type TaskWatch } from './watch.js';
 import { pausedOutcome, type Leg, type Progress, type TaskRunnerOptions } from './legs.js';
-import { callsToday, type SpendDispatch } from './spend-reservations.js';
+import { keyDayOf, type SpendDispatch } from './spend-reservations.js';
 import { taskStopReason } from './task-stop.js';
 import { legDispatched, legEnded } from './legs-usage.js';
 
@@ -67,25 +67,12 @@ const thousands = (n: number): string => `${String(Math.round(n / KILO))}k`;
 
 /** The tokens a turn's usage spent on its way in, summed over every request the turn made.
  *
- *  **Whichever way the vendor counts its cache.** One vendor's `input` is the uncached part and its cache read is
- *  beside it; the other's `input` already includes what was read from cache (R20 review of this change: summing
- *  both counted the second vendor's cached tokens twice and killed at half the real spend). The input side of a
- *  turn is at least the larger of the two and at most their sum, so the budget takes the larger: exact for the
- *  inclusive count, and short only by the uncached input on the other — under one percent of the runaway leg
- *  measured, and the same absolute shortfall once the reads are weighted below.
- *
- *  **Spend, not context** (R20 pass 8, B6; ruled by the lane lead). When the stream began reporting the last
- *  request's context rather than the turn's summed input, the task budget kept summing that: twelve legs of a
- *  200k window can never reach 3,000,000, so a twelve-leg cap fired first and the budget meant nothing on any
- *  model that size. The budget bounds what a task *costs*, and the gauge bounds how big one session grows — two
- *  readings of the same usage event, kept apart here.
- *
- *  **Paid for, not read** (row 19, 2026-09-16). A worker re-reads its whole context from the cache on every tool
- *  turn, and the vendor bills that read at a fraction of an uncached token (`providers/models.ts`
- *  `cachedInputRatio` — a tenth across the table today). Counted at full weight, a healthy 50k-context worker
- *  "spent" 3,488,179 tokens in seventy honest turns and was killed at the 3M budget for money it never paid. So
- *  the cached part of the input side is taken at `cacheRatio`, and the full-weight sum rides beside it as `raw`
- *  for the ledger and the kill line: two readings of one event, neither of them invented. */
+ *  **Whichever way the vendor counts its cache**: one vendor's `input` leaves its cache reads out and the other's
+ *  includes them, so the input side is taken as the larger of the two, never their sum, which counted the second
+ *  vendor's reads twice. **Spend, not context**: the budget bounds what a task costs, summed over its requests, and the
+ *  gauge bounds how big one session grows. **Paid for, not read**: a cache read bills a fraction of an uncached token
+ *  (`providers/models.ts cachedInputRatio`), so it is weighted at `cacheRatio`, and the full-weight sum rides beside it
+ *  as `raw` for the ledger and the kill line. */
 export const spentOf = (u: Usage, cacheRatio: number): Spent => {
   const raw = inputSide(u);
   return { raw, weighted: raw - u.cacheRead * (1 - cacheRatio), cacheRatio };
@@ -209,9 +196,8 @@ const USD_DECIMALS = 2;
  *  dollars the gate holds, the token line, and the usage line `/status` says — so their totals reconcile. */
 export const dayStart = (now: number): number => now - MS_PER_DAY;
 
-/** The dollars this daemon spent in the last 24 hours, across every repo: the one reading of "today". The spawn
- *  gate (`overDay`) and the front's spend line both read it here, so the day a ceiling is held against and the
- *  day the chat says are the same day (2026-10-14: an all-time sum beside the day's ceiling read as the day's).
+/** The dollars this daemon spent in the last 24 hours, across every repo: the one reading of "today", so the day a
+ *  ceiling is held against and the day the chat says are the same day.
  *
  *  **Only money is in it** — every writer books a row's dollars as billed or as nothing: a plan's turn at `$0`
  *  however the CLI priced it (the stream worker's `paid`), a raw worker off a key only (`workers/raw.ts`), the
@@ -227,45 +213,34 @@ export const spentToday = (store: Store, now: number, on?: readonly string[]): n
  *  `/budget day <usd>` raises both, so the held words, and the line `/budget` says, stay true. It is held against the
  *  tokens that billed a key (`key-spend.ts billedAKey`), never a plan's: the limit that scales it lifts it. */
 export const dayTokens = (dayUsd: number): number => Math.round((BUDGET.perDayTokens * dayUsd) / BUDGET.perDayUsd);
+/** The day's dollars whose token line is `tokens`: what a ceiling must pass for that many tokens to fit (`gate.ts dayRule`). */
+const dayUsdOf = (tokens: number): number => (tokens * BUDGET.perDayUsd) / BUDGET.perDayTokens;
 
-/** Everything this daemon has run today, against the two ceilings a day has: dollars where a vendor prices them, tokens
- *  where nothing does. `over`: '' while both hold; `needUsd`: what a ceiling must pass to let the work on.
- *
- *  **What each half bounds** (S115, the owner's day of 2026-10-15). The dollar half bounds money billed — a key, a
- *  metered endpoint, a plan's extra usage (`BUDGET.perDayUsd`, `core/budgets.ts`). The token half was written as
- *  the ceiling "where nothing is billed" (M17 E6), scaled by the day's dollar limit so raising it raised both.
- *  Read together over every row, that put a dollar limit on work that costs no dollars: with every role moved to a
- *  plan the key spent $1.00 in four hours, yet the day held each new worker — first on $182 of the key's spend
- *  from before the move, against $50, then at 18:20 on 32252k plan tokens against the 32000k a $200 limit scaled to
- *  — and the owner raised a spend limit to run free work.
- *
- *  So `plan`, the adapters a spawn on no key could land on, reads the day as that work's own: the dollars its own
- *  workers billed (a plan's extra usage — nothing, on a plan inside its window), and no token line. A plan's tokens
- *  are bounded by the plan's own window alone (`quota.ts`, the gate's `waitOutQuota`). Work that can bill a
- *  key meets its dollars exactly as before, over every row, and the token line over the rows on a key that no price is known for: an
- *  unpriced key model books `$0` (`providers/index.ts spentOn`), and the token line is the only one that ever reaches
- *  it. Summed over every row, a day of free plan tokens held the first task a role then pointed at a key put up (R20
- *  review of S115): the dollar rule's line, filled by work that cost no dollar.
- *
- *  **The day is the daemon's, deliberately across every repo.** `forRepo` does not scope `usage`, and here that
- *  is the right reading rather than the defect it is on `/cost` (§25.26 row 10): "everything this daemon runs in
- *  a day" is one number for the machine, and a ceiling that reset itself per repo would be six ceilings.
- *
- *  **One owner** (R7): the spawn gate asks this before every worker starts (`harness/gate.ts`), and that is
- *  every task there is — a goal's tasks are filed through the same runner, so they meet it too. The gate is the
- *  only caller, which is the point: two readings of what a day costs is how they come to disagree. Until now
- *  nothing asked it at all — `BUDGET.perDayUsd` appeared nowhere outside its own definition (§25.26 row 10). */
-export const dayHeld = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): Result<{ readonly over: string; readonly needUsd: number }, Error> => {
+/** `over`: '' where the work fits, else why not; `needUsd`: the day's dollars past which it fits (`gate.ts dayRule`). */
+export type KeyLine = { readonly over: string; readonly needUsd: number };
+/** **The day's token line on a key, as every pause reads it**: tokens `spent`, `claimed` by work not yet settled, `ask`,
+ *  the least the work adds to go on (a token for a spawn or claim, a call's size), and its lift sized for `want`. */
+export const keyLine = (day: { readonly spent: number; readonly claimed: number }, ask: number, dayUsd: number, want = ask): KeyLine => {
+  const tokens = day.spent + day.claimed, ceiling = dayTokens(dayUsd);
+  const unsettled = day.claimed > 0 ? `, ${thousands(day.claimed)} of them held by work not yet settled` : '', asked = ask > 1 ? `, and a call of up to ${thousands(ask)}` : '';
+  return { over: tokens + ask > ceiling ? `${thousands(tokens)} tokens on a key today${unsettled}${asked}, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: dayUsdOf(tokens + Math.max(ask, want)) };
+};
+
+/** Everything this daemon has run today, across every repo, against the two ceilings a day has: dollars billed (a key,
+ *  a metered endpoint, a plan's extra usage), and tokens on a key no price is known for, which book `$0`, read as a
+ *  claim reads them (`spend-reservations.ts keyDayOf`), the claim of the task `on.taskId` aside. `plan`, the adapters
+ *  a spawn on no key could land on, reads the day as that work's own: its workers' dollars and no token line, which a
+ *  plan's own window bounds (`quota.ts`). The spawn gate is the only caller (`harness/gate.ts`). */
+export const dayHeld = (store: Store, dayUsd: number, now: number, on: { readonly plan?: readonly string[] | undefined; readonly taskId?: string } = {}): Result<KeyLine, Error> => {
+  const { plan, taskId = '' } = on;
   const rows = store.usage({ since: dayStart(now) });
   if (!rows.ok) return rows;
   const mine = plan === undefined ? rows.value : rows.value.filter((r) => r.path === 'worker' && plan.includes(adapterOfRow(r)));
-  // A call on a key that never said all it spent is held in the day it began, as tokens (`callsToday`).
-  const held = attempt(() => (plan === undefined ? callsToday(store, now) : 0));
-  if (!held.ok) return held;
+  const line = attempt(() => (plan === undefined ? keyDayOf(store, { dayUsd, now }, taskId) : null));
+  if (!line.ok) return line;
   const usd = mine.reduce((sum, row) => sum + row.costUsd, 0);
-  if (usd > dayUsd || plan !== undefined) return ok({ over: usd > dayUsd ? `$${usd.toFixed(USD_DECIMALS)} spent today, of a $${String(dayUsd)} daily ceiling` : '', needUsd: usd });
-  const tokens = rows.value.filter(unpricedOnKey).reduce((sum, row) => sum + spentOf(row, cachedInputRatio(null)).weighted, held.value), ceiling = dayTokens(dayUsd);
-  return ok({ over: tokens > ceiling ? `${thousands(tokens)} tokens on a key today, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: Math.max(usd, (tokens * BUDGET.perDayUsd) / BUDGET.perDayTokens) });
+  if (usd > dayUsd || line.value === null) return ok({ over: usd > dayUsd ? `$${usd.toFixed(USD_DECIMALS)} spent today, of a $${String(dayUsd)} daily ceiling` : '', needUsd: usd });
+  return ok({ over: line.value.over, needUsd: Math.max(usd, line.value.needUsd) });
 };
 
-export { reserveDayTokens, settleReservation, reconcileReservations, type SpendDispatch } from './spend-reservations.js';
+export { reserveDayTokens, settleReservation, type SpendDispatch } from './spend-reservations.js';

@@ -22,7 +22,7 @@ import { keptByBriefy } from '../workers/rules-files.js';
 import { leftOut } from './verify-sparse.js';
 import { freshenInstalls, uncommittedWork } from '../workers/worktree.js';
 import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
-import { daemonGit } from '../workers/daemon-git.js';
+import { daemonGit, LISTING_BYTES } from '../workers/daemon-git.js';
 import { countedOutput, executionOf, failedBy, failingOf, vitestStartupError } from './check-words.js';
 import { CHECKS_REFUSED, RAN_NOTHING, UNGATED, UNGATED_OWN } from '../core/words.js';
 import { notRead, reviewRan } from './reviewed.js';
@@ -148,10 +148,8 @@ const onDisk = (disk: string, blob: string): OnDisk => (disk === blob ? 'same' :
 /** Index entries marked skip-worktree (`S`) or assume-unchanged (lower case) — the two bits that take a path out of
  *  `git status` — as `[path, index blob, bit]`. */
 const FLAGGED = /^(S|[a-z]) \d+ ([0-9a-f]+) \d+\t(.+)$/su;
-/** The same marks, as the process thread keeps them from the whole listing, and that listing's bound: about a
- *  hundred bytes a file, so some ten million files. */
+/** The same marks, as the process thread keeps them from the whole listing (`LISTING_BYTES`). */
 const MARKED = '^(S|[a-z]) ';
-const LISTING_BUFFER = 1_073_741_824;
 
 /** **Edits git status does not show** (R20 pass 8, B3). A worker can set either bit — the worktree's index is its
  *  own — then edit or delete the file, and "working tree clean" was true while the checks ran on a tree no commit
@@ -167,7 +165,7 @@ const hiddenEdits = async (cwd: string, repo: string | undefined): Promise<Resul
   // daemon in a 4 MB buffer: past some forty thousand files it overflowed, the failed read counted as no marked file,
   // and a hidden edit passed unseen. The process thread keeps the marked records; a listing that cannot be read is
   // said, never taken for a clean one.
-  const listed = await daemonGit(cwd, ['ls-files', '-v', '-s', '-z'], { raw: true, maxBuffer: LISTING_BUFFER, keep: MARKED });
+  const listed = await daemonGit(cwd, ['ls-files', '-v', '-s', '-z'], { raw: true, maxBuffer: LISTING_BYTES, keep: MARKED });
   if (!listed.ok) return err(`the index could not be listed for hidden edits: ${listed.error.message.split('\n')[0] ?? ''}`);
   const own = await unfaithfulNames(cwd);
   const flagged = listed.value.split('\0').flatMap((l) => { const m = FLAGGED.exec(l); return m === null ? [] : [{ bit: m[1] ?? '', blob: m[2] ?? '', path: m[3] ?? '' }]; }).filter((f) => !keptByBriefy(cwd, f.path) && !own.has(f.path));

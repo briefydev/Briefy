@@ -1,9 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { freshStore } from './fixture.js';
 import { BUDGET } from '../core/budgets.js';
 import { err, ok } from '../core/result.js';
-import { reservationIdentity, closedProducer } from './spend-reservation-fixture.js';
+import { callObserved as observed, closedProducer, openCall as invocation, reservationIdentity } from './spend-reservation-fixture.js';
 import { closedUnknown, reconcileReservations, reserveDayTokens, settleReservation } from './spend-reservations.js';
 import { PRIOR_OPEN } from '../memory/spend-reservations.js';
 import type { Store, SpendIdentity } from '../memory/store.js';
@@ -16,21 +15,6 @@ const reserve = (store: Store): SpendIdentity => {
   if (!saved.ok || saved.value.id === null) throw new Error('fixture reservation refused');
   return identity;
 };
-const invocation = (store: Store, identity: SpendIdentity): string => {
-  const task = store.task(identity.taskId);
-  if (!task.ok || task.value === null) throw new Error('fixture task missing');
-  const parent = store.ensureWorkRequest({ kind: 'task', id: task.value.id, at: task.value.at }, { repo: '/a', input: task.value.brief });
-  if (!parent.ok) throw parent.error;
-  const id = randomUUID();
-  const started = store.beginInvocation({ id, parent: parent.value, ...identity, model: 'gpt-5', path: 'worker', role: 'builder', goalId: null });
-  if (!started.ok || !started.value.inserted) throw new Error('fixture invocation refused');
-  return id;
-};
-const observed = (store: Store, id: string, coverage: 'single-observed-fetch' | undefined): void => {
-  const saved = store.observeInvocation(id, { usage: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0 }, completeness: 'complete', terminal: true, ...(coverage === undefined ? {} : { coverage }) });
-  if (!saved.ok) throw saved.error;
-};
-
 const withReservation = (check: (store: Store, identity: SpendIdentity) => void): void => {
   const store = freshStore();
   try { check(store, reserve(store)); } finally { store.close(); }
@@ -200,7 +184,7 @@ describe('a claim the ledger settles', () => {
     expect([isOpen(store), closedUnknown(store, first)]).toEqual([[], true]);
     // Its next leg is not held on the lost one; it is granted what the day has left beside the unknown 250k.
     expect(granted(store, ledgerLeg(store, '1', 'dispatch-1-again'))).toBe(LEFT - SLICE);
-    expect(sibling(store)).toContain('330000 reserved by unresolved dispatches');
+    expect(sibling(store)).toContain('330k of them held by work not yet settled');
   }); });
 
   it('counts a row booked late under an unknown claim once, lowering the claim by what the ledger now holds', () => { fromFirstLeg((store, first) => {
@@ -213,11 +197,13 @@ describe('a claim the ledger settles', () => {
   it('closes a claim a restart finds open as unknown, booked rows or not, and keeps the rest of it counted', () => { fromFirstLeg((store, first) => {
     const invoked = reservationIdentity(store, '3');
     expect(reserveDayTokens(store, invoked, BUDGET.perDayUsd, Date.now())).toMatchObject({ ok: true, value: { held: '' } });
+    // Its producer installed, a call may have opened under it before the stop.
+    expect(store.beginSpendDispatch(invoked).ok).toBe(true);
     booked(store, first, 50_000);
     for (let boot = 0; boot < 2; boot += 1) expect(reconcileReservations(store).length).toBe(boot === 0 ? 2 : 0);
     // Both are unknown, as no stopped process proves them: the ledger claim's 200k still counted beside the 80k the
     // invocation claim held, so another task finds none.
     expect([isOpen(store), closedUnknown(store, first), closedUnknown(store, invoked)]).toEqual([[], true, true]);
-    expect(sibling(store)).toContain('280000 reserved by unresolved dispatches');
+    expect(sibling(store)).toContain('280k of them held by work not yet settled');
   }); });
 });

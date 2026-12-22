@@ -21,7 +21,7 @@ import { reservationIdentity, closedProducer } from './spend-reservation-fixture
 import { fakeDone } from './completion-fixture.js';
 
 const overDay = (store: Store, dayUsd: number, now: number, plan?: readonly string[]): string => {
-  const allowance = dayHeld(store, dayUsd, now, plan);
+  const allowance = dayHeld(store, dayUsd, now, { plan });
   return allowance.ok ? allowance.value.over : allowanceUnavailable(allowance.error);
 };
 
@@ -427,7 +427,7 @@ describe('the day’s key tokens, reserved before dispatch', () => {
       firstHolds(store);
       const b = claim(store, 'b');
       expect(b.id).toBeNull();
-      expect(b.held).toContain('7800000 tokens spent and 200000 reserved by unresolved dispatches');
+      expect(b.held).toContain('8000k tokens on a key today, 200k of them held by work not yet settled');
       expect(open(store)).toEqual([{ taskId: 'a', tokens: LEFT }]);
       expect(open(store).reduce((n, r) => n + r.tokens, 0)).toBeLessThanOrEqual(LEFT);
     } finally { store.close(); }
@@ -463,7 +463,7 @@ describe('the day’s key tokens, reserved before dispatch', () => {
     try {
       firstHolds(store);
       onKey(store, 'a', 50_000);
-      expect(claim(store, 'b').held).toContain('200000 reserved');
+      expect(claim(store, 'b').held).toContain('200k of them held by work not yet settled');
       expect(settleReservation(store, reservationIdentity(store, 'a'))).toBe(false);
     } finally { store.close(); }
   });
