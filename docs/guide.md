@@ -583,12 +583,16 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **Your logins, never Briefy's.** See [Your agents](#your-agents). Your own CLIs' login
   files are hidden inside the sandbox. A sign-in you make inside an agent's tab can stay in that agent's own home.
 - **Your home's dot-files are closed.** Every dot-file and dot-folder in your home is hidden from a worker, but package
-  caches (`.npm`, `.cache`, Maven's and Gradle's downloads), what tools install under `.local` (Python's user packages,
+  caches (`.npm`, Maven's and Gradle's downloads), what tools install under `.local` (Python's user packages,
   pnpm's store, mise's and uv's installs), git's settings and the files they include, version managers' settings and
   installs, and each folder on your `PATH` itself, with the package a link in it runs. The rest of a dot-folder a `PATH`
-  folder lies in stays hidden, so `~/.fly/bin` on your `PATH` leaves `~/.fly`'s settings closed. Known logins stay
-  hidden inside what is open too. A dot-file made after the worker starts is hidden as well. Your home's other folders
-  stay readable; on Linux, one made in your home after the worker starts is not there for it until the next one.
+  folder lies in stays hidden, so `~/.fly/bin` on your `PATH` leaves `~/.fly`'s settings closed. `~/.cache` is hidden
+  whole, since tools keep logins there too: a worker's commands get `XDG_CACHE_HOME` in Briefy's own tool home
+  (`~/.briefy/tool-home/cache`), kept warm between tasks, and a tool that ignores that variable finds no cache of yours.
+  Known logins stay hidden inside what is open too. A dot-file made after the worker starts is hidden as well. Your
+  home's other folders stay readable; on Linux, one made in your home after the worker starts is not there for it
+  (bubblewrap fixes a sandbox's folders when it starts and cannot show only the new ones that are not dot-files), and
+  the next worker sees it.
 - **What Briefy itself calls out to, and how to stop it.** No telemetry. Beside the models and CLIs you chose (a key
   you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out, and an
   install made with the one-line installer then updates itself between agent turns; and once a day it fetches a public

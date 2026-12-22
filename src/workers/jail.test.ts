@@ -979,10 +979,11 @@ describe('the package managers’ homes a jail opens', () => {
 });
 
 // The home is closed by dot entry and opened by what tools need: a login list missed `.zshenv`, `.pgpass` and the rest.
-// A folder on PATH opens itself, never the dot folder it lies in, whose settings can hold a token.
+// A folder on PATH opens itself, never the dot folder it lies in, whose settings can hold a token. `~/.cache` stays
+// closed whole, logins kept in it with it: what runs in the jail caches in the tool home.
 describe("the home's dot entries", () => {
-  const LOGINS = ['.zshenv', '.zlogin', '.bash_login', '.pgpass', '.vault-token', '.s3cfg', '.config/hub', '.m2/settings.xml', '.gradle/gradle.properties', '.zsh_history', '.mytool/config.yml', '.mytool/lib/x', '.local/share/app/data', '.local/state/x', '.nodeish/settings'];
-  const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.cache/x', '.local/bin/tool', '.local/lib/python3/site.py', '.local/share/pnpm/x', '.mytool/bin/tool', '.nodeish/v1/lib/node_modules/npm/bin/cli.js', '.nodeish/v1/lib/node_modules/npm/lib/x', '.config/composer/vendor/bin/x', 'code/readme'];
+  const LOGINS = ['.zshenv', '.zlogin', '.bash_login', '.pgpass', '.vault-token', '.s3cfg', '.config/hub', '.m2/settings.xml', '.gradle/gradle.properties', '.zsh_history', '.mytool/config.yml', '.mytool/lib/x', '.local/share/app/data', '.local/state/x', '.nodeish/settings', '.cache/huggingface/token', '.cache/pre-commit/repo/hook', '.cache/x'];
+  const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.local/bin/tool', '.local/lib/python3/site.py', '.local/share/pnpm/x', '.mytool/bin/tool', '.nodeish/v1/lib/node_modules/npm/bin/cli.js', '.nodeish/v1/lib/node_modules/npm/lib/x', '.config/composer/vendor/bin/x', 'code/readme'];
   const homeWith = async (): Promise<string> => {
     const home = realpathSync(await tempDir());
     for (const file of [...LOGINS, ...TOOLS, '.other/x']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
@@ -1014,8 +1015,9 @@ describe("the home's dot entries", () => {
       const into = (a: string, i: number): boolean => a.startsWith(`${home}/`) && (['--ro-bind', '--bind', '--symlink'].includes(list[i - 2] ?? '') || list[i - 1] === '--tmpfs');
       expect(list.findLastIndex(into)).toBeGreaterThan(0);
       expect(sealed).toBeGreaterThan(list.findLastIndex(into));
-      for (const open of ['code', '.gitconfig', '.cache', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
-      for (const closed of ['.pgpass', '.other', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings']) expect(args, closed).not.toContain(join(home, closed));
+      for (const open of ['code', '.gitconfig', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
+      for (const closed of ['.pgpass', '.other', '.cache', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings']) expect(args, closed).not.toContain(join(home, closed));
+      expect(seatbeltProfile(spec({ home }))).not.toContain(join(home, '.cache'));
     } finally { vi.unstubAllEnvs(); }
   });
 
@@ -1023,7 +1025,7 @@ describe("the home's dot entries", () => {
     const home = await homeWith();
     const rules = jailRules(spec({ home }));
     for (const file of ['.later', '.local/share/later/x', '.m2/later.xml']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
-    expect(['.later', '.local/share/later/x', '.m2/later.xml', '.cache/later'].map((file) => rules.reads(join(home, file)))).toEqual([false, false, false, true]);
+    expect(['.later', '.local/share/later/x', '.m2/later.xml', '.cache/later'].map((file) => rules.reads(join(home, file)))).toEqual([false, false, false, false]);
   });
 
   it('leaves a dot folder open that holds the jail’s own checkout', async () => {
@@ -1042,11 +1044,24 @@ describe("the home's dot entries", () => {
       const spawn = (w: ReturnType<typeof wrapped>) => spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS });
       const run = (file: string, args: readonly string[]) => spawn(wrapped(file, args));
       const git = run('git', ['config', '--global', '--includes', 'user.name']); expect(git.stdout.trim(), git.stderr).toBe('Dev');
-      for (const file of ['.pgpass', '.mytool/config.yml', '.local/share/app/data']) expect(run('/bin/cat', [join(home, file)]).stdout, file).toBe('');
+      for (const file of ['.pgpass', '.mytool/config.yml', '.local/share/app/data', '.cache/huggingface/token']) expect(run('/bin/cat', [join(home, file)]).stdout, file).toBe('');
       for (const file of ['code/readme', '.mytool/bin/tool', '.local/bin/tool', '.nodeish/v1/bin/npm']) expect(run('/bin/cat', [join(home, file)]).stdout, file).toBe('x');
       const later = wrapped('/bin/cat', [join(home, '.later')]);
       writeFileSync(join(home, '.later'), 'x');
       expect(spawn(later).stdout).toBe('');
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  onHost('gives what runs in the jail a cache of its own in the tool home, and none in your ~/.cache', async () => {
+    const backend = hostBackend();
+    const home = await homeWith(), worktree = await tempDir(), scratch = await tempDir();
+    mkdirSync(toolHome(), { recursive: true });
+    const jail = jailFor(spec({ backend, home, worktree, writable: [scratch], scratch }));
+    const run = (line: string) => { const w = jail.wrap('/bin/sh', ['-c', line]); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS }); };
+    const made = run('mkdir -p "$XDG_CACHE_HOME/probe" && printf %s "$XDG_CACHE_HOME"');
+    expect(made.stdout, made.stderr).toBe(join(toolHome(), 'cache'));
+    expect(existsSync(join(toolHome(), 'cache', 'probe'))).toBe(true);
+    expect(run(`mkdir ${join(home, '.cache', 'probe')}`).status).not.toBe(0);
+    expect(existsSync(join(home, '.cache', 'probe'))).toBe(false);
   });
 });

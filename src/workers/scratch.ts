@@ -71,9 +71,19 @@ const inheritedTemp = (scratch?: string): { readonly own: readonly string[]; rea
 export const jailTemps = (s: { readonly temps?: readonly string[]; readonly scratch?: string }, vendor: () => readonly string[]): { readonly own: readonly string[]; readonly hidden: readonly string[]; readonly vendor: readonly string[] } =>
   s.temps === undefined ? { ...inheritedTemp(s.scratch), vendor: vendor() } : { own: s.temps, hidden: [], vendor: [] };
 
-/** Wrapped commands include checks spawned by the daemon, whose own environment has another TMPDIR. */
-export const inScratch = (wrap: Jail['wrap'], scratch?: string, goalFiles?: string, cache?: string): Jail['wrap'] => scratch === undefined && goalFiles === undefined && cache === undefined ? wrap : (file, args) =>
-  wrap('/usr/bin/env', [...Object.entries(scratchEnv(scratch, goalFiles, cache)).map(([k, v]) => `${k}=${v}`), file, ...args]);
+/** **XDG's cache for what runs in the jail** is the tool home's: a tool that keeps its cache where XDG says (pre-commit,
+ *  uv, Hugging Face's, most of them on Linux) writes it there and finds it warm at the next task, and your own `~/.cache`,
+ *  where tools keep logins too, stays closed (`jail-home.ts`). Named by the jail's own wrapping alone, never in a CLI's
+ *  environment: a CLI that runs outside the jail would read a cache its workers write, and a room's CLI on a terminal
+ *  names a cache folder of its own (`room-home.ts xdgRoom`). */
+const cacheHomeEnv = (): Record<string, string> => ({ XDG_CACHE_HOME: join(toolHome(), 'cache') });
+
+/** Wrapped commands include checks spawned by the daemon, whose own environment has another TMPDIR. `ownCache` for a
+ *  command, a check and a CLI spawned off a terminal; a CLI on one is a room's, which may name its own cache. */
+export const inScratch = (wrap: Jail['wrap'], s: { readonly scratch?: string | undefined; readonly goalFiles?: string | undefined; readonly cache?: string | undefined; readonly ownCache: boolean }): Jail['wrap'] => s.scratch === undefined && s.goalFiles === undefined && s.cache === undefined ? wrap : (file, args) => {
+  const env = { ...scratchEnv(s.scratch, s.goalFiles, s.cache), ...(s.ownCache && (s.scratch !== undefined || s.cache !== undefined) ? cacheHomeEnv() : {}) };
+  return wrap('/usr/bin/env', [...Object.entries(env).map(([k, v]) => `${k}=${v}`), file, ...args]);
+};
 
 export type Scratches = { readonly for: (checkout: string) => string; readonly drop: (checkout: string) => void; readonly close: () => void };
 

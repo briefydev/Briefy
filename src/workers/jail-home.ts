@@ -2,9 +2,10 @@
 // jail knew left the rest readable: `.zshenv`, `.pgpass`, `.vault-token`, `.s3cfg`, Maven's and Gradle's settings. So
 // the line is drawn the other way: every dot entry of the home is closed, and only these stay open — what a package
 // manager caches, what a version manager installs and reads, git's settings, and the folders your PATH runs programs
-// from. The home's other folders stay as they were. It is a line, not a list: a dot entry made after a worker started
-// is closed to it too. Seatbelt denies every dot entry but the opened ones (`homeRule`); bubblewrap shows the home as a
-// fresh tmpfs with its other entries and the opened ones bound back read-only (`homeLayout`).
+// from. Not `.cache`, where tools keep logins too: what runs in the jail caches in Briefy's tool home. The home's other
+// folders stay as they were. It is a line, not a list: a dot entry made after a worker started is closed to it too.
+// Seatbelt denies every dot entry but the opened ones (`homeRule`); bubblewrap shows the home as a fresh tmpfs with its
+// other entries and the opened ones bound back read-only (`homeLayout`).
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readlinkSync, statSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -17,12 +18,13 @@ import { sbString } from './jail-net.js';
 import { foldersAbove, notLink, real, under } from './jail-paths.js';
 
 /** Open under the home, each as a path from it. One with a folder in it opens that much of its first folder alone:
- *  `.m2/repository` is Maven's downloads, and `.m2/settings.xml` beside it holds its logins. `.cache` is caches; the
- *  logins kept in it are closed by name (`jail.ts SECRET_DIRS`). Of `.local`, what tools install and run: Python's
+ *  `.m2/repository` is Maven's downloads, and `.m2/settings.xml` beside it holds its logins. Not `.cache`: tools keep
+ *  logins there too (a Hugging Face token), and pre-commit's hooks there run at your next commit; what runs in the jail
+ *  is pointed at a cache of its own (`scratch.ts cacheHomeEnv`). Of `.local`, what tools install and run: Python's
  *  user packages, pnpm's store, mise's and uv's installs; its `bin` opens where it is on your PATH. A version
  *  manager's installs, which its shims run, and Composer's packages, which its `vendor/bin` scripts include. */
 const OPEN: readonly string[] = [
-  '.npm', '.cache', '.gitconfig', '.config/git', '.config/mise', '.tool-versions', '.rustup', '.jdks', '.m2/repository', '.gradle/caches', '.gradle/wrapper', '.nuget/packages', '.terminfo', '.CFUserTextEncoding',
+  '.npm', '.gitconfig', '.config/git', '.config/mise', '.tool-versions', '.rustup', '.jdks', '.m2/repository', '.gradle/caches', '.gradle/wrapper', '.nuget/packages', '.terminfo', '.CFUserTextEncoding',
   '.local/lib', '.local/share/pnpm', '.local/share/mise', '.local/share/uv/python', '.local/share/uv/tools',
   '.nvm/versions', '.pyenv', '.rbenv', '.nodenv', '.goenv', '.asdf', '.volta', '.sdkman/candidates', '.config/composer/vendor', '.composer/vendor',
 ];
@@ -145,8 +147,11 @@ export const homeRule = (line: HomeLine): readonly string[] => {
 
 /** **The line on bubblewrap**: the home a fresh tmpfs, its other entries and the opened ones bound back read-only, a link
  *  made again as the link it is, parents before what is in them. Read as the home stands at the spawn: an entry made
- *  later is not there, a dot entry or not. `sealed` goes after the last mount into the home: its tmpfs takes no new entry,
- *  so a write to the home is refused as the root's read-only bind refused it, and the binds in it keep their own modes.
+ *  later is not there, a dot entry or not. Bubblewrap cannot show one as it appears: its mounts are fixed before the
+ *  program starts, a jailed process holds no capability to add one, and its only live view of a folder is a bind of the
+ *  whole folder, which would show a dot entry made later as well; none of its mounts filters by name. So a worker finds
+ *  no such entry and cannot make one, and the next worker spawned sees it. `sealed` goes after the last mount into the
+ *  home: its tmpfs takes no new entry, so a write to the home is refused as the root's read-only bind refused it, and the binds in it keep their own modes.
  *  Not a read-only remount: bubblewrap refused that one on the runner ("Unable to remount destination"). */
 const homeLayout = (line: HomeLine): { readonly roots: readonly string[]; readonly mounts: readonly string[]; readonly sealed: readonly string[] } => {
   const home = real(line.homes[0] ?? sep);
@@ -172,7 +177,7 @@ const homeLayout = (line: HomeLine): { readonly roots: readonly string[]; readon
  *  developer's without a prompt — a jailed shell read the vendor login out of it (2026-09-25). The client reads
  *  the file itself, so the file is what is denied; the services TLS verification asks stay open, and a vendor CLI
  *  that finds no keychain keeps its login in its private home instead. Linux's keyring files likewise. */
-const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', ...AGENT_HOMES, '.gem', '.terraform.d', '.cache/pre-commit', 'Library/Keychains', '.local/share/keyrings', NATIVE_PROFILES, ...CONTAINER_HOMES];
+const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', ...AGENT_HOMES, '.gem', '.terraform.d', 'Library/Keychains', '.local/share/keyrings', NATIVE_PROFILES, ...CONTAINER_HOMES];
 /** `.config/git/credentials` is git's second credential store (`git help credential-store`), beside `.git-credentials`;
  *  the rest of `.config/git` — its config and ignore file — stays readable to the worker's own git. */
 const SECRET_FILES: readonly string[] = ['.netrc', '.npmrc', '.pypirc', '.git-credentials', '.config/git/credentials', '.cargo/credentials.toml', '.cargo/credentials', '.zshrc', '.bashrc', '.bash_profile', '.profile', '.zprofile', '.claude.json'];

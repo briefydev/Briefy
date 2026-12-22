@@ -187,9 +187,10 @@ const TTY_MARK = '/dev/__briefy_tty__';
 const OWN_TTY = '/dev/tty';
 
 /** Writable under home: the package managers' caches — a worker that cannot write its npm cache cannot run the
- *  repo's own checks. Not `~/.cache` wholesale: pre-commit's cache there runs unjailed at the developer's next
- *  commit (R20 review). Not `~/.bun` or `~/.yarn`: a program put in their `bin` runs outside the jail at the person's
- *  next command; bun's and yarn's caches go to the tool home (`scratch.ts toolHomeEnv`). */
+ *  repo's own checks. Not `~/.cache`: pre-commit's cache there runs unjailed at the developer's next commit, and what
+ *  runs in the jail caches in the tool home instead (`scratch.ts cacheHomeEnv`). Not `~/.bun` or `~/.yarn`: a program
+ *  put in their `bin` runs outside the jail at the person's next command; bun's and yarn's caches go to the tool home
+ *  (`scratch.ts toolHomeEnv`). */
 const VENDOR_DIRS: readonly string[] = ['.npm', '.local/share/pnpm'];
 /** Briefy's tool home, opened as the worktree is (it lies in Briefy's own home, closed to every jail), wherever the
  *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. */
@@ -548,8 +549,8 @@ export const jailFor = (spec: JailSpec): Jail => {
   const guarded = spec.shells === undefined || spec.guarded.includes(spec.shells) ? spec : { ...spec, guarded: [...spec.guarded, spec.shells] };
   const s = guarded.goalFiles === undefined || guarded.writable.includes(guarded.goalFiles) ? guarded : { ...guarded, writable: [...guarded.writable, guarded.goalFiles] };
   const confined = confinement(s);
-  const wrap = (f: Jail['wrap']): Jail['wrap'] => { const run = inScratch(f, s.scratch, s.goalFiles, s.cache); return (file, args) => gentle(run(file, args)); };
-  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: wrap(confined.wrap), wrapWorker: wrap(confined.wrapWorker), wrapOnTty: wrap(confined.wrapOnTty), forChecks: () => (s.net === 'local' && s.doors?.length === 0 ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open) => jailFor({ ...s, cliOutside: { open } }) };
+  const wrap = (f: Jail['wrap'], o: { readonly ownCache: boolean }): Jail['wrap'] => { const run = inScratch(f, { ...s, ...o }); return (file, args) => gentle(run(file, args)); };
+  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: wrap(confined.wrap, { ownCache: true }), wrapWorker: wrap(confined.wrapWorker, { ownCache: true }), wrapOnTty: wrap(confined.wrapOnTty, { ownCache: false }), forChecks: () => (s.net === 'local' && s.doors?.length === 0 ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open) => jailFor({ ...s, cliOutside: { open } }) };
   specifications.set(jail, s); return jail;
 };
 
