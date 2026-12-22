@@ -53,6 +53,13 @@ describe('intent compiler', () => {
     expect(briefLine(i).split('\n')[0]).toBe(i.task);
     expect(back.constraints).toContain('without adding a dependency');
   });
+  it('reads no label inside a code fence: the code stays in the task as written', () => {
+    const code = ['```yaml', 'constraints:', '  - name: lint', 'done when: never', '```'];
+    const i = compileIntent(['fix this config', ...code, 'Done when: the lint job runs'].join('\n'));
+    expect(i.task).toBe(['fix this config', ...code].join('\n'));
+    expect(i.constraints).toEqual([]);
+    expect(i.doneWhen).toEqual(['the lint job runs']);
+  });
   it('does not read a clause out of the task line itself (R20 review)', () => {
     const i = compileIntent('Constraint: never touch the vendored files');
     expect(parseBriefLine(briefLine(i))).toEqual({ task: i.task, constraints: i.constraints, doneWhen: i.doneWhen });

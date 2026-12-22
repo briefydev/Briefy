@@ -19,6 +19,7 @@ import { realOf } from './git-programs.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { MAX_BYTES, MAX_ENTRIES } from './goal-external-files.js';
 import { holdsAHome } from './shell.js';
+import { isCode } from './turn-checked.js';
 
 /** Where the files the chat changed are kept as they were, under Briefy's home: swept a week on (`earlier-life.ts`). */
 export const EDITS = 'edits';
@@ -169,7 +170,7 @@ export const settleSnap = async (snap: Snap, command: string, bus: EventBus, tur
     return 0;
   }
   await writeFile(manifestOf(snap.id), JSON.stringify({ root: snap.root, command, entries }));
-  bus.emit({ type: 'chat.ran', turnId, id: snap.id, command, root: snap.root, changed: entries.length });
+  bus.emit({ type: 'chat.ran', turnId, id: snap.id, command, root: snap.root, changed: entries.length, code: entries.some((e) => isCode(e.path)) });
   return entries.length;
 };
 

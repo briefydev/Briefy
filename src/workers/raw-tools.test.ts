@@ -209,6 +209,12 @@ describe('raw worker tools', () => {
     const last = await callRawTool(spawnOptions(cwd, []), 'read_file', { path: 'long.txt', from_line: 2001 });
     expect([first.ok && first.value.split('\n')[0], first.ok && first.value.split('\n').at(-1)]).toEqual(['[lines 1-2000 of 3000; more from from_line 2001]', '2000: line 2000']);
     expect([last.ok && last.value.split('\n')[0], last.ok && last.value.split('\n').at(-1)]).toEqual(['[lines 2001-3000 of 3000]', '3000: line 3000']);
+    // One line longer than a window: read in parts, each saying the character the next goes on from.
+    await writeFile(join(cwd, 'min.js'), `${'y'.repeat(50_000)}\nend`);
+    const wide = await callRawTool(spawnOptions(cwd, []), 'read_file', { path: 'min.js' });
+    expect(wide.ok && wide.value.split('\n')[0]).toBe('[lines 1-1 of 2; more from from_line 1 from_char 39997]');
+    const tail = await callRawTool(spawnOptions(cwd, []), 'read_file', { path: 'min.js', from_line: 1, from_char: 39_997 });
+    expect([tail.ok && tail.value.split('\n')[0], tail.ok && tail.value.split('\n').at(-1)]).toEqual(['[lines 1-2 of 2]', '2: end']);
   });
 
   /** A checkout with links out of it: to a key, to a file that is nobody's secret, to one outside every line, and to one of its own. */

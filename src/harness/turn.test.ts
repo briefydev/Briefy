@@ -503,6 +503,16 @@ describe('a line said while the answer works, and an answer with no words (2026-
     expect(JSON.stringify(kept.at(-1))).not.toContain('"images"');
   });
 
+  it('keeps the line and how it ended when the first round fails, so the next line knows it was asked', async () => {
+    const kept: (readonly ChatMessage[])[] = [];
+    const failing: Provider = { ...rounds([], []), async *stream() { await Promise.resolve(); yield { type: 'error', message: 'overloaded_error' }; } };
+    await asked(failing, undefined, undefined, { cut: (messages) => { kept.push(messages); } });
+    expect(kept).toHaveLength(1);
+    expect(kept[0]?.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(kept[0]?.[0]).toMatchObject({ content: 'which node?' });
+    expect(JSON.stringify(kept[0]?.[1])).toContain('overloaded_error');
+  });
+
   it('takes no line once it is being stopped, and keeps one it took before its vendor failed', async () => {
     for (const how of ['stopped', 'failed'] as const) {
       const stop = new AbortController(), sent: ChatRequest[] = [], kept: (readonly ChatMessage[])[] = [], inbox = ['also the docs'];
@@ -656,6 +666,14 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
   it.each(['npm test | tail -5', 'echo npm test'])('counts no line that only holds a check’s command: %s', async (command) => {
     const piped: Step = { name: 'shell', input: { command }, output: 'Tests 2 failed | 4 passed' };
     expect(await doneOf(acting([edit, piped]), 'fix it')).not.toHaveProperty('receipt');
+  });
+
+  it('says no test run where a shell line changed code after it', async () => {
+    const tested: Step = { name: 'shell', input: { command: 'npm test' }, output: 'Tests 6 passed (6)' };
+    const ran = ({ code }: { readonly code: boolean }): Step => ({ name: 'shell', input: { command: 'node scripts/gen.mjs' }, output: '', during: { type: 'chat.ran', turnId: 't1', id: 's1', command: 'node scripts/gen.mjs', root: '/repo', changed: 1, code } });
+    expect(await doneOf(acting([edit, tested, ran({ code: true })]), 'fix it')).not.toHaveProperty('receipt');
+    expect(await doneOf(acting([edit, tested, ran({ code: false })]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
+    expect(await doneOf(acting([ran({ code: true }), tested]), 'fix it')).toMatchObject({ receipt: 'checked: tests passed' });
   });
 
   it('says no number of tests: a runner that prints several counts is not guessed at', async () => {

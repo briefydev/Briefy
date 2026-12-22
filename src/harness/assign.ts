@@ -10,7 +10,7 @@ import { asAdapterId, isRawAdapter, listOf, splitIdentity, type AdapterId, type 
 import { LIGHT_NOTE, lightFits, type RepoPolicy } from './light.js';
 import { parkedWorkers, sameKey } from '../providers/keys.js';
 import type { Quota } from './quota.js';
-import { modelForRole, roleOfMode, roleRows, tableRows, workerModelOn, YOURS, type Role, type RoleInput, type RoleRow } from './roles.js';
+import { LOST_BY, modelForRole, roleOfMode, roleRows, tableRows, workerModelOn, YOURS, type Role, type RoleInput, type RoleRow } from './roles.js';
 import type { WorkerModel } from './worker-model.js';
 import type { Outcomes } from '../memory/task-state.js';
 import type { Store } from '../memory/store.js';
@@ -269,7 +269,7 @@ export const createAssign = (o: AssignOptions): Assign => {
     },
     lost: (task) => {
       const want = wantOf(task);
-      return want.model !== '' && (want.by === 'fell back' || want.by === 'signed out') ? want : null;
+      return want.model !== '' && LOST_BY.has(want.by) ? want : null;
     },
     reason: (id, task) => {
       const want = wantOf(task);

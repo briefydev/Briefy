@@ -55,20 +55,22 @@ const linesOf = (text: string): readonly string[] => {
   return lines.at(-1) === '' ? lines.slice(0, -1) : lines;
 };
 
-/** One read of a text from line `from`, numbered, as many whole lines as fit — one too long to fit alone is clipped,
- *  so a read always moves on. `next` is where the following read starts, absent at the end. */
-export type ReadWindow = { readonly lines: number; readonly from: number; readonly to: number; readonly text: string; readonly next?: number };
-export const readWindow = (text: string, from: number): ReadWindow => {
+/** One read of a text from line `from` (and its character `char`), numbered, as many whole lines as fit. A line too
+ *  long to fit alone gives its first part, and `nextChar` is where in it the following read goes on, so nothing is out of
+ *  reach. `next` is the line the following read starts on, absent at the end. */
+export type ReadWindow = { readonly lines: number; readonly from: number; readonly to: number; readonly text: string; readonly next?: number; readonly nextChar?: number };
+export const readWindow = (text: string, from: number, char = 0): ReadWindow => {
   const lines = linesOf(text), out: string[] = [];
   let used = 0;
-  for (const [i, line] of lines.slice(from - 1, from - 1 + READ_LINES).entries()) {
-    const said = `${String(from + i)}: ${line}`;
-    if (used + said.length > READ_CHARS) {
-      if (out.length === 0) out.push(`${said.slice(0, READ_CHARS)}…`);
+  for (const [i, whole] of lines.slice(from - 1, from - 1 + READ_LINES).entries()) {
+    const head = `${String(from + i)}: `, line = i === 0 ? whole.slice(char) : whole;
+    if (used + head.length + line.length > READ_CHARS) {
+      const room = READ_CHARS - head.length;
+      if (out.length === 0) return { lines: lines.length, from, to: from, text: `${head}${line.slice(0, room)}`, next: from, nextChar: char + room };
       break;
     }
-    out.push(said);
-    used += said.length + 1;
+    out.push(`${head}${line}`);
+    used += head.length + line.length + 1;
   }
   const to = from + out.length - 1;
   return { lines: lines.length, from, to, text: out.join('\n'), ...(to < lines.length ? { next: to + 1 } : {}) };

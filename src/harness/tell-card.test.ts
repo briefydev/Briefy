@@ -364,17 +364,18 @@ describe('an answer that comes after its card', () => {
   });
 });
 
-// Row 41's leftover, fixed in row 79: the chat told a worker in its own words, and the lesson card offered those words
-// back as "you had to say this". A tell is the person's only where their line holds its words as they are.
+// The chat told a worker in its own words, and the lesson card offered those words back as "you had to say this". A
+// resume's words are the person's only where their line holds them exactly.
 describe('whose words the chat’s tell carries', () => {
-  it('is the person’s where their line holds the words, whatever the case and the marks', () => {
-    expect(ownWords('Use pnpm.', 'tell 4 to use pnpm, not npm')).toBe(true);
-    expect(ownWords('don’t touch #3', "and don't touch #3 please")).toBe(true);
+  it('is the person’s where their line holds the words exactly', () => {
+    expect(ownWords('use pnpm', 'tell 4 to use pnpm, not npm')).toBe(true);
+    expect(ownWords(' don’t touch #3 ', 'and don’t touch #3 please')).toBe(true);
   });
 
-  it('is Briefy’s where the model wrote its own, cut a word, or nobody typed a line', () => {
+  it('is Briefy’s where the model wrote its own, changed a case or a mark, cut a word, or nobody typed a line', () => {
     expect(ownWords('Switch the package manager to pnpm', 'tell 4 to use pnpm, not npm')).toBe(false);
-    expect(ownWords('use pnp', 'tell 4 to use pnpm')).toBe(false);
+    expect(ownWords('Use pnpm.', 'tell 4 to use pnpm, not npm')).toBe(false);
+    expect(ownWords('don’t touch #3', "and don't touch #3 please")).toBe(false);
     expect(ownWords('use pnpm', '')).toBe(false);
     expect(ownWords('  ', 'use pnpm')).toBe(false);
   });

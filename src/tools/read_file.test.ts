@@ -42,15 +42,18 @@ describe('read_file', () => {
     expect(textOf(rest).split('\n').at(-1)).toBe('2500: line 2500');
   });
 
-  it('stops on a whole line past its characters, and clips a line too long to fit alone', async () => {
+  it('stops on a whole line past its characters, and reads a line too long to fit alone in parts, none out of reach', async () => {
     const repo = await mkdtemp(join(tmpdir(), 'briefy-repo-'));
     await writeFile(join(repo, 'wide.txt'), Array.from({ length: 30 }, () => 'x'.repeat(2000)).join('\n'));
     const wide = await readFileTool.invoke({ path: 'wide.txt' }, ctx(repo));
     expect(wide.ok ? wide.value : null).toMatchObject({ lines: 30, to: 19, next: 20 });
     await writeFile(join(repo, 'min.js'), `${'y'.repeat(50_000)}\nend`);
     const min = await readFileTool.invoke({ path: 'min.js' }, ctx(repo));
-    expect(min.ok ? min.value : null).toMatchObject({ to: 1, next: 2 });
-    expect(textOf(min).endsWith('…')).toBe(true);
+    expect(min.ok ? min.value : null).toMatchObject({ to: 1, next: 1, nextChar: 39_997 });
+    const rest = await readFileTool.invoke({ path: 'min.js', from_line: 1, from_char: 39_997 }, ctx(repo));
+    expect(rest.ok ? rest.value : null).toMatchObject({ from: 1, to: 2 });
+    expect(textOf(min).length + textOf(rest).length).toBe(50_000 + 2 * '1: '.length + '\n2: end'.length);
+    expect(textOf(rest).endsWith('y\n2: end')).toBe(true);
   });
 
   it('reads a file outside the repo — a person dropping in a screenshot is not the model exploring on its own', async () => {

@@ -237,12 +237,13 @@ const NO_WORDS: ChatMessage = { role: 'user', content: 'Your last reply had no w
 /** Where a round that failed stood: what it was sent, what the vendor had taken before it, and the words it got out. */
 type Cut = { readonly messages: readonly ChatMessage[]; readonly taken: readonly ChatMessage[]; readonly asked: number; readonly text: string };
 /** **A turn cut short is still part of the conversation**: its line, its calls and what they found stay for the next
- *  line, then how it ended — after an error too, so a call that filed work is not made again. After an error the rest
- *  is what the vendor had taken; a picture a call opened that it never took goes either way: it may refuse it. */
+ *  line, then how it ended, so a call that filed work is not made again. After an error the rest is what the vendor had
+ *  taken, or the line as typed where it took nothing; a picture it never took goes either way: it may refuse it. */
 const keepCut = (t: TurnOptions, at: Cut, why: string): void => {
   const from = Math.max(at.taken.length, at.asked + 1);
   const since = at.messages.slice(from).filter((m) => m.role !== 'user' || m.images === undefined);
-  const sent = t.signal?.aborted === true ? [...at.messages.slice(0, from), ...since] : [...at.taken, ...since.filter((m) => m.role !== 'assistant' || m.toolCalls.length > 0)];
+  const took = at.taken.length > at.asked ? at.taken : [...at.taken, { role: 'user' as const, content: t.input }];
+  const sent = t.signal?.aborted === true ? [...at.messages.slice(0, from), ...since] : [...took, ...since.filter((m) => m.role !== 'assistant' || m.toolCalls.length > 0)];
   if (sent.length > at.asked) t.cut?.(asKept(t, [...sent, { role: 'assistant', content: `${at.text}\n\n(${why})`.trim(), toolCalls: [] }], at.asked));
 };
 
@@ -288,11 +289,9 @@ const endsOn = (t: TurnOptions, r: Round): boolean => r.calls.length === 0 || t.
 /** How the turn's rounds ended: every call it ran, on any path (`ranOf`). */
 type Ending = { readonly messages: readonly ChatMessage[]; readonly asked: number; readonly ran: readonly string[]; /** The last answer as its vendor returned it. */ readonly replay?: readonly ReplayBlock[] | undefined };
 
-/** **Never silence** (S66): a chat answer of no words ends on what the turn ran and that the answer is left
- *  (`turn-ending.ts unfinished`) — streamed. An event's or a task's empty answer stays empty: its
- *  caller says what none means — the news stays drawn (`news-said.ts`), and `file-task.ts`
- *  says "the task was not filed"; a note in its place would read as the front's answer and hide them. An answer with
- *  words is never read for what it promises: it stands as written. */
+/** **Never silence**: a chat answer of no words ends on what the turn ran and that the answer is left (`turn-ending.ts
+ *  unfinished`), streamed. An event's or a task's empty answer stays empty: its caller says what none means (`news-said.ts`,
+ *  `file-task.ts`), and a note in its place would read as the front's answer. An answer with words stands as written. */
 const told = (t: TurnOptions, said: string, at: Ending): string => {
   if (said.trim() !== '' || t.kind !== 'chat') return said;
   const note = unfinished(at.ran);
