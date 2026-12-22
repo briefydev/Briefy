@@ -26,6 +26,7 @@ import { execOff } from './spawn-off.js';
 import { rulesFor, withUnfaithfulEdits } from './unfaithful.js';
 import { emptyCliTemp } from './cli-temp.js';
 import { onDiskSoFar } from './jail-paths.js';
+import { recordAtCut } from './ignored-aside.js';
 
 /** base: the commit the branch started from, so "what did this task change" is one diff. */
 export type Worktree = { readonly path: string; readonly branch: string; readonly repo: string; readonly base: string };
@@ -268,8 +269,8 @@ export const furnish = async (repo: string, path: string, rules: Compiled, o: Pi
   const ignored = ignoredIn(repo);
   const installed = await providedFor(gitIn, { repo, worktree: path, kept: keptInstalls(repo), ignored }, await installInto(repo, path, ignored, o));
   const written = await writeRulesFiles(await rulesFor(rules, path, installed), path, basename(repo), o.commit ?? null);
-  if (written.ok) await excludeOwnFiles(path);
-  return written;
+  // Briefy's files kept out of git, then what git ignores recorded as there from the cut, before any worker runs here.
+  return written.ok ? excludeOwnFiles(path).then(() => recordAtCut(path)).then(() => written) : written;
 };
 
 /** The branch stays where it is; the checkout stops being *on* it. Everything a worker then commits is written
@@ -283,10 +284,10 @@ export const furnish = async (repo: string, path: string, rules: Compiled, o: Pi
 const detachHead = (path: string, o: Cut): Promise<Result<string, Error>> => (o.detach === true ? daemonGit(path, ['update-ref', '--no-deref', 'HEAD', 'HEAD']) : Promise.resolve(ok('')));
 
 /** A checkout's folder made ready: its parent there, and a checkout a dead process left behind in it dropped — the
- *  branch keeps whatever it had. */
+ *  branch keeps whatever it had, and what git ignores that its task made is set aside first (`cut.ts removed`). */
 export const clearedFor = async (repo: string, path: string): Promise<void> => {
   await mkdir(dirname(path), { recursive: true });
-  if ((await left(path), await tryCatch(() => access(path))).ok) await gitIn(repo, ['worktree', 'remove', '--force', path]);
+  if ((await left(path), await tryCatch(() => access(path))).ok) await removed(repo, path, ['--force']);
 };
 
 /** The checkout itself: a fresh branch at `from`, or the branch an earlier run of the same task left behind.
@@ -358,8 +359,9 @@ const clearedToGo = async (path: string): Promise<boolean> => {
 /** What a removal does with work nobody committed. `discard` is for a checkout whose contents are the pool's own.
  *  `keep` is every reclaim's (R20 pass 7, B3): the branch carries only what was *committed*, so a checkout holding
  *  the worker's uncommitted work is left exactly as it is, and one holding only Briefy's own files has those given
- *  back and is then removed by git without `--force` — so anything that appears in between is still refused. */
-type Uncommitted = { readonly uncommitted: 'discard' | 'keep' };
+ *  back and is then removed by git without `--force` — so anything that appears in between is still refused.
+ *  `said`: where what git ignores that the task made is said to have been set aside (`cut.ts removed`). */
+type Uncommitted = { readonly uncommitted: 'discard' | 'keep'; readonly said?: Parameters<typeof removed>[3] };
 
 /** Refused, before git is asked: the checkout holds work nobody committed. */
 const HOLDS_WORK = 'the checkout holds uncommitted work';
@@ -380,7 +382,7 @@ export const removeWorktree = async (w: Worktree, o: Uncommitted = { uncommitted
   await advanceBranch(w);
   if (o.uncommitted === 'keep' && !(await clearedToGo(w.path))) return err(new Error(HOLDS_WORK));
   // The worktree knows its own repo; a caller without it (the results loop) passes the path alone.
-  const gone = await removed(w.repo === '' ? w.path : w.repo, w.path, o.uncommitted === 'discard' ? ['--force'] : []);
+  const gone = await removed(w.repo === '' ? w.path : w.repo, w.path, o.uncommitted === 'discard' ? ['--force'] : [], o.said);
   if (gone.ok) await Promise.all([pruneUp(dirname(w.path)), emptyCliTemp(onDiskSoFar(w.path))]);
   return gone.ok ? ok(undefined) : gone;
 };

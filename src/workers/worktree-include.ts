@@ -7,13 +7,15 @@ import { constants, copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { attempt } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
+import { addAtCut } from './ignored-aside.js';
 
 const INCLUDE = '.worktreeinclude';
 
 const listed = (out: string): readonly string[] => out.split('\0').filter((p) => p !== '');
 
 /** What `repo`'s `.worktreeinclude` names that `repo` ignores, copied into the checkout at `to` where it is not there
- *  already; the paths copied, `[]` where the repo keeps no such file. Cloned where the disk can. */
+ *  already; the paths copied, `[]` where the repo keeps no such file. Cloned where the disk can, and recorded as there
+ *  from the start: a copy of your own file is never set aside as the room's (`ignored-aside.ts`). */
 export const copyIncluded = async (repo: string, to: string): Promise<readonly string[]> => {
   if (!existsSync(join(repo, INCLUDE))) return [];
   const named = await daemonGit(repo, ['ls-files', '-z', '--others', '--ignored', `--exclude-from=${INCLUDE}`], { raw: true });
@@ -30,5 +32,6 @@ export const copyIncluded = async (repo: string, to: string): Promise<readonly s
     });
     if (made.ok) copied.push(path);
   }
+  await addAtCut(to, copied);
   return copied;
 };

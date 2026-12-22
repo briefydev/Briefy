@@ -47,7 +47,11 @@ const keyOf = async (dir: string): Promise<string> => {
   const real = await tryCatch(() => realpath(dir));
   return real.ok ? real.value : resolve(dir);
 };
-const fileOf = (key: string): string => join(paths.unfaithful, `${createHash('sha256').update(key).digest('hex').slice(0, KEY_CHARS)}.json`);
+const fileIn = (folder: string, key: string): string => join(folder, `${createHash('sha256').update(key).digest('hex').slice(0, KEY_CHARS)}.json`);
+const fileOf = (key: string): string => fileIn(paths.unfaithful, key);
+/** One small file per checkout in `folder`, named by its real folder, as this record is: what git ignored at its cut
+ *  is kept so too (`ignored-aside.ts`). */
+export const checkoutFile = async (folder: string, dir: string): Promise<string> => fileIn(folder, await keyOf(dir));
 
 const read = async (key: string): Promise<Held | null> => {
   const text = await tryCatch(() => readFile(fileOf(key), 'utf8'));

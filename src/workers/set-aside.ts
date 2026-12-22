@@ -110,7 +110,7 @@ const holdsGone = (w: Worktree, say: RepoSay): void => {
 
 /** **The say set back before a room's start**: each version of a say file that is not the repo's own moved under `aside`,
  *  and the base's own put back where it has one. What was moved, and where; none where the say was the repo's. */
-export const setAsideIn = (w: Worktree, say: RepoSay | undefined, aside: string = join(paths.home, 'set-aside')): readonly SetAside[] => {
+export const setAsideIn = (w: Worktree, say: RepoSay | undefined, aside: string = paths.setAside): readonly SetAside[] => {
   if (say === undefined || w.base === '' || kindOf(w.path) !== 'folder') return [];
   holdsGone(w, say);
   const kept = keptAt(w, say);

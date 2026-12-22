@@ -4,6 +4,7 @@ import { BUFFER_BYTES } from '../core/git-output.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { execOff } from './spawn-off.js';
 import { settle, unfaithfulForgetter } from './unfaithful.js';
+import { asideBefore, atCutForgetter, toLog, type Said } from './ignored-aside.js';
 import { gitIn } from './worktree.js';
 
 /** Git in a checkout cut a moment ago, which no worker has run in: outside the repo's line, stopped with the daemon.
@@ -71,12 +72,16 @@ export const left = async (path: string): Promise<void> => { await leaving.get(p
  *  checkout's own entry in the store, nothing another command reads; on 1,000,000 files it took 61 to 95 s
  *  (2026-11-12, this machine), and every other git command for the repo waited behind it. Git's own refusal of a
  *  checkout holding uncommitted work is unchanged where `how` holds no `--force`. Its record of the paths it
- *  could not hold goes with it (`unfaithful.ts`). */
-export const removed = (repo: string, path: string, how: readonly string[]): Promise<Result<string, Error>> => {
-  const run = unfaithfulForgetter(path).then(async (forget) => {
+ *  could not hold goes with it (`unfaithful.ts`), and so does its record of what git ignored at its cut. **What git
+ *  ignores that its task made is set aside first**, said to `said`, whether or not `how` holds `--force`: git deletes it
+ *  either way without a word; where it cannot be set aside, the checkout stays (`ignored-aside.ts`). */
+export const removed = (repo: string, path: string, how: readonly string[], said: Said = toLog): Promise<Result<string, Error>> => {
+  const run = Promise.all([unfaithfulForgetter(path), atCutForgetter(path)]).then(async (forgets) => {
+    const aside = await asideBefore(path, said);
+    if (!aside.ok) return aside;
     const r = await withAbort(tryCatch(() => execOff('git', ['-C', repo, 'worktree', 'remove', ...how, path], { maxBuffer: BUFFER_BYTES })), cancellationSignal());
     if (!r.ok) return err(r.error);
-    await forget();
+    await Promise.all(forgets.map((forget) => forget()));
     return ok(r.value.stdout.trim());
   });
   leaving.set(path, run.catch(() => undefined).finally(() => { leaving.delete(path); }));

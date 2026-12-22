@@ -1239,6 +1239,18 @@ When you open a CLI yourself, more of it is yours:
   its row, and no run of it under way, loses its checkout on the next sweep (when the repo attaches, and when work
   merges). Its branch stays at the last commit, and `/resume` cuts a checkout from that branch again. A checkout
   holding uncommitted work is never removed. Rooms keep their checkouts as before.
+- **Files git ignores that a task made outlive its checkout.** Git deletes ignored files with a checkout without a
+  word, and they are not uncommitted work: an `.env` a task was asked to write, an `out/` folder, a video. So when a
+  checkout is cut, Briefy records what git ignores in it (the installs it linked in, its rules files, what
+  `.worktreeinclude` copied), where no worker can write. When the checkout goes (the task ended, merged, was dropped,
+  or a sweep after a restart gave it back) or becomes the next warm spare, everything else git ignores is moved into a
+  folder of its own under `~/.briefy/set-aside/`, readable by you alone, and the task's row says how many files, their
+  size, and where they went. A link is moved as a link, never followed, and no file is read. Two kinds are left, and
+  the note names each: a dependency install, by the folder names a package manager installs into from a lockfile
+  (`node_modules`, `.venv`, `venv`, `vendor`, `.bundle`, `.tox`, `.gradle`), and a folder that marks itself a cache
+  with a `CACHEDIR.TAG` (cargo's `target/`, pytest's and mypy's caches); the tool that made them makes them again. A
+  build's output such as `out/` or `dist/` is kept. Where something cannot be moved, the checkout stays with it, and
+  the note says what and why. Nothing removes the kept folders; delete them yourself when you are done with them.
   Reopening needs the same CLI that
   wrote the session, one whose sessions Briefy can reopen (both Codex routes and the other vendor's CLI), and the same checkout.
   The context must also be under the 60% / 200k line above; anything else starts a fresh session

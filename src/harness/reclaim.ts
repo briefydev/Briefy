@@ -92,7 +92,7 @@ const sweeps = new Map<string, Promise<unknown>>();
  *  Never, for any of them, a checkout with uncommitted work in it — a `failed` task of a killed goal is exactly
  *  where that work is (`reclaim`). One sweep at a time per repo: a watch pass that saw five PRs merged starts
  *  five, and each walks the same rows. */
-export const reclaimSpent = (store: Store, repo: string, now: number = Date.now(), running: Running = NOT_RUNNING): Promise<Swept> => queued(repo, () => swept(store, repo, now, running));
+export const reclaimSpent = (store: Store, repo: string, now: number = Date.now(), o: { readonly running?: Running | undefined; readonly bus?: EventBus } = {}): Promise<Swept> => queued(repo, () => swept(store, repo, now, o));
 
 /** Whether the runner holds a run of that task, from its slot queue on (`tasks.ts running`): the row says `running`
  *  only once a resumed run has its checkout, so the row alone cannot see a `/resume` typed meanwhile. */
@@ -113,11 +113,11 @@ export const queued = <T>(repo: string, work: () => Promise<T>): Promise<T> => {
  *  wants a spare (`pool.ts recycle`), removed otherwise — never one with uncommitted work. Null where the row did
  *  not end or has no checkout, or where `to.claim` refuses: the row says `running` only once a resumed run has its
  *  checkout (`tasks.ts begin`), so the row alone cannot see a `/resume` typed meanwhile — the runner can. */
-export const givenBack = (store: Store, repo: string, to: Pick<Pool, 'recycle'> & { readonly claim?: () => boolean }, taskId: string): Promise<Reclaimed | null> =>
+export const givenBack = (store: Store, repo: string, to: Pick<Pool, 'recycle'> & { readonly claim?: () => boolean; readonly bus?: EventBus }, taskId: string): Promise<Reclaimed | null> =>
   queued(repo, async () => {
     const row = taskRows(store).find((r) => r.id === taskId);
     if (row === undefined || !ended(store, row, Date.now()) || !hasCheckout(row) || to.claim?.() === false) return null;
-    return reclaim(store, repo, { id: row.id, kind: 'task', worktree: row.worktree, branch: row.branch }, to.recycle);
+    return reclaim(store, repo, { id: row.id, kind: 'task', worktree: row.worktree, branch: row.branch }, to);
   });
 
 /** A runner's give-backs, one as each run ends, never under a run (`tasks.ts run`). A give-back queues behind a sweep,
@@ -125,7 +125,7 @@ export const givenBack = (store: Store, repo: string, to: Pick<Pool, 'recycle'> 
  *  run that starts once a give-back has begun waits for it, then cuts its checkout from the branch (`pool.ts
  *  checkoutFor`) — it was handed a checkout that was being moved away under it (review of #933). `ended` settles once
  *  its give-back has, so the review loop's own (`fix-line.ts fixInSession`) is drained before the store closes. */
-export const createGiveBacks = (o: { readonly store: Store; readonly repo: string; readonly pool: Pick<Pool, 'recycle'>; readonly going: (taskId: string) => boolean; readonly failed: (taskId: string, e: unknown) => void }): { readonly ended: (taskId: string) => Promise<void>; readonly settled: (taskId: string) => Promise<void> } => {
+export const createGiveBacks = (o: { readonly store: Store; readonly repo: string; readonly pool: Pick<Pool, 'recycle'>; readonly bus?: EventBus; readonly going: (taskId: string) => boolean; readonly failed: (taskId: string, e: unknown) => void }): { readonly ended: (taskId: string) => Promise<void>; readonly settled: (taskId: string) => Promise<void> } => {
   const begun = new Map<string, Promise<void>>();
   return {
     ended: (taskId) => {
@@ -136,7 +136,7 @@ export const createGiveBacks = (o: { readonly store: Store; readonly repo: strin
         begun.set(taskId, mine);
         return true;
       };
-      void givenBack(o.store, o.repo, { claim, ...(o.pool.recycle === undefined ? {} : { recycle: o.pool.recycle }) }, taskId).catch((e: unknown) => { o.failed(taskId, e); }).finally(() => {
+      void givenBack(o.store, o.repo, { claim, ...(o.pool.recycle === undefined ? {} : { recycle: o.pool.recycle }), ...(o.bus === undefined ? {} : { bus: o.bus }) }, taskId).catch((e: unknown) => { o.failed(taskId, e); }).finally(() => {
         if (begun.get(taskId) === mine) begun.delete(taskId);
         done();
       });
@@ -146,7 +146,7 @@ export const createGiveBacks = (o: { readonly store: Store; readonly repo: strin
   };
 };
 
-const swept = async (store: Store, repo: string, now: number, running: Running): Promise<Swept> => {
+const swept = async (store: Store, repo: string, now: number, { running = NOT_RUNNING, bus }: NonNullable<Parameters<typeof reclaimSpent>[3]>): Promise<Swept> => {
   const goals = store.goals();
   if (!goals.ok) return NOTHING;
   const cutoff = now - WORKER.reclaimAfterDays * DAY_MS;
@@ -159,11 +159,11 @@ const swept = async (store: Store, repo: string, now: number, running: Running):
   const idle = (t: Row): boolean => t.state === 'paused' && t.room === '' && t.updatedAt <= cutoff && !running(t.id);
   const isSpent = (t: TaskRow): boolean =>
     unowned(t) && (t.state === 'merged' || ended(store, t, now) || idle(t) || (FINISHED.has(t.state) && (answersTo(byId, t)?.state === 'merged' || t.updatedAt <= (since.get(t.goalId ?? '') ?? Number.NEGATIVE_INFINITY))));
-  let so = await sweepTasks(store, repo, isSpent);
+  let so = await sweepTasks(store, repo, isSpent, bus);
   // A goal's own checkout last: its tasks' branches are already in it.
   for (const g of spent.filter(hasCheckout)) {
     const row = { id: g.id, kind: 'goal' as const, worktree: g.worktree, branch: g.branch };
-    so = counted(so, await reclaim(store, repo, row), row);
+    so = counted(so, await reclaim(store, repo, row, { bus }), row);
   }
   // …and every branch nothing can advance again leaves your list, its tip kept (`set-aside.ts setAsideSpent`): read
   // again now, after the checkouts above were given back. A name no branch is left under is free again (`heldNames`).
@@ -184,14 +184,14 @@ export const namedCheckouts = (store: Pick<Store, 'tasks' | 'goals'>): readonly 
 
 /** Each task `isSpent` names, **read again at the moment of removal**: a `/resume` typed while the sweep walks is a
  *  worker about to run in that checkout, and the row it wrote is what says so. */
-const sweepTasks = async (store: Store, repo: string, isSpent: (t: TaskRow) => boolean): Promise<Swept> => {
+const sweepTasks = async (store: Store, repo: string, isSpent: (t: TaskRow) => boolean, bus: EventBus | undefined): Promise<Swept> => {
   const read = (): readonly TaskRow[] => taskRows(store);
   let so = NOTHING;
   for (const { id } of read().filter((r) => isSpent(r) && hasCheckout(r))) {
     const row = read().find((r) => r.id === id);
     if (row === undefined || !isSpent(row)) continue;
     const at = { id, kind: 'task' as const, worktree: row.worktree, branch: row.branch };
-    so = counted(so, await reclaim(store, repo, at), at);
+    so = counted(so, await reclaim(store, repo, at, { bus }), at);
   }
   return so;
 };
@@ -286,7 +286,7 @@ export const reclaimOnMerge = (store: Store, bus: EventBus, repo: string, { aske
         try {
           const row = currentCheckout(store, c);
           if (!active() || row === null) continue;
-          if (await reclaim(store, repo, { ...row, uncommitted: 'discard' }) !== 'gone') throw new Error(`could not remove checkout ${c.id} at ${c.path}; its row stays`);
+          if (await reclaim(store, repo, { ...row, uncommitted: 'discard' }, { bus }) !== 'gone') throw new Error(`could not remove checkout ${c.id} at ${c.path}; its row stays`);
         } catch (error: unknown) {
           errors.push({ id: c.id, error });
         }
@@ -327,7 +327,7 @@ export const reclaimOnMerge = (store: Store, bus: EventBus, repo: string, { aske
     }
   };
   const sweep = (): void => {
-    void reclaimSpent(store, repo, Date.now(), running).then((r) => ask(r.checkouts)).catch((e: unknown) => { failed(e, [...showing]); });
+    void reclaimSpent(store, repo, Date.now(), { running, bus }).then((r) => ask(r.checkouts)).catch((e: unknown) => { failed(e, [...showing]); });
   };
   sweep();
   const stop = bus.subscribe((e) => {
