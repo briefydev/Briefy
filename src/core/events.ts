@@ -264,11 +264,12 @@ const eventSchema = z.discriminatedUnion('type', [
    *  another model of that CLI, takes up. `totals`: the CLI's running count for each model, as far as it is
    *  booked, which that CLI counts on from; absent where nobody kept it. */
   z.object({ type: z.literal('front.saved'), by: z.string(), id: z.string(), totals: z.record(z.string(), z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheReadInputTokens: z.number(), cacheCreationInputTokens: z.number() })).optional() }),
-  /** The front's thread held `held` tokens, past `FRONT.threadTokens`, and was restarted with its newest `carried`
-   *  turns in its first message — a worker's checkpoint, never a compaction (T67 row 3) — inside `FRONT.carryTokens`.
+  /** The front's thread held `held` tokens and was restarted — a worker's checkpoint, never a compaction — with its newest
+   *  `whole` turns as they were and the `carried` before them in words (`providers/thread-carry.ts`). `letGo`: it had let
+   *  go of older tool outputs before it closed.
    *  `lost`: it was restarted because its CLI could not take up the conversation it had saved.
    *  `decisions`, `facts` and `asks` counted the old ledger's open items it carried: 0 on every row since 2026-12-13. */
-  z.object({ type: z.literal('front.restarted'), candidate: z.string(), held: z.number(), carried: z.number(), lost: z.literal(true).optional(), decisions: z.number().default(0), facts: z.number().default(0), asks: z.number().default(0) }),
+  z.object({ type: z.literal('front.restarted'), candidate: z.string(), held: z.number(), carried: z.number(), whole: z.number().optional(), letGo: z.literal(true).optional(), lost: z.literal(true).optional(), decisions: z.number().default(0), facts: z.number().default(0), asks: z.number().default(0) }),
   /** **Your next line, guessed** (task row 96): the chat model's own guess, where its CLI makes one after a turn
    *  (`front-session.ts guessed`), drawn dim in the empty composer under the answer to `turnId`; Tab takes it, Enter
    *  sends it — gone once anything is typed or a newer turn starts. */

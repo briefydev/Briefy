@@ -337,7 +337,7 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   you sent: `line`, its key, and `tasks`, the tasks it filed, stopped, and `folder` where it took a safety net back; no later `^Z` restarts them), `chat.cleared` (the folder's conversation
   starts again here — `/clear`, or the folder leaving the sidebar; replays and the front read from it, nothing is
   deleted), `chat.restored` (`^Z` after leaving: it reads from `from` again), `ledger.noted` and `ledger.marked` (the
-  chat's old ledger: found only in stores written before 2026-12-13, never emitted now), `front.selected`, `front.saved` (the id `id` the chat's CLI, `by`, saves this conversation under), `front.restarted` (`lost` where that CLI could not take it up again), `front.suggested` (the chat model's own guess at the developer's next line, drawn
+  chat's old ledger: found only in stores written before 2026-12-13, never emitted now), `front.selected`, `front.saved` (the id `id` the chat's CLI, `by`, saves this conversation under), `front.restarted` (`whole`: turns carried as they were; `carried`: turns carried in words; `letGo` where older tool outputs had been let go; `lost` where that CLI could not take it up again), `front.suggested` (the chat model's own guess at the developer's next line, drawn
   dim in an empty composer under the answer to its `turnId`), `models.discovered`,
   `theme.changed`, `profile.changed`, `shadow.changed`, `shadow.compared`, `settings.changed` (a setting moved: each client reads its own values again),
   `tour.step` (a dry-run caption, stage `n` of `of` — or, with `of` 0, a one-time tip, with `taskId` where it is about one task).

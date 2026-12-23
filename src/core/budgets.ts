@@ -12,19 +12,22 @@ export const FRONT = {
   ackMaxTokens: 60, // R14: a task acknowledgement is at most this long
   askMaxOptions: 8, // one key per option, and the ninth for the row that takes your own words
   replyMaxTokens: 900, // R14: a chat reply is field-budgeted, never an essay — room for R24's twelve whole lines (task row 95)
-  // A conversation Briefy keeps is restarted once it holds this share of the window its model says it has, or 120k where
-  // none is said; past it a running answer lets go of its oldest tool outputs. A CLI's own thread compacts itself.
+  // A conversation Briefy keeps lets go of its oldest tool outputs past the first share of the window its model says it
+  // has (so does the small worker), and is restarted at the second; both are 120k where none is said. A CLI's own thread
+  // compacts itself.
   threadTokens: 120_000,
-  threadShare: 0.6,
+  letGoShare: 0.6,
+  threadShare: 0.85,
+  wholeShare: 0.15, // of the window, for the newest turns a restarted thread is handed whole, with all they read
+  accountShare: 0.1, // of the window, and never more than accountTokens: the closing thread's own account of itself
+  accountTokens: 4_000,
   cardHoldMs: 20_000, // a card unanswered this long holds only the call that raised it, and the answer goes on
   searchesPerTurn: 10, // web searches one turn may make on a key that bills each, a cent apiece
   picturesMost: 20, // pictures in one thread: past it a vendor refuses any whose side is over 2,000 pixels, the earlier ones too
   picturesLine: 4, // pictures one typed line carries
   threadPictures: 7_000_000, // characters of pictures a thread keeps: one more line of four stays under an API's 32 MB a request
-  recapTurns: 6, // of the conversation carried into the restarted thread, newest, each whole
-  // What a restarted thread is handed, at most: the whole open ledger first, then the newest turns whole, newest first
-  // while they fit — 300 characters a side kept six turns and lost the rest (the owner, 2026-10-17). A fifteenth of
-  // `threadTokens`: six R24 answers and their lines are ~4k, a ledger of 50 open items ~3k.
+  recapTurns: 6, // carried into a restarted thread in words, newest, where they do not go whole
+  // The most those words may be: six answers of a full field budget and their lines are about half of it.
   carryTokens: 8_000,
   newsLines: 6, // of the daemon's news the state carries, newest: an event turn is not in the thread (T67 row 2)
   answerMs: 120_000, // a worker's question waits this long on the chat before it goes to the person (`front-follow.ts chatAnswers`)

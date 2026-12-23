@@ -140,10 +140,10 @@ async function* round(provider: Provider, model: string, { shown, signal, report
 const usageEvent = (spec: RawSpec, r: Pick<Round, 'usage' | 'reading' | 'invocationId'>): WorkerEvent => ({ type: 'usage', ...(r.invocationId === null ? {} : { invocationMetered: r.invocationId }), usage: r.usage, contextTokens: r.reading?.context ?? null, costUsd: spec.quota === 'api' ? (costUsd(spec.model, r.usage) ?? 0) : 0, window: r.reading?.window ?? spec.window, model: r.reading?.model ?? null });
 
 /** How many of the oldest tool outputs are let go after a round: more once its request held the share of its window a
- *  chat's thread restarts at, and none before. A provider that measured nothing cannot say, so there they go in steps
+ *  chat's thread lets go at, and none before. A provider that measured nothing cannot say, so there they go in steps
  *  from the start. */
 const letGo = ({ spec, history, hidden }: Pick<Session, 'spec' | 'history' | 'hidden'>, reading: Reading | null): number =>
-  reading === null || reading.context >= (reading.window ?? spec.window) * FRONT.threadShare ? fuller(history, RAW.keepOutputs, hidden.count) : hidden.count;
+  reading === null || reading.context >= (reading.window ?? spec.window) * FRONT.letGoShare ? fuller(history, RAW.keepOutputs, hidden.count) : hidden.count;
 
 /** The model called `report`: its argument is the leg's output, or the reason it was not. */
 const reported = (raw: unknown, report: ReportContext | undefined, finalMessage = false): WorkerEvent => {

@@ -1473,8 +1473,9 @@ When you open a CLI yourself, more of it is yours:
   the answer and no call beside it. The conversation is the chat CLI's own, with its own memory as your settings have
   it; a standing rule is kept with `remember`, and the repo's AGENTS.md holds what every agent should know.
 - **A restart keeps what was said.** A new chat thread is handed the old thread's account of itself and the newest
-  turns whole, inside 8k tokens. The chat says so in one line: `new thread · the old one held 121k · carried the last 6
-  turns`. Asked what was said, the chat recalls every word said in this repo's chat, by words or by date, and quotes it
+  turns: as they were, with what they read, where Briefy keeps the conversation itself, and else in words, inside 8k tokens.
+  The chat says so in one line: `new thread · the old one held 850k · carried the last 9 turns whole, 3 before them in
+  words · older tool outputs were let go before that`. Asked what was said, the chat recalls every word said in this repo's chat, by words or by date, and quotes it
   with its date and turn.
 - **Memory is SQLite with full-text search**, one file, one writer (the curator). It keeps where every fact came from.
   The task store maintains board rows, repository counts and placement outcomes as tasks are written, moved or

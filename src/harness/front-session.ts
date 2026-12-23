@@ -4,14 +4,13 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
 import { carriedTurn } from './front-input.js';
-import { FRONT } from '../core/budgets.js';
+import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
 import { roundRoom } from '../providers/models.js'; import { sameAgain, searchOf, searchOpens, toldFirst, type SearchAllowance } from '../providers/search.js'; import { spentToday } from './spend.js';
 import { givenBack, modelTurn as takeModel } from '../providers/model-turns.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
 import type { Stamped, TurnKind } from '../core/events.js';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { folderKey } from '../core/same-path.js';
-import { approxTokens, fitted } from '../core/tokens.js';
 import { factsOf } from '../providers/catalog.js';
 import { calledOf, rankCandidates } from '../providers/front.js';
 import { spentOn, type Candidate } from '../providers/index.js';
@@ -27,7 +26,7 @@ import { KEY_EFFORT, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
 import { runTurn, startedOf, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
-import { shownLess } from '../workers/mask.js'; import { chatIs } from '../workers/kept-out.js';
+import { fuller, shownLess } from '../workers/mask.js'; import { chatIs } from '../workers/kept-out.js';
 import { picturesFull } from '../providers/picture.js';
 
 export const managed = (registry: Registry): ManagedTool[] =>
@@ -61,9 +60,6 @@ type SessionDeps = Pick<FrontOptions, 'bus' | 'store' | 'registry' | 'tasks' | '
 /** A chat turn's call is counted at its most tokens until its usage is in. */
 const mostReserved = (_start: unknown, most: number): number => most;
 
-/** One turn as a fresh thread is handed it: the line and its answer, whole (`carryOver` fits them to its budget). */
-type Carried = { readonly asked: string; readonly said: string };
-
 export type Session = {
   readonly o: SessionDeps;
   /** Hears what the model says when no line asked (`Provider.speaks`). */
@@ -75,6 +71,8 @@ export type Session = {
   specs: ManagedTool[];
   readonly dispatcher: Dispatcher;
   history: ChatMessage[];
+  /** Where each turn's line stands in it. */
+  starts?: number[];
   /** How many of its oldest tool outputs this thread no longer sends (`turn.ts lighten`). */
   hidden: { count: number };
   /** The newest turns, both sides clipped: what a restarted thread is handed (`FRONT.recapTurns`). */
@@ -112,7 +110,7 @@ export const open = (s: Session, candidate: Candidate, reason: string, blank = f
   s.provider = chatOn(s.o, candidate, blank);
   readied(s);
   s.specs = s.provider.toolMode === 'dispatch' ? managed(s.o.registry) : [];
-  s.history = [];
+  [s.history, s.starts, s.recent] = [[], [], s.recent.map(({ asked, said }) => ({ asked, said }))];
   s.hidden = { count: 0 };
   delete s.tunedTo; delete s.search;
 };
@@ -155,44 +153,32 @@ const tuned = async (s: Session): Promise<void> => {
   await s.provider.tune(level);
 };
 
-/** The newest turns, whole, go into the fresh thread's first message, once, inside `FRONT.carryTokens` — the oldest cut
- *  first — and leave `recent`; how many went. `why`: why it holds none of them; `held`: the old thread's own account. */
-const carryOver = (s: Session, why: string, held = ''): number => {
-  const account = held === '' ? [] : ['What it held, in its own words:', held];
-  const carried = fitted(s.recent.slice(-FRONT.recapTurns).map((r) => `- asked: ${r.asked}\n  you said: ${r.said}`), FRONT.carryTokens - approxTokens(held));
-  const turns = carried.length === 0 ? [] : ['Its newest turns, oldest first, for context only:', ...carried];
-  s.carry = account.length + turns.length === 0 ? null : [`This conversation was restarted ${why}.`, ...account, ...turns].join('\n');
-  s.recent = [];
-  return carried.length;
+/** What a thread opened in another's place starts with (`providers/thread-carry.ts`), and how it is told on the bus. */
+const starting = (s: Session, o: ReturnType<typeof carriedOver>): { readonly carried: number; readonly whole: number } => {
+  [s.history, s.starts, s.recent, s.carry] = [o.history, o.starts, o.recent, o.carry];
+  return { carried: o.words, whole: o.whole };
 };
 
-/** Asked of a thread about to close, so a fresh one keeps the facts found and not only the turns. */
-const ACCOUNT_ASK = [
-  'This conversation restarts now, to keep it short, and the next one starts from what you write here.',
-  'Write what it must know to carry on: what the user is working on and wants, the facts found (paths, numbers, times,',
-  'names, decisions), what you promised, and what is still open. Short plain lines. Call no tool.',
-].join(' ');
-
-/** How long the account may be, and how long it may take before the turns are carried alone. */
-const ACCOUNT_TOKENS = 1_200;
+/** How long the closing thread's account may take before the turns are carried alone. */
 const ACCOUNT_MS = 60_000;
 
 /** The old thread's account of itself, asked on that thread before it closes (`spend` closes it), or nothing where it
  *  gave none in time: the turns are carried either way. */
-const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> => {
-  const request = { model: s.candidate.model, prefix: s.prefix, ...shownLess(s.provider, [...s.history, { role: 'user', content: ACCOUNT_ASK }], s.hidden.count), tools: s.specs, maxOutputTokens: ACCOUNT_TOKENS, effort: s.candidate.effort, ...searchOf(sameAgain(s.search)) };
+const accountOf = async (s: Session, parent: RequestIdentity, window: number | undefined): Promise<string> => {
+  const request = { model: s.candidate.model, prefix: s.prefix, ...shownLess(s.provider, [...s.history, { role: 'user', content: ACCOUNT_ASK }], s.hidden.count), tools: s.specs, maxOutputTokens: accountRoom(window), effort: s.candidate.effort, ...searchOf(sameAgain(s.search)) };
   const said = await spend(metered(s, parent), request, AbortSignal.timeout(ACCOUNT_MS));
   if (!said.ok) return '';
   return said.value.text.trim();
 };
 
-/** **A checkpoint, never a compaction**: past `TurnResult.limit` the thread closes, and a fresh one opens on the same
- *  model with the old one's account of itself and the newest turns. */
-const restart = async (s: Session, held: number, parent: RequestIdentity): Promise<void> => {
+/** **A checkpoint, never a compaction**: at `restartsAt` the thread closes, and a fresh one opens on the same model with
+ *  the old one's account of itself and its newest turns. */
+const restart = async (s: Session, { held = 0, window }: TurnResult, parent: RequestIdentity): Promise<void> => {
   s.accounting = true;
-  const account = await accountOf(s, parent).finally(() => { s.accounting = false; });
+  const account = await accountOf(s, parent, window).finally(() => { s.accounting = false; });
+  const next = carriedOver({ history: s.history, starts: s.provider.toolMode === 'dispatch' ? s.starts ?? [] : [], recent: s.recent, account, window }), letGo = s.hidden.count > 0;
   open(s, s.candidate, 'restarted to keep the thread short');
-  s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held, carried: carryOver(s, 'to keep it short', account), decisions: 0, facts: 0, asks: 0 });
+  s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held, ...starting(s, next), ...(letGo ? { letGo } : {}), decisions: 0, facts: 0, asks: 0 });
 };
 
 const TURN_ROWS: readonly string[] = ['turn.started', 'turn.delta', 'turn.done', 'turn.error'];
@@ -220,8 +206,7 @@ export const resumed = (s: Session): number => {
   const turns: Carried[] = [];
   let open: Reading | null = null;
   for (const e of read.ok ? read.value : []) open = readRow(open, e, (turn) => turns.push(turn));
-  s.recent = turns;
-  return carryOver(s, 'in a new session');
+  return starting(s, carriedInWords('in a new session', turns)).carried;
 };
 
 /** A chat opened on what its CLI saved holds the turns itself. One its CLI has no longer starts anew on the recap, and
@@ -303,8 +288,15 @@ const heldOff = (s: Session, t: Turn): Result<TurnResult, string> | null => {
 };
 
 const parentOf = (s: Session, t: Turn): ReturnType<typeof accountingParent> => accountingParent(s.o.store, s.o.repo, t.parentRequest === undefined ? {} : { request: t.parentRequest });
-/** Whether its thread restarts: at its model's own size, as the turn said it, or where its pictures near the most one request may weigh. */
-const isFull = (s: Session, r: TurnResult, size: number): boolean => size >= (r.limit ?? FRONT.threadTokens) || picturesFull(s.history);
+/** **A thread kept here that has filled**, as its last request was measured: past the first share of its model's window it
+ *  lets go of its oldest tool outputs and goes on; at the second, or where its pictures near the most one request may
+ *  weigh, it restarts. A thread its CLI keeps is left to the CLI's own compaction. */
+const eased = async (s: Session, r: TurnResult, parent: RequestIdentity): Promise<void> => {
+  const held = r.held ?? 0;
+  if (s.provider.keepsHistory) return;
+  if (held >= restartsAt(r.window) || picturesFull(s.history)) await restart(s, r, parent);
+  else if (held >= letsGoAt(r.window)) s.hidden.count = fuller(s.history, RAW.keepOutputs, s.hidden.count);
+};
 const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>> => {
   await rejoined(s);
   await tuned(s);
@@ -316,7 +308,8 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   if (!parent.ok) return err(parent.error.message);
   const provider = metered(s, parent.value);
   s.inbox.length = 0;
-  const keep = (messages: readonly ChatMessage[]): void => { if (t.bare === undefined) s.carry = null; s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
+  const at = s.history.length;
+  const keep = (messages: readonly ChatMessage[]): void => { if (t.bare === undefined) s.carry = null; (s.starts ??= []).push(at); s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
   const turn = takeModel(s.provider, s.candidate.model, base.signal);
   try {
     const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.landed === undefined ? {} : { landed: t.landed }), ...(s.provider.keepsHistory ? {} : { cut: keep }), turn });
@@ -325,11 +318,8 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
     if (!result.ok) return result;
     heardBack(s.candidate.id);
     keep(result.value.messages);
-    s.recent = [...s.recent, { asked: t.input, said: result.value.text }].slice(-FRONT.recapTurns);
-    // The size of a conversation Briefy keeps, as its last request measured it, never the turn's sum; a thread its CLI
-    // keeps is left to the CLI's own compaction.
-    const size = s.provider.keepsHistory ? 0 : (result.value.held ?? 0);
-    if (isFull(s, result.value, size)) await restart(s, size, parent.value);
+    s.recent = [...s.recent, { asked: t.input, said: result.value.text, at }].slice(-FRONT.recapTurns);
+    await eased(s, result.value, parent.value);
     return result;
   } finally { givenBack(turn); }
 };

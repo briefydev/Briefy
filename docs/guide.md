@@ -989,8 +989,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   row: `/` and `!` are plain letters there, and Esc leaves the row with its words kept. A word typed on any other answer
   goes nowhere, and neither does its Enter.
 - **A long conversation stays small.** On an API key, at 60% of the model's window, or at 120,000 tokens where the
-  window is not known, the chat stops sending its oldest tool results while it answers; one still that big at the end of
-  an answer starts again from its own summary and the newest turns.
+  window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
+  starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few
+  before them in words. A local model's chat does the same. A fuller chat costs more a request on a key.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
   for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
