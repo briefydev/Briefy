@@ -2,14 +2,14 @@
 // loads from it in turn cannot be listed, so the command runs in a copy of the whole folder made as its card comes up,
 // kept in Briefy's home where no worker reads or writes: what the person may open from the card is what runs, however
 // the folder changes meanwhile. Git's own files for the folder lie in the worker's git dir, which it writes, so they are
-// copied beside it, with the refs of the store Briefy pinned when it cut the checkout, and the copy's `.git` names that
+// copied beside it, with the refs, config and hooks of the store Briefy pinned when it cut the checkout, and the copy's `.git` names that
 // copy. A link in the copy, and git's own links, are the copy's ways out of it, so one leading where any worker writes
 // would let what the person opened change after all; `liveIn` finds those, and the line's own paths. What the run changed
 // in the copy is written back to the task's folder through the worker's own jail, so a link the worker put in its folder
 // leads that write nowhere the worker could not write itself.
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, chmod, lstat, mkdir, open, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, copyFile, lstat, mkdir, open, readdir, readlink, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { stderrOf } from '../core/git-output.js';
@@ -17,10 +17,12 @@ import { within } from '../core/files.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { BE_BUN } from '../core/runtime.js';
+import { coded } from './ignored-aside.js';
 import type { Jail } from './jail.js';
 import { MOST, namesOf } from './jail-paths.js';
 import type { Pin } from './git-pins.js';
 import { commonNamed, ownCommonOf, ownLayout } from './checkout-common.js';
+import { alive } from './keeper-lock.js';
 import { execOff } from './spawn-off.js';
 
 /** One place per task folder, the same on every run: a build tool's caches keyed by its folder's path (Bazel's output
@@ -58,55 +60,132 @@ const OWNER_ALL = 0o700;
 const GITFILE = '.git', GITDIR_LEAD = 'gitdir: ', COMMONDIR = 'commondir';
 /** Where the copy's git dir is kept: beside the copy, in its place's folder. */
 export const gitCopyOf = (place: string): string => `${place}.git`;
-/** The run's own temp folder, empty as it starts, where no worker writes. Named by the place's key alone, since a
- *  socket made in it has to fit the kernel's short limit on a socket's path. */
-export const tempOf = (place: string): string => `${dirname(place)}.tmp`;
+
+/** A folder of one run's own beside the copies, named by its task's key, this process and a random word: nothing an
+ *  earlier run left behind can be in its way, and which process it belongs to can be told. The name is short, since a
+ *  socket made in the temp folder has to fit the kernel's limit on a socket's path. */
+const ID_BYTES = 4;
+const freshBeside = (place: string): string => `${dirname(place)}.${String(process.pid)}.${randomBytes(ID_BYTES).toString('hex')}`;
+/** The folders of this process's runs still under way. */
+const inUse = new Set<string>();
+/** The process a name `freshBeside` made belongs to; null for any other name. */
+const ownerOf = (name: string): number | null => {
+  const pid = Number(name.split('.')[1]);
+  return Number.isInteger(pid) ? pid : null;
+};
+/** **What earlier runs could not remove**, tried again: a process that outlived its run may still have been writing
+ *  there. A folder of a run under way, here or in another live process, is left alone. */
+const sweepLeft = async (): Promise<void> => {
+  const root = join(paths.home, 'outside'), names = await tryCatch(() => readdir(root));
+  if (!names.ok) return;
+  const left = names.value.filter((name) => {
+    const owner = ownerOf(name);
+    return owner !== null && !inUse.has(join(root, name)) && (owner === process.pid || !alive(owner));
+  });
+  await Promise.all(left.map((name) => dropTree(join(root, name))));
+};
+
+/** A run's copy, and the temp folder of its own, empty as it starts, where no worker writes. */
+type Copy = { readonly place: string; readonly temp: string };
 
 /** A fresh copy of `cwd` at its place, and of its pinned git dir beside it where it has one (`daemon-git.ts`); what a
- *  stopped daemon left there goes first. */
-export const copyOf = async (cwd: string, git: Pin | undefined): Promise<Result<string, string>> => {
-  const place = copyPlaceOf(cwd);
+ *  stopped daemon left there is moved out of the way first. */
+export const copyOf = async (cwd: string, git: Pin | undefined): Promise<Result<Copy, string>> => {
+  const place = copyPlaceOf(cwd), copy = { place, temp: freshBeside(place) };
+  inUse.add(copy.temp);
+  const made = await madeAt(copy, cwd, git);
+  if (made.ok) return ok(copy);
+  const dropped = await dropCopy(copy);
+  return dropped.ok ? made : err(`${made.error}\nwhat was copied could not be removed: ${dropped.error.message}`);
+};
+const madeAt = async ({ place, temp }: Copy, cwd: string, git: Pin | undefined): Promise<Result<void, string>> => {
   const ready = await tryCatch(async () => {
-    const dropped = await dropCopy(place);
-    if (!dropped.ok) throw dropped.error;
+    await unlessGone(rename(dirname(place), freshBeside(place)));
+    await sweepLeft();
     await mkdir(dirname(place), { recursive: true, mode: OWNER_ALL });
-    await mkdir(tempOf(place), { mode: OWNER_ALL });
+    await mkdir(temp, { mode: OWNER_ALL });
   });
   if (!ready.ok) return err(ready.error.message);
   const made = await copied(cwd, place);
-  if (!made.ok) return made;
-  const pinned = git === undefined ? ok(undefined) : await gitCopied(place, git);
-  return pinned.ok ? ok(place) : err(`its git dir ${git?.gitdir ?? ''} could not be copied: ${pinned.error}`);
+  if (!made.ok || git === undefined) return made;
+  const pinned = await gitCopied(place, git);
+  return pinned.ok ? pinned : err(`its git dir ${git.gitdir} could not be copied: ${pinned.error}`);
 };
 
-/** What a store keeps its refs in, in the order git reads them: a ref packed between two copies is in the later one. */
-const REFS: readonly string[] = ['refs', 'logs', 'reftable', 'packed-refs'];
-/** The refs of `common` as they are now, in place of the links to them in the copy's common folder: a ref moved
- *  meanwhile is not read, and one the run moves is not left in your store without the objects it names. */
-const refsCopied = async (common: string, own: string): Promise<void> => {
-  for (const name of REFS) {
-    const [from, to] = [join(common, name), join(own, name)];
+/** What `asked` answers, or null where what it asked about is not there. */
+const unlessGone = async <T>(asked: Promise<T>): Promise<T | null> => {
+  const answered = await tryCatch(() => asked);
+  if (answered.ok) return answered.value;
+  if (coded(answered.error, 'ENOENT')) return null;
+  throw answered.error;
+};
+
+/** What git reads of a store besides its objects, refs before `packed-refs` as git reads them: a ref packed between two
+ *  copies is in the later one. */
+const STORE: readonly string[] = ['HEAD', 'config', 'hooks', 'info', 'branches', 'remotes', 'shallow', 'refs', 'logs', 'reftable', 'packed-refs'];
+/** The store's list of its checkouts, each a git dir its own worker writes. */
+const WORKTREES = 'worktrees';
+/** `common`'s state as it is now, in place of the links to it in the copy's common folder: a change made there meanwhile
+ *  is not read, and what the run changes, a ref or a setting, stays in the copy, as the objects it makes do. The run is
+ *  shown no other checkout: none is its to read or prune. */
+const storeCopied = async (common: string, own: string): Promise<void> => {
+  for (const name of STORE) {
+    const to = join(own, name);
     await rm(to, { force: true });
-    if ((await lstat(from).catch(() => null)) === null) continue;
-    // Again once: a lock file of a git at work there can go while it is copied.
-    const first = await copied(from, to), made = first.ok ? first : await copied(from, to);
-    if (!made.ok) throw new Error(made.error);
+    const from = await unlessGone(realpath(join(common, name)));
+    if (from !== null) await taken(from, to);
+  }
+  await rm(join(own, WORKTREES), { force: true });
+  await mkdir(join(own, WORKTREES));
+};
+
+/** One entry of a store and all below it. What goes meanwhile is passed over: git removes a ref's file once it is packed,
+ *  and a lock once it is done. A link to a file is taken as that file, since a relative one would lead elsewhere from
+ *  the copy; one to a folder names the folder's own place, and one that leads nowhere is kept as it is. */
+const taken = async (from: string, to: string): Promise<void> => {
+  const found = await unlessGone(lstat(from));
+  if (found === null) return;
+  const at = found.isSymbolicLink() ? await unlessGone(stat(from)) : found;
+  if (at?.isFile() === true) return fileTaken(from, to, at.mode);
+  if (found.isSymbolicLink()) {
+    const led = await unlessGone(at === null ? readlink(from) : realpath(from));
+    return led === null ? undefined : symlink(led, to);
+  }
+  if (!found.isDirectory()) return;
+  await mkdir(to);
+  const names = (await unlessGone(readdir(from))) ?? [];
+  await Promise.all(names.map((name) => taken(join(from, name), join(to, name))));
+};
+/** The mode set again: a hook git may not start is passed over. */
+const fileTaken = async (from: string, to: string, mode: number): Promise<void> => {
+  const made = await unlessGone(copyFile(from, to).then(() => true));
+  if (made === true) await chmod(to, mode);
+};
+
+/** Git's lock on a file, which no ref's name may end in. One copied would hold that file against the run for good. */
+const LOCK = '.lock';
+const unlocked = async (dir: string, how: { readonly below: boolean }): Promise<void> => {
+  for (const name of (await unlessGone(readdir(dir, { recursive: how.below }))) ?? []) {
+    if (name.endsWith(LOCK)) await rm(join(dir, name), { force: true });
   }
 };
 
 /** The checkout's git dir copied beside the copy, laid out over the store Briefy pinned (`ownLayout`) with that store's
- *  refs copied too, and the copy's `.git` naming it: what is written to either after the card reaches no git the run
- *  calls, and the worker's commits are read as they were at the card. A standalone git dir holds its own refs. Each
+ *  state copied too, and the copy's `.git` naming it: what is written to either after the card reaches no git the run
+ *  calls, and the worker's commits are read as they were at the card. A standalone git dir is a store itself. Each
  *  file is put in place of what the copy held there, never written through it. */
 const gitCopied = async (place: string, git: Pin): Promise<Result<void, string>> => {
-  const made = await copied(git.gitdir, gitCopyOf(place));
+  const copy = gitCopyOf(place), own = commonNamed(git) === git.gitdir ? copy : ownCommonOf(copy);
+  const made = await copied(git.gitdir, copy);
   if (!made.ok) return made;
   const put = await tryCatch(async () => {
-    if (commonNamed(git) !== git.gitdir) {
-      await ownLayout(gitCopyOf(place), git.common);
-      await refsCopied(git.common, ownCommonOf(gitCopyOf(place)));
+    if (own !== copy) {
+      await ownLayout(copy, git.common);
+      await storeCopied(git.common, own);
     }
-    await fileIn(join(place, GITFILE), `${GITDIR_LEAD}${gitCopyOf(place)}\n`);
+    for (const dir of new Set([copy, own])) await unlocked(dir, { below: false });
+    for (const name of ['refs', 'reftable']) await unlocked(join(own, name), { below: true });
+    await fileIn(join(place, GITFILE), `${GITDIR_LEAD}${copy}\n`);
   });
   return put.ok ? ok(undefined) : err(put.error.message);
 };
@@ -115,10 +194,16 @@ const fileIn = async (file: string, text: string): Promise<void> => {
   await writeFile(file, text, { flag: 'wx' });
 };
 
-/** The copy, its git dir and its archive gone, the place's whole folder, and the run's temp folder. */
-export const dropCopy = async (place: string): Promise<Result<void, Error>> => {
-  const [copy, temp] = await Promise.all([dropTree(dirname(place)), dropTree(tempOf(place))]);
-  return copy.ok ? temp : copy;
+/** The copy, its git dir and its archive gone, the place's whole folder, and the run's temp folder. The place is moved
+ *  away first, so the next run finds it free whatever still writes there; what cannot be removed now is tried again
+ *  (`sweepLeft`). */
+export const dropCopy = async ({ place, temp }: Copy): Promise<Result<void, Error>> => {
+  const aside = freshBeside(place);
+  inUse.add(aside);
+  const moved = await tryCatch(() => unlessGone(rename(dirname(place), aside)));
+  const [copy, scratch] = await Promise.all([dropTree(moved.ok ? aside : dirname(place)), dropTree(temp)]);
+  for (const done of [aside, temp]) inUse.delete(done);
+  return copy.ok ? scratch : copy;
 };
 
 /** A tree gone, folders a run left read-only (a Go module cache, a Bazel output) included: those are opened first,

@@ -24,7 +24,7 @@ import { OUTSIDE_TOOL, UNJAILED } from './describe.js';
 import { workerEnv } from './env.js';
 import { unjailed, type Jail } from './jail.js';
 import { pinOf } from './git-pins.js';
-import { changesOf, copyOf, copyPlaceOf, dropCopy, entriesOf, gitCopyOf, liveIn, shownOf, tempOf, writeBack, type Entry, type Live, type Shown, type Tree } from './outside-copy.js';
+import { changesOf, copyOf, copyPlaceOf, dropCopy, entriesOf, gitCopyOf, liveIn, shownOf, writeBack, type Entry, type Live, type Shown, type Tree } from './outside-copy.js';
 import { runCommand, type Owned } from './raw-tools.js';
 import { placeHomes, workerWritesFor } from './worker-places.js';
 
@@ -42,7 +42,7 @@ export const OUTSIDE_SPEC = { name: OUTSIDE_TOOL, description: OUTSIDE_DESCRIPTI
 export const outsideRequest = (command: string, cwd: string, copy: string, run: { readonly seenAt?: string; readonly gitCopied?: boolean } = {}): PermissionRequest => {
   const seenAt = run.seenAt ?? copy;
   const shown = seenAt === copy ? '' : ` The command sees it at ${seenAt} itself, and every place a worker writes is read-only to it.`;
-  const git = run.gitCopied === true ? ` git's own files for it (a copy of the task's git dir, its store the one Briefy recorded, with that store's refs as this card came up; what the run changes there is not kept),` : '';
+  const git = run.gitCopied === true ? ` git's own files for it (a copy of the task's git dir, its store the one Briefy recorded, with that store's refs, config and hooks as this card came up; what the run changes there is not kept),` : '';
   const pinned = `Pinned: that copy,${git} an empty TMPDIR of the run's own, and that none of its links, git's links or the paths the line names lead where a worker can write.`;
   const live = `Read live, as it is when it runs: anything a program there reads outside ${seenAt} by a path of its own or one the shell works out, such as /tmp, the package caches and every worker's places (${placeHomes().join(', ')}).`;
   return { tool: 'Bash', input: { command, cwd }, what: `run outside the sandbox: ${command}`, blastRadius: `${UNJAILED}, in ${copy}: a copy of ${cwd} made as this card came up, which a later change to ${cwd} does not reach.${shown} ${pinned} ${live} What it changes there is written back to ${cwd}.`, reversible: false };
@@ -69,15 +69,15 @@ export const outsideIn = (cwd: string, channels: Pick<SpawnOptions, 'onPermissio
   const pinned = pinOf(cwd), pin = pinned?.closed === true ? undefined : pinned;
   const copy = await copyOf(cwd, pin);
   if (!copy.ok) return err(`${NOT_RUN}this folder could not be copied to run it in: ${copy.error}`);
-  const said = await pinnedAndRun({ channels, jail, run }, { place: copy.value, cwd, command, signal, gitCopied: pin !== undefined });
+  const said = await pinnedAndRun({ channels, jail, run }, { ...copy.value, cwd, command, signal, gitCopied: pin !== undefined });
   const dropped = await dropCopy(copy.value);
-  return dropped.ok ? said : withNote(said, `its copy ${copy.value} could not be removed: ${dropped.error.message}`);
+  return dropped.ok ? said : withNote(said, `its copy or temp folder could not be removed, and is tried again at the next such run: ${dropped.error.message}`);
 });
 
 type Way = { readonly channels: Pick<SpawnOptions, 'onPermission'>; readonly jail: Jail; readonly run: typeof runCommand };
-/** One request: the copy it runs in, the task's folder it came from, the line, the worker's stop, and whether the
+/** One request: the copy it runs in, its temp folder, the task's folder it came from, the line, the worker's stop, and whether the
  *  folder's git dir was copied beside it. */
-type Asked = { readonly place: string; readonly cwd: string; readonly command: string; readonly signal: AbortSignal | undefined; readonly gitCopied: boolean };
+type Asked = { readonly place: string; readonly temp: string; readonly cwd: string; readonly command: string; readonly signal: AbortSignal | undefined; readonly gitCopied: boolean };
 /** A request whose run's folder is known: the copy, at the path the run sees it at. */
 type Placed = Asked & { readonly shown: Shown };
 
@@ -117,15 +117,12 @@ const askedAndRun = async (way: Way, a: Placed, before: ReadonlyMap<string, Entr
   const refused = denialOf(await way.channels.onPermission(outsideRequest(a.command, a.cwd, a.place, { seenAt, gitCopied: a.gitCopied }), a.signal));
   if (refused !== null) return err(`${NOT_RUN}${refused}`);
   if (a.signal?.aborted === true) return err(`${NOT_RUN}the worker stopped before it started`);
-  const ran = await way.run(a.place, a.command, runsIn(way.jail, a.shown), { ms: RAW.outsideMs, env: { ...workerEnv(), ...tempEnv(a.place) }, ...(a.signal === undefined ? {} : { own: stoppedBy(a.signal) }) });
+  const ran = await way.run(a.place, a.command, runsIn(way.jail, a.shown), { ms: RAW.outsideMs, env: { ...workerEnv(), ...tempEnv(a.temp) }, ...(a.signal === undefined ? {} : { own: stoppedBy(a.signal) }) });
   return saidOf(seenAt === a.place ? `${a.place}, a copy of this folder` : `a copy of this folder made at ${a.place}, seen at this folder’s own path`, ran, await broughtBack(a.place, a.cwd, way.jail, before));
 };
 
 /** The temp folder a program works out for itself, moved off the shared one every worker writes. */
-const tempEnv = (place: string): Readonly<Record<string, string>> => {
-  const temp = tempOf(place);
-  return { TMPDIR: temp, TMP: temp, TEMP: temp };
-};
+const tempEnv = (temp: string): Readonly<Record<string, string>> => ({ TMPDIR: temp, TMP: temp, TEMP: temp });
 
 /** No jail for the run; on Linux the view that shows it the copy at the task's folder (`jail-view.ts`). */
 const runsIn = (jail: Jail, shown: Shown): Jail => {

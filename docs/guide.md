@@ -844,17 +844,20 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   an answer starts again from its own summary and the newest turns.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
-  for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that card
-  has no "always": each run is its own card. As the card comes up, Briefy copies the task's whole folder into its own
-  home, where no worker reads or writes (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in
-  the copy, so the files in the copy are the folder as it was when you were asked, scripts and the files they load by a
-  path inside it included (a `Makefile`, `package.json` or `Package.swift`), whatever the worker changes after.
+  for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
+  card has no "always": each run is its own card, so the worker is told to give the steps of one build as one command.
+  As the card comes up, Briefy copies the task's whole folder into its own home, where no worker reads or writes
+  (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in the copy, so the files in the copy
+  are the folder as it was when you were asked, scripts and the files they load by a path inside it included (a
+  `Makefile`, `package.json` or `Package.swift`), whatever the worker changes after.
   - Git's own files for the task's folder live in its git dir, which the worker writes, so that is copied beside the
-    copy too, and the copy's `.git` names that copy, with the common folder Briefy laid out when it made the checkout
-    (the copy's own, where the checkout keeps a store of its own, so the worker's commits are there). A git command the
-    run makes reads the task's git state as it was when you were asked. What the run
-    changes there (a commit, a staged file) is not kept. The task branch's own ref in the shared store is read as it is
-    when the command runs.
+    copy too, and the copy's `.git` names that copy. Your repo's refs, config, hooks and `info` folder are copied with
+    it, so a git command the run makes reads them, and the worker's commits, as they were when you were asked. What the
+    run changes there (a commit, a tag, a setting) is not kept and moves none of yours. The run's git is shown none of
+    your other checkouts. What Briefy does not copy is used where it is: your repo's objects, submodules' git folders,
+    Git LFS files, and a hooks folder or config file your config names elsewhere.
+  - The run's `TMPDIR` is an empty folder of its own, where no worker writes, removed after it. If something the
+    command left running still writes there, Briefy tries again at the next such run of any task.
   - On Linux the command runs in a mount namespace of its own (bubblewrap), with your rights and network. It sees the
     copy at the task folder's own path, so any path into that folder reads the copy, and every place any worker can
     write is read-only to it: a write there, such as to the npm cache, fails. The paths it prints name the task's
@@ -868,18 +871,20 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     not run and you are not asked, and the worker is told which ones and where. That is any worker's place, not only
     the asking one's: each sandbox Briefy builds records the places it writes (the task's folder, its git dir and its
     corner of the shared store, its temp folders, its goal's files, its CLI home, the package caches and Briefy's tool
-    home), and on macOS the task's own folder is one. A place a worker writes counts even when its mode says read-only
-    now, since a worker runs as you and can set the mode back.
-  - What a program reads from such a place by a path of its own, or by one the shell works out when it runs
-    (`$TMPDIR/x`), is read as it is then. The card says what is pinned, what is read live, and names the folders
-    workers' places are made in.
+    home), and on macOS the task's own folder is one. The folders Briefy makes workers' places in, and the git dirs of
+    the checkouts it made, count before any sandbox is built, as after a restart. A place a worker writes counts even
+    when its mode says read-only now, since a worker runs as you and can set the mode back.
+  - What a program reads from such a place by a path of its own, or by one the shell works out when it runs (`$DIR/x`,
+    with `DIR` set to `/tmp`), is read as it is then. The card says what is pinned, what is read live, and names the
+    folders workers' places are made in.
   - On macOS the copy is a clone that shares the files' blocks: on this repository's checkout, about 23,000 files, a
     run that does nothing took 4.7 to 6.4 seconds more on a heavily loaded machine. Elsewhere it is
     `cp -a --reflink=auto`, which shares blocks only where the filesystem can and copies them where it cannot. A
     folder with a file Briefy cannot read cannot be copied, and the command is not run, with the file named.
   - What the command changes in the copy is written back to the task's folder with the worker's own sandbox, so it can
     write nowhere the worker could not, and a change that cannot be written back is said with the reason. The copy is
-    then removed, read-only folders the command left in it included.
+    then removed, read-only folders the command left in it included; what cannot be removed yet is said, and tried again
+    at the next such run.
 
   An "always" you gave for a command in the sandbox never covers it outside. Docker, Podman and other container
   runtimes are refused inside the sandbox, because their daemon runs with the whole machine's rights; the worker is
