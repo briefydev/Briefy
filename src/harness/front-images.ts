@@ -1,11 +1,6 @@
-// Pictures in a line (2026-09-24): a screenshot dropped on the composer lands as `@<path>`, and the front sends the
-// picture itself with the turn — on every family, since both session providers take images on the user's message
-// (`providers/types.ts lastUserImages`). It had counted on the vendor CLI reading the mention, and that CLI's
-// reading of `@` stops at the first space: every macOS screenshot is named
-// "Screenshot 2026-09-23 at 11.26.01 PM.png", so the owner's never arrived ("I can't read images — that path is a
-// PNG"), and a codex front never read one at all. Here a mention is taken the way the drop wrote it, spaces and
-// all: the shortest run after the `@` that ends in an image's extension and is a file. The model reads
-// `[image: <name>]` where the mention stood, so nothing tries to open the path a second time.
+// Pictures in a line: a file dropped on the composer lands as `@<path>`, and the front sends the picture itself with the
+// turn, on every family. A mention is taken the way the drop wrote it, spaces and all: a CLI's own reading of `@` stops at
+// the first space, and every macOS screenshot has some in its name. The model reads `[image: <name>]` in its place.
 import { stat } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';

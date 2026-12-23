@@ -19,6 +19,8 @@ import { paths } from '../core/paths.js';
 import { iconCell } from '../ui/paint/icons.js';
 import { paintRow } from '../ui/paint/paint.js';
 import { row } from '../ui/paint/model.js';
+import { cutTop } from '../ui/screens/cockpit-talk.js';
+import { pictureRows } from '../ui/screens/picture-rows.js';
 
 vi.mock('node:child_process', { spy: true });
 
@@ -108,7 +110,7 @@ describe('a picture in a pane', () => {
     m.app.quit();
   });
 
-  it.each(['clay', 'paper'] as const)('opens in the system viewer on a click on any row it covers, as the exact PNG — and a click beside it opens nothing, in %s', (theme) => {
+  it.each(['clay', 'paper'] as const)('grows on a click on any row it covers, opens in the system viewer from the row under it as the exact PNG, and shrinks on a second click, in %s', (theme) => {
     // The owner, 2026-10-28 10:55: "i should also be able to click the image and see it in preview". A picture carried
     // no hit, so a click on it did nothing. In both themes: a theme's repaint keeps the picture's hit (goal g188).
     const m = shotOn({ depth: 'truecolor' });
@@ -121,14 +123,22 @@ describe('a picture in a pane', () => {
     const viewer = (): readonly (readonly [string, readonly string[]])[] => run.mock.calls.flatMap(([command, args]) => (command === 'open' || command === 'xdg-open' ? [[command, [...(args ?? [])]] as const] : []));
     try {
       const last = box.row + box.rows - 1;
+      expect(m.frame().join('\n')).not.toContain('open outside');
+      click(m, box.col - 1, last);
+      click(m, box.col + box.cols, last);
+      expect(placedAt(m.term.written.join(''))).toEqual(box);
       click(m, box.col + Math.floor(box.cols / 2), last);
+      const large = placedAt(m.term.written.join(''));
+      expect([large.rows > box.rows, large.cols > box.cols]).toEqual([true, true]);
+      expect(viewer()).toHaveLength(0);
+      clickOn(m, 'open outside');
       const file = viewer()[0]?.[1].at(-1) ?? '';
       expect(viewer()).toEqual([process.platform === 'darwin' ? ['open', ['-a', 'Preview', file]] : ['xdg-open', [file]]]);
       expect(relative(paths.home, file)).toMatch(/^pictures\/[0-9a-f]{16}\.png$/u);
       expect(readFileSync(file)).toEqual(Buffer.from(png, 'base64'));
       expect(m.term.written.join('').includes(`${ESC}]11;#f4efe6`)).toBe(theme === 'paper');
-      click(m, box.col - 1, last);
-      click(m, box.col + box.cols, last);
+      click(m, large.col + 1, large.row + 1);
+      expect(placedAt(m.term.written.join(''))).toEqual(box);
       expect(viewer()).toHaveLength(1);
     } finally {
       run.mockRestore();
@@ -214,6 +224,130 @@ describe('a picture in a pane', () => {
     split(large, see);
     split(`${ESC}\\`, see);
     expect(seen).toEqual([`${large}${ESC}\\`]);
+  });
+});
+
+describe('a picture in the chat', () => {
+  const REPLY = { usage: { input: 3, output: 2, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 2 };
+  /** A line typed with a picture, and a call of its turn that gave another back. */
+  const chatWith = (images: 'kitty' | 'iterm2' | 'sixel' | 'none') => {
+    const m = mount({ caps: { ...TEST_CAPS, images } });
+    emitted(
+      m,
+      // The daemon has the picture ready before it says the line began.
+      { type: 'turn.picture', turnId: 't1', since: at - 1, id: 'one-t1-0', png, width: 640, height: 320, seq: 1, at, repo: '' },
+      { type: 'turn.started', kind: 'chat', turnId: 't1', input: '@shot.png what is this', seq: 2, at, repo: '' },
+      { type: 'turn.done', turnId: 't1', ...REPLY, seq: 3, at, repo: '' },
+    );
+    return m;
+  };
+  const placedIn = (m: ReturnType<typeof mount>) => placedAt(m.term.written.join(''));
+
+  it('is drawn under the line it was sent with, grows and shrinks on a click, and opens outside from the grown one', () => {
+    const m = chatWith('kitty');
+    const small = placedIn(m);
+    const said = m.frame().findIndex((line) => line.includes('what is this'));
+    expect([said >= 0, small.row > said, small.row - said <= 2]).toEqual([true, true, true]);
+    click(m, small.col + 1, small.row + 1);
+    const large = placedIn(m);
+    expect(large.rows).toBeGreaterThan(small.rows);
+    expect(m.frame().join('\n')).toContain('open outside');
+    click(m, large.col + 1, large.row + 1);
+    expect(placedIn(m)).toMatchObject({ cols: small.cols, rows: small.rows });
+    expect(m.frame().join('\n')).not.toContain('open outside');
+    m.app.quit();
+  });
+
+  it('stays through the daemon’s beats, and after a restart keeps to the line of its own life', () => {
+    const m = chatWith('kitty');
+    const small = placedIn(m);
+    click(m, small.col + 1, small.row + 1);
+    const placings = (): number => [...m.term.written.join('').matchAll(/_Ga=p,/gu)].length;
+    const later = at + 700_000;
+    emitted(m, { type: 'daemon.up', since: at - 1, seq: 4, at: at + 600_000, repo: '' });
+    expect(m.frame().join('\n')).toContain('open outside');
+    // The new daemon numbers from t1 again: its line has no picture until one comes, and that one starts small.
+    const before = placings();
+    emitted(
+      m,
+      { type: 'daemon.up', since: later, seq: 5, at: later, repo: '' },
+      { type: 'turn.started', kind: 'chat', turnId: 't1', input: 'a new day', seq: 6, at: later + 1, repo: '' },
+      { type: 'turn.done', turnId: 't1', ...REPLY, seq: 7, at: later + 2, repo: '' },
+    );
+    const rowOf = (text: string): number => m.frame().findIndex((line) => line.includes(text));
+    expect(placings()).toBeGreaterThan(before);
+    expect(rowOf('open outside')).toBeLessThan(rowOf('a new day'));
+    emitted(m, { type: 'turn.picture', turnId: 't1', since: later, id: 'two-t1-0', png, width: 640, height: 320, seq: 8, at: later + 3, repo: '' });
+    expect(placedIn(m)).toMatchObject({ cols: small.cols, rows: small.rows });
+    expect(placedIn(m).row).toBeGreaterThan(rowOf('a new day'));
+    emitted(m, { type: 'chat.cleared', seq: 9, at: later + 4, repo: '' }, { type: 'turn.started', kind: 'chat', turnId: 't1', input: 'after a clear', seq: 10, at: later + 5, repo: '' });
+    // The first life's picture is not left to stand under the line that has its number now.
+    expect([rowOf('after a clear') >= 0, rowOf('open outside')]).toEqual([true, -1]);
+    m.app.quit();
+  });
+
+  it('says why where the daemon had none to give, with the size it knew', () => {
+    const m = mount({ caps: { ...TEST_CAPS, images: 'kitty' } });
+    emitted(
+      m,
+      { type: 'turn.started', kind: 'chat', turnId: 't1', input: 'two of them', seq: 1, at, repo: '' },
+      { type: 'turn.picture', turnId: 't1', since: at - 1, id: 'a', undrawn: 'a JPEG is drawn on macOS only', seq: 2, at, repo: '' },
+      { type: 'turn.picture', turnId: 't1', since: at - 1, id: 'b', width: 90, height: 60, undrawn: 'too heavy to draw here', seq: 3, at, repo: '' },
+    );
+    expect(m.frame().join('\n')).toMatch(/image · a JPEG is drawn on macOS only[^]*image · 90×60 · too heavy to draw here/u);
+    m.app.quit();
+  });
+
+  it('keeps what is left of a picture the oldest shown row falls inside', () => {
+    const [first, ...rest] = pictureRows({ png, width: 640, height: 320 }, { to: 80, images: 'kitty', fold: { id: 'x', open: false } });
+    if (first?.picture === undefined) throw new Error('no picture was placed');
+    const { rows } = first.picture;
+    const cut = cutTop([row('base', []), first, ...rest, row('base', [])], 4);
+    expect(cut).toHaveLength(rows + 2 - 4);
+    expect(cut[0]?.picture).toMatchObject({ rows: rows - 3, cut: { y: Math.round((3 * 320) / rows) } });
+    expect(cutTop([first, ...rest, row('base', [])], rows)[0]?.picture).toBeUndefined();
+  });
+
+  it('is one line with its size where the terminal draws none', () => {
+    const m = chatWith('none');
+    expect(m.frame().join('\n')).toContain('image · 640×320 · not supported here');
+    m.app.quit();
+  });
+
+  it('keeps the size of what is in view as the chat scrolls it past an edge', () => {
+    const m = chatWith('kitty');
+    const small = placedIn(m);
+    for (let n = 0; n < 60 && !m.term.written.join('').includes(',y='); n += 1) emitted(m, { type: 'turn.started', kind: 'chat', turnId: `n${String(n)}`, input: `line ${String(n)}`, seq: 10 + 2 * n, at, repo: '' }, { type: 'turn.done', turnId: `n${String(n)}`, ...REPLY, seq: 11 + 2 * n, at, repo: '' });
+    const [, y = '0', h = '0', cols = '0', rows = '0'] = /_Ga=p,i=\d+,p=\d+,y=(\d+),h=(\d+),c=(\d+),r=(\d+)/u.exec(m.term.written.join('')) ?? [];
+    expect(Number(cols)).toBe(small.cols);
+    expect(Number(rows)).toBeLessThan(small.rows);
+    // The rows left are the picture's last ones, each as many pixels tall as before.
+    expect(Number(y) + Number(h)).toBe(320);
+    expect(Math.abs(Number(h) / Number(rows) - 320 / small.rows)).toBeLessThanOrEqual(1);
+    m.app.quit();
+  });
+
+  it.each(['iterm2', 'sixel'] as const)('writes the cells a picture left again on %s, so none of it stays behind', (protocol) => {
+    const { s, term, painter } = stand({ caps: { ...TEST_CAPS, images: protocol }, size: { cols: 12, rows: 6 } });
+    const blank = { line: paintRow(row('base', []), { depth: 'truecolor', theme: 'clay' }), hit: null };
+    const shown = { ...blank, picture: { png, cols: 2, rows: 2, column: 3 } };
+    const plan = vi.spyOn(s, 'plan').mockReturnValue([shown, blank, blank, blank, blank, blank]);
+    try {
+      painter.reply(`${ESC}[6;16;8t`);
+      painter.paintNow();
+      const before = term.written.length;
+      plan.mockReturnValue([blank, blank, blank, shown, blank, blank]);
+      painter.paintNow();
+      const out = term.written.slice(before).join('');
+      const text = out.slice(0, out.indexOf(`${ESC}7`));
+      // Rows one and two held it; both are written before it is drawn on row four.
+      expect(text).toMatch(/\u001b\[1;\d+H/u);
+      expect(text).toMatch(/\u001b\[2;\d+H/u);
+      expect(out).toContain(`${ESC}7${ESC}[4;4H`);
+    } finally {
+      plan.mockRestore();
+      painter.stop();
+    }
   });
 });
 

@@ -23,7 +23,8 @@ import type { Call } from './chat.js';
 import { GLYPH } from '../../core/glyphs.js';
 import { cutCells, GLYPHS, result, resultRows, RIGHT, tool } from './parts.js';
 import type { Phrase } from '../doing-words.js';
-import { boxOf, fallbackLine, type Picture } from '../images.js';
+import type { Picture } from '../images.js';
+import { pictureRows } from './picture-rows.js';
 import type { ImageProtocol } from '../paint/image.js';
 import { duration, shortClock, shortClockRunning } from '../paint/units.js';
 import { movingClock, type Moment } from '../paint/moving.js';
@@ -49,6 +50,9 @@ export type ToolRow = {
   readonly picture?: Picture;
   /** How this terminal draws pictures, for the rows the picture takes. */
   readonly images?: ImageProtocol;
+  /** The picture's own fold, and the rows of the pane it may grow to. */
+  readonly pictureFold?: { readonly id: string; readonly open: boolean };
+  readonly room?: number | undefined;
   /** The test run its whole output was (design 286 slice 9): drawn as counts and the tests that failed. */
   readonly tests?: TestRun;
   /** When a running call started, so the pane can tick its clock (design 286 slice 10). */
@@ -278,24 +282,6 @@ const ANSWER = '⏎ answer';
 /** Where a held call's clock was. */
 const HELD = 'held';
 
-/** The rows a picture takes under its call (row 9): where the terminal draws pictures, a box of blank rows with
- *  the placement on the first — the painter draws the PNG over them once the text is on screen — and where it
- *  does not, one line that says the picture's size. Folded away with the call's lines. Every row of the box wears
- *  the picture's hit over the picture's own columns, so a press on it opens the PNG and one beside it is a press
- *  on a blank row, as before (the owner, 2026-10-28: "click the image and see it in preview"). */
-const pictureRows = (t: ToolRow, o: { readonly to: number; readonly folded: boolean }): readonly Row[] => {
-  const p = t.picture;
-  if (p === undefined || o.folded) return [];
-  const gutter = gutterOf(t);
-  const column = cellsWide(gutter) + UNDER;
-  if (t.images === undefined || t.images === 'none') return [row('base', [...gutter, ...result([c('t4', fallbackLine(p))], [], o.to - cellsWide(gutter)).cells])];
-  const box = boxOf(p, Math.max(1, o.to - column));
-  const hit: RowHit = { kind: 'picture', png: p.png, span: { from: column, to: column + box.cols } };
-  const first: Row = { ...owned(row('base', [...gutter, p_(UNDER)]), hit), picture: { png: p.png, cols: box.cols, rows: box.rows, column } };
-  return [first, ...Array.from({ length: box.rows - 1 }, () => owned(row('base', [p_(1)]), hit))];
-};
-const p_ = (n: number): Cell => p(' '.repeat(n));
-
 /** A call with its tool rows: the head, then what it gave back, then its picture, as the pane draws them. The
  *  edit's hunk is the caller's to add after these (`chat.ts callRows`), so one owner draws every hunk on every
  *  surface (R7). */
@@ -303,5 +289,5 @@ export const toolRows = (call: Call, t: ToolRow, fact: readonly Cell[]): readonl
   const hit = hitOf(call, t);
   const headerHit = hit === null || t.command === undefined ? hit : { ...hit, disclosure: true as const, open: t.commandOpen === true, next: t.commandOpen !== true };
   const top = head(call, t, fact);
-  return [headerHit === null ? top : owned(top, headerHit), ...under(call, t, { to: call.to ?? RIGHT, hit }), ...pictureRows(t, { to: call.to ?? RIGHT, folded: call.folded === true })];
+  return [headerHit === null ? top : owned(top, headerHit), ...under(call, t, { to: call.to ?? RIGHT, hit }), ...(t.picture === undefined || call.folded === true ? [] : pictureRows(t.picture, { to: call.to ?? RIGHT, images: t.images ?? 'none', gutter: gutterOf(t), fold: t.pictureFold ?? { id: '', open: false }, room: t.room }))];
 };

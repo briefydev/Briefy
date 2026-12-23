@@ -5,7 +5,9 @@
 // `OK`, and the primary device attributes, whose answer names sixel with a `4`. The environment's own guess
 // (`caps.ts imagesOf`) stands until a reply says more.
 import { inlineImage, kittyLetGo, kittyPut, kittySent, placedAt, type ImageProtocol } from './paint/image.js';
-import { decodePng } from './paint/png.js';
+import { partOf, type Boxed } from './paint/model.js';
+import { encodePng } from './paint/png.js';
+import { pixelsOf } from './picture-pixels.js';
 import { ROWS_PER_BAND, scaled, sixel } from './paint/sixel.js';
 
 const ESC = '\u001b';
@@ -35,20 +37,20 @@ export const imagesReply = (text: string): ImageProtocol | ImageCell | null => {
 /** A picture as the pane holds it: the PNG, base64, and its size. */
 export type Picture = { readonly png: string; readonly width: number; readonly height: number };
 /** A picture placed: its PNG and the box of cells it is drawn into. */
-export type Placed = { readonly png: string; readonly cols: number; readonly rows: number };
+export type Placed = Boxed;
 
-/** The box a picture takes in a pane: the field's width at most, and this many rows at most — a cell is about
- *  twice as tall as it is wide, so a picture as wide as the box takes half its width in rows. */
-const MAX_ROWS = 12;
+/** The box a picture takes in a pane: the field's width at most, and this many rows at most until it is grown — a cell is
+ *  about twice as tall as it is wide, so a picture as wide as the box takes half its width in rows. */
+export const SMALL_ROWS = 12;
 const CELL_ASPECT = 2;
 /** The pixels a cell is, for sixel, which draws in pixels: a guess every monospace font is near. */
 const CELL_PX = { w: 10, h: 20 } as const;
 
-export const boxOf = (p: Picture, field: number): { readonly cols: number; readonly rows: number } => {
+export const boxOf = (p: Picture, field: number, most = SMALL_ROWS): { readonly cols: number; readonly rows: number } => {
   const cols = Math.max(1, Math.min(field, Math.ceil(p.width / CELL_PX.w)));
   const rows = Math.max(1, Math.round((cols * p.height) / p.width / CELL_ASPECT));
-  if (rows <= MAX_ROWS) return { cols, rows };
-  return { cols: Math.max(1, Math.round((MAX_ROWS * CELL_ASPECT * p.width) / p.height)), rows: MAX_ROWS };
+  if (rows <= most) return { cols, rows };
+  return { cols: Math.max(1, Math.round((most * CELL_ASPECT * p.width) / p.height)), rows: most };
 };
 
 /** What the pane says where the terminal draws no pictures. */
@@ -59,14 +61,28 @@ const positive = (n: number): boolean => Number.isSafeInteger(n) && n > 0;
 
 /** iTerm2 and sixel advance while drawing. Save/restore cannot undo a scroll: leave the last screen row
  *  untouched even when a pane reaches it. Kitty's C=1 does not advance. Unknown sixel metrics draw nothing. */
-const clipped = (protocol: ImageProtocol, p: Placed, at?: Placement): { readonly cols: number; readonly rows: number } | null => {
+const clipped = (protocol: ImageProtocol, p: Placed, at?: Placement): Placed | null => {
   if (![p.cols, p.rows].every(positive)) return null;
   if (at === undefined) return p;
   if (![at.row, at.column, at.screen.cols, at.screen.rows].every(positive)) return null;
   if (protocol === 'sixel' && at.cell === null) return null;
   const cols = Math.min(p.cols, at.screen.cols - at.column + 1);
   const rows = Math.min(p.rows, at.screen.rows - at.row + (protocol === 'kitty' ? 1 : 0));
-  return cols > 0 && rows > 0 ? { cols, rows } : null;
+  return cols > 0 && rows > 0 ? partOf({ ...p, cols }, 0, rows) : null;
+};
+
+const sixelOf = (box: Placed, cell: ImageCell): string => {
+  const height = Math.floor(box.rows * cell.height / ROWS_PER_BAND) * ROWS_PER_BAND;
+  const pixels = height > 0 ? pixelsOf(box, cell) : null;
+  return pixels === null ? '' : sixel(scaled(pixels, box.cols * cell.width, height));
+};
+
+/** iTerm2 shows a file whole, so a part of one is a file of its own — the whole one squeezed into the box where this
+ *  cannot decode it, as iTerm2 may still. */
+const filePart = (box: Placed, cell: ImageCell): string => {
+  if (box.cut === undefined) return box.png;
+  const pixels = pixelsOf(box, cell);
+  return pixels === null ? box.png : encodePng(pixels);
 };
 
 /** The bytes that draw a placed picture at the cursor, for the protocol the terminal spoke: kitty and iTerm2
@@ -76,15 +92,8 @@ export const pictureBytes = (protocol: ImageProtocol, p: Placed, at?: Placement)
   if (protocol === 'none') return '';
   const box = clipped(protocol, p, at);
   if (box === null) return '';
-  const { cols, rows } = box;
-  let bytes: string;
-  if (protocol !== 'sixel') bytes = inlineImage(protocol, p.png, { cols, rows });
-  else {
-    const pixels = decodePng(Buffer.from(p.png, 'base64'));
-    const cell = at?.cell ?? { width: CELL_PX.w, height: CELL_PX.h };
-    const height = Math.floor(rows * cell.height / ROWS_PER_BAND) * ROWS_PER_BAND;
-    bytes = pixels.ok && height > 0 ? sixel(scaled(pixels.value, cols * cell.width, height)) : '';
-  }
+  const cell = at?.cell ?? { width: CELL_PX.w, height: CELL_PX.h };
+  const bytes = protocol === 'sixel' ? sixelOf(box, cell) : protocol === 'iterm2' ? inlineImage(protocol, filePart(box, cell), box) : inlineImage(protocol, p.png, box);
   return at === undefined ? bytes : placedAt(at.row, at.column, bytes);
 };
 

@@ -453,6 +453,14 @@ terminals and screen-reader mode keep readable text. Icons that do not fully fit
 The images follow the same resize and placement handling as other pictures. Agent panes keep the CLI's
 own artwork. A running client must be reopened from the updated installation to load rendering fixes.
 
+A picture is drawn in the conversation where the terminal supports one of those three: under the line you dropped it
+on in the chat, and under the call that returned it in a worker's pane. A click makes it as big as the pane allows, and
+a second click makes it small again. Under a grown picture, `open outside` opens it in your image viewer; a picture that
+is already as big as it gets opens there on the first click. Other terminals, and any terminal inside tmux or screen,
+show one line with its size instead. A dropped JPEG is drawn on macOS only; elsewhere a line says so and the model still
+gets it. A very large picture is drawn, and opened outside, from a smaller copy. A
+client you close and open again no longer shows earlier pictures.
+
 Ghostty's `xterm-ghostty` identity enables full colour and compact brand images even when `COLORTERM`
 or `TERM_PROGRAM` is missing. Terminal.app keeps its 256-colour palette and readable text icons.
 `NO_COLOR` and explicit `BRIEFY_CAPS` choices still apply. Inside tmux or screen, colour depth follows

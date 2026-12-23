@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pngOf } from '../evals/png-fixture.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createBus, type EventBus, type Stamped } from '../core/events.js';
+import { createBus, LIVE_EVENTS, type EventBus, type Stamped } from '../core/events.js';
 import { formOf } from '../ui/forms.js';
 import { commitAll, commitFiles, fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
 import { createAsker, NO_CLIENT } from './ask.js';
@@ -229,6 +230,25 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(status.mock.calls[0]?.[0].acp('cursor')).toBe('/installed/agent');
     expect(status.mock.calls[0]?.[0].acp('copilot')).toBe('/installed/copilot');
     expect(lookup.mock.calls.map(([name]) => name).sort()).toEqual(['agent', 'copilot']);
+  });
+
+  it('sends a picture on a chat line to the model, and to the clients to draw under it, and stores none of it', async () => {
+    const dir = await tempDir();
+    const png = pngOf(6, 4, () => [0, 128, 255]);
+    writeFileSync(join(dir, 'shot.png'), png);
+    const requests: ChatRequest[] = [];
+    available(requests);
+    const row = { ...offlineCandidate(), id: 'codex-native-thread:cli', quota: 'plan' as const, model: 'test', open: () => model(requests), sealed: null };
+    vi.mocked(providers.candidates).mockImplementation(() => [row]);
+    const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, roles: { [dir]: { front: row.id } } }, () => Promise.resolve()), dir);
+    const seen: Stamped[] = [];
+    h.bus.subscribe((e) => { if (e.type === 'turn.picture' || e.type === 'turn.started') seen.push(e); });
+    expect(turnText(await front.run('@shot.png why is the sky blue'))).toBe('same bytes\n');
+    await vi.waitFor(() => { expect(seen).toHaveLength(2); });
+    const turnId = seen.flatMap((e) => (e.type === 'turn.started' ? [e.turnId] : []))[0];
+    expect(seen.find((e) => e.type === 'turn.picture')).toMatchObject({ turnId, png: png.toString('base64'), width: 6, height: 4 });
+    expect(JSON.stringify(requests)).toContain(png.toString('base64'));
+    expect(LIVE_EVENTS.has('turn.picture')).toBe(true);
   });
 
   it.each(['keep', 'move'] as const)('remembers %s consent across reboot, listing and selection without another question', async (word) => {

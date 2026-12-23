@@ -15,7 +15,7 @@ import { layout } from '../ui/screens/layout.js';
 import { pointerStand, rectsIn } from './loop-fixture.js';
 import { pressHovered } from './presses.js';
 
-const NO_COPY = { copy: (): void => undefined, attach: (): void => undefined, run: (): void => undefined };
+const NO_COPY = { copy: (): void => undefined, attach: (): void => undefined, run: (): void => undefined, picture: (): void => undefined };
 import { routeKey } from '../ui/keymap.js';
 import { keyContext, NO_KEYS } from '../evals/kit.js';
 import { copyText, jumpTurn, selectedText, sendCopy } from './select.js';

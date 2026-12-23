@@ -159,7 +159,7 @@ describe('a failed call, a nested call, a question', () => {
     const shotOn = (images: 'kitty' | 'none'): Call => ({ verb: 'read', subject: [c('t3', 'shot.png')], fact: { kind: 'none' }, id: 'r9', tool: tool({ picture, images }) });
     const rows = callRows(shotOn('kitty'));
     // Twelve rows at most: the box is cut to that and its columns follow the aspect.
-    expect(rows[1]?.picture).toEqual({ png: picture.png, cols: 48, rows: 12, column: 5 });
+    expect(rows[1]?.picture).toEqual({ png: picture.png, cols: 48, rows: 12, column: 5, height: 400, alone: true });
     expect(rows).toHaveLength(1 + 12);
     expect(rows.slice(1).every((r) => text(r).trim() === '')).toBe(true);
     const said = callRows(shotOn('none'));

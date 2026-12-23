@@ -13,7 +13,7 @@ import { isGoalId } from '../core/goal.js';
 import type { Session } from './session.js';
 
 /** What a press may do beyond the row: copy a block's lines, and take a terminal's keys — the bar's attach word. */
-type Press = { readonly copy: (text: string) => void; readonly attach: () => void; /** A line run as if typed: a goal's id opens its report. */ readonly run: (line: string) => void };
+type Press = { /** A picture opened outside the terminal. */ readonly picture: (png: string) => void; readonly copy: (text: string) => void; readonly attach: () => void; /** A line run as if typed: a goal's id opens its report. */ readonly run: (line: string) => void };
 
 /** The fold flipped from what was drawn, keyed by the task and the call — and the row lit for the frames a
  *  state flash lasts, in the same map the sidebar's mark reads (the critic's press acknowledgement). The keys
@@ -27,6 +27,13 @@ export const foldCall = (s: Session, subject: string, hit: { readonly id: string
   const { [key]: was, ...rest } = st.ui.callFolds;
   s.patch({ callFolds: next === null ? rest : { ...rest, [key]: next } });
   if (s.alive && was !== next) s.set({ motion: flashed(st.motion, `${subject}:${hit.id}`, 'accent') });
+  return true;
+};
+
+/** A picture pressed: grown or shrunk where it stands, or opened outside the terminal. */
+export const pressPicture = (s: Session, subject: string, hit: Extract<RowHit, { kind: 'picture' }>, open: Press['picture']): boolean => {
+  if (hit.fold !== undefined) return foldCall(s, subject, hit.fold);
+  open(hit.png);
   return true;
 };
 
@@ -45,7 +52,11 @@ export const pressHovered = (s: Session, o: Press): void => {
     return;
   }
   const subject = tabOf(st.ui.cockpit).panes[t.pane]?.subject ?? null;
-  if (subject !== null && t.hit.kind === 'call') foldCall(s, subject, t.hit);
+  if (subject !== null) workerRowEntered(s, subject, t.hit, o);
+};
+const workerRowEntered = (s: Session, subject: string, hit: RowHit, o: Press): void => {
+  if (hit.kind === 'call') foldCall(s, subject, hit);
+  if (hit.kind === 'picture') pressPicture(s, subject, hit, o.picture);
 };
 
 /** A row of the dock's own conversation (T19 rows 6–7): `why ▸` folds open or shut in the front's own key, a code
@@ -53,6 +64,7 @@ export const pressHovered = (s: Session, o: Press): void => {
  *  and for Enter on the hovered row (R7). */
 export const dockRowPressed = (s: Session, hit: RowHit, o: Press): boolean => {
   if (hit.kind === 'call') return foldCall(s, FRONT, hit);
+  if (hit.kind === 'picture') return pressPicture(s, FRONT, hit, o.picture);
   if (hit.kind === 'copy') {
     o.copy(hit.text);
     return true;

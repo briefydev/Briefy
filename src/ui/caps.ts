@@ -104,13 +104,15 @@ const readerAsked = (env: Env): boolean => {
   return asked === '1' || asked === 'true' || asked === 'on';
 };
 
-/** Kitty, Ghostty, WezTerm and Konsole speak the kitty graphics protocol; iTerm2 speaks its own. Nothing is probed. */
+/** Kitty, Ghostty, WezTerm and Konsole speak the kitty graphics protocol; iTerm2 speaks its own. Nothing is probed.
+ *  Inside tmux or screen the environment names the terminal behind it, which these bytes never reach. */
 const imagesOf = (env: Env, { tty }: { readonly tty: boolean }): ImageProtocol => {
-  if (!tty) return 'none';
+  if (!tty || multiplexedOf(env)) return 'none';
   const program = (env['TERM_PROGRAM'] ?? '').toLowerCase();
-  if ((env['TERM'] ?? '').includes('kitty') || env['KITTY_WINDOW_ID'] !== undefined || ghosttyOf(env, { tty }) || program.includes('wezterm') || env['KONSOLE_VERSION'] !== undefined) return 'kitty';
+  if (kittyBy(env) || ghosttyOf(env, { tty }) || program.includes('wezterm')) return 'kitty';
   return program.includes('iterm') ? 'iterm2' : 'none';
 };
+const kittyBy = (env: Env): boolean => (env['TERM'] ?? '').includes('kitty') || env['KITTY_WINDOW_ID'] !== undefined || env['KONSOLE_VERSION'] !== undefined;
 
 /** `BRIEFY_THEME=paper` or `BRIEFY_CAPS=theme=paper`: the theme the environment asked for, or null when it did not.
  *  An environment's word beats the daemon's config for this client only, and only until the config next changes

@@ -54,10 +54,10 @@ export const paneRowsOf = (f: FrameInput): PaneRows => {
   const rects = paneRects(drawnTree(tab), rectsOf(f).work);
   const grown = (id: string): number => {
     const reading = f.ui.commandReads?.[id];
-    if (reading !== undefined) return commandReadRows(reading.text, fieldOf(rects, id)).length;
+    if (reading !== undefined) return commandReadRows(reading.text, paneField(rects.find((r) => r.id === id)?.rect ?? { x: 0, y: 0, w: 0, h: 0 })).length;
     const subject = tab.panes[id]?.subject ?? null;
     const screen = screenOf(f, subject);
-    return screen === null ? sourceRows(f, subject, fieldOf(rects, id)) + retiredOf(f, subject) : screen.retired;
+    return screen === null ? sourceRows(f, subject, rects.find((r) => r.id === id)?.rect) + retiredOf(f, subject) : screen.retired;
   };
   // The dock grows the same way and needs the same anchor (P6): a conversation you have scrolled back through
   // must stay where it is while Briefy answers below it, which is the rule the transcript has had since the
@@ -65,16 +65,14 @@ export const paneRowsOf = (f: FrameInput): PaneRows => {
   return Object.fromEntries([...panesIn(drawnTree(tab)).map((id) => [id, grown(id)] as const), [DOCK_ID, talkOf(f).length] as const]);
 };
 
-const sourceRows = (f: FrameInput, subject: string | null, to: number): number => {
-  const source = sourceOf(f, subject, to);
+const sourceRows = (f: FrameInput, subject: string | null, rect: Rect | undefined): number => {
+  const source = rect === undefined ? sourceOf(f, subject, 0) : sourceIn(f, subject, rect);
   return 'vendor' in source ? Math.min(source.vendor.rows.length, UI.streamLines) : source.own.length;
 };
 
-/** The columns a pane's own rows are laid out to, off the rectangle the frame gives it (R7). */
-const fieldOf = (rects: readonly { readonly id: string; readonly rect: Rect }[], id: string): number => {
-  const rect = rects.find((r) => r.id === id)?.rect;
-  return rect === undefined ? 0 : paneField(rect);
-};
+/** A pane's source laid out to the rectangle the frame gives it: its columns, and the rows a grown picture may fill. */
+const sourceIn = (f: FrameInput, subject: string | null, rect: Rect, o: Omit<NonNullable<Parameters<typeof sourceOf>[3]>, 'room'> = { focused: false }): ReturnType<typeof sourceOf> =>
+  sourceOf(f, subject, paneField(rect), { ...o, room: paneRoom({ id: '', lines: [], living: [], next: [] }, rect) });
 
 /** Where the worker has left its cursor, in the pane's own rows: the wire sends the position in the *screen*,
  *  and the pane shows the scrollback above it, so the row is counted from the end rather than from the top.
@@ -147,7 +145,7 @@ const paneOf = (f: FrameInput, tab: CockpitTab, id: string, o: { readonly rect: 
   const focused = id === keysAt(f.ui);
   const caret = caretOf(f, at.subject);
   const hue = hueOfTask(f, at.subject);
-  const source = sourceOf(f, at.subject, paneField(o.rect), { focused, pane: id, ...hue });
+  const source = sourceIn(f, at.subject, o.rect, { focused, pane: id, ...hue });
   const note = waitingNote(f, at.subject);
   const pane: Pane = {
     id,
@@ -318,7 +316,7 @@ export const paneRoomsOf = (f: FrameInput): PaneRoom => {
     const reading = f.ui.commandReads?.[id];
     if (reading !== undefined) return { total: commandReadRows(reading.text, paneField(rect)).length, shown: paneRoom({ id, lines: [] }, rect) };
     const subject = tab.panes[id]?.subject ?? null;
-    const source = sourceOf(f, subject, paneField(rect));
+    const source = sourceIn(f, subject, rect);
     const shape = 'vendor' in source ? { vendor: true as const } : { ...(source.living === undefined ? {} : { living: source.living }), ...(source.next === undefined ? {} : { next: source.next }) };
     return { total: 'vendor' in source ? Math.min(source.vendor.rows.length, UI.streamLines) : source.own.length, shown: paneRoom({ id, lines: [], ...shape }, rect) };
   };

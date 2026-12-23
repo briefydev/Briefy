@@ -14,7 +14,7 @@ const text = (cells: readonly { readonly text: string }[] | undefined): string =
 describe("a worker terminal's pictures on its pane", () => {
   it('places a picture on the line its top row is, counted from the rows that left the screen', () => {
     const view = vendorView(screen([{ ...picture, png: 'PNG' }]), 'kitty');
-    expect(view.pictures).toEqual([null, null, null, { png: 'PNG', cols: 2, rows: 1, column: 4 }, null]);
+    expect(view.pictures).toEqual([null, null, null, { png: 'PNG', cols: 2, rows: 1, column: 4, height: 20 }, null]);
     expect(view.lines.map(text)).toEqual(['old 1', 'old 2', 'top', 'mid', 'end']);
   });
 

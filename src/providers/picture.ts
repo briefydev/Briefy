@@ -1,13 +1,14 @@
 // A picture file as a model is shown it: one dropped on the line (`harness/front-images.ts`), and one the chat opens itself.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { FRONT } from '../core/budgets.js';
-import { err, tryCatch } from '../core/result.js';
+import { attempt, err, tryCatch } from '../core/result.js';
+import { pngSizeOf } from '../ui/paint/png.js';
 import type { ChatMessage, Dispatch, Image, Provider } from './types.js';
 
 /** Past this a picture is made smaller before it is sent: the vendors refuse one of five megabytes. */
@@ -17,6 +18,10 @@ const MAX_SIDE = 2000;
 
 /** How a PNG and a JPEG begin: the type sent is the bytes' own, since a vendor refuses one its name got wrong. */
 const STARTS = [{ type: 'image/png', start: Buffer.from('89504e47', 'hex') }, { type: 'image/jpeg', start: Buffer.from('ffd8ff', 'hex') }] as const;
+
+/** macOS's own picture tool, never waited on longer than this: a small file can name a huge picture. */
+const SIPS_MS = 10_000;
+const sips = (args: readonly string[]): Promise<{ readonly stdout: string }> => promisify(execFile)('sips', [...args], { timeout: SIPS_MS, killSignal: 'SIGKILL' });
 
 /** The picture's bytes as a vendor takes them: as they are, or — too big — a JPEG made smaller by macOS's own
  *  `sips`; null where it is too big and cannot be made smaller here, or is no picture whatever its name (a Git LFS
@@ -28,11 +33,59 @@ export const pictureAt = async (path: string): Promise<Image | null> => {
   if (bytes.length <= MAX_BYTES) return { mediaType: kind.type, data: bytes.toString('base64') };
   if (process.platform !== 'darwin') return null;
   const out = join(tmpdir(), `briefy-${randomUUID()}.jpg`);
-  const made = await tryCatch(() => promisify(execFile)('sips', ['-s', 'format', 'jpeg', '-Z', String(MAX_SIDE), path, '--out', out]));
+  const made = await tryCatch(() => sips(['-s', 'format', 'jpeg', '-Z', String(MAX_SIDE), path, '--out', out]));
   if (!made.ok) return null;
   const small = await readFile(out);
   await rm(out, { force: true });
   return small.length <= MAX_BYTES ? { mediaType: 'image/jpeg', data: small.toString('base64') } : null;
+};
+
+/** What one picture may weigh on its way to every client of the folder: four on a line stay far under what a client takes. */
+const DRAWN_BYTES = 3_000_000;
+/** The side a picture still too heavy at `MAX_SIDE` is made: at four bytes a pixel it cannot be over. */
+const LAST_SIDE = 850;
+const pixelsSaid = /pixel(?:Width|Height): (\d+)/gu;
+
+type Size = { readonly width: number; readonly height: number };
+/** A picture as a terminal draws it, a PNG and its size — or why it is not given one, and its size where that is known. */
+export type Drawn = (Size & { readonly png: string }) | (Partial<Size> & { readonly undrawn: string });
+
+const drawnAs = (png: Buffer, size: Size): Drawn => ({ png: png.toString('base64'), ...size });
+const drawn = async (image: Image): Promise<Drawn> => {
+  const bytes = Buffer.from(image.data, 'base64');
+  const size = image.mediaType === 'image/png' ? pngSizeOf(bytes) : null;
+  const light = bytes.length <= DRAWN_BYTES;
+  if (size !== null && light && Math.max(size.width, size.height) <= MAX_SIDE) return drawnAs(bytes, size);
+  if (process.platform === 'darwin') return await madeDrawable(bytes);
+  if (size !== null) return light ? drawnAs(bytes, size) : { ...size, undrawn: 'too heavy to draw here' };
+  return { undrawn: image.mediaType === 'image/jpeg' ? 'a JPEG is drawn on macOS only' : 'this kind of PNG is not drawn' };
+};
+/** Any picture as a PNG light enough to send, made by macOS's own `sips`: its side only ever made smaller. */
+const madeDrawable = async (bytes: Buffer): Promise<Drawn> => {
+  const dir = await mkdtemp(join(tmpdir(), 'briefy-picture-'));
+  const [from, to] = [join(dir, 'from'), join(dir, 'to.png')];
+  const made = await tryCatch(async (): Promise<Drawn> => {
+    await writeFile(from, bytes, { flag: 'wx' });
+    const [width, height] = [...(await sips(['-g', 'pixelWidth', '-g', 'pixelHeight', from])).stdout.matchAll(pixelsSaid)].map((m) => Number(m[1]));
+    if (width === undefined || height === undefined) return { undrawn: 'it could not be read as a picture' };
+    for (const side of [MAX_SIDE, LAST_SIDE]) {
+      await sips(['-s', 'format', 'png', ...(Math.max(width, height) > side ? ['-Z', String(side)] : []), from, '--out', to]);
+      if ((await stat(to)).size > DRAWN_BYTES) continue;
+      const png = await readFile(to);
+      const size = pngSizeOf(png);
+      if (size !== null) return drawnAs(png, size);
+    }
+    return { width, height, undrawn: 'it could not be made a PNG this draws' };
+  });
+  await rm(dir, { recursive: true, force: true });
+  return made.ok ? made.value : { undrawn: 'it could not be made a PNG' };
+};
+/** Each picture handed to `draw` by its place, as a terminal draws it or with why not. Never throws: nothing waits on it. */
+export const drawnOf = async (images: readonly Image[], draw: (picture: Drawn, i: number) => void): Promise<void> => {
+  for (const [i, image] of images.entries()) {
+    const made = await tryCatch(() => drawn(image));
+    attempt(() => { draw(made.ok ? made.value : { undrawn: 'it could not be read' }, i); });
+  }
 };
 
 /** A file this reads as a picture, by its name. */

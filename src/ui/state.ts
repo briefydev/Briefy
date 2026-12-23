@@ -3,8 +3,8 @@ import { goalDropState, ACK, type NewsAbout, type Stamped, type Unknown } from '
 import { PHONE_FROM } from '../core/relay.js';
 import { withFault, type Fault } from '../core/fault.js';
 import type { BrowserState } from '../browser/protocol.js';
-import { argOf, factOf, failedMade, failureOf } from './fact.js';
-import { pushedOnlyHeadline } from '../harness/pr-publication-remote.js';
+import { picturesAfter, type ChatPicture } from './chat-pictures.js';
+import { argOf, didOf, factOf, failedMade, failureOf } from './fact.js';
 import { answeredHead, askedNames, deniedForm, formOf, ungatedAfter, pausedOverDenied, placedAt, plainForm, refusedForm, rememberName, riskOf, runningForm, type Named } from './forms.js';
 import { surfaceOf, undoOf, type Surface } from './surfaces.js';
 import { MAX_TRANSCRIPT_LINES } from './keys.js';
@@ -25,7 +25,7 @@ import { answeredBy, heldFrom, intoReply, opened, saidOnce, settledBy, settledOf
  *  board, in the S1 live block, or in the transcript. */
 export type Line =
   /** `echo`: printed the moment the line was sent (C2), before the daemon's `turn.started` confirmed it. */
-  | { readonly kind: 'you'; readonly text: string; readonly at: number; readonly echo?: true; /** Who sent it, when not the person at their own composer: `briefy say`, an agent, the phone (front-door E2). */ readonly from?: string }
+  | { readonly kind: 'you'; readonly text: string; readonly at: number; /** The turn it began, once the daemon said so. */ readonly turnId?: string; readonly echo?: true; /** Who sent it, when not the person at their own composer: `briefy say`, an agent, the phone (front-door E2). */ readonly from?: string }
   | { readonly kind: 'reply'; readonly turnId: string; readonly text: string; readonly done: boolean; /** The answer to a memory line (`never …`, `always …`): its `#N` are memory's own numbers, never a task's (`conversation.ts replySaid`). */ readonly memory?: true; /** What it wrote after the turn's bookkeeping call, held off the screen until that stretch ends, where a repeat takes the answer's place (`said-once.ts`). Absent: nothing held. */ readonly after?: string }
   /** A front tool's call (`⏺ verb subject`) and what it returned (`⎿ fact`), one line each. `doing`: the status row's
    *  sentence while it runs — "merging g10" (task row 81, `doing-words.ts`); `after`: its words once the answer is back
@@ -118,6 +118,8 @@ export type Screen = Named & {
    *  the same question. Nothing was filed, nothing was echoed, and the composer was empty. An answer this client
    *  sent closes the card here, at once; the daemon's `question.answered` drops it, and a refusal puts it back. */
   readonly closing: readonly Question[];
+  /** The chat's last few pictures (`turn.picture`), oldest first. */
+  readonly pictures: readonly ChatPicture[];
   readonly nextSeq: number;
   readonly candidate: string;
   readonly busy: boolean;
@@ -188,7 +190,7 @@ export type Retrying = Omit<Extract<Stamped, { type: 'turn.retry' }>, 'type' | '
 /** `since`: when the model began writing this call. */
 type Calling = { readonly turnId: string; readonly callId: string; readonly name: string; readonly input: Readonly<Record<string, string>>; readonly lines: number; readonly since: number };
 
-export const initial = (candidate: string, asks?: Parameters<typeof askedNames>[1]): Screen => askedNames<Screen>({ lines: [], turn: null, acking: null, login: null, questions: [], closing: [], nextSeq: 0, candidate, busy: false, open: [], tokens: { input: 0, output: 0, cacheRead: 0 }, held: null, window: null, served: null, lastTtftMs: null, contextPolicy: null, relay: false, browser: null, settings: 0, quiet: null, ungated: [], estimate: null, retry: null, doing: null, thinking: null, calling: null, guess: null }, asks);
+export const initial = (candidate: string, asks?: Parameters<typeof askedNames>[1]): Screen => askedNames<Screen>({ lines: [], turn: null, acking: null, login: null, questions: [], closing: [], pictures: [], nextSeq: 0, candidate, busy: false, open: [], tokens: { input: 0, output: 0, cacheRead: 0 }, held: null, window: null, served: null, lastTtftMs: null, contextPolicy: null, relay: false, browser: null, settings: 0, quiet: null, ungated: [], estimate: null, retry: null, doing: null, thinking: null, calling: null, guess: null }, asks);
 
 const cap = (lines: readonly Keyed[]): readonly Keyed[] => (lines.length > MAX_TRANSCRIPT_LINES ? lines.slice(-MAX_TRANSCRIPT_LINES) : lines);
 
@@ -298,7 +300,7 @@ const confirmed = (s: Screen, e: Extract<TurnEvent, { type: 'turn.started' }>): 
   const busy = { ...s, busy: true, quiet: null, memoryTurn: e.kind === 'memory' ? e.turnId : null };
   // The daemon's news, nobody's line (row 1): a quiet note, then the front's report under it as any reply.
   if (e.kind === 'event') return push(busy, { kind: 'note', text: e.input, news: e.turnId, ...(e.news === undefined ? {} : { about: e.news }) });
-  const line = { kind: 'you' as const, text: e.input, at: e.at, ...(e.from === undefined ? {} : { from: e.from }) };
+  const line = { kind: 'you' as const, text: e.input, at: e.at, turnId: e.turnId, ...(e.from === undefined ? {} : { from: e.from }) };
   // Another sender's line never takes your echo, however alike the words (front-door E2).
   const at = e.from === undefined ? s.lines.findLastIndex((l) => l.kind === 'you' && l.echo === true && l.text === e.input) : -1;
   const echo = s.lines[at];
@@ -465,11 +467,6 @@ const reduceTool = (s: Screen, e: Extract<Rest, { type: 'tool.called' | 'tool.re
   const answer = { ms: e.ms, callId: e.callId, at: e.at };
   return push(next, failed === null ? { kind: 'result', fact: factOf(e.output), ...answer, ...didOf(e) } : { kind: 'result', fact: [failed, ...failedMade(e.output)].join(' · '), failed: true, ...answer });
 };
-/** A pull request asked for where origin is no GitHub: the push alone, read off the whole answer before it is clipped. */
-const didOf = (e: { readonly name: string; readonly output?: unknown }): { readonly did?: string } => {
-  const did = e.name === 'act' && typeof e.output === 'string' ? pushedOnlyHeadline(e.output) : null;
-  return did === null ? {} : { did };
-};
 
 /** What a card says beside its text: a secret's mask, what each answer costs, and what each makes true. */
 const wordsOf = (e: Extract<Rest, { type: 'question.asked' }>): Pick<Question, 'goalId' | 'secret' | 'consequences' | 'outcomes'> => ({
@@ -563,9 +560,10 @@ const reduceOne = (was: Screen, e: Stamped): Screen => {
   const guess = fixStands(was.guess, e);
   const s = guess === was.guess ? was : { ...was, guess };
   // A new conversation (task row 104), from this terminal's `/clear` or any other's, or the folder leaving the sidebar.
-  if (e.type === 'chat.cleared') return { ...cleared(s, {}), guess: null };
+  if (e.type === 'chat.cleared') return { ...cleared(s, {}), pictures: [], guess: null };
   if (e.type === 'relay.changed') return { ...s, relay: e.up };
   if (e.type === 'browser.changed') return { ...s, browser: { state: e.state, tabs: e.tabs, port: e.port, recording: e.recording, own: e.own, door: e.door, doorTabs: e.doorTabs, ours: e.ours, waiting: e.waiting } };
+  if (e.type === 'turn.picture') return { ...s, pictures: picturesAfter(s.pictures, e) };
   if (isTurnEvent(e)) return reduceTurn(s, e);
   if (isPermissionEvent(e)) return reducePermission(s, e);
   return reduceRest(s, e);

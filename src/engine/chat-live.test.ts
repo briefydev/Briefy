@@ -129,7 +129,7 @@ describe('the chat while a task runs', () => {
 // (`paint/moving.ts`) and does move within a second. Three private lists of "running" once left a planning goal off all of
 // them and its screen stood still for 50 s; the worker pane's star alone left it still half a second at a time.
 const BEGINS: Record<Stamped['type'], readonly Phase[]> = {
-  'turn.started': ['turn'], 'turn.delta': [], 'turn.done': [], 'turn.error': [], 'turn.retry': [], 'turn.doing': [], 'turn.unmodeled': [], 'turn.thinking': [], 'turn.calling': [], 'turn.steered': [], 'front.waiting': [],
+  'turn.started': ['turn'], 'turn.delta': [], 'turn.done': [], 'turn.error': [], 'turn.retry': [], 'turn.doing': [], 'turn.unmodeled': [], 'turn.thinking': [], 'turn.calling': [], 'turn.picture': [], 'turn.steered': [], 'front.waiting': [],
   'tool.called': [], 'tool.result': [], 'tool.progress': [], 'chat.edited': [], 'chat.unedited': [], 'chat.ran': [], 'chat.unran': [], 'chat.repos': [], 'chat.judged': [], 'line.undone': [], 'chat.cleared': [], 'chat.restored': [], 'ledger.noted': [], 'ledger.marked': [],
   'task.created': ['queued'], 'repo.initialised': [], 'files.copied': [], 'repo.chosen': [], 'repo.left': [], 'repo.joined': [], 'repo.renewed': [], 'question.asked': [], 'question.answered': [], 'shadow.changed': [], 'shadow.compared': [],
   'front.selected': [], 'front.saved': [], 'front.restarted': [], 'front.suggested': [], 'models.discovered': [], 'browser.changed': [], 'update.changed': [], 'browser.recorded': [], 'browser.actionTime': [], 'login.kept': [], 'login.forgotten': [], 'login.lapsed': [],

@@ -8,7 +8,7 @@
 //
 // Runs are merged on the way out, so a row of one ground is one cell of spaces rather than eighty, and the
 // engine's differ sees the same row it would have seen from any other screen.
-import { c, row, widthOf, type Cell, type CellMoving, type Ink, type Pen, type Placement, type Row, type RowHit, type Surface } from '../paint/model.js';
+import { c, partOf, row, widthOf, type Cell, type CellMoving, type Ink, type Pen, type Placement, type Row, type RowHit, type Surface } from '../paint/model.js';
 import type { Rect } from './layout.js';
 
 /** The second half of a wide glyph: the column is spoken for, and nothing may be written into it. */
@@ -100,6 +100,14 @@ export const canvasOf = (cols: number, rows: number, ground: Surface): Canvas =>
     return cells.length > 0 ? cells : [c('plain', '')];
   };
 
+  /** A picture as far down as nothing is drawn over its box: a picker or a card over it would else have it on top. */
+  const uncovered = (picture: Placement, y: number): Placement | null => {
+    if (picture.alone !== true) return picture;
+    const blankAt = (dy: number): boolean => Array.from({ length: picture.cols }, (_, dx) => at(picture.column + dx, y + dy)).every((spot) => spot === undefined || spot.text === SPACE);
+    const over = Array.from({ length: picture.rows }, (_, dy) => dy).find((dy) => !blankAt(dy));
+    return over === undefined ? picture : partOf(picture, 0, over);
+  };
+
   const self: Canvas = {
     cols,
     rows,
@@ -137,8 +145,8 @@ export const canvasOf = (cols: number, rows: number, ground: Surface): Canvas =>
       Array.from({ length: rows }, (_, y) => {
         const built = row(ground, merged(y));
         const hit = hits[y];
-        const picture = pictures[y];
-        return { ...built, ...(hit === undefined ? {} : { hit }), ...(picture === undefined ? {} : { picture }) };
+        const picture = pictures[y] === undefined ? null : uncovered(pictures[y], y);
+        return { ...built, ...(hit === undefined ? {} : { hit }), ...(picture === null ? {} : { picture }) };
       }),
   };
   return self;

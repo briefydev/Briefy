@@ -137,6 +137,9 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn.doing'), turnId: z.string(), text: z.string() }),
   /** The front's, a plain row of the conversation. */
   z.object({ type: z.literal('turn.unmodeled'), turnId: z.string(), ...plain }),
+  /** A picture sent with a chat line, as a PNG; without `png`, `undrawn` says why a terminal is not given it. Turn ids
+   *  start again with the daemon, so `since` says which life of it (`daemon.up`) the turn is of. Live only. */
+  z.object({ type: z.literal('turn.picture'), turnId: z.string(), since: z.number(), id: z.string(), png: z.string().optional(), width: z.number().optional(), height: z.number().optional(), undrawn: z.string().optional() }),
   /** The front's model thinking, where its vendor says so (task row 98): a stretch opening, its running token estimate,
    *  its end. The status row's, live only, like `turn.doing`. */
   z.object({ type: z.literal('turn.thinking'), turnId: z.string(), tokens: z.number(), ended: z.boolean() }),
@@ -591,7 +594,7 @@ export const readStamped = (raw: unknown): readonly Stamped[] => {
 export const ACK = '→ ';
 
 /** Events that are a picture rather than a fact: the transcript never keeps them (M17 17.2). */
-const PICTURE_EVENTS: ReadonlySet<string> = new Set(['worker.screen', 'worker.image']);
+const PICTURE_EVENTS: ReadonlySet<string> = new Set(['worker.screen', 'worker.image', 'turn.picture']);
 /** What only a client watching now wants: the pictures, the front's status words and thought (task rows 81, 98), the
  *  call it is writing and a long call's step (task row 100), what an agent has left (task row 115), the words a worker
  *  is writing before they are said and what it is thinking, the call it is writing and a running call's output, and a

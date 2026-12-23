@@ -128,9 +128,9 @@ export type RowHit = (
   | { readonly kind: 'fold'; readonly file: string; readonly open: boolean }
   /** A code block's caption in a reply (T19 row 7): a press copies the block's lines. */
   | { readonly kind: 'copy'; readonly text: string }
-  /** A row an inline picture covers (T18 row 9), its span the picture's own columns: a press opens the PNG, base64 as
-   *  the worker's image event carried it, full size in the system's image viewer. */
-  | { readonly kind: 'picture'; readonly png: string }
+  /** A row an inline picture covers, its span the picture's own columns: a press grows or shrinks it by its `fold`, and
+   *  with none opens the PNG, base64 as its event carried it, in the system's image viewer. */
+  | { readonly kind: 'picture'; readonly png: string; readonly fold?: { readonly id: string; readonly open: boolean } }
   /** A row of the board beside the Briefy tab (2026-09-24): a press lights it, a press on the lit row opens its
    *  task — `opens`, which for a pull request is the task that opened it. */
   | { readonly kind: 'board'; readonly key: string; readonly opens: string; readonly lit: boolean; readonly loud: boolean }
@@ -142,7 +142,22 @@ export type RowHit = (
 
 /** A picture placed on a row (T18 row 9): the PNG, base64, and the box of cells it fills from `column` — the
  *  rows under it are blank and the painter draws over them once the text is on screen. */
-export type Placement = { readonly png: string; readonly cols: number; readonly rows: number; readonly column: number };
+export type Placement = Boxed & { readonly column: number; /** Its box is blank cells, so what is drawn over them hides it from there down. */ readonly alone?: true };
+/** A picture and its box. `height` is the picture's own, in pixels, by which a part of its rows is cut; `cut` is the part
+ *  the box shows, in those pixels. */
+export type Boxed = { readonly png: string; readonly cols: number; readonly rows: number; readonly height?: number; readonly cut?: { readonly y: number; readonly h: number } };
+
+/** `rows` rows of a boxed picture from its row `from`, at the size it was — or, its height not known, the whole of it
+ *  squeezed into them, and nothing where its top is gone. */
+export const partOf = <T extends Boxed>(b: T, from: number, rows: number): T | null => {
+  if (from === 0 && rows >= b.rows) return b;
+  if (rows <= 0 || from >= b.rows) return null;
+  if (b.height === undefined) return from === 0 ? { ...b, rows } : null;
+  const shown = b.cut ?? { y: 0, h: b.height };
+  const each = shown.h / b.rows;
+  const y = Math.round(shown.y + from * each);
+  return { ...b, rows, cut: { y, h: Math.max(1, Math.round(shown.y + (from + rows) * each) - y) } };
+};
 export type Row = { readonly surface: Surface; readonly cells: readonly Cell[]; readonly hit?: RowHit; readonly picture?: Placement; /** A row of an open offer's choice (`offer-card.ts`): nothing floats over it. */ readonly choice?: true };
 /** Where the terminal's own cursor is left, in the screen's own columns. Only one screen has one: the work
  *  pane while you are attached, where the cursor is the worker's and belongs where the worker put it. */
