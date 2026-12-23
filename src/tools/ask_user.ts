@@ -11,8 +11,12 @@ const ALONE = 'nobody is asked on a card here (full-auto). If this is about what
 
 /** One question on its card, and its answer. A question, not a permission: the card carries the words under `briefy asks`,
  *  never a `run` label (2026-09-02). */
-export const askPerson = async (text: string, options: readonly string[], ctx: ToolContext): Promise<string> =>
-  nobodyAskedFor(ctx.tasks.profile()) ? ALONE : ctx.ask(text, options, { kind: 'question' });
+export const askPerson = async (text: string, options: readonly string[], ctx: ToolContext): Promise<string> => {
+  if (nobodyAskedFor(ctx.tasks.profile())) return ALONE;
+  const past = options.slice(FRONT.askMaxOptions);
+  const said = past.length === 0 ? text : `${text}\n\n${String(past.length)} more with no key here, to type instead:\n${past.map((o) => `- ${o}`).join('\n')}`;
+  return ctx.ask(said, options.slice(0, FRONT.askMaxOptions), { kind: 'question' });
+};
 
 const GO = 'go ahead';
 const KEEP = 'keep planning';
@@ -30,7 +34,7 @@ export const askPlan = async (plan: string, file: string, ctx: ToolContext): Pro
 export const askUser = defineTool({
   name: 'ask_user',
   description: 'Ask the user one decision that only they can make, with the choices named as options — two or three, the ones a careful engineer would offer; a fourth only when the choice really has four. Never for open questions you could answer, never with no options, never as a second card in one turn. Blocks only this turn, never other workers. NOT for: a clear task (delegate it) · a question (answer it) · what the state or the repo already says (read it).',
-  schema: z.object({ text: z.string().min(1), options: z.array(z.string()).max(FRONT.askMaxOptions).default([]) }),
+  schema: z.object({ text: z.string().min(1), options: z.array(z.string()).default([]) }),
   permission: 'ask',
   cost: 'free',
   handler: async (input, ctx) => toolOk({ answer: await askPerson(input.text, input.options, ctx) }),
