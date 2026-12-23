@@ -157,8 +157,9 @@ export const cockpitSizes = z.object({
 });
 export type CockpitSizes = z.infer<typeof cockpitSizes>;
 /** One model the chat was on, and what its calls used: `sent` read anew, `cached` read from the cache (null where a call did
- *  not say), `untold`: calls that did not report all their tokens. `mine`: for lines sent, not for Briefy itself. */
-const chatModelRow = z.object({ path: z.string(), model: z.string(), mine: z.boolean(), calls: z.number(), untold: z.number(), sent: z.number(), cached: z.number().nullable(), output: z.number(), costUsd: z.number() });
+ *  not say), `untold`: calls that did not report all their tokens. `costUsd`: what they were billed. `listUsd`: what the
+ *  same tokens cost at the model's API price, null with no price or an unknown count; an estimate, never billed money. `mine`: for lines sent, not for Briefy itself. */
+const chatModelRow = z.object({ path: z.string(), model: z.string(), mine: z.boolean(), calls: z.number(), untold: z.number(), sent: z.number(), cached: z.number().nullable(), output: z.number(), costUsd: z.number(), listUsd: z.number().nullable() });
 export type ChatModelRow = Readonly<z.infer<typeof chatModelRow>>;
 /** `all`: every call, not the newest alone. */
 export const chatUsageParams = z.object({ all: z.boolean().optional() });

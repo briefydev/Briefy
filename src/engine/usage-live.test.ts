@@ -14,7 +14,7 @@ describe('the open usage card', () => {
   const answer = (method: string): unknown => {
     if (method === 'chat.usage') {
       askedChat += 1;
-      return { rows: [{ path: 'fake:model', model: 'front-model', mine: true, calls: askedChat, untold: 0, sent: askedChat * 12_000, cached: 0, output: 3_000, costUsd: 0 }], newest: null };
+      return { rows: [{ path: 'fake:model', model: 'front-model', mine: true, calls: askedChat, untold: 0, sent: askedChat * 12_000, cached: 0, output: 3_000, costUsd: 0, listUsd: 0.42 }], newest: null };
     }
     if (method !== 'status') return null;
     asked += 1;
@@ -90,7 +90,7 @@ describe('the open usage card', () => {
     await settle();
     expect(m?.app.frame().join('\n')).toContain('Sub-agents count under');
     expect(askedChat).toBe(before + 1);
-    expect(await turn(3)).toMatch(new RegExp(`${String((before + 2) * 12)}k .*on your plan`, 'u'));
+    expect(await turn(3)).toMatch(new RegExp(`${String((before + 2) * 12)}k .*≈\\$0\\.42`, 'u'));
     m?.term.feed('a');
     await settle();
     expect(m?.app.frame().join('\n')).toContain('Every call is counted');

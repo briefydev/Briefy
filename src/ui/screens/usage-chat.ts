@@ -24,12 +24,26 @@ const nameOf = (f: FrameInput, r: ChatModelRow): string => {
   return [on?.model === r.model ? on.short : undefined, r.model, r.path].find((name) => name !== undefined && name !== '') ?? '';
 };
 
-/** What a row's calls were billed, or why there is no amount. */
+const CENT = 0.01;
+const money = (n: number): string => (n < CENT ? `<${usd(CENT)}` : usd(n));
+const onPlan = (f: FrameInput, r: ChatModelRow): boolean => frontOf(f, r.path)?.quota === 'plan';
+
+/** What plan work's tokens cost at API prices, marked as the estimate it is; null for no plan work. */
+const estimateOf = (f: FrameInput, rows: readonly ChatModelRow[]): string | null => {
+  const plan = rows.filter((r) => onPlan(f, r));
+  if (plan.length === 0) return null;
+  if (plan.some((r) => r.cached === null)) return NOT_REPORTED;
+  const list = plan.reduce<number | null>((n, r) => (n === null || r.listUsd === null ? null : n + r.listUsd), 0);
+  if (list === null) return 'not priced';
+  return list > 0 ? `≈${money(list)}` : NOT_REPORTED;
+};
+
+/** What a row's calls were billed, and beside it, never added, what its plan work is worth; or why there is no amount. */
 const costOf = (f: FrameInput, rows: readonly ChatModelRow[]): Cell => {
-  const billed = rows.reduce((n, r) => n + r.costUsd, 0);
-  if (billed > 0) return c('t2', usd(billed));
+  const billed = rows.reduce((n, r) => n + r.costUsd, 0), estimate = estimateOf(f, rows);
+  if (billed > 0) return c('t2', [money(billed), ...(estimate === null ? [] : [estimate])].join(' · '));
+  if (estimate !== null) return c('t3', estimate);
   const faces = rows.map((r) => frontOf(f, r.path));
-  if (faces.every((x) => x?.quota === 'plan')) return c('t3', 'on your plan');
   if (faces.every((x) => x?.quota === 'local')) return c('t3', 'no charge');
   return c('t3', faces.some((x) => x?.quota === 'api' && !x.priced) ? 'not priced' : NOT_REPORTED);
 };
@@ -63,6 +77,7 @@ const notesOf = (f: FrameInput, chat: ChatUsageResult): readonly string[] => {
     ...(newest === null ? [] : [`Only the newest ${newest.toLocaleString('en-US')} calls. Press a to count all.`]),
     ...(f.ui.usage?.all === true ? ['Every call is counted, up to when you pressed a. Press a again for the newest.'] : []),
     'Sub-agents count under the model that started them.',
+    ...(rows.some((r) => onPlan(f, r)) ? ['≈ is plan work at API prices, not billed.'] : []),
     ...(untold === 0 ? [] : [`Calls that did not report all their tokens: ${String(untold)}.`]),
   ];
 };

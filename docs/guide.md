@@ -136,9 +136,11 @@ local model there are no plan rows. What nobody reported says **not reported**.
 Context means the messages, files and instructions the AI is working with. Press <kbd>w</kbd> for the
 workers running now, each with its model, context and cost, and <kbd>Esc</kbd> to go back. Press <kbd>m</kbd> for
 this chat by model since it started or was last cleared: tokens sent new, read from the cache and written, and what
-they were billed. Sub-agents count under the model that started them, and calls Briefy made for itself have a row of
-their own. Past 2,000 calls only the newest are
-counted, and the page says so; <kbd>a</kbd> counts every call once. In a folder with no git repository this page has no numbers. Press <kbd>d</kbd> for
+they were billed. Work on a plan is billed nothing, so it shows what the same tokens would cost at API prices, marked
+**≈**: an estimate, never added to billed money or counted against your ceiling, and **not priced** for a model with no
+known price. Sub-agents count under the model that started them, and calls Briefy made for itself have a row of their
+own. Past 2,000 calls only the newest are counted, and the page says so; <kbd>a</kbd> counts every call once. In a
+folder with no git repository this page has no numbers. Press <kbd>d</kbd> for
 recorded token counts and technical details, or <kbd>Esc</kbd> to close. Recorded token totals are not a percentage
 of your plan. Native account activity appears only on that connection's Details page, labeled with its recording
 period. The bottom bar uses the same account readings as the card. Enter opens the agent switcher only when

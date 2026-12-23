@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatCall } from '../memory/chat-usage.js';
 import { chatByModel } from './chat-models.js';
+import { costUsd } from './models.js';
+import { freshStore } from '../harness/fixture.js';
+import { billedToday, dayHeld } from '../harness/spend.js';
 
 const USAGE = { input: 1000, output: 50, cacheRead: 600, cacheWrite: 100 };
 let made = 0;
@@ -22,6 +25,37 @@ describe('a chat’s calls by model', () => {
   it('gives each model of one call its own tokens, and counts what the call left untold once', () => {
     const one = { id: 'one', whole: false }, rows = chatByModel([call('claude-session:m', { ...one, served: 'm' }), call('claude-session:m', { ...one, served: 'helper', costUsd: 0.1 }), call('claude-session:m', { served: 'm-dated' })]);
     expect(rows.map((r) => [r.model, r.calls, r.sent, r.untold, r.costUsd])).toEqual([['m', 2, 2200, 1, 0], ['helper', 1, 1100, 0, 0.1]]);
+  });
+
+  it('prices a call’s exact tokens at its model’s own price, by each vendor’s count, beside what was billed', () => {
+    const M = 1_000_000, usage = { input: 3 * M, output: M, cacheRead: M, cacheWrite: 0 };
+    const [claude] = chatByModel([call('claude-session:claude-opus-5-5', { model: 'claude-opus-5-5', usage })]);
+    expect(claude).toMatchObject({ costUsd: 0, listUsd: costUsd('claude-opus-5-5', usage) });
+    expect(claude?.listUsd).toBeCloseTo(3 * 4 + 0.2 + 20);
+    const rows = [call('claude-session:x', { model: 'claude-opus-5-5', usage, costUsd: 0.5 }), call('claude-session:x', { model: 'claude-opus-5-5', usage })];
+    expect(chatByModel(rows)).toMatchObject([{ costUsd: 0.5, listUsd: 2 * (claude?.listUsd ?? 0) }]);
+  });
+
+  it('estimates plan work without billing it: the day’s money and its ceiling stand where they stood', () => {
+    const store = freshStore(), now = Date.now(), ceiling = 5, usage = { ...USAGE, output: 1_000_000 };
+    const before = dayHeld(store, ceiling, now), saved = store.takeRequest('/repo', 'r', 'words');
+    if (!saved.ok) throw saved.error;
+    const on = { path: 'claude-session:claude-opus-5-5', model: 'claude-opus-5-5' };
+    expect(store.beginInvocation({ id: 'plan', parent: { repo: '/repo', ref: 'r', at: saved.value.request.at }, dispatchId: null, requestHash: 'h', taskId: null, goalId: null, workerId: 'front', role: 'front', ...on }).ok).toBe(true);
+    expect(store.observeInvocation('plan', { usage, completeness: 'complete', terminal: true }).ok).toBe(true);
+    expect(chatByModel([call(on.path, { ...on, usage })])[0]?.listUsd).toBeGreaterThan(ceiling);
+    expect(billedToday(store, now)).toBe(0);
+    expect(before).toMatchObject({ ok: true, value: { over: '' } });
+    expect(dayHeld(store, ceiling, now)).toEqual(before);
+    expect(store.addUsage({ taskId: null, workerId: 'front', path: 'fake:key', role: '', ...USAGE, costUsd: 6 }).ok).toBe(true);
+    const over = dayHeld(store, ceiling, now);
+    expect(over.ok && over.value.over).toContain('$6.00');
+    store.close();
+  });
+
+  it('has no price for a model nobody priced, nor for a count that leaves the cache unsaid', () => {
+    expect(chatByModel([call('codex-app:default', { model: 'default' })])).toMatchObject([{ listUsd: null }]);
+    expect(chatByModel([call('claude-session:x', { model: 'claude-opus-5-5' }), call('claude-session:x', { model: 'claude-opus-5-5', usage: { ...USAGE, cacheKnown: false } })])).toMatchObject([{ listUsd: null }]);
   });
 
   it('counts a call that said nothing, and never calls an unknown cache none', () => {
