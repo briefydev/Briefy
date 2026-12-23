@@ -857,6 +857,35 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(lines().filter((l) => l.includes('50 s'))).toEqual([]);
   });
 
+  it('tells the chat of a line you ran yourself with your next line, once', async () => {
+    const requests: ChatRequest[] = [], id = 'ollama:test-model', at = await tempDir(), settings = liveConfig({ ...DEFAULT_CONFIG, front: id, roles: { [at]: { front: id } } }, () => Promise.resolve());
+    available(requests, id);
+    const { front } = chat(settings, at);
+    const last = (): string => String(requests.at(-1)?.messages.filter((m) => m.role === 'user').at(-1)?.content);
+    await front.run('!echo one');
+    await front.run('!echo two; exit 3');
+    expect(requests).toEqual([]);
+    await front.run('what did it say');
+    expect(last()).toContain('The user ran this here, and saw:\n$ echo one\none\n$ echo two; exit 3\n');
+    expect(last().endsWith('\n\nwhat did it say')).toBe(true);
+    await front.run('and now');
+    expect(last()).not.toContain('echo one');
+    await front.run('!echo three', { from: 'a script' });
+    await front.run('and then');
+    expect(last()).not.toContain('three');
+  });
+
+  it('tells it again where the turn that carried it failed', async () => {
+    const requests: ChatRequest[] = [], id = 'ollama:test-model', at = await tempDir(), settings = liveConfig({ ...DEFAULT_CONFIG, front: id, roles: { [at]: { front: id } } }, () => Promise.resolve());
+    available(requests, id, 'server down');
+    const { front } = chat(settings, at);
+    await front.run('!echo one');
+    expect((await front.run('first')).ok).toBe(false);
+    const before = requests.length;
+    await front.run('second');
+    expect(JSON.stringify(requests.slice(before))).toContain('$ echo one');
+  });
+
   it.each(['openai-api:gpt-5.6-luna', 'ollama:test-model'])('keeps %s request and reply bytes as the folder’s chat, without a CLI question or role write', async (id) => {
     const requests: ChatRequest[] = [];
     available(requests, id);

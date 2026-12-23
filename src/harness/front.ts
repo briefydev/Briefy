@@ -216,11 +216,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   if (o.roles().front !== undefined) void lane.run(transport);
   // The chat's plan at its limit (S128): nothing goes to it by itself — not a lost line, not the news — until the card moves it.
   const { held, stop: unshut } = planShut(o.bus, () => session.candidate.id);
-  /** `! cmd` is yours, not the model's: it runs, its output is a tool line, and the turn ends (a model reading it was a
-   *  paid turn nobody asked for, §13). It starts as typed: only that replaces the client's echo, not `! cmd` (row 89). */
+  /** `! cmd` runs with no turn of the model, which hears of it with your next line. It starts as typed: only that replaces the client's echo. */
   const shells = createShellTurns(o);
-  /** A turn on the model, with the state in front of the line (`front-state.ts`); a throw still closes the turn. */
-  // The news lately landed, for the state: an event turn is not in the thread (T67 row 2).
+  // The news lately landed, for the state (`front-state.ts`): an event turn is not in the thread (T67 row 2).
   let news: Digest = [];
   // …and what each thread was told of it: once, and again to a new thread or after a turn that failed.
   const heard = new WeakMap<Provider, Digest>();
@@ -327,7 +325,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
         begin(kind, input, doorOf(opts), { owner: opts.toolOwner, from: opts.from });
         if (input.startsWith('!')) return shells.run({ turnId, input, door: turnDoor, ...turnFrom });
         if (kind === 'command') return local(o, turnId, { kind, input, ...turnFrom, answer: () => commandOn(owned(o, undefined, caller.request), input) });
-        return onModel(kind, input, { tab: opts.context, ...(caller.request === undefined ? {} : { parent: caller.request }) });
+        return shells.carried((lead) => onModel(kind, input, { tab: opts.context, lead, ...(caller.request === undefined ? {} : { parent: caller.request }) }));
       });
     })),
     // **News holds no line up**: it is said as it is, with no model, each line naming its next command. The answer in flight

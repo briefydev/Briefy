@@ -924,6 +924,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   card. That is a
   reading of the command's text, as above. On Cursor and Copilot the card comes only for the calls their CLI asks
   about; what it allows by itself, Briefy shows and does not hold. The chat says so once, as above.
+- **A line you run yourself, `!npm test`, reaches the chat too.** It runs at once, as you, with no turn of the model. The
+  next line you type carries what you ran and what it printed, so you can ask about it. Keys Briefy knows are hidden in
+  it, and very long output keeps its start and end.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Below
