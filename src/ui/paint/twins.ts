@@ -12,7 +12,7 @@ const TWINS: Readonly<Record<string, string>> = {
   // letter of the page's twin that fits, and the reader mode says the state in words instead (`reader.ts`).
   '◉': '!', '●': '*', '↑': '^', '○': 'o', '✓': 'v', '✕': 'x', '▸': '>', '⇄': '=', '❯': '>',
   // marks that are not the floor's, and the retired ones other screens still draw
-  '✗': 'x', '◆': '!', '⋯': '.', '∙': '.', '⚠': '!', '✽': '*',
+  '✗': 'x', '◆': '!', '⋯': '.', '∙': '.', '⚠': '!', '△': '!', '✽': '*',
   // the working star's breath (UITodo C5, `living.ts`): one still twin, as the star has one still glyph
   '✢': '*', '✳': '*', '✶': '*', '✻': '*',
   // meters: the gauge, the braille burn, the block ramps, held marks

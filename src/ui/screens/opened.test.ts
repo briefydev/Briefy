@@ -141,6 +141,15 @@ describe('the task Checks pane', () => {
     }
   });
 
+  it.each([65, 34])('draws a check that only noted something with the note’s mark, never a pass, at %s', (width) => {
+    const checks = [{ name: 'committed', ok: true, evidence: 'clean', rule: '' }, { name: 'proven', ok: true, warning: true, evidence: 'warning: no declared check ran', rule: '' }];
+    const verification = heldChecks([asStamped({ type: 'task.verified', taskId: '44', passed: true, ungated: true, checks }, { seq: 3, at: 100 })]);
+    const rows = interior(drawnChecks({ taskId: '44', verification, selected: 1 }, { width }));
+    expect(rows.find((line) => line.includes('committed'))).toMatch(/^ ✓ committed/u);
+    expect(rows.find((line) => line.includes('proven'))).toMatch(/^ △ proven/u);
+    expect(rows.join('\n').replace(/\s+/gu, ' ')).toContain('△ warning: no declared check ran');
+  });
+
   it.each([65, 34])('keeps a failed non-gate check ahead of an ungated verdict at %s', (width) => {
     const verification = heldChecks([asStamped({
       type: 'task.verified', taskId: '44', passed: false, ungated: true, checks: [

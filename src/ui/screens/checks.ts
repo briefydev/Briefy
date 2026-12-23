@@ -27,7 +27,7 @@ const BLANK_PADDING = 2;
 const MIN_INSPECTOR = 3;
 const SHORT_WORDS = 18;
 const MARK = CHECK_MARK;
-const INK: Readonly<Record<CheckStatus, Ink>> = { ok: 'ok', fail: 'fail', 'not run': 't4' };
+const INK: Readonly<Record<CheckStatus, Ink>> = { ok: 'ok', noted: 'warn', fail: 'fail', 'not run': 't4' };
 const FOOT = [['↑↓', 'check'], ['[ ]', 'tabs'], ['esc', 'back']] as const;
 
 const clean = (text: string): string => stripVTControlCharacters(text).replace(/\r/gu, '').replace(/\t/gu, '    ');

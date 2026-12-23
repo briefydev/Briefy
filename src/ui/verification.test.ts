@@ -19,6 +19,20 @@ describe('the line that says what a task’s checks said', () => {
     expect(checksLine(verdict([check('lint'), idle, red], false))).toBe('checks  ✗ test 2 failed, 9 passed · ○ build not run · ✓ lint');
   });
 
+  it('marks a check that only noted something as a note, and counts it as no pass', () => {
+    const note = check('proven', { warning: true, evidence: 'warning: no check .briefy.json declares ran on this change' });
+    const plain = ['a', 'b', 'c', 'd'].map((name) => check(name));
+    expect(checksLine(verdict([...plain, note]))).toBe('checks  △ proven noted · ✓ 4 more in Checks');
+    // A run that passed with a caveat keeps its count under the note's mark.
+    expect(checksLine(verdict([check('test', { warning: true, evidence: 'ℹ pass 11\nℹ fail 0' })]))).toBe('checks  △ test 11 passed, noted');
+    // Red once and green again: the words kept are the red run's, and its counts are not this pass's.
+    expect(checksLine(verdict([check('test', { warning: true, evidence: 'warning: flaky — red on run 1, green on run 2. Run 1 said:\nℹ pass 10\nℹ fail 1' })]))).toBe('checks  △ test noted');
+    // One that failed or never ran is that first.
+    expect(checksLine(verdict([{ ...note, ok: false }], false))).toBe('checks  ✗ proven');
+    expect(checksLine(verdict([check('build', { warning: true, evidence: `${RAN_NOTHING}: no files` })]))).toBe('checks  ○ build not run');
+    expect(evidenceCells('checks  △ proven noted').map((cell) => [cell.ink, cell.text])).toEqual([['t3', 'checks  '], ['warn', '△'], ['t3', ' proven noted']]);
+  });
+
   // Live, 2026-11-27: seven checks passed and the line read `7 checks passed`, with the test count behind it.
   it('counts the passes past three, keeps a counted test run by name, and says so where no check stood behind the change', () => {
     const plain = ['a', 'b', 'c', 'd'].map((name) => check(name));

@@ -5,6 +5,7 @@
 // one every task gets, on a model that did not write the change (`review.ts`); and the ready card puts what the CLI
 // claimed beside what was verified — the blockers first with their file and line, the size of the change, and what
 // was not checked. Nothing is taken unless you take it, whatever the dial: the room is yours.
+import { CHECK_MARK, checkStatus } from '../core/check-mark.js';
 import type { CompletionRef } from '../core/completion.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js'; import { claimAt } from '../core/hunks.js';
@@ -140,8 +141,7 @@ const checkRoom = async (o: Pick<DoneDeps, 'store' | 'say'>, l: Leased, row: Tas
   await advanceBranch(l.worktree);
   const at = await taskDiffBase(l, row);
   if (!at.ok) return at;
-  const base = at.value;
-  const changed = await changedIn(git, l.worktree.path, `${base}..HEAD`);
+  const base = at.value, changed = await changedIn(git, l.worktree.path, `${base}..HEAD`);
   if (!changed.ok) return changed;
   if (changed.value.length === 0) return err(`#${row.id} has changed nothing yet — nothing to check`);
   const report = reportOf(await workSaid(l.worktree, claimed()), changed.value);
@@ -168,8 +168,8 @@ const verifyRoom = async (store: Store, l: Leased, row: TaskRow, work: { readonl
   return completion.ok ? ok({ passed: true, checks: v.checks, ...(v.own === undefined ? {} : { own: v.own }), report, changed, completion: completion.value }) : completion;
 };
 
-/** A check as the card says it: ✓ or ✗, its name, and why where it failed or warned. */
-const checkLine = (c: Check): string => `${c.ok ? '✓' : '✗'} ${c.name}${c.ok && c.warning !== true ? '' : ` — ${oneLine(c.evidence)}`}`;
+/** A check as the card says it: its mark, its name, and why where it is no plain pass. */
+const checkLine = (c: Check): string => `${CHECK_MARK[checkStatus(c)]} ${c.name}${checkStatus(c) === 'ok' ? '' : ` — ${oneLine(c.evidence)}`}`;
 
 /** The review, as the card says it: what blocks first, each with where it is. */
 const readLines = (r: Read): readonly string[] => {

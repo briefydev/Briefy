@@ -236,6 +236,19 @@ describe('a room', () => {
     await h.close();
   });
 
+  onHost('ticks only a plain pass on the ready card of a repo that declares no check', async () => {
+    const h = await roomsOn(BACK, { checks: [] });
+    const id = await opened(h);
+    writeFileSync(join(h.row(id).worktree ?? '', 'hello.js'), 'hi\n');
+    expect((await h.rooms.done(id)).ok).toBe(true);
+    expect(await until(() => h.cards.length > 0, WAIT_MS)).toBe(true);
+    const checked = h.cards[0]?.text.split('\n').find((line) => line.startsWith('checked: '));
+    expect(checked).toContain('✓ committed · ');
+    expect(checked).toContain('△ proven — ');
+    expect(checked).toContain('○ checks — ');
+    await h.close();
+  });
+
   onHost('raises its card again from the verdict on record where the commit is the one it read', async () => {
     const { h, id, at } = await oneRoom(BACK);
     writeFileSync(join(at, 'hello.txt'), 'hi\n');
