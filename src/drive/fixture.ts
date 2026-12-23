@@ -111,13 +111,13 @@ export const createFlows = (): Flows => {
   const goals = new Map<string, string>();
   return {
     get: (key) => kept.get(keyOf(key)) ?? null,
-    onSite: (hands, origin) => [...kept.entries()].filter(([k]) => k.startsWith(`${hands}|${origin}|`)).sort(([, a], [, b]) => b.okRuns - a.okRuns).map(([k, row]) => ({ goal: goals.get(k) ?? '', steps: row.steps, ended: row.ended, requests: row.requests })),
+    onSite: (hands, origin) => [...kept.entries()].filter(([k]) => k.startsWith(`${hands}|${origin}|`)).sort(([, a], [, b]) => b.okRuns - a.okRuns).map(([k, row]) => ({ goal: goals.get(k) ?? '', steps: row.steps, ended: row.ended, requests: row.requests, ...(row.pays === true ? { pays: true } : {}) })),
     everywhere: (key) =>
       [...kept.entries()].filter(([k]) => sansOrigin(k) === goalOf(key)).sort(([, a], [, b]) => a.id - b.id).map(([k, row]) => ({ origin: origins.get(k) ?? '', steps: row.steps })),
     put: (key, flow) => {
       next += 1;
       const before = kept.get(keyOf(key));
-      kept.set(keyOf(key), { id: next, steps: flow.steps, prints: flow.prints, requests: flow.requests, module: before?.module ?? null, okRuns: 1, ended: flow.ended ?? '' });
+      kept.set(keyOf(key), { id: next, steps: flow.steps, prints: flow.prints, requests: flow.requests, module: before?.module ?? null, okRuns: 1, ended: flow.ended ?? '', ...(flow.pays === true ? { pays: true } : {}) });
       ids.set(next, keyOf(key));
       origins.set(keyOf(key), key.origin);
       goals.set(keyOf(key), key.goal);

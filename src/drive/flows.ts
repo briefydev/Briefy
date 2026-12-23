@@ -22,9 +22,9 @@ export type Print = { readonly text: string; readonly path: string } | null;
 export type Request = { readonly method: string; readonly url: string; readonly type: string };
 export type FlowKey = { readonly hands: string; readonly origin: string; readonly goal: string };
 /** A flow as it is kept: the row's id, its steps by their words, their prints, the requests, its module. */
-export type Kept = { readonly id: number; readonly steps: readonly PlanStep[]; readonly prints: readonly Print[]; readonly requests: readonly Request[]; readonly module: string | null; readonly okRuns: number; /** Where the goal ended: '' when not known. */ readonly ended: string };
+export type Kept = { readonly id: number; readonly steps: readonly PlanStep[]; readonly prints: readonly Print[]; readonly requests: readonly Request[]; readonly module: string | null; readonly okRuns: number; /** Where the goal ended: '' when not known. */ readonly ended: string; /** The goal's plan declared that reaching it pays. */ readonly pays?: true };
 /** A flow as it ran to done. */
-export type Flow = { readonly start: string; readonly steps: readonly PlanStep[]; readonly prints: readonly Print[]; readonly requests: readonly Request[]; readonly ended?: string };
+export type Flow = { readonly start: string; readonly steps: readonly PlanStep[]; readonly prints: readonly Print[]; readonly requests: readonly Request[]; readonly ended?: string; readonly pays?: true };
 /** One goal's flow on one site, as a workflow is learned from them (T9): the site, and the steps by their words. */
 export type GoalFlow = { readonly origin: string; readonly steps: readonly PlanStep[] };
 
@@ -33,7 +33,7 @@ export type Flows = {
   /** The goal's live flow on every site it ran to done, oldest first — this site's among them. */
   readonly everywhere: (key: FlowKey) => readonly GoalFlow[];
   /** Every live flow of one site, by its goal, the most used first: what the site's routines are read off (`routines.ts`). */
-  readonly onSite: (hands: string, origin: string) => readonly { readonly goal: string; readonly steps: readonly PlanStep[]; readonly ended: string; readonly requests: readonly Request[] }[];
+  readonly onSite: (hands: string, origin: string) => readonly { readonly goal: string; readonly steps: readonly PlanStep[]; readonly ended: string; readonly requests: readonly Request[]; readonly pays?: true }[];
   /** Kept; the flow this goal had before is superseded. The new row's id. */
   readonly put: (key: FlowKey, flow: Flow) => number;
   /** One more run to done, as it was. */
@@ -61,7 +61,10 @@ const parsed = <T>(schema: z.ZodType<T>, json: string, fallback: T): T => {
   }
 };
 
-const keptOf = (row: FlowRow): Kept => ({ id: row.id, steps: parsed(steps, row.steps, []), prints: parsed(prints, row.fingerprint, []), requests: parsed(requests, row.requests, []), module: row.module, okRuns: row.okRuns, ended: row.ended });
+const keptOf = (row: FlowRow): Kept => ({ id: row.id, steps: parsed(steps, row.steps, []), prints: parsed(prints, row.fingerprint, []), requests: parsed(requests, row.requests, []), module: row.module, okRuns: row.okRuns, ended: row.ended, ...(row.pays === true ? { pays: true } : {}) });
+/** A row that never recorded whether its goal pays is run by nobody: its goal is planned once more, and that plan
+ *  declares it and each of its presses. */
+const declares = (row: FlowRow): boolean => row.pays !== null;
 
 const found = (refs: readonly Ref[], role: string, name: string): Ref | undefined => {
   const want = name.toLowerCase();
@@ -101,7 +104,7 @@ export const sameSteps = (a: readonly PlanStep[], b: readonly PlanStep[]): boole
 export const flowsOn = (store: Omit<FlowStore, 'flowSites'>): Flows => ({
   get: (key) => {
     const row = store.flowOf(key.hands, key.origin, goalKey(key.goal));
-    return row.ok && row.value !== null ? keptOf(row.value) : null;
+    return row.ok && row.value !== null && declares(row.value) ? keptOf(row.value) : null;
   },
   everywhere: (key) => {
     const rows = store.flowsOfGoal(key.hands, goalKey(key.goal));
@@ -109,10 +112,10 @@ export const flowsOn = (store: Omit<FlowStore, 'flowSites'>): Flows => ({
   },
   onSite: (hands, origin) => {
     const rows = store.flowsOf(hands, origin);
-    return rows.ok ? [...rows.value].sort((a, b) => b.okRuns - a.okRuns).map((row) => ({ goal: row.goal, ...keptOf(row) })) : [];
+    return rows.ok ? rows.value.filter(declares).sort((a, b) => b.okRuns - a.okRuns).map((row) => ({ goal: row.goal, ...keptOf(row) })) : [];
   },
   put: (key, flow) => {
-    const id = store.keepFlow({ hands: key.hands, origin: key.origin, goalKey: goalKey(key.goal), goal: key.goal, start: flow.start, steps: JSON.stringify(flow.steps), fingerprint: JSON.stringify(flow.prints), requests: JSON.stringify(flow.requests), ended: flow.ended ?? '' }, Date.now());
+    const id = store.keepFlow({ hands: key.hands, origin: key.origin, goalKey: goalKey(key.goal), goal: key.goal, start: flow.start, steps: JSON.stringify(flow.steps), fingerprint: JSON.stringify(flow.prints), requests: JSON.stringify(flow.requests), ended: flow.ended ?? '', pays: flow.pays === true }, Date.now());
     return id.ok ? id.value : 0;
   },
   ran: (id) => {

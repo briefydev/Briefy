@@ -27,7 +27,7 @@ describe('learning', () => {
     expect(await learnSaid([])).toContain('idle search discovery off · decisions off');
     expect(await learnSaid(['idle', 'on'])).toContain('throwaway browser signed in to nothing');
     expect(config.learn.idle).toBe(true);
-    const flow = (origin: string, goal: string) => ({ hands: 'browser', origin, goalKey: goalKey(goal), goal, start: origin, steps: '[]', fingerprint: '[]', requests: '[]' });
+    const flow = (origin: string, goal: string) => ({ hands: 'browser', origin, goalKey: goalKey(goal), goal, start: origin, steps: '[]', fingerprint: '[]', requests: '[]', pays: false });
     store.keepFlow(flow('https://shop.example', 'add milk'), 1);
     store.keepFlow(flow('https://news.example', 'search news.example for cats'), 2);
     const probed: string[] = [];

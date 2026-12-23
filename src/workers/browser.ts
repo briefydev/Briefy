@@ -172,6 +172,8 @@ const placeIn = (node: unknown): string => {
  *  root, so either goes with the form it stands in, shadow roots crossed. A press submits what goes with its form;
  *  one that stands in no form, as a `form=` button may, also anything no form owns, which its script collects. A press
  *  with no form at all submits what no form owns and stands in no form: a checkout's script collects it the same way.
+ *  A form with no submit control a person can press is sent from outside it, so a press that stands in no form submits
+ *  what goes with such a form too; a submit hidden in a form that shows is there for the Enter key alone.
  *  Run in the page, so whole in itself. */
 const submittedWith = (nodes: readonly unknown[], press: unknown): readonly boolean[] => {
   const formType: unknown = Reflect.get(globalThis, 'HTMLFormElement');
@@ -181,8 +183,18 @@ const submittedWith = (nodes: readonly unknown[], press: unknown): readonly bool
     return null;
   };
   const ownerOf = (n: unknown): unknown => { const form: unknown = Reflect.get(Object(n), 'form'); return isForm(form) ? form : null; };
+  const call = (on: unknown, key: string, args: readonly unknown[]): unknown => { const fn: unknown = Reflect.get(Object(on), key); return typeof fn === 'function' ? Reflect.apply(fn, on, args) : undefined; };
+  const shown = (n: unknown): boolean => call(n, 'checkVisibility', []) === true;
+  const sent = (form: unknown): boolean => {
+    const controls = call(call(form, 'getRootNode', []), 'querySelectorAll', ['button, input']);
+    return typeof controls === 'object' && controls !== null && Array.prototype.some.call(controls, (c: unknown) => ownerOf(c) === form && ['submit', 'image'].includes(String(Reflect.get(Object(c), 'type'))) && (shown(c) || !shown(form)));
+  };
   const around = standsIn(press), owner = ownerOf(press) ?? around;
-  return nodes.map((n) => { const own = ownerOf(n); return own !== null ? own === owner : (around === null && owner !== null) || standsIn(n) === owner; });
+  return nodes.map((n) => {
+    const own = ownerOf(n), form = own ?? standsIn(n);
+    if (around === null && form !== null && !sent(form)) return true;
+    return own !== null ? own === owner : (around === null && owner !== null) || form === owner;
+  });
 };
 
 /** Whether a press submits a payment field: one in what goes with its form, or in a frame that does. */

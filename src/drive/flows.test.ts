@@ -96,8 +96,16 @@ describe('the flow cache (T8)', () => {
     const f = flowsOn(second.value);
     expect(f.get(KEY)?.id).toBe(id);
     expect(f.get(KEY)?.steps).toEqual(flow.steps);
-    second.value.keepFlow({ hands: 'browser', origin: 'https://app.example', goalKey: 'broken', goal: 'broken', start: '', steps: 'not json', fingerprint: '[', requests: '{}' }, 1);
+    second.value.keepFlow({ hands: 'browser', origin: 'https://app.example', goalKey: 'broken', goal: 'broken', start: '', steps: 'not json', fingerprint: '[', requests: '{}', pays: false }, 1);
     expect(f.get({ ...KEY, goal: 'broken' })).toEqual(expect.objectContaining({ steps: [], prints: [], requests: [] }));
+    // Whether the goal pays is kept with it; a row from before that was recorded is planned again, never run as it is.
+    expect(f.get(KEY)?.pays).toBeUndefined();
+    f.put({ ...KEY, goal: 'buy milk' }, { ...flow, pays: true });
+    second.value.keepFlow({ hands: 'browser', origin: 'https://app.example', goalKey: 'buy eggs', goal: 'buy eggs', start: '', steps: JSON.stringify(flow.steps), fingerprint: '[]', requests: '[]' }, 1);
+    expect([f.get({ ...KEY, goal: 'buy milk' })?.pays, f.get({ ...KEY, goal: 'buy eggs' })]).toEqual([true, null]);
+    const run = f.onSite('browser', 'https://app.example').map((x) => [x.goal, x.pays]);
+    expect(run).toContainEqual(['buy milk', true]);
+    expect(run.map(([goal]) => goal)).not.toContain('buy eggs');
     second.value.close();
   });
 });
