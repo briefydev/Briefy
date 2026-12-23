@@ -192,11 +192,10 @@ const cardAt = (f: FrameInput, q: Question, room: number): Modal => {
   const { kind, mark, asks } = lookOf(q);
   const who = q.taskId === undefined ? 'briefy' : workLabel(q.taskId);
   if (q.secret === true) return secretCard(q, { typed: addressedCard(f.ui, q) ? f.editor.text : '', title: `${who} asks${fromElsewhere(f, q)}${moreOf(f)}`, room, scroll: f.ui.modalScroll });
-  const named = headed(q, room);
-  const asked = keptAbout(f, { ...q, text: named?.rest ?? q.text }, room);
+  const asked = keptAbout(f, q, room);
   return {
     ...answersUnder(q, { choice: f.ui.choice, room, kind, above: asked.about, under: asked.under, sentence: sentenceOf(q, room), waiting: f.cards ?? 1, own: ownOf(f, q) }),
-    title: `${named?.title ?? `${who} ${asks}`}${fromElsewhere(f, q)}${moreOf(f)}`,
+    title: `${who} ${asks}${fromElsewhere(f, q)}${moreOf(f)}`,
     ...reachOf(q),
     mark,
     cells: asked.about,
@@ -207,15 +206,6 @@ const cardAt = (f: FrameInput, q: Question, room: number): Modal => {
 /** A card's kind, the ink of its mark and the word its title asks with. */
 const lookOf = (q: Question): { readonly kind: Kind; readonly mark: 'warn' | 'plan' | 'accent'; readonly asks: string } =>
   q.kind === 'permission' ? { kind: 'card', mark: 'warn', asks: 'is asking' } : { kind: 'question', mark: q.kind === 'plan' ? 'plan' : 'accent', asks: 'asks' };
-
-/** A plan's card says what it is on its first line (`core/goal.ts planCard`): that line is its title, where it is short. */
-const headed = (q: Question, room: number): { readonly title: string; readonly rest: string } | null => {
-  const cut = q.kind === 'plan' ? q.text.indexOf('\n') : -1;
-  return cut <= 0 || cut > room * TITLE_ROWS - TITLE_AIR ? null : { title: q.text.slice(0, cut), rest: q.text.slice(cut + 1) };
-};
-const TITLE_ROWS = 2;
-/** The gutter and the ends of the title's rows, which its words cannot fill. */
-const TITLE_AIR = 16;
 
 /** What a permission can reach, and whether it cannot be undone. */
 const reachOf = (q: Question): Pick<Modal, 'risk' | 'risky'> => {
