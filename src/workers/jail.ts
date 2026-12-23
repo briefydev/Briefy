@@ -14,14 +14,14 @@ import { WORKER } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
-import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
+import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
 export { real, realBeside, detectJailBackend };
 import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
 import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
-import { inScratch, jailTemps, NPM_CONTENT } from './scratch.js';
+import { inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js';
 import { literals, sbNet, sbString, subpaths } from './jail-net.js';
@@ -214,10 +214,11 @@ const OWN_TTY = '/dev/tty';
  *  repo's own checks. Not `~/.cache`: pre-commit's cache there runs unjailed at the developer's next commit, and what
  *  runs in the jail caches in a folder of its jail's instead (`scratch.ts cacheHome`). Not `~/.bun` or `~/.yarn`: a program
  *  put in their `bin` runs outside the jail at the person's next command; bun's and yarn's caches go to the tool home
- *  (`scratch.ts toolHomeEnv`). Of npm's, the packages it checks by hash alone: what `npx` installed beside them runs
- *  unchecked, so a jail's `npx` installs in the tool home (`scratch.ts npmHomeMade`). Of pnpm's, its store alone: on Linux
+ *  (`scratch.ts toolHomeEnv`). Of npm's, the packages and their index alone: a package is checked against the hash the
+ *  index or a lockfile names, and what `npx` installed beside them runs with no check at all, so a jail's `npx` installs
+ *  in the tool home (`scratch.ts readyCaches`). Of pnpm's, its store alone: on Linux
  *  the folder around it holds pnpm and the programs it installs, and is on the person's PATH. */
-const VENDOR_DIRS: readonly string[] = [NPM_CONTENT, '.local/share/pnpm/store'];
+const VENDOR_DIRS: readonly string[] = [NPM_CONTENT, PNPM_STORE];
 /** Briefy's tool home, opened as the worktree is (it lies in Briefy's own home, closed to every jail), wherever the
  *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. */
 const toolHomeOf = (s: Pick<JailSpec, 'temps'>): readonly string[] => (s.temps === undefined ? existing([toolHome()]) : []);
@@ -324,6 +325,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     ...readOnlyRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
+    ...heldRule(neverWritten(s), [...own, ...scratch]),
     ...sbNet(s.net, s.doors),
     ...sockets.flatMap((d) => [`(allow network-bind network-inbound (local unix-socket (subpath ${sbString(d)})))`, `(allow network-outbound (remote unix-socket (subpath ${sbString(d)})))`]),
     // Last, so no socket opened above reaches one: a container daemon's socket, and its clients (`jail-containers.ts`).
@@ -501,7 +503,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...ownPaths.flatMap((d) => ['--bind', d, d]),
     ...home.after,
     ...readOnlyMounts(s, ownPaths),
-    ...guardPinMounts(s),
+    ...guardPinMounts(s, ownPaths),
     ...tmpfs(dirs.filter(within)),
     ...vendor,
     ...way,
@@ -548,6 +550,7 @@ export const jailFor = (spec: JailSpec): Jail => {
   // The goal's files are its workers' to write, as the worktree is.
   const guarded = spec.shells === undefined || spec.guarded.includes(spec.shells) ? spec : { ...spec, guarded: [...spec.guarded, spec.shells] };
   const s = guarded.goalFiles === undefined || guarded.writable.includes(guarded.goalFiles) ? guarded : { ...guarded, writable: [...guarded.writable, guarded.goalFiles] };
+  readyCaches(s);
   const confined = confinement(s);
   const wrap = (f: Jail['wrap'], o: { readonly kept: boolean }): Jail['wrap'] => { const run = inScratch(f, s, o); return (file, args) => gentle(run(file, args)); };
   const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: wrap(confined.wrap, { kept: false }), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (s.net === 'local' && s.doors?.length === 0 ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open) => jailFor({ ...s, cliOutside: { open } }) };

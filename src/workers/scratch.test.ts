@@ -1,11 +1,11 @@
-import { readFileSync } from 'node:fs';
-import { mkdir, symlink } from 'node:fs/promises';
+import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { mkdir, rm, symlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import ts from 'typescript';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import { runDirs, testRoot } from '../../vitest.config.js';
 import { JAILED, SOCKET_SCRATCH } from './jail-backend.js';
-import { homeSocketTooLong, inScratch, npmHomeMade, scratchOf } from './scratch.js';
+import { homeSocketTooLong, inScratch, readyCaches, scratchOf } from './scratch.js';
 import { HOST } from '../core/budgets.js';
 import { paths, socketTooLong, toolHome } from '../core/paths.js';
 import { tempDir } from './fixture.js';
@@ -88,20 +88,49 @@ it('keeps scratch’s runtime import graph clear of room-home and jail', () => {
   expect(forbidden).toEqual([]);
 });
 
-it('gives npm in a jail a cache folder in the tool home whose packages are yours, and leaves one you name alone', async () => {
-  const home = real(await tempDir()), original = paths.home;
+/** A person's home, and Briefy's own moved to a new folder for the test. */
+const homes = async (): Promise<string> => {
+  const original = paths.home;
   Object.defineProperty(paths, 'home', { value: real(await tempDir()) });
-  vi.stubEnv('npm_config_cache', '');
-  onTestFinished(() => { vi.unstubAllEnvs(); Object.defineProperty(paths, 'home', { value: original }); });
-  const named = (over: { readonly temps?: readonly string[]; readonly home?: string } = {}): boolean =>
-    inScratch((file, args) => ({ file, args }), { home, ...over }, { kept: false })('true', []).args.includes(`npm_config_cache=${join(toolHome(), 'npm')}`);
-  await npmHomeMade(home);
-  expect(named()).toBe(false);
-  await mkdir(join(home, '.npm', '_cacache'), { recursive: true });
-  await npmHomeMade(home);
-  expect(real(join(toolHome(), 'npm', '_cacache'))).toBe(join(home, '.npm', '_cacache'));
-  // Not by a jail that does not write the tool home, nor for another home.
-  expect([named(), named({ temps: [] }), named({ home: real(await tempDir()) })]).toEqual([true, false, false]);
-  vi.stubEnv('npm_config_cache', '/elsewhere');
-  expect(named()).toBe(false);
+  onTestFinished(() => { Object.defineProperty(paths, 'home', { value: original }); });
+  return real(await tempDir());
+};
+
+it('makes npm’s cache folder ready for each jail: your packages by a link, a folder of its own where you have none', async () => {
+  const home = await homes(), yours = join(home, '.npm', '_cacache'), ours = join(toolHome(), 'npm', '_cacache');
+  // None yet: the folder is there for npm to make its own in.
+  readyCaches({ home });
+  expect([existsSync(join(toolHome(), 'npm')), existsSync(ours)]).toEqual([true, false]);
+  await mkdir(yours, { recursive: true });
+  readyCaches({ home });
+  readyCaches({ home });
+  expect(readlinkSync(ours)).toBe(yours);
+  // Your packages cleaned away: a link to nothing would stop npm.
+  await rm(join(home, '.npm'), { recursive: true });
+  readyCaches({ home });
+  expect(lstatSync(ours, { throwIfNoEntry: false })).toBeUndefined();
+  // What npm made there meanwhile is kept, though yours are back.
+  await mkdir(join(ours, 'index-v5'), { recursive: true });
+  await mkdir(yours, { recursive: true });
+  readyCaches({ home });
+  expect([lstatSync(ours).isDirectory(), existsSync(join(ours, 'index-v5'))]).toEqual([true, true]);
+});
+
+it('makes pnpm’s store where pnpm’s folder is, and nothing where it is not', async () => {
+  const home = await homes(), pnpm = join(home, '.local', 'share', 'pnpm');
+  readyCaches({ home });
+  expect(existsSync(join(home, '.local'))).toBe(false);
+  await mkdir(pnpm, { recursive: true });
+  for (const none of [{ home, temps: [] }, { home, backend: 'off' }]) readyCaches(none);
+  expect(existsSync(join(pnpm, 'store'))).toBe(false);
+  readyCaches({ home });
+  expect(existsSync(join(pnpm, 'store'))).toBe(true);
+});
+
+it('names npm’s cache folder in every jail that writes the tool home, and has it ask no registry where there is no network', () => {
+  const named = (s: Omit<Parameters<typeof inScratch>[1], 'home'>): readonly string[] =>
+    inScratch((file, args) => ({ file, args }), { home: '/Users/dev', ...s }, { kept: false })('true', []).args.filter((a) => a.startsWith('npm_config_'));
+  const cache = `npm_config_cache=${join(toolHome(), 'npm')}`;
+  expect([named({}), named({ net: 'proxied', scratch: '/s' }), named({ net: 'none' })]).toEqual([[cache], [cache], [cache, 'npm_config_prefer_offline=true']]);
+  expect([named({ temps: [] }), named({ backend: 'off' })]).toEqual([[], []]);
 });

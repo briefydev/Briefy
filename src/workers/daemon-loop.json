@@ -35,7 +35,7 @@
   "src/workers/reap.ts": {"fs": 5},
   "src/workers/room-chosen.ts": {"fs": 1},
   "src/workers/room-home.ts": {"fs": 4},
-  "src/workers/scratch.ts": {"fs": 3},
+  "src/workers/scratch.ts": {"fs": 6},
   "src/workers/set-aside.ts": {"subprocess": 2, "fs": 12},
   "src/workers/slots.ts": {"fs": 1},
   "src/workers/taught.ts": {"fs": 1},

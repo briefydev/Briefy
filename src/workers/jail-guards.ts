@@ -14,7 +14,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { paths } from '../core/paths.js';
 import { attempt } from '../core/result.js';
-import { existing, notLink, real, realBeside, selfMounts } from './jail-paths.js';
+import { existing, foldersAbove, notLink, real, realBeside, selfMounts } from './jail-paths.js';
 import type { JailSpec } from './jail.js';
 import { sbString } from './jail-net.js';
 
@@ -59,6 +59,18 @@ const guardsThere = (s: JailSpec): readonly string[] => existing(s.guarded).filt
 /** Each guarded path held whole, bound read-only over itself after every writable bind: a later mount covers an earlier
  *  one. One that holds a writable root is bound with the pins (`guardPinMounts`), before what it opens. */
 export const guardedMounts = (s: JailSpec): readonly string[] => guardsThere(s).filter((g) => openedIn(s, g).length === 0).flatMap((p) => ['--ro-bind', p, p]);
+
+/** Every folder there from a guarded path up to the writable root it lies under, that root included. One not there yet is
+ *  the jail's to make and remove. */
+const foldersOver = (guards: readonly string[], roots: readonly string[]): readonly string[] =>
+  existing([...new Set(guards.flatMap(foldersAbove))].filter((d) => roots.some((r) => d === r || inside(d, r))));
+
+/** **A guarded path stays where its rule names it** on seatbelt: no folder over it is moved or removed. That alone is held, so
+ *  what lies in such a folder, its mode and its times are written as before. */
+export const heldRule = (guards: readonly string[], roots: readonly string[]): readonly string[] => {
+  const over = foldersOver(guards, roots);
+  return over.length === 0 ? [] : [`(deny file-write-unlink ${over.map((d) => `(literal ${sbString(d)})`).join(' ')})`];
+};
 
 /** Moving an ancestor must not carry a protected checkout or git store out from under its path rule. */
 export const readOnlyParents = (s: JailSpec): readonly string[] => {
@@ -141,12 +153,15 @@ export const readyBlanks = (s: JailSpec): void => {
   }
 };
 
-/** Every folder a guarded path there or a blank to hold lies in, pinned on bubblewrap — each a mount of itself, parents
- *  first, bound right after the writable roots so a hiding inside them still covers what it hides. In the same order, a
- *  guarded folder that holds a writable root, read-only, then that root over it: a bind of a folder brings the disk's own
- *  tree, so one made after the guard would open it again. */
-export const guardPinMounts = (s: JailSpec): readonly string[] => {
-  const pins = [...guardFolders(s), ...blanksToHold(s).flatMap((b) => plainWayTo(s, b) ?? []).map(real)];
+/** Every folder a guarded path there or a blank to hold lies in, up to the root of `own` it is under, pinned on bubblewrap
+ *  — each a mount of itself, parents first, bound right after the writable roots so a hiding inside them still covers
+ *  what it hides. In the same order, a guarded folder that holds a writable root, read-only, then that root over it: a
+ *  bind of a folder brings the disk's own tree, so one made after the guard would open it again. */
+export const guardPinMounts = (s: JailSpec, own: readonly string[]): readonly string[] => {
+  // A read-only checkout's are bound with it (`readOnlyMounts`): bound again here, they would open it.
+  // A root in no other is a mount already; one inside another was covered by it.
+  const over = s.readOnly === undefined ? foldersOver(s.guarded.map(realBeside), own).filter((d) => own.some((o) => inside(d, o))) : [];
+  const pins = [...guardFolders(s), ...over, ...blanksToHold(s).flatMap((b) => plainWayTo(s, b) ?? []).map(real)];
   const stores = guardsThere(s).filter((g) => openedIn(s, g).length > 0);
   const opened = existing(s.writable).filter(notLink).map(realBeside).filter((w) => stores.some((g) => inside(w, g)));
   const held = guardedAt(s, stores);

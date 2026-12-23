@@ -219,7 +219,8 @@ const MODULE = /^[\p{L}_][\p{L}\p{N}_]*(?:\.[\w-]+)?\.(?:py|pyc|so|pyd)$/u;
 const METADATA = /\.(?:egg|dist)-info$/u;
 const imported = (e: Dirent): boolean => PROJECT.has(e.name) || METADATA.test(e.name) || MODULE.test(e.name) || (!e.isFile() && PACKAGE.test(e.name));
 /** **What an editable install's folder is opened as**: a source folder (`src`) whole; a project's own folder, or the
- *  repo's, only what an import finds in it, never the settings and keys that lie beside. */
+ *  repo's, only what an import could find in it: a folder or a module by a name Python can import, whatever it holds, and
+ *  not the other files that lie beside, `.env` among them. */
 const importedFrom = async (repo: string, folder: string): Promise<readonly string[]> => {
   const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
   const flat = folder === repo || entries.some((e) => PROJECT.has(e.name));

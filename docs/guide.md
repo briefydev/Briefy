@@ -697,8 +697,10 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **Your home is closed.** Everything in your home is hidden from a worker, `~/Documents`, `~/Downloads` and files at
   its top included, but its own checkout, and for a checkout Briefy made (a task's, a merge gate's) the repository's
   git folder and installed dependencies it was made from (`node_modules`, `.venv`, `vendor` and the like) read-only, with the folders of the
-  repository an editable install names in them (a `.pth` file's `src`). A workspace package linked in `node_modules`
-  points at the task's own copy of it. Also open: package caches (`.npm`, Maven's and Gradle's downloads), what tools
+  repository an editable install names in them (a `.pth` file's `src`). Where it names a project's own folder, as a flat
+  layout does, only what Python can import from it opens: its packages, modules and project files. A workspace
+  package linked in `node_modules` points at the task's own copy of it. Also open: package caches (npm's downloaded
+  packages in `.npm/_cacache`, Maven's and Gradle's downloads), what tools
   install under `.local` and `~/Library` (Python's user packages, pnpm's store, mise's and uv's installs), JDKs in
   `~/Library/Java/JavaVirtualMachines`, Android Studio's SDK, Go's `~/sdk` toolchains, git's settings and the files
   they include, version managers' settings and installs, and each folder on your `PATH` itself, with the package a
@@ -723,6 +725,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   uploads, drops or pastes for a goal is held to the same line. One from a closed folder is refused: attach it in the
   browser yourself, or drop it into the chat first. Known logins stay hidden inside what is open too, and so does your keychain. A file or
   folder made in your home after the worker starts is hidden as well.
+- **Package managers in the sandbox.** npm uses a cache folder of Briefy's, with your downloaded packages linked in. What
+  `npx` installed for you is not used there: a task installs it again, and later tasks reuse that. A check that runs with no
+  network takes it from the downloaded packages, and fails if they are not all there. Of pnpm's folder
+  (`~/.local/share/pnpm`), only its store is written. pnpm 10 keeps the other pnpm versions a project's
+  `packageManager` asks for beside the store, so run `pnpm` once in that project yourself first; pnpm 11 keeps them in the store.
 - **What Briefy itself calls out to, and how to stop it.** No telemetry. Beside the models and CLIs you chose (a key
   you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out, and an
   install made with the one-line installer then updates itself between agent turns; and once a day it fetches a public
