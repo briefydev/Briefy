@@ -7,7 +7,6 @@
 // judges the evidence (D16) — a kept flow whose own checks all held needs none — and a failed check is a
 // finding, never a failure (D9). The answer is one line and the findings, never the steps (D12); what a done
 // goal leaves for the next time is `keep.ts`'s.
-import { GOAL } from '../core/budgets.js';
 import { withAbort } from '../core/abort.js';
 import { err, ok, type Result } from '../core/result.js';
 import { plural } from '../core/words.js';
@@ -15,6 +14,7 @@ import type { DriveOnce } from './worker.js';
 import type { Profile } from '../harness/modes.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { clockSaid, goalClock, type Clock } from './clock.js';
+import { progressed, type Allowance } from './allowance.js';
 import { driver, type Driver, type Stop } from './driver.js';
 import { repeatKey } from './heal.js';
 import type { Flows, Kept } from './flows.js';
@@ -104,7 +104,7 @@ const HEAD: Readonly<Record<Ask['kind'], { readonly done: string; readonly not: 
 const runPlan = async (r: Driver): Promise<Stop | null> => {
   let stopped: Stop | null = null;
   while (stopped === null && r.s.at < r.s.steps.length) {
-    const over = r.budgetSpent();
+    const over = r.allowed.spent();
     stopped = over === null ? await r.step() : r.stop(over);
   }
   return stopped;
@@ -115,12 +115,6 @@ const ONWARD = 2;
 /** Whether a plan ran out short: it acted — a planner that answered no steps said this page cannot give the goal
  *  (E102) — and the validator judged it not met; one that could not answer is no evidence either way. */
 const ranShort = (r: Driver, j: Judged | null): boolean => j?.ok === false && (j.humanVerification === true || r.s.steps.length > 0) && !(j.why ?? '').startsWith('could not verify');
-/** Only this completed segment can justify another observation; an earlier action is not credit forever. */
-const progressed = (r: Driver, steps: readonly PlanStep[]): boolean => {
-  const acted = steps.some((step) => step.step !== 'wait' && step.step !== 'expect' && step.step !== 'ask');
-  const { look, written } = r.s;
-  return acted && (look.where !== written.where || look.kept.fingerprint !== written.kept.fingerprint || look.text !== written.text);
-};
 const planKey = (r: Driver): string => repeatKey(r.s.written.where, r.s.written.kept.fingerprint, r.s.steps);
 
 /** A kept flow whose checks all held and include closing content proof needs no validator turn. */
@@ -166,17 +160,23 @@ const openedBy = (r: Driver, ask: Ask): Finding | null => {
 const observedBy = (r: Driver, ask: Ask): Finding | null => {
   if (!r.s.observe || r.s.at < r.s.steps.length || r.s.findings.some((finding) => !finding.ok)) return null;
   const completed = r.s.steps.filter((step) => r.s.ran.includes(step));
-  return progressed(r, completed) ? { check: ask.goal, ok: false, why: OBSERVE } : null;
+  return progressed(r.s, completed) ? { check: ask.goal, ok: false, why: OBSERVE } : null;
 };
 
 /** What stopped the plan, and what remains of this goal's shared allowance. */
 const onwardFrom = (why: string, steps: number, after: number): string => {
   const stopped = needsObservation(why) ? `your plan ran to its end, and ${why}: go on from it — or answer no steps if the goal is already met` : `your plan ran to its end but the goal is not met: ${why}`;
-  return `${stopped}\nRemaining goal budget: ${String(steps)} steps including waits and checks. After this plan, ${String(Math.max(0, after))} more ordinary continuations for an unfinished plan remain. Further continuations require a completed action and an observed page change, within the same remaining step and time limits. Plan through completion in one program using controls shown by the page or a verified workflow. Stop for a new observation only when the next required choice is unknown; never invent a control or option label.`;
+  return `${stopped}\nRemaining goal budget: ${String(steps)} steps including waits and checks. After this plan, ${String(Math.max(0, after))} more ordinary continuations for an unfinished plan remain. Further continuations require a completed action and an observed page change, and each such change starts the step and time limits again. Plan through completion in one program using controls shown by the page or a verified workflow. Stop for a new observation only when the next required choice is unknown; never invent a control or option label.`;
 };
 
 /** An observation boundary is no verdict: where no plan went on, the validator judges the screen after all. */
 const lastWord = async ({ d, r, ask, hands }: Run, judged: Finding | null): Promise<Finding | null> => (judged !== null && needsObservation(judged.why ?? '') ? verdict(d, r, ask, hands) : judged);
+
+/** A goal not met, and not planned on because a limit was spent: its ending says which. */
+const limitSaid = (r: Driver, judged: Finding | null): Finding | null => {
+  const over = judged?.ok === false ? r.allowed.spent() : null;
+  return judged === null || over === null ? judged : { ...judged, why: [judged.why, over].filter(Boolean).join(' — ') };
+};
 
 const verdict = async (d: DriveDeps, r: Driver, ask: Ask, hands: Hands): Promise<Judged> => {
   await r.settled();
@@ -200,7 +200,7 @@ const settled = ({ d, r, ask, hands }: Run, o: { readonly done: boolean; readonl
 };
 
 /** The plan run and judged. Beyond the ordinary continuations, an action and a changed observation can
- *  admit another plan; every continuation still shares the goal's step, time and repeated-action limits. */
+ *  admit another plan, within the goal's limits (`allowance.ts`) and its repeated-action rule. */
 const onward = async ({ d, r, ask, hands, filled }: Run): Promise<{ readonly stopped: Stop | null; readonly judged: Finding | null }> => {
   let ranAt = r.s.ran.length;
   const stopped = await runPlan(r);
@@ -226,10 +226,10 @@ const onward = async ({ d, r, ask, hands, filled }: Run): Promise<{ readonly sto
       return next.ok ? null : { stopped: null, judged: { check: ask.goal, ok: false, why: [next.error, why].filter(Boolean).join(' ') } };
     }
     d.log(`${d.words.hands}: the plan ran out short — ${why}; planned on from here`);
-    const next = await r.plan({ ran: r.s.ran, failed: onwardFrom(why, GOAL.steps - r.s.executed, ONWARD - n - 1), diff: r.s.look.diff });
+    const next = await r.plan({ ran: r.s.ran, failed: onwardFrom(why, r.allowed.steps().left, ONWARD - n - 1), diff: r.s.look.diff });
     return next.ok ? null : { stopped: r.stop(next.error), judged: null };
   };
-  const short = (j: Judged | null, n: number): boolean => ranShort(r, j) && r.budgetSpent() === null && (n < ONWARD || progressed(r, r.s.ran.slice(ranAt)));
+  const short = (j: Judged | null, n: number): boolean => ranShort(r, j) && r.allowed.spent() === null && (n < ONWARD || progressed(r.s, r.s.ran.slice(ranAt)));
   for (let n = 0; stopped === null && short(judged, n); n += 1) {
     const was = planKey(r);
     const ended = await continueFrom(judged, n);
@@ -247,7 +247,7 @@ const onward = async ({ d, r, ask, hands, filled }: Run): Promise<{ readonly sto
     }
     judged = await judge();
   }
-  return { stopped, judged: await lastWord({ d, r, ask, hands, filled }, judged) };
+  return { stopped, judged: limitSaid(r, await lastWord({ d, r, ask, hands, filled }, judged)) };
 };
 
 /** The plan run to its end or its stop, then the validator's word — none for a kept flow whose every check
@@ -363,15 +363,15 @@ const told = (h: Hands, tell: DriveDeps['stepping']): Hands =>
         },
       };
 
-/** Every model door shares the goal's deadline, including schema retries and the closing verdict. The door
+/** Every model door shares the goal's deadline as it stands when the door is opened, including schema retries and the closing verdict. The door
  *  still receives its own allowance so cooperative callers can withdraw that decision; this wait also ends
  *  when a caller ignores it. A late answer cannot become another action or a successful verdict. */
-const modelBefore = (once: DriveOnce, deadline: number): DriveOnce => async (prompt, tokens, requested, kind) => {
+const modelBefore = (once: DriveOnce, time: Allowance['time']): DriveOnce => async (prompt, tokens, requested, kind) => {
   const began = Date.now();
-  const remaining = deadline - began;
-  if (remaining <= 0) return err('the goal\'s time budget for a model answer is spent');
+  const { by, said } = time(), remaining = by - began;
+  if (remaining <= 0) return err(`no time left for a model answer: ${said} is spent`);
   const ms = Math.min(requested ?? remaining, remaining);
-  const late = err(`the browser decision did not answer within ${String(ms)} ms`);
+  const late = err(`the browser decision did not answer within ${String(ms)} ms${ms === requested ? '' : ` — ${said} is spent`}`);
   const cut = new AbortController();
   const timer = setTimeout(() => { cut.abort(); }, ms);
   try {
@@ -401,10 +401,12 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     const first = await raw.look();
     if (!first.ok) return first;
     const clock = goalClock();
-    const deadline = Date.now() + GOAL.ms;
-    const timed: DriveDeps = { ...d, once: clock.model(modelBefore(d.once, deadline)), cheap: clock.model(modelBefore(d.cheap, deadline)) };
+    // The driver keeps the time, which progress moves, and its model doors are made before it is.
+    const clocked: { time: Allowance['time'] } = { time: () => ({ by: 0, said: '' }) }, time: Allowance['time'] = () => clocked.time();
+    const timed: DriveDeps = { ...d, once: clock.model(modelBefore(d.once, time)), cheap: clock.model(modelBefore(d.cheap, time)) };
     const hands = told(clock.hands(raw), d.stepping);
     const r = driver(timed, ask, hands, { first: first.value, kept });
+    clocked.time = r.allowed.time;
     const filled = routinesMay(d, kept) ? await routineFor(ask.goal, d.flows.onSite(d.words.hands, siteOf(ask.start)), timed.cheap) : null;
     const ready = filled === null ? await planned(timed, r, ask, kept) : await ran(timed, r, filled);
     if (!ready.ok) return ok({ ...outcomeOf({ done: false, line: `not done: ${ready.error}`, findings: [], turns: r.s.turns, usd: usd(), ms: r.elapsed(), why: ready.error, clock: clock.read() }), said: saidOf(r.s.look.text), at: hands.where() });
