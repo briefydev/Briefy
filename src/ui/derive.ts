@@ -223,19 +223,11 @@ export const inviting = (said: string): boolean => said === IDLE.busy || said ==
 /** A card holds the keys until you type past it, so it is the thing to say — even mid-turn. Its own keys are on
  *  the card; the composer only says the other way out. */
 const ANSWER_IT = 'Answer the card, or type';
-/** What the composer says while a key card's own field has the line (task row 125). */
-export const IN_THE_CARD = 'Type in the card above';
 
 /** What the composer says under a pending card, by the card itself — as the keys and the router read it
  *  (`addressedCard`): an opening outlives a card answered from another client, and a bar on the field is an
  *  opening whether or not a key put it there. */
 const cardPlaceholder = (ui: Ui, card: Question | null | undefined): string => {
-  // An addressed card takes your next line, and outranks a worker attached earlier as `routeLine` does. On a
-  // words-only card the bar is on the field from the start, so this line says so from the start: the owner read
-  // "Answer the card, or type" over a card whose only row was the field, typed, and watched the answer become
-  // task #2 (D2, 2026-09-16). It is also the only thing on screen that moves when ⏎ opens the field on such a
-  // card, since the dialog has nowhere else to put the bar (#62, the owner, 2026-09-14).
-  if (addressedCard(ui, card ?? null)) return IN_THE_CARD;
   // Put away with Esc, still pending: the one way back is the thing to say, or a `1` typed here is a chat line
   // the daemon cannot act on (the owner, 2026-09-16).
   if (ui.cardHidden !== null && ui.cardHidden === card?.questionId) return 'A card is waiting — Enter brings it back';

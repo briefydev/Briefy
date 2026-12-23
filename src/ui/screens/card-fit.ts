@@ -115,13 +115,7 @@ export const cardFit = (m: Modal, o: { readonly room: number; readonly height: n
   const title = short.head.slice(0, 1);
   const bare = { head: title, keys: [] };
   const around = [short, { head: short.head, keys: [] }, { head: title, keys: short.keys }].find((a) => o.height >= a.head.length + a.keys.length + s.rows + SPARE);
-  return squeezed(m, waiting(m, around ?? bare, o.room), s, o);
-};
-/** A card with no room for its legend says beside its title that it does not take your keys yet: the title is always drawn. */
-const waiting = (m: Modal, a: Around, room: number): Around => {
-  const [title, ...rest] = a.head;
-  if (m.waits === undefined || a.keys.length > 0 || title === undefined) return a;
-  return { ...a, head: [beside(title, m.waits, room), ...rest] };
+  return squeezed(m, around ?? bare, s, o);
 };
 /** Where a title's row keeps the air before what stands at its right end: the cell before the last. */
 const PAD = -2;

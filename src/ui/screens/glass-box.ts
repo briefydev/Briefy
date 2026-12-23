@@ -27,7 +27,7 @@ import { legend, legendAt, type Key } from './dialog.js';
 import { wipe, type Canvas } from './canvas.js';
 import { modalScrolls, within } from './cockpit-dialog.js';
 import { edgeAt, FOOT, GLASS_SIDE, LEFT, LINE_SIDE, RIGHT, RIM } from './glass.js';
-import { c, type Caret, type Cell } from '../paint/model.js';
+import { c, widthOf, type Caret, type Cell, type Ink } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import { cellsWide } from '../paint/lay.js';
 import type { Modal } from './cockpit.js';
@@ -120,7 +120,7 @@ export const glassHit = (m: Modal, g: GlassRoom, at: { readonly x: number; reado
 /** **Where the tray stands** (`cockpit-dialog.ts`): `line` is the row over the composer, which the tray's foot is drawn
  *  on, and its columns are the composer's; `top` the highest row it may rise to; `shown` how many rows of it this frame
  *  draws. */
-export type TrayRoom = { readonly line: Rect; readonly top: number; /** The row of its pane's top border. */ readonly pane: number; readonly shown: number; /** Its card is answered or put away, and it goes with its words. */ readonly leaving?: Modal };
+export type TrayRoom = { readonly line: Rect; readonly top: number; /** The row of its pane's top border. */ readonly pane: number; readonly shown: number; /** A line you had begun waits for it to go. */ readonly kept: boolean; /** Its card is answered or put away, and it goes with its words. */ readonly leaving?: Modal };
 
 /** The rows the tray may take: from its top down to its foot. */
 const trayHeld = (t: TrayRoom): Rect => ({ x: t.line.x, y: t.top, w: t.line.w, h: Math.max(0, t.line.y + 1 - t.top) });
@@ -163,25 +163,37 @@ const shownOf = (t: TrayRoom, full: number): Rect => {
  *  has reached them. `m` null is a tray whose card has gone, sinking
  *  with the words it had. Says where, for the caret. */
 export const drawTray = (canvas: Canvas, m: Modal | null, t: TrayRoom): Rect => {
-  const card = m ?? t.leaving ?? null;
-  const laid = card === null ? null : tray(card, t);
+  const card = m ?? t.leaving;
+  const laid = card === undefined ? null : tray(card, t);
   const at = shownOf(t, laid?.rect.h ?? t.shown);
   if (at.h < EDGE_ROWS) return { ...at, h: 0 };
-  drawSheet(canvas, at);
-  if (laid !== null) drawRows(canvas, laid, { from: at.y + 1, to: t.line.y, x: at.x, last: at.x + at.w - 1, dim: m === null ? 0 : at.h < laid.rect.h ? t.line.y - RISING_DIM : t.line.y });
+  drawSheet(canvas, at, t.kept);
+  if (laid !== null) drawRows(canvas, laid, { from: at.y + 1, to: t.line.y, x: at.x, last: at.x + at.w - 1, ink: m === null ? sinking(at.h / laid.rect.h) : rising(t.line.y, laid.rect.h - at.h) });
   return at;
 };
 
-/** The rows at the foot of a rising card that are still quiet: each brightens as the next comes up under it. */
-const RISING_DIM = 3;
+/** Said on the card's foot, where it takes no row of its own: the line you had begun is back with the composer. */
+const KEPT = ' draft kept ';
+const KEPT_END = 1;
+
+/** The ink of a row on its way, by where it is on the screen; null, its own. */
+type RowInk = (y: number) => Ink | null;
+/** From quiet to nearly full. */
+const STEPS = ['overlay0', 'overlay1', 'subtext0'] as const;
+const step = (i: number): Ink | null => { const ink = STEPS[i]; return ink === undefined ? null : inkOf(ink); };
+/** A row comes up quiet and brightens a step for each row that comes up under it; the last ones settle as it lands. */
+const rising = (foot: number, left: number): RowInk => (y) => (left <= 0 ? null : step(foot - 1 - y + Math.max(0, STEPS.length - left)));
+/** The words go quiet together as the card sinks. */
+const sinking = (share: number): RowInk => () => step(Math.min(STEPS.length - 1, Math.floor(share * STEPS.length)));
 
 /** The tray's glass: one thin rim on all four sides, on the dock's own ground. */
-const drawSheet = (canvas: Canvas, at: Rect): void => {
+const drawSheet = (canvas: Canvas, at: Rect, kept = false): void => {
   const { x, y, w, h } = at;
   for (let i = 0; i < w; i += 1) {
     canvas.glyph(x + i, y, { ink: 'track', text: edgeAt(RIM, i, w) });
     canvas.glyph(x + i, y + h - 1, { ink: 'track', text: edgeAt(FOOT, i, w) });
   }
+  if (kept) canvas.put(x + w - 1 - KEPT_END - widthOf(KEPT), y + h - 1, [c(inkOf('overlay1'), KEPT)], widthOf(KEPT));
   wipe(canvas, { x: x + 1, y: y + 1, w: w - SIDES, h: h - EDGES });
   for (let row = y + 1; row < y + h - 1; row += 1) {
     canvas.glyph(x, row, { ink: 'track', text: LINE_SIDE });
@@ -193,11 +205,12 @@ const drawSheet = (canvas: Canvas, at: Rect): void => {
  *  uncovered from its foot, which read as a card with its top cut off. The first cell is the row's own
  *  indent, which the glass's side takes, so the options' `❯` stands over the composer's. A thumb on the right side where
  *  what is asked scrolls. */
-const drawRows = (canvas: Canvas, laid: ReturnType<typeof tray>, o: { readonly from: number; readonly to: number; readonly x: number; readonly last: number; readonly dim: number }): void => {
+const drawRows = (canvas: Canvas, laid: ReturnType<typeof tray>, o: { readonly from: number; readonly to: number; readonly x: number; readonly last: number; readonly ink: RowInk }): void => {
   laid.rows.forEach((row, i) => {
     const y = o.from + i;
     if (y >= o.to) return;
-    canvas.put(o.x, y, y >= o.dim ? row.cells.map((cell) => c(inkOf('overlay0'), cell.text)) : row.cells, laid.room);
+    const ink = o.ink(y);
+    canvas.put(o.x, y, ink === null ? row.cells : row.cells.map((cell) => c(ink, cell.text)), laid.room);
     canvas.glyph(o.x, y, { ink: 'track', text: LINE_SIDE });
     if (laid.thumbs[i - laid.head] === true) canvas.glyph(o.last, y, { ink: inkOf('overlay1'), text: rightGlyph({ frosted: true, thumb: true }) });
   });

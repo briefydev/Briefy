@@ -94,7 +94,7 @@ const boxOf = (f: FrameInput): Drawn => {
 const SIDES = 2;
 
 /** **A card, in the tray** (the owner, 2026-10-14): found by its rim; its title the first row, its rows down to its foot,
- *  each read from its indent, as the box's were; and the composer's own glass right under it, `line` the row you type on. */
+ *  each read from its indent, as the box's were; it stands in the composer's place, so `line`, the bar, is right under it. */
 type Tray = { readonly x: number; readonly y: number; readonly w: number; readonly line: number; readonly title: string; readonly rows: readonly string[] };
 const trayOf = (f: FrameInput): Tray => {
   const rows = rowTexts(screenOf(f));
@@ -105,8 +105,8 @@ const trayOf = (f: FrameInput): Tray => {
   const foot = rows.findIndex((r, i) => i > y && r[x] === '╰');
   // The side takes each row's first cell, its indent: read back as the space it stands for.
   const inside = rows.slice(y + 1, foot).map((r) => ` ${r.slice(x + 1, x + w - 1)}`.trimEnd());
-  expect(rows[foot + 1]?.[x], 'the composer’s own glass under it').toBe('╭');
-  return { x, y, w, line: foot + 2, title: inside[0]?.trim() ?? '', rows: inside.slice(1) };
+  expect(rows[foot + 1]?.slice(x), 'the bar right under it, and no second box').not.toMatch(/[╭❯]/u);
+  return { x, y, w, line: foot + 1, title: inside[0]?.trim() ?? '', rows: inside.slice(1) };
 };
 
 /** The top edge a title cuts into, `w` columns wide. */
@@ -182,10 +182,10 @@ describe('a permission card — in the tray, the risk row, the command three in'
         ...LEGEND,
       ]),
     );
-    // The composer's line is whole under it, in its own glass (the owner, 2026-10-14).
+    // The bar is whole under it.
     const rows = rowTexts(screenOf(at(f(), WIDE)));
-    expect(rows[d.line]?.slice(d.x, d.x + 2)).toBe('│❯');
-    expect(d.y + d.rows.length + 4).toBe(d.line);
+    expect(rows[d.line]?.slice(d.x, d.x + 2)).toBe(' ▸');
+    expect(d.y + d.rows.length + 3).toBe(d.line);
   });
 
   it('wears the inks the grammar names: the mark warn while it waits, the title bold, the rim one ink on every edge, the risk warn, the bar and its label accent, the rest quiet or content', () => {
@@ -326,8 +326,8 @@ describe('the plan — its card in the tray: its body between `╌╌╌` rules,
     const d = trayOf(f80);
     expect(d.rows.slice(0, 3)).toEqual(frame(['', plan(d.w - SIDES), '   move rate limiting behind one shared']));
     expect(d.rows.slice(-7)).toEqual(frame(['   Do you want to proceed?', ' ❯ 1. Yes, and use auto mode', '   2. Yes, manually approve edits', '   3. No, drop this plan', keyed('   4. Say what to change — it plans again', 'space', d.w), '', '   ↵ take · ↑↓ select · esc hide · e edit']));
-    // The composer's line is whole under it.
-    expect(rowTexts(screenOf(f80))[d.line]?.slice(d.x, d.x + 2)).toBe('│❯');
+    // The bar is whole under it.
+    expect(rowTexts(screenOf(f80))[d.line]?.slice(d.x, d.x + 2)).toBe(' ▸');
   });
 });
 

@@ -1,5 +1,5 @@
 // Your own words are typed in the card's own row: they show, wrap and are sent there, and wait there when you leave it.
-// The composer keeps the line you had begun.
+// The line you had begun is put aside, and is back when the card goes.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asStamped } from '../core/events.js';
 import { askedFor, click, mount, type Mounted } from './drive-fixture.js';
@@ -9,7 +9,7 @@ const CARDS = {
   'a plan': { type: 'question.asked' as const, questionId: 'q1', text: 'plan for "dark mode"\n1. a switch', options: ['Yes, and use auto mode', 'Yes, manually approve edits', 'No, drop this plan'], kind: 'plan' as const, seq: 1, at: 1 },
   'a question': { type: 'question.asked' as const, questionId: 'q1', text: 'Which one?', options: ['red', 'blue', 'green'], kind: 'question' as const, seq: 1, at: 1 },
 };
-const [ENTER, ESC, UP, DOWN, TAB] = ['\r', '\u001b[27u', '\u001b[A', '\u001b[B', '\t'];
+const [ENTER, ESC, UP, DOWN, TAB, LEFT] = ['\r', '\u001b[27u', '\u001b[A', '\u001b[B', '\t', '\u001b[D'];
 const pasted = (text: string): string => `\u001b[200~${text}\u001b[201~`;
 
 describe('the row of a card that takes your own words', () => {
@@ -23,7 +23,7 @@ describe('the row of a card that takes your own words', () => {
   /** The card's rows from its last answer down to its foot, sides and air off. */
   const row = (): string => {
     const rows = m.frame();
-    const at = rows.findIndex((r) => / 4\. /u.test(r));
+    const at = rows.findIndex((r) => r.includes(' 4. '));
     const foot = rows.findIndex((r, i) => i > at && r.includes('╰─'));
     return rows.slice(at, foot).map((r) => (r.split('││')[1] ?? r).replace(/[│┃]/gu, '').trim()).join(' ').trim();
   };
@@ -33,9 +33,9 @@ describe('the row of a card that takes your own words', () => {
       comes(card);
       feed('4');
       const words = 'use the theme we already have and do not add a package for it';
-      feed(...words);
+      feed(...Array.from(words));
       expect(row()).toContain(words);
-      expect(m.frame().some((r) => r.includes('Type in the card above'))).toBe(true);
+      expect(m.frame().filter((r) => r.includes('❯'))).toHaveLength(1);
       expect(answers()).toEqual([]);
       feed(ENTER);
       expect(answers()).toEqual([words]);
@@ -45,7 +45,7 @@ describe('the row of a card that takes your own words', () => {
 
   it.each(['/help me', '!ls', '@you'])('takes %s as the answer, never as a command', (words) => {
     comes(CARDS['a question']);
-    feed('4', ...words);
+    feed('4', ...Array.from(words));
     expect(row()).toContain(`4. ${words}`);
     feed(ENTER);
     expect(answers()).toEqual([words]);
@@ -53,9 +53,9 @@ describe('the row of a card that takes your own words', () => {
 
   it.each([['Esc', ESC], ['an arrow', UP], ['Tab', TAB]])('keeps them when %s leaves the row, and shows them again on return', (_name, key) => {
     comes(CARDS['a question']);
-    feed('4', ...'keep it small', key);
+    feed('4', ...Array.from('keep it small'), key);
     expect(row()).toContain('4. keep it small');
-    expect(m.app.state().aside).toBeNull();
+    expect(m.app.state().aside?.row).toBe(false);
     expect(m.app.state().editor.text).toBe('');
     feed('4', '!', ENTER);
     expect(answers()).toEqual(['keep it small!']);
@@ -64,22 +64,23 @@ describe('the row of a card that takes your own words', () => {
   it('moves the caret between its lines before an arrow leaves it', () => {
     comes(CARDS['a question']);
     feed('4', pasted('one\ntwo'), UP);
-    expect(m.app.state().aside).not.toBeNull();
+    expect(m.app.state().aside?.row).toBe(true);
     feed('x', DOWN, UP, UP);
-    expect(m.app.state().aside).toBeNull();
+    expect(m.app.state().aside?.row).toBe(false);
     expect(row()).toContain('onex two');
   });
 
-  it('leaves the line you had begun in the composer, and gives it back', () => {
-    feed(...'fix the login');
+  it('puts the line you had begun aside, says so, and gives it back with its caret', () => {
+    feed(...Array.from('fix the login'), LEFT, LEFT);
     comes(CARDS['a question']);
+    expect(m.frame().join('\n')).toContain('draft kept');
     const at = m.frame().findIndex((r) => r.includes('4. Tell it'));
     click(m, (m.frame()[at] ?? '').indexOf('Tell it'), at);
     feed('teal');
-    expect(m.frame().some((r) => r.includes('❯ fix the login'))).toBe(true);
+    expect(m.frame().some((r) => r.includes('fix the login'))).toBe(false);
     feed(ENTER);
     expect(answers()).toEqual(['teal']);
-    expect(m.app.state().editor.text).toBe('fix the login');
+    expect(m.app.state().editor).toMatchObject({ text: 'fix the login', cursor: 11 });
   });
 
   it('puts the caret where you press in it', () => {
@@ -98,6 +99,38 @@ describe('the row of a card that takes your own words', () => {
     expect(m.app.state().editor.text).toBe('');
     feed(UP);
     expect(m.app.state().editor.text).toBe('teal');
+  });
+
+  it('begins no line you cannot see with a letter on a set answer, and gives the composer back empty on Esc', () => {
+    comes(CARDS['a question']);
+    feed('z', 'q', '/', '!', '\u0019', '\u0005');
+    expect([m.app.state().editor.text, answers()]).toEqual(['', []]);
+    feed(ESC);
+    expect(m.frame().join('\n')).not.toContain('Which one?');
+    expect(m.app.state().editor.text).toBe('');
+    feed(ENTER);
+    expect(m.frame().join('\n')).toContain('Which one?');
+  });
+
+  it('lands a paste in the row from any answer', () => {
+    comes(CARDS['a question']);
+    feed(pasted('teal'), ENTER);
+    expect(answers()).toEqual(['teal']);
+  });
+
+  it('stands where the composer stood, and gives it back', () => {
+    const box = (): readonly number[] => {
+      const rows = m.frame();
+      const foot = rows.findLastIndex((r) => r.includes('╰─'));
+      return [foot, rows[foot]?.indexOf('╰') ?? -1, rows[foot]?.indexOf('╯') ?? -1];
+    };
+    const composer = box();
+    comes(CARDS['a permission']);
+    expect(box()).toEqual(composer);
+    expect(m.frame().join('\n')).not.toContain('asks for permission');
+    feed(ESC);
+    expect(box()).toEqual(composer);
+    expect(m.frame().join('\n')).toContain('asks for permission');
   });
 
   it('takes the answer you press, not the words you left in the row', () => {

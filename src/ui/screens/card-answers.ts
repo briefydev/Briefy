@@ -15,9 +15,9 @@ import { wrapPlain } from '../markdown.js';
 import type { Question } from '../state.js';
 import { inkOf } from '../theme.js';
 import type { Modal } from './cockpit.js';
-import { BLANK, legend, OPTION_INDENT, options, sentence, type Key, type Kind, type Option } from './dialog.js';
+import { BLANK, OPTION_INDENT, options, sentence, type Key, type Kind, type Option } from './dialog.js';
 import { fieldText } from './field-text.js';
-import { cardLegend, GUTTER, inGutter } from './card-gutter.js';
+import { GUTTER, inGutter } from './card-gutter.js';
 
 type Rows = readonly (readonly Cell[])[];
 
@@ -75,8 +75,6 @@ type Asked = {
   readonly under: Rows;
   readonly sentence: string | null;
   readonly waiting: number;
-  /** What the card says in place of its keys while they are still your line's, else null. */
-  readonly held: string | null;
   readonly own: OwnWords;
 };
 
@@ -105,14 +103,9 @@ export const answersUnder = (q: Question, o: Asked): Omit<Modal, 'title' | 'cell
     bar,
     picks: [...o.above.map(() => null), ...lead.map(() => null), ...rows.flatMap((r, i) => r.map(() => i))],
     ...fieldAt(o.own, at, fieldCols(o.room)),
-    ...(o.held === null ? {} : { waits: o.held }),
-    keys: o.held === null ? keys : inPlaceOf(keys, o.held, o.room),
+    keys,
   };
 };
-
-/** The words on as many rows as the keys will take, so no answer moves under the pointer when the keys come back. */
-const inPlaceOf = (keys: readonly Key[], words: string, room: number): readonly Key[] =>
-  legend(keys, cardLegend(room)).map((_, line) => ({ key: line === 0 ? words : ' '.repeat(room), word: '' }));
 
 /** The line of keys, read off the model that decides them (R7). A row says its own key, so what is left is taking one,
  *  walking them, the queue, putting the card away, and the pair that only shows something. */

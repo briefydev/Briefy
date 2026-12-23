@@ -56,12 +56,12 @@ describe('a card in the room it has', () => {
   });
 
   it('counts only the answers drawn whole, and presses the answer drawn where it is pressed', () => {
-    const f = at(ask('Pick one.', WORDY), [80, 16], { choice: 4 });
+    const f = at(ask('Pick one.', WORDY), [80, 13], { choice: 4 });
     const rows = drawn(f);
     expect(rows.some((r) => /answers? 5(?:–\d)? of 6/u.test(r))).toBe(true);
     const y = row(rows, '❯ 5. choice');
     const v = cockpitFrom(f);
-    const hit = modalHit(v, { cols: 80, rows: 16 }, rows[y]?.indexOf('choice') ?? 0, y)?.hit;
+    const hit = modalHit(v, { cols: 80, rows: 13 }, rows[y]?.indexOf('choice') ?? 0, y)?.hit;
     expect(hit?.kind === 'row' ? v.modals?.at(-1)?.picks?.[hit.index] : null).toBe(4);
   });
 

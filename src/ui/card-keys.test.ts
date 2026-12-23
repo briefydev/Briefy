@@ -49,12 +49,11 @@ describe('a draft of only blanks leaves the card its keys', () => {
     return { ...c, editor: reduceEditor(emptyEditor(), { type: 'set', text }) };
   };
 
-  it('the card keeps the focus, and Enter answers it and takes the blanks with it', () => {
+  it('the card keeps the focus, and Enter answers it', () => {
     const c = over(' ');
     expect(focusOf({ ...c.ui, focus: 'input' }, { question: REMOVE, login: null }, c.editor)).toBe('card');
     const commands = cardFocusKey({ ...c, key: enter }) ?? [];
     expect(commands).toContainEqual(expect.objectContaining({ type: 'call', method: 'question.answer', params: { questionId: 'q2', answer: 'remove' } }));
-    expect(commands).toContainEqual({ type: 'edit', action: { type: 'clear' } });
   });
 
   it('a word is still a line of yours, not the card\'s', () => {

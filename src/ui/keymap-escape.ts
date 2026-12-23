@@ -1,7 +1,7 @@
 // Esc (M17 17.3 split from the keymap): it closes whatever is open over the room, steps back one screen, leaves
 // the floor for the room, interrupts the turn, declines the card, and last of all clears the draft — in that order,
 // so the key always does the nearest thing and never two.
-import { addressedCard, blankDraft, cardTakes } from './card-model.js';
+import { addressedCard, cardTakes, cardWaits } from './card-model.js';
 import { leaveRow } from './card-keys.js';
 import { cockpitEscape } from './keymap-cockpit.js';
 import { offerKeys } from './keymap-offer.js';
@@ -29,8 +29,8 @@ const escapeDraft = (c: KeyContext): Command[] => {
  *  and ⏎ or Space on an empty composer brings it back. `n` is what declines; Esc never decided anything. */
 const hideCard = (c: KeyContext): Command[] | null => {
   const q = c.question;
-  // One that does not take your keys yet still goes away: hiding it answers nothing.
-  const waits = c.focus === 'input' && ((blankDraft(c.editor.text) && !cardTakes(c.ui, c)) || addressedCard(c.ui, c.question));
+  // One that is up and does not take your keys yet still goes away: hiding it answers nothing.
+  const waits = c.focus === 'input' && q !== null && ((!cardWaits(c.ui, q) && !cardTakes(c.ui, c)) || addressedCard(c.ui, q));
   if ((c.focus !== 'card' && !waits) || q === null || c.ui.cardHidden === q.questionId) return null;
   // A secret card's half-typed line goes with it (`card-line.ts`).
   return [patch({ cardHidden: q.questionId, modalScroll: 0 })];

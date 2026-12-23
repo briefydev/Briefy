@@ -3,6 +3,7 @@
 import { PLAN_ANSWERS } from '../core/goal.js';
 import { GRANT } from '../core/budgets.js';
 import { PERMISSION_KEYS } from '../core/words.js';
+import { holdingKeys } from './breakpoint.js';
 import type { Ui } from './keymap.js';
 import type { Login, Question } from './state.js';
 import { changeIn, longEdit } from './screens/edit-diff.js';
@@ -147,10 +148,18 @@ type OnScreen = { readonly question: Question | null; readonly login: Login | nu
 /** What the card on screen is known by; a lapsed login is a card too, under any question. */
 export const cardIdOf = ({ question, login }: OnScreen): string => question?.questionId ?? (login === null ? '' : `login:${login.candidate}`);
 
-/** Whether your keys are this card's yet (`Ui.cardKeys`). A key card has them at once: a pasted key belongs in its field
- *  and nowhere else, and only Enter sends it. So has a hidden one, whose keys only bring it back. */
+/** **A card that came while you were typing waits for you to pause** (`engine/card-ready.ts`): it would take the line from
+ *  under your hands, so it is not drawn yet. The corner and the bar say it is there. */
+export const cardWaits = (ui: Pick<Ui, 'cardKeys'>, q: Question): boolean => ui.cardKeys?.held === true && ui.cardKeys.id === q.questionId;
+
+/** A card is up and has your keys: whatever is typed is its own, and your line is put aside until it goes. */
+export const cardHolds = (ui: Pick<Ui, 'cardKeys' | 'cardHidden' | 'focus' | 'attached'>, q: Question | null): q is Question =>
+  q !== null && ui.cardHidden !== q.questionId && !holdingKeys(ui) && cardTakes(ui, { question: q, login: null });
+
+/** Whether your keys are this card's yet (`Ui.cardKeys`). A key card has them as soon as it is up: a pasted key belongs in
+ *  its field and nowhere else, and only Enter sends it. So has a hidden one, whose keys only bring it back. */
 export const cardTakes = (ui: Pick<Ui, 'cardKeys' | 'cardHidden'>, card: OnScreen): boolean =>
-  ui.cardKeys === undefined || card.question?.secret === true || (card.question !== null && ui.cardHidden === card.question.questionId) || (ui.cardKeys.id === cardIdOf(card) && ui.cardKeys.drawn && !ui.cardKeys.held);
+  ui.cardKeys === undefined || (card.question?.secret === true && !cardWaits(ui, card.question)) || (card.question !== null && ui.cardHidden === card.question.questionId) || (ui.cardKeys.id === cardIdOf(card) && ui.cardKeys.drawn && !ui.cardKeys.held);
 
 type Addressed = Pick<Ui, 'answering' | 'choice' | 'cardHidden' | 'cardKeys'>;
 

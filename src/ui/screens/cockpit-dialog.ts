@@ -24,7 +24,7 @@
 // **The window is `scroll.ts`'s, not a second one.** A dialog is a *document* — it opens at its top and is read
 // downwards — so its `scroll` is the same `back` a pane keeps under the `top` anchor, and the same `topOf`,
 // `windowOf` and `thumbsOf` answer it.
-import { aboveRect, composerRect, DOCK_FOOT, type Dock } from './cockpit-dock.js';
+import { aboveRect, composerBox, composerRect, DOCK_FOOT, type Dock } from './cockpit-dock.js';
 import { boxWidth, drawBox, EDGE_ROWS, INSET } from './dialog-box.js';
 import { aboveOf } from './dock-above.js';
 import { thumbsOf } from './scroll.js';
@@ -81,10 +81,10 @@ export const whereOf = (rects: Rects, size: Size, dock: Dock | null): Where => {
   return { held: { x: 0, y: top, w: size.cols, h: Math.max(0, foot - top) }, size, ...(pane === undefined ? {} : { pane }), ...(rects.dock.h <= 0 ? {} : { dock: rects.dock }), ...(dock === null || rects.dock.h <= 0 ? {} : { tray: trayOn(dock, rects.dock, { top, pane: Math.max(top, rects.work.y) }) }) };
 };
 
-/** The tray's room on this dock: the row over the composer, or over the bar where that is all the dock is. */
+/** The tray's room on this dock: the composer's columns, and its foot on the row the composer's is on, over the bar. */
 const trayOn = (dock: Dock, rect: Rect, up: { readonly top: number; readonly pane: number }): TrayRoom => {
   const at = composerRect(dock, rect);
-  return { line: { x: at.x, y: at.y - 1, w: at.w, h: 1 }, ...up, shown: dock.tray ?? 0, ...(dock.leaving === undefined ? {} : { leaving: dock.leaving }) };
+  return { line: { x: at.x, y: at.y + composerBox(dock, rect) - 1, w: at.w, h: 1 }, ...up, shown: dock.tray ?? 0, kept: dock.kept === true, ...(dock.leaving === undefined ? {} : { leaving: dock.leaving }) };
 };
 
 /** The tray grown whole for the card on top, in rows, or none: what the tray's glass shrinks from once its card is gone

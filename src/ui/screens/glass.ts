@@ -37,3 +37,15 @@ export const extent = (w: Way, o: { readonly open: boolean }): number => {
   return o.open ? eased : 1 - eased;
 };
 const EASE_POWER = 2;
+
+/** The frames a card takes to rise or to sink: its way on the clock (`engine/motion.ts TRAY_MS`) at the clock's own rate. */
+const CARD_FRAMES = 6;
+
+/** **How tall a card stands on its way** between the composer's box and the card whole: even steps, the odd rows spent
+ *  first, so no frame moves further than the one before it. An easing curve rounded to rows a cell tall stuttered. */
+export const between = (from: number, to: number, w: Way): number => {
+  const frame = Math.min(CARD_FRAMES, Math.round(w.grow * CARD_FRAMES));
+  const rows = Math.abs(to - from);
+  const moved = frame * Math.floor(rows / CARD_FRAMES) + Math.min(frame, rows % CARD_FRAMES);
+  return from + Math.sign(to - from) * moved;
+};

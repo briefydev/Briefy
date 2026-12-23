@@ -1,7 +1,7 @@
 // The keys that answer a card (§4a S5): arrows walk the choices, Enter takes the one you are on, the letters
 // and digits answer directly, and what you type instead becomes the answer in your own words. The login card's
 // keys live here too, because the two cards stand in the same place.
-import { addressedCard, answerable, barAt, blankDraft, choicesFor, walkable, type CardChoice } from './card-model.js';
+import { addressedCard, answerable, barAt, blankDraft, cardHolds, choicesFor, walkable, type CardChoice } from './card-model.js';
 import { takesWords } from './derive.js';
 import { NO_WRAP, placeOf, wrapDraft } from './draft.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
@@ -102,8 +102,7 @@ const scrolled = (c: KeyContext): Command[] | null => {
 };
 
 /** ↑↓ ←→ and Tab walk the choices you can land on; Enter takes the one the bar is on. Taking the `words` row
- *  answers nothing — it addresses the card, so the composer takes the caret back and your next line is the
- *  answer. Null: not a movement key. */
+ *  answers nothing — it puts the caret in the row, and the line typed there is the answer. Null: not a movement key. */
 const cardNav = (c: KeyContext): Command[] | null => {
   const q = c.question;
   if (!q) return null;
@@ -117,8 +116,7 @@ const cardNav = (c: KeyContext): Command[] | null => {
     // only row is never landed on, so Enter was the one way in and it did nothing (#62). Once open, Enter on the
     // empty field does nothing: it is already waiting to be typed into.
     if (chosen.words === true) return c.ui.answering === q.questionId ? null : [p({ answering: q.questionId, choice: at })];
-    // The blanks the answer stood over go with it: left behind, they hid the composer's own words (`blankDraft`).
-    return [...answerWith(q, chosen.answer), ...(c.editor.text === '' ? [] : [{ type: 'edit', action: { type: 'clear' } } as const])];
+    return answerWith(q, chosen.answer);
   }
   return moved(c, { walk, at, id: q.questionId });
 };
@@ -134,8 +132,29 @@ export const addressCard = (c: KeyContext): Command[] | null => {
   const q = c.question;
   if (q === null || !opensWords(q, c.input)) return null;
   // The key does what the arrows do: it lands on the field, so the caret is visibly in it.
+  return [p(inRow(q))];
+};
+
+/** The keys in a card's own-words row. */
+export const inRow = (q: Question): Partial<Ui> => {
   const at = walkable(q).findIndex((ch) => ch.words === true);
-  return [p({ answering: q.questionId, ...(at < 0 ? {} : { choice: at }) })];
+  return { answering: q.questionId, ...(at < 0 ? {} : { choice: at }) };
+};
+
+/** What writes in a line, or reads one to write in. */
+const WRITES: ReadonlySet<Command['type']> = new Set(['edit', 'edit-draft', 'paste-picture', 'unqueue', 'complete', 'submit']);
+const opens = (cmd: Command, id: string): boolean => cmd.type === 'patch' && cmd.patch.answering === id;
+const writes = (cmd: Command): boolean => WRITES.has(cmd.type) || (cmd.type === 'patch' && (cmd.patch.search ?? null) !== null);
+
+/** **With a card up there is no line but its own row.** A key that would write in one goes nowhere while the bar is on a
+ *  set answer: it never begins a line you cannot see. A picture has only one place to go, so it opens the row. */
+export const onCard = (c: KeyContext, commands: Command[]): Command[] => {
+  const q = c.question;
+  if (!cardHolds(c.ui, q) || commands.some((cmd) => opens(cmd, q.questionId))) return commands;
+  const row = takesWords(q) ? inRow(q) : null;
+  if (addressedCard(c.ui, q)) return commands;
+  const picture = commands.filter((cmd) => cmd.type === 'paste-picture');
+  return picture.length > 0 && row !== null ? [p(row), ...picture] : commands.filter((cmd) => !writes(cmd));
 };
 
 /** A card put away with Esc is **hidden, not answered** (§6): it is still pending, its row is still blocked, and
@@ -205,7 +224,7 @@ const cardKey = (c: KeyContext, input: string): Command[] | null => {
   // generic `e` does for every other card's input, would be editing a copy nothing reads (§1).
   if (input === 'e' && q.kind === 'plan') return [{ type: 'edit-plan' }];
   // A question that only shows its change (the chat's own edit) has nothing to rewrite: `e` is a permission's.
-  if (input === 'e' && q.kind === 'permission' && q.input !== undefined) return [{ type: 'edit', action: { type: 'set', text: `edit:${JSON.stringify(q.input)}` } }, p({ focus: 'input' })];
+  if (input === 'e' && q.kind === 'permission' && q.input !== undefined) return [p(inRow(q)), { type: 'edit', action: { type: 'set', text: `edit:${JSON.stringify(q.input)}` } }];
   const chosen = answerFor(q, input);
   return chosen === null ? null : answerWith(q, chosen);
 };

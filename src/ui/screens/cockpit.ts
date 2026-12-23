@@ -16,7 +16,7 @@ import { canvasOf, type Canvas } from './canvas.js';
 import { diffDoc, emptyChange, type DiffDoc, type DiffFolds } from './diff.js';
 import { drawSlide, slideIn, type Slide } from './diff-slide.js';
 import { drawPanes, paneField, paneInner, paneRects, paneRoom, VENDOR_CHROME, type Node, type Pane } from './cockpit-panes.js';
-import { aboveRect, choiceRect, composerFit, composerRect, DOCK_ID, dockPane, drawDock, type Dock } from './cockpit-dock.js';
+import { aboveRect, choiceRect, composerFit, composerRect, DOCK_ID, dockPane, drawDock, trayLift, type Dock } from './cockpit-dock.js';
 import { composerShape } from './cockpit-strip.js';
 import { trayCaretIn, drawMenu, drawModal, menuRect, whereOf, within, type Where } from './cockpit-dialog.js';
 import { drawTray } from './glass-box.js';
@@ -93,7 +93,6 @@ export type Modal = {
   readonly pinned?: readonly (readonly Cell[])[];
   /** The pick Enter takes among the pinned rows: the answer a card too tall for its room keeps drawn (`card-fit.ts`). */
   readonly field?: { readonly row: number; readonly column: number; readonly cols: number; readonly caret: { readonly row: number; readonly column: number } }; /** The own-words row being typed in: its first content row, the column its words start at, what they wrap to, and its caret. */
-  readonly waits?: string; /** What a card says while its keys are still your line's (`card-fit.ts waiting`). */
   readonly bar?: number;
   /** How far down its own content this dialog is scrolled (§1, §6). Present means **it scrolls**: the window is
    *  held to the room, a bar appears in the last column the moment it overflows, and the wheel, `↑↓` and the
@@ -481,7 +480,7 @@ const noticeRect = (v: View, rects: Rects): Rect & { readonly quiet?: boolean } 
   const d = v.dock;
   const work = paneRects(v.tree, rects.work).at(-1)?.rect ?? rects.work;
   const at = work.h > BORDERS ? work : rects.dock;
-  const bottom = at === work || d === undefined ? at.y + at.h - BORDER : composerRect(d, at).y - (d.tray ?? 0);
+  const bottom = at === work || d === undefined ? at.y + at.h - BORDER : composerRect(d, at).y - trayLift(d, at);
   return { x: at.x + BORDER, y: at.y + BORDER, w: Math.max(0, at.w - BORDERS), h: Math.max(0, bottom - at.y - BORDER) };
 };
 

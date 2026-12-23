@@ -12,7 +12,7 @@ import type { Composer } from '../ui/screens/cockpit-strip.js';
 import type { Modal } from '../ui/screens/cockpit.js';
 import { emptyEditor, reduceEditor, type SelectHow } from '../ui/editor.js';
 import { blankDraft } from '../ui/card-model.js';
-import { leaveRow } from '../ui/card-keys.js';
+import { rowOf } from './card-line.js';
 import { indexOfCell, placeOf, topRow, wrapDraft } from '../ui/draft.js';
 import { FIELD_ROWS } from '../ui/screens/card-answers.js';
 import type { Session } from './session.js';
@@ -109,7 +109,7 @@ const besideDraft = (d: Deps): Deps => ({
 /** A press on the dialog on top, with the line you have begun left as it is. In a card's own row it places the caret; a
  *  key of that card is said for the words in it, so `↵ send` sends them. */
 const cardPressed = (s: Session, deps: Deps, at: ModalAt): boolean => {
-  const typing = s.state().aside?.secret === false;
+  const typing = rowOf(s.state().aside) !== null;
   if (typing && inOwnRow(s, deps.modal(), at.hit)) return true;
   return modalPressed(overDraft(s) && !(typing && at.hit.kind === 'key') ? besideDraft(deps) : deps, at);
 };
@@ -130,17 +130,12 @@ export const dialogPointer = (s: Session, apply: () => (c: Command) => void): { 
       // A press on a card is you going to it: it has your keys from here, unless the screen has not shown it yet.
       const card = s.state().ui.cardKeys;
       if (card !== undefined && at.hit.kind !== 'away' && deps.modal()?.id === 'card') {
-        if (!card.drawn) return true;
-        if (card.held) s.patch({ cardKeys: { ...card, held: false } });
-        // What stands where its keys will is a sentence, not a key.
-        if (card.held && at.hit.kind === 'key') return true;
+        if (!card.drawn && card.seen !== true) return true;
+        if (!card.drawn) s.patch({ cardKeys: { ...card, drawn: true } });
       }
       return cardPressed(s, deps, at);
     },
     composer: (at) => {
-      // A press on your own line is you going back to it: the card's row lets the keys go, its words kept.
-      const left = s.state().aside?.secret === false ? leaveRow(deps.context('', NO_KEYS)) : null;
-      if (left !== null) deps.run(left);
       return composerPressed(
         {
           composer: () => cockpitFrom(s.frame()).dock?.strip.composer ?? null,

@@ -1,8 +1,8 @@
-// A key belongs to what was on screen when it was typed. A card that comes up while you type a line leaves your keys to
-// the line until you pause; with nobody typing its keys work as soon as it is drawn.
+// A key belongs to what was on screen when it was typed. A card stands in the composer's place, so one that comes while
+// you type waits until you pause; with nobody typing it is up at once and its keys work as soon as it is drawn.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { asStamped } from '../core/events.js';
-import { PAUSE_MS, TYPED_LATELY_MS } from './card-ready.js';
+import { BEGUN_MS, PAUSE_MS, TYPED_LATELY_MS } from './card-ready.js';
 import { askedFor, click, mount, type Mounted } from './drive-fixture.js';
 import { ASK_SYNC } from './terminal.js';
 
@@ -22,36 +22,40 @@ const rowOf = (m: Mounted, words: string): number => m.app.frame().findIndex((r)
 /** A press on what is drawn now, with nothing brought to rest first. */
 const press = (m: Mounted, words: string): void => { const row = rowOf(m, words); click(m, (m.app.frame()[row] ?? '').indexOf(words), row, { unflushed: true }); };
 const alwaysTaken = (m: Mounted): void => { m.term.feed('a'); expect(answers(m)).toEqual(['always']); };
-const WAITS = 'takes your keys once you pause typing';
+const ASKS = 'Do you want to proceed?';
+const CLEAR = '\u0015';
 
 describe('a card and the keys typed as it comes', () => {
   let m: Mounted;
   beforeEach(() => { vi.stubEnv('BRIEFY_REDUCE_MOTION', 'on'); vi.useFakeTimers(); m = mount(); vi.advanceTimersByTime(FRAME); });
   afterEach(() => { m.app.quit(); vi.useRealTimers(); vi.unstubAllEnvs(); });
 
-  it('leaves the next line you type to Briefy, whatever letter it starts with', () => {
+  it('stays down while you type, whatever letter the line starts with, and is named meanwhile', () => {
     for (const line of ['add a test', 'you there', 'now fix it']) {
       keys(m, `first${ENTER}`);
       comes(m, PERMISSION);
-      expect(screen(m)).toContain(WAITS);
       keys(m, line, 80);
       expect(answers(m)).toEqual([]);
       expect(screen(m)).toContain(`❯ ${line}`);
-      m.term.feed('\u0015');
+      expect(screen(m)).not.toContain(ASKS);
+      expect(screen(m)).toContain('#5 asks for permission');
+      expect(screen(m)).toContain('1 needs you');
+      m.term.feed(CLEAR);
       m.fake.emit(asStamped({ type: 'question.answered', questionId: 'p1', answer: 'deny' }, { seq: 31, at: 31, repo: '/r/triage' }));
       vi.advanceTimersByTime(FRAME);
     }
   });
 
-  it('answers nothing on an Enter that was already on its way, and takes the next one after a pause', () => {
+  it('comes up once you pause, and answers nothing on an Enter that was already on its way', () => {
     keys(m, `first${ENTER}`);
     comes(m, PERMISSION);
     m.term.feed(ENTER);
     expect(answers(m)).toEqual([]);
-    vi.advanceTimersByTime(PAUSE_MS - 1);
-    expect(screen(m)).toContain(WAITS);
-    vi.advanceTimersByTime(FRAME);
-    expect(screen(m)).not.toContain(WAITS);
+    vi.advanceTimersByTime(PAUSE_MS + FRAME);
+    expect(screen(m)).toContain(ASKS);
+    m.term.feed(ENTER);
+    expect(answers(m)).toEqual([]);
+    vi.advanceTimersByTime(PAUSE_MS + FRAME);
     m.term.feed(ENTER);
     expect(answers(m)).toEqual(['allow']);
   });
@@ -60,7 +64,7 @@ describe('a card and the keys typed as it comes', () => {
     keys(m, `first${ENTER}`);
     vi.advanceTimersByTime(TYPED_LATELY_MS);
     comes(m, PERMISSION);
-    expect(screen(m)).not.toContain(WAITS);
+    expect(screen(m)).toContain(ASKS);
     alwaysTaken(m);
   });
 
@@ -71,68 +75,58 @@ describe('a card and the keys typed as it comes', () => {
     m.term.feed('a');
     expect(answers(m)).toEqual([]);
     expect(screen(m)).not.toContain('always allowed');
-    m.term.feed('\u0015');
+    m.term.feed(CLEAR);
+    vi.advanceTimersByTime(PAUSE_MS + FRAME);
     m.term.feed(SYNC_KNOWN);
-    vi.advanceTimersByTime(FRAME + PAUSE_MS);
+    vi.advanceTimersByTime(PAUSE_MS + FRAME);
     alwaysTaken(m);
   });
 
-  it('sends a draft begun before a card that takes words to Briefy, then lets the card have the next line', () => {
+  it('gives the line back to a next word that comes after a thought, and comes up again when you pause', () => {
+    keys(m, 'fix the');
+    comes(m, PERMISSION);
+    vi.advanceTimersByTime(PAUSE_MS + FRAME);
+    expect(screen(m)).toContain('draft kept');
+    keys(m, ' yard');
+    vi.advanceTimersByTime(FRAME);
+    expect(answers(m)).toEqual([]);
+    expect(screen(m)).toContain('❯ fix the yard');
+    expect(screen(m)).not.toContain(ASKS);
+    vi.advanceTimersByTime(PAUSE_MS + FRAME);
+    expect(screen(m)).toContain(ASKS);
+    vi.advanceTimersByTime(BEGUN_MS + FRAME);
+    m.term.feed('y');
+    expect(answers(m)).toEqual(['allow']);
+    expect(m.app.state().editor.text).toBe('fix the yard');
+  });
+
+  it('lets you send the line you were on before it takes the next one', () => {
     keys(m, 'fix the login');
     comes(m, WORDS);
-    expect(screen(m)).toContain('your line goes to Briefy first');
-    vi.advanceTimersByTime(PAUSE_MS * 2);
     m.term.feed(ENTER);
     expect(answers(m)).toEqual([]);
     expect(askedFor(m, 'turn.run')).toMatchObject([{ input: 'fix the login' }]);
-    vi.advanceTimersByTime(PAUSE_MS + FRAME);
+    vi.advanceTimersByTime((PAUSE_MS + FRAME) * 2);
     keys(m, `sqlite${ENTER}`);
     expect(answers(m)).toEqual(['sqlite']);
   });
 
-  it('has your keys once you press it, and does not move when they come back', () => {
-    keys(m, `first${ENTER}`);
-    comes(m, PERMISSION);
-    const was = rowOf(m, 'Yes, once');
-    press(m, WAITS);
-    vi.advanceTimersByTime(FRAME);
-    expect(answers(m)).toEqual([]);
-    expect(rowOf(m, 'Yes, once')).toBe(was);
-    alwaysTaken(m);
-  });
-
-  it('takes the answer you press while it waits', () => {
-    keys(m, `first${ENTER}`);
-    comes(m, PERMISSION);
-    press(m, 'No, nothing runs');
-    expect(answers(m)).toEqual(['deny']);
-  });
-
-  it('takes the answer you press over a line still being typed, and leaves the line', () => {
+  it('takes the answer you press over a line you had begun, and gives the line back', () => {
     keys(m, 'and then');
     comes(m, PERMISSION);
+    vi.advanceTimersByTime(PAUSE_MS + FRAME * 2);
     press(m, 'No, nothing runs');
     expect([answers(m), m.app.state().editor.text]).toEqual([['deny'], 'and then']);
   });
 
-  it('says it waits beside its title where a short screen has no room for its keys', () => {
-    const short = mount({ size: { cols: 120, rows: 12 } });
-    vi.advanceTimersByTime(FRAME);
-    keys(short, 'fix');
-    comes(short, PERMISSION);
-    expect(short.app.frame().find((r) => r.includes('is asking'))).toContain('your line goes to Briefy first');
-    expect(screen(short)).toContain('can be undone');
-    expect(screen(short)).toContain('Yes, once');
-    short.app.quit();
-  });
-
-  it('goes away on Esc while it still waits, and answers nothing', () => {
-    keys(m, `first${ENTER}`);
+  it('goes away on Esc before it takes your keys, and answers nothing', () => {
+    keys(m, 'first');
     comes(m, PERMISSION);
+    vi.advanceTimersByTime(PAUSE_MS + FRAME * 2);
     m.term.feed('\u001b');
     vi.advanceTimersByTime(FRAME * 2);
-    expect(screen(m)).not.toContain('Do you want to proceed?');
-    expect(answers(m)).toEqual([]);
+    expect(screen(m)).not.toContain(ASKS);
+    expect([answers(m), m.app.state().editor.text]).toEqual([[], 'first']);
   });
 
   it('gives the next card in the queue the keys at once: the last key was an answer, not a line', () => {

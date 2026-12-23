@@ -11,7 +11,7 @@ import { asksOf, checkoutNews, completeOf, estimateOf, keptDeckRows, keptRows, l
 import { asProfile } from '../harness/modes.js';
 import { daySaid, type Attachment, type Place } from './attach.js';
 import { movesOf } from './move.js';
-import { besideLine, lineApart, type Aside } from './card-line.js';
+import { besideLine, lineApart, rowOf, type Aside } from './card-line.js';
 import type { Stamped } from '../core/events.js';
 import type { Caps, Look } from '../ui/caps.js';
 import type { Client, connect, There, ReadClipboard } from '../ui/client.js';
@@ -447,7 +447,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
       // for the task it may file; warming one already up does nothing there.
       if (st.aside === null && was.trim() === '' && st.editor.text.trim() !== '') void props.client.call('draft.begun');
     },
-    draftCols: () => (st.aside?.secret === false ? wordField : composerField)({ columns: drawCols(), rows: st.size.rows, ui: st.ui }),
+    draftCols: () => (rowOf(st.aside) !== null ? wordField : composerField)({ columns: drawCols(), rows: st.size.rows, ui: st.ui }),
     setExtra: (f) => { set({ extra: f(st.extra) }); },
   };
 };

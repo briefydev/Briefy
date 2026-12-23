@@ -349,11 +349,10 @@ describe('a permission card is a prompt, not a legend (R27)', () => {
     expect(routeKey({ ...addressed, ui: { ...addressed.ui, answering: PERMISSION.questionId } })).toContainEqual({ type: 'edit', action: { type: 'insert', text: 'y' } });
   });
 
-  it('with the bar on `Yes, once`, a letter that is not an answer is the first letter of new work (2026-09-03)', () => {
-    // The rule the owner set for a mixed card, kept exactly: `y` answers, `x` goes to the editor, nothing is
-    // addressed by typing — a card that quietly eats a brief is how three task lines became one worker.
+  it('with the bar on `Yes, once`, a letter that is not an answer goes nowhere: the card stands in the line’s place', () => {
+    // `y` answers; `x` begins no line you cannot see, and never opens the row that takes words.
     const typed = routeKey(keyContext({ input: 'x', question: PERMISSION, focus: 'card' }));
-    expect(typed).toContainEqual({ type: 'edit', action: { type: 'insert', text: 'x' } });
+    expect(typed.some((c) => c.type === 'edit')).toBe(false);
     expect(typed.some((c) => c.type === 'patch' && 'answering' in c.patch)).toBe(false);
     expect(typed.some((c) => c.type === 'call')).toBe(false);
     // Walked onto the field — by the arrows, or a click that landed there — the same card takes `y` as a letter,

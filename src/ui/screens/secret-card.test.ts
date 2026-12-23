@@ -3,7 +3,6 @@
 // line away with the card.
 import { describe, expect, it } from 'vitest';
 import { wideFrame } from '../../evals/frame-fixture.js';
-import { placeholderOf } from '../derive.js';
 import { emptyEditor, reduceEditor, submitSecret } from '../editor.js';
 import { NO_KEYS, routeKey } from '../keymap.js';
 import { keyContext } from '../../evals/kit.js';
@@ -44,11 +43,10 @@ describe('a key card', () => {
     expect(onScreen.map((cell) => [cell.text, cell.ink])).toEqual([[page, 'accent']]);
   });
 
-  it('says where to type while it is empty, and the composer points at it', () => {
+  it('says where to type while it is empty', () => {
     const rows = drawn('');
     expect(rows.some((r) => r.includes('paste it here'))).toBe(true);
     expect(rows.some((r) => r.includes('Type your answer, then Enter'))).toBe(false);
-    expect(placeholderOf(keyContext().ui, { busy: false, focus: 'card', card: KEY_CARD })).toBe('Type in the card above');
   });
 
   it('is sent without a trace in the history', () => {

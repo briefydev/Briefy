@@ -22,7 +22,7 @@ import { MENU_COMMANDS } from '../../core/commands.js';
 import { c, widthOf, type Cell } from '../paint/model.js';
 import { ROLE_LABEL, SHOWN_ROLES, type Role } from '../../core/roles.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js';
-import { addressedCard, blankDraft } from '../card-model.js';
+import { addressedCard } from '../card-model.js';
 import { secretCard } from './secret-card.js';
 import type { MenuItem } from '../menu.js';
 import type { FrontListResult } from '../../core/rpc.js';
@@ -195,7 +195,7 @@ const cardAt = (f: FrameInput, q: Question, room: number): Modal => {
   const named = headed(q, room);
   const asked = keptAbout(f, { ...q, text: named?.rest ?? q.text }, room);
   return {
-    ...answersUnder(q, { choice: f.ui.choice, room, kind, above: asked.about, under: asked.under, sentence: sentenceOf(q, room), waiting: f.cards ?? 1, held: heldBy(f, q), own: ownOf(f, q) }),
+    ...answersUnder(q, { choice: f.ui.choice, room, kind, above: asked.about, under: asked.under, sentence: sentenceOf(q, room), waiting: f.cards ?? 1, own: ownOf(f, q) }),
     title: `${named?.title ?? `${who} ${asks}`}${fromElsewhere(f, q)}${moreOf(f)}`,
     ...reachOf(q),
     mark,
@@ -248,7 +248,7 @@ const planAnswered = (f: FrameInput, m: Modal, o: Widths): Modal => {
   if (q?.kind !== 'plan' || f.ui.screen?.kind !== 'plan') return m;
   // The id is the card's too: a press on one of these rows is the card's own `↑↓` then `↵` (`pointer-dialog.ts`). It is
   // the plan's card, so it stands in the tray, laid out to the composer's width (`viewModal`).
-  return { ...m, title: `${m.title}${moreOf(f)}`, ...answersUnder(q, { choice: f.ui.choice, room: o.dock, kind: 'opened', above: m.cells, under: [], sentence: PROCEED, waiting: f.cards ?? 1, held: heldBy(f, q), own: ownOf(f, q) }), mark: 'plan', tray: true };
+  return { ...m, title: `${m.title}${moreOf(f)}`, ...answersUnder(q, { choice: f.ui.choice, room: o.dock, kind: 'opened', above: m.cells, under: [], sentence: PROCEED, waiting: f.cards ?? 1, own: ownOf(f, q) }), mark: 'plan', tray: true };
 };
 
 /** **Which repo a card is from, only when it is not the one you are in** (the owner, 2026-09-14). A card follows
@@ -257,12 +257,6 @@ const planAnswered = (f: FrameInput, m: Modal, o: Widths): Modal => {
 const fromElsewhere = (f: FrameInput, q: Question): string => {
   if (q.repo === undefined || q.repo === f.repoPath) return '';
   return ` · ${f.extra.repos.find((r) => r.repo === q.repo)?.name ?? q.repo.split('/').filter((part) => part !== '').at(-1) ?? q.repo}`;
-};
-
-/** What a card says in place of its keys while they are still your line's (`engine/card-ready.ts`), else null. */
-const heldBy = (f: FrameInput, q: Question): string | null => {
-  if (f.ui.cardKeys?.held !== true || f.ui.cardKeys.id !== q.questionId || q.secret === true) return null;
-  return blankDraft(f.editor.text) ? 'takes your keys once you pause typing' : 'your line goes to Briefy first';
 };
 
 /** **The queue, said** (2026-09-25): one card is drawn at a time, and the others wait behind it — oldest first,

@@ -33,7 +33,7 @@ import type { CrewFilter } from './screens/sidebar-crew.js';
 import type { Watched } from './screens/live-worker.js';
 import { FOCUS_IN, FOCUS_OUT, focusReport, KITTY_REPLY } from './notify.js';
 import type { CardHeld, Login, Question } from './state.js';
-import { cardFocusKey, ownRowKey } from './card-keys.js';
+import { cardFocusKey, onCard, ownRowKey } from './card-keys.js';
 import type { Program } from './handover.js';
 import { transcriptKey, type TranscriptKey } from './transcript.js';
 import type { Chip } from './offer.js';
@@ -576,7 +576,7 @@ const boardOrInput = (c: KeyContext): Command[] => {
  *  silently does nothing is indistinguishable from a key that is broken, which is what "none of the keyboard
  *  controls are working" felt like from the outside (R27 session). */
 export const routeKey = (c: KeyContext): Command[] => {
-  const commands = routed(c);
+  const commands = onCard(c, routed(c));
   if (commands.length > 0) return commands;
   const chord = chordName(c);
   return chord === null ? [] : [{ type: 'say', text: `${chord} is not bound — press ? for every key` }];

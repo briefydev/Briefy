@@ -5,6 +5,7 @@
 // re-attach under a card that had just arrived, was drawn nowhere and asked first: every letter and Space the
 // owner typed at the card died in `pickerKey`, and Enter chose a model on a dialog nobody could see — the
 // "hanging UI" (16Sept_Problems.md row 13, 2026-09-16). What is drawn is what is asked, by construction (R7, R29).
+import { cardWaits } from './card-model.js';
 import type { FrontListResult } from '../core/rpc.js';
 import type { Command, Ui } from './keymap.js';
 import { SHOWN_ROLES, type Role } from '../core/roles.js';
@@ -18,7 +19,7 @@ import type { Question } from './state.js';
 /** The facts that decide what is open. The frame's input and the key router's context both carry them, so
  *  either can ask, and neither needs the other built first. */
 export type Facts = {
-  readonly ui: Pick<Ui, 'settings' | 'commandForm' | 'dial' | 'picking' | 'newTask' | 'newPick' | 'browse' | 'screen' | 'surface' | 'cardHidden' | 'summoned' | 'timeline' | 'osPicker' | 'focus' | 'attached' | 'rowMenu' | 'confirm' | 'usage'>;
+  readonly ui: Pick<Ui, 'settings' | 'commandForm' | 'dial' | 'picking' | 'newTask' | 'newPick' | 'browse' | 'screen' | 'surface' | 'cardHidden' | 'cardKeys' | 'summoned' | 'timeline' | 'osPicker' | 'focus' | 'attached' | 'rowMenu' | 'confirm' | 'usage'>;
   readonly question: Question | null;
   readonly popup: Popup;
   readonly fronts: FrontListResult | null;
@@ -72,14 +73,14 @@ export const viewShown = (f: Pick<Facts, 'ui' | 'question'>): Viewed | null => {
   // Never over a terminal whose keys you hold, as a card is not: a gate, a plan or a why arrives unasked, and drawn
   // over a room it would take the keys mid-word. It waits, and is there after `^Q` (`breakpoint.ts`).
   if (view === null || holdingKeys(f.ui) || waitsUnder(f)) return null;
-  return view.kind === 'plan' && q?.kind === 'plan' && f.ui.cardHidden === q.questionId ? null : barred(view, f.ui.surface);
+  return view.kind === 'plan' && q?.kind === 'plan' && (f.ui.cardHidden === q.questionId || cardWaits(f.ui, q)) ? null : barred(view, f.ui.surface);
 };
 
 /** The card, when it is drawn: pending, not put away with Esc, and not a plan card whose dialog is the plan's. */
 export const cardShown = (f: Pick<Facts, 'ui' | 'question'>): Question | null => {
   const q = f.question;
   // Never over a terminal whose keys you hold: the card waits for `^Q`, and the status bar says so (`breakpoint.ts`).
-  if (q === null || f.ui.cardHidden === q.questionId || holdingKeys(f.ui)) return null;
+  if (q === null || f.ui.cardHidden === q.questionId || holdingKeys(f.ui) || cardWaits(f.ui, q)) return null;
   return q.kind === 'plan' && f.ui.screen?.kind === 'plan' ? null : q;
 };
 
