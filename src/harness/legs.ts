@@ -41,6 +41,7 @@ import { legEffort, type Effort } from './effort.js';
 import type { Compiler } from './spec-expand.js';
 import type { Arbiter } from './arbiter.js';
 import { asMarkdown, type Section, type StructuredBrief } from '../workers/render.js';
+import { leftOutSaid } from '../workers/brief-rest.js';
 import { hasWorked, legWatch, vendorLine } from './silence.js';
 import type { ProgressWatch } from './progress.js';
 import type { Alert, Spent, TaskWatch } from './watch.js';
@@ -400,7 +401,7 @@ export const briefFor = async (o: TaskRunnerOptions, p: Progress, queued: () => 
     intent: { ...parseBriefLine(splitSpec(p.line).line), mode: p.mode },
     ...parts,
     // After the task: the brief id differs for every task, and the bytes in front of the ask are what a vendor's cache hits.
-    context: [...parts.context, ...(p.briefId === '' ? [] : [{ name: 'brief', text: briefLabel(p.briefId) }])],
+    context: [...parts.context, ...(await leftOutSaid(p.lease.jail.scratch, brief.left)), ...(p.briefId === '' ? [] : [{ name: 'brief', text: briefLabel(p.briefId) }])],
     rules: [...linesOfRules(brief.text), ...fanOutRule(o.limits().fanOut)],
     contract: contractFor(p.mode, brief),
   };

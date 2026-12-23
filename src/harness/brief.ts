@@ -11,7 +11,7 @@ import { protectedBriefScope } from './goal-requirements.js';
 import { assembleBrief, OWNERS_SEGMENT, REVIEW_SEGMENT, type Assembled, type SegmentSpec } from '../core/brief.js';
 import { BRIEF, WORKER } from '../core/budgets.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
-import { approxTokens, CHARS_PER_TOKEN, contentWords } from '../core/tokens.js';
+import { CHARS_PER_TOKEN, contentWords } from '../core/tokens.js';
 import { cited, compileMemory } from '../memory/compile.js';
 import { recallInContext, taskIn, taskMemoryContext, type Store } from '../memory/store.js';
 import { writtenBy } from '../memory/work-origin.js';
@@ -22,6 +22,7 @@ import { ownersWord } from './answers.js';
 import { JAILED } from '../workers/jail-backend.js';
 import type { JailBackend, Net } from '../workers/jail.js';
 import type { Leased } from '../workers/pool.js';
+import type { LeftOut } from '../workers/brief-rest.js';
 
 /** The worktree isolates the task (`workers/worktree.ts`), Briefy moves the task's branch to the commits on HEAD
  *  (`head.ts`), and any server listens on the task's port (`workers/env.ts freePort`), said as `$PORT` so the bytes
@@ -128,7 +129,7 @@ const houseRules = ({ mode, host, rulesLoaded }: Pick<BriefInput, 'mode' | 'host
 };
 
 /** `cites`: the brief prints a fact with its #id, so its report is asked which it used (`report.ts FACTS_PROMPT`). */
-export type Brief = Assembled & { readonly recalled: readonly number[]; readonly cites: boolean };
+export type Brief = Assembled & { readonly recalled: readonly number[]; readonly cites: boolean; /** What memory's own caps and the brief's left out. */ readonly left: LeftOut };
 
 /** Goal instructions inherit without keyword overlap. Broad task/reference facts still follow recall;
  *  project/decision facts are already in the goal-aware card. Shared rules files contain only broad rules. */
@@ -169,8 +170,8 @@ const ownersWordOf = (store: Store, taskId: string | undefined, queued: readonly
  *  that changes every time — and a segment is what lets it be capped, named and read back by `contextOf`. */
 const SPEC_PRIORITY = 900;
 /** **The owner's words, the task and its spec are never cut, and a brief is never failed for its size**: what gives way
- *  is the context, each cut said at the brief's end (`cutForSize`). One hard limit stays, half a 200k-token window: a
- *  pasted log past it would fail on the vendor's "prompt too long" as if the worker had. */
+ *  is the context, each cut said with where the whole of it is (`workers/brief-rest.ts`). One hard limit stays, half a
+ *  200k-token window: a pasted log past it would fail on the vendor's "prompt too long" as if the worker had. */
 const WHOLE = 100_000;
 const WHOLE_CHARS = WHOLE * CHARS_PER_TOKEN;
 /** Room left under the limit for the cut's own line. */
@@ -183,19 +184,6 @@ const keptWhole = (text: string): string => {
   const half = Math.floor((WHOLE_CHARS - CUT_ROOM) / ENDS), cut = text.length - ENDS * half;
   return `${text.slice(0, half)}\n[Cut for size: ${String(cut)} characters of the owner's text]\n${text.slice(-half)}`;
 };
-const cutNote = (a: Assembled): string => {
-  const cut = Object.entries(a.droppedItems).filter(([, lost]) => lost.length > 0).map(([name, lost]) => `${name} (${String(lost.length)})`);
-  return cut.length === 0 ? '' : `\n\nCut for size, left out of this brief: ${cut.join(', ')}.`;
-};
-/** The note takes its room from the context, so the brief still holds `BRIEF.total`. */
-const cutForSize = (segments: readonly SegmentSpec[]): Assembled => {
-  const first = assembleBrief(segments, BRIEF.total), said = cutNote(first);
-  if (said === '') return first;
-  const fitted = assembleBrief(segments, BRIEF.total - approxTokens(said) - CUT_SLACK), text = `${fitted.text}${cutNote(fitted)}`;
-  return { ...fitted, text, tokens: approxTokens(text) };
-};
-/** Room for the note's counts to grow a digit when the context gives way again. */
-const CUT_SLACK = 4;
 
 export const buildBrief = (store: Store, input: BriefInput): Brief => {
   const { line, spec: whole } = splitSpec(input.line);
@@ -206,7 +194,7 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
   const context = taskMemoryContext(store, repo, input.taskId);
   const task = taskRules(store, line, context);
   const carried = scope.words !== '' && line.includes(scope.words);
-  const card = lines(compileMemory(store, repo, { cite: true, goalId: context.goalId ?? null }).card, RECALL_LIMIT);
+  const memory = compileMemory(store, repo, { cite: true, goalId: context.goalId ?? null }), card = lines(memory.card, RECALL_LIMIT);
   const segments: readonly SegmentSpec[] = [
     // Stable first, in cache-key order: the house rules, then this repo's card. `assembleBrief` puts every
     // stable segment in front whatever order they are declared in, so this is the readable order, not the
@@ -224,5 +212,6 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
     { name: 'siblings', cap: BRIEF.siblings, items: (input.siblings ?? []).map((text, i) => ({ text: `- ${text}`, priority: RECALL_LIMIT - i })) },
     { name: 'handoff', cap: BRIEF.handoff, items: lines(handoff, RECALL_LIMIT) },
   ];
-  return { ...cutForSize(segments), recalled: task.ids, cites: card.length + task.items.length > 0 };
+  const made = assembleBrief(segments, BRIEF.total);
+  return { ...made, recalled: task.ids, cites: card.length + task.items.length > 0, left: [...Object.entries(memory.dropped), ...Object.entries(made.droppedItems)] };
 };
