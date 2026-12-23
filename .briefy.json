@@ -5,8 +5,8 @@
     { "name": "typecheck", "own": ["tsconfig.json", "extension/tsconfig.json"], "run": "npm run -s typecheck", "covers": ["src/**", "scripts/*.mts", "scripts/tsc.sh", "extension/**", "tsconfig.json", "package.json", "package-lock.json"] },
     { "name": "boot", "run": "bun src/cli.ts --version", "covers": ["src/**", "package.json", "bunfig.toml"] },
     { "name": "dup", "own": [".jscpd.json"], "run": "npm run -s dup", "covers": ["src/**", ".jscpd.json"] },
-    { "name": "knip", "own": ["knip.json"], "run": "npm run -s knip", "covers": ["src/**", "scripts/**", "extension/**", "knip.json", "package.json", "package-lock.json"] },
-    { "name": "product", "own": ["knip.json", "knip.product.js"], "run": "npm run -s knip:product", "covers": ["src/**", "scripts/**", "extension/**", "knip.json", "knip.product.js", "package.json", "package-lock.json"] },
+    { "name": "knip", "own": ["knip.json", "vitest.config.ts", "eslint.config.js", "tsconfig.json", "extension/tsconfig.json"], "run": "npm run -s knip", "covers": ["src/**", "scripts/**", "extension/**", "knip.json", "vitest.config.ts", "eslint.config.js", "tsconfig.json", "package.json", "package-lock.json"] },
+    { "name": "product", "own": ["knip.json", "knip.product.js", "eslint.config.js", "tsconfig.json", "extension/tsconfig.json"], "run": "npm run -s knip:product", "covers": ["src/**", "scripts/**", "extension/**", "knip.json", "knip.product.js", "eslint.config.js", "tsconfig.json", "package.json", "package-lock.json"] },
     { "name": "skills", "run": "npm run -s skills:check", "covers": ["skills/**", ".*-plugin/**", "scripts/skills-check.mjs", "package.json"] },
     { "name": "screens", "run": "npm run -s screens:near", "covers": ["src/**", "scripts/**", "extension/**"] }
   ]

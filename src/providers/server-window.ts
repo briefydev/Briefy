@@ -133,7 +133,7 @@ const askAgain: Ask = async (s, model) => {
 export const endpointWindow = (e: Pick<Endpoint, 'url' | 'key'>, model: string): Promise<ServedWindow> => onServer(e, model, learn);
 
 /** The same after each chat turn, at `askAgain`'s doors: a turn does not wait on doors the server lacks, nor on one
- *  whose answer cannot change. The picker and doctor ask every door again. */
+ *  whose answer cannot change. The picker, the doctor and a failed request ask every door again. */
 export const turnWindow = (e: Pick<Endpoint, 'url' | 'key'>, model: string): Promise<ServedWindow> => onServer(e, model, askAgain);
 
 /** Every model's window on one server: the first asked at every door, the rest only at the doors the server has, so a

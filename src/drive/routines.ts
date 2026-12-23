@@ -13,7 +13,7 @@ import { objectIn } from '../core/json.js';
 import { z } from 'zod';
 
 /** A kept flow as a routine is read off it: its goal and its steps. */
-export type Source = { readonly goal: string; readonly steps: readonly PlanStep[]; /** The URL the goal ended on. */ readonly ended?: string; /** The requests its page made. */ readonly requests?: readonly Request[] };
+export type Source = { readonly goal: string; readonly steps: readonly PlanStep[]; /** The URL the goal ended on. */ readonly ended?: string; /** The requests its page made. */ readonly requests?: readonly Request[]; /** The goal's plan declared that reaching it pays. */ readonly pays?: true };
 /** A request a page made, as a flow keeps it (`flows.ts`). */
 type Request = { readonly method: string; readonly url: string; readonly type: string };
 /** A routine: the source, the texts its goal spelled that its steps typed (the blanks, in the goal's order), and the
@@ -27,7 +27,7 @@ type Read = { readonly request: Request; readonly address: Address | null };
 type Address = { readonly parts: readonly string[]; readonly writes: readonly Write[] };
 type Write = (v: string) => string;
 /** A routine filled for a goal: the steps to run, and what was put in the blanks. */
-export type Filled = { readonly steps: readonly PlanStep[]; readonly from: string; readonly values: readonly string[]; readonly how: 'words' | 'chosen'; /** The steps are the routine's address, filled. */ readonly direct: boolean; /** The routine ran to done with other words before — judged then — so its own checks are proof now, as a kept flow's are. */ readonly proven: boolean; /** The site's own requests with the new words, when the routine only read: its checks can be answered with no tab. */ readonly reads: readonly Request[] | null };
+export type Filled = { /** The routine's goal pays, so a goal of its kind does. */ readonly pays?: true; readonly steps: readonly PlanStep[]; readonly from: string; readonly values: readonly string[]; readonly how: 'words' | 'chosen'; /** The steps are the routine's address, filled. */ readonly direct: boolean; /** The routine ran to done with other words before — judged then — so its own checks are proof now, as a kept flow's are. */ readonly proven: boolean; /** The site's own requests with the new words, when the routine only read: its checks can be answered with no tab. */ readonly reads: readonly Request[] | null };
 
 /** A blank's longest fill: a city, a name, a query — never a paragraph. */
 const VALUE_CHARS = 100;
@@ -128,7 +128,8 @@ const directSteps = (r: Routine, a: Address, values: readonly string[]): readonl
 /** A routine filled: its address when it has one, else its steps. */
 const filledFor = (r: Routine, values: readonly string[], o: { readonly how: Filled['how']; readonly proven: boolean }): Filled => {
   const reads = r.reads === null ? null : r.reads.map((x) => (x.address === null ? x.request : { ...x.request, url: written(x.address, values) }));
-  const base = { from: r.source.goal, values, how: o.how, proven: o.proven, reads };
+  const pays: Pick<Filled, 'pays'> = r.source.pays === true ? { pays: true } : {};
+  const base = { from: r.source.goal, values, how: o.how, proven: o.proven, reads, ...pays };
   return r.address === null ? { ...base, steps: filledSteps(r, values), direct: false } : { ...base, steps: directSteps(r, r.address, values), direct: true };
 };
 

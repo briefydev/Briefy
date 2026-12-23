@@ -1,10 +1,12 @@
-// `bun scripts/sdk-bump.mts [--message <file>]`: the vendor SDKs Briefy ships on, moved to their latest releases — a
+// `bun scripts/sdk-bump.mts [--message <file>] [--pins <file>]`: the vendor SDKs Briefy ships on, moved to their latest releases — a
 // vendor ships a model to its newest CLI first, and two of the SDKs carry one. Each package's latest is asked of the
 // registry; each newer than its pin is written exact into package.json and the lockfile alone (`--package-lock-only
 // --ignore-scripts`: no package is unpacked and none of their code runs). A moved SDK that carries a CLI outside its
 // route's tested range is named in the message, and the range is left as it is: only a recorded run on that CLI may
 // widen `adapter.ts TESTED_ON`, and until one does, the request's range check stays red.
-// The commit's message goes to the file `--message` names. Nothing newer, nothing written.
+// The commit's message goes to the file `--message` names, and every SDK's pin after the bump, as JSON, to the file
+// `--pins` names: the daily job tells an open request that already holds these versions by them. Nothing newer, nothing
+// written.
 // The daily job runs it (`.github/workflows/sdks.yml`); so can anyone, on a checkout.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -97,11 +99,20 @@ const npm = (root: string): Registry => ({
   install: (specs) => { execFileSync('npm', ['install', '--package-lock-only', '--save-exact', '--ignore-scripts', ...specs], { cwd: root, stdio: 'inherit', timeout: INSTALL_MS }); },
 });
 
+/** Each SDK's pin in the manifest under `root`, by name; one it does not pin is left out. */
+const sdkPins = (root: string): Readonly<Record<string, string>> => {
+  const pins = pinsIn(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')));
+  return Object.fromEntries(SDKS.flatMap((sdk) => { const pinned = pins[sdk.name]; return pinned === undefined ? [] : [[sdk.name, pinned] as const]; }));
+};
+
+/** The file named after `flag` on the command line. */
+const fileAfter = (flag: string): string | undefined => { const at = process.argv.indexOf(flag); return at < 0 ? undefined : process.argv[at + 1]; };
+
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = join(import.meta.dirname, '..');
   const said = bump(root, npm(root));
-  const at = process.argv.indexOf('--message');
-  const file = at < 0 ? undefined : process.argv[at + 1];
+  const file = fileAfter('--message'), pins = fileAfter('--pins');
   if (said !== null && file !== undefined) writeFileSync(file, `${said}\n`);
+  if (said !== null && pins !== undefined) writeFileSync(pins, `${JSON.stringify(sdkPins(root))}\n`);
   process.stdout.write(said === null ? 'the SDKs are on their latest releases\n' : `${said}\n`);
 }

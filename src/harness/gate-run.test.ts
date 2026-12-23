@@ -146,6 +146,33 @@ describe('a declared check runs with its own files as the base has them', () => 
     expect([v.passed, row?.ok, row?.pinned, pinnedNote(v.checks)]).toEqual([true, true, undefined, '']);
   });
 
+  // A module the check's program imports may be the check's or the program it tests: a red with the base's copy is said
+  // to the owner and the reviewer, and never holds the work.
+  it('says where a check passes only with the work’s copy of a module its program loads, and holds nothing for it', async () => {
+    const loading = async (own: readonly string[] | undefined, types: string) => {
+      const cwd = await tempRepo(), check = { name: 'typecheck', run: 'node tools/check.mjs', ...(own === undefined ? {} : { own }) };
+      const rule = (says: string): string => `import { readFileSync } from 'node:fs';\nexport const holds = () => ${says};\n`;
+      await commitFiles(cwd, { '.briefy.json': JSON.stringify({ checks: [check] }), 'tools/check.mjs': "import { holds } from './rule.mjs';\nprocess.exit(holds() ? 0 : 1);\n", 'tools/rule.mjs': rule("readFileSync('types.txt', 'utf8') === 'ok\\n'"), 'types.txt': 'ok\n' }, 'the project');
+      const base = headSha(cwd);
+      await commitFiles(cwd, { 'tools/rule.mjs': rule("readFileSync('types.txt', 'utf8') !== ''"), 'types.txt': types }, 'the work');
+      const v = await verifyWorktree({ cwd, base, mode: 'implement', jail: unjailed(), report: emptyReport({ summary: 'the work', changes: [{ path: 'tools/rule.mjs', kind: 'modified', note: '' }, { path: 'types.txt', kind: 'modified', note: '' }] }) });
+      const row = v.checks.find((c) => c.name === 'typecheck');
+      return [v.passed, row?.ok, row?.warning, row?.pinned, pinnedNote(verifiedRows(v).checks)];
+    };
+    expect(await loading(undefined, 'bad\n')).toEqual([true, true, true, undefined, 'typecheck: warning: this task changed what this check’s program loads (tools/rule.mjs), and with it as the base has it the check fails']);
+    expect((await loading(['tools/rule.mjs'], 'bad\n')).slice(0, 2)).toEqual([false, false]);
+  });
+
+  it('says nothing of a module its program loads where the check passes with the base’s copy too', async () => {
+    const cwd = await tempRepo();
+    await commitFiles(cwd, { '.briefy.json': JSON.stringify({ checks: [{ name: 'boot', run: 'node src/cli.mjs' }] }), 'src/cli.mjs': "import './a.mjs';\n", 'src/a.mjs': 'export const a = 1;\n' }, 'the project');
+    const base = headSha(cwd);
+    await commitFiles(cwd, { 'src/a.mjs': 'export const a = 2;\n' }, 'the work');
+    const v = await verifyWorktree({ cwd, base, mode: 'implement', jail: unjailed(), report: emptyReport({ summary: 'the work', changes: [{ path: 'src/a.mjs', kind: 'modified', note: '' }] }) });
+    const row = v.checks.find((c) => c.name === 'boot');
+    expect([v.passed, row?.ok, row?.warning, row?.pinned, pinnedNote(v.checks)]).toEqual([true, true, undefined, undefined, '']);
+  });
+
   it('leaves such a check to the verifier on the watch, and runs one whose own files the work left alone as before', async () => {
     const t = await worked({ 'scripts/tsc.sh': 'exit 0\n' });
     expect((await gateChecks({ cwd: t.cwd, base: t.base, jail: unjailed(), signal: new AbortController().signal })).ran).toEqual([]);

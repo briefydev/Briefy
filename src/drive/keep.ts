@@ -32,7 +32,7 @@ export type Workflows = {
   readonly offered: (hands: string, goal: string) => readonly string[];
 };
 
-type Done = { readonly flow: readonly { readonly step: PlanStep; readonly print: Print }[]; readonly askedFor: boolean };
+type Done = { readonly flow: readonly { readonly step: PlanStep; readonly print: Print }[]; readonly askedFor: boolean; readonly pays?: boolean };
 
 const said = (p: Print): string => (p === null ? '—' : `"${p.text}" at ${p.path === '' ? '?' : p.path}`);
 
@@ -61,7 +61,7 @@ export const keepFlow = (d: KeepDeps, key: FlowKey, done: Done, o: { readonly ke
     d.log(`${d.hands}: the flow is not kept — a hand step in it is placed by a ref, which the next visit does not keep`);
     return;
   }
-  const flow: Flow = { start: o.start, steps: done.flow.map((x) => x.step), prints: done.flow.map((x) => x.print), requests: o.requests, ...(o.ended === undefined ? {} : { ended: o.ended }) };
+  const flow: Flow = { start: o.start, steps: done.flow.map((x) => x.step), prints: done.flow.map((x) => x.print), requests: o.requests, ...(o.ended === undefined ? {} : { ended: o.ended }), ...(done.pays === true ? { pays: true } : {}) };
   settled(d, key, flow, o.kept);
   const learned = d.workflows?.learn(key, d.flows.everywhere(key)) ?? null;
   if (learned !== null) d.log(`${d.hands}: ${learned}`);
@@ -74,7 +74,7 @@ const settled = (d: KeepDeps, key: FlowKey, flow: Flow, kept: Kept | null): void
     d.sites?.write({ origin: key.origin, goal: key.goal, steps: flow.steps, kind: 'new' });
     return;
   }
-  if (sameSteps(kept.steps, flow.steps)) {
+  if (sameSteps(kept.steps, flow.steps) && kept.pays === flow.pays) {
     if (samePrints(kept.prints, flow.prints)) {
       d.flows.ran(kept.id);
       return;

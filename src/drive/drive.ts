@@ -332,13 +332,13 @@ const planned = async (d: DriveDeps, r: Driver, ask: Ask, kept: Kept | null): Pr
   const from = d.sites === null ? { steps: null, note: '' } : await d.sites.steps(kept, { origin: siteOf(ask.start), goal: ask.goal, tree: r.s.look.kept.lines.join('\n') });
   if (from.note !== '') d.log(`${d.words.hands}: ${from.note}`);
   r.s.note = from.note;
-  r.known(from.steps ?? kept.steps);
-  return ok(null);
+  return r.known(from.steps ?? kept.steps, { pays: kept.pays === true });
 };
 
 /** A routine of the site, filled for this goal: its steps run as a known flow's, and the line says whose they were. */
-const ran = (d: DriveDeps, r: Driver, f: Filled): Result<null, string> => {
-  r.known(f.steps);
+const ran = async (d: DriveDeps, r: Driver, f: Filled): Promise<Result<null, string>> => {
+  const known = await r.known(f.steps, { pays: f.pays === true });
+  if (!known.ok) return known;
   r.s.note = `a routine of “${f.from}” — ${f.values.join(' · ')}`;
   d.log(`${d.words.hands}: ${r.s.note} (${f.how === 'words' ? 'matched by its words' : 'chosen by a small call'}${f.direct ? ', straight to its address' : ''}${f.proven ? ', proven — its own checks are proof' : ''})`);
   return ok(null);
@@ -406,7 +406,7 @@ export const driveGoal = async (d: DriveDeps, ask: Ask): Promise<Result<Outcome,
     const hands = told(clock.hands(raw), d.stepping);
     const r = driver(timed, ask, hands, { first: first.value, kept });
     const filled = routinesMay(d, kept) ? await routineFor(ask.goal, d.flows.onSite(d.words.hands, siteOf(ask.start)), timed.cheap) : null;
-    const ready = filled === null ? await planned(timed, r, ask, kept) : ran(timed, r, filled);
+    const ready = filled === null ? await planned(timed, r, ask, kept) : await ran(timed, r, filled);
     if (!ready.ok) return ok({ ...outcomeOf({ done: false, line: `not done: ${ready.error}`, findings: [], turns: r.s.turns, usd: usd(), ms: r.elapsed(), why: ready.error, clock: clock.read() }), said: saidOf(r.s.look.text), at: hands.where() });
     if (d.profile() === 'plan') return ok(outcomeOf({ done: false, line: `plan: ${String(r.s.steps.length)} steps for “${ask.goal}” — nothing run, the dial is on plan`, table: r.s.steps.map((x, i) => [String(i + 1), stepSaid(x)]), findings: [], turns: r.s.turns, usd: usd(), ms: r.elapsed(), why: '', clock: clock.read() }));
     return ok(await carried({ d: timed, r, ask, hands, filled: filled !== null && !filled.proven }, usd, clock.read));

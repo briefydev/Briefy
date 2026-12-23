@@ -145,6 +145,20 @@ export const tagged = (model: string): string => ((model.split('/').at(-1) ?? ''
  *  above). */
 const windows = new Map<string, number>();
 
+/** The window Ollama fixes for a model before it loads it (`/api/show`), 0 where it picks one only as it loads it. */
+const fixedWindow = async (origin: string, name: string): Promise<number> => (await askAt(`${origin}/api/show`, ollamaShow, { sent: { model: name } }))?.said?.serving_context_length ?? 0;
+
+/** `/api/ps`'s window for the model, kept; where Ollama answers without it loaded, `unloaded`'s, as a restart may have
+ *  changed the window it will load it at since the kept one was said. */
+const keptWindow = async (model: string, unloaded: typeof fixedWindow): Promise<number | null> => {
+  const name = tagged(model);
+  const origin = ollamaOrigin();
+  const ps = (await askAt(`${origin}/api/ps`, ollamaPs))?.said ?? null;
+  const said = ps === null ? undefined : (ps.models?.find((m) => m.name === name)?.context_length ?? (await unloaded(origin, name)));
+  if (said !== undefined && said > 0) windows.set(`${origin} ${name}`, said);
+  return windows.get(`${origin} ${name}`) ?? null;
+};
+
 /** **The window Ollama runs `model` at** (task row 52): `/api/ps`'s `context_length` for its loaded runner — its VRAM
  *  tier's default (4,096 under 24 GiB), `OLLAMA_CONTEXT_LENGTH`, or the model's own `num_ctx`, capped at what it was
  *  trained on (ollama 42e911b server/routes.go:2215-2225, server/sched.go `loadedModels`). Read after an answer, when
@@ -152,14 +166,7 @@ const windows = new Map<string, number>();
  *  on) says it: `/api/ps` has carried it since 0.10.0. A guessed 200k let Ollama drop the oldest messages — the task
  *  first — while the worker never rotated. Briefy cannot ask for a bigger one: neither OpenAI-compatible door takes a
  *  context length (openai/responses.go:725-747, openai/openai.go:110-131), only the native one and the server do. */
-export const ollamaWindow = async (model: string): Promise<number | null> => {
-  const name = tagged(model);
-  const origin = ollamaOrigin();
-  const ps = await askAt(`${origin}/api/ps`, ollamaPs);
-  const said = ps?.said?.models?.find((m) => m.name === name)?.context_length;
-  if (said !== undefined && said > 0) windows.set(`${origin} ${name}`, said);
-  return windows.get(`${origin} ${name}`) ?? null;
-};
+export const ollamaWindow = (model: string): Promise<number | null> => keptWindow(model, fixedWindow);
 
 /** Ollama as the server on this machine it is: the last window it said it runs a model at (`ollamaWindow`), and its name. */
 export const ollamaServer: LocalServer = { said: (model) => windows.get(`${ollamaOrigin()} ${tagged(model)}`) ?? null, named: tagged };
@@ -168,8 +175,8 @@ export const ollamaServer: LocalServer = { said: (model) => windows.get(`${ollam
  *  the model's own `num_ctx` or `OLLAMA_CONTEXT_LENGTH` fixes one (ollama server/routes.go `localServingContextLength`),
  *  else the loaded runner's (`ollamaWindow`). Null where Ollama picks it only as it loads the model. */
 export const ollamaServing = async (model: string): Promise<number | null> => {
-  const fixed = (await askAt(`${ollamaOrigin()}/api/show`, ollamaShow, { sent: { model: tagged(model) } }))?.said?.serving_context_length ?? 0;
-  return fixed > 0 ? fixed : ollamaWindow(model);
+  const fixed = await fixedWindow(ollamaOrigin(), tagged(model));
+  return fixed > 0 ? fixed : keptWindow(model, () => Promise.resolve(0));
 };
 
 /** The last probe, and when. Ollama is the one part of detection that changes *while the daemon runs* — a

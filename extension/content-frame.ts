@@ -42,11 +42,21 @@ export const installFrame = (): void => {
     if (e.source === window || typeof data !== 'object' || data === null || !('briefy' in data) || !('id' in data) || typeof data.id !== 'number') return null;
     return { briefy: data.briefy, id: data.id };
   };
+  /** The iframe a window is in, open shadow roots walked (`content-tree.ts`) where the document's own have none. */
+  const iframeOf = (source: MessageEventSource | null): HTMLIFrameElement | undefined => {
+    const own = [...document.querySelectorAll('iframe')].find((f) => f.contentWindow === source);
+    if (own !== undefined) return own;
+    const tree: unknown = Reflect.get(globalThis, '__briefyTree');
+    const each: unknown = typeof tree === 'object' && tree !== null ? Reflect.get(tree, 'each') : undefined;
+    const inside: HTMLIFrameElement[] = [];
+    if (typeof each === 'function') Reflect.apply(each, tree, [document.body, (el: unknown) => { if (el instanceof HTMLIFrameElement && el.contentWindow === source) inside.push(el); }]);
+    return inside[0];
+  };
   window.addEventListener('message', (e) => {
     const said = framing(e);
     if (said === null) return;
     if (said.briefy === 'held' && said.id === frame) for (const done of heldBack) done();
-    const el = said.briefy === 'frame' ? [...document.querySelectorAll('iframe')].find((f) => f.contentWindow === e.source) : undefined;
+    const el = said.briefy === 'frame' ? iframeOf(e.source) : undefined;
     if (el === undefined) return;
     holds.set(el, said.id);
     el.contentWindow?.postMessage({ briefy: 'held', id: said.id }, '*');

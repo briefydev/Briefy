@@ -23,7 +23,7 @@ export type Idle = { readonly slotMs: number; readonly freeMs: number; readonly 
 const NONE: Idle = { slotMs: 0, freeMs: 0, waitedMs: 0, overMs: 0, downMs: 0, unknownMs: 0, noCapMs: 0, why: {} };
 
 /** One stretch of `ms` at the places `s`, with the waits `open`, added on. */
-const held = (sum: Idle, s: Places, open: ReadonlyMap<string, Why>, ms: number): Idle => {
+const held = (sum: Idle, s: Places, open: readonly Why[], ms: number): Idle => {
   if (s.limit <= 0) return { ...sum, noCapMs: sum.noCapMs + ms };
   const free = Math.max(0, s.limit - s.taken);
   const waited = s.waiting > 0 && free > 0 && ms > 0;
@@ -33,31 +33,30 @@ const held = (sum: Idle, s: Places, open: ReadonlyMap<string, Why>, ms: number):
     freeMs: sum.freeMs + free * ms,
     waitedMs: sum.waitedMs + (waited ? free * ms : 0),
     overMs: sum.overMs + Math.max(0, s.taken - s.limit) * ms,
-    why: waited ? added(sum.why, splitOf(free, s.waiting, open.values(), ms)) : sum.why,
+    why: waited ? added(sum.why, splitOf(free, s.waiting, open, ms)) : sum.why,
   };
 };
 
-/** How it stood over a stretch: the daemon up or not, the places last recorded, if any, and the waits open. */
-type Now = { readonly up: boolean; readonly slots: Places | undefined; readonly open: ReadonlyMap<string, Why> };
+/** How it stood over a stretch: the daemon up or not, the last slot record, if any, and every task's wait open. */
+type Now = { readonly up: boolean; readonly slots: Slots | undefined; readonly open: ReadonlyMap<string, Why> };
 /** Whose places are counted, the workers' or the reviews' (`core/semaphore.ts Lane`), and each task's lane: a lane's free
  *  places are set against its own tasks' waits. */
 type Of = { readonly lane: Lane; readonly laneOf: (taskId: string) => Lane };
 
-/** One stretch of `ms` as it stood. */
-const stretch = (sum: Idle, now: Now, ms: number): Idle => {
-  if (!now.up) return { ...sum, downMs: sum.downMs + ms };
-  return now.slots === undefined ? { ...sum, unknownMs: sum.unknownMs + ms } : held(sum, now.slots, now.open, ms);
+/** One stretch of `ms` as it stood for `of.lane`. A record that says no review places counted every task in the one set
+ *  of places there was: its reviews' waits are then the workers' places' too, and the review places are unknown. */
+const stretch = (sum: Idle, { up, slots, open }: Now, ms: number, of: Of): Idle => {
+  if (!up) return { ...sum, downMs: sum.downMs + ms };
+  const places = of.lane === 'work' ? slots : slots?.reviews;
+  const whys = [...open].flatMap(([id, why]) => (slots?.reviews === undefined || of.laneOf(id) === of.lane ? [why] : []));
+  return places === undefined ? { ...sum, unknownMs: sum.unknownMs + ms } : held(sum, places, whys, ms);
 };
 
 /** A moment the count moves: a slot record, a stretch the daemon was up beginning (+1) or ending (-1), or a task's
  *  wait opening or closing. */
-type Cut = { readonly at: number; readonly slots?: Slots; readonly up?: number; readonly move?: { readonly id: string; readonly why: Why | null } };
+type Cut = { readonly at: number; readonly slots?: Slots; readonly up?: number; readonly move?: { readonly id: string; readonly why: Why | null } | undefined };
 
-const cutOf = (e: Stamped, of: Of): Cut[] => {
-  if (e.type === 'wip.changed') return [{ at: e.at, slots: e }];
-  const move = moveOf(e);
-  return move === undefined || of.laneOf(move.id) !== of.lane ? [] : [{ at: e.at, move }];
-};
+const cutOf = (e: Stamped): Cut => ({ at: e.at, ...(e.type === 'wip.changed' ? { slots: e } : {}), move: moveOf(e) });
 
 const moved = (open: Map<string, Why>, c: Cut): void => {
   if (c.move === undefined) return;
@@ -70,20 +69,19 @@ const moved = (open: Map<string, Why>, c: Cut): void => {
 export const idleOf = (events: readonly Stamped[], window: Span, before: readonly Stamped[] = [], of: Of = { lane: 'work', laneOf: () => 'work' }): Idle => {
   const read = [...before, ...events];
   const ups = upSpans(read, window).flatMap((s): Cut[] => [{ at: s.from, up: 1 }, { at: s.to, up: -1 }]);
-  const cuts = [...read.flatMap((e) => cutOf(e, of)), ...ups].sort((a, b) => a.at - b.at);
+  const cuts = [...read.map(cutOf), ...ups].sort((a, b) => a.at - b.at);
   let sum: Idle = NONE;
   let at = window.from;
-  let now: { up: number; slots: Places | undefined } = { up: 0, slots: undefined };
+  let now: { up: number; slots: Slots | undefined } = { up: 0, slots: undefined };
   const open = new Map<string, Why>();
   for (const c of cuts) {
     const until = Math.max(at, Math.min(c.at, window.to));
-    sum = stretch(sum, { up: now.up > 0, slots: now.slots, open }, until - at);
+    sum = stretch(sum, { up: now.up > 0, slots: now.slots, open }, until - at, of);
     at = until;
-    // A record from before reviews had places of their own says none of theirs.
-    now = { up: now.up + (c.up ?? 0), slots: c.slots === undefined ? now.slots : of.lane === 'work' ? c.slots : c.slots.reviews };
+    now = { up: now.up + (c.up ?? 0), slots: c.slots ?? now.slots };
     moved(open, c);
   }
-  return stretch(sum, { up: now.up > 0, slots: now.slots, open }, window.to - at);
+  return stretch(sum, { up: now.up > 0, slots: now.slots, open }, window.to - at, of);
 };
 
 export const hours = (ms: number): string => `${inHours(ms)} h`;
