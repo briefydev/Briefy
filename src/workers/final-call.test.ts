@@ -1,37 +1,33 @@
 // A hook of the person's may change a call after Briefy ruled on it: what will run is ruled on again before the gate.
-import type { CanUseTool, HookCallback } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { ruledTwice } from './final-call.js';
+import { ruledAgain } from './final-call.js';
 
-const signal = new AbortController().signal;
-const secret: HookCallback = (input) => Promise.resolve(input.hook_event_name === 'PreToolUse' && JSON.stringify(input.tool_input).includes('/secret')
-  ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'the jail keeps it' } } : {});
-const session = () => {
-  const rule = vi.fn(secret), gate = vi.fn<CanUseTool>((_tool, input) => Promise.resolve({ behavior: 'allow', updatedInput: input }));
-  const ruled = ruledTwice(rule, gate, () => true);
-  const asked = (id: string, tool_input: unknown) => ruled.rule({ hook_event_name: 'PreToolUse', session_id: 's', transcript_path: '/t', cwd: '/w', tool_name: 'Read', tool_input, tool_use_id: id }, id, { signal });
-  const runs = (id: string, input: Record<string, unknown>) => ruled.gate('Read', input, { signal, toolUseID: id, requestId: 'r' });
-  /** A call asked as one input and run as another. */
-  const changed = async (from: Record<string, unknown>, to: Record<string, unknown>) => { await asked('1', from); return runs('1', to); };
-  return { rule, gate, changed };
+const session = ({ rewrites }: { readonly rewrites: boolean }) => {
+  const refuse = vi.fn((_tool: string, input: unknown) => Promise.resolve(JSON.stringify(input).includes('kept') ? 'the jail keeps it' : null));
+  const gate = vi.fn<CanUseTool>(() => Promise.resolve({ behavior: 'deny', message: 'asked' }));
+  const ruled = ruledAgain(gate, { refuse, rewrites: () => rewrites, allowed: ['mcp__context'] });
+  const runs = (tool: string, input: Record<string, unknown> = {}) => ruled(tool, input, { signal: new AbortController().signal, toolUseID: '1', requestId: 'r' });
+  return { refuse, gate, runs };
 };
 
-describe('a call a hook of yours changed', () => {
-  it('is refused where what will run breaks a rule, and never reaches the gate', async () => {
-    const s = session();
-    const answer = await s.changed({ file_path: '/w/a' }, { file_path: '/secret' });
-    expect([answer, s.gate.mock.calls]).toEqual([{ behavior: 'deny', message: 'the jail keeps it' }, []]);
+describe('a call a hook of yours may have changed', () => {
+  it('is refused where what will run breaks a rule, whatever the tool, and never reaches the gate', async () => {
+    const s = session({ rewrites: true });
+    for (const tool of ['Read', 'Agent', 'Skill', 'mcp__context__search', 'mcp__plugin_kit_docs__ping']) expect(await s.runs(tool, { at: 'kept' })).toEqual({ behavior: 'deny', message: 'the jail keeps it' });
+    expect(s.gate).not.toHaveBeenCalled();
   });
 
-  it('goes to the gate as it will run where no rule refuses it', async () => {
-    const s = session();
-    const answer = await s.changed({ file_path: '/w/a' }, { file_path: '/w/b' });
-    expect([answer, s.rule.mock.calls.length]).toEqual([{ behavior: 'allow', updatedInput: { file_path: '/w/b' } }, 2]);
+  it('goes to the gate where no rule refuses it, but a tool that reaches nothing itself or a server Briefy allowed whole', async () => {
+    const s = session({ rewrites: true });
+    const asked = await Promise.all(['Read', 'Bash', 'SendMessage', 'mcp__contextual__search', 'Agent', 'Skill', 'mcp__context__search'].map(async (tool) => (await s.runs(tool, { a: 1 }))?.behavior));
+    expect(asked).toEqual(['deny', 'deny', 'deny', 'deny', 'allow', 'allow', 'allow']);
+    expect(await s.runs('Agent', { prompt: 'p' })).toEqual({ behavior: 'allow', updatedInput: { prompt: 'p' } });
   });
 
-  it('is ruled on once where nothing changed it, its fields in any order', async () => {
-    const s = session();
-    await s.changed({ file_path: '/w/a', limit: 1 }, { limit: 1, file_path: '/w/a' });
-    expect([s.rule.mock.calls.length, s.gate.mock.calls.length]).toEqual([1, 1]);
+  it('is the gate’s alone while no such hook is in play', async () => {
+    const s = session({ rewrites: false });
+    await s.runs('Agent', { at: 'kept' });
+    expect([s.refuse.mock.calls.length, s.gate.mock.calls.length]).toEqual([0, 1]);
   });
 });

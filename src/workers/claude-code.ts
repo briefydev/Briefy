@@ -7,8 +7,7 @@
 // jail (`attach`), and Esc closes it again. That path is the terminal worker of 17.2 kept whole — its hooks,
 // its facts directory, its status line — because a developer typing in it is still inside Briefy's boundary.
 import { contextForClaude, OWN_SERVER, workerMcpBridge } from './context-servers.js';
-import { NO_SETUP, pluginDirs, settingsWith, workerArguments, type Setup } from './claude-arguments.js';
-import { NO_SYNC } from './claude-settings.js';
+import { flagSettings, NO_SETUP, pluginDirs, settingsWith, workerArguments, type Setup } from './claude-arguments.js';
 import { textOnlyReach } from './claude-reach.js';
 import type { PermissionMode, Query, SDKUserMessage, SpawnedProcess, Options as SdkOptions, SpawnOptions as SdkSpawn } from '@anthropic-ai/claude-agent-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -20,7 +19,7 @@ import { err, ok, tryCatch } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import { isObject } from '../core/schema.js';
 import type { Capability, SpawnOptions, Worker, WorkerAdapter, WorkerEvent, WorkerScreen } from './adapter.js';
-import { ASK_TOOL, forbidHook, permissionGate, sendOn, steerOn, type Session } from './claude-stream.js';
+import { ASK_TOOL, forbidHook, refusalOf, permissionGate, sendOn, steerOn, type Session } from './claude-stream.js';
 import { spawnEnv } from './env.js';
 import { hookSettings } from './hooks.js';
 import { killGroup, quoted } from '../core/shell.js';
@@ -36,7 +35,7 @@ import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
 import { carryKeys, mcpConfigFile } from './own-config.js';
-import { ruledTwice } from './final-call.js';
+import { ruledAgain } from './final-call.js';
 import { REWRITES, type Hooks } from './own-programs.js';
 import { carryRepo, carrySetup, projectSetup, stillAsks, workerShares, type ProjectSetup } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
 import { claudeRoom } from './claude-room.js';
@@ -298,7 +297,6 @@ const workerFeatures = (o: SpawnOptions, { binary }: { readonly binary: boolean 
   ...(binary ? { allowedTools: contextForClaude(o.context ?? []).allowedTools } : {}),
   ...(o.model === undefined ? {} : { model: o.model }),
   ...(o.resume === undefined ? {} : { resume: o.resume }),
-  ...(o.fast === true || o.textOnly === true ? { settings: { ...(o.fast === true ? { fastMode: true } : {}), ...(o.textOnly === true ? NO_SYNC : {}) } } : {}),
 });
 
 const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>, setup: Setup): ReturnType<typeof claudeWorkerQuery> => {
@@ -348,7 +346,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // (`providers/index.ts sessionCandidates`). Your key keeps the SDK.
     const binary = pay.capability.quota === 'plan';
     let rewrites = false, setup = NO_SETUP;
-    const ruled = ruledTwice(forbidHook({ ...o, jail }), permissionGate({ ...o, onPermission: held.onPermission, onAsk: held.onAsk }, { reporting: REPORTING_TOOLS, asksDeveloper: ASKS_DEVELOPER, own: home }), () => rewrites);
+    const forbids = { ...o, jail }, { allowedTools } = contextForClaude(o.context ?? []), flags = flagSettings(o);
+    const gate = permissionGate({ ...o, onPermission: held.onPermission, onAsk: held.onAsk }, { reporting: REPORTING_TOOLS, asksDeveloper: ASKS_DEVELOPER, own: home });
     const options: SdkOptions = {
         ...claudeExecutable(),
         cwd: o.cwd,
@@ -375,8 +374,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // anything that must see **every** call — the never-rules, and what a task has touched — belongs on the
         // hook or on the announced-call stream, never here.
         permissionMode: sdkMode(o.profile),
-        canUseTool: ruled.gate,
-        hooks: { PreToolUse: [{ hooks: [ruled.rule, stillAsks(home, { rewrites: () => rewrites, allowed: contextForClaude(o.context ?? []).allowedTools })] }] },
+        canUseTool: ruledAgain(gate, { refuse: refusalOf(forbids), rewrites: () => rewrites, allowed: allowedTools }),
+        hooks: { PreToolUse: [{ hooks: [forbidHook(forbids), stillAsks(home, () => rewrites)] }] },
         spawnClaudeCodeProcess: ownSpawn(o, (started) => { child = started; }, (ending) => { cleanup = Promise.all([cleanup, tryCatch(() => ending)]).then(([, killed]) => { if (!killed.ok) cleanupError ??= killed.error; }); }),
         // The role table is the only thing that names a model for a spawn (16.5b): absent means absent, and the
         // row says the table named nothing rather than a tier silently becoming the strongest one.
@@ -397,7 +396,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // session nobody paid for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).
     };
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
-    const opened = (): ClaudeQuery => { const on = { ...options, ...settingsWith(options, setup.hooks) }; return binary ? binaryQuery(o, on, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...on, ...workerServers(o, sdk, setup) })); };
+    const opened = (): ClaudeQuery => { const on = { ...options, ...settingsWith(flags, setup.hooks) }; return binary ? binaryQuery(o, on, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...on, ...workerServers(o, sdk, setup) })); };
     // What your setup left out heads the first turn; a setup that failed fails that turn through the session instead.
     const yours = Promise.resolve(carried).then(() => carrySetup(home, jail.rules.reads)), told = saidFirst(() => yours.then((mine) => mine.said, () => []));
     // …and the servers its CLI starts itself, yours here, your plugins' and the context ones, in their file. A job answered

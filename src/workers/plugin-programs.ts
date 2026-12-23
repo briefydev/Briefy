@@ -5,14 +5,14 @@
 // gives the tool `mcp__plugin_kit_docs__…`, started through the shell prefix, each call asked.
 //
 // **A server's secret stays where it was.** What a process in the jail is started with, another there can read, and a
-// worker cannot read a plugin's server list where it lives. So a server that holds a secret, or takes a value from
-// your environment, stays out; so does one on the web, which the CLI itself would reach, past the jail's proxy.
+// worker cannot read a plugin's server list where it lives. No reading of a name or a value tells a password from a setting,
+// so a server that sets a variable stays out, as does one that takes a value from your environment; and one on the web,
+// which the CLI itself would reach, past the jail's proxy. A key in its command's own words is known by its format alone.
 import { join, resolve, sep } from 'node:path';
 import { isCredential } from '../core/secrets.js';
 import { isObject } from '../core/schema.js';
 import { quoted } from '../core/shell.js';
 import { serversIn, type CliServer } from '../providers/claude-trust.js';
-import { isSecret } from './env.js';
 import { objectIn } from './own-config.js';
 import type { OwnPlugin } from './own-plugins.js';
 import { barsUnread, commandOf, jailedHooks, onlyHeadless, REWRITES, type Hooks } from './own-programs.js';
@@ -21,6 +21,8 @@ import { barsUnread, commandOf, jailedHooks, onlyHeadless, REWRITES, type Hooks 
 const ROOT = 'CLAUDE_PLUGIN_ROOT', DATA = 'CLAUDE_PLUGIN_DATA';
 /** The CLI's name, in a plugin's skills, commands, agents and servers, for the folder it is installed in. */
 export const PLUGIN_ROOT = `\${${ROOT}}`;
+/** How the CLI's names for a plugin's servers begin. */
+export const PLUGIN_SERVER = 'plugin:';
 /** The files a plugin declares each in where its manifest names none, by the manifest's own field. */
 const DECLARED = { hooks: join('hooks', 'hooks.json'), mcpServers: '.mcp.json' } as const;
 /** The entries of a plugin's folder and the fields of its manifest read here: what of them stays out is said here. */
@@ -70,7 +72,8 @@ const hooksOf = async (p: Declares, whose: string): Promise<Pick<Programs, 'hook
   return {
     hooks: Object.fromEntries(Object.entries(kept).map(([event, groups]) => [event, groups.map(ready)])),
     out: [...out, ...unread.map((file) => `${whose} hooks in ${file} left out: it holds none that could be read`),
-      ...(REWRITES in kept ? [onlyHeadless(whose)] : [])],
+      ...(REWRITES in kept ? [onlyHeadless(whose)] : []),
+      ...(JSON.stringify(kept).includes(DATA) ? [`${whose} hooks find ${DATA} empty in a worker: it is a folder of the sandbox’s own, not the one your CLI keeps`] : [])],
   };
 };
 
@@ -78,13 +81,14 @@ const hooksOf = async (p: Declares, whose: string): Promise<Pick<Programs, 'hook
 const TAKEN = /\$\{(?![^}]*:-)([^}]+)\}/u;
 
 /** Why a server stays out of a worker, or null where it comes. */
-const barsServer = (server: CliServer, bars: (words: string) => string | null): string | null => {
+const barsServer = (server: CliServer, dir: string, bars: (words: string) => string | null): string | null => {
   if ('url' in server) return 'the CLI itself would reach its site, past the sandbox’s proxy';
   const env = Object.entries(server.env ?? {}), words = [server.command, ...(server.args ?? []), ...env.map(([, value]) => value)];
   const taken = TAKEN.exec(words.join('\n'))?.[1];
+  if (taken === DATA) return `it keeps files in ${DATA}, a folder a worker does not have`;
   if (taken !== undefined) return `it takes ${taken} from your own setup, which a worker does not hold`;
-  const secret = env.find(([name, value]) => value !== '' && isSecret(name))?.[0];
-  if (secret !== undefined) return `it holds ${secret}, which anything in the sandbox could then read`;
+  const set = env.find(([, value]) => value !== '' && value !== dir && !value.startsWith(`${dir}${sep}`))?.[0];
+  if (set !== undefined) return `it sets ${set}, which anything in the sandbox could then read, and Briefy cannot tell a setting from a password`;
   return words.some(isCredential) ? 'it holds a key, which anything in the sandbox could then read' : bars(words.join('\n'));
 };
 
@@ -99,12 +103,12 @@ const placedIn = (server: CliServer, p: Declares): CliServer => 'url' in server 
 const serversOf = async (p: Declares, whose: string): Promise<Pick<Programs, 'servers' | 'out'>> => {
   const { tables, unread } = await tablesOf(p, 'mcpServers'), bars = barsUnread(spelled(p.plugin.dir, p.unread));
   const read = tables.map((table) => serversIn({ mcpServers: table }));
-  const ruled = read.flatMap(({ servers }) => Object.entries(servers)).map(([name, server]) => {
-    const placed = placedIn(server, p);
-    return { name, server: placed, why: barsServer(placed, bars) };
+  const ruled = read.flatMap(({ servers }) => Object.entries(servers)).map(([name, server], i, all) => {
+    const placed = placedIn(server, p), first = all.findIndex(([other]) => other === name) === i;
+    return { name, server: placed, why: first ? barsServer(placed, p.plugin.dir, bars) : 'the plugin declares another of that name before it' };
   });
   return {
-    servers: Object.fromEntries(ruled.filter((r) => r.why === null).map((r) => [`plugin:${p.name}:${r.name}`, r.server])),
+    servers: Object.fromEntries(ruled.filter((r) => r.why === null).map((r) => [`${PLUGIN_SERVER}${p.name}:${r.name}`, r.server])),
     out: [
       ...ruled.flatMap((r) => (r.why === null ? [] : [`${whose} MCP server ${r.name} left out: ${r.why}`])),
       ...read.flatMap((r) => r.unread).map((name) => `${whose} MCP server ${name} left out: its entry names no command or url`),

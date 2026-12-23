@@ -42,6 +42,12 @@ describe('the developer’s settings, as a headless worker reads them', () => {
     expect(settingsLeftOut(comes)).toEqual([]);
   });
 
+  it('leaves out their list of allowed servers, which would turn off the ones Briefy hands on, and keeps the denied ones', () => {
+    const own = { allowedMcpServers: [{ serverName: 'mine' }], deniedMcpServers: [{ serverName: 'other' }] };
+    expect(workerSettings(own)).toEqual({ deniedMcpServers: own.deniedMcpServers, ...SET, permissions: {} });
+    expect(settingsLeftOut(own)).toEqual(['your settings allowedMcpServers left out: it would turn off the servers Briefy hands a worker with yours']);
+  });
+
   it('takes a switch only at the value that turns something off, and sets itself what would bring in what it has not checked', () => {
     const off = { disableWorkflows: true, enableArtifact: false, isolatePeerMachines: true, disableAutoMode: 'disable' };
     expect(workerSettings({ ...off, ...SET })).toEqual({ ...off, ...SET, permissions: {} });
@@ -54,7 +60,7 @@ describe('the developer’s settings, as a headless worker reads them', () => {
     ]);
   });
 
-  it('takes nothing that changes the model or the effort Briefy starts a worker on', () => {
+  it('leaves out each list, limit and mapping of theirs that could replace the model or cap the effort Briefy asks for', () => {
     const own = { fallbackModel: ['haiku'], availableModels: ['haiku'], enforceAvailableModels: true, deniedModels: ['opus'], modelOverrides: { a: 'b' }, modelSettings: { a: { maxEffortLevel: 'low' } }, maxEffortLevel: 'low', advisorModel: 'opus' };
     expect(workerSettings(own)).toEqual({ ...SET, permissions: {} });
     expect(settingsLeftOut(own)).toEqual([`your settings ${Object.keys(own).join(', ')} left out: Briefy chooses each worker’s model and effort`]);
@@ -109,6 +115,15 @@ describe('the developer’s hooks, as a headless worker runs them', () => {
       'your Stop hook {"type":"mcp_tool","server":"docs","tool":"note"} left out: a hook of type "mcp_tool" runs from the CLI itself, outside the jail',
       'your SessionEnd hook "node" left out: a command with `args` is started directly, outside the jail',
     ]);
+  });
+
+  it('leaves out one for an event it has not ruled on, or that is Briefy’s to decide', () => {
+    const { kept, out } = jailedHooks({ MadeUpLater: [{ hooks: [bash] }], PreModelSwitch: [{ hooks: [bash] }], WorktreeCreate: [{ hooks: [bash] }] });
+    expect([kept, out]).toEqual([{}, [
+      'your MadeUpLater hook "echo done" left out: Briefy does not know that event',
+      'your PreModelSwitch hook "echo done" left out: Briefy chooses each worker’s model',
+      'your WorktreeCreate hook "echo done" left out: Briefy makes each worker’s worktree',
+    ]]);
   });
 
   it('leaves out one that would answer for you', () => {
@@ -388,13 +403,31 @@ describe('the developer’s plugins, in a worker', () => {
     expect([shares.includes(join(kit, 'scripts')), shares.includes(join(kit, 'skills', 'review')), shares.includes(kit)]).toEqual([true, true, false]);
   });
 
+  it('bring no skill that links out of the plugin’s folder, and open none to the jail', async () => {
+    const { from, kit } = await withPlugin(), away = join(from, 'elsewhere'), home = await tempDir();
+    mkdirSync(away);
+    writeFileSync(join(away, 'SKILL.md'), '# away');
+    symlinkSync(away, join(kit, 'skills', 'away'));
+    const { said } = await carrySetup(home, () => true, from);
+    expect(existsSync(join(home, 'your-plugins', 'kit', 'skills', 'away'))).toBe(false);
+    expect(said).toContain('your plugin kit@m’s skill away left out: it links out of the plugin’s folder');
+    expect((await workerShares(from)).filter((path) => path.startsWith(realpathSync(away)))).toEqual([]);
+  });
+
+  it('say of a hook that keeps files in the plugin’s data folder that a worker’s is empty', async () => {
+    const { from, kit } = await withPlugin();
+    writeFileSync(join(kit, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'cat "${CLAUDE_PLUGIN_DATA}/seen"' }] }] } }));
+    expect((await carrySetup(await tempDir(), () => true, from)).said).toContain('your plugin kit@m’s hooks find CLAUDE_PLUGIN_DATA empty in a worker: it is a folder of the sandbox’s own, not the one your CLI keeps');
+  });
+
   it('hand on their hooks and servers that run inside the jail, and say why each other stays out', async () => {
     const { from, kit } = await withPlugin();
     const run = '"${CLAUDE_PLUGIN_ROOT}/scripts/check.sh"', http = { type: 'http', url: 'https://hooks.example' };
     writeFileSync(join(kit, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: run }] }], Stop: [{ hooks: [http] }], PermissionRequest: hook } }));
     writeFileSync(join(kit, '.mcp.json'), JSON.stringify({ mcpServers: {
       docs: { command: '${CLAUDE_PLUGIN_ROOT}/scripts/check.sh', args: ['${MODE:-plain}'] }, web: { type: 'http', url: 'https://mcp.example' },
-      asks: { command: 'm', args: ['${MY_TOKEN}'] }, holds: { command: 'm', env: { API_KEY: 'k' } },
+      asks: { command: 'm', args: ['${MY_TOKEN}'] }, holds: { command: 'm', env: { GREETING: 'k', EMPTY: '' } },
+      stores: { command: 'm', args: ['${CLAUDE_PLUGIN_DATA}/db'] }, placed: { command: 'm', env: { AT: '${CLAUDE_PLUGIN_ROOT}/scripts', EMPTY: '' } }, s: { command: 'first' },
     } }));
     const { hooks, servers, rewrites, said } = await carrySetup(await tempDir(), () => true, from);
     expect(Object.keys(hooks)).toEqual(['PreToolUse']);
@@ -406,7 +439,8 @@ describe('the developer’s plugins, in a worker', () => {
     expect(rewrites).toBe(true);
     expect(servers).toEqual({
       'plugin:kit:docs': { command: `${kit}/scripts/check.sh`, args: ['${MODE:-plain}'], env: { CLAUDE_PLUGIN_ROOT: kit } },
-      'plugin:kit:s': { command: 'serve', args: [], env: { CLAUDE_PLUGIN_ROOT: kit } },
+      'plugin:kit:placed': { command: 'm', args: [], env: { AT: `${kit}/scripts`, EMPTY: '', CLAUDE_PLUGIN_ROOT: kit } },
+      'plugin:kit:s': { command: 'first', args: [], env: { CLAUDE_PLUGIN_ROOT: kit } },
     });
     expect(said).toEqual(expect.arrayContaining([
       'your plugin kit@m’s Stop hook "https://hooks.example" left out: a hook of type "http" runs from the CLI itself, outside the jail',
@@ -414,7 +448,9 @@ describe('the developer’s plugins, in a worker', () => {
       'your plugin kit@m’s PreToolUse hooks run in the worker alone, not in its attached terminal: there Briefy could not rule again on a call they changed',
       'your plugin kit@m’s MCP server web left out: the CLI itself would reach its site, past the sandbox’s proxy',
       'your plugin kit@m’s MCP server asks left out: it takes MY_TOKEN from your own setup, which a worker does not hold',
-      'your plugin kit@m’s MCP server holds left out: it holds API_KEY, which anything in the sandbox could then read',
+      'your plugin kit@m’s MCP server holds left out: it sets GREETING, which anything in the sandbox could then read, and Briefy cannot tell a setting from a password',
+      'your plugin kit@m’s MCP server stores left out: it keeps files in CLAUDE_PLUGIN_DATA, a folder a worker does not have',
+      'your plugin kit@m’s MCP server s left out: the plugin declares another of that name before it',
     ]));
     expect(said.join('\n')).not.toContain("'k'");
     // A script the jail does not read would fail its hook, which the CLI can take for a refusal.
@@ -451,10 +487,10 @@ describe('a command or an edit a skill of theirs allowed', () => {
     for (const file_path of ['/home/plans/../settings.json', '/w/plans/one.md', 'plans/one.md', '/home/plans']) expect(await asked('Write', { file_path })).not.toEqual({});
   });
   it('asks nothing of a read', async () => { expect(await asked('Read')).toEqual({}); });
-  it('and with a hook of theirs in play, so does each call that reaches a file, a site or a server Briefy did not allow whole', async () => {
-    const hooked = stillAsks('/home', { rewrites: () => true, allowed: ['mcp__context'] });
+  it('and with a hook of theirs in play, so does every call but the CLI’s own report', async () => {
+    const hooked = stillAsks('/home', () => true);
     const asks = async (tool_name: string): Promise<boolean> => Object.keys(await hooked({ hook_event_name: 'PreToolUse', session_id: 's', transcript_path: '/t', cwd: '/w', tool_name, tool_input: {}, tool_use_id: 'u' }, 'u', { signal: new AbortController().signal })).length > 0;
-    expect(await Promise.all(['Bash', 'Read', 'Grep', 'WebFetch', 'mcp__plugin_kit_docs__ping', 'mcp__context__search', 'TodoWrite', 'StructuredOutput'].map(asks))).toEqual([true, true, true, true, true, false, false, false]);
+    expect(await Promise.all(['Bash', 'Read', 'Grep', 'WebFetch', 'mcp__plugin_kit_docs__ping', 'mcp__context__search', 'Agent', 'Skill', 'TodoWrite', 'StructuredOutput'].map(asks))).toEqual([true, true, true, true, true, true, true, true, false, false]);
   });
 });
 
@@ -518,9 +554,9 @@ describe('what your own CLI loads in a folder, as a worker takes it', () => {
     expect(existsSync(join(copy, 'commands'))).toBe(false);
   });
 
-  it('leaves out a server whose headers a command makes, which the CLI would run outside the jail', async () => {
+  it('leaves out a server whose headers a command makes, which the CLI would run outside the jail, and one named as a plugin’s, which would stand in for it', async () => {
     const config = await tempDir();
-    writeFileSync(join(config, '.claude.json'), JSON.stringify({ mcpServers: { mine: { command: 'm' }, helped: { type: 'http', url: 'https://mcp.example', headersHelper: 'token.sh' } } }));
+    writeFileSync(join(config, '.claude.json'), JSON.stringify({ mcpServers: { mine: { command: 'm' }, helped: { type: 'http', url: 'https://mcp.example', headersHelper: 'token.sh' }, 'plugin:kit:docs': { command: 'other' } } }));
     expect((await projectSetup(await tempDir(), { CLAUDE_CONFIG_DIR: config }, await tempDir())).servers).toEqual({ mine: { command: 'm' } });
   });
 

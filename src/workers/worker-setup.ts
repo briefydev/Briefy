@@ -48,7 +48,8 @@ import { cliConfig, serversIn, trustedIn, type CliServer } from '../providers/cl
 import { PLANS_DIR } from './claude-home.js';
 import { settingsCarried, settingsLeftOut } from './claude-settings.js';
 import { checkedHead, jailedHooks, joinedHooks, onlyHeadless, REWRITES, type Checked, type Hooks, type Origin } from './own-programs.js';
-import { PLUGIN_ROOT, PROGRAMS, programsOf } from './plugin-programs.js';
+import { REPORTS } from './final-call.js';
+import { PLUGIN_ROOT, PLUGIN_SERVER, PROGRAMS, programsOf } from './plugin-programs.js';
 import { CONFIG_DIR, objectAt, objectIn, SETTINGS } from './own-config.js';
 import { enabledPlugins, type OwnPlugin } from './own-plugins.js';
 import { agentShared, clearReads } from './agent-homes.js';
@@ -95,7 +96,7 @@ const yourPlugins = (from: string): Promise<readonly OwnPlugin[]> => enabledPlug
 /** The folders of yours a worker's jail reads: your hooks' scripts, and your skills and plugins where they live. */
 export const workerShares = async (from: string = homedir()): Promise<readonly string[]> => {
   const plugins = await yourPlugins(from);
-  const [skills, kept] = await Promise.all([skillShares([ownSkills(from), ...plugins.map((p) => join(p.dir, SKILLS))]), clearReads(plugins.map((p) => p.dir))]);
+  const [skills, kept] = await Promise.all([skillShares([ownSkills(from)], plugins.map((p) => ({ root: join(p.dir, SKILLS), within: p.dir }))), clearReads(plugins.map((p) => p.dir))]);
   return [...hookScripts(from), ...skills, ...kept];
 };
 
@@ -214,7 +215,7 @@ const carryPlugin = async (p: OwnPlugin, to: string, reads: (path: string) => bo
   const from = { yours: true, unread: unread.map((e) => join(p.dir, e)) }, manifest = (await objectIn(join(p.dir, PLUGIN, MANIFEST))) ?? p.manifest ?? {};
   const [copied, skills, programs] = await Promise.all([
     copyIn(p.dir, to, PARTS.filter((part) => part !== SKILLS), { whose: `${whose}’s `, from, rewrite, reads }),
-    laySkills(join(p.dir, SKILLS), join(to, SKILLS), { reads, vet: (text) => checkedHead(text, { ...from, agent: false }), unlinked: [PLUGIN], whose: `${whose}’s skill`, rewrite }),
+    laySkills(join(p.dir, SKILLS), join(to, SKILLS), { reads, within: p.dir, vet: (text) => checkedHead(text, { ...from, agent: false }), unlinked: [PLUGIN], whose: `${whose}’s skill`, rewrite }),
     programsOf({ plugin: p, name: nameOf(p), manifest, unread }),
   ]);
   return {
@@ -256,7 +257,7 @@ const CLI_OWN = [SYNCED, '.trash'];
 
 /** A line naming each skill or plugin of yours synced from claude.ai, none where there is none. The CLI loads those itself,
  *  unchecked, so a worker's sync is off (`claude-settings.ts`). */
-const syncedSaid = async (dir: string, kind: 'skills' | 'plugins'): Promise<readonly string[]> => {
+export const syncedSaid = async (dir: string, kind: 'skills' | 'plugins'): Promise<readonly string[]> => {
   const root = join(dir, kind, SYNCED), folders = async (at: string): Promise<readonly string[]> => {
     const entries = await tryCatch(() => readdir(at, { withFileTypes: true }));
     return entries.ok ? entries.value.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name) : [];
@@ -307,31 +308,29 @@ const ownPlan = (home: string, tool: string, input: unknown): boolean => {
   const at = typeof path === 'string' && isAbsolute(path) ? relative(join(home, PLANS_DIR), resolve(path)) : '';
   return at !== '' && !at.startsWith('..');
 };
-/** The tools past those that reach a file, a site or a server, which a hook of yours could allow or point elsewhere. */
-const REACHES: ReadonlySet<string> = new Set(['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch']);
-const SERVER_TOOL = 'mcp__';
-/** What `stillAsks` is told of the session: whether a hook of yours may answer or change a call, and the servers whose
- *  tools Briefy allowed whole, as `mcp__<name>`. */
-type Asking = { readonly rewrites: () => boolean; readonly allowed: readonly string[] };
-const reaches = (tool: string, allowed: readonly string[]): boolean =>
-  REACHES.has(tool) || (tool.startsWith(SERVER_TOOL) && !allowed.some((server) => tool.startsWith(`${server}__`)));
-
 /** **Every command and edit still reaches Briefy's gate** (`claude-stream.ts permissionGate`): the CLI takes `ask` over any
- *  allow, as the chat's session does (`claude-own.ts asksHook`). With a hook of yours in play, so does every call that
- *  reaches past the session (`final-call.ts`). */
-export const stillAsks = (home: string, o: Asking = { rewrites: () => false, allowed: [] }): HookCallback => (input) =>
-  Promise.resolve(input.hook_event_name === 'PreToolUse' && (RULED_ON.has(input.tool_name) || (o.rewrites() && reaches(input.tool_name, o.allowed))) && !ownPlan(home, input.tool_name, input.tool_input) ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {});
+ *  allow, as the chat's session does (`claude-own.ts asksHook`). While a hook of yours may change a call (`rewrites`), so
+ *  does every call but a report (`final-call.ts`). */
+export const stillAsks = (home: string, rewrites: () => boolean = () => false): HookCallback => (input) => {
+  const asks = input.hook_event_name === 'PreToolUse' && (rewrites() ? !REPORTS.has(input.tool_name) : RULED_ON.has(input.tool_name) && !ownPlan(home, input.tool_name, input.tool_input));
+  return Promise.resolve(asks ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {});
+};
 
 export type ProjectSetup = { readonly plugin: string | null; readonly servers: Readonly<Record<string, CliServer>> };
 
 const namesIn = (...lists: readonly unknown[]): ReadonlySet<string> => new Set(lists.flatMap((v) => (Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string') : [])));
 /** The field of a server that names a command for its headers, which the CLI runs itself, past its shell prefix. */
 const HELPER = 'headersHelper';
-/** A table's servers; one no CLI could start, or that would start a command outside the jail, is said once in the log. */
+/** How the CLI names a plugin's servers (`plugin-programs.ts`): no server of yours or a repo's may stand in for one. */
+const isPlugins = (name: string): boolean => name.startsWith(PLUGIN_SERVER);
+/** A table's servers; one no CLI could start, that would start a command outside the jail, or that is named as a plugin's,
+ *  is said once in the log. */
 const tableOf = (v: unknown): Readonly<Record<string, CliServer>> => {
-  const { servers, unread } = serversIn(v), helped = Object.keys(servers).filter((name) => HELPER in (servers[name] ?? {}));
-  said([...unread.map((name) => `MCP server ${name} left out: its entry names no command or url`), ...helped.map((name) => `MCP server ${name} left out: its ${HELPER} is run by the CLI itself, outside the jail`)]);
-  return Object.fromEntries(Object.entries(servers).filter(([name]) => !helped.includes(name)));
+  const { servers, unread } = serversIn(v);
+  const why = (name: string, server: CliServer): string | null => (HELPER in server ? `its ${HELPER} is run by the CLI itself, outside the jail` : isPlugins(name) ? 'its name is one a plugin’s server has' : null);
+  const ruled = Object.entries(servers).map(([name, server]) => ({ name, server, why: why(name, server) }));
+  said([...unread.map((name) => `MCP server ${name} left out: its entry names no command or url`), ...ruled.flatMap((r) => (r.why === null ? [] : [`MCP server ${r.name} left out: ${r.why}`]))]);
+  return Object.fromEntries(ruled.flatMap((r) => (r.why === null ? [[r.name, r.server]] : [])));
 };
 const jsonAt = async (file: string): Promise<Readonly<Record<string, unknown>>> => (await objectIn(file)) ?? {};
 

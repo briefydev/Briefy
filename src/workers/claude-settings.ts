@@ -21,6 +21,7 @@ const SENDS = 'it opens the session to, or sends it to, somewhere else';
 const FETCHES = 'it names places to fetch plugins from; the ones you enabled come as they are installed';
 const FEEDS = 'it can bring in skills, plugins or commands that Briefy has not checked';
 const CHOSEN = 'Briefy chooses each worker’s model and effort';
+const SERVERS = 'it would turn off the servers Briefy hands a worker with yours';
 const HEARS = 'it starts a recorder and sends what it hears elsewhere';
 const TURNS_ON = 'at this value it turns something on; only the value that turns it off comes';
 const BRIEFY = 'Briefy sets this for its workers';
@@ -62,6 +63,7 @@ const RULED: Readonly<Record<Published, string>> = {
   fallbackModel: CHOSEN, availableModels: CHOSEN, enforceAvailableModels: CHOSEN, availableModelsMatch: CHOSEN, deniedModels: CHOSEN,
   modelOverrides: CHOSEN, modelPicker: CHOSEN, modelSettings: CHOSEN, advisorModel: CHOSEN, maxEffortLevel: CHOSEN,
   alwaysThinkingEnabled: CHOSEN, switchModelsOnFlag: CHOSEN,
+  allowedMcpServers: SERVERS,
   voice: HEARS, voiceEnabled: HEARS,
 
   // Your default model and effort, which the ones Briefy starts a worker on outrank.
@@ -69,7 +71,7 @@ const RULED: Readonly<Record<Published, string>> = {
   outputStyle: COMES, language: COMES, attribution: COMES, attributionProject: COMES, includeCoAuthoredBy: COMES,
   includeGitInstructions: COMES, claudeMdExcludes: COMES, respectGitignore: COMES,
   skillListingMaxDescChars: COMES, skillListingBudgetFraction: COMES, skillOverrides: COMES, disableBundledSkills: COMES,
-  allowedMcpServers: COMES, deniedMcpServers: COMES, disableClaudeAiConnectors: COMES,
+  deniedMcpServers: COMES, disableClaudeAiConnectors: COMES,
   disableAgentView: COMES, disableRemoteControl: COMES, disableWorkflows: COMES, disableArtifact: COMES,
   enableArtifact: COMES, disableAutoMode: COMES, disableDeepLinkRegistration: COMES, isolatePeerMachines: COMES, dialogExpiry: COMES,
   bashEditDiffEnabled: COMES, bashOutputMaxChars: COMES, taskOutputMaxChars: COMES, respondToBashCommands: COMES,

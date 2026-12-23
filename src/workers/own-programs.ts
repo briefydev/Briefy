@@ -18,14 +18,28 @@ export type Hooks = Readonly<Record<string, readonly unknown[]>>;
 export const REWRITES = 'PreToolUse' satisfies HookEvent;
 /** What is said where `whose` hooks of that event run in the headless session alone. */
 export const onlyHeadless = (whose: string): string => `${whose} ${REWRITES} hooks run in the worker alone, not in its attached terminal: there Briefy could not rule again on a call they changed`;
-/** The events whose hook gives a person's answer. */
-const ANSWERING: ReadonlySet<string> = new Set<HookEvent>(['PermissionRequest', 'Elicitation', 'ElicitationResult']);
+const ANSWERS = 'it would answer in your place', MODEL = 'Briefy chooses each worker’s model', PLACES = 'Briefy makes each worker’s worktree';
+/** **Every event the CLI has a hook for, each ruled on** (the Agent SDK's `HookEvent`): null where a worker runs yours, else
+ *  why not. An event a later SDK adds is ruled on here before this file compiles; one it does not name stays out. */
+const EVENTS: Readonly<Record<HookEvent, string | null>> = {
+  PreToolUse: null, PostToolUse: null, PostToolUseFailure: null, PostToolBatch: null, PermissionDenied: null,
+  UserPromptSubmit: null, UserPromptExpansion: null, SessionStart: null, SessionEnd: null, Setup: null,
+  Stop: null, StopFailure: null, SubagentStart: null, SubagentStop: null, PreCompact: null, PostCompact: null, PostModelSwitch: null,
+  TeammateIdle: null, TaskCreated: null, TaskCompleted: null, Notification: null, MessageDisplay: null,
+  ConfigChange: null, InstructionsLoaded: null, CwdChanged: null, FileChanged: null, DirectoryAdded: null,
+  PermissionRequest: ANSWERS, Elicitation: ANSWERS, ElicitationResult: ANSWERS,
+  PreModelSwitch: MODEL, WorktreeCreate: PLACES, WorktreeRemove: PLACES,
+};
+const events: ReadonlyMap<string, string | null> = new Map(Object.entries(EVENTS));
+const barsEvent = (event: string): string | null => {
+  const why = events.get(event);
+  return why === undefined ? 'Briefy does not know that event' : why;
+};
 
 /** Why this hook does not run in a worker, or null where it runs inside the jail: only a bash command with no `args` goes
  *  through the CLI's shell prefix, and a prompt hook starts no program. */
-const barsHook = (event: string, h: unknown): string | null => {
+const barsHook = (h: unknown): string | null => {
   if (!isObject(h)) return 'it is not a hook';
-  if (ANSWERING.has(event)) return 'it would answer in your place';
   if (h['type'] === 'prompt') return null;
   if (h['type'] !== 'command') return `a hook of type ${JSON.stringify(h['type'] ?? null)} runs from the CLI itself, outside the jail`;
   if ('args' in h) return 'a command with `args` is started directly, outside the jail';
@@ -43,7 +57,7 @@ export const jailedHooks = (hooks: unknown, o: { readonly whose?: string; readon
     const left = (Array.isArray(groups) ? groups : []).flatMap((group: unknown) => {
       const all: readonly unknown[] = isObject(group) && Array.isArray(group['hooks']) ? group['hooks'] : [];
       const runs = all.filter((h) => {
-        const why = barsHook(event, h) ?? (isObject(h) ? (o.bars?.(h) ?? null) : null);
+        const why = barsEvent(event) ?? barsHook(h) ?? (isObject(h) ? (o.bars?.(h) ?? null) : null);
         if (why !== null) out.push(`${o.whose ?? 'your'} ${event} hook ${namedHook(h)} left out: ${why}`);
         return why === null;
       });

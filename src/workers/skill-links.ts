@@ -5,7 +5,7 @@
 // real folder that hold no file named as a key or a credential (`agent-homes.ts clearReads`): an entry it does not read
 // is not linked, and is said.
 import { lstat, mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { clearReads } from './agent-homes.js';
 import type { Checked } from './own-programs.js';
@@ -18,27 +18,42 @@ type Listed = { readonly found: readonly Found[]; readonly out: readonly string[
 
 const missing = (e: Error): boolean => 'code' in e && e.code === 'ENOENT';
 
+/** A folder of skills; `within`: the folder each must really lie in, wherever a link of its leads. */
+type Root = { readonly root: string; readonly within?: string; readonly whose?: string };
+
+/** Whether `path` really lies in `dir`, or is it: each read through its links. */
+const liesIn = async (dir: string, path: string): Promise<boolean> => {
+  const [top, at] = await Promise.all([realpath(dir), realpath(path)]);
+  return at === top || at.startsWith(`${top}${sep}`);
+};
+
 /** The skill `name` in `root` by its real folder, or null where it is none: a link that leads nowhere, or to a file. */
-const skillAt = async (root: string, name: string): Promise<Listed> => {
-  const real = await tryCatch(async () => { const at = await realpath(join(root, name)); return (await stat(at)).isDirectory() ? at : null; });
+const skillAt = async ({ root, within, whose = 'your skill' }: Root, name: string): Promise<Listed> => {
+  const real = await tryCatch(async () => {
+    const at = await realpath(join(root, name));
+    if (within !== undefined && !(await liesIn(within, at))) throw new Error('it links out of the plugin’s folder');
+    return (await stat(at)).isDirectory() ? at : null;
+  });
   if (real.ok) return { found: real.value === null ? [] : [{ name, real: real.value }], out: [] };
-  return { found: [], out: missing(real.error) ? [] : [`your skill ${name} left out: ${real.error.message}`] };
+  return { found: [], out: missing(real.error) ? [] : [`${whose} ${name} left out: ${real.error.message}`] };
 };
 
 /** The skills in each of `roots`, and why any could not be read. */
-const skillsIn = async (roots: readonly string[]): Promise<Listed> => {
-  const each = await Promise.all(roots.map(async (root): Promise<readonly Listed[]> => {
+const skillsIn = async (roots: readonly Root[]): Promise<Listed> => {
+  const each = await Promise.all(roots.map(async (at): Promise<readonly Listed[]> => {
+    const { root } = at;
     const names = await tryCatch(() => readdir(root));
     if (!names.ok) return [{ found: [], out: missing(names.error) ? [] : [`your skills in ${root} left out: ${names.error.message}`] }];
-    return Promise.all(names.value.map((name) => skillAt(root, name)));
+    return Promise.all(names.value.map((name) => skillAt(at, name)));
   }));
   const all = each.flat();
   return { found: all.flatMap((l) => l.found), out: all.flatMap((l) => l.out) };
 };
 
 /** **The folders a jail reads of the skills in `roots`** (`WorkerAdapter.shares`): the clear parts of each skill's real
- *  folder. A skill that cannot be read here is said where it is laid out (`laySkills`). */
-export const skillShares = async (roots: readonly string[]): Promise<readonly string[]> => clearReads((await skillsIn(roots)).found.map((f) => f.real));
+ *  folder. `plugins`: those of your plugins, each held to its plugin's folder. A skill that cannot be read here is said where
+ *  it is laid out (`laySkills`). */
+export const skillShares = async (roots: readonly string[], plugins: readonly Root[] = []): Promise<readonly string[]> => clearReads((await skillsIn([...roots.map((root) => ({ root })), ...plugins])).found.map((f) => f.real));
 
 /** How a home takes your skills: the jail's own reading of a path; and, for a CLI that runs outside the jail, why a
  *  skill's `SKILL.md` keeps it out, or the text it comes as (`vet`), the entries that would switch more of it on, held out of
@@ -47,6 +62,7 @@ export const skillShares = async (roots: readonly string[]): Promise<readonly st
 export type Laying = {
   readonly reads: (path: string) => boolean; readonly vet?: (text: string) => Checked; readonly unlinked?: readonly string[];
   readonly rewrite?: (text: string) => string;
+  /** The plugin's folder, which each skill must really lie in. */ readonly within?: string;
   /** Entries of the folder of skills that are the CLI's own, and no skill: never laid out. */ readonly apart?: readonly string[];
   /** Whose a skill is, as its lines name it: `your skill` where absent. */ readonly whose?: string;
 };
@@ -99,7 +115,7 @@ const layOut = async ({ name, real }: Found, to: string, o: Laying): Promise<rea
 export const laySkills = async (root: string, to: string, o: Laying): Promise<readonly string[]> => {
   const gone = await tryCatch(() => rm(to, { recursive: true, force: true }));
   if (!gone.ok) return [`your skills left out: ${gone.error.message}`];
-  const all = await skillsIn([root]), listed = { ...all, found: all.found.filter((f) => !(o.apart ?? []).includes(f.name)) };
+  const all = await skillsIn([{ root, ...(o.within === undefined ? {} : { within: o.within }), ...(o.whose === undefined ? {} : { whose: o.whose }) }]), listed = { ...all, found: all.found.filter((f) => !(o.apart ?? []).includes(f.name)) };
   if (listed.found.length === 0) return listed.out;
   const made = await tryCatch(() => mkdir(to, { recursive: true }));
   if (!made.ok) return [`your skills left out: ${made.error.message}`];

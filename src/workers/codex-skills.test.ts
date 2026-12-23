@@ -122,4 +122,24 @@ describe('your Codex plugins, in a worker', () => {
     await handSkills(home, [], { reads: READS, from });
     expect(readdirSync(join(home, 'skills'))).toEqual([]);
   });
+
+  it('reads the folders a manifest names as Codex does: a `./` path below the plugin, else its `skills`; and none a link leads out of', async () => {
+    const home = await tempDir(), { from } = await own(), laid = join(home, 'skills', 'yours-plugins');
+    const at = plugin(from, 'kit@m', 'local'), says = (skills: unknown): void => { writeFileSync(join(at, '.codex-plugin', 'plugin.json'), JSON.stringify({ name: 'kit', skills })); };
+    writeFileSync(join(from, '.codex', 'config.toml'), '[plugins."kit@m"]\nenabled = true\n');
+    write(join(at, 'other'), 'extra', skill('description: other'));
+    for (const skills of ['.', './', '../kit', 'other', './other/../other']) {
+      says(skills);
+      expect(await handSkills(home, [], { reads: READS, from })).toEqual([]);
+      expect(readdirSync(join(laid, 'kit@m'))).toEqual(['review']);
+    }
+    says(['./other', './skills/']);
+    await handSkills(home, [], { reads: READS, from });
+    expect(['kit@m', 'kit@m-2'].map((dir) => readdirSync(join(laid, dir)))).toEqual([['extra'], ['review']]);
+    const away = join(from, 'away');
+    write(away, 'out', skill('description: out'));
+    symlinkSync(join(away, 'out'), join(at, 'other', 'out'));
+    expect(await handSkills(home, [], { reads: READS, from })).toEqual(['your plugin kit@m’s skill out left out: it links out of the plugin’s folder']);
+    expect((await codexShares(from)).filter((path) => path.startsWith(away))).toEqual([]);
+  });
 });

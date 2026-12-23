@@ -1,17 +1,23 @@
 // What a Claude Code session is started with: the setup it opens on, and the command line of the installed CLI.
-import type { Options as SdkOptions } from '@anthropic-ai/claude-agent-sdk';
+import type { Options as SdkOptions, Settings } from '@anthropic-ai/claude-agent-sdk';
+import type { SpawnOptions } from './adapter.js';
+import { NO_SYNC } from './claude-settings.js';
 import { reachFlags } from './claude-reach.js';
 import { mcpConfigFile, type McpFile } from './own-config.js';
 import type { Hooks } from './own-programs.js';
 
 /** What a worker's session opens with: its plugins, the repo's copy then yours (`worker-setup.ts carrySetup`), and the
- *  file of the servers its CLI starts itself, and your plugins' hooks. */
+ *  file of the servers its CLI starts itself, and the hooks handed on. */
 export type Setup = { readonly plugins: readonly string[]; readonly servers: McpFile; readonly hooks: Hooks };
 export const NO_SETUP: Setup = { plugins: [], servers: mcpConfigFile(null), hooks: {} };
 
-/** The session's flag settings, your plugins' hooks among them: as text, since the SDK types each hook it knows. */
-export const settingsWith = ({ settings }: SdkOptions, hooks: Hooks): Pick<SdkOptions, 'settings'> =>
-  Object.keys(hooks).length === 0 || typeof settings === 'string' ? {} : { settings: JSON.stringify({ ...settings, hooks }) };
+/** What Briefy's own flag settings say; a job answered from its own text reads none of yours, so the sync is off here too. */
+export const flagSettings = (o: Pick<SpawnOptions, 'fast' | 'textOnly'>): Settings => ({ ...(o.fast === true ? { fastMode: true } : {}), ...(o.textOnly === true ? NO_SYNC : {}) });
+/** Those settings with the hooks handed on (`worker-setup.ts`): as text where there are any, since the SDK types each it knows. */
+export const settingsWith = (flags: Settings, hooks: Hooks): Pick<SdkOptions, 'settings'> => {
+  if (Object.keys(hooks).length > 0) return { settings: JSON.stringify({ ...flags, hooks }) };
+  return Object.keys(flags).length === 0 ? {} : { settings: flags };
+};
 
 export const pluginDirs = (dirs: readonly string[]): readonly string[] => dirs.flatMap((dir) => ['--plugin-dir', dir]);
 
