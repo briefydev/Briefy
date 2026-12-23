@@ -493,6 +493,16 @@ describe('the workers page', () => {
     expect(read(cardOf(page([])))).toEqual(['Workers', 'No workers running']);
   });
 
+  it('says what plan work is worth, marked ≈, beside billed money and never in it', () => {
+    const plan = { meter: { limits: [], billing: 'plan' as const } };
+    const costs = read(cardOf(page([
+      task('1', { ...plan, listUsd: 1.37 }), task('2', { ...plan, listUsd: 1.37, costUsd: 0.5 }), task('3', { ...plan, listUsd: null }), task('4', { ...plan, listUsd: 0 }),
+      task('5', { meter: { limits: [], billing: 'local' }, listUsd: 1.37 }),
+    ])));
+    expect(costs.slice(1, -1).map((row) => row.split(' | ').at(-1))).toEqual(['≈$1.37', '$0.50 · ≈$1.37', 'not priced', 'on your plan', 'no charge']);
+    expect(costs.at(-1)).toBe('≈ is plan work at API prices, not billed.');
+  });
+
   it('gives a name its own row in a narrow pane, and cuts no reading', () => {
     const m = usageModal(page(ROWS), { dock: 48 });
     expect(m?.cells.every((row) => cellsWide(row) <= 44)).toBe(true);

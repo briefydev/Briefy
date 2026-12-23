@@ -79,6 +79,9 @@ export const boardRow = z.object({
   /** The weighted tokens the task has spent over all its runs, as its watch counts them
    *  (`watch.ts Before.kept`): absent before its first leg spends, and from an older daemon — unknown, never a zero. */
   tokensSpent: count.optional(),
+  /** What its calls that billed nothing would cost at API prices, an estimate and never billed money: null where a model
+   *  has no price or a count is not whole; absent on a task not at work, and from an older daemon. */
+  listUsd: z.number().nullable().optional(),
   /** What holds it while it waits and what lifts it (E4, `harness/row-wait.ts`): absent while it is not waiting, and from an older daemon. */
   wait: waitReason.optional(),
   /** Its work is finished and Briefy's own review of it is still out (`harness/review-out.ts`): said by the whole board

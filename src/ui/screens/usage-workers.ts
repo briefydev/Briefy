@@ -1,7 +1,7 @@
 // The usage card's workers page: each worker running now, its model, how full its context is and what its task has cost.
 import { bold, c, p, type Cell } from '../paint/model.js';
 import { cellsWide, clipWords } from '../paint/lay.js';
-import { moneyOf } from '../paint/units.js';
+import { ESTIMATE_NOTE, estimateSaid, moneyOf } from '../paint/units.js';
 import { levelOf, sharePercent, workerFill } from '../usage.js';
 import { workerPayment } from '../usage-readings.js';
 import { taskSpend, type Tree, type WorkerNode } from '../tree.js';
@@ -9,6 +9,7 @@ import { titleOf } from '../work-title.js';
 import type { FrameInput } from './frame.js';
 import { barOf, inkOf, NOT_REPORTED, runningWorkers, workerName } from './usage-now.js';
 import { WHOLE } from '../../core/meter.js';
+import { wrapRuns } from './wrap.js';
 
 type Rows = readonly (readonly Cell[])[];
 
@@ -19,11 +20,17 @@ const GAP = 2;
 const LEAST_NAME = 14;
 const MOST_MODEL = 18;
 
+/** What its task's plan work is worth, beside billed money and never in it; '' off a plan, and before a call is counted. */
+const estimateOf = (tree: Tree, w: WorkerNode): string => {
+  const list = tree.tasks[w.taskId]?.listUsd;
+  return workerPayment(w) !== 'plan' || list === undefined || list === 0 ? '' : estimateSaid(list);
+};
+
 /** What its task has cost: billed money, or why there is none to say. */
 const costOf = (tree: Tree, w: WorkerNode): Cell => {
-  const money = moneyOf(taskSpend(tree, w.taskId));
-  if (money !== '') return c('t2', money);
-  const payment = workerPayment(w);
+  const money = moneyOf(taskSpend(tree, w.taskId)), payment = workerPayment(w), estimate = estimateOf(tree, w);
+  if (money !== '') return c('t2', [money, estimate].filter((t) => t !== '').join(' · '));
+  if (estimate !== '') return c('t3', estimate);
   if (payment === 'local') return c('t3', 'no charge');
   return c('t3', payment === 'plan' ? 'on your plan' : NOT_REPORTED);
 };
@@ -53,5 +60,6 @@ export const workersRows = (f: FrameInput, width: number): Rows => {
     const own = [c('t2', clipWords(l.name, width))];
     return name >= 0 ? [own, modelled(l)] : [own, [c('t3', l.model)], measured(l)];
   };
-  return [[heading], ...lines.flatMap(rowsOf)];
+  const note = runningWorkers(f).some((w) => estimateOf(tree, w).startsWith('≈')) ? wrapRuns([c('t3', ESTIMATE_NOTE)], width) : [];
+  return [[heading], ...lines.flatMap(rowsOf), ...note];
 };

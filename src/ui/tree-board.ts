@@ -154,7 +154,7 @@ export const taskPatch = (r: BoardRow): Partial<TaskNode> => ({
   // mid-review offered the merge the review had not yet let through (the first-time walk, 2026-11-28).
   stage: r.reviewing === true ? 'review' : stageOf(r.state),
   checks: [],
-  costUsd: r.costUsd,
+  costUsd: r.costUsd, listUsd: r.listUsd,
   room: r.room !== '',
   name: r.name,
   // The daemon keeps no time for a head word: the row's last write is the nearest it has (task row 80).
@@ -172,7 +172,7 @@ export const livePatch = (was: TaskNode, r: BoardRow): Partial<TaskNode> => {
   return {
     // A known full brief is kept: the board's wire title is deliberately bounded.
     brief: was.brief === '' ? r.brief : was.brief,
-    state, dismissed: r.dismissedAt > 0, summary: r.summary, name: r.name, costUsd: r.costUsd,
+    state, dismissed: r.dismissedAt > 0, summary: r.summary, name: r.name, costUsd: r.costUsd, listUsd: r.listUsd,
     // A full row replaces its facts too: omission is unknown, not the previous head's counts.
     change: r.change, review: r.review, plan: r.plan, mergedAt: r.mergedAt, tokensSpent: r.tokensSpent,
     branch: r.branch ?? was.branch, landsOn: r.landsOn ?? was.landsOn,

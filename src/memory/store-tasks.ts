@@ -9,7 +9,7 @@ import { guardLifecycle, lifecycleSources, LIFECYCLE, type LifecyclePatch } from
 import type { TaskCount } from './task-counts.js';
 import { jobFields, shortJobWriter, type JobFields, type ShortJobFiling, type ShortJobRequest } from './short-jobs.js';
 import { mustPassOn, type WithMustPass } from './must-pass.js';
-import { UNNAMED, type WithUnnamed } from './usage-asked.js';
+import { unbilledIn, unbilledUse, UNNAMED, type WithUnnamed } from './usage-asked.js';
 import { originIn, originWriter, selectWithOrigin, type Origin } from './work-origin.js';
 
 export type TaskRow = RowHead & WithMustPass & WithUnnamed &
@@ -332,7 +332,7 @@ const taskRow = (row: Record<string, unknown>): TaskRow => ({
   model: str(row['model']),
   ...routingFields(row),
   contextTokens: Number(row['context_tokens']),
-  ...spentIn(row),
+  ...spentIn(row), ...unbilledIn(row),
   costUsd: Number(row['cost_usd']),
   lastAction: String(row['last_action']),
   ...executorExitIn(row), ...ownerFields(row), ...stopFields(row),
@@ -367,7 +367,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   // handed that id back as its own: 38–59 of 120 ids handed out twice, three processes adding 40 each.
   const insertNext = shortJobWriter(db);
   const selectTasks = db.prepare('SELECT rowid AS rid, id FROM tasks ORDER BY at ASC, rowid ASC');
-  const selectTask = db.prepare(`${selectWithOrigin(db, 'task', UNNAMED)} WHERE w.id = ?`), origins = originWriter(db), mustPass = mustPassOn(db);
+  const selectTask = db.prepare(`${selectWithOrigin(db, 'task', `${UNNAMED}, ${unbilledUse(db)}`)} WHERE w.id = ?`), origins = originWriter(db), mustPass = mustPassOn(db);
   // The merge clock changes only on a state transition, in the same write and row news as the state.
   // Other columns are COALESCEd, so one statement serves every partial update without building SQL from keys.
   const updateTask = db.prepare(

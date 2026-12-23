@@ -31,6 +31,13 @@ export const kOf = (n: number): string => {
 /** Dollars, to the cent: `$0.08`. */
 export const usd = (n: number): string => `$${n.toFixed(CENTS)}`;
 
+const CENT = 0.01;
+/** Money that is there, however little: `<$0.01`, never a nought. */
+export const someUsd = (n: number): string => (n < CENT ? `<${usd(CENT)}` : usd(n));
+/** What plan work would cost at API prices, marked as the estimate it is. */
+export const estimateSaid = (listUsd: number | null): string => (listUsd === null ? 'not priced' : `≈${someUsd(listUsd)}`);
+export const ESTIMATE_NOTE = '≈ is plan work at API prices, not billed.';
+
 /** `0m22s` · `2m11s` · `1h02m` — elapsed as every screen in the spec writes it, so a row and its worker's own
  *  screen say the same thing about the same span. */
 export const clock = (ms: number): string => {

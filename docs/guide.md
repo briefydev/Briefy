@@ -134,7 +134,7 @@ the last 24 hours against your daily ceiling. The last row says how many workers
 CLI itself last said while it worked; a reading half an hour old or more says when it was taken. On an API key or a
 local model there are no plan rows. What nobody reported says **not reported**.
 Context means the messages, files and instructions the AI is working with. Press <kbd>w</kbd> for the
-workers running now, each with its model, context and cost, and <kbd>Esc</kbd> to go back. Press <kbd>m</kbd> for
+workers running now, each with its model, context and cost (plan work marked ≈, as below), and <kbd>Esc</kbd> to go back. Press <kbd>m</kbd> for
 this chat by model since it started or was last cleared: tokens sent new, read from the cache and written, and what
 they were billed. Work on a plan is billed nothing, so it shows what the same tokens would cost at API prices, marked
 **≈**: an estimate, never added to billed money or counted against your ceiling, and **not priced** for a model with no

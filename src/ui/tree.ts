@@ -68,7 +68,7 @@ export type WorkerNode = {
 };
 
 /** The canonical report is fetched separately from the board's metadata. */
-export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 'review' | 'plan' | 'mergedAt' | 'tokensSpent'>>> & {
+export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 'review' | 'plan' | 'mergedAt' | 'tokensSpent' | 'listUsd'>>> & {
   readonly taskId: string;
   readonly brief: string;
   readonly state: TaskState;
