@@ -199,13 +199,15 @@ describe('the merge card', () => {
     expect(bothWays('3', 'cancel')).toEqual([{ questionId: 'q7', answer: 'cancel' }]);
   });
 
-  it('answers nothing for a line typed at it, its Enter included: words are not one of its three answers', () => {
+  it('sends a line typed at it to the chat, its Enter included, and stays open: words are not one of its three answers', () => {
     const m = raise(mount());
     type(m, 'not this one');
-    // A card with no `kind` takes no words (`card-model.ts takesWords`), and stands where the line was: the words go
-    // nowhere, and the card is still up waiting to be answered.
+    // A card with no `kind` has no row for words (`card-model.ts takesWords`): it steps back for them, so they are the
+    // line's and their Enter sends it. Then the card is back, waiting to be answered.
     expect(askedFor(m, 'question.answer')).toEqual([]);
-    expect(m.fake.calls).not.toContain('turn.run');
+    expect(askedFor(m, 'turn.run')).toEqual([expect.objectContaining({ input: 'not this one' })]);
+    m.app.flush();
+    expect(m.frame().join('\n')).toContain('committed before merging');
   });
 });
 
