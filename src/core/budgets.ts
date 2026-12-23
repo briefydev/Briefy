@@ -17,6 +17,7 @@ export const FRONT = {
   threadTokens: 120_000,
   threadShare: 0.6,
   cardHoldMs: 20_000, // a card unanswered this long holds only the call that raised it, and the answer goes on
+  searchesPerTurn: 10, // web searches one turn may make on a key that bills each, a cent apiece
   picturesMost: 20, // pictures in one thread: past it a vendor refuses any whose side is over 2,000 pixels, the earlier ones too
   picturesLine: 4, // pictures one typed line carries
   threadPictures: 7_000_000, // characters of pictures a thread keeps: one more line of four stays under an API's 32 MB a request

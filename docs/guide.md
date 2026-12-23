@@ -818,6 +818,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   identity at all, `briefy <briefy@localhost>`. A repository that names its own identity is left as it is. The copy
   stays if you later change your global identity: `git config --local --unset user.name` and the same for `user.email`
   remove it.
+- **A chat on an API key can search the web, where its vendor's search is wired.** That is the other vendor's key, not
+  OpenAI's yet, nor a local model: those are told they have none, and can fetch a page whose address they know with the
+  shell. The search is the vendor's own, on your key, and bills $10 per 1,000 beside the tokens. One turn makes at most
+  10, each counts toward `/budget day`, and a turn gets no more than the day's money left pays for. A page an answer
+  cites is linked after it.
 - **The chat's commands run in the sandbox.** On a chat with an API key or a local model (Briefy's own chat shell), on
   the chat on your plan's own CLI (its shell, and the hooks and servers it starts, through that CLI's own command
   prefix), and on the Codex chat on Briefy's ChatGPT plan or your OpenAI key (its whole Codex process, as a Codex worker

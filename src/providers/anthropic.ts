@@ -1,25 +1,29 @@
 // Raw Messages API: a cache breakpoint on the prefix, and one on the conversation's tail. Through the SDK's beta door:
 // old tool outputs are cleared by the API's context editing, which only that door takes (task row 52).
 import type Anthropic from '@anthropic-ai/sdk';
+import { z } from 'zod';
 import { capabilityOf, roomToReason, windowIn } from './models.js';
 import { ownNaming, writingStep, type Writing } from './calling.js';
+import { goesOn, toMessages } from './anthropic-messages.js';
 import { pdfsWithin } from './pdf.js';
+import { limitOf, linksOf, type SearchAllowance, type Source } from './search.js';
 import { once, streamOn, type Step } from './stream.js';
 import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './fetch-observation.js';
-import { EMPTY_USAGE, parseToolInput, type ChatMessage, type ChatRequest, type Finish, type Image, type Pdf, type Provider, type ReplayBlock, type StreamEvent, type ToolSpec, type Usage } from './types.js';
+import { EMPTY_USAGE, parseToolInput, type ChatRequest, type Finish, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 
 /** The block the stream is assembling, as far as it has come: a call's JSON arrives in pieces, a thinking block's
  *  seal in one `signature_delta` just before it closes, and its running estimate (`THOUGHT_COUNT`) in each delta. */
 type Open =
-  | { readonly type: 'text'; readonly text: string }
+  | { readonly type: 'text'; readonly text: string; readonly citations: readonly unknown[]; readonly cited: readonly Source[] }
   | { readonly type: 'tool_use'; readonly id: string; readonly name: string; readonly json: string }
+  | { readonly type: 'server_tool_use'; readonly block: Extract<ReplayBlock, { type: 'server_tool_use' }>; readonly json: string }
+  | { readonly type: 'found'; readonly block: ReplayBlock }
   | { readonly type: 'thinking'; readonly thinking: string; readonly signature: string; readonly tokens: number }
   | { readonly type: 'redacted_thinking'; readonly data: string };
 /** `model`: the one the vendor says served the request (`message_start`); `blocks`: the answer so far, in order. */
-type State = { readonly usageEnded: boolean; readonly usage: Usage; readonly open: Open | null; readonly blocks: readonly ReplayBlock[]; readonly finish: Finish; readonly model: string | null; /** The call being written, as it was last said (task row 100). */ readonly writing: Writing | null };
+type State = { readonly usageEnded: boolean; readonly usage: Usage; readonly open: Open | null; readonly blocks: readonly ReplayBlock[]; readonly finish: Finish; readonly model: string | null; /** The call being written, as it was last said (task row 100). */ readonly writing: Writing | null; /** The pages the last passage cited. */ readonly cited: readonly string[]; /** The context its last sampling held, where the vendor ran more than one. */ readonly context: number | null; readonly search: SearchAllowance | undefined };
 
 type Params = Anthropic.Beta.Messages.MessageCreateParamsStreaming;
-type MessageParam = Anthropic.Beta.BetaMessageParam;
 
 /** No cache count: null, or the field left out — JSON from a server that omits it reads as undefined. */
 const noCacheCount = (u: { readonly cache_read_input_tokens?: number | null }): boolean => (u.cache_read_input_tokens ?? null) === null;
@@ -37,9 +41,15 @@ const fromStart = (u: Anthropic.Beta.BetaUsage): Usage => ({
 const grown = (open: Open | null, d: Anthropic.Beta.BetaRawContentBlockDelta): Open | null => {
   if (open === null) return null;
   if (open.type === 'thinking') return grownThought(open, d);
-  if (d.type === 'text_delta' && open.type === 'text') return { ...open, text: open.text + d.text };
-  if (d.type === 'input_json_delta' && open.type === 'tool_use') return { ...open, json: open.json + d.partial_json };
-  return open;
+  if (open.type === 'text') return grownText(open, d);
+  return d.type === 'input_json_delta' && 'json' in open ? { ...open, json: open.json + d.partial_json } : open;
+};
+
+/** Words with a delta added: more of them, or a page they cite, kept as it came. */
+const grownText = (open: Extract<Open, { type: 'text' }>, d: Anthropic.Beta.BetaRawContentBlockDelta): Open => {
+  if (d.type === 'text_delta') return { ...open, text: open.text + d.text };
+  if (d.type !== 'citations_delta') return open;
+  return { ...open, citations: [...open.citations, d.citation], cited: d.citation.type === 'web_search_result_location' ? [...open.cited, d.citation] : open.cited };
 };
 
 /** A thought with a delta added: its reasoning and the estimate's increment, or its seal. */
@@ -58,8 +68,10 @@ const onDelta = (ev: Anthropic.Beta.BetaRawContentBlockDeltaEvent, s: State): St
 
 /** A block the stream opens, of the kinds an answer here holds; any other kind is not kept. */
 const opened = (b: Anthropic.Beta.BetaRawContentBlockStartEvent['content_block']): Open | null => {
-  if (b.type === 'text') return { type: 'text', text: b.text };
+  if (b.type === 'text') return { type: 'text', text: b.text, citations: [], cited: [] };
   if (b.type === 'tool_use') return { type: 'tool_use', id: b.id, name: b.name, json: '' };
+  if (b.type === 'server_tool_use') return { type: 'server_tool_use', block: b, json: '' };
+  if (b.type === 'web_search_tool_result') return { type: 'found', block: b };
   if (b.type === 'thinking') return { type: 'thinking', thinking: b.thinking, signature: b.signature, tokens: 0 };
   if (b.type === 'redacted_thinking') return { type: 'redacted_thinking', data: b.data };
   return null;
@@ -74,15 +86,20 @@ const onStart = (ev: Anthropic.Beta.BetaRawContentBlockStartEvent, s: State): St
   return { state: { ...s, open }, out: thinks(open) ? { type: 'thinking', tokens: 0, ended: false } : null };
 };
 
+const wordsOf = ({ text, citations }: Extract<Open, { type: 'text' }>): ReplayBlock => ({ type: 'text', text, ...(citations.length === 0 ? {} : { citations }) });
 /** A closed block as it is sent back — or not at all: an empty text is refused by the API and says nothing, and a
  *  thinking block that closed with no seal was cut off before its end — one sent back with none is refused, and a
  *  block dropped from the end voids none before it (preserved thinking, read 2026-10-03). */
 const closed = (open: Open): ReplayBlock | null => {
   switch (open.type) {
     case 'text':
-      return open.text === '' ? null : open;
+      return open.text === '' ? null : wordsOf(open);
     case 'tool_use':
       return { type: 'tool_use', id: open.id, name: open.name, input: parseToolInput(open.json) };
+    case 'server_tool_use':
+      return { ...open.block, input: open.json === '' ? open.block.input : parseToolInput(open.json) };
+    case 'found':
+      return open.block;
     case 'thinking':
       // The estimate was the screen's; the block goes back as the API sent it.
       return open.signature === '' ? null : { type: 'thinking', thinking: open.thinking, signature: open.signature };
@@ -91,19 +108,51 @@ const closed = (open: Open): ReplayBlock | null => {
   }
 };
 
-/** A block closes: kept in the answer, a call said as one, and a thought said to be over. */
-const onStop = (s: State): Step<State> => {
-  const block = s.open === null ? null : closed(s.open);
-  const state = { ...s, open: null, blocks: block === null ? s.blocks : [...s.blocks, block] };
-  if (block?.type === 'tool_use') return { state, out: { type: 'tool_call', call: { id: block.id, name: block.name, input: block.input } } };
-  return { state, out: thinks(s.open) ? { type: 'thinking', tokens: s.open?.type === 'thinking' ? s.open.tokens : 0, ended: true } : null };
+const queryOf = (input: unknown): { readonly query: string } => ({ query: z.object({ query: z.string() }).safeParse(input).data?.query ?? '' });
+/** What a closed block says: a call, a search under way, the pages a passage cites, or that a thought is over. A search's
+ *  price is booked as it is asked for, so an answer cut off after it is billed for it. */
+const closes = (block: ReplayBlock | null, s: State): StreamEvent | null => {
+  if (block?.type === 'tool_use') return { type: 'tool_call', call: { id: block.id, name: block.name, input: block.input } };
+  if (block?.type === 'server_tool_use') return { type: 'calling', id: block.id, name: 'web', input: queryOf(block.input), lines: 0, usageObservation: { usage: { ...s.usage, searches: s.search?.made ?? 1 }, completeness: 'partial' } };
+  return s.open?.type === 'text' ? linked(s.open, s) : thinks(s.open) ? { type: 'thinking', tokens: thoughtOf(s.open), ended: true } : null;
+};
+const thoughtOf = (open: Open | null): number => (open?.type === 'thinking' ? open.tokens : 0);
+const linked = (open: Extract<Open, { type: 'text' }>, s: State): StreamEvent | null => {
+  const { text } = linksOf(open.cited, s.cited);
+  return text === '' ? null : { type: 'delta', text };
 };
 
-const finishOf = (reason: string | null): Finish => (reason === 'max_tokens' ? 'length' : reason === 'tool_use' ? 'tool' : reason === null ? 'unknown' : 'stop');
+/** A block closes: kept in the answer, and said. */
+const onStop = (s: State): Step<State> => {
+  const block = s.open === null ? null : closed(s.open);
+  if (block?.type === 'server_tool_use' && s.search !== undefined) s.search.made += 1;
+  const cited = s.open?.type === 'text' ? linksOf(s.open.cited, s.cited).urls : s.cited;
+  return { state: { ...s, open: null, cited, blocks: block === null ? s.blocks : [...s.blocks, block] }, out: closes(block, s) };
+};
 
+const FINISH: Readonly<Record<string, Finish>> = { max_tokens: 'length', tool_use: 'tool', pause_turn: 'paused' };
+const finishOf = (reason: string | null): Finish => (reason === null ? 'unknown' : FINISH[reason] ?? 'stop');
+
+/** The context of the last of the samplings one request came to: with searches run between them, its usage is their sum. */
+const heldAtLast = (iterations: Anthropic.Beta.BetaIterationsUsage | null | undefined): number | null => {
+  const last = iterations?.findLast((i) => i.type === 'message');
+  return last === undefined ? null : last.input_tokens + last.cache_read_input_tokens + last.cache_creation_input_tokens + last.output_tokens;
+};
+/** The usage as the closing count gives it, each number it leaves out as the opening gave it. What a search found is input
+ *  too, and only the closing count holds it. */
+const stillUnknown = (u: Anthropic.Beta.BetaMessageDeltaUsage, was: Usage): Pick<Usage, 'cacheKnown'> => (was.cacheKnown === false && noCacheCount(u) ? { cacheKnown: false as const } : {});
+const usageAt = (u: Anthropic.Beta.BetaMessageDeltaUsage, was: Usage, searches: number): Usage => ({
+  input: u.input_tokens ?? was.input,
+  output: u.output_tokens,
+  cacheRead: u.cache_read_input_tokens ?? was.cacheRead,
+  cacheWrite: u.cache_creation_input_tokens ?? was.cacheWrite,
+  ...stillUnknown(u, was),
+  ...(searches === 0 ? {} : { searches }),
+});
 const onMessageDelta = (ev: Anthropic.Beta.BetaRawMessageDeltaEvent, s: State): Step<State> => {
-  const usage: Usage = { input: s.usage.input, output: ev.usage.output_tokens, cacheRead: ev.usage.cache_read_input_tokens ?? s.usage.cacheRead, cacheWrite: ev.usage.cache_creation_input_tokens ?? s.usage.cacheWrite, ...(s.usage.cacheKnown === false && noCacheCount(ev.usage) ? { cacheKnown: false as const } : {}) };
-  return { state: { ...s, usageEnded: true, finish: finishOf(ev.delta.stop_reason), usage }, out: { type: 'alive', usageObservation: { usage, completeness: 'partial' } } };
+  const searches = ev.usage.server_tool_use?.web_search_requests ?? 0, usage = usageAt(ev.usage, s.usage, searches);
+  if (s.search !== undefined) s.search.made = searches;
+  return { state: { ...s, usageEnded: true, finish: finishOf(ev.delta.stop_reason), usage, context: heldAtLast(ev.usage.iterations) }, out: { type: 'alive', usageObservation: { usage, completeness: 'partial' } } };
 };
 
 /** The call the model is writing, said as it grows (task row 100), beside whatever the block itself says — a block's
@@ -113,6 +162,7 @@ const withCall = (base: Step<State>, ev: Anthropic.Beta.BetaRawMessageStreamEven
   return { state: { ...base.state, writing: call.writing }, out: base.out ?? call.out };
 };
 
+const readingOf = (s: State): Reading => ({ context: s.context ?? s.usage.input + s.usage.cacheRead + s.usage.cacheWrite + s.usage.output, window: windowIn(s.model), model: s.model });
 const step = (ev: Anthropic.Beta.BetaRawMessageStreamEvent, s: State): Step<State> => {
   switch (ev.type) {
     case 'message_start':
@@ -128,7 +178,7 @@ const step = (ev: Anthropic.Beta.BetaRawMessageStreamEvent, s: State): Step<Stat
     case 'message_stop':
       // One request per call: its usage is the context it held, with its answer. The answer
       // goes back as it came, its reasoning sealed in place (`ReplayBlock`).
-      return { state: s, out: { type: 'done', usage: s.usage, usageObservation: { usage: s.usage, completeness: s.usageEnded && s.usage.cacheKnown !== false ? 'complete' : 'partial', terminal: true }, ...(s.model === null ? { usageKnown: false as const } : {}), finish: s.finish, providerTtftMs: null, reading: { context: s.usage.input + s.usage.cacheRead + s.usage.cacheWrite + s.usage.output, window: windowIn(s.model), model: s.model }, replay: s.blocks } };
+      return { state: s, out: { type: 'done', usage: s.usage, usageObservation: { usage: s.usage, completeness: s.usageEnded && s.usage.cacheKnown !== false ? 'complete' : 'partial', terminal: true }, ...(s.model === null ? { usageKnown: false as const } : {}), finish: s.finish, providerTtftMs: null, reading: readingOf(s), replay: s.blocks } };
     default:
       // An event of a kind not named above says nothing and changes nothing. The SDK hands on every named event since
       // 0.136.0 ("yield server-sent events with unrecognized event names"; `core/streaming.js` fromSSEResponse, read in
@@ -163,47 +213,10 @@ const reasoning = (req: ChatRequest): Pick<Params, 'thinking' | 'output_config'>
  *  shape ("Answer with exactly one of these words and nothing else"), and the cap is a backstop the model never sees. */
 const room = (req: ChatRequest): number => (reasoning(req).thinking === undefined ? req.maxOutputTokens : roomToReason(req.model, req.maxOutputTokens));
 
-/** A user turn's content: the text alone, or the pictures (T6) before it as blocks. */
-export const userBlocks = (text: string, images: readonly Image[]): string | Anthropic.Messages.ContentBlockParam[] =>
-  images.length === 0 ? text : [...images.map((i): Anthropic.Messages.ImageBlockParam => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), { type: 'text', text }];
-
 /** The pages of PDF one request takes: 600, or 100 where the model's window is under a million tokens (the vendor's PDF
  *  guide) or is not known. */
 const PDF_PAGES = { wide: 600, other: 100, wideFrom: 1_000_000 } as const;
 const pdfPages = (model: string): number => ((windowIn(model) ?? 0) >= PDF_PAGES.wideFrom ? PDF_PAGES.wide : PDF_PAGES.other);
-
-/** A PDF goes before its words, as the vendor asks. */
-const withPdf = (pdf: Pdf, text: string): Anthropic.Beta.BetaContentBlockParam[] =>
-  [{ type: 'document', title: pdf.name, source: { type: 'base64', media_type: 'application/pdf', data: pdf.data } }, { type: 'text', text }];
-
-/** An answer this path kept no copy of — one from before it kept them, or one the front's turn let go — from its
- *  words and its calls. Every answer it streams goes back as it came instead (`ReplayBlock`). */
-const rebuilt = (m: Extract<ChatMessage, { role: 'assistant' }>): Anthropic.Beta.BetaContentBlockParam[] => [
-  ...(m.content === '' ? [] : [{ type: 'text' as const, text: m.content }]),
-  ...m.toolCalls.map((c) => ({ type: 'tool_use' as const, id: c.id, name: c.name, input: c.input })),
-];
-
-/** A replay this vendor wrote; another vendor's answer is rebuilt from its words and calls. */
-const ownReplay = (replay: readonly ReplayBlock[] | undefined): Anthropic.Beta.BetaContentBlockParam[] | undefined => {
-  const own = replay?.flatMap((b) => (b.type === 'reasoning' ? [] : [b]));
-  return own === undefined || own.length !== replay?.length ? undefined : own;
-};
-
-/** Consecutive tool results must share one user message, or the model stops calling tools in parallel. */
-const toMessages = (messages: readonly ChatMessage[]): MessageParam[] => {
-  const out: MessageParam[] = [];
-  for (const m of messages) {
-    if (m.role === 'user') out.push({ role: 'user', content: m.pdf === undefined ? userBlocks(m.content, m.images ?? []) : withPdf(m.pdf, m.content) });
-    else if (m.role === 'assistant') out.push({ role: 'assistant', content: ownReplay(m.replay) ?? rebuilt(m) });
-    else {
-      const block: Anthropic.Beta.BetaToolResultBlockParam = { type: 'tool_result', tool_use_id: m.callId, content: m.output, is_error: m.isError };
-      const last = out.at(-1);
-      if (last?.role === 'user' && Array.isArray(last.content)) last.content.push(block);
-      else out.push({ role: 'user', content: [block] });
-    }
-  }
-  return out;
-};
 
 const toTool = (t: ToolSpec): Anthropic.Beta.BetaTool => ({ name: t.name, description: t.description, input_schema: { ...t.inputSchema, type: 'object' } });
 
@@ -244,8 +257,8 @@ const betas = (req: ChatRequest): Pick<Params, 'betas'> => {
 /** Each call through a client of its own whose one fetch is observed (`fetch-observation.ts`), as the Responses path's
  *  is: its terminal usage then says whether one request carried it, which a raw route's claim settles on. */
 type Client = { readonly client: Anthropic; readonly fetch: FetchTransport };
-async function* streamAnthropic(client: () => Promise<Client>, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
-  const base = await client(), observed = observeFetch(base.fetch);
+async function* asked(client: () => Promise<Client>, req: ChatRequest, searches: number | null, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
+  const base = await client(), observed = observeFetch(base.fetch), messages = toMessages(pdfsWithin(req.messages, pdfPages(req.model)));
   const events = streamOn(
     () => Promise.resolve(base.client.withOptions({ fetch: observed.fetch })),
     (c) =>
@@ -255,8 +268,8 @@ async function* streamAnthropic(client: () => Promise<Client>, req: ChatRequest,
           max_tokens: room(req),
           // The API refuses an empty text block, and a pick's one-word question has no prefix (`answers.ts`).
           ...(req.prefix === '' ? {} : { system: [{ type: 'text' as const, text: req.prefix, cache_control: { type: 'ephemeral' as const } }] }),
-          messages: toMessages(pdfsWithin(req.messages, pdfPages(req.model))),
-          tools: req.tools.map(toTool),
+          messages,
+          tools: [...req.tools.map(toTool), ...(searches === null ? [] : [webSearch(searches)])],
           ...(req.toolChoice === 'none' && req.tools.length > 0 ? { tool_choice: { type: 'none' as const } } : {}),
           ...tail(req),
           ...clearing(req),
@@ -267,9 +280,43 @@ async function* streamAnthropic(client: () => Promise<Client>, req: ChatRequest,
         signal ? { signal } : {},
       ),
     step,
-    { usageEnded: false, usage: EMPTY_USAGE, open: null, blocks: [], finish: 'unknown', model: null, writing: null },
+    { usageEnded: false, usage: EMPTY_USAGE, open: null, blocks: [], finish: 'unknown', model: null, writing: null, cited: [], context: null, search: req.search },
   );
   yield* withCoverage(events, observed, (event) => event.usageObservation);
+}
+
+/** The basic search: called by the model itself, so no code runs on the vendor's side, and every current model takes it. */
+const webSearch = (most: number): Anthropic.Beta.BetaWebSearchTool20250305 => ({ type: 'web_search_20250305', name: 'web_search', max_uses: most });
+
+const REFUSED = 400;
+/** What the person is told once where the account may not search. */
+const NOT_ALLOWED = 'this API account does not allow web search, so the chat goes on without it; its owner can switch it on in the vendor’s console';
+/** The request with the search, its searches counted however it ends; true where it was refused before it began. */
+async function* searching(client: () => Promise<Client>, req: ChatRequest, { allowed, searches, signal }: { readonly allowed: SearchAllowance; readonly searches: number; readonly signal: AbortSignal | undefined }): AsyncGenerator<StreamEvent, boolean> {
+  let first = true;
+  [allowed.sent, allowed.made] = [searches, 0];
+  try {
+    for await (const ev of asked(client, req, searches, signal)) {
+      if (first && ev.type === 'error' && ev.status === REFUSED) return true;
+      first = false;
+      yield ev;
+    }
+  } finally { allowed.used += allowed.made; }
+  return false;
+}
+/** **A request with the search the turn may make.** An account that may not search has every such request refused, in
+ *  words alone: one refused before it began is sent once more without the search, and only where that is taken is the
+ *  search left off. A request refused either way says its own refusal. */
+async function* streamAnthropic(client: () => Promise<Client>, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
+  const allowed = req.search, searches = allowed === undefined ? null : limitOf(allowed, { goesOn: req.toolChoice === 'none' || goesOn(toMessages(req.messages)) });
+  if (allowed === undefined || searches === null) { yield* asked(client, req, null, signal); return; }
+  if (!(yield* searching(client, req, { allowed, searches, signal }))) return;
+  let first = true;
+  for await (const ev of asked(client, req, null, signal)) {
+    if (first && ev.type !== 'error') { allowed.off = true; yield { type: 'unmodeled', kind: 'web search', text: NOT_ALLOWED }; }
+    first = false;
+    yield ev;
+  }
 }
 
 export const anthropicProvider = (apiKey: string): Provider => {
@@ -279,6 +326,7 @@ export const anthropicProvider = (apiKey: string): Provider => {
     toolMode: 'dispatch',
     keepsHistory: false,
     clearsOutputs: true,
+    searches: true,
     outputCap: room,
     stream: (req, signal) => streamAnthropic(client, req, signal),
     close: () => Promise.resolve(),

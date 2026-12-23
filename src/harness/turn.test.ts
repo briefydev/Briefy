@@ -487,6 +487,15 @@ describe('a line said while the answer works, and an answer with no words (2026-
     expect([left(sent[RAW.keepOutputs]), left(sent.at(-1)), hidden.count]).toEqual([0, RAW.keepOutputs, RAW.keepOutputs]);
   });
 
+  it('goes on from an answer its vendor paused, sent back alone, whatever was said meanwhile', async () => {
+    const sent: ChatRequest[] = [], replay: readonly ReplayBlock[] = [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'x' } }];
+    const paused: StreamEvent = { type: 'done', usage: { ...EMPTY_USAGE, searches: 1 }, finish: 'paused', providerTtftMs: null, replay };
+    let inbox = ['and this'];
+    const { result } = await asked(rounds([[paused], [{ type: 'delta', text: 'Done.' }], [{ type: 'delta', text: 'That too.' }]], sent), undefined, undefined, { inbox: () => { const lines = sent.length < 2 ? [] : inbox; if (lines.length > 0) inbox = []; return lines; } });
+    expect(sent[1]?.messages.at(-1)).toEqual({ role: 'assistant', content: '', toolCalls: [], replay });
+    expect([sent.length, result.ok && result.value.text, result.ok && result.value.usage.searches]).toEqual([3, 'That too.', 1]);
+  });
+
   it('is asked once for its words', async () => {
     const sent: ChatRequest[] = [];
     const { result } = await asked(rounds([recalling(0), [], [{ type: 'delta', text: 'node is 24.' }]], sent));

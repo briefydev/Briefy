@@ -8,7 +8,7 @@ import { CAPPED, costUsd, roundRoom } from '../providers/models.js';
 import { givenBack, HAS_THE_MODEL, modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { asLines } from './render.js';
 import { withCause, withFault, type Cause, type Fault } from '../core/fault.js';
-import { addUsage, type ChatMessage, type ChatRequest, type Effort, EMPTY_USAGE, type Finish, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
+import { addUsage, answered, type ChatMessage, type ChatRequest, type Effort, EMPTY_USAGE, type Finish, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
 import { rateLimited, type AdapterId, type Capability, type SpawnOptions, type WorkerAdapter, type WorkerEvent, type SendOptions } from './adapter.js';
 import { callRawTool, RAW_TOOLS, REPORT_TOOL } from './raw-tools.js';
 import { fuller, shownLess } from './mask.js';
@@ -183,7 +183,7 @@ async function* leg({ spec, provider, o, history, thinks, hidden }: Session, sig
     yield usageEvent(spec, r);
     // The answer as its vendor returned it rides beside the words, where the path keeps one: sent back unchanged, its
     // reasoning sealed in place — and this history only ever grows, so no seal is voided (task row 52).
-    history.push({ role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) });
+    history.push(answered(r));
     for (const call of r.calls) {
       yield { type: 'tool', id: '', name: call.name, input: call.input, parent: null };
       const result = call.name === REPORT_TOOL.name ? { ok: true as const, value: 'reported' } : await callRawTool(o, call.name, call.input);

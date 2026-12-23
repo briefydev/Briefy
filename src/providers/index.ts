@@ -14,7 +14,7 @@ import type { HeardLimit } from '../core/meter.js';
 import { nativeChat, nativeSignIn } from './native-chat.js';
 import { nativeProblem } from './native-control.js';
 import { COMPAT, compatFamily, discovered, mergeModels, offered } from './catalog.js';
-import { capabilityOf, costUsd, isModelId, MODELS, modelIds, shortOf, type Known } from './models.js';
+import { capabilityOf, costUsd, isModelId, MODELS, modelIds, searchesOnly, shortOf, type Known } from './models.js';
 import { sessionPlanNow, keyNow, planNow } from './keys.js';
 import { planSaid } from './plan-limits.js';
 import { offlineCandidate } from './offline.js';
@@ -301,7 +301,7 @@ const endpointCandidates = (endpoints: readonly Endpoint[]): Candidate[] =>
 /** USD for one call on this candidate: 0 on a plan login and a local model, the dated table's price — or the fetched
  *  list's (task row 63) — on a priced API row, and null where nothing here can know it: an endpoint of the developer's
  *  own, a model the key offers that neither has met (D18). Never a vendor's price for a model served from somewhere else. */
-export const spentOn = (c: Pick<Candidate, 'model' | 'quota' | 'priced'>, u: Usage): number | null => (c.quota !== 'api' ? 0 : c.priced ? costUsd(c.model, u) : null);
+export const spentOn = (c: Pick<Candidate, 'model' | 'quota' | 'priced'>, u: Usage): number | null => (c.quota !== 'api' ? 0 : c.priced ? costUsd(c.model, u) : searchesOnly(u));
 
 /** **Your own API keys' models** (task row 109), read live on the daemon's own logins: a key kept or switched off is a
  *  row here on the next look. The same rows whichever way the chat is listed. */

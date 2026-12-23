@@ -18,7 +18,7 @@ import { sdkClaudeQuery } from './claude-sdk.js';
 import { moreToCome, overAt, steeredIn, steersInto, type Steered } from './claude-steered.js';
 import { spokenWords } from './claude-unasked.js';
 import { writingStep, type Writing } from './calling.js';
-import { userBlocks } from './anthropic.js';
+import { userBlocks } from './anthropic-messages.js';
 import { causedBy, claudeCause, claudeHeard, type ClaudeHeard } from './cause.js';
 import { claudeRetry } from './retry.js';
 import { failedEvent } from './stream.js';

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { err } from '../core/result.js';
 import type { InvocationStart } from '../memory/invocation-usage.js';
-import { EMPTY_USAGE, type ChatRequest, type Provider, type StreamEvent } from '../providers/types.js';
+import { EMPTY_USAGE, type ChatRequest, type Provider, type StreamEvent, type Usage } from '../providers/types.js';
 import { freshStore } from './fixture.js';
 import { invocationProvider, invocationStream } from './invocation-stream.js';
 import { spend } from './aside.js';
@@ -75,6 +75,24 @@ describe('durable invocation accounting', () => {
     expect(events.at(-1)).toMatchObject({ type: 'error' });
     expectOriginalBooking(store);
     expect(store.invocation(start.id)).toMatchObject({ ok: true, value: { usageState: 'incomplete', terminal: false } });
+    store.close();
+  });
+
+  it('holds the price of the searches a turn may still make, and once ended the price of those it made', async () => {
+    const { store, start } = setup(), search = { most: 10, used: 4, made: 0, sent: null, off: false };
+    const cost = (u: Usage): number => (u.searches ?? 0) / 100;
+    const heldUsd = (): number | null | undefined => { const calls = store.reservedCalls(start.parent); return calls.ok ? calls.value[0]?.usd : undefined; };
+    let during: number | null | undefined;
+    const provider: Provider = { ...providerOf([]), async *stream() {
+      await Promise.resolve();
+      during = heldUsd();
+      search.made = 2;
+      yield { type: 'calling', id: 's2', name: 'web', input: {}, lines: 0, usageObservation: { usage: { ...usage, searches: 2 }, completeness: 'partial' } };
+      throw new Error('disconnected');
+    } };
+    await collected(invocationStream(provider, { ...request, search }, { store, start, cost, reserve: () => 100 }));
+    expect([during, heldUsd()]).toEqual([0.06, 0.02]);
+    expect(store.usage({})).toMatchObject({ ok: true, value: [{ costUsd: 0.02 }] });
     store.close();
   });
 

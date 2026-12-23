@@ -17,6 +17,7 @@ import { FRONT, RAW } from '../core/budgets.js';
 import { asideFor, chatOn, managedDoor, modelTurn, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { noTasks } from './fixture.js';
+import { DEFAULT_LIMITS } from '../core/limits.js';
 
 const LAPSED = 'Failed to authenticate: OAuth session expired and could not be refreshed';
 const REFUSED = faulted(LAPSED, { cause: { kind: 'login' } });
@@ -138,6 +139,33 @@ it('keeps the native profile refusal on its one native fix card, without reopeni
   expect(opened).toBe(1);
   expect(seen.some((e) => e.type === 'login.lapsed' || e.type === 'front.selected')).toBe(false);
   s.o.store.close();
+});
+
+describe('the searches a turn opens with', () => {
+  const searchable = (sent: ChatRequest[]): Candidate => candidate('key:m', () => ({ ...provider([]), toolMode: 'dispatch', searches: true, async *stream(req) {
+    sent.push(req);
+    yield await Promise.resolve<StreamEvent>({ type: 'delta', text: 'ok' });
+    yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
+  } }));
+  const spend = (s: Session, costUsd: number): void => { s.o.store.addUsage({ taskId: null, workerId: 'w', path: 'worker', role: '', ...EMPTY_USAGE, costUsd }); };
+
+  it('are what the day’s dollars left pay for, up to the turn’s cap, and a turn with none is told why in front of its line', async () => {
+    const sent: ChatRequest[] = [], { s } = session(searchable(sent));
+    const limits = { ...DEFAULT_LIMITS, dayUsd: 5 }, NO_PLACES = { taken: 0, waiting: 0, limit: 1 };
+    const fleet = (): ReturnType<NonNullable<Session['o']['fleet']>> => ({ wip: NO_PLACES, reviews: NO_PLACES, quota: '', view: { limits, asked: 1, holds: 1, note: '', settings: {} } });
+    const paid: Session = { ...s, o: { ...s.o, fleet } };
+    await modelTurn(paid, TURN);
+    spend(paid, 4.965);
+    await modelTurn(paid, { ...TURN, turnId: 't2' });
+    spend(paid, 0.03);
+    await modelTurn(paid, { ...TURN, turnId: 't3', content: 'state\n\nhi' });
+    expect(sent.map((r) => r.search?.most)).toEqual([FRONT.searchesPerTurn, 3, 0]);
+    expect(sent.map((r) => lastUserContent(r.messages))).toEqual(['hi', 'hi', expect.stringMatching(/^Web search is off for this turn.+\n\nstate\n\nhi$/su)]);
+    // Opened again, a thread asks an account that refused its searches once more.
+    open(paid, paid.candidate, 'reopened');
+    expect(paid.search).toBeUndefined();
+    s.o.store.close();
+  });
 });
 
 describe('a turn that failed on its login', () => {
