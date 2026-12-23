@@ -187,21 +187,23 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   the worker's copy unless you name them: give a check `"own"`, the globs of the scripts, config and specs that make
   it what you approved (`"own": ["tsconfig.json", "spec/**"]`, or a spec folder a proof checker reads). A command owns
   the file it runs without your naming it: its first word where that is a path to a file in the repo, such as
-  `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, or the file it hands `node`, `sh`, `bash`, `python3`, `bun` or
-  `deno run`, such as `node scripts/check.mjs` or `sh -e scripts/check.sh`, a file a flag before it names too
-  (`node --import scripts/setup.mjs`), and behind `NAME=value`, `env` or `cross-env`. Where a flag before the file
+  `scripts/tsc.sh --noEmit` or `./scripts/check.sh`, or the file it hands `node`, `sh`, `bash`, `python3`, `bun`,
+  `deno run`, `tsx` or `ts-node`, such as `node scripts/check.mjs` or `sh -e scripts/check.sh`, a file a flag before it names too
+  (`node --import scripts/setup.mjs`), and behind `NAME=value`, `env`, `cross-env`, `npx` or `bunx`. Where a flag before the file
   takes no value, the word after the file is owned as well. The files a command only reads, such as
   `src/index.ts` in `eslint src/index.ts`, and what follows a flag that runs no file, such as the tests in
   `node --test` or the code in `sh -c`, stay the task's, since the check is there to read them. A command also owns
   the config its runner or runtime reads by itself from where it runs, by the lookup each one documents: `.npmrc` for
   `npm` and `npx`, `bunfig.toml`, `tsconfig.json` and the `.env` files for `bun`, `deno.json` or `deno.jsonc` for
-  `deno`. In the task's gate that includes such a file the task left in its checkout without committing it, an
+  `deno`, and the files `yarn`, `pnpm`, `tsx`, `ts-node` and `make` look for. In the task's gate that includes such a file the task left in its checkout without committing it, an
   ignored `.env` among them, but not what Briefy put there: its own files, the installs it links, and a copy
   `.worktreeinclude` made that still holds your own file. Config any other tool finds on its own, such as `vitest.config.ts`, and the files a
-  script imports are owned only where `"own"` names them: name there the files your test runner loads before any test
+  script imports are owned only where `"own"` names them. Where a task changed an imported file `"own"` does not name,
+  the check runs once more with that file as the base has it, and a red there is a note to you and the reviewer, not a
+  hold. Name there the files your test runner loads before any test
   file (its config, its setup files, the script that starts it) and every module they import, since a change to any
   of them changes what the check runs. A command that runs a package script,
-  such as `npm run -s lint`, `npm test`, `npm run -w app lint`, `bun run lint` or `bun lint`, owns the files the
+  such as `npm run -s lint`, `npm test`, `npm run -w app lint`, `pnpm lint`, `node --run lint`, `bun run lint` or `bun lint`, owns the files the
   script's definition runs the same way, its `pre` and `post` scripts' and those of the scripts it runs in turn
   included, every word after the runner read as a name it may run, and owns `package.json` where the task changed one
   of those definitions; a change to `package.json` elsewhere, such as a new dependency,
@@ -211,8 +213,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   you approved, not to the one it rewrote, and a check whose command runs the program the task changed, such as
   `bun src/cli.ts --version`, still runs the task's program: a red in either run is red, and a pass is a note. The merge gate runs it the same
   way on the merged tree, with the files as the branch it lands on has them, and the chat's check at the end of a
-  turn runs it with them as your last commit has them, a new file among them left out, without touching your
-  checkout. The change is named on the
+  turn runs it with them as your last commit has them, a new file among them left out, an ignored one the turn wrote
+  too, without touching your checkout. The change is named on the
   verdict, on the merge line and to the reviewer, so you read the check's change itself before you merge. `"own"` is
   read on the landing branch, like the checks, and names only files that define the check: a file the task must
   change to do its work, such as `package.json` for a new dependency, does not belong in it.
@@ -460,7 +462,8 @@ door the server answered it does not have (404, 405, 410 or 501), and a vLLM-sty
 are not asked again until the picker, `briefy doctor` or a failed request asks them all; Ollama's own doors count as missing only where `/api/ps`
 is. A model you pick is asked one short question first; a local model that is still loading when 20 seconds have passed
 is said to have not answered yet, and the question runs on so the load finishes for your first line rather than starting
-again; its answer, when it comes, is said too. Conversations on the same local model, the chat's and any worker's, take
+again; its answer, when it comes, is said too. Until a local model's first word, the working line says there is none yet and why that can take a while, then that
+it is thinking where the model reasons first. Conversations on the same local model, the chat's and any worker's, take
 turns, a whole turn each, so each keeps its prompt in the model's cache; the one waiting says it waits for the model,
 and says so again when its turn comes. The chat's turn includes the summary it writes of itself when its conversation
 restarts, and the picker's question, the judge's, and the one on your environment's variable names wait their turn
@@ -550,9 +553,11 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   provider's, belongs to the form it stands in; a button that stands in no form but names one with `form=` also
   submits every field and frame no form owns. A control that is no form control of its own, such as a box made to
   act as a button or a button inside a web component, submits the form it stands in. A press in no form at all
-  submits the card fields and frames that stand in no form, as a checkout page whose script collects them. What a page's script does on a
+  submits the card fields and frames that stand in no form, as a checkout page whose script collects them. It also
+  submits a form with card fields that shows no submit button of its own, since only a press outside can send it. What a page's script does on a
   press is not known before it runs, so every press in a form with a card field counts, a radio or a checkbox too,
-  and a frame in that form that Briefy cannot read counts as one holding a card field. A press Briefy cannot place on
+  and a frame in that form that Briefy cannot read counts as one holding a card field, unless it is a browser
+  extension's own page. A press Briefy cannot place on
   an element, such as a key where the plan never put the focus or code run in the page, is held as a payment on any
   page that holds a card field or a frame Briefy cannot read. On a phone, apps do not mark
   their card fields where Briefy can read them, so there a payment is held by its declaration alone. `/login <site>` keeps a password sealed; the model never sees it.
@@ -575,6 +580,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   control is named and left open, never closed for you.
   Pages already open before this feature was installed need a reload to load its browser helpers.
   Saved browser flows need checks of the final page's content to finish without another model check.
+  A saved flow remembers whether its goal pays and asks again before it runs. One saved before that was recorded is
+  planned once more.
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
   In an agent's own browser, a click, a typed text or a choice whose result is unknown holds back only a repeat of
