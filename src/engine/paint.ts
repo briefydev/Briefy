@@ -28,7 +28,7 @@ const KEEP_FRAME_MS = 5000;
 const PROGRESS_ON = '3';
 const PROGRESS_OFF = '0';
 /** The terminal's answer to `CSI ?2026 $p`: 1 or 2 means it knows the mode, 0 means it does not. */
-const SYNC_REPLY = /\[\?2026;[12]\$y/u;
+export const SYNC_REPLY = /\[\?2026;[12]\$y/u;
 /** The pointer protocol's answer to `terminal.ts`'s probe: `OSC 22 ; <the default shape's name> ST`. */
 const POINTER_REPLY = '\u001b]22;';
 

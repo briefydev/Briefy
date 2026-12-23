@@ -491,6 +491,7 @@ describe('createReconnect', () => {
       m.term.feed('R');
       expect(reloads).toBe(0); // The composer owns letters while it has a draft.
       m.term.feed('\u0013'); // The existing stash gesture leaves the update card focused.
+      expect(m.frame().join('\n')).toContain(OLDER);
       m.term.feed('R');
       m.term.feed('R');
       if (reloads === 0) m.app.quit();

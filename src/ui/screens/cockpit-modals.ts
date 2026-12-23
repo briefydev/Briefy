@@ -22,7 +22,7 @@ import { MENU_COMMANDS } from '../../core/commands.js';
 import { c, widthOf, type Cell } from '../paint/model.js';
 import { ROLE_LABEL, SHOWN_ROLES, type Role } from '../../core/roles.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js';
-import { addressedCard, barAt, choicesFor, walkable } from '../card-model.js';
+import { addressedCard, barAt, blankDraft, choicesFor, walkable } from '../card-model.js';
 import { secretCard } from './secret-card.js';
 import type { MenuItem } from '../menu.js';
 import type { FrontListResult } from '../../core/rpc.js';
@@ -32,7 +32,7 @@ import { riskOf } from '../forms.js';
 import type { Question } from '../state.js';
 import { browseRows, type Browse } from '../browse.js';
 import { cardShown, menuShown, openModals, pickerShown, viewShown } from '../modal-stack.js';
-import { about, ABOUT_INDENT, BLANK, indented, menuRows, options, quiet, sentence, type Key, type Kind, type MenuRow, type Option } from './dialog.js';
+import { about, ABOUT_INDENT, BLANK, indented, legend, menuRows, options, quiet, sentence, type Key, type Kind, type MenuRow, type Option } from './dialog.js';
 import { wideIn } from './cockpit-dialog.js';
 import { changeIn, diffLineRows, EDIT_ROWS, longEdit, type DiffLine } from './edit-diff.js';
 import { eventModal } from './cockpit-event.js';
@@ -193,7 +193,7 @@ const cardAt = (f: FrameInput, q: Question, room: number): Modal => {
   if (q.secret === true) return secretCard(q, { typed: addressedCard(f.ui, q) ? f.editor.text : '', title: `${who} asks${fromElsewhere(f, q)}${moreOf(f)}`, room, scroll: f.ui.modalScroll });
   const asked = keptAbout(f, q, room);
   return {
-    ...answersUnder(q, { choice: f.ui.choice, room, kind, above: asked.about, under: asked.under, sentence: sentenceOf(q), waiting: f.cards ?? 1 }),
+    ...answersUnder(q, { choice: f.ui.choice, room, kind, above: asked.about, under: asked.under, sentence: sentenceOf(q), waiting: f.cards ?? 1, held: heldBy(f, q) }),
     title: `${who} ${kind === 'card' ? 'is asking' : 'asks'}${fromElsewhere(f, q)}${moreOf(f)}`,
     ...(q.detail === undefined ? {} : { risk: `${q.detail.reach} · ${riskOf(q.detail.reach, { reversible: q.detail.reversible })}` }),
     cells: asked.about,
@@ -220,10 +220,10 @@ const TYPE_HERE = 'Type your answer, then Enter';
  *  answers *are* its card's. A consequence's rows are the choice's too, so a press on the line under the row you
  *  are on takes that row (M1); what is asked scrolls, what you can press never leaves the dialog (2026-09-16).
  *  The bar stands where Enter reads it (`barAt`), never past the last row. */
-const answersUnder = (q: Question, o: { readonly choice: number; readonly room: number; readonly kind: Kind; readonly above: readonly (readonly Cell[])[]; readonly under: readonly (readonly Cell[])[]; readonly sentence: string | null; readonly waiting: number }): Pick<Modal, 'id' | 'kind' | 'pinned' | 'bar' | 'picks' | 'keys'> => {
+const answersUnder = (q: Question, o: { readonly choice: number; readonly room: number; readonly kind: Kind; readonly above: readonly (readonly Cell[])[]; readonly under: readonly (readonly Cell[])[]; readonly sentence: string | null; readonly waiting: number; readonly held: string | null }): Pick<Modal, 'id' | 'kind' | 'pinned' | 'bar' | 'waits' | 'picks' | 'keys'> => {
   const bar = barAt(q, o.choice);
   const rows = options(
-    walkable(q).map((choice, i) => ({ label: choice.words === true && i === bar ? TYPE_HERE : choice.label, ...(choice.words === true ? { words: true } : {}), ...(choice.cost === undefined ? {} : { cost: choice.cost }) })),
+    walkable(q).map((choice, i) => ({ label: choice.words === true && i === bar && o.held === null ? TYPE_HERE : choice.label, ...(choice.words === true ? { words: true } : {}), ...(choice.cost === undefined ? {} : { cost: choice.cost }) })),
     { bar, room: o.room, kind: o.kind },
   );
   const lead = [...o.under, ...(o.above.length === 0 && o.under.length === 0 ? [] : [BLANK]), ...(o.sentence === null ? [] : sentence(o.sentence, { room: o.room, kind: o.kind }))];
@@ -233,7 +233,8 @@ const answersUnder = (q: Question, o: { readonly choice: number; readonly room: 
     pinned: [...lead, ...rows.flat()],
     bar,
     picks: [...o.above.map(() => null), ...lead.map(() => null), ...rows.flatMap((r, i) => r.map(() => i))],
-    keys: cardKeys(q, o.waiting),
+    ...(o.held === null ? {} : { waits: o.held }),
+    keys: o.held === null ? cardKeys(q, o.waiting) : inPlaceOf(cardKeys(q, o.waiting), o.held, o.room),
   };
 };
 
@@ -246,7 +247,7 @@ const planAnswered = (f: FrameInput, m: Modal, o: Widths): Modal => {
   if (q?.kind !== 'plan' || f.ui.screen?.kind !== 'plan') return m;
   // The id is the card's too: a press on one of these rows is the card's own `↑↓` then `↵` (`pointer-dialog.ts`). It is
   // the plan's card, so it stands in the tray, lilac, laid out to the composer's width (`viewModal`).
-  return { ...m, title: `${m.title}${moreOf(f)}`, ...answersUnder(q, { choice: f.ui.choice, room: o.dock, kind: 'opened', above: m.cells, under: [], sentence: PROCEED, waiting: f.cards ?? 1 }), tray: 'plan' };
+  return { ...m, title: `${m.title}${moreOf(f)}`, ...answersUnder(q, { choice: f.ui.choice, room: o.dock, kind: 'opened', above: m.cells, under: [], sentence: PROCEED, waiting: f.cards ?? 1, held: heldBy(f, q) }), tray: 'plan' };
 };
 
 /** **Which repo a card is from, only when it is not the one you are in** (the owner, 2026-09-14). A card follows
@@ -255,6 +256,16 @@ const planAnswered = (f: FrameInput, m: Modal, o: Widths): Modal => {
 const fromElsewhere = (f: FrameInput, q: Question): string => {
   if (q.repo === undefined || q.repo === f.repoPath) return '';
   return ` · ${f.extra.repos.find((r) => r.repo === q.repo)?.name ?? q.repo.split('/').filter((part) => part !== '').at(-1) ?? q.repo}`;
+};
+
+/** The words on as many rows as the keys will take, so no answer moves under the pointer when the keys come back. */
+const inPlaceOf = (keys: readonly Key[], words: string, room: number): readonly Key[] =>
+  legend(keys, room).map((_, line) => ({ key: line === 0 ? words : ' '.repeat(room), word: '' }));
+
+/** What a card says in place of its keys while they are still your line's (`engine/card-ready.ts`), else null. */
+const heldBy = (f: FrameInput, q: Question): string | null => {
+  if (f.ui.cardKeys?.held !== true || f.ui.cardKeys.id !== q.questionId || q.secret === true) return null;
+  return blankDraft(f.editor.text) ? 'takes your keys once you pause typing' : 'your line goes to Briefy first';
 };
 
 /** The legend the card actually offers, read off the model that decides it (R7): a card with no `input` has no

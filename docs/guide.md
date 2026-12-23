@@ -955,6 +955,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   exact text or its key (`y`, `a`, `n` on a permission card, or a row's number). Any other words are your words: on a
   permission card they refuse the call and the worker reads them, and typed to the chat or to a task they are a message,
   never a yes or a no.
+- **A key typed before a card appeared stays with the composer.** A card that comes up while you type says so and takes
+  your keys once you pause; a line you had begun still goes to Briefy. A click on the card gives it your keys at once.
 - **A long conversation stays small.** On an API key, at 60% of the model's window, or at 120,000 tokens where the
   window is not known, the chat stops sending its oldest tool results while it answers; one still that big at the end of
   an answer starts again from its own summary and the newest turns.

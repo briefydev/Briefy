@@ -5,14 +5,29 @@
 // 300-line rule.
 import { trayFullIn } from '../ui/screens/cockpit-dialog.js';
 import { cockpitFrom } from '../ui/screens/cockpit-live.js';
-import { closed, trayRows, turned } from './motion.js';
+import { advance, closed, inFlight, trayRows, turned } from './motion.js';
 import type { Session } from './session.js';
+import { release } from './wheel.js';
 
 export const turnsAt = (s: Pick<Session, 'alive' | 'state' | 'set' | 'frame' | 'targets'>, now: number): void => {
   if (!s.alive) return;
   if (!s.targets().overlay && s.state().motion.overlay > 0) s.set({ motion: closed(s.state().motion) });
   s.set({ motion: turned(s.state().motion, s.targets(), now) });
   trayHeld(s);
+};
+
+/** One tick of the clock: every moving value on its way, and the wheel's debt a frame's worth paid (`wheel.ts`). */
+export const stepped = (s: Session, now: number): void => {
+  s.set({ now, motion: s.alive ? advance(s.state().motion, s.targets(), now) : s.state().motion });
+  release(s, now);
+};
+
+/** More frames than any tween needs to arrive: a flush never spins. */
+const SETTLE_FRAMES = 120;
+/** Everything mid-flight brought to rest: a test compares the settled frame, never a frame on its way. */
+export const atRest = (s: Session, now: number): void => {
+  release(s, now, { whole: true });
+  for (let i = 0; i < SETTLE_FRAMES && s.alive && inFlight(s.state().motion, s.targets()); i += 1) s.set({ motion: advance(s.state().motion, s.targets()) });
 };
 
 /** Read only while a card is in the tray, and set only when it moved, so a settled frame is never built twice. */

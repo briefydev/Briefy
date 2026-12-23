@@ -1,6 +1,6 @@
 // What the client derives from its state (R25: pure, testable, no React): focus lines per task, notices,
 // the popup, the footer, the placeholder — app.tsx stays the wiring.
-import { addressedCard, blankDraft, takesWords } from './card-model.js';
+import { addressedCard, blankDraft, cardTakes, takesWords } from './card-model.js';
 import { DEFAULT_WIDTH } from './screens/layout.js';
 import { DOCK_DEFAULT } from './screens/cockpit-dock.js';
 import { pausedLine } from '../core/words.js';
@@ -245,6 +245,7 @@ export type LineContext = ScreenContext & {
   readonly answering: string | null;
   readonly choice: number;
   readonly cardHidden: string | null;
+  readonly cardKeys?: Ui['cardKeys'];
 };
 /** `said`: the sentence a `say` route puts in the dock — a line the client answers in words, sending nothing. */
 export type LineRoute = { readonly go: 'quit' | 'clear' | 'menu' | 'open' | 'tell' | 'told' | 'answer' | 'queue' | 'turn' | 'repo' | 'say'; readonly id: string; readonly opens?: Partial<Ui>; readonly said?: string };
@@ -423,5 +424,5 @@ const screenCommand = (text: string, c: ScreenContext): Partial<Ui> | null => {
 /** A card — a question, or a lapsed login — takes the keys while the draft is empty (blanks count, `blankDraft`), and
  *  gives them back the moment you type: `y n a` and `l u n` are answers, not letters, only when there is nothing else
  *  they could be. */
-export const focusOf = (ui: Ui, card: { readonly question: Question | null; readonly login: Login | null }, editor: Editor): Focus => (ui.focus === 'input' && (card.question || card.login) && blankDraft(editor.text) ? 'card' : ui.focus);
+export const focusOf = (ui: Ui, card: { readonly question: Question | null; readonly login: Login | null }, editor: Editor): Focus => (ui.focus === 'input' && (card.question || card.login) && blankDraft(editor.text) && cardTakes(ui, card) ? 'card' : ui.focus);
 
