@@ -52,8 +52,12 @@ describe('a Codex room’s checked model catalog', () => {
       mkdirSync(day, { recursive: true });
       writeFileSync(join(day, `rollout-${session}.jsonl`), JSON.stringify({ type: 'turn_context', payload: { model: 'previous-model', effort: 'medium' } }));
     }
-    const door = codexRoom(capability);
-    const worker = door.open({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('deny') }), vendorHome: home, model: 'chosen-model' }, { cli: { file: '/chosen/codex', version: '0.166.0', note: '', modelCatalog }, session, resume: resumed, ...(state === 'retune' ? { retune: true } : {}), effort: 'high', token: null, told: () => undefined });
+    // The PATH's link may lead through your own Codex home, which the jail closes: the room starts what it names.
+    const door = codexRoom(capability), program = join(realpathSync(cwd), 'codex-program'), linked = join(cwd, 'codex');
+    writeFileSync(program, '');
+    symlinkSync(program, linked);
+    const worker = door.open({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('deny') }), vendorHome: home, model: 'chosen-model' }, { cli: { file: linked, version: '0.166.0', note: '', modelCatalog }, session, resume: resumed, ...(state === 'retune' ? { retune: true } : {}), effort: 'high', token: null, told: () => undefined });
+    expect(launch.mock.calls[0]?.[0].file).toBe(program);
     const args = launch.mock.calls[0]?.[0].args ?? [];
     expect(args).toContain(`model_catalog_json=${JSON.stringify(catalogs.roomCatalogFile(home))}`);
     expect(args).toContain(state === 'resume' ? 'previous-model' : 'chosen-model');
