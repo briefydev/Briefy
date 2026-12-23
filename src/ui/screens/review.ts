@@ -61,7 +61,7 @@ const hunkRow = (h: Hunk): Row => {
 /** The finding, tinted and attached to the hunk it is about — not a list at the bottom of the screen. */
 const findingRows = (f: Finding, width: number): readonly Row[] => [
   ...wrapRuns([c('fail', `⚠ ${f.level}`), p('  '), c('t3', f.by)], Math.max(1, width - FIND_INDENT)).map((line) => row('bad', [p(' '.repeat(FIND_INDENT)), ...line])),
-  ...wrapRuns([c('t2', f.text)], Math.max(1, Math.min(FIND_WRAP, width - FIND_INDENT))).map((line) => row('bad', [p(' '.repeat(FIND_INDENT)), ...line])),
+  ...f.text.split('\n').flatMap((said) => wrapRuns([c('t2', said)], Math.max(1, Math.min(FIND_WRAP, width - FIND_INDENT)))).map((line) => row('bad', [p(' '.repeat(FIND_INDENT)), ...line])),
 ];
 const FIND_INDENT = 4;
 
