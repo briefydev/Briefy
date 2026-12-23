@@ -677,12 +677,14 @@ describe('briefy say --wait and a card (row 41, the shell half)', () => {
           d.bus.emit({ type: 'turn.doing', turnId: 'other', text: 'elsewhere' });
           d.bus.emit({ type: 'turn.doing', turnId: 't1', text: 'I’ll check the board' });
           d.bus.emit({ type: 'turn.doing', turnId: 't1', text: 'I’ll check the board' });
+          d.bus.emit({ type: 'turn.thinking', turnId: 'other', tokens: 0, ended: false });
+          for (const ended of [false, false, true]) d.bus.emit({ type: 'turn.thinking', turnId: 't1', tokens: 0, ended });
         }
         return d.client.call(method, params);
       };
       return (await said(d, 'how is it', { ...o, connect: () => Promise.resolve(ok({ ...d.client, call })) })).out;
     };
-    expect(await heard({ tty: tty() })).toEqual(['! … Briefy has your line and is on it', '! … I’ll check the board', 'you said how is it']);
+    expect(await heard({ tty: tty() })).toEqual(['! … Briefy has your line and is on it', '! … I’ll check the board', '! … thinking', 'you said how is it']);
     expect(await heard({})).toEqual(['you said how is it']);
   });
 

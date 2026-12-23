@@ -7,7 +7,7 @@
 // estimate counts up while a thought runs, what the thought is about where the vendor names it, the answer carries what
 // the thought took, and a stretch whose estimates stop says how long it has been quiet. Words that went deeper with the
 // clock alone are gone (the owner, 2026-12-16: the row said `Deep in thought` for 7 min 41 s, and "a person cannot tell
-// thinking from stuck"): a path whose vendor says nothing while it thinks (OpenAI) says `thinking` and its clock.
+// thinking from stuck"): a path whose vendor says nothing while it thinks says `thinking` and its clock.
 //
 // **Every step its own words** (task row 100; the owner: "i see it always says only thinking … make user feel briefy is
 // alive in every step"). The owner's 49 s turn read `thinking` for 19 s across five gaps between its calls. Now the
@@ -26,7 +26,7 @@ import { callPlan, type CallPlan } from './screens/call-rows.js';
 import { callDoing, verbOf } from './doing-words.js';
 import type { ConversationInput } from './conversation.js';
 import type { Keyed } from './state.js';
-import { streamingCells, THOUGHT_SHOWN_MS, type Thinking } from './thinking.js';
+import { open, streamingCells, THOUGHT_SHOWN_MS } from './thinking.js';
 
 /** What the working row says a tool is doing, before it is the whole argument. */
 const COMMAND_CHARS = 40;
@@ -40,9 +40,6 @@ const STATUS_CHROME = GLYPH_CELLS + 1 + MARGIN;
 /** New words come in from the dim step, a living tick in each (`engine/loop.ts`, 125 ms): `t4`, `t3`, then lit. */
 const FADE_IN: readonly Ink[] = ['t4', 't3'];
 const FADE_STEP_MS = 125;
-
-/** A stretch of thought is open: its vendor said it began and has not said it ended. */
-const open = (t: Thinking | null): t is Thinking & { readonly since: number } => t !== null && t.since !== null;
 
 type Result = Extract<Keyed, { kind: 'result' }>;
 type Call = Extract<Keyed, { kind: 'call' }>;

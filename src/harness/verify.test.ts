@@ -1073,12 +1073,66 @@ describe('a task runs the checks that cover what it changed, and each test file 
     }
   });
 
-  // Tests are found by a `.test` name beside the source: Python's, Go's and Rust's are not, so the check runs whole.
+  // A Python, Go or Rust test named after a source does not show that no other test reaches it, so the check runs whole.
   it('runs a tests check whole where no test is found beside a changed source, never none', async () => {
     const { log, lines } = await logged();
     const pytest = { name: 'test', run: `echo full >> ${log}`, scoped: `echo {tests} >> ${log}`, of: ['.py'] };
     await after([pytest], { 'calc.py': 'a', 'test_calc.py': 't' }, (dir) => commitFiles(dir, { 'calc.py': 'b' }, 'code'));
     expect(await lines()).toEqual(['full']);
+  });
+
+  const polyglot = (log: string): DeclaredCheck => ({ name: 'test', run: `echo full >> ${log}`, scoped: `echo {tests} >> ${log}`, of: ['.py', '.go', '.rs'] });
+  const goModule = { 'go.mod': 'module m', 'pkg/a.go': 'package a', 'pkg/a_test.go': 'package a', 'main_test.go': 'package main' };
+
+  it.each([
+    { why: 'a pytest file in tests/', base: { 'calc.py': 'a', 'tests/test_calc.py': 't' }, work: { 'tests/test_calc.py': 't2' }, ran: 'tests/test_calc.py' },
+    { why: 'a new pytest file beside its source', base: { 'pkg/calc.py': 'a' }, work: { 'pkg/calc_test.py': 't' }, ran: 'pkg/calc_test.py' },
+    { why: 'two pytest files, one importing the other', base: { 'test_a.py': 'a' }, work: { 'test_a.py': 'a2', 'test_b.py': 'import test_a' }, ran: 'test_a.py test_b.py' },
+    { why: 'a longer name that only begins with the changed one', base: { 'test_a.py': 'a', 'test_a_more.py': 'test_a_more' }, work: { 'test_a.py': 'a2' }, ran: 'test_a.py' },
+    { why: 'Go test files, as their packages once each', base: goModule, work: { 'pkg/a_test.go': 'package a // 2', 'pkg/b_test.go': 'package a', 'main_test.go': 'package main // 2' }, ran: '. ./pkg' },
+  ])('runs changed test files alone where nothing else can reach them: $why', async ({ base, work, ran }) => {
+    const { log, lines } = await logged();
+    const v = await after([polyglot(log)], base, (dir) => commitFiles(dir, work, 'the work'));
+    expect(await lines()).toEqual([ran]);
+    expect(named(v, 'test')).toMatchObject({ ok: true, scoped: true });
+  });
+
+  it.each([
+    { why: 'a source changed with its test', base: { 'calc.py': 'a' }, work: { 'calc.py': 'b', 'test_calc.py': 't' } },
+    { why: 'a config changed with a test', base: { 'test_calc.py': 't' }, work: { 'test_calc.py': 't2', 'pytest.ini': '[pytest]' } },
+    { why: 'a shared conftest', base: { 'test_calc.py': 't' }, work: { 'conftest.py': 'x' } },
+    { why: 'another file imports the test', base: { 'test_base.py': 'b', 'test_calc.py': 'from test_base import Case' }, work: { 'test_base.py': 'b2' } },
+    { why: 'two tests of one name', base: { 'a/test_calc.py': 't' }, work: { 'b/test_calc.py': 't2' } },
+    { why: 'tests of two runners', base: goModule, work: { 'pkg/a_test.go': 'package a // 2', 'test_calc.py': 't' } },
+    { why: 'a Go source', base: goModule, work: { 'pkg/a.go': 'package a // 2' } },
+    { why: 'a Go test of a nested module', base: { ...goModule, 'sub/go.mod': 'module s' }, work: { 'sub/deep/a_test.go': 'package deep' } },
+    { why: 'a Go test with no module at the root', base: { 'sub/go.mod': 'module s' }, work: { 'sub/a_test.go': 'package s' } },
+    { why: 'a Go file ./... skips', base: goModule, work: { 'pkg/testdata/a_test.go': 'package x' } },
+    { why: 'a Rust integration test', base: { 'Cargo.toml': '[package]' }, work: { 'tests/api.rs': 'x' } },
+  ])('runs the whole check where another test may reach the change: $why', async ({ base, work }) => {
+    const { log, lines } = await logged();
+    await after([polyglot(log)], base, (dir) => commitFiles(dir, work, 'the work'));
+    expect(await lines()).toEqual(['full']);
+  });
+
+  it('runs the whole check where a test file was deleted or renamed, or a goal gave the paths', async () => {
+    const { log, lines } = await logged();
+    const base = { 'test_a.py': 'a', 'test_b.py': 'b' };
+    await after([polyglot(log)], base, async (dir) => {
+      gitSync(dir, ['rm', '-q', 'test_b.py']);
+      await commitFiles(dir, { 'test_a.py': 'a2' }, 'one deleted');
+    });
+    await after([polyglot(log)], base, (dir) => {
+      gitSync(dir, ['mv', 'test_b.py', 'test_c.py']);
+      commitAll(dir, 'one renamed');
+      return Promise.resolve();
+    });
+    expect(await lines()).toEqual(['full', 'full']);
+    const cwd = await fixtureRepo(base, 'goal'), check = polyglot(log), paths = ['test_a.py'];
+    const select = vi.fn(() => Promise.resolve({ name: 'test', ok: true, evidence: '' }));
+    expect(await planned(check, { cwd, scope: paths, touched: paths, select, goalTests: true })).toEqual({ run: check.run, files: [] });
+    expect((await planned(check, { cwd, scope: paths, touched: paths, select }))?.files).toEqual(paths);
+    expect(select).not.toHaveBeenCalled();
   });
 
   it('runs a check that covers a changed file, and none that covers only other files; one that declares no covers runs for any change', async () => {

@@ -14,8 +14,9 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, normalize } from 'node:path';
+import { basename, dirname, join, normalize } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import type { Result } from './core/result.js';
 import { summarize } from './core/stats.js';
 
 /** Each file to the files that import it. */
@@ -180,6 +181,40 @@ export const nearTests = (changed: readonly string[], graph: Importers, known: (
   const selected = new Set(picked);
   const leftOut = all.filter((file) => !selected.has(file));
   return { picked, left: leftOut.length, leftOut };
+};
+
+type GitRead = (args: readonly string[]) => Promise<Result<string, Error>>;
+
+const GO_TEST = '_test.go';
+/** What `./...` skips, so the whole check never runs it. */
+const GO_SKIPS = /(?:^|\/)(?:[._][^/]*|testdata|vendor)(?:\/|$)/u;
+/** Go compiles a test file into its own package's test alone, and takes packages, each from its own module. */
+const goPackages = (tests: readonly string[], exists: (path: string) => boolean): readonly string[] | null => {
+  const nested = (dir: string): boolean => dir !== '.' && (exists(join(dir, 'go.mod')) || nested(dirname(dir)));
+  if (!exists('go.mod') || tests.some((t) => GO_SKIPS.test(t) || nested(dirname(t)))) return null;
+  return [...new Set(tests.map(dirname))].map((dir) => (dir === '.' ? dir : `./${dir}`));
+};
+
+/** pytest's default `python_files`, in names git's globs read literally. */
+const PYTEST_FILE = /(?:^|\/)(?:test_[\w-]*|[\w-]*_test)\.py$/u;
+/** A test module can be imported by another, and two of one name can clash only in a whole run: each name must be the
+ *  repository's only one, and no other file may say it. */
+const pytestFiles = async (tests: readonly string[], git: GitRead): Promise<readonly string[] | null> => {
+  const names = [...new Set(tests.map((t) => basename(t)))];
+  const alike = await git(['ls-files', '--', ...names.map((name) => `:(top,glob)**/${name}`)]);
+  if (!alike.ok || alike.value.split('\n').length !== names.length) return null;
+  const said = await git(['grep', '-lwF', ...names.flatMap((name) => ['-e', basename(name, '.py')]), '--', ':(top)', ...tests.map((t) => `:(top,exclude,literal)${t}`)]);
+  // Exit 1 is git's "no match"; any other failure answered nothing.
+  return !said.ok && 'code' in said.error && said.error.code === 1 ? tests : null;
+};
+
+/** **What a runner is given for a change that is Go or Python test files alone**, or null where the whole check must run.
+ *  A changed source is never narrowed: a test named after it does not show that no other test reaches it. Cargo picks
+ *  tests by target or test name, never by path, so a Rust change has no words here. */
+export const changedTestArgs = async (touched: readonly string[], exists: (path: string) => boolean, git: GitRead): Promise<readonly string[] | null> => {
+  if (touched.length === 0 || !touched.every(exists)) return null;
+  if (touched.every((path) => path.endsWith(GO_TEST))) return goPackages(touched, exists);
+  return touched.every((path) => PYTEST_FILE.test(path)) ? pytestFiles(touched, git) : null;
 };
 
 /** The merges whose change reaches a red test file: what to look at first when the full run is red. */

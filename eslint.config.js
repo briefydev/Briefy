@@ -124,7 +124,7 @@ export default tseslint.config(
   },
   {
     // Bun's own YAML parser, where node has none: the one file allowed to reach for it, and the declaration it reads.
-    files: ['src/workers/front-matter.ts', 'src/workers/bun-yaml.d.ts'],
+    files: ['src/workers/front-matter.ts', 'src/workers/bun-yaml.d.ts', 'src/workers/check-loads.ts', 'src/workers/bun-transpiler.d.ts'],
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax.filter((r) => r !== bunApi), sqliteNamed] },
   },
   {

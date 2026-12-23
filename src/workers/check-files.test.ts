@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ownChangedEach, ownOf, pinnedCheck, pinnedNote, untrackedIn } from './check-files.js';
+import { loadedChangedAt, ownChangedEach, ownOf, pinnedCheck, pinnedNote, untrackedIn } from './check-files.js';
 import { copyIncluded } from './worktree-include.js';
 import { commitFiles, gitSync, headSha, tempDir, tempRepo } from './fixture.js';
 import { err, ok } from '../core/result.js';
@@ -88,6 +88,46 @@ describe('a check’s own files', () => {
       .toEqual([['.npmrc'], ['.npmrc'], ['bunfig.toml', 'tsconfig.json', '.env', '.env.test'], ['bunfig.toml', 'tsconfig.json', '.env', '.env.test'], ['deno.json', 'deno.jsonc'], [], []]);
   });
 
+  // A check run by one of these named no file it ran.
+  it('hold the file a TypeScript runner, an installed program’s runner or make runs, and the config each reads', () => {
+    const owns = (run: string): readonly string[] | null => ownOf({ run }, ['tools/x.ts', 'src/a.ts', 'tsconfig.json', '.npmrc', '.yarnrc.yml', 'pnpm-workspace.yaml', '.pnpmfile.cjs', 'Makefile', 'ci.mk']);
+    expect(['tsx tools/x.ts', 'ts-node -P tsconfig.json tools/x.ts', 'npx tsx tools/x.ts', 'npx -y ./tools/x.ts', 'npm exec -- tsx tools/x.ts', 'yarn tsx tools/x.ts', 'pnpm exec eslint src/a.ts', 'make check', 'make -f ci.mk check'].map(owns)).toEqual([
+      ['tools/x.ts', 'tsconfig.json'], ['tools/x.ts', 'tsconfig.json'], ['tools/x.ts', 'tsconfig.json', '.npmrc'], ['tools/x.ts', '.npmrc'], ['tools/x.ts', 'tsconfig.json', '.npmrc'],
+      ['tools/x.ts', 'tsconfig.json', '.npmrc', '.yarnrc.yml'], ['.npmrc', 'pnpm-workspace.yaml', '.pnpmfile.cjs'], ['Makefile'], ['Makefile', 'ci.mk'],
+    ]);
+    expect(['npx eslint src/a.ts', 'tsx --test src/a.ts', 'npm test -- src/a.ts'].map(owns)).toEqual([['.npmrc'], ['tsconfig.json'], ['.npmrc']]);
+  });
+
+  it('hold what a workspace’s script, node’s own runner, yarn, pnpm and a makefile’s recipe run', async () => {
+    const cwd = await tempRepo(), manifest = (name: string, lint: string): string => JSON.stringify({ name, scripts: { lint } });
+    const files = { 'package.json': manifest('root', 'node tools/root.mjs'), 'packages/app/package.json': manifest('@x/app', 'node tools/app.mjs'), 'packages/other/package.json': manifest('other', 'node tools/other.mjs'), Makefile: 'check: deps\n\t@node \\\n\t  tools/made.mjs\n\t-npm run lint\n' };
+    await commitFiles(cwd, files, 'the project');
+    const base = headSha(cwd), tools = ['tools/root.mjs', 'packages/app/tools/app.mjs', 'packages/other/tools/other.mjs', 'tools/made.mjs'];
+    const runs = ['npm run -w packages/app lint', 'yarn workspace @x/app lint', 'cd packages/app && npm run lint', 'node --run lint', 'pnpm lint', 'make check', 'node x.mjs lint'];
+    const checks = runs.map((run) => ({ run })), owned = async (touched: readonly string[]): Promise<readonly unknown[]> => { const each = await ownChangedEach(checks, { cwd, from: base, to: () => Promise.resolve('HEAD') }, () => Promise.resolve(touched)); return checks.map((c) => each.get(c)); };
+    const [root, app] = [['tools/root.mjs'], ['tools/root.mjs', 'packages/app/tools/app.mjs']];
+    expect(await owned(tools)).toEqual([app, app, app, root, root, ['tools/root.mjs', 'tools/made.mjs'], []]);
+    await commitFiles(cwd, { 'packages/app/package.json': manifest('@x/app', 'true') }, 'the work');
+    expect(await owned(['packages/app/package.json'])).toEqual([...Array.from({ length: 3 }, () => ['packages/app/package.json']), [], [], [], []]);
+  });
+
+  // The modules a check's program imports were read by nothing: only `own` could name them.
+  it('load the modules their program imports, however far down, read as the base has them and never from a wildcard', async () => {
+    const cwd = await tempRepo();
+    await commitFiles(cwd, {
+      'tools/check.mts': "import { rules } from './lib/rules.js';\n// import './said.js'\nrules();\nawait import('./late.mjs');\n",
+      'tools/lib/rules.ts': "import data from './data.json';\nexport { deep } from '../deep';\nexport const rules = () => data;\n", 'tools/lib/data.json': '{}\n', 'tools/deep/index.ts': "export const deep = 1;\n",
+      'tools/late.mjs': "require('./old.cjs');\n", 'tools/old.cjs': '', 'tools/said.js': '', 'spec/a.ts': "import '../src/a.js';\n", 'src/a.ts': '',
+    }, 'the project');
+    const base = headSha(cwd), touched = ['tools/check.mts', 'tools/lib/rules.ts', 'tools/lib/data.json', 'tools/deep/index.ts', 'tools/late.mjs', 'tools/old.cjs', 'tools/said.js', 'src/a.ts', 'src/new.ts'];
+    // The work's own copy imports nothing any more, and is not what is read.
+    await commitFiles(cwd, { 'tools/check.mts': '' }, 'the work');
+    const at = { cwd, from: base, to: () => Promise.resolve('HEAD') }, loads = (c: { readonly run: string; readonly own?: readonly string[] }) => loadedChangedAt(c, at, touched);
+    expect(await loads({ run: 'bun tools/check.mts', own: ['spec/**'] })).toEqual(['tools/lib/rules.ts', 'tools/lib/data.json', 'tools/deep/index.ts', 'tools/late.mjs', 'tools/old.cjs']);
+    expect(await loads({ run: 'bun tools/check.mts', own: ['tools/lib/**'] })).toEqual(['tools/deep/index.ts', 'tools/late.mjs', 'tools/old.cjs']);
+    expect([await loads({ run: 'true', own: ['spec/a.ts'] }), await loads({ run: 'eslint .' }), await loadedChangedAt({ run: 'bun tools/check.mts' }, at, null)]).toEqual([['src/a.ts'], [], []]);
+  });
+
   // This repo's checks named no own files: its check scripts, what its package scripts run and its tools' config were the work's.
   it('hold this repo’s check scripts, what its package scripts run and the config its tools find', async () => {
     const read = (path: string): Promise<string> => readFile(new URL(`../../${path}`, import.meta.url), 'utf8'), cwd = await tempRepo();
@@ -96,7 +136,7 @@ describe('a check’s own files', () => {
     const checks = declarationOf(await read(DECLARATION))?.checks ?? [];
     const each = await ownChangedEach(checks, { cwd, from: 'HEAD', to: () => Promise.resolve('HEAD') }, () => Promise.resolve(touched));
     const of = (name: string): readonly string[] | null | undefined => [...each].find(([c]) => c.name === name)?.[1];
-    expect(['test', 'lint', 'typecheck', 'boot', 'dup', 'skills'].map(of)).toEqual([
+    expect(['test', 'lint', 'typecheck', 'boot', 'dup', 'skills', 'knip', 'product'].map(of)).toEqual([
       ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/near.mts', 'scripts/vitest-start-reporter.ts', 'src/test-near.ts', 'src/workers/owner-mark.ts', 'vitest.config.ts', 'tsconfig.json'],
       ['.npmrc', 'bunfig.toml', '.env.local', 'scripts/near.mts', 'scripts/import-boundary.mts', 'src/test-near.ts', 'eslint.config.js', 'tsconfig.json'],
       ['.npmrc', 'scripts/tsc.sh', 'tsconfig.json'],
@@ -104,6 +144,8 @@ describe('a check’s own files', () => {
       ['bunfig.toml', '.env.local', 'tsconfig.json', 'src/cli.ts'],
       ['.npmrc'],
       ['.npmrc'],
+      ['.npmrc', 'vitest.config.ts', 'eslint.config.js', 'tsconfig.json'],
+      ['.npmrc', 'eslint.config.js', 'tsconfig.json'],
     ]);
   });
 
@@ -112,8 +154,13 @@ describe('a check’s own files', () => {
   // import loads nothing) is declared beside it.
   it('hold every module this repo’s runners load before any test file', async () => {
     const root = fileURLToPath(new URL('../../', import.meta.url)), checks = declarationOf(await readFile(join(root, DECLARATION), 'utf8'))?.checks ?? [];
-    const unowned = checks.flatMap((c) => { const loaded = loadedFrom(root, (c.own ?? []).filter((path) => MODULE.test(path))); return (ownOf(c, loaded) ?? []).length === loaded.length ? [] : [`${c.name}: ${loaded.filter((path) => !(ownOf(c, [path]) ?? []).includes(path)).join(', ')}`]; });
-    expect(unowned).toEqual([]);
+    const left = checks.map((c) => ({ name: c.name, paths: loadedFrom(root, (c.own ?? []).filter((path) => MODULE.test(path))).filter((path) => !(ownOf(c, [path]) ?? []).includes(path)) }));
+    // knip judges each module's exports, so one laid back to the base would be judged against the work's callers: it
+    // owns the config it loads, and every module that config loads is held by the runner whose config it is.
+    const reads = new Set(['knip', 'product']);
+    expect(left.filter((c) => !reads.has(c.name) && c.paths.length > 0)).toEqual([]);
+    const runners = checks.filter((c) => c.name === 'test' || c.name === 'lint');
+    expect(left.filter((c) => reads.has(c.name)).flatMap((c) => c.paths).filter((path) => !runners.some((c) => (ownOf(c, [path]) ?? []).includes(path)))).toEqual([]);
   });
 
   // A check that runs a package script names no file, and was held only through what `own` listed.

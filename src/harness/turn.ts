@@ -147,8 +147,7 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
   let requests: number | undefined;
   // The reason of a retry nothing has answered yet: whatever the vendor says next settles it.
   let trying: string | null = null;
-  const clock = roundClock(t);
-  const { signal } = clock;
+  const clock = roundClock(t), { signal } = clock;
   for await (const ev of t.provider.stream({ ...t.request, ...round, ...lightened(t, messages) }, signal)) {
     clock.heard();
     if (ev.type === 'alive') continue;
@@ -170,8 +169,7 @@ const runRound = async (t: TurnOptions, messages: readonly ChatMessage[], round:
         usage = ev.usage;
         finish = ev.finish;
         reading = ev.reading ?? null;
-        ({ replay } = ev);
-        ({ requests } = ev);
+        ({ replay, requests } = ev);
         break;
       case 'error':
         ({ message: error, fault, cause } = ev);

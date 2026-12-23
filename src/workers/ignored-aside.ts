@@ -119,7 +119,7 @@ const atCutForgetter = async (path: string): Promise<() => Promise<void>> => {
 
 // --- What goes aside at the end ---------------------------------------------------------------------------------
 
-type Left = { readonly path: string; readonly why: string };
+export type Left = { readonly path: string; readonly why: string };
 type Plan = { readonly move: string[]; readonly left: Left[] };
 /** The record of a cut: each path's stamp by its name (null for a folder recorded whole), and those folders. */
 type Cut = { readonly stamps: ReadonlyMap<string, string | null>; readonly folders: readonly string[] };
@@ -183,7 +183,7 @@ const linkOnTheWay = async (root: string, name: string): Promise<string | null> 
 
 /** `name` moved from under `from` to the same place under `to`: never over anything there, never through a link on either
  *  side, a link moved as itself. A rename; across disks a copy, links as links, then the removal. */
-const moved = async (from: string, name: string, to: string): Promise<Result<unknown, Error>> => {
+export const moved = async (from: string, name: string, to: string): Promise<Result<unknown, Error>> => {
   for (const root of [from, to]) {
     const link = await linkOnTheWay(root, name);
     if (link !== null) return err(new Error(`${link} on its way is not a folder`));
@@ -216,8 +216,8 @@ const counted = async (at: string, into: Count): Promise<void> => {
 /** What one checkout's end set aside: the checkout and the folder, what went into it, and what did not, each with why. */
 type Aside = { readonly root: string; readonly folder: string; readonly moved: readonly string[]; readonly files: number; readonly bytes: number; readonly atLeast: boolean; readonly left: readonly Left[]; readonly failed: readonly Left[] };
 
-/** A folder of its own for this removal, the owner's alone as the home is: `mkdtemp` makes it 0700, and never one there. */
-const privateFolder = async (path: string): Promise<string> => {
+/** A folder of its own for one setting-aside, the owner's alone as the home is: `mkdtemp` makes it 0700, and never one there. */
+export const privateFolder = async (path: string): Promise<string> => {
   await mkdir(paths.setAside, { recursive: true, mode: PRIVATE_DIR });
   await chmod(paths.setAside, PRIVATE_DIR);
   return mkdtemp(join(paths.setAside, `${basename(path)}-${String(Date.now())}-`));
@@ -249,10 +249,10 @@ const setIgnoredAside = async (path: string, git: Git): Promise<Result<Aside, Er
 };
 
 /** The first paths of a list, and how many of how many they are and where the rest is (`fit.ts shownOf`). */
-const named = (list: readonly string[], more: string): string =>
+export const named = (list: readonly string[], more: string): string =>
   list.length <= NAMED ? list.join(', ') : `${list.slice(0, NAMED).join(', ')} ${shownOf({ shown: NAMED, total: list.length, unit: 'paths', more })}`;
 /** Paths of `root` with why each, cut as `named`; the whole list goes to the daemon's log where it is cut. */
-const withWhy = (root: string, list: readonly Left[]): string => {
+export const withWhy = (root: string, list: readonly Left[]): string => {
   const all = list.map((l) => `${l.path} (${l.why})`);
   if (all.length > NAMED) log(`${root}: ${all.join(', ')}`);
   return named(all, `all of them are in ${paths.log}`);
