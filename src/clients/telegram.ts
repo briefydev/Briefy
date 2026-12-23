@@ -9,7 +9,7 @@ import { sleep } from '../core/time.js';
 import { connect } from '../ui/client.js';
 import { outbound, type Outbound } from './outbound.js';
 import { keepSeat, type Seat } from './seat.js';
-import { answerPress, botOf, chatGate, messagesTo, pairingCode, telegramOf, type Gate, type Post, type Update } from './telegram-door.js';
+import { answerPress, botOf, chatGate, hearing, messagesTo, pairingCode, telegramOf, type Gate, type Message, type Post, type Update } from './telegram-door.js';
 import { isSecret } from '../workers/env.js';
 
 /** Words to the chat, sent the relay's way: after what was said before them, and until Telegram has them all. */
@@ -46,20 +46,16 @@ const seated = (u: Update, link: Link, admit: Gate<number>): { readonly from: nu
 };
 
 /** Chat → daemon: a keyboard tap answers a question — every press answered, the seated chat's or not, so no button is
- *  left spinning, and one the card did not take said back in the chat (`answerPress`, row 41); any text is a turn, from
- *  a door away from the machine — no `!` line, and only the commands a phone may run (`RELAY_COMMANDS`). */
-const accept = (u: Update, link: Link, admit: Gate<number>, d: { readonly daemon: Seat; readonly post: Post }): void => {
+ *  left spinning, and one the card did not take said back in the chat (`answerPress`, row 41); any text, and any picture, is a
+ *  turn (`hearing`), from a door away from the machine — no `!` line, and only the commands a phone may run (`RELAY_COMMANDS`). */
+const accept = (u: Update, link: Link, admit: Gate<number>, d: { readonly daemon: Seat; readonly post: Post; readonly hear: (m: Message) => Promise<void> }): void => {
   const { from, seat } = seated(u, link, admit);
   const press = u.callback_query;
   const say = (text: string): void => {
     if (from !== null) send(d.post, from, { text });
   };
   if (press !== undefined) void answerPress({ post: d.post, press, call: seat === 'drive' ? d.daemon.call : null, say });
-  else if (seat === 'drive' && u.message?.text !== undefined) {
-    void d.daemon.line(u.message.text, 'telegram').then((said) => {
-      if (said !== null) say(said);
-    });
-  }
+  else if (seat === 'drive' && u.message !== undefined) void d.hear(u.message);
 };
 
 const log = (line: string): void => {
@@ -85,8 +81,19 @@ const relay = (token: string, allowedChat: number | null): Promise<never> => {
   const code = pairingCode();
   const admit = chatGate(allowedChat, code);
   if (allowedChat === null) process.stderr.write(`telegram relay: send ${code} to your bot to pair this chat; no other chat is heard\n`);
+  const say = (text: string): void => {
+    if (link.chatId !== null) send(telegram.post, link.chatId, { text });
+  };
+  const hear = hearing({
+    dial: fetch, token, say,
+    line: (text, images) => {
+      void daemon.line(text, 'telegram', images).then((said) => {
+        if (said !== null) say(said);
+      });
+    },
+  });
   return telegram.poll((u) => {
-    accept(u, link, admit, { daemon, post: telegram.post });
+    accept(u, link, admit, { daemon, post: telegram.post, hear });
   });
 };
 

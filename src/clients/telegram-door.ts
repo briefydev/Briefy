@@ -15,6 +15,8 @@ import { z } from 'zod';
 import { fit, partsOf } from '../core/fit.js';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import { secretsHidden } from '../providers/keys.js';
+import { BEGINS, SENT_PICTURE_CHARS, starts } from '../harness/sent-pictures.js';
+import type { Image } from '../providers/types.js';
 import type { Client } from '../ui/client.js';
 import { inboundAnswer, sendAnswer, type Outbound } from './outbound.js';
 
@@ -42,12 +44,12 @@ export const chatGate = <T>(allowed: T | null, code: string): Gate<T> => {
 };
 
 /** One Bot API method, as this bot: Telegram's answer read as JSON — or, where none came, why. Never thrown. */
-export type Bot = (method: string, body: Readonly<Record<string, unknown>>) => Promise<Result<unknown, string>>;
+export type Bot = (method: string, body: Readonly<Record<string, unknown>>, signal?: AbortSignal) => Promise<Result<unknown, string>>;
 
 /** The Bot API over `dial` — the runtime's own fetch, or a test's. The token rides in the address, so it is cut out of
  *  whatever a failed fetch says before that is said anywhere. */
-export const botOf = (dial: typeof fetch, token: string): Bot => async (method, body) => {
-  const got = await tryCatch(async (): Promise<unknown> => (await dial(`https://api.telegram.org/bot${token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json());
+export const botOf = (dial: typeof fetch, token: string): Bot => async (method, body, signal) => {
+  const got = await tryCatch(async (): Promise<unknown> => (await dial(`https://api.telegram.org/bot${token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(signal === undefined ? {} : { signal }) })).json());
   return mapErr(got, (e) => `Telegram did not answer ${method}: ${e.message.replaceAll(token, '<token>')}`);
 };
 
@@ -57,9 +59,18 @@ const POLL_TIMEOUT_S = 30;
  *  several messages, nothing left out. */
 const MAX_TEXT = 4096;
 
+/** A file Telegram holds: its id, and its bytes' count where Telegram says one. */
+const heldFile = z.object({ file_id: z.string(), file_size: z.number().optional() });
+const messageSchema = z.object({
+  chat: z.object({ id: z.number() }), text: z.string().optional(), caption: z.string().optional(),
+  /** One photo in the sizes Telegram made of it, smallest first. */
+  photo: z.array(heldFile).optional(),
+  document: heldFile.optional(),
+});
+export type Message = z.infer<typeof messageSchema>;
 const updateSchema = z.object({
   update_id: z.number(),
-  message: z.object({ chat: z.object({ id: z.number() }), text: z.string().optional() }).optional(),
+  message: messageSchema.optional(),
   callback_query: z.object({ id: z.string(), data: z.string().optional(), message: z.object({ chat: z.object({ id: z.number() }) }).optional() }).optional(),
 });
 export type Update = z.infer<typeof updateSchema>;
@@ -161,4 +172,68 @@ export const answerPress = async (o: { readonly post: Post; readonly press: Pres
   const refused = answer === null || o.call === null ? null : await sendAnswer(o.call, answer);
   if (refused !== null) o.say(refused);
   await o.post('answerCallbackQuery', { callback_query_id: o.press.id, ...(refused === null ? {} : { text: fit(refused, NOTICE_CHARS).text }) });
+};
+
+/** Base64 writes three bytes as four characters. */
+const BASE64_BYTES = 3, BASE64_CHARS = 4;
+/** The most bytes a picture may have to ride a line. */
+const PICTURE_BYTES = Math.floor(SENT_PICTURE_CHARS / BASE64_CHARS) * BASE64_BYTES;
+/** How long one picture may take to fetch: the lines sent after it wait for it. */
+const PICTURE_MS = 30_000;
+const located = z.object({ ok: z.literal(true), result: z.object({ file_path: z.string() }) });
+const TOO_LARGE = 'it is too large. Send it as a photo rather than a file, and Telegram makes it smaller';
+
+/** Where a door fetches a picture from: the Bot API for its place, and `dial` for its bytes. */
+type Files = { readonly dial: typeof fetch; readonly token: string };
+
+/** The bytes of a file Telegram holds, as the picture they are; or why there is none to send. */
+const pictureOf = async (f: Files, fileId: string): Promise<Result<Image, string>> => {
+  const signal = AbortSignal.timeout(PICTURE_MS);
+  const at = await botOf(f.dial, f.token)('getFile', { file_id: fileId }, signal);
+  if (!at.ok) return at;
+  const place = located.safeParse(at.value);
+  if (!place.success) return err(`Telegram refused getFile: ${refusalOf(at.value) ?? 'an answer Briefy cannot read'}`);
+  const got = await tryCatch(async () => {
+    const res = await f.dial(`https://api.telegram.org/file/bot${f.token}/${place.data.result.file_path}`, { signal });
+    return res.ok ? Buffer.from(await res.arrayBuffer()) : res.status;
+  });
+  if (!got.ok) return err(`Telegram did not send it: ${got.error.message.replaceAll(f.token, '<token>')}`);
+  if (typeof got.value === 'number') return err(`Telegram did not send it: ${String(got.value)}`);
+  const bytes = got.value;
+  if (bytes.length > PICTURE_BYTES) return err(TOO_LARGE);
+  const mediaType = (['image/jpeg', 'image/png'] as const).find((t) => starts(bytes, BEGINS[t]));
+  return mediaType === undefined ? err('only JPEG and PNG pictures can be sent from here') : ok({ mediaType, data: bytes.toString('base64') });
+};
+
+const fits = (f: { readonly file_size?: number | undefined }): boolean => (f.file_size ?? 0) <= PICTURE_BYTES;
+
+/** The picture a message carries, the largest of its sizes that fits a line; null for a message with neither a photo nor
+ *  a file. */
+const carried = (f: Files, m: Message): Promise<Result<Image, string>> | null => {
+  const sizes = m.photo ?? (m.document === undefined ? [] : [m.document]);
+  if (sizes.length === 0) return null;
+  const file = sizes.findLast(fits);
+  return file === undefined ? Promise.resolve(err(TOO_LARGE)) : pictureOf(f, file.file_id);
+};
+
+/** The line a picture sent with no words rides on: a turn has to say something. */
+const NO_WORDS = 'Photo:';
+
+/** **What the seated chat sends, as lines, in the order it was sent**: words as they are, and a photo or a picture file
+ *  with its caption. What cannot be sent on is said back, never dropped, and its caption is not sent without it: words
+ *  about a picture nobody can see would be answered with a guess. */
+export const hearing = (o: Files & { readonly line: (text: string, images: readonly Image[]) => void; readonly say: (text: string) => void }): ((m: Message) => Promise<void>) => {
+  let last: Promise<void> = Promise.resolve();
+  const hear = async (m: Message): Promise<void> => {
+    const picture = await carried(o, m);
+    if (picture === null) {
+      if (m.text === undefined) o.say('Briefy did not get that: only words and pictures can be sent from here.');
+      else o.line(m.text, []);
+    } else if (picture.ok) o.line(m.caption ?? NO_WORDS, [picture.value]);
+    else o.say(`Briefy did not get that file: ${picture.error}.`);
+  };
+  return (m) => {
+    last = last.then(() => hear(m));
+    return last;
+  };
 };

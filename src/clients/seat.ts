@@ -1,6 +1,7 @@
 // A chat door's seat on the daemon's socket, shared by Telegram's relay and Slack's door: kept for as long as the door
 // is open, so a daemon that restarts is reached again, and a line that did not get through is said, never dropped.
 import { err, type Result } from '../core/result.js';
+import type { Image } from '../providers/types.js';
 import { DISCONNECTED, saidOnTheBus, type Client } from '../ui/client.js';
 import { waitAfter } from './telegram-door.js';
 
@@ -17,7 +18,7 @@ export type Seat = {
   /** Connected now, or tried once now; a failure is tried again on its own until the seat is closed. */
   readonly ready: () => Promise<Result<Client, string>>;
   /** A typed line as a turn: null where the daemon's own events say the rest, else the words to say back. */
-  readonly line: (input: string, via: 'telegram' | 'slack') => Promise<string | null>;
+  readonly line: (input: string, via: 'telegram' | 'slack', images?: readonly Image[]) => Promise<string | null>;
   readonly call: Client['call'];
   readonly close: () => void;
 };
@@ -64,10 +65,10 @@ export const keepSeat = (d: SeatDeps): Seat => {
   };
   return {
     ready,
-    line: async (input, via) => {
+    line: async (input, via, images = []) => {
       const at = await ready();
       if (!at.ok) return `Briefy did not get that: ${at.error}`;
-      const r = await at.value.call('turn.run', { input, door: 'remote', via });
+      const r = await at.value.call('turn.run', { input, door: 'remote', via, ...(images.length === 0 ? {} : { images }) });
       if (r.ok || saidOnTheBus('turn.run', r.error)) return null;
       return r.error.startsWith(DISCONNECTED) ? 'Briefy stopped before it finished that. Send it again if no answer comes.' : `error: ${r.error}`;
     },

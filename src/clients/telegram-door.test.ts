@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import type { Client } from '../ui/client.js';
 import { card } from './outbound.js';
-import { answerPress, botOf, chatGate, messagesTo, telegramOf, type Patience } from './telegram-door.js';
+import { answerPress, botOf, chatGate, hearing, messagesTo, telegramOf, type Patience } from './telegram-door.js';
+import { z } from 'zod';
 
 describe('the Telegram door', () => {
   it('with no TELEGRAM_CHAT_ID, drives only the chat that sent the code printed in the terminal; with it, that chat alone', () => {
@@ -152,5 +153,56 @@ describe('a button pressed in Telegram', () => {
     const long = `#7's card is closed — ${'x'.repeat(300)}`;
     await expect(answerPress({ post: telegramOf(botOf(t.dial, 'T0K'), t.patience).post, press: { id: 'cb1', data: 'q1|allow' }, call: daemon(err(long)).call, say: () => undefined })).resolves.toBeUndefined();
     expect(t.sent.map((s) => s.body)).toEqual([0, 1].map(() => ({ callback_query_id: 'cb1', text: long.slice(0, 200) })));
+  });
+});
+
+describe('a picture sent from Telegram', () => {
+  const JPEG = Buffer.from('ffd8ffe0aa', 'hex'), PNG = Buffer.from('89504e470d', 'hex');
+  const chat = { id: 42 };
+  /** Telegram holding `files` by id, and what the door makes of what it hears. */
+  const door = (files: Readonly<Record<string, Buffer | 'down'>>) => {
+    const asked: string[] = [], heard: unknown[] = [];
+    const dial: typeof fetch = (url, init) => {
+      const at = typeof url === 'string' ? url : '';
+      if (at.endsWith('/getFile')) {
+        const { file_id: id } = z.object({ file_id: z.string() }).parse(JSON.parse(typeof init?.body === 'string' ? init.body : '{}'));
+        asked.push(id);
+        return Promise.resolve(Response.json(id in files ? { ok: true, result: { file_path: `photos/${id}` } } : { ok: false, error_code: 400, description: 'Bad Request: invalid file_id' }));
+      }
+      const file = files[at.split('/').at(-1) ?? ''];
+      return file === undefined || file === 'down' ? Promise.reject(new TypeError(`${BLIP} ${at}`)) : Promise.resolve(new Response(new Uint8Array(file)));
+    };
+    const hear = hearing({ dial, token: 'T0KEN', line: (text, images) => { heard.push([text, ...images]); }, say: (text) => { heard.push(text); } });
+    return { hear, asked, heard };
+  };
+
+  it('rides the line its caption is, the largest size that fits; one with no words still goes', async () => {
+    const d = door({ small: PNG, big: JPEG, file: PNG });
+    await d.hear({ chat, caption: 'why is this red?', photo: [{ file_id: 'small', file_size: 5 }, { file_id: 'big', file_size: 400_000 }, { file_id: 'huge', file_size: 900_000 }] });
+    await d.hear({ chat, document: { file_id: 'file' } });
+    expect(d.asked).toEqual(['big', 'file']);
+    expect(d.heard).toEqual([
+      ['why is this red?', { mediaType: 'image/jpeg', data: JPEG.toString('base64') }],
+      ['Photo:', { mediaType: 'image/png', data: PNG.toString('base64') }],
+    ]);
+  });
+
+  it('keeps the order things were sent in, words sent after a picture included', async () => {
+    const d = door({ a: JPEG });
+    await Promise.all([d.hear({ chat, caption: 'first', photo: [{ file_id: 'a' }] }), d.hear({ chat, text: 'second' })]);
+    expect(d.heard).toEqual([['first', { mediaType: 'image/jpeg', data: JPEG.toString('base64') }], ['second']]);
+  });
+
+  it('says back what it could not send on, never the caption alone and never the token, and goes on', async () => {
+    const d = door({ pdf: Buffer.from('%PDF-1.7'), grown: Buffer.concat([JPEG, Buffer.alloc(450_000)]), lost: 'down' });
+    for (const file_id of ['pdf', 'grown', 'lost', 'gone']) await d.hear({ chat, caption: 'see this', document: { file_id } });
+    await d.hear({ chat, document: { file_id: 'huge', file_size: 900_000 } });
+    await d.hear({ chat });
+    await d.hear({ chat, text: 'still here' });
+    expect(d.asked).toEqual(['pdf', 'grown', 'lost', 'gone']);
+    expect(d.heard).toEqual([
+      expect.stringContaining('only JPEG and PNG'), expect.stringContaining('too large'), expect.stringContaining('/file/bot<token>/photos/lost'),
+      expect.stringContaining('invalid file_id'), expect.stringContaining('too large'), expect.stringContaining('only words and pictures'), ['still here'],
+    ]);
   });
 });
