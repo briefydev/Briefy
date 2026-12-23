@@ -27,6 +27,7 @@ import { denialOf, TESTED_ON, type Capability, type PermissionRequest, type Work
 import { codexOnToken } from './openai-plan.js';
 import { real } from './jail-paths.js';
 import { jailScript, sessionEnded } from './jail-prefix.js';
+import { helperExplained } from './codex-program.js';
 import { codexRoom } from './codex-room.js';
 import { describeSession } from './describe.js';
 import { NO_REPORT_ERROR, parseWorkerOutput, workerOutputStrictSchema, type ReportContext } from './report.js';
@@ -297,6 +298,10 @@ async function* send(thread: Thread, input: string, o: { readonly report: Report
   yield* workerEvents(metered(started.value.events), o.report);
 }
 
+async function* mapped(events: AsyncIterable<WorkerEvent>, as: (e: WorkerEvent) => Promise<WorkerEvent>): AsyncGenerator<WorkerEvent> {
+  for await (const e of events) yield await as(e);
+}
+
 /** The SDK takes a path to a binary, not a command line: a one-line script under Briefy's home enters the jail
  *  and execs codex itself — the binary the model lists came from (`cli-bins.ts codexBinary`, task row 63): the SDK's
  *  own, or the developer's on the PATH where it is newer, which an npm install makes a node launcher in front of the
@@ -357,7 +362,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
     // A call refused is told to the turn it was refused in, which the SDK's stream never says (`codex-hooks.ts Refused`).
     const calls = holdCodexCalls({ ...o, refused: (r) => { for (const e of calling({ ...r, gave: answerOf(r.why, { ok: false }) })) turn?.tell(e); } });
     // The scrubbed environment (E8), which this adapter had never been given: it inherited the daemon's whole one.
-    const { file, script } = jailedCodexPath(o, calls);
+    const { file, script } = jailedCodexPath(o, calls), explained = helperExplained(file, o.jail.rules);
     // A thread on a socket hosts no tool of Briefy's, so its goals on the paired Chrome (T5) go by file: `briefy
     // browser do` in a command it runs writes into its facts directory, and the answer comes back beside it.
     const facts = o.vendorHome === null ? null : join(o.vendorHome, FACTS_DIR);
@@ -416,7 +421,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
         }
         await carried;
         await rm(`${script}.exit`, { force: true });
-        const own = codexTurn((stopped) => send(thread, input, { report, home: o.vendorHome }, stopped), signal, () => sessionEnded(script));
+        const own = codexTurn((stopped) => mapped(send(thread, input, { report, home: o.vendorHome }, stopped), explained), signal, () => sessionEnded(script));
         turn = own;
         try {
           yield* told(own.events);
