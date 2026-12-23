@@ -3,15 +3,19 @@
 // use is counted where `/room keys` reads it; a lease cut on the daemon's side is cut there too. The proxy there asks
 // the daemon about a host off the list, as the worker that asked, and never for a process that names that worker
 // without its password. Should the thread be lost, the daemon runs both itself, on the ports its rooms were told.
+import { execFile } from 'node:child_process';
+import { homedir } from 'node:os';
 import { describe, expect, it, vi } from 'vitest';
 import { createLoginMask, egressThrough, everyLease, forwarderPorts, revokeLeases, staleTokens, useEgressThread } from './egress-link.js';
 import type { Egress, EgressAsk } from './egress.js';
 import { heldDoors, loseEgressThread } from './egress-fixture.js';
-import { until } from './fixture.js';
+import { tempDir, until } from './fixture.js';
 import type { Masked, RealToken } from './login-mask.js';
 import { callThrough, connectVia, unresolvable, vendorStandIn } from './mask-fixture.js';
-import { DOORS, doorsFull } from './env.js';
-import { insideJail, onHost } from './jail-fixture.js';
+import { DOORS, doorsFull, spawnEnv } from './env.js';
+import { hostBackend, insideJail, onHost, sandboxBuilt } from './jail-fixture.js';
+import { jailFor } from './jail.js';
+import { egressFor, proxyOf } from './pool-room.js';
 
 await vi.hoisted(async () => (await import('./door-fixture.js')).testDoorBlock());
 
@@ -58,6 +62,13 @@ const proxyFor = async (who: string, said: () => Promise<boolean> = () => Promis
   // once can be read there first, as no one's — refused off the list with nothing asked (Linux, 2026-12-09).
   await settled();
   return { egress, asks, port, user: `${via.username}:${via.password}` };
+};
+
+/** A proxy that refuses every host and holds each jail to its doors, listening. */
+const pinningProxy = async (): Promise<Egress> => {
+  const egress = egressThrough(() => Promise.resolve(false), { tokens: true, tunnels: 4, pin: true });
+  await egress.listening?.();
+  return egress;
 };
 
 const statusOf = async (m: Masked): Promise<number> => (await callThrough(m, m.placeholder, CALL)).status;
@@ -192,10 +203,23 @@ describe('the egress thread', () => {
     expect(api.seen).toEqual(['Bearer real-kept', 'Bearer real-kept']);
   });
 
+  // A login forwarder is on the machine's loopback, and on Linux a proxied jail has a loopback of its own.
+  it.skipIf(insideJail() || !sandboxBuilt())('is reached by a worker in this machine’s own sandbox, its call carried on with the real token', async () => {
+    const who = 'w-jailed-1', { api, m } = await roomBefore(who, () => Promise.resolve('real-jailed'));
+    const egress = await pinningProxy();
+    const worktree = await tempDir();
+    const jail = jailFor({ backend: hostBackend(), worktree, writable: [worktree], net: 'proxied', home: homedir(), denied: [], guarded: [], vendor: [], ...proxyOf(egress, 'proxied', who) });
+    const asked = jail.wrapWorker('/usr/bin/curl', ['-sS', '-m', '20', '-w', ' %{http_code}', '-X', 'POST', '-H', `authorization: Bearer ${m.placeholder}`, '-d', '{}', `${m.url}${CALL}`]);
+    const said = await new Promise<string>((resolve) => {
+      execFile(asked.file, [...asked.args], { cwd: worktree, env: spawnEnv({ port: 0, jail, ...egressFor(egress, 'proxied', who) }), timeout: FULL_MS }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); });
+    });
+    expect(said).toMatch(/ 200$/u);
+    expect(api.seen).toEqual(['Bearer real-jailed']);
+  });
+
   it.skipIf(insideJail() || process.platform === 'linux')('gives each proxied worker a port of its own at once, and its doors: that port and the forwarders', async () => {
     const { m } = await roomBefore('w-thread-4', () => Promise.resolve('real'));
-    const egress = egressThrough(() => Promise.resolve(false), { tokens: true, tunnels: 4, pin: true });
-    await egress.listening?.();
+    const egress = await pinningProxy();
     // Each takes a spare once one listens: a block another run holds full (`heldDoors`) holds the spares back a while.
     const given = async (who: string): Promise<boolean> => until(() => (egress.portFor?.(who) ?? 0) !== egress.port(), FULL_MS);
     expect([await given('w-thread-5'), await given('w-thread-6')]).toEqual([true, true]);

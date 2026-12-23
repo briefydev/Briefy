@@ -128,9 +128,16 @@ const commonFolder = async (gitdir: string, common: string): Promise<void> => {
   await symlink(join('..', 'objects'), join(own, 'objects'));
 };
 
+/** A git dir given its own store and common folder over `common`: a checkout's, or a copy's for one run outside the
+ *  sandbox (`outside-copy.ts`). `commondir` is written last, so git turns to the new folder only once it is whole. */
+export const ownLayout = async (gitdir: string, common: string): Promise<void> => {
+  await ownStore(gitdir, common);
+  await commonFolder(gitdir, common);
+  await freshFile(join(gitdir, 'commondir'), `${OWN_COMMON}\n`);
+};
+
 /** **A pinned checkout laid out as a worker gets it**: at its cut, and for one cut in the old layout when it is pinned
- *  again after a restart. `commondir` is written last, so git turns to the new folder only once it is whole. Run only
- *  where no worker is running in the checkout. */
+ *  again after a restart. Run only where no worker is running in the checkout. */
 export const layOut = async (pin: Pin): Promise<Result<void, Error>> => {
   const laid = await tryCatch(async () => {
     if (standalone(pin)) {
@@ -140,22 +147,21 @@ export const layOut = async (pin: Pin): Promise<Result<void, Error>> => {
     }
     await worktreeConfig(pin);
     if (yoursAlone(pin)) return;
-    await ownStore(pin.gitdir, pin.common);
-    await commonFolder(pin.gitdir, pin.common);
-    await freshFile(join(pin.gitdir, 'commondir'), `${OWN_COMMON}\n`);
+    await ownLayout(pin.gitdir, pin.common);
   });
   return laid.ok ? ok(undefined) : err(new Error(`the checkout's git folder could not be laid out: ${laid.error.message}`));
 };
 
-/** Your `.git`, which no jail may write: a worker's checkout reads it through links and writes
- *  none of it. `refs` and `logs` were once handed over whole, and inside the jail `git branch -f production HEAD`
- *  repointed a branch that was not even checked out, `git tag -f v1.0` moved a tag and `: > .git/logs/HEAD` erased the
- *  reflog (bugs ledger 1). Listed so they stay read-only where your repo lies under a writable root (`/tmp`): elsewhere
- *  the default already refuses them, seatbelt denying a write nothing allows and bubblewrap binding the root read-only.
- *  `packed-refs.lock` too: a worker holding it would stall every ref deletion and `pack-refs` of yours. Each worker
- *  commit then prints git's error that it could not take that lock to drop `AUTO_MERGE`, and lands all the same; the
- *  worker is told so once (`rules-files.ts HANDS_OFF`). */
-const GUARDED: readonly string[] = ['hooks', 'config', 'config.worktree', 'commondir', 'info', 'HEAD', 'index', 'description', 'packed-refs', 'packed-refs.lock', 'shallow', 'refs', 'logs', 'objects'];
+/** **Your `.git`, whole, which no jail may write** but for the checkout's own gitdir inside it (`jail-guards.ts
+ *  openedIn`): a worker's checkout reads it through links. Guarded as one folder and never by the names in it: a name git
+ *  has not made yet, a lock included, is held with the rest, and so is every other checkout's gitdir. It is named for
+ *  where your repo lies under a folder the jail writes (`/tmp`): elsewhere the default already refuses those writes.
+ *  `packed-refs.lock` is in it too: a worker holding it would stall every ref deletion and `pack-refs` of yours. Each
+ *  worker commit then prints git's error that it could not take that lock to drop `AUTO_MERGE`, and lands all the same;
+ *  the worker is told so once (`rules-files.ts HANDS_OFF`). */
+const storeGuards = (worktree: string, common: string): readonly string[] => [common, join(worktree, POINTER)];
+/** The file that names a linked checkout's gitdir. git run by hand in the folder follows it, so a worker never writes it. */
+const POINTER = '.git';
 /** Of the checkout's own gitdir, what its git reads and Briefy's decides by: the per-worktree config, and `commondir`,
  *  through which git reads refs even where `GIT_COMMON_DIR` is set (`daemon-git.ts`). */
 const GITDIR_GUARDED: readonly string[] = ['config.worktree', 'commondir'];
@@ -172,12 +178,12 @@ const GITDIR_GUARDED: readonly string[] = ['config.worktree', 'commondir'];
  *  are refused in a repo with `extensions.worktreeConfig` on. No lock of yours is writable either, `packed-refs.lock`
  *  among them. What it reads of your repo and never writes is named in `linked`: the git dir it shares, and the
  *  installed folders of the repo it was cut from (`deps.ts linkedOf`); the rest of the home stays closed. A gate's
- *  throwaway (`closed`) writes none of its git dir and reads the same. */
+ *  throwaway (`closed`) writes none of its git dir, reads the same, and has the same guards. */
 export const gitWritableOf = (worktree: string): Grants => {
   const pin = pinOf(worktree);
   if (pin === undefined) return { writable: [], guarded: [] };
-  if (pin.closed === true) return { writable: [], guarded: [], linked: linkedOf(pin) };
-  const { writable, guarded, linked } = grantsOf(pin);
+  if (pin.closed === true) return { writable: [], guarded: storeGuards(worktree, pin.common), linked: linkedOf(pin) };
+  const { writable, guarded, linked } = grantsOf(worktree, pin);
   // The boot waits for its layouts before any jail is built (`restart.ts afterRestart`); one built meanwhile writes no
   // git, and its guards stand.
   return laying.has(resolve(worktree)) ? { writable: [], guarded, linked } : { writable, guarded, linked };
@@ -185,10 +191,10 @@ export const gitWritableOf = (worktree: string): Grants => {
 
 type Grants = Pick<JailSpec, 'writable' | 'guarded' | 'linked'>;
 
-const grantsOf = (pin: Pin): Required<Grants> => {
+const grantsOf = (worktree: string, pin: Pin): Required<Grants> => {
   const { gitdir, common } = pin;
   const own = GITDIR_GUARDED.map((p) => join(gitdir, p));
   // One dir for both means no store is shared with anyone: the gitdir is the whole of it, its config and hooks kept.
   if (standalone(pin)) return { writable: [gitdir], guarded: [...own, join(gitdir, 'config'), join(gitdir, 'hooks')], linked: linkedOf({ from: pin.from }) };
-  return { writable: [gitdir], guarded: [...own, ownCommonOf(gitdir), ...GUARDED.map((p) => join(common, p))], linked: linkedOf(pin) };
+  return { writable: [gitdir], guarded: [...own, ownCommonOf(gitdir), ...storeGuards(worktree, common)], linked: linkedOf(pin) };
 };

@@ -29,6 +29,8 @@ const RUN_MS = 60_000;
  *  that built ten timed out under the full suite. */
 /** A command of a jail with no scratch, run in a cache of its own (`scratch.ts FRESH`). */
 const FRESH: readonly unknown[] = ['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'own'];
+/** npm told, in a jail with no way to a registry, of its cache folder in the tool home and to take what it holds (`scratch.ts npmEnv`). */
+const npmShut = (): readonly string[] => ['/usr/bin/env', `npm_config_cache=${join(toolHome(), 'npm')}`, 'npm_config_prefer_offline=true'];
 const spec = (over: Partial<JailSpec> = {}): JailSpec => ({ backend: 'seatbelt', worktree: '/wt/task-1', writable: ['/repo/.git'], net: 'none', home: '/Users/dev', denied: [], guarded: [], vendor: [], ...over });
 
 describe('the jail', () => {
@@ -651,14 +653,22 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
       expect(wrapped.args).toContainEqual(expect.stringContaining(`n.connect(${JSON.stringify(way.socket)})`));
       expect(wrapped.args).toContainEqual(expect.stringContaining(`.listen(47124,'127.0.0.1'`));
     }
+    // The doors it is told of, a login forwarder's among them, come in the same way, each on its own port.
+    const door = egressBridgeFor(47125);
+    mkdirSync(door.dir, { recursive: true });
+    const doored = jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'proxied', proxy: 47124, doors: [47124, 47125] })).wrapWorker('node', ['cli.js']).args;
+    for (const b of [way, door]) {
+      expect(doored.join(' ')).toContain(`--ro-bind ${realpathSync(b.dir)} ${realpathSync(b.dir)}`);
+      expect(doored.filter((a) => a.includes(`n.connect(${JSON.stringify(b.socket)})`) && a.includes(`.listen(${String(b.port)},'127.0.0.1'`))).toHaveLength(1);
+    }
     // Its checks have a network of their own with nothing carried in: on Linux there is no door of Briefy's to reach.
     const checks = bw.forChecks().wrap('/bin/sh', ['-c', 'npm test']).args;
     expect([checks.includes('--unshare-net'), checks.join(' ').includes(realpathSync(way.dir))]).toEqual([true, false]);
-    expect(checks.slice(-8)).toEqual(['--', ...FRESH, '/bin/sh', '-c', 'npm test']);
+    expect(checks.slice(checks.indexOf('--'))).toEqual(['--', ...FRESH, ...npmShut(), '/bin/sh', '-c', 'npm test']);
     // Before the proxy listens there is no way out at all: the jail fails closed, never open.
     const closed = jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'proxied', proxy: 0 })).wrap('/bin/sh', ['-c', 'ls']).args;
     expect(closed).toContain('--unshare-net');
-    expect(closed.slice(-8)).toEqual(['--', ...FRESH, '/bin/sh', '-c', 'ls']);
+    expect(closed.slice(closed.indexOf('--'))).toEqual(['--', ...FRESH, ...npmShut(), '/bin/sh', '-c', 'ls']);
   });
 
   onHost("carries a `run` task's port into a bubblewrap namespace, and only there (T12): the bridge bound, the forwarder the worker's background job, a command wrapped bare", async () => {
@@ -670,9 +680,9 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(bound).toContain(`--bind ${realpathSync(join(paths.bridges, '47123'))} ${realpathSync(join(paths.bridges, '47123'))}`);
     expect(bound).toContain('--unshare-net');
     // The shell holds the forwarder in the background on the worker's own runtime, then becomes the worker.
-    const tail = bw.wrapWorker('node', ['server.js']).args.slice(-11);
+    const tail = bw.wrapWorker('node', ['server.js']).args.slice(-14);
     // It waits — at most 2 s — for the forwarder to say it listens, so the program's first call finds the way open.
-    expect(tail).toEqual(['/bin/sh', '-c', expect.stringMatching(/^BUN_BE_BUN=1 "\$1" -e "\$2" >\/dev\/null 2>&1 & i=0; while \[ ! -e \/tmp\/\.briefy-forward \].* done; shift 2 && exec "\$0" "\$@"$/u), '/bin/sh', process.execPath, expect.stringContaining(`n.connect(47123,'127.0.0.1')`), ...FRESH.slice(1), 'node', 'server.js']);
+    expect(tail).toEqual(['/bin/sh', '-c', expect.stringMatching(/^BUN_BE_BUN=1 "\$1" -e "\$2" >\/dev\/null 2>&1 & i=0; while \[ ! -e \/tmp\/\.briefy-forward \].* done; shift 2 && exec "\$0" "\$@"$/u), '/bin/sh', process.execPath, expect.stringContaining(`n.connect(47123,'127.0.0.1')`), ...FRESH.slice(1), ...npmShut(), 'node', 'server.js']);
     // On its own pty the worker keeps that pty as its terminal (Ctrl+C, job control): the one flag that took it is
     // left out, and nothing else differs. Every other command keeps its own session.
     const worker = bw.wrapWorker('node', ['server.js']), tty = bw.wrapOnTty('node', ['server.js']);
@@ -680,9 +690,9 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(worker.args).toContain('--new-session');
     expect([tty.file, flags(tty.args)]).toEqual([worker.file, flags(worker.args).filter((a) => a !== '--new-session')]);
     // …where the CLI's own environment names none: a room's may (`room-home.ts xdgRoom`).
-    expect(tty.args.slice(flags(tty.args).length)).toEqual(['--', ...tail.slice(0, 6), '-c', expect.stringContaining('mktemp -d'), 'kept', 'node', 'server.js']);
+    expect(tty.args.slice(flags(tty.args).length)).toEqual(['--', ...tail.slice(0, 6), '-c', expect.stringContaining('mktemp -d'), 'kept', ...npmShut(), 'node', 'server.js']);
     // A command of the worker's — a check, a tool call — starts no forwarder: its namespace ends with it.
-    expect(bw.wrap('/bin/sh', ['-c', 'ls']).args.slice(-8)).toEqual(['--', ...FRESH, '/bin/sh', '-c', 'ls']);
+    expect(bw.wrap('/bin/sh', ['-c', 'ls']).args.slice(-11)).toEqual(['--', ...FRESH, ...npmShut(), '/bin/sh', '-c', 'ls']);
     // No port, or a net with the host's loopback: no bridge, and the worker is wrapped like any command.
     expect(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'loopback' })).bridge).toBeNull();
     expect(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'https', port: 47123 })).bridge).toBeNull();
@@ -703,12 +713,12 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     // git's own upkeep off inside (the third walk: a room's commit printed "error: task 'pack-refs' failed"), and no
     // credential helper: one printed "fatal: failed to store" after every fetch through the proxy.
     const upkeep = [['GIT_CONFIG_COUNT', '4'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false'], ['GIT_CONFIG_KEY_2', 'repack.updateServerInfo'], ['GIT_CONFIG_VALUE_2', 'false'], ['GIT_CONFIG_KEY_3', 'credential.helper'], ['GIT_CONFIG_VALUE_3', '']];
-    const xdg = FRESH;
-    expect(sb.args.slice(-18)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), ...xdg, '/bin/sh', '-c', 'ls']);
+    const xdg = [...FRESH, ...npmShut()];
+    expect(sb.args.slice(-21)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), ...xdg, '/bin/sh', '-c', 'ls']);
     const bw = jailFor(spec({ backend: 'bwrap' })).wrap('/bin/sh', ['-c', 'ls']);
     expect(bw.args.slice(0, 3)).toEqual([...step, 'bwrap']);
-    expect(bw.args.slice(-38)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', ...xdg, '/bin/sh', '-c', 'ls']);
-    expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, ...xdg, '/bin/sh', '-c', 'ls'] });
+    expect(bw.args.slice(-41)).toEqual(['--setenv', 'BRIEFY_JAILED', 'bwrap', ...upkeep.flatMap(([k, v]) => ['--setenv', k, v]), '--', ...xdg, '/bin/sh', '-c', 'ls']);
+    expect(jailFor(spec({ backend: 'off' })).wrap('/bin/sh', ['-c', 'ls'])).toEqual({ file: 'nice', args: [...step, ...FRESH, '/bin/sh', '-c', 'ls'] });
     // The developer's own shell is theirs, at their own priority.
     expect(unjailed().wrap('git', ['status'])).toEqual({ file: 'git', args: ['status'] });
   });
@@ -1030,16 +1040,26 @@ describe('a root the worker writes, turned into a link before the next spawn', (
 });
 
 // A program put in `~/.bun/bin` or `~/.yarn/bin` runs outside the jail at the person's next command: those homes are
-// never opened to writes. npm's and pnpm's caches hold no program of the person's PATH, and stay open.
+// never opened to writes. Of npm's cache folder only the packages and their index are: what `npx` installed beside them
+// runs with no check. Of pnpm's folder only its store is: the programs beside it are on the PATH.
 describe('the package managers’ homes a jail opens', () => {
-  it('opens the npm and pnpm caches, never ~/.bun or ~/.yarn', async () => {
+  it('opens npm’s packages and the pnpm store, never what npx installed, ~/.bun or ~/.yarn', async () => {
     const home = realpathSync(await tempDir());
-    for (const dir of ['.npm', '.bun', '.yarn', '.local/share/pnpm']) mkdirSync(join(home, dir), { recursive: true });
+    for (const dir of ['.npm/_cacache', '.npm/_npx', '.bun', '.yarn', '.local/share/pnpm/store']) mkdirSync(join(home, dir), { recursive: true });
     const profile = seatbeltProfile(spec({ home }));
-    expect([join(home, '.npm'), join(home, '.local/share/pnpm')].every((dir) => profile.includes(dir))).toBe(true);
+    expect([join(home, '.npm/_cacache'), join(home, '.local/share/pnpm/store')].every((dir) => profile.includes(dir))).toBe(true);
     const rules = jailRules(spec({ home }));
-    expect(['.npm', '.local/share/pnpm'].map((dir) => rules.writes(join(home, dir, 'x')))).toEqual([true, true]);
+    expect(['.npm/_cacache', '.local/share/pnpm/store'].map((dir) => rules.writes(join(home, dir, 'x')))).toEqual([true, true]);
+    expect(['.npm/_npx/x', '.npm/_logs/x', '.npm/x'].map((file) => [rules.reads(join(home, file)), rules.writes(join(home, file))])).toEqual([[false, false], [false, false], [false, false]]);
     expect(['.bun', '.yarn'].map((dir) => rules.writes(join(home, dir, 'bin', 'x')))).toEqual([false, false]);
+  });
+
+  // In a home outside the temp folders, which every jail writes whole.
+  onHost('reads the programs beside pnpm’s store and writes none of them', () => {
+    const home = realpathSync(outsideScratch()), pnpm = join(home, '.local/share/pnpm');
+    mkdirSync(join(pnpm, 'store'), { recursive: true });
+    const rules = jailRules(spec({ home }));
+    expect(['store/x', 'pnpm', '.tools/x', 'global/x'].map((file) => join(pnpm, file)).map((file) => [rules.reads(file), rules.writes(file)])).toEqual([[true, true], [true, false], [true, false], [true, false]]);
   });
 });
 

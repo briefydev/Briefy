@@ -61,6 +61,10 @@ const FOLLOW_MS = 250;
  *  reads by path, so the rename git writes a ref with is a new inode at the same name and is seen. The poll was
  *  here once before, for another reason (6eb09f69, #442), and taken out as outside that task (9702b48f, #455).
  *
+ *  **HEAD's log beside it**: a person who switched the checkout onto a branch and commits there moves the branch and never
+ *  `HEAD`, and that commit is in the checkout's own store alone until the daemon's next read takes it in. git writes
+ *  the log for every commit, on a branch or on none, unless you turned reflogs off.
+ *
  *  **One advance at a time.** Each read of HEAD and its `update-ref` run in order. Without that, an advance still
  *  in flight when `stop` gives its last word could land after it and put the branch back on the older HEAD.
  *
@@ -68,7 +72,16 @@ const FOLLOW_MS = 250;
  *  do in the right order. A poll that cannot start keeps that last word and loses only liveness. */
 export const followHead = (w: Worktree): { readonly stop: () => Promise<void> } => {
   let queue: Promise<unknown> = Promise.resolve();
-  const advance = (): Promise<unknown> => (queue = queue.then(() => advanceBranch(w)));
+  // A commit moves both files: an advance not started yet reads HEAD after the later one, so it answers for both.
+  let waiting = false;
+  const advance = (): Promise<unknown> => {
+    if (waiting) return queue;
+    waiting = true;
+    return (queue = queue.then(() => {
+      waiting = false;
+      return advanceBranch(w);
+    }));
+  };
   const last = async (): Promise<void> => {
     await advance();
   };
@@ -77,15 +90,15 @@ export const followHead = (w: Worktree): { readonly stop: () => Promise<void> } 
   // pointer for liveness only — a wrong gitdir misses updates, it does not move a ref.
   const gitdir = pinnedGitdir(w.path) ?? gitDirsOf(w.path)[0];
   if (gitdir === undefined) return { stop: last };
-  const file = join(gitdir, 'HEAD');
+  const files = [join(gitdir, 'HEAD'), join(gitdir, 'logs', 'HEAD')];
   const moved = (now: Stats, was: Stats): void => {
     if (now.mtimeMs !== was.mtimeMs || now.ino !== was.ino) void advance();
   };
-  const started = attempt(() => watchFile(file, { interval: FOLLOW_MS, persistent: false }, moved));
+  const started = attempt(() => { for (const file of files) watchFile(file, { interval: FOLLOW_MS, persistent: false }, moved); });
   if (!started.ok) return { stop: last };
   return {
     stop: async () => {
-      unwatchFile(file, moved);
+      for (const file of files) unwatchFile(file, moved);
       await last();
     },
   };

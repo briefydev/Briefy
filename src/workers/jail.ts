@@ -14,14 +14,14 @@ import { WORKER } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
-import { blankMounts, guardFolders, guardPinMounts, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
+import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, heldRule, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
 export { real, realBeside, detectJailBackend };
 import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
 import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
-import { inScratch, jailTemps } from './scratch.js';
+import { inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js';
 import { literals, sbNet, sbString, subpaths } from './jail-net.js';
@@ -61,8 +61,9 @@ export type JailSpec = {
   readonly home: string;
   /** Paths hidden from the worker, read and write, whatever hook its CLI does or does not have. */
   readonly denied: readonly string[];
-  /** Readable but never writable, last: the main repo's hooks, config, HEAD and index (R20 review, B2), and the
-   *  tags, `packed-refs` and reflog a worker was found rewriting through the shared store (bugs ledger 1). */
+  /** Readable but never writable, last: the main repo's `.git` whole, but for a root of `writable` that lies inside it
+   *  (`jail-guards.ts openedIn`), a checkout's own `.git` file, its CLI's settings. On bubblewrap one not there yet cannot
+   *  be bound: the folder it would be made in is guarded instead, or `blanks` holds it. */
   readonly guarded: readonly string[];
   /** This worker's own private vendor home (R20 review, B3) — the login seeded in, nothing shared. */
   readonly vendor: readonly string[];
@@ -78,8 +79,8 @@ export type JailSpec = {
    *  open to it — its own proxy port and the login forwarders — every other port of the block denied, so no worker
    *  reaches another's proxy port, whose password it could read (`ps`'s own call reads a process's environment). Every
    *  other loopback port stays open: a CLI's own local server, a test's, a database. Absent, the block is open too, as
-   *  before (`scale.pinLocal` off). Seatbelt's alone: under bubblewrap the jail's loopback is its own. A check's jail
-   *  names none, whatever its worker's does (`forChecks`). */
+   *  before (`scale.pinLocal` off). Under bubblewrap the jail's loopback is its own, so these are carried into it as the
+   *  proxy is, and nothing else is there. A check's jail names none, whatever its worker's does (`forChecks`). */
   readonly doors?: readonly number[];
   /** This lease's private temporary directory, also carried to the keeper and every wrapped command: the one place its
    *  local sockets may live. Bubblewrap isolates filesystem sockets by mounts, not its network namespace. */
@@ -213,8 +214,11 @@ const OWN_TTY = '/dev/tty';
  *  repo's own checks. Not `~/.cache`: pre-commit's cache there runs unjailed at the developer's next commit, and what
  *  runs in the jail caches in a folder of its jail's instead (`scratch.ts cacheHome`). Not `~/.bun` or `~/.yarn`: a program
  *  put in their `bin` runs outside the jail at the person's next command; bun's and yarn's caches go to the tool home
- *  (`scratch.ts toolHomeEnv`). */
-const VENDOR_DIRS: readonly string[] = ['.npm', '.local/share/pnpm'];
+ *  (`scratch.ts toolHomeEnv`). Of npm's, the packages and their index alone: a package is checked against the hash the
+ *  index or a lockfile names, and what `npx` installed beside them runs with no check at all, so a jail's `npx` installs
+ *  in the tool home (`scratch.ts readyCaches`). Of pnpm's, its store alone: on Linux
+ *  the folder around it holds pnpm and the programs it installs, and is on the person's PATH. */
+const VENDOR_DIRS: readonly string[] = [NPM_CONTENT, PNPM_STORE];
 /** Briefy's tool home, opened as the worktree is (it lies in Briefy's own home, closed to every jail), wherever the
  *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. */
 const toolHomeOf = (s: Pick<JailSpec, 'temps'>): readonly string[] => (s.temps === undefined ? existing([toolHome()]) : []);
@@ -316,11 +320,12 @@ export const seatbeltProfile = (s: JailSpec): string => {
     // Readable, never writable, last: the main repo's hooks, config, HEAD, index — a hook written here runs
     // unjailed at the developer's next commit (R20 review, B2) — and the developer's own tags, `packed-refs` and
     // reflog, which stayed writable through the shared store until 2026-09-05 (bugs ledger 1).
-    ...(neverWritten(s).length === 0 ? [] : [`(deny file-write* ${subpaths(neverWritten(s))})`]),
+    ...guardRules(s, neverWritten(s)),
     ...(s.unwritten ?? []).map((pattern) => `(deny file-write* (regex ${sbString(pattern)}))`),
     ...readOnlyRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
+    ...heldRule(neverWritten(s), [...own, ...scratch]),
     ...sbNet(s.net, s.doors),
     ...sockets.flatMap((d) => [`(allow network-bind network-inbound (local unix-socket (subpath ${sbString(d)})))`, `(allow network-outbound (remote unix-socket (subpath ${sbString(d)})))`]),
     // Last, so no socket opened above reaches one: a container daemon's socket, and its clients (`jail-containers.ts`).
@@ -353,7 +358,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const shared = sharedOf(s, hidden, secrets, line), homeClosed = closedBy(line);
   const briefy = real(paths.home);
   const closedTo = s.closed === undefined ? null : reals(s.closed);
-  const guarded = neverWritten(s);
+  const guarded = guardedAt(s, neverWritten(s));
   const readOnly = s.readOnly === undefined ? null : { root: real(s.readOnly.root), writable: s.readOnly.writable.map(realBeside) };
   const pinned = new Set(pinnedIn(s));
   const patterns = (s.unwritten ?? []).map((pattern) => new RegExp(pattern, 'u'));
@@ -372,7 +377,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const writes = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
     const checkout = readOnly === null || !inside(at, [readOnly.root]) || (inside(at, readOnly.writable) && !readOnly.writable.includes(at));
-    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !homeClosed(p) && !inside(p, guarded) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
+    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
   };
   // A search from a folder reads every file under it: one that holds a secret, or Briefy's home, is closed to it whole.
   const closedBelow = [...secrets.filter((d) => !inside(d, shared)), briefy];
@@ -413,13 +418,6 @@ const answersMounts = (s: JailSpec): readonly string[] => {
   return at === undefined ? [] : ['--tmpfs', dirname(at), '--ro-bind', at, at];
 };
 
-/** Readable, never writable, last (`JailSpec.guarded`), as bubblewrap can say it: each one there bound read-only over itself
- *  after every writable bind — a later mount covers an earlier one. The root is read-only wherever no bind opened it, so
- *  only a guarded path inside a writable one needs it — the chat's read-only look wrote into your folder where it lay in
- *  the jail's own TMPDIR (task row 116). One not there yet cannot be bound; seatbelt's subpath rule covers a later one, and
- *  here an empty folder holds one where its reader takes that for nothing there (`JailSpec.blanks`, task row 124). */
-const guardedMounts = (s: JailSpec): readonly string[] => existing(s.guarded).filter(notLink).map(realBeside).flatMap((p) => ['--ro-bind', p, p]);
-
 /** The bubblewrap arguments (Linux): the whole filesystem read-only, the worktree and its git directories bound
  *  writable, Briefy's home and the secrets hidden under an empty tmpfs — mounted before the binds so a worktree
  *  under Briefy's home can still be bound into it, and remounted read-only after them — secret files replaced by
@@ -428,12 +426,12 @@ const guardedMounts = (s: JailSpec): readonly string[] => existing(s.guarded).fi
  *  port. The allowlisting proxy (M11.2) is what tightens that.
  *  A `loopback` worker's port is reached from the host through the bridge directory, bound writable like the
  *  worktree so the forwarder inside can make its socket there (T12, `forward.ts`). */
-export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bridge | null = null): readonly string[] => {
+export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: readonly Bridge[] = []): readonly string[] => {
   const temp = jailTemps(s, () => existing(under(s.home, VENDOR_DIRS)));
   const vendor = [...reals([...temp.vendor, ...(bridge === null ? [] : [bridge.dir])]).flatMap((d) => ['--bind', d, d]), ...homeMounts(s)];
   // The way out of a proxied jail, read-only: the forwarder inside only connects to the daemon's socket, and connect()
   // works on a read-only mount — it cannot replace the socket with one of its own.
-  const way = reals(existing(egress === null ? [] : [egress.dir])).flatMap((d) => ['--ro-bind', d, d]);
+  const way = reals(existing(egress.map((b) => b.dir))).flatMap((d) => ['--ro-bind', d, d]);
   // The user's runtime dir holds ssh-agent's and gpg-agent's sockets; connect() works on a read-only mount, so it
   // is hidden, not merely unwritable (R20 review, M9).
   const runtime = [`/run/user/${String(process.getuid?.() ?? 0)}`, process.env['XDG_RUNTIME_DIR'] ?? ''].filter((d) => d !== '');
@@ -505,7 +503,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bri
     ...ownPaths.flatMap((d) => ['--bind', d, d]),
     ...home.after,
     ...readOnlyMounts(s, ownPaths),
-    ...guardPinMounts(s),
+    ...guardPinMounts(s, ownPaths),
     ...tmpfs(dirs.filter(within)),
     ...vendor,
     ...way,
@@ -552,6 +550,7 @@ export const jailFor = (spec: JailSpec): Jail => {
   // The goal's files are its workers' to write, as the worktree is.
   const guarded = spec.shells === undefined || spec.guarded.includes(spec.shells) ? spec : { ...spec, guarded: [...spec.guarded, spec.shells] };
   const s = guarded.goalFiles === undefined || guarded.writable.includes(guarded.goalFiles) ? guarded : { ...guarded, writable: [...guarded.writable, guarded.goalFiles] };
+  readyCaches(s);
   const confined = confinement(s);
   const wrap = (f: Jail['wrap'], o: { readonly kept: boolean }): Jail['wrap'] => { const run = inScratch(f, s, o); return (file, args) => gentle(run(file, args)); };
   const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: wrap(confined.wrap, { kept: false }), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (s.net === 'local' && s.doors?.length === 0 ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open) => jailFor({ ...s, cliOutside: { open } }) };
@@ -571,13 +570,13 @@ const HOLD = `${BE_BUN}=1 "$1" -e "$2" >/dev/null 2>&1 & i=0; while [ ! -e ${REA
 /** The jail under bubblewrap: its prefix, and the forwarder its spawns hold where a port or the proxy is carried across. */
 const bubblewrapped = (s: JailSpec): Confined => {
   const bridge = s.net === 'loopback' && s.port !== undefined ? bridgeFor(s.port) : null;
-  const egress = s.net === 'proxied' && s.proxy !== undefined && s.proxy > 0 ? egressBridgeFor(s.proxy) : null;
+  const egress = s.net === 'proxied' && s.proxy !== undefined && s.proxy > 0 ? [...new Set([s.proxy, ...(s.doors ?? [])])].map(egressBridgeFor) : [];
   readyBlanks(s);
   const prefix = bwrapArgs(s, bridge, egress);
   const wrap = (file: string, args: readonly string[]): Jailed => ({ file: 'bwrap', args: [...prefix, file, ...args] });
   // One forwarder at most: a jail is `loopback` or `proxied`, never both. The way out is every process's — each
   // spawn is a namespace of its own, a check's and an install's as much as the worker's.
-  const script = bridge !== null ? insideScript(bridge) : egress !== null ? egressScript(egress) : null;
+  const script = bridge !== null ? insideScript(bridge) : egress.length > 0 ? egressScript(egress) : null;
   const held = (w: typeof wrap) => (file: string, args: readonly string[]): Jailed => (script === null ? w(file, args) : w('/bin/sh', ['-c', HOLD, file, process.execPath, script, ...args]));
   // A program on its own pseudo-terminal keeps it as its terminal: `--new-session` left it none, so Ctrl+C
   // reached nothing and a shell ran without job control. What that flag guards against is TIOCSTI — typing
@@ -585,7 +584,7 @@ const bubblewrapped = (s: JailSpec): Confined => {
   // into it reaches only the program and what it started, all inside the namespace (2026-09-26).
   const onTty = prefix.filter((a) => a !== NEW_SESSION);
   const wrapOnTty = held((file, args) => ({ file: 'bwrap', args: [...onTty, file, ...args] }));
-  return { backend: s.backend, net: s.net, bridge, wrap: egress === null ? wrap : held(wrap), wrapWorker: held(wrap), wrapOnTty, viewing: viewingOf(prefix) };
+  return { backend: s.backend, net: s.net, bridge, wrap: egress.length === 0 ? wrap : held(wrap), wrapWorker: held(wrap), wrapOnTty, viewing: viewingOf(prefix) };
 };
 
 const confinement = (s: JailSpec): Confined => {

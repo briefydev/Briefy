@@ -16,7 +16,7 @@ import type { Browser, BrowserContext, ElementHandle, FrameLocator, Locator, Pag
 import { BROWSER } from '../core/budgets.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { lookScript } from '../browser/page-scripts.js';
-import { PAYMENT_FIELD } from '../browser/protocol.js';
+import { NO_PAY, PAYMENT_FIELD } from '../browser/protocol.js';
 import { isLoopback } from '../core/hosts.js';
 import { pageControls } from './browser-controls.js';
 import { browserProxy, type Reach } from './browser-proxy.js';
@@ -173,9 +173,12 @@ const placeIn = (node: unknown): string => {
  *  one that stands in no form, as a `form=` button may, also anything no form owns, which its script collects. A press
  *  with no form at all submits what no form owns and stands in no form: a checkout's script collects it the same way.
  *  A form with no submit control a person can press is sent from outside it, so a press that stands in no form submits
- *  what goes with such a form too; a submit hidden in a form that shows is there for the Enter key alone.
+ *  what goes with such a form too; a submit hidden in a form that shows is there for the Enter key alone. The page's
+ *  script may also pay from a press outside every form with a card field another form shows, so such a press goes with
+ *  every field and frame that shows, unless its element says it opens, moves or fills something (`noPay`), or it is a
+ *  link that goes somewhere.
  *  Run in the page, so whole in itself. */
-const submittedWith = (nodes: readonly unknown[], press: unknown): readonly boolean[] => {
+const submittedWith = (nodes: readonly unknown[], { press, noPay }: { readonly press: unknown; readonly noPay: string }): readonly boolean[] => {
   const formType: unknown = Reflect.get(globalThis, 'HTMLFormElement');
   const isForm = (n: unknown): boolean => typeof formType === 'function' && n instanceof formType;
   const standsIn = (node: unknown): unknown => {
@@ -189,19 +192,26 @@ const submittedWith = (nodes: readonly unknown[], press: unknown): readonly bool
     const controls = call(call(form, 'getRootNode', []), 'querySelectorAll', ['button, input']);
     return typeof controls === 'object' && controls !== null && Array.prototype.some.call(controls, (c: unknown) => ownerOf(c) === form && ['submit', 'image'].includes(String(Reflect.get(Object(c), 'type'))) && (shown(c) || !shown(form)));
   };
+  /** A link that leaves this page, or moves to a named place in it: one that does neither is a button to its script. */
+  const goesSomewhere = (): boolean => {
+    const link = call(press, 'closest', ['a[href]:not([role="button" i])']), read = (key: string): string => String(Reflect.get(Object(link), key));
+    if (typeof link !== 'object' || link === null || typeof Reflect.get(link, 'href') !== 'string' || read('protocol') === 'javascript:') return false;
+    return read('hash') !== '' || read('href').split('#')[0] !== String(Reflect.get(Object(Reflect.get(link, 'ownerDocument')), 'URL')).split('#')[0];
+  };
   const around = standsIn(press), owner = ownerOf(press) ?? around;
+  const mayPay = owner === null && call(press, 'matches', [noPay]) !== true && !goesSomewhere();
   return nodes.map((n) => {
     const own = ownerOf(n), form = own ?? standsIn(n);
-    if (around === null && form !== null && !sent(form)) return true;
+    if ((around === null && form !== null && !sent(form)) || (mayPay && shown(n))) return true;
     return own !== null ? own === owner : (around === null && owner !== null) || form === owner;
   });
 };
 
 /** Whether a press submits a payment field: one in what goes with its form, or in a frame that does. */
 const formPays = async (page: Page, press: ElementHandle): Promise<boolean> => {
-  if ((await page.locator(PAYMENT_FIELD).evaluateAll(submittedWith, press)).some(Boolean)) return true;
+  if ((await page.locator(PAYMENT_FIELD).evaluateAll(submittedWith, { press, noPay: NO_PAY })).some(Boolean)) return true;
   const frames = page.locator('iframe, frame');
-  for (const [i, submitted] of (await frames.evaluateAll(submittedWith, press)).entries()) {
+  for (const [i, submitted] of (await frames.evaluateAll(submittedWith, { press, noPay: NO_PAY })).entries()) {
     if (submitted && await holdsPaymentField(frames.nth(i).contentFrame())) return true;
   }
   return false;

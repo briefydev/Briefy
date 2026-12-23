@@ -80,6 +80,13 @@ export const createSubagents = (o: Options): Subagents => {
   };
   /** Background sub-agents whose launch result is still to come: that result is not their end. */
   const launching = new Set<string>();
+  /** Whether the call `id` is a sub-agent this worker runs already; how it starts is read off its input as it now is. */
+  const countedAlready = (workerId: string, id: string, input: unknown): boolean => {
+    if (running.get(workerId)?.has(id) !== true) return false;
+    if (inBackground(input)) launching.add(id);
+    else launching.delete(id);
+    return true;
+  };
   const say = (workerId: string): void => {
     o.bus.emit({ type: 'worker.subagents', taskId: o.ref(workerId).taskId ?? '', workerId, running: running.get(workerId)?.size ?? 0 });
     o.bus.emit({ type: 'wip.changed', ...placesNow(o.fleet) });
@@ -95,8 +102,7 @@ export const createSubagents = (o: Options): Subagents => {
   return {
     forbidFor: (workerId, forbid) => {
       let started = 0;
-      return (tool, input, id) => {
-        if (!startsSubagent(tool)) return forbid(tool, input, id);
+      const start = (input: unknown, id: string | undefined): string | null => {
         // Its own calls meet this same hook, it runs in the worker's own process and jail, and its tokens are in the
         // turn's bill (`claude-usage.ts`): the one limit on it is a lower one the person set.
         const cap = o.fanOut();
@@ -111,6 +117,11 @@ export const createSubagents = (o: Options): Subagents => {
         running.set(workerId, (running.get(workerId) ?? new Set()).add(key));
         say(workerId);
         return null;
+      };
+      return (tool, input, id) => {
+        if (!startsSubagent(tool)) return forbid(tool, input, id);
+        // The same call, ruled on again as it will run (`final-call.ts`), is counted already.
+        return id !== undefined && countedAlready(workerId, id, input) ? null : start(input, id);
       };
     },
     running: (workerId) => (running.get(workerId)?.size ?? 0) > 0,

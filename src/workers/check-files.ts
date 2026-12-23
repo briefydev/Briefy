@@ -16,7 +16,7 @@ import { posix } from 'node:path';
 import { inSeries } from '../core/series.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
-import { loadedAmong, pathsAt, textsAt } from './check-loads.js';
+import { loadedAmong, pathsAt, textsAt, type Loaded } from './check-loads.js';
 import { daemonGit, LISTING_BYTES } from './daemon-git.js';
 import { ownPaths } from './worktree.js';
 import { includedAsYours } from './worktree-include.js';
@@ -251,10 +251,10 @@ export const ownChangedAt = async (c: Made, at: ScriptsAt, touched: (globs: read
 
 /** **The paths of `touched` a check's own files load** (`check-loads.ts`) and that are not its own: from each file it runs
  *  and each `own` names without a wildcard, which may take the tests and sources it reads. */
-export const loadedChangedAt = async (c: Made, at: ScriptsAt, touched: readonly string[] | null): Promise<readonly string[]> => {
-  if (touched === null || touched.length === 0) return [];
+export const loadedChangedAt = async (c: Made, at: ScriptsAt, touched: readonly string[] | null, most?: number): Promise<Loaded> => {
+  if (touched === null || touched.length === 0) return { paths: [] };
   const { files } = await beyond(linesOf(c), at), globs = ownGlobs(withOwn(c, files)), own = globs.map(globOf);
-  return loadedAmong({ cwd: at.cwd, ref: at.from }, globs.filter((glob) => !/[*?]/u.test(glob)), touched.filter((path) => !own.some((g) => g.test(path))));
+  return loadedAmong({ cwd: at.cwd, ref: at.from }, globs.filter((glob) => !/[*?]/u.test(glob)), touched.filter((path) => !own.some((g) => g.test(path))), most);
 };
 
 /** The paths of `touched` that are a check's own files: what a task changed of them. Null where git did not say what
@@ -370,16 +370,18 @@ const loadedRow = <C extends Row>(row: C, paths: readonly string[], again: Resul
 
 /** What a check with its own files pinned is run on: the work, `ref` as `cwd` reads it; its own files the work changed;
  *  the others its program loads; and the throwaway its pinned runs are made in. */
-type Pinning = { readonly name: string; readonly cwd: string; readonly ref: string; readonly from: string; readonly paths: readonly string[] | null; readonly loaded?: () => Promise<readonly string[]>; readonly cut: (sha: string) => Promise<Result<Throwaway, string>> };
+type Pinning = { readonly name: string; readonly cwd: string; readonly ref: string; readonly from: string; readonly paths: readonly string[] | null; readonly loaded?: () => Promise<Loaded>; readonly cut: (sha: string) => Promise<Result<Throwaway, string>> };
 const laidIn = async <T>(o: Pinning, paths: readonly string[], run: (dir: string) => Promise<T>): Promise<Result<T, string>> => {
   const at = await daemonGit(o.cwd, ['rev-parse', '--verify', '--end-of-options', `${o.ref}^{commit}`]);
   return at.ok ? pinnedRun(() => o.cut(at.value), { from: o.from, paths }, run) : err(at.error.message);
 };
 /** `row` once what its program loads was looked behind (`loadedRow`): one that is red already, or that covered nothing
- *  the task changed and so did not run, has no pass to look behind. */
+ *  the task changed and so did not run, has no pass to look behind. Where the search for them was cut, its last line
+ *  says so. */
 const loadedToo = async <C extends Row>(o: Pinning, row: C, run: (dir: string) => Promise<Row>): Promise<C | (C & { readonly warning: true })> => {
-  const loaded = !row.ok || 'ungated' in row || 'unrun' in row ? [] : await o.loaded?.() ?? [];
-  return loaded.length === 0 ? row : loadedRow(row, loaded, await laidIn(o, [...o.paths ?? [], ...loaded], run));
+  const { paths, cut }: Loaded = !row.ok || 'ungated' in row || 'unrun' in row ? { paths: [] } : await o.loaded?.() ?? { paths: [] };
+  const said = paths.length === 0 ? row : loadedRow(row, paths, await laidIn(o, [...o.paths ?? [], ...paths], run));
+  return cut === undefined ? said : { ...said, evidence: `${said.evidence}\n· not all this check’s program loads was read: it stops at ${String(cut)} modules and ${String(cut)} config files` };
 };
 
 /** **A check whose own files a task changed, `paths`**: run first as the task left them, `asLeft`, and where that passed,

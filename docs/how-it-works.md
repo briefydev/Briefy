@@ -106,6 +106,10 @@ keeps a no and asks an unanswered card again.
 Task and goal pull request titles prefer a plain change summary within 60 characters, then a branch commit subject,
 then the summary shortened at a word, and use the ask only without either; reference wording and dangling articles are removed.
 
+A title or commit subject that does not fit is cut at the last word that does, and the cut is always marked `…`, so it
+never reads as the whole: `Skip the database migration step in CI unless the schema…`. A bracketed aside goes
+first, and the one `…` at the end says that too. A commit Briefy words keeps the whole line in its body.
+
 A merge refused on a conflict holds the task, and its line names the paths and who brings the landing branch into
 the work, for example: `Update slug handling (#1) did not merge — it conflicts with main in src/slugify.js · Resolve slug conflicts (#2) brings main into it and keeps
 both sides — /merge 2 lands both once it is checked and reviewed`. The unattended merge tries such a conflict once and
@@ -119,7 +123,7 @@ the branch the task lands on, even with both tips where they were.
 At an implement task's report, Briefy first commits its uncommitted work under the repository's Git identity and the
 owner's attribution preferences. A file with a secret-looking name, and a file of any name that holds a secret Briefy
 knows by where it came from (a value of your environment that no worker is given, as it is, percent-encoded or
-JSON-escaped, unless the chat model, asked by the variable's name alone, or you in `envSecrets` called it a setting) or a credential in its vendor's published format, are left out unless you say otherwise: one card names
+JSON-escaped, unless the chat model, asked by the variable's name alone, or you in `envSecrets` called it a setting; a value with spaces only once either said its variable holds a secret, and one under 16 characters never) or a credential in its vendor's published format (`docs/guide.md` lists them), are left out unless you say otherwise: one card names
 them and why, and asks whether to commit them too. Each file is read a piece at a time, a link by its own text and
 never what it points at. Leaving them out is the answer when nobody answers, the card's clock runs
 out or the dial is at full-auto; a stop while the card is up commits nothing at all. A file that has a key's name but
@@ -375,7 +379,14 @@ passed on the same committed tree before is not run again, and still says what t
   has them. A file a check runs may be the very program it tests (boot's `src/cli.ts`), so only the project can say
   which modules make the check, and lists them under `own`. Where the task changed one `own` does not list, its gate
   runs the check once more with that module as the base has it, and a red there is a note to you and the reviewer,
-  never a hold. Imports through a path alias or in another language are not read. This repo lists every module its test runner and `scripts/near.mts` load
+  never a hold. An import that is no relative path is read where the base's own config leads it to a file of the repo:
+  the `paths` and `baseUrl` of the nearest `tsconfig.json` or `jsconfig.json` and what it extends, the `imports` of the
+  nearest `package.json`, and the name of a package the `workspaces` of a `package.json` or `pnpm-workspace.yaml` takes,
+  through its `exports` or `main`. Each target a manifest gives by condition is read, but `types`, since a check may be
+  run by any runtime. The config is read as text and nothing of the project is run. An import that leads to no file the
+  base holds, such as an installed package or a build's output, changes nothing. At most 10,000 modules and 10,000 config
+  files are read for a check, and its row says where that ended the search. Only JavaScript and TypeScript are read: a
+  module a Python, Go or other program imports counts only where `own` lists it. This repo lists every module its test runner and `scripts/near.mts` load
   before any test file, and `src/workers/check-files.test.ts` fails where one is missing. Where a task
   changed one, the verifier first runs the check as the task left it, as it would any other: a red there is red, so a
   check whose command runs the very program the task changed still runs the task's program. Where that passed, it cuts
@@ -964,11 +975,13 @@ When you open a CLI yourself, more of it is yours:
   your store, checking each one's hash, before it reads the checkout, and before it removes one, a checkout a stopped
   Briefy left behind included, and one whose folder is gone before git prunes its git folder. A checkout whose git
   folder no longer names it back, or whose objects cannot be taken in, is removed all the same with what its own store
-  held, and the daemon log names what that was. Git you run yourself in a task's folder reads what its worker wrote:
-  the folder's `.git` file, and the checkout's own store before yours. Read a task's work from your repo (`/diff`), not
-  through git in its folder. A goal's checkout is on its branch and keeps your store, so a commit you make
+  held, and the daemon log names what that was. Your `.git` is held read-only as one folder, with only the
+  checkout's own git folder open in it, wherever your repo lies, and so is the checkout's `.git` file. Git you run yourself in a task's folder still reads what its worker wrote: its files, its index and
+  the checkout's own store before yours. Read a task's work from your repo (`/diff`), not through git in its folder. A
+  commit you make there on a branch of your own is taken into your repo while the task runs, and otherwise when Briefy
+  next reads the checkout. A goal's checkout is on its branch and keeps your store, so a commit you make
   there by hand moves the branch to a commit your repo holds. The throwaway checkout a gate runs in keeps your store
-  too. A worker writes no branch, not even its task's
+  too, and its commands write none of it. A worker writes no branch, not even its task's
   (Briefy moves that one to the worker's commits), and no remote-tracking ref: a `git fetch` there brings the commits
   in, says it could not update `origin/…`, and `git fetch --refmap= origin main` fetches into `FETCH_HEAD` alone. Its
   `config.worktree` is read-only, so `git config --worktree` and `git sparse-checkout set` are refused in a repo with
@@ -1142,9 +1155,13 @@ When you open a CLI yourself, more of it is yours:
   `slowed: <why>` — `slowed: memory 12% free`. Load does not cut every adapter alike: once Briefy has measured an
   adapter's workers (its CPU watch reads each running task's processes every minute, keeping the most one was seen to
   spend), each start of that adapter books those cores against the worker cores the load leaves, so light workers keep
-  their slots while a heavy kind waits — `slowed: CPU 4.0 cores a worker`. An adapter not measured yet still meets
-  the load cap. Running workers and your answers are not held back. A plan's window slows only work placed on that
-  plan: work moved to a billed key runs at your cap, held by the machine and the day's budget.
+  their slots while a heavy kind waits — `slowed: CPU 4.0 cores a worker`. Each start of an adapter not measured yet
+  books one core, a build and a review alike; its measurement replaces the one core when it comes. Two limits hold them:
+  builds between them never pass the machine's cores less one, and builds and reviews together never pass its cores. So a
+  review still starts beside builds that fill their share, and the next review waits. The load does not shrink the cores
+  such a start meets, and its held row says `slowed: CPU budget in use`. With `scale.countFollowsMemory` on, memory
+  alone holds it. One start always runs, on the smallest machine too. Running workers and your answers are not held back. A plan's window slows
+  only work placed on that plan: work moved to a billed key runs at your cap, held by the machine and the day's budget.
   Its sub-agents fan out under the cap their task met. A start that names no adapter meets every plan's window.
 - **A task that holds the machine says so.** A running task whose processes hold `workerCores` (half the machine's cores
   unless you set it) at each of ten looks a minute apart says once on its row what ran and how much it held, and goes on:
@@ -1154,11 +1171,11 @@ When you open a CLI yourself, more of it is yours:
   many workers as this machine holds: the smaller of what its memory share holds and its cores less one.
 - **Reviews have places of their own.** As many reviews may run at once as workers may, counted apart: a review never
   waits for a worker's place, and a repo's own worker limit counts only its workers. Reviews and workers still share
-  the machine's memory, its cores and a login's sessions, so a review on a full machine waits and its row says
-  `memory budget in use`. `/status details` says both counts: `fleet · 3/4 running · 1 queued` and
-  `reviews · 1/4 running · 0 queued`. Where the screen is too short for every task, its last row says how many are left out, as in
-  `4 more below`. The tasks screen's header draws the review places beside the workers' while a
-  review runs or waits: `slots ▰▰▰▱ 3/4    reviews ▰▱▱▱ 1/4`. On a screen too narrow for the gauges it says the
+  the machine's memory, its cores and a login's sessions, so a review on a full machine waits, ahead of
+  every new build, and its row says `memory budget in use` or `slowed: CPU budget in use`. `/status details` says both
+  counts: `fleet · 3/4 running · 1 queued` and `reviews · 1/4 running · 0 queued`. Where the screen is too short for
+  every task, its last row says how many are left out, as in `4 more below`. The
+  tasks screen's header draws the review places beside the workers' while a review runs or waits: `slots ▰▰▰▱ 3/4    reviews ▰▱▱▱ 1/4`. On a screen too narrow for the gauges it says the
   numbers alone, `slots 3/4  reviews 1/4`, and where those do not fit beside the title either they wrap onto the next
   row. `/study` counts the review places' time apart from the workers', on a `review place time` line of its own.
 - **Settings are keys, not sentences.** The settings dialog keeps its choices — the co-author line, how and where

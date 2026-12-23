@@ -11,7 +11,7 @@ import { createBus, type Stamped } from '../core/events.js';
 import { BROWSER_TOKEN } from '../core/sealed-tokens.js';
 import { doorsMap } from '../providers/openai-fixture.js';
 import { bodyOf } from '../browser/channel.js';
-import { PAYMENT_FIELD } from '../browser/protocol.js';
+import { NO_PAY, PAYMENT_FIELD } from '../browser/protocol.js';
 import { createBrowserLink, type BrowserDeps, type BrowserLink } from './browser.js';
 import { firefoxStep, loadStep, otherStep, safariStep } from './browser-steps.js';
 import { browserOf } from '../browser/default-browser.js';
@@ -405,7 +405,7 @@ describe('createBrowserLink', () => {
     // It answers the beats as the extension does: a stub that let them pass was dropped mid-case.
     const ext = await extension(s.port, s.token(), 1, (said) => (said['type'] === 'snapshot' ? { type: 'answer', id: said['id'], answer: { of: 'snapshot', refs: [], text: '', more: 0 } } : said['type'] === 'ping' ? { type: 'pong', t: said['t'], tabs: tabs(1) } : null));
     await NEXT();
-    expect(ext.heard[0]).toEqual({ type: 'welcome', idleMs: 500, snapshotRefs: 300, snapshotChars: 8000, waitMs: 5000, replayChars: 20_000, recordBatchMs: 300, recordSplitMs: 300_000, trustMs: 150, settleFrames: 2, settleMs: 50, optionsMs: 200, paymentField: PAYMENT_FIELD });
+    expect(ext.heard[0]).toEqual({ type: 'welcome', idleMs: 500, snapshotRefs: 300, snapshotChars: 8000, waitMs: 5000, replayChars: 20_000, recordBatchMs: 300, recordSplitMs: 300_000, trustMs: 150, settleFrames: 2, settleMs: 50, optionsMs: 200, paymentField: PAYMENT_FIELD, noPay: NO_PAY });
     const snap = await s.link.ask({ type: 'snapshot', tabId: 7, filter: 'all' });
     expect(snap).toEqual({ ok: true, value: { of: 'snapshot', refs: [], text: '', more: 0 } });
     expect(ext.heard).toContainEqual({ type: 'snapshot', id: 1, tabId: 7, filter: 'all' });

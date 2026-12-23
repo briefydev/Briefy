@@ -203,7 +203,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `.worktreeinclude` made that still holds your own file. Config any other tool finds on its own, such as `vitest.config.ts`, and the files a
   script imports are owned only where `"own"` names them. Where a task changed an imported file `"own"` does not name,
   the check runs once more with that file as the base has it, and a red there is a note to you and the reviewer, not a
-  hold. Name there the files your test runner loads before any test
+  hold. Imports are read in JavaScript and TypeScript, through a `tsconfig.json`'s `paths`, a `package.json`'s `imports`
+  and a workspace package's name too; for a check written in another language, such as Python or Go, name what its
+  program imports in `"own"`. Name there the files your test runner loads before any test
   file (its config, its setup files, the script that starts it) and every module they import, since a change to any
   of them changes what the check runs. A command that runs a package script,
   such as `npm run -s lint`, `npm test`, `npm run -w app lint`, `pnpm lint`, `node --run lint`, `bun run lint` or `bun lint`, owns the files the
@@ -232,31 +234,46 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   that change, the work goes back once, asking the agent to declare the check that proves it; the task then finishes
   `ungated` with that said, and a check its own branch added does not change that: the verdict says only the task's
   own checks ran. Nothing is written into your repo to hide that.
-- **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
-  styles and deny and ask rules, and never the repo's settings. It also gets the MCP servers your CLI starts in that
-  folder: yours, and where you trusted the folder in your own CLI, the folder's own and the `.mcp.json` servers you
-  approved there, each started inside the sandbox. In a trusted folder it gets a copy of the repo's skills, commands and
-  agents too, each name led by the repo's config folder. Your hooks run inside the sandbox: each command hook run by
-  bash and each prompt hook in your settings. Keep their scripts in the `hooks` folder of your CLI's config folder,
-  which the sandbox can read; the rest of that folder it cannot. Left out, since they would run outside the sandbox with nobody there: a hook with
-  `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), a skill,
-  command or agent that declares hooks or MCP servers of its own or whose front matter does not read as one YAML
-  mapping, read the way your CLI reads it (once more with its values quoted where it does not parse as written, so
-  `description: Fix issue: run tests` reads), and one the repo links in from outside its checkout. Your instructions
-  come whatever their file opens with, as your CLI starts nothing from them. Each plugin you enabled comes as its skills, commands,
-  agents and output styles alone, under its own name; where they name the plugin's own folder, they name the one it is
-  installed in, read where it is. Of those folders a worker gets the files the CLI loads, and any other file only where
-  the sandbox reads it in the plugin's own folder. Nothing else of it loads in a worker: its hooks, settings, MCP and language servers and the rest
-  of its manifest stay out. Your `env` values and allow rules are left out too, since every command and edit is still
-  Briefy's to rule on. `/context add` names one more server for every worker. Your skills are read where you keep
-  them, never copied, in a worker and in a room: each skill's folder is opened to the sandbox to read, never to write,
-  and a change you make reaches the next one opened. A file in it named like a key or a login stays closed, with the
-  files beside it, and a worker's copy of your commands, agents and output styles leaves out any file named so. A worker loads the `SKILL.md` it checked when it started, so a skill that later gains hooks does
-  not run them there. What a worker leaves out of your setup, and why, is the first row of its first turn in the
-  task's pane, and is in the log. What a room's sandbox does not read of your skills is said on the room's row, and
-  stays there while its CLI runs, also after Briefy restarts.
+- **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your
+  instructions, skills, commands, agents, output styles, settings and deny and ask rules, and never the repo's settings.
+  It also gets the MCP servers your CLI starts in that folder: yours, and where you trusted the folder in your own CLI,
+  the folder's own and the `.mcp.json` servers you approved there. Each server your CLI starts runs inside the sandbox;
+  one whose headers a command makes (`headersHelper`) is left out. In a trusted folder it gets a copy of the repo's
+  skills, commands and agents too, each name led by the repo's config folder. `/context add` names one more server for
+  every worker. What a worker leaves out of your setup, and why, is the first row of its first turn in the task's pane,
+  and is in the log; a server of your own or the repo's left out is in the log alone.
+  - **Your hooks run inside the sandbox**: each command hook run by bash and each prompt hook. Keep their scripts in the
+    `hooks` folder of your CLI's config folder, which the sandbox can read; the rest of that folder it cannot. Left out:
+    a hook that would run outside the sandbox (one with `args`, a PowerShell, http, agent or MCP tool hook), one that
+    answers a permission or a server's question for you, one that decides a model switch or makes a worktree, and the
+    repo's own hooks (`briefy doctor` lists every one). While you have a `PreToolUse` hook, Briefy rules again on each
+    call as it will run, since the hook may change it. The attached terminal cannot do that, so those hooks do not run there.
+  - **A skill, command or agent of yours may declare hooks** where each of them runs inside the sandbox and none is a
+    `PreToolUse` hook, and an agent may name servers you already have; any other that declares a hook or a server is left
+    out, and so is every one of the repo's that does. Front matter is read the way your CLI reads it (once more with its values quoted where it
+    does not parse as written, so `description: Fix issue: run tests` reads). Where it still does not read as one YAML
+    mapping, a skill or a command comes without it, as in your own CLI, and an agent is left out. One the repo links in
+    from outside its checkout is left out too. Your instructions come whatever their file opens with.
+  - **Each plugin you enabled comes** as its skills, commands, agents and output styles under its own name, with its hooks and the MCP
+    servers it starts, each inside the sandbox. Where they name the plugin's own folder, they name the one it is
+    installed in, read where it is; the data folder your CLI gives it is an empty one of the sandbox's own. A server
+    is left out where it is on the web, takes a value from your setup, or sets any variable, as Briefy cannot tell a
+    setting from a password; a password written among the words of its command is not recognised, so keep none there. The
+    rest of the plugin loads nothing in a worker. A skill or plugin your CLI synced from your account is left out and named:
+    install it yourself to have it in a worker.
+  - **Your other settings come**, but those that could run a program outside the sandbox, hold a key (your `env` among
+    them), answer a permission (your allow rules), turn off Briefy's hooks or its servers, or send the session elsewhere.
+    A switch that turns something on is left out as well. Your default model and effort come where Briefy names none;
+    your lists of allowed or denied models, your fallback models and your effort limit do not, as Briefy chooses each worker's.
+  - **Your skills are read where you keep them**, never copied, in a worker and in a room: each skill's folder is opened to
+    the sandbox to read, never to write, and a change you make reaches the next one opened. A file in it named like a key
+    or a login stays closed, with the files beside it, and a worker's copy of your commands, agents and output styles
+    leaves out any file named so. A worker loads the `SKILL.md` it checked when it started, so a skill that later gains
+    hooks does not run them there. What a room's sandbox does not read of your skills is said on the room's row, and stays
+    there while its CLI runs, also after Briefy restarts. A plugin synced from your account does not load in a room either.
 - **The Codex worker reads your own skills** where you keep them (your Codex home's `skills` folder, and
-  `.agents/skills` in your home), in the same way, and says on its first turn what it could not take.
+  `.agents/skills` in your home), in the same way, and the skills of each plugin your Codex config enables, by their own
+  names. A plugin's hooks, MCP servers and apps load nothing there. It says on its first turn what it could not take.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
   worker started on that same CLI gets Briefy's packs (`video`, `excel`, `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
   `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](how-it-works.md#packs).
@@ -308,9 +325,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   If the list of **Improve uploads** (g1) could not be filed before any task existed, `/resume g1` puts its card up
   again from the saved list.
 - **Reviews go first.** Reviews run in places of their own, as many as your worker count, so a review never waits for
-  a worker's place and a repo's own worker limit counts only its workers. Where the machine's memory or cores are short,
-  a review takes them before any new build. When a worker's slot frees, a review's fix runs before new build work,
-  unless you have put a task ahead with `/first`.
+  a worker's place and a repo's own worker limit counts only its workers. Builds leave one of the
+  machine's cores free, so a review starts beside them. Together, builds and reviews share all its cores and its memory:
+  where those are short, a review takes them before any new build. When a worker's slot frees, a review's fix runs
+  before new build work, unless you have put a task ahead with `/first`.
 - **Done needs a change or your checks' word, and a review needs a change.** A task whose branch changes no file has
   nothing to merge. Where its report lists changed files, it goes back at once. Where it lists none, your declared
   checks run on the tree as it stands, and the task ends `nothing to do here` only where they all pass. A check red
@@ -475,8 +493,8 @@ restarts, and the picker's question, the judge's, and the one on your environmen
 too; the judge's and the names' clocks start once they are sent. Stopping or pausing a worker that waits for the model
 ends the wait at once, and nothing is sent. A message told to it, or a switch of its model, ends the wait too, and the next leg
 is sent with the brief the first was given. A model whose output limit Briefy's price table does not know may write in
-one answer what its request leaves of the window its server last said, Ollama or one added with `/model add`, else
-4,000 tokens until it has said one; an answer that stops at that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
+one answer what its request leaves of the window its server last said, Ollama or one added with `/model add`, asked as
+the chat opens, else 4,000 tokens until it has said one; an answer that stops at that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
 where the server drops the start of the conversation to go on, is said as well, also where the request alone reached
 the window and the server reports only what it kept. A server that reports no token counts has its conversation measured
 by its length, so that it still restarts before the window is full. A request that leaves an answer no room in the
@@ -560,7 +578,12 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   submits every field and frame no form owns. A control that is no form control of its own, such as a box made to
   act as a button or a button inside a web component, submits the form it stands in. A press in no form at all
   submits the card fields and frames that stand in no form, as a checkout page whose script collects them. It also
-  submits a form with card fields that shows no submit button of its own, since only a press outside can send it. What a page's script does on a
+  submits a form with card fields that shows no submit button of its own, since only a press outside can send it. Where a form
+  shows card fields and a submit button, a press in no form counts as a payment too, since the page's script may pay
+  from it. What the element itself says keeps the ordinary ones free: a link that goes somewhere, a control marked as
+  opening a menu, a dialog or a section, a tab, a switch, a field. A plain button there, such as one that closes a
+  notice, is asked about. A page that pays with a saved card and shows no card field has nothing in it that marks the
+  press, so there a payment is held by its declaration alone. What a page's script does on a
   press is not known before it runs, so every press in a form with a card field counts, a radio or a checkbox too,
   and a frame in that form that Briefy cannot read counts as one holding a card field, unless it is a browser
   extension's own page. A press Briefy cannot place on
@@ -702,8 +725,10 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **Your home is closed.** Everything in your home is hidden from a worker, `~/Documents`, `~/Downloads` and files at
   its top included, but its own checkout, and for a checkout Briefy made (a task's, a merge gate's) the repository's
   git folder and installed dependencies it was made from (`node_modules`, `.venv`, `vendor` and the like) read-only, with the folders of the
-  repository an editable install names in them (a `.pth` file's `src`). A workspace package linked in `node_modules`
-  points at the task's own copy of it. Also open: package caches (`.npm`, Maven's and Gradle's downloads), what tools
+  repository an editable install names in them (a `.pth` file's `src`). Where it names a project's own folder, as a flat
+  layout does, only what Python can import from it opens: its packages, modules and project files. A workspace
+  package linked in `node_modules` points at the task's own copy of it. Also open: package caches (npm's downloaded
+  packages in `.npm/_cacache`, Maven's and Gradle's downloads), what tools
   install under `.local` and `~/Library` (Python's user packages, pnpm's store, mise's and uv's installs), JDKs in
   `~/Library/Java/JavaVirtualMachines`, Android Studio's SDK, Go's `~/sdk` toolchains, git's settings and the files
   they include, version managers' settings and installs, and each folder on your `PATH` itself, with the package a
@@ -728,6 +753,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   uploads, drops or pastes for a goal is held to the same line. One from a closed folder is refused: attach it in the
   browser yourself, or drop it into the chat first. Known logins stay hidden inside what is open too, and so does your keychain. A file or
   folder made in your home after the worker starts is hidden as well.
+- **Package managers in the sandbox.** npm uses a cache folder of Briefy's, with your downloaded packages linked in. What
+  `npx` installed for you is not used there: a task installs it again, and later tasks reuse that. A check that runs with no
+  network takes it from the downloaded packages, and fails if they are not all there. Of pnpm's folder
+  (`~/.local/share/pnpm`), only its store is written. pnpm 10 keeps the other pnpm versions a project's
+  `packageManager` asks for beside the store, so run `pnpm` once in that project yourself first; pnpm 11 keeps them in the store.
 - **What Briefy itself calls out to, and how to stop it.** No telemetry. Beside the models and CLIs you chose (a key
   you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out, and an
   install made with the one-line installer then updates itself between agent turns; and once a day it fetches a public
@@ -803,22 +833,29 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   1,024 files and 64 MB on a disk that cannot clone files, or a folder that holds a home), the line is a card that says
   no copy was kept, on every dial. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, a variable
   whose value is a secret known by where it came from or a credential in its vendor's published format (an `sk-ant-`
-  API key or OAuth token, an OpenAI, OpenRouter or DeepSeek key, a GitHub or Slack token, an AWS access key id, a
-  private key, each with its real length and characters: `sk-learn-pipeline-v2` is none), or a secret known by where its value came from anywhere on the line,
+  API key or OAuth token, an OpenAI, OpenRouter or DeepSeek key, a GitHub, GitLab, Slack or npm token, a Stripe secret or
+  restricted key, a Google API key (`AIza…`), an AWS access key id, a private key, each with its real length and
+  characters: `sk-learn-pipeline-v2` is none), or a secret known by where its value came from anywhere on the line,
   as it is, percent-encoded as a URL writes it or escaped in a JSON string; a word such as `token` on the line is none,
-  and a variable's name alone counts for nothing. A secret known by where it came from is a key Briefy holds, or a
+  and a variable's name alone counts for nothing. Nor is a variable read where nothing fills it in: in single quotes, or
+  escaped, on a line that only says or keeps its words (`echo '$TOKEN' > notes.md`), or in a prompt handed to an agent,
+  whose own commands are each read. A secret known by where it came from is a key Briefy holds, or a
   value no worker is given of the environment Briefy started in or of a shell you opened `briefy` from (each `briefy`
   hands its shell's environment to the daemon over this machine's own socket, kept in its memory only), whatever its
-  format (a cloud secret key, a password). Only a value of 16 characters or more with no space in it counts, and not a
+  format (a cloud secret key, a password). Until its variable is said to hold a secret, only a value of 16 characters or more with no space in it counts, and not a
   path on disk or part of a value workers get: a shorter value turns up in ordinary text by chance and one with a
   space is words, so following them would take ordinary files and output for secrets, and a variable that holds one
-  is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker, but neither it nor
-  a read of its variable is held. Which of the longer values are settings (`GOPROXY`, a terminal's bundle id) is asked
-  of the chat model once per variable, by the variable's name alone, never its value; the answer is kept in Briefy's
-  store and a notice names the variables it called settings. Until the model has answered, a value is a secret. The
+  is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker. Which variables hold a secret and which a setting (`GOPROXY`, a
+  terminal's bundle id) is asked of the chat model once per variable, those with a short or spaced value included, by
+  the variable's name alone, never its value; the answer is kept in Briefy's store and a notice names the variables it
+  called settings whose values were held until then. Once a variable with a short or spaced value is said to hold a
+  secret, a read of it is held; a value of 16 characters or more with spaces is then hidden and held wherever it shows,
+  and a shorter one is still not looked for in text. Until the model has answered, a longer value with no space is a
+  secret; a command that reads one being asked about waits up to 15 seconds for the answer and is decided on it. The
   question goes only through the model's door with no tools, is booked as the chat's own calls are, and on a local
   model waits its turn. A chat model with no such door (an agent chat such as Cursor or Copilot, or integrated plan
-  chat) is not asked: a notice says so once, the values stay secrets, and the next chat model you pick is asked. Where
+  chat) is not asked: a notice says so once, with the `envSecrets` line to edit, the values stay secrets, and the next
+  chat model you pick is asked. Where
   the question fails (offline, signed out), a notice says so and it is asked again the next time you open `briefy`. A
   setting's value is no longer hidden or held, and is still never given to a worker. Your word stands over the
   model's: `"envSecrets": { "GOPROXY": false, "DEPLOY_TOKEN": true }` in `~/.briefy/config.json`, read when the daemon
@@ -858,17 +895,20 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   an answer starts again from its own summary and the newest turns.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
-  for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that card
-  has no "always": each run is its own card. As the card comes up, Briefy copies the task's whole folder into its own
-  home, where no worker reads or writes (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in
-  the copy, so the files in the copy are the folder as it was when you were asked, scripts and the files they load by a
-  path inside it included (a `Makefile`, `package.json` or `Package.swift`), whatever the worker changes after.
+  for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
+  card has no "always": each run is its own card, so the worker is told to give the steps of one build as one command.
+  As the card comes up, Briefy copies the task's whole folder into its own home, where no worker reads or writes
+  (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in the copy, so the files in the copy
+  are the folder as it was when you were asked, scripts and the files they load by a path inside it included (a
+  `Makefile`, `package.json` or `Package.swift`), whatever the worker changes after.
   - Git's own files for the task's folder live in its git dir, which the worker writes, so that is copied beside the
-    copy too, and the copy's `.git` names that copy, with the common folder Briefy laid out when it made the checkout
-    (the copy's own, where the checkout keeps a store of its own, so the worker's commits are there). A git command the
-    run makes reads the task's git state as it was when you were asked. What the run
-    changes there (a commit, a staged file) is not kept. The task branch's own ref in the shared store is read as it is
-    when the command runs.
+    copy too, and the copy's `.git` names that copy. Your repo's refs, config, hooks and `info` folder are copied with
+    it, so a git command the run makes reads them, and the worker's commits, as they were when you were asked. What the
+    run changes there (a commit, a tag, a setting) is not kept and moves none of yours. The run's git is shown none of
+    your other checkouts. What Briefy does not copy is used where it is: your repo's objects, submodules' git folders,
+    Git LFS files, and a hooks folder or config file your config names elsewhere.
+  - The run's `TMPDIR` is an empty folder of its own, where no worker writes, removed after it. If something the
+    command left running still writes there, Briefy tries again at the next such run of any task.
   - On Linux the command runs in a mount namespace of its own (bubblewrap), with your rights and network. It sees the
     copy at the task folder's own path, so any path into that folder reads the copy, and every place any worker can
     write is read-only to it: a write there, such as to the npm cache, fails. The paths it prints name the task's
@@ -882,18 +922,20 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     not run and you are not asked, and the worker is told which ones and where. That is any worker's place, not only
     the asking one's: each sandbox Briefy builds records the places it writes (the task's folder, its git dir and its
     corner of the shared store, its temp folders, its goal's files, its CLI home, the package caches and Briefy's tool
-    home), and on macOS the task's own folder is one. A place a worker writes counts even when its mode says read-only
-    now, since a worker runs as you and can set the mode back.
-  - What a program reads from such a place by a path of its own, or by one the shell works out when it runs
-    (`$TMPDIR/x`), is read as it is then. The card says what is pinned, what is read live, and names the folders
-    workers' places are made in.
+    home), and on macOS the task's own folder is one. The folders Briefy makes workers' places in, and the git dirs of
+    the checkouts it made, count before any sandbox is built, as after a restart. A place a worker writes counts even
+    when its mode says read-only now, since a worker runs as you and can set the mode back.
+  - What a program reads from such a place by a path of its own, or by one the shell works out when it runs (`$DIR/x`,
+    with `DIR` set to `/tmp`), is read as it is then. The card says what is pinned, what is read live, and names the
+    folders workers' places are made in.
   - On macOS the copy is a clone that shares the files' blocks: on this repository's checkout, about 23,000 files, a
     run that does nothing took 4.7 to 6.4 seconds more on a heavily loaded machine. Elsewhere it is
     `cp -a --reflink=auto`, which shares blocks only where the filesystem can and copies them where it cannot. A
     folder with a file Briefy cannot read cannot be copied, and the command is not run, with the file named.
   - What the command changes in the copy is written back to the task's folder with the worker's own sandbox, so it can
     write nowhere the worker could not, and a change that cannot be written back is said with the reason. The copy is
-    then removed, read-only folders the command left in it included.
+    then removed, read-only folders the command left in it included; what cannot be removed yet is said, and tried again
+    at the next such run.
 
   An "always" you gave for a command in the sandbox never covers it outside. Docker, Podman and other container
   runtimes are refused inside the sandbox, because their daemon runs with the whole machine's rights; the worker is

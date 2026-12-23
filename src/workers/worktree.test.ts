@@ -11,6 +11,7 @@ import { daemonGit, pinCheckout, pinFromRepo, pinnedGitdir } from './daemon-git.
 import { createWorktree, ensureCommitIdentity, gitDirsOf, gitIn, inGitTurn, pruneWorktreeRoots, rebaseWorktree, removeWorktree, renameBranch, uncommittedWork, type Worktree } from './worktree.js';
 import { bornWithConsent, ensureBorn } from './born.js';
 import { gitWritableOf } from './checkout-common.js';
+import { jailForCheckout } from './jail.js';
 import { pins } from './git-pins.js';
 import { pruneSlots } from './slots.js';
 import * as logging from '../core/log.js';
@@ -413,7 +414,12 @@ describe('the shared git store a jailed worker is handed', () => {
     const { writable, guarded } = gitWritableOf(wt);
     expect(writable).toEqual([gitdir]);
     for (const p of ['commondir', 'config.worktree', 'own-common']) expect(guarded).toContain(join(gitdir, p));
-    for (const p of ['refs', 'logs', 'packed-refs', 'packed-refs.lock', 'hooks', 'config', 'objects']) expect(guarded).toContain(join(common, p));
+    // Your `.git` whole, and the file that names the checkout's git dir: no name in either is left to a list.
+    expect(guarded).toEqual(expect.arrayContaining([common, join(wt, '.git')]));
+    const { rules } = jailForCheckout('seatbelt', wt, { writable, guarded });
+    for (const p of ['refs', 'logs', 'packed-refs', 'packed-refs.lock', 'hooks', 'config', 'objects', 'a-name-git-has-not-made', join('worktrees', 'other', 'HEAD')]) expect(rules.writes(join(common, p)), p).toBe(false);
+    expect([join(wt, '.git'), gitdir, join(gitdir, 'commondir')].map((p) => rules.writes(p))).toEqual([false, false, false]);
+    expect([join(wt, 'b.txt'), join(gitdir, 'HEAD'), join(gitdir, 'objects', 'aa', 'b')].map((p) => rules.writes(p))).toEqual([true, true, true]);
 
     // The checkout's git reads your store through its own common folder and writes objects to its own store alone.
     expect(git(wt, ['rev-parse', '--git-common-dir'])).toBe(join(gitdir, 'own-common'));
@@ -494,7 +500,7 @@ describe('the shared git store a jailed worker is handed', () => {
     const common = realpathSync(join(repo, '.git'));
     const laid = pinFromRepo(wt, repo);
     expect(gitWritableOf(wt)).toMatchObject({ writable: [] });
-    expect(gitWritableOf(wt).guarded).toEqual(expect.arrayContaining(['refs', 'config', 'hooks'].map((p) => join(common, p))));
+    expect(gitWritableOf(wt).guarded).toEqual(expect.arrayContaining([common, join(wt, '.git')]));
     expect((await laid).ok).toBe(true);
     expect(gitWritableOf(wt).writable).toContain(join(common, 'worktrees', 'wt'));
   });

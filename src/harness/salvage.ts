@@ -4,7 +4,7 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import { refRootOf } from '../core/branch.js';
-import { wholeSubject } from '../core/phrase.js';
+import { hookWidth, shortened } from '../core/phrase.js';
 import { secretFiles, type SecretFile } from '../core/secrets.js';
 import { keysHeld, secretsHidden, secretsKnown } from '../providers/keys.js';
 import { taskTrace } from '../workers/coauthor.js';
@@ -126,15 +126,14 @@ const reportCommit = async (cwd: string, paths: readonly string[], reported: { r
   return mapErr(await daemonGit(cwd, ['rev-parse', 'HEAD']), (error) => error.message);
 };
 
-/** A report's commit message: its headline as the repo writes subjects, cut whole (`core/phrase.ts wholeSubject`, never
- *  `…`), and the whole headline as its body where it was cut. */
+/** A report's commit message: its headline as the repo writes subjects, shortened (`core/phrase.ts`), and the whole headline as its body where it was cut. */
 const reportSubject = (p: Pick<Progress, 'lease'>, report: Report, style: SubjectStyle): string => {
   const headline = report.summary.replace(/\s+/gu, ' ').trim().replace(/\.$/u, '') || 'Keep reported task work';
   const conventional = style.kind !== 'plain';
   const line = conventional ? `${refRootOf(p.lease.worktree.branch)}: ${headline}` : cased(headline, style);
-  const stop = !conventional && style.stop ? '.' : '';
-  const subject = `${wholeSubject(line, SUBJECT_MAX - stop.length)}${stop}`;
-  return subject === `${line}${stop}` ? subject : `${subject}\n\n${headline}`;
+  const whole = !conventional && style.stop ? `${line}.` : line;
+  const subject = shortened(whole, SUBJECT_MAX, hookWidth);
+  return subject === whole ? subject : `${subject}\n\n${headline}`;
 };
 
 /** Briefy's own lines: it writes them after the message, so a worker's wording never carries them in its place — a

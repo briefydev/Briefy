@@ -38,6 +38,7 @@ import { access, lstat, mkdtemp, open, readdir, realpath } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { removeTree } from '../core/files.js';
+import { POINTER_BYTES } from '../core/git-pointer.js';
 import { log } from '../core/log.js';
 import { paths, writeOwnerOnly } from '../core/paths.js';
 import { commonDirOf } from '../core/repo.js';
@@ -155,7 +156,8 @@ const signpostMoved = (path: string, pin: Pin): string | null => {
   return null;
 };
 
-const readText = (file: string): string | null => writtenText(file)?.trim() ?? null;
+/** A pointer file a worker can write: never through a link, and no more of it than a pointer holds. */
+const readText = (file: string): string | null => writtenText(file, POINTER_BYTES)?.trim() ?? null;
 
 /** **A detached checkout of `ref` cut for code nobody has read** (a gate's throwaway, `harness/throwaway.ts`), on the
  *  caller's runner. Cut with every hook off: `git worktree add` runs post-checkout, and where `core.hooksPath` is a
@@ -230,9 +232,6 @@ const ownStoresIn = async (common: string): Promise<readonly Pin[]> => {
   return stores.flat();
 };
 
-/** The most of a git dir's `gitdir` file read: a path's worth. */
-const NAMED_BYTES = 4096;
-
 /** **Whether `git worktree prune` keeps a git dir**: its `gitdir` file names a `.git` that is there, as git asks
  *  (`should_prune_worktree`). The file is its worker's to write, so it is read only as itself, never through a link,
  *  and a path's worth at most; one not read so counts as pruned, and its store is taken in. */
@@ -240,7 +239,7 @@ const keptByPrune = async (gitdir: string): Promise<boolean> => {
   const named = await tryCatch(async () => {
     const file = await open(join(gitdir, 'gitdir'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
-      const { bytesRead, buffer } = await file.read(Buffer.alloc(NAMED_BYTES), 0, NAMED_BYTES, 0);
+      const { bytesRead, buffer } = await file.read(Buffer.alloc(POINTER_BYTES), 0, POINTER_BYTES, 0);
       return buffer.subarray(0, bytesRead).toString('utf8').trim();
     } finally {
       await file.close();

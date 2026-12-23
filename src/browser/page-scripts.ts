@@ -135,7 +135,7 @@ export const pageScripts = async (n: Numbers, o: { readonly real: boolean } = { 
   const t = read.value;
   const settleArgs = JSON.stringify({ idleMs: n.idleMs, frames: n.settleFrames, ms: n.settleMs, optionsMs: n.optionsMs });
   return ok({
-    world: `${SHIM}\n(${t('tree')})();\n(${t('frame')})();\n(${t('look')})();\n(${t('guards')})();\n(${t('payment')})(${JSON.stringify(n.paymentField)});\n(${t('mirror')})(${String(n.snapshotRefs)}, ${String(n.snapshotChars)});\n(${t('words')})();\n(${t('settle')})(${settleArgs});\n(${t('typing')})();\n(${t('runner')})(${String(n.waitMs)}, { ms: ${String(n.trustMs)}, real: ${String(o.real)} });`,
+    world: `${SHIM}\n(${t('tree')})();\n(${t('frame')})();\n(${t('look')})();\n(${t('guards')})();\n(${t('payment')})(${JSON.stringify(n.paymentField)}, ${JSON.stringify(n.noPay)});\n(${t('mirror')})(${String(n.snapshotRefs)}, ${String(n.snapshotChars)});\n(${t('words')})();\n(${t('settle')})(${settleArgs});\n(${t('typing')})();\n(${t('runner')})(${String(n.waitMs)}, { ms: ${String(n.trustMs)}, real: ${String(o.real)} });`,
     main: `(${t('code')})();\n(${t('facts')})(${String(n.idleMs)}, ${String(n.settleMs)});`,
   });
 };

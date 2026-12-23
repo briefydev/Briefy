@@ -212,6 +212,15 @@ describe('a model server of yours says the window it runs a model at', () => {
     expect(caps[1]).toBeLessThan(16_384 - 1000);
   });
 
+  // The first answer was held to the small cap, as the window was only asked after one.
+  it('the window is asked as the chat opens, so its first answer has that room too, and no request is sent for it', async () => {
+    const e = await serve('vllm'), chat = opened(e);
+    expect(roundRoom(MODEL, chat ?? {})).toBe(4000);
+    chat?.warm?.();
+    await expect.poll(() => roundRoom(MODEL, chat ?? {})).toBe(16_384);
+    expect(stands.at(-1)?.heard.filter((h) => h.url === '/v1/responses')).toEqual([]);
+  });
+
   // Its conversation would otherwise never be seen to fill, and never restart.
   it('an answer whose usage the server does not report is read at its estimated size, its usage still unknown', async () => {
     const uncounted = eventStream([

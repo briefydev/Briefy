@@ -1,7 +1,7 @@
 // Which worker calls run with nobody asked, and which are held: a command inside the system's own wall (`workers/jail.ts`)
 // runs, whatever its words say, and only what nothing fences is read — a run outside the sandbox, a page's act that
 // changes the world, and every command where the wall is off. Every case goes through `permissionGate`, the thing that acts.
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { permissionGate } from './permissions.js';
 import { bootHarness, keepRule } from './fixture.js';
 import { digestLines } from './digest.js';
@@ -14,6 +14,7 @@ import type { Profile } from './modes.js';
 import { WORKER } from '../core/budgets.js';
 import { useKeptOut } from '../core/secrets.js';
 import { learnKeptOut } from '../workers/kept-out.js';
+import { namesBeingAsked, SETTING, TOKEN } from '../workers/kept-out-fixture.js';
 import { answerOf, type Answer } from '../workers/filter.js';
 
 const REF: WorkerRef = { workerId: 'w1', taskId: '7', mode: 'implement' };
@@ -52,6 +53,8 @@ const carded = async (r: Room, req: PermissionRequest): Promise<string> => {
   await vi.waitFor(() => { expect(r.cards()).toHaveLength(1); });
   return r.cards()[0] ?? '';
 };
+
+afterEach(() => learnKeptOut({}));
 
 describe('a command inside the wall', () => {
   it.each([['auto-edits', { profile: 'auto-edits' }], ['shadow', SHADOW], ['full-auto', LIVE]] as const)('runs unasked on %s, whatever its words name', async (_, at) => {
@@ -131,6 +134,27 @@ describe('with the wall off', () => {
     const token = `ghp_${'c'.repeat(36)}`, formatted = room({ ...LIVE, unfenced: true });
     expect(JSON.stringify(formatted.gave(`deploy:\n  token: ${token}`))).not.toContain(token);
     expect(await parked(formatted, shell('swift build'))).toContain('parked because: taint — a credential in its vendor’s format was read earlier in this task');
+  });
+
+  it('reads a call made while a variable is being asked about on the answer, and keeps every other secret it named', async () => {
+    const { answer } = await namesBeingAsked('openai-api:taint');
+    const asks = [`echo $${SETTING}`, `echo $${TOKEN}`, `echo $${SETTING}; cat .env`].map((command) => {
+      const r = room({ ...LIVE, unfenced: true });
+      r.ran('Bash', { command });
+      return r.ask(shell('swift build')).then((d) => denialOf(d) ?? '(allowed)');
+    });
+    answer();
+    const [setting, token, file] = await Promise.all(asks);
+    expect(setting).toBe('(allowed)');
+    expect(token).toContain(`taint — ${TOKEN} was read earlier in this task`);
+    expect(file).toContain('taint — .env was read earlier in this task');
+  });
+
+  it('raises a card at once while a variable is being asked about', async () => {
+    await namesBeingAsked('openai-api:card');
+    const r = room({ profile: 'auto-edits' });
+    void r.ask(outside(`echo $${SETTING}`));
+    expect(r.cards()).toHaveLength(1);
   });
 
   it('reads a command and a file tool as it reads a run outside the wall, on every dial', async () => {
