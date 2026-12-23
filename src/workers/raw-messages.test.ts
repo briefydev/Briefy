@@ -44,7 +44,8 @@ const answer = (blocks: readonly Block[]): Said =>
     { type: 'message_stop' },
   ]);
 
-const request = (over: Partial<ChatRequest> = {}): ChatRequest => ({ model: MODEL, prefix: PREFIX, messages: [{ role: 'user', content: 'go' }], tools: [TOOL], toolChoice: 'auto', maxOutputTokens: 100, effort: 'medium', ...over });
+const UNSAID: ChatRequest = { model: MODEL, prefix: PREFIX, messages: [{ role: 'user', content: 'go' }], tools: [TOOL], toolChoice: 'auto', maxOutputTokens: 100 };
+const request = (over: Partial<ChatRequest> = {}): ChatRequest => ({ ...UNSAID, effort: 'medium', ...over });
 
 const drained = async (events: AsyncIterable<StreamEvent>): Promise<readonly StreamEvent[]> => {
   const out: StreamEvent[] = [];
@@ -205,8 +206,8 @@ describe('the model’s reasoning goes back sealed, in the order it came', () =>
 });
 
 /** What one request at this model and effort asks of the model's reasoning. */
-const asked = async (model: string, effort: ChatRequest['effort']): Promise<readonly unknown[]> => {
-  const [one] = await heardOf(request({ model, effort }));
+const asked = async (model: string, effort?: ChatRequest['effort']): Promise<readonly unknown[]> => {
+  const [one] = await heardOf({ ...UNSAID, model, ...(effort === undefined ? {} : { effort }) });
   return [one?.body['thinking'], one?.body['output_config']];
 };
 
@@ -224,6 +225,12 @@ describe('a request asks only for the reasoning its model takes, by the price ta
   it('the model’s own default for "as fast as it goes" on a model the table does not know: valid on every model', async () => {
     expect(await asked('claude-sonnet-5-5', 'minimal')).toEqual([undefined, undefined]);
     expect(await asked('claude-sonnet-5-5', 'high')).toEqual([{ type: 'adaptive' }, { effort: 'high' }]);
+  });
+
+  it('no level where none was chosen, so the model keeps its own: still asked to think where the table knows it can', async () => {
+    expect(await asked(MODEL)).toEqual([{ type: 'adaptive' }, undefined]);
+    expect(await asked('claude-haiku-4-5')).toEqual([undefined, undefined]);
+    expect(await asked('claude-sonnet-5-5')).toEqual([undefined, undefined]);
   });
 });
 

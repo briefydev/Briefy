@@ -13,17 +13,19 @@ import type { ChatRequest, ReplayBlock, StreamEvent } from './types.js';
 const DONE = eventStream([{ type: 'response.completed', response: { id: 'r1', model: 'm', output: [], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } }]);
 
 /** What one request sent, as the stand-in heard it. */
-const sent = async (over: Partial<ChatRequest>): Promise<Readonly<Record<string, unknown>>> => {
+const sentAs = async (request: ChatRequest): Promise<Readonly<Record<string, unknown>>> => {
   const stand = await standIn(() => DONE);
   const provider = openaiProvider('test-key', `${stand.url}/v1`);
-  for await (const event of provider.stream({ model: 'gpt-5-nano', prefix: 'p', messages: [{ role: 'user', content: 'yes or no?' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'minimal', ...over })) leftOut(event);
+  for await (const event of provider.stream(request)) leftOut(event);
   stand.close();
   return stand.heard[0]?.body ?? {};
 };
+const sent = (over: Partial<ChatRequest>): Promise<Readonly<Record<string, unknown>>> => sentAs({ ...ASK, ...over });
 /** The cap one request asked for. */
 const capOf = async (over: Partial<ChatRequest>): Promise<unknown> => (await sent(over))['max_output_tokens'];
 
-const ASK: ChatRequest = { model: 'gpt-5-nano', prefix: 'p', messages: [{ role: 'user', content: 'yes or no?' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'minimal' };
+const UNSAID: ChatRequest = { model: 'gpt-5-nano', prefix: 'p', messages: [{ role: 'user', content: 'yes or no?' }], tools: [], toolChoice: 'none', maxOutputTokens: 8 };
+const ASK: ChatRequest = { ...UNSAID, effort: 'minimal' };
 
 /** A model server last said to run its models at `said`, and now at `now`. */
 const serverAt = (said: number | null, now: number | null, words: WindowWords = OLLAMA_WORDS): ModelServer => ({ windowOf: () => Promise.resolve({ window: now, words }), said: () => ({ window: said, words }) });
@@ -179,6 +181,8 @@ describe('reasoning on the Responses API', () => {
     setPrices({ at: 'today', from: 'models.dev', models: { 'gpt-4.1-nano': { provider: 'openai', usdPerMTok: { input: 0.1, cachedInput: 0.025, output: 0.4 }, maxOutput: 32_768, context: 1_047_576, fastestEffort: null } } });
     try {
       expect((await sent({}))['reasoning']).toEqual({ effort: 'minimal' });
+      const own = await sentAs(UNSAID);
+      expect([own['reasoning'], own['include']]).toEqual([undefined, ['reasoning.encrypted_content']]);
       expect((await sent({ model: 'gpt-4.1-nano', effort: 'none' }))['reasoning']).toBeUndefined();
     } finally {
       setPrices(NO_PRICES);

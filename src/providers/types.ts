@@ -124,7 +124,8 @@ export type ChatRequest = {
   /** none: tools stay declared but may not be called (the closing round). */
   readonly toolChoice?: 'auto' | 'none';
   readonly maxOutputTokens: number;
-  readonly effort: Effort;
+  /** Absent: the model's own default. */
+  readonly effort?: Effort;
   /** How many of the oldest tool outputs the model is shown cleared (`workers/mask.ts` counts them, in steps so the
    *  cache holds). Read only by a path that `clearsOutputs`; every other is sent them masked already. */
   readonly clearOutputs?: number;
