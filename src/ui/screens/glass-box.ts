@@ -8,7 +8,7 @@
 // design): every card — a plan, a permission, a question, the git card, a key — stands here, one home always. The
 // composer's glass is its foot, so the card and the line you answer it on are one shape, never glass on glass:
 //
-//     ╭───────────────────────────────╮   its top line, lit in the card's tint: lilac for a plan, amber for one that asks
+//     ╭───────────────────────────────╮   its top line, the same thin rim as its sides and foot
 //     │#58 is asking                  │   the dialog's own rows, unchanged: the title, what is asked (it scrolls), the
 //     │ Do you want to proceed?       │   sentence, the numbered options under `❯`, the legend
 //     │ ❯ 1. start                    │
@@ -27,9 +27,9 @@ import { legend, legendAt, type Key } from './dialog.js';
 import { wipe, type Canvas } from './canvas.js';
 import { modalScrolls, within } from './cockpit-dialog.js';
 import { edgeAt, FOOT, GLASS_SIDE, LEFT, LINE_SIDE, RIGHT, RIM } from './glass.js';
-import type { Cell, Ink } from '../paint/model.js';
+import type { Cell } from '../paint/model.js';
 import { cellsWide } from '../paint/lay.js';
-import type { Modal, Tint } from './cockpit.js';
+import type { Modal } from './cockpit.js';
 import { EDGE_ROWS } from './dialog-box.js';
 import { cardFit, type CardFit } from './card-fit.js';
 import { onRow, type ModalHit } from './dialog-rows.js';
@@ -145,9 +145,6 @@ export const trayRows = (m: Modal, t: TrayRoom): number => tray(m, t).rect.h;
 /** What it holds and shows: the window the engine clamps a card's scroll to (§8). */
 export const trayRegion = (m: Modal, t: TrayRoom): Room => tray(m, t).region;
 
-/** The rim's light: the card's tint, or the plain glass for one already gone. */
-const RIM_INK: Readonly<Record<Tint, Ink>> = { plan: 'planRim', ask: 'askRim' };
-
 /** The part of the tray drawn this frame: as tall as it has grown, its rim on the top row. */
 const shownOf = (t: TrayRoom, full: number): Rect => {
   const h = Math.min(t.shown, full);
@@ -160,19 +157,19 @@ export const drawTray = (canvas: Canvas, m: Modal | null, t: TrayRoom): Rect => 
   const laid = m === null ? null : tray(m, t);
   const at = shownOf(t, laid?.rect.h ?? t.shown);
   if (at.h < EDGE_ROWS) return { ...at, h: 0 };
-  drawSheet(canvas, at, { rim: m?.tray === undefined ? 'sheen' : RIM_INK[m.tray], foot: t.stands === true });
+  drawSheet(canvas, at, { foot: t.stands === true });
   if (laid !== null) drawRows(canvas, laid, { from: at.y + 1, to: t.line.y, x: at.x, last: at.x + at.w - 1 });
   return at;
 };
 
-/** The tray's glass: its rim lit in its tint, its body and sides down to its last row — which is its foot where it
+/** The tray's glass: one thin rim on every edge, its body and sides down to its last row — which is its foot where it
  *  stands on the bar alone, and the composer's own row where it grows out of the line. Its body keeps the dock's own
  *  ground, the composer's: a body of its own (`raise`, until 2026-12-11) stopped half a cell inside every edge line and
  *  a row above the line you answer on — a seam on all four sides, and a card that was not one shape with its line. */
-const drawSheet = (canvas: Canvas, at: Rect, o: { readonly rim: Ink; readonly foot: boolean }): void => {
+const drawSheet = (canvas: Canvas, at: Rect, o: { readonly foot: boolean }): void => {
   const { x, y, w, h } = at;
   const foot = o.foot ? 1 : 0;
-  for (let i = 0; i < w; i += 1) canvas.glyph(x + i, y, { ink: o.rim, text: edgeAt(RIM, i, w) });
+  for (let i = 0; i < w; i += 1) canvas.glyph(x + i, y, { ink: 'track', text: edgeAt(RIM, i, w) });
   wipe(canvas, { x: x + 1, y: y + 1, w: w - SIDES, h: h - 1 - foot });
   for (let row = y + 1; row < y + h - foot; row += 1) {
     canvas.glyph(x, row, { ink: 'track', text: LINE_SIDE });
