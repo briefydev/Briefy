@@ -68,20 +68,21 @@ const ASKS: Readonly<Record<string, (a: Asked) => string | null>> = {
 /** Why an ask is refused, null to let it run, and its reply: a context tool's in whichever shape the running Codex
  *  asks it (`codex-tool-asks.ts`), a command's or a change's as a decision, and none to anything else (`codex-app.ts`
  *  answers an error, which the CLI reads as cancelled). */
-const verdictOf = (a: Asked, method: string): { readonly why: string | null; readonly reply: Reply } => {
+const verdictOf = (a: Asked, method: string): { readonly why: string | null; readonly reply: Reply; readonly item: string } => {
   const tools = new Map([...a.started].filter(([, item]) => item['type'] === 'mcpToolCall'));
   const tool = toolAskOf(method, a.p, tools);
-  if (tool !== null) { const why = refusalOf(a.o, callsIn(tools, tool.item)); return { why, reply: tool.reply(why) }; }
-  const ask = ASKS[method];
-  if (ask === undefined) return { why: 'Briefy answers nothing else here', reply: null };
+  if (tool !== null) { const why = refusalOf(a.o, callsIn(tools, tool.item)); return { why, reply: tool.reply(why), item: tool.item ?? '' }; }
+  const ask = ASKS[method], item = text(a.p['itemId']);
+  if (ask === undefined) return { why: 'Briefy answers nothing else here', reply: null, item };
   const why = ask(a);
-  return { why, reply: { decision: why === null ? 'accept' : 'decline' } };
+  return { why, reply: { decision: why === null ? 'accept' : 'decline' }, item };
 };
 
-/** The answer to one ask; a refusal is logged with its reason, and the model told it first. */
-const answerOf = async (server: AppServer, a: Asked, method: string): Promise<Reply> => {
-  const { why, reply } = verdictOf(a, method);
+/** The answer to one ask; a refusal is logged with its reason, kept for the call's row, and the model told it first. */
+const answerOf = async (server: AppServer, a: Asked & { readonly refusals: Map<string, string> }, method: string): Promise<Reply> => {
+  const { why, reply, item } = verdictOf(a, method);
   if (why !== null) {
+    if (item !== '') a.refusals.set(item, why);
     log(`native ask refused ${JSON.stringify({ method, threadId: text(a.p['threadId']), itemId: text(a.p['itemId']), why })}`);
     await tellRefused(server, a.p, why);
   }
@@ -96,12 +97,17 @@ const tracking = (started: Map<string, Params>) => (n: Notice): void => {
   if (n.method === 'item/started' && askedOf(item) !== null) started.set(item['id'], item);
 };
 
-/** The thread's asks answered while it is leased: what it returns stops answering, and its asks are refused after. */
-export const nativeAsks = (server: AppServer, threadId: string, o: CallHolder, browser?: NativeBrowser): (() => void) => {
+/** The thread's asks answered while it is leased: `unasked` stops answering, and its asks are refused after. `takeRefusal`
+ *  gives why a call was refused, once, by its item: the CLI's own notice of its end carries no words. */
+export const nativeAsks = (server: AppServer, threadId: string, o: CallHolder, browser?: NativeBrowser): { readonly unasked: () => void; readonly takeRefusal: (item: string) => string | undefined } => {
+  const refusals = new Map<string, string>();
   const started = new Map<string, Params>();
   const unlisten = server.listen(threadId, tracking(started));
   const answer: Answerer = (method, p) => method === 'item/tool/call' && browser !== undefined && p['threadId'] === threadId
-    ? browser.call(p) : answerOf(server, { o, started, p }, method);
-  const unasked = server.asks(threadId, answer);
-  return () => { unasked(); unlisten(); started.clear(); };
+    ? browser.call(p) : answerOf(server, { o, started, p, refusals }, method);
+  const off = server.asks(threadId, answer);
+  return {
+    unasked: () => { off(); unlisten(); started.clear(); refusals.clear(); },
+    takeRefusal: (item) => { const why = refusals.get(item); refusals.delete(item); return why; },
+  };
 };

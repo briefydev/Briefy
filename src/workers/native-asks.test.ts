@@ -5,11 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { err, ok } from '../core/result.js';
 import type { Answerer, AppServer, Notice } from '../providers/codex-app.js';
-import type { Forbid } from './adapter.js';
+import type { Forbid, WorkerEvent } from './adapter.js';
 import { rawSpawn } from './fixture.js';
 import { keepingHead } from './head-guard.js';
 import { openNativeLease, retireNativeLease } from './native-lease.js';
 import { nativeAsks } from './native-asks.js';
+import { nativeTurn } from './native-turn.js';
 import { nativeBrowser } from './native-browser.js';
 import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
 import { scriptedNativeServer } from './native-fixture.js';
@@ -22,13 +23,17 @@ const ROOT = '/work/checkout';
 const THREAD = 'thread-1';
 type Params = Readonly<Record<string, unknown>>;
 
-/** The server's two channels for one thread, held where a test can drive them. */
+/** The server's two channels for one thread, held where a test can drive them; `heard` is null once nobody listens. */
 const channels = () => {
-  const held: { heard: ((n: Notice) => void) | null; answer: Answerer | null } = { heard: null, answer: null };
+  const listeners = new Set<(n: Notice) => void>();
+  const held: { readonly heard: ((n: Notice) => void) | null; answer: Answerer | null } = {
+    get heard() { return listeners.size === 0 ? null : (n: Notice) => { for (const on of listeners) on(n); }; },
+    answer: null,
+  };
   const call = vi.fn<AppServer['call']>(() => Promise.resolve(ok({})));
   const server = scriptedNativeServer({
     call,
-    listen: (_id, on) => { held.heard = on; return () => { held.heard = null; }; },
+    listen: (_id, on) => { listeners.add(on); return () => { listeners.delete(on); }; },
     asks: (_id, on) => { held.answer = on; return () => { held.answer = null; }; },
   });
   return { server, held, call, ask: (method: string, p: Params) => held.answer?.(method, { threadId: THREAD, ...p }) ?? Promise.resolve('unanswered') };
@@ -40,7 +45,7 @@ const thread = (owner: Forbid = () => null) => {
   const lines = taskConstraints();
   lines.guard('7', 'src/kept.ts');
   const c = channels();
-  const close = nativeAsks(c.server, THREAD, { ...rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow') }), forbid: keepingHead(ROOT, lines.holding(ROOT, () => '7', rules)) });
+  const { unasked: close } = nativeAsks(c.server, THREAD, { ...rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow') }), forbid: keepingHead(ROOT, lines.holding(ROOT, () => '7', rules)) });
   const started = (item: Params): void => { c.held.heard?.({ method: 'item/started', params: { threadId: THREAD, item } }); };
   return { ...c, rules, close, started };
 };
@@ -131,7 +136,7 @@ describe('a native lease', () => {
     const browser = nativeBrowser(o, () => true);
     if (browser === undefined) throw new Error('Missing task browser tools');
     const c = channels();
-    const close = nativeAsks(c.server, THREAD, o, browser);
+    const { unasked: close } = nativeAsks(c.server, THREAD, o, browser);
     const cut = new AbortController();
     let serial = 0;
     const call = (tool: string, input: unknown, over: Params = {}) => c.ask('item/tool/call', { turnId: 't', namespace: 'briefy', callId: String(++serial), tool, arguments: input, ...over });
@@ -163,19 +168,66 @@ describe('a native lease', () => {
     } finally { access.worker?.()?.close('test ended'); close(); }
   });
 
-  it('opens its thread asking of every act and every context tool, is answered while leased, and is not after', async () => {
+  /** A lease as the pool opens one, on a server a test drives; `turn` runs one turn of it through `items` and gives back its results. */
+  const leased = async (owner: Forbid = () => null) => {
     const closed = vi.fn(() => Promise.resolve());
     vi.spyOn(slots, 'nativeSlot').mockResolvedValue(ok({ url: '', token: '', alive: () => true, gone: new Promise<never>(() => undefined), close: closed, environment: { environmentId: 'briefy-slot-0', cwd: ROOT } }));
     const c = channels();
-    const calls: [string, unknown][] = [];
-    const server = { ...c.server, call: (method: string, params: unknown) => { calls.push([method, params]); return Promise.resolve(ok(method === 'thread/start' ? { thread: { id: THREAD } } : { status: 'notLoaded' })); } };
-    const spawned = rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow'), forbid: keepingHead(ROOT, () => null) });
-    const lease = await openNativeLease({ ...spawned, context: [{ name: 'probe', command: ['node', 'probe.mjs'], url: '' }] }, null, { server, bin: '', profile: '' });
+    const replies: Readonly<Record<string, Params>> = { 'thread/start': { thread: { id: THREAD } }, 'turn/start': { turn: { id: 'turn-1' } } };
+    c.call.mockImplementation((method) => Promise.resolve(ok(replies[method] ?? { status: 'notLoaded' })));
+    const spawned = rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow'), forbid: keepingHead(ROOT, owner) });
+    const lease = await openNativeLease({ ...spawned, context: [{ name: 'probe', command: ['node', 'probe.mjs'], url: '' }] }, null, { server: c.server, bin: '', profile: '' });
     if (!lease.ok) throw new Error(lease.error);
+    const turn = async (items: readonly Params[]) => {
+      const events: WorkerEvent[] = [];
+      c.call.mockClear();
+      const reading = (async () => { for await (const e of nativeTurn(lease.value, { model: undefined, effort: null, fast: false, before: null, saved: () => undefined }).send('go')) events.push(e); })();
+      await vi.waitFor(() => { expect(c.call.mock.calls.map(([method]) => method)).toContain('turn/start'); });
+      for (const item of items) c.held.heard?.({ method: 'item/completed', params: { threadId: THREAD, turnId: 'turn-1', item } });
+      c.held.heard?.({ method: 'turn/completed', params: { threadId: THREAD, turn: { id: 'turn-1', status: 'completed', items: [], error: null } } });
+      await reading;
+      return events.flatMap((e) => (e.type === 'result' ? [e] : []));
+    };
+    return { ...c, lease: lease.value, closed, turn };
+  };
+  const ended = (id: string, status: string, output: string | null = null): Params => ({ type: 'commandExecution', id, command: 'git switch main', aggregatedOutput: output, exitCode: output === null ? null : 1, status });
+
+  const TOOL = { type: 'mcpToolCall', id: 'call_1', server: 'probe', tool: 'deploy', arguments: {} };
+  it.each([
+    { kind: 'command', method: COMMAND, ask: command('call_1', 'npm publish'), item: ended('call_1', 'declined'), kept: [] },
+    { kind: 'command that ran on past its refused part', method: COMMAND, ask: command('call_1', 'npm publish'), item: ended('call_1', 'failed', 'built\n2 errors'), kept: ['built', '2 errors'] },
+    { kind: 'file change', method: CHANGE, ask: { itemId: 'call_1' }, item: { ...change('call_1', 'src/a.ts'), status: 'declined' }, kept: [] },
+    { kind: 'context tool', method: QUESTION, ask: toolAsk('call_1'), item: { ...TOOL, status: 'failed', error: { message: 'user rejected MCP tool call' } }, kept: ['user rejected MCP tool call'] },
+  ])('says why on the row of a refused $kind, after what the call itself gave back', async ({ method, ask, item, kept }) => {
+    const t = await leased(() => 'never do this here');
+    t.held.heard?.({ method: 'item/started', params: { threadId: THREAD, item: { ...item, status: 'inProgress' } } });
+    await t.ask(method, ask);
+    const [row] = await t.turn([item]);
+    expect([row?.ok, row?.tail.includes('never do this here')]).toEqual([false, true]);
+    expect(row?.lines).toEqual([...kept, expect.stringContaining('never do this here')]);
+  });
+
+  it('forgets a reason once its call ends, however it ends, and every one when the lease retires', async () => {
+    const t = await leased();
+    const refuse = (id: string) => t.ask(COMMAND, command(id, 'git switch main'));
+    await refuse('call_1');
+    await refuse('call_2');
+    await t.turn([ended('call_1', 'declined'), ended('call_2', 'completed')]);
+    const again = await t.turn([ended('call_1', 'failed', 'its own error'), ended('call_2', 'failed', 'its own error')]);
+    expect(again.map((row) => row.lines)).toEqual([['its own error'], ['its own error']]);
+    await refuse('call_3');
+    await retireNativeLease(t.lease);
+    expect(t.lease.takeRefusal('call_3')).toBeUndefined();
+  });
+
+  it('opens its thread asking of every act and every context tool, is answered while leased, and is not after', async () => {
+    const t = await leased();
+    const { calls } = t.call.mock;
     expect(calls.map(([method]) => method)).toEqual(['thread/start']);
     expect(calls[0]?.[1]).toMatchObject({ approvalPolicy: 'untrusted', config: { mcp_servers: { probe: { default_tools_approval_mode: 'prompt' } } } });
-    expect(await c.ask(COMMAND, command('call_1', 'git switch main'))).toEqual({ decision: 'decline' });
-    expect(await retireNativeLease(lease.value)).toEqual(ok(undefined));
-    expect([c.held.answer, c.held.heard, closed.mock.calls.length]).toEqual([null, null, 1]);
+    expect(await t.ask(COMMAND, command('call_1', 'git switch main'))).toEqual({ decision: 'decline' });
+    expect(t.held.heard).not.toBeNull();
+    expect(await retireNativeLease(t.lease)).toEqual(ok(undefined));
+    expect([t.held.answer, t.held.heard, t.closed.mock.calls.length]).toEqual([null, null, 1]);
   });
 });
