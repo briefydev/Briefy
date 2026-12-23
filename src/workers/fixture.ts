@@ -394,7 +394,7 @@ export const fireHook = (command: string, input: unknown): Promise<string> =>
     child.stdout.on('data', (text: string) => {
       out += text;
     });
-    child.on('exit', () => {
+    child.on('close', () => {
       resolve(out);
     });
     child.stdin.end(JSON.stringify(input));
