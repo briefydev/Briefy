@@ -36,8 +36,12 @@ const joined = (row: ChatModelRow, call: ChatCall, untold: number): ChatModelRow
  *  served it as; a call split by model, or one that asked for no model by name, goes by what answered. */
 const modelOf = (call: ChatCall, rows: number): string => (rows > 1 && call.served !== '' ? call.served : countedAs(call.model, call.served));
 
+/** Said whole and nothing in it: an answer no model was asked for, as the CLI's own `/usage`. */
+const usedNothing = ({ whole, usage: u }: ChatCall): boolean => whole && u !== null && u.cacheKnown !== false && u.input + u.output + u.cacheRead + u.cacheWrite === 0;
+
 /** One row a model and whose calls they were, in the order each was first used. A call's untold tokens count once. */
-export const chatByModel = (calls: readonly ChatCall[]): readonly ChatModelRow[] => {
+export const chatByModel = (all: readonly ChatCall[]): readonly ChatModelRow[] => {
+  const calls = all.filter((call) => !usedNothing(call));
   const rows = new Map<string, ChatModelRow>(), parts = new Map<string, number>(), told = new Set<string>();
   for (const { id } of calls) parts.set(id, (parts.get(id) ?? 0) + 1);
   for (const call of calls) {

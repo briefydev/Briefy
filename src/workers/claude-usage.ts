@@ -1,5 +1,6 @@
 // Usage accounting shared by the two headless worker transports.
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { wroteItself } from '../providers/claude-compacted.js';
 import { addUsage, EMPTY_USAGE, modelUsageDelta, vendorUsage, type ModelTotals, type Usage } from '../providers/types.js';
 import { costUsd } from '../providers/models.js';
 import { windowOf } from '../providers/claude-session.js';
@@ -169,6 +170,7 @@ const recordedRequest = (m: Extract<SDKMessage, { type: 'assistant' }>, s: Marks
 /** One request of this turn counted, the first time its message is seen: the stream says a message once per block.
  *  Its tokens on every session, so a turn cut short books them (`cutShort`); its price on a billed one only. */
 export const priced = (m: Extract<SDKMessage, { type: 'assistant' }>, s: Marks): boolean => {
+  if (wroteItself(m)) return false;
   if (cutRequestSeen(s, m.message.id)) return true;
   if (recordedRequest(m, s)) return false;
   const turn = (s.turn ??= { usd: 0, usage: EMPTY_USAGE, seen: new Set() });

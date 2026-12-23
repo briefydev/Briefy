@@ -50,6 +50,13 @@ describe('durable invocation accounting', () => {
     store.close();
   });
 
+  it('counts a turn no model answered under the model its tokens are said to be of', async () => {
+    const { store, start } = setup();
+    await collected(invocationStream(providerOf([{ ...done, requests: 0, usageObservation: { usage, completeness: 'complete', terminal: true, model: 'opus' } }]), request, { store, start }));
+    expect(store.usage({})).toMatchObject({ ok: true, value: [{ ...usage, model: 'opus' }] });
+    store.close();
+  });
+
   it('retains known usage when an error follows done and never books twice', async () => {
     const { store, start } = setup();
     await collected(invocationStream(providerOf([done, { type: 'error', message: 'late failure' }]), request, { store, start }));

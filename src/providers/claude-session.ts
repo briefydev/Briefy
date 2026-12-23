@@ -24,8 +24,8 @@ import { claudeRetry } from './retry.js';
 import { failedEvent } from './stream.js';
 import { planHeard, planLimitOf, planWindowsOf } from './plan-limits.js';
 import { plainIn, working } from './claude-plain.js';
-import { askedCompact, lastOf, type Last } from './claude-compacted.js';
-import { usedIn } from './claude-used.js';
+import { answeredBy, askedCompact, lastOf, type Answered, type Last } from './claude-compacted.js';
+import { turnUse } from './claude-used.js';
 import { failedUsage, fixedToolsRefusal, lastUserContent, lastUserImages, tokensIn, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type OpenedOn, type Provider, type StreamEvent } from './types.js';
 
 export type SessionOptions = {
@@ -106,15 +106,15 @@ export const windowOf = (m: { readonly modelUsage: Readonly<Record<string, { rea
   return window !== undefined && window > 0 ? window : null;
 };
 
-const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, { last, heard }: Pick<Seen, 'last' | 'heard'>, totals?: ModelTotals): StreamEvent => {
-  const used = usedIn(m, last?.model, totals);
+const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, { last, heard }: Pick<Seen, 'last' | 'heard'>, t: Answered, totals?: ModelTotals): StreamEvent => {
+  const { used, alone } = turnUse(m, last?.model, t, totals);
   if (m.subtype !== 'success') return { ...failedEvent(`${m.subtype}: ${m.errors.join('; ')}`), ...causedBy(claudeCause(heard, null)), usageObservation: failedUsage(used.usage, used.others) };
   if (m.is_error) return { ...failedEvent(m.result, { status: m.api_error_status }), ...causedBy(claudeCause(heard, m.api_error_status)), usageObservation: failedUsage(used.usage, used.others) };
   return {
     type: 'done',
     finish: m.stop_reason === 'max_tokens' ? 'length' : 'stop',
     providerTtftMs: m.ttft_ms ?? null,
-    ...used,
+    ...used, ...alone,
     ...(last === null ? {} : { reading: { context: last.context, window: windowOf(m, last.model), model: last.model } }),
   };
 };
@@ -156,20 +156,19 @@ const newsIn = (m: SDKMessage, seen: Seen, cwd: string): { readonly seen: Seen; 
 /** Without partial messages the text arrives only in the result: it is surfaced as a delta before `done`. */
 const resultText = (m: Extract<SDKMessage, { type: 'result' }>, totals?: ModelTotals): string =>
   m.subtype === 'success' && !m.is_error ? m.result || (totals === undefined ? '' : 'The installed CLI returned no text.') : '';
-const fromMessage = (m: SDKMessage, seen: Seen, { totals, resumed }: Pick<Turn, 'totals' | 'resumed'>): StreamEvent[] => {
+const fromMessage = (m: SDKMessage, seen: Seen, t: Pick<Turn, 'totals' | 'resumed' | 'model' | 'wrote'>): StreamEvent[] => {
   const text = textDelta(m);
   if (text !== null) return [{ type: 'delta', text }];
   if (m.type === 'system' && m.subtype === 'api_retry') return [claudeRetry(m)];
   if (m.type !== 'result') return askedCompact(m);
-  const done = fromResult(m, seen, resumed === true ? undefined : totals);
-  const fallback = resultText(m, totals);
+  const done = fromResult(m, seen, t, t.resumed === true ? undefined : t.totals);
+  const fallback = resultText(m, t.totals);
   return !seen.sawDelta && fallback !== '' ? [{ type: 'delta', text: fallback }, done] : [done];
 };
 
-type Turn = {
+type Turn = Answered & {
   /** The plan's window as it was last heard shut: the CLI says it on a change, not on every turn. */
   window?: ClaudeHeard['shut'];
-  model?: string; // that answered last: a turn that only compacts names none
   /** The CLI's version, as its first message says it: what its plain output is counted under. */
   version?: string;
   readonly session: ClaudeQuery;
@@ -325,14 +324,14 @@ const noted = (t: Turn, requests: Set<string>, m: SDKMessage): void => {
   // Said with what is booked so far, so a turn cut off before its end is counted when the conversation is taken up.
   if (t.said === undefined && t.named !== null && 'session_id' in m && typeof m.session_id === 'string') { t.named(m.session_id, t.resumed === true ? undefined : t.totals); t.said = true; }
   if (m.type === 'rate_limit_event') planHeard({ adapter: 'claude-code', ...planLimitOf(m), ...planWindowsOf(m.rate_limit_info), chat: true });
-  if (m.type === 'assistant' && m.parent_tool_use_id === null) { requests.add(m.message.id); t.model = m.message.model; }
+  answeredBy(m, t, requests);
 };
 /** None seen is unknown, never zero: every answer is at least one request, and a stream without whole messages names none. */
 const counted = (out: StreamEvent, requests: ReadonlySet<string>): StreamEvent => (out.type === 'done' && requests.size > 0 ? { ...out, requests: requests.size } : out);
 
 async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
   t.turns += 1;
-  t.steered.clear(); t.ended = false;
+  t.steered.clear(); t.ended = false; t.wrote = false;
   t.inbox.push({ type: 'user', message: { role: 'user', content: userBlocks(lastUserContent(req.messages), lastUserImages(req.messages)) }, parent_tool_use_id: null, uuid: randomUUID() });
   let seen: Seen = { heard: { shut: t.window }, sawDelta: false, last: null, thought: null, writing: null };
   // **The model requests of the turn**: one message id each (a message comes a block at a time). The result's `num_turns`

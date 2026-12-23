@@ -419,6 +419,16 @@ describe('what the stream spends reaches the row', () => {
     expect(usage?.type === 'usage' ? usage.usage.input : -1).toBe(2 * INPUT_TOKENS + SUBAGENT_CONTEXT);
   });
 
+  it('leaves the gauge and the model where they were on a message the CLI wrote itself', () => {
+    const marks: Marks = { costSoFar: 0, sessionId: '', context: null };
+    for (const m of HEADLESS_TURN) fromMessage(m, marks);
+    const before = { model: marks.model, context: marks.context };
+    const own = HEADLESS_TURN.find((m) => m.type === 'assistant' && m.parent_tool_use_id === null);
+    if (own?.type !== 'assistant') throw new Error('no message of the worker’s own');
+    expect(fromMessage({ ...own, message: { ...own.message, id: 'cli', model: '<synthetic>', usage: { ...own.message.usage, input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } }, marks)).toEqual([]);
+    expect({ model: marks.model, context: marks.context }).toEqual(before);
+  });
+
   it('moves the gauge mid-turn as well, from each request rather than only at the end', () => {
     expect(played().events.filter((e) => e.type === 'context').map((e) => e.contextTokens)).toEqual([CONTEXT_TOKENS, CONTEXT_TOKENS]);
   });

@@ -1,6 +1,7 @@
 // What one turn of the chat's CLI used: in all, and what of it ran on models beside the chat's own.
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import { modelUsageDelta, vendorUsage, type ModelShare, type ModelTotals, type Usage } from './types.js';
+import type { Answered } from './claude-compacted.js';
+import { modelUsageDelta, vendorUsage, type ModelShare, type ModelTotals, type StreamEvent, type Usage } from './types.js';
 
 type Result = Extract<SDKMessage, { type: 'result' }>;
 
@@ -20,4 +21,13 @@ export const usedIn = (m: Result, main: string | undefined, before?: ModelTotals
   if (before === undefined) return { usage: vendorUsage(m.usage).usage };
   const usage = vendorUsage(modelUsageDelta(m.modelUsage, before)).usage, others = main === undefined ? [] : othersIn(m.modelUsage, main, before);
   return others.length === 0 ? { usage } : { usage, others };
+};
+
+/** What a turn used, and `alone`: said of one the CLI answered by itself, with no request (`named` is null, and it `wrote`).
+ *  Such a turn can still bring tokens: what the CLI asked its model between two turns, as for the next line it suggests.
+ *  They are that `model`'s, the one that answered last. */
+export const turnUse = (m: Result, named: string | undefined, t: Answered, before?: ModelTotals): { readonly used: ReturnType<typeof usedIn>; readonly alone: { readonly requests?: 0 } & Pick<StreamEvent, 'usageObservation'> } => {
+  if (named !== undefined || t.wrote !== true) return { used: usedIn(m, named, before), alone: {} };
+  const used = usedIn(m, t.model, before);
+  return { used, alone: { requests: 0, ...(t.model === undefined ? {} : { usageObservation: { ...used, completeness: 'complete', terminal: true, model: t.model } }) } };
 };
