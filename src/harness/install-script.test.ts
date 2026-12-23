@@ -154,8 +154,10 @@ describe('the one-line install (scripts/install.sh)', () => {
   onHost.each([
     { answer: 'waits on the agents', restart: 'echo "waiting for every agent to be between turns: 2 still working"; exec sleep 5', said: (log: string) => [ASKED, `what that restart says is kept in ${log}`], kept: 'waiting for every agent to be between turns: 2 still working\n' },
     { answer: 'is refused', restart: `echo "briefy: ${HELD}" >&2; exit 1`, said: () => [`the briefy already running did not restart on ${VERSION} — briefy: ${HELD}; briefy restart does it now`], kept: `briefy: ${HELD}\n` },
+    { answer: 'is refused, and takes a moment to close', restart: `echo "briefy: ${HELD}" >&2; sleep 1; exit 1`, said: () => [`the briefy already running did not restart on ${VERSION} — briefy: ${HELD}; briefy restart does it now`], kept: `briefy: ${HELD}\n` },
     { answer: 'fails without a word', restart: 'exit 1', said: () => [`the briefy already running did not restart on ${VERSION} — it gave no reason; briefy restart does it now`], kept: '' },
     { answer: 'is done at once', restart: 'echo "restarted — a fresh daemon answers"', said: () => [`restarted the briefy already running on ${VERSION}`], kept: 'restarted — a fresh daemon answers\n' },
+    { answer: 'is done, and takes a moment to close', restart: 'echo "restarted — a fresh daemon answers"; exec sleep 1', said: () => [`restarted the briefy already running on ${VERSION}`], kept: 'restarted — a fresh daemon answers\n' },
   ])('asks a daemon still running on the old build to restart on the new one, and says what became of it where the restart $answer', async ({ restart, said, kept }) => {
     const [key, at] = [await releaseKey(), await tempDir()];
     const binary = join(await tempDir(), 'briefy');

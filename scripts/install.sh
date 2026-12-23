@@ -173,13 +173,15 @@ mv -f "$dir/briefy.$$.next" "$dir/briefy"
 echo "installed $dir/briefy — briefy $("$dir/briefy" --version)"
 # A daemon still on the old build moves to this one at its next safe moment, so no window keeps talking to it. The
 # daemon answers the ask at once: a no ends the command, and is shown with the command that restarts now; a yes leaves
-# it waiting on the agents, which it says as its first line. What it says after this script has gone is kept.
+# it waiting on the agents, which it says as its first line (`stop.ts`). Any other word is its last, so its end is
+# waited for. What it says after this script has gone is kept.
 if [ -S "${BRIEFY_HOME:-$HOME/.briefy}/briefy.sock" ]; then
   said="$data/restart.log"
+  : > "$said"
   nohup "$dir/briefy" restart --if-no-card > "$said" 2>&1 &
   asked=$!
   looks=0
-  while kill -0 "$asked" 2> /dev/null && [ ! -s "$said" ] && [ "$looks" -lt 5 ]; do
+  while kill -0 "$asked" 2> /dev/null && ! grep -q '^waiting for ' "$said" && [ "$looks" -lt 5 ]; do
     sleep 1
     looks=$((looks + 1))
   done
