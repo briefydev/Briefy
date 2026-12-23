@@ -1967,6 +1967,18 @@ describe('the flow map (UITodo C)', () => {
     expect(filedAs('Add GET /health to the server', ['npm test passes', 'the route answers 200'])).toEqual([head, ' │    task        Add GET /health to the server', ' │    done when   npm test passes', ' │                the route answers 200', ' ╰']);
   });
 
+  it('stops the handed-over row at the task’s number where its block stands, and keeps every word where none does', () => {
+    const limit = 'keep the public API of #7 as it is';
+    const answer = `→ implement #12 · constraints: ${limit} · done when: npm test passes · /kill 12 stops it`;
+    const called = reduce(reduce(initial('x'), turn('add a health endpoint')), { type: 'tool.called', turnId: 't1', callId: 'd1', name: 'delegate', input: { task: 'add a health endpoint' }, seq: 2, at, repo: '' });
+    const answered = (s: ReturnType<typeof reduce>): string[] => drawn(reduce(s, { type: 'tool.result', turnId: 't1', callId: 'd1', name: 'delegate', output: answer, ms: 5, seq: 4, at, repo: '' }));
+    const block = answered(reduce(called, { type: 'task.created', taskId: '12', brief: 'add a health endpoint', compiled: { task: 'add a health endpoint', constraints: [limit], doneWhen: ['npm test passes'], mode: 'implement' }, seq: 3, at, repo: '' }));
+    expect(block.find((r) => r.includes('→'))?.trim()).toBe('⎿  → implement #12');
+    expect(block.filter((r) => r.includes(limit))).toEqual([` │    held to     ${limit}`]);
+    const none = answered(reduce(called, { type: 'task.created', taskId: '12', brief: 'add a health endpoint', compiled: null, seq: 3, at, repo: '' }));
+    expect(none.join(' ').replace(/\s+/gu, ' ')).toContain('→ implement #12 · constraints: keep the public API');
+  });
+
   // Design task #286, slice 3 (the owner, 2026-10-15): a failed task was one clipped pair, `#7 failed · The checks
   // failed…`. It is its failure's glass card, in the words the corner says and the composer's fix reads.
   it('draws a failed task as its failure’s card, in the corner’s words, the step you type in the accent', () => {
