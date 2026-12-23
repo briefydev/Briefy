@@ -11,34 +11,32 @@ import { identityOf } from '../workers/adapter.js';
 import { splitSpec } from './spec.js';
 import { blockingIn } from './severity.js';
 import { tellSession, type SessionTeller } from './tell-card.js';
-import { feedbackOwed, REVIEW_FEEDBACK } from './kept-session.js';
+import { NOT_CONTINUED, REVIEW_FEEDBACK } from './kept-session.js';
 import { rootOf } from '../core/fixes.js';
 import { claimAt, type FindingCheck } from '../core/hunks.js';
-export { REVIEW_FEEDBACK } from './kept-session.js';
+export { NOT_CONTINUED, REVIEW_FEEDBACK } from './kept-session.js';
 
 type Finding = { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string; readonly check?: FindingCheck | null | undefined };
 
 export type ReviewFeedback = { readonly store: Store; readonly bus: EventBus; readonly runner?: SessionTeller };
 type SessionFix = { readonly blockers: readonly Finding[]; readonly signal: AbortSignal };
 
-/** **A correction goes back into the session that wrote the work** (decision 22, 2026-11-16): each fix task was a fresh
- *  worker and tester reading their way back in — 0.72M of a 3.87M bench pair, beside 0.26M for their testers. Why this
- *  task's own saved session cannot take the findings, or null where it can: a finished task no fix task has taken over,
- *  whose session the runner can still reopen (`reopen.ts reopensNow`). The verdict and the owner's extra round both
- *  read it, so they choose the same way. */
+/** **A correction goes back into the session that wrote the work**, which need not read its way back in as a fix task does.
+ *  Why this task's own saved session cannot take the findings, or null where it can: a finished task no fix task has
+ *  taken over, whose session has not refused them and the runner can still reopen (`reopen.ts reopensNow`). */
 const sessionRefusal = (o: ReviewFeedback, of: TaskRow): string | null => {
   const root = taskIn(o.store, of.id) ?? of;
   if (o.runner?.reopens === undefined) return 'no session resume control';
   if (root.state !== 'done') return `task #${root.id} is ${root.state}`;
   if (fixesIn(taskRows(o.store), root.id).length > 0) return 'a fix task already carries this work';
+  if (root.lastAction.startsWith(NOT_CONTINUED)) return 'its session took no feedback';
   return o.runner.reopens(root.id);
 };
 const sessionFixable = (o: ReviewFeedback, root: TaskRow, at: Pick<SessionFix, 'blockers'>): boolean =>
   at.blockers.length > 0 && root.room === '' && sessionRefusal(o, root) === null;
 /** **Whether a verdict's must-fix go back into the writer's own session**, asked once by the verdict (`review.ts`) and
  *  carried on `task.reviewed` as `inSession`: the standing line, the review row and the news read that field, never a
- *  refusal's words (the sixth walk, 2026-11-29: "1 must-fix standing, no fix task — feedback goes back into its own
- *  session", then "review feedback pending … continuing in its saved session", and the row's "yours to fix"). */
+ *  refusal's words. */
 export const backInSession = (o: ReviewFeedback, reviewed: TaskRow, at: Pick<SessionFix, 'blockers'>): { readonly inSession?: true } =>
   sessionFixable(o, fixedIn(o.store, reviewed) ?? reviewed, { blockers: fixableIn(at.blockers) }) ? { inSession: true } : {};
 /** The checkout kept for the session goes back once the review has spoken and the session takes nothing
@@ -61,7 +59,7 @@ export const fixInSession = async (o: ReviewFeedback, row: TaskRow, at: SessionF
   if (result.ok) return ok(undefined);
   const detail = at.signal.aborted
     ? `${REVIEW_FEEDBACK} stopped for task #${root.id} — not delivered`
-    : `${REVIEW_FEEDBACK} could not continue task #${root.id}: ${result.error}`;
+    : `${NOT_CONTINUED} task #${root.id}: ${result.error}`;
   o.store.updateTask(root.id, { lastAction: detail });
   o.bus.emit({ type: 'task.alert', taskId: root.id, kind: 'no-start', detail });
   return err(detail);
@@ -73,27 +71,22 @@ const fixableIn = <F extends Finding>(findings: readonly F[]): readonly F[] => b
 /** A claim or a path as a row can hold it — never a fix brief's: the worker sent to fix a blocker reads it whole (S41). */
 export const clip = (text: string): string => (text.length <= REVIEW.claimChars ? text : `${text.slice(0, REVIEW.claimChars)}…`);
 
-/** What the fix worker is asked: exactly the blockers, on the branch they were found on — and every constraint
- *  the original task was given. A fix task is a *rewrite* of an ask, and it used to subtract: the developer's
- *  typed "do not touch the fixtures" reached the worker, the reviewer and no further, so the model sent to fix
- *  the blockers was the one model in the chain that had never been told (M16 16.2a). `guarded` puts back
- *  whatever a rewrite drops, and the brief is rendered from the intent so every load-bearing line lands on a row
- *  `parseBriefLine` can read back (A12/A4). */
 /** The check a blocker came with, as its worker is told it: what Briefy runs once this one round ends. */
 const checkLine = (check: FindingCheck | null | undefined): string =>
   check === undefined || check === null ? '' : `\n  Briefy runs this check once this round ends, and it must pass: \`${check.run}\` (${check.file}):\n${check.content}`;
 
+/** What the fix worker is asked: exactly the blockers, on the branch they were found on — and every constraint the
+ *  original task was given: `guarded` puts back whatever this rewrite of the ask drops, and the brief is rendered from
+ *  the intent, so every load-bearing line lands on a row `parseBriefLine` can read back. */
 export const fixLineOf = (reviewed: Pick<TaskRow, 'id' | 'brief'>, blockers: readonly Finding[]): string => {
   const { line, spec } = splitSpec(reviewed.brief);
   const asked = parseBriefLine(line);
-  // Every blocker, every word (S41): #199's first blocker reached its worker cut at `ver…`, and the rest of it was
-  // nowhere the worker could read. The task segment is never dropped from a brief, so what is written here arrives.
+  // Every blocker, every word: the task segment is never dropped from a brief, so what is written here arrives.
   // This is the task's one fix round: each blocker's check is run after it, and what it leaves is a note.
   const framed: Intent = {
     task: [`Fix what the review of task #${reviewed.id} found. This is its one fix round. Blockers:`, ...fixableIn(blockers).map((f) => `- ${claimAt(f)}${checkLine(f.check)}`)].join('\n'),
     constraints: ['fix the cause of these findings, wherever in the code it is; change nothing they do not need'],
-    // The 17-job matrix, 2026-11-30: "existing tests still pass", added here, was no outcome the person asked for; a test
-    // that failed before the work contradicted their "plain output unchanged", and the worker stopped on a card. The
+    // Not "existing tests still pass": nobody asked for it, and a test red before the work would contradict it. The
     // findings and the person's own outcomes say what the fix must do.
     doneWhen: ['the change is committed on the task branch'],
     mode: 'implement',
@@ -171,21 +164,27 @@ export const reviewedTip = (row: Pick<TaskRow, 'review'>): string | undefined =>
 /** A directly reviewed fix inherits the root's preceding verdict until it has a verdict of its own. */
 export const reviewBefore = (store: Pick<Store, 'task'>, row: TaskRow): TaskRow => reviewedTip(row) === undefined ? fixedIn(store, row) ?? row : row;
 
-/** A verdict's feedback the last daemon never delivered (`review.ts owedFeedback`) takes the same one round: into the
- *  session where it still reopens, else one fix task, which clears the owed word so a later boot files none again.
- *  `blockers`: the must-fix that round takes, each with its check. */
-export const continueReviewFeedback = async (o: ReviewFeedback, row: TaskRow, at: { readonly signal: AbortSignal; readonly findings: readonly Finding[]; readonly blockers: readonly Finding[]; readonly file: (blockers: readonly Finding[]) => FixAttempt }): Promise<Result<string, string>> => {
+type Round = SessionFix & { /** The row's findings now, and those the round takes. */ readonly read: () => { readonly findings: readonly Finding[]; readonly blockers: readonly Finding[] }; readonly file: (blockers: readonly Finding[]) => FixAttempt };
+/** The round in the writer's session, or null where that session has not run on it: a fix task's then. */
+const inOwnSession = async (o: ReviewFeedback, row: TaskRow, root: TaskRow, at: Round): Promise<Result<string, string> | null> => {
+  if (!sessionFixable(o, root, at)) return null;
+  const started = (): number => { const e = o.store.events(root.id, 1, ['task.started']); return e.ok ? e.value.at(-1)?.seq ?? 0 : 0; };
+  const before = started(), sent = await fixInSession(o, row, at);
+  if (sent.ok) return ok(row.id);
+  return at.signal.aborted || started() !== before || taskIn(o.store, root.id)?.state !== 'done' ? sent : null;
+};
+/** The one round of a verdict sent to the writer's session, and of one the last daemon never delivered (`review.ts
+ *  sessionRound`): into the session where it still reopens, else one fix task, whose word on the row ends the owed one.
+ *  `blockers`: the must-fix that round takes. A session that ran on it has had the round, however it ended. */
+export const continueReviewFeedback = async (o: ReviewFeedback, row: TaskRow, at: Round): Promise<Result<string, string>> => {
   if (at.signal.aborted || row.state !== 'done') return err('the work is still running or feedback was stopped; finish it before another round');
-  const { blockers } = at;
-  const root = fixedIn(o.store, row) ?? row;
-  if (sessionFixable(o, root, { blockers })) {
-    const sent = await fixInSession(o, row, { blockers, signal: at.signal });
-    return sent.ok ? ok(row.id) : sent;
-  }
+  const root = fixedIn(o.store, row) ?? row, sent = await inOwnSession(o, row, root, at);
+  if (sent !== null) return sent;
+  const { findings, blockers } = at.read(); // again: one may have been dismissed while the session was asked
   const attempt = at.file(blockers);
   if (attempt.fix?.ok !== true) return err(attempt.why);
   const id = attempt.fix.value;
-  o.store.updateTask(row.id, { reviewFindings: JSON.stringify(at.findings.map((f) => blockers.includes(f) ? { ...f, fix: id } : f)), ...(feedbackOwed(row) ? { lastAction: '' } : {}) });
+  o.store.updateTask(row.id, { reviewFindings: JSON.stringify(findings.map((f) => blockers.includes(f) ? { ...f, fix: id } : f)), lastAction: `fix task #${id} takes the must-fix its own session did not` });
   await release(o, root);
   return ok(id);
 };

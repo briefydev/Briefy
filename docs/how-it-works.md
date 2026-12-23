@@ -1513,7 +1513,7 @@ When you open a CLI yourself, more of it is yours:
 
 </details>
 
-A finished change gets one review, started once its checks have passed. A small change is read in one call; a bigger one, or one that made a file, by a reviewer's own session. Each must-fix that comes with a check Briefy can run gets one fix round; then Briefy runs the check, and what is still red is a note on the work. A must-fix with no such check is a note at once. No second review reads the fix.
+A finished change gets one review, started once its checks have passed. A small change is read in one call; a bigger one, or one that made a file, by a reviewer's own session. Its must-fix get one fix round: in the session that wrote the work, or in one fix task where that session cannot take them. Then Briefy runs the check each came with, and one still red, or with no check to run, is a note on the work. Where no fix task can be filed either, they are notes at once, with why. No second review reads the fix.
 
 A review that could not finish says so on its task: `review: task #26 did not read the change — …`, with the command that asks for another. It is never shown as a review that found nothing, and it never holds the work. Where a restart cut a review off, the next start asks it again from the work as it stands, for work that finished within the last day; a review you paused waits for its `/resume`. The reviewer is shown what the repo decided, with its numbers.
 

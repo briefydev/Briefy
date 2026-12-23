@@ -8,18 +8,20 @@ import { err, ok, type Result } from '../core/result.js';
 import { emptyReport, type Report } from '../workers/report.js';
 import * as gitOutput from '../core/git-output.js';
 import { goalIn, taskIn, taskRows, type Store } from '../memory/store.js';
+import type { TaskPatch } from '../memory/store-tasks.js';
 import { DECLARATION, declarationText } from './checks.js';
 import { createDisposition, disposeOf, unfinishedOf, type DispositionInput, type DispositionOptions } from './disposition.js';
 import { filedTask, freshStore, recordedHarness, recording, settled } from './fixture.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import type { Profile } from './modes.js';
 import * as checks from './checks.js';
-import { fixInSession } from './fix-line.js';
+import { findingsOf } from './findings.js';
+import { continueReviewFeedback, fixInSession } from './fix-line.js';
 import * as mergeWait from './merge-wait.js';
 import * as landed from './landed.js';
 import * as landsOn from './lands-on.js';
 import { createLandFix, refusedLanding } from './land-fix.js';
-import { setDown } from './severity.js';
+import { blockingIn, setDown } from './severity.js';
 import type { SessionTeller } from './tell-card.js';
 import { heldInShadow } from './shadow.js';
 import * as mergeCard from './merge-card.js';
@@ -231,18 +233,25 @@ describe('what a restart picks up again', () => {
   // A must-fix sent back into the task's session, and the daemon stopped: the restart decides the work again — taken
   // once that round changed nothing, never while it is still owed (the review of PR #27, 2026-12-10). A must-fix past its
   // one retry is taken too, and a take whose merge throws says so on the row: it was silent, its must-fix a note.
-  it.each([
+  const LATE = 'fix task #2 takes the must-fix its own session did not';
+  it.each<{ readonly what: string; readonly said: string; readonly merges: number; readonly inSession?: true; readonly after?: string; readonly fix?: TaskPatch }>([
     { what: 'its round changed nothing', said: 'finished', merges: 1, inSession: true },
     { what: 'its round is still owed', said: 'review feedback pending for task #1 — continuing in its saved session', merges: 0, inSession: true },
     { what: 'its retry is over and its merge throws', said: 'finished', merges: 1, after: 'not taken — the merge crashed' },
+    // Its session took nothing, so a fix task did, and that task says where the round is (`merge-wait.ts roundOf`).
+    { what: 'its late fix still runs', said: LATE, merges: 0, inSession: true, fix: { state: 'running' } },
+    { what: 'its late fix was stopped by you', said: LATE, merges: 0, inSession: true, fix: { state: 'failed', stopReason: 'stopped by you' } },
+    { what: 'its late fix was dropped', said: LATE, merges: 0, inSession: true, fix: { state: 'dropped' } },
+    { what: 'its late fix failed', said: LATE, merges: 1, inSession: true, fix: { state: 'failed' } },
   ])('decides again on a restart work whose must-fix went into its session: $what', async (c) => {
     const { store, cwd, id } = await finishedAt();
     const upTo = gitSync(cwd, ['rev-parse', 'task/finished']).trim();
     store.updateTask(id, { lastAction: c.said, review: { state: 'reviewed', blocking: 1, other: 0, confidence: null, upTo }, reviewFindings: JSON.stringify([{ path: 'a.ts', line: 1, severity: 'must-fix', claim: 'x' }]) });
     recording(store).bus.forRepo(cwd).emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 1, blocking: 1, fixTaskId: '', ...(c.inSession === true ? { inSession: true } : {}), findings: [] });
+    if (c.fix !== undefined) filedTask({ store }, 'fix the must-fix', { reviewOf: id, mode: 'implement', repo: cwd, ...c.fix });
     const merge = vi.fn(() => (c.after === undefined ? Promise.resolve(ok('merged')) : Promise.reject(new Error('the merge crashed'))));
     try {
-      await booted(store, cwd, { merge, quiet: () => vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(c.merges); }) });
+      await booted(store, cwd, { merge, quiet: async () => { await vi.waitFor(() => { expect(merge).toHaveBeenCalledTimes(c.merges); }); if (c.fix !== undefined) await new Promise((r) => setTimeout(r, 500)); } });
       await vi.waitFor(() => { expect([merge.mock.calls.length, taskIn(store, id)?.lastAction]).toEqual([c.merges, c.after ?? c.said]); });
     } finally {
       vi.restoreAllMocks();
@@ -655,8 +664,8 @@ describe('where the work stands when nothing more will happen to it', () => {
       await reviewableProse(h.store, cwd, of);
       h.store.updateTask(of, { review: { state: 'reviewed', blocking: 2, other: 0, confidence: null, upTo: gitSync(cwd, ['rev-parse', readAt]).trim() } });
     }
-    const verdict = (fixTaskId: string): void => {
-      h.bus.emit({ type: 'task.reviewed', taskId: of, reviewTaskId: '', adapter: 'raw-openai', blockers: 2, blocking: 2, fixTaskId, findings: FINDINGS });
+    const verdict = (fixTaskId: string, inSession = false): void => {
+      h.bus.emit({ type: 'task.reviewed', taskId: of, reviewTaskId: '', adapter: 'raw-openai', blockers: 2, blocking: 2, fixTaskId, ...(inSession ? { inSession: true } : {}), findings: FINDINGS });
     };
     const said = (): readonly { readonly taskId: string; readonly detail: string }[] => h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' ? [{ taskId: e.taskId, detail: e.detail }] : []));
     return { h, of, verdict, said, merged, noted, cwd };
@@ -699,6 +708,32 @@ describe('where the work stands when nothing more will happen to it', () => {
         expect(s.h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' ? [e.detail] : []))).toEqual([]);
         expect(taskIn(s.h.store, s.of)?.lastAction).toBe('2 must-fix kept as a note');
       } finally { s.stop(); }
+    });
+
+    /** The round of `s`'s must-fix, its session asked through `runner`: how it ended, and what a fix task was filed for. */
+    const roundOn = async (s: ReturnType<typeof feedbackOn>, runner: Pick<SessionTeller, 'tell' | 'resume'>) => {
+      const filed: (readonly string[])[] = [];
+      const read = () => { const findings = findingsOf(s.h.store, s.of); return { findings, blockers: blockingIn(findings) }; };
+      const ended = await continueReviewFeedback({ ...s.h, runner: { whenIdle: () => Promise.resolve(), reopens: () => null, ...runner } }, s.row, {
+        signal: new AbortController().signal, blockers: read().blockers, read,
+        file: (blockers) => { filed.push(blockers.map((f) => f.claim)); return { fix: ok('9'), why: '' }; },
+      });
+      s.stop();
+      return { ended, filed };
+    };
+
+    it('files no fix task once the session ran on the must-fix, though it ended in an error with the task done', async () => {
+      const s = feedbackOn();
+      const { ended, filed } = await roundOn(s, { tell: () => ok('queued'), resume: (id) => { s.h.bus.emit({ type: 'task.started', taskId: id, workerId: 'w', adapter: 'codex', cwd: '/', rulesHash: '', cardHash: '', reason: '', light: false }); return Promise.resolve(err('the end was not saved')); } });
+      expect([ended, filed]).toEqual([err(`review feedback could not continue task #${s.of}: the end was not saved`), []]);
+    });
+
+    it('files the fix task on what stands once the session refused, not on what was dismissed meanwhile', async () => {
+      const s = feedbackOn();
+      const tell = (): ReturnType<SessionTeller['tell']> => { s.h.store.updateTask(s.of, { reviewFindings: JSON.stringify(FINDINGS.map((f, i) => (i === 0 ? { ...f, superseded: 'not now' } : f))) }); return err('refused'); };
+      const { ended, filed } = await roundOn(s, { tell, resume: () => Promise.resolve(err('never asked')) });
+      expect([ended, filed]).toEqual([ok('9'), [[FINDINGS[1]?.claim]]]);
+      expect(findingsOf(s.h.store, s.of)).toEqual([{ ...FINDINGS[0], superseded: 'not now' }, { ...FINDINGS[1], fix: '9' }]);
     });
 
     // Decision 22: a fix task is given every blocking finding, and so is the writer's session — `blocker` and an unknown
@@ -856,9 +891,12 @@ describe('where the work stands when nothing more will happen to it', () => {
   // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. Must-fix its
   // review sends nowhere more stand after Briefy's one retry: full-auto takes the work with them as its note.
   // A fix that failed ends Briefy's one retry: full-auto decides the task again and takes it, its must-fix the note.
-  it('takes on full-auto work whose fix failed, its must-fix the note', async () => {
+  // One its own session refused is filed after the verdict, which names none (`fix-line.ts continueReviewFeedback`).
+  it.each([{ late: false }, { late: true }])('takes on full-auto work whose fix failed, its must-fix the note (filed after the verdict: $late)', async ({ late }) => {
     const s = await reviewedOn('full-auto', 'briefy/task-1');
-    const fix = filedTask(s.h, 'fix the retry loop', { state: 'running', reviewOf: s.of, mode: 'implement' });
+    const file = (): string => filedTask(s.h, 'fix the retry loop', { state: 'running', reviewOf: s.of, mode: 'implement' });
+    if (late) s.h.store.updateTask(s.of, { lastAction: `review feedback could not continue task #${s.of}: refused` });
+    const filed = late ? '' : file();
     // The verdict that filed the fix decides first, on the fix at work; the fake merge here never marks the row merged.
     const read: Promise<boolean>[] = [], real = mergeWait.retryOver;
     const reads = vi.spyOn(mergeWait, 'retryOver').mockImplementation((...args) => {
@@ -866,11 +904,13 @@ describe('where the work stands when nothing more will happen to it', () => {
       if (args[0] === s.cwd) read.push(p); // an earlier test's decision may still be finishing on its own repo
       return p;
     });
-    s.verdict(fix);
+    s.verdict(filed, late);
     await vi.waitFor(() => { expect(read).toHaveLength(1); });
     await Promise.all(read);
     await settled();
     reads.mockRestore();
+    const fix = late ? file() : filed;
+    expect([s.merged, s.said()]).toEqual([[], []]);
     s.h.store.updateTask(fix, { state: 'failed' });
     s.h.bus.emit({ type: 'task.failed', taskId: fix, message: 'the worker exited' });
     await vi.waitFor(() => { expect(s.merged).toEqual([s.of]); });

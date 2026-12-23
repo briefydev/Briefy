@@ -178,11 +178,14 @@ export const createReview = (o: ReviewOptions): Review => {
     const said = { taskId: reviewed.id, blockers: sent.length, blocking: blockingIn(findings).length, fixTaskId: filed, ...(sent.length === 0 ? {} : session) };
     o.store.updateTask(reviewed.id, { reviewFindings: JSON.stringify(findings), review: verdictFact(findings, v), ...reviewAction(reviewed.review), ...standingRow({ ...said, room: reviewed.room !== '' }), ...line });
     o.bus.emit({ type: 'task.reviewed', reviewTaskId: v.reviewTaskId, adapter: v.by, ...said, findings: findings.slice(0, REVIEW.findingsShown).map((f) => ({ path: f.path, line: f.line, severity: f.severity, claim: clip(f.claim) })) });
-    toSession(reviewed, said.inSession === true ? sent : []);
+    // Where the session takes nothing, its kept checkout goes back.
+    if (said.inSession === true) sessionRound(reviewed); else track(fixInSession(o, reviewed, { blockers: [], signal: feedback.signal }).then(() => undefined));
   };
-  /** The writer's session takes the round where the verdict sent it there; where it takes nothing, its kept checkout goes back. */
-  const toSession = (of: TaskRow, taken: readonly Finding[]): void => {
-    track(fixInSession(o, of, { blockers: taken, signal: feedback.signal }).then((r) => { if (!r.ok && taken.length > 0 && !feedback.signal.aborted) unstarted(of, r.error); }));
+  /** A verdict's must-fix sent to the writer's session: the task's one round, into that session where it still reopens and
+   *  takes them, else one fix task (`fix-line.ts continueReviewFeedback`); where neither can be, each is a note. */
+  const sessionRound = (row: TaskRow): void => {
+    const read = () => { const findings = storedFindings(o.store, row.id); return { findings, blockers: sentTo(findings, undefined) }; }, { blockers } = read();
+    if (blockers.length > 0) track(continueReviewFeedback(o, rowOf(row.id) ?? row, { signal: feedback.signal, blockers, read, file: (b) => fixFor(row, row, b) }).then((r) => { if (!r.ok && !feedback.signal.aborted) unstarted(row, r.error); }));
   };
 
   /** What a round settled, set down on the work as a note: its row, and the word the disposition takes the work on. */
@@ -210,15 +213,8 @@ export const createReview = (o: ReviewOptions): Review => {
   /** The writer's own session took the round and finished it: the row is done again with must-fix it was sent. */
   const sentBack = (row: TaskRow): boolean => row.reviewOf === null && sentTo(storedFindings(o.store, row.id), undefined).length > 0 && verdictsOf(row.id).at(-1)?.inSession === true;
 
-  /** A verdict's must-fix sent to the writer's session the last daemon never delivered (decision 22): the same one round,
-   *  once — into that session where it still reopens, else one fix task (`fix-line.ts continueReviewFeedback`). */
-  const owedFeedback = (): void => {
-    for (const row of rows().filter((r) => r.reviewOf === null && feedbackOwed(r))) {
-      const findings = storedFindings(o.store, row.id), blockers = sentTo(findings, undefined);
-      if (blockers.length === 0) continue;
-      void continueReviewFeedback(o, row, { signal: feedback.signal, findings, blockers, file: (b) => fixFor(row, row, b) }).then((r) => { if (!r.ok && !feedback.signal.aborted) unstarted(row, r.error); });
-    }
-  };
+  /** What a verdict sent to the writer's session and the last daemon never delivered gets the same round, once. */
+  const owedFeedback = (): void => { rows().filter((r) => r.reviewOf === null && feedbackOwed(r)).forEach(sessionRound); };
   queueMicrotask(() => { if (!feedback.signal.aborted) owedFeedback(); });
 
   /** What the reviewed task is told when its review did not happen: the row it was on, the reviewer's own
