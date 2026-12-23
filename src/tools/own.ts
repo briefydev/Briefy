@@ -18,8 +18,11 @@ import { heldPlaces } from './held-places.js';
 import { defineTool, inWords, type Permission, type Tool, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 
-/** Why a call may not run before any dial is read: a phone's turn runs no program on this machine. */
-export const ownRefusal = (call: OwnCall, o: { readonly remote: boolean }): string | null => {
+/** Why a call may not run before any dial is read: a phone's turn runs no program on this machine, and a tool Briefy does
+ *  not know runs on a line the person typed alone (`typed`). It may act outside this chat or later on, and on any other
+ *  turn the words that led to it can be a worker's or a page's. */
+export const ownRefusal = (call: OwnCall, o: { readonly remote: boolean; readonly typed: boolean }): string | null => {
+  if (call.kind === 'other' && call.unknown === true && !o.typed) return `${call.name} runs only on a line the user typed at their own machine, and this turn is none. Say what you would use it for: they can ask you for it there.`;
   if (!o.remote) return null;
   if (call.kind === 'shell') return notFromAPhone('a shell command');
   // A helper agent runs on past the phone's turn, with a shell of its own.
@@ -67,6 +70,11 @@ const readSecret = defineTool({ name: 'read_file', description: 'a read of a sec
 
 /** How much of another tool's input its card shows. */
 const SHOWN_CHARS = 160;
+/** Those characters, and how many more there are: a card never hides that it was cut. */
+const given = (input: unknown): string => {
+  const words = inWords(input ?? {}), more = words.length - SHOWN_CHARS;
+  return more > 0 ? `${words.slice(0, SHOWN_CHARS)}… (${String(more)} more characters)` : words;
+};
 
 /** How a server's tool is named: its server's name and its own, so one name is one tool. */
 const SERVER_TOOL = 'mcp__';
@@ -80,10 +88,12 @@ const other = defineTool({
   schema: z.object({ name: z.string(), input: z.unknown() }),
   permission: 'outward',
   cost: 'io',
-  asked: (i) => `use ${i.name} — ${inWords(i.input ?? {}).slice(0, SHOWN_CHARS)}?`,
+  asked: (i) => `use ${i.name} — ${given(i.input)}?`,
   always: (i) => (i.name.startsWith(SERVER_TOOL) ? i.name : null),
   handler: never,
 });
+/** …and one of the harness's own it asks leave for: the dial decides it as it does a write. */
+const otherOwn: Tool = { ...other, permission: 'write' };
 
 /** Whether `path` is inside `root`, by the paths they really have (a link that leads out is out), and in no git store
  *  at any depth, where a change is a repo's history and not a file. */
@@ -148,6 +158,6 @@ export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>
     case 'read':
       return secretRead(resolve(cwd, call.path)) ? { tool: readSecret, input: { path: resolve(cwd, call.path) } } : { tool: read, input: { path: call.path } };
     case 'other':
-      return { tool: other, input: { name: call.name, input: call.input } };
+      return { tool: call.unknown === true ? otherOwn : other, input: { name: call.name, input: call.input } };
   }
 };

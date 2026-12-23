@@ -35,12 +35,15 @@ const thinkingArguments = ({ thinks, effort }: ChatOptions): readonly string[] =
   if (thinks === true) return [];
   return effort === 'none' || effort === 'minimal' ? ['--thinking', 'disabled'] : ['--thinking', 'adaptive', '--effort', effort];
 };
+/** The CLI's default tools for the whole harness, less what is held off; none for an aside. */
+const toolArguments = ({ harness }: ChatOptions): readonly string[] =>
+  harness === undefined ? ['--tools', ''] : ['--tools', 'default', '--disallowedTools', (harness.options.disallowedTools ?? []).join(',')];
 const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; readonly said: string; readonly session: string | null }): readonly string[] => [
   '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
   '--include-partial-messages', '--permission-prompt-tool', 'stdio',
   ...(o.on === undefined ? ['--no-session-persistence'] : []), ...(project.session === null ? [] : ['--resume', project.session]),
   '--setting-sources', [...(o.harness?.options.settingSources ?? []), ...(project.trusted ? ['project', 'local'] : [])].join(','),
-  '--tools', (Array.isArray(o.harness?.options.tools) ? o.harness.options.tools : []).join(','),
+  ...toolArguments(o),
   '--mcp-config', JSON.stringify({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } }),
   ...harnessArguments(o, project.said),
   ...(o.model === 'default' ? [] : ['--model', o.model]),
