@@ -37,8 +37,8 @@ export const workflowSubject = (text: string): string | null => {
 };
 
 /** The one shape a decision is filed in (T27): the choice, what it was chosen over, and the numbers that settled
- *  it — so nobody flips it later without new numbers. The `remember` tool's description says it, the curator's
- *  refusal says it, and `/decisions` says it when the ledger is empty (R7). */
+ *  it — so nobody flips it later without new numbers. The curator's word on one with no reason says it, and
+ *  `/decisions` when the ledger is empty (R7); the `remember` tool takes its two halves in two fields. */
 export const DECISION_SHAPE = '<X> over <Y> because <Z> on <metric>, <N> runs (<E-n or source>, <date>)';
 
 /** What a memory is, in the words that refuse a longer one: the curator past `MEMORY.textMax`, and `memory.restore`
@@ -48,7 +48,8 @@ export const ONE_FACT = 'a memory is one fact, not a file; keep the file in the 
 /** Read from the first space of a run only: tried from inside a run of spaces it cost the square of the run. */
 const WHY = /(?<!\s)\s+because\s+/iu;
 
-/** "use X because Y" → decision "use X", why "Y"; a text with no because keeps its why empty. */
+/** A worker's report says a decision in one line: "use X because Y" → decision "use X", why "Y"; a line with no because
+ *  keeps its why empty. */
 export const splitWhy = (text: string): { readonly text: string; readonly why: string } => {
   const m = WHY.exec(text);
   return m?.index === undefined ? { text, why: '' } : { text: text.slice(0, m.index), why: text.slice(m.index + m[0].length) };

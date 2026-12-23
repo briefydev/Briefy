@@ -34,7 +34,7 @@ describe('curator v2: provenance, decay, decisions', () => {
   });
   it('decisions travel on the project card with their why', () => {
     const { store, curator } = boot();
-    curator.propose({ text: 'keep sqlite as the store because a vector db is unmeasured', kind: 'decision' });
+    curator.propose({ text: 'keep sqlite as the store', why: 'a vector db is unmeasured', kind: 'decision' });
     expect(compileMemory(store, '').card).toContain('decided: keep sqlite as the store — why: a vector db is unmeasured');
   });
 });

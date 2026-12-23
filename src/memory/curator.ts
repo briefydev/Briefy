@@ -6,7 +6,7 @@ import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { memoryScopeOf, reachableFrom } from './store-memories.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Report } from '../workers/report.js';
-import { DECISION_SHAPE, ONE_FACT, proposalSchema, splitWhy, workflowSubject, type Proposal, type ProposalInput, type Provenance } from './kinds.js';
+import { DECISION_SHAPE, ONE_FACT, proposalSchema, workflowSubject, type Proposal, type ProposalInput, type Provenance } from './kinds.js';
 import { basename } from 'node:path';
 import { names, related, replaceableBy } from './near.js';
 import { heldWhere, keptAs, memoryRef, type Replaced } from './rules.js';
@@ -61,14 +61,12 @@ const outranks = (p: Proposal, m: Memory): boolean => {
 /** A person's word never expires; what a worker or the curator inferred does, unless it is confirmed again. */
 const expiryFor = (p: Proposal, now: number): number | null => (p.provenance === 'worker' || p.provenance === 'curator' ? now + MEMORY.workerTtlMs : null);
 
-/** A decision proposed as one sentence carries its why after "because". */
-const withWhy = (input: ProposalInput): ReturnType<typeof proposalSchema.parse> => {
+const cleaned = (input: ProposalInput): ReturnType<typeof proposalSchema.parse> => {
   const parsed = proposalSchema.parse(input);
-  const split = parsed.kind === 'decision' && parsed.why === '' ? splitWhy(parsed.text) : { text: parsed.text, why: parsed.why };
-  return { ...parsed, text: normalise(split.text), why: normalise(split.why) };
+  return { ...parsed, text: normalise(parsed.text), why: normalise(parsed.why) };
 };
 
-/** A decision without its because is a choice, not a decision (T27): kept as a project fact, and the ack says
+/** A decision without its `why` is a choice, not a decision (T27): kept as a project fact, and the ack says
  *  the shape a decision takes — so the reviewer's "this was measured — new numbers?" is never said of a choice
  *  nobody measured. The dedup runs on the project fact it becomes. */
 const UNREASONED = `as a project fact, not a decision — a decision says why: ${DECISION_SHAPE}`;
@@ -151,7 +149,7 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
   /** Where a new line holds, whatever its kind or door: the `fresh` setting, and with none the project it is said in — a
    *  note kept there is not the person's word in every other project. A caller that names a place keeps it: an undo, an
    *  import, the settings dialog and a second machine put a row back where it was. */
-  const placed = (said: ReturnType<typeof withWhy>): Proposal => ({ ...said, here: said.here ?? (repo !== '' && (settingIn('fresh', repo)?.value ?? DEFAULT_FRESH) === 'here') });
+  const placed = (said: ReturnType<typeof cleaned>): Proposal => ({ ...said, here: said.here ?? (repo !== '' && (settingIn('fresh', repo)?.value ?? DEFAULT_FRESH) === 'here') });
   const proposeChecked = (p: Proposal): ReturnType<Curator['propose']> => {
     // Validate before deduplication or rule correction can reconfirm or delete an existing row.
     const scope = memoryScopeOf({ repo: null, tags: p.tags });
@@ -167,7 +165,7 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
     if (p.kind === 'decision' && p.why === '') return unreasoned(p);
     return proposeOne(p);
   };
-  const propose: Curator['propose'] = (input) => proposeChecked(placed(withWhy(input)));
+  const propose: Curator['propose'] = (input) => proposeChecked(placed(cleaned(input)));
   return {
     propose,
     // What a task leaves in memory, through this curator and one for every repo (row 52, `learn.ts`).

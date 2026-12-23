@@ -256,9 +256,9 @@ describe('what a quick review is told the repo decided', () => {
     const row = taskIn(h.store, id);
     if (row === undefined) throw new Error('missing task');
     expect(decidedBlock({ store: h.store, repo: '/r' }, row)).toBe('');
-    const keep = (text: string, tags?: string[]): void => { expect(createCurator(h.store, createBus(), '/r').propose({ text, kind: 'decision', source: 'test', ...(tags === undefined ? {} : { tags }) }).ok).toBe(true); };
-    keep('PITCH = 3 over PITCH = 2 because pitch 2 fails 22 of 27 captures (E44, 2026-09-17)');
-    keep('PITCH = 5 over PITCH = 4 because pitch 4 fails 9 of 27 captures (E44, 2026-09-17)', [`goal:${other ?? ''}`]);
+    const keep = (text: string, why: string, tags?: string[]): void => { expect(createCurator(h.store, createBus(), '/r').propose({ text, why, kind: 'decision', source: 'test', ...(tags === undefined ? {} : { tags }) }).ok).toBe(true); };
+    keep('PITCH = 3 over PITCH = 2', 'pitch 2 fails 22 of 27 captures (E44, 2026-09-17)');
+    keep('PITCH = 5 over PITCH = 4', 'pitch 4 fails 9 of 27 captures (E44, 2026-09-17)', [`goal:${other ?? ''}`]);
     const said = decidedBlock({ store: h.store, repo: '/r' }, row);
     expect(said).toContain('- decided: PITCH = 3 over PITCH = 2 — why: pitch 2 fails 22 of 27 captures');
     expect(said).not.toContain('PITCH = 5');
