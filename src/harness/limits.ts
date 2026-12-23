@@ -16,7 +16,7 @@
 // speaking about itself — it becomes its own `here` — rather than raising a ceiling that is not its to raise. The
 // day's money it may lower and never raise (`core/limits.ts resolveLimits`).
 import { cpus, totalmem } from 'node:os';
-import { coresCounted, holdsNote, machineBytes, machineCores, machineHolds, resolveLimits, START_CORES, startBytes, type Count, type LimitName, type LimitPatch, type Limits, type Machine } from '../core/limits.js';
+import { coresCounted, coresIn, holdsNote, machineBytes, machineCores, machineHolds, resolveLimits, START_CORES, startBytes, type Count, type LimitName, type LimitPatch, type Limits, type Machine } from '../core/limits.js';
 import type { Admission, Start } from '../core/pressure.js';
 import type { Places, SlotCaps } from '../core/semaphore.js';
 import { goalCeiling } from './floors.js';
@@ -126,7 +126,7 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
       queued: () => of('').queued,
       memory: { budget: () => o.budget?.(machineBytes(host)) ?? null, cost: costOf },
       // Load shrinks only a measured kind's cores: Briefy's own workers raise it, and it cuts no count (`core/pressure.ts`).
-      cpu: { budget: (start) => (cpuOf(start) === undefined ? coresCounted(host, count().count) : o.cpuBudget?.(machineCores(host)) ?? null), cost: (start) => cpuOf(start) ?? START_CORES },
+      cpu: { budget: (start, lane) => coresIn(lane, host, cpuOf(start) === undefined ? coresCounted(host, count().count) : o.cpuBudget?.(machineCores(host)) ?? null), cost: (start) => cpuOf(start) ?? START_CORES },
     },
     slowed: (start) => {
       const why = pressed(of('').workers, start).why;

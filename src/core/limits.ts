@@ -142,6 +142,10 @@ export const START_CORES = 1;
 /** The cores a count of starts is held to, at `START_CORES` each: null where memory alone makes the count. */
 export const coresCounted = (m: Machine, count: Count): number | null => (count === 'memory' ? null : machineCores(m));
 
+/** `share`, the cores builds may hold between them, for a build; for a review, the core that share leaves free too. */
+export const coresIn = (lane: Lane, m: Machine, share: number | null): number | null =>
+  share === null || lane === 'work' ? share : share + Math.max(0, m.cores - machineCores(m));
+
 /** How many workers this machine can really hold at once: memory and cores, the smaller of the two. Never zero
  *  — a machine that can hold no worker at all cannot run Briefy, and answering 0 would turn a tight laptop into
  *  a daemon that queues for ever rather than one that is slow. */
