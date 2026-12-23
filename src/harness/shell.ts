@@ -58,7 +58,7 @@ export const runShell = async (cwd: string, command: string, jail = unjailed(), 
 };
 
 type ShellTurn = { readonly turnId: string; readonly input: string; readonly door: Door; readonly from?: string };
-type ShellTurns = { readonly run: (turn: ShellTurn) => Promise<Result<TurnResult, string>>; readonly close: () => Promise<void>; /** A turn of the model told of the lines run since it last heard: "" where none, and told again where the turn failed. */ readonly carried: (turn: (lead: string) => Promise<Result<TurnResult, string>>) => Promise<Result<TurnResult, string>> };
+type ShellTurns = { readonly run: (turn: ShellTurn) => Promise<Result<TurnResult, string>>; readonly close: () => Promise<void>; /** A turn of the model told, where it asks for them, of the lines run since it last heard: "" where none, and told again where the turn failed. */ readonly carried: (turn: (lead: () => string) => Promise<Result<TurnResult, string>>) => Promise<Result<TurnResult, string>> };
 
 /** `!` turns end with their front. Finish the stopped line's transcript before the daemon closes its store. */
 export const createShellTurns = (o: { readonly cwd: string; readonly bus: EventBus }): ShellTurns => {
@@ -82,7 +82,8 @@ export const createShellTurns = (o: { readonly cwd: string; readonly bus: EventB
     },
     close: async () => { stop.abort(); await running; },
     carried: async (turn) => {
-      const told = ran, said = await turn(told.length === 0 ? '' : `The user ran this here, and saw:\n${told.map((run) => `$ ${run.command}\n${shellSaid(run)}\n`).join('')}\n`);
+      let told: typeof ran = [];
+      const said = await turn(() => { told = ran; return told.length === 0 ? '' : `The user ran this here, and saw:\n${told.map((run) => `$ ${run.command}\n${shellSaid(run)}\n`).join('')}\n`; });
       if (said.ok) ran = ran.filter((run) => !told.includes(run)); return said;
     },
   };

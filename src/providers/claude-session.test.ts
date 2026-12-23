@@ -105,7 +105,7 @@ async function* named(): AsyncGenerator<Record<string, unknown>> {
 // eslint-disable-next-line @typescript-eslint/require-await
 async function* unread(): AsyncGenerator<Record<string, unknown>> {
   yield { type: 'system', subtype: 'status', status: 'requesting' };
-  yield { type: 'system', subtype: 'status', status: 'compacting' };
+  yield { type: 'system', subtype: 'status', status: 'resting' };
   yield { type: 'system', subtype: 'status', status: null };
   yield { type: 'assistant', parent_tool_use_id: null, message: { model: 'm', usage: usageOf(1, 0, 1), content: [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'bun pty' } }, { type: 'text', text: 'Found it.' }] } };
   yield { ...resultOf('Found it.'), modelUsage: { m: { contextWindow: 200_000 } } };
@@ -409,7 +409,7 @@ describe('output the chat does not model', () => {
     const seen = await saidTo('UNREAD', (ev) => (ev.type === 'unmodeled' ? `${ev.kind}: ${ev.text}` : ev.type));
     expect(seen).toEqual([
       'alive',
-      `system/status: ${JSON.stringify({ type: 'system', subtype: 'status', status: 'compacting' })}`,
+      `system/status: ${JSON.stringify({ type: 'system', subtype: 'status', status: 'resting' })}`,
       `system/status: ${JSON.stringify({ type: 'system', subtype: 'status', status: null })}`,
       `assistant/server_tool_use: ${JSON.stringify({ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'bun pty' } })}`,
       'delta', 'done',
@@ -562,6 +562,25 @@ const openedBinaryStream = async (held: readonly string[] = []) => {
   const first = iterator.next();
   return { fixture, provider, cancel, iterator, first, run: await fixture.next() };
 };
+
+describe('a conversation the CLI makes shorter', () => {
+  const boundary = (trigger: 'manual' | 'auto') => ({ type: 'system', subtype: 'compact_boundary', session_id: BINARY_SESSION, compact_metadata: { trigger, pre_tokens: 41_009, post_tokens: 2_731 } });
+  const SAID = 'The conversation was compacted: 41,009 tokens before, 2,731 now.';
+  it.each([
+    ['is the answer to the person who asked for it', 'manual', { type: 'delta', text: SAID }],
+    ['is said beside the answer where the CLI did it by itself', 'auto', { type: 'unmodeled', kind: 'compacted', text: SAID }],
+  ] as const)('%s, and no status of it is drawn', async (_, trigger, said) => {
+    const { run, events } = await openedBinaryTurn();
+    run.emit({ type: 'assistant', parent_tool_use_id: null, session_id: BINARY_SESSION, message: { id: 'm1', model: 'm', usage: usageOf(41_000, 0, 9), content: [] } });
+    for (const status of [{ status: 'compacting' }, { status: null, compact_result: 'success' }]) run.emit({ type: 'system', subtype: 'status', session_id: BINARY_SESSION, ...status });
+    run.emit(boundary(trigger));
+    run.emit(chatResult(''));
+    const heard = await events;
+    expect(heard).toContainEqual(said);
+    expect(heard.at(-1)).toMatchObject({ type: 'done', reading: { context: 2_731, model: 'm' } });
+    expect(heard.filter((e) => e.type === 'unmodeled')).toHaveLength(trigger === 'auto' ? 1 : 0);
+  });
+});
 
 describe('deferred query construction', () => {
   it('closes an opening query once and carries construction failures to its reader', async () => {

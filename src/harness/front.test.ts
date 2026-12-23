@@ -857,11 +857,15 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(lines().filter((l) => l.includes('50 s'))).toEqual([]);
   });
 
+  /** A chat already settled on `id`, and the newest line its model was sent. */
+  const settledOn = async (id = 'ollama:test-model', failure?: string) => {
+    const requests: ChatRequest[] = [], at = await tempDir(), settings = liveConfig({ ...DEFAULT_CONFIG, front: id, roles: { [at]: { front: id } } }, () => Promise.resolve());
+    available(requests, id, failure);
+    return { requests, front: () => chat(settings, at).front, last: (): string => String(requests.at(-1)?.messages.filter((m) => m.role === 'user').at(-1)?.content) };
+  };
+
   it('tells the chat of a line you ran yourself with your next line, once', async () => {
-    const requests: ChatRequest[] = [], id = 'ollama:test-model', at = await tempDir(), settings = liveConfig({ ...DEFAULT_CONFIG, front: id, roles: { [at]: { front: id } } }, () => Promise.resolve());
-    available(requests, id);
-    const { front } = chat(settings, at);
-    const last = (): string => String(requests.at(-1)?.messages.filter((m) => m.role === 'user').at(-1)?.content);
+    const { requests, front: open, last } = await settledOn(), front = open();
     await front.run('!echo one');
     await front.run('!echo two; exit 3');
     expect(requests).toEqual([]);
@@ -875,10 +879,24 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(last()).not.toContain('three');
   });
 
+  it('sends a command of the CLI’s own alone, and what stood in front of it with the next line', async () => {
+    const id = 'ollama:test-model', { requests, front: open, last } = await settledOn(id);
+    vi.spyOn(providers, 'candidates').mockImplementation(() => [{ ...offlineCandidate(), id, short: 'Your CLI', model: 'test-model', sealed: null, open: () => ({ ...model(requests), keepsHistory: true, toolMode: 'managed', commands: () => Promise.resolve([{ name: 'hello', description: 'say hello', argumentHint: '' }]) }) }]);
+    const front = open();
+    await front.run('!echo one');
+    await front.wake('event: #7 landed');
+    await front.run('/hello sam');
+    expect(last()).toBe('/hello sam');
+    await front.run('and now');
+    expect(last()).toMatch(/^state bytes[\s\S]*\$ echo one\none\n\nand now$/u);
+    await front.run('/hello sam', { from: 'a script' });
+    expect(last()).toBe('state bytes\n\n/hello sam');
+    expect(vi.mocked(state.stateNow).mock.calls.map((c) => c[2])).toEqual([['#7 landed'], []]);
+    expect(turnText(await front.run('/help all'))).toContain('/hello — say hello');
+  });
+
   it('tells it again where the turn that carried it failed', async () => {
-    const requests: ChatRequest[] = [], id = 'ollama:test-model', at = await tempDir(), settings = liveConfig({ ...DEFAULT_CONFIG, front: id, roles: { [at]: { front: id } } }, () => Promise.resolve());
-    available(requests, id, 'server down');
-    const { front } = chat(settings, at);
+    const { requests, front: open } = await settledOn(undefined, 'server down'), front = open();
     await front.run('!echo one');
     expect((await front.run('first')).ok).toBe(false);
     const before = requests.length;

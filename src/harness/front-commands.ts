@@ -374,7 +374,7 @@ export const command = (o: FrontOptions, front: Front, input: string): Promise<A
   // The repo group takes `front` only to file work (`/checks ci`), so it is adapted here.
   const handler = own === undefined ? COMMANDS[name] : (opts: FrontOptions, f: Front, args: readonly string[]) => own(opts, args, f);
   // `/help` is the one name with no handler of its own: its answer is this list. Any other unknown name is told so.
-  if (handler === undefined) return name === '/help' ? helpText(rest.join(' ')) : noSuchCommand(said);
+  if (handler === undefined) return name !== '/help' ? noSuchCommand(said) : rest.join(' ') === 'all' ? front.cliHelp().then((own) => [helpText('all'), ...(own === '' ? [] : ['', own])].join('\n')) : helpText(rest.join(' '));
   const spec = commandNamed(name), given = rest.filter((r) => r !== '');
   if (spec !== null && shortLine(spec, given)) return usage(o, spec);
   const args = wordsOf(o, spec, rest);

@@ -1,4 +1,5 @@
 // The front session: one prefix, one chosen provider, a rolling window, one turn at a time (§3).
+import { cliCommands } from '../core/cli-commands.js';
 import { frontInput, type ModelInput } from './front-input.js';
 import { cliLoginStatuses, type CliLogin } from '../providers/keys.js';
 import { randomUUID } from 'node:crypto';
@@ -50,10 +51,8 @@ export type { FrontOptions } from './front-options.js';
 
 /** The key a front turn's cards are raised under, so the turn's end takes them down (`ask.ts withdraw`). */
 const turnKey = (turnId: string): string => `turn:${turnId}`;
-/** The line a person sent, keyed by its request's own id (`delegated.ts Said.line`, cards2-13): turn ids start again at
- *  every boot and in every front, a request's never. With no request, this front's own run and the turn: a run kept for
- *  the whole daemon let a new project's t2 meet an undone t2 elsewhere and be refused as taken back. A news turn's line
- *  is '', and files none. */
+/** The line a person sent, keyed by its request's own id (`delegated.ts Said.line`): turn ids start again at every boot
+ *  and in every front. With no request, this front's own run and the turn. A news turn's line is '', and files none. */
 /** **Only the person switches full-auto on**: a line typed at their own composer, with no sender mark. The chat's own act,
  *  an agent's `say` and a script's line only move the dial, and hear first what that changed, so it never reads as a refusal. */
 const ONLY_YOU = 'the dial now points at full-auto; it is not on until you press ↵ on full-auto in the dial, or type /mode full-auto at Briefy';
@@ -65,10 +64,9 @@ type FrontOption = { readonly id: string; readonly model: string; readonly mark:
 
 export type Front = FrontTools & Pick<Taken, 'again'> & {
   readonly candidate: string;
-  readonly prefixHash: string;
-  /** `as: 'task'` files the line as a task with no model on the path: the `+` dialog is a task by construction
-   *  (§5), so "why does the limiter drop" typed into the box is still the task it was typed as. It never
-   *  overrides a slash command — see `forcedKind`. Everything else that is not a command is the model's. */
+  readonly prefixHash: string; /** The commands of the chat's own CLI, under its name; '' where it has none. */ readonly cliHelp: () => Promise<string>;
+  /** `as: 'task'` files the line as a task with no model on the path, as the `+` dialog does whatever its words. It
+   *  never overrides a slash command (`forcedKind`). Everything else that is not a command is the model's. */
   /** `context` (T10): "this tab" from the side panel, put in this turn's state and nowhere else. */
   /** `door: 'remote'`: a turn from the relay or Telegram — no `!` line, and only the commands a phone may run. */
   /** A line sent while another turn answers waits its turn (row 41): `signal` is its caller's connection, and a
@@ -92,10 +90,8 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   /** …and taken back, where that answer has not read it yet. */
   readonly unsteer: (input: string) => Promise<boolean>;
   /** Resolves once no turn is in flight or queued — or after one model round, for a turn that will not end.
-   *  What a drop waits on before `close` (T32, `repos.ts`): an attachment is dropped the moment its folder becomes
-   *  a repo, and the birth can happen inside this front's own turn — the model's `git init`, its `delegate` on a
-   *  bare folder — so closing at once cut off the very turn that made the folder a repo (a vendor session's
-   *  `close` aborts what it is streaming). Shutdown does not wait: `close` alone is still immediate. */
+   *  What a drop waits on before `close` (`repos.ts`): the folder can become a repo inside this front's own turn, which
+   *  closing at once would cut off. Shutdown does not wait: `close` alone is immediate. */
   readonly idle: () => Promise<void>;
   /** The lines waiting for the conversation's turn (`front-lane.ts waiting`). */
   readonly waiting: () => readonly WaitingLine[];
@@ -147,8 +143,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   let toolOwner: string | undefined;
   // …and who sent it, when not the person's own composer: its `turn.started` says so (front-door E2).
   let turnFrom: { readonly from?: string } = {};
-  // The model's `delegate` files through the same door as the composer's `+` (`delegated.ts`), and its `act` and
-  // `git` run the slash command the composer would have — the front is an operator, and these are its hands.
+  // The model's `delegate`, `act` and `git` go through the same doors as the composer's `+` and slash commands.
   // **Through the one offer that holds a "no" for the turn** (`heldOffer`): an act of the model's after the person declined
   // hears the decline, not a second card. The person's typed `/init` takes `o` itself and asks whenever they want.
   // …and a tell in its own words is said to be Briefy's, never offered back to the person as theirs (row 79).
@@ -223,23 +218,21 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   // …and what each thread was told of it: once, and again to a new thread or after a turn that failed.
   const heard = new WeakMap<Provider, Digest>();
   const unheard = (thread: Provider): Digest => news.filter((line) => heard.get(thread)?.includes(line) !== true);
-  const hears = (thread: Provider, told: Digest): void => {
-    heard.set(thread, [...(heard.get(thread) ?? []), ...told].filter((line) => news.includes(line)));
+  const hears = (thread: Provider, told: Digest, by?: Turn): void => {
+    if (by?.bare !== true) heard.set(thread, [...(heard.get(thread) ?? []), ...told].filter((line) => news.includes(line)));
   };
+  const slashes = cliCommands(() => session.provider.commands);
   const onModel = async (kind: Turn['kind'], input: string, context: ModelInput = {}): Promise<Result<TurnResult, string>> => {
     inFlight = new AbortController();
-    const stop = new AbortController();
-    toolStop = stop;
-    const asking = o.asker;
-    asker = asking;
+    const stop = toolStop = new AbortController(), asking = asker = o.asker;
     inFlight.signal.addEventListener('abort', () => { stop.abort(); asking.withdraw(turnKey(turnId)); }, { once: true });
     const chosen = await transport();
     if (!chosen.ok || stop.signal.aborted) {
       stop.abort(); toolStop = null; inFlight = null;
       return local(o, turnId, { kind: 'command', input, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
     }
-    const told = unheard(session.provider);
-    const t = await frontInput({ options: o, news: told.map((line) => line.line) }, { turnId, kind, input, ...turnFrom, signal: inFlight.signal, landed: () => {
+    const told = unheard(session.provider), bare = await slashes.runs(input, { kind, door: turnDoor, ...turnFrom });
+    const t = await frontInput({ options: o, news: told.map((line) => line.line) }, { turnId, kind, input, bare, ...turnFrom, signal: inFlight.signal, landed: () => {
       // …and what lands while it answers, between two of its rounds.
       const fresh = unheard(session.provider).filter((line) => !told.includes(line));
       hears(session.provider, fresh);
@@ -260,7 +253,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       const cancelled = t.signal.aborted;
       if (!keeps) finish();
       const after = await settled(session, available(), keeps ? t : { ...t, signal: new AbortController().signal }, { attempted, cancelled, held: held(), acted });
-      if (after.ok) hears(session.provider, told); // the thread that answered: a recovered turn's is new
+      if (after.ok) hears(session.provider, told, t); // the thread that answered: a recovered turn's is new
       return after;
     } finally { offActed(); if (toolStop === stop) finish(); }
   };
@@ -335,6 +328,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, ...(how?.news === undefined ? {} : { news: how.news }), answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(); if (!r.ok) throw new Error(r.error); });
     },
     asked: questions.ask,
+    cliHelp: () => slashes.help(calledOf(session.candidate)),
     file: (line, said) => delegated(growingDoor(() => ({ ...o }), o.growth), line, said), again: taken.again,
     chooseRole: async (role, model) => {
       await o.chooseRole(role, model);
@@ -342,7 +336,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // A line the answer took is the owner's too: a goal that answer files carries it (task row 102's review).
     // One with a key or a picture in it waits for a turn of its own, which takes both as they are.
     ...steering({
-      fits: async (input) => keysIn(input).length === 0 && (await pictured(input, o.cwd)).images.length === 0,
+      fits: async (input) => keysIn(input).length === 0 && !(await slashes.runs(input, { kind: 'chat', door: 'here' })) && (await pictured(input, o.cwd)).images.length === 0,
       into: () => ({ provider: session.provider, live: inFlight !== null, inbox: session.inbox }),
       kept: (said) => { turnLine = `${turnLine}\n${said}`; },
       gone: (said) => { const at = `${turnLine}\n`.lastIndexOf(`\n${said}\n`); if (at >= 0) turnLine = turnLine.slice(0, at) + turnLine.slice(at + 1 + said.length); },
