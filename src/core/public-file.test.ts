@@ -42,6 +42,33 @@ const KEPT: Readonly<Record<string, string | Buffer>> = {
   'der.key': pair.privateKey.export({ type: 'pkcs8', format: 'der' }), 'store.p12': ZIP, '.env': ZIP, 'empty.key': '', 'long.pem': publicPem.repeat(3000),
 };
 
+const SETTINGS = '# exact versions only\nsave-exact=true\nengine-strict = true\nregistry=https://registry.npmjs.org/\n@acme:registry=https://npm.acme.test\npublic-hoist-pattern[]=*eslint*\n';
+const LOGINS: readonly string[] = [
+  '//registry.npmjs.org/:_authToken=abc', '_auth=abc', '_password=abc', 'username=me', '//host.test/:certfile=/k.pem', 'key=abc', '//registry.npmjs.org/:_newAuth=abc',
+  '//registry.npmjs.org/:_authToken=${NPM_TOKEN}', 'save-prefix=${PREFIX}', 'registry=https://me:pass@host.test/', 'registry=https://host.test/token/', 'registry=https://host.test/?t=abc',
+  '# //registry.npmjs.org/:_authToken=abc', '; password: abc', 'save-exact=true ; _auth=abc', 'https-proxy=http://me:pass@proxy.test', '[section]', 'something-new=1',
+];
+
+describe('an .npmrc', () => {
+  const cleared = async (body: string): Promise<boolean> => {
+    const path = join(await tempDir(), '.npmrc');
+    await writeFile(path, body);
+    return provenPublic(path);
+  };
+  it('is public where every line is a known setting, and a secret with any other line in it', async () => {
+    expect(await cleared(SETTINGS)).toBe(true);
+    expect(await cleared(SETTINGS.replaceAll('\n', '\r\n'))).toBe(true);
+    for (const line of LOGINS) expect(await cleared(`${SETTINGS}${line}\n`), line).toBe(false);
+  });
+  it('stays a secret where it is empty, too large to read whole, or reached through a link', async () => {
+    expect([await cleared(''), await cleared('save-exact=true\n'.repeat(20_000))]).toEqual([false, false]);
+    const dir = await tempDir();
+    await writeFile(join(dir, 'settings'), SETTINGS);
+    await symlink(join(dir, 'settings'), join(dir, '.npmrc'));
+    expect(await provenPublic(join(dir, '.npmrc'))).toBe(false);
+  });
+});
+
 describe('a file named as a key is', () => {
   it('is cleared only where its whole content is public', async () => {
     const dir = await tempDir(), all = { ...PUBLIC, ...KEPT };

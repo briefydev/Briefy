@@ -101,6 +101,20 @@ describe('cancelled tool calls', () => {
   });
 });
 
+describe('a refused call', () => {
+  it('is marked on its result, whoever refused it, and a call that ran and failed is not', async () => {
+    const base = toolCtx(), outputs: unknown[] = [];
+    base.bus.subscribe((e) => { if (e.type === 'tool.result') outputs.push(e.output); });
+    const decides = defineTool({ name: 'decides', description: '', schema: z.object({ no: z.boolean() }), permission: 'read', cost: 'free', handler: ({ no }, ctx) => { if (no) ctx.notRun?.(); return Promise.resolve(err(no ? 'denied' : 'exit 1')); } });
+    const dispatcher = createDispatcher({ registry: createRegistry([on('write'), decides]), bus: base.bus, context: () => base, permits: (tool) => Promise.resolve(tool.name === 'decides' ? 'allow' : { refused: 'not now' }) });
+    await dispatcher.call('a', 't-write', {});
+    await dispatcher.call('b', 'decides', { no: true });
+    await dispatcher.call('c', 'decides', { no: false });
+    expect(outputs).toEqual([{ error: 'not now', refused: true }, { error: 'denied', refused: true }, { error: 'exit 1' }]);
+    base.store.close();
+  });
+});
+
 describe('askingPermits', () => {
   it('runs reads and ask-tools, runs what your line named, cards writes on auto-edits, and lets writes through when the dial asks nobody', async () => {
     const asked: string[] = [];

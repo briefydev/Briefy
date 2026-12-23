@@ -707,12 +707,28 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     expect(await doneOf(acting([edit, piped]), 'fix it')).not.toHaveProperty('receipt');
   });
 
+  it('says a check refused before it ran as neither passed nor failed', async () => {
+    const refused: Step = { name: 'shell', input: { command: 'npm test' }, output: { error: 'denied by user: shell', refused: true } };
+    expect(await doneOf(acting([edit, refused]), 'fix it')).not.toHaveProperty('receipt');
+    const failing: Step = { ...refused, output: { error: 'exit 1' } };
+    expect(await doneOf(acting([edit, failing, refused]), 'fix it')).toMatchObject({ receipt: 'checked: test failed' });
+  });
+
+  it('puts failed checks first and counts what its length leaves out', async () => {
+    const declared = Array.from({ length: 40 }, (_, i) => ({ name: `check-number-${String(i)}`, run: `run ${String(i)}` }));
+    const ran = declared.map((c, i): Step => ({ name: 'shell', input: { command: c.run }, output: i === 39 ? { error: 'exit 1' } : 'ok' }));
+    const done = await doneOf(acting([edit, ...ran]), 'fix it', declared), said = done?.type === 'turn.done' ? done.receipt ?? '' : '';
+    expect(said.startsWith('checked: check-number-39 failed · check-number-0 passed')).toBe(true);
+    const shown = said.split(' · ');
+    expect(shown.at(-1)).toBe(`+${String(declared.length - (shown.length - 1))} more`);
+  });
+
   // A red check stays red on the line however another check ended after it, and none is called the tests but by its name.
   it('names each declared check it ran with that check’s own last exit', async () => {
     const red = (command: string): Step => ({ name: 'shell', input: { command }, output: { error: 'exit 1' } }), green = (command: string): Step => ({ name: 'shell', input: { command }, output: 'ok' });
     expect(await doneOf(acting([edit, red('npm test'), green('npm run -s lint')]), 'fix it')).toMatchObject({ receipt: 'checked: test failed · lint passed' });
     expect(await doneOf(acting([edit, green('npm run -s lint')]), 'fix it')).toMatchObject({ receipt: 'checked: lint passed' });
-    expect(await doneOf(acting([edit, red('npm test'), red('npm run -s lint'), green('npm test')]), 'fix it')).toMatchObject({ receipt: 'checked: test passed · lint failed' });
+    expect(await doneOf(acting([edit, red('npm test'), red('npm run -s lint'), green('npm test')]), 'fix it')).toMatchObject({ receipt: 'checked: lint failed · test passed' });
   });
 
   it('says no test run where a shell line changed code after it', async () => {
