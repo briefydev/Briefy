@@ -165,14 +165,30 @@ describe('a notice on the bar', () => {
     m.app.quit();
   });
 
-  it('leaves no stump of the way out while the agent has the keys', async () => {
+  /** The bar's row once #110 asked while its agent has the keys, after `typed` was typed there. */
+  const askedOver = async (cols: number, typed: string): Promise<string> => {
     const m = await inRoom();
-    m.term.resize({ cols: 80, rows: 24 });
+    m.term.resize({ cols, rows: 24 });
     await settle();
+    m.term.feed(typed);
     emitted(m, PERMISSION);
     await settle();
-    const row = m.frame().find((r) => r.includes('#110 asks for permission')) ?? '';
-    expect(row).toMatch(/«│ +#110 asks for permission/u);
+    const [bar = ''] = m.frame().filter((r) => r.includes('ctrl+q to Briefy') || r.includes('dark mode toggle asks'));
     m.app.quit();
+    return bar;
+  };
+
+  it.each([
+    ['in fewer words', 80, /«│ +ctrl\+q to Briefy +#110 asks +└/u],
+    ['in all its words', 60, /ctrl\+q to Briefy +#110 asks for permission/u],
+  ])('leaves the way out its place while the agent has the keys, and is said %s', async (_said, cols, row) => {
+    // A key just typed there, so the bar does not speak over the agent yet.
+    expect(await askedOver(cols, 'x')).toMatch(row);
+  });
+
+  it.each([80, 60])('is not said beside the bar’s own word for the same card at %i columns', async (cols) => {
+    const bar = await askedOver(cols, '');
+    expect(bar).toContain('dark mode toggle asks');
+    expect(bar).not.toContain('#110 asks');
   });
 });

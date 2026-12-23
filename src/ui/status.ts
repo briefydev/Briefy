@@ -72,7 +72,7 @@ export type StatusLine = {
   /** At most one hint, and never a key — news that waits for you (`waits`), which the bar gives up last, not first; `last`:
    *  the line being typed, which it gives up last too. `short`: the same in fewer words, for a bar too narrow for `text` —
    *  one such hint is never given up whole (`cockpit-bar.ts kept`). */
-  readonly hint: { readonly item: HintItem | null; readonly text: string; readonly short?: string; readonly waits?: true; readonly last?: true; /** Shell mode's, in its ink (row 85). */ readonly shell?: true };
+  readonly hint: { readonly item: HintItem | null; readonly text: string; readonly short?: string; readonly waits?: true; readonly last?: true; /** The card it names. */ readonly card?: string; /** Shell mode's, in its ink (row 85). */ readonly shell?: true };
   /** The crew at a glance (the design, 2026-10-22): how many work and how many wait on you — the sidebar's own counts
    *  (`sidebar-crew.ts crewCounts`), set by the frame that counted them. Absent, or both nought, the bar says none. */
   readonly crew?: { readonly working: number; readonly asking: number };
@@ -102,6 +102,8 @@ export type StatusInput = {
   /** Who asks, where a card waits for you and is not drawn here (`card-home.ts cardAsks`): `#N`. Over a terminal
    *  whose keys you hold it is said only at a breakpoint (`breakpoint.ts`). Absent is none to say. */
   readonly asks?: string | undefined;
+  /** That card's id. */
+  readonly asksCard?: string | undefined;
   /** The daemon's socket is gone and the client is opening it again (T36): the row says that before anything. */
   readonly gone: boolean;
   /** Gone because you stopped it (`engine/stopped.ts`): the row says that — reconnecting would be untrue. */
@@ -332,7 +334,7 @@ const NO_HINT: StatusLine['hint'] = { item: null, text: '' };
  *  back (`leaveHint`). A click on any of them runs what the leave chord runs (R7). */
 const hintOf = (i: StatusInput): StatusLine['hint'] => {
   const asks = i.asks ?? '';
-  if (asks !== '') return { item: 'leave', text: `${asks} asks`, waits: true };
+  if (asks !== '') return { item: 'leave', text: `${asks} asks`, waits: true, ...(i.asksCard === undefined ? {} : { card: i.asksCard }) };
   if (i.attached) return i.signedOut === true ? { item: 'leave', text: SIGNED_OUT_ROW, waits: true } : i.held === true ? leaveHint(i) : NO_HINT;
   return typedHint(i) ?? NO_HINT;
 };

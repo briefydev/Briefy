@@ -5,12 +5,13 @@ import { trayUp } from '../modal-stack.js';
 import { clockDue } from '../paint/living.js';
 import type { Canvas } from './canvas.js';
 import type { View } from './cockpit.js';
+import { keptCols } from './cockpit-bar.js';
 import { choiceRect, composerFit, composerRect, dockField, dockPane, trayLift, type Dock } from './cockpit-dock.js';
 import { paneRects, paneRoom } from './cockpit-panes.js';
 import { composerShape } from './cockpit-strip.js';
 import { barOf } from './cockpit-talk.js';
 import type { Toast } from './dialog.js';
-import { aboveOf, counted, drawToasts, quietCols, unsaid } from './dock-above.js';
+import { aboveOf, counted, drawToasts, quietShare, unsaid } from './dock-above.js';
 import type { FrameInput } from './frame.js';
 import type { Rect, Rects } from './layout.js';
 
@@ -36,6 +37,11 @@ const toastOf = (out: { readonly text: string; readonly undo: string; readonly n
   return { text: head, note, ...(body === '' ? {} : { body }) };
 };
 
+/** What a notice carries beside its words. */
+const besideOf = (out: Pick<Toast, 'short' | 'card' | 'times'>): Pick<Toast, 'short' | 'card' | 'times'> => ({
+  ...(out.short === undefined ? {} : { short: out.short }), ...(out.card === undefined ? {} : { card: out.card }), ...(out.times === undefined ? {} : { times: out.times }),
+});
+
 // The same words said again while they stand are one toast, counted (`dock-above.ts counted`).
 export const toastsOf = (f: FrameInput): readonly Toast[] => {
   // A card on the screen says it itself.
@@ -43,7 +49,7 @@ export const toastsOf = (f: FrameInput): readonly Toast[] => {
   const standing = f.extra.outcomes.filter((out) => f.live.now - out.at < UI.toastMs && (out.card === undefined || out.card !== up));
   // Each one standing says when it goes (`living.ts clockDue`): an idle frame is kept only until then (S167).
   for (const out of standing) clockDue(out.at + UI.toastMs);
-  return [...awayOf(f), ...counted(standing).slice(-TOAST_MAX).map((out) => ({ ...toastOf(out), ...(out.times === undefined ? {} : { times: out.times }) }))];
+  return [...awayOf(f), ...counted(standing).slice(-TOAST_MAX).map((out) => ({ ...toastOf(out), ...besideOf(out) }))];
 };
 
 /** What the room whose keys you hold did while you were away (rooms task row 6): its three lines, above the composer
@@ -71,9 +77,6 @@ const unsaidToasts = (v: View, rect: Rect): readonly Toast[] => {
 /** Whether a notice is one quiet line on the status bar: a terminal is displayed, and nothing is drawn over its rows. */
 const onBar = (v: View): boolean => v.dock?.held === true || v.panes.some((p) => p.vendor === true);
 
-/** The columns the status bar gives up to the notice on its row, so it drops whole items instead of having one cut. */
-const barGives = (v: View, rects: Rects): number => (onBar(v) ? quietCols(unsaidToasts(v, rects.dock), dockField(rects.dock)) : 0);
-
 const noticeRect = (v: View, rects: Rects): Rect & { readonly quiet?: boolean } => {
   if (onBar(v)) return statusNoticeRect(v.dock, rects.dock);
   const d = v.dock;
@@ -88,11 +91,17 @@ const statusNoticeRect = (d: Dock | undefined, rect: Rect): Rect & { readonly qu
   if (d === undefined) return { ...rect, h: 0, quiet: true };
   const at = composerRect(d, rect);
   const { draft, bar } = composerShape(d.strip, at, composerFit(d, rect));
-  return { x: draft.x, y: bar, w: draft.w, h: Math.min(1, at.h), quiet: true };
+  const w = d.strip.notice ?? draft.w;
+  return { x: draft.x + draft.w - w, y: bar, w, h: Math.min(1, at.h), quiet: true };
 };
 
-/** The status bar laid out in what a notice on its row leaves, for the frame and the pointer alike (R7). */
-export const clearOfNotice = (f: FrameInput, r: Rects, v: View): View => {
-  const taken = barGives(v, r);
-  return v.dock === undefined || taken === 0 ? v : { ...v, dock: { ...v.dock, strip: { ...v.dock.strip, bar: barOf(f, dockField(r.dock) - taken) } } };
+/** The status bar laid out in what a notice on its row leaves, so it drops whole items instead of having one cut, for
+ *  the frame and the pointer alike (R7). A card the bar names itself is not said a second time beside it. */
+export const clearOfNotice = (f: FrameInput, r: Rects, given: View): View => {
+  if (given.dock === undefined || !onBar(given)) return given;
+  const named = f.status.hint.card;
+  const v = { ...given, dock: given.dock, toasts: (given.toasts ?? []).filter((t) => t.card === undefined || t.card !== named) };
+  const field = dockField(r.dock);
+  const { room, takes } = quietShare(unsaidToasts(v, r.dock), field, keptCols(f.status));
+  return { ...v, dock: { ...v.dock, strip: { ...v.dock.strip, notice: room, ...(takes === 0 ? {} : { bar: barOf(f, field - takes) }) } } };
 };

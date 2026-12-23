@@ -20,7 +20,7 @@
 // dim ink end to end until the owner read it again (2026-09-24: "looks bad UI and outdated"): the dial and the model
 // now wear the theme's one warm hue, the branch is green, and the gauge is a line in two inks — the three things
 // you glance down for. Every other word keeps the dim step, so the row still reads as one quiet line.
-import { between, cellsWide, clipWords } from '../paint/lay.js';
+import { between, cellsWide, clipWhole } from '../paint/lay.js';
 import { inkOf } from '../theme.js';
 import { gaugeLine } from '../paint/meters.js';
 import { bold, c, widthOf, type Cell, type Ink, type Surface } from '../paint/model.js';
@@ -264,12 +264,12 @@ export const actionBar = (s: StatusLine, room: number): ActionBar => {
  *  key that signs it in — never showed in an 80-column window with the sidebar open (2026-10-05). */
 const kept = (s: StatusLine): boolean => s.hint.waits === true || s.hint.last === true;
 
+/** The columns that hint wants, whole and then in its own fewer words; none where the bar would give it up. */
+export const keptCols = (s: StatusLine): readonly number[] => (kept(s) ? [widthOf(s.hint.text), widthOf(s.hint.short ?? s.hint.text)] : []);
+
 /** The bar with nothing left but that hint: in its own fewer words where it has them and they fit, else cut at a word
  *  with an ellipsis — the key it names comes first in every hint's short form, so it is the last thing left, and
- *  nothing is said where not even that fits: `ct…` names no key. */
+ *  nothing is said where not even that fits. */
 const narrowed = (s: StatusLine, gone: ReadonlySet<Shed>, room: number): ActionBar => {
-  const said = s.hint.short ?? s.hint.text;
-  const [first = ''] = said.split(' ', 1);
-  const words = widthOf(said) > room && widthOf(first) >= room ? '' : clipWords(said, room);
-  return laid({ ...s, hint: { ...s.hint, text: words } }, gone, room).bar;
+  return laid({ ...s, hint: { ...s.hint, text: clipWhole(s.hint.short ?? s.hint.text, room) } }, gone, room).bar;
 };

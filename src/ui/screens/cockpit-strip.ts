@@ -63,7 +63,7 @@ export type Composer = {
   readonly gone?: true;
 };
 
-export type Strip = { readonly composer: Composer; readonly bar?: ActionBar };
+export type Strip = { readonly composer: Composer; readonly bar?: ActionBar; /** The columns at the bar's right end a notice may use; all of them where nothing on the bar holds its place. */ readonly notice?: number };
 
 /** The two rules the composer sits between — one over the line you type on, one under it — the reference
  *  CLI's own shape. Folded, the row over the line is **air** rather than a rule: it sits straight under the

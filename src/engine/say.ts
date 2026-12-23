@@ -25,7 +25,7 @@ export const createSay = (s: Session, painter: Painter) => (text: string, undo =
   // first off the screen before it has been read. Expired ones are dropped here as well as filtered on the way
   // out, or a long session would carry every line it ever said.
   const now = nowOf(s.props);
-  s.setExtra((x) => ({ ...x, outcomes: [...x.outcomes.filter((o) => now - o.at < UI.toastMs), { text, at: now, undo, ...(o.note === undefined ? {} : { note: o.note }), ...(o.fault === undefined ? {} : { fault: o.fault }), ...(o.card === undefined ? {} : { card: o.card }) }] }));
+  s.setExtra((x) => ({ ...x, outcomes: [...x.outcomes.filter((o) => now - o.at < UI.toastMs), { text, at: now, undo, ...(o.note === undefined ? {} : { note: o.note }), ...(o.fault === undefined ? {} : { fault: o.fault }), ...(o.card === undefined ? {} : { card: o.card }), ...(o.short === undefined ? {} : { short: o.short }) }] }));
   painter.schedule();
   // The painter is woken once, when this card's own clock runs out — and **the clock is woken with it**:
   // `pace()` stops the tick entirely while nothing is running, so a repaint alone drew the same frame from the
@@ -80,9 +80,9 @@ export const cornerSaid = (s: Session, e: Stamped, o: { readonly say: Say; reado
  *  whole: the failure's glass card reads it into what, why and what to do, and keeps itself short (task row 117,
  *  `fault-card.ts`); a message cut at sixty characters was one no reading could make sense of. Null for every
  *  other event. */
-export const attentionLine = (e: Stamped): { readonly text: string; readonly note: 'fail' | 'info'; readonly fault?: Fault | undefined; /** The card it names. */ readonly card?: string } | null => {
-  if (e.type === 'question.asked' && e.taskId !== undefined) return { text: `#${e.taskId} asks a question`, note: 'info', card: e.questionId };
-  if (e.type === 'permission.request') return { text: `#${e.taskId} asks for permission`, note: 'info', card: e.requestId };
+export const attentionLine = (e: Stamped): { readonly text: string; readonly note: 'fail' | 'info'; readonly fault?: Fault | undefined; /** The card it names. */ readonly card?: string; readonly short?: string } | null => {
+  if (e.type === 'question.asked' && e.taskId !== undefined) return { text: `#${e.taskId} asks a question`, short: `#${e.taskId} asks`, note: 'info', card: e.questionId };
+  if (e.type === 'permission.request') return { text: `#${e.taskId} asks for permission`, short: `#${e.taskId} asks`, note: 'info', card: e.requestId };
   // A stop you made is no failure (T66 row 2): what you did answers in its own words, and the row says `stopped` — a red
   // `✕ failed · killed by you` sat over a switch's own answer (the owner's "3 vertical ugly errors", task row 113).
   return e.type === 'task.failed' && stoppedBy(e.message) === null ? { text: taskFailed(e.taskId, e.message), note: 'fail', fault: e.fault } : null;
@@ -98,7 +98,7 @@ const keptColours = (n: number): string => (n === 1 ? '1 running agent keeps its
 export const cornerNamed = (e: Stamped, say: Say): void => {
   if (e.type === 'task.alert' && e.kind === 'misfiled') say(`#${e.taskId} ${e.detail}`);
   const named = attentionLine(e);
-  if (named !== null) say(named.text, '', { quiet: true, note: named.note, fault: named.fault, card: named.card });
+  if (named !== null) say(named.text, '', { quiet: true, note: named.note, fault: named.fault, card: named.card, short: named.short });
   if (e.type === 'theme.changed' && e.kept !== undefined) say(keptColours(e.kept));
 };
 

@@ -97,11 +97,11 @@ export type Extra = {
 };
 
 /** One line the client said, and when: a toast's own clock is the moment it was said. */
-type Outcome = { readonly text: string; readonly at: number; readonly undo: string; /** The card it names, which says it itself while it is up: answered, the line goes with it. */ readonly card?: string; /** Hints are dim and unmarked; other notes carry the news's colour. */ readonly note?: 'fail' | 'ok' | 'info' | 'hint'; /** A failure's fault, as its maker said it (`core/fault.ts`). */ readonly fault?: Fault };
+type Outcome = { readonly text: string; readonly at: number; readonly undo: string; /** The card it names, which says it itself while it is up: answered, the line goes with it. */ readonly card?: string; /** Hints are dim and unmarked; other notes carry the news's colour. */ readonly note?: 'fail' | 'ok' | 'info' | 'hint'; /** The same news in fewer words, from its maker, for a row with no room for all of it. */ readonly short?: string; /** A failure's fault, as its maker said it (`core/fault.ts`). */ readonly fault?: Fault };
 
 /** One line said by the client: its words, what `^Z` would take back, and the dot's colour (`engine/say.ts`). The
  *  places that meet a failure of their own say it with `FAILED`, so it is drawn as one (task row 117). */
-export type Tell = (text: string, undo?: string, o?: { readonly note?: NonNullable<Outcome['note']>; readonly fault?: Fault | undefined; /** The card these words name. */ readonly card?: string | undefined }) => void;
+export type Tell = (text: string, undo?: string, o?: { readonly note?: NonNullable<Outcome['note']>; readonly fault?: Fault | undefined; /** The card these words name. */ readonly card?: string | undefined; /** Them in fewer (`Outcome`). */ readonly short?: string | undefined }) => void;
 export const FAILED = { note: 'fail' } as const;
 
 /** One answer held: the `question.answer` params it went with, and what the corner says once it lands. */
