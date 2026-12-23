@@ -17,13 +17,15 @@ const PINNED = ['--no-replace-objects', '--literal-pathspecs', '-c', 'core.quote
  *  repo names runs: no external diff, no textconv, no signature check; the prefixes are set so the person's config
  *  cannot move them. A file git takes for binary is read as text too, so a NUL byte does not hide what follows it; one
  *  git still shows no lines of is a part that could not be read. */
-const PATCH = ['log', '-p', '-U0', '--text', '--full-index', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--src-prefix=a/', '--dst-prefix=b/'];
+const SHOWN = ['-p', '-U0', '--text', '--full-index', '--no-color', '--no-ext-diff', '--no-textconv', '--no-relative', '--src-prefix=a/', '--dst-prefix=b/'];
+const PATCH = ['log', ...SHOWN];
 /** How a kind of commit is read: `read` for its patch, `names` for the files it is read one at a time by, and whether
  *  `read` shows it once against each parent. A merge of two shows what it adds past the merge git would make itself
  *  (`remerge`): a resolution is read, its two sides are read in their own commits. git makes no such merge of three or
  *  more parents, and its combined view of one shows no lines of a file it takes for binary, whatever `--text` says, so
- *  such a merge is read against each parent (`separate`) and a line counts where every one of those reads adds it. Its
- *  files are named by the combined view: those that differ from every parent, the only ones that can gain a line. */
+ *  such a merge is read against each parent (`separate`) and a line counts where every one of those reads adds it. One
+ *  too large to show that way is read by the files the combined view names: those that differ from every parent, the
+ *  only ones that can gain a line. */
 type Kind = { readonly read: string; readonly names: string; readonly perParent: boolean };
 const MERGES = {
   two: { read: '--diff-merges=remerge', names: '--diff-merges=remerge', perParent: false },
@@ -56,6 +58,7 @@ const nextOf = (at: Reading, line: string): Reading => {
 type Gained = ReadonlyMap<string, { readonly blob: string; readonly text: string }>;
 /** git's patch line for a file it shows no lines of. */
 const BINARY = 'Binary files ';
+const SHOWN_BINARY = 'git showed it as binary, with none of its lines';
 /** What each file of one patch gains, by path and blob: its `+` lines in every parent's column; and whether git showed
  *  every file's lines. */
 const gainedIn = (patch: string): { readonly gained: Gained; readonly whole: boolean } => {
@@ -88,6 +91,8 @@ const inEvery = (reads: readonly Gained[], parents: number): Gained => {
 
 /** Text a commit adds, where, and for a file the key the person's yes to commit it was kept by (`secret-yes.ts`). */
 type Added = { readonly where: string; readonly text: string; readonly said?: string };
+const messageOf = (sha: string, text: string): Added => ({ where: `the message of ${sha}`, text });
+const filesOf = (gained: Gained, sha: string): readonly Added[] => [...gained].map(([path, g]) => ({ where: `${path} in ${sha}`, text: g.text, said: yesKey(path, g.blob) }));
 const FIELDS = 4;
 /** Some commits to read, of one kind of merge; one commit's files alone, once the whole of it could not be read. */
 type Part = { readonly kind: Kind; readonly shas: readonly string[]; readonly paths?: readonly string[] };
@@ -108,23 +113,29 @@ const addedIn = (out: string, mark: string, part: Part): Shown => {
   const each = [...commits].map(([sha, c]) => {
     const reads = c.patches.map(gainedIn), gained = part.kind.perParent ? inEvery(reads.map((r) => r.gained), c.parents) : reads[0]?.gained ?? new Map<string, never>();
     return {
-      added: [{ where: `the message of ${sha}`, text: c.message }, ...[...gained].map(([path, g]) => ({ where: `${path} in ${sha}`, text: g.text, said: yesKey(path, g.blob) }))],
+      added: [messageOf(sha, c.message), ...filesOf(gained, sha)],
       whole: reads.every((r) => r.whole),
     };
   });
   const why = commits.size !== part.shas.length ? `git showed ${String(commits.size)} of its ${String(part.shas.length)} commits`
-    : each.every((c) => c.whole) ? null : 'git showed it as binary, with none of its lines';
+    : each.every((c) => c.whole) ? null : SHOWN_BINARY;
   return { added: each.flatMap((c) => c.added), why };
+};
+
+/** The files commit `sha` is read one at a time by, as its `kind` names them. */
+const namedIn = async (git: Git, repo: string, kind: Kind, sha: string): Promise<Result<readonly string[], string>> => {
+  const named = await git(repo, [...PINNED, 'log', '--format=', '--name-only', '-z', kind.names, '--no-walk', sha, '--']);
+  return named.ok ? ok([...new Set(named.value.split('\0').filter((p) => p !== ''))]) : named;
 };
 
 const HALVES = 2;
 const halves = <T>(all: readonly T[]): readonly (readonly T[])[] => { const at = Math.ceil(all.length / HALVES); return [all.slice(0, at), all.slice(at)]; };
 type Read = { readonly added: readonly Added[]; readonly unread: readonly string[] };
 /** Each part read in turn, never all at once: a long history is many reads. */
-const inTurn = async (git: Git, repo: string, parts: readonly Part[]): Promise<Read> => {
+const inTurn = async <T>(parts: readonly T[], readOf: (part: T) => Promise<Read>): Promise<Read> => {
   const added: Added[] = [], unread: string[] = [];
   for (const part of parts) {
-    const read = await readOf(git, repo, part);
+    const read = await readOf(part);
     added.push(...read.added);
     unread.push(...read.unread);
   }
@@ -132,13 +143,39 @@ const inTurn = async (git: Git, repo: string, parts: readonly Part[]): Promise<R
 };
 
 /** What a read of `part` git could not finish is read again as: its commits in halves, then one commit's files, then
- *  those in halves. None past one file of one commit. */
+ *  those in halves. None past one file of one commit. A merge of three or more parents is read by `wideMerge`. */
 const smaller = async (git: Git, repo: string, part: Part): Promise<readonly Part[]> => {
   if (part.shas.length > 1) return halves(part.shas).map((shas) => ({ ...part, shas }));
   if (part.paths !== undefined) return part.paths.length > 1 ? halves(part.paths).map((paths) => ({ ...part, paths })) : [];
-  const named = await git(repo, [...PINNED, 'log', '--format=', '--name-only', '-z', part.kind.names, '--no-walk', ...part.shas, '--']);
-  const files = named.ok ? [...new Set(named.value.split('\0').filter((p) => p !== ''))] : [];
-  return files.length === 0 ? [] : [{ ...part, paths: files }];
+  const files = await namedIn(git, repo, part.kind, part.shas[0] ?? '');
+  return files.ok && files.value.length > 0 ? [{ ...part, paths: files.value }] : [];
+};
+
+const unreadOf = (sha: string, why: string, path?: string): Read => ({ added: [], unread: [`${path === undefined ? '' : `${path} in `}${sha.slice(0, SHORT)}: ${why}`] });
+
+/** What merge `sha` gains in `paths`: each read shows them against one parent, never against all at once, so no read
+ *  holds what one side adds once for every other parent. A file no read can show whole is named, as `readOf` names one. */
+const againstEach = async (git: Git, repo: string, merge: { readonly sha: string; readonly short: string; readonly parents: readonly string[] }, paths: readonly string[]): Promise<Read> => {
+  const reads: Gained[] = [];
+  for (const parent of merge.parents) {
+    const out = await git(repo, [...PINNED, 'diff', ...SHOWN, parent, merge.sha, '--', ...paths]);
+    const read = out.ok ? gainedIn(out.value) : null;
+    if (read?.whole !== true) return paths.length > 1 ? inTurn(halves(paths), (half) => againstEach(git, repo, merge, half)) : unreadOf(merge.sha, out.ok ? SHOWN_BINARY : out.error.trim(), paths[0]);
+    reads.push(read.gained);
+  }
+  return { added: filesOf(inEvery(reads, merge.parents.length), merge.short), unread: [] };
+};
+
+/** A merge of three or more parents git cannot show against every parent in one read: its message, and the files the
+ *  combined view names read against each parent in turn. A clean merge names none, and gains nothing past its message. */
+const wideMerge = async (git: Git, repo: string, sha: string): Promise<Read> => {
+  const head = await git(repo, [...PINNED, 'log', '--format=%h%x00%P%x00%B', '--no-walk', sha, '--']);
+  if (!head.ok) return unreadOf(sha, head.error.trim());
+  const named = await namedIn(git, repo, MERGES.more, sha);
+  if (!named.ok) return unreadOf(sha, named.error.trim());
+  const [short = '', parents = '', ...message] = head.value.split('\0');
+  const files = named.value.length === 0 ? { added: [], unread: [] } : await againstEach(git, repo, { sha, short, parents: parents.split(' ').filter((p) => p !== '') }, named.value);
+  return { added: [messageOf(short, message.join('\0')), ...files.added], unread: files.unread };
 };
 
 /** What `part` adds, and each part of it that could not be read, with git's words. */
@@ -146,9 +183,11 @@ async function readOf(git: Git, repo: string, part: Part): Promise<Read> {
   const mark = markOf(), out = await git(repo, [...PINNED, ...PATCH, part.kind.read, mark.format, '--no-walk=unsorted', ...part.shas, '--', ...(part.paths ?? [])]);
   const read = out.ok ? addedIn(out.value, mark.split, part) : { added: [], why: out.error.trim() };
   if (read.why === null) return { added: read.added, unread: [] };
+  const [sha = ''] = part.shas;
+  if (part.kind.perParent && part.shas.length === 1) return wideMerge(git, repo, sha);
   const parts = await smaller(git, repo, part);
-  if (parts.length > 0) return inTurn(git, repo, parts);
-  return { added: [], unread: [`${part.paths?.[0] === undefined ? '' : `${part.paths[0]} in `}${(part.shas[0] ?? '').slice(0, SHORT)}: ${read.why}`] };
+  if (parts.length > 0) return inTurn(parts, (p) => readOf(git, repo, p));
+  return unreadOf(sha, read.why, part.paths?.[0]);
 }
 
 /** Every commit `range` holds, in batches by kind of merge, `git log`'s order kept within each. */
@@ -168,7 +207,7 @@ const UNREAD = 'could not be read for secrets';
 export const secretLanding = async (git: Git, repo: string, range: readonly string[]): Promise<string | null> => {
   const listed = await git(repo, [...PINNED, 'rev-list', '--parents', ...range, '--']);
   if (!listed.ok) return `what it would land ${UNREAD}: ${listed.error.trim()}`;
-  const read = await inTurn(git, repo, partsOf(listed.value));
+  const read = await inTurn(partsOf(listed.value), (part) => readOf(git, repo, part));
   const holds = holdingSecret(secretsKnown().map((k) => k.value)), holdsKey = holdingSecret(keysHeld(), { formats: false }), yes = await saidYes();
   const held = [...new Set(read.added.filter((a) => (a.said !== undefined && yes.has(a.said) ? holdsKey : holds)(a.text)).map((a) => a.where))];
   const said = held.length === 0 ? [] : [`${held.join(', ')} ${held.length === 1 ? 'holds' : 'hold'} a secret Briefy knows or a credential in its vendor’s format — take it out of the commits, or land them yourself`];
