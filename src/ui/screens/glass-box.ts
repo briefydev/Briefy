@@ -21,9 +21,9 @@
 // terminal it stands over the program's last rows, which are never resized (`cockpit-dock.ts`). It grows and shrinks on
 // the motion clock (`engine/motion.ts`), and a frame draws it as tall as it has grown.
 import { legend, legendAt, type Key } from './dialog.js';
-import { wipe, type Canvas } from './canvas.js';
+import type { Canvas } from './canvas.js';
 import { modalScrolls, within } from './cockpit-dialog.js';
-import { edgeAt, FOOT, GLASS_SIDE, LEFT, LINE_SIDE, RIGHT, RIM } from './glass.js';
+import { clearGlass, edgeAt, FOOT, GLASS_SIDE, LINE_SIDE, RIM } from './glass.js';
 import { c, widthOf, type Caret, type Cell, type Ink } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import { cellsWide } from '../paint/lay.js';
@@ -35,12 +35,12 @@ import type { Rect } from './layout.js';
 import { thumbsOf, windowOf, type Room } from './scroll.js';
 
 /** Where a sheet may stand: the room above the dock's foot, and the column the bar it belongs to ends at. */
-export type GlassRoom = { readonly held: Rect; readonly right: number; readonly cols: number };
+export type GlassRoom = { readonly held: Rect; readonly right: number };
 
 /** The legend sits one column in from the words, as a dialog's does: its own indent takes the other. */
 const LEGEND_X = GLASS_SIDE - 1;
-/** The shadow's one column. */
-const SHADOW = 1;
+/** The column between the sheet and the bar's end: its rim stands over the composer's. */
+const CLEAR = 1;
 /** Both sides of the words, and the rim and the foot. */
 const SIDES = 2;
 const EDGES = 2;
@@ -66,37 +66,27 @@ const wordsWide = (m: Modal): number => Math.max(...m.cells.map(cellsWide), ...l
 
 /** Where the sheet lands, and its rows. One owner, because the pointer reads the very rows drawn (M1). */
 const sheet = (m: Modal, g: GlassRoom): { readonly rect: Rect; readonly width: number } & ReturnType<typeof fitted> => {
-  const width = Math.max(0, Math.min(wordsWide(m), g.right - g.held.x - SHADOW - SIDES * GLASS_SIDE));
-  // One column short of the bar's end: the shadow down its right side stands in the bar's own columns.
-  const w = Math.min(g.right - g.held.x - SHADOW, width + SIDES * GLASS_SIDE);
+  const width = Math.max(0, Math.min(wordsWide(m), g.right - g.held.x - CLEAR - SIDES * GLASS_SIDE));
+  const w = Math.min(g.right - g.held.x - CLEAR, width + SIDES * GLASS_SIDE);
   const f = fitted(m, width, g.held.h);
   const h = Math.min(g.held.h, f.rows.length + EDGES);
-  return { rect: { x: Math.max(g.held.x, g.right - SHADOW - w), y: g.held.y + g.held.h - h, w, h }, width, ...f };
+  return { rect: { x: Math.max(g.held.x, g.right - CLEAR - w), y: g.held.y + g.held.h - h, w, h }, width, ...f };
 };
 
 /** The engine and the glass share the same scroll window, including fitted blank rows and the legend. */
 export const glassRegion = (m: Modal, g: GlassRoom): Room => sheet(m, g).region;
 
-const rightGlyph = (o: { readonly frosted: boolean; readonly thumb: boolean }): string => o.thumb ? '┃' : o.frosted ? LINE_SIDE : RIGHT;
+/** The mark of what scrolls, on the glass's right side. */
+const THUMB = '┃';
 
 /** The sheet, drawn. Says where, so the frame can tell whether the caret it has is under it. */
 export const drawGlass = (canvas: Canvas, m: Modal, g: GlassRoom): Rect => {
   const { rect, rows, legendAt: legendFrom, region } = sheet(m, g);
   const thumbs = thumbsOf({ ...region, back: m.scroll ?? 0, anchor: 'top' });
   const { x, y, w, h } = rect;
-  const last = x + w - 1;
-  const frosted = m.id === 'usage';
-  const rim = RIM;
-  const foot = FOOT;
-  if (last + SHADOW < g.cols) canvas.ground({ x: last + SHADOW, y: y + 1, w: SHADOW, h: h - 1 }, 'sink');
-  for (let i = 0; i < w; i += 1) {
-    canvas.glyph(x + i, y, { ink: 'sheen', text: edgeAt(rim, i, w) });
-    canvas.glyph(x + i, y + h - 1, { ink: frosted ? 'track' : 'raised', text: edgeAt(foot, i, w) });
-  }
-  wipe(canvas, { x: x + 1, y: y + 1, w: w - SIDES, h: h - EDGES }, 'raise');
+  drawSheet(canvas, rect, { rim: 'sheen' });
   rows.slice(0, h - EDGES).forEach((cells, i) => {
-    canvas.glyph(x, y + 1 + i, { ink: frosted ? 'track' : 'raised', text: frosted ? LINE_SIDE : LEFT });
-    canvas.glyph(last, y + 1 + i, { ink: frosted ? 'track' : 'raised', text: rightGlyph({ frosted, thumb: thumbs[i] === true }) });
+    if (thumbs[i] === true) canvas.glyph(x + w - 1, y + 1 + i, { ink: 'track', text: THUMB });
     const from = i >= legendFrom ? LEGEND_X : GLASS_SIDE;
     canvas.put(x + from, y + 1 + i, cells, w - from - GLASS_SIDE);
   });
@@ -164,7 +154,7 @@ export const drawTray = (canvas: Canvas, m: Modal | null, t: TrayRoom): Rect => 
   const laid = card === undefined ? null : tray(card, t);
   const at = shownOf(t, laid?.rect.h ?? t.shown);
   if (at.h < EDGE_ROWS) return { ...at, h: 0 };
-  drawSheet(canvas, at, t.kept);
+  drawSheet(canvas, at, { kept: t.kept });
   if (laid !== null) drawRows(canvas, laid, { from: at.y + 1, to: t.line.y, x: at.x, last: at.x + at.w - 1, ink: m === null ? sinking(at.h / laid.rect.h) : rising(t.line.y, laid.rect.h - at.h) });
   return at;
 };
@@ -185,15 +175,15 @@ const rising = (foot: number, left: number): RowInk => (y) => (left <= 0 ? null 
 /** The words go quiet together as the card sinks. */
 const sinking = (share: number): RowInk => () => step(Math.min(STEPS.length - 1, Math.floor(share * STEPS.length)));
 
-/** The tray's glass: one thin rim on all four sides, on the dock's own ground. */
-const drawSheet = (canvas: Canvas, at: Rect, kept = false): void => {
+/** The glass of the sheet and the tray: one thin rim on all four sides, on the room's own ground. */
+const drawSheet = (canvas: Canvas, at: Rect, o: { readonly rim?: Ink; readonly kept?: boolean }): void => {
   const { x, y, w, h } = at;
+  clearGlass(canvas, at);
   for (let i = 0; i < w; i += 1) {
-    canvas.glyph(x + i, y, { ink: 'track', text: edgeAt(RIM, i, w) });
+    canvas.glyph(x + i, y, { ink: o.rim ?? 'track', text: edgeAt(RIM, i, w) });
     canvas.glyph(x + i, y + h - 1, { ink: 'track', text: edgeAt(FOOT, i, w) });
   }
-  if (kept) canvas.put(x + w - 1 - KEPT_END - widthOf(KEPT), y + h - 1, [c(inkOf('overlay1'), KEPT)], widthOf(KEPT));
-  wipe(canvas, { x: x + 1, y: y + 1, w: w - SIDES, h: h - EDGES });
+  if (o.kept === true) canvas.put(x + w - 1 - KEPT_END - widthOf(KEPT), y + h - 1, [c(inkOf('overlay1'), KEPT)], widthOf(KEPT));
   for (let row = y + 1; row < y + h - 1; row += 1) {
     canvas.glyph(x, row, { ink: 'track', text: LINE_SIDE });
     canvas.glyph(x + w - 1, row, { ink: 'track', text: LINE_SIDE });
@@ -211,7 +201,7 @@ const drawRows = (canvas: Canvas, laid: ReturnType<typeof tray>, o: { readonly f
     const ink = o.ink(y);
     canvas.put(o.x, y, ink === null ? row.cells : row.cells.map((cell) => c(quieter(cell.ink, ink), cell.text)), laid.room);
     canvas.glyph(o.x, y, { ink: 'track', text: LINE_SIDE });
-    if (laid.thumbs[i - laid.head] === true) canvas.glyph(o.last, y, { ink: inkOf('overlay1'), text: rightGlyph({ frosted: true, thumb: true }) });
+    if (laid.thumbs[i - laid.head] === true) canvas.glyph(o.last, y, { ink: inkOf('overlay1'), text: THUMB });
   });
 };
 

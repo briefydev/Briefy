@@ -178,7 +178,7 @@ const glassRoom = (where: Where): GlassRoom => {
   const d = where.dock;
   const above = d === undefined ? where.held.h : d.y - where.held.y;
   const h = above >= GLASS_LEAST ? Math.min(where.held.h, above) : where.held.h;
-  return { held: { ...where.held, h }, right: d === undefined ? where.size.cols : d.x + d.w, cols: where.size.cols };
+  return { held: { ...where.held, h }, right: d === undefined ? where.size.cols : d.x + d.w };
 };
 
 /** The dialog, drawn in its box. Says where, so the frame can tell whether the caret it has is under it. */
