@@ -29,7 +29,7 @@ import { git } from './results.js';
 import { viaQueue } from './merge-queue.js';
 import { taskIn } from '../memory/store.js';
 import { carriedTrailers } from './merge-into.js';
-import { wholeSubject } from '../core/phrase.js';
+import { shortened } from '../core/phrase.js';
 import { createPrRecovery } from './pr-recovery.js';
 import { createPrActs } from './pr-cards.js';
 import { log } from '../core/log.js';
@@ -126,7 +126,7 @@ const mergePr = async (d: PrWatchDeps, pr: PrRow, target: string, permission: Ow
   if (!title.ok) return unsent(title.error);
   if (!carried.ok) return unsent(carried.error);
   const suffix = ` (#${String(pr.number)})`;
-  return checkedMerge(d, pr, permission, [...args, '--subject', `${wholeSubject(title.value, MERGE_SUBJECT_CHARS - suffix.length)}${suffix}`, '--body', carried.value.join('\n')]);
+  return checkedMerge(d, pr, permission, [...args, '--subject', `${shortened(title.value, MERGE_SUBJECT_CHARS - suffix.length)}${suffix}`, '--body', carried.value.join('\n')]);
 };
 
 /** The work asked again, right before the merge is sent: steered, stopped or reopened while its card stood, it is not merged. */

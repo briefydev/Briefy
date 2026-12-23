@@ -114,27 +114,28 @@ describe('a PR body a reviewer reads', () => {
     }
   });
 
-  it('titles it with the line’s head clause, and never cuts inside a word (proof run 12)', () => {
-    expect(prTitle('Scaffold Vite+React+TypeScript+Tailwind project with app shell (collapsible sidebar, top bar)\nDone when: x')).toBe('Scaffold Vite+React+TypeScript+Tailwind project with app');
-    expect(prTitle('Build the Orders page with status tabs and a data table, using the shared mock data')).toBe('Build the Orders page with status tabs and a data table');
+  it('titles it with the line’s own words, never cuts inside a word, and marks the cut (proof run 12)', () => {
+    expect(prTitle('Scaffold Vite+React+TypeScript+Tailwind project with app shell (collapsible sidebar, top bar)\nDone when: x')).toBe('Scaffold Vite+React+TypeScript+Tailwind project with app…');
+    expect(prTitle('Build the Orders page with status tabs and a data table, using the shared mock data')).toBe('Build the Orders page with status tabs and a data table…');
+    expect(prTitle('Skip the migration step in CI, unless the schema files changed since the last release')).toBe('Skip the migration step in CI, unless the schema files…');
     expect(prTitle('Add dark mode')).toBe('Add dark mode');
     expect(prTitle('Fix: the login redirect loops')).toBe('Fix: the login redirect loops');
     const long = prTitle(`Make ${'every shared action '.repeat(20)}available`);
     expect(long.length).toBeLessThanOrEqual(60);
-    expect(long).toBe('Make every shared action every shared action every shared');
+    expect(long).toBe('Make every shared action every shared action every shared…');
   });
 
   // Goal g241 (2026-10-30): a goal carried over opens "Starting from branch carry/g224 (…), finish this goal: …", and its
   // title took the branch — a PR title says what changed in words, as a commit subject does (AGENTS.md "Commits").
   it('titles a line that opens on a branch and an id by what it asks, in words', () => {
     const title = prTitle("Starting from branch carry/g224 (this goal's work so far, carried from the private history on 2026-10-30), finish this goal: Make every common action one key or one click, with no typed command. The owner asked.");
-    expect(title).toBe('Make every common action one key or one click');
+    expect(title).toBe('Make every common action one key or one click, with no…');
     expect(prTitle('Root fix: a goal\'s "Review gN against its Done when" check runs on the cheapest model')).not.toMatch(/\bgN\b/u);
   });
 
   it('keeps meaningful opening words and removes references before a colon or comma', () => {
-    expect(prTitle('Fix g276 publication: its goal-check.ts and goal-gap.ts ownership and awaited-delivery checks')).toBe('Fix publication');
-    expect(prTitle("Extend g255's batched PR landing path: which already has the task's atomic batch renewal")).toBe('Extend batched PR landing path');
+    expect(prTitle('Fix g276 publication: its goal-check.ts and goal-gap.ts ownership and awaited-delivery checks')).toBe('Fix publication: its goal-check.ts and goal-gap.ts…');
+    expect(prTitle("Extend g255's batched PR landing path: which already has the task's atomic batch renewal")).toBe('Extend batched PR landing path: which already has the…');
     expect(prTitle('Fix #276: preserve goal publication')).toBe('Preserve goal publication');
     expect(prTitle('Fix: Review gN')).toBe('Fix: Review');
     expect(prTitle('Fix task 12 publication')).toBe('Fix publication');
@@ -143,7 +144,7 @@ describe('a PR body a reviewer reads', () => {
 
   it.each([
     ['Move task 5 to done', 'Move to done'],
-    ["Extend branch feat/batched-landing to publish goals, which already has the task's atomic batch renewal", 'Extend to publish goals'],
+    ["Extend branch feat/batched-landing to publish goals, which already has the task's atomic batch renewal", "Extend to publish goals, which already has the task's…"],
   ])('preserves the action before "to" when removing references from "%s"', (line, title) => {
     expect(prTitle(line)).toBe(title);
   });
@@ -182,9 +183,11 @@ describe('a PR body a reviewer reads', () => {
     expect(prTitle('Add dark mode', '', '#4059')).toBe('Add dark mode');
     const detailed = 'Keep every review result visible after publishing changes together with a matching summary';
     expect(prTitle('Build on main', detailed, 'Keep review results visible')).toBe('Keep review results visible');
-    expect(prTitle('Build on main', detailed)).toBe('Keep every review result visible after publishing changes');
-    expect(prTitle('Build on main', '', detailed)).toBe('Keep every review result visible after publishing changes');
-    expect(prTitle('Build on main', 'x'.repeat(61))).toBe('Update work');
+    expect(prTitle('Build on main', detailed)).toBe('Keep every review result visible after publishing changes…');
+    expect(prTitle('Build on main', '', detailed)).toBe('Keep every review result visible after publishing changes…');
+    expect(prTitle('Build on main', 'x'.repeat(61))).toBe(`${'x'.repeat(59)}…`);
+    // A subject Briefy cut itself says so in the title made of it.
+    expect(prTitle('Build on main', '', 'Skip the migration step in CI unless the…')).toBe('Skip the migration step in CI unless…');
     const exact = 'Keep every review result visible after publishing the change';
     expect(prTitle('Build on main', exact, 'Use the summary')).toBe(exact);
     expect(prTitle('Bring the missing fix from task #12 onto branch fix/root-cause-port by merging commit 5516feed', 'the')).toBe('Bring the missing fix');
@@ -192,10 +195,10 @@ describe('a PR body a reviewer reads', () => {
     expect(prTitle('')).toBe('Update work');
   });
 
-  it('removes doubled words and dangling articles after deleting references or shortening', () => {
+  it('removes doubled words and dangling articles after deleting references', () => {
     expect(prTitle('Fix the #12 the missing caption and its')).toBe('Fix the missing caption');
-    expect(prTitle('Keep every review result visible after publishing changes together with a matching summary')).toBe('Keep every review result visible after publishing changes');
-    expect(prTitle('Keep every review result visible after publishing changes by merging work')).toBe('Keep every review result visible after publishing changes');
+    expect(prTitle('Keep every review result visible after publishing changes together with a matching summary')).toBe('Keep every review result visible after publishing changes…');
+    expect(prTitle('Keep every review result visible after publishing changes by merging work')).toBe('Keep every review result visible after publishing changes…');
     expect(prTitle('Apply the missing fix onto that branch feature/review-port by merging commit 5516feed')).toBe('Apply the missing fix');
   });
 
@@ -204,7 +207,7 @@ describe('a PR body a reviewer reads', () => {
     ['Starting from branch fix/y: do Z', 'Do Z'],
     ['Starting from branch feature/review-port: fix the missing caption', 'Fix the missing caption'],
     ['Task #12: Add X', 'Add X'],
-    ['Start from fix/x, Fix g276 publication: its goal-check.ts ownership', 'Fix publication'],
+    ['Start from fix/x, Fix g276 publication: its goal-check.ts ownership', 'Fix publication: its goal-check.ts ownership'],
   ])('removes opening framing from "%s"', (line, title) => {
     expect(prTitle(line)).toBe(title);
   });

@@ -2,17 +2,18 @@
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import type { EventBus } from '../core/events.js';
 import { workLabel } from '../core/goal.js';
+import { shortened } from '../core/phrase.js';
 import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { filedAs } from '../memory/work-origin.js';
-import { clipPhrase, shownId, titleOf } from '../ui/work-title.js';
+import { shownId, titleOf } from '../ui/work-title.js';
 import { splitSpec } from './spec.js';
 import type { ReviewerJob } from './review-session.js';
 
 /** How much of the reviewed task's line a review row's name carries: the board clips the rest of the row anyway. */
 const ABOUT_CHARS = 40;
-/** A review's name: what it is, then what it is about cut at a word; nothing to say about it leaves no dangling ` · `. */
+/** A review's name: what it is, then what it is about, shortened; nothing to say about it leaves no dangling ` · `. */
 const reviewNamed = (what: string, about: string): string => {
-  const said = clipPhrase(about.replace(/\s+/gu, ' ').trim(), ABOUT_CHARS);
+  const said = shortened(about.replace(/\s+/gu, ' ').trim(), ABOUT_CHARS);
   return said === '' ? what : `${what} · ${said}`;
 };
 /** The canonical title, quoted for a reply or a card; older callers supply only the work's line. */

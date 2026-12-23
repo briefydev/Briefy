@@ -16,6 +16,7 @@ import { FILED_READ, filedEvent } from './filed-word.js';
 import { namesWork } from '../ui/links.js';
 import { REVIEW_UNREAD } from './reviewed.js';
 import { TESTS_CUT } from './test-files.js';
+import { shortened } from '../core/phrase.js';
 import { titledText, wholeTitleOf } from '../ui/work-title.js';
 
 const EVENTS = 400;
@@ -106,10 +107,8 @@ export const videoIn = (body: string): string => {
 
 /** The same limit as a commit subject: say what changed in a short line. */
 const TITLE_CHARS = 60;
-/** Where a line's head clause ends: what was built, before the detail of how. */
+/** Where a line's opening clause ends. */
 const TITLE_CLAUSE = /\s\(|[:;,]\s|\s[—–]\s/u;
-/** A head clause names the work when it keeps this many words; `Fix: the login …` keeps its whole line. */
-const TITLE_WORDS = 3;
 /** A reference's label and the word before it. */
 const TITLE_PAIR_WORDS = 2;
 const TITLE_POINTERS = new Set(['task', 'goal', 'pr', 'request', 'branch', 'commit']);
@@ -183,21 +182,20 @@ const titleText = (line: string): { readonly text: string; readonly mostlyRefs: 
   return { text: distinct.join(' '), mostlyRefs };
 };
 
+/** The line without an opening that only names other work (`Fix #276: …`); no other clause is left out unsaid. */
 const titleHead = (line: string): string => {
   const [opening = '', ...details] = line.split(TITLE_CLAUSE);
   const clause = titleText(opening);
-  if (clause.text.split(/\s+/u).length >= TITLE_WORDS) return clause.text;
-  if (clause.mostlyRefs && details.length > 0) return titleText(details.join(' ')).text;
-  if (namesWork(opening) && !clause.mostlyRefs) return clause.text;
-  return titleText(line).text;
+  return titleText(clause.mostlyRefs && details.length > 0 ? details.join(' ') : line).text;
 };
 
-/** Trim after shortening too: a word boundary can still leave "with a" or "by merging" at the end. */
+/** What a removed reference leaves hanging ("with a", "by merging") goes; a line that came cut keeps its `…`. */
 const titleEnd = (text: string): string => {
   const words = text.split(/\s+/u);
   const keys = words.map(titleWord);
   while (TITLE_LOOSE.has(keys[words.length - 1] ?? '') || transferRelation(keys, words.length - 1)) words.pop();
-  return words.join(' ').replace(/(?<![\s,;:.!?—–…-])[\s,;:.!?—–…-]+$/u, '');
+  const said = words.join(' ').replace(/(?<![\s,;:.!?—–…-])[\s,;:.!?—–…-]+$/u, '');
+  return said !== '' && text.endsWith('…') ? `${said}…` : said;
 };
 
 const titleOpening = (line: string): string => {
@@ -217,15 +215,13 @@ const summaryTitle = (summary: string): { readonly text: string; readonly plain:
 };
 
 /** Prefer the change summary when it fits as a plain title, then the branch's commit subject, then a shortened
- *  summary. The ask is only a last resort. All candidates share reference cleanup and word-boundary shortening. */
+ *  summary. The ask is only a last resort. All candidates share reference cleanup, and a cut is marked. */
 export const prTitle = (line: string, summary = '', subject = ''): string => {
   const change = summaryTitle(summary);
   const commit = titleEnd(titleText(subject.split('\n')[0] ?? '').text);
   const head = change.plain ? change.text : commit || change.text || titleEnd(titleHead(titleOpening(line)));
   const readable = head.charAt(0).toUpperCase() + head.slice(1);
-  if (readable.length <= TITLE_CHARS) return readable || 'Update work';
-  const cut = readable.slice(0, TITLE_CHARS + 1);
-  return titleEnd(cut.slice(0, Math.max(cut.lastIndexOf(' '), 0))) || 'Update work';
+  return shortened(readable, TITLE_CHARS) || 'Update work';
 };
 
 export type BodyInput = { readonly id: string; readonly brief: string; readonly summary: string; readonly video?: string };

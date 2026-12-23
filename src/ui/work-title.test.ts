@@ -29,32 +29,30 @@ const AT: Titles = {
 
 describe('what a piece of work is called', () => {
   // 2026-11-26: a 170-character first sentence was the title, said whole — three rows of the chat — on every line about it.
-  it('cuts a long ask to a one-row label where a phrase ends, in the chat and in Briefy’s work on it; a name you gave is kept whole', () => {
+  it('cuts a long ask to a one-row label, in the chat and in Briefy’s work on it; a name you gave is kept whole', () => {
     const ask = 'Replace the per-PR before/after-video questions with one per-repo "film PRs" setting (on|off, default on), open the PR before filming, and attach any video afterwards';
     const name = 'A name of my own that is a good deal longer than any label Briefy would have cut it down to';
     const long: Titles = { tasks: { '1': task(`${ask}. More.`), '2': task('You are reviewing a change…', { reviewOf: '1' }), '3': task('add it', { name }) }, goals: { g1: ask } };
-    const label = 'Replace the per-PR before/after-video questions…';
+    const label = 'Replace the per-PR before/after-video questions with one per-repo "film…';
     expect([titleOf('1', long), titleOf('g1', long), titleOf('2', long), titleOf('3', long)]).toEqual([label, label, `Review · ${label}`, name]);
     expect(titledCells([c('accent', '#1'), c('t2', ' was stopped by you')], (id) => titleOf(id, long)).cells.map((cell) => cell.text).join('')).toBe(`${label} was stopped by you`);
   });
-  // The repeat walk, 2026-11-28: cut at a word, a task was named `Make tag filtering in list --tag ignore case, as the
-  // README says, so…` on every surface. A title ends where a clause or a phrase does, as a commit subject would — and,
-  // cut, says so (the sixth walk, 2026-11-29: "…finds links whose title" read whole); asides dropped alone, it does not.
+  // Cut where a phrase ended, a title read as the whole ask and could say its opposite: every cut is marked, an aside's
+  // too, and the words run as far as the room does.
   it.each([
-    ['Make tag filtering in `list --tag` ignore case, as the README says, so a link tagged `Reading` is found by `list --tag reading`. The tag comparison is exact.', 'Make tag filtering in `list --tag` ignore case, as the README says…'],
+    ['Make tag filtering in `list --tag` ignore case, as the README says, so a link tagged `Reading` is found by `list --tag reading`. The tag comparison is exact.', 'Make tag filtering in `list --tag` ignore case, as the README says, so…'],
     ['Skeleton: route a `search <words...>` command and an `export` command in the CLI and its usage line to two new stub modules', 'Skeleton: route a `search <words...>` command and an `export` command…'],
     ['Add a `--json` flag to the `list` command that prints the links as JSON instead of the usual text lines, and add a test for it.', 'Add a `--json` flag to the `list` command that prints the links as JSON…'],
     ['Supercalifragilisticexpialidocious-and-then-some-more-words-joined-by-dashes-with-no-break-at-all here', 'Supercalifragilisticexpialidocious-and-then-some-more-words-joined-by-d…'],
-    // The fourth walk, 2026-11-29: cut where its "that" began, the title read "Add a --json flag to the list command so".
-    ['Add a --json flag to the list command so that `list --json` prints the links as JSON instead of the usual text lines, and works with `--tag`.', 'Add a --json flag to the list command…'],
-    // The fifth walk, 2026-11-29: a goal of two commands was titled by the first and its aside, cut before the second,
-    // while its commit, which drops asides first, named both. One reading of the words for both.
-    ['add a search command (find links by text in the title or url) and an export command (write all links as JSON or CSV)', 'add a search command and an export command'],
-    // The sixth walk, 2026-11-29: cut before its "or" with no mark, this read as a whole title on the approved steps.
-    ['Add a `search` command that finds links whose title or URL contains all the given words, ignoring case.', 'Add a `search` command that finds links whose title…'],
-    // Its review: a bracket inside code is code, not an aside, and stays as it was written.
-    ['Guard `if (row === undefined)` in board.ts before reading row.id so the board never crashes on an empty list', 'Guard `if (row === undefined)` in board.ts before reading row.id…'],
-  ])('cuts a long ask where a clause or a phrase ends, never inside code, and marks the cut: %s', (brief, title) => {
+    ['Add a --json flag to the list command so that `list --json` prints the links as JSON instead of the usual text lines, and works with `--tag`.', 'Add a --json flag to the list command so that `list --json` prints the…'],
+    ['Skip the database migration step in CI unless the schema files changed since the last release', 'Skip the database migration step in CI unless the schema files changed…'],
+    ['Print every stored link, newest first, when the reader types `list --json --newest first`', 'Print every stored link, newest first, when the reader types…'],
+    // Its asides go first, so both commands are said.
+    ['add a search command (find links by text in the title or url) and an export command (write all links as JSON or CSV)', 'add a search command… and an export command…'],
+    ['Add a `search` command that finds links whose title or URL contains all the given words, ignoring case.', 'Add a `search` command that finds links whose title or URL contains all…'],
+    // A bracket inside code is code, not an aside, and stays as it was written.
+    ['Guard `if (row === undefined)` in board.ts before reading row.id so the board never crashes on an empty list', 'Guard `if (row === undefined)` in board.ts before reading row.id so the…'],
+  ])('cuts a long ask at a word, never inside code, and marks the cut: %s', (brief, title) => {
     expect(titleOf('1', { goals: {}, tasks: { '1': task(brief) } })).toBe(title);
   });
   it('says what it asks — no `One task.`, no tag of Briefy’s — and a goal by its ask; a name you gave it wins', () => {
@@ -69,7 +67,7 @@ describe('what a piece of work is called', () => {
   // rewrites them into other words. Only the cut to a label applies.
   it('titles a goal by its ask as written, ids and branches too', () => {
     const carried = { ...AT, goals: { g227: "Starting from branch carry/g224 (this goal's work so far, carried from the private history on 2026-10-30), finish this goal: Make every common action one key or one click. The owner asked." } };
-    expect(titleOf('g227', carried)).toBe('Starting from branch carry/g224, finish this goal…');
+    expect(titleOf('g227', carried)).toBe('Starting from branch carry/g224…, finish this goal: Make every common…');
     expect(titleOf('g12', { ...AT, goals: { g12: 'Review g12 against its Done when' } })).toBe('Review g12 against its Done when');
   });
 
@@ -180,13 +178,13 @@ describe('what a piece of work is called', () => {
     const aside = 'Add a search command (find links by text in the title or url) and an export command (write all links as JSON or CSV)';
     const titled = (id: string): string => titleOf(id, { goals: {}, tasks: { '7': task(brief), '8': task(aside) } });
     const said = (subject: string, id = '#7'): string => titledHead(id, subject, { titled, ink: 't4' }).subject.map((x) => x.text).join('');
-    expect(titled('7')).toBe('Add an exported count(items) function to cart.js…');
+    expect(titled('7')).toBe('Add an exported count(items) function to cart.js that returns the total…');
     expect(said(brief)).toBe(brief);
     // A finished task's row says something else: its label stays before it, and ends where it was cut (the sixth walk,
     // 2026-11-29: unmarked, "…links whose title add search command: …" read as one sentence).
-    expect(said('count added with one test')).toBe('Add an exported count(items) function to cart.js… count added with one test');
+    expect(said('count added with one test')).toBe('Add an exported count(items) function to cart.js that returns the total… count added with one test');
     // The fifth walk, 2026-11-29: a label drops an ask's asides first, and the ask is still said once.
-    expect([titled('8'), said(aside, '#8')]).toEqual(['Add a search command and an export command', aside]);
+    expect([titled('8'), said(aside, '#8')]).toEqual(['Add a search command… and an export command…', aside]);
   });
   it('titles prose while preserving executable references, code and link destinations', () => {
     const titled = (id: string): string => titleOf(id, AT);

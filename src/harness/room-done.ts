@@ -18,7 +18,7 @@ import { readTurns, turnChanged } from './room-ledger.js';
 import { cutToHeadline, type Finding, type Report } from '../workers/report.js';
 import { changedIn, type Changed } from './changes.js';
 import { lineOf } from './landing.js';
-import { wholeSubject } from '../core/phrase.js';
+import { hookWidth, shortened } from '../core/phrase.js';
 import { SUBJECT_MAX } from '../workers/subject-style.js';
 import { declaredIdentity, taskDiffBase } from './checks.js';
 import { creditedWhereTaken } from './credit.js';
@@ -75,10 +75,10 @@ export const fileRoomTask = (d: { readonly store: Pick<Store, 'addTaskFrom' | 'u
 };
 
 const oneLine = (text: string): string => lineOf(text, LINE_CHARS);
-/** What the room left, as a commit says it: your first words, cut whole (`core/phrase.ts`), the whole line under it where cut. */
+/** What the room left, as a commit says it: your first words, shortened (`core/phrase.ts`), the whole line under it where cut. */
 const leftMessage = (brief: string): string => {
   const line = brief.replace(/\s+/gu, ' ').trim();
-  const subject = wholeSubject(line, SUBJECT_MAX);
+  const subject = shortened(line, SUBJECT_MAX, hookWidth);
   return subject === line ? subject : `${subject}\n\n${line}`;
 };
 

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { wholeSubject } from '../core/phrase.js';
+import { hookWidth, shortened } from '../core/phrase.js';
 import { withRulesAside } from '../workers/rules-files.js';
 import { BRIEFY_COAUTHOR, sameTrailer, taskTrace, tracedId } from '../workers/coauthor.js';
 import { isGoalId } from '../core/goal.js';
@@ -31,10 +31,8 @@ type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, stri
  *  ignored folder) its pre-rebase, post-checkout and post-rewrite (measured). */
 export type Gits = { readonly repo: Git; readonly checkout: Git };
 
-/** A subject's width as a commit-msg hook may count it (R20: 60): its UTF-8 bytes, which a shell's `${#subject}` counts
- *  where no UTF-8 locale is set — a daemon started with none — and never fewer than its columns. */
+/** The width a commit-msg hook may hold a subject to. */
 const SUBJECT_COLS = 60;
-const hookWidth = (text: string): number => Buffer.byteLength(text);
 const SENTENCE_END = /(?<=[.!?])\s/;
 
 /** **A task's merge onto its goal's branch is titled apart from the commit it brings** (goal g306, 2026-12-04: `git log`
@@ -45,8 +43,8 @@ const MERGING = 'Merge: ';
 /** A landing's commit message — a `/merge`'s and a task's landing on its goal alike. **The subject says what changed, in
  *  words** (the owner, 2026-10-29: "the commits, PRs etc should look meaningfull instead of just g123"; it read
  *  `Merge goal g187: Fix the root cause of…`, three said `One task`): `summary`, the work's own commit (`workSubject`),
- *  else the first sentence of what it was asked, as written — a goal's is its ask — cut whole to the 60 columns a hook
- *  holds it to (`hookWidth`, `core/phrase.ts wholeSubject`), the whole line leading the body when it was cut (drive
+ *  else the first sentence of what it was asked, as written — a goal's is its ask — shortened to the 60 columns a hook
+ *  holds it to (`core/phrase.ts shortened`, `hookWidth`), the whole line leading the body when it was cut (drive
  *  2026-09-22 row 17). A goal's body is what it landed (`landedList`). Which work it was is the trace on its last line
  *  (`Briefy-Task: <id>`), as a worker's own commits carry it: the goal check, the goal's base and the edits reader find a
  *  landing's task by it (`goal-check.ts`, `goal-base.ts`). */
@@ -59,11 +57,11 @@ export const landingMessage = (id: string, brief: string, summary: string, mergi
   return judged([said, whole, body, taskTrace(id)].filter((part) => part !== '').join('\n\n'));
 };
 
-/** The subject a landing's `line` makes, a merge's said as one (`MERGING`), cut whole to the hook's width — and the
+/** The subject a landing's `line` makes, a merge's said as one (`MERGING`), shortened to the hook's width — and the
  *  whole line for the body where the subject is not it. */
 const subjectLine = (line: string, o: { readonly merging: boolean }): { readonly said: string; readonly whole: string } => {
   const lead = o.merging ? MERGING : '';
-  const said = wholeSubject(`${lead}${line}`, SUBJECT_COLS, hookWidth);
+  const said = shortened(`${lead}${line}`, SUBJECT_COLS, hookWidth);
   return { said, whole: said === `${lead}${line}` ? '' : line };
 };
 
@@ -188,7 +186,7 @@ export const fallbackOf = (message: string, commits: string, keep: readonly stri
   const lines = message.split('\n').map((l) => l.trim()).filter((l) => l !== '');
   const tasks = [...new Set(message.match(TASK_NO) ?? [])];
   const trailers = lines.slice(1).filter((l) => tracedId(l) !== undefined || keep.some((k) => sameTrailer(l, k))).join('\n');
-  const kept = [subject ?? wholeSubject(lines[0] ?? '', SHORT_COLS), tasks.length === 0 ? '' : `${tasks.length === 1 ? 'Task' : 'Tasks'} ${tasks.join(', ')}.`, citedBy(commits), trailers].filter((part) => part !== '');
+  const kept = [subject ?? shortened(lines[0] ?? '', SHORT_COLS, hookWidth), tasks.length === 0 ? '' : `${tasks.length === 1 ? 'Task' : 'Tasks'} ${tasks.join(', ')}.`, citedBy(commits), trailers].filter((part) => part !== '');
   const said = kept.flatMap((part) => part.split('\n'));
   return { message: kept.join('\n\n'), dropped: lines.filter((l) => !said.includes(l)) };
 };

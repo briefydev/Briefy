@@ -12,10 +12,10 @@ import { git } from './task-fixture.js';
 const LONG = 'Add a search method to the note store that matches titles and bodies case-insensitively and returns them newest first. Keep the public API unchanged.';
 
 describe('landingMessage', () => {
-  it('keeps the subject a headline: the first sentence, cut whole at a phrase within 60 columns, no `…`', () => {
+  it('keeps the subject a headline: the first sentence, within 60 columns, its cut marked', () => {
     const [subject = ''] = landingMessage('6', LONG, '').split('\n');
     expect(subject.length).toBeLessThanOrEqual(60);
-    expect(subject).toBe('Add a search method to the note store that matches titles');
+    expect(subject).toBe('Add a search method to the note store that matches titles…');
   });
 
   // R20: this repo's hook counts `${#subject}`, in bytes where the shell has no UTF-8 locale — `…` is three of them.
@@ -27,7 +27,7 @@ describe('landingMessage', () => {
   });
 
   it('loses nothing: a cut line leads the body, above the rest of the summary', () => {
-    expect(landingMessage('6', 'Fix it.', `${LONG}\nConstraint: none`)).toBe(`Add a search method to the note store that matches titles\n\n${LONG}\n\nConstraint: none\n\nBriefy-Task: 6`);
+    expect(landingMessage('6', 'Fix it.', `${LONG}\nConstraint: none`)).toBe(`Add a search method to the note store that matches titles…\n\n${LONG}\n\nConstraint: none\n\nBriefy-Task: 6`);
   });
 
   it('leaves a short brief exactly as it was, and an empty summary adds no blank body', () => {
@@ -36,27 +36,23 @@ describe('landingMessage', () => {
 
   it('says in the subject what changed, never which work: a task’s own summary line, a goal’s ask, its trace last', () => {
     const summary = 'Verifier checks now wait ahead of progress-watch runs in the shared check queue\nThe queue keeps its order.';
-    expect(landingMessage('2921', 'One task. Find and fix the root cause of a phase over its budget.', summary)).toBe(`Verifier checks now wait ahead of progress-watch runs\n\n${summary.replace('\n', '\n\n')}\n\nBriefy-Task: 2921`);
+    expect(landingMessage('2921', 'One task. Find and fix the root cause of a phase over its budget.', summary)).toBe(`Verifier checks now wait ahead of progress-watch runs in…\n\n${summary.replace('\n', '\n\n')}\n\nBriefy-Task: 2921`);
     expect(landingMessage('g187', 'Fix the root cause of ghost workers. Quote the owner.', '- Film workers end')).toBe('Fix the root cause of ghost workers\n\n- Film workers end\n\nBriefy-Task: g187');
     // A path after a dash is the worker's own words, never a Briefy command to take out.
     expect(landingMessage('7', 'Fix it.', 'Fix 500 on profile — /users route now returns 200')).toBe('Fix 500 on profile — /users route now returns 200\n\nBriefy-Task: 7');
   });
 });
 
-// The third walk, 2026-11-28: the user's history read `add a search command (find links by text in the title or…`, `add
-// CLI test for search; review failure was the proof test's…`, `add \`import <file>\` command that merges links from an
-// export…`: a git subject must never end in `…`.
-describe('a subject is a whole short phrase, never cut with `…`', () => {
+// Cut where a phrase ended and said with no mark, a subject read as the whole change and could say its opposite.
+describe('a subject too long says that it was cut', () => {
   it.each([
-    ['g1', 'add a search command (find links by text in the title or url) and an export command (write all links as JSON or CSV)', 'add a search command and an export command'],
-    ['7', "add CLI test for search; review failure was the proof test's bogus call", 'add CLI test for search'],
-    ['20', 'add `import <file>` command that merges links from an exported JSON file', 'add `import <file>` command that merges links'],
-    ['23', 'netscape bookmark HTML import and export added, with CLI and tests', 'netscape bookmark HTML import and export added'],
-    ['5', 'Hold every landing to the hook of the repo it lands in and the queue', 'Hold every landing to the hook of the repo it lands in'],
-    // The fourth walk, 2026-11-29: cut before "by" alone, the subject read "converted linkbox to strict TypeScript run".
-    ['16', "converted linkbox to strict TypeScript run by node's type stripping", 'converted linkbox to strict TypeScript'],
-    // …and a word that only ends in "ed" is no participle: the cut before "by" stands.
-    ['21', 'Cache the node modules to raise the build speed by about half again', 'Cache the node modules to raise the build speed'],
+    ['g1', 'add a search command (find links by text in the title or url) and an export command (write all links as JSON or CSV)', 'add a search command… and an export command…'],
+    ['8', 'Skip the database migration step in CI unless the schema files changed', 'Skip the database migration step in CI unless the schema…'],
+    ['7', "add CLI test for search; review failure was the proof test's bogus call", 'add CLI test for search; review failure was the proof…'],
+    ['20', 'add `import <file>` command that merges links from an exported JSON file', 'add `import <file>` command that merges links from an…'],
+    ['23', 'netscape bookmark HTML import and export added, with CLI and tests', 'netscape bookmark HTML import and export added, with CLI…'],
+    ['5', 'Hold every landing to the hook of the repo it lands in and the queue', 'Hold every landing to the hook of the repo it lands in…'],
+    ['16', "converted linkbox to strict TypeScript run by node's type stripping", "converted linkbox to strict TypeScript run by node's type…"],
   ] as const)('%s: %s', (id, line, subject) => {
     const [said = '', whole = ''] = landingMessage(id, line, '').split('\n\n');
     expect([said, whole]).toEqual([subject, line]);
@@ -101,7 +97,7 @@ describe('a landing is titled by the work: its first commit, else what it was as
 
   it('says what it was asked where the branch brings none, or cannot be read — never a report', async () => {
     const said = await Promise.all(['', null].map(async (out) => titleOf(await messageFor(gitSaying(out), row, 'main'))));
-    expect(said).toEqual(['Add one line to README.md after the tests line', 'Add one line to README.md after the tests line']);
+    expect(said).toEqual(['Add one line to README.md after the tests line: Run npm…', 'Add one line to README.md after the tests line: Run npm…']);
   });
 });
 

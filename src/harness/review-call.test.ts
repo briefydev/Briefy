@@ -438,9 +438,9 @@ describe('the reviewer’s existing assignment order', () => {
     if (!filed.ok) throw new Error(filed.error);
     // The board's row says what it reviews (2026-10-28: 15 queued rows all read "You are reviewing a change, not…").
     expect(filedName(r, filed.value)).toEqual({ name: `Review #${of} · the change`, said: ['task.created', `task.renamed=Review #${of} · the change`] });
-    // A line too long is cut where a phrase ends (`work-title.ts clipPhrase`); one with no words leaves the number alone,
+    // A line too long is cut, and says so (`core/phrase.ts shortened`); one with no words leaves the number alone,
     // never a dangling ` · `.
-    expect(reviewNameOf({ id: '9', name: '', brief: 'make the rate limiter read its window from the config file' })).toBe('Review #9 · make the rate limiter read its window');
+    expect(reviewNameOf({ id: '9', name: '', brief: 'make the rate limiter read its window from the config file' })).toBe('Review #9 · make the rate limiter read its window…');
     expect(reviewNameOf({ id: '9', name: '', brief: '' })).toBe('Review #9');
     // Replies use the same complete titles as the board, including stored names, older work and helper rows.
     const planned = r.h.store.addGoal('Ship retry handling. More detail.');

@@ -106,6 +106,10 @@ keeps a no and asks an unanswered card again.
 Task and goal pull request titles prefer a plain change summary within 60 characters, then a branch commit subject,
 then the summary shortened at a word, and use the ask only without either; reference wording and dangling articles are removed.
 
+A title or commit subject that does not fit is cut at the last word that does, and the cut is always marked `…`, so it
+never reads as the whole: `Skip the database migration step in CI unless the schema…`. A bracketed aside goes first and
+leaves its own `…`. A commit Briefy words keeps the whole line in its body.
+
 A merge refused on a conflict holds the task, and its line names the paths and who brings the landing branch into
 the work, for example: `Update slug handling (#1) did not merge — it conflicts with main in src/slugify.js · Resolve slug conflicts (#2) brings main into it and keeps
 both sides — /merge 2 lands both once it is checked and reviewed`. The unattended merge tries such a conflict once and

@@ -278,7 +278,7 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
   it('/merge says on its own line which lines fell out and the hook’s words why', async () => {
     const r = await readyTask();
     const quoted = 'Fix the parser that the lexer reads from, where it quotes the acmecode SDK path';
-    // Two commits on its branch, the work's then a leg's: the landing says the work's, cut whole, the line whole under it —
+    // Two commits on its branch, the work's then a leg's: the landing says the work's, cut, the line whole under it —
     // never the leg's, its report, nor the row's summary.
     git(r.path, ['commit', '-q', '--amend', '-m', quoted]);
     commitMore(r.path);
@@ -287,7 +287,7 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
     withHook(r.repo, refusing('acmecode'));
     const done = await mergeTask({ store: r.store, bus: createBus() }, r.repo, r.id);
     expect(done.ok ? done.value : done.error).toContain(`the repo's commit-msg hook refused the landing message (blocked: names acmecode), so it landed in short — dropped: "${quoted}"`);
-    expect(lastMessage(r.repo)).toMatch(new RegExp(`^Fix the parser that the lexer reads from\\n\\nBriefy-Task: ${r.id}$`, 'u'));
+    expect(lastMessage(r.repo)).toMatch(new RegExp(`^Fix the parser that the lexer reads from, where…\\n\\nBriefy-Task: ${r.id}$`, 'u'));
   });
 
   it('refused in short and number-only forms too, it says both refusals and lands nothing', async () => {
@@ -302,7 +302,7 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
   });
 });
 
-// A landing's subject keeps the words of its line as written — an id or a branch in it too — cut whole to the hook's 60
+// A landing's subject keeps the words of its line as written — an id or a branch in it too — shortened to the hook's 60
 // columns, the whole line leading the body where it was cut. Nothing rewrites it into other words: a repo whose hook
 // refuses such a subject lands under the short forms tested above.
 describe('a landing subject keeps the words as written', () => {
@@ -316,7 +316,7 @@ describe('a landing subject keeps the words as written', () => {
   ] as const;
   const subjectOf = (message: string): string => message.split('\n')[0] ?? '';
 
-  it.each(LINES)('%s lands under its own first sentence, cut whole to the hook\'s width', (id, line) => {
+  it.each(LINES)('%s lands under its own first sentence, shortened to the hook\'s width', (id, line) => {
     const subject = subjectOf(landingMessage(id, line, ''));
     expect(subject).not.toBe('');
     expect(Buffer.byteLength(subject)).toBeLessThanOrEqual(60);
@@ -326,9 +326,9 @@ describe('a landing subject keeps the words as written', () => {
   it('says the work in the words its first sentence uses, ids and branches too, the whole sentence still in the body', () => {
     const [id, line] = LINES[5];
     const message = landingMessage(id, line, '');
-    expect(subjectOf(message)).toBe("Root fix, narrow: a worker's evidence files never reach main");
+    expect(subjectOf(message)).toBe("Root fix, narrow…: a worker's evidence files never…");
     expect(message).toContain('(replaces g233, which the owner stopped as too big on 2026-10-30)');
-    expect(subjectOf(landingMessage(LINES[0][0], LINES[0][1], ''))).toBe('Starting from branch carry/g165, finish this goal');
-    expect(subjectOf(landingMessage(LINES[4][0], LINES[4][1], ''))).toBe('Root fix: a goal\'s "Review gN against its Done when" check');
+    expect(subjectOf(landingMessage(LINES[0][0], LINES[0][1], ''))).toBe('Starting from branch carry/g165…, finish this goal…');
+    expect(subjectOf(landingMessage(LINES[4][0], LINES[4][1], ''))).toBe('Root fix: a goal\'s "Review gN against its Done when"…');
   });
 });
