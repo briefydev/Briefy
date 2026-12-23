@@ -9,6 +9,7 @@ import { served, serveStdio, type McpDeps } from './mcp.js';
 import type { Client } from '../ui/client.js';
 import { err, ok, type Result } from '../core/result.js';
 import { fakeClient } from '../evals/frame-fixture.js';
+import { tempDir } from '../workers/fixture.js';
 import { createBus, type EventBus } from '../core/events.js';
 import { PassThrough } from 'node:stream';
 import { DEFAULT_CONFIG } from '../core/config.js';
@@ -499,7 +500,8 @@ describe('the chat’s own tools over stdio', () => {
 
   it('refuses ACP shell calls on a remote turn before raising any permission card', async () => {
     const cli = acpProcess();
-    const cwd = process.cwd();
+    // Its own folder: in a checkout with a change, the turn starts the project's check, which the stand-in never ends.
+    const cwd = await tempDir();
     const room = chatRoom(cwd, false, { open: openAcp });
     try {
       await room.start('remote', null);
