@@ -1,10 +1,11 @@
-// What a task's verification runs of each check, and how a check killed at its cap is said (2026-10-14: at load 64 to 85
-// the whole-repo forms hit their caps and refused #188 and #190, whose own tests, lint and types passed in 15 s and
-// 41 s). Tasks and merges with a validated baseline use the same scoped selection (`checks.ts scopedRun`).
+// What a task's verification runs of each check, and how a check killed at its cap is said. On a loaded machine the
+// whole-repo forms hit their caps, so tasks and merges with a validated baseline use the same scoped selection.
 // A check killed at its cap proved nothing either way: it timed out, it did not fail (`recourse.ts`).
 import { existsSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { attempt } from '../core/result.js';
+import { changedTestArgs } from '../test-near.js';
+import { daemonGit } from '../workers/daemon-git.js';
 import { covered, fitOf, scopedRun, scopedWith, takesTests, widerRun, type DeclaredCheck, type Form } from './checks.js';
 import { startupError, withCase, withFiles } from './red-alone.js';
 import { cutClean, steadied, TEST_FILE, timeoutsAlone, type Alone } from './steady.js';
@@ -25,8 +26,6 @@ const TIMED_OUT = 'timed out, not failed — ';
 export const QUEUE_DECIDES = "timed out, not failed; the merge queue's full run decides it";
 export const GOAL_UNCHANGED = 'the goal changed no file, so no test reaches one';
 const QUEUE_TESTS = 'the merge queue runs the whole test suite';
-/** A timed-out check as the verdict says it: those words first. After the re-runs, whose own reading of a check stopped
- *  at its time (`steady.ts`) is the evidence `failedBy` wrote. */
 /** Whether a verdict's red checks only ran past their time: none failed, so none vouches either way (front-door E5). */
 export const timedOutOnly = (checks: readonly { readonly ok: boolean; readonly evidence: string }[]): boolean => {
   const red = checks.filter((c) => !c.ok);
@@ -85,8 +84,7 @@ const notApplicable = (c: DeclaredCheck, touched: readonly string[] | null): Che
 /** Its scoped form's files, said after what the check printed — never before it: a flaky check's evidence begins with its own words (`steady.ts`). */
 const scopedTo = (c: Check, files: readonly string[]): Check => (files.length === 0 ? c : { ...c, scoped: true, evidence: `${c.evidence}\n· scoped to ${String(files.length)} changed file${files.length === 1 ? '' : 's'}` });
 
-/** Whether a covered change runs the check's full form: one no scoped form can take (a deleted file, a config), or a
- *  source whose tests no name beside it finds (Python, Go, Rust) where no wider form follows. */
+/** Whether a covered change runs the check's full form: one no scoped form can take, or one no test is found beside. */
 const wholeFor = (c: DeclaredCheck, scope: readonly string[]): boolean => {
   const fit = fitOf(c, scope);
   return c.scoped !== undefined && ((c.covers !== undefined && fit.length === 0) || (takesTests(c) && c.wider === undefined && fit.length > 0));
@@ -136,9 +134,8 @@ export const pickedBy = (said: Check, exists: (path: string) => boolean): Select
   return leftOut === null ? null : { picked: [...new Set<string>(selected.picked)], left: selected.left, ...(leftOut === undefined ? {} : { leftOut }) };
 };
 
-/** **One selection of a test check's files**: `select` owns the complete set, including tests beside changed files,
- *  and its time budget. Adding `form`'s files afterward would bypass that budget (S242). Tasks and goals keep their
- *  budgeted selection before the merge queue's full run. */
+/** **One selection of a test check's files**: `select` owns the complete set and its time budget, which adding
+ *  `form`'s files afterward would bypass. */
 type PlannedForm = Form & { readonly reason?: string; readonly error?: string; readonly notChecked?: true; readonly leftOut?: readonly string[] };
 const selectsTests = (c: DeclaredCheck, fit: readonly string[]): c is DeclaredCheck & { readonly select: string; readonly scoped: string } =>
   c.select !== undefined && c.scoped !== undefined && takesTests(c) && fit.length > 0;
@@ -167,18 +164,26 @@ const selectedForm = async (c: DeclaredCheck, form: Form | null, o: Planning): P
 
 type Planning = Parameters<typeof formOf>[1] & { readonly select: (line: string) => Promise<Check>; readonly goalTests?: true };
 
+/** The scoped form where the check's covered change is test files alone. A goal's paths omit a renamed file's old name. */
+const testsAlone = async (c: DeclaredCheck, o: Planning): Promise<Form | null> => {
+  const touched = (o.touched ?? []).filter((path) => covered(c, [path]));
+  if (c.scoped === undefined || !takesTests(c) || o.goalTests === true || fitOf(c, touched).length < touched.length) return null;
+  const args = await changedTestArgs(touched, existsIn(o.cwd), (words) => daemonGit(o.cwd, words));
+  return args === null ? null : scopedWith(c.scoped, args);
+};
+
 /** **What a check runs for this task**: a declared `select` owns the files and budget. */
 export const planned = async (c: DeclaredCheck, o: Planning): Promise<PlannedForm | null> => {
   const form = formOf(c, o);
-  return o.full === true || !covered(c, o.touched ?? null) ? form : selectedForm(c, form, o);
+  if (o.full === true || !covered(c, o.touched ?? null)) return form;
+  return c.select === undefined && form?.files.length === 0 ? (await testsAlone(c, o)) ?? form : selectedForm(c, form, o);
 };
 
 /** A check's second pass for this task: none at the merge gate, and none where a `select` made the one selection. */
 export const widerFor = (c: DeclaredCheck, scope: readonly string[] | null, full?: true): ReturnType<typeof widerRun> => (full === true || (c.select !== undefined && takesTests(c)) ? null : widerRun(c, scope));
 
-/** **The test files the work itself wrote**, as the check's scoped form runs them and nothing else: what
- *  the race's cross-runs run (`race-cross.ts`), never the near set again. Null where the check declares no
- *  scoped form, or the work wrote none — its ordinary run stands without that extra proof. */
+/** **The test files the work itself wrote**, as the check's scoped form runs them: what the race's cross-runs run
+ *  (`race-cross.ts`). Null where the check declares no scoped form, or the work wrote none. */
 export const ownForm = (c: DeclaredCheck, written: readonly string[] | null, exists: (path: string) => boolean): Form | null => {
   const files = fitOf(c, written ?? []).filter((path) => TEST_FILE.test(path) && exists(path));
   return files.length === 0 || c.scoped === undefined ? null : scopedWith(c.scoped, files);
@@ -187,8 +192,7 @@ export const ownForm = (c: DeclaredCheck, written: readonly string[] | null, exi
 /** Less than this left of a check's time, and its wider pass is not started: it could only be killed. */
 const NO_TIME_MS = 1000;
 const WARNING = 'warning: ';
-/** A first pass that held, its wider pass said after it — a warning where the wider pass could not finish, whose
- *  evidence begins `warning: `, as every warning's does (`verifierPrompt` cuts it). */
+/** A first pass that held, its wider pass said after it: a warning where that pass could not finish (`verifierPrompt`). */
 const heldWith = (first: Check, note: string): Check => ({ ...first, evidence: `${first.evidence}\n· related: ${note}` });
 const heldWarned = (first: Check, why: string): Check => ({ ...first, ok: true, warning: true, evidence: `${WARNING}${why}; the first pass held:\n${first.evidence}` });
 
@@ -241,10 +245,9 @@ const widerPass = async (first: Check | null, wider: NonNullable<Passes['wider']
 
 /** **One check, as a task's verification runs it**: its scoped form, run until steady where the work touched it
  *  (`steady.ts`), a timeout said as one, and the files it was scoped to; then, where that held or had nothing to run,
- *  its `wider` form for what is left of the check's time `ms` (2026-10-14: #195 broke parking.test.ts, which only
- *  `vitest related` follows the imports to). A wider pass that fails refuses; one cut at the cap after a first pass that
- *  held is a warning, timed out and not failed, never a refusal; one that ran nothing adds nothing. A test file red in
- *  some of either pass's runs runs alone by the check's own command before it goes back to the worker (S176). */
+ *  its `wider` form for what is left of the check's time `ms`. A wider pass that fails refuses; one cut at the cap after
+ *  a first pass that held is a warning, never a refusal; one that ran nothing adds nothing. A test file red in some of
+ *  either pass's runs runs alone by the check's own command before it goes back to the worker. */
 const stableScopedCheck = async (c: DeclaredCheck, form: PlannedForm | null, o: Passes): Promise<Check> => {
   let used = 0;
   // A test check that selects its files keeps what each took in the jail, for the next selection to cost it by (S261):
