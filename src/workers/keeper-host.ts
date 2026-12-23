@@ -62,9 +62,10 @@ const choicesOf = (s: KeeperOpen): Pick<SpawnOptions, 'model' | 'ground' | 'fast
 
 // A live OS profile cannot be weakened or tightened in place. A changed boundary closes its old process. The ports a
 // jail is held to are this holder's own (`heldJail`), so only whether the daemon holds jails to their doors counts:
-// the daemon's own numbers differ every life, and a restart that read them as a new boundary closed every room.
+// the daemon's own numbers differ every life, and a restart that read them as a new boundary closed every room. A CLI
+// that updated itself lies in another package, which closes none.
 const containment = (s: KeeperOpen): string => {
-  const kept = Object.entries(s.jail).filter(([key]) => key !== 'proxy' && key !== 'port').map(([key, value]): [string, unknown] => (key === 'doors' ? [key, true] : [key, value]));
+  const kept = Object.entries(s.jail).filter(([key]) => key !== 'proxy' && key !== 'port' && key !== 'programs').map(([key, value]): [string, unknown] => (key === 'doors' ? [key, true] : [key, value]));
   return JSON.stringify([kept, s.profile, s.context]);
 };
 const proxyListening = async (proxy: Egress): Promise<boolean> => {

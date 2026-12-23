@@ -2,6 +2,7 @@
 // asks for it (`pool.ts spawn`).
 import { homedir } from 'node:os';
 import type { SpawnOptions, WorkerAdapter } from './adapter.js';
+import { seePrograms } from './agent-homes.js';
 import { prepareWorkerShells } from './env.js';
 import { jailSpecOf, type Jail, type JailSpec } from './jail.js';
 
@@ -30,9 +31,9 @@ export const yoursOf = async ({ shares }: Pick<WorkerAdapter, 'shares'>): Promis
 };
 
 /** **What a spawn's jail is prepared with**, found before it: its shells (`env.ts prepareWorkerShells`), and the folders
- *  of yours its adapter's CLI reads (`yoursOf`). */
+ *  of yours its adapter's CLI reads (`yoursOf`). The CLIs you keep in a folder you moved are looked for again. */
 export const preparedFor = async (scratch: string, adapter: Pick<WorkerAdapter, 'shares'>): Promise<Prepared> => {
-  const [shells, yours] = await Promise.all([prepareWorkerShells(scratch), yoursOf(adapter)]);
+  const [shells, yours] = await Promise.all([prepareWorkerShells(scratch), yoursOf(adapter), seePrograms()]);
   return { ...shells, ...yours };
 };
 

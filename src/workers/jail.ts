@@ -19,6 +19,7 @@ export { real, realBeside, detectJailBackend };
 import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
+import { withPrograms, type Program, type Programs } from './agent-homes.js';
 import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
 import { inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
@@ -42,7 +43,7 @@ export type WorkerNetwork = 'daemon' | 'self';
 /** `local`: localhost and nothing past it, not even a name looked up — the repo's own checks (task row 102). */
 export type Net = 'none' | 'local' | 'loopback' | 'https' | 'proxied';
 
-export type JailSpec = {
+export type JailSpec = Programs & {
   readonly backend: JailBackend;
   readonly worktree: string;
   /** Writable beyond the worktree: for a linked worktree, its own gitdir, where its objects land too, and never
@@ -315,7 +316,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     ...homeRule(line),
     `(deny file-read* file-write* ${subpaths(secrets)})`,
     // A folder of yours a room shares lies inside a hidden one (`sharedRules`), so it is opened after them.
-    ...sharedRules(sharedOf(s, hidden, secrets, line)),
+    ...sharedRules(sharedOf(s, hidden, secrets, line), s.programs ?? []),
     // A turn capability is never a shared memory folder, even if an ancestor or the folder itself was granted.
     `(deny file-read* file-write* ${subpaths([real(paths.toolOwners)])})`,
     // Readable, never writable, last: the main repo's hooks, config, HEAD, index — a hook written here runs
@@ -340,10 +341,12 @@ export const seatbeltProfile = (s: JailSpec): string => {
 const sharedOf = (s: JailSpec, hidden: readonly string[], secrets: readonly string[], line: HomeLine): readonly string[] => {
   // Nothing to ask for a jail that shares nothing — every worker's: each path resolved is a call to the disk, and asking
   // these of every spawn made each profile a third slower (0.7 s to 1.0 s here, 2026-10-03).
-  if (s.shared === undefined || s.shared.length === 0) return [];
+  // A CLI you keep in a folder you moved is opened by its package, as its login beside it stays closed (`programs`).
+  const asked = [...(s.shared ?? []), ...(s.programs ?? []).map((p) => p.real)];
+  if (asked.length === 0) return [];
   const kept = [...hidden, ...secrets, ...[paths.home, s.home].flatMap((k) => [k, real(k)])];
   const holds = (d: string): boolean => kept.some((k) => k === d || k.startsWith(d.endsWith(sep) ? d : `${d}${sep}`));
-  return (s.shared ?? []).filter((d) => [d, realBeside(d)].every((p) => !holds(p) && !entryClosed(line, p) && !holdsClosed(line, p))).map(realBeside);
+  return asked.filter((d) => [d, realBeside(d)].every((p) => !holds(p) && !entryClosed(line, p) && !holdsClosed(line, p))).map(realBeside);
 };
 
 /** No jail, no lines: `BRIEFY_JAIL=off`, and the developer's own shell. */
@@ -395,8 +398,9 @@ export const jailRules = (s: JailSpec): JailRules => {
  *  only reads are opened, after it. Measured on the CLI 2.1.287: your notes reach the room, and a note it tries to save
  *  there is refused, "permission denied", with the session going on. */
 /** **A shared folder, and the metadata of the folders above it**: node's loader `lstat`s each (a deck build requiring an
- *  agent skill's script failed on `lstat ~/.claude`, the matrix walk of 2026-11-30); nothing there is listed or read. */
-const sharedRules = (dirs: readonly string[]): readonly string[] => dirs.flatMap((d) => [`(allow file-read* ${subpaths([d])})`, ...foldersAbove(d).map((up) => `(allow file-read-metadata (literal ${sbString(up)}))`)]);
+ *  agent skill's script failed on `lstat ~/.claude`, the matrix walk of 2026-11-30); nothing there is listed or read. A
+ *  program's package is opened by the link that names it too. */
+const sharedRules = (dirs: readonly string[], programs: readonly Program[]): readonly string[] => dirs.flatMap((d) => [`(allow file-read* ${subpaths([d])})`, ...programs.filter((p) => p.real === d && p.named !== d).map((p) => `(allow file-read* (literal ${sbString(p.named)}))`), ...foldersAbove(d).map((up) => `(allow file-read-metadata (literal ${sbString(up)}))`)]);
 
 /** Pinned folders (`JailSpec.pinned`) as bubblewrap can hold them: each one there a mount of itself, parents first — a
  *  mount is never renamed or removed, and what lies in it is written as before. Never over a home the jail reads alone. */
@@ -449,7 +453,7 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: rea
   // every writable bind — a later mount covers an earlier one — and read-only, the bind the whole root is: the room reads
   // your notes and writes, links, makes and removes nothing there, nor can a namespace of its own unmount or remount it
   // (bubblewrap 0.8.0 in the Linux proof's container, 2026-10-03). Never a link: bubblewrap would bind what one names.
-  const shared = existing(sharedOf(s, hidden, [...dirs, ...files], home.line)).filter(notLink).flatMap((d) => ['--ro-bind', d, d]);
+  const shared = existing(sharedOf(s, hidden, [...dirs, ...files], home.line)).filter(notLink).flatMap((d) => [d, ...(s.programs ?? []).filter((p) => p.real === d && p.named !== d).map((p) => p.named)].flatMap((at) => ['--ro-bind', d, at]));
   // Only what is there: bwrap aborts the whole spawn on a bind whose source is missing, and `packed-refs` does
   // not exist in a fresh repo — one absent file took every worker on Linux down with it (CI, ubuntu). A path
   // that does not exist cannot be written through a bind anyway; nothing a worker does creates these (`git gc`
@@ -547,9 +551,9 @@ export const outside = (j: Jail): Jail => {
  *  otherwise have spawned bare. */
 const specifications = new WeakMap<Jail, JailSpec>(); export const jailSpecOf = (jail: Jail): JailSpec | null => specifications.get(jail) ?? null;
 
-export const jailFor = (spec: JailSpec): Jail => {
+export const jailFor = (given: JailSpec): Jail => {
   // The goal's files are its workers' to write, as the worktree is.
-  const guarded = spec.shells === undefined || spec.guarded.includes(spec.shells) ? spec : { ...spec, guarded: [...spec.guarded, spec.shells] };
+  const spec = withPrograms(given), guarded = spec.shells === undefined || spec.guarded.includes(spec.shells) ? spec : { ...spec, guarded: [...spec.guarded, spec.shells] };
   const s = guarded.goalFiles === undefined || guarded.writable.includes(guarded.goalFiles) ? guarded : { ...guarded, writable: [...guarded.writable, guarded.goalFiles] };
   readyCaches(s);
   const confined = confinement(s);

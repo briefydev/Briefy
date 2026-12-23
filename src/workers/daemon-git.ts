@@ -34,7 +34,7 @@
 // run, file by file.
 import { BUFFER_BYTES } from '../core/git-output.js';
 import { constants } from 'node:fs';
-import { access, lstat, mkdtemp, open, readdir, realpath } from 'node:fs/promises';
+import { access, lstat, mkdtemp, open, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { removeTree } from '../core/files.js';
@@ -46,6 +46,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { writtenText } from './jail-written.js';
 import { spelledInside } from '../core/same-path.js';
 import { real, realBeside } from './jail.js';
+import { besideItself, foundOnDisk } from './jail-paths.js';
 import { execOff } from './spawn-off.js';
 import { pins, reached, type Pin } from './git-pins.js';
 import { noteReached } from './deps.js';
@@ -274,16 +275,6 @@ const pinAbove = (at: string): Held | undefined => {
   }
 };
 
-/** A path as the disk has it, or as written where the disk has none. */
-const onDisk = async (path: string): Promise<string> => {
-  const found = await tryCatch(() => realpath(path));
-  return found.ok ? found.value : path;
-};
-
-/** `at` with the folder it lies in as the disk has it, its own name as written: a checkout's own folder is its
- *  worker's to replace with a link, and is never followed. */
-const besideItself = async (at: string): Promise<string> => join(await onDisk(dirname(at)), basename(at));
-
 /** **The checkout a path is in, however it is spelled**: its own pin or that of a folder above it, as written and then
  *  as the disk spells it. A folder inside a checkout is that checkout's — git is never left to find a `.git` from a
  *  folder its worker made — and a second spelling of one is not read as a tree nobody pinned. */
@@ -291,7 +282,7 @@ const heldAt = async (at: string): Promise<Held | undefined> => pinAbove(at) ?? 
 
 /** Whether a path with no pin lies where only Briefy cuts checkouts, for workers: nobody vouches for one there. Asked
  *  of the path as written and beside itself, so a link left in a checkout's place is not followed out of there. */
-const cutByBriefy = async (at: string): Promise<boolean> => spelledInside(at, paths.worktrees) || spelledInside(await besideItself(at), await onDisk(paths.worktrees));
+const cutByBriefy = async (at: string): Promise<boolean> => spelledInside(at, paths.worktrees) || spelledInside(await besideItself(at), await foundOnDisk(paths.worktrees));
 
 /** Whether the daemon's git at `path` must be `daemonGit`: a checkout Briefy cut for a worker, or a folder in one. */
 export const workerTree = async (path: string): Promise<boolean> => (await heldAt(resolve(path))) !== undefined || cutByBriefy(resolve(path));
