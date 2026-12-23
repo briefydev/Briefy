@@ -90,6 +90,14 @@ describe('edit_file', () => {
     expect([...readdirSync(dir), ...readdirSync(at('shut'))].filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
+  it('keeps every change where a turn makes several to one file side by side', async () => {
+    const { dir, ctx } = folder();
+    writeFileSync(join(dir, 'a.ts'), 'one\ntwo\nthree\n');
+    const said = await Promise.all([['one', '1'], ['two', '2'], ['three', '3']].map(([was = '', now = '']) => editFile.invoke({ path: 'a.ts', old: was, new: now }, ctx)));
+    expect(said.map((r) => r.ok)).toEqual([true, true, true]);
+    expect(readFileSync(join(dir, 'a.ts'), 'utf8')).toBe('1\n2\n3\n');
+  });
+
   it('makes several changes to one file in one go, all of them or none', async () => {
     const { dir, ctx, events } = folder();
     writeFileSync(join(dir, 'a.ts'), 'one\ntwo\nthree\n');

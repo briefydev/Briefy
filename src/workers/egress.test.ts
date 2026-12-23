@@ -257,7 +257,7 @@ describe('the egress proxy', () => {
 
   onHost('ends its answer to a plain call as the host ended it: cut where it was cut, whole where it was whole', async () => {
     const p = await proxyOn(() => true);
-    expect(await endingsThrough((port) => ({ port: p.port, path: `http://127.0.0.1:${String(port)}/x`, headers: { host: `127.0.0.1:${String(port)}` } }))).toEqual(HONEST_ENDINGS);
+    expect(await endingsThrough((port) => ({ port: p.port, path: `http://127.0.0.1:${String(port)}/x`, headers: { host: `127.0.0.1:${String(port)}`, 'proxy-authorization': `Basic ${Buffer.from(userOf(p.egress, 'w-1')).toString('base64')}` } }))).toEqual(HONEST_ENDINGS);
   });
 
   it('lets the list through by domain, never by a lookalike or a retired vendor', () => {

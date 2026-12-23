@@ -1,10 +1,12 @@
 // The chat's own small edit, where its model has no harness of its own: in a checkout or not, the dial decides it as
 // the native routes' edits (`dispatch.ts undoable`, the owner, 2026-11-30, D1/D2), and ^Z puts it back.
-import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { writeWhole } from '../core/paths.js';
 import { attempt, err, tryCatch, type Result } from '../core/result.js';
+import { oneAtATime } from '../core/serialize.js';
 import { keepNow } from '../harness/own-door.js';
 import { codeOf } from '../harness/preview.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
@@ -55,14 +57,14 @@ const NOT_BESIDE: ReadonlySet<string> = new Set(['EACCES', 'EPERM', 'EBUSY']);
 /** The file's new text on the disk: replaced whole, so a stop midway leaves it as it was. Written in place where a
  *  replacement would lose something: a file with another name or another owner, or one nothing can be put beside. */
 const put = async (at: string, text: string): Promise<Result<void, Error>> => {
-  const is = attempt(() => statSync(at));
+  const is = await tryCatch(() => stat(at));
   if (is.ok && is.value.nlink === 1 && is.value.uid === process.getuid?.()) {
     const whole = await tryCatch(() => writeWhole(at, text));
     if (whole.ok || !NOT_BESIDE.has(codeOf(whole.error))) return whole;
   }
-  return attempt(() => {
-    mkdirSync(dirname(at), { recursive: true });
-    writeFileSync(at, text);
+  return tryCatch(async () => {
+    await mkdir(dirname(at), { recursive: true });
+    await writeFile(at, text);
   });
 };
 
@@ -88,5 +90,6 @@ export const editFile: UndoableEdit = { ...defineTool({
   cost: 'io',
   asked: (i) => `change ${i.path}?`,
   shown: (i) => (i.more.length === 0 ? { file_path: i.path, old_string: i.old, new_string: i.new } : { file_path: i.path, edits: [i, ...i.more].map((e) => ({ old_string: e.old, new_string: e.new })) }),
-  handler: (input, ctx) => change(input, ctx),
+  // A turn's calls run side by side: two changes read and written at once would lose the first.
+  handler: (input, ctx) => oneAtATime('edit_file', () => change(input, ctx)),
 }), undoable: (raw, cwd) => freeEdit(cwd, typeof raw === 'object' && raw !== null && 'path' in raw && typeof raw.path === 'string' ? raw.path : '') };
