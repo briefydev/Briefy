@@ -118,10 +118,10 @@ const inTurn = (answers: readonly (readonly Block[])[]): (() => Said) => {
 
 /** The raw worker's one leg on the Messages provider, against a stand-in answering with `reply`: what it heard, and
  *  what the worker said. */
-const legOn = async (reply: () => Said, model = MODEL): Promise<{ readonly heard: readonly Heard[]; readonly events: readonly WorkerEvent[] }> => {
+const legOn = async (reply: () => Said, model = MODEL, window = 200_000): Promise<{ readonly heard: readonly Heard[]; readonly events: readonly WorkerEvent[] }> => {
   const stand = await standIn(reply);
   vi.stubEnv('ANTHROPIC_BASE_URL', stand.url);
-  const events = await legOf(rawAdapter({ id: 'raw-anthropic', model, window: 200_000, quota: 'api', open: () => anthropicProvider('test-key') }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') })));
+  const events = await legOf(rawAdapter({ id: 'raw-anthropic', model, window, quota: 'api', open: () => anthropicProvider('test-key') }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') })));
   stand.close();
   expect(events.filter((e) => e.type === 'error')).toEqual([]);
   return { heard: stand.heard, events };
@@ -155,8 +155,16 @@ describe('old tool outputs are cleared by the API, never edited here', () => {
     expect(one?.beta).toBe('thinking-token-count-2026-05-13');
   });
 
-  it('the raw worker sends its history whole and has the API clear in the masking steps, so the cache holds between them', async () => {
-    const heard = await rawLeg(inTurn(Array.from({ length: 20 }, (_, i) => [LIST(`t${String(i)}`)])));
+  // From its twentieth call on, a worker forgot the files it had read first, however much of its window was free.
+  it('the raw worker lets no output go while its window has room, however many calls it has made', async () => {
+    const heard = await rawLeg(inTurn(Array.from({ length: 45 }, (_, i) => [LIST(`t${String(i)}`)])));
+    expect(heard).toHaveLength(46);
+    expect(heard.filter((h) => h.body['context_management'] !== undefined)).toEqual([]);
+  });
+
+  it('once its window is filling, the raw worker sends its history whole and has the API clear in the masking steps, so the cache holds between them', async () => {
+    // Every answer of the stand-in says the thread holds 15 tokens: past the share of a window of 20.
+    const { heard } = await legOn(inTurn(Array.from({ length: 20 }, (_, i) => [LIST(`t${String(i)}`)])), MODEL, 20);
     // The 20th request carries 19 outputs and clears none; the 21st carries 20 and the API clears the oldest 10.
     expect(heard[19]?.body['context_management']).toBeUndefined();
     expect(heard[20]?.body['context_management']).toEqual({ edits: [{ type: 'clear_tool_uses_20250919', trigger: { type: 'tool_uses', value: 10 }, keep: { type: 'tool_uses', value: 10 } }] });

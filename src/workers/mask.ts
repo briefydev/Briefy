@@ -2,7 +2,9 @@
 // one they wrote, and a three-line fix on E162 moved 852k. Most of what a long session re-reads is tool output it
 // has already acted on. "The Complexity Trap" (Lindenbauer et al., NeurIPS 2025 DL4Code) measured the plain answer on
 // SWE-bench Verified: replace every observation but the newest M = 10 with a placeholder, and cost halves while the
-// solve rate matches LLM summarisation. This is that, for Briefy's own loop (`raw.ts`), where the history is ours.
+// solve rate matches LLM summarisation. This is that, for Briefy's own loop (`raw.ts`) and the chat it keeps
+// (`harness/turn.ts`), where the history is ours — and only once the model's window is filling: until then a file read
+// early is still in front of it.
 //
 // **In steps, for the cache.** A window that slides every round changes the prompt at the oldest kept output each
 // round, so nothing after it is a cache hit again. The cut moves only when 2·M outputs stand unmasked, back to M: the
@@ -35,12 +37,9 @@ const without = (history: readonly ChatMessage[], oldest: number): readonly Chat
   });
 };
 
-/** What a request to `provider` carries of the history: all of it and the count to clear, where the vendor clears;
- *  the outputs masked here, everywhere else. */
-export const shownTo = (provider: Pick<Provider, 'clearsOutputs'>, history: readonly ChatMessage[], keep: number): Pick<ChatRequest, 'messages' | 'clearOutputs'> =>
-  shownLess(provider, history, hiddenIn(history, keep));
-
-/** The same with the count already chosen: a chat hides none until its thread is full, then as many as `fuller` says. */
+/** What a request to `provider` carries of the history with its `oldest` outputs let go: all of it and the count to clear,
+ *  where the vendor clears; the outputs masked here, everywhere else. None go until the thread is full, then as many as
+ *  `fuller` says. */
 export const shownLess = (provider: Pick<Provider, 'clearsOutputs'>, history: readonly ChatMessage[], oldest: number): Pick<ChatRequest, 'messages' | 'clearOutputs'> =>
   provider.clearsOutputs === true ? { messages: history, clearOutputs: oldest } : { messages: without(history, oldest) };
 
