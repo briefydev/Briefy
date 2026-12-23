@@ -1,12 +1,8 @@
-// **Talk back to the review, and it learns** (the owner, 2026-09-26: ahead of a review product). Briefy's review of
-// a PR was a monologue: a teammate who replied "this is on purpose, the API wants cents" got silence, and the next PR
-// got the same comment. Now a reply in a thread Briefy's review started, from someone with a say in the repo, is
-// answered in that thread — the code, the comment and the reply read together — and where the reply teaches
-// something about this repo, it is kept (`curator.ts`, a project fact: this repo's alone) and every later review
-// here reads it (`reviewNotes`). A reply that asks is answered; one that corrects is thanked and kept; one that
-// is wrong is told why, with the code. **Kept is the dial's** (plan step 2a): on every dial but full-auto the lesson
-// waits on the owner's `y` before any review holds to it (`keep-or-ask.ts`) — a teammate's one sentence no longer
-// steers every later review of the repo unread.
+// **Talk back to the review, and it learns**: a reply in a thread Briefy's review started, from someone with a say in the
+// repo, is answered in that thread, the code, the comment and the reply read together. Where it teaches something about
+// this repo, that is kept (`curator.ts`, this repo's alone) and every later review here reads it (`reviewNotes`): on
+// full-auto at once, on every other dial after the owner's `y` (`keep-or-ask.ts`), so a teammate's one sentence never
+// steers every later review unread.
 import { z } from 'zod';
 import { attempt, err, ok, toError, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
@@ -57,9 +53,8 @@ const ASK = [
   'Answer with this JSON object and nothing else: {"answer":"…","learn":""}',
 ].join('\n');
 
-/** The notes this repo's team has left on past reviews: a `/dismiss`'s, feedback, and a GitHub reply's, a fact, each
- *  about this repo alone — a dismissal kept before 2026-11-24 belongs everywhere. The team's go last and
- *  fill what is left: a few places stay the newest dismissals', so a dismissed finding does not come back. */
+/** The notes this repo's team has left on past reviews: a `/dismiss`'s, feedback, and a GitHub reply's, a fact. The team's
+ *  go last and fill what is left: a few places stay the newest dismissals', so a dismissed finding does not come back. */
 export const reviewNotes = (store: Pick<Store, 'byKind'>, repo: string): readonly string[] => {
   const notes = (kind: 'feedback' | 'project'): readonly string[] => {
     const rows = store.byKind(kind, repo);

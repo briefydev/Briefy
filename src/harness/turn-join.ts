@@ -1,9 +1,6 @@
-// **A line outlives the socket it came on** (`briefy say`, 2026-10-17). A socket let go while its line answered — a
-// daemon busy past `CLIENT.busyMs`, a socket error — lost the answer with it: the turn ran on and wrote to a socket
-// nobody held, and the say said "disconnected", exit 69, of a daemon that was alive and had done what it was asked.
-// So a line names itself (`ref`), the daemon keeps its answer under that name a while, and a socket that comes back
-// asks for it with `turn.join` — never by sending the line again, so the line is run once.
-// …and past the daemon too (front-door E1): each named line is kept in the store when it is taken and its answer when it
+// **A line outlives the socket it came on** (`briefy say`): it names itself (`ref`), the daemon keeps its answer under
+// that name a while, and a socket that comes back asks for it with `turn.join` — never by sending the line again, so the
+// line is run once. And past the daemon too: each named line is kept in the store when it is taken and its answer when it
 // has one (`memory/store-requests.ts`), so a retry after a restart hears the first answer rather than filing again.
 import { z } from 'zod';
 import { CLIENT } from '../core/budgets.js';
@@ -36,9 +33,8 @@ export const REF_TAKEN = 'that request id was sent with another line';
  *  did is on the board, and the line is never run a second time under the same name. */
 export const REF_CUT = 'that request id was taken by a Briefy that stopped before it answered — the board shows what it did; send it again under a new id only if nothing was done';
 
-/** **What a line a stopped Briefy took had set going** (front-door E1 "recover the same operation without repeating the
- *  filing"): its turn's answer never came, but the tasks it filed are on the board — said, by id, to a retry under its
- *  name and to `action.get`, so a script waits on the task it already has rather than filing it again. */
+/** **What a line a stopped Briefy took had set going**: its turn's answer never came, but the tasks it filed are on the
+ *  board — said, by id, to a retry under its name and to `action.get`, so a script waits on those and files none again. */
 export const cutFiled = (ids: readonly string[]): string => `that line was taken by a Briefy that stopped before it answered; it had filed ${ids.map((id) => `#${id}`).join(', ')} — the board shows what became of ${ids.length === 1 ? 'it' : 'them'}`;
 
 /** Where named lines outlive the daemon: this repo's rows of the store's (`memory/store-requests.ts`). */
