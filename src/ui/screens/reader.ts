@@ -83,7 +83,7 @@ const cardLine = (ui: FrameInput['ui'], given: Question): string => {
   const q = asRead(ui, given), lettersOff = ui.draftHeld === true;
   const walk = walkable(q);
   const answers = walk.map((x, i) => `${String(i + 1)}. ${x.label}${!lettersOff && x.answer !== '' && x.key !== '' && !OPTION_DIGITS.includes(x.key) ? ` (${x.key})` : ''}`).join(', ');
-  const typed = lettersOff ? '' : typedHint(q);
+  const typed = ui.wordsOver === q.questionId ? 'a number answers, or an arrow and then Enter' : lettersOff ? '' : typedHint(q);
   // What each answer costs, spoken with it: on screen it is a line under the row you are on, and a reader that
   // dropped it would ask for an irreversible yes while saying least about it of any surface (R29, E62).
   const costs = walk.filter((x) => x.cost !== undefined && x.cost !== '').map((x) => `${x.label}: ${String(x.cost)}`);

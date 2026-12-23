@@ -22,7 +22,7 @@ import { GUTTER, inGutter } from './card-gutter.js';
 type Rows = readonly (readonly Cell[])[];
 
 /** The words of the own-words row: what is in it, and whether the keys are its. */
-export type OwnWords = { readonly editor: Editor | null; readonly typing: boolean; readonly popup: Popup; /** Letters are off: they are a held line's (`state.ts CardHeld`), so no row offers one. */ readonly lettersOff: boolean };
+export type OwnWords = { readonly editor: Editor | null; readonly typing: boolean; readonly popup: Popup; /** Letters are off: they are a held line's (`state.ts CardHeld`), so no row offers one. */ readonly lettersOff: boolean; /** Enter is off until you go to an answer (`state.ts CardHeld.wordsOver`). */ readonly enterOff: boolean };
 
 /** The caret's own cell after the last letter, and one of air. */
 const FIELD_AIR = 2;
@@ -112,9 +112,11 @@ export const answersUnder = (q: Question, o: Asked): Omit<Modal, 'title' | 'cell
 const cardKeys = (q: Question, { waiting, own }: Pick<Asked, 'waiting' | 'own'>): readonly Key[] => {
   const shows = choicesFor(q).filter((choice) => choice.quiet === true).map((choice) => ({ key: choice.key, word: choice.short, ...(own.lettersOff ? { off: true } : {}) }));
   // The arrows only walk where there is more than one row to walk.
-  return [TAKE, ...(walkable(q).length > 1 ? [WALK] : []), ...(waiting > 1 ? [NEXT] : []), HIDE, ...shows];
+  return [own.enterOff ? numbers(walkable(q).length) : TAKE, ...(walkable(q).length > 1 || own.enterOff ? [WALK] : []), ...(waiting > 1 ? [NEXT] : []), HIDE, ...shows];
 };
 const TAKE: Key = { key: '↵', word: 'take' };
+/** The rows' own numbers, where Enter is off. */
+const numbers = (rows: number): Key => ({ key: rows > 1 ? `1-${String(Math.min(rows, OPTION_DIGITS.length))}` : '1', word: 'take' });
 const WALK: Key = { key: '↑↓', word: 'select' };
 const HIDE: Key = { key: 'esc', word: 'hide' };
 /** `←→` walk the queue of cards (`card-keys.ts`), offered only while more than one waits. */

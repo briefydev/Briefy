@@ -67,7 +67,7 @@ const moved = (c: KeyContext, o: { readonly walk: readonly CardChoice[]; readonl
   const step = stepOf(c);
   if (step === STILL) return null;
   const choice = (o.at + step + o.walk.length) % o.walk.length;
-  return [p({ choice, answering: o.walk[choice]?.words === true ? o.id : null })];
+  return [p({ choice, answering: o.walk[choice]?.words === true ? o.id : null, wordsOver: undefined })];
 };
 
 /** Out of the own-words row, its words kept (`engine/card-line.ts`): to a neighbour, or with no step (Esc) onto the row
@@ -111,6 +111,7 @@ const cardNav = (c: KeyContext): Command[] | null => {
   if (walk.length === 0) return null;
   const at = barAt(q, c.ui.choice);
   if (c.key.return && blankDraft(c.editor.text)) {
+    if (c.ui.wordsOver === q.questionId) return [];
     const chosen = walk[at];
     if (chosen === undefined) return null;
     // Enter on the field opens it, which is what landing on it with the arrows does — a card whose field is its
@@ -141,6 +142,13 @@ export const inRow = (q: Question): Partial<Ui> => {
   const at = walkable(q).findIndex((ch) => ch.words === true);
   return { answering: q.questionId, ...(at < 0 ? {} : { choice: at }) };
 };
+
+/** A key the card itself reads, or the one that lists every key. */
+const cardReads = (q: Question, input: string): boolean => answerFor(q, input) !== null || (input === 'v' && q.input !== undefined) || input === '?';
+
+/** Words at a card with no row to type them in: they are your line's. Several characters at once are never its keys, so
+ *  text sent in one piece cannot answer it. */
+export const wordsAt = (q: Question | null, input: string): q is Question => q !== null && !takesWords(q) && input.trim() !== '' && (input.length > 1 || !cardReads(q, input));
 
 /** What writes in a line, or reads one to write in. */
 const WRITES: ReadonlySet<Command['type']> = new Set(['edit', 'edit-draft', 'paste-picture', 'unqueue', 'complete', 'submit']);

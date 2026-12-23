@@ -52,7 +52,7 @@ const menu = (pick: number | null): Press | null => (pick === null ? null : take
 
 /** The permission card: the row is the choice — or the consequence line under it, which is that choice's too —
  *  and a press on one walks the bar there and takes it, which is `↑↓` then `↵`. */
-const card = (pick: number | null): Press | null => (pick === null ? null : taken({ choice: pick }));
+const card = (pick: number | null): Press | null => (pick === null ? null : taken({ choice: pick, wordsOver: undefined }));
 
 /** The settings dialog (2026-10-01): a chip is its tab, and a row walks the bar there. A press on one of a row's
  *  choices is `⌥N`, that choice's own key (`settings-keys.ts`), and a press on a row that opens something — a model,
