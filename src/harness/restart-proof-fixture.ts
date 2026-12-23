@@ -32,6 +32,17 @@ export const processProof = z.object({
   owner: z.string(), recorded: z.string(), counts: invariantCounts,
 });
 export type Proof = z.infer<typeof processProof>;
+/** What a fake daemon does, in order. `start` is everything before its own code runs, so only the parent sees it begin. */
+export type Step = 'start' | 'repo' | 'boot' | 'seed' | 'attach' | 'second attach' | 'task' | 'goal' | 'stop';
+/** The line a fake daemon writes to stderr as it begins a step. */
+export const stepMark = (step: Step, at: number): string => `step ${String(at)} ${step}\n`;
+const STEP_MARK = /^step (\d+) (.+)\n/gmu;
+/** Where a daemon spawned at `from` had got to by `until`, how long each step took, and what else it wrote. */
+export const stepsOf = (stderr: string, from: number, until: number): string => {
+  const marks = [{ step: 'start', at: from }, ...[...stderr.matchAll(STEP_MARK)].map(([, at, step = '']) => ({ step, at: Number(at) }))];
+  const took = marks.map(({ step, at }, i) => `${step} ${String((marks[i + 1]?.at ?? until) - at)} ms`);
+  return `in step ${took.at(-1) ?? ''}; before it: ${took.slice(0, -1).join(', ') || 'nothing'}\n${stderr.replace(STEP_MARK, '')}`;
+};
 export const value = <T, E>(r: Result<T, E>): T => { if (!r.ok) throw toError(r.error); return r.value; };
 export const countsOf = (): Counts => ({
   bootRepairs: 0, queuedReasonChecks: 0, ownerNegativeControls: 0, taskOwnerNegativeControls: 0,

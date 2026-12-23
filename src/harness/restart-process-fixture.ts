@@ -17,7 +17,17 @@ import { OWNER, ownChildren } from '../workers/owner-mark.js';
 import { attachRepo, bootShared, type Booted, type Shared, type BootOptions } from './boot.js';
 import { ownedTaskRun } from './work-owner.js';
 import { filePlanTasks, goalApprovalBasis } from './goal-plan-filing.js';
-import { audit, countsOf, negativeControls, preservedAfterBoot, preservedTerminals, processProof, runningAtKill, snapshot, value, type Proof } from './restart-proof-fixture.js';
+import { audit, countsOf, negativeControls, preservedAfterBoot, preservedTerminals, processProof, runningAtKill, snapshot, stepMark, value, type Proof, type Step } from './restart-proof-fixture.js';
+
+/** Blocks this whole process: only the parent's kill ends it. */
+const holdStill = (): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0); };
+/** Where the command line names the step to be held at. */
+const HELD_ARG = 6;
+/** Says a step begins, for the parent to name if this daemon never gets to its cut. */
+const begin = (step: Step): void => {
+  writeSync(process.stderr.fd, stepMark(step, Date.now()));
+  if (process.argv[HELD_ARG] === step) holdStill();
+};
 
 const seedWork = async (store: Store, repo: string, path: string): Promise<void> => {
   const { NO_RULES, headSha } = await import('../workers/fixture.js');
@@ -112,6 +122,7 @@ const rejectDuplicateRunner = async (b: Booted, proof: Proof): Promise<void> => 
 const workState = (row: { readonly state: string; readonly summary: string; readonly lastAction?: string } | null) => ({ state: row?.state, summary: row?.summary, lastAction: row?.lastAction });
 const finishWork = async (b: Booted): Promise<void> => {
   await b.runner?.whenIdle('1');
+  begin('goal');
   await b.goals?.whenIdle?.();
   const task = value(b.store.task('1')), goal = value(b.store.goal('g1'));
   if (task?.state !== 'done' || goal?.state !== 'done') throw new Error(`real fake work did not complete: ${JSON.stringify({ task: workState(task), goal: workState(goal) })}`);
@@ -143,7 +154,8 @@ const optionsFor = async (repo: string, path: string): Promise<BootOptions> => {
 const runDaemon = async (proof: Proof, path: string): Promise<void> => {
   const repo = `${path}-fake-repo`, expected = expectedRecord(proof, path);
   const { tempRepo } = await import('../workers/fixture.js');
-  if (proof.phase === 'kill') await tempRepo(repo);
+  if (proof.phase === 'kill') { begin('repo'); await tempRepo(repo); }
+  begin('boot');
   const options = await optionsFor(repo, path), shared = value(await bootShared(options));
   let b: Booted | null = null;
   const boundary: Boundary = (point, admitted) => {
@@ -153,26 +165,29 @@ const runDaemon = async (proof: Proof, path: string): Promise<void> => {
     if (proof.phase !== 'kill' || point !== proof.cut) return;
     admitted?.();
     writeSync(process.stdout.fd, `${JSON.stringify({ ...proof, recorded: snapshot(path) })}\n`);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0);
+    holdStill();
     throw new Error('the parent must kill this daemon');
   };
   try {
     await shared.save({ review: 'off', limits: { workers: 1 }, dials: { [repo]: 'full-auto' }, fullAuto: [repo] });
-    if (proof.phase === 'kill') await seedWork(shared.store, repo, path);
+    if (proof.phase === 'kill') { begin('seed'); await seedWork(shared.store, repo, path); }
     observeStore(shared.store, boundary);
     const repaired = observeBoot(shared, proof, boundary);
     await shared.slots.take('fixture-capacity', repo);
+    begin('attach');
     b = value(await attachRepo(shared, options));
     // Both boots must restore task 4 through attachRepo's ordinary queue recovery, without a fixture run/hold.
     while (shared.slots.positionOf('4') === 0) await setImmediate();
     while (value(b.store.task('1'))?.state !== 'done' && shared.slots.positionOf('1') === 0) await setImmediate();
     checkBoot(expected, proof, path, repaired);
     negativeControls(b, proof.counts);
+    begin('second attach');
     await rejectDuplicateAttachment(shared, options, proof);
+    begin('task');
     await work(b, shared, proof);
     const attached = b;
     boundary('shutdown', () => { void attached.stop(); });
-  } finally { await b?.stop(); await shared.close(); }
+  } finally { begin('stop'); await b?.stop(); await shared.close(); }
   if (expected !== null) preservedTerminals(expected.recorded, snapshot(path), proof.counts);
   if (proof.phase === 'restarted') writeSync(process.stdout.fd, `${JSON.stringify({ ...proof, recorded: 'closed' })}\n`);
 };

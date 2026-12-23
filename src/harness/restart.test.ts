@@ -65,7 +65,7 @@ import { BUDGET } from '../core/budgets.js';
 import { heldByTheDay } from './park.js';
 import { SHELVED } from './parking.js';
 import { refusedLogin } from './login-refused.js';
-import { restartRandom, runsIn } from './restart-crash-fixture.js';
+import { daemonRound, restartRandom, runsIn } from './restart-crash-fixture.js';
 import { CRASH_PARTS } from './restart-crash-part-fixture.js';
 import { auditTasks, countsOf, PROCESS_CUTS, preservedAfterBoot, snapshot } from './restart-proof-fixture.js';
 import { cancellationSignal, createCancellation } from '../core/abort.js';
@@ -527,6 +527,12 @@ it('permits a terminal change count to be read only where none was read before t
     preservedAfterBoot(counted, snapshot(path), changed);
     expect(changed.lostRecordedStates).toBe(3);
   } finally { store.close(); }
+});
+
+onHost('names the step a daemon is stuck in, and what each step before it took, when its handshake times out', async () => {
+  const root = await tempDir();
+  await expect(daemonRound('kill', { path: join(root, 'held.sqlite'), home: root, held: 'seed' }, 'goal-uncommitted', 1))
+    .rejects.toThrow(/handshake timed out in step seed \d+ ms; before it: start \d+ ms, repo \d+ ms, boot \d+ ms\n/u);
 });
 
 it('cuts the 100 seeded daemon kill/restarts into parts that run each one once, every cut at least 9 times', () => {
