@@ -36,7 +36,8 @@ export const FRONT = {
 
 /** Goals (A1): the chat files the linked tasks, one card, then git and the verifier do the rest. */
 export const PLAN = {
-  predecessorChars: 400, handoffChars: 1200, handoffFiles: 12, // a clipped task line; what a dependent is handed of each predecessor (summary + decisions: #4868's were ~800 chars, lost at 400; then its commit and up to 12 paths): <=7 x ~1.7k chars, ~3.4k tokens worst
+  predecessorChars: 400, // a clipped task line
+  handoffFiles: 12, // changed paths a dependent is handed of each predecessor, beside its summary and decisions whole and its commit
 } as const;
 
 /** The review loop: one fix round on the newest tip, then what stands is a note and the work goes on. */

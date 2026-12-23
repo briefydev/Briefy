@@ -910,7 +910,7 @@ describe('goals', () => {
   });
 
   // A dependent needs what its predecessor decided and where that work is, not 400 characters of summary.
-  it('hands a dependent its predecessor’s summary, decisions, changed paths and commit, bounded', () => {
+  it('hands a dependent its predecessor’s summary, decisions, changed paths and commit, no decision cut', () => {
     const h = bootHarness();
     const filed = h.store.addTask('add the csv export', 'implement');
     if (!filed.ok) throw filed.error;
@@ -925,8 +925,8 @@ describe('goals', () => {
     expect(handed).toContain('- task #7: Add CSV export of the report table\n  decided: CSV lines end in CRLF\n  decided: cells starting with = are escaped');
     expect(handed).toContain(`changed: ${paths.slice(0, 12).join(', ')} and 2 more`);
     expect(handed).toContain(`its work: branch feat/csv, landed in ${'a'.repeat(12)}`);
-    // The long decision is cut at the handoff cap: the handoff stays bounded.
-    expect(handed.length).toBeLessThan(1700);
+    // A decision cut half way left the next task to guess the rest: each is whole, however long.
+    expect(handed).toContain(`  decided: ${'x'.repeat(2000)}\n`);
   });
 
   // §25.87 row 6: the cockpit draws the plan dialog from `goal.planned` and hides the card behind it, so why a goal
