@@ -21,7 +21,7 @@ import { spawnEnv, workerEnv } from './env.js';
 import { filterOutput, withoutAnsi } from './filter.js';
 import { GOAL_SPECS, goalInputOf, NO_GOALS } from './goal-tools.js';
 import type { Jail } from './jail.js';
-import { walledWords } from './jail-calls.js';
+import { refusedWords } from './jail-calls.js';
 import { execOff } from './spawn-off.js';
 import { onDiskSoFar } from './jail-paths.js';
 import { workerOutputJsonSchema } from './report.js';
@@ -59,7 +59,7 @@ const placeOf = (o: Pick<SpawnOptions, 'cwd' | 'jail'>, path: string, touch: Tou
   // Of the path as written, for the links it goes through, and of the very place acted on: a link swapped between the two
   // walks is judged by where it led.
   const rule = { read: reads, write: writes, search: searches }[touch], allowed = rule(full.value) && rule(at);
-  return allowed && (o.jail.backend !== 'off' || inside(onDiskSoFar(o.cwd), at).ok) ? ok(at) : err(walledWords(at));
+  return allowed && (o.jail.backend !== 'off' || inside(onDiskSoFar(o.cwd), at).ok) ? ok(at) : err(refusedWords(o.jail.rules, { path: at, how: touch }));
 };
 
 type FileTool = {

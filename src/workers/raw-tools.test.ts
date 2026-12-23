@@ -305,6 +305,11 @@ describe('raw worker tools', () => {
     expect(held.map((r) => !r.ok && r.error.startsWith('Briefy\'s jail keeps '))).toEqual([true, true, true, true]);
     expect(asked).toEqual([]);
     expect(await callRawTool(o, 'read_file', { path: 'theirs' })).toEqual({ ok: true, value: 'theirs' });
+    // A listing of an open folder with something closed below it is told the way that works; a closed folder, only that it is.
+    await Promise.all([symlink(join(home, '..'), join(cwd, 'above')), symlink(join(home, '.ssh'), join(cwd, 'keys'))]);
+    const [above, keys] = [await callRawTool(o, 'list_files', { path: 'above' }), await callRawTool(o, 'list_files', { path: 'keys' })];
+    expect(!above.ok && above.error).toMatch(/holds something Briefy's jail keeps.+ shell command instead/u);
+    expect(!keys.ok && keys.error).toMatch(/^Briefy's jail keeps/u);
     expect((await callRawTool(o, 'write_file', { path: 'own', content: 'changed' })).ok).toBe(true);
     expect(await readFile(join(cwd, 'own.txt'), 'utf8')).toBe('changed');
   });
