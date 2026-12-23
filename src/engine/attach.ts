@@ -48,6 +48,8 @@ export type Attachment = {
   readonly pending: readonly Question[];
   /** The lines waiting for the conversation's turn, as `status` said them (front-door E2); absent where a fixture did not say. */
   readonly waiting?: StatusResult['waiting'];
+  /** The last 24 hours' money as `status` said it, for the bar; absent where the daemon did not say. */
+  readonly day?: StatusResult['day'];
   /** `status` did not answer: why, and when — the room says so and reads it again (`status-again.ts`). */
   readonly statusLost?: { readonly error: string; readonly at: number };
   readonly fronts: FrontListResult | null;
@@ -425,9 +427,12 @@ export const fetchAttachment = async (client: Client, cwd: string, o: { readonly
   }
 };
 
+/** The day's money as an attach's `status` said it; one that did not say leaves what is drawn. */
+export const daySaid = (a: Pick<Attachment, 'day'>): Pick<Extra, 'day'> => (a.day === undefined ? {} : { day: a.day });
+
 /** What `status` says of the repo just attached, or — where it did not answer — what the attach itself said, and
  *  nothing for what only `status` knows. */
-export const statusOr = (s: Result<StatusResult, string>, attached: { readonly repo: string; readonly candidate: string; readonly adapters: readonly string[]; readonly terminals: readonly string[] }, now: number = Date.now()): Pick<Attachment, 'candidate' | 'adapters' | 'terminals' | 'relay' | 'pending' | 'waiting' | 'shadow' | 'sizes' | 'browser' | 'statusLost' | 'ready' | 'asks' | 'update'> =>
+export const statusOr = (s: Result<StatusResult, string>, attached: { readonly repo: string; readonly candidate: string; readonly adapters: readonly string[]; readonly terminals: readonly string[] }, now: number = Date.now()): Pick<Attachment, 'candidate' | 'adapters' | 'terminals' | 'relay' | 'pending' | 'waiting' | 'day' | 'shadow' | 'sizes' | 'browser' | 'statusLost' | 'ready' | 'asks' | 'update'> =>
   s.ok
-    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, pending: s.value.pending.map((q) => questionOf(q, attached.repo)), waiting: s.value.waiting, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }), update: s.value.update }
+    ? { candidate: s.value.candidate, adapters: s.value.adapters, terminals: s.value.terminals, relay: s.value.relay, pending: s.value.pending.map((q) => questionOf(q, attached.repo)), waiting: s.value.waiting, day: s.value.day, shadow: s.value.shadow, ready: s.value.ready, asks: s.value.asks, ...(s.value.sizes === undefined ? {} : { sizes: s.value.sizes }), ...(s.value.browser === undefined ? {} : { browser: s.value.browser }), update: s.value.update }
     : { candidate: attached.candidate, adapters: attached.adapters, terminals: attached.terminals, relay: false, pending: [], statusLost: { error: s.error, at: now } };

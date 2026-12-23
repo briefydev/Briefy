@@ -36,6 +36,8 @@ const routing = (row: TaskRow): Pick<TaskRow, 'taskPin' | 'switchAdapter' | 'swi
   switchModel: short(row.switchModel ?? ''), effort: short(row.effort ?? ''),
 });
 const stopFields = (row: TaskRow): Pick<TaskRow, 'stopRevision' | 'stopReason'> => ({ ...(row.stopRevision === undefined ? {} : { stopRevision: row.stopRevision }), ...(row.stopReason === undefined ? {} : { stopReason: short(row.stopReason, LISTED_CHARS) }) });
+/** Read off the ledger for a row at work alone, so it is held with the state it was read under. */
+const unbilledOf = (row: TaskRow): Pick<TaskRow, 'unbilled'> => (row.unbilled === undefined ? {} : { unbilled: row.unbilled });
 const keep = (row: TaskRow): Kept => {
   const small: TaskRow = {
     id: short(row.id), at: row.at, updatedAt: row.updatedAt, brief: titleOf(row.brief),
@@ -54,7 +56,7 @@ const keep = (row: TaskRow): Kept => {
     worktree: nullable(row.worktree), branch: nullable(row.branch), landed: nullable(row.landed), gated: row.gated === null ? null : '',
     briefTitle: titleOf(row.brief), reported: row.report !== null && row.report !== '',
     // The board's facts, the row's own small objects (v46): kept as they are, so a listing reads them here (board data).
-    ...factsOf(row),
+    ...factsOf(row), ...unbilledOf(row),
     ...(row.origin === undefined ? {} : { origin: row.origin }),
   };
   const missing = new Set(Object.entries(row).filter(([key, value]) => Object.getOwnPropertyDescriptor(small, key)?.value !== value).map(([key]) => key));

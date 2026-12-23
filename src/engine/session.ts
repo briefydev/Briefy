@@ -9,7 +9,7 @@ import type { ReloadHooks } from './reload.js'; import type { Wake } from '../re
 import { basename } from 'node:path';
 import { asksOf, checkoutNews, completeOf, estimateOf, keptDeckRows, keptRows, liveInputOf, questionOf, statusLineOf } from './readings.js';
 import { asProfile } from '../harness/modes.js';
-import type { Attachment, Place } from './attach.js';
+import { daySaid, type Attachment, type Place } from './attach.js';
 import { movesOf } from './move.js';
 import { keyApart } from './secret-line.js';
 import type { Stamped } from '../core/events.js';
@@ -195,7 +195,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     editor: emptyEditor(), aside: null,
     transcript: emptyTranscript(),
     ui: { ...initialUi({ profile: props.profile, fronts: props.fronts, mouse: props.caps.mouse && mouseEnabled(process.env), shadow: props.shadow, leave: props.leave }), welcome: props.welcome ?? null },
-    extra: { ...emptyExtra, fronts: props.fronts, repos: hereRepo(props.folder ?? props.repo), waiting: props.waiting ?? [], ...(props.update === undefined ? {} : { update: props.update }) },
+    extra: { ...emptyExtra, fronts: props.fronts, repos: hereRepo(props.folder ?? props.repo), waiting: props.waiting ?? [], ...daySaid(props), ...(props.update === undefined ? {} : { update: props.update }) },
     review: null, repo: [], checkoutNews: 0, paged: null, transcript_seq: 0, attached_seq: 0,
     now: nowOf(props), size, motion: SETTLED, theme: props.caps.theme, images: props.caps.images,
   };
