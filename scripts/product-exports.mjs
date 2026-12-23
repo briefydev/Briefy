@@ -41,6 +41,7 @@ const TEST_ONLY = {
   'src/workers/jail-net-fixture.ts': 'asks which of the reserved doors a profile names and which this Mac shuts, for the jail\'s network tests; production jails are drawn, never asked',
   'src/workers/egress-fixture.ts': 'loses the egress thread as a dying thread would, for the test that the daemon runs its engine again on the same ports; the product never stops it',
   'src/workers/stream-fixture.ts': 'reads the vendor streams recorded for the liveness check (transcripts/streams/) and measures a pane\'s stillness on their own clock; the product hears live streams, never recordings',
+  'src/workers/kept-out-fixture.ts': 'holds the chat model\'s answer about variable names until a test lets it come, and forgets it all as the test ends; the product asks the real model and keeps its answer',
   'src/workers/keeper-fixture.ts': 'a disposable daemon-side owner killed by the source and compiled-holder containment proof; the product uses its real daemon',
   'src/workers/home-fixture.ts': 'gives each test of a file its own Briefy home, so an answer one test file keeps there (a secret committed anyway) never reaches another; the product has one home, the person\'s',
   'src/workers/tested-fixture.ts': 'reads a route\'s tested CLI range and a version just past it, so tests need not write a range down that a recorded run widens; the product reads TESTED_ON directly',

@@ -8,10 +8,11 @@ import { namedIn } from '../workers/describe.js';
 import { hostsIn, isLoopback } from '../core/hosts.js';
 import { spliced } from './shell-scan.js';
 import { OPENS, optionsOf, piecesOf, type Piece } from '../core/shell-pieces.js';
-import { asRun } from '../core/shell-as-run.js';
+import { asRun, saysOnly } from '../core/shell-as-run.js';
 import { ENV_ASSIGN, gitVerbAt, masked, pathWordsOf, stagesOf } from './shell-line.js';
 import { keyVariables, secretsKnown } from '../providers/keys.js';
 import { knownIn, riskOf } from '../core/secrets.js';
+import { isObject } from '../core/schema.js';
 import { settingIn } from '../core/setting.js';
 
 /** A floor that fired: what would have happened, and the command that would have let it happen. */
@@ -70,6 +71,13 @@ const textOf = (req: Named): string => {
   return asRun(named.length > 0 ? named.join(' ') : req.what);
 };
 
+/** That text where a shell or a program may fill a variable in: a prompt is an agent's to read, and what it runs is read
+ *  as a call of its own; a line that only says its words fills in none (`saysOnly`). */
+const filledIn = (req: Named): string => {
+  const text = isObject(req.input) && typeof req.input['prompt'] === 'string' ? asRun(namedIn({ ...req.input, prompt: '' }).join(' ')) : textOf(req);
+  return saysOnly(text) ? '' : withoutPatterns(text);
+};
+
 /** The two fields any of this reads: a call's input and the sentence that describes it, which a permission request and
  *  a `worker.tool` event (the taint) both carry. */
 type Named = { readonly input: unknown; readonly what: string };
@@ -83,7 +91,7 @@ export const secretReadIn = (req: Named, there: (path: string) => boolean): stri
   const text = textOf(req), searched = withoutPatterns(text);
   const commands = stagesOf(text).flatMap((s) => commandsIn(s).map((c) => ({ stage: s, c })));
   const printed = commands.flatMap(({ c }) => PRINTS_NAMED.exec(c)?.[1]?.trim().split(/\s+/u) ?? []);
-  const named = keyVariables([...VALUE_READS.flatMap((re) => [...searched.matchAll(re)].flatMap((m) => m[1] ?? [])), ...printed]).at(0);
+  const named = keyVariables([...VALUE_READS.flatMap((re) => [...filledIn(req).matchAll(re)].flatMap((m) => m[1] ?? [])), ...printed]).at(0);
   const whole = commands.filter(({ stage, c }) => PRINTS_ENV.test(c) || (c === stage && ENVIRON.test(stage) && !SEARCH.test(stage)));
   const all = whole.length > 0 || readsEnviron(text) ? keyVariables().at(0) : undefined;
   return named ?? all ?? pathWordsOf(opened(searched)).find((w) => riskOf(w) === 'secret' && there(w)) ?? knownIn([req.input, req.what], secretsKnown())?.said ?? null;
@@ -97,7 +105,6 @@ export const openSite = (text: string): string | null => {
   const hosts = hostsIn(text);
   return hosts.length === 0 ? '' : (hosts.find((h) => !isLoopback(h)) ?? null);
 };
-
 
 /** The programs that take a pattern before their paths. */
 const SEARCHERS: ReadonlySet<string> = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'git grep']);
