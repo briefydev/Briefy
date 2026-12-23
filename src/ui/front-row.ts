@@ -23,8 +23,9 @@ import { kOf, shortClock } from './paint/units.js';
 import { doingRow, liveWords, MARGIN, wordOf, type Doing } from './screens/chat.js';
 import { heardSince } from './screens/live-fact.js';
 import { callPlan, type CallPlan } from './screens/call-rows.js';
-import { callDoing, verbOf } from './doing-words.js';
+import { callDoing, LINE_SENT, LINE_WAITS, verbOf } from './doing-words.js';
 import type { ConversationInput } from './conversation.js';
+import type { SentLine } from './live-line.js';
 import type { Keyed } from './state.js';
 import { open, streamingCells, THOUGHT_SHOWN_MS } from './thinking.js';
 
@@ -119,6 +120,13 @@ const elapsedOf = (i: ConversationInput): string => shortClock(i.turnStartedAt =
  *  card holding the turn — plain words, asked for at each second they change. */
 const clockOf = (i: ConversationInput, o: { readonly moving: boolean }): Cell | null => (i.turnStartedAt === null ? null : movingClock('t4', { from: i.turnStartedAt, short: true }, { now: i.now, alive: o.moving }));
 
+/** **A line sent whose turn has not started**, said from the moment it leaves: the daemon may be starting, reading the
+ *  folder or finishing what the chat was on. Only the last is known here, off the daemon's own list of waiting lines. */
+const sentOf = (i: ConversationInput, line: SentLine): { readonly d: Doing; readonly since: number } => {
+  const waits = (i.waiting ?? []).some((w) => w.from === undefined && w.input === line.text);
+  return { d: { kind: 'running', verb: waits ? LINE_WAITS : LINE_SENT, command: '', elapsed: elapsedOf(i), spend: [] }, since: line.at };
+};
+
 /** What the front is doing, in words, and since when: what it says it does, or — before any of that, and whenever its
  *  vendor says a thought is open — thinking. Always with the elapsed time, a bare spinner being
  *  one of the seven things the page forbids (E60); the turn's spend is never on it (task row 81), only the thought's. */
@@ -181,8 +189,7 @@ const lit = (row: Row, words: string, o: { readonly now: number; readonly fade: 
 
 /** The row (the same row a worker's pane pins at its foot, `status-row.ts`, R7): `doingRow`'s grammar, the star
  *  breathing, and the words coming in and lit while motion is on. */
-const statusRow = (i: ConversationInput): Row => {
-  const { d, since } = doingOf(i);
+const statusRow = (i: ConversationInput, { d, since }: ReturnType<typeof doingOf>): Row => {
   const full = waitingOf(i, d);
   const quiet = full.kind === 'waiting' ? null : quietOf(i);
   const hint = hintOf(i, quiet);
@@ -198,4 +205,11 @@ const statusRow = (i: ConversationInput): Row => {
  *  end. Not pinned at the foot while you have scrolled back, though a worker's pane pins its own (T18 row 1): a row
  *  that comes and goes at the dock's foot shrinks and grows the window a scrolled-back reader is anchored in, and
  *  E77's drift check reads that as the conversation moving under the pointer (A5). */
-export const statusRowOf = (i: ConversationInput): Row | null => (i.screen.busy ? statusRow(i) : null);
+export const statusRowOf = (i: ConversationInput): Row | null => {
+  if (i.screen.busy) return statusRow(i, doingOf(i));
+  const line = i.sent?.[0];
+  if (line === undefined) return null;
+  // Its own clock, and nothing of the turn before it.
+  const own = { ...i, turnStartedAt: line.at, screen: { ...i.screen, thinking: null } };
+  return statusRow(own, sentOf(own, line));
+};

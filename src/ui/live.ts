@@ -7,6 +7,7 @@ import type { FolderWire, FrontListResult, PreviewResult, PrWire, RepoSummaryWir
 import { noticeOf } from './derive.js';
 import type { Notifier, TurnMark } from './notify.js';
 import type { ReviewHunk } from './review.js';
+import type { SentLine } from './live-line.js';
 import type { Peek } from './screens/task-card.js';
 import type { Recent } from './complete.js';
 import type { UpdateShown } from '../core/update-check.js';
@@ -29,6 +30,9 @@ export type Extra = {
   /** The lines another sender's `briefy say`, agent or phone has waiting for the conversation's turn (front-door E2):
    *  drawn in the follow-ups box beside your own, with who sent each (`front.waiting`). */
   readonly waiting: readonly WaitingLine[];
+  /** The lines this window sent whose turn has not started, oldest first (`engine/file-task.ts tellsSent`): the status row says
+   *  they are being worked on from the moment they leave. */
+  readonly sent: readonly SentLine[];
   /** The card answers the socket took down before the daemon said it took them (`card-close.ts keepsRefusedCards`):
    *  sent again once it is back, as the queue is, never typed again. */
   readonly held: readonly HeldAnswer[];
@@ -96,7 +100,7 @@ export const FAILED = { note: 'fail' } as const;
 /** One answer held: the `question.answer` params it went with, and what the corner says once it lands. */
 type HeldAnswer = { readonly params: unknown; readonly said?: string };
 
-export const emptyExtra: Extra = { queue: [], waiting: [], held: [], turnStartedAt: null, pool: {}, files: [], preview: null, previewFailed: null, repos: [], prs: [], folders: [], replay: null, fronts: null, screens: {}, screenTicks: {}, diff: null, peeks: {}, outcomes: [], recent: {}, gone: false, stopped: false, daemonBusy: false, settings: null };
+export const emptyExtra: Extra = { queue: [], waiting: [], sent: [], held: [], turnStartedAt: null, pool: {}, files: [], preview: null, previewFailed: null, repos: [], prs: [], folders: [], replay: null, fronts: null, screens: {}, screenTicks: {}, diff: null, peeks: {}, outcomes: [], recent: {}, gone: false, stopped: false, daemonBusy: false, settings: null };
 
 export type LiveInput = {
   /** The three reducers, in the order the frame reads them. */
@@ -128,13 +132,19 @@ const waitingAfter = (x: Extra, e: Stamped): Extra => {
   return e.type === 'front.waiting' ? { ...x, waiting: e.lines } : x;
 };
 
+/** The lines sent whose turn is still to start, once `e` starts one: the oldest of its words, never another sender's. */
+const begun = (sent: Extra['sent'], e: Extract<Stamped, { type: 'turn.started' }>): Extra['sent'] => {
+  const at = e.from === undefined ? sent.findIndex((l) => l.text === e.input) : -1;
+  return at < 0 ? sent : sent.filter((_l, n) => n !== at);
+};
+
 export const createLive =
   (i: LiveInput): ((e: Stamped) => void) =>
   (e) => {
     i.reduce.screen(e);
     i.reduce.tree(e);
     i.reduce.watched(e);
-    if (e.type === 'turn.started') i.setExtra((x) => ({ ...x, turnStartedAt: e.at }));
+    if (e.type === 'turn.started') i.setExtra((x) => ({ ...x, turnStartedAt: e.at, sent: begun(x.sent, e) }));
     const mark = markOf(e);
     if (mark !== null) i.bell.turn(mark);
     if (mark === 'end') i.bell.turn('prompt');

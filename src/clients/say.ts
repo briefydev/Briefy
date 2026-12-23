@@ -246,7 +246,9 @@ const sentLine = async (c: Holder, o: Saying, at: { readonly folder: string; rea
   const { a, d } = o;
   const bare = o.io === undefined || a.task === true ? null : await bareAnswer(c, at.folder, a.line);
   const ref = a.requestId ?? randomUUID();
-  return bare ?? orCard(c, { repo: at.repo, ref, task: a.task === true }, runTurn(c, { input: a.line, via: 'say', ...(a.task === true ? { kind: 'task' as const } : {}), ref }, () => openAgain(c, d)));
+  if (bare !== null) return bare;
+  const quiet = o.io === undefined ? undefined : saysProgress(c, a.line, d.fail);
+  return orCard(c, { repo: at.repo, ref, task: a.task === true }, runTurn(c, { input: a.line, via: 'say', ...(a.task === true ? { kind: 'task' as const } : {}), ref }, () => openAgain(c, d))).finally(() => { quiet?.(); });
 };
 
 export const sayLine = async (a: SayArgs, d: Deps): Promise<number> => {
@@ -257,9 +259,7 @@ export const sayLine = async (a: SayArgs, d: Deps): Promise<number> => {
     const at = await attachFolder(c, d.cwd);
     if (!at.ok) return failedSaid(d, a, at.error);
     if (a.line === '' && a.requestId !== undefined) return lookedUp(c, a.requestId, o);
-    const quiet = o.io === undefined ? undefined : saysProgress(c, a.line, d.fail);
     const first = await sentLine(c, o, at.value);
-    quiet?.();
     if ('status' in first) return spoken(first, { ...o, task: null });
     if (!first.ok) return failedSaid(d, a, first.error);
     return spoken(await afterTurn(c, first.value, o), { ...o, task: first.value.task });

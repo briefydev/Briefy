@@ -3,7 +3,7 @@
 // openai/responses.go:1199 and :1985; api/types.go `Summary` reads the uncached part as prompt_eval_count − cached) —
 // and its `/api/ps` in its own: each loaded model as `name:tag`, with the window it runs at (api/types.go:857).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NOTHING_SIGNED_IN, ollamaSaid, ollamaServing, ollamaWindow } from '../providers/auth.js';
+import { NOTHING_SIGNED_IN, ollamaLoaded, ollamaSaid, ollamaServing, ollamaWindow } from '../providers/auth.js';
 import { servedWindows } from '../providers/server-window.js';
 import { roleLogins } from '../providers/native-chat.js';
 import { candidates } from '../providers/index.js';
@@ -93,6 +93,14 @@ describe('a local worker reads the window Ollama runs its model at', () => {
     // An answer's room is read from that same kept window, without asking again.
     expect([ollamaSaid('llama3'), ollamaSaid('not-loaded')]).toEqual([8192, null]);
     stand.close();
+  });
+
+  it('says whether Ollama holds a model in memory, and nothing where it cannot know', async () => {
+    const ollama = await standIn((h) => ({ status: 200, type: 'application/json', body: JSON.stringify({ models: h.url === '/api/ps' ? [{ name: 'warm:latest' }] : [{ name: 'warm:latest' }, { name: 'cold:latest' }, { name: 'far:cloud', remote_host: 'https://ollama.com:443' }] }) }));
+    vi.stubEnv('OLLAMA_HOST', ollama.url);
+    expect(await Promise.all(['warm', 'cold', 'far:cloud', 'gone'].map((m) => ollamaLoaded(m)))).toEqual([true, false, null, null]);
+    ollama.close();
+    expect(await ollamaLoaded('warm')).toBeNull();
   });
 
   // Restarted with a bigger window, Ollama has not loaded the model again yet: the kept window is no longer its own.

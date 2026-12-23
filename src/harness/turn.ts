@@ -9,7 +9,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { faulted, tryAgain, withCause, type Cause, type Fault } from '../core/fault.js';
 import type { ChatMessage, ChatRequest, Finish, Image, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
 import { bareModel, CAPPED, shortOf } from '../providers/models.js';
-import { NO_WORD_YET, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
+import { untilFirstWord, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
 import { addUsage, EMPTY_USAGE } from '../providers/types.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
 import { turnEnd, type TurnEnd } from '../providers/turn-check.js';
@@ -413,7 +413,8 @@ export const runTurn = async (t: TurnOptions): Promise<Result<TurnResult, string
     t.bus.emit(startedOf(t));
     if (t.turn?.busy === true) t.bus.emit({ type: 'turn.doing', turnId: t.turnId, text: `${t.request.model}: ${WAITS_FOR_MODEL}` });
     await t.turn?.taken;
-    if (t.provider.local !== undefined) t.bus.emit({ type: 'turn.doing', turnId: t.turnId, text: `${t.request.model}: ${NO_WORD_YET}` });
+    const wait = await untilFirstWord(t.provider, t.request.model);
+    if (wait !== null) t.bus.emit({ type: 'turn.doing', turnId: t.turnId, text: `${t.request.model}: ${wait}` });
     return await turnOf(t, calls.ran, calls.open, end);
   } finally { calls.off(); end.off(); }
 };

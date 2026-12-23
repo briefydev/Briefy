@@ -8,6 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseSay, sayLine } from './say.js';
+import { LINE_SENT, LINE_WAITS } from '../ui/doing-words.js';
 import { err, ok, type Result } from '../core/result.js';
 import { createBus } from '../core/events.js';
 import { encode, LINE_UNKNOWN, request, type BoardRow } from '../core/rpc.js';
@@ -672,6 +673,8 @@ describe('briefy say --wait and a card (row 41, the shell half)', () => {
       const d = daemonOf('done');
       const call: Client['call'] = (method, params) => {
         if (method === 'turn.run') {
+          d.bus.emit({ type: 'front.waiting', lines: [{ input: 'how is it', since: 0 }] });
+          d.bus.emit({ type: 'front.waiting', lines: [{ input: 'how is it', from: 'briefy say', since: 0 }] });
           d.bus.emit({ type: 'turn.started', turnId: 'other', kind: 'chat', input: 'another line' });
           d.bus.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'how is it' });
           d.bus.emit({ type: 'turn.doing', turnId: 'other', text: 'elsewhere' });
@@ -684,7 +687,7 @@ describe('briefy say --wait and a card (row 41, the shell half)', () => {
       };
       return (await said(d, 'how is it', { ...o, connect: () => Promise.resolve(ok({ ...d.client, call })) })).out;
     };
-    expect(await heard({ tty: tty() })).toEqual(['! … Briefy has your line and is on it', '! … I’ll check the board', '! … thinking', 'you said how is it']);
+    expect(await heard({ tty: tty() })).toEqual([`! … ${LINE_SENT}`, `! … ${LINE_WAITS}`, '! … Briefy has your line and is on it', '! … I’ll check the board', '! … thinking', 'you said how is it']);
     expect(await heard({})).toEqual(['you said how is it']);
   });
 
@@ -841,7 +844,7 @@ describe('briefy say --wait and a card (row 41, the shell half)', () => {
     const r = await said(d, 'deny', { tty: tty() });
     expect([r.code, d.answers, r.out.join('\n').includes('2 cards are open here'), r.out.join('\n').includes(PROJECT.text)]).toEqual([1, [], true, false]);
     const line = daemonOf('never', [PROJECT, UNPLACED]);
-    expect(await said(line, 'hi', { tty: tty() })).toEqual({ code: 0, out: ['you said hi'] });
+    expect(await said(line, 'hi', { tty: tty() })).toEqual({ code: 0, out: [`! … ${LINE_SENT}`, 'you said hi'] });
     expect(line.answers).toEqual([]);
   });
 });

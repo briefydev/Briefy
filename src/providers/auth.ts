@@ -87,7 +87,8 @@ const readSessionLogin = async (): Promise<{ login: boolean; how: string | null 
   return { login: said?.signedIn === true, how: said?.how ?? null };
 };
 
-const ollamaTags = z.object({ models: z.array(z.object({ name: z.string() })).optional() });
+/** `remote_host`: the model runs on another machine, so this one never loads it. */
+const ollamaTags = z.object({ models: z.array(z.object({ name: z.string(), remote_host: z.string().optional() })).optional() });
 /** Ollama's `/api/ps`, asked of the server: each running model's window. */
 export const ollamaPs = z.object({ models: z.array(z.object({ name: z.string(), context_length: z.number().optional() })).optional() });
 /** Ollama's `/api/show`, asked of one model: the window it will serve the model at, where one is fixed. */
@@ -166,6 +167,19 @@ const keptWindow = async (model: string, unloaded: typeof fixedWindow): Promise<
  *  first — while the worker never rotated. Briefy cannot ask for a bigger one: neither OpenAI-compatible door takes a
  *  context length (openai/responses.go:725-747, openai/openai.go:110-131), only the native one and the server do. */
 export const ollamaWindow = (model: string): Promise<number | null> => keptWindow(model, fixedWindow);
+
+/** **Whether Ollama holds `model` in memory now** (`/api/ps`, "models currently loaded into memory"). A model it does not
+ *  list is one still to load only where `/api/tags` has it on this machine; null for any other, and where a door did not
+ *  answer. */
+export const ollamaLoaded = async (model: string): Promise<boolean | null> => {
+  const name = tagged(model);
+  const origin = ollamaOrigin();
+  const running = (await askAt(`${origin}/api/ps`, ollamaPs))?.said?.models;
+  if (running === undefined) return null;
+  if (running.some((m) => m.name === name)) return true;
+  const here = (await askAt(`${origin}/api/tags`, ollamaTags))?.said?.models ?? [];
+  return here.some((m) => m.name === name && (m.remote_host ?? '') === '') ? false : null;
+};
 
 /** The last window Ollama said it runs a model at (`ollamaWindow`), read without asking. */
 export const ollamaSaid = (model: string): number | null => windows.get(`${ollamaOrigin()} ${tagged(model)}`) ?? null;

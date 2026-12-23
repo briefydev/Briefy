@@ -232,8 +232,9 @@ export type Provider = {
   close(): Promise<void>;
 };
 
-/** A model server on this machine: the name it lists a model by, so two names it reads as one model are one. */
-export type LocalServer = { readonly named: (model: string) => string };
+/** A model server on this machine: the name it lists a model by, so two names it reads as one model are one; and where it
+ *  can say, whether it holds the model in memory now — null where it did not say. */
+export type LocalServer = { readonly named: (model: string) => string; readonly loaded?: (model: string) => Promise<boolean | null> };
 
 /** **Why a path whose tools are fixed when it opens cannot take this request as asked**, or null when it can
  *  (R20 pass 6, B7; 27.1 row 1.50). A session or a thread takes its tools at creation, so a request can neither

@@ -2,7 +2,7 @@
 // a terminal that prints nothing until the reply reads as hung. A program's streams get the answer alone.
 import type { Stamped } from '../core/events.js';
 import type { Client } from '../ui/client.js';
-import { callDoing } from '../ui/doing-words.js';
+import { callDoing, LINE_SENT, LINE_WAITS } from '../ui/doing-words.js';
 
 /** What an event of the turn says Briefy is at; empty where it says nothing of that. */
 const wordsOf = (e: Stamped): string => {
@@ -12,7 +12,8 @@ const wordsOf = (e: Stamped): string => {
   return e.type === 'turn.retry' ? `${e.reason} — trying again` : '';
 };
 
-/** Says each step of the turn that answers `line`, and no other turn's, the same words once in a row; the answer ends it. */
+/** Says at once that `line` is sent, then each step of the turn that answers it and of no other, the same words once in
+ *  a row; the answer ends it. */
 export const saysProgress = (c: Pick<Client, 'onEvent'>, line: string, say: (words: string) => void): (() => void) => {
   let turn: string | null = null, last = '';
   const step = (words: string): void => {
@@ -20,10 +21,13 @@ export const saysProgress = (c: Pick<Client, 'onEvent'>, line: string, say: (wor
     say(`… ${words}`);
     last = words;
   };
+  step(LINE_SENT);
   return c.onEvent((e) => {
     if (e.type === 'turn.started' && turn === null && e.input === line) {
       turn = e.turnId;
       step('Briefy has your line and is on it');
+    } else if (e.type === 'front.waiting') {
+      if (turn === null && e.lines.some((l) => l.from !== undefined && l.input === line)) step(LINE_WAITS);
     } else if ('turnId' in e && e.turnId === turn) step(wordsOf(e));
   });
 };
