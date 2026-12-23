@@ -39,7 +39,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { removeTree } from '../core/files.js';
 import { log } from '../core/log.js';
-import { paths } from '../core/paths.js';
+import { paths, writeOwnerOnly } from '../core/paths.js';
 import { commonDirOf } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { writtenText } from './jail-written.js';
@@ -323,14 +323,16 @@ export type StoreGit = (args: readonly string[], bounds?: Bounds) => Promise<Res
 
 /** **A worker's tree read with an empty store of Briefy's**, for a checkout whose own git is gone or refused (its repo
  *  moved or deleted, its `.git` gone with a removal that stopped partway). `GIT_DIR` is pinned to that store, so what
- *  the tree ignores is read from its own `.gitignore` files and the owner's global excludes, and no config, hook or
- *  program of the tree's is. The store goes once `use` is done. */
-export const withEmptyStore = async <T>(path: string, use: (run: StoreGit) => Promise<Result<T, Error>>): Promise<Result<T, Error>> => {
+ *  the tree ignores is read from its own `.gitignore` files, the owner's global excludes and `excludes`, its repo's own
+ *  list, and no config, hook or program of the tree's is. The store goes once `use` is done. */
+export const withEmptyStore = async <T>(path: string, excludes: string, use: (run: StoreGit) => Promise<Result<T, Error>>): Promise<Result<T, Error>> => {
   const store = await tryCatch(() => mkdtemp(join(tmpdir(), 'briefy-empty-store-')));
   if (!store.ok) return store;
   try {
     const made = await runIn(['init', '--bare', '-q', store.value], {}, {});
     if (!made.ok) return made;
+    const listed = await tryCatch(() => writeOwnerOnly(join(store.value, 'info', 'exclude'), excludes));
+    if (!listed.ok) return listed;
     return await use((args, bounds = {}) => runIn([...WORKER_CLOSED, ...args], { cwd: path, env: { GIT_DIR: store.value, GIT_WORK_TREE: path } }, { ...bounds, raw: true }));
   } finally {
     await removeTree(store.value);

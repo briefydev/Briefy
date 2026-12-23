@@ -1,5 +1,5 @@
 // A repo that is gone takes its work with it (tasks 2026-09-17 rows 3 and 13).
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -16,6 +16,7 @@ import { askLeft } from './gone-left.js';
 import { afterRestart } from './restart.js';
 import { fakeDone } from './completion-fixture.js';
 import { filedTask, recording } from './fixture.js';
+import { gitIn } from '../workers/fixture.js';
 
 const HERE = '/repos/here';
 const GONE = '/repos/gone';
@@ -265,6 +266,27 @@ describe('the checkouts of a repo that is gone', () => {
     const kept = join(paths.setAside, folder);
     expect({ gone: !existsSync(at), kept: readdirSync(kept).toSorted(), film: readdirSync(join(kept, 'out')), api: readdirSync(join(kept, 'packages', 'api')), env: readFileSync(join(kept, 'packages', 'api', '.env'), 'utf8') })
       .toEqual({ gone: true, kept: ['out', 'packages'], film: ['demo.mp4'], api: ['.env'], env: 'MADE=by the task\n' });
+  });
+
+  // Its repo's own exclude list went with the repo: the checkout's record of its cut has it.
+  it('keep aside what only the repo’s own exclude list ignored, and a repo of its own the task made', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'gone-excluded-')), worktrees = join(home, 'worktrees');
+    const at = join(worktrees, 'notes-790b9b', 'feat', 'excluded'), repo = join(home, 'deleted');
+    mkdirSync(at, { recursive: true });
+    gitIn(at, ['init', '-q']);
+    mkdirSync(join(at, '.git', 'info'), { recursive: true });
+    writeFileSync(join(at, '.git', 'info', 'exclude'), 'private.txt\n');
+    await recordAtCut(at);
+    rmSync(join(at, '.git'), { recursive: true });
+    checkout(worktrees, 'notes-790b9b/feat/excluded', repo);
+    writeFileSync(join(at, 'private.txt'), 'by the task\n');
+    writeFileSync(join(at, 'index.ts'), 'export {};\n');
+    mkdirSync(join(at, 'lib'));
+    gitIn(join(at, 'lib'), ['init', '-q']);
+    writeFileSync(join(at, 'lib', 'a.ts'), 'export {};\n');
+    expect((await booted(setUp().store, worktrees)).checkouts).toEqual(['notes-790b9b']);
+    const [folder = ''] = readdirSync(paths.setAside).filter((f) => f.startsWith('excluded-'));
+    expect({ kept: readdirSync(join(paths.setAside, folder)).toSorted(), lib: readdirSync(join(paths.setAside, folder, 'lib')).toSorted() }).toEqual({ kept: ['lib', 'private.txt'], lib: ['.git', 'a.ts'] });
   });
 
   // A removal stopped partway — the daemon quit during a long `git worktree remove` — can take a checkout's `.git` and

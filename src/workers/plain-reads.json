@@ -1,7 +1,6 @@
 {
   "kept in a folder of Briefy's own that no jail writes: its keeper's files, packs, marks and captures": {
     "src/workers/captures.ts": 1,
-    "src/workers/ignored-aside.ts": 1,
     "src/workers/keeper-link.ts": 1,
     "src/workers/keeper-lock.ts": 2,
     "src/workers/keeper-snapshot.ts": 1,

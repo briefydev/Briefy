@@ -54,11 +54,13 @@ const fileOf = (key: string): string => fileIn(paths.unfaithful, key);
  *  is kept so too (`ignored-aside.ts`). */
 export const checkoutFile = async (folder: string, dir: string): Promise<string> => fileIn(folder, await keyOf(dir));
 
-const read = async (key: string): Promise<Held | null> => {
-  const text = await tryCatch(() => readFile(fileOf(key), 'utf8'));
-  const parsed = text.ok ? attempt(() => held.safeParse(JSON.parse(text.value))) : text;
+/** Such a file read in its `shape`; null where there is none, or it is not in that shape. */
+export const checkoutRecord = async <T>(file: string, shape: z.ZodType<T>): Promise<T | null> => {
+  const text = await tryCatch(() => readFile(file, 'utf8'));
+  const parsed = text.ok ? attempt(() => shape.safeParse(JSON.parse(text.value))) : text;
   return parsed.ok && parsed.value.success ? parsed.value.data : null;
 };
+const read = (key: string): Promise<Held | null> => checkoutRecord(fileOf(key), held);
 
 const heldIn = async (dir: string): Promise<Held | null> => {
   const key = await keyOf(dir);
