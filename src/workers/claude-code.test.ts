@@ -88,11 +88,14 @@ class BinaryRun extends PipedProcess {
   readonly frames = channel<Record<string, unknown>>();
   readonly reads = this.frames[Symbol.asyncIterator]();
   replies: readonly SDKMessage[] = HEADLESS_TURN;
+  /** Stopped answering: it still reads, and says nothing back. */
+  frozen = false;
   constructor(readonly args: readonly string[], readonly options: ProcessOptions) {
     super();
     this.stdin.on('data', (chunk: Buffer) => {
       const m = wire.parse(JSON.parse(chunk.toString()));
       this.written.push(m); this.frames.push(m);
+      if (this.frozen) return;
       if (m.type === 'control_request') this.frame({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
       if (m.type === 'user') for (const reply of this.replies) this.frame(reply.type === 'result' ? { ...reply, uuid: randomUUID(), user_message_uuid: m.uuid } : reply);
     });
@@ -611,6 +614,27 @@ describe('own-calls plan workers on the shared persistent driver', () => {
       expect(binaryLookup.onPathAsync).toHaveBeenCalledTimes(1);
     } finally { await worker.close(); kill.mockRestore(); }
   });
+
+  // Its limit began once the CLI had answered the interrupt, so one that had stopped answering held the park for good.
+  it('parks a worker whose CLI has stopped answering, at its limit, on one interrupt', () => withBinary({}, async (worker, run) => {
+    run.replies = [];
+    const turn = worker.send('a turn that never ends')[Symbol.asyncIterator](), first = turn.next();
+    await run.next('user');
+    run.frame({ type: 'system', subtype: 'init', session_id: SESSION_ID, apiKeySource: 'none' });
+    run.frame(HEADLESS_TURN.find((m) => m.type === 'assistant') ?? {});
+    await first;
+    run.frozen = true;
+    vi.useFakeTimers();
+    try {
+      const parked = vi.fn();
+      void worker.park?.().then(parked);
+      await vi.advanceTimersByTimeAsync(WORKER.parkExitMs - 1);
+      expect(parked).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2 * WORKER.parkExitMs);
+      expect(parked).toHaveBeenCalledExactlyOnceWith(ok(SESSION_ID));
+      expect(run.written.filter((m) => m['type'] === 'control_request' && JSON.stringify(m['request']).includes('interrupt'))).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  }));
 
   it('keeps a cancelled read for the next send and books its late result and cumulative auxiliary usage once', () => withBinary({}, async (worker, run) => {
     const request = HEADLESS_TURN.find((m) => m.type === 'assistant');

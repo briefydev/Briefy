@@ -458,10 +458,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         if (session.sessionId === '') return err(NOT_NAMED);
         held.cut();
         const running = turn.over();
-        if (running !== null) {
-          await interrupt();
-          await Promise.race([running, sleep(WORKER.parkExitMs)]);
-        }
+        // The clock starts as the interrupt is sent: a CLI that has stopped answering never says it took it.
+        if (running !== null) await Promise.race([Promise.all([interrupt(), running]), sleep(WORKER.parkExitMs)]);
         await close();
         return ok(session.sessionId);
       },
