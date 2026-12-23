@@ -385,6 +385,27 @@ describe('installed ACP chat', () => {
       await next;
     });
 
+    it('says it lives while a card or a tool is open, however long, and not once neither is', async () => {
+      const card = Promise.withResolvers<string | null>(), { cli, provider } = asking(() => card.promise);
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      try {
+        const said: string[] = [], turn = (async () => { for await (const e of provider.stream(acpRequest())) said.push(e.type); })();
+        const prompt = await cli.prompts, call = { toolCallId: 't1', title: 'npm test', kind: 'execute', rawInput: { command: 'npm test' } };
+        const answered = cli.request('p1', 'session/request_permission', { sessionId: 's1', toolCall: call, options: [{ kind: 'allow_once', optionId: 'yes' }] });
+        const beats = async (n: number): Promise<void> => { vi.advanceTimersByTime(660_000); await vi.waitFor(() => { expect(said).toHaveLength(n); }); };
+        await beats(22);
+        card.resolve(null);
+        await answered;
+        await beats(44);
+        cli.tool({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' });
+        // One more for the update itself, then nothing.
+        await beats(45);
+        cli.send({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'end_turn' } });
+        await turn;
+        expect(new Set(said)).toEqual(new Set(['alive', 'done']));
+      } finally { vi.useRealTimers(); await provider.close(); }
+    });
+
     it('keeps the session past a prompt that failed and never says its line again by itself; a first one that failed starts fresh', async () => {
       const a = byHand(), FAILED = { error: { code: -32603, message: 'the model is overloaded' } };
       const first = a.say([line('one')]);

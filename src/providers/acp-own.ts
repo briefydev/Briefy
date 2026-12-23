@@ -82,6 +82,8 @@ const refusedBy = (options: z.infer<typeof permission>['options']): unknown => {
 type AcpOwn = {
   readonly permit: (session: string | null, params: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
   readonly observe: (update: Record<string, unknown>) => void;
+  /** Whether a call of this turn is still open: running, or waiting on its card. */
+  readonly busy: () => boolean;
   readonly close: () => void;
 };
 
@@ -169,6 +171,7 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
       if (!unsaid(state.call)) start(state);
       if (ended(state.call)) finish(state, outputOf(state.call), { failed: state.call.status === 'failed' });
     },
+    busy: () => [...tracked.values()].some((state) => !state.finished),
     close: () => {
       for (const state of tracked.values()) finish(state, 'ACP turn ended before the tool completed', { failed: true });
       tracked.clear();

@@ -1,7 +1,7 @@
 // The threads a Codex chat turn starts (`codex-agents.ts`), on a stand-in process that says what CLI 0.166.0 said on
 // 2026-11-16 to a stand-in model server: a sub-agent announced on its parent's thread, its own turn and usage on its own
 // thread, and its turn ended `interrupted` once it is interrupted — or never, where a test says so.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { channel } from '../core/channel.js';
 import { ok } from '../core/result.js';
 import { isObject } from '../core/schema.js';
@@ -188,5 +188,32 @@ describe('the threads a codex chat turn starts are counted with it', () => {
       expect(store.invocation('chat-turn')).toMatchObject({ ok: true, value: { usageState: 'incomplete', issue: ONE_CUT, usage: { input: 1200, output: 12 } } });
       expect(store.usage({})).toMatchObject({ ok: true, value: [expect.objectContaining({ input: 1200, output: 12 })] });
     } finally { store.close(); }
+  });
+});
+
+describe('a chat turn that says nothing for a long time', () => {
+  const BEATS = 22, ELEVEN_MIN_MS = 660_000;
+  /** How often it said it lives over eleven silent minutes, once `begins` was said. */
+  const livedThrough = async (begins: (p: StandIn) => void): Promise<number> => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const p = standIn();
+      const out = await turn(p, async () => {
+        begins(p);
+        vi.advanceTimersByTime(ELEVEN_MIN_MS);
+        p.ended('th', 'tu1');
+        await tick();
+      });
+      return out.filter((e) => e.type === 'alive' && e.usageObservation === undefined).length;
+    } finally { vi.useRealTimers(); }
+  };
+  const item = (type: string) => ({ item: { type, id: 'i1' } });
+
+  it('lives on while a command or a sub-agent runs, and not on a thought that stopped or a command that ended', async () => {
+    expect(await livedThrough((p) => { p.say('th', 'item/started', item('commandExecution')); })).toBe(BEATS);
+    expect(await livedThrough((p) => { p.running(); })).toBe(BEATS);
+    // The one beat is for what was just said.
+    expect(await livedThrough((p) => { p.say('th', 'item/started', item('reasoning')); })).toBe(1);
+    expect(await livedThrough((p) => { p.say('th', 'item/started', item('commandExecution')); p.say('th', 'item/completed', item('commandExecution')); })).toBe(1);
   });
 });
