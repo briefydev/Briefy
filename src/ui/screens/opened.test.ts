@@ -227,11 +227,17 @@ describe('the report surface', () => {
   });
 
   it('leaves Needs you and Risks or follow-ups out when they have nothing', () => {
-    const quiet = text(reportScreen({ ...REPORT, openQuestions: [], risks: [], findings: [] }).rows);
+    const quiet = text(reportScreen({ ...REPORT, needsAnswer: [], risks: [], findings: [] }).rows);
     expect(quiet).toContain('Proved');
     expect(quiet).not.toContain('Needs you');
+    expect(quiet).not.toContain('Left open');
     expect(quiet).not.toContain('Risks or follow-ups');
-    expect(text(reportScreen({ ...REPORT, openQuestions: [] }).rows)).toContain('Risks or follow-ups');
+    expect(text(reportScreen({ ...REPORT, needsAnswer: [] }).rows)).toContain('Risks or follow-ups');
+  });
+
+  it('draws what was left open apart from what needs you', () => {
+    const rows = text(reportScreen({ ...REPORT, needsAnswer: [], openQuestions: ['Assumed port 3000.'] }).rows);
+    expect([rows.includes('Needs you'), rows.includes('Left open'), rows.includes('Assumed port 3000.')]).toEqual([false, true, true]);
   });
 
   it('draws a changed file as one row: its path, its +a −d and a few words', () => {
@@ -309,7 +315,7 @@ describe('the report surface', () => {
       ...REPORT,
       changes: [{ path: `src/${'deep/'.repeat(30)}file.ts`, kind: 'modified', note: prose, added: 1200, removed: 9 }],
       doneWhen: [{ criterion: prose, met: true, command: `npx vitest run ${'x'.repeat(200)}`, evidence: 'ok' }],
-      openQuestions: [prose, 'y'.repeat(400)],
+      needsAnswer: [prose, 'y'.repeat(400)],
       findings: [{ path: `a/${'b/'.repeat(80)}c.ts`, line: 1, severity: 'nit', claim: prose }],
     };
     for (const w of [72, 80, 98, 120]) {

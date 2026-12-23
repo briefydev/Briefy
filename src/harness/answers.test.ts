@@ -581,48 +581,33 @@ describe('a question nobody answered in time', () => {
   });
 });
 
-// Row 41, seen live: a checkpoint's `open_questions` said "None — …", and it was a card up 16:13:23 → 16:23:23 while
-// the task's next leg waited on it the whole ask clock. A worker writes there what it still asks — and "None", "n/a",
-// a dash, a note of what it did or assumed. The entries are the shapes workers write (the fixtures' questions, E138's
-// note, the supervisor's "record the assumption"): only one that asks is a card, and no question is dropped.
-describe('a checkpoint’s open questions', () => {
-  const ASKED = [
-    'which file should hold the proof?',
-    'Can the session switch to /mode auto-edits so that vite preview and the browser check can run?',
-    'None — but should the README change too?',
-    'Whether to keep the legacy endpoint',
-    'Should the cache be shared across workers',
-    'How to handle users with no email',
-    'Not sure if /users should be versioned',
-    'Confirm the API base URL for production',
-    '- which port should the dev server use?',
-    '¿Debería versionar el endpoint?',
-  ];
-  const NOT_ASKED = [
-    'None — the brief covers every case.',
-    'None',
-    'n/a',
-    'Nothing',
-    'No open questions.',
-    '',
-    '—',
-    'Rerun the review with working read access to the checkout.',
-    'Assumed the default port 3000, since none was given.',
-    'Could not run the e2e suite without a browser.',
-  ];
+// The worker's own mark decides, never its wording: a question without a question mark is a card where it is marked,
+// and a sentence that reads like one is none where it is not.
+describe('a checkpoint’s questions', () => {
+  const MARKED = ['which file should hold the proof?', 'Database choice is yours: Postgres or SQLite', 'Qué base de datos usar', 'Rerun the review with working read access to the checkout.'];
+  const LEFT_OPEN = ['None — the brief covers every case.', 'n/a', '', '—', 'How the cache expires: assumed a TTL', 'Should the cache be shared? Assumed not.'];
 
-  it('puts up a card for each entry that asks, and none for one that does not', async () => {
+  it('puts up a card for each entry marked as needing an answer, and none for one left open', async () => {
     const b = boot();
-    void createAnswerer(b).answer('3', [...NOT_ASKED, ...ASKED]);
+    void createAnswerer(b).answer('3', MARKED, LEFT_OPEN);
     await tick();
-    expect(asked(b)).toEqual(ASKED);
+    expect(asked(b)).toEqual(MARKED);
   });
 
-  it('waits on nothing when no entry asks', async () => {
+  it('waits on nothing when no entry needs an answer', async () => {
     const b = boot();
-    const said = createAnswerer(b).answer('3', NOT_ASKED);
+    const said = createAnswerer(b).answer('3', [], LEFT_OPEN);
     await tick();
     expect([raised(b), await Promise.race([said, tick().then(() => 'still waiting')])]).toEqual([0, '']);
+  });
+
+  it('keeps a card already up while its question is still carried among what was left open', async () => {
+    const { b, answerer } = midTurnTimed();
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
+    await answerer.answer('3', [], [QUESTION]);
+    expect(b.asker.pending()).toHaveLength(1);
+    await answerer.answer('3', []);
+    expect(b.asker.pending()).toHaveLength(0);
   });
 });
 

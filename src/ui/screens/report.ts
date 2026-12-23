@@ -70,6 +70,8 @@ export type Report = {
   readonly decisions: readonly string[];
   readonly lessons: readonly string[];
   /** **Needs you**: what the developer must decide, one line each. */
+  readonly needsAnswer: readonly string[];
+  /** **Left open**: what the worker assumed or left, which waits on nobody, one line each. */
   readonly openQuestions: readonly string[];
   /** **Risks or follow-ups**, one line each; a review's findings are said in the same section. */
   readonly risks: readonly string[];
@@ -247,7 +249,8 @@ export const reportScreen = (v: Report, width?: number, o: { readonly full?: boo
       ...section('Checks', [...checkLines(v.checks ?? []), ...executionLines(v.checks ?? [])].flatMap((line) => plainRows(line, room)), room),
       ...section('Kept', (v.made ?? []).flatMap((line) => plainRows(line, room)), room),
       ...section('Review', (v.review ?? '') === '' ? [] : plainRows(v.review ?? '', room), room),
-      ...section('Needs you', v.openQuestions.flatMap((q) => itemRows(q, room)), room),
+      ...section('Needs you', v.needsAnswer.flatMap((q) => itemRows(q, room)), room),
+      ...section('Left open', v.openQuestions.flatMap((q) => itemRows(q, room)), room),
       ...section('Risks or follow-ups', [...v.risks.flatMap((r) => itemRows(r, room)), ...v.findings.flatMap((k) => findingRows(k, room))], room),
       ...usageAtEnd(v, room, o),
       ...keysFooter(v.keys),

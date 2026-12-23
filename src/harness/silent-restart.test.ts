@@ -154,7 +154,7 @@ describe('a worker that never speaks', () => {
     expect(cp?.remaining.at(0)).toBe(recovery.at(0));
     expect(cp?.remaining).toContain(BRIEF);
     expect(cp?.goal).toBe(BRIEF);
-    expect(cp?.open_questions).toEqual([]);
+    expect([cp?.needs_answer, cp?.open_questions]).toEqual([[], []]);
   });
 
   // Each stalled session is handed on to the next as `worker.rotated`, whose `from`, `to` and `contextTokens` are read

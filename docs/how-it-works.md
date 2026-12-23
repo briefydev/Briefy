@@ -1031,6 +1031,10 @@ When you open a CLI yourself, more of it is yours:
   It goes first to the chat, where the chat filed the work: the chat takes a turn of its own, and what it tells that
   task is the answer. Where it does not know, or has not answered in two minutes, the question goes on to you as a
   card, and only then to the default the worker is told of.
+  When it hands over, a worker lists what only you can settle in `needs_answer`, and each entry is asked that way. What
+  it assumed or left open goes in `open_questions`: it is noted on the task and under "Left open" in the report, and
+  nothing waits on it. The worker decides which is which; Briefy does not read the wording. An entry from a session or
+  report older than `needs_answer` counts as left open.
   Default-loop task briefs use stored membership and inherit that work's instructions
   without keyword overlap, including implementation, fix and review tasks. Unrelated tasks receive only broad rules.
   The existing memory store provides the shared applicability decoder and stored task context for these readers.

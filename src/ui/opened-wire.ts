@@ -35,6 +35,7 @@ type Asking = Pick<Client, 'call'>;
 const reportJson = z.object({
   summary: z.string().default(''),
   changes: z.array(z.object({ path: z.string(), kind: z.string(), note: z.string().default(''), added: z.number().nullish(), removed: z.number().nullish() })).default([]),
+  needs_answer: z.array(z.string()).default([]),
   decisions: z.array(z.string()).default([]),
   lessons: z.array(z.string()).default([]),
   open_questions: z.array(z.string()).default([]),
@@ -70,7 +71,7 @@ const bodyOf = (text: string | null): z.infer<typeof reportJson> | null => {
 /** Nothing priced, so nothing said — a `$0.00` for a plan login is the lie `units.ts` refuses everywhere else. */
 const NO_COST = { total: '', split: '', reviews: [], usage: [], short: '' } as const;
 
-const EMPTY = { changes: [], doneWhen: [], decisions: [], lessons: [], openQuestions: [], risks: [], findings: [], cost: NO_COST } as const;
+const EMPTY = { changes: [], doneWhen: [], decisions: [], lessons: [], needsAnswer: [], openQuestions: [], risks: [], findings: [], cost: NO_COST } as const;
 const BACK: readonly Hint[] = [{ key: 'esc', label: 'back' }];
 
 
@@ -188,7 +189,7 @@ const reportOf = async (client: Asking, arg: string): Promise<Opened> => {
   const findings = await findingsFor(client, id, body);
   if (body === null) return { kind: 'report', report: { ...head, summary: noReport(named, text), ...EMPTY, cost: head.cost, findings, keys: BACK } };
   const changed = await changesFor(client, id, body.changes);
-  return { kind: 'report', report: { ...head, summary: body.summary, ...changed, doneWhen: body.done_when, decisions: body.decisions, lessons: body.lessons, openQuestions: body.open_questions, risks: body.risks, findings, keys: reportKeys(named) } };
+  return { kind: 'report', report: { ...head, summary: body.summary, ...changed, doneWhen: body.done_when, decisions: body.decisions, lessons: body.lessons, needsAnswer: body.needs_answer, openQuestions: body.open_questions, risks: body.risks, findings, keys: reportKeys(named) } };
 };
 
 /** What a memory row carries that the list draws: the fact, its kind, where it came from and how long it holds. */

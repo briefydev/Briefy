@@ -118,7 +118,7 @@ const ASKS_DEVELOPER: ReadonlyMap<string, string> = new Map([
   // The CLI writes its plan into its private home — outside the worktree, so full-auto raised a card no dial
   // lifts — and then waits for an approval nobody can give (2026-09-04, #49: EnterPlanMode, ExitPlanMode, then
   // nothing). Briefy's own `plan` profile is the only plan gate, and the developer sets it.
-  ['EnterPlanMode', 'plan mode is Briefy’s dial, not yours, and nobody is at this terminal to approve a plan: do the work now, and put anything you would have asked into your report’s open_questions'],
+  ['EnterPlanMode', 'plan mode is Briefy’s dial, not yours, and nobody is at this terminal to approve a plan: do the work now, and put anything you would have asked into your report’s needs_answer'],
   ['ExitPlanMode', 'you are not in a plan session Briefy opened, and nobody is at this terminal to approve one: carry on with the work and report what you did'],
 ]);
 

@@ -19,7 +19,7 @@ const inOrder = (text: string, names: readonly string[]): boolean => {
 describe('handoff', () => {
   it('sends everything on the first rotation', () => {
     const h = handoff(base, null);
-    expect(h.changed).toEqual(['remaining', 'failed_attempts', 'files_touched', 'open_questions', 'found', 'done', 'decisions']);
+    expect(h.changed).toEqual(['remaining', 'failed_attempts', 'files_touched', 'needs_answer', 'open_questions', 'found', 'done', 'decisions']);
     expect(h.text).toContain('hypothesis: engines field is enough');
     expect(h.text).toContain('failed_attempts:\n- nvm alias default 24 (no permission)');
     expect(h.text).toContain('goal: pin node 24');
@@ -50,13 +50,13 @@ describe('handoff', () => {
     const found = [{ path: 'src/harness/recourse.ts', line: 205, claim: 'redTest probes any check that printed tests: true' }, { path: '.nvmrc', line: 1, claim: 'pins 22 — the one line to change' }];
     const text = handoff({ ...base, found }, null).text;
     expect(text).toContain('found:\n- src/harness/recourse.ts:205 — redTest probes any check that printed tests: true\n- .nvmrc:1 — pins 22 — the one line to change');
-    expect(inOrder(text, ['open_questions', 'found', 'done', 'decisions'])).toBe(true);
+    expect(inOrder(text, ['needs_answer', 'open_questions', 'found', 'done', 'decisions'])).toBe(true);
   });
   it('says a leg found nothing rather than inventing a place, and keeps every other field', () => {
     const h = handoff(base, null);
     expect(h.text).toContain('found: none');
     expect(h.text).not.toMatch(/:\d+ — /u);
-    expect(h.changed).toEqual(['remaining', 'failed_attempts', 'files_touched', 'open_questions', 'found', 'done', 'decisions']);
+    expect(h.changed).toEqual(['remaining', 'failed_attempts', 'files_touched', 'needs_answer', 'open_questions', 'found', 'done', 'decisions']);
   });
   it('carries only this checkpoint\'s places, and on a later rotation only when they changed', () => {
     const prev: Checkpoint = { ...base, found: [{ path: 'a.ts', line: 3, claim: 'old' }] };

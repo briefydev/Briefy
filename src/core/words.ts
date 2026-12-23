@@ -5,14 +5,6 @@ import { localTryAgain } from './time.js';
  *  lines — what a repo's git output amounts to, what a reply costs the reader — must not disagree about it. */
 export const saidLines = (text: string): readonly string[] => text.split('\n').filter((l) => l.trim() !== '');
 
-/** **Whether a line asks** (row 41): a question mark, "whether", not knowing, a request for an answer, or a head that
- *  asks — a question word, or a verb turned before its subject ("should we …", "is it …"). A worker writes "None — …",
- *  "n/a" or a note of what it assumed among its open questions, and each was a card its next leg waited on; one
- *  reading for the card (`answers.ts`) and for the rule that asks, which is never leave (`rules.ts`). */
-const ASKING = /[?？؟]|\b(?:whether|not\s+sure|unsure|unclear|undecided)\b/iu;
-const ASKS_FIRST = /^[^\p{L}]*(?:who|whom|whose|what|when|where|which|why|how|confirm|clarify|decide|choose|(?:should|shall|can|could|would|will|do|does|did|is|are|was|were|may|might|must|has|have|had)\s+(?:i|we|you|they|it|he|she|there|this|that|these|those|the|a|an|any|our|my|your|their|its))\b/iu;
-export const asks = (line: string): boolean => ASKING.test(line) || ASKS_FIRST.test(line);
-
 /** `1 file` · `3 files`. The number is stringified here so a caller never has to, and so the two surfaces that
  *  count things cannot drift apart on how they say it. */
 export const plural = (n: number, one: string): string => `${String(n)} ${one}${n === 1 ? '' : 's'}`;

@@ -283,7 +283,7 @@ describe('^Z takes the answer back, end to end', () => {
     // Briefy's words, so never a "you had to say this" card (row 79).
     expect(r.told[1]?.by).toBe('briefy');
     // A worker told only to stop has no idea what it is now supposed to do — so it is told that too.
-    for (const line of ['withdrawing the answer it gave you', SUPERVISED.text, 'Do not act on it', 'open_questions']) {
+    for (const line of ['withdrawing the answer it gave you', SUPERVISED.text, 'Do not act on it', 'needs_answer']) {
       expect(r.told[1]?.text).toContain(line);
     }
   });

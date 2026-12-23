@@ -15,7 +15,7 @@ const same = (a: readonly string[], b: readonly string[]): boolean => a.length =
  *  `done` (investigate #517): what a leg established at a file:line is in neither git nor the board, and without it a
  *  fresh leg spent its first calls reading its way back to the same lines — but it is a shortcut, not the to-do, so
  *  it gives way only once `decisions` and `done` have. */
-const FIELDS = ['remaining', 'failed_attempts', 'done_when', 'files_touched', 'open_questions', 'found', 'done', 'decisions'] as const;
+const FIELDS = ['remaining', 'failed_attempts', 'done_when', 'files_touched', 'needs_answer', 'open_questions', 'found', 'done', 'decisions'] as const;
 type Listed = Exclude<(typeof FIELDS)[number], 'done_when'>;
 
 /** One place a line: `path:line — claim`, whole — the knapsack takes a line or leaves it, never half a conclusion. */

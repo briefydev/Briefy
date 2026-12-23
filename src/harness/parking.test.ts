@@ -433,18 +433,20 @@ describe('the strict vendor itself', () => {
   });
 });
 
-// Row 41, seen live: a checkpoint whose `open_questions` said "None — …" put a card up, and the leg after it waited on
-// that card the whole ask clock, 16:13:23 → 16:23:23. An entry that asks nothing is no card, so the leg goes on at once.
+// Only what the worker marks as needing an answer is a card. What it leaves open is said on the task, and the next leg
+// goes on at once.
 describe('a checkpoint that asks nothing', () => {
   it('raises no card, and its next leg runs at once', async () => {
     const sent: string[] = [];
-    const nothingAsked = emptyCheckpoint({ goal: 'make the proof', remaining: ['make the proof'], open_questions: ['None — the brief covers every case.', 'n/a', '—'] });
+    const nothingAsked = emptyCheckpoint({ goal: 'make the proof', remaining: ['make the proof'], open_questions: ['None — the brief covers every case.', 'n/a', '—', 'Database choice is yours: Postgres or SQLite', ''] });
     const adapter = adapterOf((o) => async function* send(input: string): AsyncGenerator<WorkerEvent> {
       sent.push(input);
       yield await Promise.resolve(sent.length === 1 ? { type: 'output', output: nothingAsked } : committed(o.cwd, PROOF));
     });
     const { b, seen, id } = await ranOne(adapter, await tempRepo(), 'make the proof');
     expect([board(b.store, id)?.state, sent.length, seen.filter((e) => e.type === 'question.asked')]).toEqual(['done', 2, []]);
+    const shown = seen.flatMap((e) => (e.type === 'task.alert' && e.detail.startsWith('left open') ? [e.detail] : []));
+    expect(shown).toEqual(nothingAsked.open_questions.filter((q) => q !== '').map((q) => `left open, asked of nobody: ${q}`));
     await b.stop();
   }, 60_000);
 });

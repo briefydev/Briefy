@@ -122,12 +122,12 @@ describe('the report', () => {
 
   // The owner, 2026-10-15: the fields the face draws ride through as the worker wrote them; a report from before them reads as empty.
   it('reads the counts, commands, open questions and risks the face draws, and none from a report without them', async () => {
-    const full = { ...REPORT, changes: [{ path: 'src/a.ts', kind: 'modified', note: '', added: 4, removed: 1 }], done_when: [{ criterion: 'c', met: true, evidence: 'ok', command: 'npm test' }], open_questions: ['Q?'], risks: ['R'], notes: 'the story' };
+    const full = { ...REPORT, changes: [{ path: 'src/a.ts', kind: 'modified', note: '', added: 4, removed: 1 }], done_when: [{ criterion: 'c', met: true, evidence: 'ok', command: 'npm test' }], needs_answer: ['Q?'], open_questions: ['Assumed A.'], risks: ['R'], notes: 'the story' };
     const view = await openedView(answering({ 'board.report': JSON.stringify(full), 'board.list': [{ ...ROW, report: JSON.stringify(full) }] }), { kind: 'report', arg: '1', at: 0 }, at);
-    expect(view).toMatchObject({ report: { changes: [{ added: 4, removed: 1 }], doneWhen: [{ command: 'npm test' }], openQuestions: ['Q?'], risks: ['R'] } });
+    expect(view).toMatchObject({ report: { changes: [{ added: 4, removed: 1 }], doneWhen: [{ command: 'npm test' }], needsAnswer: ['Q?'], openQuestions: ['Assumed A.'], risks: ['R'] } });
     expect(JSON.stringify(view)).not.toContain('the story');
     const bare = await openedView(answering({ 'board.report': JSON.stringify(REPORT), 'board.list': [{ ...ROW, report: JSON.stringify(REPORT) }] }), { kind: 'report', arg: '1', at: 0 }, at);
-    expect(bare?.kind === 'report' ? [bare.report.openQuestions, bare.report.risks] : null).toEqual([[], []]);
+    expect(bare?.kind === 'report' ? [bare.report.needsAnswer, bare.report.openQuestions, bare.report.risks] : null).toEqual([[], [], []]);
   });
 
   it('takes the last task that reported when the line named none', async () => {

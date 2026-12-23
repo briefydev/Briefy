@@ -227,7 +227,7 @@ describe('a park whose card nobody answered (S57)', () => {
 const QUESTION = 'Which branch do the fixes land on?';
 const OPTIONS = ['main', 'the goal branch'] as const;
 /** What a question card is closed with when it came down under a stop or a nudge (`answers.ts`). */
-const TAKEN_DOWN = 'no answer yet — its card came down: take the safer option, keep the question in open_questions, continue';
+const TAKEN_DOWN = 'no answer yet — its card came down: take the safer option, keep the question in needs_answer, continue';
 
 describe('a park whose mid-turn question nobody answered (S57, review of #591)', () => {
   it('goes on the shelf, and the claim that takes it off asks the same question again and reopens the session on its answer', async () => {
