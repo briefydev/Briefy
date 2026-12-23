@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { taken } from '../core/taken.js';
 import { putEach } from '../core/undo.js';
 import { picturesApart } from '../providers/tool-pictures.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
@@ -91,8 +92,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
   return {
     measured: async (id) => {
       if (snaps.has(id)) return KEPT_SAID;
-      const edit = edits.get(id);
-      edits.delete(id);
+      const edit = taken(edits, id);
       const line = edit === undefined ? null : await editMeasured({ ...o.context(), turnId: edit.turnId }, edit);
       if (line !== null) lines.set(id, line);
       return line;
@@ -121,14 +121,11 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       ctx.bus.emit({ type: 'tool.called', turnId: ctx.turnId, callId: id, name: shown.name, input: shown.input });
     },
     said: (id, answer, failed) => {
-      const call = open.get(id);
+      const call = taken(open, id);
       if (call === undefined) return;
-      open.delete(id);
       const ctx = o.context(), output = picturesApart({ bus: ctx.bus, turnId: call.turnId, callId: id }, answer);
-      const line = lines.get(id);
-      lines.delete(id);
-      const kept = snaps.get(id);
-      snaps.delete(id);
+      const line = taken(lines, id);
+      const kept = taken(snaps, id);
       if (kept !== undefined) void tryCatch(() => settleSnap(kept.snap, kept.command, ctx.bus, call.turnId));
       ctx.bus.emit({ type: 'tool.result', turnId: call.turnId, callId: id, name: call.name, output: failed ? { error: output } : withMade(output, line), ms: performance.now() - call.at });
       const { copy } = call;
