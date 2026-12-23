@@ -19,6 +19,7 @@ import type { LiveFact, LiveStep } from './live-fact.js';
 import type { CardState } from './card-frame.js';
 import type { ChangeTotals } from './diff.js';
 import { GLYPHS } from './parts.js';
+import { foldedRun, runFolds, type RunFold } from './run-fold.js';
 
 type Pair = Extract<Keyed, { kind: 'pair' }>;
 
@@ -153,10 +154,18 @@ export const cardFoldId = (task: string): string => `card:${task}`;
 const foldRow = (o: { readonly task: string; readonly kept: number; readonly open: boolean }): Row =>
   owned(row('base', [p(UNDER), c('t3', o.open ? 'fewer' : `+${String(o.kept)} earlier`), p(' '), c('t3', o.open ? GLYPHS.open : GLYPHS.fold)]), { kind: 'call', id: cardFoldId(o.task), open: o.open });
 
+/** One fact of a card. A refused command too long for a few rows keeps its lines and folds, what was decided under it. */
+type CardFact = { readonly text: string; readonly ink: string; readonly run?: { readonly text: string; readonly said: string; readonly fold: RunFold } };
+const cardFact = (f: CardFact, width: number): readonly Row[] => {
+  const ink = f.ink === 'fail' ? 'fail' : 't3';
+  const run = f.run === undefined ? [] : factRows(f.run.text, ink, width);
+  return f.run === undefined || !runFolds(run) ? factRows(f.text, ink, width) : [...foldedRun(run, f.run.fold, UNDER.length), ...factRows(f.run.said, ink, width)];
+};
+
 /** A card's facts as rows: dim, a failure in its ink, the fold where facts are kept. */
-export const cardFactRows = (facts: readonly { readonly text: string; readonly ink: string }[], o: { readonly task: string; readonly open: boolean; readonly width: number }): readonly Row[] => {
+export const cardFactRows = (facts: readonly CardFact[], o: { readonly task: string; readonly open: boolean; readonly width: number }): readonly Row[] => {
   const { shown, kept } = openFacts(facts, o);
-  const rows = shown.flatMap((f) => factRows(f.text, f.ink === 'fail' ? 'fail' : 't3', o.width));
+  const rows = shown.flatMap((f) => cardFact(f, o.width));
   return kept > 0 || (o.open && facts.length > FACTS_OPEN) ? [foldRow({ task: o.task, kept, open: o.open }), ...rows] : rows;
 };
 

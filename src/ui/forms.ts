@@ -419,14 +419,19 @@ export const pausedOverDenied = <L extends Line>(lines: readonly L[], form: Pair
 const UNANSWERED_CARD = 'nobody answered its card';
 const DECIDED_ALONE = 'decided without asking you';
 
-export const deniedForm = (card: Question): Line =>
-  pair({ key: `denied:${card.questionId}`, ink: 'fail', verb: card.taskId === undefined ? 'briefy' : `#${card.taskId}`, ...(card.taskId === undefined ? {} : { task: card.taskId }), subject: `denied · ${card.detail?.run.replace(/^run: /u, '') ?? card.text}`, result: `${DECIDED_ALONE} · /why` });
+/** What a refused command's row opens with, before the command. */
+export const DENIED = 'denied · ';
+const refusal = (card: Question, result: string): Line => {
+  const run = card.detail?.run.replace(/^run: /u, '') ?? card.text;
+  return { ...pair({ key: `denied:${card.questionId}`, ink: 'fail', verb: card.taskId === undefined ? 'briefy' : `#${card.taskId}`, ...(card.taskId === undefined ? {} : { task: card.taskId }), subject: `${DENIED}${run}`, result }), run };
+};
+
+export const deniedForm = (card: Question): Line => refusal(card, `${DECIDED_ALONE} · /why`);
 
 /** A permission **you** refused (T19 row 5): the card leaves the conversation in the fail ink, one row saying
  *  what was not run — so a `no` is on the record where the card stood, and a worker that stops after it has a
  *  visible why. What you allowed is not news, as `deniedForm` says of the dial. */
-export const refusedForm = (card: Question): Line =>
-  pair({ key: `denied:${card.questionId}`, ink: 'fail', verb: card.taskId === undefined ? 'briefy' : `#${card.taskId}`, ...(card.taskId === undefined ? {} : { task: card.taskId }), subject: `denied · ${card.detail?.run.replace(/^run: /u, '') ?? card.text}`, result: 'refused by you' });
+export const refusedForm = (card: Question): Line => refusal(card, 'refused by you');
 
 /** The store said, once, that it lost a write nobody branches on — a full disk, a home gone read-only. Nothing
  *  else in the room will look wrong: the transcript simply stops growing and the ledger simply undercounts, which
