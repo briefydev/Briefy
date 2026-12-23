@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { tempDir, until } from './fixture.js';
 import { packsOf, repoPacks } from './packs.js';
 import { handSkills } from './codex-skills.js';
+import { packsSaid } from './native-skills.js';
 
 /** A shipped-packs folder holding one pack, `video`, with one skill, and one folder that is no pack: it has no
  *  `pack.json`. `to` is where packs are laid out. */
@@ -87,6 +88,15 @@ describe('the packs Briefy ships', () => {
     const linked = await readdir(join(home, 'skills'));
     expect(linked.sort()).toEqual(['briefy-excel', 'briefy-presentations', 'briefy-video']);
     for (const link of linked) expect((await readdir(join(home, 'skills', link))).sort()).toEqual((await readdir(join(to, link.slice('briefy-'.length), 'skills'))).sort());
+  });
+
+  it('tells a worker on the shared Codex server of every shipped skill: its name, when to use it, and its file', async () => {
+    const to = await tempDir(), every = await repoPacks('/repo', () => Promise.resolve(undefined), { to });
+    const lines = (await packsSaid(every())).split('\n').filter((line) => line.startsWith('- '));
+    expect(lines).toHaveLength(7);
+    expect(lines.every((line) => /^- [a-z-]+: Use when .+ \(file: .+\/SKILL\.md\)$/u.test(line)), lines.join('\n')).toBe(true);
+    expect(lines).toContainEqual(expect.stringContaining(`(file: ${join(to, 'excel', 'skills', 'build-workbook', 'SKILL.md')})`));
+    expect(await packsSaid([])).toBe('');
   });
 
   // The demo skill pins the browser driver to the version Briefy itself carries: a project then needs no other build.
