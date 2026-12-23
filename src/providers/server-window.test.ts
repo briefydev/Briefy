@@ -8,9 +8,10 @@ import { NOTHING_SIGNED_IN, setEndpoints, type Endpoint } from './auth.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import { candidates } from './index.js';
 import { roleLogins } from './native-chat.js';
+import { roundRoom } from './models.js';
 import { NO_PRICES, setPrices } from './prices.js';
 import { servedWindows } from './server-window.js';
-import type { StreamEvent } from './types.js';
+import type { Provider, StreamEvent } from './types.js';
 
 const MODEL = 'coder';
 const json = (body: unknown): Said => ({ status: 200, type: 'application/json', body: JSON.stringify(body) });
@@ -42,7 +43,7 @@ const answered = eventStream([
 ]);
 const failed = eventStream([{ type: 'response.failed', response: { id: 'r1', model: MODEL, output: [], error: { code: 'server_error', message: 'too long' } } }]);
 
-const stands: { close: () => void }[] = [];
+const stands: Awaited<ReturnType<typeof standIn>>[] = [];
 const serve = async (name: string, chat: Said = answered): Promise<Endpoint> => {
   const own = SERVERS[name] ?? (() => null);
   const stand = await standIn((h) => (h.url === '/v1/responses' ? chat : own(h) ?? refused));
@@ -57,13 +58,16 @@ afterEach(() => {
   setPrices(NO_PRICES);
 });
 
-/** One chat turn on the server's row, opened the way the picker opens it, and every event it said. */
-const chatOn = async (e: Endpoint, prefix: string): Promise<readonly StreamEvent[]> => {
+/** The server's row, opened the way the picker opens it. */
+const opened = (e: Endpoint): Provider | undefined => {
   setEndpoints([e]);
   setCatalog({ at: '2026-12-22', families: { [`openai-compat:${e.name}`]: [MODEL] } });
-  const row = candidates({ ...NOTHING_SIGNED_IN }, { prefix: '', cwd: '/tmp', tools: [], dispatch: () => Promise.reject(new Error('none')) }).find((c) => c.id === `openai-compat:${e.name}:${MODEL}`);
+  return candidates({ ...NOTHING_SIGNED_IN }, { prefix: '', cwd: '/tmp', tools: [], dispatch: () => Promise.reject(new Error('none')) }).find((c) => c.id === `openai-compat:${e.name}:${MODEL}`)?.open();
+};
+/** One chat turn on the server's row, asked `room` for its answer, and every event it said. */
+const chatOn = async (e: Endpoint, prefix: string, room = 8): Promise<readonly StreamEvent[]> => {
   const said: StreamEvent[] = [];
-  for await (const ev of row?.open().stream({ model: MODEL, prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: 'none' }) ?? []) said.push(ev);
+  for await (const ev of opened(e)?.stream({ model: MODEL, prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: room, effort: 'none' }) ?? []) said.push(ev);
   return said;
 };
 
@@ -193,6 +197,31 @@ describe('a model server of yours says the window it runs a model at', () => {
   it('the chat on a server that names no window goes by the price list’s window for the model', async () => {
     setPrices({ at: 'today', from: 'models.dev', models: { [MODEL]: { provider: 'openai', usdPerMTok: { input: 1, cachedInput: 0.1, output: 2 }, maxOutput: 8192, context: 128_000, fastestEffort: null } } });
     expect((await chatOn(await serve('bare'), '')).find((ev) => ev.type === 'done')).toMatchObject({ reading: { window: 128_000 } });
+  });
+
+  it('an answer there may write what its request leaves of the window the server said, once it said one', async () => {
+    const e = await serve('vllm'), roomOf = (): number => roundRoom(MODEL, opened(e) ?? {});
+    const before = roomOf();
+    await chatOn(e, '', before);
+    const after = roomOf();
+    await chatOn(e, 'p'.repeat(4000), after);
+    expect([before, after]).toEqual([4000, 16_384]);
+    const caps = stands.at(-1)?.heard.flatMap((h) => (h.url === '/v1/responses' ? [Number(h.body['max_output_tokens'])] : [])) ?? [];
+    expect(caps[0]).toBe(4000);
+    expect(caps[1]).toBeGreaterThan(16_384 - 1100);
+    expect(caps[1]).toBeLessThan(16_384 - 1000);
+  });
+
+  // Its conversation would otherwise never be seen to fill, and never restart.
+  it('an answer whose usage the server does not report is read at its estimated size, its usage still unknown', async () => {
+    const uncounted = eventStream([
+      { type: 'response.output_text.delta', item_id: 'm1', output_index: 0, content_index: 0, delta: 'w'.repeat(2000) },
+      { type: 'response.completed', response: { id: 'r1', model: MODEL, output: [] } },
+    ]);
+    const end = (await chatOn(await serve('llama', uncounted), 'p'.repeat(4000))).find((ev) => ev.type === 'done');
+    expect(end).toMatchObject({ usageKnown: false, reading: { window: 65_536, model: null } });
+    expect(end?.type === 'done' && end.reading?.context).toBeGreaterThanOrEqual(1500);
+    expect(end?.type === 'done' && end.reading?.context).toBeLessThan(1600);
   });
 
   it('a failure past that window names the server’s own fix', async () => {

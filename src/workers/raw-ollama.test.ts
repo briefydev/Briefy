@@ -3,7 +3,7 @@
 // openai/responses.go:1199 and :1985; api/types.go `Summary` reads the uncached part as prompt_eval_count − cached) —
 // and its `/api/ps` in its own: each loaded model as `name:tag`, with the window it runs at (api/types.go:857).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NOTHING_SIGNED_IN, ollamaServer, ollamaServing, ollamaWindow } from '../providers/auth.js';
+import { NOTHING_SIGNED_IN, ollamaSaid, ollamaServing, ollamaWindow } from '../providers/auth.js';
 import { servedWindows } from '../providers/server-window.js';
 import { roleLogins } from '../providers/native-chat.js';
 import { candidates } from '../providers/index.js';
@@ -91,7 +91,7 @@ describe('a local worker reads the window Ollama runs its model at', () => {
     expect(await ollamaWindow('llama3')).toBe(8192);
     expect(await ollamaWindow('not-loaded')).toBeNull();
     // An answer's room is read from that same kept window, without asking again.
-    expect([ollamaServer.said('llama3'), ollamaServer.said('not-loaded')]).toEqual([8192, null]);
+    expect([ollamaSaid('llama3'), ollamaSaid('not-loaded')]).toEqual([8192, null]);
     stand.close();
   });
 
@@ -105,7 +105,7 @@ describe('a local worker reads the window Ollama runs its model at', () => {
     vi.stubEnv('OLLAMA_HOST', stand.url);
     expect(await ollamaWindow('fresh')).toBe(4096);
     loaded = false;
-    expect([await ollamaWindow('fresh'), ollamaServer.said('fresh')]).toEqual([32_768, 32_768]);
+    expect([await ollamaWindow('fresh'), ollamaSaid('fresh')]).toEqual([32_768, 32_768]);
     stand.close();
   });
 

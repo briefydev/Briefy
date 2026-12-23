@@ -470,11 +470,12 @@ restarts, and the picker's question, the judge's, and the one on your environmen
 too; the judge's and the names' clocks start once they are sent. Stopping or pausing a worker that waits for the model
 ends the wait at once, and nothing is sent. A message told to it, or a switch of its model, ends the wait too, and the next leg
 is sent with the brief the first was given. A model whose output limit Briefy's price table does not know may write in
-one answer what its request leaves of the window its local server reports, else 4,000 tokens; an answer that stops at
-that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
+one answer what its request leaves of the window its server last said, Ollama or one added with `/model add`, else
+4,000 tokens until it has said one; an answer that stops at that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
 where the server drops the start of the conversation to go on, is said as well, also where the request alone reached
-the window and the server reports only what it kept. A request that leaves an answer no room in the window its local
-server last said is not sent: the server is asked its window again, as it may run the model at a bigger one since, and
+the window and the server reports only what it kept. A server that reports no token counts has its conversation measured
+by its length, so that it still restarts before the window is full. A request that leaves an answer no room in the
+window Ollama last said is not sent: the server is asked its window again, as it may run the model at a bigger one since, and
 where the request still does not fit, the chat or worker says the window, about how much it needs, and the fix. A model
 Ollama has not loaded since a restart is read at the window Ollama fixes for it, such as `OLLAMA_CONTEXT_LENGTH`. When the worker you chose for a role is
 not signed in inside Briefy, no longer here, or on an API key you switched off, `/model` says which, and before work

@@ -1,6 +1,7 @@
 // What a model server's window must hold for Briefy's chat, said the same way wherever a window is judged: the doctor,
 // the picker and a failed request.
 import { FRONT } from '../core/budgets.js';
+import type { LocalServer } from './types.js';
 
 /** Briefy's chat sends its instructions and tool definitions with every request, over 4,096 tokens before a word of
  *  yours, and a working chat grows to about 18,000. */
@@ -13,11 +14,20 @@ const SMALLEST_PICKED = 4096;
 
 /** How a server is started with a bigger window, what is said where it names none, and whether the price list's window
  *  for the model stands in then (`byList`): each server's own, chosen by the door that answered (`server-window.ts`).
+ *  `drops`: the server fills its window by dropping the start of the conversation, so a request with no room is held.
  *  Ollama picks a window itself as it loads the model, often too small, which no list knows; a server that names none
  *  leaves the chat the price list's window or its fixed thread size, which is a note, not a fault. */
-export type WindowWords = { readonly fix: string; readonly unnamed: string; readonly byList: boolean };
+export type WindowWords = { readonly fix: string; readonly unnamed: string; readonly byList: boolean; readonly drops?: true };
 /** The window a server says it runs a model at, null where it says none, in that server's words. */
 export type ServedWindow = { readonly window: number | null; readonly words: WindowWords };
+/** **A model server that is not a vendor's API**: `windowOf`, its window asked once an answer is in, at a door of its own
+ *  (`every`: at every door again, for a request the window said before may no longer explain); `said`, the one it last
+ *  said, read without asking; `local`, on this machine alone, whose models take turns. */
+export type ModelServer = {
+  readonly windowOf: (model: string, every?: boolean) => Promise<ServedWindow>;
+  readonly said: (model: string) => ServedWindow;
+  readonly local?: LocalServer;
+};
 
 /** Where a server names no window, the chat goes by the price list's window for the model (`openai.ts` `windowed`),
  *  else restarts its thread at the fixed size (`FRONT.threadTokens`). */
@@ -28,6 +38,7 @@ export const OLLAMA_WORDS: WindowWords = {
   fix: `start Ollama with OLLAMA_CONTEXT_LENGTH=${String(LOCAL_WINDOW_NEED)} (or more)`,
   unnamed: `Ollama picks it as it loads the model, ${n(SMALLEST_PICKED)} tokens with under 23 GiB of GPU memory`,
   byList: false,
+  drops: true,
 };
 /** vLLM's `--max-model-len` bounds prompt and output together (vllm engine args). */
 export const VLLM_WORDS: WindowWords = { fix: `start vLLM with --max-model-len ${NEED} (or more)`, unnamed: ASSUMED, byList: true };

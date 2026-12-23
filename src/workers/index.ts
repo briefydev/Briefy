@@ -1,7 +1,7 @@
 // Which worker adapters this machine can run (R13, R22): plan logins first (they cost nothing inside their
 // window), then any API key, then a local Ollama — every vendor name stays inside src/workers.
-import { cachedOllamaModels, keysOf, ollamaServer, ollamaV1, type AuthStatus } from '../providers/auth.js';
-import { localWindow } from '../providers/server-window.js';
+import { cachedOllamaModels, keysOf, ollamaV1, type AuthStatus } from '../providers/auth.js';
+import { ollamaServer } from '../providers/server-window.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import type { CliRelease } from '../providers/cli-news.js';
 import { cliFace } from '../providers/index.js';
@@ -85,7 +85,7 @@ const rawAdapters = (auth: AuthStatus): WorkerAdapter[] => {
     const models = cachedOllamaModels();
     return models.length === 0 ? booted : ollamaModel(models);
   };
-  if (auth.ollama) out.push(rawAdapter({ id: 'raw-ollama', model: booted, atSpawn: nowInstalled, window: OLLAMA_WINDOW, quota: 'plan', open: () => openaiProvider('ollama', ollamaV1(), localWindow, ollamaServer) }));
+  if (auth.ollama) out.push(rawAdapter({ id: 'raw-ollama', model: booted, atSpawn: nowInstalled, window: OLLAMA_WINDOW, quota: 'plan', open: () => openaiProvider('ollama', ollamaV1(), ollamaServer) }));
   return out;
 };
 

@@ -88,7 +88,7 @@ type RoundInput = { readonly shown: Pick<ChatRequest, 'messages' | 'clearOutputs
 
 /** **A round's room** (task row 53, `roundRoom`): a model's thinking counts toward the cap — "a hard limit on total
  *  output (thinking plus response text)" (the effort docs, read 2026-10-03) — so a small one left little room. */
-const requestOf = (model: string, path: Pick<Provider, 'local'>, { shown, report }: Pick<RoundInput, 'shown' | 'report'>): ChatRequest => ({ model, prefix: prefixOf(report), ...shown, tools: toolsOf(report), toolChoice: 'auto', maxOutputTokens: roundRoom(model, path), effort: 'medium' });
+const requestOf = (model: string, path: Pick<Provider, 'windowSaid'>, { shown, report }: Pick<RoundInput, 'shown' | 'report'>): ChatRequest => ({ model, prefix: prefixOf(report), ...shown, tools: toolsOf(report), toolChoice: 'auto', maxOutputTokens: roundRoom(model, path), effort: 'medium' });
 
 /** A round asked of its room first (`SendOptions.callRoom`): one its leg's request cannot hold is never sent, and ends
  *  the leg in the words it was held in. */

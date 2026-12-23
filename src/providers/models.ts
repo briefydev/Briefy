@@ -182,7 +182,7 @@ export const outputRoom = (model: string): number | null => {
 /** **The room one round asks**: the table's (`outputRoom`), else the window the model's server says it runs it at, of
  *  which its path sends what the request leaves (`openai.ts roomIn`), else Briefy's own small cap. An answer that stops at
  *  its cap is said, and the model asked to go on (`workers/raw.ts`, `harness/turn.ts`). */
-export const roundRoom = (model: string, path: Pick<Provider, 'local'>): number => outputRoom(model) ?? path.local?.said(model) ?? RAW.maxOutputTokens;
+export const roundRoom = (model: string, path: Pick<Provider, 'windowSaid'>): number => outputRoom(model) ?? path.windowSaid?.(model) ?? RAW.maxOutputTokens;
 /** **An answer that stopped at its round's cap**: what the model is told, once, so it goes on, and what the person is told. */
 export const CAPPED = {
   told: 'Your answer stopped at the output cap of one reply; what it was still writing, a call included, was not sent. Go on from where it stopped, and write a long file in parts.',

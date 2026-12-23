@@ -98,7 +98,7 @@ const onLocalModel = (slowMs = 0) => {
     await new Promise((resolve) => setTimeout(resolve, slowMs));
     yield { type: 'tool_call', call: { id: 'r1', name: 'report', input: emptyReport({ summary: 'after its turn' }) } };
     yield { type: 'done', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, finish: 'tool', providerTtftMs: null };
-  }), local: { server: `http://127.0.0.1:1/v1/${randomUUID()}`, said: () => null, named: (model) => model } };
+  }), local: { server: `http://127.0.0.1:1/v1/${randomUUID()}`, named: (model) => model } };
   const other = modelTurn(provider, 'qwen3:8b');
   const raw = rawAdapter({ id: 'raw-ollama', model: 'qwen3:8b', window: 100_000, quota: 'plan', open: () => provider });
   const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (o) => {
