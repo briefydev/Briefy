@@ -5,7 +5,7 @@ import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { FOR_AN_UPDATE, liftSaid } from '../core/words.js';
 import { columnOf } from '../core/board.js';
 import { answerJob } from './worker-answer.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
 import { BY_YOU, type StartTask } from '../tools/types.js';
 import { identityOf, sameModel, splitIdentity } from '../workers/adapter.js';
 import { REVIEW_HEAD, reviewedSpec, splitSpec } from './spec.js';
@@ -82,7 +82,7 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base' | 'origi
     ...(resolution ? ['Review only the conflict resolutions and subsequent edits this task made; main’s incoming changes and earlier branch work are already reviewed. An empty remerge diff means there are no conflict resolution changes to review.'] : []),
     diff === 'attached' ? 'Its diff follows.' : reviewRange(row, at),
     ...verifierSaw(at),
-    ...(at.quick === undefined || at.quick.length === 0 ? [] : ['A quick reviewer, shown only the diff and the files it touches, found these and asked for you to read the branch. Check each one against the code, and report it if it holds:', ...at.quick.map((f) => `- ${f.severity} ${f.path}:${String(f.line)} — ${f.claim}`)]),
+    ...(at.quick === undefined || at.quick.length === 0 ? [] : ['A quick reviewer, shown only the diff and the files it touches, found these and asked for you to read the branch. Check each one against the code, and report it if it holds:', ...at.quick.map((f) => `- ${f.severity} ${placeOf(f)} — ${f.claim}`)]),
     ...earlierReview(at),
     ...ASKS,
     FINDING_CHECK_ASK,

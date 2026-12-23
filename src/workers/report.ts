@@ -23,7 +23,7 @@ const criterion = z.object({ criterion: z.string(), met: z.boolean(), evidence: 
 /** A reviewer's finding: where, how bad, and the claim with its evidence — never prose (R14, E12). */
 /** One finding, the reviewer's unit — exported for the one-call review, which reads the same shape off one answer (fix 4).
  *  `check`: the test a blocker or must-fix comes with, which Briefy runs after its one fix round (`round-check.ts`). */
-export const findingSchema = z.object({ path: z.string(), line: z.number().int().nonnegative(), severity: z.enum(['blocker', 'must-fix', 'nit']), claim: z.string(), check: findingCheckSchema.nullish() });
+export const findingSchema = z.object({ path: z.string(), line: z.number().int().nonnegative(), severity: z.enum(['blocker', 'must-fix', 'nit']), claim: z.string().refine((c) => c.trim() !== ''), check: findingCheckSchema.nullish() });
 const finding = findingSchema;
 export type Finding = z.infer<typeof findingSchema>;
 /** **What a leg established, and where** (investigate #517): the reviewer's finding without a severity — a leg still
@@ -287,9 +287,12 @@ const kept = (value: Record<string, unknown>, key: string, schema: z.ZodType): R
   const list = value[key];
   return Array.isArray(list) ? { ...value, [key]: list.filter((f: unknown) => schema.safeParse(f).success) } : value;
 };
+/** **A finding is its severity and its claim.** A file or a line that is missing or cannot be read is left empty, and the
+ *  finding is about the whole file or the whole change (`hunks.ts placeOf`): "it does not do what was asked" has no line. */
+export const placeRead = (f: unknown): unknown => (isObject(f) ? { ...f, path: z.string().trim().catch('').parse(f['path']), line: z.coerce.number().int().nonnegative().catch(0).parse(f['line']) } : f);
 /** A must-fix whose check cannot be read keeps its place and loses only the check — a note then, never a lost finding. */
 const checkRead = (f: unknown): unknown => isObject(f) && f['check'] !== undefined && f['check'] !== null && !findingCheckSchema.safeParse(f['check']).success ? { ...f, check: null } : f;
-const withChecks = (value: unknown): unknown => (isObject(value) && Array.isArray(value['findings']) ? { ...value, findings: value['findings'].map(checkRead) } : value);
+const withChecks = (value: unknown): unknown => (isObject(value) && Array.isArray(value['findings']) ? { ...value, findings: value['findings'].map((f: unknown) => checkRead(placeRead(f))) } : value);
 const withFindings = (value: unknown): unknown => (isObject(value) ? kept(kept(value, 'findings', finding), 'found', foundSchema) : value);
 
 /** A fact's id as a worker writes it back: `N`, or `#N` as the brief prints it. Anything else names no fact. */
@@ -460,9 +463,8 @@ export const CUT_SHORT = 'A turn cut short here was Briefy taking a checkpoint, 
  *  ceiling. The same schema, asked for in the session that still has room to write it (§7, R15). */
 export const CHECKPOINT_PROMPT = `Stop now and output kind "checkpoint" with everything done, remaining, decisions, files_touched, needs_answer (${NEEDS_ANSWER_SAID}), open_questions (${OPEN_QUESTIONS_SAID}), failed_attempts, hypothesis, done_when — the acceptance list with a tick against each criterion you have actually proved — and found: {path, line, claim} for each thing you established at a file:line. Someone else finishes this task from what you write here. ${CUT_SHORT}`;
 
-/** Every finding names a line — and "it does not do what was asked" is a finding too: "No finding without a line" alone
- *  left a reviewer no place to put a change that solved the wrong task, so it has one, said here for both reviews. */
-export const FINDING_PLACED = 'No finding without a line: where the change does not do what the task asked, that is a finding too — report it against the changed line nearest to it.';
+/** Where a finding goes, said here for both reviews: a change that solved the wrong task has no line of its own. */
+export const FINDING_PLACED = 'Give each finding its file and line wherever one exists. Where the change does not do what the task asked, that is a finding too, at the changed line nearest to it. Only a finding no line fits has path "" and line 0: it is about the whole change.';
 
 export const REVIEW_PROMPT =
   `You are reviewing, not fixing: change nothing. Read the diff against the base branch and the files it touches; output kind "report" whose findings list every defect as {path, line, severity: blocker|must-fix|nit, claim, check} with the evidence in the claim, and each blocker or must-fix with its check {file, content, run}. ${FINDING_PLACED} Summary is one sentence.`;

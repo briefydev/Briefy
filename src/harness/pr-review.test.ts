@@ -158,6 +158,15 @@ describe('a PR Briefy did not open', () => {
     expect(r.starts.map((s) => s.from)).toEqual(['', '']);
   });
 
+  it('says a finding about the whole change in the summary, with no line of its own', async () => {
+    const { gh, posted } = fakeGh();
+    const r = reviewerHarness({ answer: JSON.stringify({ summary: 's', files: [], findings: [{ severity: 'nit', claim: 'it does not do what its title says' }] }) });
+    expect(await reviewPr({ gh, cwd: '/r', job: r.job }, PR)).toMatchObject({ value: 'reviewed PR #7 — 1 finding, 0 on its lines' });
+    const [review] = posted.map((p) => posting.parse(p));
+    expect(review?.comments).toEqual([]);
+    expect(review?.body).toContain('- **nit** `the whole change` — it does not do what its title says');
+  });
+
   it('its review and proof rows are named for the PR, never drawn as the reviewer’s prompt (#2931)', async () => {
     const r = reviewerHarness({ answer: (prompt) => prompt.includes('You check the findings') ? '{"tests":[]}' : prompt.includes('PR #7') ? ANSWER : '{"summary":"safe","files":[],"findings":[]}' });
     await reviewPr({ gh: fakeGh().gh, cwd: '/r', job: r.job }, { ...PR, title: 'divide things by the configured   rate and round each share down' });

@@ -2,6 +2,7 @@
 // diff has a real gutter — numbers ghosted, the sign column carrying the colour — and a finding is a tinted
 // block attached to its hunk, never a list at the bottom.
 import type { RowReview } from '../../core/board-row.js';
+import { placeOf } from '../../core/hunks.js';
 import { between, build, cellsWide, clipMiddle, clipWords } from '../paint/lay.js';
 import { bold, c, p, row, textOf, unbold, widthOf, type Cell, type Ink, type Row, type Screen } from '../paint/model.js';
 import type { Rect } from './layout.js';
@@ -211,12 +212,13 @@ const paired = (claim: Cell, right: Cell, width: number, prefix: Row): Row => {
   return row(prefix.surface, [...lead, p(' '.repeat(Math.max(1, width - 1 - widthOf(tail.text) - cellsWide(lead)))), tail, p(' ')]);
 };
 
+const shortPlace = (f: ReviewFinding): string => placeOf({ ...f, path: f.path.split('/').at(-1) ?? f.path });
 /** Where a finding is, beside its claim: the whole path where the claim is still said whole, else the file alone. A
  *  narrow pane spent the row on `src/http/upload.ts:118` and cut the claim to `Keep…` — the words you choose a
  *  finding by (2026-11-26). The details under the list say the file and its code either way. */
 const whereOf = (f: ReviewFinding, width: number): string => {
-  const whole = `${f.path}:${String(f.line)}`;
-  return widthOf(f.claim) + 1 + widthOf(whole) <= width - SIDES - TEXT_AT ? whole : `${f.path.split('/').at(-1) ?? f.path}:${String(f.line)}`;
+  const whole = placeOf(f);
+  return widthOf(f.claim) + 1 + widthOf(whole) <= width - SIDES - TEXT_AT ? whole : shortPlace(f);
 };
 
 const findingLine = (f: ReviewFinding, selected: ReviewFinding | undefined, width: number): Row => {
@@ -252,8 +254,7 @@ const limitedLines = (text: string, ink: Ink, room: number, limit: number): read
 const inspector = (f: ReviewFinding, width: number, height: number): readonly Row[] => {
   const room = Math.max(1, width - TEXT_AT - 1);
   const line = (cells: readonly Cell[]): Row => row('inspect', [p(' '.repeat(TEXT_AT)), ...cells]);
-  const location = `${f.path.split('/').at(-1) ?? f.path}:${String(f.line)}`;
-  const code = limitedLines(`${location} ${f.code === '' ? 'Code not in this diff' : f.code}`, 't3', room, CODE_LINES).map(line);
+  const code = limitedLines(f.path === '' ? placeOf(f) : `${shortPlace(f)} ${f.code === '' ? 'Code not in this diff' : f.code}`, 't3', room, CODE_LINES).map(line);
   const proseRoom = Math.max(1, height - INSPECT_FIXED - code.length);
   return [
     row('inspect', []),

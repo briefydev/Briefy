@@ -79,6 +79,8 @@ describe('how much review a finished change gets at medium: measured past a triv
     const fix = { 'src/b.js': lines(8) };
     expect((await measured({ ...BRANCHED.then, 'src/a.js': lines(20) }, 'small', undefined, { fix, found: stands('src/b.js') })).said).toEqual(['review: quick · 8 lines changed since its review, a small change — one call on another model']);
     expect(await measured({ ...BRANCHED.then, 'src/a.js': lines(20) }, 'small', undefined, { fix, found: stands('src/a.js') })).toEqual({ depth: 'session', said: ['review: 29 lines changed — a reviewer reads the branch'], asked: 0 });
+    // One about the whole change stands on no file a fix could show.
+    expect((await measured({ ...BRANCHED.then, 'src/a.js': lines(20) }, 'small', undefined, { fix, found: stands('') })).depth).toBe('session');
   });
 
   // Task row 107: the dry run has no model, and "one call on another model" was a promise it then broke.

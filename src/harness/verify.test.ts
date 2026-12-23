@@ -268,11 +268,10 @@ describe('verifier gate', () => {
     commitAll(dir, 'green');
     const green = await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'implement', report: report([]) });
     expect(green.passed).toBe(true);
-    // A review is verified by its own contract now (A3): it read the change, it changed nothing, and every
-    // finding says where it is.
+    // A review is verified by its own contract now (A3): it read the change, and it changed nothing.
     const clean = await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'review', report: report([]) });
     expect(clean.passed).toBe(true);
-    expect(clean.checks.map((c) => c.name)).toEqual(['read the change', 'changed nothing', 'findings placed']);
+    expect(clean.checks.map((c) => c.name)).toEqual(['read the change', 'changed nothing']);
     // The drive's row 4, at the gate: the sandbox refused every read, the reviewer said so in its own report,
     // and the two checks that used to be the whole gate are both trivially true of it.
     const blocked = { ...report([]), summary: 'Review could not be completed: the sandbox rejected all reads.', confidence: 0, done_when: [{ criterion: 'read the diff', met: false, evidence: 'sandbox_apply: Operation not permitted' }] };
@@ -280,10 +279,9 @@ describe('verifier gate', () => {
     expect(refused.passed).toBe(false);
     expect(refused.checks.filter((c) => !c.ok).map((c) => c.name)).toEqual(['read the change']);
     expect(refused.checks[0]?.evidence).toContain('sandbox_apply: Operation not permitted');
-    const vague = { ...report([]), findings: [{ path: 'src/a.ts', line: 0, severity: 'blocker' as const, claim: 'something is wrong' }] };
-    const rejected = await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'review', report: vague });
-    expect(rejected.passed).toBe(false);
-    expect(rejected.checks.find((c) => c.name === 'findings placed')?.evidence).toBe('0 of 1 findings name a file and a line');
+    // A finding about the whole change has no line to name, and its review is not sent back for one.
+    const whole = { ...report([]), findings: [{ path: '', line: 0, severity: 'blocker' as const, claim: 'it does not do what was asked' }] };
+    expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'review', report: whole })).passed).toBe(true);
     await writeFile(join(dir, 'sneaky.txt'), 'a reviewer must not write');
     expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'review', report: report([]) })).passed).toBe(false);
     // …and a tracked file a declared check rewrote is the same failure (S92): a review may run its repo's checks, and

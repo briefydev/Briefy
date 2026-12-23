@@ -198,7 +198,7 @@ describe('the call', () => {
     expect(said.ok && said.value.by).toBe('plan-session:model-b');
     expect(said.ok && said.value.findings).toEqual([{ path: 'src/sum.ts', line: 4, severity: 'blocker', claim: 'walks past the end' }]);
     // A change that does not do what was asked has a place to be reported: the nearest changed line.
-    expect(asked[0]).toContain('where the change does not do what the task asked, that is a finding too');
+    expect(asked[0]).toContain('Where the change does not do what the task asked, that is a finding too');
     expect(asked[0]).toContain('Review the change task #7 made');
     expect(asked[0]).toContain('The diff:\ndiff --git a/src/sum.ts');
     expect(asked[0]).toContain('"findings"');
@@ -235,16 +235,17 @@ describe('the call', () => {
     const said = (text: string) => calledFrom({ text, by: 'r:m' });
     const prose = said('Looks fine to me.');
     expect(!prose.ok && prose.error).toBe('r:m answered something other than findings');
-    // One finding with no path or line beside a whole one: dropping it filed the rest as the whole review.
+    // One finding with no path or line beside a placed one: it is about the whole change, and both count.
     const halfPlaced = JSON.stringify({ findings: [{ path: 'src/a.ts', line: 1, severity: 'nit', claim: 'a name' }, { severity: 'must-fix', claim: 'it does not do what was asked' }] });
     for (const answer of ['{}', '{"reason":"looks fine"}', '{"findings":null}']) {
       expect(said(answer)).toEqual(err('r:m answered something other than findings'));
     }
     // A list that lost an item is refused whole, in words that are true of it: what it held is said, never "something else".
-    const lost = 'a finding in it had no path, line or known severity';
+    const lost = 'a finding in it had no claim or no known severity';
     expect(said('{"findings":[{"severity":"must-fix"}]}')).toEqual(err(`r:m's list is no verdict: ${lost}`));
-    expect(said(halfPlaced))
-      .toEqual(err(`r:m's list is no verdict: ${lost} — it held: unplaced must-fix — it does not do what was asked · nit src/a.ts:1 — a name`));
+    expect(said(halfPlaced)).toEqual(ok({ by: 'r:m', findings: [{ path: 'src/a.ts', line: 1, severity: 'nit', claim: 'a name' }, { path: '', line: 0, severity: 'must-fix', claim: 'it does not do what was asked' }] }));
+    expect(said(JSON.stringify({ findings: [{ path: 'src/a.ts', line: '12-14', severity: 'nit', claim: 'a name' }, { severity: 'high', claim: 'it does not do what was asked' }] })))
+      .toEqual(err(`r:m's list is no verdict: ${lost} — it held: unranked high — it does not do what was asked · nit src/a.ts — a name`));
   });
 });
 
@@ -344,7 +345,7 @@ describe('review jobs on the existing worker path', () => {
     { name: 'omitted findings with positive confidence', report: { confidence: 0.9, notes: '' }, cleared: false, why: NO_ANSWER },
     { name: 'null findings', report: { findings: null, notes: '{}' }, cleared: false, why: NO_ANSWER },
     { name: 'filtered malformed findings', report: { findings: [{ severity: 'must-fix' }], confidence: 0.9, notes: '' }, cleared: false, why: NO_ANSWER },
-    { name: 'one finding kept beside one dropped for want of a path and line', report: { findings: [FOUND, { severity: 'must-fix', claim: 'it does not do what was asked' }], notes: '' }, cleared: false, why: "the reviewer's list is no verdict: a finding in it had no path, line or known severity — it held: must-fix src/a.ts:1 — still divides by zero" },
+    { name: 'one finding kept beside one with no claim', report: { findings: [FOUND, { severity: 'must-fix', claim: ' ' }], notes: '' }, cleared: false, why: "the reviewer's list is no verdict: a finding in it had no claim or no known severity — it held: must-fix src/a.ts:1 — still divides by zero" },
   ])('reads a short reviewer’s report as a verdict only when it is explicit: $name', async ({ report, cleared, why }) => {
     const r = reviewerHarness({ answer: '' });
     const job = { ...r.job, session: { ...r.job.session, start: (id: string) => {

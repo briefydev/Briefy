@@ -7,7 +7,7 @@
 // was not checked. Nothing is taken unless you take it, whatever the dial: the room is yours.
 import type { CompletionRef } from '../core/completion.js';
 import type { EventBus } from '../core/events.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js'; import { claimAt } from '../core/hunks.js';
 import type { Store, TaskRow } from '../memory/store.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { advanceBranch } from '../workers/head.js';
@@ -176,7 +176,7 @@ const readLines = (r: Read): readonly string[] => {
   if ('none' in r) return [`review: none — ${r.none}`];
   const blocking = blockingIn(r.findings);
   if (blocking.length === 0) return [`review by ${shortOfIdentity(r.by)}: nothing blocks (${String(r.findings.length)} noted)`];
-  const named = blocking.slice(0, NAMED_BLOCKERS).map((f) => `  ✗ ${f.path}:${String(f.line)} ${oneLine(f.claim)}`);
+  const named = blocking.slice(0, NAMED_BLOCKERS).map((f) => `  ✗ ${claimAt({ ...f, claim: oneLine(f.claim) })}`);
   const more = blocking.length > NAMED_BLOCKERS ? [`  …and ${String(blocking.length - NAMED_BLOCKERS)} more — /review <task> reads them all`] : [];
   return [`review by ${shortOfIdentity(r.by)}: ${String(blocking.length)} blocking`, ...named, ...more];
 };
