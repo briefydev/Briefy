@@ -61,6 +61,37 @@ describe('the row of a card that takes your own words', () => {
     expect(answers()).toEqual(['keep it small!']);
   });
 
+  it.each(Object.entries(CARDS))('stays on the row when Esc leaves it on %s: Enter goes back in, never to another answer', (_name, card) => {
+    comes(card);
+    for (const words of ['', 'teal']) {
+      feed('4', ...Array.from(words), ESC);
+      expect(m.app.state().aside?.row).toBe(false);
+      expect(row()).toMatch(/^❯ ?4\. /u);
+      feed(ENTER);
+      expect([answers(), m.app.state().aside?.row]).toEqual([[], true]);
+      feed(ESC);
+    }
+    feed(ESC);
+    expect(m.frame().join('\n')).toContain('Enter brings it back');
+    feed(ENTER, ENTER, '!', ENTER);
+    expect(answers()).toEqual(['teal!']);
+  });
+
+  it('starts the next card fresh after an Esc out of this one’s row', () => {
+    comes(CARDS['a question']);
+    feed('4', 'x', ESC);
+    comes({ type: 'question.answered', questionId: 'q1', answer: 'red', by: 'owner', seq: 2, at: 2 });
+    // Its only row is the one you type in, so the first letter is its answer's.
+    comes({ type: 'question.asked', questionId: 'q2', text: 'Which name?', options: [], kind: 'question', seq: 3, at: 3 });
+    feed('t', 'e', 'a', 'l', ENTER);
+    expect(answers()).toEqual(['teal']);
+    comes({ type: 'question.answered', questionId: 'q2', answer: 'teal', by: 'owner', seq: 4, at: 4 });
+    comes({ ...CARDS['a question'], questionId: 'q3', seq: 5, at: 5 });
+    expect(m.frame().join('\n')).toMatch(/❯ ?1\. red/u);
+    feed('4', 'n', 'o', ENTER);
+    expect(answers()).toEqual(['teal', 'no']);
+  });
+
   it('moves the caret between its lines before an arrow leaves it', () => {
     comes(CARDS['a question']);
     feed('4', pasted('one\ntwo'), UP);

@@ -5,7 +5,7 @@
 // editor, a half-typed key was drawn in the composer, sent as a line, and brought back by `^Y`, `^S` or undo.
 //
 // Words you leave in a row wait there until the card goes. A secret's never do: they go with the editor, however it goes.
-import { addressedCard, blankDraft, cardHolds } from '../ui/card-model.js';
+import { addressedCard, blankDraft, cardHolds, cardUp } from '../ui/card-model.js';
 import { emptyEditor, expandPastes, reduceEditor, remembered, type Editor } from '../ui/editor.js';
 import { cardHere } from '../ui/card-home.js';
 import type { Question } from '../ui/state.js';
@@ -54,11 +54,11 @@ const same = (was: Aside | null, now: { readonly taken: Question | null; readonl
   (was === null || now.taken === null ? was === now.taken : was.id === now.taken.questionId && was.row === now.row);
 
 /** Whether a line you had begun waits under this card. Never under a key's: what is typed there is the key. */
-const holdsDraft = (st: State, taken: Question | null): boolean => taken !== null && taken.secret !== true && !blankDraft(yourDraft(st).text);
+const holdsDraft = (st: State, up: Question | null): boolean => up !== null && up.secret !== true && !blankDraft(yourDraft(st).text);
 
 /** The state with that said where the keys and the card read it. */
-const marked = (st: State, taken: Question | null): State => {
-  const draftHeld = holdsDraft(st, taken);
+const marked = (st: State, up: Question | null): State => {
+  const draftHeld = holdsDraft(st, up);
   return (st.ui.draftHeld ?? false) === draftHeld ? st : { ...st, ui: { ...st.ui, draftHeld } };
 };
 
@@ -67,7 +67,8 @@ export const lineApart = (given: State): State => {
   if (plain(given)) return marked(given, null);
   const q = cardHere(given.screen.questions, given.ui);
   const taken = cardHolds(given.ui, q) ? q : null;
-  const st = marked(given, taken);
+  // From its first frame: a letter typed before the card has your keys is your line's too.
+  const st = marked(given, cardUp(given.ui, q) ? q : null);
   const row = addressedCard(st.ui, taken);
   if (same(st.aside, { taken, row })) return st;
   const cardWords = wordsLeft(st);

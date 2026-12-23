@@ -170,7 +170,7 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
     // Selection is viewing: a plain line is new work unless you addressed a worker (`t`, Space, `a`) or a card
     // (Space, or its bar standing on the field — `addressedCard`). Treating the selection as addressed is how
     // three task lines became one worker (the owner, 2026-09-03).
-    const to = routeLine(text, { question: derived.question, attached: addressOf(st.ui), answering: st.ui.answering, choice: st.ui.choice, cardHidden: st.ui.cardHidden, cardKeys: st.ui.cardKeys, busy: st.screen.busy || st.extra.gone, fronts: st.extra.fronts, selected: st.ui.selected, rows: derived.rows, cockpit: st.ui.cockpit, diffPin: st.ui.diffPin, motion: st.ui.motion, details: st.ui.details });
+    const to = routeLine(text, { question: derived.question, attached: addressOf(st.ui), answering: st.ui.answering, choice: st.ui.choice, cardHidden: st.ui.cardHidden, cardKeys: st.ui.cardKeys, rowLeft: st.ui.rowLeft, busy: st.screen.busy || st.extra.gone, fronts: st.extra.fronts, selected: st.ui.selected, rows: derived.rows, cockpit: st.ui.cockpit, diffPin: st.ui.diffPin, motion: st.ui.motion, details: st.ui.details });
     shutOnSend(text);
     const go: Readonly<Record<LineRoute['go'], () => void>> = {
       quit: d.quit,
