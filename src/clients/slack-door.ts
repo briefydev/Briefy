@@ -24,6 +24,8 @@ export type Heard =
   | { readonly kind: 'hello' }
   | { readonly kind: 'gone'; readonly reason: string }
   | { readonly kind: 'line'; readonly id: string; readonly user: string; readonly channel: string; readonly text: string }
+  /** A message with a file on it, which this door has no leave to read (`MANIFEST`). */
+  | { readonly kind: 'file'; readonly id: string; readonly user: string }
   | { readonly kind: 'press'; readonly id: string; readonly user: string; readonly channel: string; readonly ts: string; readonly text: string; readonly value: string }
   | { readonly kind: 'other'; readonly id: string | null };
 
@@ -39,7 +41,9 @@ const parsedJson = (raw: string): unknown => {
 const lineOf = (id: string, payload: unknown): Heard | null => {
   const read = dm.safeParse(payload);
   const e = read.success ? read.data.event : null;
-  return e === null || e.bot_id !== undefined || e.subtype !== undefined ? null : { kind: 'line', id, user: e.user, channel: e.channel, text: e.text };
+  if (e === null || e.bot_id !== undefined) return null;
+  if (e.subtype === 'file_share') return { kind: 'file', id, user: e.user };
+  return e.subtype !== undefined ? null : { kind: 'line', id, user: e.user, channel: e.channel, text: e.text };
 };
 
 /** A button pressed on a card. */

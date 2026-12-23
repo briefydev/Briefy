@@ -25,6 +25,8 @@ const API = 'https://slack.com/api/';
 const RECONNECT_MS = 5_000;
 const PAIRED = 'Paired — what you send here goes to Briefy, and its cards come here to be answered.';
 
+const NO_FILES = 'Briefy did not get that message: it cannot read files from Slack. Send the words alone, or add the file in Briefy.';
+
 export type Dial = typeof fetch;
 type Slack = Config['slack'];
 /** A socket as the door uses one: words in, words out, and closed. */
@@ -128,6 +130,10 @@ const openDoor = (d: SlackDeps, tokens: Tokens, first: Slack): SlackDoor => {
     const said = await daemon.line(h.text, 'slack');
     if (said !== null) post({ text: said });
   };
+  /** Its words are not sent on without it: words about a file nobody can see would be answered with a guess. */
+  const file = (h: Extract<Heard, { kind: 'file' }>): void => {
+    if (admit(h.user, undefined) === 'drive') post({ text: NO_FILES });
+  };
   const pressed = async (h: Extract<Heard, { kind: 'press' }>): Promise<void> => {
     const a = inboundAnswer(h.value);
     if (admit(h.user, undefined) !== 'drive' || a === null) return;
@@ -157,6 +163,7 @@ const openDoor = (d: SlackDeps, tokens: Tokens, first: Slack): SlackDoor => {
         // Every envelope is acknowledged at once, before it is acted on: Slack sends it again after three seconds.
         if ('id' in h && h.id !== null) s.send(JSON.stringify({ envelope_id: h.id }));
         if (h.kind === 'line') void line(h);
+        if (h.kind === 'file') file(h);
         if (h.kind === 'press') void pressed(h);
         if (h.kind === 'gone') s.close();
       },

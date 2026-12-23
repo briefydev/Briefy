@@ -671,7 +671,7 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   task's brief: the brief ends with a line saying how much of the issue is shown and where the rest is. A card or an
   answer longer than one Slack or Telegram message arrives as several, nothing left out. A photo sent in Telegram, or a
   JPEG or PNG sent as a file, goes to the chat with its caption; any other kind of message there is answered with why it
-  was not sent on. When Briefy restarts, both
+  was not sent on, and so is a Slack message with a file on it. When Briefy restarts, both
   connect to it again on their own, and a message that did not reach Briefy is answered with why. Briefy keeps which
   task it filed for an issue, so an issue is filed once even after that comment is edited or deleted; an issue carrying the comment of a Briefy on another
   machine is left to that one. Where the issues or their comments cannot be read, nothing is taken and Briefy says so
