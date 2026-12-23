@@ -375,7 +375,14 @@ passed on the same committed tree before is not run again, and still says what t
   has them. A file a check runs may be the very program it tests (boot's `src/cli.ts`), so only the project can say
   which modules make the check, and lists them under `own`. Where the task changed one `own` does not list, its gate
   runs the check once more with that module as the base has it, and a red there is a note to you and the reviewer,
-  never a hold. Imports through a path alias or in another language are not read. This repo lists every module its test runner and `scripts/near.mts` load
+  never a hold. An import that is no relative path is read where the base's own config leads it to a file of the repo:
+  the `paths` and `baseUrl` of the nearest `tsconfig.json` or `jsconfig.json` and what it extends, the `imports` of the
+  nearest `package.json`, and the name of a package the `workspaces` of a `package.json` or `pnpm-workspace.yaml` takes,
+  through its `exports` or `main`. Each target a manifest gives by condition is read, but `types`, since a check may be
+  run by any runtime. The config is read as text and nothing of the project is run. An import that leads to no file the
+  base holds, such as an installed package or a build's output, changes nothing. At most 10,000 modules and 10,000 config
+  files are read for a check, and its row says where that ended the search. Only JavaScript and TypeScript are read: a
+  module a Python, Go or other program imports counts only where `own` lists it. This repo lists every module its test runner and `scripts/near.mts` load
   before any test file, and `src/workers/check-files.test.ts` fails where one is missing. Where a task
   changed one, the verifier first runs the check as the task left it, as it would any other: a red there is red, so a
   check whose command runs the very program the task changed still runs the task's program. Where that passed, it cuts

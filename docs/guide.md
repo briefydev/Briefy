@@ -200,7 +200,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `.worktreeinclude` made that still holds your own file. Config any other tool finds on its own, such as `vitest.config.ts`, and the files a
   script imports are owned only where `"own"` names them. Where a task changed an imported file `"own"` does not name,
   the check runs once more with that file as the base has it, and a red there is a note to you and the reviewer, not a
-  hold. Name there the files your test runner loads before any test
+  hold. Imports are read in JavaScript and TypeScript, through a `tsconfig.json`'s `paths`, a `package.json`'s `imports`
+  and a workspace package's name too; for a check written in another language, such as Python or Go, name what its
+  program imports in `"own"`. Name there the files your test runner loads before any test
   file (its config, its setup files, the script that starts it) and every module they import, since a change to any
   of them changes what the check runs. A command that runs a package script,
   such as `npm run -s lint`, `npm test`, `npm run -w app lint`, `pnpm lint`, `node --run lint`, `bun run lint` or `bun lint`, owns the files the

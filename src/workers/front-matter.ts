@@ -1,6 +1,6 @@
 // The head of a skill, command or agent as the CLI reads it, and its top keys read as YAML by the parser Bun carries:
-// node has none, and a dependency for it is one the program does not need. The one file allowed to reach for it
-// (`eslint.config.mjs`).
+// node has none, and a dependency for it is one the program does not need. `eslint.config.js` lists the
+// files allowed to reach for it.
 
 const MARK = '---';
 
