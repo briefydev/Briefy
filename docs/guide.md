@@ -918,10 +918,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   asking, runs here without asking; what it asks leave for, your permission mode answers. The ones that may act later
   or elsewhere, such as a schedule, a workflow or a message to another session, run only on a line you type at your own
   machine, never on a phone's, a script's or a turn the chat starts by itself. Its questions come up on Briefy's card,
-  one at a time; the card takes one choice, and the chat is told so where a question allowed several. While it is in
-  its own plan mode it changes nothing in your project, and its finished plan comes up on a card, whole: go ahead, keep
-  planning, or type what to change. Full-auto goes ahead with no card, and with your own mode at plan it waits for you
-  to change that. Its worktree tools are off.
+  one at a time; the card takes one choice, and the chat is told so where a question allowed several. A question one of
+  your own tool servers asks comes up there too, a card a field, and the server is told no where you decline or nobody
+  is asked. While it is in its own plan mode it changes nothing in your project, and its finished plan comes up on a
+  card, whole: go ahead, keep planning, or type what to change. Full-auto goes ahead with no card, and with your own
+  mode at plan it waits for you to change that. Its worktree tools are off.
 - **A chat on your own Codex login, Cursor or Copilot runs its own shell.** Their CLI holds your own sign-in, which a
   sandbox around the whole process would hand to every command in it, so their commands run as you, as in that CLI;
   Briefy reads each one first and holds one that publishes, reads a secret or deletes past the project for your

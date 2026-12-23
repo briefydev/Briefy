@@ -222,7 +222,7 @@ export type ToolContext = {
   readonly turnFrom?: string;
   /** Route a question to the user through the TUI; resolves with the chosen answer. */
   /** `kind: 'question'` draws the card as words to answer (S5); without it the card is a permission to run something. */
-  readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown }) => Promise<string>;
+  readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown; /** Whoever asked stopped waiting: only this card comes down. */ readonly signal?: AbortSignal }) => Promise<string>;
   /** **A long call's own step, said under its row as it goes** (task row 100): what a browser goal is doing now. Set by
    *  the dispatcher for the call in hand; absent outside one. */
   readonly progress?: (text: string) => void;

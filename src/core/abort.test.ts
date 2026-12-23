@@ -10,6 +10,16 @@ describe('cardStop', () => {
     stop.abort();
     expect(clocked.every((signal) => signal?.aborted === true)).toBe(true);
   });
+
+  it('comes down for whoever asked as well as for the turn, on a line typed here and on any other', () => {
+    for (const from of [undefined, 'a script']) for (const which of ['turn', 'asker']) {
+      const turn = new AbortController(), asker = new AbortController();
+      const { signal } = cardStop({ kind: 'chat', door: 'here', from }, { signal: turn.signal }, asker.signal);
+      expect(signal?.aborted).toBe(false);
+      (which === 'turn' ? turn : asker).abort();
+      expect(signal?.aborted).toBe(true);
+    }
+  });
 });
 
 describe('withAbort', () => {

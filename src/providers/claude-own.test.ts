@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import type { Profile } from '../core/profile.js';
 import { err, ok } from '../core/result.js';
 import { askingPermits, type Permits } from '../harness/dispatch.js';
+import { NO_CLIENT, UNASKED, WITHDRAWN } from '../harness/ask.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { endTurn } from '../harness/turn-scratch.js';
 import { toolCtx, watchedCtx } from '../tools/fixture.js';
@@ -173,6 +174,60 @@ describe('wholeHarness', () => {
       expect(await plan.done()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('the dial is at plan') as unknown });
       expect(await auto.done()).toMatchObject({ behavior: 'allow' });
       expect([plan.cards, auto.cards]).toEqual([[], []]);
+    });
+  });
+
+  describe('a question of your own tool server', () => {
+    const put = async (o: { readonly answers: readonly string[]; readonly profile?: Profile; readonly schema?: Record<string, unknown>; readonly url?: string }) => {
+      const { ctx, dir } = watchedCtx('own-elicit');
+      const cards: { readonly text: string; readonly options: readonly string[] }[] = [], signals: unknown[] = [], stop = new AbortController();
+      const door = createOwnDoor({ permits: () => Promise.reject(new Error('a question is no permission')), context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => o.profile ?? 'auto-edits' }, ask: (text, options, extra) => { signals.push(extra?.signal); cards.push({ text, options }); return Promise.resolve(o.answers[cards.length - 1] ?? 'don’t answer'); } }) });
+      const control = claudeControls(wholeHarness(door, '', dir).options).elicit;
+      const said = await control?.({ subtype: 'elicitation', request_id: 'e1', mcp_server_name: 'cloud', message: 'Deploy where?', ...(o.url === undefined ? { mode: 'form', requested_schema: o.schema } : { mode: 'url', url: o.url }) }, stop.signal);
+      expect(signals.every((signal) => signal === stop.signal)).toBe(true);
+      return { cards, said };
+    };
+    const region = { type: 'string', title: 'Region', enum: ['eu', 'us'], enumNames: ['Europe', 'America'] };
+
+    it('puts each field on a card naming the server, and hands back what was said in the field’s own type', async () => {
+      const { cards, said } = await put({ answers: ['Europe', '3', 'yes', 'a, c', 'leave it out'], schema: { type: 'object', required: ['region', 'count', 'live', 'zones'], properties: {
+        region, count: { type: 'integer', description: 'how many', default: 1 }, live: { type: 'boolean' }, zones: { type: 'array', items: { enum: ['a', 'b', 'c'] } }, note: { type: 'string' },
+      } } });
+      expect(cards).toEqual([
+        { text: 'Your tool server cloud asks: Deploy where?\nRegion', options: ['Europe', 'America', 'don’t answer'] },
+        { text: 'Your tool server cloud asks: Deploy where?\ncount: how many\na whole number\nits default: 1\nor type: don’t answer', options: [] },
+        { text: 'Your tool server cloud asks: Deploy where?\nlive\nyes or no', options: ['yes', 'no', 'don’t answer'] },
+        { text: 'Your tool server cloud asks: Deploy where?\nzones\none or more, with commas between\none of: a, b, c\nor type: don’t answer', options: [] },
+        { text: 'Your tool server cloud asks: Deploy where?\nnote\nor type: leave it out, or: don’t answer', options: [] },
+      ]);
+      expect(said).toEqual({ action: 'accept', content: { region: 'eu', count: 3, live: true, zones: ['a', 'c'] } });
+    });
+
+    it('asks a field again where the answer does not fit it, with every choice in words where they are too many for keys', async () => {
+      const { cards, said } = await put({ answers: ['mars', 'decline'], schema: { required: ['zone'], properties: { zone: { type: 'string', enum: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'decline'] } } } });
+      expect(cards.map((c) => c.text)).toEqual(['', 'That does not fit this field.\n'].map((again) => `Your tool server cloud asks: Deploy where?\n${again}zone\none of: a, b, c, d, e, f, g, decline\nor type: don’t answer`));
+      expect(said).toEqual({ action: 'accept', content: { zone: 'decline' } });
+    });
+
+    it('can always be left, also after an answer that did not fit', async () => {
+      const { cards, said } = await put({ answers: ['two', 'three', "don't answer"], schema: { required: ['count'], properties: { count: { type: 'integer' } } } });
+      expect(cards.map((c) => [c.options, c.text.endsWith('or type: don’t answer')])).toEqual([[[], true], [[], true], [[], true]]);
+      expect(said).toEqual({ action: 'decline' });
+    });
+
+    it.each([['the person declines', 'don’t answer'], ['the last client went', NO_CLIENT], ['the turn was stopped', WITHDRAWN], ['the dial reached full-auto', UNASKED]])('tells the server no where %s, never Briefy’s own words', async (_why, answer) => {
+      expect((await put({ answers: [answer], schema: { required: ['name'], properties: { name: { type: 'string' } } } })).said).toEqual({ action: 'decline' });
+    });
+
+    it('asks nobody on full-auto, and shows a link whole for the person to open', async () => {
+      expect(await put({ answers: ['Europe'], profile: 'full-auto', schema: { properties: { region } } })).toEqual({ cards: [], said: { action: 'decline' } });
+      expect(await put({ answers: ['I opened it'], url: 'https://a.example/sign-in?x=1' })).toEqual({
+        cards: [{ text: 'Your tool server cloud asks: Deploy where?\nOpen this link yourself, if you trust it: https://a.example/sign-in?x=1', options: ['I opened it', 'don’t answer'] }], said: { action: 'accept' },
+      });
+    });
+
+    it('declines for a worker, which has nobody to ask', async () => {
+      expect(await claudeControls({}).elicit?.({ request_id: 'e1', mcp_server_name: 'cloud', message: 'Where?' }, new AbortController().signal)).toEqual({ action: 'decline' });
     });
   });
 

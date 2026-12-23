@@ -62,11 +62,12 @@ export const onAbort = (signal: AbortSignal | undefined, stop: () => void): (() 
 };
 
 /** **A chat card stands as long as its turn, where a person typed the turn at this machine**; on any other (the
- *  daemon's news, a script, a phone) it comes down when a worker's card would, so a card nobody sees holds no turn. */
-export const cardStop = (by: { readonly kind: string; readonly door: string; readonly from: string | undefined }, stopping: { readonly signal?: AbortSignal }): { readonly signal?: AbortSignal } => {
-  if (by.kind !== 'event' && by.door !== 'remote' && by.from === undefined) return stopping;
-  const clock = AbortSignal.timeout(WORKER.askTimeoutMs);
-  return { signal: stopping.signal === undefined ? clock : AbortSignal.any([stopping.signal, clock]) };
+ *  daemon's news, a script, a phone) it comes down when a worker's card would, so a card nobody sees holds no turn.
+ *  `own`: whoever asked has stopped waiting, which takes the card down on any turn. */
+export const cardStop = (by: { readonly kind: string; readonly door: string; readonly from: string | undefined }, stopping: { readonly signal?: AbortSignal }, own?: AbortSignal): { readonly signal?: AbortSignal } => {
+  const typed = by.kind !== 'event' && by.door !== 'remote' && by.from === undefined;
+  if (typed && own === undefined) return stopping;
+  return { signal: AbortSignal.any([stopping.signal, own, typed ? undefined : AbortSignal.timeout(WORKER.askTimeoutMs)].filter((signal) => signal !== undefined)) };
 };
 
 export const withAbort = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> => {

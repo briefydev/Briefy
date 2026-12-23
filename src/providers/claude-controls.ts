@@ -9,6 +9,7 @@ const permission = z.object({
 });
 const hookInput = z.object({ hook_event_name: z.literal('PreToolUse'), session_id: z.string(), transcript_path: z.string(), cwd: z.string(), tool_name: z.string(), tool_input: z.unknown(), tool_use_id: z.string() }).loose();
 const afterInput = z.object({ hook_event_name: z.literal('PostToolUse'), session_id: z.string(), transcript_path: z.string(), cwd: z.string(), tool_name: z.string(), tool_input: z.unknown(), tool_response: z.unknown(), tool_use_id: z.string() }).loose();
+const elicitation = z.object({ request_id: z.string(), mcp_server_name: z.string(), message: z.string(), mode: z.enum(['form', 'url']).optional(), url: z.string().optional(), requested_schema: z.record(z.string(), z.unknown()).optional() });
 type Matchers = NonNullable<Options['hooks']>['PostToolUse'];
 
 /** **The after-call hook the chat's harness sets, forwarded** (`claude-own.ts measuredHook`) under its own callback ids,
@@ -22,6 +23,13 @@ const afterCall = (matchers: Matchers): NonNullable<BinaryControls['hooks']> => 
   })),
 });
 
+export const claudeHookReply = async (hooks: BinaryControls['hooks'], input: unknown, signal: AbortSignal): Promise<Readonly<Record<string, unknown>>> => {
+  const hook = z.object({ callback_id: z.string(), input: z.unknown() }).parse(input);
+  const callback = Object.values(hooks ?? {}).flat().map((m) => m.callbacks[hook.callback_id]).find((f) => f !== undefined);
+  if (callback === undefined) throw new Error(`Unknown installed CLI hook: ${hook.callback_id}`);
+  return callback(hook.input, signal);
+};
+
 /** Only servers registered by this host can answer on the SDK MCP control channel. */
 export const claudeMcpReply = async (servers: NonNullable<BinaryControls['mcp']>, input: unknown, signal: AbortSignal): Promise<Readonly<Record<string, unknown>>> => {
   const r = z.object({ server_name: z.string(), message: z.object({ jsonrpc: z.literal('2.0'), method: z.string() }).loose() }).parse(input);
@@ -32,7 +40,7 @@ export const claudeMcpReply = async (servers: NonNullable<BinaryControls['mcp']>
 };
 
 /** Preserve ownership metadata; a configured server's name alone grants no trust. */
-export const claudeControls = (options: Pick<Options, 'canUseTool' | 'hooks'>): BinaryControls => ({
+export const claudeControls = (options: Pick<Options, 'canUseTool' | 'hooks' | 'onElicitation'>): BinaryControls => ({
   canUseTool: async (request, signal) => {
     const r = permission.parse(request);
     if (options.canUseTool === undefined) throw new Error('Installed CLI permissions require a gate.');
@@ -43,6 +51,11 @@ export const claudeControls = (options: Pick<Options, 'canUseTool' | 'hooks'>): 
       }),
       toolUseID: r.tool_use_id,
     };
+  },
+  elicit: async (request, signal) => {
+    const r = elicitation.parse(request);
+    const said = await options.onElicitation?.({ serverName: r.mcp_server_name, message: r.message, ...(r.mode === undefined ? {} : { mode: r.mode }), ...(r.url === undefined ? {} : { url: r.url }), ...(r.requested_schema === undefined ? {} : { requestedSchema: r.requested_schema }) }, { signal, requestId: r.request_id });
+    return { ...said ?? { action: 'decline' } };
   },
   hooks: {
     PreToolUse: (options.hooks?.PreToolUse ?? []).map((matcher, index) => ({
