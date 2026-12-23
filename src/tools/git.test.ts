@@ -16,7 +16,7 @@ import * as snapshots from '../harness/snapshot.js';
 import { err, ok } from '../core/result.js';
 import { useKeptOut } from '../core/secrets.js';
 import type { Gh } from '../harness/gh.js';
-import { tempDir, tempRepo } from '../workers/fixture.js';
+import { commitFiles, tempDir, tempRepo } from '../workers/fixture.js';
 import { submoduled } from '../workers/submodule-fixture.js';
 
 /** A folder past the temp folders, where no shell line writes: a push to one in reach of a line is refused. */
@@ -48,6 +48,29 @@ const runnable = async (path: string, text: string): Promise<void> => {
 
 /** A program that leaves `marker` where it ran, and says nothing. */
 const leaves = (marker: string): string => `#!/bin/sh\ntouch '${marker}'\n`;
+
+// The rest of a long log or diff was counted and could not be asked for: the same line only printed the same start.
+describe('a long output of the git tool', () => {
+  it('is read on from where it stopped, a part at a time, until all of it was shown', async () => {
+    const repo = await tempRepo(), whole = Array.from({ length: 3000 }, (_, i) => `line ${String(i)}`).join('\n');
+    await commitFiles(repo, { 'long.txt': whole }, 'a long file');
+    const c = toolCtx(repo), args = ['show', 'HEAD:long.txt'], parts: string[] = [];
+    for (let from: number | undefined = 0; from !== undefined && parts.length < 9;) {
+      const said = await git.invoke({ args, ...(from === 0 ? {} : { from }) }, c), text = said.ok ? String(said.value) : '';
+      const next = /\n… \(\d+ more characters: the same line alone with from: (\d+) reads on\)$/u.exec(text);
+      parts.push(next === null ? text : text.slice(0, next.index));
+      from = next === null ? undefined : Number(next[1]);
+    }
+    expect(parts.length).toBeGreaterThan(2);
+    expect(parts.join('')).toBe(whole);
+  });
+
+  it('runs nothing where a line that writes, or a batch, is asked to read on', async () => {
+    const repo = await tempRepo(), c = toolCtx(repo);
+    for (const input of [{ args: ['switch', '-c', 'later'], from: 12_000 }, { args: ['log'], then: [['status']], from: 12_000 }]) expect((await git.invoke(input, c)).ok).toBe(false);
+    expect(execFileSync('git', ['-C', repo, 'branch', '--list', 'later'], { encoding: 'utf8' })).toBe('');
+  });
+});
 
 describe('the git tool runs nothing a shell line planted', () => {
   // Husky's own setting, and a hook a line wrote into the work tree: the chat's commit ran it, unjailed.
