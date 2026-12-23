@@ -84,6 +84,19 @@ describe('the Slack door', () => {
     closeSlack();
   });
 
+  it('answers a message with a file on it with why it was not sent on, and only to the person paired', async () => {
+    const r = rig({ tokens: true, folder: '/r' });
+    await paired(r);
+    const shared = (id: string, user: string): unknown => ({ type: 'events_api', envelope_id: id, payload: { event: { type: 'message', subtype: 'file_share', channel_type: 'im', channel: 'D1', user, text: 'why is this red?', files: [{ id: 'F1' }] } } });
+    r.hear(shared('e2', 'U2'));
+    r.hear(shared('e3', 'U1'));
+    await settle();
+    expect(r.calls.filter((c) => c.method === 'turn.run')).toEqual([]);
+    expect(r.api.filter((a) => a.method === 'chat.postMessage').slice(1).map((a) => a.body['text'])).toEqual([expect.stringContaining('cannot read files from Slack')]);
+    expect(r.acks).toHaveLength(3);
+    closeSlack();
+  });
+
   // Row 41: a press on a card that had closed read `allow — no such question` here. The card says the daemon's own
   // sentence now — the card is closed, and why — the one every door says (`harness/ask.ts closedLine`).
   it('says on the card, in the daemon’s own words, why a press was not taken', async () => {

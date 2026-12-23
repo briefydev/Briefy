@@ -16,6 +16,8 @@ describe('what Slack\'s socket says', () => {
 
   it('acknowledges but never acts on the app\'s own words, an edit, or anything else', () => {
     expect(heardOf(dm({ bot_id: 'B1' }))).toEqual({ kind: 'other', id: 'e1' });
+    expect(heardOf(dm({ subtype: 'file_share', files: [{ id: 'F1' }] }))).toEqual({ kind: 'file', id: 'e1', user: 'U1' });
+    expect(heardOf(dm({ subtype: 'file_share', bot_id: 'B1' }))).toEqual({ kind: 'other', id: 'e1' });
     expect(heardOf(dm({ subtype: 'message_changed' }))).toEqual({ kind: 'other', id: 'e1' });
     expect(heardOf(JSON.stringify({ type: 'slash_commands', envelope_id: 'e3', payload: {} }))).toEqual({ kind: 'other', id: 'e3' });
     expect(heardOf('not json')).toEqual({ kind: 'other', id: null });
