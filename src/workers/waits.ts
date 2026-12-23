@@ -7,17 +7,17 @@
 // It also owns what the resumed session is told, and the one thing that stops an answer being spent twice: a call
 // the person answered is answered from that decision when the resumed worker makes it again, once, and never
 // raises a second card.
-import { denialOf, UNANSWERED_ASK, UNANSWERED_CALL, type Decision, type PermissionRequest } from './adapter.js';
+import { denialOf, UNANSWERED_ASK, UNANSWERED_CALL, wordsOf, type Decision, type PermissionRequest, type AskSaid } from './adapter.js';
 
 /** One wait: a card, a question raised mid-turn, or the answers a checkpoint's open questions wait on between legs. */
 export type Wait =
   | { readonly kind: 'permission'; readonly at: number; readonly req: PermissionRequest; readonly answer: Promise<Decision> }
-  | { readonly kind: 'question'; readonly at: number; readonly question: string; readonly options: readonly string[]; readonly answer: Promise<string> }
+  | { readonly kind: 'question'; readonly at: number; readonly question: string; readonly options: readonly string[]; readonly answer: Promise<AskSaid> }
   | { readonly kind: 'between'; readonly at: number; readonly answer: Promise<unknown> };
 
 export type Waits = {
   readonly permission: (req: PermissionRequest, answer: Promise<Decision>) => Promise<Decision>;
-  readonly question: (question: string, options: readonly string[], answer: Promise<string>) => Promise<string>;
+  readonly question: (question: string, options: readonly string[], answer: Promise<AskSaid>) => Promise<AskSaid>;
   readonly between: <T>(answer: Promise<T>) => Promise<T>;
   /** Every wait still open: what a park is taken over, and so exactly what its resume has to answer. */
   readonly open: () => readonly Wait[];
@@ -117,7 +117,7 @@ export const answered = async (waits: readonly Wait[]): Promise<{ readonly said:
       const d = await w.answer;
       if (!nobodys(d)) decided.set(callKey(w.req), d);
       lines.push(wordsFor(w.req.what, d));
-    } else if (w.kind === 'question') lines.push(`- Q: ${w.question}\n  A: ${await w.answer}`);
+    } else if (w.kind === 'question') lines.push(`- Q: ${w.question}\n  A: ${wordsOf(await w.answer)}`);
     else await w.answer;
   }
   return { said: lines.length === 0 ? '' : `While this session was parked, the developer answered what you were waiting on — do not ask again:\n${lines.join('\n')}`, decided };

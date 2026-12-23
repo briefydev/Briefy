@@ -512,7 +512,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     permission.mockRestore();
     const answerer = createAnswerer({ ...h, repo: '/a', supervisor: SUPERVISOR, dial: () => 'full-auto' });
     // On full-auto Briefy's rule answers before anybody is asked (`answers.ts one`).
-    expect(await answerer.ask({ taskId: '1', workerId: 'w' }, 'keep the existing format?', ['keep', 'replace'])).toContain(`briefy answered this for you: ${SUPERVISED.text}`);
+    expect(await answerer.ask({ taskId: '1', workerId: 'w' }, 'keep the existing format?', ['keep', 'replace'])).toHaveProperty('answer', expect.stringContaining(`Nobody answered; briefy decided for you: ${SUPERVISED.text}`));
     const judge = arbiterOn();
     expect((await judge.recourse({ repeated: false, retries: 0, canAsk: true })).kind).toBe('retry');
     expect(await judge.depth({ size: 'small' })).toBe('one-call');

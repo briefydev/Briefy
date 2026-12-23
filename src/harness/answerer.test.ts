@@ -16,6 +16,7 @@ import { digestLines, digestText } from './digest.js';
 import { bootHarness, filedTask } from './fixture.js';
 import { turnWatch } from './silence.js';
 import { tellPaused, tellRunning } from './tell-card.js';
+import type { AskSaid } from '../workers/adapter.js';
 import type { Profile } from './modes.js';
 
 const REPO = '/repo';
@@ -27,7 +28,7 @@ const NOW = 1_000_000;
 const NOBODY = 'nobody answered in 10 min';
 
 type Room = {
-  readonly ask: (question?: string, options?: readonly string[], signal?: AbortSignal) => Promise<string>;
+  readonly ask: (question?: string, options?: readonly string[], signal?: AbortSignal) => Promise<AskSaid>;
   readonly reply: (answer: string) => boolean;
   readonly asker: Asker;
   readonly steer: (text: string) => Result<string, string>;
@@ -107,7 +108,7 @@ describe('the supervisor answers where nobody is asked, and the answer is the wo
   it.each([true, false])('answers a worker by its rule, before anybody is asked, on full-auto (taskless %s)', async (taskless) => {
     const r = room({ taskless, dial: 'full-auto' });
     const reason = "Briefy's rule is to finish the task with the least that cannot be undone";
-    expect(await r.ask()).toBe(`briefy answered this for you: ${SUPERVISED.text} (${reason})`);
+    expect(await r.ask()).toEqual({ answer: `Nobody answered; briefy decided for you: ${SUPERVISED.text} (${reason})` });
     expect({ cards: r.cards(), from: r.from(), reasons: r.made().map((decision) => decision.reason) }).toEqual({ cards: [], from: ['supervisor'], reasons: [reason] });
   });
 
@@ -126,7 +127,7 @@ describe('the supervisor answers where nobody is asked, and the answer is the wo
 
   it.each([false, true])('below full-auto it is still a card (taskless %s)', async (taskless) => {
     const r = room({ taskless });
-    let returned: string | null = null;
+    let returned: AskSaid | null = null;
     const pending = r.ask().then((answer) => { returned = answer; return answer; });
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(r.cards()).toHaveLength(1);
@@ -135,7 +136,7 @@ describe('the supervisor answers where nobody is asked, and the answer is the wo
     expect(r.reply('use exponential backoff')).toBe(true);
     const answer = await pending;
     if (taskless) {
-      expect(answer).toBe('use exponential backoff');
+      expect(answer).toEqual({ answer: 'use exponential backoff' });
       expect(r.told).toEqual([]);
       expect(r.seen.filter((e) => e.type === 'task.alert' || e.type === 'decision.made')).toEqual([]);
     }
@@ -194,7 +195,7 @@ describe('a worker’s question goes to a person before its default', () => {
       expect(r.seen.filter((e) => e.type === 'decision.reversed')).toEqual([]);
       expect(r.from()).toEqual(['supervisor']);
       expect(r.told).toHaveLength(1);
-      if (delivery === 'refused then asked again') expect(await r.ask()).toContain('the answer now is “use exponential backoff”');
+      if (delivery === 'refused then asked again') expect(await r.ask()).toHaveProperty('answer', expect.stringContaining('the answer now is “use exponential backoff”'));
       r.refuse(null);
       r.flush();
     }
@@ -216,7 +217,7 @@ describe('a worker’s question goes to a person before its default', () => {
     r.refuse(null);
     r.flush();
     r.flush();
-    expect(r.told).toEqual([{ taskId: '1', text: `To “${QUESTION}”: ${source === 'human' ? 'use a fixed delay' : `briefy answered this for you: ${SUPERVISED.text} (nobody answered in 10 min)`}`, by: 'briefy' }]);
+    expect(r.told).toEqual([{ taskId: '1', text: `To “${QUESTION}”: ${source === 'human' ? 'use a fixed delay' : `Nobody answered; briefy decided for you: ${SUPERVISED.text} (nobody answered in 10 min)`}`, by: 'briefy' }]);
     expect(r.from()).toEqual([source === 'human' ? 'user' : 'supervisor']);
     expect(r.made()).toHaveLength(source === 'human' ? 0 : 1);
   });
@@ -228,7 +229,7 @@ describe('a worker’s question goes to a person before its default', () => {
     r.reply('use a fixed delay');
     await vi.advanceTimersByTimeAsync(0);
     expect(r.from()).toEqual([]);
-    expect(await r.ask()).toBe('use a fixed delay');
+    expect(await r.ask()).toEqual({ answer: 'use a fixed delay' });
     r.refuse(null);
     r.flush();
     expect({ messages: r.told, answers: r.from(), cards: r.cards().length }).toEqual({ messages: [], answers: ['user'], cards: 1 });

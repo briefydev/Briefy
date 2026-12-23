@@ -5,7 +5,7 @@ import { WORKER } from '../core/budgets.js';
 import { toldWords, type EventBus, type Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
 import type { Store } from '../memory/store.js';
-import { UNANSWERED_ASK, type WorkerRef } from '../workers/adapter.js';
+import { UNANSWERED_ASK, wordsOf, type AskSaid, type WorkerRef } from '../workers/adapter.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import type { Profile } from './modes.js';
 import { nobodyAskedFor } from './never.js';
@@ -24,7 +24,7 @@ export type Answerer = {
   /** One question the worker raised **mid-turn**, with the options it offered (P1): the same path — memory,
    *  then a card, then parked — and the words alone, for a worker that is waiting on them right now. `signal`: the
    *  worker stopped waiting on them (`workers/adapter.ts onAsk`), and so does the ask (`fromUser`). */
-  readonly ask: (by: AskedBy, question: string, options: readonly string[], signal?: AbortSignal) => Promise<string>;
+  readonly ask: (by: AskedBy, question: string, options: readonly string[], signal?: AbortSignal) => Promise<AskSaid>;
   /** A worker is gone: the cards and answers that were its own, as an asker with no task, go with it. */ readonly gone: (workerId: string) => void;
 };
 
@@ -55,10 +55,10 @@ const MS_PER_MINUTE = 60_000;
 const PARKED = UNANSWERED_ASK;
 /** A card its task or the worker took down — a stop, a nudge, an ended task: not one to raise again (S57). */
 const TAKEN_DOWN = 'no answer yet — its card came down: take the safer option, keep the question in needs_answer, continue';
-const ASKED = 'The owner is being asked — put the question in needs_answer and carry on with what does not depend on it.';
+const ASKED = 'The owner is being asked, and the answer comes to you as a message — put the question in needs_answer and carry on with what does not depend on it.';
 /** How the answer reaches the worker: briefy's own voice, so a worker never reads a decision as the developer's
  *  words. The reason rides with it — a worker told *why* can tell when the answer stops fitting what it finds. */
-const said = (a: Answer): string => `briefy answered this for you: ${a.text} (${a.reason})`;
+const said = (a: Answer): string => `Nobody answered; briefy decided for you: ${a.text} (${a.reason})`;
 
 /** The cards an asker's questions are up on, by the asker and the words. */
 type Cards = {
@@ -235,10 +235,10 @@ const sourceOf = (o: { readonly decided: string | null; readonly answer: string 
 /** The answer, said on the task's row — or nothing at all for a card its stopped or ended task took down: nobody
  *  answered it, and the row already says how the task ended, which a "parked on a question" line would write over
  *  (`ask.ts withdraw`, `createCards`). Said in words of its own, so a park never shelves it as one nobody answered (S57). */
-const answered = (bus: EventBus, ref: Pick<Ref, 'taskId' | 'question'>, o: Parameters<typeof sourceOf>[0] & { readonly chatAsked?: boolean }): string | null => {
+const answered = (bus: EventBus, ref: Pick<Ref, 'taskId' | 'question'>, o: Parameters<typeof sourceOf>[0] & { readonly chatAsked?: boolean }): AskSaid | null => {
   if (o.answer === WITHDRAWN) return TAKEN_DOWN;
   bus.emit({ type: 'task.answered', ...ref, answer: o.answer ?? '', from: sourceOf(o), ...(o.chatAsked === true ? { chatAsked: true } : {}) });
-  return o.answer;
+  return o.answer === null ? null : { answer: o.answer };
 };
 
 /** How many of a task's events a later brief and the review read the owner's word from; past it, they say so. */
@@ -303,7 +303,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
   const held: Held = { late: new Map<string, string>(), cards: createCards(deps.asker) };
   const delivery = tellAnswers(deps);
   // Only a task has a runner tell channel. Room and spare workers still need the card's answer returned directly.
-  const ownerFirst = new Map<string, string>();
+  const ownerFirst = new Map<string, AskSaid>();
   /** An asker's end lets go what was kept for it. A task's end is read once: its cards stay down until it starts again; a worker has no start. */
   const ended = (by: string, down: (by: string) => void): void => { down(by); letGo(held.late, by); letGo(ownerFirst, by); };
   const gone = (workerId: string): void => { ended(askerOf({ taskId: null, workerId }), held.cards.down); };
@@ -313,7 +313,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
     else if (e.type === 'worker.ended') gone(e.workerId);
   });
   /** Use the same card and wait as every worker question; only its timeout supplies a rule answer. */
-  const askOwner = (asked: Ref, signal?: AbortSignal): string => {
+  const askOwner = (asked: Ref, signal?: AbortSignal): AskSaid => {
     const key = keyOf(asked);
     const pending = ownerFirst.get(key);
     if (pending !== undefined) return pending;
@@ -324,12 +324,12 @@ export const createAnswerer = (deps: Deps): Answerer => {
     const ref: Ref = { ...asked, waited: false, text: `${title}\n${asked.question}`, options: [SAFEST, ...asked.options.filter((option) => option !== SAFEST)] };
     let defaultMade: Stamped | null = null;
     const deliver = (answer: string, from: 'user' | 'supervisor'): void => {
-      ownerFirst.set(key, answer);
+      ownerFirst.set(key, { answer });
       delivery.send({ taskId: asked.taskId, question: asked.question, answer, from });
     };
     void fromUser(held, ref, signal, (answer) => {
       if (defaultMade === null) return;
-      ownerFirst.set(key, answer);
+      ownerFirst.set(key, { answer });
       delivery.send({ taskId: asked.taskId, question: asked.question, answer, from: 'user', insteadOf: defaultMade });
     }).then(async (given) => {
       if (given === WITHDRAWN || given === UNASKED) {
@@ -362,11 +362,11 @@ export const createAnswerer = (deps: Deps): Answerer => {
   const known = async (asked: Ref, signal?: AbortSignal): Promise<{ readonly chat: boolean; readonly chatAsked: boolean; readonly answer: string | null }> => {
     const late = held.late.get(keyOf(asked));
     const said = late !== undefined || asked.taskId === '' || asked.whose === 'owner' || ownerFirst.has(keyOf(asked)) ? undefined : await deps.askChat?.({ taskId: asked.taskId, question: asked.question, options: asked.options }, signal);
-    return { chat: typeof said === 'string', chatAsked: said === null, answer: said === undefined || said === null ? late ?? null : `the chat that filed this task answered: ${said}` };
+    return { chat: typeof said === 'string', chatAsked: said === null, answer: said === undefined || said === null ? late ?? null : `Briefy’s chat answered for the owner: ${said}` };
   };
-  const one = async (asked: Ref, signal?: AbortSignal): Promise<string | null> => {
+  const one = async (asked: Ref, signal?: AbortSignal): Promise<AskSaid | null> => {
     const { taskId, question } = asked, owed = delivery.take(taskId, question);
-    if (owed !== null) return owed;
+    if (owed !== null) return { answer: owed };
     const { chat, chatAsked, answer: first } = await known(asked, signal);
     const decidedText = first === null ? await supervised(deps, asked) : null, settled = first ?? decidedText;
     // Where somebody is asked, a task's worker carries on while the owner reads the card; a room's waits on it below.
@@ -385,7 +385,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
     answer: async (taskId, questions, leftOpen = []) => {
       held.cards.settle(taskId, (q) => !questions.includes(q) && !leftOpen.includes(q));
       if (questions.length === 0) return '';
-      const lines = await Promise.all(questions.map(async (q) => `- Q: ${q}\n  A: ${(await one({ by: taskId, taskId, question: q, options: [] })) ?? PARKED}`));
+      const lines = await Promise.all(questions.map(async (q) => `- Q: ${q}\n  A: ${wordsOf((await one({ by: taskId, taskId, question: q, options: [] })) ?? PARKED)}`));
       return `## answers\n${lines.join('\n')}`;
     },
   };

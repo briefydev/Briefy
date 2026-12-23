@@ -135,7 +135,7 @@ export const recorded = (): { readonly cards: string[]; readonly asked: { questi
     },
     onAsk: (question, options) => {
       asked.push({ question, options });
-      return Promise.resolve(options[1] ?? '');
+      return Promise.resolve({ answer: options[1] ?? '' });
     },
   };
 };

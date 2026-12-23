@@ -317,6 +317,15 @@ describe('a question the worker asks, with its options', () => {
     expect(await decide(permissionGate(spawnOptions(), WALLS), ASK_TOOL, { nothing: true })).toMatchObject({ behavior: 'deny' });
   });
 
+  // The CLI heads every one of the tool's `answers` "The user answered", also while the card is still up.
+  it.each([['Which port?'], ['Which port?', 'Which host?']])('is not said to be answered while one is still open (%s)', async (...questions) => {
+    const onAsk: SpawnOptions['onAsk'] = (question) => Promise.resolve(question === 'Which host?' ? { answer: 'localhost' } : 'The owner is being asked');
+    const decision = await decide(permissionGate({ ...spawnOptions(), onAsk }, WALLS), ASK_TOOL, { questions: questions.map((question) => ({ question, options: [] })) });
+    expect(decision.behavior).toBe('deny');
+    expect(decision.message).toContain('- Q: Which port?\n  A: The owner is being asked');
+    expect(decision.message.includes('A: localhost')).toBe(questions.length > 1);
+  });
+
   // Row 41: a pause cut the worker's turn under its question and the client cancelled the call, but the question had no
   // cancel to hear — its card stayed up to be answered into nothing. It gets the permission card's.
   it('hands its card the call’s own abort signal, as a permission’s is', async () => {

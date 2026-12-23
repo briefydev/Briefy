@@ -15,7 +15,7 @@ import { mustBoot, NO_AUTH, runOne } from '../evals/scripted.js';
 import { oneStepWorker, quietWorker } from '../evals/kit.js';
 import { tempRepo } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
-import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
+import type { AskSaid, WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
 import { digestLines } from './digest.js';
 import { OUTSIDE_REQUEST, WRITE_REQUEST } from './fixture.js';
 import { SUPERVISED } from './answerer.js';
@@ -30,7 +30,7 @@ const NEVER = new Promise<never>(() => undefined);
 
 /** A worker that asks one question mid-turn and says what it was told, and holds its turn until `held` settles: one
  *  carrying on past a card, with something left to do, while the owner reads it. */
-const heard: string[] = [];
+const heard: AskSaid[] = [];
 let held: Promise<void> = Promise.resolve();
 const asking: WorkerAdapter = oneStepWorker(async function* ask(o): AsyncGenerator<WorkerEvent> {
   heard.push(await o.onAsk('on a 500 from upstream: retry with backoff or fail fast?', ['retry with backoff', 'fail fast']));
@@ -116,7 +116,7 @@ describe('a worker’s question is answered by Briefy’s rule in full-auto, sha
       if (e.type === 'decision.made') decided.push(e.answer);
     });
     expect([await ranWithin(runOne(b, '7', 'retry the upstream call'), raised), cards]).toEqual(['ran', []]);
-    expect(heard[0]).toContain(`briefy answered this for you: ${SUPERVISED.text}`);
+    expect(heard[0]).toHaveProperty('answer', expect.stringContaining(`Nobody answered; briefy decided for you: ${SUPERVISED.text}`));
     expect(decided).toEqual([SUPERVISED.text]);
     await b.stop();
   });
@@ -161,7 +161,7 @@ describe('a card already up when the dial reaches full-auto is Briefy’s to ans
     b.tasks.setProfile('full-auto');
     expect(await ranWithin(run)).toBe('ran');
     expect(heard[0]).toMatch(/^The owner is being asked/u);
-    expect(toldBy).toEqual([expect.stringContaining(`briefy answered this for you: ${SUPERVISED.text}`)]);
+    expect(toldBy).toEqual([expect.stringContaining(`Nobody answered; briefy decided for you: ${SUPERVISED.text}`)]);
     expect(digest().filter((line) => line.includes(MOVED))).toEqual([expect.stringContaining('#7 answered')]);
     await noCardLeft(b);
   });
