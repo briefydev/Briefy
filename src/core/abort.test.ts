@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { cancellationIO, cancellationSignal, createCancellation, onAbort, withAbort } from './abort.js';
+import { cancellationIO, cancellationSignal, cardStop, createCancellation, onAbort, withAbort } from './abort.js';
+
+describe('cardStop', () => {
+  it('puts a clock beside the turn’s own stop on the daemon’s news, a phone and a script, and none on a line typed here', () => {
+    const stop = new AbortController(), stopping = { signal: stop.signal }, typed = { kind: 'chat', door: 'here', from: undefined };
+    expect(cardStop(typed, stopping)).toBe(stopping);
+    const clocked = [{ ...typed, kind: 'event' }, { ...typed, door: 'remote' }, { ...typed, from: 'a script' }].map((by) => cardStop(by, stopping).signal);
+    expect(clocked.every((signal) => signal !== undefined && signal !== stop.signal && !signal.aborted)).toBe(true);
+    stop.abort();
+    expect(clocked.every((signal) => signal?.aborted === true)).toBe(true);
+  });
+});
 
 describe('withAbort', () => {
   it('interrupts a caller while retaining its I/O until cleanup and isolates other scopes', async () => {
