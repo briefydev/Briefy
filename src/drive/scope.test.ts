@@ -7,6 +7,9 @@ describe('originsIn', () => {
     expect(originsIn('open https://app.example.com/billing?x=1 and check stripe.com, then https://app.example.com/x')).toEqual(['https://app.example.com', 'https://stripe.com']);
     expect(originsIn('bump v1.2 in package.json and edit file.ts')).toEqual([]);
     expect(originsIn('mail ada@example.com about it')).toEqual([]);
+    // The full stop ends the sentence; a dot with more after it is still part of another name.
+    expect(originsIn('Go to stripe.com. Then read docs.example.org.')).toEqual(['https://stripe.com', 'https://docs.example.org']);
+    expect(originsIn('open stripe.com.evil and mail ada@example.com.')).toEqual([]);
     expect(urlsIn('open https://app.example.com/billing?x=1 then https://app.example.com/billing?x=1 and stripe.com')).toEqual(['https://app.example.com/billing?x=1']);
   });
 });
