@@ -1085,12 +1085,21 @@ describe('what git ignores that a task made outlives its checkout', () => {
     return { bus, seen };
   };
 
+  /** The folder a line about what was kept names. */
+  const folderIn = (line: string): string => line.slice(line.indexOf(' in ') + ' in '.length, line.indexOf(': '));
+  /** The checkout removed as the pool discards one: whether it went, and what was said. */
+  const discarded = async (r: Ready): Promise<{ readonly ok: boolean; readonly said: readonly string[] }> => {
+    const said: string[] = [], w: Worktree = { path: r.path, repo: r.repo, branch: branchOf(r), base: '' };
+    const gone = await removeWorktree(w, { uncommitted: 'discard', said: (line) => { said.push(line); } });
+    return { ok: gone.ok, said };
+  };
+
   /** The one note a give-back said of the task, and the folder it names. */
   const noted = (seen: readonly Stamped[], id: string): { readonly detail: string; readonly folder: string } => {
     const notes = seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'kept' && e.taskId === id ? [e.detail] : []));
     expect(notes).toHaveLength(1);
     const detail = notes[0] ?? '';
-    return { detail, folder: detail.slice(detail.indexOf(' in ') + ' in '.length, detail.indexOf(': ')) };
+    return { detail, folder: folderIn(detail) };
   };
 
   /** The task merged, and the one note its give-back said. */
@@ -1154,16 +1163,60 @@ describe('what git ignores that a task made outlives its checkout', () => {
 
   // Git does not look for what it ignores inside a new folder that also holds a file it does not ignore.
   it('moves aside what git ignores inside a new folder beside uncommitted work, as a discarding removal takes the checkout', async () => {
-    const r = await madeIgnored(), said: string[] = [];
+    const r = await madeIgnored();
     mkdirSync(join(r.path, 'deploy', 'out'), { recursive: true });
     writeFileSync(join(r.path, 'deploy', 'notes.txt'), 'nobody committed this\n');
     writeFileSync(join(r.path, 'deploy', '.env'), 'MADE=for the deploy\n');
     writeFileSync(join(r.path, 'deploy', 'out', 'plan.txt'), 'built');
-    const w: Worktree = { path: r.path, repo: r.repo, branch: branchOf(r), base: '' };
-    expect((await removeWorktree(w, { uncommitted: 'discard', said: (line) => { said.push(line); } })).ok).toBe(true);
-    const [line = ''] = said, folder = line.slice(line.indexOf(' in ') + ' in '.length, line.indexOf(': '));
-    expect({ said: said.length, gone: !existsSync(r.path), deploy: readdirSync(join(folder, 'deploy')).toSorted(), env: readFileSync(join(folder, 'deploy', '.env'), 'utf8'), out: readdirSync(join(folder, 'deploy', 'out')), named: ['deploy/.env', 'deploy/out'].every((p) => line.split(': ')[1]?.split(' · ')[0]?.split(', ').includes(p)) })
-      .toEqual({ said: 1, gone: true, deploy: ['.env', 'out'], env: 'MADE=for the deploy\n', out: ['plan.txt'], named: true });
+    const { ok: removed, said } = await discarded(r), [line = ''] = said, folder = folderIn(line);
+    expect({ removed, said: said.length, gone: !existsSync(r.path), deploy: readdirSync(join(folder, 'deploy')).toSorted(), env: readFileSync(join(folder, 'deploy', '.env'), 'utf8'), out: readdirSync(join(folder, 'deploy', 'out')), named: ['deploy/.env', 'deploy/out'].every((p) => line.split(': ')[1]?.split(' · ')[0]?.split(', ').includes(p)) })
+      .toEqual({ removed: true, said: 1, gone: true, deploy: ['.env', 'out'], env: 'MADE=for the deploy\n', out: ['plan.txt'], named: true });
+  });
+
+  /** A repo of its own at `name` in the checkout, one commit in it, and an ignored file beside. */
+  const repoInside = (r: Ready, name: string): void => {
+    const at = join(r.path, name);
+    mkdirSync(at, { recursive: true });
+    git(at, ['init', '-q']);
+    for (const [file, text] of [['.gitignore', '.env\n'], ['index.ts', 'export {};\n'], ['.env', 'MADE=inside\n']] as const) writeFileSync(join(at, file), text);
+    git(at, ['add', '-A']);
+    git(at, [...WHO, 'commit', '-q', '-m', 'inside']);
+  };
+  const WHO = ['-c', 'user.name=t', '-c', 'user.email=t@example.test'];
+  const INSIDE = ['.env', '.git', '.gitignore', 'index.ts'];
+  /** That repo committed by the checkout, as git does it: a pointer. */
+  const pointedAt = (r: Ready, name: string): void => {
+    git(r.path, ['-c', 'advice.addEmbeddedRepo=false', 'add', name]);
+    git(r.path, [...WHO, 'commit', '-q', '-m', 'the pointer']);
+  };
+
+  // Git keeps only a pointer to a repo inside a repo: its files, and the commits made in it, are nowhere but here.
+  it('keeps whole each repo of its own the task made, committed by its pointer or not at all, and leaves its place clean', async () => {
+    const r = await madeIgnored();
+    for (const name of ['lib', 'packages/api']) repoInside(r, name);
+    pointedAt(r, 'lib');
+    const { ok: removed, said } = await discarded(r), [line = ''] = said, folder = folderIn(line);
+    const whole = ['lib', 'packages/api'].map((name) => [readdirSync(join(folder, name)).toSorted(), git(join(folder, name), ['log', '--format=%s']).trim()]);
+    expect({ removed, said: said.length, gone: !existsSync(r.path), whole }).toEqual({ removed: true, said: 1, gone: true, whole: [[INSIDE, 'inside'], [INSIDE, 'inside']] });
+    expect(line).toContain(` · kept 2 git repos the task made, whose files its branch does not hold, in ${folder}: packages/api, lib · not kept: `);
+  });
+
+  // A merge removes the checkout without --force, so git must read it as clean with the repo gone from it.
+  it('keeps such a repo as a merged task’s checkout goes', async () => {
+    const r = await madeIgnored();
+    repoInside(r, 'lib');
+    pointedAt(r, 'lib');
+    const { bus, seen } = heard();
+    expect((await mergeTask({ store: r.store, bus }, r.repo, r.id)).ok).toBe(true);
+    expect({ gone: !existsSync(r.path), kept: readdirSync(join(noted(seen, r.id).folder, 'lib')).toSorted() }).toEqual({ gone: true, kept: INSIDE });
+  });
+
+  it('puts such a repo back in its place where git refuses to remove the checkout', async () => {
+    const r = await madeIgnored();
+    repoInside(r, 'lib');
+    git(r.repo, ['worktree', 'lock', r.path]);
+    const { ok: removed, said } = await discarded(r);
+    expect({ removed, back: readdirSync(join(r.path, 'lib')).toSorted(), said: said.at(-1)?.endsWith('what was set aside is back in it') }).toEqual({ removed: false, back: INSIDE, said: true });
   });
 
   // A line names a few, says how many of how many, and where all of them are.

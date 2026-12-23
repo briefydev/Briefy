@@ -1402,10 +1402,13 @@ When you open a CLI yourself, more of it is yours:
   itself a cache with a `CACHEDIR.TAG` (cargo's `target/`, pytest's and mypy's caches), both made again by the tool
   that made them (where the repo is gone, a lockfile the checkout holds and git does not ignore counts); and a bulk
   folder, one git ignores whole that holds more than 1,000 files and folders, such as a build's `.next/`. A smaller
-  folder (`out/`, `dist/`, `venv/`, `__pycache__/`) and a single file of any size are kept, each time a checkout goes. The same happens when `^Z` takes back a line's project with its tasks' checkouts, when
+  folder (`out/`, `dist/`, `venv/`, `__pycache__/`) and a single file of any size are kept, each time a checkout goes. A git
+  repo of its own the task made in its checkout (a clone, a `git init`) is kept there whole too, whatever its size: git
+  commits only a pointer to one, so its files and its own commits are on no branch. The same happens when `^Z` takes back a line's project with its tasks' checkouts, when
   `/repo remove` gives back a project's checkouts (the answer names what was kept), when you answer `delete` for a
   deleted folder's checkouts (said in each task's note), and when a sweep removes checkouts whose repo is gone or that
-  git no longer knows (read by their own `.gitignore` files, said in the daemon's log). A checkout whose removal
+  git no longer knows (read by their own `.gitignore` files and the repo's exclude list as it was at the cut, said in the
+  daemon's log). A checkout whose removal
   stopped partway, its `.git` already gone, is still found by Briefy's record of its cut. Where something cannot be
   moved, or git then refuses to remove the checkout (you locked it, say), the checkout stays with everything put back
   in it, and the note says what and why. Nothing removes the kept folders; delete them yourself when you are done with

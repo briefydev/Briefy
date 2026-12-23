@@ -2,12 +2,13 @@
 // with `lstat` and never through a link, no file's bytes read but the first line of a cache tag, every walk bounded.
 import { constants } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
-import { join, posix } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { nulPaths } from '../core/files.js';
 import { log } from '../core/log.js';
 import { ok, tryCatch, type Result } from '../core/result.js';
 import { daemonGit, LISTING_BYTES, withEmptyStore, type Bounds } from './daemon-git.js';
 import { INSTALLED_FROM } from './deps.js';
+import { writtenText } from './jail-written.js';
 
 /** What git ignores, a folder whose every entry it ignores named once with its `/`, an empty one not at all. It never
  *  looks inside an untracked folder that also holds a file git does not ignore, so `MATCHED` reads those. */
@@ -15,7 +16,10 @@ const FOLDED: readonly string[] = ['ls-files', '-z', '--others', '--ignored', '-
 /** Every path git ignores, inside untracked folders too, a folder a rule ignores whole named once with its `/`. Status
  *  also names untracked files, which are dropped on the process thread; it takes no lock a checkout's git could meet. */
 const MATCHED: readonly string[] = ['--no-optional-locks', 'status', '--porcelain', '-z', '--ignored=matching', '--untracked-files=all', '--no-renames', '--ignore-submodules=all'];
-const IGNORED_MARK = '!! ';
+const IGNORED_MARK = '!! ', UNTRACKED_MARK = '?? ';
+/** What the index holds, each with its mode, of which only a repo's pointer is kept. */
+const STAGED: readonly string[] = ['ls-files', '-z', '--stage'];
+const POINTER = '160000 ';
 /** How many files and folders a folder git ignores whole holds before it is bulk: recorded whole at the cut, and at
  *  the end not kept, and said. */
 export const BULK = 1_000;
@@ -32,10 +36,10 @@ export const bare = (rel: string): string => (isFolder(rel) ? rel.slice(0, -1) :
 export type Git = { readonly run: (args: readonly string[], bounds?: Bounds) => Promise<Result<string, Error>>; readonly committed: readonly string[] };
 export const inCheckout = (path: string): Git => ({ run: (args, bounds = {}) => daemonGit(path, args, { ...bounds, raw: true }), committed: ['--cached'] });
 
-/** **Git over a checkout whose own git is gone or refused** (`daemon-git.ts withEmptyStore`). Nothing is tracked in an
- *  empty store, so what the checkout holds that git does not ignore stands for its commit. */
-export const inEmptyStore = <T>(path: string, use: (git: Git) => Promise<Result<T, Error>>): Promise<Result<T, Error>> =>
-  withEmptyStore(path, (run) => use({ run, committed: ['--others', '--exclude-standard'] }));
+/** **Git over a checkout whose own git is gone or refused** (`daemon-git.ts withEmptyStore`), with the `excludes` its repo
+ *  had. Nothing is tracked in an empty store, so what the checkout holds that git does not ignore stands for its commit. */
+export const inEmptyStore = <T>(path: string, excludes: string, use: (git: Git) => Promise<Result<T, Error>>): Promise<Result<T, Error>> =>
+  withEmptyStore(path, excludes, (run) => use({ run, committed: ['--others', '--exclude-standard'] }));
 
 /** A folder listed with each path under it too: the folder alone is enough. */
 const topmost = (listed: readonly string[]): readonly string[] => {
@@ -47,15 +51,40 @@ const topmost = (listed: readonly string[]): readonly string[] => {
   return [...new Set(listed)].filter((rel) => !under(rel));
 };
 
-/** Everything git ignores in the checkout, each path once: a folder whose every entry git ignores named whole, and an
- *  ignored path inside a folder that also holds untracked work named itself. */
-export const ignoredIn = async (git: Git): Promise<Result<readonly string[], Error>> => {
+/** The repo's own exclude list as the checkout's git reads it now; '' where there is none, or it cannot be read. */
+export const excludesOf = async (path: string): Promise<string> => {
+  const at = await inCheckout(path).run(['rev-parse', '--git-path', 'info/exclude']);
+  return at.ok ? (writtenText(resolve(path, at.value.trimEnd())) ?? '') : '';
+};
+
+/** What a checkout holds that its removal would delete without a word: everything git ignores, each path once, a folder
+ *  whose every entry git ignores named whole, and an ignored path inside a folder that also holds untracked work named
+ *  itself; and `repos`, each folder with a `.git` folder of its own that git does not ignore. */
+type Unsaid = { readonly ignored: readonly string[]; readonly repos: readonly string[] };
+
+/** The folders of `at` that are repos of their own: a `.git` folder in each. A submodule's `.git` is a file, its store
+ *  in the checkout's own git. */
+const ownRepos = async (root: string, at: readonly string[]): Promise<readonly string[]> => {
+  const held = await Promise.all(at.map(async (rel) => {
+    const [folder, git] = await Promise.all([join(root, rel), join(root, rel, '.git')].map((p) => tryCatch(() => lstat(p))));
+    return folder?.ok === true && folder.value.isDirectory() && git?.ok === true && git.value.isDirectory();
+  }));
+  return at.filter((_, n) => held[n]);
+};
+
+/** `Unsaid` of the checkout at `root`. Git names an untracked folder whole, among its untracked files, only where it is a
+ *  repo of its own; one it commits is a pointer in the index, and its files are in no commit. */
+export const unsaidIn = async (root: string, git: Git): Promise<Result<Unsaid, Error>> => {
   const folded = await git.run(FOLDED);
   if (!folded.ok) return folded;
-  const matched = await git.run(MATCHED, { keep: `^${IGNORED_MARK}`, maxBuffer: LISTING_BYTES });
+  const matched = await git.run(MATCHED, { keep: String.raw`^(?:!! |\?\? [\s\S]*/$)`, maxBuffer: LISTING_BYTES });
   if (!matched.ok) return matched;
-  const marked = nulPaths(matched.value).filter((r) => r.startsWith(IGNORED_MARK)).map((r) => r.slice(IGNORED_MARK.length));
-  return ok(topmost([...nulPaths(folded.value), ...marked]));
+  const staged = await git.run(STAGED, { keep: `^${POINTER}`, maxBuffer: LISTING_BYTES });
+  if (!staged.ok) return staged;
+  const under = (mark: string): readonly string[] => nulPaths(matched.value).filter((r) => r.startsWith(mark)).map((r) => r.slice(mark.length));
+  const pointed = nulPaths(staged.value).map((r) => r.slice(r.indexOf('\t') + 1));
+  const repos = await ownRepos(root, [...new Set([...under(UNTRACKED_MARK).map(bare), ...pointed])]);
+  return ok({ ignored: topmost([...nulPaths(folded.value), ...under(IGNORED_MARK)]), repos });
 };
 
 /** How a walk ended: every entry seen, stopped past its bound, or a folder could not be read. */
