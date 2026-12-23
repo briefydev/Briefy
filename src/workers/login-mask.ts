@@ -23,7 +23,7 @@ import { createServer as tcpServer } from 'node:net';
 import { PTY } from '../core/budgets.js';
 import { log } from '../core/log.js';
 import { doorAgain } from './env.js';
-import { egressOutside } from './forward.js';
+import { answerInto, egressOutside } from './forward.js';
 import { closedOn, h2Lane, refusalBody, refusesLogin, turnedAway, vetted, type Found, type Lookup, type Said, type Witness } from './login-mask-h2.js';
 import { tlsDoor, type Door, type Entry } from './login-mask-tls.js';
 import { wsLane } from './login-mask-ws.js';
@@ -298,7 +298,7 @@ export const localLoginMask = (profile: Profile, used?: Used): LoginMask => {
       const status = answer.statusCode ?? BAD_GATEWAY;
       if (turnedAway(status)) witness({ ...said, outcome: `${String(status)} from ${to.host}` });
       if (refusesLogin(status)) found.again();
-      answer.pipe(res.writeHead(status, answer.headers));
+      answerInto(res)(answer);
       hear(quota, answer, found);
     });
     out.once('error', () => res.destroy());

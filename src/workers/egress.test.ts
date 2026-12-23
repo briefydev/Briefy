@@ -11,7 +11,8 @@ import { openStore } from '../memory/store.js';
 import * as env from './env.js';
 import { createEgress, onList, type DoorOf, type Egress, type EgressAsk, type EgressRules } from './egress.js';
 import { until } from './fixture.js';
-import { connectVia, tunnelVia, unresolvable } from './mask-fixture.js';
+import { onHost } from './jail-fixture.js';
+import { connectVia, endingsThrough, HONEST_ENDINGS, tunnelVia, unresolvable } from './mask-fixture.js';
 
 // Real proxy listeners use the existing isolated test block, outside the jail's production-door denies.
 await vi.hoisted(async () => (await import('./door-fixture.js')).testDoorBlock());
@@ -252,6 +253,11 @@ describe('the egress proxy', () => {
     });
     expect(status).toBe(403);
     expect(p.asks).toEqual([]);
+  });
+
+  onHost('ends its answer to a plain call as the host ended it: cut where it was cut, whole where it was whole', async () => {
+    const p = await proxyOn(() => true);
+    expect(await endingsThrough((port) => ({ port: p.port, path: `http://127.0.0.1:${String(port)}/x`, headers: { host: `127.0.0.1:${String(port)}`, 'proxy-authorization': `Basic ${Buffer.from(userOf(p.egress, 'w-1')).toString('base64')}` } }))).toEqual(HONEST_ENDINGS);
   });
 
   it('lets the list through by domain, never by a lookalike or a retired vendor', () => {

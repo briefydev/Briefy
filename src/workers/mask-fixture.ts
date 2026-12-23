@@ -1,8 +1,8 @@
 // Test-only: a stand-in's port, and a room masked before it (keyless rooms, task row 26) — the lines every forwarder
 // test would otherwise write out (R7) — and a CONNECT sent to the jail's proxy, as its own tests and the egress
 // thread's send one (scale step 2).
-import { createServer, request } from 'node:http';
-import { connect, type Server, type Socket } from 'node:net';
+import { createServer, request, type RequestOptions } from 'node:http';
+import { connect, createServer as rawServer, type Server, type Socket } from 'node:net';
 import { listenLocal } from './env.js';
 import { createLoginMask } from './egress-link.js';
 import { readSparingly, type Holder, type Masked, type Profile, type RealToken } from './login-mask.js';
@@ -29,6 +29,40 @@ export const callThrough = (m: Pick<Masked, 'url'>, bearer: string, path: string
     });
     req.end('{}');
   });
+
+/** A host that answers every connection with `bytes` as written and hangs up without an error: its port. */
+const sayingHost = (bytes: string): Promise<number> =>
+  portOf(rawServer((socket) => {
+    socket.on('error', () => undefined);
+    socket.once('data', () => { socket.end(bytes); });
+  }));
+
+/** How one call's answer ended for its caller: whole or cut, and the body it had by then. */
+const endingOf = (o: RequestOptions): Promise<string> =>
+  new Promise((resolve) => {
+    let body = '';
+    request({ host: '127.0.0.1', ...o }, (res) => {
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => { body += chunk; });
+      res.once('error', () => { resolve(`cut: ${body}`); });
+      res.once('end', () => { resolve(`whole: ${body}`); });
+    }).once('error', () => { resolve('unanswered'); }).end();
+  });
+
+/** How each kind of answer ends through a proxy, `through` naming the call that reaches the host at a port by it. */
+export const endingsThrough = async (through: (port: number) => RequestOptions | Promise<RequestOptions>): Promise<Readonly<Record<string, string>>> => {
+  const answers = {
+    'short of its length': 'Content-Length: 1000\r\n\r\npart',
+    'short of its last chunk': 'Transfer-Encoding: chunked\r\n\r\n4\r\npart\r\n',
+    'its whole length': 'Content-Length: 3\r\n\r\nall',
+    'no length, streamed until it closes': 'Connection: close\r\n\r\nall',
+  };
+  const ended: Record<string, string> = {};
+  for (const [kind, answer] of Object.entries(answers)) ended[kind] = await endingOf(await through(await sayingHost(`HTTP/1.1 200 OK\r\n${answer}`)));
+  return ended;
+};
+/** What `endingsThrough` finds of a proxy that passes on a cut as a cut, and touches no whole answer. */
+export const HONEST_ENDINGS = { 'short of its length': 'cut: part', 'short of its last chunk': 'cut: part', 'its whole length': 'whole: all', 'no length, streamed until it closes': 'whole: all' };
 
 /** A room masked before `profile`'s upstream, the forwarder listening, the real token `real` (or as it reads it), held
  *  by `holder`. */

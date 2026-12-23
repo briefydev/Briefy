@@ -7,6 +7,7 @@ import { reachOf } from './browser.js';
 import { browserProxy, type BrowserProxy } from './browser-proxy.js';
 import { DOORS, listenLocal } from './env.js';
 import { onHost } from './jail-fixture.js';
+import { endingsThrough, HONEST_ENDINGS } from './mask-fixture.js';
 
 type Stand = { readonly proxy: BrowserProxy; readonly site: number; readonly network: { readonly at: number; readonly text: string }[]; readonly asked: string[]; readonly close: () => void };
 
@@ -59,6 +60,15 @@ const tunnelled = (proxy: BrowserProxy, authority: string): Promise<string> =>
   });
 
 describe('the task browser’s proxy', () => {
+  onHost('ends its answer as the site ended it: cut where it was cut, whole where it was whole', async () => {
+    const s = await stand();
+    try {
+      expect(await endingsThrough((port) => ({ port: s.proxy.port, path: `http://127.0.0.1:${String(port)}/x`, headers: { host: `127.0.0.1:${String(port)}` } }))).toEqual(HONEST_ENDINGS);
+    } finally {
+      s.close();
+    }
+  });
+
   onHost('carries a redirect hop by hop, and refuses the hop that leaves the task’s hosts or names a door, wherever in the chain it comes', async () => {
     const s = await stand();
     try {

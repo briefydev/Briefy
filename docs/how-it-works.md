@@ -813,7 +813,8 @@ back to Codex's own sandbox, and the native Codex session does not start.
   model lists files inside its jail, as it reads and writes them. A worker's hook requests
   and browser asks are read only from its own folder, as plain files of at most 32 MiB: while that folder or its
   home is a link, nothing there is read or answered, and the daemon's log says so. A call the login forwarder
-  cannot read is closed and noted, and the forwarder carries the next one. A task's own browser reaches the network
+  cannot read is closed and noted, and the forwarder carries the next one. An answer its host cuts
+  short is ended as cut for the caller too, never left waiting. A task's own browser reaches the network
   only through a proxy of Briefy's, loopback included, which holds every request and every hop of a redirect to the
   task's hosts and refuses Briefy's reserved ports.
 - **Delivery with the jail off**: while `BRIEFY_JAIL=off`, Briefy does not merge, open a pull request, push or

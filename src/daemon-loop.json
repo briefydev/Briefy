@@ -99,5 +99,5 @@
   "src/providers/mcp-http.ts": {"fs": 2},
   "src/providers/session-status-cache.ts": {"fs": 1},
   "src/test-near.ts": {"fs": 4},
-  "src/tools/edit_file.ts": {"fs": 4}
+  "src/tools/edit_file.ts": {"fs": 2}
 }

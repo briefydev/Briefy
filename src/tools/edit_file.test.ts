@@ -1,7 +1,7 @@
 // A small change made by the chat itself, where its model has no harness of its own (task row 99): one exact piece of
 // text replaced or one new file, never outside the folder or in git's store, and kept first so ^Z puts it back.
 import { describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lastUndo } from '../core/undo.js';
@@ -62,6 +62,40 @@ describe('edit_file', () => {
     const edited = events.find((e) => e.type === 'chat.edited');
     expect(edited?.type === 'chat.edited' ? readFileSync(edited.kept ?? '', 'utf8') : '').toBe('# shop\nrun npm test\n');
     expect(lastUndo(events)).toMatchObject({ method: 'chat.unedit', says: 'put README.md back as it was before the chat changed it' });
+  });
+
+  it('replaces the file whole, and keeps its mode, a link to it, its other name and a folder that takes no new file', async () => {
+    const { dir, ctx } = folder();
+    const at = (name: string): string => join(dir, name);
+    const edit = async (path: string): Promise<string> => {
+      const said = await editFile.invoke({ path, old: 'before', new: 'after' }, ctx);
+      return said.ok ? readFileSync(at(path), 'utf8') : said.error;
+    };
+    for (const name of ['run.sh', 'linked.txt', 'twice.txt']) writeFileSync(at(name), 'before\n');
+    chmodSync(at('run.sh'), 0o755);
+    symlinkSync('linked.txt', at('link.txt'));
+    linkSync(at('twice.txt'), at('again.txt'));
+    mkdirSync(at('shut'));
+    writeFileSync(join(dir, 'shut', 'a.txt'), 'before\n');
+    chmodSync(at('shut'), 0o555);
+    const was = statSync(at('run.sh')).ino;
+    try {
+      expect([await edit('run.sh'), await edit('link.txt'), await edit('twice.txt'), await edit('shut/a.txt')]).toEqual(['after\n', 'after\n', 'after\n', 'after\n']);
+    } finally {
+      chmodSync(at('shut'), 0o755);
+    }
+    expect(statSync(at('run.sh')).ino).not.toBe(was);
+    expect(statSync(at('run.sh')).mode & 0o777).toBe(0o755);
+    expect([lstatSync(at('link.txt')).isSymbolicLink(), readFileSync(at('linked.txt'), 'utf8'), readFileSync(at('again.txt'), 'utf8')]).toEqual([true, 'after\n', 'after\n']);
+    expect([...readdirSync(dir), ...readdirSync(at('shut'))].filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('keeps every change where a turn makes several to one file side by side', async () => {
+    const { dir, ctx } = folder();
+    writeFileSync(join(dir, 'a.ts'), 'one\ntwo\nthree\n');
+    const said = await Promise.all([['one', '1'], ['two', '2'], ['three', '3']].map(([was = '', now = '']) => editFile.invoke({ path: 'a.ts', old: was, new: now }, ctx)));
+    expect(said.map((r) => r.ok)).toEqual([true, true, true]);
+    expect(readFileSync(join(dir, 'a.ts'), 'utf8')).toBe('1\n2\n3\n');
   });
 
   it('makes several changes to one file in one go, all of them or none', async () => {

@@ -163,7 +163,11 @@ export const h2Lane = (o: { readonly upstream: Upstream; readonly carriers: read
     stream.once('wantTrailers', () => {
       written(() => { stream.sendTrailers(plain(trailers)); });
     });
-    up.on('error', () => stream.destroy());
+    // Only an error resets the room's stream: closed without one, an answer cut short reads as whole.
+    const cut = (): void => { stream.destroy(new Error('the vendor’s answer was cut short')); };
+    up.on('error', cut);
+    // A vendor that hangs up mid-answer ends the stream here with no error, its code alone saying so.
+    up.once('end', () => { if (up.rstCode !== constants.NGHTTP2_NO_ERROR) cut(); });
     stream.on('error', () => up.destroy());
     stream.pipe(up);
     up.pipe(stream);
