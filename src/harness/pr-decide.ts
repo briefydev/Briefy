@@ -11,7 +11,7 @@
 //     said to wait — 13 of the 69 merges of 7–9 November were of heads GitHub had listed no check on, two of them just
 //     repaired from a red one. A merge GitHub refused is not asked for again until what it was refused at has changed.
 import type { PrRow } from '../memory/store.js';
-import type { PrCheck, PrSaid, PrView } from './pr-read.js';
+import { counts, type PrCheck, type PrSaid, type PrView } from './pr-read.js';
 
 export type PrAct =
   | { readonly kind: 'none' }
@@ -105,7 +105,7 @@ export const decidePr = (v: PrView, row: PrRow, known: PrKnown = NO_CI): PrAct =
   if (v.state === 'CLOSED') return { kind: 'closed' };
   if (leftAlone(v, row)) return NONE;
   const red = v.checks.filter((c) => c.state === 'fail');
-  const said = v.fork ? [] : v.said.filter((s) => s.trusted && !s.bot);
+  const said = v.fork ? [] : v.said.filter(counts);
   const keyed = newOn(v, row, red, said);
   const again = keyed.find((k) => !SAID_KEY.test(k.key) && (row.tries[failureOf(k.key)] ?? 0) > 0);
   if (again !== undefined) return { kind: 'loop', what: again.what };
