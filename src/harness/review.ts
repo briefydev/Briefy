@@ -117,7 +117,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const warnings = reviewWarnings(o);
   const pricedSummary = (id: string, line: string): void => { if (rowOf(id)?.state !== 'paused') o.store.updateTask(id, { summary: line }); };
 
-  const start = (row: TaskRow): Result<string, string> => {
+  const start = (row: TaskRow, quick: readonly Finding[] = []): Result<string, string> => {
     if (stopped) return err('the review loop is stopped');
     if (!row.branch) return err(`task #${row.id} has no branch to review`);
     const pending = runningReview(rows(), row.id);
@@ -129,7 +129,7 @@ export const createReview = (o: ReviewOptions): Review => {
     const listed = o.store.tasks();
     const price = reviewPriced(listed.ok ? listed.value : []);
     warnings.before(row);
-    const filed = file(reviewLineOf(row, 'git', at(row)), 'review', row, { ...(independent ? reviewAt(row, row.branch) : { from: row.branch }), price });
+    const filed = file(reviewLineOf(row, 'git', { ...at(row), quick }), 'review', row, { ...(independent ? reviewAt(row, row.branch) : { from: row.branch }), price });
     if (!filed.ok) sayNoReview(row.id, '', filed.error);
     else pricedSummary(filed.value, `review of #${row.id} · ${price.line}`);
     return filed;
@@ -271,14 +271,13 @@ export const createReview = (o: ReviewOptions): Review => {
   });
 
   /** One call with the diff on the other model, or in a fresh session of the writer's own where the owner's roles give
-   *  no other (`review-state.ts quickReviewer`) (fix 4): no row and no session of its own, read through the repo
-   *  at the branch, and concluded as a session would be, the fix answering to the task itself. A call that
-   *  cannot be made — no front, a timeout, an answer that is not findings — is the session review instead. */
-  const missedCall = (row: TaskRow, why: string, detail = `review: one call could not be made — ${why} · a reviewer session reads it instead`): void => {
+   *  no other (`review-state.ts quickReviewer`), concluded as a session would be. A call that cannot be made, or that
+   *  asks for a session, is the session review instead, which is handed what the call `found`. */
+  const missedCall = (row: TaskRow, why: string, detail = `review: one call could not be made — ${why} · a reviewer session reads it instead`, found: readonly Finding[] = []): void => {
     if (!reviewCurrent(row)) return;
     if (why.startsWith(REVIEW_REFUSAL)) { sayNoReview(row.id, '', why); return; }
     o.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail });
-    start(row);
+    start(row, found);
   };
   /** The one call's question for this row as it stands, or why there is none: the diff unread, or too big for one call. */
   const callFor = async (row: TaskRow): Promise<{ readonly read: Result<DiffRead, string>; readonly whole: string | null; readonly input?: CallInput }> => {
@@ -298,7 +297,7 @@ export const createReview = (o: ReviewOptions): Review => {
     // unattributed aside its cost reached no row, no `/report` and no sum of what the task cost.
     billedReview(o, row);
     if (!called.ok) { missedCall(row, called.error); return; }
-    if (called.value.session === true) { missedCall(row, '', 'review: full · the quick reviewer asked for a session — a reviewer reads the branch'); return; }
+    if (called.value.session === true) { missedCall(row, '', 'review: full · the quick reviewer asked for a session — a reviewer reads the branch', called.value.findings); return; }
     await pinnedVerdict(row, { found: called.value.findings, by: called.value.by, reviewTaskId: '', of: row, upTo: read.ok ? read.value.head : '' });
   };
 

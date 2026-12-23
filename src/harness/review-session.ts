@@ -41,7 +41,7 @@ const clausesOf = (asked: ReturnType<typeof parseBriefLine>, spec: string): read
   ...(spec !== '' || asked.doneWhen.length === 0 ? [] : [`It had to satisfy: ${asked.doneWhen.join(' · ')}`]),
 ];
 /** `suite`: what the verifier said of the tests the change cut (`test-files.ts testsSaid`). */
-export type ReviewAt = { readonly owner?: string; readonly suite?: string; /** What the verifier said of check files the task changed (`workers/check-files.ts pinnedNote`). */ readonly pins?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; /** Declared checks the work was taken with still red (`verifiedRed`). */ readonly red?: string; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
+export type ReviewAt = { readonly owner?: string; readonly suite?: string; /** What the verifier said of check files the task changed (`workers/check-files.ts pinnedNote`). */ readonly pins?: string; /** What the task's checks kept of its result, and where its sheet is (`kept-shown.ts`). */ readonly kept?: string; /** Declared checks the work was taken with still red (`verifiedRed`). */ readonly red?: string; /** What a quick reviewer found before it asked for this session. */ readonly quick?: readonly import('../core/hunks.js').Finding[]; readonly previous?: { readonly tip: string; readonly findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[] } };
 
 /** What the verifier said of the tests the change cut, for a review that is not handed the whole verdict. */
 export const verifiedTests = (store: Pick<Store, 'events'>, row: Pick<TaskRow, 'id'>): string => testsSaid(newestVerdict(store, row.id)?.checks ?? []);
@@ -82,6 +82,7 @@ export const reviewLineOf = (row: Pick<TaskRow, 'id' | 'brief' | 'base' | 'origi
     ...(resolution ? ['Review only the conflict resolutions and subsequent edits this task made; main’s incoming changes and earlier branch work are already reviewed. An empty remerge diff means there are no conflict resolution changes to review.'] : []),
     diff === 'attached' ? 'Its diff follows.' : reviewRange(row, at),
     ...verifierSaw(at),
+    ...(at.quick === undefined || at.quick.length === 0 ? [] : ['A quick reviewer, shown only the diff and the files it touches, found these and asked for you to read the branch. Check each one against the code, and report it if it holds:', ...at.quick.map((f) => `- ${f.severity} ${f.path}:${String(f.line)} — ${f.claim}`)]),
     ...earlierReview(at),
     ...ASKS,
     FINDING_CHECK_ASK,
