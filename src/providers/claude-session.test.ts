@@ -687,17 +687,17 @@ describe('a start watched for its reason', () => {
 });
 
 describe('a chat its CLI saves', () => {
-  it('is saved only for the chat, taken up by its id, and named once by the turn that says it', async () => {
+  it('is saved only for the chat, taken up by its id, and named by the turn that says it, with what is booked of it', async () => {
     const aside = await openedBinaryTurn(), fresh = await openedBinaryTurn({ on: { resume: null } }), again = await openedBinaryTurn({ on: { resume: BINARY_SESSION } });
-    const heard: string[] = [];
-    fresh.provider.saved?.named((id) => heard.push(id));
+    const heard: unknown[] = [];
+    fresh.provider.saved?.named((...said) => heard.push(said));
     for (const at of [aside, fresh, again]) { at.run.emit(binaryResult()); await at.events; }
     expect(aside.run.args).toContain('--no-session-persistence');
     expect(aside.provider.saved).toBeUndefined();
     expect(fresh.run.args).not.toContain('--no-session-persistence');
     expect(fresh.run.args).not.toContain('--resume');
     expect(fresh.provider.saved?.kept).toBeUndefined();
-    expect(heard).toEqual([BINARY_SESSION]);
+    expect(heard).toEqual([[BINARY_SESSION, {}], [BINARY_SESSION, { m: { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } }]]);
     expect(again.run.args.slice(again.run.args.indexOf('--resume')).slice(0, 2)).toEqual(['--resume', BINARY_SESSION]);
     expect(await again.provider.saved?.kept?.()).toBe('held');
     await Promise.all([aside, fresh, again].map((at) => at.provider.close()));
@@ -722,8 +722,20 @@ describe('a chat its CLI saves', () => {
     await provider.close().catch(() => undefined);
   });
 
+  // Measured on 2.1.357: a sub-agent's tokens are in the CLI's totals for each model and not in the result's own usage.
+  it('books a taken-up conversation’s first turn from the totals kept with it, its sub-agents’ tokens too', async () => {
+    const tokens = (n: number) => ({ inputTokens: n, outputTokens: n, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 });
+    const { provider, events, run } = await openedBinaryTurn({ on: { resume: BINARY_SESSION, totals: { m: tokens(30), helper: tokens(100) } } });
+    const heard: unknown[] = [];
+    provider.saved?.named((...said) => heard.push(said));
+    run.emit({ ...binaryResult('one', 31), modelUsage: { m: { ...tokens(31), contextWindow: 1 }, helper: { ...tokens(150), contextWindow: 1 } } });
+    expect((await events).at(-1)).toMatchObject({ usage: { input: 51, output: 51, cacheRead: 0, cacheWrite: 0 } });
+    expect(heard.at(-1)).toEqual([BINARY_SESSION, { m: tokens(31), helper: tokens(150) }]);
+    await provider.close();
+  });
+
   // Measured on 2.1.357: its running total starts from the one saved, so the turns before were booked again.
-  it('books a taken-up conversation’s first turn as its own, and each later one as the difference', async () => {
+  it('books a taken-up conversation’s first turn as its own where no total was kept with it, and each later one as the difference', async () => {
     const { provider, events, run } = await openedBinaryTurn({ on: { resume: BINARY_SESSION } });
     run.emit(binaryResult('one', 31));
     expect((await events).at(-1)).toEqual({ ...BINARY_DONE, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } });

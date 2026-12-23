@@ -243,9 +243,9 @@ export type Provider = {
   /** **What the model says when no line asked** — a command it left running has ended: the words of that turn, whole. */
   readonly speaks?: (listener: (words: string) => void) => void;
   /** **The conversation its CLI saved**, on a path opened to save one (`OpenedOn`): `named` hears its id as a turn first
-   *  says it; `kept` is what became of the one it was opened on, absent where it was opened on none: `gone` only where the
+   *  says it, and again with the CLI's running totals once a turn is counted; `kept` is what became of the one it was opened on, absent where it was opened on none: `gone` only where the
    *  CLI itself says it has it no longer, `failed` where the CLI did not start for any other reason. */
-  readonly saved?: { readonly named: (listener: (id: string) => void) => void; readonly kept?: () => Promise<'held' | 'gone' | 'failed'> };
+  readonly saved?: { readonly named: (listener: (id: string, totals?: ModelTotals) => void) => void; readonly kept?: () => Promise<'held' | 'gone' | 'failed'> };
   close(): Promise<void>;
 };
 
@@ -253,8 +253,9 @@ export type Provider = {
  *  can say, whether it holds the model in memory now — null where it did not say. */
 export type LocalServer = { readonly named: (model: string) => string; readonly loaded?: (model: string) => Promise<boolean | null> };
 
-/** What the chat opens a path that saves its conversation on: the id its CLI saved it under, null for a new one. */
-export type OpenedOn = { readonly resume: string | null };
+/** What the chat opens a path that saves its conversation on: the id its CLI saved it under, null for a new one, and
+ *  the running totals already counted of it, where they were kept: the CLI counts on from those. */
+export type OpenedOn = { readonly resume: string | null; readonly totals?: ModelTotals | undefined };
 
 /** **Why a path whose tools are fixed when it opens cannot take this request as asked**, or null when it can
  *  (R20 pass 6, B7; 27.1 row 1.50). A session or a thread takes its tools at creation, so a request can neither
@@ -288,6 +289,10 @@ export type ModelTotals = Readonly<Record<string, {
   readonly inputTokens: number; readonly outputTokens: number;
   readonly cacheReadInputTokens: number; readonly cacheCreationInputTokens: number;
 }>>;
+
+/** The counters alone, without what else the CLI says of a model. */
+export const tokensIn = (models: ModelTotals): ModelTotals => Object.fromEntries(Object.entries(models).map(([model, m]) =>
+  [model, { inputTokens: m.inputTokens, outputTokens: m.outputTokens, cacheReadInputTokens: m.cacheReadInputTokens, cacheCreationInputTokens: m.cacheCreationInputTokens }]));
 
 /** What a turn that failed is known to have used: no count at all is unknown, never zero. */
 export const failedUsage = (usage: Usage): UsageObservation => {

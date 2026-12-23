@@ -24,7 +24,7 @@ import { failedEvent } from './stream.js';
 import { planHeard, planLimitOf, planWindowsOf } from './plan-limits.js';
 import { plainIn, working } from './claude-plain.js';
 import { askedCompact, lastOf, type Last } from './claude-compacted.js';
-import { failedUsage, fixedToolsRefusal, lastUserContent, lastUserImages, modelUsageDelta, vendorUsage, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type OpenedOn, type Provider, type StreamEvent, type Usage } from './types.js';
+import { failedUsage, fixedToolsRefusal, lastUserContent, lastUserImages, modelUsageDelta, tokensIn, vendorUsage, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type OpenedOn, type Provider, type StreamEvent, type Usage } from './types.js';
 
 export type SessionOptions = {
   readonly model: string;
@@ -198,9 +198,10 @@ type Turn = {
   readonly cwd: string;
   /** Opt-in for the binary's cumulative model counters; the SDK branch retains its original result bytes. */
   totals?: ModelTotals;
-  /** Until its first result: a conversation taken up counts on from the total it was saved with, booked before. */
+  /** Until its first result, where nobody kept the total it was saved with: the CLI counts on from it, and it is booked. */
   resumed?: true;
-  named: ((id: string) => void) | null; // hears the id the CLI saves the conversation under, once
+  /** Hears the id the CLI saves the conversation under, and what is booked of it. */
+  named: ((id: string, totals?: ModelTotals) => void) | null; said?: true;
 };
 
 /** **One turn at a time on one session** (R20 pass 6, B8). The session has one inbox and one stream of replies,
@@ -313,14 +314,15 @@ const listenAfter = (t: Turn): void => {
 /** Emitted known usage advances the cumulative baseline; unknown errors and drained results remain in the next delta. */
 const accounted = (t: Turn, message: SDKMessage, out: StreamEvent): StreamEvent => {
   const measured = out.type === 'done' || (out.usageObservation?.completeness === 'partial' && out.usageObservation.usage !== null);
-  if (measured && t.totals !== undefined && message.type === 'result') { t.totals = message.modelUsage; delete t.resumed; }
+  if (measured && t.totals !== undefined && message.type === 'result') { t.totals = tokensIn(message.modelUsage); delete t.resumed; t.named?.(message.session_id, t.totals); }
   return out;
 };
 
 /** What a message tells beside its words: the harness's calls, the request it came in, and the plan's limit. */
 const noted = (t: Turn, requests: Set<string>, m: SDKMessage): void => {
   t.heard(m);
-  if (t.named !== null && 'session_id' in m && typeof m.session_id === 'string') { t.named(m.session_id); t.named = null; }
+  // Said with what is booked so far, so a turn cut off before its end is counted when the conversation is taken up.
+  if (t.said === undefined && t.named !== null && 'session_id' in m && typeof m.session_id === 'string') { t.named(m.session_id, t.resumed === true ? undefined : t.totals); t.said = true; }
   if (m.type === 'rate_limit_event') planHeard({ adapter: 'claude-code', ...planLimitOf(m), ...planWindowsOf(m.rate_limit_info), chat: true });
   if (m.type === 'assistant' && m.parent_tool_use_id === null) { requests.add(m.message.id); t.model = m.message.model; }
 };
@@ -361,6 +363,10 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
   }
 }
 
+/** What is booked already of the conversation a session opens on. */
+const bookedOf = (on: OpenedOn | undefined, { counts }: { readonly counts: boolean }): Pick<Turn, 'totals' | 'resumed'> =>
+  ({ ...(typeof on?.resume === 'string' && on.totals === undefined ? { resumed: true } : {}), ...(counts ? { totals: on?.totals ?? {} } : {}) });
+
 export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Channel<SDKUserMessage>) => ClaudeQuery): Provider => {
   const inbox = channel<SDKUserMessage>();
   const session = binary?.(inbox) ?? sdkClaudeQuery(inbox, (sdk) => ({
@@ -382,7 +388,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
   const shut = new AbortController();
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */
   const named: { id?: string } = {};
-  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...(typeof opts.on?.resume === 'string' ? { resumed: true } : {}), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, cwd: opts.cwd, ...(binary === undefined ? {} : { totals: {} }) };
+  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...bookedOf(opts.on, { counts: binary !== undefined }), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, cwd: opts.cwd };
   return {
     id: 'claude-session',
     toolMode: 'managed',
@@ -393,7 +399,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     ...steersInto(t, session),
     ...(session.commands === undefined ? {} : { commands: session.commands }),
     hears: (listener) => { t.hear = listener; },
-    ...(opts.on === undefined ? {} : { saved: { named: (listener: (id: string) => void) => { t.named = listener; } } }),
+    ...(opts.on === undefined ? {} : { saved: { named: (listener: NonNullable<Turn['named']>) => { t.named = listener; } } }),
     speaks: (listener) => { session.between?.((m) => { t.heard(m); const words = spokenWords(m); if (words !== null) listener(words); }); },
     // The dial's level on the live session: a flag setting the CLI applies from the next turn, thinking left as it opened.
     tune: async (effort) => { await tryCatch(() => session.applyFlagSettings({ effortLevel: effort })); },
