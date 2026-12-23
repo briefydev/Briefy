@@ -1,3 +1,4 @@
+import { parseBriefLine } from '../core/intent.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fixLineOf } from './fix-line.js';
 import { filedTask, recordedHarness } from './fixture.js';
@@ -80,4 +81,10 @@ onHost('incremental reviews exclude imported main changes while retaining the fe
   expect(next.value.text).toContain('+export const flush = true;');
   expect(next.value.text).not.toContain('+export const saved = 1;');
   expect(next.value.text).not.toContain('main-only.ts');
+});
+
+// Told to change only what the findings required, a fix patched the line a finding named and left the cause beside it.
+it('sends a fix after the cause of its findings, and nothing they do not need', () => {
+  const line = fixLineOf({ id: '7', brief: 'add a total' }, [{ path: 'src/sum.ts', line: 4, severity: 'must-fix', claim: 'the total loses a saved item' }]);
+  expect(parseBriefLine(line).constraints).toContain('fix the cause of these findings, wherever in the code it is; change nothing they do not need');
 });
