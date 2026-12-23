@@ -47,8 +47,12 @@ describe('the corner names a card and a failure', () => {
     const permission = (requestId: string, taskId: string): Stamped => ({ type: 'permission.request', requestId, taskId, workerId: `w-${taskId}`, tool: 'Write', what: 'Write a.txt', blastRadius: '', reversible: true, input: {}, ...stamp });
     emitted(m, permission('p1', '12'));
     emitted(m, permission('p2', '13'));
+    // On the screen the card says it itself; put away, the corner names it.
+    expect(m.frame().join('\n')).not.toContain('#12 asks for permission');
+    m.term.feed('\u001b[27u');
     expect(m.frame().join('\n')).toContain('#12 asks for permission');
     emitted(m, { type: 'question.answered', questionId: 'p1', answer: 'allow', by: 'owner', ...stamp });
+    m.term.feed('\u001b[27u');
     const after = m.frame().join('\n');
     expect(after).not.toContain('#12 asks for permission');
     expect(after).toContain('#13 asks for permission');

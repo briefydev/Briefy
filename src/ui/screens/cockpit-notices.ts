@@ -29,10 +29,9 @@ const toastOf = (out: { readonly text: string; readonly undo: string; readonly n
 
 // The same words said again while they stand are one toast, counted (`dock-above.ts counted`).
 export const toastsOf = (f: FrameInput): readonly Toast[] => {
-  // A card on the screen says it itself, and one answered has nothing left to say.
-  const said = new Set(f.conversation.screen.questions.map((q) => q.questionId));
-  if (trayUp(f) && f.question !== null) said.delete(f.question.questionId);
-  const standing = f.extra.outcomes.filter((out) => f.live.now - out.at < UI.toastMs && (out.card === undefined || said.has(out.card)));
+  // A card on the screen says it itself.
+  const up = trayUp(f) ? f.question?.questionId : undefined;
+  const standing = f.extra.outcomes.filter((out) => f.live.now - out.at < UI.toastMs && (out.card === undefined || out.card !== up));
   // Each one standing says when it goes (`living.ts clockDue`): an idle frame is kept only until then (S167).
   for (const out of standing) clockDue(out.at + UI.toastMs);
   return [...awayOf(f), ...counted(standing).slice(-TOAST_MAX).map((out) => ({ ...toastOf(out), ...(out.times === undefined ? {} : { times: out.times }) }))];
