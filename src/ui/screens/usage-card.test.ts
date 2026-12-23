@@ -140,7 +140,7 @@ describe('the chat’s own card, what pays', () => {
   const said = words(cardOf({ ...base, fronts, status: { ...base.status, model: '◇ One' }, ui: { ...base.ui, usage: { taskId: null, page: 'details' } } }));
 
   it('names what pays for the chat, each plan’s windows under its name, and what each key was billed', () => {
-    expect(said[2]).toBe('◇ One · API key');
+    expect(said[0]).toBe('◇ One · API key');
     const plan = said.indexOf('◇ Agent X · Plan Y');
     expect(plan).toBeGreaterThan(0);
     expect(said[plan + 2]).toMatch(/^5-hour +7% used/u);
@@ -516,5 +516,45 @@ describe('the workers page', () => {
     expect(escapeKey(keyContext({ ui, key: { ...NO_KEYS, escape: true } }))).toEqual([{ type: 'patch', patch: back }]);
     const full = opened({ limits: [{ used: 100, resets: NOW + MINUTE, minutes: 300 }] });
     expect([usageSwitchAllowed(full), usageSwitchAllowed({ ...full, ui: { ...full.ui, usage: { taskId: '159', page: 'workers' } } })]).toEqual([true, false]);
+  });
+});
+
+describe('one shape for every page', () => {
+  const PAGES = [{}, { page: 'details' }, { page: 'workers' }, { page: 'chat' }] as const;
+  const pageAt = (base: FrameInput, page: (typeof PAGES)[number], taskId: string | null = null): FrameInput => ({ ...base, ui: { ...base.ui, usage: { taskId, ...page } } });
+
+  it.each(PAGES)('draws nothing outside the chat at eighty columns: %o', (page) => {
+    const base = { ...opened(AFTER_ANSWER), size: { columns: 80, rows: 24 } };
+    const shut = rowTexts(cockpitScreen(cockpitFrom({ ...base, ui: { ...base.ui, usage: null } })));
+    const drawn = rowTexts(cockpitScreen(cockpitFrom(pageAt(base, page))));
+    const chat = shut.findLast((row) => row.includes('╭'))?.lastIndexOf('╭') ?? 0;
+    expect(chat).toBeGreaterThan(0);
+    expect(drawn).not.toEqual(shut);
+    expect(drawn.map((row) => row.slice(0, chat))).toEqual(shut.map((row) => row.slice(0, chat)));
+  });
+
+  it('starts each page on its own title, with no blank row and no heading in the accent', () => {
+    for (const page of PAGES) {
+      const modal = cardOf(pageAt(opened(AFTER_ANSWER), page));
+      expect(modal?.tight).toBe(true);
+      expect(modal?.cells[0]?.[0]).toMatchObject({ ink: 't1', paint: { bold: true } });
+      expect(modal?.cells.every((row) => row.length > 0)).toBe(true);
+      expect(modal?.cells.flat().filter((cell) => cell.ink === 'accent' && !/^━+$/u.test(cell.text))).toEqual([]);
+    }
+  });
+
+  it('says a connection has not reported once, however many workers run on it', () => {
+    const silent: Meter = { limits: [] };
+    const worker = (id: string, adapter: string): BoardRow => ({ ...rowOf(silent), id, workerId: `w-${id}`, adapter });
+    const base = opened(undefined, null);
+    const tree = restoreTree([worker('1', 'agent-x'), worker('2', 'agent-x'), worker('3', 'agent-y')]);
+    const said = read(cardOf(pageAt({ ...base, live: { ...base.live, tree } }, { page: 'details' })));
+    // The chat's own connection says why; each other one is a row.
+    expect(said.filter((row) => row.includes('not reported'))).toEqual(['Unknown: this connection has not reported usage', 'agent-x | not reported', 'agent-y | not reported']);
+    expect(said.join('\n')).not.toContain('Reported by task');
+    // The chat on that same connection has said it already.
+    const front = { id: base.conversation.screen.candidate, model: 'front-model', mark: '', short: '', quota: 'plan' as const, selected: true, priced: true, paid: 'Plan Y', allowanceAdapter: 'agent-x' };
+    const shared = read(cardOf(pageAt({ ...base, live: { ...base.live, tree }, fronts: { chosen: true, fronts: [front], roles: [] } }, { page: 'details' })));
+    expect(shared.filter((row) => row.includes('not reported'))).toEqual(['Unknown: this connection has not reported usage', 'agent-y | not reported']);
   });
 });

@@ -106,7 +106,7 @@ export const dayReading = (day: FrameInput['extra']['day']): Reading => {
 export const workerName = (w: WorkerNode): string => w.meter?.label ?? (w.model === '' ? w.adapter : modelOf(w));
 
 export type Title = { readonly model: string; readonly paid: string; readonly task: string };
-const titleRow = (t: Title, width: number): readonly Cell[] => {
+export const titleRow = (t: Title, width: number): readonly Cell[] => {
   const name = clipWords(t.model, width), paid = t.paid === '' ? '' : ` · ${t.paid}`;
   const left = [bold(c('t1', name)), ...(wide(name) + wide(paid) > width ? [] : [c('t3', paid)])];
   return cellsWide(left) + GAP + wide(t.task) > width ? left : spread(left, t.task, width);

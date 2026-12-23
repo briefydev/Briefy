@@ -34,8 +34,8 @@ import { onRow, type ModalHit } from './dialog-rows.js';
 import type { Rect } from './layout.js';
 import { thumbsOf, windowOf, type Room } from './scroll.js';
 
-/** Where a sheet may stand: the room above the dock's foot, and the column the bar it belongs to ends at. */
-export type GlassRoom = { readonly held: Rect; readonly right: number };
+/** Where a sheet may stand: the room above the dock's foot, and the columns the pane it belongs to starts and ends at. */
+export type GlassRoom = { readonly held: Rect; readonly left: number; readonly right: number };
 
 /** The legend sits one column in from the words, as a dialog's does: its own indent takes the other. */
 const LEGEND_X = GLASS_SIDE - 1;
@@ -48,7 +48,7 @@ const EDGES = 2;
 /** The rows the sheet holds, with what each stands for — the words, a blank, the legend — cut to the room: blank rows
  *  go first, then rows from the end of the words, so the title and the context are the last thing a short screen loses. */
 const fitted = (m: Modal, width: number, room: number): { readonly rows: readonly (readonly Cell[])[]; readonly picks: readonly (number | null)[]; readonly legendAt: number; readonly region: Room; readonly keys: readonly Key[] } => {
-  const words = [...(m.id === 'usage' && m.tight !== true ? [{ cells: [], pick: null }] : []), ...m.cells.map((cells, i) => ({ cells, pick: m.picks?.[i] ?? null }))];
+  const words = m.cells.map((cells, i) => ({ cells, pick: m.picks?.[i] ?? null }));
   const gap = m.tight === true ? [] : [[]];
   const chrome = EDGES + gap.length;
   const compactKeys = (m.keys ?? []).filter((key) => key.key !== '↑↓');
@@ -61,12 +61,13 @@ const fitted = (m: Modal, width: number, room: number): { readonly rows: readonl
   return { rows: [...kept.map((w) => w.cells), ...gap, ...keys], picks: kept.map((w) => w.pick), legendAt: kept.length + gap.length, region: { total: content.length, shown: space }, keys: shownKeys };
 };
 
-/** How wide the sheet's words are: its widest row, never narrower than the legend. */
-const wordsWide = (m: Modal): number => Math.max(...m.cells.map(cellsWide), ...legend(m.keys ?? [], Number.MAX_SAFE_INTEGER).map(cellsWide), 0);
+/** How wide the sheet's words are: its widest row, or its legend on one line where its pane has the columns for it.
+ *  With fewer the legend wraps, so its keys never push the sheet over what stands beside the pane. */
+const wordsWide = (m: Modal, pane: number): number => Math.max(...m.cells.map(cellsWide), ...legend(m.keys ?? [], Math.max(1, pane)).map(cellsWide), 0);
 
 /** Where the sheet lands, and its rows. One owner, because the pointer reads the very rows drawn (M1). */
 const sheet = (m: Modal, g: GlassRoom): { readonly rect: Rect; readonly width: number } & ReturnType<typeof fitted> => {
-  const width = Math.max(0, Math.min(wordsWide(m), g.right - g.held.x - CLEAR - SIDES * GLASS_SIDE));
+  const width = Math.max(0, Math.min(wordsWide(m, g.right - g.left - CLEAR - SIDES * GLASS_SIDE), g.right - g.held.x - CLEAR - SIDES * GLASS_SIDE));
   const w = Math.min(g.right - g.held.x - CLEAR, width + SIDES * GLASS_SIDE);
   const f = fitted(m, width, g.held.h);
   const h = Math.min(g.held.h, f.rows.length + EDGES);
