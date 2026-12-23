@@ -9,7 +9,7 @@ import { UNANSWERED_ASK, type WorkerRef } from '../workers/adapter.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import type { Profile } from './modes.js';
 import { nobodyAskedFor } from './never.js';
-import { decided, tellAnswers, SUPERVISED, type Answer, type Ask, type Supervisor } from './answerer.js';
+import { decided, tellAnswers, SAFEST, SUPERVISED, type Answer, type Ask, type Supervisor } from './answerer.js';
 import type { Result } from '../core/result.js';
 import { filedWord } from './filed-word.js';
 import type { AskChat } from './front-follow.js';
@@ -169,9 +169,7 @@ const fromUser = (held: Held, ref: Ref, signal?: AbortSignal, late?: (answer: st
       card.gaveUp();
       resolve(why);
     };
-    const timer = setTimeout(() => {
-      leave(null);
-    }, WORKER.askTimeoutMs);
+    const timer = setTimeout(() => { leave(null); }, WORKER.askTimeoutMs);
     const cancelled = (): void => {
       clearTimeout(timer);
       leave(WITHDRAWN);
@@ -184,7 +182,7 @@ const fromUser = (held: Held, ref: Ref, signal?: AbortSignal, late?: (answer: st
       signal?.removeEventListener('abort', cancelled);
       const timedOut = !waiting;
       waiting = false;
-      const given = answer === NO_CLIENT ? null : answer;
+      const given = answer === NO_CLIENT ? null : answer === SAFEST ? SUPERVISED.text : answer;
       if (given !== null && !NOBODYS.has(given)) {
         held.late.set(keyOf(ref), given);
         if (timedOut) late?.(given);
@@ -198,9 +196,8 @@ const askFor = (o: Ref): Ask => ({ question: o.question, options: o.options });
 
 /** Where nobody is asked, Briefy's safe line answers, written down with the question and the reason. `null` back means
  *  somebody is asked. */
-const supervised = async (deps: Deps, o: Ref): Promise<string | null> => {
-  return nobodyAskedFor(deps.dial?.() ?? BELOW_FULL_AUTO) ? decidedBy(deps, o, { note: '' }) : null;
-};
+const supervised = async (deps: Deps, o: Ref): Promise<string | null> =>
+  nobodyAskedFor(deps.dial?.() ?? BELOW_FULL_AUTO) ? decidedBy(deps, o, { note: '' }) : null;
 
 /** The one thing worth adding to the supervisor's own reason: that the card had been up, and the dial took it. */
 type By = { readonly note: string };
@@ -324,7 +321,7 @@ export const createAnswerer = (deps: Deps): Answerer => {
     const task = deps.store.task(asked.taskId);
     if (!task.ok) throw task.error;
     const title = task.value?.briefTitle ?? task.value?.brief.split('\n')[0] ?? 'Worker question';
-    const ref: Ref = { ...asked, waited: false, text: `${title}\n${asked.question}`, options: [SUPERVISED.text, ...asked.options.filter((option) => option !== SUPERVISED.text)] };
+    const ref: Ref = { ...asked, waited: false, text: `${title}\n${asked.question}`, options: [SAFEST, ...asked.options.filter((option) => option !== SAFEST)] };
     let defaultMade: Stamped | null = null;
     const deliver = (answer: string, from: 'user' | 'supervisor'): void => {
       ownerFirst.set(key, answer);

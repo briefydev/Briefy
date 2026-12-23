@@ -23,6 +23,9 @@ export type Supervisor = (ask: Ask) => Promise<Answer | null>;
 /** The existing safest-choice answer, shared by a failed model call and the worker-call rule. */
 export const SUPERVISED: Answer = { text: 'take the option that still finishes the task with the least that cannot be undone, record the assumption in open_questions, and carry on — nobody will be asked', reason: 'briefy had no model to answer with, so it gave the safest answer it has' };
 
+/** What the owner's card calls that answer; the worker is given its whole text. */
+export const SAFEST = 'Let the worker choose the safest';
+
 /** The supervisor: Briefy's rule, said as the reason. */
 export const SUPERVISOR: Supervisor = () => Promise.resolve({ ...SUPERVISED, reason: "Briefy's rule is to finish the task with the least that cannot be undone" });
 

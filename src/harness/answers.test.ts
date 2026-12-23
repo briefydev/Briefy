@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WORKER } from '../core/budgets.js';
 import { alsoAnswers, createAsker, UNASKED } from './ask.js';
 import { createAnswerer, ownersWord, steeringAtInput } from './answers.js';
-import { SUPERVISED, type Supervisor } from './answerer.js';
+import { SAFEST, SUPERVISED, type Supervisor } from './answerer.js';
 import type { Stamped, TellBy } from '../core/events.js';
 import { seedStore } from '../memory/fixture.js';
 import { forRepo } from '../memory/store-repo.js';
@@ -243,7 +243,7 @@ describe('worker questions', () => {
     expect(await answerer.answer('3', [QUESTION])).toMatch(/A: The owner is being asked/u);
     await tick();
     const [card, ...more] = b.asker.pending();
-    expect([card?.options, more]).toEqual([[SUPERVISED.text, '/v1', '/v2'], []]);
+    expect([card?.options, more]).toEqual([[SAFEST, '/v1', '/v2'], []]);
     await answersV2(b, card?.questionId ?? '');
   });
 });
@@ -431,7 +431,7 @@ describe('a question nobody answered in time', () => {
     // worker offered. One entry in `pending` alone passes a checkpoint that took the card down and put up its own
     // (the lane's second R20 review, blocker) — and an answer on its way to the first card went nowhere.
     expect(raised(b)).toBe(1);
-    expect(card?.options).toEqual([SUPERVISED.text, '/v1', '/v2']);
+    expect(card?.options).toEqual([SAFEST, '/v1', '/v2']);
     b.asker.answer(card?.questionId ?? '', 'yes, /v2');
     await vi.advanceTimersByTimeAsync(0);
     expect(b.told).toEqual([toldTo('3', CLOCK_DEFAULT), reversed]);
