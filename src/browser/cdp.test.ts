@@ -10,6 +10,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { onHost } from '../workers/jail-fixture.js';
+import { chromeStarted } from '../evals/chrome-start.js';
+import { write } from '../evals/kit.js';
 
 /** The installer's build before a browser of the person's: the test never starts their everyday browser's binary. */
 const binary = [...ownChrome(), ...(await playwrightBuilds()), ...systemChromes()][0] ?? '';
@@ -28,7 +30,7 @@ afterEach(async () => {
 });
 /** Launched headless on the profile, as the own Chrome is, or the test fails with why not. */
 const launched = async (dir: string): Promise<Launched> => {
-  const up = await launchCdp(binary, dir, { headless: true, args: [] });
+  const up = await chromeStarted(() => launchCdp(binary, dir, { headless: true, args: [] }), write);
   if (!up.ok) throw new Error(up.error);
   return up.value;
 };
