@@ -128,6 +128,11 @@ vi.mock('./codex-sealed.js', async (load) => ({
   frontFeaturesOff: () => Promise.resolve({ shell_tool: false, in_app_local_automation: false }),
 }));
 
+/** A door that lets every call through. */
+const OPEN_DOOR: OwnDoor = { permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined };
+/** What puts a chat's thread on the CLI you installed. */
+const onInstalled = () => ({ toolOwner: () => 'this-turn-has-a-private-owner-capability', native: { mcp: true, connect: () => Promise.resolve(ok(server)), before: () => Promise.resolve(ok(undefined)) } }) as const;
+
 const TOOL: ToolSpec = { name: 'read_file', description: 'reads anything', inputSchema: { type: 'object' } };
 const request = (content: string, over: Partial<ChatRequest> = {}): ChatRequest => ({ model: 'm', prefix: 'p', messages: [{ role: 'user', content }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: 'none', ...over });
 const installedProvider = (cwd = process.cwd(), connect = () => Promise.resolve(ok(server)), toolOwner = () => 'this-turn-has-a-private-owner-capability') => codexThreadProvider({
@@ -805,10 +810,9 @@ describe('a codex chat in its own harness (task row 99)', () => {
   it('on the CLI you installed too: its own shell in its own environment, and the bridge serves none of its twins', async () => {
     fresh();
     answerers.clear();
-    const own: OwnDoor = { permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined };
     const p = codexThreadProvider({
-      model: null, prefix: 'p', cwd: process.cwd(), tools: [tool('board'), tool('shell'), tool('git')], dispatch: () => Promise.resolve(ok(null)), own,
-      toolOwner: () => 'this-turn-has-a-private-owner-capability', native: { mcp: true, connect: () => Promise.resolve(ok(server)), before: () => Promise.resolve(ok(undefined)) },
+      model: null, prefix: 'p', cwd: process.cwd(), tools: [tool('board'), tool('shell'), tool('git')], dispatch: () => Promise.resolve(ok(null)), own: OPEN_DOOR,
+      ...onInstalled(),
     });
     const start = await started(p);
     expect(start).not.toHaveProperty('environments');
@@ -1127,6 +1131,24 @@ describe('a chat turn asks for the level its request carries', () => {
     expect(turns[1]).not.toHaveProperty('effort');
     expect(turns[2]).toMatchObject({ effort: 'xhigh' });
     expect(turns[3]).toMatchObject({ effort: 'max' });
+  });
+
+  it.each(['plan', 'installed'] as const)('in its own harness opens at your own level, and a turn with none chosen goes back to it (%s)', async (row) => {
+    fresh();
+    const call = server.call;
+    let level: unknown = 'high';
+    const wire = vi.spyOn(server, 'call').mockImplementation(async (method, params) => {
+      const r = await call(method, params);
+      if (method === 'turn/start' && isObject(params)) level = params['effort'];
+      return r.ok && (method === 'thread/start' || method === 'thread/resume') ? ok({ ...r.value, reasoningEffort: level }) : r;
+    });
+    const p = codexThreadProvider({ model: null, prefix: 'p', cwd: process.cwd(), own: OPEN_DOOR, ...(row === 'plan' ? {} : onInstalled()) });
+    try {
+      for (const effort of ['none', 'low', 'none'] as const) await collectText(p, request('hi', { effort }), AbortSignal.timeout(1000));
+      expect(p.ownEffort).toBe(true);
+      expect(sent('thread/start')[0]?.['config']).not.toHaveProperty('model_reasoning_effort');
+      expect(sent('turn/start').map((t) => t['effort'])).toEqual(['high', 'low', 'high']);
+    } finally { await p.close(); wire.mockRestore(); }
   });
 
   it('reads no AGENTS.md of its own: the prefix carries the repo’s notes on every path', async () => {

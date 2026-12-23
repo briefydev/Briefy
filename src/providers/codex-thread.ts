@@ -12,6 +12,7 @@ import { channel } from '../core/channel.js';
 import { err, ok, toError, type Result } from '../core/result.js';
 import { causeIn, withCause } from '../core/fault.js';
 import { isObject, typeSaid } from '../core/schema.js';
+import { named } from './command-actions.js';
 import { turnBridge } from '../core/runtime.js';
 import { LISTS_OURS, OWN_TOOLS_OFF } from './codex-alone.js';
 import { factsOf } from './catalog.js';
@@ -95,7 +96,7 @@ const launchOf = async (opts: CodexOptions, shared?: AppServer): Promise<Result<
 const launched = (bin: string, made: Result<Sealed, string>, o: { readonly sealed: boolean }): Result<Launch, string> => (made.ok ? ok({ bin, ...made.value, features: {} }) : err(`${made.error}${o.sealed ? ', so no sealed thread is opened — `/role supervisor <model>` picks another' : ', so the chat is not opened on it'}`));
 
 /** A thread on its process: the model it answers on, and its usage so far, which prices each turn on it. */
-type Thread = Held & { readonly model: string | null; before: Breakdown | null; readonly settings: Readonly<Record<string, unknown>>; readonly native: boolean; readonly bridge: string; /** Stops its own harness answering for it (task row 99). */ unasked?: () => void; /** What each sub-agent its turns started came to (`codex-agents.ts`). */ readonly agents: Map<string, Breakdown> };
+type Thread = Held & { readonly model: string | null; /** The level it was opened at, as Codex said it: your own, where nothing here names one. */ readonly level: string | null; before: Breakdown | null; readonly settings: Readonly<Record<string, unknown>>; readonly native: boolean; readonly bridge: string; /** Stops its own harness answering for it (task row 99). */ unasked?: () => void; /** What each sub-agent its turns started came to (`codex-agents.ts`). */ readonly agents: Map<string, Breakdown> };
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -120,12 +121,12 @@ const inputOf = async (said: string, images: readonly Image[]): Promise<{ readon
 const TURN_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 /** **The chat's level on its turn** (task row 95): a thread opened at the least reasoning its model takes
  *  (`zeroReasoning`) answered every chat line there, whatever the dial said. `turn/start` takes an `effort` "for this
- *  turn and subsequent turns" (codex 0.160 app-server schema); a request at the path's fastest sends none, and the
- *  thread keeps what it was opened with. `xhigh` and `max` go as asked: the request carries them only where the
+ *  turn and subsequent turns" (codex 0.160 app-server schema); so a request at the path's fastest sends the level the
+ *  thread was opened with, or it would stay at the last one chosen. `xhigh` and `max` go as asked: the request carries them only where the
  *  model's catalog facts list them (`effort.ts levelFor`). */
-const turnEffort = (req: ChatRequest): { readonly effort?: (typeof TURN_LEVELS)[number] } => {
-  const level = TURN_LEVELS.find((l) => l === req.effort);
-  return level === undefined ? {} : { effort: level };
+const turnEffort = (req: ChatRequest, t: Thread): { readonly effort?: string } => {
+  const level = TURN_LEVELS.find((l) => l === req.effort) ?? t.level;
+  return level === null ? {} : { effort: level };
 };
 
 /** The turn running on a thread, which a line typed while it answers is steered into (`turn/steer`). */
@@ -149,7 +150,7 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
   try {
     input = await inputOf(lastUserContent(req.messages), lastUserImages(req.messages));
     // No reasoning summary: asked for, none came in 40 chat turns and the first word came ~0.4 s later (2026-10-07).
-    const started = await t.server.call('turn/start', { threadId: t.id, input: input.items, summary: 'none', ...(t.native ? { environments: [] } : {}), ...turnEffort(req) });
+    const started = await t.server.call('turn/start', { threadId: t.id, input: input.items, summary: 'none', ...(t.native ? { environments: [] } : {}), ...turnEffort(req, t) });
     if (!started.ok) {
       yield { type: 'error', message: `codex-thread: ${started.error}` };
       return;
@@ -223,7 +224,7 @@ const settingsOf = async (opts: CodexOptions, hosting: Hosting | null, { req, la
     developerInstructions: [req.prefix, ...(hosting === null ? [] : [toolsSaid(hosting.tools)]), ...h.said, ...said].join('\n\n'),
     // The repo's AGENTS.md is the prefix's to carry (`prefix-segments.ts` notes, task row 95), on every path alike:
     // codex read it a second time from `cwd` (measured 2026-10-08: its codeword answered; with 0, "NONE").
-    config: { model_reasoning_effort: modelEffort(opts), web_search: h.webSearch, project_doc_max_bytes: 0, ...config, mcp_servers: { ...servers.value, ...mcpServersOf(config) } },
+    config: { ...(harnessed(opts) ? {} : { model_reasoning_effort: modelEffort(opts) }), web_search: h.webSearch, project_doc_max_bytes: 0, ...config, mcp_servers: { ...servers.value, ...mcpServersOf(config) } },
   });
 };
 
@@ -242,11 +243,13 @@ const begun = async (server: AppServer, opts: CodexOptions, o: { readonly base: 
   return { r: await server.call('thread/start', { ...(opts.model === null ? {} : { model: opts.model }), ephemeral: opts.sealed === true, ...o.base }), kept: false };
 };
 
+/** The level a thread was opened at. One taken up again keeps what it had: Codex then names the last one asked for. */
+const openedAt = (answer: Settings, o: { readonly kept: boolean; readonly was: Thread | null }): string | null => (o.kept ? o.was?.level : null) ?? named(answer['reasoningEffort']);
+
 /** The thread an answer names, with its known usage baseline; installed turns retain it across archive/resume. */
-const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boolean; readonly gone: Thread | null; readonly base: Settings; readonly bridge: string }): Result<Thread, string> => {
+const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boolean; readonly gone: Thread | null; readonly base: Settings; readonly bridge: string; readonly was: Thread | null }): Result<Thread, string> => {
   const id = isObject(answer['thread']) ? text(answer['thread']['id']) : '';
-  const model = text(answer['model']);
-  return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: model === '' ? null : model, before: o.kept ? o.gone?.before ?? null : NO_TOKENS, settings: o.base, native: 'dynamicTools' in o.base || 'environments' in o.base, bridge: o.bridge, agents: new Map(o.kept ? o.gone?.agents : undefined) });
+  return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: named(answer['model']), level: openedAt(answer, o), before: o.kept ? o.gone?.before ?? null : NO_TOKENS, settings: o.base, native: 'dynamicTools' in o.base || 'environments' in o.base, bridge: o.bridge, agents: new Map(o.kept ? o.gone?.agents : undefined) });
 };
 
 const answererFor = (opts: CodexOptions, hosting: Hosting | null, harness: CodexHarness | null) =>
@@ -269,7 +272,7 @@ const openThread = async (opts: CodexOptions, hosting: Hosting | null, o: Openin
   const started = await o.jailing.start(launch.value, o.connection); if (!started.ok) return started; const { server, said } = started.value;
   const settings = await baseFor(opts, hosting, launch.value, { ...o, connection: server, said }); if (!settings.ok) return settings;
   const base = settings.value, { r, kept } = await begun(server, opts, { base, gone: o.gone });
-  const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge: o.given?.bridge ?? '', gone: installedMcp(opts) ? o.gone : null }) : r;
+  const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge: o.given?.bridge ?? '', gone: installedMcp(opts) ? o.gone : null, was: o.gone }) : r;
   const answerer = answererFor(opts, hosting, o.harness);
   if (thread.ok && answerer !== null) thread.value.unasked = server.asks(thread.value.id, answerer);
   return thread;
@@ -331,7 +334,7 @@ export const codexThreadProvider = (opts: CodexOptions): Provider => {
   return {
     id: opts.native === undefined ? 'codex-thread' : 'codex-native-thread',
     // With the front's tools the thread runs them itself, through our server and our dispatcher; without, it talks.
-    toolMode: hosting === null && !mcp ? 'none' : 'managed',
+    toolMode: hosting === null && !mcp ? 'none' : 'managed', ...(own === null ? {} : { ownEffort: true }),
     keepsHistory: true,
     // The cached part is inside `input_tokens` on this path (`codexUsage`).
     heldTokens: (u) => u.input + u.cacheWrite + u.output,
