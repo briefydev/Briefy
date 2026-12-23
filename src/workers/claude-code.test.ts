@@ -603,11 +603,12 @@ describe('own-calls plan workers on the shared persistent driver', () => {
       await eventsOf(worker);
       await eventsOf(worker);
       expect(run.written.filter((m) => m['type'] === 'user')).toHaveLength(2);
-      await worker.tune?.({ effort: 'max' });
+      for (const effort of ['max', 'minimal', 'ultra', 'no-level', null]) await worker.tune?.({ effort });
       expect(await worker.retarget?.('sonnet')).toEqual(ok('sonnet'));
-      expect(run.written.filter((m) => m['type'] === 'control_request').map((m) => m['request'])).toEqual(expect.arrayContaining([
-        { subtype: 'apply_flag_settings', settings: { effortLevel: 'max' } }, { subtype: 'set_model', model: 'sonnet' },
-      ]));
+      const asked = run.written.filter((m) => m['type'] === 'control_request').map((m) => m['request']);
+      expect(asked).toContainEqual({ subtype: 'set_model', model: 'sonnet' });
+      // Another CLI's word is the nearest level here, and one that is no level is the CLI's own.
+      expect(asked.filter((r) => isObject(r) && r['subtype'] === 'apply_flag_settings')).toEqual(['max', 'low', 'max', null, null].map((effortLevel) => ({ subtype: 'apply_flag_settings', settings: { effortLevel } })));
       expect(await worker.park?.()).toEqual(ok(SESSION_ID));
       expect(run.exitCode).toBe(0);
       expect(kill).toHaveBeenCalledWith(-601, 'SIGKILL');

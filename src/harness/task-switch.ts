@@ -11,7 +11,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import type { SwitchTo } from '../core/rpc.js';
 import { shortOf } from '../providers/models.js';
-import { identityOf, type AdapterId, type Worker } from '../workers/adapter.js';
+import { identityOf, levelSaid, type AdapterId, type Worker } from '../workers/adapter.js';
 import type { Leased } from '../workers/pool.js';
 import type { Store, TaskPatch, TaskRow } from '../memory/store.js';
 import { routingRow } from './task-routing.js';
@@ -23,7 +23,7 @@ export type Wanted = { readonly adapter: AdapterId; readonly model?: string };
 export type SwitchOn = Omit<SwitchTo, 'adapter'> & { readonly adapter: AdapterId };
 
 /** What a switch reads of a lease: its worker's live controls, the adapter, the model. */
-type Held = Pick<Leased, 'adapter' | 'model'> & { readonly worker: Pick<Worker, 'id' | 'tune' | 'retarget'> };
+type Held = Pick<Leased, 'adapter' | 'model'> & { readonly worker: Pick<Worker, 'id' | 'tune' | 'levelOf' | 'retarget'> };
 /** What a switch reads of a task's progress at the leg's end. */
 type Going<L> = { readonly taskId: string; readonly lease: L; readonly effort?: string | undefined; readonly watch?: TaskWatch };
 /** A move already pending, as the row saves it: the adapter, and the model named or `''`. `read` once the leg's end has
@@ -111,8 +111,8 @@ export const createSwitcher = <L extends Held>(d: Deps<L>): Switcher<L> => {
     if (!saved.ok) return saved;
     d.switches.delete(taskId);
     if (to.effort !== undefined) await tune(lease, effort);
-    d.bus.emit({ type: 'worker.retargeted', taskId, workerId: lease.worker.id, model: model ?? '', effort });
-    return ok(`task #${taskId} is on ${named(model, effort)} from its next call — the same session, nothing redone`);
+    d.bus.emit({ type: 'worker.retargeted', taskId, workerId: lease.worker.id, model: model ?? '', effort: levelSaid(lease.worker, effort) });
+    return ok(`task #${taskId} is on ${named(model, levelSaid(lease.worker, effort))} from its next call — the same session, nothing redone`);
   };
 
   const told = (taskId: string, note: string | undefined): void => {

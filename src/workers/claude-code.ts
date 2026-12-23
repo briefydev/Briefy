@@ -184,8 +184,10 @@ const NOT_NAMED = 'the vendor has not named this session yet, so there is nothin
 /** The level a flag setting names, as the SDK types it, and the levels it takes mid-session (`max` too: 0.3.289). */
 type Effort = NonNullable<Parameters<Query['applyFlagSettings']>[0]['effortLevel']>;
 const LEVELS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
-/** A level the flag takes; a word it does not list is its highest but one, `xhigh` — never dropped. */
-const flagLevel = (effort: string | null): Effort | null => (effort === null ? null : (LEVELS.find((l) => l === effort) ?? 'xhigh'));
+/** The levels only another CLI names, each as the nearest this one has. */
+const NEAREST: ReadonlyMap<string | null, Effort> = new Map([['minimal', 'low'], ['ultra', 'max']]);
+/** A level the flag takes; for a word that is no level, null: the CLI's own. */
+const flagLevel = (effort: string | null): Effort | null => LEVELS.find((l) => l === effort) ?? NEAREST.get(effort) ?? null;
 
 /** A turn in flight, so a park interrupts only what is running and waits for it to end before the process goes. */
 const turns = (): { readonly track: (turn: AsyncGenerator<WorkerEvent>) => AsyncGenerator<WorkerEvent>; readonly over: () => Promise<void> | null } => {
@@ -437,7 +439,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       id: o.workerId,
       capability: pay.capability,
       send: (input, signal, report) => turn.track(stoppedBy(told(sendOn(session, input, signal, report)), signal, interrupt)),
-      dial,
+      dial, levelOf: flagLevel,
       interrupt, steer: (text, line) => steerOn(session, text, line),
       // Where this session is on disk, for the worker that takes it up after a stop (5a): its transcript is in this home.
       kept: () => (session.sessionId === '' ? null : { home, cwd: o.cwd, session: session.sessionId }),

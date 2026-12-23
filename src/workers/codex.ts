@@ -430,7 +430,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
           if (turn === own) turn = null;
         }
       },
-      interrupt: async () => { await turn?.interrupt(); },
+      levelOf: reasoningOf, interrupt: async () => { await turn?.interrupt(); },
       kept: () => thread.id === null || o.vendorHome === null ? null : { session: thread.id, home: o.vendorHome, cwd: o.cwd },
       ...(o.resume === undefined ? {} : { resumed: o.resume }),
       // The effort dial (2026-09-25): the thread is opened again on its own id with the new reasoning level, which
