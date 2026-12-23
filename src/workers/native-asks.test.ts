@@ -23,13 +23,17 @@ const ROOT = '/work/checkout';
 const THREAD = 'thread-1';
 type Params = Readonly<Record<string, unknown>>;
 
-/** The server's two channels for one thread, held where a test can drive them. */
+/** The server's two channels for one thread, held where a test can drive them; `heard` is null once nobody listens. */
 const channels = () => {
-  const held: { heard: ((n: Notice) => void) | null; answer: Answerer | null } = { heard: null, answer: null };
+  const listeners = new Set<(n: Notice) => void>();
+  const held: { readonly heard: ((n: Notice) => void) | null; answer: Answerer | null } = {
+    get heard() { return listeners.size === 0 ? null : (n: Notice) => { for (const on of listeners) on(n); }; },
+    answer: null,
+  };
   const call = vi.fn<AppServer['call']>(() => Promise.resolve(ok({})));
   const server = scriptedNativeServer({
     call,
-    listen: (_id, on) => { held.heard = on; return () => { held.heard = null; }; },
+    listen: (_id, on) => { listeners.add(on); return () => { listeners.delete(on); }; },
     asks: (_id, on) => { held.answer = on; return () => { held.answer = null; }; },
   });
   return { server, held, call, ask: (method: string, p: Params) => held.answer?.(method, { threadId: THREAD, ...p }) ?? Promise.resolve('unanswered') };
@@ -164,30 +168,45 @@ describe('a native lease', () => {
     } finally { access.worker?.()?.close('test ended'); close(); }
   });
 
-  it('opens its thread asking of every act and every context tool, is answered while leased, and is not after', async () => {
+  /** A lease as the pool opens one, on a server a test drives; `turn` runs one turn of it through `items` and gives back its results. */
+  const leased = async () => {
     const closed = vi.fn(() => Promise.resolve());
     vi.spyOn(slots, 'nativeSlot').mockResolvedValue(ok({ url: '', token: '', alive: () => true, gone: new Promise<never>(() => undefined), close: closed, environment: { environmentId: 'briefy-slot-0', cwd: ROOT } }));
     const c = channels();
-    const calls: [string, unknown][] = [];
-    const server = { ...c.server, call: (method: string, params: unknown) => { calls.push([method, params]); return Promise.resolve(ok(method === 'thread/start' ? { thread: { id: THREAD } } : { status: 'notLoaded' })); } };
+    const replies: Readonly<Record<string, Params>> = { 'thread/start': { thread: { id: THREAD } }, 'turn/start': { turn: { id: 'turn-1' } } };
+    c.call.mockImplementation((method) => Promise.resolve(ok(replies[method] ?? { status: 'notLoaded' })));
     const spawned = rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow'), forbid: keepingHead(ROOT, () => null) });
-    const lease = await openNativeLease({ ...spawned, context: [{ name: 'probe', command: ['node', 'probe.mjs'], url: '' }] }, null, { server, bin: '', profile: '' });
+    const lease = await openNativeLease({ ...spawned, context: [{ name: 'probe', command: ['node', 'probe.mjs'], url: '' }] }, null, { server: c.server, bin: '', profile: '' });
     if (!lease.ok) throw new Error(lease.error);
+    const turn = async (items: readonly Params[]) => {
+      const events: WorkerEvent[] = [];
+      c.call.mockClear();
+      const reading = (async () => { for await (const e of nativeTurn(lease.value, { model: undefined, effort: null, fast: false, before: null, saved: () => undefined }).send('go')) events.push(e); })();
+      await vi.waitFor(() => { expect(c.call.mock.calls.map(([method]) => method)).toContain('turn/start'); });
+      for (const item of items) c.held.heard?.({ method: 'item/completed', params: { threadId: THREAD, turnId: 'turn-1', item } });
+      c.held.heard?.({ method: 'turn/completed', params: { threadId: THREAD, turn: { id: 'turn-1', status: 'completed', items: [], error: null } } });
+      await reading;
+      return events.flatMap((e) => (e.type === 'result' ? [e] : []));
+    };
+    return { ...c, lease: lease.value, closed, turn };
+  };
+  const ended = (id: string, status: string, output: string | null = null): Params => ({ type: 'commandExecution', id, command: 'git switch main', aggregatedOutput: output, exitCode: output === null ? null : 1, status });
+
+  it('says on a refused command’s row why, where Codex ends it with no words', async () => {
+    const t = await leased();
+    await t.ask(COMMAND, command('call_1', 'git switch main'));
+    const [row] = await t.turn([ended('call_1', 'declined')]);
+    expect([row?.id, row?.ok, row?.tail.includes('HEAD is detached on purpose')]).toEqual(['call_1', false, true]);
+  });
+
+  it('opens its thread asking of every act and every context tool, is answered while leased, and is not after', async () => {
+    const t = await leased();
+    const { calls } = t.call.mock;
     expect(calls.map(([method]) => method)).toEqual(['thread/start']);
     expect(calls[0]?.[1]).toMatchObject({ approvalPolicy: 'untrusted', config: { mcp_servers: { probe: { default_tools_approval_mode: 'prompt' } } } });
-    expect(await c.ask(COMMAND, command('call_1', 'git switch main'))).toEqual({ decision: 'decline' });
-    const row = nativeTurn({ ...lease.value, server: { ...server, call: () => Promise.resolve(ok({ turn: { id: 'turn-1' } })) } }, { model: undefined, effort: null, fast: false, before: null, saved: () => undefined }).send('go');
-    const heard: WorkerEvent[] = [];
-    const reading = (async () => { for await (const event of row) heard.push(event); })();
-    await vi.waitFor(() => { expect(c.held.heard).not.toBeNull(); });
-    const item = { type: 'commandExecution', id: 'call_1', command: 'git switch main', aggregatedOutput: null, exitCode: null };
-    c.held.heard?.({ method: 'item/started', params: { threadId: THREAD, turnId: 'turn-1', item: { ...item, status: 'inProgress' } } });
-    c.held.heard?.({ method: 'item/completed', params: { threadId: THREAD, turnId: 'turn-1', item: { ...item, status: 'declined' } } });
-    c.held.heard?.({ method: 'turn/completed', params: { threadId: THREAD, turn: { id: 'turn-1', status: 'completed', items: [], error: null } } });
-    await reading;
-    // The person reads why beside the refused call, as the model does: Codex ends it with no words.
-    expect(heard.flatMap((e) => (e.type === 'result' ? [[e.id, e.ok, e.tail.includes('HEAD is detached on purpose')]] : []))).toEqual([['call_1', false, true]]);
-    expect(await retireNativeLease(lease.value)).toEqual(ok(undefined));
-    expect([c.held.answer, c.held.heard, closed.mock.calls.length]).toEqual([null, null, 1]);
+    expect(await t.ask(COMMAND, command('call_1', 'git switch main'))).toEqual({ decision: 'decline' });
+    expect(t.held.heard).not.toBeNull();
+    expect(await retireNativeLease(t.lease)).toEqual(ok(undefined));
+    expect([t.held.answer, t.held.heard, t.closed.mock.calls.length]).toEqual([null, null, 1]);
   });
 });
