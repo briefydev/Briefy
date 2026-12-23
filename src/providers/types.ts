@@ -158,12 +158,14 @@ export type Finish = 'stop' | 'length' | 'tool' | 'unknown';
  *  a default (the owner, 2026-09-24: "check if all data are real and being fetched as per providers"). */
 export type Reading = { /** As the vendor counted it, or Briefy's estimate where a server reported no usage (`openai.ts windowed`). */ readonly context: number; readonly window: number | null; /** The model the vendor said served it; null where it named none. */ readonly model: string | null; /** What it was asked to run on, where the path knows better than the request. */ readonly asked?: string };
 
-type UsageObservation = { readonly usage: Usage | null; readonly completeness: 'partial' | 'complete' | 'unknown'; readonly terminal?: boolean; readonly coverage?: 'single-observed-fetch'; readonly incompleteReason?: string; /** How often its SDK sent the request again, where every fetch was one try of it (`fetch-observation.ts`). */ readonly retries?: number };
+/** What a call used on one model beside its own: a sub-agent's, on the model its vendor names. */
+export type ModelShare = { readonly model: string; readonly usage: Usage };
+type UsageObservation = { /** Each a part of `usage`, never more of it. */ readonly others?: readonly ModelShare[]; readonly usage: Usage | null; readonly completeness: 'partial' | 'complete' | 'unknown'; readonly terminal?: boolean; readonly coverage?: 'single-observed-fetch'; readonly incompleteReason?: string; /** How often its SDK sent the request again, where every fetch was one try of it (`fetch-observation.ts`). */ readonly retries?: number };
 export type StreamEvent = (
   | { readonly type: 'delta'; readonly text: string }
   | { readonly type: 'tool_call'; readonly call: ToolCall }
   /** `replay`: the answer as the vendor will want it back (`ReplayBlock`), on a path that keeps one. */
-  | { readonly type: 'done'; readonly usage: Usage; readonly usageKnown?: false; readonly finish: Finish; readonly providerTtftMs: number | null; readonly reading?: Reading; readonly replay?: readonly ReplayBlock[]; /** The model requests a vendor's own loop made for this answer, where it says (`turn.ts requestsOf`). */ readonly requests?: number }
+  | { readonly type: 'done'; readonly usage: Usage; readonly others?: readonly ModelShare[]; readonly usageKnown?: false; readonly finish: Finish; readonly providerTtftMs: number | null; readonly reading?: Reading; readonly replay?: readonly ReplayBlock[]; /** The model requests a vendor's own loop made for this answer, where it says (`turn.ts requestsOf`). */ readonly requests?: number }
   /** The vendor's request failed and it is trying again by itself (`retry.ts`) — news, never the turn's end.
    *  `attempt`/`of`: its own count, null where it waits for the network with no count; `inMs`: its wait, where said;
    *  `why`: the vendor's own words, where `reason` sums them up in one. */
@@ -295,9 +297,9 @@ export const tokensIn = (models: ModelTotals): ModelTotals => Object.fromEntries
   [model, { inputTokens: m.inputTokens, outputTokens: m.outputTokens, cacheReadInputTokens: m.cacheReadInputTokens, cacheCreationInputTokens: m.cacheCreationInputTokens }]));
 
 /** What a turn that failed is known to have used: no count at all is unknown, never zero. */
-export const failedUsage = (usage: Usage): UsageObservation => {
+export const failedUsage = (usage: Usage, others?: readonly ModelShare[]): UsageObservation => {
   const unknown = usage.input === 0 && usage.output === 0 && usage.cacheRead === 0 && usage.cacheWrite === 0;
-  return { usage: unknown ? null : usage, completeness: unknown ? 'unknown' : 'partial', terminal: true };
+  return { usage: unknown ? null : usage, completeness: unknown ? 'unknown' : 'partial', terminal: true, ...(others === undefined ? {} : { others }) };
 };
 
 /** One reading for the installed driver and worker: difference each model, including a /clear reset, once. */

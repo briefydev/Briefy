@@ -13,7 +13,7 @@ import { GONE, type AppServer, type Notice } from './codex-app.js';
 import { unreadItem, type CodexHarness } from './codex-own.js';
 import { heartbeat } from './heartbeat.js';
 import { asUsage, codexTurnUsage, HEARD_NOTHING, heardOf, minus, NO_TOKENS, partialUsage, usageOf, type Breakdown } from './codex-heard.js';
-import { addUsage, EMPTY_USAGE, type StreamEvent, type Usage } from './types.js';
+import { addUsage, EMPTY_USAGE, type ModelShare, type StreamEvent, type Usage } from './types.js';
 
 /** Put into the turn's inbox when a sub-agent's usage moves, so the turn says the new sum. */
 const SPENT = 'briefy/sub-agent-spent';
@@ -36,7 +36,7 @@ const WORDS: ReadonlySet<unknown> = new Set(['agentMessage', 'reasoning', 'userM
 
 /** One thread a turn started: the turn it runs now, whether it was stopped mid-way, and its usage — where it is counted
  *  from, and its sum now. */
-type Child = { turn: string | null; running: boolean; cut: boolean; base: Breakdown | null; total: Breakdown | null; readonly off: () => void };
+type Child = { turn: string | null; running: boolean; cut: boolean; base: Breakdown | null; total: Breakdown | null; /** What its parent's thread said it runs on; '' where that was not said. */ model: string; readonly off: () => void };
 type Done = Extract<StreamEvent, { type: 'done' }>;
 
 type Agents = {
@@ -53,19 +53,21 @@ type Agents = {
   readonly close: () => void;
 };
 
+/** What a thread the chat started came to, and the model it ran on. */
+type Booked = Breakdown & { readonly model?: string };
 /** A turn's watcher: the process, what each thread the chat started came to by its turns before (kept on the chat's
  *  thread, so one taken up again counts from there), the drain, and the turn's inbox. */
-type Watch = { readonly server: AppServer; readonly booked: Map<string, Breakdown>; readonly drainMs: number; readonly inbox: { readonly push: (n: Notice) => void }; /** The chat's own harness, whose door a sub-agent's calls pass and whose rows they are. */ readonly harness?: CodexHarness | null };
+type Watch = { readonly server: AppServer; /** The chat's own, whose agents on it are no other's. */ readonly model: string | null; readonly booked: Map<string, Booked>; readonly drainMs: number; readonly inbox: { readonly push: (n: Notice) => void }; /** The chat's own harness, whose door a sub-agent's calls pass and whose rows they are. */ readonly harness?: CodexHarness | null };
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const turnOf = (n: Notice): Readonly<Record<string, unknown>> => (isObject(n.params['turn']) ? n.params['turn'] : {});
 
 /** A sub-agent's activity said on its parent's thread: the thread, and whether it started or ended. */
-const activityOf = (n: Notice): { readonly id: string; readonly kind: string } | null => {
+const activityOf = (n: Notice): { readonly id: string; readonly kind: string; readonly model: string } | null => {
   const item = n.params['item'];
   if (n.method !== 'item/started' || !isObject(item) || item['type'] !== 'subAgentActivity') return null;
   const id = text(item['agentThreadId']);
-  return id === '' ? null : { id, kind: text(item['kind']) };
+  return id === '' ? null : { id, kind: text(item['kind']), model: text(item['model']) };
 };
 
 /** What a notice on a sub-agent's own thread does to what is known of it. A request open when its turn is cut, or when
@@ -115,13 +117,13 @@ export const watchAgents = (w: Watch): Agents => {
     if (n.method === 'thread/tokenUsage/updated') w.inbox.push({ method: SPENT, params: {} });
     settle();
   };
-  const watch = (id: string, o: { readonly running: boolean }): void => {
+  const watch = (id: string, o: { readonly running: boolean; readonly model?: string }): void => {
     const known = children.get(id);
     if (known !== undefined) { known.running ||= o.running; return; }
     const booked = w.booked.get(id) ?? null;
     const off = w.server.listen(id, (n) => { heard(id, n); });
     const unasked = w.harness === undefined || w.harness === null ? null : w.server.asks(id, w.harness.answer);
-    children.set(id, { turn: null, running: o.running, cut: false, base: booked, total: booked, off: () => { off(); unasked?.(); } });
+    children.set(id, { turn: null, running: o.running, cut: false, base: booked, total: booked, model: o.model ?? booked?.model ?? '', off: () => { off(); unasked?.(); } });
   };
   const running = (): boolean => [...children.values()].some((c) => c.running);
   const items = itemsOpen(), beat = heartbeat(() => items.any() || running(), () => { w.inbox.push({ method: BEAT, params: {} }); });
@@ -129,19 +131,26 @@ export const watchAgents = (w: Watch): Agents => {
     beat.stirred();
     items.observe(n);
     const said = activityOf(n);
-    if (said?.kind === 'started') watch(said.id, { running: true });
+    if (said?.kind === 'started') watch(said.id, { running: true, model: said.model });
     const ended = said?.kind === 'completed' ? children.get(said.id) : undefined;
     // Ended before its own turn was heard of: nothing of it runs.
     if (ended?.turn === null) ended.running = false;
   };
   for (const id of w.booked.keys()) watch(id, { running: false });
-  const spent = (): Usage => [...children.values()].reduce((sum, c) => (c.base === null || c.total === null ? sum : addUsage(sum, asUsage(minus(c.total, c.base)))), EMPTY_USAGE);
+  const each = (): readonly ModelShare[] => [...children.values()].flatMap((c) => (c.base === null || c.total === null ? [] : [{ model: c.model, usage: asUsage(minus(c.total, c.base)) }]));
+  const spent = (): Usage => each().reduce((sum, c) => addUsage(sum, c.usage), EMPTY_USAGE);
+  /** What each named model's threads used. One not named stays in the turn's whole, under the chat's own model. */
+  const shares = (): { readonly others?: readonly ModelShare[] } => {
+    const by = new Map<string, Usage>();
+    for (const { model, usage } of each()) if (model !== '' && model !== w.model) by.set(model, addUsage(by.get(model) ?? EMPTY_USAGE, usage));
+    return by.size === 0 ? {} : { others: [...by].map(([model, usage]) => ({ model, usage })) };
+  };
   const counted = (e: StreamEvent): StreamEvent => {
     if (children.size === 0) return e;
-    if (e.type === 'done') return { ...e, usage: addUsage(e.usage, spent()) };
+    if (e.type === 'done') return { ...e, usage: addUsage(e.usage, spent()), ...shares() };
     const o = e.usageObservation;
     if (o === undefined) return e;
-    return o.usage === null ? e : { ...e, usageObservation: { ...o, usage: addUsage(o.usage, spent()) } };
+    return o.usage === null ? e : { ...e, usageObservation: { ...o, usage: addUsage(o.usage, spent()), ...shares() } };
   };
   const stop = (): Promise<void> => {
     if (stopping !== null) return stopping;
@@ -162,13 +171,13 @@ export const watchAgents = (w: Watch): Agents => {
     if (children.size === 0) return [];
     const cut = [...children.values()].filter((c) => c.cut || c.running).length;
     const usage = measured.usageKnown === false ? null : addUsage(measured.usage, spent());
-    return [{ type: 'alive', usageObservation: { usage, completeness: usage === null ? 'unknown' : 'partial', ...(cut === 0 ? {} : { incompleteReason: cutSaid(cut) }) } }];
+    return [{ type: 'alive', usageObservation: { usage, completeness: usage === null ? 'unknown' : 'partial', ...(usage === null ? {} : shares()), ...(cut === 0 ? {} : { incompleteReason: cutSaid(cut) }) } }];
   };
   const close = (): void => {
     beat.stop();
     for (const [id, c] of children) {
       c.off();
-      w.booked.set(id, c.total ?? NO_TOKENS);
+      w.booked.set(id, { ...(c.total ?? NO_TOKENS), model: c.model });
     }
   };
   return { observe, stop, counted, ending, close };

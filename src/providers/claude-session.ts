@@ -24,7 +24,8 @@ import { failedEvent } from './stream.js';
 import { planHeard, planLimitOf, planWindowsOf } from './plan-limits.js';
 import { plainIn, working } from './claude-plain.js';
 import { askedCompact, lastOf, type Last } from './claude-compacted.js';
-import { failedUsage, fixedToolsRefusal, lastUserContent, lastUserImages, modelUsageDelta, tokensIn, vendorUsage, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type OpenedOn, type Provider, type StreamEvent, type Usage } from './types.js';
+import { usedIn } from './claude-used.js';
+import { failedUsage, fixedToolsRefusal, lastUserContent, lastUserImages, tokensIn, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type OpenedOn, type Provider, type StreamEvent } from './types.js';
 
 export type SessionOptions = {
   readonly model: string;
@@ -104,16 +105,15 @@ export const windowOf = (m: { readonly modelUsage: Readonly<Record<string, { rea
   return window !== undefined && window > 0 ? window : null;
 };
 
-const usageOf = (m: Extract<SDKMessage, { type: 'result' }>, totals?: ModelTotals): Usage => vendorUsage(totals === undefined ? m.usage : modelUsageDelta(m.modelUsage, totals)).usage;
 const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, { last, heard }: Pick<Seen, 'last' | 'heard'>, totals?: ModelTotals): StreamEvent => {
-  if (m.subtype !== 'success') return { ...failedEvent(`${m.subtype}: ${m.errors.join('; ')}`), ...causedBy(claudeCause(heard, null)), usageObservation: failedUsage(usageOf(m, totals)) };
-  if (m.is_error) return { ...failedEvent(m.result, { status: m.api_error_status }), ...causedBy(claudeCause(heard, m.api_error_status)), usageObservation: failedUsage(usageOf(m, totals)) };
+  const used = usedIn(m, last?.model, totals);
+  if (m.subtype !== 'success') return { ...failedEvent(`${m.subtype}: ${m.errors.join('; ')}`), ...causedBy(claudeCause(heard, null)), usageObservation: failedUsage(used.usage, used.others) };
+  if (m.is_error) return { ...failedEvent(m.result, { status: m.api_error_status }), ...causedBy(claudeCause(heard, m.api_error_status)), usageObservation: failedUsage(used.usage, used.others) };
   return {
     type: 'done',
     finish: m.stop_reason === 'max_tokens' ? 'length' : 'stop',
     providerTtftMs: m.ttft_ms ?? null,
-    // Result usage covers the main loop only. The binary catalog includes subagents, cumulatively.
-    usage: usageOf(m, totals),
+    ...used,
     ...(last === null ? {} : { reading: { context: last.context, window: windowOf(m, last.model), model: last.model } }),
   };
 };
@@ -404,8 +404,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     // The dial's level on the live session: a flag setting the CLI applies from the next turn, thinking left as it opened.
     tune: async (effort) => { await tryCatch(() => session.applyFlagSettings({ effortLevel: effort })); },
     close: async () => {
-      shut.abort();
-      inbox.close();
+      shut.abort(); inbox.close();
       await session.close();
       if (named.id !== undefined) await emptyCliSession(onDiskSoFar(opts.cwd), named.id);
     },
