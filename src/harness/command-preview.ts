@@ -1,4 +1,4 @@
-import { TERMINAL } from './landing.js';
+import { TERMINAL } from './landing.js'; import { NOT_A_REPO } from './booted.js';
 import { keysSaid } from './room-keys.js';
 import { everyLease } from '../workers/egress-link.js';
 import { compileMemory } from '../memory/compile.js';
@@ -53,7 +53,7 @@ const replay = (b: Context, values: Values): Preview => {
 const previews: Readonly<Record<string, (b: Context, v: Values) => Preview | Promise<Preview>>> = {
   '/publish': publish,
   '/drive revoke': (b, v) => good(keysSaid(everyLease(), taskRows(b.store), { task: v['task'] ?? '', now: Date.now() })),
-  '/export': async (b) => good(`Write managed rules into:\n${(await managedExportFiles(b.folder)).join('\n')}\nExisting hand-written sections stay. The generated editor rule file is replaced.\n\nManaged section to write:\n${managedSection(compileMemory(b.store, b.repo), basename(b.folder))}`),
+  '/export': async (b) => b.repo === '' ? bad(NOT_A_REPO) : good(`Write managed rules into:\n${(await managedExportFiles(b.repo)).join('\n')}\nExisting hand-written sections stay. The generated editor rule file is replaced.\n\nManaged section to write:\n${managedSection(compileMemory(b.store, b.repo), basename(b.repo))}`),
   '/drop': cleanup,
   '/undo': undo,
   '/checks write': async (b) => good(`File a task for your agent:\n${ciChecksBrief((await declaredChecks(b.folder, 'HEAD')).note)}`),
