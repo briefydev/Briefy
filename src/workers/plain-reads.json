@@ -44,8 +44,5 @@
     "src/workers/daemon-git.ts": 1,
     "src/workers/ignored-read.ts": 1,
     "src/workers/outside-copy.ts": 1
-  },
-  "not moved yet: where a checkout's git folder is, read before every check of it": {
-    "src/workers/worktree.ts": 2
   }
 }

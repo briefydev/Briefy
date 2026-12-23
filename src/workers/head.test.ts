@@ -1,12 +1,22 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, join, sep } from 'node:path';
 import { gitSync as git, refStoreOf, workedCheckout as worked } from './fixture.js';
 import { refRootOf } from '../core/branch.js';
+import * as daemon from './daemon-git.js';
 import { advanceBranch, followHead } from './head.js';
 import { gitDirsOf, removeWorktree, type Worktree } from './worktree.js';
 import { gitWritableOf } from './checkout-common.js';
+
+/** What `followHead` polls, each by its path, told here that its file has moved: no test waits for a poll. */
+const polled = vi.hoisted(() => new Map<string, () => void>());
+type Seen = { readonly mtimeMs: number; readonly ino: number };
+vi.mock('node:fs', async (original) => ({
+  ...(await original<object>()),
+  watchFile: (file: string, _: object, moved: (now: Seen, was: Seen) => void) => { polled.set(file, () => { moved({ mtimeMs: 1, ino: 1 }, { mtimeMs: 0, ino: 1 }); }); },
+}));
+afterEach(() => { polled.clear(); vi.restoreAllMocks(); });
 
 /** `merge-base --is-ancestor` answers with its exit status, which `execFileSync` turns into a throw. */
 const isAncestor = (repo: string, older: string, newer: string): boolean => {
@@ -84,6 +94,24 @@ describe('a worker does not write the shared ref store', () => {
     expect(git(repo, ['rev-parse', w.branch])).toBe(head);
   });
 
+  // Such a commit moves the branch the checkout is on and never its `HEAD` file: only HEAD's log says it was made.
+  it('takes in a commit made on a branch the checkout was switched to by hand, once however many times it is told', async () => {
+    const { repo, w } = await worked();
+    git(w.path, ['switch', '-qc', 'by-hand']);
+    const follow = followHead(w), file = join(gitDirsOf(w.path)[0] ?? '', 'HEAD'), log = polled.get(join(dirname(file), 'logs', 'HEAD'));
+    const before = readFileSync(file, 'utf8'), head = commitIn(w, 'a.txt', 'by hand\n');
+    expect([polled.has(file), log !== undefined, readFileSync(file, 'utf8')]).toEqual([true, true, before]);
+    const asked = vi.spyOn(daemon, 'daemonGit');
+    const moves = (): number => asked.mock.calls.filter(([, args]) => args[0] === 'update-ref').length;
+    log?.();
+    log?.();
+    await vi.waitFor(() => { expect(git(repo, ['rev-parse', w.branch])).toBe(head); }, { timeout: 10_000 });
+    await follow.stop();
+    // One for the two, and the last word.
+    expect(moves()).toBe(2);
+    expect(git(repo, ['cat-file', '-t', head])).toBe('commit');
+  });
+
   it('is granted nothing under refs/heads for its own branch', async () => {
     const { repo, w } = await worked();
     const { writable, guarded } = gitWritableOf(w.path);
@@ -98,7 +126,7 @@ describe('a worker does not write the shared ref store', () => {
     }
     expect(writable.some((p) => p.endsWith(join('refs', 'heads', refRootOf(w.branch))))).toBe(false);
     expect(writable.filter((p) => p.includes(`${sep}refs`) || p.includes(`${sep}logs`))).toEqual([]);
-    expect(guarded.some((p) => p.endsWith(join('.git', 'logs')))).toBe(true);
+    expect(guarded).toContain(realpathSync(join(repo, '.git')));
     await removeWorktree(w);
     expect(git(repo, ['rev-parse', '--verify', w.branch]).length).toBe(40);
   });

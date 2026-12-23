@@ -18,10 +18,11 @@ import { CONTAINER_HOMES } from './jail-containers.js';
 import { sbString } from './jail-net.js';
 import { foldersAbove, notLink, real, realBeside, under } from './jail-paths.js';
 import { installedCaches } from './installed-caches.js';
-import { jailTemps } from './scratch.js';
+import { jailTemps, NPM_CONTENT } from './scratch.js';
 
 /** Open under the home, each as a path from it. One with a folder in it opens that much of its first folder alone:
- *  `.m2/repository` is Maven's downloads, and `.m2/settings.xml` beside it holds its logins. Not `.cache`: tools keep
+ *  `.m2/repository` is Maven's downloads, and `.m2/settings.xml` beside it holds its logins; `.npm/_cacache` is npm's,
+ *  and the logs of your own commands lie beside it. Not `.cache`: tools keep
  *  logins there too (a Hugging Face token), and pre-commit's hooks there run at your next commit; what runs in the jail
  *  is pointed at a cache of its own (`scratch.ts cacheHome`). Of `.local`, what tools install and run: Python's
  *  user packages, pnpm's store, mise's and uv's installs; its `bin` opens where it is on your PATH. On macOS the same
@@ -30,7 +31,7 @@ import { jailTemps } from './scratch.js';
  *  scripts include. The SDKs found where their tools look and run from no PATH folder: JDKs where macOS's `java_home`
  *  looks (`.jdks` is IntelliJ's on Linux), Android Studio's SDK on each platform, and Go's `golang.org/dl` toolchains. */
 const OPEN: readonly string[] = [
-  '.npm', '.gitconfig', '.config/git', '.config/mise', '.tool-versions', '.rustup', '.jdks', '.m2/repository', '.gradle/caches', '.gradle/wrapper', '.nuget/packages', '.terminfo', '.CFUserTextEncoding',
+  NPM_CONTENT, '.gitconfig', '.config/git', '.config/mise', '.tool-versions', '.rustup', '.jdks', '.m2/repository', '.gradle/caches', '.gradle/wrapper', '.nuget/packages', '.terminfo', '.CFUserTextEncoding',
   '.local/lib', '.local/share/pnpm', '.local/share/mise', '.local/share/uv/python', '.local/share/uv/tools', 'Library/Python', 'Library/pnpm',
   'Library/Java/JavaVirtualMachines', 'Library/Android/sdk', 'Android/Sdk', 'sdk',
   '.nvm/versions', '.pyenv', '.rbenv', '.nodenv', '.goenv', '.asdf', '.volta', '.sdkman/candidates', '.config/composer/vendor', '.composer/vendor',
