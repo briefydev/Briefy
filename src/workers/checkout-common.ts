@@ -128,9 +128,16 @@ const commonFolder = async (gitdir: string, common: string): Promise<void> => {
   await symlink(join('..', 'objects'), join(own, 'objects'));
 };
 
+/** A git dir given its own store and common folder over `common`: a checkout's, or a copy's for one run outside the
+ *  sandbox (`outside-copy.ts`). `commondir` is written last, so git turns to the new folder only once it is whole. */
+export const ownLayout = async (gitdir: string, common: string): Promise<void> => {
+  await ownStore(gitdir, common);
+  await commonFolder(gitdir, common);
+  await freshFile(join(gitdir, 'commondir'), `${OWN_COMMON}\n`);
+};
+
 /** **A pinned checkout laid out as a worker gets it**: at its cut, and for one cut in the old layout when it is pinned
- *  again after a restart. `commondir` is written last, so git turns to the new folder only once it is whole. Run only
- *  where no worker is running in the checkout. */
+ *  again after a restart. Run only where no worker is running in the checkout. */
 export const layOut = async (pin: Pin): Promise<Result<void, Error>> => {
   const laid = await tryCatch(async () => {
     if (standalone(pin)) {
@@ -140,9 +147,7 @@ export const layOut = async (pin: Pin): Promise<Result<void, Error>> => {
     }
     await worktreeConfig(pin);
     if (yoursAlone(pin)) return;
-    await ownStore(pin.gitdir, pin.common);
-    await commonFolder(pin.gitdir, pin.common);
-    await freshFile(join(pin.gitdir, 'commondir'), `${OWN_COMMON}\n`);
+    await ownLayout(pin.gitdir, pin.common);
   });
   return laid.ok ? ok(undefined) : err(new Error(`the checkout's git folder could not be laid out: ${laid.error.message}`));
 };

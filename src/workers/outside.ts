@@ -3,6 +3,8 @@
 // a command outside its sandbox (Claude Code's sandbox escape, Codex's escalated shell). A worker here asks the same
 // way — its `outside` tool, or `briefy outside "<command>"` from its shell — and the daemon answers. The worker's own
 // permission gate decides (`harness/permissions.ts`): the person's card, on every dial, full-auto too, for every run.
+// A yes is never kept for a later run, not even of the same line on an unchanged folder: what a build reads outside the
+// copy (`/tmp`, a package cache) a worker can change in between, and no hash of the copy tells.
 // A yes runs that one command as the person, with no jail, in a copy of the task's folder and its git dir made as the
 // card came up (`outside-copy.ts`), so what the worker writes after that does not reach what the copy holds; a line
 // whose words, or a copy whose links, lead where any worker writes is not asked about. On Linux the run is shown the
@@ -19,15 +21,16 @@ import { pathWordsOf } from '../core/shell-line.js';
 import { denialOf, type PermissionRequest, type SpawnOptions } from './adapter.js';
 import type { BrowserReply } from './browser-schema.js';
 import { OUTSIDE_TOOL, UNJAILED } from './describe.js';
+import { workerEnv } from './env.js';
 import { unjailed, type Jail } from './jail.js';
 import { pinOf } from './git-pins.js';
-import { changesOf, copyOf, copyPlaceOf, dropCopy, entriesOf, gitCopyOf, liveIn, shownOf, writeBack, type Entry, type Live, type Shown, type Tree } from './outside-copy.js';
+import { changesOf, copyOf, copyPlaceOf, dropCopy, entriesOf, gitCopyOf, liveIn, shownOf, tempOf, writeBack, type Entry, type Live, type Shown, type Tree } from './outside-copy.js';
 import { runCommand, type Owned } from './raw-tools.js';
-import { anyWorkerWrites, placeHomes } from './worker-places.js';
+import { placeHomes, workerWritesFor } from './worker-places.js';
 
-const OUTSIDE_DESCRIPTION = 'Run one shell command outside the sandbox, as the person, in a copy of this task’s folder made when the person is asked; what it changes there is written back to this folder. On Linux the command sees the copy at this folder’s own path; elsewhere it runs at the copy’s path, which the paths it prints name. A path it names, a link in this folder and git’s own links must not lead to a place you or another worker can write, or it is not run; on Linux this folder itself is the one such place it may lead into. Git runs on a copy of this folder’s git dir, and what the command changes there is not kept. Name files here by relative paths. Use it only for a tool that refuses to run inside the sandbox (SwiftPM, Bazel, xcodebuild and the like), never to get past a refusal of what the command does. Docker, Podman and other container runtimes are refused inside the sandbox, because their daemon runs with the whole machine’s rights: run such a command with this tool. The person approves each run on a card, on full-auto too.';
+const OUTSIDE_DESCRIPTION = 'Run one shell command outside the sandbox, as the person, in a copy of this task’s folder made when the person is asked; what it changes there is written back to this folder. On Linux the command sees the copy at this folder’s own path; elsewhere it runs at the copy’s path, which the paths it prints name. A path it names, a link in this folder and git’s own links must not lead to a place you or another worker can write, or it is not run; on Linux this folder itself is the one such place it may lead into. Git runs on a copy of this folder’s git dir, and what the command changes there is not kept. Name files here by relative paths. Use it only for a tool that refuses to run inside the sandbox (SwiftPM, Bazel, xcodebuild and the like), never to get past a refusal of what the command does. Docker, Podman and other container runtimes are refused inside the sandbox, because their daemon runs with the whole machine’s rights: run such a command with this tool. The person approves each run on a card, on full-auto too, so give the steps of one build as one command.';
 /** What a CLI worker with no tool list is told, in the instructions Briefy writes into its home (`codex-checkout.ts`). */
-export const OUTSIDE_NOTE = 'A tool that refuses to run inside the sandbox (SwiftPM, Bazel, xcodebuild and the like) runs with `briefy outside "<command>"`: one command, outside the sandbox, once the person allows it, in a copy of this task’s folder made when the person is asked; what it changes there is written back here. On Linux the command sees the copy at this folder’s own path; elsewhere it runs at the copy’s path, which the paths it prints name. So does Docker, Podman or another container runtime: the sandbox refuses them, because their daemon runs with the whole machine’s rights. A path the command names, a link in this folder and git’s own links must not lead to a place you or another worker can write, or it is not run; on Linux this folder itself is the one such place it may lead into. Git runs on a copy of this folder’s git dir, and what the command changes there is not kept. Name files here by relative paths. It exits 1 when refused or failed. Never use it to get past a refusal of what the command does.';
+export const OUTSIDE_NOTE = 'A tool that refuses to run inside the sandbox (SwiftPM, Bazel, xcodebuild and the like) runs with `briefy outside "<command>"`: one command, outside the sandbox, once the person allows it, in a copy of this task’s folder made when the person is asked; what it changes there is written back here. On Linux the command sees the copy at this folder’s own path; elsewhere it runs at the copy’s path, which the paths it prints name. So does Docker, Podman or another container runtime: the sandbox refuses them, because their daemon runs with the whole machine’s rights. A path the command names, a link in this folder and git’s own links must not lead to a place you or another worker can write, or it is not run; on Linux this folder itself is the one such place it may lead into. Git runs on a copy of this folder’s git dir, and what the command changes there is not kept. Name files here by relative paths. It exits 1 when refused or failed. Each run is its own card, so give the steps of one build as one command. Never use it to get past a refusal of what the command does.';
 const outsideShape = { command: z.string().min(1).describe('the exact shell command, run with /bin/sh -c in a copy of the task’s folder') };
 /** The tool as each worker's list holds it (`context-servers.ts`, `claude-code.ts`): its name, words and input. */
 export const OUTSIDE_SPEC = { name: OUTSIDE_TOOL, description: OUTSIDE_DESCRIPTION, shape: outsideShape };
@@ -39,10 +42,9 @@ export const OUTSIDE_SPEC = { name: OUTSIDE_TOOL, description: OUTSIDE_DESCRIPTI
 export const outsideRequest = (command: string, cwd: string, copy: string, run: { readonly seenAt?: string; readonly gitCopied?: boolean } = {}): PermissionRequest => {
   const seenAt = run.seenAt ?? copy;
   const shown = seenAt === copy ? '' : ` The command sees it at ${seenAt} itself, and every place a worker writes is read-only to it.`;
-  const git = run.gitCopied === true ? ` git's own files for it (a copy of the task's git dir, its store the one Briefy recorded; what the run changes there is not kept),` : '';
-  const pinned = `Pinned: that copy,${git} and that none of its links, git's links or the paths the line names lead where a worker can write.`;
-  const ref = run.gitCopied === true ? ', and the task branch’s ref in the shared store' : '';
-  const live = `Read live, as it is when it runs: anything a program there reads outside ${seenAt} by a path of its own or one the shell works out, such as the temp folders, the package caches and every worker's places (${placeHomes().join(', ')})${ref}.`;
+  const git = run.gitCopied === true ? ` git's own files for it (a copy of the task's git dir, its store the one Briefy recorded, with that store's refs as this card came up; what the run changes there is not kept),` : '';
+  const pinned = `Pinned: that copy,${git} an empty TMPDIR of the run's own, and that none of its links, git's links or the paths the line names lead where a worker can write.`;
+  const live = `Read live, as it is when it runs: anything a program there reads outside ${seenAt} by a path of its own or one the shell works out, such as /tmp, the package caches and every worker's places (${placeHomes().join(', ')}).`;
   return { tool: 'Bash', input: { command, cwd }, what: `run outside the sandbox: ${command}`, blastRadius: `${UNJAILED}, in ${copy}: a copy of ${cwd} made as this card came up, which a later change to ${cwd} does not reach.${shown} ${pinned} ${live} What it changes there is written back to ${cwd}.`, reversible: false };
 };
 
@@ -89,7 +91,7 @@ const pinnedAndRun = async (way: Way, a: Asked): Promise<Result<string, string>>
   const shown = await tryCatch(() => shownOf(a.place, way.jail.viewing === null ? null : a.cwd));
   if (!shown.ok) return err(`${NOT_RUN}its copy ${a.place} could not be found: ${shown.error.message}`);
   const trees: Tree[] = [{ root: shown.value.copy, from: '', entries: entries.value }, ...(git.value === null ? [] : [git.value])];
-  const live = await tryCatch(() => liveIn(shown.value, trees, pathWordsOf(a.command), anyWorkerOf(way.jail)));
+  const live = await tryCatch(() => liveIn(shown.value, trees, pathWordsOf(a.command), anyWorkerOf(way.jail, a.cwd)));
   if (!live.ok) return err(`${NOT_RUN}what its copy links to could not be read: ${live.error.message}`);
   return live.value.length > 0 ? err(`${NOT_RUN}${liveSaid(live.value)}`) : askedAndRun(way, { ...a, shown: shown.value }, entries.value);
 };
@@ -102,18 +104,27 @@ const gitTreeOf = (a: Asked): Promise<Result<Tree | null, Error>> => tryCatch(as
 });
 
 /** Whether any worker can write a place: this one's jail, or another's (`worker-places.ts`). */
-const anyWorkerOf = (jail: Jail) => (path: string): boolean => jail.rules.writes(path) || anyWorkerWrites(path);
+const anyWorkerOf = (jail: Jail, cwd: string): ((path: string) => boolean) => {
+  const another = workerWritesFor(cwd);
+  return (path) => jail.rules.writes(path) || another(path);
+};
 
 const liveSaid = (live: readonly Live[]): string =>
-  `it would read where a worker can still write, so what runs could differ from what the person was asked about: ${live.map((l) => `${l.named} (changeable at ${l.at})`).join(', ')}. Name a file in this folder by a relative path, put the file itself in place of a link, and ask again`;
+  `it would read where a worker can still write, so what runs could differ from what the person was asked about: ${live.map((l) => `${l.named} (changeable at ${l.at})`).join(', ')}. Name a file in this folder by a relative path, put the file itself in place of a link or remove a link the command does not need, and ask again`;
 
 const askedAndRun = async (way: Way, a: Placed, before: ReadonlyMap<string, Entry>): Promise<Result<string, string>> => {
   const seenAt = a.shown.at === a.shown.copy ? a.place : a.shown.at;
   const refused = denialOf(await way.channels.onPermission(outsideRequest(a.command, a.cwd, a.place, { seenAt, gitCopied: a.gitCopied }), a.signal));
   if (refused !== null) return err(`${NOT_RUN}${refused}`);
   if (a.signal?.aborted === true) return err(`${NOT_RUN}the worker stopped before it started`);
-  const ran = await way.run(a.place, a.command, runsIn(way.jail, a.shown), { ms: RAW.outsideMs, ...(a.signal === undefined ? {} : { own: stoppedBy(a.signal) }) });
+  const ran = await way.run(a.place, a.command, runsIn(way.jail, a.shown), { ms: RAW.outsideMs, env: { ...workerEnv(), ...tempEnv(a.place) }, ...(a.signal === undefined ? {} : { own: stoppedBy(a.signal) }) });
   return saidOf(seenAt === a.place ? `${a.place}, a copy of this folder` : `a copy of this folder made at ${a.place}, seen at this folder’s own path`, ran, await broughtBack(a.place, a.cwd, way.jail, before));
+};
+
+/** The temp folder a program works out for itself, moved off the shared one every worker writes. */
+const tempEnv = (place: string): Readonly<Record<string, string>> => {
+  const temp = tempOf(place);
+  return { TMPDIR: temp, TMP: temp, TEMP: temp };
 };
 
 /** No jail for the run; on Linux the view that shows it the copy at the task's folder (`jail-view.ts`). */

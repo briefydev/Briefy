@@ -2,11 +2,11 @@
 // loads from it in turn cannot be listed, so the command runs in a copy of the whole folder made as its card comes up,
 // kept in Briefy's home where no worker reads or writes: what the person may open from the card is what runs, however
 // the folder changes meanwhile. Git's own files for the folder lie in the worker's git dir, which it writes, so they are
-// copied beside it and the copy's `.git` names that copy, with the store Briefy pinned when it cut the checkout. A link
-// in the copy, and git's own links, are the copy's ways out of it, so one leading where any worker writes would let what
-// the person opened change after all; `liveIn` finds those, and the line's own paths. What the run changed in the copy
-// is written back to the task's folder through the worker's own jail, so a link the worker put in its folder leads that
-// write nowhere the worker could not write itself.
+// copied beside it, with the refs of the store Briefy pinned when it cut the checkout, and the copy's `.git` names that
+// copy. A link in the copy, and git's own links, are the copy's ways out of it, so one leading where any worker writes
+// would let what the person opened change after all; `liveIn` finds those, and the line's own paths. What the run changed
+// in the copy is written back to the task's folder through the worker's own jail, so a link the worker put in its folder
+// leads that write nowhere the worker could not write itself.
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, chmod, lstat, mkdir, open, readdir, readlink, realpath, rm, writeFile } from 'node:fs/promises';
@@ -20,7 +20,7 @@ import { BE_BUN } from '../core/runtime.js';
 import type { Jail } from './jail.js';
 import { MOST, namesOf } from './jail-paths.js';
 import type { Pin } from './git-pins.js';
-import { commonNamed } from './checkout-common.js';
+import { commonNamed, ownCommonOf, ownLayout } from './checkout-common.js';
 import { execOff } from './spawn-off.js';
 
 /** One place per task folder, the same on every run: a build tool's caches keyed by its folder's path (Bazel's output
@@ -58,6 +58,9 @@ const OWNER_ALL = 0o700;
 const GITFILE = '.git', GITDIR_LEAD = 'gitdir: ', COMMONDIR = 'commondir';
 /** Where the copy's git dir is kept: beside the copy, in its place's folder. */
 export const gitCopyOf = (place: string): string => `${place}.git`;
+/** The run's own temp folder, empty as it starts, where no worker writes. Named by the place's key alone, since a
+ *  socket made in it has to fit the kernel's short limit on a socket's path. */
+export const tempOf = (place: string): string => `${dirname(place)}.tmp`;
 
 /** A fresh copy of `cwd` at its place, and of its pinned git dir beside it where it has one (`daemon-git.ts`); what a
  *  stopped daemon left there goes first. */
@@ -67,6 +70,7 @@ export const copyOf = async (cwd: string, git: Pin | undefined): Promise<Result<
     const dropped = await dropCopy(place);
     if (!dropped.ok) throw dropped.error;
     await mkdir(dirname(place), { recursive: true, mode: OWNER_ALL });
+    await mkdir(tempOf(place), { mode: OWNER_ALL });
   });
   if (!ready.ok) return err(ready.error.message);
   const made = await copied(cwd, place);
@@ -75,17 +79,33 @@ export const copyOf = async (cwd: string, git: Pin | undefined): Promise<Result<
   return pinned.ok ? ok(place) : err(`its git dir ${git?.gitdir ?? ''} could not be copied: ${pinned.error}`);
 };
 
-/** The checkout's git dir copied beside the copy, its common dir the one Briefy laid out (`commonNamed`), and the copy's
- *  `.git` naming it: what the worker writes to its git dir after the card, `commondir` and per-worktree config included,
- *  reaches no git the run calls. A common folder inside the git dir, with the checkout's own store, is named in the
- *  copy, so the worker's commits are read as they were at the card. Each file is put in place of what the copy held
- *  there, never written through it. */
+/** What a store keeps its refs in, in the order git reads them: a ref packed between two copies is in the later one. */
+const REFS: readonly string[] = ['refs', 'logs', 'reftable', 'packed-refs'];
+/** The refs of `common` as they are now, in place of the links to them in the copy's common folder: a ref moved
+ *  meanwhile is not read, and one the run moves is not left in your store without the objects it names. */
+const refsCopied = async (common: string, own: string): Promise<void> => {
+  for (const name of REFS) {
+    const [from, to] = [join(common, name), join(own, name)];
+    await rm(to, { force: true });
+    if ((await lstat(from).catch(() => null)) === null) continue;
+    // Again once: a lock file of a git at work there can go while it is copied.
+    const first = await copied(from, to), made = first.ok ? first : await copied(from, to);
+    if (!made.ok) throw new Error(made.error);
+  }
+};
+
+/** The checkout's git dir copied beside the copy, laid out over the store Briefy pinned (`ownLayout`) with that store's
+ *  refs copied too, and the copy's `.git` naming it: what is written to either after the card reaches no git the run
+ *  calls, and the worker's commits are read as they were at the card. A standalone git dir holds its own refs. Each
+ *  file is put in place of what the copy held there, never written through it. */
 const gitCopied = async (place: string, git: Pin): Promise<Result<void, string>> => {
   const made = await copied(git.gitdir, gitCopyOf(place));
   if (!made.ok) return made;
-  const named = commonNamed(git);
   const put = await tryCatch(async () => {
-    if (named !== git.gitdir) await fileIn(join(gitCopyOf(place), COMMONDIR), `${within(named, git.gitdir) ? relative(git.gitdir, named) : named}\n`);
+    if (commonNamed(git) !== git.gitdir) {
+      await ownLayout(gitCopyOf(place), git.common);
+      await refsCopied(git.common, ownCommonOf(gitCopyOf(place)));
+    }
     await fileIn(join(place, GITFILE), `${GITDIR_LEAD}${gitCopyOf(place)}\n`);
   });
   return put.ok ? ok(undefined) : err(put.error.message);
@@ -95,8 +115,11 @@ const fileIn = async (file: string, text: string): Promise<void> => {
   await writeFile(file, text, { flag: 'wx' });
 };
 
-/** The copy, its git dir and its archive gone: the place's whole folder. */
-export const dropCopy = (place: string): Promise<Result<void, Error>> => dropTree(dirname(place));
+/** The copy, its git dir and its archive gone, the place's whole folder, and the run's temp folder. */
+export const dropCopy = async (place: string): Promise<Result<void, Error>> => {
+  const [copy, temp] = await Promise.all([dropTree(dirname(place)), dropTree(tempOf(place))]);
+  return copy.ok ? temp : copy;
+};
 
 /** A tree gone, folders a run left read-only (a Go module cache, a Bazel output) included: those are opened first,
  *  as `rm` cannot empty them. */

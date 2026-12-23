@@ -11,12 +11,12 @@ import { browserAccessFixture } from './browser-fixture.js';
 import { carryInstructions } from './codex-checkout.js';
 import { workerToolsFor } from './context-servers.js';
 import { isUnjailed, OUTSIDE_TOOL } from './describe.js';
-import { gitSync, NO_RULES, rawSpawn, tempDir, tempRepo } from './fixture.js';
+import { gitSync, NO_RULES, rawSpawn, refStoreOf, tempDir, tempRepo } from './fixture.js';
 import { jailFor, jailForCheckout, unjailed, type Jail } from './jail.js';
 import { hostBackend, onHost } from './jail-fixture.js';
 import { nativeBrowser } from './native-browser.js';
 import { NO_OUTSIDE, OUTSIDE_NOTE, outsideIn, runOutside, type Outside } from './outside.js';
-import { copyPlaceOf } from './outside-copy.js';
+import { copyPlaceOf, tempOf } from './outside-copy.js';
 import type { runCommand } from './raw-tools.js';
 import { gitWritableOf } from './checkout-common.js';
 import { createWorktree } from './worktree.js';
@@ -47,6 +47,24 @@ describe('one command outside the sandbox', () => {
     expect(await outsideIn(dir, channels('allow'), unjailed(), run)('swift build')).toEqual(ok(`ran outside the sandbox in ${copyPlaceOf(dir)}, a copy of this folder\nBuild complete!`));
     const [cwd, command, jail, o] = run.mock.calls[0] ?? [];
     expect([cwd, command, jail?.backend, o?.ms]).toEqual([copyPlaceOf(dir), 'swift build', 'off', RAW.outsideMs]);
+  });
+
+  it('asks again for the same line on an unchanged folder', async () => {
+    const [dir, c] = [await tempDir(), channels('allow')];
+    const run = vi.fn<typeof runCommand>(() => Promise.resolve(ok('')));
+    const outside = outsideIn(dir, c, unjailed(), run);
+    expect([(await outside('swift build')).ok, (await outside('swift build')).ok]).toEqual([true, true]);
+    expect([c.shown.length, run.mock.calls.length]).toEqual([2, 2]);
+  });
+
+  it('gives each run an empty temp folder of its own, gone with the run', async () => {
+    const [dir, c] = [await tempDir(), channels('allow')];
+    const outside = outsideIn(dir, c, unjailed());
+    const line = 'echo "$TMPDIR $TMP $TEMP"; ls -A "$TMPDIR"; echo x > "$TMPDIR/left"';
+    const temp = tempOf(copyPlaceOf(dir));
+    for (const ran of [await outside(line), await outside(line)]) expect(ran).toEqual(ok(`ran outside the sandbox in ${copyPlaceOf(dir)}, a copy of this folder\n${temp} ${temp} ${temp}`));
+    expect(existsSync(temp)).toBe(false);
+    expect(c.shown[0]?.blastRadius).toContain('an empty TMPDIR of the run\'s own');
   });
 
   it('says what the command printed, and that it failed when it did', async () => {
@@ -204,6 +222,40 @@ describe('what a run outside the sandbox runs on, and what comes back', () => {
     expect(refused.ok ? '' : refused.error).toContain(`tool.sh (changeable at ${await realpath(other)})`);
     expect(refused.ok ? '' : refused.error).toContain(`x.sh (changeable at `);
     expect(asked.shown).toEqual([]);
+  });
+
+  onHost('asks about nothing that leads where a task’s places are made, before any jail of that task is built', async () => {
+    const repo = await tempRepo(join(paths.home, `outside-found-${String(process.pid)}`));
+    const made = await createWorktree(repo, 'feat/outside-found', NO_RULES, { fresh: true, detach: true });
+    if (!made.ok) throw made.error;
+    const [cwd, theirs] = [await tempDir(), join(paths.worktrees, `outside-found-${String(process.pid)}`)];
+    const gitdir = (await readFile(join(made.value.path, '.git'), 'utf8')).trim().slice('gitdir: '.length);
+    await mkdir(theirs, { recursive: true });
+    await writeFile(join(theirs, 'x.sh'), 'echo theirs\n');
+    await Promise.all([symlink(join(theirs, 'x.sh'), join(cwd, 'x.sh')), symlink(join(gitdir, 'HEAD'), join(cwd, 'head'))]);
+    try {
+      const [jail, asked] = [jailForCheckout(hostBackend(), cwd, { writable: [], guarded: [] }), channels('allow')];
+      const refused = await outsideIn(cwd, asked, jail, () => Promise.reject(new Error('ran')))('sh x.sh');
+      expect(refused.ok ? '' : refused.error).toContain(`x.sh (changeable at ${await realpath(theirs)})`);
+      expect(refused.ok ? '' : refused.error).toContain(`head (changeable at ${await realpath(gitdir)})`);
+      expect(asked.shown).toEqual([]);
+    } finally {
+      await rm(theirs, { recursive: true });
+    }
+  });
+
+  onHost.each([['on-a-branch', false], ['detached', true]] as const)('reads a branch as it was at the card, and leaves the repo’s own refs alone, in a checkout %s', async (kind, detach) => {
+    const branch = `feat/outside-refs-${kind}`;
+    const repo = await tempRepo(join(paths.home, `outside-refs-${kind}-${String(process.pid)}`));
+    const made = await createWorktree(repo, branch, NO_RULES, { fresh: true, detach });
+    if (!made.ok) throw made.error;
+    const cwd = made.value.path, was = gitSync(repo, ['rev-parse', branch]);
+    const moved = gitSync(repo, ['commit-tree', '-m', 'moved', `${was}^{tree}`]);
+    const atCard: { refs?: string } = {};
+    const moves = { onPermission: (): Promise<Decision> => { gitSync(repo, ['update-ref', `refs/heads/${branch}`, moved]); atCard.refs = refStoreOf(repo); return Promise.resolve('allow'); } };
+    const ran = await outsideIn(cwd, moves, jailForCheckout(hostBackend(), cwd, gitWritableOf(cwd)))(`git rev-parse ${branch}; git tag made-in-run && git tag --list made-in-run`);
+    expect(ran.ok ? ran.value.split('\n').slice(1) : ran.error).toEqual([was, 'made-in-run']);
+    expect(refStoreOf(repo)).toBe(atCard.refs);
   });
 
   onHost('runs git on a copy of the task’s git dir and the store Briefy recorded, so what the worker writes to its git dir after the card is not read', async () => {
