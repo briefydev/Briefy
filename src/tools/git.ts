@@ -265,7 +265,7 @@ const ranInOrder = async (repo: string, commands: readonly (readonly string[])[]
   const said: string[] = [];
   for (const args of commands) {
     const ran = await ranGit(repo, args);
-    said.push(`$ git ${args.join(' ')}\n${ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value)) : clip(ran.error.message)}`);
+    said.push(`$ git ${args.join(' ')}\n${ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { again: gitPermission(args) === 'read' })) : clip(ran.error.message)}`);
     if (!ran.ok) return { said: [...said, 'stopped: the rest did not run'].join('\n'), ok: false };
   }
   return { said: said.join('\n'), ok: true };
@@ -273,7 +273,11 @@ const ranInOrder = async (repo: string, commands: readonly (readonly string[])[]
 /** The batch run in order, and the checkout after it read once. */
 const chainRan = async (repo: string, input: Chain): Promise<string> => `${(await ranInOrder(repo, commandsIn(input))).said}\n${await afterIt(repo)}`;
 
-const clip = (text: string): string => (text.length <= OUTPUT_CHARS ? text : `${text.slice(0, OUTPUT_CHARS)}\n… (${String(text.length - OUTPUT_CHARS)} more characters)`);
+/** What a line printed, from the character asked, one part at a time; `again`: a read, which may be run again for the rest. */
+const clip = (text: string, { from = 0, again = false }: { readonly from?: number | undefined; readonly again?: boolean } = {}): string => {
+  const part = text.slice(from, from + OUTPUT_CHARS), left = text.length - from - part.length;
+  return left <= 0 ? part : `${part}\n… (${String(left)} more characters${again ? `: the same line alone with from: ${String(from + OUTPUT_CHARS)} reads on` : ''})`;
+};
 
 /** **What a write left, read after it** (S16): a merge that failed half way left MERGE_HEAD and a conflict while the
  *  chat said "main is unchanged" off git's own words. Every write, failed or not, is followed by the checkout now. */
@@ -283,7 +287,7 @@ const afterIt = async (repo: string): Promise<string> => {
 };
 
 /** What one line said, and after a write the checkout as it stands; `more`, what follows a write that went through. */
-const ranSaid = async (repo: string, args: readonly string[], more?: () => Promise<string>): Promise<string> => {
+const ranSaid = async (repo: string, args: readonly string[], { more, from }: { readonly more?: () => Promise<string>; readonly from?: number | undefined } = {}): Promise<string> => {
   // No hook runs here, git-lfs's pre-push among them: a repo's LFS files are sent first, or the push does not go. What
   // the push would publish is read for secrets before either.
   const { verb, rest } = verbOf(args);
@@ -292,14 +296,15 @@ const ranSaid = async (repo: string, args: readonly string[], more?: () => Promi
   const lfs = await lfsFirst(repo, verb, rest);
   if (lfs !== null) return lfs;
   const ran = await shutGit(repo, args);
-  const said = ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value)) : clip(ran.error.message);
-  if (gitPermission(args) === 'read') return said;
+  const read = gitPermission(args) === 'read';
+  const said = ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { from, again: read })) : clip(ran.error.message);
+  if (read) return said;
   const then = ran.ok && more !== undefined ? `\n${await more()}` : '';
   return `${said}${then}\n${await afterIt(repo)}`;
 };
 /** A push with its PR, after its card: the push, then the PR or why there is none. */
 const pushedForPr = (ctx: ToolContext, args: readonly string[], o: { readonly branch: string; readonly gh: Gh }): Promise<string> =>
-  ranSaid(ctx.repo, args, () => prAfter({ repo: ctx.repo, branch: o.branch, gh: o.gh }));
+  ranSaid(ctx.repo, args, { more: () => prAfter({ repo: ctx.repo, branch: o.branch, gh: o.gh }) });
 
 /** The verbs that can throw away work nobody committed. */
 const DISCARDS: ReadonlySet<string> = new Set(['clean', 'reset', 'restore', 'checkout', 'checkout-index', 'switch', 'rm', 'stash']);
@@ -345,13 +350,19 @@ const batchRan = async (ctx: ToolContext, input: Chain, g: Gh): Promise<string> 
   return `${first.said}\n$ git ${push.join(' ')}\n${pushed}`;
 };
 
+/** A line this tool does not run, said before any git runs: one aimed at another repo, or a `from` on more than one read. */
+const refusedLine = (input: Chain & { readonly from?: number | undefined }): Result<string, string> | null => {
+  if (commandsIn(input).some(elsewhere)) return toolOk(ELSEWHERE_SAID);
+  return input.from !== undefined && (chained(input) || gitPermission(input.args) !== 'read') ? err('`from` reads on in one line that only reads; nothing was run') : null;
+};
+
 const ARGS = z.object({ args: z.array(z.string()), then: z.array(z.array(z.string())).optional() });
 /** The tool on a `gh` of its own: the real one, or a test's. */
 export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   name: 'git',
   description:
     'Git in this repo. Reads run silently; writes stay behind the dial; push, fetch, remote changes and a line that hands git a program keep their cards. Merge, rebase, reset, restore, stash, switch and the like run on this checkout after the project is kept for ^Z. Your own change: `switch -c <new>`, `add`, `commit -m <msg>`; `push -u origin <new>` with pr: true, where the person asked for a pull request, opens one once its push card is answered yes, where origin is on GitHub. Arguments after `git`, one per array entry, never a shell line; `then`: more commands, run in order until one fails. Without a repo, `init` alone uses your own setup card (as /init).',
-  schema: z.object({ args: ARG_LIST, then: z.array(ARG_LIST).optional(), pr: z.boolean().optional().describe('open a pull request for the branch this push sends; only where the person asked for one') }),
+  schema: z.object({ args: ARG_LIST, then: z.array(ARG_LIST).optional(), pr: z.boolean().optional().describe('open a pull request for the branch this push sends; only where the person asked for one'), from: z.number().int().positive().optional().describe('the character to read on from, of one line that only reads: the one its last answer named') }),
   permission: 'write',
   cost: 'io',
   // **A line this tool refuses never raises a card** (task row 102): `-C <path>` was asked of the owner, taken, and then
@@ -369,7 +380,8 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   // A phone's turn hands git no program: its `!` line is refused, and this is the same one.
   program: (input) => (commandsIn(input).some((args) => handsAProgram(verbOf(args))) ? 'a git line that runs a program' : null),
   handler: async (input, ctx) => {
-    if (commandsIn(input).some(elsewhere)) return toolOk(ELSEWHERE_SAID);
+    const refused = refusedLine(input);
+    if (refused !== null) return refused;
     if (chained(input)) return ctx.repo === '' ? toolOk(commandsIn(input).some((args) => verbOf(args).verb === 'init') ? INIT_ALONE : NO_REPO) : planted(ctx, commandsIn(input), async () => batchRan(ctx, input, g));
     // **`init` where there is no repo is the offer** (T32): the same card `/init` raises, the same first commit,
     // the same `repo.initialised` that moves this session onto an attachment with a pool. Refused here, the model
@@ -378,7 +390,7 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
     // This repo, and only this repo: `-C ~/other` or `--git-dir` would make every reading above about the wrong store.
     const branch = prPush(input.args);
     if (branch !== null && input.pr === true) return planted(ctx, [], () => pushedForPr(ctx, input.args, { branch, gh: g }));
-    return planted(ctx, [input.args], () => ranSaid(ctx.repo, input.args));
+    return planted(ctx, [input.args], () => ranSaid(ctx.repo, input.args, { from: input.from }));
   },
 }), undoable: (raw: unknown) => { const read = ARGS.safeParse(raw); return read.success && (chained(read.data) ? ownOrReads(read.data) : ownChange(read.data.args)); } });
 
