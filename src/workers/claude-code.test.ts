@@ -35,6 +35,8 @@ import * as worktrees from './worktree.js';
 import * as pids from '../pid.js';
 
 const opened: Record<string, unknown>[] = [];
+/** Settled once the session of the worker spawned next is in `opened`. */
+let sessionOpened = Promise.withResolvers<undefined>();
 /** What the session's stream holds for the next send to read. */
 const streamed: SDKMessage[] = [];
 type HostedTool = { readonly name: string; readonly handler: (input: BrowserInput | GoalInput, extra?: unknown) => Promise<unknown> };
@@ -52,6 +54,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   },
   query: ({ options, prompt }: { readonly options: Record<string, unknown>; readonly prompt: AsyncIterable<unknown> }) => {
     opened.push(options);
+    sessionOpened.resolve(undefined);
     void (async () => { for await (const m of prompt) sdkInputs.push(m); })();
     const next = (): Promise<IteratorResult<SDKMessage, void>> => {
       const m = streamed.shift();
@@ -152,13 +155,15 @@ const installedClaude = (): void => {
   vi.spyOn(binaryLookup, 'cliVersion').mockResolvedValue(ok('2.1.310'));
 };
 
-/** The SDK route is your key's worker: a plan worker runs the installed CLI, own calls on or off (`onBinary`). */
+/** The SDK route is your key's worker: a plan worker runs the installed CLI, own calls on or off (`onBinary`).
+ *  Given once its session has opened, which it does after `spawn` returns: until then `opened` lacks it. */
 const sdkWorker = async (overrides: Partial<SpawnOptions> = {}, adapter = claudeCodeKeyAdapter) => {
+  sessionOpened = Promise.withResolvers();
   const worker = await spawnedOn(adapter, overrides);
-  await vi.dynamicImportSettled();
+  await sessionOpened.promise;
   return worker;
 };
-/** A worker whose browser is `browser`, and its hosted tool by name: read once its session has opened, which it does on its own time. */
+/** A worker whose browser is `browser`, and its hosted tool by name. */
 const browserWorker = async (browser: BrowserAccess): Promise<{ readonly worker: Worker; readonly tool: (name: string) => Promise<HostedTool | undefined> }> => {
   hosted = Promise.withResolvers();
   const worker = await sdkWorker({ browser });
