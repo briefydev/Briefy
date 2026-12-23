@@ -22,7 +22,7 @@ import { MENU_COMMANDS } from '../../core/commands.js';
 import { c, widthOf, type Cell } from '../paint/model.js';
 import { ROLE_LABEL, SHOWN_ROLES, type Role } from '../../core/roles.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js';
-import { addressedCard, asRead } from '../card-model.js';
+import { addressedCard, asRead, enterOff } from '../card-model.js';
 import { secretCard } from './secret-card.js';
 import type { MenuItem } from '../menu.js';
 import type { FrontListResult } from '../../core/rpc.js';
@@ -217,8 +217,8 @@ const reachOf = (q: Question): Pick<Modal, 'risk' | 'risky'> => {
 
 /** The words of the card's own row: the line while the card has it, else what you left there. */
 const ownOf = (f: FrameInput, q: Question): OwnWords => {
-  const left = f.cardWords?.[q.questionId] ?? null, lettersOff = f.ui.draftHeld === true;
-  return addressedCard(f.ui, q) ? { editor: f.editor, typing: true, popup: f.popup, lettersOff } : { editor: left, typing: false, popup: null, lettersOff };
+  const left = f.cardWords?.[q.questionId] ?? null, off = { lettersOff: f.ui.draftHeld === true, enterOff: enterOff(f.ui, q) };
+  return addressedCard(f.ui, q) ? { editor: f.editor, typing: true, popup: f.popup, ...off } : { editor: left, typing: false, popup: null, ...off };
 };
 
 /** What a card is about, and on a plan card the words kept on its own goal under it (`keptRows`). */

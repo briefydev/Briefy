@@ -318,10 +318,13 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     // The machine's folder picker is modal: while it is out nothing you do reaches the cockpit but Esc (§C11).
     if (actions.pickerHolds(i)) return;
     if (i.kind === 'key') {
-      if (i.input.length > 1 && actions.insertDrop(i.input)) return;
+      if (i.input.length > 1) {
+        ready.burst(i.input);
+        if (actions.insertDrop(i.input)) return;
+      }
       ready.key(i);
       actions.apply(i.input, i);
-    } else if (i.kind === 'paste') { ready.pasted(); paste(s, i.text, actions); }
+    } else if (i.kind === 'paste') { ready.pasted(i.text); paste(s, i.text, actions); }
     else if (i.kind === 'mouse') actions.onMouse(i.report);
     else if (i.kind === 'focus') focusChanged({ focused: i.focused });
     else { painter.reply(i.text); ready.reply(i.text); trace?.reply(i.text); }

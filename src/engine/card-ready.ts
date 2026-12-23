@@ -2,9 +2,12 @@
 // type waits until you pause: the line stays under your hands, and the corner and the bar say the card is there. Once up
 // it takes no key before the screen has shown it, and over a line you had begun not for a moment more. A key you type
 // before then is your line's, and the card steps back until you pause again. Over a line you had begun that holds for
-// every letter, however late: only a digit, an arrow, Enter, Esc or a click is the card's.
-import { blankDraft, cardIdOf, cardTakes } from '../ui/card-model.js';
+// every letter, however late: only a digit, an arrow, Esc or a click is the card's. A card with no row for words
+// steps back for them the same way, begun line or not. Enter over a kept line answers only where you moved the bar.
+import { wordsAt } from '../ui/card-keys.js';
+import { blankDraft, cardIdOf, cardTakes, cardUp, takesWords, wordsAtCard } from '../ui/card-model.js';
 import { holdingKeys } from '../ui/breakpoint.js';
+import { boardHasKeys, toChat } from '../ui/keymap-board.js';
 import { OPTION_DIGITS } from '../ui/keys.js';
 import { trayUp } from '../ui/modal-stack.js';
 import { yourDraft } from './card-line.js';
@@ -26,7 +29,9 @@ export type CardReady = {
   /** A key is about to be routed. */
   readonly key: (i: Extract<Input, { kind: 'key' }>) => void;
   /** Text is about to be pasted. */
-  readonly pasted: () => void;
+  readonly pasted: (text: string) => void;
+  /** Several characters came as one key, without a paste's marks. */
+  readonly burst: (text: string) => void;
   /** The state changed: a card may have come or gone. */
   readonly settle: () => void;
   /** A frame went out. */
@@ -131,13 +136,32 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
     wait();
   };
 
+  /** A key the card does not get: it has none yet, or a line you had begun takes the letters. */
+  const forLine = (i: Extract<Input, { kind: 'key' }>): boolean => held().id === '' || !cardTakes(s.state().ui, onScreen()) || (letter(i) && forDraft());
+  /** Words over a card with no row for them: your line has them, and Enter takes no answer you did not go to, even once they are sent. */
+  const over = (text: string): boolean => {
+    const { ui } = s.state();
+    const { question } = s.derived();
+    if (ui.focus !== 'input' || text.trim() === '' || takesWords(question) || !cardUp(ui, question) || held().id !== cardIdOf(onScreen())) return false;
+    const up = s.state().screen.questions.map((q) => q.questionId);
+    s.patch({ ...wordsAtCard({ wordsOver: ui.wordsOver?.filter((id) => up.includes(id)) }, held().id), ...(boardHasKeys({ ui }) ? toChat({ ui }).patch : {}) });
+    stepBack();
+    return true;
+  };
+
+  /** More of a line: the answer you had moved to is not what the next Enter is for, though the card be hidden. */
+  const more = (): void => { if (s.state().ui.movedTo !== undefined) s.patch({ movedTo: undefined }); };
+
   return {
     key: (i) => {
       const { ui } = s.state();
       if (!types(i) || holdingKeys(ui) || (i.key.return && !begun())) return;
-      if (held().id === '' || !cardTakes(ui, onScreen()) || (letter(i) && forDraft())) stepBack();
+      if (!i.key.return) more();
+      if (forLine(i)) { if (!over(i.input)) stepBack(); }
+      else if (wordsAt(s.derived().question, i.input)) over(i.input);
     },
-    pasted: () => { if (forDraft()) stepBack(); },
+    pasted: (text) => { more(); if (!over(text) && forDraft()) stepBack(); },
+    burst: (text) => { more(); over(text); },
     settle: () => {
       const id = here();
       if (held().id !== id) comes(id);

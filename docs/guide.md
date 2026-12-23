@@ -986,13 +986,16 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   exact text or its key (`y`, `a`, `n` on a permission card, or a row's number). Any other words are your words: on a
   permission card they refuse the call and the worker reads them, and typed to the chat or to a task they are a message,
   never a yes or a no.
-- **A card takes the composer's place, and gives it back.** It rises from the composer's own box and sinks into it once you
-  answer it or put it away with Esc. One that comes while you type waits until you pause for half a second; the bar counts
-  it meanwhile. A line you had begun is kept (the card says `draft kept`) and comes back with its caret. While it
-  is kept, letters and pastes go to that line and the card waits for your next pause; a number, an arrow, Enter, Esc or a
-  click still works on the card, and it shows no letters to press. Your own answer is typed in the card's last
-  row: `/` and `!` are plain letters there, and Esc stops the typing with its words kept. The bar stays on that row, so
-  Enter goes back in. A word typed on any other answer goes nowhere, and neither does its Enter.
+- **A card takes the composer's place, and gives it back.** It rises from the composer's own box and sinks into it once
+  you answer it or put it away with Esc. One that comes while you type waits until you pause for half a second; the bar
+  counts it meanwhile. A line you had begun is kept (the card says `draft kept`) and comes back with its caret. While it
+  is kept, letters and pastes go to that line and the card waits for your next pause; a number, an arrow, Esc or a click
+  still works on the card, and it shows no letters to press. Enter answers only after an arrow has moved to an answer.
+  Your own answer is typed in the card's last row: `/` and `!` are plain letters there, and Esc stops the typing with
+  its words kept. The bar stays on that row, so Enter goes back in. A word typed on any other answer goes nowhere, and
+  Enter then answers only after an arrow, too. A card with set answers only, such as yes or no, has no such row: words
+  you paste there are kept in your line, and so are words you type. With no line begun, a word whose first letter is one
+  of a card's keys still answers it.
 - **A long conversation stays small.** On an API key, at 60% of the model's window, or at 120,000 tokens where the
   window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
   starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few

@@ -155,7 +155,7 @@ describe('a card is the dialog, and the diff pane is the change', () => {
   it('reads out no letter while letters go to a line you had begun', () => {
     const f = asked();
     const said = planFrame({ ...f, ui: { ...f.ui, draftHeld: true }, glyphs: { ascii: false, reader: true } }).map((r) => r.line.map((span) => span.text).join('')).join(' ').replace(/\s+/gu, ' ');
-    expect(said).toContain('1. Yes, once, 2. Yes, and remember this, 3. No, nothing runs, 4. No, and tell it what to do differently.');
+    expect(said).toContain('1. Yes, once, 2. Yes, and remember this, 3. No, nothing runs, 4. No, and tell it what to do differently, a number answers, or an arrow and then Enter.');
     expect(said).not.toContain('space, then');
   });
 

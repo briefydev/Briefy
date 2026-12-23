@@ -116,8 +116,18 @@ describe('the permission card', () => {
 
     it('takes a key pressed on the card as the card\'s, never as a letter of the line', () => {
       const m = drafted({});
+      clickOn(m, '↑↓ select');
       clickOn(m, '↵ take');
-      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'allow' }]);
+      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'always' }]);
+      kept(m);
+    });
+
+    it('takes no press on the numbers its keys name together, and types nothing', () => {
+      const m = drafted({});
+      clickOn(m, '1-4 take');
+      expect(askedFor(m, 'question.answer')).toEqual([]);
+      expect(m.app.state().editor.text).toBe('');
+      expect(m.app.state().ui.strayAt).toBeUndefined();
       kept(m);
     });
 

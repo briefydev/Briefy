@@ -153,6 +153,21 @@ export const walkable = (q: Question): readonly CardChoice[] => choicesFor(q).fi
  *  from another client, and the next card may have fewer rows than the one it was walked on. */
 export const barAt = (q: Question, choice: number): number => Math.min(choice, walkable(q).length - 1);
 
+type Over = Pick<Ui, 'draftHeld' | 'wordsOver' | 'movedTo' | 'choice'>;
+const wordsCame = (ui: Pick<Ui, 'wordsOver'>, id: string): boolean => ui.wordsOver?.includes(id) === true;
+/** Words came over this card: whatever answer you had moved to is yours no more. */
+export const wordsAtCard = (ui: Pick<Ui, 'wordsOver'>, id: string): Pick<Ui, 'wordsOver' | 'movedTo'> => ({ wordsOver: wordsCame(ui, id) ? ui.wordsOver : [...(ui.wordsOver ?? []), id], movedTo: undefined });
+/** The bar moved to a row of a card that words came over: said only there, as Enter needs it nowhere else. */
+export const movedOver = (ui: Over, id: string, choice: number): Pick<Ui, 'movedTo'> => (ui.draftHeld === true || wordsCame(ui, id) ? { movedTo: { id, choice } } : {});
+
+/** **Enter after words is theirs**, a kept line's or ones that went nowhere, so it takes no answer until you move to one. On the row
+ *  for your own words it only opens the row. */
+export const enterOff = (ui: Over, q: Question): boolean => {
+  const at = barAt(q, ui.choice);
+  if ((ui.draftHeld !== true && !wordsCame(ui, q.questionId)) || walkable(q)[at]?.words === true) return false;
+  return ui.movedTo?.id !== q.questionId || ui.movedTo.choice !== at;
+};
+
 type OnScreen = { readonly question: Question | null; readonly login: Login | null };
 /** What the card on screen is known by; a lapsed login is a card too, under any question. */
 export const cardIdOf = ({ question, login }: OnScreen): string => question?.questionId ?? (login === null ? '' : `login:${login.candidate}`);

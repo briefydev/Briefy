@@ -27,6 +27,7 @@ const entered = (m: Mounted): readonly unknown[] => { m.term.feed(ENTER); return
 const paused = (): void => { vi.advanceTimersByTime(PAUSE_MS + FRAME); };
 const ASKS = 'Do you want to proceed?';
 const CLEAR = '\u0015';
+const [RIGHT, LEFT] = ['\u001b[C', '\u001b[D'];
 
 describe('a card and the keys typed as it comes', () => {
   let m: Mounted;
@@ -100,6 +101,138 @@ describe('a card and the keys typed as it comes', () => {
     expect(m.app.state().editor.text).toBe('fix the yard');
   });
 
+  describe('with set answers only, and no row for words', () => {
+    const YES_NO = { type: 'question.asked' as const, questionId: 'q1', text: 'run rm -rf build?', options: ['y', 'n'], seq: 1, at: 1 };
+    const NO = 'no, keep the folder';
+    const pasted = (text: string): string => `\u001b[200~${text}\u001b[201~`;
+    const LATE = 700;
+    const back = (): void => { vi.advanceTimersByTime(PAUSE_MS + BEGUN_MS + FRAME * 2); };
+    const up = (): void => { comes(m, YES_NO); vi.advanceTimersByTime(TYPED_LATELY_MS); expect(screen(m)).toContain('run rm -rf build?'); };
+    const legend = (): string => m.app.frame().find((r) => r.includes('esc hide')) ?? '';
+    const sent = (): readonly unknown[] => askedFor(m, 'turn.run').map((a) => (typeof a === 'object' && a !== null && 'input' in a ? a.input : a));
+
+    it.each([['a paste', pasted(NO)], ['text in one piece', NO], ['one answer’s own word in one piece', 'yes'], ['a word of a line', 'z']])('keeps %s in your line, and no Enter after it is a yes', (_name, words) => {
+      up();
+      expect(legend()).toContain('↵ take');
+      m.term.feed(words);
+      back();
+      expect(screen(m)).toContain('draft kept');
+      expect(legend()).not.toContain('↵');
+      expect(legend()).toMatch(/1-2 take.*↑↓ select.*esc hide/u);
+      expect(entered(m)).toEqual([]);
+      vi.advanceTimersByTime(LATE);
+      expect(entered(m)).toEqual([]);
+      expect(sent()).toEqual([]);
+      m.term.feed('\u001b[27u');
+      expect(m.app.state().editor.text).toBe(words === NO || words.startsWith('\u001b') ? NO : words);
+    });
+
+    it('sends the words on an Enter while it has stepped back, and comes back unanswered', () => {
+      up();
+      m.term.feed(pasted(NO));
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).not.toContain('1. Yes');
+      expect(entered(m)).toEqual([]);
+      expect(sent()).toEqual([NO]);
+      back();
+      expect(screen(m)).toContain('1. Yes');
+      expect(entered(m)).toEqual([]);
+    });
+
+    it('joins them to a line begun before it, and Enter is off from then', () => {
+      keys(m, 'first ');
+      comes(m, YES_NO);
+      back();
+      m.term.feed(pasted(NO));
+      back();
+      expect(entered(m)).toEqual([]);
+      m.term.feed('2');
+      expect(answers(m)).toEqual(['n']);
+      expect(m.app.state().editor.text).toBe(`first ${NO}`);
+    });
+
+    it('keeps every character of a typed line, a digit and an answer’s letter among them', () => {
+      up();
+      keys(m, 'v2 yes', 80);
+      back();
+      expect(entered(m)).toEqual([]);
+      m.term.feed('\u001b[27u');
+      expect(m.app.state().editor.text).toBe('v2 yes');
+    });
+
+    it.each([
+      ['an arrow and Enter', () => { m.term.feed('\u001b[B'); vi.advanceTimersByTime(FRAME); expect(legend()).toContain('↵ take'); m.term.feed(ENTER); }, 'n'],
+      ['a number', () => { m.term.feed('1'); }, 'y'],
+      ['a click', () => { press(m, 'Yes'); }, 'y'],
+    ])('answers on %s, your words kept', (_name, pick, answer) => {
+      up();
+      m.term.feed(pasted(NO));
+      back();
+      pick();
+      expect(answers(m)).toEqual([answer]);
+      vi.advanceTimersByTime(FRAME);
+      expect(m.app.state().editor.text).toBe(NO);
+    });
+
+    it('stays off on each of two cards words came over, sent or not', () => {
+      up();
+      comes(m, { ...YES_NO, questionId: 'q2', text: 'push it?' });
+      const said = (words: string): void => { m.term.feed(pasted(words)); vi.advanceTimersByTime(FRAME); m.term.feed(ENTER); back(); };
+      said('first');
+      m.term.feed(RIGHT);
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).toContain('push it?');
+      said('second');
+      m.term.feed(LEFT);
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).toContain('run rm -rf build?');
+      expect(sent()).toEqual(['first', 'second']);
+      expect(entered(m)).toEqual([]);
+    });
+
+    it('takes on Enter the answer whose key brought it back', () => {
+      up();
+      m.term.feed(pasted(NO));
+      vi.advanceTimersByTime(FRAME);
+      m.term.feed(ENTER);
+      back();
+      m.term.feed('\u001b[27u');
+      vi.advanceTimersByTime(FRAME);
+      m.term.feed('2');
+      vi.advanceTimersByTime(FRAME);
+      expect(answers(m)).toEqual([]);
+      expect(entered(m)).toEqual(['n']);
+    });
+
+    it('still answers on its own letter, and on Enter where no words came', () => {
+      up();
+      m.term.feed('n');
+      expect(answers(m)).toEqual(['n']);
+      comes(m, { ...YES_NO, questionId: 'q2' });
+      vi.advanceTimersByTime(TYPED_LATELY_MS);
+      expect(entered(m)).toEqual(['n', 'y']);
+    });
+  });
+
+  describe('with a row for words, and words typed on another answer', () => {
+    const typed = (): void => {
+      comes(m, asks('q1', ['red', 'blue']));
+      vi.advanceTimersByTime(TYPED_LATELY_MS);
+      keys(m, 'hold on', 80);
+      vi.advanceTimersByTime(2000);
+    };
+
+    it.each([['an arrow and Enter', '\u001b[B', 'blue'], ['a number', '1', 'red']])('takes no answer on Enter however late, and one on %s', (_name, pick, answer) => {
+      typed();
+      expect(entered(m)).toEqual([]);
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).not.toContain('↵ take');
+      m.term.feed(pick);
+      if (pick !== '1') m.term.feed(ENTER);
+      expect(answers(m)).toEqual([answer]);
+    });
+  });
+
   describe('over a line you had begun, however long ago', () => {
     const LONG = 60_000;
     const over = (card: Parameters<Mounted['fake']['emit']>[0], line = 'fix the'): void => {
@@ -139,10 +272,57 @@ describe('a card and the keys typed as it comes', () => {
       expect(m.app.state().editor.text).toBe('fix the login');
     });
 
-    it.each([['a digit', '3', 'deny'], ['Enter', ENTER, 'allow']])('still answers with %s', (_name, key, answer) => {
+    it('still answers with a digit', () => {
       over(PERMISSION);
-      m.term.feed(key);
-      expect([answers(m), m.app.state().editor.text]).toEqual([[answer], 'fix the']);
+      m.term.feed('3');
+      expect([answers(m), m.app.state().editor.text]).toEqual([['deny'], 'fix the']);
+    });
+
+    const YES_NO = { type: 'question.asked' as const, questionId: 'q1', text: 'Which one?', options: ['y', 'n'], seq: 1, at: 1 };
+    it.each([['a permission', PERMISSION, 'always'], ['a yes or no', YES_NO, 'n'], ['a question with a row for words', asks('q1', ['red', 'blue']), 'blue']])('takes no answer of %s on Enter until an arrow has moved to one', (_name, card, answer) => {
+      over(card);
+      m.term.feed(ENTER);
+      vi.advanceTimersByTime(FRAME);
+      expect(entered(m)).toEqual([]);
+      expect(askedFor(m, 'turn.run')).toEqual([]);
+      expect(screen(m)).toContain('draft kept');
+      expect(screen(m)).not.toContain('↵ take');
+      m.term.feed('\u001b[B');
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).toContain('↵ take');
+      expect(entered(m)).toEqual([answer]);
+      expect(m.app.state().editor.text).toBe('fix the');
+    });
+
+    it('turns Enter off again when more of the line comes after an arrow', () => {
+      over(PERMISSION);
+      m.term.feed('\u001b[B');
+      keys(m, ' yard');
+      up();
+      vi.advanceTimersByTime(BEGUN_MS + FRAME);
+      expect(entered(m)).toEqual([]);
+      expect(m.app.state().aside?.draft.text).toBe('fix the yard');
+    });
+
+    it.each([['typed', ' yard'], ['pasted', '\u001b[200~ yard\u001b[201~']])('forgets the answer you had moved to when more of the line is %s while the card is hidden', (_name, words) => {
+      over(PERMISSION);
+      m.term.feed('\u001b[B');
+      m.term.feed('\u001b[27u');
+      vi.advanceTimersByTime(FRAME);
+      expect(m.app.state().ui.movedTo).toEqual({ id: 'p1', choice: 1 });
+      if (words === ' yard') keys(m, words);
+      else m.term.feed(words);
+      expect(m.app.state().editor.text).toBe('fix the yard');
+      expect(m.app.state().ui.movedTo).toBeUndefined();
+    });
+
+    it('still opens the row for your own words on Enter, and sends what you type there', () => {
+      over(asks('q1', ['red']));
+      m.term.feed('\u001b[A');
+      m.term.feed('\u001b[27u');
+      m.term.feed(ENTER);
+      keys(m, `teal${ENTER}`);
+      expect([answers(m), m.app.state().editor.text]).toEqual([['teal'], 'fix the']);
     });
 
     it('names no letter while they are the line’s, on its rows or under them, and names them with no line begun', () => {

@@ -1,7 +1,7 @@
 // The keys that answer a card (§4a S5): arrows walk the choices, Enter takes the one you are on, the letters
 // and digits answer directly, and what you type instead becomes the answer in your own words. The login card's
 // keys live here too, because the two cards stand in the same place.
-import { addressedCard, answerable, barAt, blankDraft, cardHolds, choicesFor, walkable, type CardChoice } from './card-model.js';
+import { addressedCard, answerable, barAt, blankDraft, cardHolds, choicesFor, enterOff, movedOver, walkable, wordsAtCard, type CardChoice } from './card-model.js';
 import { takesWords } from './derive.js';
 import { NO_WRAP, placeOf, wrapDraft } from './draft.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
@@ -67,7 +67,7 @@ const moved = (c: KeyContext, o: { readonly walk: readonly CardChoice[]; readonl
   const step = stepOf(c);
   if (step === STILL) return null;
   const choice = (o.at + step + o.walk.length) % o.walk.length;
-  return [p({ choice, answering: o.walk[choice]?.words === true ? o.id : null })];
+  return [p({ choice, answering: o.walk[choice]?.words === true ? o.id : null, ...movedOver(c.ui, o.id, choice) })];
 };
 
 /** Out of the own-words row, its words kept (`engine/card-line.ts`): to a neighbour, or with no step (Esc) onto the row
@@ -77,7 +77,8 @@ export const leaveRow = (c: KeyContext, step: number): Command[] | null => {
   const q = c.question;
   if (!addressedCard(c.ui, q) || q.secret === true) return null;
   const walk = walkable(q);
-  return walk.length <= 1 ? null : [p({ choice: (barAt(q, c.ui.choice) + step + walk.length) % walk.length, answering: null, ...(step === STILL ? { rowLeft: q.questionId } : {}) })];
+  const choice = (barAt(q, c.ui.choice) + step + walk.length) % walk.length;
+  return walk.length <= 1 ? null : [p({ choice, answering: null, ...(step === STILL ? { rowLeft: q.questionId } : movedOver(c.ui, q.questionId, choice)) })];
 };
 
 /** A bare ↑ on the first line of what is typed, or ↓ on the last: there is no line further that way. */
@@ -111,6 +112,7 @@ const cardNav = (c: KeyContext): Command[] | null => {
   if (walk.length === 0) return null;
   const at = barAt(q, c.ui.choice);
   if (c.key.return && blankDraft(c.editor.text)) {
+    if (enterOff(c.ui, q)) return [];
     const chosen = walk[at];
     if (chosen === undefined) return null;
     // Enter on the field opens it, which is what landing on it with the arrows does — a card whose field is its
@@ -142,6 +144,13 @@ export const inRow = (q: Question): Partial<Ui> => {
   return { answering: q.questionId, ...(at < 0 ? {} : { choice: at }) };
 };
 
+/** A key the card itself reads, or the one that lists every key. */
+const cardReads = (q: Question, input: string): boolean => answerFor(q, input) !== null || (input === 'v' && q.input !== undefined) || input === '?';
+
+/** Words at a card with no row to type them in: they are your line's. Several characters at once are never its keys, so
+ *  text sent in one piece cannot answer it. */
+export const wordsAt = (q: Question | null, input: string): q is Question => q !== null && !takesWords(q) && input.trim() !== '' && (input.length > 1 || !cardReads(q, input));
+
 /** What writes in a line, or reads one to write in. */
 const WRITES: ReadonlySet<Command['type']> = new Set(['edit', 'edit-draft', 'paste-picture', 'unqueue', 'complete', 'submit']);
 const opens = (cmd: Command, id: string): boolean => cmd.type === 'patch' && cmd.patch.answering === id;
@@ -153,6 +162,9 @@ const typed = ({ key, input }: KeyContext): boolean => key.return || (input !== 
 /** The rest of a word whose first letter went nowhere, and the Enter after it: `hold on` and Enter is never a yes. */
 const inWord = (c: KeyContext): boolean => typed(c) && c.now - (c.ui.strayAt ?? -Infinity) < WORD_MS;
 
+/** A key that went nowhere. A letter of a word is a word all the same, so no Enter after it is an answer, however late. */
+const stray = (c: KeyContext, id: string): Command => p({ strayAt: c.now, ...(c.key.return || c.input.trim() === '' ? {} : wordsAtCard(c.ui, id)) });
+
 /** **With a card up there is no line but its own row.** A key that would write in one goes nowhere while the bar is on a
  *  set answer: it never begins a line you cannot see. A picture has only one place to go, so it opens the row. */
 export const onCard = (c: KeyContext, commands: Command[]): Command[] => {
@@ -161,10 +173,10 @@ export const onCard = (c: KeyContext, commands: Command[]): Command[] => {
   const row = takesWords(q) ? inRow(q) : null;
   const { questionId } = q;
   if (addressedCard(c.ui, q)) return commands;
-  if (inWord(c)) return [p({ strayAt: c.now })];
+  if (inWord(c)) return [stray(c, questionId)];
   if (commands.some((cmd) => opens(cmd, questionId))) return commands;
   const picture = commands.filter((cmd) => cmd.type === 'paste-picture');
-  return picture.length > 0 && row !== null ? [p(row), ...picture] : [...commands.filter((cmd) => !writes(cmd)), ...(typed(c) && commands.some(writes) ? [p({ strayAt: c.now })] : [])];
+  return picture.length > 0 && row !== null ? [p(row), ...picture] : [...commands.filter((cmd) => !writes(cmd)), ...(typed(c) && commands.some(writes) ? [stray(c, questionId)] : [])];
 };
 
 /** A card put away with Esc is **hidden, not answered** (§6): it is still pending, its row is still blocked, and
@@ -184,7 +196,7 @@ const hidden = (c: KeyContext): Command[] | null => {
   if (c.key.return || c.input === ' ') return [p({ cardHidden: null })];
   // An answer's own letter, or the digit any row carries: both are the row's keys once the card is back.
   const row = walkable(q).findIndex((ch, i) => c.input !== '' && ((ch.answer !== '' && ch.key === c.input) || OPTION_DIGITS[i] === c.input));
-  return row < 0 ? [] : [p({ cardHidden: null, choice: row })];
+  return row < 0 ? [] : [p({ cardHidden: null, choice: row, ...movedOver(c.ui, q.questionId, row) })];
 };
 
 /** Addressed by the bar alone, the legend still says `space answer in words`: Space on the empty field takes the

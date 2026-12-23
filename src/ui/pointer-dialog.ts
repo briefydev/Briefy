@@ -22,6 +22,7 @@ import { wideIn, type ModalAt } from './screens/cockpit-dialog.js';
 import { TABS } from './settings-rows.js';
 import { walkedRows } from './settings-model.js';
 import { choiceAt } from './screens/settings-dialog.js';
+import { movedOver } from './card-model.js';
 import type { KeyContext, Ui } from './keymap.js';
 import { pickWho, whoOf, type NewPick, type Who } from './new-form.js';
 import { pickAt } from './screens/room-form.js';
@@ -52,7 +53,7 @@ const menu = (pick: number | null): Press | null => (pick === null ? null : take
 
 /** The permission card: the row is the choice — or the consequence line under it, which is that choice's too —
  *  and a press on one walks the bar there and takes it, which is `↑↓` then `↵`. */
-const card = (pick: number | null): Press | null => (pick === null ? null : taken({ choice: pick }));
+const card = (c: KeyContext, pick: number | null): Press | null => (pick === null ? null : taken({ choice: pick, ...(c.question === null ? {} : movedOver(c.ui, c.question.questionId, pick)) }));
 
 /** The settings dialog (2026-10-01): a chip is its tab, and a row walks the bar there. A press on one of a row's
  *  choices is `⌥N`, that choice's own key (`settings-keys.ts`), and a press on a row that opens something — a model,
@@ -123,7 +124,7 @@ const ROWS: Readonly<Record<string, (c: KeyContext, at: ModalAt, pick: number | 
   dial: (_c, _at, pick) => dial(pick),
   menu: (_c, _at, pick) => menu(pick),
   card: (c, at, pick) => {
-    if (c.question?.secret !== true) return card(pick);
+    if (c.question?.secret !== true) return card(c, pick);
     if (pick === null || at.hit.kind !== 'row') return null;
     const button = chipAt(['Save', 'Back'], at.hit.column);
     return button === null ? null : { key: button === 0 ? { return: true } : { escape: true } };
