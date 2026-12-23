@@ -37,6 +37,13 @@ export const resetWords = (resets: number, now: number): string => {
   return `resets ${resets - now < DAY_MS && new Date(resets).getDate() === new Date(now).getDate() ? '' : `${localWeekday(resets)} `}${localHour(resets)}`;
 };
 
+/** When a reading was taken: `As of 10:20 am`, with the weekday once that is another day. */
+export const asOfWords = (at: number, now: number): string => {
+  const midnight = new Date(at).setHours(HOURS_PER_DAY, 0, 0, 0);
+  if (midnight > now) ageDue(midnight);
+  return `As of ${midnight > now ? '' : `${localWeekday(at)} `}${localHour(at)}`;
+};
+
 /** A window's share: `7% used`, and `limit reached` once it is all gone. */
 export const limitUsed = (l: Limit): string => (l.used >= WHOLE ? 'limit reached' : l.used > WHOLE - 1 ? '>99% used' : `${String(usedPercent(l.used))}% used`);
 

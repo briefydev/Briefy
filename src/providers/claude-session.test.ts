@@ -19,6 +19,7 @@ import { overAt, type Steered } from './claude-steered.js';
 import { wholeHarness } from './claude-own.js';
 import { heardDoor } from './own-fixture.js';
 import { ok, err } from '../core/result.js';
+import { onPlanLimit } from './plan-limits.js';
 import { createFrontTools } from '../harness/front-tools.js';
 import { z } from 'zod';
 import * as binaryLookup from './cli-bins.js';
@@ -115,8 +116,14 @@ const SCRIPTED: Readonly<Record<string, () => AsyncGenerator<Record<string, unkn
 async function* recorded(): AsyncGenerator<Record<string, unknown>> {
   for (const line of recordedStream.lines) yield z.record(z.string(), z.unknown()).parse(JSON.parse(line));
 }
+/** The plan's word in the middle of a turn, as the CLI sends it: times in seconds, no share while there is room. */
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* limited(): AsyncGenerator<Record<string, unknown>> {
+  yield { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: 1_800_000_000, rateLimitType: 'five_hour' } };
+  yield resultOf('limited');
+}
 /** Scripts that are the turn's whole reply, with no reply of their own after them. */
-const WHOLE: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { RECORDED: recorded, MEASURED: measured, UNREAD: unread };
+const WHOLE: Readonly<Record<string, () => AsyncGenerator<Record<string, unknown>>>> = { RECORDED: recorded, MEASURED: measured, UNREAD: unread, LIMITED: limited };
 
 vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   tool: (name: string) => ({ name }),
@@ -358,6 +365,14 @@ const saidTo = async (content: string, word: (ev: StreamEvent) => string): Promi
 
 // Task row 98: the status row said `thinking` for the whole wait while the CLI knew how the thought was going.
 describe('a turn that thinks', () => {
+  it('says the plan’s word as the chat’s own, which the usage card tells from a worker’s', async () => {
+    const said: unknown[] = [];
+    const off = onPlanLimit((l) => { said.push(l); });
+    await saidTo('LIMITED', (ev) => ev.type);
+    off();
+    expect(said).toEqual([{ adapter: 'claude-code', status: 'allowed', utilization: null, resetsAt: 1_800_000_000_000, window: 'five_hour', chat: true }]);
+  });
+
   it('says the thought opening, the CLI’s estimate as it grows, and its end — a sub-agent’s thought not among them', async () => {
     const seen = await saidTo('THINKS', (ev) => (ev.type === 'thinking' ? `thinking ${String(ev.tokens)}${ev.ended ? ' ended' : ''}` : ev.type));
     expect(seen).toEqual(['thinking 0', 'thinking 50', 'thinking 150', 'thinking 150 ended', 'delta', 'done']);

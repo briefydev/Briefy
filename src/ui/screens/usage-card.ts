@@ -1,11 +1,11 @@
 // Usage is a work checkpoint: allowance first, conversation context second, diagnostics on demand.
-import { openLimits, WHOLE, type Limit, type Meter } from '../../core/meter.js';
+import { openLimits, WHOLE, type HeardLimit, type Limit, type Meter } from '../../core/meter.js';
 import { onKey } from '../../core/on-key.js';
-import { allowanceFor, attentionOf, latestReadings, limitsDue, nativeConnection, sourceWords } from '../usage-readings.js';
+import { allowanceFor, attentionOf, chatHeard, latestReadings, limitsDue, nativeConnection, sourceWords, unmeasured, withHeard, type Unmeasured } from '../usage-readings.js';
 import { kOf, usd } from '../paint/units.js';
 import { bold, c, p, type Cell } from '../paint/model.js';
 import { clipWords, cellsWide } from '../paint/lay.js';
-import { cacheWords, contextPercent, contextWords, lengthSince, lengthWords, levelOf, limitName, limitUsed, resetWords, type Level } from '../usage.js';
+import { asOfWords, cacheWords, contextPercent, contextWords, lengthSince, lengthWords, levelOf, limitName, limitUsed, resetWords, type Level } from '../usage.js';
 import { lastWorkerOf, type WorkerNode } from '../tree.js';
 import { modelOf } from '../worker-model.js';
 import type { FrameInput } from './frame.js';
@@ -14,7 +14,7 @@ import type { Key } from './dialog.js';
 import { GLASS_SIDE } from './glass.js';
 import { telemetryRows } from './usage-facts.js';
 import { wrapRuns } from './wrap.js';
-import { isUnknown } from '../../core/schema.js';
+import { isUnknown, wordOf } from '../../core/schema.js';
 
 const SIDES = 2;
 /** The widest the card's words run, and the fewest: the drawn card is this and its glass. */
@@ -23,7 +23,6 @@ const NARROWEST = 28;
 /** Where a fact's value starts on the rows under the hairline: `Cache      warm …`. */
 const FACT_COLUMN = 11;
 const TRACE_CELLS = 24;
-const MINUTE = 60_000;
 const SMALL_COUNT = 1000;
 
 type Rows = readonly (readonly Cell[])[];
@@ -61,14 +60,21 @@ const paired = (name: string, value: string, width: number, level: Level = 'ok')
     : [[c('t2', name)], [c(inkOf(level, 't1'), value)]];
 
 const reportedAt = (at: number | undefined, now: number): string =>
-  at === undefined ? 'Report time unknown' : now - at < MINUTE ? 'Last reported just now' : `Last reported ${lengthSince(at, now)} ago`;
+  at === undefined ? 'Report time unknown' : asOfWords(at, now);
 
 const limitRows = (l: Limit, now: number, width: number, readingAt: number | undefined): Rows => [
   ...paired(l.name ?? limitName(l.minutes).replace(' limit', ''), limitUsed(l), width, levelOf(l.used)),
   capsule(l.used / WHOLE, Math.min(TRACE_CELLS, width), levelOf(l.used)),
   [c('t2', resetWords(l.resets, now).replace('resets ', 'Resets '))],
-  ...(l.at !== undefined && l.at !== readingAt ? [[c('t3', reportedAt(l.at, now))]] : []),
+  ...(l.at !== undefined && reportedAt(l.at, now) !== reportedAt(readingAt, now) ? [[c('t3', reportedAt(l.at, now))]] : []),
 ];
+
+/** A window the CLI spoke of without its share: the state in words, never a guessed bar. */
+const STATES: Readonly<Record<string, readonly [string, Level]>> = { allowed: ['not reached', 'ok'], allowed_warning: ['close to the limit', 'warn'], rejected: ['limit reached', 'fail'] };
+const unmeasuredRows = (u: Unmeasured, now: number, width: number): Rows => {
+  const [state, level] = STATES[u.status] ?? [wordOf(u.status), 'ok'];
+  return [...paired(u.name, state, width, level), ...(u.resets === null ? [] : [[c('t2', resetWords(u.resets, now).replace('resets ', 'Resets '))]]), [c('t3', `${asOfWords(u.at, now)} · share not reported`)]];
+};
 
 const heading = (text: string): readonly Cell[] => [bold(c('accent', text))];
 
@@ -97,14 +103,15 @@ type About = { readonly taskId: string | null; readonly w: WorkerNode | null };
 
 const missingUsage = (meter: Meter | undefined, now: number): string => {
   if (meter?.limits.some((limit) => limit.resets <= now) === true) return 'Reset passed. Waiting for a new report.';
-  return meter?.allowanceState === 'awaiting' ? 'Waiting for the first usage report' : 'This connection has not reported usage';
+  return meter?.allowanceState === 'awaiting' ? 'Waiting for the first usage report' : 'Unknown: this connection has not reported usage';
 };
 
 /** Absence remains visible, including the interval after a reported reset. */
-const planRows = (meter: Meter | undefined, now: number, width: number): Rows => {
+const planRows = (meter: Meter | undefined, now: number, width: number, more: readonly Unmeasured[] = []): Rows => [...measuredRows(meter, { now, width, more: more.length > 0 }), ...more.flatMap((u) => unmeasuredRows(u, now, width))];
+const measuredRows = (meter: Meter | undefined, { now, width, more }: { readonly now: number; readonly width: number; readonly more: boolean }): Rows => {
   if (meter !== undefined) limitsDue(meter, now);
   const open = meter === undefined ? [] : openLimits(meter, now);
-  const rows = open.length === 0
+  const rows = open.length === 0 && !more
     ? [[c('t2', missingUsage(meter, now))]]
     : open.flatMap((l) => limitRows(l, now, width, meter?.limitsAt));
   const expired = meter?.limits.some((l) => l.resets <= now) === true;
@@ -138,7 +145,7 @@ const chatTitle = (f: FrameInput): string => {
 /** Latest provider observations, with the task they came from. These are never added together. */
 const plansSeen = (f: FrameInput, width: number): Rows => {
   const seen = latestReadings(f.live.tree);
-  if (seen.length === 0) return [[c('t3', 'No account usage reports yet')]];
+  if (seen.length === 0) return [[c('t3', 'No reports from workers yet')]];
   return seen.flatMap(({ worker, meter }): Rows => {
     const face = f.fronts?.workers?.find((x) => x.id === worker.adapter);
     const name = face === undefined ? worker.adapter : `${face.mark} ${face.name}${face.paid === '' ? '' : ` · ${face.paid}`}`;
@@ -190,8 +197,10 @@ const workerPayment = (w: WorkerNode): ReturnType<typeof paymentOf> => {
 const allowanceOf = (f: FrameInput, a: About): Meter | undefined => {
   const front = f.fronts?.fronts.find((x) => x.id === f.conversation.screen.candidate);
   const adapter = a.taskId === null ? front?.allowanceAdapter : undefined;
-  return allowanceFor(f.live.tree, a.w, adapter, nativeSelected(f, a) ? f.fronts?.nativeUsage : undefined);
+  return withHeard(allowanceFor(f.live.tree, a.w, adapter, nativeSelected(f, a) ? f.fronts?.nativeUsage : undefined), heardOf(f, a));
 };
+/** What the chat's CLI said of its plan: the chat's card alone shows it. */
+const heardOf = (f: FrameInput, a: About): readonly HeardLimit[] => (a.taskId === null ? chatHeard(f.fronts, f.conversation.screen.candidate) : []);
 
 const checkpoint = (f: FrameInput, a: About): Rows => {
   const payment = paymentOf(f, a);
@@ -214,7 +223,7 @@ const allowanceRows = (f: FrameInput, a: About, width: number): Rows => {
   const payment = paymentOf(f, a);
   if (payment === 'api') return a.taskId === null ? [] : apiSpendRows(f, a, width);
   if (payment === 'local') return [];
-  return [heading('Account usage'), ...planRows(allowanceOf(f, a), f.live.now, width), [c('t3', 'Includes account usage outside Briefy.')]];
+  return [heading('Account usage'), ...planRows(allowanceOf(f, a), f.live.now, width, unmeasured(allowanceOf(f, a), heardOf(f, a), f.live.now)), [c('t3', 'Includes account usage outside Briefy.')]];
 };
 
 /** The card's rows, the last blank trimmed. */

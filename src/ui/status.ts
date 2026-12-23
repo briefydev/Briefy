@@ -27,7 +27,7 @@ import type { Screen } from './state.js';
 import { offlineCandidate } from '../providers/offline.js';
 import { tightest, WHOLE, type Meter } from '../core/meter.js';
 import { contextPercent, fillOf, levelOf, limitName, limitUsed, resetWords, workerFill, type Fill } from './usage.js';
-import { allowanceFor, limitsDue, nativeConnection } from './usage-readings.js';
+import { allowanceFor, chatHeard, withHeard, limitsDue, nativeConnection } from './usage-readings.js';
 import { ctrlOf, KEY } from './keys.js';
 import { LEAVE } from './keymap-config.js';
 import { pillWords, type UpdateShown } from '../core/update-check.js';
@@ -294,7 +294,7 @@ const usageOf = (ctx: StatusLine['ctx'], w: WorkerNode | null, i: StatusInput): 
 const allowanceOf = (i: StatusInput, w: WorkerNode | null): Meter | undefined => {
   const adapter = i.fronts?.fronts.find((f) => f.id === i.screen.candidate)?.allowanceAdapter;
   const native = (i.subject === null || w !== null) && nativeConnection(w, i.screen.candidate);
-  return allowanceFor(i.live.tree, w, adapter, native ? i.fronts?.nativeUsage : undefined);
+  return withHeard(allowanceFor(i.live.tree, w, adapter, native ? i.fronts?.nativeUsage : undefined), i.subject === null ? chatHeard(i.fronts, i.screen.candidate) : []);
 };
 
 /** The window nearest its end, said on the bar once it is three quarters gone (`usage.ts levelOf`). */

@@ -1,7 +1,8 @@
 // Allowance readings retain their source and age. A provider summary is a latest observation,
 // never a sum of workers. Only rooms explicitly marked as the same connection share a reading.
-import { newestLimits, openLimits, tightest, ONE_WEEK, WHOLE, type Meter, type NativeUsage } from '../core/meter.js';
+import { FIVE_HOURS, newestLimits, openLimits, tightest, ONE_WEEK, WHOLE, type HeardLimit, type Limit, type Meter, type NativeUsage } from '../core/meter.js';
 import { onKey } from '../core/on-key.js';
+import type { FrontListResult } from '../core/rpc.js';
 import type { Tree, WorkerNode } from './tree.js';
 import { ageDue } from './paint/living.js';
 import { lengthSince, levelOf, limitName, type Level } from './usage.js';
@@ -58,6 +59,55 @@ export const allowanceFor = (tree: Tree, worker: WorkerNode | null, adapter: str
   const limitsAt = [meter.limitsAt, account.limitsAt].filter((at) => at !== undefined).sort((a, b) => b - a)[0];
   return { ...meter, limits: [...newestLimits([meter, account])], ...(limitsAt === undefined ? {} : { limitsAt }) };
 };
+
+/** The windows a CLI names in its limit signal. One it names that is not here is shown by the name it sent. */
+const WINDOWS: Readonly<Record<string, { readonly minutes?: number; readonly name?: string }>> = {
+  five_hour: { minutes: FIVE_HOURS }, seven_day: { minutes: ONE_WEEK },
+  seven_day_opus: { minutes: ONE_WEEK, name: 'Weekly · Opus' }, seven_day_sonnet: { minutes: ONE_WEEK, name: 'Weekly · Sonnet' },
+  seven_day_overage_included: { minutes: ONE_WEEK, name: 'Weekly · with extra usage' }, overage: { name: 'Extra usage' }, unknown: { name: 'Plan limit' },
+};
+
+/** A signal as a window with its share, where the CLI gave enough to draw one; a window it shut is all used. */
+const limitHeard = (h: HeardLimit): Limit | null => {
+  const { minutes, name } = WINDOWS[h.window] ?? {};
+  const share = h.status === 'rejected' ? 1 : h.utilization;
+  return minutes === undefined || share === null || h.resetsAt === null ? null : { used: share * WHOLE, resets: h.resetsAt, minutes, at: h.at, ...(name === undefined ? {} : { name }) };
+};
+
+/** The plan's reading with what the chat's CLI said of it: each window as it was last reported by either. */
+export const withHeard = (meter: Meter | undefined, heard: readonly HeardLimit[]): Meter | undefined => {
+  if (heard.length === 0) return meter;
+  const limits = heard.map(limitHeard).filter((l) => l !== null);
+  const said = { limits, limitsAt: Math.max(...(limits.length === 0 ? heard : limits).map((l) => l.at ?? 0)) };
+  if (meter === undefined) return said;
+  return limits.length === 0 ? meter : { ...meter, limits: [...newestLimits([meter, said])], limitsAt: Math.max(meter.limitsAt ?? 0, said.limitsAt) };
+};
+
+/** What the CLI said of a window without a share or a reset to draw it by. */
+export type Unmeasured = { readonly name: string; readonly status: HeardLimit['status']; readonly resets: number | null; readonly at: number };
+
+const nameOf = (window: string): string => {
+  const { minutes, name } = WINDOWS[window] ?? { name: window };
+  return name ?? limitName(minutes ?? ONE_WEEK).replace(' limit', '');
+};
+
+/** The window's own share, as last drawn. */
+const drawnFor = (meter: Meter | undefined, window: string, now: number): Limit | undefined => {
+  const at = WINDOWS[window];
+  return at === undefined || meter === undefined ? undefined : openLimits(meter, now).find((l) => l.minutes === at.minutes && l.name === at.name);
+};
+
+/** The signals no share can be drawn for, until their reset. One is left out where the window's own share says as much. */
+export const unmeasured = (meter: Meter | undefined, heard: readonly HeardLimit[], now: number): readonly Unmeasured[] =>
+  heard.filter((h) => limitHeard(h) === null && (h.resetsAt === null || h.resetsAt > now)).flatMap((h) => {
+    const drawn = drawnFor(meter, h.window, now);
+    if (drawn !== undefined && (h.status === 'allowed' || (drawn.at ?? 0) >= h.at)) return [];
+    if (h.resetsAt !== null) ageDue(h.resetsAt);
+    return [{ name: nameOf(h.window), status: h.status, resets: h.resetsAt, at: h.at }];
+  });
+
+/** What the chat's own CLI said of its plan, for the chat selected here. */
+export const chatHeard = (list: FrontListResult | null | undefined, candidate: string | undefined): readonly HeardLimit[] => list?.fronts.find((f) => f.id === candidate)?.heard ?? [];
 
 const workerAllowance = (tree: Tree, worker: WorkerNode): Meter | undefined => {
   const scope = worker.meter?.allowanceScope;

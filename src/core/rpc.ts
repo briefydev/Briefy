@@ -4,7 +4,7 @@ import { HOST, MEMORY } from './budgets.js';
 import { DEFAULT_THEME } from './theme.js';
 import { asTracking } from './vt-talk.js';
 import { browserState, tabContext } from '../browser/protocol.js';
-import { nativeUsageSchema } from './meter.js';
+import { heardLimitSchema, nativeUsageSchema } from './meter.js';
 import { boardRow } from './board-row.js';
 import { waitingLine } from './events.js';
 import { eachOf, exactEnum, wireEnum } from './schema.js';
@@ -164,7 +164,7 @@ export const pairingResult = z.string();
 export const frontParams = z.object({ id: z.string().min(1), fresh: z.boolean().optional() });
 /** `priced`: in the R23 table; a row a sign-in offers beyond it says "price unknown" on an API key (2026-09-16).
  *  `local`: a model on this machine, $0 (D18) — a client older than the word reads the row as unknown, not as paid. */
-const frontOption = z.object({ id: z.string(), model: z.string(), mark: z.string().default(''), short: z.string().default(''), quota: exactEnum(['plan', 'api', 'local']), priced: z.boolean().default(true), selected: z.boolean(), /** What pays for it, by name (task row 125). */ paid: z.string().optional(), /** Default connection whose allowance this front shares with its CLI rooms. */ allowanceAdapter: z.string().optional(), /** Public installed-CLI facts; null means unknown, absence means an older daemon or a legacy row. */ login: z.object({ signedIn: z.boolean().nullable(), billing: exactEnum(['plan', 'api']).nullable(), plan: z.string().nullable() }).optional(), /** A model server's window as it says it: Ollama's as it will serve the model, a server of yours (`/model add`) as its own doors say; null where the server names none, absent for any other row. */ window: z.number().nullable().optional() });
+const frontOption = z.object({ id: z.string(), model: z.string(), mark: z.string().default(''), short: z.string().default(''), quota: exactEnum(['plan', 'api', 'local']), priced: z.boolean().default(true), selected: z.boolean(), /** What pays for it, by name (task row 125). */ paid: z.string().optional(), /** Default connection whose allowance this front shares with its CLI rooms. */ allowanceAdapter: z.string().optional(), /** That plan's windows as the chat's CLI last said them; absent before it says one, and from an older daemon. */ heard: eachOf(heardLimitSchema).optional(), /** Public installed-CLI facts; null means unknown, absence means an older daemon or a legacy row. */ login: z.object({ signedIn: z.boolean().nullable(), billing: exactEnum(['plan', 'api']).nullable(), plan: z.string().nullable() }).optional(), /** A model server's window as it says it: Ollama's as it will serve the model, a server of yours (`/model add`) as its own doors say; null where the server names none, absent for any other row. */ window: z.number().nullable().optional() });
 /** One role's row: what answers it, which rule decided, and the picker row that stands for it ('' = none).
  *  `said`: the reason as every surface says it (`harness/roles.ts reasonOf`); absent from an older daemon. */
 const roleRow = z.object({ role: z.string(), model: z.string(), by: z.string(), why: z.string(), front: z.string(), said: z.string().optional() });

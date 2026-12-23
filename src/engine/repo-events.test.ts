@@ -185,3 +185,19 @@ describe('a folder grown into a repo in place, heard by the client standing in i
     expect(heard({ type: 'repo.initialised', folder: at, files: 0, ignored: false, how: 'hand', kept: true, seq: 1, at: 1, repo: '/a' }).map((x) => x.text)).toEqual([`${at} is a git repo now`]);
   });
 });
+
+describe('the chat’s plan, as its CLI says it', () => {
+  it('is kept with the chat it belongs to and asks the daemon for nothing; a worker’s or a room’s word is not the chat’s', () => {
+    const front = { id: 'fake:a', model: 'a', mark: '', short: '', quota: 'plan' as const, selected: true, priced: true, allowanceAdapter: 'agent-x' };
+    const s = createSession({ ...props, fronts: { chosen: true, fronts: [front, { ...front, id: 'fake:b', allowanceAdapter: 'agent-y' }], roles: [] } }, { cols: 100, rows: 30 });
+    const on = repoEvents(s, { say: () => undefined, switchRepo: () => Promise.resolve(), sentHere: () => false, afterTurn: () => undefined, reposChanged: () => undefined, rechat: () => undefined, listed: here });
+    const said: Stamped = { type: 'worker.quota', adapter: 'agent-x', status: 'allowed', utilization: 0.3, resetsAt: null, window: 'five_hour', seq: 4, at: 7, repo: '/a' };
+    const kept = (): readonly unknown[] => s.state().extra.fronts?.fronts.map((f) => f.heard) ?? [];
+    called.length = 0;
+    on(said);
+    expect(kept()).toEqual([undefined, undefined]);
+    on({ ...said, chat: true });
+    expect(kept()).toEqual([[{ status: 'allowed', utilization: 0.3, resetsAt: null, window: 'five_hour', at: 7 }], undefined]);
+    expect(called).toEqual([]);
+  });
+});
