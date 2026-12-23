@@ -1,5 +1,5 @@
 // `!` shell mode (R25, R26): the developer runs a command in the repo checkout and the filtered output enters the
-// conversation as a tool line. It stops there: handing that output to a model was a paid turn nobody asked for (§13).
+// conversation as a tool line. No turn is run for it, which nobody asked for: the next line you type carries it to the model.
 // A model with no shell of its own runs one through the front's `shell` tool (`tools/shell.ts`), as `!` runs.
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { Stats } from 'node:fs';
@@ -58,12 +58,12 @@ export const runShell = async (cwd: string, command: string, jail = unjailed(), 
 };
 
 type ShellTurn = { readonly turnId: string; readonly input: string; readonly door: Door; readonly from?: string };
-type ShellTurns = { readonly run: (turn: ShellTurn) => Promise<Result<TurnResult, string>>; readonly close: () => Promise<void> };
+type ShellTurns = { readonly run: (turn: ShellTurn) => Promise<Result<TurnResult, string>>; readonly close: () => Promise<void>; /** A turn of the model told of the lines run since it last heard: "" where none, and told again where the turn failed. */ readonly carried: (turn: (lead: string) => Promise<Result<TurnResult, string>>) => Promise<Result<TurnResult, string>> };
 
 /** `!` turns end with their front. Finish the stopped line's transcript before the daemon closes its store. */
 export const createShellTurns = (o: { readonly cwd: string; readonly bus: EventBus }): ShellTurns => {
   const stop = new AbortController();
-  let running: Promise<Result<TurnResult, string>> | null = null;
+  let running: Promise<Result<TurnResult, string>> | null = null, ran: readonly ShellRun[] = [];
   return {
     run: ({ turnId, input, door, ...from }) => {
       // Called after lane admission: a line queued before shutdown never starts after it, and the transcript says so.
@@ -74,13 +74,17 @@ export const createShellTurns = (o: { readonly cwd: string; readonly bus: EventB
         if (command === '') return err('`!` needs a command after it — `!ls` runs ls here, as you');
         // Called before it runs: a daemon that dies under the line leaves this call without a result for the next boot.
         o.bus.emit({ type: 'tool.called', turnId, callId: 'shell', name: 'shell', input: { command } });
-        const ran = await runShell(o.cwd, command, undefined, { signal: stop.signal });
-        o.bus.emit({ type: 'tool.result', turnId, callId: 'shell', name: 'shell', output: ran.output, ms: 0 });
-        return stop.signal.aborted ? err(`Stopped at daemon shutdown: ${input}`) : shellSaid(ran);
+        const run = await runShell(o.cwd, command, undefined, { signal: stop.signal }); ran = [...ran, run];
+        o.bus.emit({ type: 'tool.result', turnId, callId: 'shell', name: 'shell', output: run.output, ms: 0 });
+        return stop.signal.aborted ? err(`Stopped at daemon shutdown: ${input}`) : shellSaid(run);
       } });
       return running.finally(() => { running = null; });
     },
     close: async () => { stop.abort(); await running; },
+    carried: async (turn) => {
+      const told = ran, said = await turn(told.length === 0 ? '' : `The user ran this here, and saw:\n${told.map((run) => `$ ${run.command}\n${shellSaid(run)}\n`).join('')}\n`);
+      if (said.ok) ran = ran.filter((run) => !told.includes(run)); return said;
+    },
   };
 };
 

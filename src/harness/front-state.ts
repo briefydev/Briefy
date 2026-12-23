@@ -44,7 +44,6 @@ export const tabText = (c: TabContext | null | undefined): readonly string[] => 
   ];
 };
 
-/** The state, as text: what the line the user typed is answered against, and the news that landed lately. */
 /** The daemon's newest news, as it landed: an event turn runs off the thread (T67 row 2), so this is how the next
  *  line knows what "merge it" is about. */
 const newsText = (news: readonly string[], store: Pick<Store, 'tasks'>): readonly string[] => {
@@ -108,7 +107,6 @@ const boardNow = (store: Store): readonly string[] => {
 export const stateText = (o: Facts, context?: TabContext | null, news: readonly string[] = []): string =>
   [HEAD, ...tabText(context), ...boardNow(o.store), ...cards(o), ...rulesText(o), ...notesText(o), ...(o.repo === undefined || o.repo === '' ? foldersText(o) : []), ...checkoutText(o), nowText(), ...newsText(news, o.store)].join('\n');
 
-/** The state with the checkout read just now (S6): what a model turn is sent, never a git line from earlier turns. */
 /** **The news the next typed turn reads** (front-door E3): the newest `FRONT.newsLines`, each with whether it was routine.
  *  It kept the newest lines whatever they said, so a burst of routine news — 129 lines in a day on 2026-10-27 — pushed
  *  a failure or a hold out before any turn read it. Over the bound a routine line goes first, oldest first; a line that
