@@ -13,7 +13,7 @@
 // **Your hooks run in the jail**, as do a plugin's, and those a skill, command or agent of yours declares; which hooks and
 // servers those are is `own-programs.ts`'s to say, and what of them would start outside stays out. Your hooks' scripts in
 // `~/.claude/hooks` are opened to the jail to read (`hookScripts`). A plugin you enabled comes as its skills, commands,
-// agents and output styles, under a manifest of its name alone (`carryPlugin`): its folder holds nothing else,
+// agents and output styles, under a manifest of its name and its language servers (`plugin-languages.ts`) alone (`carryPlugin`): its folder holds nothing else,
 // so nothing else the CLI would load from a plugin, today's or a later CLI's, can start outside the jail; what they name
 // by `${CLAUDE_PLUGIN_ROOT}` is read where the plugin is installed. Its hooks and MCP servers are handed on beside it
 // (`plugin-programs.ts`). A room takes it whole (`claude-room.ts`). A plugin kept in your skills folder comes as plain
@@ -49,6 +49,7 @@ import { PLANS_DIR } from './claude-home.js';
 import { settingsCarried, settingsLeftOut } from './claude-settings.js';
 import { checkedHead, jailedHooks, joinedHooks, onlyHeadless, REWRITES, type Checked, type Hooks, type Origin } from './own-programs.js';
 import { REPORTS } from './final-call.js';
+import type { ServerStart } from './plugin-languages.js';
 import { PLUGIN_ROOT, PLUGIN_SERVER, PROGRAMS, programsOf } from './plugin-programs.js';
 import { CONFIG_DIR, KEYS, objectAt, objectIn, SETTINGS } from './own-config.js';
 import { enabledPlugins, type OwnPlugin } from './own-plugins.js';
@@ -200,24 +201,24 @@ const restSaid = (whose: string, p: { readonly rest: readonly string[]; readonly
   const left = [...p.rest.filter((e) => !p.unread.includes(e) && !PROGRAMS.has(e)), ...Object.keys(p.manifest).filter((k) => !ABOUT.has(k) && !PROGRAMS.has(k)).map((k) => `its manifest’s ${k}`)];
   return [
     ...(shut.length === 0 ? [] : [`${whose} comes without ${shut.join(', ')}: the sandbox does not read them where they are kept`]),
-    ...(left.length === 0 ? [] : [`${whose} loads its skills, commands, agents, output styles, hooks and MCP servers alone in a worker; ${left.join(', ')} load nothing there`]),
+    ...(left.length === 0 ? [] : [`${whose} loads its skills, commands, agents, output styles, hooks, MCP servers and language servers alone in a worker; ${left.join(', ')} load nothing there`]),
   ];
 };
 
-/** **One plugin of yours in a worker's home, at `to`**: a manifest of its name alone, its skills laid out and its commands,
+/** **One plugin of yours in a worker's home, at `to`**: a manifest of its name and its language servers, its skills laid out and its commands,
  *  agents and output styles copied, each held to what a worker takes of yours, and nothing else (see the file comment);
  *  and, to be handed on beside it, its hooks and MCP servers that run inside the jail. */
-const carryPlugin = async (p: OwnPlugin, to: string, reads: (path: string) => boolean): Promise<Carried> => {
+const carryPlugin = async (p: OwnPlugin, to: string, reads: (path: string) => boolean, start: ServerStart): Promise<Carried> => {
   await mkdir(join(to, PLUGIN), { recursive: true });
-  await writeFile(join(to, PLUGIN, MANIFEST), JSON.stringify({ name: nameOf(p) }), { flag: 'wx' });
   const whose = `your plugin ${p.id}`, rewrite = rootedAt(p.dir), entries = await readdir(p.dir);
   const rest = entries.filter((e) => !PARTS.includes(e) && e !== PLUGIN).sort(), unread = rest.filter((e) => !reads(join(p.dir, e)));
   const from = { yours: true, unread: unread.map((e) => join(p.dir, e)) }, manifest = (await objectIn(join(p.dir, PLUGIN, MANIFEST))) ?? p.manifest ?? {};
   const [copied, skills, programs] = await Promise.all([
     copyIn(p.dir, to, PARTS.filter((part) => part !== SKILLS), { whose: `${whose}’s `, from, rewrite, reads }),
     laySkills(join(p.dir, SKILLS), join(to, SKILLS), { reads, within: p.dir, vet: (text) => checkedHead(text, { ...from, agent: false }), unlinked: [PLUGIN], whose: `${whose}’s skill`, rewrite }),
-    programsOf({ plugin: p, name: nameOf(p), manifest, unread }),
+    programsOf({ plugin: p, name: nameOf(p), manifest, unread }, start),
   ]);
+  await writeFile(join(to, PLUGIN, MANIFEST), JSON.stringify({ name: nameOf(p), ...(Object.keys(programs.languages).length === 0 ? {} : { lspServers: programs.languages }) }), { flag: 'wx' });
   return {
     plugins: [to], hooks: programs.hooks, servers: programs.servers,
     said: [...copied, ...skills, ...programs.out, ...restSaid(whose, { rest, unread, manifest })],
@@ -233,14 +234,14 @@ const together = (all: readonly Carried[]): Carried => ({
 
 /** **Your plugins in a worker's home**, each the plugin of its own name (`carryPlugin`); one whose name is no folder's,
  *  or is another's before it, stays out and is said, and all stay out where an earlier worker's copies cannot be cleared. */
-const carryPlugins = async (home: string, reads: (path: string) => boolean, from: string): Promise<Carried> => {
+const carryPlugins = async (home: string, reads: (path: string) => boolean, from: string, start: ServerStart): Promise<Carried> => {
   const root = join(home, YOUR_PLUGINS), plugins = await yourPlugins(from);
   const cleared = await tryCatch(() => rm(root, { recursive: true, force: true }));
   if (!cleared.ok) return { ...NOTHING, said: plugins.map((p) => `your plugin ${p.id} left out: ${cleared.error.message}`) };
   return together(await Promise.all(plugins.map(async (p, i): Promise<Carried> => {
     const name = nameOf(p), first = plugins.findIndex((q) => nameOf(q) === name) === i;
     if (name === '' || name.startsWith('.') || basename(name) !== name || !first) return { ...NOTHING, said: [`your plugin ${p.id} left out: ${first ? 'its name is no folder name' : 'a plugin of the same name comes'}`] };
-    const carried = await tryCatch(() => carryPlugin(p, join(root, name), reads));
+    const carried = await tryCatch(() => carryPlugin(p, join(root, name), reads, start));
     return carried.ok ? carried.value : { ...NOTHING, said: [`your plugin ${p.id} left out: ${carried.error.message}`] };
   })));
 };
@@ -266,9 +267,10 @@ export const syncedSaid = async (dir: string, kind: 'skills' | 'plugins'): Promi
   return names.length === 0 ? [] : [`your ${kind} synced from claude.ai left out: ${[...new Set(names)].sort().join(', ')}. The CLI would load them past Briefy’s checks; one you keep or install yourself comes`];
 };
 
-/** Your setup carried into a worker's `home`, your skills and plugins laid out as its jail reads them (`reads`). Nothing
+/** Your setup carried into a worker's `home`, your skills and plugins laid out as its jail reads them (`reads`), a plugin's
+ *  language servers started in that jail (`start`). Nothing
  *  here stops a worker: it starts without what could not be carried, and what stays out is said. */
-export const carrySetup = async (home: string, reads: (path: string) => boolean, from: string = homedir()): Promise<Carried> => {
+export const carrySetup = async (home: string, reads: (path: string) => boolean, start: ServerStart, from: string = homedir()): Promise<Carried> => {
   const dir = join(from, CONFIG_DIR), own = objectAt(join(dir, SETTINGS)) ?? {}, scripts = join(CONFIG_DIR, 'hooks');
   const yours = { yours: true, unread: reads(join(from, scripts)) ? [] : [`${scripts}${sep}`] };
   // Your commands, agents and output styles are held to what the chat reads of them (`agentShared`): a file named as a
@@ -278,7 +280,7 @@ export const carrySetup = async (home: string, reads: (path: string) => boolean,
     // For the terminal you may open on this home.
     copyIn(dir, home, [KEYS], { whose: '', from: yours }),
     laySkills(ownSkills(from), join(home, SKILLS), { reads, vet: (text) => checkedHead(text, { ...yours, agent: false }), unlinked: [PLUGIN], apart: CLI_OWN }),
-    carryPlugins(home, reads, from), syncedSaid(dir, SKILLS), syncedSaid(dir, 'plugins'),
+    carryPlugins(home, reads, from, start), syncedSaid(dir, SKILLS), syncedSaid(dir, 'plugins'),
   ]);
   const hooks = jailedHooks(own['hooks']), changing = REWRITES in hooks.kept ? { [REWRITES]: hooks.kept[REWRITES] ?? [] } : {};
   const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(own)), { mode: OWNER_ONLY }));

@@ -23,6 +23,8 @@ const headOf = (pattern: string): string => {
  *  NotebookEdit — code.claude.com/docs/en/permissions). */
 const FILE_FIELDS: Readonly<Record<string, { readonly field: string; readonly how: Touch['how'] }>> = {
   Read: { field: 'file_path', how: 'read' },
+  // Opened by the CLI itself, outside the jail, and handed to a language server.
+  LSP: { field: 'filePath', how: 'read' },
   Write: { field: 'file_path', how: 'write' },
   Edit: { field: 'file_path', how: 'write' },
   MultiEdit: { field: 'file_path', how: 'write' },

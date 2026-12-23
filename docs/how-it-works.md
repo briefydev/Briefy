@@ -907,8 +907,9 @@ CLIs.
   model worker has no CLI mode, and Briefy's permission gate reads each of its tool calls instead.
 - **Slash commands and skills**: a worker receives Briefy's brief as plain text, so nothing you type is read as the
   CLI's command. The worker on the CLI that reads `SKILL.md` skills loads your skills, commands and agents, and each
-  plugin you enabled as its skills, commands, agents and output styles alone, the plugin's folder they name being the
-  one it is installed in. The other vendor's CLI worker loads none of your settings or commands. It reads your skills, those of your
+  plugin you enabled as its skills, commands, agents, output styles, hooks and servers alone, the plugin's folder they
+  name being the one it is installed in. A plugin's language servers start inside the worker's sandbox, where the
+  program each needs is installed. The other vendor's CLI worker loads none of your settings or commands. It reads your skills, those of your
   Codex home and of `~/.agents/skills`, where they live, through links in its private home, read-only in its sandbox, and on its plan login it is
   handed Briefy's own packs, all of them or those the repo names ([Packs](#packs)). The native Codex
   worker is told of Briefy's packs, each skill by its name, when to use it and its file, as its thread opens; it is told
