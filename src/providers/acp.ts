@@ -162,7 +162,7 @@ const opened = async (o: Options, owner: string, turn: Turn, need: { readonly im
     wire = connect(child, (method, params) => { const t = now(); if (t !== null) hear(t.turn, t.session, method, params); }, (method, params) => {
       const t = now();
       if (method !== 'session/request_permission') return Promise.resolve(null);
-      return t === null ? Promise.resolve(STOPPED) : t.turn.own.permit(t.session, params, t.turn.abort);
+      return Promise.resolve(t === null ? STOPPED : t.turn.own.permit(t.session, params, t.turn.abort));
     });
     turn.abort.addEventListener('abort', wire.close, { once: true });
     const initialized = await wire.call('initialize', { protocolVersion: VERSION, clientInfo: { name: 'briefy', version: '0.1.0' }, clientCapabilities: {} });

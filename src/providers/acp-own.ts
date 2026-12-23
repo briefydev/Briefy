@@ -14,10 +14,10 @@ const nativeCall = z.object({
   content: z.array(z.looseObject({ type: z.string(), path: z.string().optional() })).nullable().optional(),
 });
 type NativeCall = z.infer<typeof nativeCall>;
-const permission = z.object({
-  sessionId: z.string(), toolCall: nativeCall,
-  options: z.array(z.object({ kind: z.string(), optionId: z.string() })),
-});
+const choices = z.object({ options: z.array(z.object({ kind: z.string(), optionId: z.string() })) });
+const permission = choices.extend({ sessionId: z.string(), toolCall: nativeCall });
+/** Why a call is refused before any door is asked. */
+const NO_PATH = 'Briefy could not read which file this is for, so it was not allowed', NO_ONCE = 'the CLI offers no way to allow this once, so it was not allowed';
 const word = (text: string | null | undefined): string | undefined => text === null || text?.trim() === '' ? undefined : text;
 const kindOf = (call: NativeCall): string => word(call.kind) ?? 'other';
 const nameOf = (call: NativeCall): string => word(call.title) ?? kindOf(call);
@@ -80,7 +80,7 @@ const refusedBy = (options: z.infer<typeof permission>['options']): unknown => {
   return { outcome: reject === undefined ? { outcome: 'cancelled' } : { outcome: 'selected', optionId: reject.optionId } };
 };
 type AcpOwn = {
-  readonly permit: (session: string | null, params: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>;
+  readonly permit: (session: string | null, params: Record<string, unknown>, signal: AbortSignal) => unknown;
   readonly observe: (update: Record<string, unknown>) => void;
   /** Whether a call of this turn is still open: running, or waiting on its card. */
   readonly busy: () => boolean;
@@ -142,25 +142,40 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
     }
     return null;
   };
+  /** A call no door can be asked of, refused and drawn by the name its CLI gave it. */
+  const unread = (state: Tracked, why: string, options: z.infer<typeof permission>['options']): unknown => {
+    start(state);
+    if (state.rows.size === 0) {
+      const { toolCallId: id, rawInput: input } = state.call, name = nameOf(state.call);
+      state.rows.set(name, id);
+      own?.seen(id, { kind: 'other', name, input }, { name, input });
+    }
+    finish(state, why, { failed: true });
+    return refusedBy(options);
+  };
   /** The door's word on a call, or the stop where that comes first: an agent waits for this answer before it ends. */
   const settled = async (state: Tracked, o: { readonly options: z.infer<typeof permission>['options']; readonly once: string }, signal: AbortSignal): Promise<unknown> => {
     const said = await tryCatch(() => withAbort(decide(state, signal), signal));
     if (signal.aborted) return STOPPED;
-    if (!said.ok) throw said.error;
-    if (said.value === null) return { outcome: { outcome: 'selected', optionId: o.once } };
-    finish(state, said.value, { failed: true });
+    const no = said.ok ? said.value : said.error.message;
+    if (no === null) return { outcome: { outcome: 'selected', optionId: o.once } };
+    finish(state, no, { failed: true });
     // This one call is refused, and the answer goes on: `cancelled` says the person stopped the whole turn.
     return refusedBy(o.options);
   };
+  const answered = (state: Tracked, options: z.infer<typeof permission>['options'], signal: AbortSignal): unknown => {
+    if (state.finished || ended(state.call)) return refusedBy(options);
+    const once = options.find((option) => option.kind === 'allow_once');
+    if (callsOf(state.call, cwd).length === 0) return unread(state, NO_PATH, options);
+    return once === undefined ? unread(state, NO_ONCE, options) : settled(state, { options, once: once.optionId }, signal);
+  };
   return {
-    permit: async (session, params, signal) => {
+    permit: (session, params, signal) => {
+      if (params['sessionId'] !== session || signal.aborted || own === undefined) return STOPPED;
       const p = permission.safeParse(params);
-      if (!p.success || p.data.sessionId !== session || signal.aborted || own === undefined) return STOPPED;
-      const state = requested(p.data.toolCall);
-      const calls = callsOf(state.call, cwd);
-      const once = p.data.options.find((option) => option.kind === 'allow_once');
-      if (state.finished || ended(state.call) || calls.length === 0 || once === undefined) return STOPPED;
-      return settled(state, { options: p.data.options, once: once.optionId }, signal);
+      // One call refused, as `settled` does: the turn goes on.
+      if (!p.success) return refusedBy(choices.safeParse(params).data?.options ?? []);
+      return answered(requested(p.data.toolCall), p.data.options, signal);
     },
     observe: (update) => {
       if (update['sessionUpdate'] !== 'tool_call' && update['sessionUpdate'] !== 'tool_call_update') return;
