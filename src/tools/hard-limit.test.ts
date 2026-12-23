@@ -9,7 +9,8 @@ import { toolCtx } from './fixture.js';
 import { hardLimit, UNREAD_LINE } from './hard-limit.js';
 import { takesYours } from './yours.js';
 import { useKeptOut } from '../core/secrets.js';
-import { learnKeptOut } from '../workers/kept-out.js';
+import { inQuestion, learnKeptOut } from '../workers/kept-out.js';
+import { namesBeingAsked, SETTING, TOKEN } from '../workers/kept-out-fixture.js';
 
 /** Those of `lines` that run unasked in a project with a secret and a film in it. */
 const unasked = async (lines: readonly string[]): Promise<readonly string[]> => {
@@ -19,7 +20,7 @@ const unasked = async (lines: readonly string[]): Promise<readonly string[]> => 
 };
 
 describe('the one reading of which commands ask first', () => {
-  afterEach(() => { vi.unstubAllEnvs(); });
+  afterEach(async () => { vi.unstubAllEnvs(); await learnKeptOut({}); });
   it('asks before a line publishes, sends, or acts on another machine or as the administrator', async () => {
     expect(await unasked([
       'npm publish', 'cargo publish', 'gh release create v1', 'gh pr create --fill', 'git push', 'git push --force origin main', 'git push https://example.com/x.git main',
@@ -87,6 +88,23 @@ describe('the one reading of which commands ask first', () => {
     expect(await hardLimit(own, ctx, null)).toBe('it opens Briefy’s own settings and records');
     // In the chat's sandbox (`sandbox.ts`) that home takes no write, so a line that names it asks nothing.
     expect(await hardLimit(own, ctx, null, true)).toBeNull();
+  });
+
+  it('decides a read of a variable still being asked about on the answer, not before it', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.md': 'x\n' }, 'base')), { answer } = await namesBeingAsked('openai-api:limit');
+    const read = Promise.all([SETTING, TOKEN].map((name) => hardLimit(['echo $', name].join(''), ctx, null)));
+    expect([await hardLimit('ls', ctx, null), inQuestion(SETTING)]).toEqual([null, true]);
+    answer();
+    expect(await read).toEqual([null, 'it reads a secret']);
+  });
+
+  it('waits on no answer for a read that is of no variable in question, and stops waiting with the turn', async () => {
+    const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base')), stop = new AbortController(), line = ['echo $', SETTING].join('');
+    await namesBeingAsked('openai-api:stop');
+    expect(await hardLimit('cat .env', ctx, null)).toBe('it reads a secret');
+    const read = hardLimit(line, { ...ctx, signal: stop.signal }, null);
+    stop.abort();
+    expect([await read, inQuestion(SETTING)]).toEqual(['it reads a secret', true]);
   });
 
   // In the chat's sandbox the code-host door refuses a publish at the request: no word of one is read, an unreadable

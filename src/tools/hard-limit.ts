@@ -24,6 +24,7 @@ import { sends } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
 import { agentShared } from '../workers/agent-homes.js';
 import { ownHome, ownLog, secretPlace } from '../workers/jail.js';
+import { inQuestion, namesAnswered } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
 import { takesYours } from './yours.js';
 
@@ -56,6 +57,8 @@ export const PUBLISHING = 'it publishes';
 /** Said of a line the scan could not read whole: a quote, a group or a heredoc left open, so a push may be hidden in it. */
 export const UNREAD_LINE = 'it could not be read whole, and may publish';
 const READS_SECRET = 'it reads a secret';
+/** The same of a variable the chat model is being asked about now: decided on the answer, and never said. */
+const READS_ASKED = 'it reads a variable being asked about';
 const KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
 /** Said of a line that names Briefy's own home where no sandbox walls it. */
 const OWN_HOME = 'it opens Briefy’s own settings and records';
@@ -76,7 +79,8 @@ type Limit = (command: string, at: At) => string | undefined;
 // (`egress-policy.ts`).
 const secretOf: Limit = (command, { ctx, there }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
-  if (secretReadIn(req, there) !== null) return READS_SECRET;
+  const secret = secretReadIn(req, there);
+  if (secret !== null) return inQuestion(secret) ? READS_ASKED : READS_SECRET;
   // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
   return placesOf(ctx.cwd, opened(command)).some((p) => secretPlace(p) && !agentShared(p)) ? KEYS : undefined;
 };
@@ -145,11 +149,17 @@ const opensOwnHome = (cwd: string, command: string): boolean => linesIn(command)
  *  asked. The chat's commands and a worker's run outside the sandbox (`permissions.ts`) are read here alike. `temp`: the
  *  scratch folder whose files are the line's to delete. `since`: a file born later is the line's own. `jailed`: the line
  *  runs in the chat's sandbox (`sandbox.ts`), where Briefy's own home takes no write and a code host or registry no
- *  write at all, so neither is read off its words. */
-export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean }): Promise<string | null> => {
+ *  write at all, so neither is read off its words. `signal` ends its wait on the names being asked about. */
+export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
   const door = o.jailed === true;
-  const said = limitOf(command, { ctx, there: await placesThere(ctx.cwd, command), door });
-  if (said !== undefined) return said;
+  const at = { ctx, there: await placesThere(ctx.cwd, command), door };
+  let said = limitOf(command, at);
+  if (said === READS_ASKED) {
+    await namesAnswered(o.signal);
+    said = limitOf(command, at);
+  }
+  // Still unanswered where the wait was cut short: a secret, as any value nobody has answered for.
+  if (said !== undefined) return said === READS_ASKED ? READS_SECRET : said;
   if (!door && scan(command).unsure) return UNREAD_LINE;
   if (!door && opensOwnHome(ctx.cwd, command)) return OWN_HOME;
   for (const line of linesIn(command)) {
@@ -160,4 +170,4 @@ export const lineLimit = async (command: string, ctx: Place, o: { readonly temp:
 
 /** **Why a line of the chat's asks first**, or null (`lineLimit`). */
 export const hardLimit = (command: string, ctx: ToolContext, temp: string | null, jailed = false): Promise<string | null> =>
-  lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), jailed });
+  lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), jailed, signal: ctx.signal });

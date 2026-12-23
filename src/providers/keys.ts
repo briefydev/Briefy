@@ -208,8 +208,8 @@ const shellKey = (spec: KeySpec): string | null => { const k = fromEnv(spec); re
 export const keysHeld = (): readonly string[] => [...new Set(KEYS.flatMap((spec) => [shellKey(spec), sealedOf(spec)]).filter((k): k is string => k !== null))];
 
 /** Every value Briefy knows to be a secret by where it came from: a key it holds, and a value of the person's
- *  environment that no worker is given (`core/secrets.ts keptOutNow`). */
-export const secretsKnown = (): readonly Known[] => [...keysHeld().map((value) => ({ said: 'a key Briefy holds', value })), ...keptOutNow()];
+ *  environment that no worker is given (`core/secrets.ts keptOutNow`), but one too short to look for in a text. */
+export const secretsKnown = (): readonly Known[] => [...keysHeld().map((value) => ({ said: 'a key Briefy holds', value })), ...keptOutNow().filter((k) => k.readOnly !== true)];
 
 /** A secret Briefy knows by where it came from or a pasted credential by its format, hidden where the person's words
  *  are carried (a brief, a review); the words around it stay. */
