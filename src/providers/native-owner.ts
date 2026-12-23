@@ -30,7 +30,7 @@ const HELLO_MS = 10000;
 const WAIT_MS = 20000;
 const POLL_MS = 100;
 const CONTROL_BYTES = 32;
-const CONTROL = new Set(['thread/start', 'thread/resume', 'thread/read', 'thread/unsubscribe', 'turn/start', 'turn/steer', 'turn/interrupt', 'environment/add', 'environment/status', 'environment/info', 'model/list', 'config/read', 'configRequirements/read', 'account/read', 'account/rateLimits/read']);
+const CONTROL = new Set(['thread/start', 'thread/resume', 'thread/read', 'thread/unsubscribe', 'thread/inject_items', 'turn/start', 'turn/steer', 'turn/interrupt', 'environment/add', 'environment/status', 'environment/info', 'model/list', 'config/read', 'configRequirements/read', 'account/read', 'account/rateLimits/read']);
 const run = promisify(execFile);
 
 const privateReceipt = async (file: string): Promise<Receipt | null> => {

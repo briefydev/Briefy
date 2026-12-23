@@ -3,6 +3,7 @@ import { expect, it, onTestFinished, vi } from 'vitest';
 import * as processes from 'node:child_process';
 import * as sockets from './codex-socket.js';
 import { err, ok } from '../core/result.js';
+import { tellRefused } from './codex-refused.js';
 import { nativeOwner, nativeOwnerIdentity } from './native-owner.js';
 import { pipedNativeProcess, scriptedNativeServer } from '../workers/native-fixture.js';
 import * as fences from '../workers/keeper-lock.js';
@@ -30,11 +31,16 @@ const transport = () => {
   return { initialized, close, call, die: () => { alive = false; } };
 };
 
-it('binds a fresh nonsecret launch identity after authentication and changes it on replacement', async () => {
-  const wire = transport();
+/** No owner holds the profile, so a call starts one. */
+const freeToLaunch = () => {
   vi.spyOn(fences, 'lifetimeLock').mockImplementation(() => Promise.resolve(ok({ fd: 3, close: () => undefined })));
   vi.mocked(processes.spawn).mockReset().mockImplementation(() => pipedNativeProcess());
   vi.spyOn(process, 'kill').mockImplementation(() => { throw new Error('old child is absent'); });
+};
+
+it('binds a fresh nonsecret launch identity after authentication and changes it on replacement', async () => {
+  const wire = transport();
+  freeToLaunch();
   const spec = { profile: '/fixture/new-owner', bin: '/pinned/codex', generation: 'pinned', config: {} };
   const first = await nativeOwner(spec);
   if (!first.ok) throw new Error(first.error);
@@ -69,4 +75,14 @@ it('keeps authenticated legacy launch identity explicitly unknown without replac
   expect(sockets.codexSocket).toHaveBeenCalledExactlyOnceWith('ws://127.0.0.1:12345', 'a'.repeat(64));
   expect(wire.initialized).toHaveBeenCalledTimes(1);
   expect(spawn).not.toHaveBeenCalled();
+});
+
+it('lets a refusal’s reason through to the thread, and still no change of the login', async () => {
+  const wire = transport();
+  freeToLaunch();
+  const owner = await nativeOwner({ profile: '/fixture/told-owner', bin: '/pinned/codex', generation: 'pinned', config: {} });
+  if (!owner.ok) throw new Error(owner.error);
+  await tellRefused(owner.value, { threadId: 'thread-1' }, 'the rule');
+  expect(wire.call).toHaveBeenLastCalledWith('thread/inject_items', { threadId: 'thread-1', items: [expect.objectContaining({ role: 'developer' })] });
+  expect((await owner.value.call('account/logout', {})).ok).toBe(false);
 });
