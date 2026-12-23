@@ -8,7 +8,7 @@ import { CAPPED, costUsd, roundRoom } from '../providers/models.js';
 import { givenBack, HAS_THE_MODEL, modelTurn, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { asLines } from './render.js';
 import { withCause, withFault, type Cause, type Fault } from '../core/fault.js';
-import { addUsage, type ChatMessage, type ChatRequest, EMPTY_USAGE, type Finish, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
+import { addUsage, type ChatMessage, type ChatRequest, type Effort, EMPTY_USAGE, type Finish, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
 import { rateLimited, type AdapterId, type Capability, type SpawnOptions, type WorkerAdapter, type WorkerEvent, type SendOptions } from './adapter.js';
 import { callRawTool, RAW_TOOLS, REPORT_TOOL } from './raw-tools.js';
 import { shownTo } from './mask.js';
@@ -84,11 +84,14 @@ export const mostOf = (request: ChatRequest, path: Pick<Provider, 'outputCap'>):
   return Buffer.byteLength(JSON.stringify(request), 'utf8') - pictures.reduce((all, p) => all + Math.max(0, p.data.length - PICTURE), 0) + capSent(request, path);
 };
 
-type RoundInput = { readonly shown: Pick<ChatRequest, 'messages' | 'clearOutputs'>; readonly signal: AbortSignal | undefined; readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly spec: RawSpec; readonly room: SendOptions['callRoom'] };
+/** The levels a leg may be asked at; any other word leaves the model its own. */
+const LEVELS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+type RoundInput = { readonly effort: Effort | undefined; readonly shown: Pick<ChatRequest, 'messages' | 'clearOutputs'>; readonly signal: AbortSignal | undefined; readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly spec: RawSpec; readonly room: SendOptions['callRoom'] };
 
 /** **A round's room** (task row 53, `roundRoom`): a model's thinking counts toward the cap — "a hard limit on total
  *  output (thinking plus response text)" (the effort docs, read 2026-10-03) — so a small one left little room. */
-const requestOf = (model: string, path: Pick<Provider, 'windowSaid'>, { shown, report }: Pick<RoundInput, 'shown' | 'report'>): ChatRequest => ({ model, prefix: prefixOf(report), ...shown, tools: toolsOf(report), toolChoice: 'auto', maxOutputTokens: roundRoom(model, path), effort: 'medium' });
+const requestOf = (model: string, path: Pick<Provider, 'windowSaid'>, { shown, report, effort }: Pick<RoundInput, 'shown' | 'report' | 'effort'>): ChatRequest => ({ model, prefix: prefixOf(report), ...shown, tools: toolsOf(report), toolChoice: 'auto', maxOutputTokens: roundRoom(model, path), ...(effort === undefined ? {} : { effort }) });
 
 /** A round asked of its room first (`SendOptions.callRoom`): one its leg's request cannot hold is never sent, and ends
  *  the leg in the words it was held in. */
@@ -97,14 +100,14 @@ async function* heldRound(provider: Provider, model: string, input: RoundInput):
   return held === '' ? yield* round(provider, model, input) : { text: '', calls: [], usage: EMPTY_USAGE, reading: null, replay: undefined, error: held, invocationId: null, usageKnown: false, finish: 'unknown', cap: 0 };
 }
 
-async function* round(provider: Provider, model: string, { shown, signal, report, invocation, spec }: RoundInput): AsyncGenerator<WorkerEvent, Round> {
+async function* round(provider: Provider, model: string, { shown, signal, report, invocation, spec, effort }: RoundInput): AsyncGenerator<WorkerEvent, Round> {
   let text = '';
   const calls: ToolCall[] = [];
   let usage = EMPTY_USAGE, usageKnown = false;
   let reading: Reading | null = null;
   let replay: readonly ReplayBlock[] | undefined;
   let error: string | null = null, status: number | undefined, finish: Finish = 'unknown', fault: Fault | undefined, ended: Cause | undefined;
-  const request = requestOf(model, provider, { shown, report });
+  const request = requestOf(model, provider, { shown, report, effort });
   let invocationId: string | null = null;
   try {
     const source = rawInvocation(provider, request, { binding: invocation, route: spec.id, signal, cost: (used) => spec.quota === 'api' ? costUsd(model, used) : 0 });
@@ -151,16 +154,16 @@ const finalOutput = (r: Round, report: ReportContext | undefined): WorkerEvent |
 };
 
 /** `wait.cut`: set while the leg waits its turn on a local model (`model-turns.ts`). The wait holds the leg's clocks as
- *  a card does, and `interrupt` ends it. */
-type Session = { readonly spec: RawSpec; readonly provider: Provider; readonly o: SpawnOptions; readonly history: ChatMessage[]; readonly wait: { cut: AbortController | null } };
+ *  a card does, and `interrupt` ends it. `thinks.at`: the effort chosen for it (`Worker.tune`), read each round. */
+type Session = { readonly spec: RawSpec; readonly provider: Provider; readonly o: SpawnOptions; readonly history: ChatMessage[]; readonly wait: { cut: AbortController | null }; readonly thinks: { at: Effort | undefined } };
 
-async function* leg({ spec, provider, o, history }: Session, signal: AbortSignal | undefined, options: { readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly room: SendOptions['callRoom'] }): AsyncGenerator<WorkerEvent> {
+async function* leg({ spec, provider, o, history, thinks }: Session, signal: AbortSignal | undefined, options: { readonly report: ReportContext | undefined; readonly invocation: WorkerInvocation | undefined; readonly room: SendOptions['callRoom'] }): AsyncGenerator<WorkerEvent> {
   const { report, invocation, room } = options;
   let total = EMPTY_USAGE;
   let nudged = false, unreported = '';
   for (;;) {
     // The round's words were said as they came (`liveOf`); its end says what it cost.
-    const r = yield* heldRound(provider, spec.model, { shown: shownTo(provider, history, RAW.keepOutputs), signal, report, invocation, spec, room });
+    const r = yield* heldRound(provider, spec.model, { shown: shownTo(provider, history, RAW.keepOutputs), signal, report, invocation, spec, room, effort: thinks.at });
     total = addUsage(total, r.usage);
     if (r.error !== null) {
       yield* rateLimited(r.status);
@@ -250,12 +253,13 @@ export const rawAdapter = (spec: RawSpec): WorkerAdapter => {
       // used by the next task rather than after a restart (A8). `atSpawn` is absent for every API path, where
       // the model is a dated constant and re-resolving it would mean nothing.
       // A role that named a model wins over both; it is the developer's word (16.5).
-      const session: Session = { spec: { ...spec, model: o.model ?? spec.atSpawn?.() ?? spec.models?.()[0] ?? spec.model }, provider: spec.open(), o, history: [], wait: { cut: null } };
+      const session: Session = { spec: { ...spec, model: o.model ?? spec.atSpawn?.() ?? spec.models?.()[0] ?? spec.model }, provider: spec.open(), o, history: [], wait: { cut: null }, thinks: { at: undefined } };
       return {
         id: o.workerId,
         capability,
         send: (input, signal, report, options: SendOptions | undefined) => sendRaw(session, input, { signal, report, invocation: options?.invocation, room: options?.callRoom }),
         interrupt: () => { session.wait.cut?.abort(); return Promise.resolve(); },
+        tune: ({ effort }) => { session.thinks.at = LEVELS.find((l) => l === effort); return Promise.resolve(); },
         waitsTurn: () => session.wait.cut !== null,
         close: () => session.provider.close(),
       };

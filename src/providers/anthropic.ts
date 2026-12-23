@@ -143,10 +143,12 @@ const step = (ev: Anthropic.Beta.BetaRawMessageStreamEvent, s: State): Step<Stat
  *  raw-anthropic's first model is one, so every request it sent was refused. "As fast as it goes" — 'none', 'minimal' —
  *  has no equivalent here, and `thinking: disabled` is refused (400) on the current models at every effort: it is the
  *  fastest effort the table names, or, on a model nothing has described, nothing at all — the model's own default,
- *  which every model takes. */
+ *  which every model takes. No effort asked is the model's own level: a described model is still asked to think, as some
+ *  that can do not unless told, and one nothing has described is asked nothing. */
 const reasoning = (req: ChatRequest): Pick<Params, 'thinking' | 'output_config'> => {
   const fastest = capabilityOf(req.model)?.fastestEffort;
   if (fastest === null) return {};
+  if (req.effort === undefined) return fastest === undefined ? {} : { thinking: { type: 'adaptive' } };
   const effort = req.effort === 'none' || req.effort === 'minimal' ? fastest : req.effort;
   return effort === undefined || effort === 'none' || effort === 'minimal' ? {} : { thinking: { type: 'adaptive' }, output_config: { effort } };
 };

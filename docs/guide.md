@@ -355,7 +355,7 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   protected one, and a delete that fails is a note), and `local` merges only on your machine. `/github pr|merge|local` or Settings → Work → Send to GitHub changes it,
   `/github ask` asks again before the next push, and `briefy doctor` shows it.
   `/effort low…max` sets how hard the models think; until you choose one, each agent CLI keeps the level its own
-  settings give it, and `/effort own` goes back to that. `/review off` skips the review.
+  settings give it, a worker on an API key or a local model keeps the model's own, and `/effort own` goes back to that. `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer

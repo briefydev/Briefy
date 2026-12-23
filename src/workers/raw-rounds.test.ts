@@ -7,8 +7,8 @@ import { RAW } from '../core/budgets.js';
 import { HAS_THE_MODEL, WAITS_FOR_MODEL } from '../providers/model-turns.js';
 import { CAPPED } from '../providers/models.js';
 import { standInProvider } from '../harness/request-fixture.js';
-import type { ChatRequest, StreamEvent, ToolCall } from '../providers/types.js';
-import type { WorkerEvent } from './adapter.js';
+import type { ChatRequest, Provider, StreamEvent, ToolCall } from '../providers/types.js';
+import type { AdapterId, Worker, WorkerEvent } from './adapter.js';
 import { commitAll, headSha, rawSpawn, tempDir, tempRepo, writeTree } from './fixture.js';
 import { rawAdapter, STOPPED_WAITING } from './raw.js';
 import { emptyCheckpoint, emptyReport, NO_REPORT_ERROR, reportingEvents } from './report.js';
@@ -16,6 +16,11 @@ import { emptyCheckpoint, emptyReport, NO_REPORT_ERROR, reportingEvents } from '
 const USAGE = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
 const LISTS: ToolCall = { id: 'c1', name: 'list_files', input: {} };
 const PAST_FORTY = 45;
+
+/** A raw worker on a stand-in model, every card allowed. */
+const workerOn = async (provider: Provider, o: { readonly id?: AdapterId; readonly model?: string; readonly quota?: 'plan' | 'api'; readonly cwd?: string | undefined } = {}): Promise<Worker> =>
+  rawAdapter({ id: o.id ?? 'raw-ollama', model: o.model ?? 'stand-in', window: 100_000, quota: o.quota ?? 'plan', open: () => provider })
+    .spawn(rawSpawn({ cwd: o.cwd ?? await tempDir(), onPermission: () => Promise.resolve('allow') }));
 
 /** A leg of a model whose round `n` (from 1) does `said(n)`: what the leg ended on, and every request it was sent. */
 const legOf = async (said: (n: number) => ToolCall | string, tree?: { readonly path: string; readonly base: string }): Promise<{ readonly end: WorkerEvent | undefined; readonly sent: readonly ChatRequest[] }> => {
@@ -25,8 +30,7 @@ const legOf = async (said: (n: number) => ToolCall | string, tree?: { readonly p
     yield await Promise.resolve<StreamEvent>(typeof now === 'string' ? { type: 'delta', text: now } : { type: 'tool_call', call: now });
     yield { type: 'done', usage: USAGE, finish: typeof now === 'string' ? 'stop' : 'tool', providerTtftMs: null };
   });
-  const worker = rawAdapter({ id: 'raw-ollama', model: 'stand-in', window: 100_000, quota: 'plan', open: () => provider })
-    .spawn(rawSpawn({ cwd: tree?.path ?? await tempDir(), onPermission: () => Promise.resolve('allow') }));
+  const worker = await workerOn(provider, { cwd: tree?.path });
   let end: WorkerEvent | undefined;
   const events = tree === undefined ? worker.send('do a thing') : reportingEvents(worker, 'do a thing', { signal: new AbortController().signal, tree });
   for await (const e of events) end = e;
@@ -84,7 +88,7 @@ it('takes an answer in prose as the report only on work left to judge: its words
 it('says its route refused more usage when its API answered 429, and nothing of the kind for the same words with no status', async () => {
   const failing = async (error: StreamEvent): Promise<readonly WorkerEvent[]> => {
     const provider = standInProvider(async function* (): AsyncGenerator<StreamEvent> { yield await Promise.resolve(error); });
-    const worker = rawAdapter({ id: 'raw-openai', model: 'stand-in', window: 100_000, quota: 'api', open: () => provider }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }));
+    const worker = await workerOn(provider, { id: 'raw-openai', quota: 'api' });
     const events: WorkerEvent[] = [];
     for await (const e of worker.send('do a thing')) events.push(e);
     return events;
@@ -94,6 +98,24 @@ it('says its route refused more usage when its API answered 429, and nothing of 
   for (const error of [{ type: 'error', message: 'expected status 429 but received 200' }, { type: 'error', message: '500 rate limit service is down', status: 500 }] as const) {
     expect(await failing(error)).toEqual([{ type: 'error', message: error.message }]);
   }
+});
+
+// Every round was sent at medium, and a level chosen for the task or the repo never reached this worker.
+it('asks the effort chosen for it from its next request, and none where nothing was chosen', async () => {
+  const sent: ChatRequest[] = [];
+  const provider = standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
+    sent.push(request);
+    yield await Promise.resolve<StreamEvent>({ type: 'tool_call', call: { id: 'r1', name: 'report', input: emptyReport({ summary: 'did it' }) } });
+    yield { type: 'done', usage: USAGE, finish: 'tool', providerTtftMs: null };
+  });
+  const worker = await workerOn(provider, { id: 'raw-openai' });
+  const leg = async (): Promise<void> => { for await (const e of worker.send('do a thing')) expect(e.type).not.toBe('error'); };
+  await leg();
+  await worker.tune?.({ effort: 'high' });
+  await leg();
+  await worker.tune?.({ effort: null });
+  await leg();
+  expect(sent.map((r) => ('effort' in r ? r.effort : 'its own'))).toEqual(['its own', 'high', 'its own']);
 });
 
 const LOCAL = 'http://127.0.0.1:11434/v1';
@@ -110,7 +132,7 @@ it('asks the window its local server says, and says a cap a round stopped at, th
     yield await Promise.resolve<StreamEvent>(n === 1 ? { type: 'delta', text: 'Writing src/big.ts: ' } : { type: 'tool_call', call: REPORTS });
     yield { type: 'done', usage: USAGE, finish: n === 1 ? 'length' : 'tool', providerTtftMs: null };
   }), windowSaid: () => window, local: { server: LOCAL, named: (model: string) => model } };
-  const worker = rawAdapter({ id: 'raw-ollama', model: 'stand-in', window: 100_000, quota: 'plan', open: () => provider }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }));
+  const worker = await workerOn(provider);
   const events: WorkerEvent[] = [];
   for await (const e of worker.send('write a long file')) events.push(e);
   expect(sent.map((r) => r.maxOutputTokens)).toEqual([RAW.maxOutputTokens, 32_768]);
@@ -127,7 +149,7 @@ const localWorker = async (o: { readonly who: string; readonly model: string; re
     yield { type: 'tool_call', call: REPORTS };
     yield { type: 'done', usage: USAGE, finish: 'tool', providerTtftMs: null };
   }), local: { server: LOCAL, said: () => null, named: (model: string) => model.includes(':') ? model : `${model}:latest` } };
-  return rawAdapter({ id: 'raw-ollama', model: o.model, window: 100_000, quota: 'plan', open: () => provider }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }));
+  return workerOn(provider, { model: o.model });
 };
 const legEvents = async (worker: Awaited<ReturnType<typeof localWorker>>, signal?: AbortSignal): Promise<WorkerEvent[]> => {
   const events: WorkerEvent[] = [];
