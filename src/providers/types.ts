@@ -147,7 +147,7 @@ export type Finish = 'stop' | 'length' | 'tool' | 'unknown';
  *  its answer, the model's window, and the model that served it — null where the vendor does not say. A `done`'s
  *  usage is the whole turn's, summed over its requests, so it is no context at all; the bar's gauge reads this, never
  *  a default (the owner, 2026-09-24: "check if all data are real and being fetched as per providers"). */
-export type Reading = { readonly context: number; readonly window: number | null; /** The model the vendor said served it; null where it named none. */ readonly model: string | null; /** What it was asked to run on, where the path knows better than the request. */ readonly asked?: string };
+export type Reading = { /** As the vendor counted it, or Briefy's estimate where a server reported no usage (`openai.ts windowed`). */ readonly context: number; readonly window: number | null; /** The model the vendor said served it; null where it named none. */ readonly model: string | null; /** What it was asked to run on, where the path knows better than the request. */ readonly asked?: string };
 
 type UsageObservation = { readonly usage: Usage | null; readonly completeness: 'partial' | 'complete' | 'unknown'; readonly terminal?: boolean; readonly coverage?: 'single-observed-fetch'; readonly incompleteReason?: string; /** How often its SDK sent the request again, where every fetch was one try of it (`fetch-observation.ts`). */ readonly retries?: number };
 export type StreamEvent = (
@@ -206,9 +206,11 @@ export type Provider = {
    *  here, so the two cannot differ. Absent on a path that sends the cap asked, or none. */
   readonly outputCap?: (req: ChatRequest) => number;
   /** **A model server on this machine** (`LocalServer`): where it sends, so conversations on one of its models take
-   *  turns (`model-turns.ts`), and the window it last said it runs a model at, which is the most one answer there may
-   *  write (`models.ts roundRoom`). Absent on a vendor's API and an endpoint of the developer's own. */
+   *  turns (`model-turns.ts`). Absent on a vendor's API and an endpoint of the developer's own. */
   readonly local?: LocalServer & { readonly server: string };
+  /** The window its model server last said it runs a model at, read without asking, null until it has said one: the most
+   *  one answer there may write (`models.ts roundRoom`). Absent on a vendor's API. */
+  readonly windowSaid?: (model: string) => number | null;
   stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<StreamEvent>;
   /** **The effort dial reaches the chat** (2026-09-25): a path whose session is fixed at creation takes a new level
    *  mid-session here. A path that is sent the effort on every request needs none of this and leaves it out. */
@@ -229,10 +231,8 @@ export type Provider = {
   close(): Promise<void>;
 };
 
-/** What a model server on this machine says of a model it serves: the last window it said it runs it at, read without
- *  asking (null until it has said one; asked after an answer, `openai.ts windowed`); and the name it lists the model
- *  by, so two names it reads as one model are one. */
-export type LocalServer = { readonly said: (model: string) => number | null; readonly named: (model: string) => string };
+/** A model server on this machine: the name it lists a model by, so two names it reads as one model are one. */
+export type LocalServer = { readonly named: (model: string) => string };
 
 /** **Why a path whose tools are fixed when it opens cannot take this request as asked**, or null when it can
  *  (R20 pass 6, B7; 27.1 row 1.50). A session or a thread takes its tools at creation, so a request can neither

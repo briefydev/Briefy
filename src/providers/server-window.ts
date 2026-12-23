@@ -2,8 +2,8 @@
 // every door that names one; it answers its own and refuses the rest, so the answer, not the server's name, says which.
 import { z } from 'zod';
 import { attempt } from '../core/result.js';
-import { askJson, endpointsNow, lacks, ollamaPs, ollamaServing, ollamaShow, ollamaWindow, readAs, tagged, type Answer, type AskOptions, type Endpoint } from './auth.js';
-import { LLAMA_WORDS, LMSTUDIO_WORDS, OLLAMA_WORDS, UNNAMED_WORDS, VLLM_WORDS, type ServedWindow, type WindowWords } from './local-window.js';
+import { askJson, endpointsNow, lacks, ollamaPs, ollamaSaid, ollamaServing, ollamaShow, ollamaWindow, readAs, tagged, type Answer, type AskOptions, type Endpoint } from './auth.js';
+import { LLAMA_WORDS, LMSTUDIO_WORDS, OLLAMA_WORDS, UNNAMED_WORDS, VLLM_WORDS, type ModelServer, type ServedWindow, type WindowWords } from './local-window.js';
 
 /** A server of yours may be across a network, where Ollama's loopback ceiling is too short. */
 const ASK_MS = 1500;
@@ -84,7 +84,7 @@ const serverOf = (e: Pick<Endpoint, 'url' | 'key'>): Server | null => {
 /** The last window each server said for each model: one slow or failed answer is not a smaller window. */
 const last = new Map<string, ServedWindow>();
 const UNNAMED: ServedWindow = { window: null, words: UNNAMED_WORDS };
-const keyOf = (s: Server, model: string): string => `${s.base} ${model}`;
+const keyOf = (s: Pick<Server, 'base'>, model: string): string => `${s.base} ${model}`;
 
 /** The doors each server did not say it lacks when last asked at every door. */
 const doorsOf = new Map<string, readonly Entry[]>();
@@ -132,9 +132,13 @@ const askAgain: Ask = async (s, model) => {
  *  asks. */
 export const endpointWindow = (e: Pick<Endpoint, 'url' | 'key'>, model: string): Promise<ServedWindow> => onServer(e, model, learn);
 
-/** The same after each chat turn, at `askAgain`'s doors: a turn does not wait on doors the server lacks, nor on one
- *  whose answer cannot change. The picker, the doctor and a failed request ask every door again. */
-export const turnWindow = (e: Pick<Endpoint, 'url' | 'key'>, model: string): Promise<ServedWindow> => onServer(e, model, askAgain);
+/** **A server of yours as the chat goes by it.** After each chat turn its window is asked at `askAgain`'s doors: a turn
+ *  does not wait on doors the server lacks, nor on one whose answer cannot change. The picker, the doctor and a failed
+ *  request ask every door again. */
+export const endpointServer = (e: Pick<Endpoint, 'url' | 'key'>): ModelServer => ({
+  windowOf: (model, every) => onServer(e, model, every === true ? learn : askAgain),
+  said: (model) => last.get(keyOf({ base: e.url }, model)) ?? UNNAMED,
+});
 
 /** Every model's window on one server: the first asked at every door, the rest only at the doors the server has, so a
  *  server of many models is not asked at doors it lacks once a model. */
@@ -148,8 +152,13 @@ const serverWindows = async (e: Endpoint, models: readonly string[]): Promise<re
   return [[first, head.served.window], ...tail.map(([m, a]) => [m, a.served.window] as const)];
 };
 
-/** The local Ollama's window for the model it ran, read after an answer (`ollamaWindow`), in its words. */
-export const localWindow = async (model: string): Promise<ServedWindow> => ({ window: await ollamaWindow(model), words: OLLAMA_WORDS });
+/** The Ollama on this machine, its window read after an answer (`ollamaWindow`). */
+export const ollamaServer: ModelServer = {
+  windowOf: async (model) => ({ window: await ollamaWindow(model), words: OLLAMA_WORDS }),
+  said: (model) => ({ window: ollamaSaid(model), words: OLLAMA_WORDS }),
+  // Called, not held: `auth.ts` may still be loading when this is made.
+  local: { named: (model) => tagged(model) },
+};
 
 /** The server of yours a row `openai-compat:<name>:<model>` is on, among `endpoints`, and the model it names there. A
  *  name may hold a colon (`host:port`), so the longest name the row starts with is the one. */

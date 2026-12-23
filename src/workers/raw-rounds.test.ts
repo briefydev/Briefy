@@ -109,7 +109,7 @@ it('asks the window its local server says, and says a cap a round stopped at, th
     window = 32_768;
     yield await Promise.resolve<StreamEvent>(n === 1 ? { type: 'delta', text: 'Writing src/big.ts: ' } : { type: 'tool_call', call: REPORTS });
     yield { type: 'done', usage: USAGE, finish: n === 1 ? 'length' : 'tool', providerTtftMs: null };
-  }), local: { server: LOCAL, said: () => window, named: (model: string) => model } };
+  }), windowSaid: () => window, local: { server: LOCAL, named: (model: string) => model } };
   const worker = rawAdapter({ id: 'raw-ollama', model: 'stand-in', window: 100_000, quota: 'plan', open: () => provider }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }));
   const events: WorkerEvent[] = [];
   for await (const e of worker.send('write a long file')) events.push(e);

@@ -4,7 +4,7 @@
 import { leftOut } from '../core/left-out.js';
 import { describe, expect, it } from 'vitest';
 import { eventStream, standIn } from '../workers/fixture.js';
-import { OLLAMA_WORDS } from './local-window.js';
+import { OLLAMA_WORDS, VLLM_WORDS, type ModelServer, type WindowWords } from './local-window.js';
 import { openaiProvider } from './openai.js';
 import { NO_PRICES, setPrices } from './prices.js';
 import type { ChatRequest, ReplayBlock, StreamEvent } from './types.js';
@@ -23,6 +23,9 @@ const sent = async (over: Partial<ChatRequest>): Promise<Readonly<Record<string,
 const capOf = async (over: Partial<ChatRequest>): Promise<unknown> => (await sent(over))['max_output_tokens'];
 
 const ASK: ChatRequest = { model: 'gpt-5-nano', prefix: 'p', messages: [{ role: 'user', content: 'yes or no?' }], tools: [], toolChoice: 'none', maxOutputTokens: 8, effort: 'minimal' };
+
+/** A model server last said to run its models at `said`, and now at `now`. */
+const serverAt = (said: number | null, now: number | null, words: WindowWords = OLLAMA_WORDS): ModelServer => ({ windowOf: () => Promise.resolve({ window: now, words }), said: () => ({ window: said, words }) });
 
 /** The last event one request ended on, the server's usage block sent as given under `type`. */
 const endWith = async (usage: Readonly<Record<string, unknown>>, type = 'response.completed'): Promise<StreamEvent | undefined> => {
@@ -68,10 +71,10 @@ describe('a usage block a compatible server cut short', () => {
 describe('a local model whose window the chat does not fit', () => {
   const FAILED = eventStream([{ type: 'response.failed', response: { id: 'r1', model: 'qwen3:8b', output: [], error: { code: 'server_error', message: 'request (5000 tokens) exceeds the available context size (4096 tokens)' } } }]);
   /** One request's events and what the server heard, on a server last said to run the model at `said` and now at `now`. */
-  const asked = async (prefix: string, said: number | null, now = 4096): Promise<{ readonly events: readonly StreamEvent[]; readonly heard: readonly Readonly<Record<string, unknown>>[] }> => {
+  const asked = async (prefix: string, said: number | null, now = 4096, words: WindowWords = OLLAMA_WORDS): Promise<{ readonly events: readonly StreamEvent[]; readonly heard: readonly Readonly<Record<string, unknown>>[] }> => {
     const stand = await standIn(() => FAILED);
     const events: StreamEvent[] = [];
-    for await (const event of openaiProvider('test-key', `${stand.url}/v1`, () => Promise.resolve({ window: now, words: OLLAMA_WORDS }), { said: () => said, named: (model) => model }).stream({ model: 'qwen3:8b', prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: 4000, effort: 'none' })) events.push(event);
+    for await (const event of openaiProvider('test-key', `${stand.url}/v1`, serverAt(said, now, words)).stream({ model: 'qwen3:8b', prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: 4000, effort: 'none' })) events.push(event);
     stand.close();
     return { events, heard: stand.heard.map((h) => h.body) };
   };
@@ -98,18 +101,24 @@ describe('a local model whose window the chat does not fit', () => {
     const { heard } = await asked('p'.repeat(20_000), 4096, 32_768);
     expect(heard.map((b) => b['max_output_tokens'])).toEqual([4000]);
   });
+
+  // The size is an estimate, and such a server counts the request itself: the cap is never cut to a few tokens on it.
+  it('is sent with the cap asked to a server that refuses what does not fit, which then says why', async () => {
+    const { events, heard } = await asked('p'.repeat(20_000), 4096, 4096, VLLM_WORDS);
+    expect(heard.map((b) => b['max_output_tokens'])).toEqual([4000]);
+    expect(events.at(-1)).toMatchObject({ type: 'error', fault: { what: UNFITTED.fault.what, next: 'Start vLLM with --max-model-len 32,768 (or more), or choose a model with a bigger window with /use' } });
+  });
 });
 
 // A local server fills its window by dropping the start of the conversation and writing on, and says `completed` at
 // the cap: an answer cut either way was cut silently.
 describe('an answer on a local server', () => {
   const WINDOW = 4096;
-  const server = { said: () => WINDOW, named: (model: string) => model };
   const ended = (usage: { readonly input: number; readonly output: number }, cap: number) => eventStream([{ type: 'response.completed', response: { id: 'r1', model: 'qwen3:8b', max_output_tokens: cap, output: [], usage: { input_tokens: usage.input, output_tokens: usage.output, total_tokens: usage.input + usage.output, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } }]);
   const request: ChatRequest = { model: 'qwen3:8b', prefix: 'p'.repeat(4000), messages: [{ role: 'user', content: 'write it' }], tools: [], toolChoice: 'auto', maxOutputTokens: WINDOW, effort: 'none' };
   const answered = async (usage: { readonly input: number; readonly output: number }, cap = 100) => {
     const stand = await standIn(() => ended(usage, cap));
-    const provider = openaiProvider('test-key', `${stand.url}/v1`, () => Promise.resolve({ window: WINDOW, words: OLLAMA_WORDS }), server);
+    const provider = openaiProvider('test-key', `${stand.url}/v1`, serverAt(WINDOW, WINDOW));
     const events: StreamEvent[] = [];
     for await (const event of provider.stream(request)) events.push(event);
     stand.close();
@@ -138,7 +147,7 @@ describe('an answer on a local server', () => {
 
   it('says it where the request alone reached the window, though the server reports only what it kept', async () => {
     const stand = await standIn(() => ended({ input: 3000, output: 50 }, 100_000));
-    const provider = openaiProvider('test-key', `${stand.url}/v1`, () => Promise.resolve({ window: WINDOW, words: OLLAMA_WORDS }), { ...server, said: () => null });
+    const provider = openaiProvider('test-key', `${stand.url}/v1`, serverAt(null, WINDOW));
     const events: StreamEvent[] = [];
     for await (const event of provider.stream({ ...request, prefix: 'p'.repeat(20_000) })) events.push(event);
     stand.close();

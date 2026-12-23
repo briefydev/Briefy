@@ -4,9 +4,9 @@ import type OpenAI from 'openai';
 import { ownNaming, writing, wrote, type Writing, type Wrote } from './calling.js';
 import { once, streamOn, type Step } from './stream.js';
 import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
-import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type LocalServer, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
+import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { approxTokens } from '../core/tokens.js';
-import { windowOr, type ServedWindow } from './local-window.js';
+import { windowOr, type ModelServer, type ServedWindow } from './local-window.js';
 import { withCause, type Fault } from '../core/fault.js';
 import { openaiCause } from './cause.js';
 
@@ -140,12 +140,15 @@ const sizeOf = (req: ChatRequest): number => approxTokens(`${req.prefix}${JSON.s
 const LEAST_ROOM = 16;
 /** Whether a request leaves an answer room in `window`; null is a window not said, where nothing can tell. */
 const fits = (window: number | null, req: ChatRequest): boolean => window === null || window - sizeOf(req) >= LEAST_ROOM;
-/** **What is left of a local server's window** once the request is in it. Such a server fills its window by dropping
+/** **What is left of a model server's window** once the request is in it. One that `drops` fills its window by dropping
  *  the start of the conversation and writing on, never by stopping (Ollama, asked a 512-token window: a 283-token
- *  prompt wrote 1,100 tokens and said it completed), so the cap must end the answer first. */
-const roomWith = (window: number | null, req: ChatRequest): number => (window === null ? room(req) : Math.max(LEAST_ROOM, Math.min(room(req), window - sizeOf(req))));
-/** The same in the window the server last said (`LocalServer.said`). */
-const roomIn = (local: LocalServer | undefined) => (req: ChatRequest): number => roomWith(local?.said(req.model) ?? null, req);
+ *  prompt wrote 1,100 tokens and said it completed), so the cap must end the answer first. Any other counts the request
+ *  itself and stops or refuses there (vLLM `get_max_tokens`, llama-server without `--context-shift`), so where the
+ *  estimate leaves nothing the cap goes as asked: a few tokens would cut an answer that may fit. */
+const roomWith = ({ window, words }: ServedWindow, req: ChatRequest): number =>
+  window === null || (words.drops !== true && !fits(window, req)) ? room(req) : Math.max(LEAST_ROOM, Math.min(room(req), window - sizeOf(req)));
+/** The same in the window the server last said (`ModelServer.said`). */
+const roomIn = (server: ModelServer | undefined) => (req: ChatRequest): number => (server === undefined ? room(req) : roomWith(server.said(req.model), req));
 
 type Client = { readonly client: OpenAI; readonly fetch: FetchTransport };
 async function* streamOpenai(client: () => Promise<Client>, cap: number, req: ChatRequest, signal?: AbortSignal): AsyncGenerator<StreamEvent> {
@@ -176,11 +179,6 @@ async function* streamOpenai(client: () => Promise<Client>, cap: number, req: Ch
   yield* withCoverage(events, observed, (event) => (event.type === 'done' ? { usage: event.usageKnown === false ? null : event.usage, completeness: event.usageKnown === false ? 'unknown' as const : 'complete' as const, terminal: true } : event.usageObservation));
 }
 
-/** What a server says of the window it runs a model at, asked once its answer is in, at a door of its own
- *  (`server-window.ts`); the vendor's API says none. `every`: asked at every door again, for a request the window said
- *  before may no longer explain, as the server may have been restarted with another since. */
-type WindowOf = (model: string, every?: boolean) => Promise<ServedWindow>;
-
 /** A request that leaves no room in the window the server says it runs the model at: that, and the fix, in plain words. */
 const unfitted = ({ window, words }: ServedWindow, req: ChatRequest): Fault | null => {
   if (window === null || fits(window, req)) return null;
@@ -196,17 +194,29 @@ const shifted = (model: string, window: number, context: number): StreamEvent =>
   return { type: 'unmodeled', kind: 'context shift', text: `${model} ran past its ${n(window)}-token window (${n(context)} tokens): its server dropped the start of the conversation to go on, so the rest of this answer was written without it` };
 };
 
+/** Each answer with a reading: one whose usage the server did not report is read at its estimated size, as with none its
+ *  conversation would never be seen to fill. Its usage stays unknown. */
+async function* measured(events: AsyncIterable<StreamEvent>, req: ChatRequest): AsyncGenerator<StreamEvent> {
+  let written = '';
+  for await (const ev of events) {
+    if (ev.type === 'delta') written += ev.text;
+    else if (ev.type === 'tool_call') written += JSON.stringify(ev.call.input);
+    yield ev.type === 'done' && ev.reading === undefined ? { ...ev, reading: { context: sizeOf(req) + approxTokens(written), window: windowIn(req.model), model: null } } : ev;
+  }
+}
+
 /** The answer's reading with the window the server says, where it says one, else the price list's for the model that
  *  served it where the server's words let it stand in (`windowOr`); an answer that ran past the server's own window,
  *  said; and a failure the server's window explains. */
-async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf, req: ChatRequest): AsyncGenerator<StreamEvent> {
+async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: ModelServer['windowOf'], req: ChatRequest): AsyncGenerator<StreamEvent> {
   for await (const ev of events) {
     if (ev.type === 'done' && ev.reading !== undefined) {
+      const { reading } = ev;
       const served = await windowOf(req.model);
       // A server that cut the request down to its window reports only what it kept, within the window.
       const asked = sizeOf(req);
-      if (served.window !== null && (ev.reading.context > served.window || asked >= served.window)) yield shifted(req.model, served.window, Math.max(ev.reading.context, asked));
-      yield { ...ev, reading: { ...ev.reading, window: windowOr(served, ev.reading.window) } };
+      if (served.window !== null && (reading.context > served.window || asked >= served.window)) yield shifted(req.model, served.window, Math.max(reading.context, asked));
+      yield { ...ev, reading: { ...reading, window: windowOr(served, reading.window) } };
     } else if (ev.type === 'error' && ev.fault === undefined) {
       const fault = unfitted(await windowOf(req.model, true), req);
       yield fault === null ? ev : { ...ev, fault };
@@ -214,36 +224,38 @@ async function* windowed(events: AsyncIterable<StreamEvent>, windowOf: WindowOf,
   }
 }
 
-/** **A request a local server's window leaves no room to answer** is not sent: the server would drop the start of the
- *  conversation and stop at once. The window is asked again first, as the server may run the model at another since. */
-async function* sendable(req: ChatRequest, local: LocalServer | undefined, windowOf: WindowOf | undefined, send: (cap: number) => AsyncIterable<StreamEvent>): AsyncGenerator<StreamEvent> {
-  if (local === undefined || windowOf === undefined || fits(local.said(req.model), req)) {
-    yield* send(roomIn(local)(req));
+/** **A request that leaves no room to answer in the window of a server that `drops`** is not sent: the server would drop
+ *  the start of the conversation and stop at once. The window is asked again first, as the server may run the model at
+ *  another since. */
+async function* sendable(req: ChatRequest, server: ModelServer | undefined, send: (cap: number) => AsyncIterable<StreamEvent>): AsyncGenerator<StreamEvent> {
+  const said = server?.said(req.model);
+  if (server === undefined || said?.words.drops !== true || fits(said.window, req)) {
+    yield* send(roomIn(server)(req));
     return;
   }
-  const served = await windowOf(req.model, true);
+  const served = await server.windowOf(req.model, true);
   const fault = unfitted(served, req);
-  if (fault === null) yield* send(roomWith(served.window, req));
+  if (fault === null) yield* send(roomWith(served, req));
   // A worker's leg reads the words alone, so they carry the fix too.
   else yield { type: 'error', message: `${fault.what}: ${fault.why} ${fault.next}.`, fault };
 }
 
 /** `baseURL` points the same client at any OpenAI-compatible server: Ollama's `/v1`, an endpoint of the
- *  developer's own, or the vendor's root — always given, never left to the environment. `windowOf`: where that
- *  server says the window it runs a model at. `local`: a server on this machine (Ollama, `auth.ts ollamaServer`),
- *  whose models take turns and whose last said window bounds an answer's room; the vendor's API is neither. */
-export const openaiProvider = (apiKey: string, baseURL: string, windowOf?: WindowOf, local?: LocalServer): Provider => {
-  const cap = roomIn(local);
+ *  developer's own, or the vendor's root — always given, never left to the environment. `server`: where that is a model
+ *  server (`server-window.ts`), whose last said window bounds an answer's room; the vendor's API is none. */
+export const openaiProvider = (apiKey: string, baseURL: string, server?: ModelServer): Provider => {
+  const cap = roomIn(server);
   const client = once(() => import('openai').then((m) => { const transport = globalThis.fetch; return { client: new m.default({ apiKey, baseURL, fetch: transport, maxRetries: SDK_RETRIES }), fetch: transport }; }));
   return {
     id: 'openai',
     toolMode: 'dispatch',
     keepsHistory: false,
     outputCap: cap,
-    ...(local === undefined ? {} : { local: { ...local, server: baseURL } }),
+    ...(server === undefined ? {} : { windowSaid: (model: string) => server.said(model).window }),
+    ...(server?.local === undefined ? {} : { local: { ...server.local, server: baseURL } }),
     stream: (req, signal) => {
-      const sent = sendable(req, local, windowOf, (room) => streamOpenai(client, room, req, signal));
-      return windowOf === undefined ? sent : windowed(sent, windowOf, req);
+      const sent = sendable(req, server, (room) => streamOpenai(client, room, req, signal));
+      return server === undefined ? sent : windowed(measured(sent, req), server.windowOf, req);
     },
     close: () => Promise.resolve(),
   };

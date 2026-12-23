@@ -391,7 +391,7 @@ describe('the front\'s thread', () => {
     const order: string[] = [];
     const server = `http://127.0.0.1:1/v1/${randomUUID()}`;
     const on = (who: string, wait?: Promise<undefined>): Provider => ({
-      ...answering(who), local: { server, said: () => null, named: (model) => model },
+      ...answering(who), local: { server, named: (model) => model },
       stream: async function* stream() {
         order.push(who);
         await wait;
@@ -420,7 +420,7 @@ describe('the front\'s thread', () => {
     const inner = keptHere(threaded('the draft is in notes.md:732'));
     const others: ModelTurn[] = [];
     const provider: Provider = {
-      ...inner, local: { server: `http://127.0.0.1:1/v1/${randomUUID()}`, said: () => null, named: (model) => model },
+      ...inner, local: { server: `http://127.0.0.1:1/v1/${randomUUID()}`, named: (model) => model },
       stream: async function* stream(req, signal) {
         const account = lastUserContent(req.messages).startsWith('This conversation restarts now');
         order.push(account ? 'account' : 'turn');
