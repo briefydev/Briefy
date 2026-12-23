@@ -59,8 +59,8 @@ describe('what the chat’s own line made, measured on its answer', () => {
     expect(await madeLines(dir, [{ path: join(dir, 'Exports', 'deck.pdf'), made: true }], { probe })).toEqual(['made Exports/deck.pdf · 3 pages']);
     // Kept for the turn's receipt (`turn-checked.ts`), taken once.
     await madeLines(dir, [{ path: join(dir, 'deck.pdf'), made: true }], { probe, turnId: 'r1' });
-    expect(madeThisTurn('r1')).toEqual([{ verb: 'made', path: 'deck.pdf', facts: '3 pages' }]);
-    expect(madeThisTurn('r1')).toEqual([]);
+    expect(madeThisTurn(dir, 'r1')).toEqual([{ verb: 'made', path: 'deck.pdf', facts: '3 pages' }]);
+    expect(madeThisTurn(dir, 'r1')).toEqual([]);
   });
 
   it('a measure past the bound says "not measured", and the answer does not wait on it', async () => {
@@ -86,7 +86,7 @@ describe('what the chat’s own line made, measured on its answer', () => {
     writeFileSync(config, JSON.stringify({ off: ['files'] }));
     expect(answer(await writing({ 'notes.md': 'three short words\n' }, config).invoke({}, { ...toolCtx(dir), turnId: 'off-turn' }))).toBe('done');
     expect(await editMeasured({ cwd: dir, turnKind: 'chat', turnId: 'off-turn' }, { path: join(dir, 'notes.md'), made: true }, config)).toBeNull();
-    expect(madeThisTurn('off-turn')).toEqual([]);
+    expect(madeThisTurn(dir, 'off-turn')).toEqual([]);
     writeFileSync(config, JSON.stringify({ off: [] }));
     expect(answer(await writing({ 'later.md': 'two words' }, config).invoke({}, toolCtx(dir))).split('\n')).toEqual(['done', 'made later.md · 2 words']);
     expect(await editMeasured({ cwd: dir, turnKind: 'chat' }, { path: join(dir, 'notes.md'), made: true }, config)).toBe('made notes.md · 3 words');
