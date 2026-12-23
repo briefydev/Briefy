@@ -50,11 +50,15 @@ const touchesOf = (tool: string, input: unknown, cwd: string): readonly Touch[] 
 /** What a call outside the lines is told, whichever route made it. */
 export const walledWords = (path: string): string => `Briefy's jail keeps ${path} from every agent — a login, a key, Briefy's own home, or a place outside your worktree`;
 
+/** A search refused from an open folder for something closed below it. A command searches the same folder inside the jail,
+ *  where only what is closed cannot be read. */
+const besideClosed = (path: string): string => `${path} holds something Briefy's jail keeps from every agent, so this tool may not search all of it. Search it with a shell command instead (grep -rn, find): that runs in the jail and leaves out only what is closed. Or use this tool on a folder below it`;
+
 /** Why the jail refuses this call, or null where it is the jail's to allow. */
 export const walledCall = (rules: JailRules, cwd: string, tool: string, input: unknown): string | null => {
   for (const t of touchesOf(tool, input, cwd)) {
     const ok = t.how === 'read' ? rules.reads(t.path) : t.how === 'write' ? rules.writes(t.path) : rules.searches(t.path);
-    if (!ok) return walledWords(t.path);
+    if (!ok) return t.how === 'search' && rules.reads(t.path) ? besideClosed(t.path) : walledWords(t.path);
   }
   return null;
 };
