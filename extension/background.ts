@@ -165,9 +165,9 @@ const welcomeOf = (p: Record<string, unknown>): ToExtension | null => {
     read[k] = v;
   }
   const n = (k: (typeof NUMBERS)[number]): number => read[k] ?? 0;
-  const paymentField = p['paymentField'];
-  if (typeof paymentField !== 'string') return null;
-  return { type: 'welcome', paymentField, idleMs: n('idleMs'), snapshotRefs: n('snapshotRefs'), snapshotChars: n('snapshotChars'), waitMs: n('waitMs'), replayChars: n('replayChars'), recordBatchMs: n('recordBatchMs'), recordSplitMs: n('recordSplitMs'), trustMs: n('trustMs'), settleFrames: n('settleFrames'), settleMs: n('settleMs'), optionsMs: n('optionsMs') };
+  const { paymentField, noPay } = p;
+  if (typeof paymentField !== 'string' || typeof noPay !== 'string') return null;
+  return { type: 'welcome', paymentField, noPay, idleMs: n('idleMs'), snapshotRefs: n('snapshotRefs'), snapshotChars: n('snapshotChars'), waitMs: n('waitMs'), replayChars: n('replayChars'), recordBatchMs: n('recordBatchMs'), recordSplitMs: n('recordSplitMs'), trustMs: n('trustMs'), settleFrames: n('settleFrames'), settleMs: n('settleMs'), optionsMs: n('optionsMs') };
 };
 
 const parsedOf = (raw: unknown): Record<string, unknown> | null => {

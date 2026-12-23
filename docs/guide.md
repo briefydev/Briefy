@@ -572,7 +572,12 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   submits every field and frame no form owns. A control that is no form control of its own, such as a box made to
   act as a button or a button inside a web component, submits the form it stands in. A press in no form at all
   submits the card fields and frames that stand in no form, as a checkout page whose script collects them. It also
-  submits a form with card fields that shows no submit button of its own, since only a press outside can send it. What a page's script does on a
+  submits a form with card fields that shows no submit button of its own, since only a press outside can send it. Where a form
+  shows card fields and a submit button, a press in no form counts as a payment too, since the page's script may pay
+  from it. What the element itself says keeps the ordinary ones free: a link that goes somewhere, a control marked as
+  opening a menu, a dialog or a section, a tab, a switch, a field. A plain button there, such as one that closes a
+  notice, is asked about. A page that pays with a saved card and shows no card field has nothing in it that marks the
+  press, so there a payment is held by its declaration alone. What a page's script does on a
   press is not known before it runs, so every press in a form with a card field counts, a radio or a checkbox too,
   and a frame in that form that Briefy cannot read counts as one holding a card field, unless it is a browser
   extension's own page. A press Briefy cannot place on

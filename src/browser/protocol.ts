@@ -48,10 +48,13 @@ export type LookWords = z.infer<typeof look>;
  *  submit its script calls; it submits that form's fields and the frames inside it, by number in `form`. What a
  *  press's script does is not known before it runs, so every press in such a form counts, a radio's too. An element
  *  in no form submits what no form owns and stands in no form, as a checkout's script collects it, and what goes with
- *  a form that shows no submit control, which only a press outside it can send. A document's mirror says what it can
+ *  a form that shows no submit control, which only a press outside it can send. A press outside every form also pays
+ *  where any form shows a card field, as the page's script may use it to pay, unless the element itself says it does
+ *  not (`NO_PAY`, a link that goes somewhere): `beside` numbers the frames in those forms, which pay only where they
+ *  were read and hold a payment field. A document's mirror says what it can
  *  see, and an element it could not read pays; the daemon adds what its frames hold (`frames.ts merged`), and a frame
  *  nothing could read counts as one that pays, unless it is a browser extension's own page. */
-const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional() });
+const ref = z.object({ ref: z.string(), role: z.string(), name: z.string(), box, value: z.string().optional(), checked: z.boolean().optional(), disabled: z.boolean().optional(), path: z.string().optional(), look: look.optional(), nameFrom: z.enum(['code', 'eye']).optional(), guard: z.string().optional(), observation: z.string().optional(), frame: z.number().optional(), holds: z.number().optional(), pays: z.literal(true).optional(), form: z.array(z.number()).optional(), beside: z.array(z.number()).optional() });
 export type Ref = z.infer<typeof ref>;
 export type Box = z.infer<typeof box>;
 
@@ -207,8 +210,8 @@ export type FromExtension = z.infer<typeof fromExtension>;
  *  `WAIT_DEFAULT_MS`, what a `wait` step waits when it names no `timeoutMs`. */
 /** `recordBatchMs` and `recordSplitMs` (T7) are `RECORD_BATCH_MS` and `RECORD_SPLIT_MS`. `settleFrames`,
  *  `settleMs` and `optionsMs` (T45) are `SETTLE_FRAMES`, `SETTLE_MS` and `OPTIONS_MS`. `paymentField` is
- *  `PAYMENT_FIELD`, the one selector that is no number. */
-const numbers = z.object({ idleMs: z.number(), snapshotRefs: z.number(), snapshotChars: z.number(), waitMs: z.number(), replayChars: z.number(), recordBatchMs: z.number(), recordSplitMs: z.number(), trustMs: z.number(), settleFrames: z.number(), settleMs: z.number(), optionsMs: z.number(), paymentField: z.string() });
+ *  `PAYMENT_FIELD` and `noPay` `NO_PAY`, the two selectors that are no numbers. */
+const numbers = z.object({ idleMs: z.number(), snapshotRefs: z.number(), snapshotChars: z.number(), waitMs: z.number(), replayChars: z.number(), recordBatchMs: z.number(), recordSplitMs: z.number(), trustMs: z.number(), settleFrames: z.number(), settleMs: z.number(), optionsMs: z.number(), paymentField: z.string(), noPay: z.string() });
 export type Numbers = z.infer<typeof numbers>;
 
 export const toExtension = z.discriminatedUnion('type', [
@@ -360,6 +363,13 @@ export const SNAPSHOT_REFS = 300;
  *  both browsers read a press's payment fact from (`content-mirror.ts`, `workers/browser.ts`). */
 export const PAYMENT_FIELD = ['cc-name', 'cc-given-name', 'cc-additional-name', 'cc-family-name', 'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc', 'cc-type', 'transaction-currency', 'transaction-amount']
   .map((name) => `[autocomplete~="${name}" i]`).join(', ');
+/** The controls that say by their own element, role or state that pressing them opens, moves or fills something: a press
+ *  on one, outside every form, is no payment because a form elsewhere on the page shows a card field. */
+export const NO_PAY = [
+  'summary', '[aria-expanded]', '[aria-haspopup]:not([aria-haspopup="false" i])', '[popovertarget]',
+  'input:not([type="submit" i], [type="image" i], [type="button" i], [type="reset" i])', 'select', 'textarea',
+  ...['tab', 'checkbox', 'radio', 'switch', 'textbox', 'searchbox', 'combobox', 'option', 'slider', 'spinbutton'].map((role) => `[role="${role}" i]`),
+].join(', ');
 const SNAPSHOT_TOKENS = 2000;
 const SNAPSHOT_CHARS = SNAPSHOT_TOKENS * CHARS_PER_TOKEN;
 /** A page is idle after this long with no mutation and no request in flight (T4): what `quiet` waits on, and the
@@ -396,4 +406,4 @@ export const CDP_DOMAINS: readonly string[] = ['Input', 'DOM', 'Page', 'Runtime'
 
 /** The wire's numbers as one object: what `welcome` carries to the extension and what the daemon's own Chrome
  *  (T11) puts into its pages — one place, so the two backends never hold two copies (R29). */
-export const NUMBERS: Numbers = { idleMs: IDLE_MS, snapshotRefs: SNAPSHOT_REFS, snapshotChars: SNAPSHOT_CHARS, waitMs: WAIT_DEFAULT_MS, replayChars: REPLAY_CHARS, recordBatchMs: RECORD_BATCH_MS, recordSplitMs: RECORD_SPLIT_MS, trustMs: TRUST_MS, settleFrames: SETTLE_FRAMES, settleMs: SETTLE_MS, optionsMs: OPTIONS_MS, paymentField: PAYMENT_FIELD };
+export const NUMBERS: Numbers = { idleMs: IDLE_MS, snapshotRefs: SNAPSHOT_REFS, snapshotChars: SNAPSHOT_CHARS, waitMs: WAIT_DEFAULT_MS, replayChars: REPLAY_CHARS, recordBatchMs: RECORD_BATCH_MS, recordSplitMs: RECORD_SPLIT_MS, trustMs: TRUST_MS, settleFrames: SETTLE_FRAMES, settleMs: SETTLE_MS, optionsMs: OPTIONS_MS, paymentField: PAYMENT_FIELD, noPay: NO_PAY };
