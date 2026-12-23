@@ -28,7 +28,7 @@ import { recording } from '../harness/fixture.js';
 import { askedOf, asksFirst } from './weighed.js';
 import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
 import { toolCaches } from '../harness/typed-reach.js';
-import { anyWorkerWrites } from '../workers/worker-places.js';
+import { workerWritesFor } from '../workers/worker-places.js';
 
 /** What a card for a line outside the sandbox says first. */
 const OUTSIDE = 'It runs outside Briefy’s sandbox, as you, with your logins';
@@ -470,7 +470,8 @@ describe('a publish from the chat’s own shell', () => {
       if (box.ok) box.value.done();
       boundary.jailForCheckout('bwrap', theirs, { writable: [], guarded: [] });
       const chats = [dir, join(dir, '.git'), ...toolCaches().map((c) => realpathSync(c))];
-      expect([box.ok ? box.value.shut : box.error, chats.filter(anyWorkerWrites), anyWorkerWrites(theirs)]).toEqual([null, [], true]);
+      const written = workerWritesFor(dir);
+      expect([box.ok ? box.value.shut : box.error, chats.filter(written), written(theirs)]).toEqual([null, [], true]);
     } finally { vi.restoreAllMocks(); }
   });
 

@@ -33,9 +33,6 @@ export const placeHomes = (): readonly string[] => [paths.worktrees, paths.goalF
 
 const rootHolds = (known: ReadonlySet<string>, at: string): boolean => known.has(at) || (dirname(at) !== at && rootHolds(known, dirname(at)));
 
-/** Whether a jail this daemon built writes at `at`, as the disk has it: a recorded root or a place in one. */
-export const anyWorkerWrites = (at: string): boolean => rootHolds(roots, at);
-
 /** **Whether some worker writes at a place**, as the disk has it, for a run of the task in `cwd`: in a root known to be a
  *  worker's, or inside a folder workers' places are made in, but for the folders `cwd` itself lies in, which hold
  *  places and are none. */
