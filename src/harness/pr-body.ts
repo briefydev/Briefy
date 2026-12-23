@@ -13,7 +13,7 @@ import { fixesOf } from './review.js'; import { mustFixLine, unfixedIn } from '.
 import { FILED_READ, filedEvent } from './filed-word.js';
 import { namesWork } from '../ui/links.js';
 import { REVIEW_UNREAD } from './reviewed.js';
-import { TESTS_CUT } from './test-files.js';
+import { TESTS_CUT } from './test-files.js'; import { PROVEN } from './verify.js';
 import { shortened } from '../core/phrase.js';
 import { titledText, wholeTitleOf } from '../ui/work-title.js';
 
@@ -34,7 +34,7 @@ const checksRan = (store: Store, id: string): string => {
   const trail = store.events(id, EVENTS);
   const verdicts = trail.ok ? trail.value.filter((e) => e.type === 'task.verified') : [];
   const last = verdicts.at(-1);
-  const ran = last?.type === 'task.verified' ? last.checks.filter((c) => !OWN_CHECKS.has(c.name)) : [];
+  const ran = last?.type === 'task.verified' ? last.checks.filter((c) => !OWN_CHECKS.has(c.name) && (c.name !== PROVEN || c.declared === true)) : [];
   if (ran.length === 0) return 'none declared — this repo names no checks';
   return ran.map((c) => `${c.name} ${c.ok ? '✓' : '✗'}`).join(' · ');
 };

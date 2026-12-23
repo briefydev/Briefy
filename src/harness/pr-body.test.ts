@@ -37,6 +37,17 @@ describe('a PR body a reviewer reads', () => {
     expect(body(store)).not.toContain('**Changes**');
   });
 
+  // The row that says no check of the project's proved the work is Briefy's own, and never one of the checks that did.
+  it('never lists Briefy’s own word that nothing proves the work as a check, and still lists a project’s check of that name', () => {
+    const line = (...checks: readonly { readonly name: string; readonly declared?: true; readonly warning?: true }[]): string | undefined => {
+      const store = withReport(0);
+      store.appendEvent({ type: 'task.verified', taskId: '4', passed: true, checks: ['committed', 'summary', 'checks'].map((name): { readonly name: string } => ({ name })).concat(checks).map((c) => ({ ...c, ok: true, evidence: '', rule: '' })), seq: 1, at: 1 });
+      return body(store).split('\n').find((l) => l.startsWith('- checks: '));
+    };
+    const unproven = { name: 'proven', warning: true } as const, test = { name: 'test', declared: true } as const;
+    expect([line(unproven), line(test, unproven), line(test), line({ name: 'proven', declared: true })]).toEqual(['- checks: none declared — this repo names no checks', '- checks: test ✓', '- checks: test ✓', '- checks: proven ✓']);
+  });
+
   // GitHub reads `fix #5` in a body as "close issue 5 of this repo at the merge": Briefy's task numbers are not its issues.
   it('names a fix round by Briefy’s task number in words GitHub reads as no issue, and closes none', () => {
     const store = withReport(0);
