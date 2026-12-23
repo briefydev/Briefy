@@ -10,7 +10,7 @@ import type { Profile } from '../core/profile.js';
 import type { Compiled } from '../memory/compile.js';
 import type { Mode } from '../core/intent.js';
 import { listOf, type AdapterId, type AdapterList, type Decision, type KeptSession, type PermissionRequest, type SessionInfo, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerRef } from './adapter.js';
-import { assignmentHome, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, sessionAuthorityOf, nativeOwner, endNativeLeg, type NativeOwner, type Leg, closeLeg, rotationModel, egressFor, endAtClose, executorRef, forbidOf, taskReaderOf, heldOf, legMark, memoryOf, namedOf, proxyOf, shellsOf, spareServes, spawnedAs, throughEgress, workerIdOf, type RoomClaim } from './pool-room.js';
+import { assignmentHome, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, sessionAuthorityOf, nativeOwner, endNativeLeg, type NativeOwner, type Leg, closeLeg, rotationModel, egressFor, endAtClose, executorRef, forbidOf, taskReaderOf, heldOf, legMark, memoryOf, namedOf, proxyOf, shellsOf, spareServes, spawnedAs, netOf, workerIdOf, type RoomClaim } from './pool-room.js';
 import type { Egress } from './egress.js';
 import { createHolds, type Parked } from './holds.js';
 import { createSubagents } from './subagents.js';
@@ -19,7 +19,7 @@ import type { Browsers } from './browsers.js'; import { outsideIn } from './outs
 import { homedir } from 'node:os';
 import { freePort, workerGit } from './env.js';
 import { forwardsOn } from './forward.js';
-import { guardedForReview, jailFor, netFor, type Jail, type JailBackend } from './jail.js';
+import { guardedForReview, jailFor, type Jail, type JailBackend } from './jail.js';
 import { answersFor, factsHeld, vendorHomeFor } from './vendor-home.js';
 import { existsSync } from 'node:fs';
 import { bornWithConsent } from './born.js';
@@ -238,7 +238,7 @@ export const createPool = (o: PoolOptions): Pool => {
     // to every worker (R20 review, B2 and B3) — but the one folder of it a room shares: your own CLI's memory for the
     // repo, opened to read alone (task rows 52 and 53, `pool-room.ts memoryOf`), and the folders of yours its adapter's
     // CLI reads, found before the spawn: your hooks' scripts and your skills (`WorkerAdapter.shares`).
-    const git = gitWritableOf(worktree.path), vendor = vendorHomeFor(workerId, adapter.capability.id, assignmentHome(room, leg)), memory = memoryOf(room, worktree.path), held = heldOf(room, vendor, worktree, adapter), net = throughEgress(o.egress, netFor(adapter.capability.network, mode));
+    const git = gitWritableOf(worktree.path), vendor = vendorHomeFor(workerId, adapter.capability.id, assignmentHome(room, leg)), memory = memoryOf(room, worktree.path), held = heldOf(room, vendor, worktree, adapter), net = netOf(o.egress, adapter.capability.network, mode);
     const jail = jailFor({ backend: o.jail, worktree: worktree.path, ...held, ...git, writable: [...git.writable, tmp], scratch: tmp, ...shellsOf(prepared), ...goalFilesIn(o.goalFiles, taskId), pinned: [...held.pinned, tmp, ...factsHeld(vendor)], guarded: [...git.guarded, ...guardedForReview({ review: mode === 'review' || answer === true, worktree: worktree.path }), ...held.guarded], vendor: vendor === null ? [] : [vendor], ...answersFor(vendor), net, home: homedir(), denied: [], port, ...proxyOf(o.egress, net, workerId), ...sharedWith(memory, packs, o.shown?.(taskId), prepared.yours) });
     forwards.open(workerId, jail.bridge);
     // The browser is the task's, read at the call: a spare spawned warm is leased to its task later, and a rotation

@@ -979,7 +979,8 @@ When you open a CLI yourself, more of it is yours:
   It then finishes saving checkpoints and pending task and conversation records before closing storage.
   PR polling failures are logged after pending work settles, allowing shutdown to finish.
 - **Workers are peers.** Two agent CLIs (one runs its installed binary on your plan login, or its SDK on your key), plus Briefy's own loop on an API key from either of two vendors or a local model, all
-  behind one adapter. One warm spare per adapter, in the repo that last had a task, hides the boot for a task that fits
+  behind one adapter. Every worker's commands go out through the same proxy, with the same cards; where no proxy
+  runs, the commands of Briefy's own loop reach nothing. One warm spare per adapter, in the repo that last had a task, hides the boot for a task that fits
   it. A spare a crashed daemon left unclaimed is removed at
   the next start; one a task holds, or one with uncommitted work, stays.
 - **A worker's git writes its own checkout and none of your `.git`.** Each task's checkout has a common folder
