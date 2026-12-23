@@ -145,7 +145,8 @@ export const frontPaid = (c: { readonly id: string; readonly quota: Billing }): 
 export const frontAllowance = (c: { readonly id: string; readonly quota: Billing }): { readonly allowanceAdapter?: string; readonly heard?: readonly HeardLimit[] } => {
   if (c.quota !== 'plan') return {};
   const heard = planSaid('claude-code');
-  if (c.id.startsWith('claude-session:')) return { allowanceAdapter: 'claude-code', ...(heard.length === 0 ? {} : { heard }) };
+  // The installed CLI's rows and the plan session run on the one login its workers do.
+  if (c.id.startsWith('claude-session:') || c.id.startsWith('claude-binary:')) return { allowanceAdapter: 'claude-code', ...(heard.length === 0 ? {} : { heard }) };
   return c.id.startsWith('codex-thread:') ? { allowanceAdapter: 'codex' } : {};
 };
 

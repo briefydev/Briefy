@@ -4,6 +4,7 @@ import { planHeard } from './plan-limits.js';
 
 it('shares allowance only for fronts using the corresponding default plan connection', () => {
   expect(frontAllowance({ id: 'claude-session:model', quota: 'plan' })).toEqual({ allowanceAdapter: 'claude-code' });
+  expect(frontAllowance({ id: 'claude-binary:cli', quota: 'plan' })).toEqual({ allowanceAdapter: 'claude-code' });
   expect(frontAllowance({ id: 'codex-thread:model', quota: 'plan' })).toEqual({ allowanceAdapter: 'codex' });
   expect(frontAllowance({ id: 'claude-session:model', quota: 'api' })).toEqual({});
   expect(frontAllowance({ id: 'other:model', quota: 'plan' })).toEqual({});
@@ -19,5 +20,6 @@ it('gives a client that connects later what the chat’s own CLI last said of ea
   planHeard({ ...limit, status: 'allowed', window: 'seven_day', chat: true });
   planHeard({ ...limit, status: 'allowed_warning', window: 'five_hour', chat: true });
   expect(heard()).toEqual([['five_hour', 'allowed_warning'], ['seven_day', 'allowed']]);
+  expect(frontAllowance({ id: 'claude-binary:cli', quota: 'plan' }).heard?.map((h) => h.window)).toEqual(['five_hour', 'seven_day']);
   expect(frontAllowance({ id: 'codex-thread:model', quota: 'plan' }).heard).toBeUndefined();
 });
