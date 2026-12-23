@@ -135,6 +135,15 @@ export const choicesFor = (q: Question): readonly CardChoice[] => {
 /** The choices that send an answer straight to the daemon — what a digit picks by its place. */
 export const answerable = (q: Question): readonly CardChoice[] => choicesFor(q).filter((c) => c.answer !== '');
 
+const answerLists = new WeakMap<Question, readonly string[]>();
+/** Those answers alone, in the card's order: what any other list of them numbers. One list for one card, so a row that
+ *  holds it is not read again each frame. */
+export const answersOf = (q: Question): readonly string[] => {
+  const kept = answerLists.get(q) ?? answerable(q).map((c) => c.answer);
+  answerLists.set(q, kept);
+  return kept;
+};
+
 /** The choices the arrows actually land on: the answers, and the row that opens the composer. Never the quiet
  *  ones — `v diff` and `e edit` show you something rather than settle anything, and live in the key row. */
 export const walkable = (q: Question): readonly CardChoice[] => choicesFor(q).filter((c) => c.answer !== '' || c.words === true);

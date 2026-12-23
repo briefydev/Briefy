@@ -9,6 +9,7 @@ import { markOf } from './cockpit-sidebar.js';
 import type { BoardRow } from './board-model.js';
 import type { FrameInput } from './frame.js';
 import type { PlanningGoal, ReadyGoal } from './planning-goals.js';
+import { answersOf } from '../card-model.js';
 import { forTask } from '../offer.js';
 import { titleOf as workTitle } from '../work-title.js';
 import { momentOf } from './live.js';
@@ -50,7 +51,7 @@ const cardRows = (f: FrameInput, answering: string | undefined): readonly BoardR
     const title = `${goalTitle(f, q.goalId, card.words)}${card.shape}`;
     const kept = q.goalId === undefined ? '' : keptWord(f, { goalId: q.goalId, line: `${card.words}${card.shape}` });
     // Its open dialog owns the answers: repeating them here makes a click on the first label dismiss that dialog.
-    return [{ key: q.questionId, section: 'needs you', kind: 'card', mark, id: 'plan', title, word: c('warn', 'asks you'), head: [bold(c(inkOf('text'), 'plan')), c(inkOf('overlay1'), `${SEP}asks you`)], body: kept === '' ? title : `${title}${SEP}you said: ${kept}`, answers: answering === q.questionId ? [] : q.options, chips: [], opens: '', loud: true }];
+    return [{ key: q.questionId, section: 'needs you', kind: 'card', mark, id: 'plan', title, word: c('warn', 'asks you'), head: [bold(c(inkOf('text'), 'plan')), c(inkOf('overlay1'), `${SEP}asks you`)], body: kept === '' ? title : `${title}${SEP}you said: ${kept}`, answers: answering === q.questionId ? [] : answersOf(q), chips: [], opens: '', loud: true }];
   });
 
 const planningRow = (f: FrameInput, g: PlanningGoal): BoardRow => {

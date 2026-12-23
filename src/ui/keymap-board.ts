@@ -9,7 +9,7 @@ import { BOARD_PANE, DIFF_PANE, boardTabOf, selectBoardTab, selectTab, focusPane
 import { wayBackOf } from './board-tab-state.js';
 import { boardTabKey } from './keymap-board-tabs.js';
 import { keysOpened } from './keymap-cockpit.js';
-import { addressCard, answerWith } from './card-keys.js';
+import { addressCard, answerFor, answerWith } from './card-keys.js';
 import { summon } from './card-home.js';
 import { OPTION_DIGITS } from './keys.js';
 import { DOCK_ID } from './screens/cockpit-dock.js';
@@ -159,12 +159,12 @@ const answerInput = (c: KeyContext): boolean => OPTION_DIGITS.includes(c.input) 
 /** The inspector's numbered answers use the card's own writer and words field. Refuse a stale row. */
 const answered = (c: KeyContext, row: BoardKey): Command[] | null => {
   if (row.answers === undefined || row.answers.length === 0 || !answerInput(c)) return null;
-  const index = OPTION_DIGITS.indexOf(c.input);
   const q = questionFor(c, row);
   if (q === null) return [{ type: 'say', text: 'that question is no longer available' }];
   if (c.input === 't') return writtenAnswer(c, q);
-  const answer = row.answers[index];
-  return answer === undefined || q.options[index] !== answer
+  // The card's own reading of the digit, and only where the row shows that answer beside it.
+  const answer = answerFor(q, c.input);
+  return answer === null || row.answers[OPTION_DIGITS.indexOf(c.input)] !== answer
     ? [{ type: 'say', text: 'that answer is no longer available' }]
     : answerWith(q, answer);
 };

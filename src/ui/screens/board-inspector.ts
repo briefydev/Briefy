@@ -1,5 +1,6 @@
 // The selected row's facts and inspector, using the client's existing question, plan, spend and named surfaces.
 import { plural } from '../../core/words.js'; import { fillSaid, workerFill } from '../usage.js'; import type { TaskNode, WorkerNode } from '../tree.js';
+import { answersOf } from '../card-model.js';
 import { modelOf } from '../worker-model.js';
 import { kOf, moneyOf, spanStart, spanWords, type Spend } from '../paint/units.js';
 import { bold, c, p, unbold, widthOf, type Cell } from '../paint/model.js';
@@ -68,7 +69,7 @@ export const inspectorInput = (f: FrameInput, t: TaskNode, worker: WorkerNode | 
   now: f.live.now, agent: boardAgent(f, worker), identity: identity(f, worker),
   context: worker === undefined ? '' : fillSaid(workerFill(worker)),
   spend: { costUsd: t.costUsd, estimateUsd: t.estimateUsd, contextTokens: worker?.contextTokens ?? 0 },
-  tokensSpent: t.tokensSpent, change: t.change, answers: f.question?.taskId === t.taskId ? f.question.options : EMPTY,
+  tokensSpent: t.tokensSpent, change: t.change, answers: f.question?.taskId === t.taskId ? answersOf(f.question) : EMPTY,
   steps: f.watched.plans?.[t.taskId]?.items ?? EMPTY,
 });
 /** Only the row or inspector actually drawn asks for the next minute. */

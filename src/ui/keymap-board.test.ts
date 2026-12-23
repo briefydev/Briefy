@@ -2,6 +2,7 @@
 // it, ⏎ opens the lit row on a worker tab, a chip's letter runs the chip's line like the reply's own chip, and any
 // other letter goes back to the composer and is typed there — the board never swallows typing.
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { keyContext } from '../evals/kit.js';
 import { fakeClient, TEST_CAPS } from '../evals/frame-fixture.js';
 import { createSession } from '../engine/session.js';
@@ -113,14 +114,16 @@ it('answers the selected row’s visible choices through the card and refuses st
   expect(routeKey({ ...context, input: 't', question: kindless })).toEqual([{ type: 'say', text: 'this card does not take a written answer' }]);
 });
 
+const sessionHere = (): ReturnType<typeof createSession> => createSession({
+  client: fakeClient(() => null).client, caps: TEST_CAPS,
+  repo: '/project', candidate: 'fake:one', adapters: [], pending: [],
+  fronts: null, board: [], profile: 'auto-edits', tail: [],
+}, { cols: 120, rows: 40 });
+
 it('answers and opens words for the selected pending plan beyond the hidden oldest card', () => {
   const oldest = { questionId: 'q-old', kind: 'plan' as const, text: 'plan for "oldest"', options: ['approve', 'cancel'], input: { tasks: [] } };
   const selected = { ...oldest, questionId: 'q-selected', text: 'plan for "selected"', repo: '/other' };
-  const session = createSession({
-    client: fakeClient(() => null).client, caps: TEST_CAPS,
-    repo: '/project', candidate: 'fake:one', adapters: [], pending: [],
-    fronts: null, board: [], profile: 'auto-edits', tail: [],
-  }, { cols: 120, rows: 40 });
+  const session = sessionHere();
   for (const [seq, question] of [oldest, selected].entries()) session.event({ ...question, type: 'question.asked', seq: seq + 1, at: seq + 1 });
   session.patch({ cockpit: onBoard, boardAt: selected.questionId, cardHidden: oldest.questionId });
   session.updateEditor((editor) => ({ ...editor, text: 'keep this draft', cursor: 15 }));
@@ -524,4 +527,23 @@ describe('E33 screen controls (R11, pain 15, §4a S4)', () => {
     });
     expect(routeKey({ ...base, ui: { ...base.ui, focus: 'agents', selected: '9' } })).toContainEqual(expected);
   });
+});
+
+const answerIn = z.object({ questionId: z.literal('q81'), answer: z.string() });
+// The card and the board stand on one screen: a digit that is a no on one is never a yes on the other.
+it.each([
+  ['a permission', { type: 'permission.request' as const, requestId: 'q81', taskId: '81', workerId: 'w81', tool: 'Bash', what: 'npm i', blastRadius: 'this worktree', reversible: true, input: {} }, ['allow', 'always', 'deny']],
+  ['a question', { type: 'question.asked' as const, questionId: 'q81', taskId: '81', kind: 'question' as const, text: 'Which?', options: ['red', 'blue', 'green'] }, ['red', 'blue', 'green']],
+  ['a yes or no', { type: 'question.asked' as const, questionId: 'q81', taskId: '81', text: 'Go on?', options: ['y', 'n'] }, ['y', 'n']],
+])('gives each digit the answer it has on the card: %s', (_name, card, order) => {
+  const session = sessionHere();
+  session.event({ type: 'task.created', taskId: '81', brief: 'x', compiled: null, seq: 1, at: 1 });
+  session.event({ ...card, seq: 2, at: 2 });
+  const sent = (digit: string): unknown => routeKey(session.keyContext(digit, NO_KEYS)).flatMap((cmd) => (cmd.type === 'call' && cmd.method === 'question.answer' ? [answerIn.parse(cmd.params).answer] : []))[0];
+  const digits = ['1', '2', '3', '4', '5'];
+  const onCard = digits.map(sent);
+  expect(onCard).toEqual(digits.map((_, i) => order[i]));
+  session.patch({ cockpit: onBoard, boardAt: '81' });
+  expect(session.keyContext('1', NO_KEYS).board?.find((row) => row.key === '81')?.answers).toEqual(order);
+  expect(digits.map(sent)).toEqual(onCard);
 });
