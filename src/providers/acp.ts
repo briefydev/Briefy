@@ -15,6 +15,7 @@ import { acpOwn, STOPPED } from './acp-own.js';
 import { AcpError, connect, type Wire } from './acp-wire.js';
 import { onPathAsync } from './cli-bins.js';
 import { heartbeat, type Heartbeat } from './heartbeat.js';
+import { pdfsWithin } from './pdf.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type CliTurnOptions, type Image, type OwnDoor, type Provider, type StreamEvent } from './types.js';
 
@@ -89,7 +90,7 @@ const prompt = (req: ChatRequest, messages: readonly unknown[] = req.messages): 
  *  (`image 1`, …) and sent once as the agent's own image block: never base64 inside the JSON text. */
 const pictured = (messages: readonly ChatMessage[]): { readonly messages: readonly unknown[]; readonly images: readonly Image[] } => {
   const images: Image[] = [];
-  const named = messages.map((m) => {
+  const named = pdfsWithin(messages, 0).map((m) => {
     if (m.role !== 'user' || m.images === undefined || m.images.length === 0) return m;
     const first = images.length + 1;
     images.push(...m.images);

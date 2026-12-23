@@ -241,7 +241,7 @@ type Cut = { readonly messages: readonly ChatMessage[]; readonly taken: readonly
  *  taken, or the line as typed where it took nothing; a picture it never took goes either way: it may refuse it. */
 const keepCut = (t: TurnOptions, at: Cut, why: string): void => {
   const from = Math.max(at.taken.length, at.asked + 1);
-  const since = at.messages.slice(from).filter((m) => m.role !== 'user' || m.images === undefined);
+  const since = at.messages.slice(from).filter((m) => m.role !== 'user' || (m.images === undefined && m.pdf === undefined));
   const took = at.taken.length > at.asked ? at.taken : [...at.taken, { role: 'user' as const, content: t.input }];
   const sent = t.signal?.aborted === true ? [...at.messages.slice(0, from), ...since] : [...took, ...since.filter((m) => m.role !== 'assistant' || m.toolCalls.length > 0)];
   if (sent.length > at.asked) t.cut?.(asKept(t, [...sent, { role: 'assistant', content: `${at.text}\n\n(${why})`.trim(), toolCalls: [] }], at.asked));

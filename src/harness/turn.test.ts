@@ -528,6 +528,15 @@ describe('a line said while the answer works, and an answer with no words (2026-
     expect(JSON.stringify(kept.at(-1))).not.toContain('"images"');
   });
 
+  it('sends a PDF a call opened, and leaves it out of the conversation once its vendor refused it', async () => {
+    const pdf = join(await mkdtemp(join(tmpdir(), 'briefy-turn-')), 'a.pdf'), kept: (readonly ChatMessage[])[] = [], sent: ChatRequest[] = [];
+    await writeFile(pdf, '%PDF-1.7 words');
+    const calls: Dispatcher = { dispatched: () => true, call: () => Promise.resolve(ok({ pdf })) };
+    await asked(rounds([recalling(0), [{ type: 'error', message: 'invalid_request_error' }]], sent), undefined, calls, { cut: (messages) => { kept.push(messages); } });
+    expect(sent[1]?.messages.at(-1)).toMatchObject({ role: 'user', content: '[PDF: a.pdf]', pdf: { name: 'a.pdf' } });
+    expect([kept.length, kept.flat().filter((m) => 'pdf' in m)]).toEqual([1, []]);
+  });
+
   it('keeps the line and how it ended when the first round fails, so the next line knows it was asked', async () => {
     const kept: (readonly ChatMessage[])[] = [];
     const failing: Provider = { ...rounds([], []), async *stream() { await Promise.resolve(); yield { type: 'error', message: 'overloaded_error' }; } };

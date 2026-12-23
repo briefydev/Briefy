@@ -313,3 +313,20 @@ describe('observed SDK fetch coverage', () => {
     } finally { stand.close(); }
   });
 });
+
+describe('a PDF on the Responses API', () => {
+  const messages: ChatRequest['messages'] = [{ role: 'user', content: '[PDF: a.pdf]', pdf: { name: 'a.pdf', data: 'aGk=', pages: 900 } }];
+
+  it('goes whole to the vendor, before its words', async () => {
+    expect((await sent({ messages }))['input']).toEqual([{ role: 'user', content: [{ type: 'input_file', filename: 'a.pdf', file_data: 'data:application/pdf;base64,aGk=' }, { type: 'input_text', text: '[PDF: a.pdf]' }] }]);
+  });
+
+  it('is named and never sent to a model server, and does not count toward its window', async () => {
+    const stand = await standIn(() => DONE), heavy: ChatRequest['messages'] = [{ role: 'user', content: '[PDF: a.pdf]', pdf: { name: 'a.pdf', data: 'x'.repeat(1_000_000), pages: 1 } }];
+    const said: StreamEvent[] = [];
+    for await (const event of openaiProvider('test-key', `${stand.url}/v1`, serverAt(8192, 8192)).stream({ ...ASK, messages: heavy })) said.push(event);
+    stand.close();
+    expect(stand.heard[0]?.body['input']).toEqual([{ role: 'user', content: expect.stringContaining('a.pdf is not shown, so nothing of it was seen: this model’s connection takes no PDF') as unknown }]);
+    expect(said.map((e) => e.type)).not.toContain('error');
+  });
+});

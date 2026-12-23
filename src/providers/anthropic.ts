@@ -3,9 +3,10 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { capabilityOf, roomToReason, windowIn } from './models.js';
 import { ownNaming, writingStep, type Writing } from './calling.js';
+import { pdfsWithin } from './pdf.js';
 import { once, streamOn, type Step } from './stream.js';
 import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './fetch-observation.js';
-import { EMPTY_USAGE, parseToolInput, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type ReplayBlock, type StreamEvent, type ToolSpec, type Usage } from './types.js';
+import { EMPTY_USAGE, parseToolInput, type ChatMessage, type ChatRequest, type Finish, type Image, type Pdf, type Provider, type ReplayBlock, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 
 /** The block the stream is assembling, as far as it has come: a call's JSON arrives in pieces, a thinking block's
  *  seal in one `signature_delta` just before it closes, and its running estimate (`THOUGHT_COUNT`) in each delta. */
@@ -166,6 +167,15 @@ const room = (req: ChatRequest): number => (reasoning(req).thinking === undefine
 export const userBlocks = (text: string, images: readonly Image[]): string | Anthropic.Messages.ContentBlockParam[] =>
   images.length === 0 ? text : [...images.map((i): Anthropic.Messages.ImageBlockParam => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), { type: 'text', text }];
 
+/** The pages of PDF one request takes: 600, or 100 where the model's window is under a million tokens (the vendor's PDF
+ *  guide) or is not known. */
+const PDF_PAGES = { wide: 600, other: 100, wideFrom: 1_000_000 } as const;
+const pdfPages = (model: string): number => ((windowIn(model) ?? 0) >= PDF_PAGES.wideFrom ? PDF_PAGES.wide : PDF_PAGES.other);
+
+/** A PDF goes before its words, as the vendor asks. */
+const withPdf = (pdf: Pdf, text: string): Anthropic.Beta.BetaContentBlockParam[] =>
+  [{ type: 'document', title: pdf.name, source: { type: 'base64', media_type: 'application/pdf', data: pdf.data } }, { type: 'text', text }];
+
 /** An answer this path kept no copy of — one from before it kept them, or one the front's turn let go — from its
  *  words and its calls. Every answer it streams goes back as it came instead (`ReplayBlock`). */
 const rebuilt = (m: Extract<ChatMessage, { role: 'assistant' }>): Anthropic.Beta.BetaContentBlockParam[] => [
@@ -183,7 +193,7 @@ const ownReplay = (replay: readonly ReplayBlock[] | undefined): Anthropic.Beta.B
 const toMessages = (messages: readonly ChatMessage[]): MessageParam[] => {
   const out: MessageParam[] = [];
   for (const m of messages) {
-    if (m.role === 'user') out.push({ role: 'user', content: userBlocks(m.content, m.images ?? []) });
+    if (m.role === 'user') out.push({ role: 'user', content: m.pdf === undefined ? userBlocks(m.content, m.images ?? []) : withPdf(m.pdf, m.content) });
     else if (m.role === 'assistant') out.push({ role: 'assistant', content: ownReplay(m.replay) ?? rebuilt(m) });
     else {
       const block: Anthropic.Beta.BetaToolResultBlockParam = { type: 'tool_result', tool_use_id: m.callId, content: m.output, is_error: m.isError };
@@ -245,7 +255,7 @@ async function* streamAnthropic(client: () => Promise<Client>, req: ChatRequest,
           max_tokens: room(req),
           // The API refuses an empty text block, and a pick's one-word question has no prefix (`answers.ts`).
           ...(req.prefix === '' ? {} : { system: [{ type: 'text' as const, text: req.prefix, cache_control: { type: 'ephemeral' as const } }] }),
-          messages: toMessages(req.messages),
+          messages: toMessages(pdfsWithin(req.messages, pdfPages(req.model))),
           tools: req.tools.map(toTool),
           ...(req.toolChoice === 'none' && req.tools.length > 0 ? { tool_choice: { type: 'none' as const } } : {}),
           ...tail(req),
