@@ -398,6 +398,39 @@ describe('finished words packed', () => {
     expect(texts(store)).toEqual(['x'.repeat(12_000)]);
     store.close();
   });
+
+  /** One repo's words as it reads them back; every repo's with none given, a bare folder's with `''`. */
+  const own = (store: Store, repo?: string): readonly string[] => {
+    const r = store.recent(['turn.delta'], 100, repo);
+    return r.ok ? r.value.flatMap((e) => (e.type === 'turn.delta' ? [e.text] : [])) : [];
+  };
+  const packedIn = (store: Store): unknown => {
+    const r = store.packWords();
+    return r.ok && r.value;
+  };
+
+  it('keeps each repo its own words when two answer at once: every chat numbers its turns from t1', () => {
+    const store = seedStore([]);
+    const piece = (repo: string, text: string, seq: number): Stamped => ({ ...words('t1', text, seq), repo });
+    put(store, [piece('/a', 'A one. ', 1), piece('/b', 'B ', 2), piece('/b', 'whole ', 3)]);
+    const first = packedIn(store);
+    put(store, [piece('/b', 'answer.', 4), piece('/a', 'A two.', 5), piece('/b', ' B end.', 6), piece('/a', ' A three.', 7), piece('/a', ' A end.', 8)]);
+    const second = packedIn(store);
+    expect(own(store, '/a')).toEqual(['A one. ', 'A two.', ' A three. A end.']);
+    expect(own(store, '/b')).toEqual(['B whole answer.', ' B end.']);
+    expect(own(store).join('')).toBe('A one. B whole answer.A two. B end. A three. A end.');
+    expect([first, second]).toEqual([{ packed: 1, more: false }, { packed: 2, more: false }]);
+    store.close();
+  });
+
+  it('keeps a bare folder its own words: no stamp and an empty one are one place, and no repo\'s', () => {
+    const store = seedStore([]);
+    put(store, [{ type: 'turn.delta', turnId: 't1', text: 'bare ', seq: 1, at: 1 }, { ...words('t1', 'folder', 2), repo: '' }, { ...words('t1', 'A', 3), repo: '/a' }, { ...words('t1', ' again', 4), repo: '' }]);
+    expect(packedIn(store)).toEqual({ packed: 1, more: false });
+    expect(own(store, '')).toEqual(['bare folder', ' again']);
+    expect(own(store, '/a')).toEqual(['A']);
+    store.close();
+  });
 });
 
 describe('the conversation read by words, by dates, by turn and from its oldest end', () => {

@@ -9,7 +9,8 @@
 //   with the SHA-256 of what it holds — so the live table keeps work in progress and milestones, not history. A task
 //   read is its tape and whatever came after it, so sealing is safe at any moment and again after a resume.
 // - **Finished words are packed.** An answer streams as many `turn.delta` rows; on the replayed stream, neighbours of
-//   one turn become one row. 362 of the connect's 400 replayed events were such pieces — eight turns of conversation.
+//   one turn of one repo become one row. 362 of the connect's 400 replayed events were such pieces — eight turns of
+//   conversation.
 import { ACK, LIVE_EVENTS, LIVE_STEPS, stampedSchema, type PendingEvent, type Stamped } from '../core/events.js';
 import { REPLAYED_EVENTS, TIMELINE_EVENTS } from '../core/rpc.js';
 import { attempt, type Result } from '../core/result.js';
@@ -104,15 +105,17 @@ const PAGE = 5000;
 
 type Row = { readonly id: number; readonly seq: number; readonly type: string; readonly body: string };
 
-/** A run of one turn's words: neighbours on the replayed stream. An ack never joins one — the client drops an ack
- *  whole where a task's block says it, and a joined ack would take the words beside it along (`core/events.ts ACK`). */
-type Run = { readonly turnId: string; readonly rows: Row[]; readonly texts: string[] };
+/** A run of one turn's words: neighbours on the replayed stream. The turn is one repo's: every chat numbers its turns
+ *  from `t1`, so two repos answering at once share an id. `repo` is the rows' stamp, `''` for a bare folder's
+ *  (`SCOPES.unstamped`). An ack never joins one — the client drops an ack whole where a task's block says it, and a
+ *  joined ack would take the words beside it along (`core/events.ts ACK`). */
+type Run = { readonly turnId: string; readonly repo: string; readonly rows: Row[]; readonly texts: string[] };
 
-const wordsOf = (row: Row): { readonly turnId: string; readonly text: string } | null => {
+const wordsOf = (row: Row): (Pick<Run, 'turnId' | 'repo'> & { readonly text: string }) | null => {
   if (row.type !== 'turn.delta') return null;
   const e = stampedSchema.safeParse(JSON.parse(row.body));
   if (!e.success || e.data.type !== 'turn.delta' || e.data.text.startsWith(ACK)) return null;
-  return { turnId: e.data.turnId, text: e.data.text };
+  return { turnId: e.data.turnId, repo: e.data.repo ?? '', text: e.data.text };
 };
 
 const grow = (run: Run, row: Row, text: string): void => {
@@ -124,14 +127,15 @@ const grow = (run: Run, row: Row, text: string): void => {
  *  words still streaming join it next time rather than starting a second row. */
 const runsOf = (rows: readonly Row[]): { readonly runs: readonly Run[]; readonly resume: number | null } => {
   const runs: Run[] = [];
-  /** The run the row before this one belongs to — any other row between two pieces ends a run. */
+  /** The run the row before this one belongs to — any other row between two pieces ends a run, another repo's piece
+   *  of a turn with the same id among them. */
   const at: { open: Run | null } = { open: null };
   for (const row of rows) {
     const w = wordsOf(row);
     if (w === null) at.open = null;
-    else if (at.open?.turnId === w.turnId) grow(at.open, row, w.text);
+    else if (at.open?.turnId === w.turnId && at.open.repo === w.repo) grow(at.open, row, w.text);
     else {
-      at.open = { turnId: w.turnId, rows: [row], texts: [w.text] };
+      at.open = { turnId: w.turnId, repo: w.repo, rows: [row], texts: [w.text] };
       runs.push(at.open);
     }
   }
@@ -144,7 +148,7 @@ const runsOf = (rows: readonly Row[]): { readonly runs: readonly Run[]; readonly
 const packable = (run: Run): Run => {
   let from = 0;
   while (from < run.rows.length - 1 && run.texts.slice(from).join('').startsWith(ACK)) from += 1;
-  return { turnId: run.turnId, rows: run.rows.slice(from), texts: run.texts.slice(from) };
+  return { ...run, rows: run.rows.slice(from), texts: run.texts.slice(from) };
 };
 
 /** A tape decoded once (a pane paging back, 2026-10-22): #543's tape is 26,468 events, and a page read that
