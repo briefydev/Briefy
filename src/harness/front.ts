@@ -1,5 +1,5 @@
 // The front session: one prefix, one chosen provider, a rolling window, one turn at a time (§3).
-import { cliCommands } from '../core/cli-commands.js';
+import { cliCommands, type CliCommands } from '../core/cli-commands.js';
 import { frontInput, type ModelInput } from './front-input.js';
 import { cliLoginStatuses, type CliLogin } from '../providers/keys.js';
 import { randomUUID } from 'node:crypto';
@@ -64,7 +64,7 @@ type FrontOption = { readonly id: string; readonly model: string; readonly mark:
 
 export type Front = FrontTools & Pick<Taken, 'again'> & {
   readonly candidate: string;
-  readonly prefixHash: string; /** The commands of the chat's own CLI, under its name; '' where it has none. */ readonly cliHelp: () => Promise<string>;
+  readonly prefixHash: string; readonly help: CliCommands['help']; readonly cliMenu: CliCommands['menu'];
   /** `as: 'task'` files the line as a task with no model on the path, as the `+` dialog does whatever its words. It
    *  never overrides a slash command (`forcedKind`). Everything else that is not a command is the model's. */
   /** `context` (T10): "this tab" from the side panel, put in this turn's state and nowhere else. */
@@ -219,9 +219,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const heard = new WeakMap<Provider, Digest>();
   const unheard = (thread: Provider): Digest => news.filter((line) => heard.get(thread)?.includes(line) !== true);
   const hears = (thread: Provider, told: Digest, by?: Turn): void => {
-    if (by?.bare !== true) heard.set(thread, [...(heard.get(thread) ?? []), ...told].filter((line) => news.includes(line)));
+    if (by?.bare === undefined) heard.set(thread, [...(heard.get(thread) ?? []), ...told].filter((line) => news.includes(line)));
   };
-  const slashes = cliCommands(() => session.provider.commands);
+  const slashes = cliCommands(() => ({ cli: calledOf(session.candidate), commands: session.provider.commands }));
   const onModel = async (kind: Turn['kind'], input: string, context: ModelInput = {}): Promise<Result<TurnResult, string>> => {
     inFlight = new AbortController();
     const stop = toolStop = new AbortController(), asking = asker = o.asker;
@@ -231,8 +231,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       stop.abort(); toolStop = null; inFlight = null;
       return local(o, turnId, { kind: 'command', input, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
     }
-    const told = unheard(session.provider), bare = await slashes.runs(input, { kind, door: turnDoor, ...turnFrom });
-    const t = await frontInput({ options: o, news: told.map((line) => line.line) }, { turnId, kind, input, bare, ...turnFrom, signal: inFlight.signal, landed: () => {
+    const told = unheard(session.provider), bare = await slashes.line(input, { kind, door: turnDoor, ...turnFrom });
+    const t = await frontInput({ options: o, news: told.map((line) => line.line) }, { turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, landed: () => {
       // …and what lands while it answers, between two of its rounds.
       const fresh = unheard(session.provider).filter((line) => !told.includes(line));
       hears(session.provider, fresh);
@@ -328,7 +328,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, ...(how?.news === undefined ? {} : { news: how.news }), answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(); if (!r.ok) throw new Error(r.error); });
     },
     asked: questions.ask,
-    cliHelp: () => slashes.help(calledOf(session.candidate)),
+    help: slashes.help, cliMenu: slashes.menu,
     file: (line, said) => delegated(growingDoor(() => ({ ...o }), o.growth), line, said), again: taken.again,
     chooseRole: async (role, model) => {
       await o.chooseRole(role, model);
@@ -336,7 +336,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // A line the answer took is the owner's too: a goal that answer files carries it (task row 102's review).
     // One with a key or a picture in it waits for a turn of its own, which takes both as they are.
     ...steering({
-      fits: async (input) => keysIn(input).length === 0 && !(await slashes.runs(input, { kind: 'chat', door: 'here' })) && (await pictured(input, o.cwd)).images.length === 0,
+      fits: async (input) => keysIn(input).length === 0 && await slashes.line(input, { kind: 'chat', door: 'here' }) === null && (await pictured(input, o.cwd)).images.length === 0,
       into: () => ({ provider: session.provider, live: inFlight !== null, inbox: session.inbox }),
       kept: (said) => { turnLine = `${turnLine}\n${said}`; },
       gone: (said) => { const at = `${turnLine}\n`.lastIndexOf(`\n${said}\n`); if (at >= 0) turnLine = turnLine.slice(0, at) + turnLine.slice(at + 1 + said.length); },

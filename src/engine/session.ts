@@ -278,7 +278,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     const focus = focusOf(st.ui, { question, login: st.screen.login }, st.editor);
     const rows = taskRows(st.tree);
     // The deck's rows are built only while it is open: nothing else reads them.
-    const popup = popupOf({ focus, editor: st.editor, menuIndex: st.ui.menuIndex, files: st.extra.files, deck: { open: st.ui.deck, rows: st.ui.deck ? deckRows(st.tree, st.screen.questions, st.screen.names) : [], repos: st.extra.repos, fronts: st.extra.fronts }, folders: st.extra.folders, search: st.ui.search, complete: completeOf(st, rows) });
+    const popup = popupOf({ focus, editor: st.editor, menuIndex: st.ui.menuIndex, files: st.extra.files, commands: st.extra.commands, deck: { open: st.ui.deck, rows: st.ui.deck ? deckRows(st.tree, st.screen.questions, st.screen.names) : [], repos: st.extra.repos, fronts: st.extra.fronts }, folders: st.extra.folders, search: st.ui.search, complete: completeOf(st, rows) });
     const view = st.ui.files === null ? null : filesView({ repo: '', files: st.extra.files, state: st.ui.files, preview: null, failed: null, size: { rows: st.size.rows, columns: planCols() } });
     return {
       question,

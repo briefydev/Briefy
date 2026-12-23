@@ -881,18 +881,21 @@ describe('the repo’s explicit CLI chat choice', () => {
 
   it('sends a command of the CLI’s own alone, and what stood in front of it with the next line', async () => {
     const id = 'ollama:test-model', { requests, front: open, last } = await settledOn(id);
-    vi.spyOn(providers, 'candidates').mockImplementation(() => [{ ...offlineCandidate(), id, short: 'Your CLI', model: 'test-model', sealed: null, open: () => ({ ...model(requests), keepsHistory: true, toolMode: 'managed', commands: () => Promise.resolve([{ name: 'hello', description: 'say hello', argumentHint: '' }]) }) }]);
+    vi.spyOn(providers, 'candidates').mockImplementation(() => [{ ...offlineCandidate(), id, short: 'Your CLI', model: 'test-model', sealed: null, open: () => ({ ...model(requests), keepsHistory: true, toolMode: 'managed', commands: () => Promise.resolve([{ name: 'hello', description: 'say hello', argumentHint: '' }, { name: 'init', description: 'write the notes', argumentHint: '' }]) }) }]);
     const front = open();
     await front.run('!echo one');
     await front.wake('event: #7 landed');
     await front.run('/hello sam');
     expect(last()).toBe('/hello sam');
+    await front.run('/cli init now');
+    expect(last()).toBe('/init now');
     await front.run('and now');
     expect(last()).toMatch(/^state bytes[\s\S]*\$ echo one\none\n\nand now$/u);
     await front.run('/hello sam', { from: 'a script' });
     expect(last()).toBe('state bytes\n\n/hello sam');
     expect(vi.mocked(state.stateNow).mock.calls.map((c) => c[2])).toEqual([['#7 landed'], []]);
     expect(turnText(await front.run('/help all'))).toContain('/hello — say hello');
+    expect(await front.cliMenu()).toEqual([{ value: '/hello', label: '/hello', description: '(test-model) say hello' }, { value: '/cli init', label: '/cli init', description: '(test-model) write the notes' }]);
   });
 
   it('tells it again where the turn that carried it failed', async () => {

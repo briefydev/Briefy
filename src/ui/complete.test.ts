@@ -22,7 +22,7 @@ it.each([
   { chord: ': is an emoji at two characters (time negative twin)', text: '14:02', cursor: 5, history: [], kind: 'none' },
 ])('e61-sigils / $chord', ({ text, cursor, history, kind }) => {
   const editor = { ...reduceEditor(emptyEditor(), { type: 'set', text }), cursor, history };
-  expect(popupOf({ focus: 'input', editor, menuIndex: 0, files: ['src/a.ts'], deck: { open: false, rows: [] }, folders: [], search: null, complete: EMPTY_COMPLETE })?.kind ?? 'none').toBe(kind);
+  expect(popupOf({ focus: 'input', editor, menuIndex: 0, files: ['src/a.ts'], commands: [], deck: { open: false, rows: [] }, folders: [], search: null, complete: EMPTY_COMPLETE })?.kind ?? 'none').toBe(kind);
 });
 
 describe('frecency (T19 row 3)', () => {

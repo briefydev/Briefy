@@ -41,6 +41,9 @@ describe('guided command read-only data', () => {
     expect(await options?.({ source: 'secret' })).toMatchObject({ ok: false });
     expect(await table.get('schedule.preview')?.({ when: 'bad time' })).toMatchObject({ ok: true, value: { valid: false } });
   });
+  it('returns no commands of a CLI where the chat is on none', async () => {
+    expect(await new Map(settingsHandlers(await offlineFront())).get('command.options')?.({ source: 'command' })).toEqual({ ok: true, value: [] });
+  });
   it('shows unavailable data as an error and never returns connection secrets', async () => {
     const b = await offlineFront();
     expect(await commandOptions(b, 'team', '')).toEqual({ ok: false, error: 'Connect Linear first, then choose a team.' });

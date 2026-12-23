@@ -112,3 +112,33 @@ describe('aliases', () => {
     expect(slashItems('/mode plan').map((i) => i.label)).toEqual(['/mode']);
   });
 });
+
+describe('the commands of the chat’s own CLI', () => {
+  const OWN = [
+    { value: '/hello', label: '/hello <name>', description: '(Your CLI) say hello' }, { value: '/compact', label: '/compact [what to keep]', description: '(Your CLI) make it shorter' },
+    { value: '/fix-issue', label: '/fix-issue issue number' }, { value: '/recap', label: '/recap' },
+  ];
+  const picks = (draft: string): readonly string[] => slashItems(draft, OWN).map((i) => i.insert);
+
+  it('stand after Briefy’s, whole and as they are typed', () => {
+    expect(slashItems('/', OWN).slice(slashItems('/').length).map((i) => i.label)).toEqual(OWN.map((c) => c.value));
+    expect(picks('/mer')).toEqual(['/merge']);
+    expect(slashItems('/hel', OWN).map((i) => i.label)).toEqual(['/help', '/hello']);
+  });
+
+  it('wait on the line for what they take, run where they take nothing or it may be left out, and are sent once typed in full', () => {
+    expect([picks('/hell'), picks('/fix-'), picks('/compa'), picks('/reca')]).toEqual([['/hello '], ['/fix-issue '], ['/compact'], ['/recap']]);
+    expect(picks('/hello')).toEqual(['/hello']);
+    expect(slashItems('/hello ', OWN)).toEqual([{ label: '/hello', hint: '<name>', help: '(Your CLI) say hello', insert: '/hello' }]);
+    expect(picks('/hello sam')).toEqual(['/hello sam']);
+    expect(picks('/recap now')).toEqual([]);
+  });
+
+  it('stand second, after /cli, where Briefy has the name', () => {
+    const both = [{ value: '/cli init', label: '/cli init', description: '(Your CLI) write the notes' }, { value: '/cli rename', label: '/cli rename [name]' }];
+    const said = (draft: string): readonly string[] => slashItems(draft, both).map((i) => i.insert);
+    expect([said('/ini'), said('/init')]).toEqual([['/init', '/cli init'], ['/init', '/cli init']]);
+    expect([said('/cli'), said('/cli re'), said('/cli rename'), said('/cli rename shop')]).toEqual([['/cli init', '/cli rename'], ['/cli rename'], ['/cli rename'], ['/cli rename shop']]);
+    expect(said('/')).toHaveLength(slashItems('/').length + both.length);
+  });
+});

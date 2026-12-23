@@ -65,7 +65,7 @@ describe('the composer over a popup', () => {
 
 /** The list the composer really opens over a `!` line, with the lines run before it, newest last. */
 const shellList = (text: string, history: readonly string[], menuIndex = 0): Popup => popupOf({
-  focus: 'input', editor: { ...reduceEditor(emptyEditor(), { type: 'set', text }), history }, menuIndex, files: [], deck: { open: false, rows: [] }, folders: [], search: null,
+  focus: 'input', editor: { ...reduceEditor(emptyEditor(), { type: 'set', text }), history }, menuIndex, files: [], commands: [], deck: { open: false, rows: [] }, folders: [], search: null,
   complete: EMPTY_COMPLETE,
 });
 

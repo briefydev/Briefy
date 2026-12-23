@@ -1,7 +1,8 @@
 // The `/` command menu and the `@` mention list as pure models (R11): what is typed → what is offered → what
 // a Tab or Enter puts on the line. One-typo tolerance like the router's, aliases, hidden names by full match.
 // Which files and which commands come first is `complete.ts`'s (T19 row 3): this file says what matches.
-import { COMMANDS, MENU_COMMANDS, requiredArgs, type Command } from '../core/commands.js';
+import type { CommandChoice } from '../core/command-options.js';
+import { CLI_WORD, COMMANDS, MENU_COMMANDS, requiredArgs, type Command } from '../core/commands.js';
 import { guidedCommand } from './command-spec.js';
 import { withinOneEdit } from '../core/tokens.js';
 import type { Command as UiCommand } from './keymap.js';
@@ -52,6 +53,13 @@ const LISTED: readonly Command[] = [...MENU_COMMANDS, ...CLIENT_OWN];
 // from the menu (R27 session).
 const itemOf = (c: Command): MenuItem => ({ label: c.name, hint: c.args, help: c.help, group: c.group, insert: requiredArgs(c).length === 0 || guidedCommand(c.name) ? c.name : `${c.name} ` });
 
+/** A command of the chat's own CLI (`core/cli-commands.ts menu`). Its CLI writes what it takes for people to read: one that
+ *  takes nothing, or only what stands in brackets, runs as picked, and any other waits on the line for its words. */
+const ownItem = (c: CommandChoice): MenuItem => {
+  const hint = c.label.slice(c.value.length).trim();
+  return { label: c.value, hint, help: c.description ?? '', insert: hint === '' || hint.startsWith('[') ? c.value : `${c.value} ` };
+};
+
 /** The words a token may stand for that are ids, not literals: a corpus the daemon owns, never offered cold. */
 const DYNAMIC: ReadonlySet<string> = new Set(['task', 'repo', 'goal', 'memory', 'words', 'id', 'usd', 'kind', 'line', 'message', 'session', 'n', 'why', 'adapter', 'grant', 'write', 'name', 'path']);
 
@@ -75,10 +83,12 @@ const wordItems = (draft: string): readonly MenuItem[] => {
 
 /** Once a command is complete, the menu stops offering names and starts saying what the command still needs:
  *  the space used to close the popup exactly when the argument hint became useful (R27 session). */
-const usageItem = (draft: string): readonly MenuItem[] => {
+const usageItem = (draft: string, own: readonly CommandChoice[]): readonly MenuItem[] => {
   const [name = ''] = draft.split(' ');
   const command = COMMANDS.find((c) => c.name === name && c.args !== '');
-  return command === undefined ? [] : [{ label: command.name, hint: command.args, help: command.help, insert: draft }];
+  if (command !== undefined) return [{ label: command.name, hint: command.args, help: command.help, insert: draft }];
+  // Whether it has all it takes is the CLI's to say, so Enter sends it as it stands.
+  return own.filter((c) => draft.startsWith(`${c.value} `)).map(ownItem).filter((i) => i.hint !== '').map((i) => ({ ...i, insert: draft.trimEnd() }));
 };
 
 /** The row a menu that matches nothing still shows. **Typing after `/` narrows the list; it never closes it**
@@ -101,24 +111,29 @@ const described = (typed: string): readonly Command[] => {
 
 /** The names that match what has been typed: the exact one, else every prefix, else the near misses, then the
  *  commands whose help says the word. */
-const nameItems = (draft: string, o: { readonly bare: boolean }): readonly MenuItem[] => {
-  const { bare } = o;
+const nameItems = (draft: string, o: { readonly bare: boolean; readonly own: readonly CommandChoice[] }): readonly MenuItem[] => {
+  const { bare, own } = o;
   const typed = bare ? '/' : (ALIASES[draft] ?? draft);
   const exact = [...COMMANDS, ...CLIENT_OWN].filter((c) => c.name === typed);
-  if (exact.length > 0 && !bare) return exact.map(itemOf);
-  const prefix = LISTED.filter((c) => c.name.startsWith(typed));
-  if (prefix.length > 0) return prefix.map(itemOf);
+  const second = own.filter((c) => !bare && c.value.startsWith(`${CLI_WORD} `) && `/${c.value.slice(CLI_WORD.length + 1)}`.startsWith(typed)).map(ownItem);
+  if (exact.length > 0 && !bare) return [...exact.map(itemOf), ...second.filter((i) => i.label === `${CLI_WORD} ${typed.slice(1)}`)];
+  const named = own.filter((c) => c.value === typed);
+  if (named.length > 0) return named.map((c) => ({ ...ownItem(c), insert: c.value }));
+  const prefix = [...LISTED.filter((c) => c.name.startsWith(typed)).map(itemOf), ...own.filter((c) => c.value.startsWith(typed)).map(ownItem), ...second];
+  if (prefix.length > 0) return prefix;
   const near = LISTED.filter((c) => withinOneEdit(c.name.slice(0, typed.length), typed));
   const said = described(typed).filter((c) => !near.includes(c)).map(itemOf);
   if (near.length > 0) return [...near.map(itemOf), ...said];
   return [nothingMatches(draft, said.length === 0 ? undefined : '↓ the commands below say it in their help'), ...said];
 };
 
-export const slashItems = (draft: string): readonly MenuItem[] => {
+export const slashItems = (draft: string, own: readonly CommandChoice[] = []): readonly MenuItem[] => {
   if (!draft.startsWith('/') || draft.includes('\n')) return [];
   // `/` and nothing but spaces is still the bare menu: a space narrows nothing, so it may not close anything.
   const bare = draft.trimEnd() === '/';
-  return draft.includes(' ') && !bare ? [...wordItems(draft), ...usageItem(draft)] : nameItems(draft, { bare });
+  const typing = draft.startsWith(`${CLI_WORD} `) ? own.filter((c) => c.value.startsWith(draft)) : [];
+  if (typing.length > 0) return typing.map((c) => (c.value === draft ? { ...ownItem(c), insert: draft } : ownItem(c)));
+  return draft.includes(' ') && !bare ? [...wordItems(draft), ...usageItem(draft, own)] : nameItems(draft, { bare, own });
 };
 
 /** The `@` token under the cursor, or null. `@5` is a task mention and never a file query. */

@@ -33,7 +33,7 @@ describe('the deck', () => {
 
   it.each(['return', 'tab'] as const)('takes an action on %s, accepts multiword queries and refuses empty results', (key) => {
     const c = keyContext();
-    const popup = popupOf({ focus: 'input', editor: { ...emptyEditor(), text: 'Model worker', cursor: 12 }, menuIndex: 0, files: [], folders: [], search: null, complete: { recent: {}, now: 0, touched: [], preview: { selected: null, model: '', profile: '', branch: '', running: 0, theme: '', motion: true, details: false } }, deck: { open: true, rows: [], fronts: frontList() } });
+    const popup = popupOf({ focus: 'input', editor: { ...emptyEditor(), text: 'Model worker', cursor: 12 }, menuIndex: 0, files: [], commands: [], folders: [], search: null, complete: { recent: {}, now: 0, touched: [], preview: { selected: null, model: '', profile: '', branch: '', running: 0, theme: '', motion: true, details: false } }, deck: { open: true, rows: [], fronts: frontList() } });
     expect(popup?.items[0]).toMatchObject({ label: 'Model · worker' });
     const context = { ...c, key: { ...NO_KEYS, [key]: true }, popup };
     const routed = routeKey(context);
@@ -72,7 +72,7 @@ describe('the deck', () => {
 
   it('keeps every category reachable without a search through the real popup', () => {
     const popup = popupOf({
-      focus: 'input', editor: emptyEditor(), menuIndex: 0, files, folders: [], search: null,
+      focus: 'input', editor: emptyEditor(), menuIndex: 0, files, commands: [], folders: [], search: null,
       complete: { recent: {}, now: 0, touched: [], preview: { selected: null, model: '', profile: '', branch: '', running: 0, theme: '', motion: true, details: false } },
       deck: { open: true, rows, repos: [{ name: 'one', repo: '/one', branch: 'main' }, { name: 'two', repo: '/two', branch: 'dev' }] },
     });

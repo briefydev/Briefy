@@ -196,7 +196,7 @@ export const endpointOf = (words: readonly string[]): { readonly name: string; r
 export const usageOf = (c: Command): string => `usage: ${c.name}${c.args === '' ? '' : ` ${c.args}`} — ${c.help}`;
 
 /** Text clients get a short starting point; the complete reference stays available on request. */
-export const helpText = (topic = ''): string => {
+const helpOn = (topic: string): string | null => {
   if (topic === '') return [
     'Tell Briefy what to build, or use a command:',
     '/status — Show work, model, mode and cost',
@@ -210,12 +210,30 @@ export const helpText = (topic = ''): string => {
   const group = COMMANDS.filter((c) => c.group === topic);
   if (group.length > 0) return group.map(usageOf).join('\n');
   const command = commandNamed(topic.startsWith('/') ? topic : `/${topic}`);
-  return command === null ? `No help topic named ${topic}. /help shows the common commands, and /help all every one.` : [usageOf(command), ...(command.more === undefined ? [] : [command.more])].join('\n');
+  return command === null ? null : [usageOf(command), ...(command.more === undefined ? [] : [command.more])].join('\n');
 };
+export const helpText = (topic = ''): string => helpOn(topic) ?? `No help topic named ${topic}. /help shows the common commands, and /help all every one.`;
+export const isHelpTopic = (topic: string): boolean => helpOn(topic) !== null;
 
 /** A CLI's own commands for its sign-in and for what guards its calls: the chat's are Briefy's, so a line never passes one
  *  on, a CLI that lists it included (`cli-commands.ts`). */
+/** What stands before a command of the chat's own CLI whose plain name is Briefy's. */
+export const CLI_WORD = '/cli';
+const CLI_GUARDS = ['logout', 'permissions', 'hooks', 'sandbox', 'add-dir'] as const;
 const IN_THE_CLI = 'it changes your CLI’s own sign-in or guards: run your CLI in a terminal of its own and type it there';
+/** The CLI's commands a chat never passes on, and what to do instead: what changes its sign-in or guards, and what acts on
+ *  the conversation Briefy holds or on its model and level, which would leave Briefy showing another than the chat is on. */
+const KEPT: Readonly<Record<string, string>> = {
+  ...Object.fromEntries([...CLI_GUARDS, 'login'].map((name) => [name, IN_THE_CLI])),
+  ...Object.fromEntries(['clear', 'model', 'effort'].map((name) => [name, `it changes the chat Briefy holds, so only Briefy’s own runs here: type /${name}`])),
+  resume: 'the chat goes on with the conversation Briefy holds; /resume <id> goes on with a task',
+};
+export const isKept = (name: string): boolean => KEPT[name] !== undefined;
+/** Why `/cli <name>` is not passed on, or null where the line is not one that is kept. */
+export const keptSaid = (line: string): string | null => {
+  const [first = '', name = ''] = line.trim().split(/\s+/u);
+  return first === CLI_WORD && isKept(name) ? `${first} ${name} is not passed on — ${KEPT[name] ?? ''}` : null;
+};
 
 /** **Where a command that was cut went.** This is the whole reason the twenty were *cut* rather than hidden: a
  *  person who types `/hunks` has to be told where hunks are now, not told nothing. Every one moved into a card,
@@ -226,7 +244,7 @@ const IN_THE_CLI = 'it changes your CLI’s own sign-in or guards: run your CLI 
  *  row here is the only record left that they were ever typed. It costs one line each and it is what stops the
  *  cut from being a hole. */
 const WENT: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(['/logout', '/permissions', '/hooks', '/sandbox', '/add-dir'].map((name) => [name, IN_THE_CLI])),
+  ...Object.fromEntries(CLI_GUARDS.map((name) => [`/${name}`, IN_THE_CLI])),
   '/commit': '/merge on a dirty checkout raises a card: commit, stash or cancel, and it carries the merge on',
   '/stash': '/merge on a dirty checkout raises a card: commit, stash or cancel, and it carries the merge on',
   '/hunks': 'the review pane walks the hunks — ^G on a worker',
@@ -250,5 +268,5 @@ export const wasCut = (name: string): boolean => WENT[name] !== undefined;
 /** What a slash line no handler takes is answered with: where a cut command went, or where every command is listed. */
 export const noSuchCommand = (said: string): string => {
   const [first = ''] = said.trim().split(/\s+/u);
-  return `no such command: ${first} — ${WENT[first] ?? '/help all lists every command'}`;
+  return keptSaid(said) ?? `no such command: ${first} — ${WENT[first] ?? '/help all lists every command'}`;
 };
