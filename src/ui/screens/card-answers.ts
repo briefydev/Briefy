@@ -111,12 +111,12 @@ export const answersUnder = (q: Question, o: Asked): Omit<Modal, 'title' | 'cell
  *  walking them, the queue, putting the card away, and the pair that only shows something. */
 const cardKeys = (q: Question, { waiting, own }: Pick<Asked, 'waiting' | 'own'>): readonly Key[] => {
   const shows = choicesFor(q).filter((choice) => choice.quiet === true).map((choice) => ({ key: choice.key, word: choice.short, ...(own.lettersOff ? { off: true } : {}) }));
-  // The arrows only walk where there is more than one row to walk.
+  // The arrows walk where there is more than one row, and where Enter is off they are how a lone one is picked too.
   return [own.enterOff ? numbers(walkable(q).length) : TAKE, ...(walkable(q).length > 1 || own.enterOff ? [WALK] : []), ...(waiting > 1 ? [NEXT] : []), HIDE, ...shows];
 };
 const TAKE: Key = { key: '↵', word: 'take' };
 /** The rows' own numbers, where Enter is off. */
-const numbers = (rows: number): Key => ({ key: rows > 1 ? `1-${String(Math.min(rows, OPTION_DIGITS.length))}` : '1', word: 'take' });
+const numbers = (rows: number): Key => (rows > 1 ? { key: `1-${String(Math.min(rows, OPTION_DIGITS.length))}`, word: 'take', many: true } : { key: '1', word: 'take' });
 const WALK: Key = { key: '↑↓', word: 'select' };
 const HIDE: Key = { key: 'esc', word: 'hide' };
 /** `←→` walk the queue of cards (`card-keys.ts`), offered only while more than one waits. */

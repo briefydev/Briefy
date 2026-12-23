@@ -27,6 +27,7 @@ const entered = (m: Mounted): readonly unknown[] => { m.term.feed(ENTER); return
 const paused = (): void => { vi.advanceTimersByTime(PAUSE_MS + FRAME); };
 const ASKS = 'Do you want to proceed?';
 const CLEAR = '\u0015';
+const [RIGHT, LEFT] = ['\u001b[C', '\u001b[D'];
 
 describe('a card and the keys typed as it comes', () => {
   let m: Mounted;
@@ -173,6 +174,36 @@ describe('a card and the keys typed as it comes', () => {
       expect(m.app.state().editor.text).toBe(NO);
     });
 
+    it('stays off on each of two cards words came over, sent or not', () => {
+      up();
+      comes(m, { ...YES_NO, questionId: 'q2', text: 'push it?' });
+      const said = (words: string): void => { m.term.feed(pasted(words)); vi.advanceTimersByTime(FRAME); m.term.feed(ENTER); back(); };
+      said('first');
+      m.term.feed(RIGHT);
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).toContain('push it?');
+      said('second');
+      m.term.feed(LEFT);
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).toContain('run rm -rf build?');
+      expect(sent()).toEqual(['first', 'second']);
+      expect(entered(m)).toEqual([]);
+    });
+
+    it('takes on Enter the answer whose key brought it back', () => {
+      up();
+      m.term.feed(pasted(NO));
+      vi.advanceTimersByTime(FRAME);
+      m.term.feed(ENTER);
+      back();
+      m.term.feed('\u001b[27u');
+      vi.advanceTimersByTime(FRAME);
+      m.term.feed('2');
+      vi.advanceTimersByTime(FRAME);
+      expect(answers(m)).toEqual([]);
+      expect(entered(m)).toEqual(['n']);
+    });
+
     it('still answers on its own letter, and on Enter where no words came', () => {
       up();
       m.term.feed('n');
@@ -180,6 +211,25 @@ describe('a card and the keys typed as it comes', () => {
       comes(m, { ...YES_NO, questionId: 'q2' });
       vi.advanceTimersByTime(TYPED_LATELY_MS);
       expect(entered(m)).toEqual(['n', 'y']);
+    });
+  });
+
+  describe('with a row for words, and words typed on another answer', () => {
+    const typed = (): void => {
+      comes(m, asks('q1', ['red', 'blue']));
+      vi.advanceTimersByTime(TYPED_LATELY_MS);
+      keys(m, 'hold on', 80);
+      vi.advanceTimersByTime(2000);
+    };
+
+    it.each([['an arrow and Enter', '\u001b[B', 'blue'], ['a number', '1', 'red']])('takes no answer on Enter however late, and one on %s', (_name, pick, answer) => {
+      typed();
+      expect(entered(m)).toEqual([]);
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).not.toContain('↵ take');
+      m.term.feed(pick);
+      if (pick !== '1') m.term.feed(ENTER);
+      expect(answers(m)).toEqual([answer]);
     });
   });
 
@@ -252,6 +302,18 @@ describe('a card and the keys typed as it comes', () => {
       vi.advanceTimersByTime(BEGUN_MS + FRAME);
       expect(entered(m)).toEqual([]);
       expect(m.app.state().aside?.draft.text).toBe('fix the yard');
+    });
+
+    it.each([['typed', ' yard'], ['pasted', '\u001b[200~ yard\u001b[201~']])('forgets the answer you had moved to when more of the line is %s while the card is hidden', (_name, words) => {
+      over(PERMISSION);
+      m.term.feed('\u001b[B');
+      m.term.feed('\u001b[27u');
+      vi.advanceTimersByTime(FRAME);
+      expect(m.app.state().ui.movedTo).toEqual({ id: 'p1', choice: 1 });
+      if (words === ' yard') keys(m, words);
+      else m.term.feed(words);
+      expect(m.app.state().editor.text).toBe('fix the yard');
+      expect(m.app.state().ui.movedTo).toBeUndefined();
     });
 
     it('still opens the row for your own words on Enter, and sends what you type there', () => {

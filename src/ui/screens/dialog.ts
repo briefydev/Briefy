@@ -182,7 +182,7 @@ const labelRows = (item: Option, head: readonly Cell[], o: Lay & { readonly ink:
 const TICK = ' ✔';
 
 /** One key of the legend: the chord as it is spelled on every other surface, and the word it does. */
-export type Key = { readonly key: string; readonly word: string; /** The key itself does nothing now, a click on it still does: its word alone, a step quieter, after the others. */ readonly off?: boolean };
+export type Key = { readonly key: string; readonly word: string; /** The key itself does nothing now, a click on it still does: its word alone, a step quieter, after the others. */ readonly off?: boolean; /** Several keys said as one, so a press on it cannot say which: it does nothing. */ readonly many?: boolean };
 /** A key as the legend says it: the key, then what it does — the key once where its word is the key itself or none,
  *  never `S S` (walk 2, 2026-11-28) — and the word alone where the key is off: a key named is a key that works. */
 const keySaid = (k: Key): string => {
@@ -222,7 +222,7 @@ export const legend = (keys: readonly Key[], room: number): readonly (readonly C
 
 /** Which key of the legend a column of its `line` is on, or null between two or past the last. */
 export const legendAt = (keys: readonly Key[], room: number, at: { readonly line: number; readonly column: number }): Key | null =>
-  legendSpans(keys, room).find((s) => s.line === at.line && at.column >= s.from && at.column < s.to)?.key ?? null;
+  legendSpans(keys, room).find((s) => s.line === at.line && at.column >= s.from && at.column < s.to && s.key.many !== true)?.key ?? null;
 
 // ── The `/` menu ─────────────────────────────────────────────────────────────────────────────────────────────
 /** One row of the menu: what you would type, and what it does. */

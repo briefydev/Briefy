@@ -993,8 +993,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   still works on the card, and it shows no letters to press. Enter answers only after an arrow has moved to an answer.
   Your own answer is typed in the card's last row: `/` and `!` are plain letters there, and Esc stops the typing with
   its words kept. The bar stays on that row, so Enter goes back in. A word typed on any other answer goes nowhere, and
-  neither does its Enter. A card with set answers only, such as yes or no, has no such row: words you type or paste
-  there are kept in your line.
+  Enter then answers only after an arrow, too. A card with set answers only, such as yes or no, has no such row: words
+  you paste there are kept in your line, and so are words you type. With no line begun, a word whose first letter is one
+  of a card's keys still answers it.
 - **A long conversation stays small.** On an API key, at 60% of the model's window, or at 120,000 tokens where the
   window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
   starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few
