@@ -74,7 +74,7 @@ vi.mock('./pty-worker.js', async (original) => {
 });
 vi.mock('./own-config.js', async (original) => ({ ...(await original<typeof import('./own-config.js')>()), seedOwnConfig: (): null => null }));
 /** The setup a worker carries is proved in `worker-setup.test.ts`: here nothing of your own is read. */
-vi.mock('./worker-setup.js', async (original) => ({ ...(await original<typeof import('./worker-setup.js')>()), carrySetup: vi.fn(() => Promise.resolve({ plugins: [], said: [] })) }));
+vi.mock('./worker-setup.js', async (original) => ({ ...(await original<typeof import('./worker-setup.js')>()), carrySetup: vi.fn(() => Promise.resolve({ plugins: [], said: [], hooks: {}, servers: {} })) }));
 
 vi.mock('node:child_process', async (original) => {
   const actual = await original<typeof import('node:child_process')>();
@@ -246,6 +246,14 @@ describe('a Claude worker reads the repo’s instructions and none of its settin
     expect(args.slice(args.indexOf('--add-dir'), args.indexOf('--add-dir') + 2)).toEqual(['--add-dir', cwd]);
     expect(attachArgs(rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') }), '/facts', { session: 's', mcp: null })).not.toContain('--mcp-config');
   });
+
+  it('gives the attach terminal your plugins and their hooks beside Briefy’s, but one that could change a call after Briefy ruled on it', async () => {
+    const mine = { hooks: [{ type: 'command', command: 'mine.sh' }] };
+    const args = attachArgs(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), '/facts', { session: 's', mcp: null, plugins: ['/home/your-plugins/kit'], hooks: { PreToolUse: [mine], Stop: [mine], PostToolUse: [mine] } });
+    expect(args.slice(args.indexOf('--plugin-dir'), args.indexOf('--plugin-dir') + 2)).toEqual(['--plugin-dir', '/home/your-plugins/kit']);
+    const { hooks } = z.object({ hooks: z.record(z.string(), z.array(z.unknown())) }).parse(JSON.parse(args[args.indexOf('--settings') + 1] ?? ''));
+    expect([hooks['PreToolUse']?.length, hooks['Stop']?.at(-1), hooks['PostToolUse']]).toEqual([1, mine, [mine]]);
+  });
 });
 
 // Task row 62, 2026-10-04: the CLI's own clock for a shell call is 120 s, and past it a test run went to the background
@@ -272,8 +280,9 @@ describe('a headless worker’s home', () => {
 
   // The daemon's log is read by nobody: what a worker left out of your setup is said in the task's pane, and the
   // plugins it carried are loaded beside the repo's packs.
-  it('loads your plugins it carried, and heads its first turn, and no later one, with what it left out', async () => {
-    vi.mocked(carrySetup).mockResolvedValueOnce({ plugins: ['/home/your-plugins/kit'], said: ['your skill runs left out: it starts a program of its own', 'your plugin kit@m comes without hooks'] });
+  it('loads your plugins it carried, their hooks and servers beside them, and heads its first turn, and no later one, with what it left out', async () => {
+    const guard = { type: 'command', command: 'guard.sh' };
+    vi.mocked(carrySetup).mockResolvedValueOnce({ plugins: ['/home/your-plugins/kit'], said: ['your skill runs left out: it starts a program of its own', 'your plugin kit@m comes without hooks'], hooks: { PreToolUse: [{ hooks: [guard] }] }, servers: { 'plugin:kit:docs': { command: 'docs' } }, rewrites: true });
     // The stand-in CLI, never the one on this machine's PATH: a runner with none would start no process at all.
     installedClaude();
     try {
@@ -283,6 +292,10 @@ describe('a headless worker’s home', () => {
         expect(turns.map((events) => events.filter((e) => e.type === 'unmodeled' && e.kind === 'setup').length)).toEqual([1, 0]);
         expect(turns.map((events) => events.filter((e) => e.type === 'output').length)).toEqual([1, 1]);
         expect(run.args.flatMap((a, i) => (run.args[i - 1] === '--plugin-dir' ? [a] : []))).toEqual(['/briefy/packs/video', '/home/your-plugins/kit']);
+        const after = (flag: string): readonly string[] => run.args.flatMap((a, i) => (run.args[i - 1] === flag ? [a] : []));
+        expect(after('--settings').map((text): unknown => JSON.parse(text))).toEqual([{ hooks: { PreToolUse: [{ hooks: [guard] }] } }]);
+        const files = await Promise.all(after('--mcp-config').filter((path) => path.startsWith('/')).map((path) => readFile(path, 'utf8')));
+        expect(files.map((text): unknown => JSON.parse(text))).toEqual([{ mcpServers: { 'plugin:kit:docs': { command: 'docs' } } }]);
       });
     } finally { vi.restoreAllMocks(); }
   });

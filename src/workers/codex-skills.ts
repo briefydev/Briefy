@@ -18,14 +18,22 @@
 // `skills/yours-agents/<skill>`, two folders deep as a pack's are. Its jail reads them and never writes them
 // (`codexShares`). Measured on 0.177.1 through `skills/list`: each skill there is read as yours, and the `.system`
 // folder your Codex keeps its own skills in is passed over, the worker's own taking its place.
+//
+// **A plugin you enabled comes as its skills** (`yourPlugins`): the plugins feature itself stays off in a worker, where it
+// fetches a catalog into each home and loads a plugin's hooks, servers and apps as well. Measured on 0.166.0 through
+// `skills/list`: Codex loads the plugins its config enables and no other in its cache, from the version named `local`,
+// else the newest; and with the feature off it reads their skills laid out in the home as yours, by their own names.
 import { readdirSync } from 'node:fs';
-import { mkdir, readdir, readlink, symlink, unlink } from 'node:fs/promises';
+import { mkdir, readdir, readFile, readlink, rm, symlink, unlink } from 'node:fs/promises';
+import { parse as parseToml } from 'smol-toml';
 import { homedir } from 'node:os';
-import { basename, join, sep } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 import { log } from '../core/log.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { onPath } from '../providers/cli-bins.js';
+import { isObject } from '../core/schema.js';
 import { codexHome } from '../providers/login-homes.js';
+import { objectIn } from './own-config.js';
 import { writtenText } from './jail-written.js';
 import { textIn } from './room-home.js';
 import { laySkills, skillShares, type Laying } from './skill-links.js';
@@ -62,8 +70,62 @@ const PACK_LINK = 'briefy-';
 const yourSkills = (from: string): ReadonlyMap<string, string> =>
   new Map([['yours-codex', join(codexHome(process.env, from), 'skills')], ['yours-agents', join(from, '.agents', 'skills')]]);
 
-/** The folders of yours a Codex worker's jail reads (`WorkerAdapter.shares`): your skills, where they live. */
-export const codexShares = async (from: string = homedir()): Promise<readonly string[]> => skillShares([...yourSkills(from).values()]);
+/** A plugin you enabled: its id, the folder its skills lie in, and what of it a worker does not load. */
+type CodexPlugin = { readonly id: string; readonly skills: string; readonly left: readonly string[] };
+/** The version Codex takes of a plugin before any other: one installed from a folder of yours. */
+const LOCAL = 'local';
+/** Two versions in Codex's order: by their numbers, a release over its own pre-releases. */
+const byVersion = (a: string, b: string): number => {
+  const [one = '', ...before] = a.split('-'), [other = '', ...after] = b.split('-');
+  return one.localeCompare(other, 'en', { numeric: true }) || Number(before.length === 0) - Number(after.length === 0) || a.localeCompare(b, 'en', { numeric: true });
+};
+/** What a Codex plugin holds beside its skills, by its manifest's field and by the file it lies in without one. */
+const BESIDE: Readonly<Record<string, string>> = { hooks: 'hooks', mcpServers: '.mcp.json', apps: '.app.json' };
+
+/** The folder of the version Codex loads of `name`, or null where none is installed. */
+const installedAt = async (at: string): Promise<string | null> => {
+  const entries = await tryCatch(() => readdir(at, { withFileTypes: true }));
+  const versions = entries.ok ? entries.value.filter((e) => e.isDirectory()).map((e) => e.name).sort(byVersion) : [];
+  const version = versions.find((v) => v === LOCAL) ?? versions.at(-1);
+  return version === undefined ? null : join(at, version);
+};
+
+/** The plugin `id` as it is installed in your Codex home, or why it stays out. */
+const pluginAt = async (home: string, id: string): Promise<CodexPlugin | string> => {
+  const [name = '', market = ''] = id.split('@');
+  if ([name, market].some((part) => part === '' || part.startsWith('.') || basename(part) !== part)) return `your plugin ${id} left out: its name is no folder name`;
+  const dir = await installedAt(join(home, 'plugins', 'cache', market, name));
+  if (dir === null) return `your plugin ${id} left out: it is not installed`;
+  const manifest = (await objectIn(join(dir, '.codex-plugin', 'plugin.json'))) ?? {}, entries = await readdir(dir);
+  const said = manifest['skills'], skills = resolve(dir, typeof said === 'string' ? said : 'skills');
+  if (!skills.startsWith(`${dir}${sep}`)) return `your plugin ${id} left out: its skills lie outside its folder`;
+  return { id, skills, left: Object.entries(BESIDE).flatMap(([field, file]) => (field in manifest || entries.includes(file) ? [field] : [])) };
+};
+
+/** The plugins your Codex config enables, and a line for each that cannot come. */
+const yourPlugins = async (from: string): Promise<{ readonly plugins: readonly CodexPlugin[]; readonly out: readonly string[] }> => {
+  const home = codexHome(process.env, from);
+  const config = await tryCatch(async (): Promise<unknown> => parseToml(await readFile(join(home, 'config.toml'), 'utf8')));
+  const table = config.ok && isObject(config.value) && isObject(config.value['plugins']) ? config.value['plugins'] : {};
+  const enabled = Object.entries(table).filter(([, p]) => isObject(p) && p['enabled'] === true).map(([id]) => id);
+  const found = await Promise.all(enabled.map((id) => pluginAt(home, id)));
+  return { plugins: found.filter((p) => typeof p !== 'string'), out: found.filter((p) => typeof p === 'string') };
+};
+
+/** The folders of yours a Codex worker's jail reads (`WorkerAdapter.shares`): your skills and your plugins', where they live. */
+export const codexShares = async (from: string = homedir()): Promise<readonly string[]> =>
+  skillShares([...yourSkills(from).values(), ...(await yourPlugins(from)).plugins.map((p) => p.skills)]);
+
+/** Your plugins' skills laid out in `to`, replaced whole, a folder to a plugin; returns what stays out, and why. */
+const layPlugins = async (to: string, o: { readonly reads: Laying['reads']; readonly from: string }): Promise<readonly string[]> => {
+  const { plugins, out } = await yourPlugins(o.from), gone = await tryCatch(() => rm(to, { recursive: true, force: true }));
+  if (!gone.ok) return [`your plugins’ skills stay as an earlier worker left them: ${gone.error.message}`];
+  const laid = await Promise.all(plugins.map(async (p) => [
+    ...await laySkills(p.skills, join(to, p.id), { reads: o.reads, whose: `your plugin ${p.id}’s skill` }),
+    ...(p.left.length === 0 ? [] : [`your plugin ${p.id} loads its skills alone in a Codex worker; its ${p.left.join(', ')} load nothing there`]),
+  ]));
+  return [...out, ...laid.flat()];
+};
 
 /** The repo's packs as links in a worker's `skills`, a link of Briefy's to a pack no longer handed taken away. */
 const linkPacks = async (skills: string, packs: readonly string[]): Promise<void> => {
@@ -88,7 +150,8 @@ export const handSkills = async (home: string | null, packs: readonly string[], 
   const skills = join(home, 'skills');
   const linked = await tryCatch(() => linkPacks(skills, packs));
   const laid = await Promise.all([...yourSkills(o.from ?? homedir())].map(([name, root]) => laySkills(root, join(skills, name), { reads: o.reads })));
-  const lines = [...(linked.ok ? [] : [`the repo’s packs left out: ${linked.error.message}`]), ...laid.flat()];
+  const plugins = await layPlugins(join(skills, 'yours-plugins'), { reads: o.reads, from: o.from ?? homedir() });
+  const lines = [...(linked.ok ? [] : [`the repo’s packs left out: ${linked.error.message}`]), ...laid.flat(), ...plugins];
   for (const line of lines) log(`skills, in a Codex worker: ${line}`);
   return lines;
 };

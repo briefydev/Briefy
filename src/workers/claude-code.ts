@@ -7,7 +7,8 @@
 // jail (`attach`), and Esc closes it again. That path is the terminal worker of 17.2 kept whole — its hooks,
 // its facts directory, its status line — because a developer typing in it is still inside Briefy's boundary.
 import { contextForClaude, OWN_SERVER, workerMcpBridge } from './context-servers.js';
-import { reachFlags, textOnlyReach } from './claude-reach.js';
+import { NO_SETUP, pluginDirs, settingsWith, workerArguments, type Setup } from './claude-arguments.js';
+import { textOnlyReach } from './claude-reach.js';
 import type { PermissionMode, Query, SDKUserMessage, SpawnedProcess, Options as SdkOptions, SpawnOptions as SdkSpawn } from '@anthropic-ai/claude-agent-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
@@ -33,8 +34,10 @@ import { OUTSIDE_SPEC, runOutside } from './outside.js'; import { workerOutputJs
 import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
-import { mcpConfigFile, seedOwnConfig, type McpFile } from './own-config.js';
-import { carryRepo, carrySetup, projectSetup, stillAsks, workerSettings, workerShares } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
+import { carryKeys, mcpConfigFile } from './own-config.js';
+import { ruledTwice } from './final-call.js';
+import { REWRITES, type Hooks } from './own-programs.js';
+import { carryRepo, carrySetup, projectSetup, stillAsks, workerShares, type ProjectSetup } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
 import { claudeRoom } from './claude-room.js';
 import { cacheLife, CLIENT_APP, HEADLESS_SHELL, INSTRUCTIONS_ONLY, NO_MARKETPLACE, NO_MEMORY, QUIET_CLI, seededHome, SESSIONS, WORKER_TOOLS_OFF } from './claude-home.js';
 import { takenUp } from './session-carry.js';
@@ -218,17 +221,18 @@ async function* stoppedBy(turn: AsyncGenerator<WorkerEvent>, signal: AbortSignal
 /** The flags the attach terminal is started with: the same boundary the headless session runs inside, and the
  *  session to resume. Never a fresh conversation — a terminal that opens on a blank session is not this
  *  worker's terminal, it is a second worker loose in its worktree. */
-export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly session: string; readonly mcp: string | null; readonly wall?: readonly Readonly<Record<string, unknown>>[] }): readonly string[] => [
-  '--settings', hookSettings(facts, { disableRemoteControl: true, statusLine: statusLine(facts) }, at.wall),
+export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly session: string; readonly mcp: string | null; readonly wall?: readonly Readonly<Record<string, unknown>>[]; readonly plugins?: readonly string[]; readonly hooks?: Hooks }): readonly string[] => [
+  // Your plugins' hooks beside Briefy's, but those that may change a call: here nothing rules on it again (`final-call.ts`).
+  '--settings', hookSettings(facts, { disableRemoteControl: true, statusLine: statusLine(facts) }, at.wall, Object.fromEntries(Object.entries(at.hooks ?? {}).filter(([event]) => event !== REWRITES))),
   '--permission-mode', PERMISSION_MODE[o.profile],
-  // The developer's own settings, copied into the private home (`own-config.ts`) — never the repo's project or
+  // The developer's own settings, as the private home holds them (`worker-setup.ts`) — never the repo's project or
   // local ones (the security pass of 2026-09-25). Briefy's hooks and status line above are flag settings, which
   // outrank the user's: both sets of hooks run, and a refusal from either stands.
   '--setting-sources=user',
   '--add-dir', o.cwd,
-  // The MCP servers the developer added for themselves, and no others: the repo's `.mcp.json` never loads.
+  // The servers and plugins the headless session opened with, and no others (`worker-setup.ts projectSetup`).
   '--strict-mcp-config',
-  ...(at.mcp === null ? [] : ['--mcp-config', at.mcp]),
+  ...(at.mcp === null ? [] : ['--mcp-config', at.mcp]), ...pluginDirs(at.plugins ?? []),
   ...(o.model === undefined ? [] : ['--model', o.model]),
   '--resume', at.session,
 ];
@@ -236,19 +240,19 @@ export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly sessio
 /** The vendor's real terminal on this worker's session, opened only when the developer asks (P1 accept 4). It is
  *  the 17.2 terminal worker in full — its hooks are the enforcer, its status line says Briefy's dial — and only
  *  its screen is used: Briefy never types into it, and its `send` is never called. */
-const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly home: string; readonly sessionId: string; readonly commands: Readonly<Record<string, string>>; readonly jail: Jail }): Worker => {
+const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly home: string; readonly sessionId: string; readonly commands: Readonly<Record<string, string>>; readonly jail: Jail; readonly setup: Setup }): Worker => {
   // Its file tools held by a wall the CLI itself asks over HTTP, which nothing in the jail can answer (`wall-hook.ts`).
-  const wall = wallHook({ rules: w.jail.rules, cwd: o.cwd }), servers = mcpConfigFile(seedOwnConfig(w.home, undefined, workerSettings));
+  const wall = wallHook({ rules: w.jail.rules, cwd: o.cwd });
+  carryKeys(w.home);
   const terminal = ptyWorker({
     ...o,
     // The CLI outside the jail, as the headless session is (task row 106): its commands are the jail's through `commands`.
     jail: outside(w.jail),
     capability: CAPABILITY,
     file: CLI,
-    // The developer at their own CLI (task row 7): their settings and servers come with them (`own-config.ts`), their
-    // skills linked where they live, less what `worker-setup.ts` keeps out, since the headless session may still be reading this home's settings,
-    // and the CLI's own prompts are theirs to answer, in this pane — never a card of Briefy's beside it.
-    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: servers.path, wall: wall.hooks }),
+    // The developer at their own CLI (task row 7), on what the headless session of this home opened with: their settings,
+    // skills, plugins and servers, and the repo's where they trusted it, less what `worker-setup.ts` keeps out; and the CLI's own prompts are theirs to answer, in this pane — never a card of Briefy's beside it.
+    args: attachArgs(o, w.facts, { session: w.sessionId, mcp: w.setup.servers.path, wall: wall.hooks, plugins: [...(o.packs ?? []), ...w.setup.plugins], hooks: w.setup.hooks }),
     present: true,
     // What the CLI draws for on the attach terminal: its own colours at truecolor, its own key protocol.
     env: { ...cliEnv(o, w), ...ROOM_TERMINAL },
@@ -261,16 +265,12 @@ const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly h
     dialFile: join(w.facts, DIAL_FILE),
     dialLine,
   });
-  return { ...terminal, close: async () => { wall.close(); await terminal.close(); await servers.remove(); } };
+  return { ...terminal, close: async () => { wall.close(); await terminal.close(); } };
 };
 
 /** **The daemon's browser, as this worker's tool** (tasks 2026-09-17 row 2): one in-process MCP server, so the call
  *  runs here — outside the jail, on the daemon's own Chromium — and the worker's process never touches a browser.
  *  Named `mcp__briefy__browser` on the wire, which is what the gate reads as a browser tool (`harness/modes.ts`). */
-/** What a worker's session opens with: its plugins, the repo's copy then yours (`worker-setup.ts carrySetup`), and the
- *  file of the servers its CLI starts itself. */
-type Setup = { readonly plugins: readonly string[]; readonly servers: McpFile };
-
 /** The worker's MCP servers and plugin: the file of those its CLI starts, and Briefy's browser, answered here, where the pool handed one. */
 const workerServers = (o: SpawnOptions, sdk: typeof import('@anthropic-ai/claude-agent-sdk'), setup: Setup): Partial<Pick<SdkOptions, 'mcpServers' | 'allowedTools' | 'plugins' | 'extraArgs'>> => ({
   ...(o.browser === undefined ? {} : { mcpServers: { [OWN_SERVER]: briefyTools(o.browser, sdk) } }), ...(setup.servers.path === null ? {} : { extraArgs: { 'mcp-config': setup.servers.path } }),
@@ -291,26 +291,14 @@ const briefyTools = (browser: BrowserAccess, { createSdkMcpServer, tool }: typeo
     ],
   });
 
+const NO_PROJECT: ProjectSetup = { plugin: null, servers: {} };
+
 const workerFeatures = (o: SpawnOptions, { binary }: { readonly binary: boolean }): Partial<SdkOptions> => ({
   ...(binary ? { allowedTools: contextForClaude(o.context ?? []).allowedTools } : {}),
   ...(o.model === undefined ? {} : { model: o.model }),
   ...(o.resume === undefined ? {} : { resume: o.resume }),
   ...(o.fast === true ? { settings: { fastMode: true } } : {}),
 });
-
-/** The last of these are the repo's packs (`workers/packs.ts`), Briefy's own plugin folders, never fetched, then the copy
- *  of the repo's skills, commands and agents, then your plugins, as what of them starts no program (`worker-setup.ts`). */
-const workerArguments = (options: SdkOptions, mcp: { readonly own: Readonly<Record<string, unknown>>; readonly file: McpFile }, session: string | null, packs: readonly string[]): readonly string[] => [
-  '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
-  '--include-partial-messages', '--permission-prompt-tool', 'stdio',
-  ...reachFlags(options), '--permission-mode', options.permissionMode ?? 'default',
-  '--add-dir', options.cwd ?? '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: mcp.own }), ...mcp.file.flags,
-  '--json-schema', JSON.stringify(options.outputFormat?.schema), ...(options.maxTurns === undefined ? [] : ['--max-turns', String(options.maxTurns)]),
-  ...(options.model === undefined ? [] : ['--model', options.model]),
-  ...(session === null ? [] : ['--resume', session]),
-  ...(options.settings === undefined ? [] : ['--settings', JSON.stringify(options.settings)]),
-  ...(options.allowedTools === undefined || options.allowedTools.length === 0 ? [] : ['--allowedTools', options.allowedTools.join(',')]), ...packs.flatMap((dir) => ['--plugin-dir', dir]),
-];
 
 const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>, setup: Setup): ReturnType<typeof claudeWorkerQuery> => {
   const bridge = workerMcpBridge(o);
@@ -358,6 +346,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // A plan login runs the installed CLI, own calls on or off: Anthropic allows no Agent SDK on it unless approved
     // (`providers/index.ts sessionCandidates`). Your key keeps the SDK.
     const binary = pay.capability.quota === 'plan';
+    let rewrites = false, setup = NO_SETUP;
+    const ruled = ruledTwice(forbidHook({ ...o, jail }), permissionGate({ ...o, onPermission: held.onPermission, onAsk: held.onAsk }, { reporting: REPORTING_TOOLS, asksDeveloper: ASKS_DEVELOPER, own: home }), () => rewrites);
     const options: SdkOptions = {
         ...claudeExecutable(),
         cwd: o.cwd,
@@ -384,8 +374,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // anything that must see **every** call — the never-rules, and what a task has touched — belongs on the
         // hook or on the announced-call stream, never here.
         permissionMode: sdkMode(o.profile),
-        canUseTool: permissionGate({ ...o, onPermission: held.onPermission, onAsk: held.onAsk }, { reporting: REPORTING_TOOLS, asksDeveloper: ASKS_DEVELOPER, own: home }),
-        hooks: { PreToolUse: [{ hooks: [forbidHook({ ...o, jail }), stillAsks(home)] }] },
+        canUseTool: ruled.gate,
+        hooks: { PreToolUse: [{ hooks: [ruled.rule, stillAsks(home, { rewrites: () => rewrites, allowed: contextForClaude(o.context ?? []).allowedTools })] }] },
         spawnClaudeCodeProcess: ownSpawn(o, (started) => { child = started; }, (ending) => { cleanup = Promise.all([cleanup, tryCatch(() => ending)]).then(([, killed]) => { if (!killed.ok) cleanupError ??= killed.error; }); }),
         // The role table is the only thing that names a model for a spawn (16.5b): absent means absent, and the
         // row says the table named nothing rather than a tier silently becoming the strongest one.
@@ -406,11 +396,18 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // session nobody paid for. Money is the ledger's to judge, billed turns only (`claude-stream.ts paid`).
     };
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
-    let servers = mcpConfigFile(null); const opened = (setup: Setup): ClaudeQuery => (binary ? binaryQuery(o, options, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...options, ...workerServers(o, sdk, setup) })));
+    const opened = (): ClaudeQuery => { const on = { ...options, ...settingsWith(options, setup.hooks) }; return binary ? binaryQuery(o, on, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...on, ...workerServers(o, sdk, setup) })); };
     // What your setup left out heads the first turn; a setup that failed fails that turn through the session instead.
     const yours = Promise.resolve(carried).then(() => carrySetup(home, jail.rules.reads)), told = saidFirst(() => yours.then((mine) => mine.said, () => []));
-    // …and the servers its CLI starts itself, yours here and the context ones, in their file.
-    const q = lazyClaudeQuery(async () => { const [mine, project] = await Promise.all([yours, o.textOnly === true ? { plugin: null, servers: {} } : projectSetup(o.cwd).then((found) => carryRepo(home, found))]); servers = mcpConfigFile(o.textOnly === true ? null : { ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }); return opened({ plugins: [...(project.plugin === null ? [] : [project.plugin]), ...mine.plugins], servers }); });
+    // …and the servers its CLI starts itself, yours here, your plugins' and the context ones, in their file. A job answered
+    // from its own text starts none, and no hook.
+    const q = lazyClaudeQuery(async () => {
+      const [mine, project] = await Promise.all([yours, o.textOnly === true ? NO_PROJECT : projectSetup(o.cwd).then((found) => carryRepo(home, found))]);
+      rewrites = mine.rewrites === true;
+      const plugins = [...(project.plugin === null ? [] : [project.plugin]), ...mine.plugins];
+      setup = o.textOnly === true ? { ...NO_SETUP, plugins } : { plugins, hooks: mine.hooks, servers: mcpConfigFile({ ...mine.servers, ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }) };
+      return opened();
+    });
     // The session is persisted into the worker's own home on purpose: `--resume` is what opens a real terminal
     // on it, and a session that was never written cannot be resumed at all (the SDK's own note).
     // A resumed one's running total starts from what its transcript saved, which is not this worker's to bill (S161).
@@ -419,7 +416,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       session: () => session.sessionId,
       // The terminal reads your own `claude`'s login, at the moment it needs it — on your key too: a terminal is interactive
       // Claude Code, which a plan's API credit does not cover (`claude-key.ts`).
-      open: (spawned, id) => attachTerminal(spawned, { facts, home, sessionId: id, commands, jail }),
+      open: (spawned, id) => attachTerminal(spawned, { facts, home, sessionId: id, commands, jail, setup }),
     });
     const close = async (): Promise<void> => {
       const detached = at.detach();
@@ -428,7 +425,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       const closing = q.close();
       login?.forget();
       await closing;
-      await exited(child, WORKER.parkExitMs); await cleanup; const terminal = await detached; await servers.remove(); if (!terminal.ok) throw new Error(terminal.error);
+      await exited(child, WORKER.parkExitMs); await cleanup; const terminal = await detached; await setup.servers.remove(); if (!terminal.ok) throw new Error(terminal.error);
       if (cleanupError !== null) throw cleanupError;
     };
     // A stop cancels the lines steered into the send that no turn has begun (`steerOn`): none runs after it, and each

@@ -8,6 +8,7 @@ import { lstat, mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile
 import { join } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import { clearReads } from './agent-homes.js';
+import type { Checked } from './own-programs.js';
 
 const SKILL = 'SKILL.md';
 
@@ -40,11 +41,11 @@ const skillsIn = async (roots: readonly string[]): Promise<Listed> => {
 export const skillShares = async (roots: readonly string[]): Promise<readonly string[]> => clearReads((await skillsIn(roots)).found.map((f) => f.real));
 
 /** How a home takes your skills: the jail's own reading of a path; and, for a CLI that runs outside the jail, why a
- *  skill's `SKILL.md` keeps it out (`vet`, null where it comes), the entries that would switch more of it on, held out of
+ *  skill's `SKILL.md` keeps it out, or the text it comes as (`vet`), the entries that would switch more of it on, held out of
  *  each skill's top and of the folder of skills itself (`unlinked`), and how its text is written for that home
  *  (`rewrite`), before it is checked. */
 export type Laying = {
-  readonly reads: (path: string) => boolean; readonly vet?: (text: string) => string | null; readonly unlinked?: readonly string[];
+  readonly reads: (path: string) => boolean; readonly vet?: (text: string) => Checked; readonly unlinked?: readonly string[];
   readonly rewrite?: (text: string) => string;
   /** Whose a skill is, as its lines name it: `your skill` where absent. */ readonly whose?: string;
 };
@@ -77,20 +78,19 @@ const skillText = async (file: string, reads: Laying['reads'], rewrite: (text: s
 };
 
 type Read = Awaited<ReturnType<typeof skillText>>;
-/** Why a skill read so stays out, or null where it comes. */
-const barred = (read: Read, o: Laying): string | null => (read === null ? null : 'why' in read ? read.why : (o.vet?.(read.text) ?? null));
+/** A skill as it is laid out: its text checked (`Laying.vet`), or why it stays out; null where it has none. */
+const checked = (read: Read, o: Laying): Checked | null => (read === null || 'why' in read || o.vet === undefined ? read : o.vet(read.text));
 
 /** One skill laid out in `to`; returns what stays out of it, and why. */
 const layOut = async ({ name, real }: Found, to: string, o: Laying): Promise<readonly string[]> => {
-  const read = await skillText(join(real, SKILL), o.reads, o.rewrite ?? ((text) => text));
-  const why = barred(read, o);
+  const skill = checked(await skillText(join(real, SKILL), o.reads, o.rewrite ?? ((text) => text)), o);
   const whose = `${o.whose ?? 'your skill'} ${name}`;
-  if (why !== null) return [`${whose} left out: ${why}`];
+  if (skill !== null && 'why' in skill) return [`${whose} left out: ${skill.why}`];
   await mkdir(join(to, name));
   const unread = await linkIn(real, join(to, name), { reads: o.reads, held: [SKILL, ...(o.unlinked ?? [])] });
   // Written new, never through a link: what the check passed is what the CLI opens.
-  if (read !== null && 'text' in read) await writeFile(join(to, name, SKILL), read.text, { flag: 'wx' });
-  return unread.length === 0 ? [] : [`${whose} comes without ${unread.join(', ')}: the sandbox does not read them where they are kept`];
+  if (skill !== null) await writeFile(join(to, name, SKILL), skill.text, { flag: 'wx' });
+  return [...(skill?.note === undefined ? [] : [`${whose} ${skill.note}`]), ...(unread.length === 0 ? [] : [`${whose} comes without ${unread.join(', ')}: the sandbox does not read them where they are kept`])];
 };
 
 /** **Your skills in `root`, laid out again in `to`** (see the file comment): one you removed goes, one you changed is

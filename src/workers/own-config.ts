@@ -29,8 +29,9 @@ export const FOLDER_SETTINGS: readonly string[] = [SETTINGS, 'settings.local.jso
 /** The servers a project folder names for the CLI: it starts them each time it opens there, and fills the headers of one
  *  on the web from its own environment, logins included. */
 export const FOLDER_SERVERS = '.mcp.json';
+const KEYS = 'keybindings.json';
 /** Carried whole: what a developer writes for their own agent. */
-const CARRIED: readonly string[] = ['CLAUDE.md', 'commands', 'agents', 'output-styles', 'keybindings.json'];
+const CARRIED: readonly string[] = ['CLAUDE.md', 'commands', 'agents', 'output-styles', KEYS];
 /** Settings a copy leaves out (see the file comment): how the CLI signs in, and the plugins it cannot load here. */
 const LEFT_OUT: ReadonlySet<string> = new Set(['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'enabledPlugins', 'extraKnownMarketplaces']);
 
@@ -69,6 +70,12 @@ export const sweepMcpConfigs = async (since: number): Promise<void> => {
     const at = join(paths.home, name), made = await tryCatch(() => stat(at));
     if (made.ok && made.value.mtimeMs < since) await rm(at, { force: true });
   }
+};
+
+/** Your own keys, in a worker's home its terminal opens on: the rest of your setup is there already (`worker-setup.ts`). */
+export const carryKeys = (home: string, from: string = homedir()): void => {
+  const at = join(from, CONFIG_DIR, KEYS);
+  if (existsSync(at)) cpSync(at, join(home, KEYS), { force: true, mode: constants.COPYFILE_FICLONE });
 };
 
 /** The developer's own config copied into `home`, their settings as `read` gives them; the MCP servers they added for

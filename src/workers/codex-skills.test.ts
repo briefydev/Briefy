@@ -91,3 +91,35 @@ describe('your own skills, in a Codex worker', () => {
     expect(await codexShares(from)).toEqual([join(codex, 'deploy')]);
   });
 });
+
+describe('your Codex plugins, in a worker', () => {
+  const plugin = (from: string, id: string, version: string): string => {
+    const [name = '', market = ''] = id.split('@'), at = join(from, '.codex', 'plugins', 'cache', market, name, version);
+    mkdirSync(join(at, '.codex-plugin'), { recursive: true });
+    writeFileSync(join(at, '.codex-plugin', 'plugin.json'), JSON.stringify({ name, version, skills: './skills/' }));
+    write(join(at, 'skills'), 'review', skill(`description: ${version}`));
+    return at;
+  };
+
+  it('come as the skills of each one your config enables, in the version Codex loads, and say what of them stays off', async () => {
+    const home = await tempDir(), { from } = await own();
+    for (const version of ['1.9.0', '1.10.0-beta.1', '1.10.0']) plugin(from, 'kit@m', version);
+    plugin(from, 'off@m', '1.0.0');
+    const newest = plugin(from, 'mine@m', 'local');
+    plugin(from, 'mine@m', '9.0.0');
+    writeFileSync(join(newest, '.mcp.json'), '{}');
+    writeFileSync(join(from, '.codex', 'config.toml'), '[plugins."kit@m"]\nenabled = true\n[plugins."off@m"]\nenabled = false\n[plugins."mine@m"]\nenabled = true\n[plugins."gone@m"]\nenabled = true\n[plugins."..@m"]\nenabled = true\n');
+    const said = await handSkills(home, [], { reads: READS, from }), laid = join(home, 'skills', 'yours-plugins');
+    expect(readdirSync(laid).sort()).toEqual(['kit@m', 'mine@m']);
+    expect(['kit@m', 'mine@m'].map((id) => readFileSync(join(laid, id, 'review', 'SKILL.md'), 'utf8'))).toEqual([skill('description: 1.10.0'), skill('description: local')]);
+    expect(said).toEqual([
+      'your plugin gone@m left out: it is not installed',
+      'your plugin ..@m left out: its name is no folder name',
+      'your plugin mine@m loads its skills alone in a Codex worker; its mcpServers load nothing there',
+    ]);
+    expect(await codexShares(from)).toContain(join(newest, 'skills', 'review'));
+    rmSync(join(from, '.codex', 'config.toml'));
+    await handSkills(home, [], { reads: READS, from });
+    expect(readdirSync(join(home, 'skills'))).toEqual([]);
+  });
+});

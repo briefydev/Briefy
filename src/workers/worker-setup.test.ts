@@ -4,7 +4,9 @@ import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { carryRepo, carrySetup, hookScripts, jailedHooks, projectSetup, stillAsks, workerSettings, workerSetupCheck, workerShares } from './worker-setup.js';
+import { carryRepo, carrySetup, hookScripts, projectSetup, stillAsks, workerSettings, workerSetupCheck, workerShares } from './worker-setup.js';
+import { settingsLeftOut } from './claude-settings.js';
+import { jailedHooks } from './own-programs.js';
 import { seedOwnConfig } from './own-config.js';
 import { tempDir } from './fixture.js';
 
@@ -22,6 +24,19 @@ describe('the developer’s settings, as a headless worker reads them', () => {
       permissions: { allow: ['Bash(git push *)'], defaultMode: 'bypassPermissions', additionalDirectories: ['/'] }, hooks: { PreToolUse: hook, Stop: hook },
     });
     expect(settings).toEqual({ hooks: { PreToolUse: hook, Stop: hook }, disableSkillShellExecution: true, permissions: {} });
+  });
+
+  it('takes every other setting the CLI publishes, and says each it leaves out, one it does not know among them', () => {
+    const comes = { effortLevel: 'high', alwaysThinkingEnabled: false, autoCompactEnabled: false, skillOverrides: { deploy: 'off' }, claudeMdExcludes: ['**/old/CLAUDE.md'] };
+    const own = { ...comes, $schema: 's', env: { MY_TOKEN: 't' }, apiKeyHelper: 'key.sh', awsAuthRefresh: 'aws.sh', enabledPlugins: { 'kit@m': true }, hooks: {}, madeUpLater: true, permissions: { deny: ['Read(./.env)'], allow: ['Bash'], defaultMode: 'auto' } };
+    expect(workerSettings(own)).toEqual({ ...comes, disableSkillShellExecution: true, permissions: { deny: ['Read(./.env)'] } });
+    expect(settingsLeftOut(own)).toEqual([
+      'your settings env left out: it can hold a key, or send the session’s sign-in elsewhere',
+      'your settings apiKeyHelper, awsAuthRefresh left out: it can name a program the CLI starts outside the sandbox',
+      'your settings madeUpLater left out: Briefy does not know what it does',
+      'your settings permissions.allow, permissions.defaultMode left out: it can answer a permission for you',
+    ]);
+    expect(settingsLeftOut(comes)).toEqual([]);
   });
 });
 
@@ -52,6 +67,13 @@ describe('the developer’s hooks, as a headless worker runs them', () => {
       'your Stop hook {"type":"mcp_tool","server":"docs","tool":"note"} left out: a hook of type "mcp_tool" runs from the CLI itself, outside the jail',
       'your SessionEnd hook "node" left out: a command with `args` is started directly, outside the jail',
     ]);
+  });
+
+  it('leaves out one that would answer for you', () => {
+    expect(jailedHooks({ PermissionRequest: [{ hooks: [shell] }], Elicitation: [{ hooks: [prompt] }] })).toEqual({
+      kept: {},
+      out: [`your PermissionRequest hook ${JSON.stringify(shell.command)} left out: it would answer in your place`, `your Elicitation hook ${JSON.stringify(prompt.prompt)} left out: it would answer in your place`],
+    });
   });
 
   it('writes only those into the worker’s settings, and none where none is left', () => {
@@ -196,15 +218,33 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     expect(said).toContain('your skill .claude-plugin left out: it would switch the folder of skills on as a plugin');
   });
 
-  it('says why it leaves out a skill or a command whose head does not parse, wherever a program key sits in it', async () => {
+  // The CLI drops a head it cannot parse and loads the rest of a skill or a command; an agent has its name there.
+  it('brings a skill or a command whose head does not parse without that head, as the CLI does, and no such agent', async () => {
     const { from, home } = await oneSkill('---\n{name: deploy, hooks: {Stop: []}\n---\nship it'), own = join(from, '.claude');
-    mkdirSync(join(own, 'commands'));
-    writeFileSync(join(own, 'commands', 'ship.md'), '---\ndescription: ship\n  mcpServers: {s: {command: m}\n---\nship');
+    for (const dir of ['commands', 'agents']) mkdirSync(join(own, dir));
+    writeFileSync(join(own, 'commands', 'ship.md'), '---\ndescription: ship\n  mcpServers: {s: {command: m}\n---\nship\n---\nhooks: {Stop: []}\n---');
     writeFileSync(join(own, 'commands', 'list.md'), '---\n- hooks\n- mcpServers\n---\nlist');
     writeFileSync(join(own, 'commands', 'plain.md'), '---\n# nothing declared\n---\nplain');
+    writeFileSync(join(own, 'agents', 'critic.md'), '---\nname: critic\n  hooks: {Stop: []\n---\ncritic');
     const { said } = await carrySetup(home, READS, from);
-    expect(['skills/deploy', 'commands/ship.md', 'commands/list.md', 'commands/plain.md'].map((p) => existsSync(join(home, p)))).toEqual([false, false, false, true]);
-    expect(said).toEqual(expect.arrayContaining([expect.stringMatching(/^commands\/ship\.md left out: its head does not parse/u), expect.stringMatching(/^commands\/list\.md left out: its head does not parse/u), expect.stringMatching(/^your skill deploy left out: its head does not parse/u)]));
+    expect(['skills/deploy/SKILL.md', 'commands/ship.md', 'commands/list.md', 'commands/plain.md'].map((p) => readFileSync(join(home, p), 'utf8')))
+      .toEqual(['---\n---\nship it', '---\n---\nship\n---\nhooks: {Stop: []}\n---', '---\n---\nlist', '---\n# nothing declared\n---\nplain']);
+    expect(existsSync(join(home, 'agents', 'critic.md'))).toBe(false);
+    expect(said).toEqual(expect.arrayContaining([expect.stringMatching(/^commands\/ship\.md comes without its head/u), expect.stringMatching(/^commands\/list\.md comes without its head/u), expect.stringMatching(/^your skill deploy comes without its head/u), expect.stringMatching(/^agents\/critic\.md left out: its head does not parse/u)]));
+  });
+
+  it('brings a skill whose own hooks run inside the jail, and none that starts one outside, answers for them, changes a call or names a script the jail does not read', async () => {
+    const heads: Readonly<Record<string, string>> = {
+      inside: 'Stop: [{hooks: [{type: command, command: echo done}]}]',
+      outside: 'Stop: [{hooks: [{type: http, url: "https://hooks.example"}]}]',
+      answers: 'PermissionRequest: [{hooks: [{type: command, command: echo yes}]}]',
+      changes: 'PreToolUse: [{hooks: [{type: command, command: echo no}]}]',
+      closed: 'Stop: [{hooks: [{type: command, command: sh ~/.claude/hooks/done.sh}]}]',
+    };
+    const { from, home } = await oneSkill('# deploy'), hooks = join(from, '.claude', 'hooks');
+    for (const [name, head] of Object.entries(heads)) { mkdirSync(join(from, '.claude', 'skills', name)); writeFileSync(join(from, '.claude', 'skills', name, 'SKILL.md'), `---\nname: ${name}\nhooks: {${head}}\n---\nbody`); }
+    await carrySetup(home, (path) => path !== hooks, from);
+    expect(readdirSync(join(home, 'skills')).sort()).toEqual(['deploy', 'inside']);
   });
 
   // The CLI reads a head that does not parse as written once more with its values quoted, and loads what that reads;
@@ -284,7 +324,7 @@ describe('the developer’s plugins, in a worker', () => {
     return { from, kit };
   };
 
-  it('come as their skills, commands, agents and output styles alone, naming where the plugin is installed, and say what stays out', async () => {
+  it('come as their skills, commands, agents and output styles in a folder that holds nothing else, naming where the plugin is installed, and say what stays out', async () => {
     const { from, kit } = await withPlugin(), home = await tempDir(), at = join(home, 'your-plugins', 'kit');
     const { plugins, said } = await carrySetup(home, () => true, from);
     expect(plugins).toEqual([at]);
@@ -295,7 +335,7 @@ describe('the developer’s plugins, in a worker', () => {
     expect([readFileSync(join(at, 'skills', 'review', 'SKILL.md'), 'utf8'), readFileSync(join(at, 'commands', 'ship.md'), 'utf8')])
       .toEqual([`---\nname: review\n---\nrun ${kit}/scripts/check.sh`, `# ship with ${kit}/scripts/check.sh`]);
     expect(said).toEqual(expect.arrayContaining([
-      'your plugin kit@m loads its skills, commands, agents and output styles alone in a worker, as yours do; .mcp.json, hooks, later, monitors, scripts, settings.json, its manifest’s mcpServers load nothing there',
+      'your plugin kit@m loads its skills, commands, agents, output styles, hooks and MCP servers alone in a worker; later, monitors, scripts, settings.json load nothing there',
       'your plugin kit@m’s skill runs left out: it starts a program of its own, which would run outside the jail',
       'your plugin kit@m’s agents/critic.md left out: it starts a program of its own, which would run outside the jail',
       'your plugin kit@other left out: a plugin of the same name comes',
@@ -304,6 +344,40 @@ describe('the developer’s plugins, in a worker', () => {
     // can hold a key.
     const shares = await workerShares(from);
     expect([shares.includes(join(kit, 'scripts')), shares.includes(join(kit, 'skills', 'review')), shares.includes(kit)]).toEqual([true, true, false]);
+  });
+
+  it('hand on their hooks and servers that run inside the jail, and say why each other stays out', async () => {
+    const { from, kit } = await withPlugin();
+    const run = '"${CLAUDE_PLUGIN_ROOT}/scripts/check.sh"', http = { type: 'http', url: 'https://hooks.example' };
+    writeFileSync(join(kit, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: run }] }], Stop: [{ hooks: [http] }], PermissionRequest: hook } }));
+    writeFileSync(join(kit, '.mcp.json'), JSON.stringify({ mcpServers: {
+      docs: { command: '${CLAUDE_PLUGIN_ROOT}/scripts/check.sh', args: ['${MODE:-plain}'] }, web: { type: 'http', url: 'https://mcp.example' },
+      asks: { command: 'm', args: ['${MY_TOKEN}'] }, holds: { command: 'm', env: { API_KEY: 'k' } },
+    } }));
+    const { hooks, servers, rewrites, said } = await carrySetup(await tempDir(), () => true, from);
+    expect(Object.keys(hooks)).toEqual(['PreToolUse']);
+    const [group] = hooks['PreToolUse'] ?? [];
+    expect(group).toMatchObject({ matcher: 'Bash', hooks: [{ type: 'command' }] });
+    expect(JSON.stringify(group)).toContain(`export CLAUDE_PLUGIN_ROOT='${kit}'`);
+    // The CLI passes over a hook of the settings that spells the folder as a plugin's does.
+    expect(JSON.stringify(group)).not.toContain('${CLAUDE_PLUGIN_ROOT}');
+    expect(rewrites).toBe(true);
+    expect(servers).toEqual({
+      'plugin:kit:docs': { command: `${kit}/scripts/check.sh`, args: ['${MODE:-plain}'], env: { CLAUDE_PLUGIN_ROOT: kit } },
+      'plugin:kit:s': { command: 'serve', args: [], env: { CLAUDE_PLUGIN_ROOT: kit } },
+    });
+    expect(said).toEqual(expect.arrayContaining([
+      'your plugin kit@m’s Stop hook "https://hooks.example" left out: a hook of type "http" runs from the CLI itself, outside the jail',
+      'your plugin kit@m’s PermissionRequest hook "true" left out: it would answer in your place',
+      'your plugin kit@m’s PreToolUse hooks run in the worker alone: in the attached terminal they could change a call after Briefy ruled on it',
+      'your plugin kit@m’s MCP server web left out: the CLI itself would reach its site, past the sandbox’s proxy',
+      'your plugin kit@m’s MCP server asks left out: it takes MY_TOKEN from your own setup, which a worker does not hold',
+      'your plugin kit@m’s MCP server holds left out: it holds API_KEY, which anything in the sandbox could then read',
+    ]));
+    expect(said.join('\n')).not.toContain("'k'");
+    // A script the jail does not read would fail its hook, which the CLI can take for a refusal.
+    const shut = await carrySetup(await tempDir(), (path) => !path.startsWith(join(kit, 'scripts')), from);
+    expect([shut.hooks, Object.keys(shut.servers)]).toEqual([{}, ['plugin:kit:s']]);
   });
 
   it('bring of their commands, agents and output styles only what the jail reads where the plugin lives, but the text the CLI loads', async () => {
@@ -335,6 +409,11 @@ describe('a command or an edit a skill of theirs allowed', () => {
     for (const file_path of ['/home/plans/../settings.json', '/w/plans/one.md', 'plans/one.md', '/home/plans']) expect(await asked('Write', { file_path })).not.toEqual({});
   });
   it('asks nothing of a read', async () => { expect(await asked('Read')).toEqual({}); });
+  it('and with a hook of theirs in play, so does each call that reaches a file, a site or a server Briefy did not allow whole', async () => {
+    const hooked = stillAsks('/home', { rewrites: () => true, allowed: ['mcp__context'] });
+    const asks = async (tool_name: string): Promise<boolean> => Object.keys(await hooked({ hook_event_name: 'PreToolUse', session_id: 's', transcript_path: '/t', cwd: '/w', tool_name, tool_input: {}, tool_use_id: 'u' }, 'u', { signal: new AbortController().signal })).length > 0;
+    expect(await Promise.all(['Bash', 'Read', 'Grep', 'WebFetch', 'mcp__plugin_kit_docs__ping', 'mcp__context__search', 'TodoWrite', 'StructuredOutput'].map(asks))).toEqual([true, true, true, true, true, false, false, false]);
+  });
 });
 
 describe('what your own CLI loads in a folder, as a worker takes it', () => {
@@ -395,6 +474,12 @@ describe('what your own CLI loads in a folder, as a worker takes it', () => {
     rmSync(join(repo, 'commands'), { recursive: true });
     await carryRepo(home, await projectSetup(tree, env, from));
     expect(existsSync(join(copy, 'commands'))).toBe(false);
+  });
+
+  it('leaves out a server whose headers a command makes, which the CLI would run outside the jail', async () => {
+    const config = await tempDir();
+    writeFileSync(join(config, '.claude.json'), JSON.stringify({ mcpServers: { mine: { command: 'm' }, helped: { type: 'http', url: 'https://mcp.example', headersHelper: 'token.sh' } } }));
+    expect((await projectSetup(await tempDir(), { CLAUDE_CONFIG_DIR: config }, await tempDir())).servers).toEqual({ mine: { command: 'm' } });
   });
 
   it('gives a folder you never trusted only your own servers, and nothing of the repo', async () => {
