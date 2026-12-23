@@ -163,6 +163,22 @@ describe('a declared check runs with its own files as the base has them', () => 
     expect((await loading(['tools/rule.mjs'], 'bad\n')).slice(0, 2)).toEqual([false, false]);
   });
 
+  // The failing test was left out in the runner's own config, and the check was green with nothing said.
+  it('says where a check passes only with the work’s copy of its runner’s config, and holds nothing for it', async () => {
+    const ran = async (kept: string, result: string) => {
+      const cwd = await tempRepo(), config = (more: string): string => `export default { exclude: [${more}] };\n`;
+      // A stand-in that finds its config by itself, as the runner of its name does.
+      const runner = "import { readFileSync } from 'node:fs';\nconst { default: config } = await import(`${process.cwd()}/vitest.config.mjs`);\nprocess.exit(config.exclude.includes('a') || readFileSync('a.txt', 'utf8').startsWith('ok') ? 0 : 1);\n";
+      await commitFiles(cwd, { '.briefy.json': JSON.stringify({ checks: [{ name: 'test', run: 'node tools/vitest.mjs run' }] }), 'tools/vitest.mjs': runner, 'vitest.config.mjs': config(''), 'a.txt': 'ok\n' }, 'the project');
+      const base = headSha(cwd);
+      await commitFiles(cwd, { 'vitest.config.mjs': config(kept), 'a.txt': result }, 'the work');
+      const v = await verifyWorktree({ cwd, base, mode: 'implement', jail: unjailed(), report: emptyReport({ summary: 'the work', changes: ['vitest.config.mjs', 'a.txt'].map((path) => ({ path, kind: 'modified' as const, note: '' })) }) });
+      return [v.passed, v.checks.find((c) => c.name === 'test')?.ok, pinnedNote(verifiedRows(v).checks)];
+    };
+    expect(await ran("'a'", 'bad\n')).toEqual([true, true, 'test: warning: this task changed what this check’s program loads (vitest.config.mjs), and with it as the base has it the check fails']);
+    expect(await ran("'b'", 'ok, still\n')).toEqual([true, true, '']);
+  });
+
   it('says nothing of a module its program loads where the check passes with the base’s copy too', async () => {
     const cwd = await tempRepo();
     await commitFiles(cwd, { '.briefy.json': JSON.stringify({ checks: [{ name: 'boot', run: 'node src/cli.mjs' }] }), 'src/cli.mjs': "import './a.mjs';\n", 'src/a.mjs': 'export const a = 1;\n' }, 'the project');

@@ -11,11 +11,13 @@
 // itself is named on the verdict, on the merge line and to the reviewer.
 // What those files import (`check-loads.ts`) may be the check's or the program it tests, and only the project can say
 // which, in `own`. So a changed one never holds the work: the task's gate runs the check once more with it as the base
-// has it, and says so where that is red.
+// has it, and says so where that is red. The config a test or lint runner finds by itself (`check-configs.ts`) is treated
+// the same: a task may change it rightly, or to leave out the test it fails.
 import { posix } from 'node:path';
 import { inSeries } from '../core/series.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
+import { configsRead, sectionOf, type ConfigRead } from './check-configs.js';
 import { loadedAmong, pathsAt, textsAt, type Loaded } from './check-loads.js';
 import { daemonGit, LISTING_BYTES } from './daemon-git.js';
 import { ownPaths } from './worktree.js';
@@ -138,6 +140,9 @@ const fileRun = (words: readonly string[], start: number, dir: string): readonly
  *  as globs. */
 const filesRun = (line: string, dir = ''): readonly string[] => commandsOf(line).flatMap((words) => startsOf(words).flatMap((at) => [...fileRun(words, at, dir), ...(CONFIG.get(words[at] ?? '') ?? []).map((name) => posix.join(dir, name))]));
 
+/** The config the runners of `lines`, run in the folder `dir`, find by themselves (`check-configs.ts`). */
+const configsOf = (lines: readonly string[], dir = ''): readonly ConfigRead[] => lines.flatMap(commandsOf).flatMap((words) => configsRead(words, dir));
+
 /** What a check's own files are read from: its `own` globs and its command lines. */
 type Made = { readonly own?: readonly string[] | undefined; readonly run: string; readonly full?: string | undefined; readonly scoped?: string | undefined; readonly wider?: string | undefined; readonly select?: string | undefined };
 const withOwn = (c: Made, more: readonly string[]): Made => ({ ...c, own: [...(c.own ?? []), ...more] });
@@ -196,11 +201,12 @@ const sameRuns = (a: ReadonlyMap<string, string | undefined>, b: ReadonlyMap<str
 export type ScriptsAt = { readonly cwd: string; readonly from: string; readonly to: () => Promise<string | null> };
 
 /** The package scripts a check's lines run from the manifest `path`, as `from` defines them (null: it could not be
- *  read), and the files those definitions run (`filesRun`). */
-type Scripted = { readonly path: string; readonly lines: readonly string[]; readonly was: ReadonlyMap<string, string | undefined> | null; readonly files: readonly string[] };
+ *  read), the files those definitions run (`filesRun`) and the config their runners find (`configsOf`). */
+type Scripted = { readonly path: string; readonly lines: readonly string[]; readonly was: ReadonlyMap<string, string | undefined> | null; readonly files: readonly string[]; readonly configs: readonly ConfigRead[] };
 const scriptedAt = async (lines: readonly string[], at: ScriptsAt, path: string): Promise<Scripted> => {
   const defined = await scriptsAt(at.cwd, at.from, path), was = defined === null ? null : runsOf(lines, defined);
-  return { path, lines, was, files: [...(was?.values() ?? [])].flatMap((line) => (line === undefined ? [] : filesRun(line, posix.dirname(path)))) };
+  const ran = [...(was?.values() ?? [])].filter((line) => line !== undefined), dir = posix.dirname(path);
+  return { path, lines, was, files: ran.flatMap((line) => filesRun(line, dir)), configs: configsOf(ran, dir) };
 };
 
 /** **The manifests of the packages a line names beside its runner**, by folder or by name: `npm run -w app lint`, `yarn
@@ -220,13 +226,14 @@ const recipesOf = async (lines: readonly string[], at: ScriptsAt): Promise<reado
   return [...texts.values()].flatMap((text) => text.replaceAll('\\\n', ' ').split('\n')).flatMap((line) => (line.startsWith('\t') ? [line.trim().replace(/^[@+-]+/u, '')] : []));
 };
 
-/** What a check's lines run beyond their own words: its makefiles' command lines, and the package scripts both name. */
-const beyond = async (lines: readonly string[], at: ScriptsAt): Promise<{ readonly scripted: readonly Scripted[]; readonly files: readonly string[] }> => {
+/** What a check's lines run beyond their own words: its makefiles' command lines, and the package scripts both name; and
+ *  the config every runner among them all finds. */
+const beyond = async (lines: readonly string[], at: ScriptsAt): Promise<{ readonly scripted: readonly Scripted[]; readonly files: readonly string[]; readonly configs: readonly ConfigRead[] }> => {
   const names = (some: readonly string[]): boolean => some.some((line) => scriptsNamed(line).length > 0);
   const first = names(lines) ? [...((await scriptedAt(lines, at, MANIFEST)).was?.values() ?? [])].filter((line) => line !== undefined) : [];
   const recipes = await recipesOf([...lines, ...first], at), all = [...lines, ...recipes];
   const scripted = names(all) ? await inSeries([MANIFEST, ...await workspacesOf([...all, ...first], at)], (path) => scriptedAt(all, at, path)) : [];
-  return { scripted, files: [...recipes.flatMap((line) => filesRun(line)), ...scripted.flatMap((s) => s.files)] };
+  return { scripted, files: [...recipes.flatMap((line) => filesRun(line)), ...scripted.flatMap((s) => s.files)], configs: [...configsOf(all), ...scripted.flatMap((s) => s.configs)] };
 };
 
 /** Whether the work changed what a check's package scripts run: their definitions as `to` has them against `from`'s.
@@ -249,12 +256,38 @@ export const ownChangedAt = async (c: Made, at: ScriptsAt, touched: (globs: read
   return ownOf(withOwn(c, [...files, ...manifests.flat()]), paths);
 };
 
-/** **The paths of `touched` a check's own files load** (`check-loads.ts`) and that are not its own: from each file it runs
- *  and each `own` names without a wildcard, which may take the tests and sources it reads. */
-export const loadedChangedAt = async (c: Made, at: ScriptsAt, touched: readonly string[] | null, most?: number): Promise<Loaded> => {
-  if (touched === null || touched.length === 0) return { paths: [] };
-  const { files } = await beyond(linesOf(c), at), globs = ownGlobs(withOwn(c, files)), own = globs.map(globOf);
-  return loadedAmong({ cwd: at.cwd, ref: at.from }, globs.filter((glob) => !/[*?]/u.test(glob)), touched.filter((path) => !own.some((g) => g.test(path))), most);
+/** The patterns `globs` make as one: a path is asked of it once, however many they are. */
+const anyOf = (globs: readonly string[]): RegExp => (globs.length === 0 ? /(?!)/u : new RegExp(globs.map((glob) => globOf(glob).source).join('|'), 'u'));
+const isWild = (glob: string): boolean => /[*?]/u.test(glob);
+
+/** The paths of `touched` that are config a check's runners find: a file of their own, or one other tools share where
+ *  what a runner reads there differs between the base and the work. A side that cannot be read counts as changed. */
+const configsChanged = async (reads: readonly ConfigRead[], at: ScriptsAt, touched: readonly string[]): Promise<readonly string[]> => {
+  const whole = anyOf(reads.filter(({ keys }) => keys.length === 0).map(({ glob }) => glob));
+  const shared = reads.filter(({ keys }) => keys.length > 0).map(({ glob, keys }) => ({ pattern: globOf(glob), keys })), asked = touched.filter((path) => !whole.test(path) && shared.some(({ pattern }) => pattern.test(path)));
+  const to = asked.length === 0 ? null : await at.to();
+  const textsIn = async (ref: string): Promise<ReadonlyMap<string, string>> => { const held = await pathsAt(at.cwd, ref); return textsAt(at.cwd, ref, asked.filter((path) => held.has(path))); };
+  const [was, now] = to === null ? [new Map<string, string>(), null] : [await textsIn(at.from), await textsIn(to)];
+  const differs = (path: string): boolean => now === null || shared.some(({ pattern, keys }) => pattern.test(path) && sectionOf(path, was.get(path), keys) !== sectionOf(path, now.get(path), keys));
+  return touched.filter((path) => whole.test(path) || (asked.includes(path) && differs(path)));
+};
+
+/** **The changed files that shape a check and are not its own**: the config its runners find by themselves
+ *  (`check-configs.ts`), and of `touched` what that config and the check's own files load (`check-loads.ts`), from each
+ *  file it runs and each `own` names without a wildcard, which may take the tests and sources it reads. `untracked` says
+ *  what the checkout holds beside the commits, asked only where a runner looks first: a file of that name further down
+ *  may be an install's. */
+export const loadedChangedAt = async (c: Made, at: ScriptsAt, touched: readonly string[] | null, o: { readonly untracked?: (globs: readonly string[]) => Promise<readonly string[] | null>; readonly most?: number } = {}): Promise<Loaded> => {
+  if (touched === null) return { paths: [] };
+  const { files, configs } = await beyond(linesOf(c), at), globs = ownGlobs(withOwn(c, files)), own = anyOf(globs);
+  const near = configs.filter(({ glob, keys }) => keys.length === 0 && !isWild(glob)).map(({ glob }) => glob);
+  const left = near.length === 0 ? [] : await o.untracked?.([...new Set(near)]) ?? [];
+  const among = [...new Set([...touched, ...left])].filter((path) => !own.test(path));
+  if (among.length === 0) return { paths: [] };
+  const changed = new Set(await configsChanged(configs, at, among));
+  const seeds = anyOf([...globs.filter((glob) => !isWild(glob)), ...configs.filter(({ keys }) => keys.length === 0).map(({ glob }) => glob)]);
+  const { paths, cut } = await loadedAmong({ cwd: at.cwd, ref: at.from }, seeds, among.filter((path) => !changed.has(path)), o.most);
+  return { paths: among.filter((path) => changed.has(path) || paths.includes(path)), ...(cut === undefined ? {} : { cut }) };
 };
 
 /** The paths of `touched` that are a check's own files: what a task changed of them. Null where git did not say what

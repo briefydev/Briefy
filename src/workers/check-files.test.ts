@@ -155,12 +155,31 @@ describe('a check’s own files', () => {
       'package.json': '{ not json', 'tsconfig.json': '{"extends":"./tsconfig.json","compilerOptions":{"paths":{"~/*":["${configDir}/lib/*"]}}}', 'pnpm-workspace.yaml': 'packages:\n  - apps/**\n',
       'apps/web/kit/package.json': '{"name":"kit"}', 'apps/web/kit/index.ts': '', 'lib/a.ts': '', 'check.ts': "import 'kit';\nimport '~/a';\nimport '#gone';\n",
     }, 'the project');
-    const loads = (most?: number) => loadedChangedAt({ run: 'node ./check.ts' }, { cwd, from: 'HEAD', to: () => Promise.resolve('HEAD') }, ['apps/web/kit/index.ts', 'lib/a.ts'], most);
+    const loads = (most?: number) => loadedChangedAt({ run: 'node ./check.ts' }, { cwd, from: 'HEAD', to: () => Promise.resolve('HEAD') }, ['apps/web/kit/index.ts', 'lib/a.ts'], most === undefined ? {} : { most });
     expect(await loads()).toEqual({ paths: ['apps/web/kit/index.ts', 'lib/a.ts'] });
     // One config file read of four: what was not found for it is said, never taken for not loaded.
     expect(await loads(1)).toEqual({ paths: [], cut: 1 });
     const row = await pinnedCheck({ name: 'types', cwd, ref: 'HEAD', from: 'HEAD', paths: [], loaded: () => loads(1), cut: cutBeside(cwd), asLeft: () => Promise.resolve<Row>({ name: 'types', ok: true, evidence: 'fine' }) }, () => Promise.resolve<Row>({ name: 'types', ok: false, evidence: 'not run' }));
     expect(row).toEqual({ name: 'types', ok: true, evidence: 'fine\n· not all this check’s program loads was read: it stops at 1 modules and 1 config files' });
+  });
+
+  // A task that left the failing test out in its runner's own config passed, and nothing said so.
+  it('load the config their runners find by themselves, where the work changed what they read of it', async () => {
+    const cwd = await tempRepo(), manifest = (more: object): string => JSON.stringify({ name: 'root', scripts: { test: 'vitest run', py: 'uv run pytest' }, ...more });
+    const base = { 'package.json': manifest({ jest: { bail: true } }), 'pyproject.toml': '[project]\nname = "a"\n[tool.pytest.ini_options]\naddopts = "-x"\n', 'setup.cfg': '[metadata]\nname = a\n[tool:pytest]\naddopts = -x\n', Makefile: 'lint:\n\tnpx eslint .\n', 'tsconfig.json': '{"extends":"./strict","references":[{"path":"web"}]}', 'strict.json': '{}', 'web/tsconfig.json': '{}', 'vite.config.ts': "import './shared.js';\n", 'shared.ts': '', 'packages/a/vitest.config.ts': '', 'tests/conftest.py': '', 'eslint.config.js': '', 'ci/jest.json': '{}', 'tsconfig.build.json': '{"extends":"./strict.json"}' };
+    await commitFiles(cwd, base, 'the project');
+    const from = headSha(cwd), touched = [...Object.keys(base), 'vitest.config.ts', 'pytest.ini', '.mocharc.yml'];
+    const loads = async (run: string, asked: readonly string[] = touched, own: readonly string[] = []): Promise<readonly string[]> => (await loadedChangedAt({ run, own }, { cwd, from, to: () => Promise.resolve('HEAD') }, asked)).paths;
+    await commitFiles(cwd, { 'package.json': manifest({ jest: { bail: false }, dependencies: { zod: '4' } }), 'pyproject.toml': '[project]\nname = "b"\n[tool.pytest.ini_options]\naddopts = "-x"\n', 'setup.cfg': '[metadata]\nname = b\n[tool:pytest]\naddopts = -x --deselect tests/a.py\n' }, 'the work');
+    const vitest = ['vite.config.ts', 'shared.ts', 'packages/a/vitest.config.ts', 'vitest.config.ts'], pytest = ['setup.cfg', 'tests/conftest.py', 'pytest.ini'];
+    expect([await loads('npx vitest run'), await loads('npm test'), await loads('python3 -m pytest tests'), await loads('npm run py'), await loads('make lint')]).toEqual([vitest, vitest, pytest, pytest, ['eslint.config.js']]);
+    // A flag's file takes the lookup's place, and what several configs hold in common comes with each.
+    expect([await loads('jest'), await loads('jest --config ci/jest.json'), await loads('mocha'), await loads('tsc --noEmit'), await loads('npx tsc -p tsconfig.build.json')]).toEqual([['package.json'], ['ci/jest.json'], ['.mocharc.yml'], ['tsconfig.json', 'strict.json', 'web/tsconfig.json'], ['strict.json', 'tsconfig.build.json']]);
+    // One the project owns holds the work already, and work that changed none runs nothing again.
+    expect([await loads('npx vitest run', touched, ['vite.config.ts', 'vitest.config.ts']), await loads('npx vitest run', ['src/a.ts', 'package.json'])]).toEqual([['shared.ts', 'packages/a/vitest.config.ts'], []]);
+    // A copy git does not track is asked for where the runner looks first alone.
+    const asked: string[] = [], left = await loadedChangedAt({ run: 'pytest' }, { cwd, from, to: () => Promise.resolve('HEAD') }, [], { untracked: (globs) => { asked.push(...globs); return Promise.resolve(['pytest.ini']); } });
+    expect([left, asked]).toEqual([{ paths: ['pytest.ini'] }, ['pytest.toml', '.pytest.toml', 'pytest.ini', '.pytest.ini', 'conftest.py']]);
   });
 
   // This repo's checks named no own files: its check scripts, what its package scripts run and its tools' config were the work's.
