@@ -5,7 +5,8 @@ import { err, ok, toError, type Result } from '../core/result.js';
 import { OFFLINE, statusOf, thrownCause } from './cause.js';
 import { EMPTY_USAGE, type ChatRequest, type Provider, type StreamEvent, type Usage } from './types.js';
 
-export type Step<S> = { readonly state: S; readonly out: StreamEvent | null };
+/** What one vendor event comes to. `before`: said ahead of `out`, where one event ends one thing and begins another. */
+export type Step<S> = { readonly state: S; readonly before?: StreamEvent | null; readonly out: StreamEvent | null };
 
 async function* reduceStream<E, S>(
   open: () => Promise<AsyncIterable<E>>,
@@ -17,6 +18,7 @@ async function* reduceStream<E, S>(
     for await (const ev of await open()) {
       const next = step(ev, state);
       state = next.state;
+      if (next.before) yield next.before;
       if (next.out) yield next.out;
     }
   } catch (cause: unknown) {

@@ -1,7 +1,7 @@
 // Raw Responses API. Also the shape any OpenAI-compatible endpoint (Ollama) will reuse.
 import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './fetch-observation.js';
 import type OpenAI from 'openai';
-import { ownNaming, writing, wrote, type Writing, type Wrote } from './calling.js';
+import { ownNaming, SAID_EVERY_MS, writing, wrote, type Writing, type Wrote } from './calling.js';
 import { once, streamOn, type Step } from './stream.js';
 import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
 import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type LocalServer, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
@@ -94,7 +94,35 @@ const writingOf = (ev: OpenAI.Responses.ResponseStreamEvent, w: Writing | null):
   return { writing: ev.type === 'response.output_item.done' ? null : w, out: null };
 };
 
-const step = (ev: OpenAI.Responses.ResponseStreamEvent, w: Writing | null): Step<Writing | null> => {
+type Event = OpenAI.Responses.ResponseStreamEvent;
+type Thinking = Extract<StreamEvent, { type: 'thinking' }>;
+/** A stretch of reasoning open in the stream: its output item, and when it was last said. */
+type Thought = { readonly index: number; readonly saidAt: number };
+
+/** No server counts its reasoning as it streams, so no count is said. */
+const THINKS: Thinking = { type: 'thinking', tokens: 0, ended: false };
+const THOUGHT: Thinking = { ...THINKS, ended: true };
+
+/** The output item an event reasons in: one opening, or its text, which Ollama streams as a summary and llama.cpp and
+ *  vLLM as reasoning text. Null for any other event. */
+const reasonsIn = (ev: Event): number | null => {
+  if (ev.type === 'response.output_item.added') return ev.item.type === 'reasoning' ? ev.output_index : null;
+  return ev.type === 'response.reasoning_summary_text.delta' || ev.type === 'response.reasoning_text.delta' ? ev.output_index : null;
+};
+
+/** **The model reasoning**: its opening, again about once a second while its text comes, so whoever waits hears it is at
+ *  work, and its end. The text itself is dropped: it is no part of the answer. `spoke`: the event says something of the
+ *  answer, which ends the stretch too, as llama.cpp closes its reasoning item only once the whole answer is written. */
+const thoughtOf = (ev: Event, was: Thought | null, { spoke, now }: { readonly spoke: boolean; readonly now: number }): { readonly thought: Thought | null; readonly said: Thinking | null } => {
+  const index = reasonsIn(ev);
+  if (index !== null) return was !== null && now - was.saidAt < SAID_EVERY_MS ? { thought: { ...was, index }, said: null } : { thought: { index, saidAt: now }, said: THINKS };
+  if (was === null) return { thought: null, said: null };
+  const ends = spoke || ev.type === 'response.output_item.added' || (ev.type === 'response.output_item.done' && ev.output_index === was.index);
+  return ends ? { thought: null, said: THOUGHT } : { thought: was, said: null };
+};
+
+/** What an event says of the answer: its words, a call being written or whole, its end. */
+const answerOf = (ev: Event, w: Writing | null): Step<Writing | null> => {
   const call = writingOf(ev, w);
   if (call.out !== null) return { state: call.writing, out: call.out };
   if (ev.type === 'response.output_text.delta') return { state: call.writing, out: { type: 'delta', text: ev.delta } };
@@ -102,6 +130,13 @@ const step = (ev: OpenAI.Responses.ResponseStreamEvent, w: Writing | null): Step
     return { state: call.writing, out: { type: 'tool_call', call: { id: ev.item.call_id, name: ev.item.name, input: parseToolInput(ev.item.arguments) } } };
   }
   return { state: call.writing, out: onFinish(ev) };
+};
+
+type State = { readonly writing: Writing | null; readonly thought: Thought | null };
+const step = (ev: Event, s: State): Step<State> => {
+  const answer = answerOf(ev, s.writing);
+  const { thought, said } = thoughtOf(ev, s.thought, { spoke: answer.out !== null, now: Date.now() });
+  return { state: { writing: answer.state, thought }, before: said, out: answer.out };
 };
 
 /** A user turn's content: the text alone, or the pictures (T6) before it as input parts. */
@@ -171,7 +206,7 @@ async function* streamOpenai(client: () => Promise<Client>, cap: number, req: Ch
         signal ? { signal } : {},
       ),
     step,
-    null,
+    { writing: null, thought: null },
   );
   yield* withCoverage(events, observed, (event) => (event.type === 'done' ? { usage: event.usageKnown === false ? null : event.usage, completeness: event.usageKnown === false ? 'unknown' as const : 'complete' as const, terminal: true } : event.usageObservation));
 }

@@ -10,6 +10,9 @@ import { c, type Cell, type Ink } from './paint/model.js';
  *  latest, which the count rolls up from (task row 100). */
 export type Thinking = { readonly key: string; readonly since: number | null; readonly tokens: number; readonly was: number; readonly heard: number; readonly ms: number };
 
+/** A stretch of thought is open: its vendor said it began and has not said it ended. */
+export const open = (t: Thinking | null): t is Thinking & { readonly since: number } => t !== null && t.since !== null;
+
 /** A thought under a second is not worth saying. */
 export const THOUGHT_SHOWN_MS = 1000;
 

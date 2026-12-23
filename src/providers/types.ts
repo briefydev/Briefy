@@ -164,8 +164,9 @@ export type StreamEvent = (
   | { readonly type: 'doing'; readonly text: string }
   /** **The model thinking, where its vendor says so** (task row 98): a stretch of thought opening (`tokens` 0), the
    *  vendor's running estimate of the tokens it has thought so far, and its end. A display hint for the status row,
-   *  never a billed count; a path whose vendor is silent while it thinks (OpenAI's) sends none. Codex's app-server says its
-   *  reasoning items, and their summary's headings come as `doing` (`codex-heard.ts thinkingStep`). */
+   *  never a billed count; 0 throughout where the vendor gives none, as on the Responses API (`openai.ts thoughtOf`).
+   *  Codex's app-server says its reasoning items, and their summary's headings come as `doing` (`codex-heard.ts
+   *  thinkingStep`). */
   | { readonly type: 'thinking'; readonly tokens: number; readonly ended: boolean }
   /** **The vendor's loop at work where nothing of it is said** (2026-10-15): a tool still running (the session's own
    *  heartbeat, every 30 s), a sub-agent's turn. Nothing to draw; a managed round's clock hears it (`turn.ts`). */

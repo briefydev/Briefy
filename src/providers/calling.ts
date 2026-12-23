@@ -57,7 +57,7 @@ export type Wrote = { readonly writing: Writing | null; readonly out: Extract<St
 /** **A count that moved is said again after this long, step or no step** (the owner, 2026-10-23: "everything should look
  *  alive"): past a hundred lines the steps are a hundred apart, and a file written at six lines a second sat on `100
  *  lines` for seventeen seconds (the session CLI, measured that day). About one event a second while a call is written. */
-const SAID_EVERY_MS = 1000;
+export const SAID_EVERY_MS = 1000;
 
 /** How a stream's reader reads a call: how it names one, the folder its paths are read from, and the time now — absent,
  *  the count is said at its steps alone. */
