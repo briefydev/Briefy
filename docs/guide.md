@@ -229,31 +229,46 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   that change, the work goes back once, asking the agent to declare the check that proves it; the task then finishes
   `ungated` with that said, and a check its own branch added does not change that: the verdict says only the task's
   own checks ran. Nothing is written into your repo to hide that.
-- **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your instructions, skills, commands, agents, output
-  styles and deny and ask rules, and never the repo's settings. It also gets the MCP servers your CLI starts in that
-  folder: yours, and where you trusted the folder in your own CLI, the folder's own and the `.mcp.json` servers you
-  approved there, each started inside the sandbox. In a trusted folder it gets a copy of the repo's skills, commands and
-  agents too, each name led by the repo's config folder. Your hooks run inside the sandbox: each command hook run by
-  bash and each prompt hook in your settings. Keep their scripts in the `hooks` folder of your CLI's config folder,
-  which the sandbox can read; the rest of that folder it cannot. Left out, since they would run outside the sandbox with nobody there: a hook with
-  `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), a skill,
-  command or agent that declares hooks or MCP servers of its own or whose front matter does not read as one YAML
-  mapping, read the way your CLI reads it (once more with its values quoted where it does not parse as written, so
-  `description: Fix issue: run tests` reads), and one the repo links in from outside its checkout. Your instructions
-  come whatever their file opens with, as your CLI starts nothing from them. Each plugin you enabled comes as its skills, commands,
-  agents and output styles alone, under its own name; where they name the plugin's own folder, they name the one it is
-  installed in, read where it is. Of those folders a worker gets the files the CLI loads, and any other file only where
-  the sandbox reads it in the plugin's own folder. Nothing else of it loads in a worker: its hooks, settings, MCP and language servers and the rest
-  of its manifest stay out. Your `env` values and allow rules are left out too, since every command and edit is still
-  Briefy's to rule on. `/context add` names one more server for every worker. Your skills are read where you keep
-  them, never copied, in a worker and in a room: each skill's folder is opened to the sandbox to read, never to write,
-  and a change you make reaches the next one opened. A file in it named like a key or a login stays closed, with the
-  files beside it, and a worker's copy of your commands, agents and output styles leaves out any file named so. A worker loads the `SKILL.md` it checked when it started, so a skill that later gains hooks does
-  not run them there. What a worker leaves out of your setup, and why, is the first row of its first turn in the
-  task's pane, and is in the log. What a room's sandbox does not read of your skills is said on the room's row, and
-  stays there while its CLI runs, also after Briefy restarts.
+- **A worker on your plan's own CLI is your own agent** (the one that reads `SKILL.md` skills). It starts with your
+  instructions, skills, commands, agents, output styles, settings and deny and ask rules, and never the repo's settings.
+  It also gets the MCP servers your CLI starts in that folder: yours, and where you trusted the folder in your own CLI,
+  the folder's own and the `.mcp.json` servers you approved there. Each server your CLI starts runs inside the sandbox;
+  one whose headers a command makes (`headersHelper`) is left out. In a trusted folder it gets a copy of the repo's
+  skills, commands and agents too, each name led by the repo's config folder. `/context add` names one more server for
+  every worker. What a worker leaves out of your setup, and why, is the first row of its first turn in the task's pane,
+  and is in the log; a server of your own or the repo's left out is in the log alone.
+  - **Your hooks run inside the sandbox**: each command hook run by bash and each prompt hook. Keep their scripts in the
+    `hooks` folder of your CLI's config folder, which the sandbox can read; the rest of that folder it cannot. Left out:
+    a hook that would run outside the sandbox (one with `args`, a PowerShell, http, agent or MCP tool hook), one that
+    answers a permission or a server's question for you, one that decides a model switch or makes a worktree, and the
+    repo's own hooks (`briefy doctor` lists every one). While you have a `PreToolUse` hook, Briefy rules again on each
+    call as it will run, since the hook may change it. The attached terminal cannot do that, so those hooks do not run there.
+  - **A skill, command or agent of yours may declare hooks** where each of them runs inside the sandbox and none is a
+    `PreToolUse` hook, and an agent may name servers you already have; any other that declares a hook or a server is left
+    out, and so is every one of the repo's that does. Front matter is read the way your CLI reads it (once more with its values quoted where it
+    does not parse as written, so `description: Fix issue: run tests` reads). Where it still does not read as one YAML
+    mapping, a skill or a command comes without it, as in your own CLI, and an agent is left out. One the repo links in
+    from outside its checkout is left out too. Your instructions come whatever their file opens with.
+  - **Each plugin you enabled comes** as its skills, commands, agents and output styles under its own name, with its hooks and the MCP
+    servers it starts, each inside the sandbox. Where they name the plugin's own folder, they name the one it is
+    installed in, read where it is; the data folder your CLI gives it is an empty one of the sandbox's own. A server
+    is left out where it is on the web, takes a value from your setup, or sets any variable, as Briefy cannot tell a
+    setting from a password; a password written among the words of its command is not recognised, so keep none there. The
+    rest of the plugin loads nothing in a worker. A skill or plugin your CLI synced from your account is left out and named:
+    install it yourself to have it in a worker.
+  - **Your other settings come**, but those that could run a program outside the sandbox, hold a key (your `env` among
+    them), answer a permission (your allow rules), turn off Briefy's hooks or its servers, or send the session elsewhere.
+    A switch that turns something on is left out as well. Your default model and effort come where Briefy names none;
+    your lists of allowed or denied models, your fallback models and your effort limit do not, as Briefy chooses each worker's.
+  - **Your skills are read where you keep them**, never copied, in a worker and in a room: each skill's folder is opened to
+    the sandbox to read, never to write, and a change you make reaches the next one opened. A file in it named like a key
+    or a login stays closed, with the files beside it, and a worker's copy of your commands, agents and output styles
+    leaves out any file named so. A worker loads the `SKILL.md` it checked when it started, so a skill that later gains
+    hooks does not run them there. What a room's sandbox does not read of your skills is said on the room's row, and stays
+    there while its CLI runs, also after Briefy restarts. A plugin synced from your account does not load in a room either.
 - **The Codex worker reads your own skills** where you keep them (your Codex home's `skills` folder, and
-  `.agents/skills` in your home), in the same way, and says on its first turn what it could not take.
+  `.agents/skills` in your home), in the same way, and the skills of each plugin your Codex config enables, by their own
+  names. A plugin's hooks, MCP servers and apps load nothing there. It says on its first turn what it could not take.
 - **Packs hand a worker the know-how its work needs.** You may have no skill for a film, a workbook or a deck. Every
   worker started on that same CLI gets Briefy's packs (`video`, `excel`, `presentations`) as that CLI's own skills, with no setup. A repo narrows them (`"packs": ["video"]` in
   `.briefy.json`) or turns them off (`"packs": []`). Packs are Briefy's own, shipped with it and never fetched. [The detail](how-it-works.md#packs).
@@ -697,8 +712,10 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **Your home is closed.** Everything in your home is hidden from a worker, `~/Documents`, `~/Downloads` and files at
   its top included, but its own checkout, and for a checkout Briefy made (a task's, a merge gate's) the repository's
   git folder and installed dependencies it was made from (`node_modules`, `.venv`, `vendor` and the like) read-only, with the folders of the
-  repository an editable install names in them (a `.pth` file's `src`). A workspace package linked in `node_modules`
-  points at the task's own copy of it. Also open: package caches (`.npm`, Maven's and Gradle's downloads), what tools
+  repository an editable install names in them (a `.pth` file's `src`). Where it names a project's own folder, as a flat
+  layout does, only what Python can import from it opens: its packages, modules and project files. A workspace
+  package linked in `node_modules` points at the task's own copy of it. Also open: package caches (npm's downloaded
+  packages in `.npm/_cacache`, Maven's and Gradle's downloads), what tools
   install under `.local` and `~/Library` (Python's user packages, pnpm's store, mise's and uv's installs), JDKs in
   `~/Library/Java/JavaVirtualMachines`, Android Studio's SDK, Go's `~/sdk` toolchains, git's settings and the files
   they include, version managers' settings and installs, and each folder on your `PATH` itself, with the package a
@@ -723,6 +740,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   uploads, drops or pastes for a goal is held to the same line. One from a closed folder is refused: attach it in the
   browser yourself, or drop it into the chat first. Known logins stay hidden inside what is open too, and so does your keychain. A file or
   folder made in your home after the worker starts is hidden as well.
+- **Package managers in the sandbox.** npm uses a cache folder of Briefy's, with your downloaded packages linked in. What
+  `npx` installed for you is not used there: a task installs it again, and later tasks reuse that. A check that runs with no
+  network takes it from the downloaded packages, and fails if they are not all there. Of pnpm's folder
+  (`~/.local/share/pnpm`), only its store is written. pnpm 10 keeps the other pnpm versions a project's
+  `packageManager` asks for beside the store, so run `pnpm` once in that project yourself first; pnpm 11 keeps them in the store.
 - **What Briefy itself calls out to, and how to stop it.** No telemetry. Beside the models and CLIs you chose (a key
   you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out, and an
   install made with the one-line installer then updates itself between agent turns; and once a day it fetches a public

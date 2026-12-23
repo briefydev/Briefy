@@ -1,13 +1,13 @@
 // A checkout's private temporary files, across worker rotations and parked sessions. The parent is Briefy's,
 // never the checkout's: even a reviewer may write here without opening the files it is reviewing.
 import { createHash, randomUUID } from 'node:crypto';
-import { chmodSync, renameSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { chmod, mkdir, rm } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
 import { attempt } from '../core/result.js';
-import { real, realBeside, realFolders } from './jail-paths.js';
+import { existing, notLink, real, realBeside, realFolders } from './jail-paths.js';
 import { installedCaches } from './installed-caches.js';
 import type { Jail, Jailed } from './jail.js';
 import { SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
@@ -63,6 +63,36 @@ export const scratchEnv = (scratch?: string, goalFiles?: string, cache?: string)
   ...(goalFiles === undefined ? {} : { [GOAL_FILES]: goalFiles }),
 });
 
+/** npm's downloaded packages and its index of them, under a home. */
+export const NPM_CONTENT = join('.npm', '_cacache');
+/** pnpm's store under a home, where its folder is there. */
+export const PNPM_STORE = join('.local', 'share', 'pnpm', 'store');
+const npmHome = (): string => join(toolHome(), 'npm');
+/** Whether a jail writes the tool home: there is one, and it was given no `temps` of its own. */
+const ownsCaches = (s: Wrapped): boolean => s.temps === undefined && s.backend !== 'off';
+/** **The package managers' caches made ready for a jail**, before it is drawn: a jail opens only what is there. npm's cache
+ *  folder is one of the tool home's, so what `npx` installs and npm's logs are the jails' own; the packages in it are a
+ *  link to yours where you have any, and otherwise a folder npm makes there itself, which is then kept. pnpm's store is
+ *  made where pnpm's folder is, as its first install would. */
+export const readyCaches = (s: Wrapped): void => {
+  if (!ownsCaches(s)) return;
+  const yours = join(s.home, NPM_CONTENT), ours = join(npmHome(), basename(NPM_CONTENT));
+  attempt(() => { mkdirSync(join(s.home, PNPM_STORE)); });
+  attempt(() => {
+    realFolders(paths.home, npmHome());
+    // A link to packages that are gone leads nowhere, and npm makes no folder through it.
+    if (!notLink(ours) && real(ours) !== real(yours)) rmSync(ours);
+    if (existing([yours]).length > 0) symlinkSync(yours, ours);
+  });
+};
+/** Whether a jail reaches anything past this machine: over https, or through a proxy that is listening. A gate's checks do
+ *  not (`local`), nor does a run task (`loopback`). */
+const reachesOut = (s: Wrapped): boolean => s.net === 'https' || (s.net === 'proxied' && (s.proxy ?? 0) > 0);
+/** npm told of its cache folder, over any you name: no other is written in a jail. With no way to a registry, what the cache holds is
+ *  taken as it is: npm asks the registry again first, and waits a minute for no answer. */
+const npmEnv = (s: Wrapped): Record<string, string> =>
+  !ownsCaches(s) ? {} : { npm_config_cache: npmHome(), ...(reachesOut(s) ? {} : { npm_config_prefer_offline: 'true' }) };
+
 /** With lease scratch, hide the daemon's temp files too: read-only host sockets still accept connections. */
 const inheritedTemp = (scratch?: string): { readonly own: readonly string[]; readonly hidden: readonly string[] } =>
   scratch === undefined ? { own: [tmpdir()], hidden: [] } : { own: [], hidden: [tmpdir()] };
@@ -80,7 +110,7 @@ export const jailTemps = (s: { readonly temps?: readonly string[]; readonly scra
  *  runs (`jail-home.ts`): what you installed there is named by its tool's own variable instead (`installedCaches`). Named
  *  by the jail's own wrapping alone, never in a CLI's environment: a CLI that runs outside the jail would read a cache
  *  its workers write. */
-type Wrapped = { readonly home: string; readonly scratch?: string | undefined; readonly goalFiles?: string | undefined; readonly cache?: string | undefined; readonly temps?: readonly string[] | undefined };
+type Wrapped = { readonly home: string; readonly backend?: string | undefined; readonly net?: string | undefined; readonly proxy?: number | undefined; readonly scratch?: string | undefined; readonly goalFiles?: string | undefined; readonly cache?: string | undefined; readonly temps?: readonly string[] | undefined };
 const cacheHome = (s: Wrapped): string | null => {
   if (s.temps !== undefined) return s.temps[0] === undefined ? null : join(s.temps[0], 'cache');
   return s.scratch === undefined ? null : join(s.scratch, 'cache');
@@ -108,7 +138,7 @@ const FRESH = [
  *  a CLI spawned off a terminal take the jail's XDG cache; a CLI on one (`kept`) takes it where it names none. */
 export const inScratch = (wrap: Jail['wrap'], s: Wrapped, o: { readonly kept: boolean }): Jail['wrap'] => {
   const xdg = cacheHome(s), installed = installedCaches(s.home).flatMap((c) => (c.name === undefined ? [] : [[c.name, c.dir] as const]));
-  const set = [...installed, ...Object.entries(scratchEnv(s.scratch, s.goalFiles, s.cache)), ...(xdg === null || o.kept ? [] : [['XDG_CACHE_HOME', xdg] as const])].map(([k, v]) => `${k}=${v}`);
+  const set = [...installed, ...Object.entries(npmEnv(s)), ...Object.entries(scratchEnv(s.scratch, s.goalFiles, s.cache)), ...(xdg === null || o.kept ? [] : [['XDG_CACHE_HOME', xdg] as const])].map(([k, v]) => `${k}=${v}`);
   const named = (file: string, args: readonly string[]): Jailed => (set.length === 0 ? { file, args } : { file: '/usr/bin/env', args: [...set, file, ...args] });
   const shell = (line: string, zero: string): Jail['wrap'] => (file, args) => { const n = named(file, args); return wrap('/bin/sh', ['-c', line, zero, n.file, ...n.args]); };
   if (xdg === null) return shell(FRESH, o.kept ? 'kept' : 'own');

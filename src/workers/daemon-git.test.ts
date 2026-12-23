@@ -165,9 +165,9 @@ describe('daemon-git: a tree every jail writes', () => {
     expect((await cutClosed(sharedGit, repo, dir, 'HEAD')).ok).toBe(true);
     const pinned = await daemonGit(dir, ['rev-parse', '--absolute-git-dir']);
     expect(pinned.ok && pinned.value.startsWith(join(git(repo, ['rev-parse', '--absolute-git-dir']), 'worktrees'))).toBe(true);
-    // Its jail writes none of its git dir, and reads the store it shares as a task's checkout does.
+    // Its jail writes none of its git dir nor of your store, and reads the store it shares as a task's checkout does.
     const given = gitWritableOf(dir), common = realpathSync(join(repo, '.git'));
-    expect([given.writable, given.guarded, given.linked?.[0], await workerTree(dir)]).toEqual([[], [], common, true]);
+    expect([given.writable, given.guarded, given.linked?.[0], await workerTree(dir)]).toEqual([[], [common, join(dir, '.git')], common, true]);
     // Its store is yours: what the daemon's git commits there, a merge's trial, outlives the tree.
     const made = await daemonGit(dir, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit-tree', 'HEAD^{tree}', '-m', 'trial']);
     expect(made.ok && git(repo, ['cat-file', '-t', made.value.trim()])).toBe('commit');

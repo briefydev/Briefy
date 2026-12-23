@@ -16,6 +16,7 @@ import { log } from '../core/log.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { quoted } from '../core/shell.js';
 import { foldersMade, jailWritten, pendingOf } from './jail-written.js';
+import { joinedHooks, type Hooks } from './own-programs.js';
 
 const HOOK_EVENTS = ['SessionStart', 'PreToolUse', 'Stop', 'Notification'] as const;
 
@@ -159,9 +160,10 @@ type Handler = Readonly<Record<string, unknown>>;
 const handlersFor = (event: HookEvent, command: Handler, wall: readonly Handler[]): readonly Handler[] => (event === 'PreToolUse' ? [command, ...wall] : [command]);
 
 /** The settings a vendor CLI takes on its command line: every hook a command into `dir`, plus whatever else the
- *  adapter wants said there — and the wall's HTTP hook beside the tool call's, where the CLI runs outside the jail. */
-export const hookSettings = (dir: string, extra: Readonly<Record<string, unknown>> = {}, wall: readonly Handler[] = []): string =>
-  JSON.stringify({ ...extra, hooks: Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ hooks: handlersFor(event, { type: 'command', command: commandFor(dir, event), timeout: timeoutFor(event) }, wall) }]])) });
+ *  adapter wants said there — and the wall's HTTP hook beside the tool call's, where the CLI runs outside the jail; then
+ *  `own`, the hooks of yours it runs beside them. */
+export const hookSettings = (dir: string, extra: Readonly<Record<string, unknown>> = {}, wall: readonly Handler[] = [], own: Hooks = {}): string =>
+  JSON.stringify({ ...extra, hooks: joinedHooks([Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ hooks: handlersFor(event, { type: 'command', command: commandFor(dir, event), timeout: timeoutFor(event) }, wall) }]])), own]) });
 
 /** The command a room's hook runs for `event`, writing into `dir` and waiting on its answer — the one every CLI's
  *  room installs, however it installs its hooks (a flag for one, a file in its home for another). */

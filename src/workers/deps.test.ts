@@ -110,18 +110,33 @@ describe('what a fresh checkout is missing', () => {
     expect(realpathSync(join(worktree, 'node_modules', 'is-odd'))).toBe(realpathSync(join(repo, 'node_modules', 'is-odd')));
   });
 
+  const SITE = '.venv/lib/python3.12/site-packages';
+  /** What a checkout's jail is given of `repo` once its environment holds a path file of these lines. */
+  const linkedWith = async (repo: string, lines: string): Promise<readonly string[]> => {
+    await writeFile(join(repo, SITE, '_app.pth'), lines);
+    await installInto(repo, await mkdtemp(join(tmpdir(), 'briefy-wt-')), ignoresAll, {});
+    return linkedOf({ from: repo });
+  };
+
   // An editable install (uv, poetry, `pip install -e`) names the repo's source in a path file: the jail opens what it
   // names, read from the file, and nothing else of the repo's checkout.
   it('records the folders of the repo a path file of its environment names, for its checkouts’ jails', async () => {
-    const repo = await repoWith(['.venv/lib/python3.12/site-packages', 'src/app']), worktree = await mkdtemp(join(tmpdir(), 'briefy-wt-'));
-    await writeFile(join(repo, '.venv/lib/python3.12/site-packages/_app.pth'), `${join(repo, 'src')}\nimport _virtualenv\n# a note\n/elsewhere/lib\n../../../outside\n../../../../../beside\n`);
-    await installInto(repo, worktree, ignoresAll, {});
+    const repo = await repoWith([SITE, 'src/app']);
     // Spelled as the disk has them below the repo's folder (`/var` is `/private/var` on macOS).
-    const linked = linkedOf({ from: repo }), root = realpathSync(repo);
+    const linked = await linkedWith(repo, `${join(repo, 'src')}\nimport _virtualenv\n# a note\n/elsewhere/lib\n../../../outside\n../../../../../beside\n`), root = realpathSync(repo);
     expect(linked).toContain(join(root, 'src'));
     // Past the installed folders themselves: the source alone — no code line, comment, place outside the repo, or one in
     // the environment.
     expect(linked.filter((p) => dirname(p) !== root || basename(p) === 'src')).toEqual([join(root, 'src')]);
+  });
+
+  // A flat layout's path file names the project's own folder, where settings and keys lie beside the packages.
+  it('records of a project’s own folder only what an import finds there', async () => {
+    const repo = await repoWith([SITE, 'app', 'app.egg-info', 'my-keys', 'libs/core/core', 'libs/core/my-keys']);
+    for (const file of ['pyproject.toml', 'single.py', '.env', 'service-account.json', 'libs/core/pyproject.toml', 'libs/core/.env']) await writeFile(join(repo, file), '');
+    const linked = await linkedWith(repo, `${repo}\n${join(repo, 'libs/core')}\n`), root = realpathSync(repo);
+    expect(linked).toEqual(expect.arrayContaining(['app', 'app.egg-info', 'pyproject.toml', 'single.py', 'libs/core/core', 'libs/core/pyproject.toml'].map((p) => join(root, p))));
+    for (const closed of ['', '.env', 'service-account.json', 'my-keys', 'libs/core', 'libs/core/.env', 'libs/core/my-keys']) expect(linked, closed).not.toContain(join(root, closed));
   });
 
   it('never fails a worktree over a link it could not make', async () => {

@@ -1,0 +1,39 @@
+// What a Claude Code session is started with: the setup it opens on, and the command line of the installed CLI.
+import type { Options as SdkOptions, Settings } from '@anthropic-ai/claude-agent-sdk';
+import type { SpawnOptions } from './adapter.js';
+import { NO_SYNC } from './claude-settings.js';
+import { reachFlags } from './claude-reach.js';
+import { mcpConfigFile, type McpFile } from './own-config.js';
+import type { Hooks } from './own-programs.js';
+
+/** What a worker's session opens with: its plugins, the repo's copy then yours (`worker-setup.ts carrySetup`), and the
+ *  file of the servers its CLI starts itself, and the hooks handed on. */
+export type Setup = { readonly plugins: readonly string[]; readonly servers: McpFile; readonly hooks: Hooks };
+export const NO_SETUP: Setup = { plugins: [], servers: mcpConfigFile(null), hooks: {} };
+
+/** What Briefy's own flag settings say; a job answered from its own text reads none of yours, so the sync is off here too. */
+export const flagSettings = (o: Pick<SpawnOptions, 'fast' | 'textOnly'>): Settings => ({ ...(o.fast === true ? { fastMode: true } : {}), ...(o.textOnly === true ? NO_SYNC : {}) });
+/** Those settings with the hooks handed on (`worker-setup.ts`): as text where there are any, since the SDK types each it knows. */
+export const settingsWith = (flags: Settings, hooks: Hooks): Pick<SdkOptions, 'settings'> => {
+  if (Object.keys(hooks).length > 0) return { settings: JSON.stringify({ ...flags, hooks }) };
+  return Object.keys(flags).length === 0 ? {} : { settings: flags };
+};
+
+export const pluginDirs = (dirs: readonly string[]): readonly string[] => dirs.flatMap((dir) => ['--plugin-dir', dir]);
+
+const settingsFlag = (settings: SdkOptions['settings']): readonly string[] =>
+  settings === undefined ? [] : ['--settings', typeof settings === 'string' ? settings : JSON.stringify(settings)];
+
+/** The last of these are the repo's packs (`workers/packs.ts`), Briefy's own plugin folders, never fetched, then the copy
+ *  of the repo's skills, commands and agents, then your plugins, less their programs (`worker-setup.ts`). */
+export const workerArguments = (options: SdkOptions, mcp: { readonly own: Readonly<Record<string, unknown>>; readonly file: McpFile }, session: string | null, packs: readonly string[]): readonly string[] => [
+  '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
+  '--include-partial-messages', '--permission-prompt-tool', 'stdio',
+  ...reachFlags(options), '--permission-mode', options.permissionMode ?? 'default',
+  '--add-dir', options.cwd ?? '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: mcp.own }), ...mcp.file.flags,
+  '--json-schema', JSON.stringify(options.outputFormat?.schema), ...(options.maxTurns === undefined ? [] : ['--max-turns', String(options.maxTurns)]),
+  ...(options.model === undefined ? [] : ['--model', options.model]),
+  ...(session === null ? [] : ['--resume', session]),
+  ...settingsFlag(options.settings),
+  ...(options.allowedTools === undefined || options.allowedTools.length === 0 ? [] : ['--allowedTools', options.allowedTools.join(',')]), ...pluginDirs(packs),
+];

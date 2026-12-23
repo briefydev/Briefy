@@ -41,7 +41,10 @@
     "src/harness/picture-file.ts": 1
   },
   "git's own small files, found by walking up from a folder": {
-    "src/core/repo.ts": 5
+    "src/core/repo.ts": 2
+  },
+  "git's one-line pointers, a link followed as git follows it: read without waiting, and up to a bound": {
+    "src/core/git-pointer.ts": 2
   },
   "the kernel's own tables": {
     "src/harness/pressure.ts": 2

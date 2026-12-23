@@ -29,8 +29,9 @@ export const FOLDER_SETTINGS: readonly string[] = [SETTINGS, 'settings.local.jso
 /** The servers a project folder names for the CLI: it starts them each time it opens there, and fills the headers of one
  *  on the web from its own environment, logins included. */
 export const FOLDER_SERVERS = '.mcp.json';
+export const KEYS = 'keybindings.json';
 /** Carried whole: what a developer writes for their own agent. */
-const CARRIED: readonly string[] = ['CLAUDE.md', 'commands', 'agents', 'output-styles', 'keybindings.json'];
+const CARRIED: readonly string[] = ['CLAUDE.md', 'commands', 'agents', 'output-styles', KEYS];
 /** Settings a copy leaves out (see the file comment): how the CLI signs in, and the plugins it cannot load here. */
 const LEFT_OUT: ReadonlySet<string> = new Set(['apiKeyHelper', 'awsAuthRefresh', 'awsCredentialExport', 'enabledPlugins', 'extraKnownMarketplaces']);
 

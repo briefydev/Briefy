@@ -439,19 +439,23 @@ export const permissionGate = (o: SpawnOptions, walls: Walls): CanUseTool => asy
   return { behavior: 'allow', updatedInput: input };
 };
 
-/** The jail's own lines, then never rules and the fan-out budget, bind before any permission: the hook denies with the
- *  reason. The hook reaches every call (`canUseTool` does not), so it is where a CLI whose file tools run outside the jail
- *  is held to the jail's lines (task row 106, `jail-calls.ts`). */
-export const forbidHook =
-  (o: { readonly forbid: (tool: string, input: unknown, id?: string) => string | null | Promise<string | null> } & Partial<Pick<SpawnOptions, 'jail' | 'cwd' | 'allowHost' | 'workerId'>>): HookCallback =>
-  async (input) => {
-    if (input.hook_event_name !== 'PreToolUse') return {};
-    // A worker's; the chat runs in no jail, as you do (`claude-own.ts`).
-    const walled = o.jail === undefined || o.cwd === undefined ? null : walledCall(o.jail.rules, o.cwd, input.tool_name, input.tool_input);
-    if (walled !== null) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: walled } };
-    const reason = await o.forbid(input.tool_name, input.tool_input, input.tool_use_id);
-    if (reason !== null) return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: guardRefusal(reason) } };
-    // The CLI's own fetch leaves outside the proxy: its host is asked here as the proxy would (`fetch-site.ts`).
-    const unreached = await fetchRefusal(o, input.tool_name, input.tool_input);
-    return unreached === null ? {} : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: unreached } };
-  };
+type Refusing = { readonly forbid: (tool: string, input: unknown, id?: string) => string | null | Promise<string | null> } & Partial<Pick<SpawnOptions, 'jail' | 'cwd' | 'allowHost' | 'workerId'>>;
+/** Why a call may not run, or null: the jail's own lines, then never rules and the fan-out budget. Asked twice of one call
+ *  (`final-call.ts`), it answers as it did: a sub-agent is counted by its call's id, a site's answer holds for the worker. */
+export const refusalOf = (o: Refusing) => async (tool: string, input: unknown, id?: string): Promise<string | null> => {
+  // A worker's; the chat runs in no jail, as you do (`claude-own.ts`).
+  const walled = o.jail === undefined || o.cwd === undefined ? null : walledCall(o.jail.rules, o.cwd, tool, input);
+  if (walled !== null) return walled;
+  const reason = await o.forbid(tool, input, id);
+  // The CLI's own fetch leaves outside the proxy: its host is asked here as the proxy would (`fetch-site.ts`).
+  return reason === null ? fetchRefusal(o, tool, input) : guardRefusal(reason);
+};
+
+/** What `refusalOf` refuses binds before any permission: the hook denies with the reason. The hook reaches every call
+ *  (`canUseTool` does not), so it is where a CLI whose file tools run outside the jail is held to the jail's lines (task
+ *  row 106, `jail-calls.ts`). */
+export const forbidHook = (o: Refusing): HookCallback => async (input) => {
+  if (input.hook_event_name !== 'PreToolUse') return {};
+  const reason = await refusalOf(o)(input.tool_name, input.tool_input, input.tool_use_id);
+  return reason === null ? {} : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
+};

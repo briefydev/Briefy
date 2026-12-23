@@ -33,6 +33,15 @@ const oneRunning = async (o: Parameters<typeof standOn>[0]): Promise<ReturnType<
 };
 
 describe('sub-agents in the fleet ceiling', () => {
+  it('counts a call ruled on twice once, and gives its one unit back', async () => {
+    const s = await oneRunning({ ceiling: 4, fanOut: 2 });
+    expect([s.forbid('Agent', {}, 'a1'), s.running(), s.fleet.state().taken]).toEqual([null, 1, 2]);
+    expect([s.forbid('Agent', {}, 'a2'), s.forbid('Agent', {}, 'a2')]).toEqual([null, null]);
+    s.ended('a1');
+    s.ended('a2');
+    expect([s.running(), s.fleet.state().taken]).toEqual([0, 1]);
+  });
+
   it('fills the ceiling, lets the next one run uncounted, and hands a unit given back to the task that was waiting', async () => {
     const s = await oneRunning({ ceiling: 3, fanOut: 3 });
     const { forbid } = s;

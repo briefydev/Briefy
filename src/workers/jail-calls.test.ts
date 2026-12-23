@@ -18,7 +18,8 @@ import { bwrapArgs, jailFor, jailRules, outside, unjailed, type Jail, type JailS
 import { ended, needs, onHost, signalPid } from './jail-fixture.js';
 import { sharedWith } from './pool-shared.js';
 import { CLI_OWN } from '../providers/claude-own.js';
-import { carrySetup, jailedHooks, workerShares } from './worker-setup.js';
+import { jailedHooks } from './own-programs.js';
+import { carrySetup, workerShares } from './worker-setup.js';
 
 /** A home with a key, a CLI login and a worktree of its own, all under a temp folder (`real` paths, as the kernel spells them). */
 const world = async (): Promise<{ readonly home: string; readonly worktree: string; readonly spec: JailSpec }> => {

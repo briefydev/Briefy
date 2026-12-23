@@ -158,7 +158,7 @@ describe('a throwaway checkout', () => {
     const repo = await tempRepo(), out = await cutAt(repo), git = gitWritableOf(out.value.dir);
     await out.value.drop();
     const common = realpathSync(join(repo, '.git')), at = realpathSync(repo);
-    expect([git.writable, git.guarded, git.linked?.includes(common), git.linked?.includes(join(at, 'node_modules')), git.linked?.some((p) => p === at)]).toEqual([[], [], true, true, false]);
+    expect([git.writable, git.guarded, git.linked?.includes(common), git.linked?.includes(join(at, 'node_modules')), git.linked?.some((p) => p === at)]).toEqual([[], [common, join(out.value.dir, '.git')], true, true, false]);
     expect(gitWritableOf(out.value.dir)).toEqual({ writable: [], guarded: [] });
   });
 });
