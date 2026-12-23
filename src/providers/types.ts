@@ -78,6 +78,8 @@ export type OwnDoor = {
   readonly forbid: (tool: string, input: unknown, call?: OwnCall) => string | null | Promise<string | null>;
   /** Whether Briefy decides this call, a card or a copy kept first, even where the CLI's own settings allow it (`tools/weighed.ts asksFirst`). */
   readonly asks?: (tool: string, input: unknown, call: OwnCall) => Promise<boolean>;
+  /** A question of the harness's own tool, put to the person as `ask_user` puts one: what they answered, or why nobody was asked. */
+  readonly question?: (text: string, options: readonly string[]) => Promise<string>;
   /** Briefy's sandbox for the harness's own commands (`tools/sandbox.ts`), or why there is none on this machine. */
   readonly sandbox?: (also?: SandboxAlso) => Promise<Result<OwnSandbox, string>>;
   /** A call about to run, before it runs: drawn in the chat as Briefy's own tools' rows are — `shown` in Briefy's
