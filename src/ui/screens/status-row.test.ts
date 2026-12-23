@@ -130,9 +130,9 @@ describe('the status row', () => {
     }
     const title = 'Keep retry handling and recovery consistent across every client while preserving the complete final sentinel';
     const renamed = { ...held, conversation: { ...held.conversation, screen: { ...held.conversation.screen, names: { g3: title } } } };
-    // A title is a label of at most 72 cells, cut where a phrase ends and marked so (`work-title.ts`); the counts and their
+    // A title is a label of at most 72 cells, its cut marked (`work-title.ts`); the counts and their
     // inks stay whole.
-    expect(text(ownPane(renamed, 'g3', { to: 30, focused: true }).living)).toBe('Keep retry handling and recovery consistent across every client… · 1 running · 1 queued');
+    expect(text(ownPane(renamed, 'g3', { to: 30, focused: true }).living)).toBe('Keep retry handling and recovery consistent across every client while… · 1 running · 1 queued');
   });
 
   it('says the latest of simultaneous calls', () => {

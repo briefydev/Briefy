@@ -1411,7 +1411,7 @@ describe('the PR watch, on full-auto', () => {
   it.each([
     ['Keep merge attribution', 'Keep merge attribution (#12)'],
     ['Keep merge attribution and the complete original title', 'Keep merge attribution and the complete original title (#12)'],
-    ['Keep merge attribution and every agent trailer on planned work', 'Keep merge attribution and every agent trailer (#12)'],
+    ['Keep merge attribution and every agent trailer on planned work', 'Keep merge attribution and every agent trailer on… (#12)'],
   ])('planned-work merges use the PR title and carry each trailer once: %s', async (title, subject) => {
     const agents = ['Agent One <one@example.test>', 'Agent Two <two@example.test>'].map((identity) => {
       const line = coauthorLine(identity);

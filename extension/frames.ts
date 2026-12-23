@@ -78,7 +78,7 @@ export const scriptsInto = async (tabId: number, frames: { readonly allFrames: t
   await chrome.scripting.executeScript({ target, func: installFrame, injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installLook, injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installGuards, injectImmediately: true });
-  await chrome.scripting.executeScript({ target, func: installPayment, args: [n.paymentField], injectImmediately: true });
+  await chrome.scripting.executeScript({ target, func: installPayment, args: [n.paymentField, n.noPay], injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installMirror, args: [n.snapshotRefs, n.snapshotChars], injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installWords, injectImmediately: true });
   await chrome.scripting.executeScript({ target, func: installSettle, args: [{ idleMs: n.idleMs, frames: n.settleFrames, ms: n.settleMs, optionsMs: n.optionsMs }], injectImmediately: true });

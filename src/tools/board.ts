@@ -4,6 +4,7 @@
 // stage, what it cost, which branch holds it, and every goal — read straight off the store the sidebar reads.
 import { z } from 'zod';
 import { MENU_COMMANDS } from '../core/commands.js';
+import { fit, shownOf } from '../core/fit.js';
 import { taskWord } from '../core/words.js';
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
 import { DONE_STATES, TERMINAL } from '../harness/landing.js';
@@ -19,9 +20,14 @@ const BRIEF_CHARS = 90;
 /** How many finished rows ride along unasked: the newest, so "what did 76 find" has its row in reach. */
 const FINISHED_ROWS = 6;
 
-const headline = (brief: string): string => {
-  const first = brief.split('\n')[0] ?? '';
-  return first.length <= BRIEF_CHARS ? first : `${first.slice(0, BRIEF_CHARS)}…`;
+/** What a row says of one of its texts: `whole`, or the start of its first line and, where that left anything out, how
+ *  much is shown and the call that has the rest. */
+type Row = { readonly id: string; readonly whole: boolean };
+const partOf = (name: string, text: string, row: Row): string => {
+  const all = text.trim();
+  if (row.whole) return all;
+  const { text: shown } = fit(all.split('\n')[0] ?? '', BRIEF_CHARS);
+  return shown.length === all.length ? shown : `${shown} ${shownOf({ shown: shown.length, total: all.length, unit: `characters of the ${name}`, more: `board with id "${row.id}" has it whole` })}`;
 };
 
 /** Who pays for the task's worker, where Briefy knows it (step 4: the chat guessed "your plan" for a key worker). */
@@ -34,7 +40,7 @@ const costSaid = (r: TaskRow): string => (!TERMINAL.has(r.state) && r.costUsd ==
 
 /** What a row was filed with — and a review's, whose line is the reviewer's prompt, as the review it is (walk 3,
  *  2026-11-28: the chat named such a row "Review Review · …"). */
-const lineOf = (r: TaskRow): string => (r.reviewOf === null ? headline(r.brief) : `the review of #${r.reviewOf}`);
+const lineOf = (r: TaskRow, row: Row): string => (r.reviewOf === null ? partOf('brief', r.brief, row) : `the review of #${r.reviewOf}`);
 
 /** **What it made, and where the person has it** (`core/made.ts`): the chat read "no kept file" off a film it had kept. */
 const madeSaid = (made: string): readonly string[] => (made === '' ? [] : [`made: ${made}`]);
@@ -42,7 +48,7 @@ const madeSaid = (made: string): readonly string[] => (made === '' ? [] : [`made
 /** One task, one line: everything the front needs to speak about it without guessing. `gate`: it finished on a
  *  verdict that ran no check (row 41), or one the judge took over red checks — said beside its state, as its
  *  row says it, or the front read "done" as checked and said so when asked later. */
-const taskLine = (r: TaskRow, o: { readonly gate: string | null; readonly made: string }): string =>
+const taskLine = (r: TaskRow, o: { readonly gate: string | null; readonly made: string; readonly whole?: boolean }): string =>
   [
     `#${r.id}`,
     taskWord(r),
@@ -54,19 +60,32 @@ const taskLine = (r: TaskRow, o: { readonly gate: string | null; readonly made: 
     r.branch === null || r.branch === '' ? 'no branch' : `branch ${r.branch}`,
     ...(r.goalId === null ? [] : [`goal ${r.goalId}`]),
     ...(r.checks === '' ? [] : [r.checks]),
-    lineOf(r),
+    lineOf(r, { id: r.id, whole: o.whole === true }),
     ...(r.lastAction === '' ? [] : [`last: ${r.lastAction}`]),
-    ...(TERMINAL.has(r.state) && r.summary !== '' ? [`summary: ${headline(r.summary)}`] : []),
+    ...(TERMINAL.has(r.state) && r.summary !== '' ? [`summary: ${partOf('summary', r.summary, { id: r.id, whole: o.whole === true })}`] : []),
     ...madeSaid(o.made),
   ].join(' · ');
 
-const goalLine = (g: GoalRow): string => `${g.id} · ${lifecycleState('goal', g.state) ? g.state : `unknown (${g.state})`} · ${g.branch === null || g.branch === '' ? 'no branch' : `branch ${g.branch}`} · ${headline(g.line)}${g.summary === '' ? '' : ` · ${headline(g.summary)}`}`;
+const goalLine = (g: GoalRow, { whole }: { readonly whole: boolean }): string => `${g.id} · ${lifecycleState('goal', g.state) ? g.state : `unknown (${g.state})`} · ${g.branch === null || g.branch === '' ? 'no branch' : `branch ${g.branch}`} · ${partOf('line', g.line, { id: g.id, whole })}${g.summary === '' ? '' : ` · ${partOf('summary', g.summary, { id: g.id, whole })}`}`;
 
 const inPlay = (g: GoalRow): boolean => !lifecycleState('goal', g.state) || g.state === 'running' || g.state === 'awaiting' || g.state === 'planning';
 
+type Boards = Pick<Store, 'tasks' | 'goals' | 'events'>;
+const finishedLine = (store: Boards, r: TaskRow, { whole }: { readonly whole: boolean }): string =>
+  taskLine(r, { gate: DONE_STATES.has(r.state) ? verdictGate(newestVerdict(store, r.id), onBaseOf(store, r.id)) : null, made: DONE_STATES.has(r.state) ? madeLine(madeOf(store, r.id)) : '', whole });
+
+/** One task or goal by its id, its texts whole: what a cut row's mark names. */
+const rowText = (store: Boards, id: string): string => {
+  const rows = store.tasks(), goals = store.goals();
+  if (!rows.ok) return rows.error.message;
+  if (!goals.ok) return goals.error.message;
+  const task = rows.value.find((r) => r.id === id), goal = goals.value.find((g) => g.id === id);
+  return task !== undefined ? finishedLine(store, task, { whole: true }) : goal !== undefined ? goalLine(goal, { whole: true }) : `no task or goal ${id} on this board`;
+};
+
 /** The rows a repo's board holds, newest last: every task still in play, and the newest finished ones. `all`
  *  lists every row there is. Read as the sidebar reads it — the same store, the same scope (A8). */
-export const boardText = (store: Pick<Store, 'tasks' | 'goals' | 'events'>, o: { readonly all: boolean }): string => {
+export const boardText = (store: Boards, o: { readonly all: boolean }): string => {
   const rows = store.tasks();
   if (!rows.ok) return rows.error.message;
   const goals = store.goals();
@@ -74,20 +93,20 @@ export const boardText = (store: Pick<Store, 'tasks' | 'goals' | 'events'>, o: {
   const finished = rows.value.filter((r) => TERMINAL.has(r.state));
   const shown = o.all ? rows.value : [...finished.slice(-FINISHED_ROWS), ...live];
   const hidden = rows.value.length - shown.length;
-  const goalLines = (goals.ok ? goals.value : []).filter((g) => o.all || inPlay(g)).map(goalLine);
+  const goalLines = (goals.ok ? goals.value : []).filter((g) => o.all || inPlay(g)).map((g) => goalLine(g, { whole: false }));
   return [
-    ...(shown.length === 0 ? ['no tasks on this board yet'] : shown.map((r) => taskLine(r, { gate: DONE_STATES.has(r.state) ? verdictGate(newestVerdict(store, r.id), onBaseOf(store, r.id)) : null, made: DONE_STATES.has(r.state) ? madeLine(madeOf(store, r.id)) : '' }))),
+    ...(shown.length === 0 ? ['no tasks on this board yet'] : shown.map((r) => finishedLine(store, r, { whole: false }))),
     ...(hidden > 0 ? [`… ${String(hidden)} older finished task${hidden === 1 ? '' : 's'} not listed (all: true lists them)`] : []),
     ...(goalLines.length === 0 ? [] : ['goals:', ...goalLines]),
   ].join('\n');
 };
 
 /** The tasks and goals in play alone, '' where none is: what rides on a typed line. */
-export const liveText = (store: Pick<Store, 'tasks' | 'goals' | 'events'>): string => {
+export const liveText = (store: Boards): string => {
   const rows = store.tasks(), goals = store.goals();
   return [
     ...(rows.ok ? rows.value : []).filter((r) => !TERMINAL.has(r.state) && r.state !== 'dropped').map((r) => taskLine(r, { gate: null, made: '' })),
-    ...(goals.ok ? goals.value : []).filter(inPlay).map(goalLine),
+    ...(goals.ok ? goals.value : []).filter(inPlay).map((g) => goalLine(g, { whole: false })),
   ].join('\n');
 };
 
@@ -97,12 +116,13 @@ const TYPED = `every command the user can type: ${MENU_COMMANDS.map((c) => c.nam
 export const board = defineTool({
   name: 'board',
   description:
-    'The board of this repo, as data: every task still queued, running, verifying or paused, and the newest finished ones — id, state, mode, worker, cost, branch, goal, the line it was filed with, its last action, and its summary once it is over — plus every goal in play, and which model answers, the dial, the limits and what has been spent. Read this before saying anything about what is running, what finished, what a task cost or which branch holds it; never guess any of it. all: true lists every finished task too.',
-  schema: z.object({ all: z.boolean().default(false) }),
+    'The board of this repo, as data: every task still queued, running, verifying or paused, and the newest finished ones — id, state, mode, worker, cost, branch, goal, the line it was filed with, its last action, and its summary once it is over — plus every goal in play, and which model answers, the dial, the limits and what has been spent. Read this before saying what is running, what finished, what a task cost or which branch holds it; never guess it. all: true lists every finished task; id gives one whole.',
+  schema: z.object({ all: z.boolean().default(false), id: z.string().optional() }),
   permission: 'read',
   cost: 'free',
   // The model, the dial, the limits and the spend are `/status details`' own words: said here when asked, not on every line.
   handler: async (input, ctx) => {
+    if (input.id !== undefined) return toolOk(rowText(ctx.store, input.id.replace(/^#/u, '')));
     const now = await ctx.command('/status details');
     return toolOk([boardText(ctx.store, { all: input.all }), now.ok ? now.value : now.error, TYPED].join('\n\n'));
   },

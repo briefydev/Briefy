@@ -83,10 +83,12 @@ const boxOf = (where: Where | null): Sandbox | undefined => (where !== null && '
 /** Why a line does not run where it would, or null: a typed line runs; one outside the sandbox asks for that, every
  *  time, its card naming the reading's `why` first — a limit, or no copy kept for ^Z; any other asks only where `why`
  *  says so. */
-const refusedAt = (where: Where | null, command: string, why: string | null, ctx: ToolContext): Promise<string | null> => {
-  if (where === null) return Promise.resolve(null);
-  if (!('outside' in where)) return refused(command, why, ctx);
-  return refused(command, why === null || why === '' ? where.outside : `${why}; and ${where.outside}`, ctx);
+const refusedAt = async (where: Where | null, command: string, why: string | null, ctx: ToolContext): Promise<string | null> => {
+  if (where === null) return null;
+  const asks = !('outside' in where) ? why : why === null || why === '' ? where.outside : `${why}; and ${where.outside}`;
+  const no = await refused(command, asks, ctx);
+  if (no !== null) ctx.notRun?.();
+  return no;
 };
 /** What the answer says of where the line ran, past its output: a folder the sandbox kept read-only, or no sandbox. */
 const noteOf = (where: Where | null): string | null => {

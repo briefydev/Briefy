@@ -140,8 +140,8 @@ describe('a PR Briefy did not open', () => {
       if (!said.ok) throw said.error;
       return { name: taskIn(r.h.store, s.id)?.name, said: [...said.value].sort((a, b) => a.seq - b.seq).map((e) => (e.type === 'task.renamed' ? `${e.type}=${e.name}` : e.type)) };
     });
-    const long = 'Review PR #7 · divide things by the configured rate';
-    const proof = 'Prove PR #7 · divide things by the configured rate';
+    const long = 'Review PR #7 · divide things by the configured rate…';
+    const proof = 'Prove PR #7 · divide things by the configured rate…';
     expect(named).toEqual([{ name: long, said: ['task.created', `task.renamed=${long}`] }, { name: proof, said: ['task.created', `task.renamed=${proof}`] }, { name: 'Review PR #8', said: ['task.created', 'task.renamed=Review PR #8'] }]);
   });
 

@@ -11,10 +11,9 @@
 // a goal by its ask. A brief none of these reads is titled by its first sentence, as the board drew it before.
 import { isGoalId } from '../core/goal.js';
 import { parseBriefLine, withoutOneTask } from '../core/intent.js';
-import { phraseCut, withoutAsides } from '../core/phrase.js';
+import { shortened, withoutAsides } from '../core/phrase.js';
 import type { Result } from '../core/result.js';
 import { ID_REF } from './links.js';
-import { clipWords } from './paint/lay.js';
 import { c, widthOf, type Cell, type Ink } from './paint/model.js';
 import type { Store, TaskRow } from '../memory/store.js';
 
@@ -86,27 +85,9 @@ const doesOf = (t: Held): string | null => {
 /** **A title is a label, never the whole ask** (the owner, 2026-11-26: "nobody likes to read a lot"): a first sentence
  *  ran to 170 characters, and the chat said it whole — three rows in the link's ink — on every line about that work.
  *  Seventy-two cells is a commit subject's own outer limit, and one row of the chat; the ask itself stays on the work's
- *  card and its report. Cut at a word, last of all. */
+ *  card and its report. Cut, it says so: `core/phrase.ts shortened`. */
 const TITLE_MAX = 72;
-/** **A label cut short says so** (the sixth walk, 2026-11-29): cut where a phrase ends and said with no `…`, "Add a
- *  search command that finds links whose title" read whole, and ran on into the words drawn after it — a done card's
- *  "…whose title add search command: …", a receipt's "…a stored link's title keeps your message". A label that only
- *  dropped its asides is the ask, said short, and keeps no mark; one cut further ends in `…`, within the same cells. */
-const label = (title: string): string => {
-  const cut = clipPhrase(title, TITLE_MAX);
-  if (cut === title || cut === withoutAsides(title) || cut.endsWith('…')) return cut;
-  const shorter = clipPhrase(title, TITLE_MAX - 1);
-  return shorter.endsWith('…') ? shorter : `${shorter}…`;
-};
-
-/** **A title cut where its words end, whole** (the repeat walk, 2026-11-28): cut at a word, `Make tag filtering in list
- *  --tag ignore case, as the README says, so…` was the task's name in the chat, the board, the report and the offers. A
- *  commit subject is cut as its writer would: its asides dropped, at the last clause that fits, else the last phrase —
- *  and says no `…`, being whole. Only words that hold neither are cut at a word. Review names cut this way too
- *  (`review-name.ts`), and keep no mark: a review's name is stored. A title on screen is a label, and `label` marks
- *  the cut there — a git subject never (`core/phrase.ts wholeSubject`). */
-export const clipPhrase = (title: string, cols: number): string =>
-  widthOf(title) <= cols ? title : (phraseCut(title, cols, widthOf) ?? clipWords(withoutAsides(title), cols));
+const label = (title: string): string => shortened(title, TITLE_MAX, widthOf);
 
 /** The first sentence of what was asked: no framing of Briefy's (`One task.`, its tags), no stop at its end. */
 const asked = (line: string): string => {
@@ -204,7 +185,7 @@ export const titledHead = (verb: string, subject: string, o: { readonly titled: 
   return shown === verb ? { verb, subject: [c(o.ink, said)] } : { verb: '', subject: [c(o.ink, opensWith(said, shown) ? said : `${shown} ${said}`.trimEnd())] };
 };
 /** A title cut to its label (`label`) still opens the words it was cut from, so they are said once (2026-11-26): read
- *  with their asides too, which a label drops first (`phraseCut`). */
+ *  without its asides too, which a label drops first (`withoutAsides`). */
 const opensWith = (said: string, shown: string): boolean => [said, withoutAsides(said)].some((words) => words.startsWith(shown.replace(/…$/u, '')));
 
 /** **`text` as it is drawn**: each id it says — and a `task` or `goal` before it — as its work's title, before it is laid

@@ -122,10 +122,45 @@ describe('a check’s own files', () => {
     const base = headSha(cwd), touched = ['tools/check.mts', 'tools/lib/rules.ts', 'tools/lib/data.json', 'tools/deep/index.ts', 'tools/late.mjs', 'tools/old.cjs', 'tools/said.js', 'src/a.ts', 'src/new.ts'];
     // The work's own copy imports nothing any more, and is not what is read.
     await commitFiles(cwd, { 'tools/check.mts': '' }, 'the work');
-    const at = { cwd, from: base, to: () => Promise.resolve('HEAD') }, loads = (c: { readonly run: string; readonly own?: readonly string[] }) => loadedChangedAt(c, at, touched);
+    const at = { cwd, from: base, to: () => Promise.resolve('HEAD') }, loads = async (c: { readonly run: string; readonly own?: readonly string[] }) => (await loadedChangedAt(c, at, touched)).paths;
     expect(await loads({ run: 'bun tools/check.mts', own: ['spec/**'] })).toEqual(['tools/lib/rules.ts', 'tools/lib/data.json', 'tools/deep/index.ts', 'tools/late.mjs', 'tools/old.cjs']);
     expect(await loads({ run: 'bun tools/check.mts', own: ['tools/lib/**'] })).toEqual(['tools/deep/index.ts', 'tools/late.mjs', 'tools/old.cjs']);
-    expect([await loads({ run: 'true', own: ['spec/a.ts'] }), await loads({ run: 'eslint .' }), await loadedChangedAt({ run: 'bun tools/check.mts' }, at, null)]).toEqual([['src/a.ts'], [], []]);
+    expect([await loads({ run: 'true', own: ['spec/a.ts'] }), await loads({ run: 'eslint .' }), (await loadedChangedAt({ run: 'bun tools/check.mts' }, at, null)).paths]).toEqual([['src/a.ts'], [], []]);
+  });
+
+  // An import through an alias or by a workspace package's name was passed over as an install's.
+  it('load what an alias or a workspace package’s name leads to, as the base’s own config has it', async () => {
+    const cwd = await tempRepo();
+    await commitFiles(cwd, {
+      'package.json': JSON.stringify({ name: 'root', workspaces: ['./packages/*', '!packages/old'], imports: { '#lib/*': { types: './types/*.d.ts', node: './lib/*.js', default: './dist/*.js' }, '#app': '@x/app' } }),
+      'tsconfig.json': '{ // two configs, the last the stronger\n  "extends": ["./config/base", "@x/config/shared.json"],\n}\n',
+      'config/base.json': JSON.stringify({ compilerOptions: { baseUrl: './nowhere', paths: { '@tools/*': ['none/*', 'tools/*'], '@tools/one/*': ['tools/first/*'] } } }),
+      'packages/config/package.json': '{"name":"@x/config"}', 'packages/config/shared.json': '{"compilerOptions":{"baseUrl":"../.."}}',
+      'packages/app/package.json': JSON.stringify({ name: '@x/app', exports: { '.': { import: './src/main.js' }, './*': './src/*.ts' } }), 'packages/app/src/main.ts': "import '@x/app/self';\n", 'packages/app/src/self.ts': '', 'packages/app/src/deep.ts': '',
+      'packages/plain/package.json': '{"name":"plain","main":"lib"}', 'packages/plain/lib/index.js': '', 'packages/old/package.json': '{"name":"old"}', 'packages/old/index.js': '',
+      'fixtures/left/package.json': '{"name":"left"}', 'fixtures/left/index.js': '',
+      'tools/check.ts': ['@tools/a', '@tools/one/b.js', '#lib/c', '#app', '@x/app/deep', 'plain', 'src/based', 'old', 'left', 'vitest', 'node:fs', 'path', '@x/none', '#none'].map((spec) => `import '${spec}';\n`).join(''),
+      'tools/a.ts': '', 'tools/one/b.ts': '', 'tools/first/b.ts': '', 'lib/c.js': '', 'types/c.d.ts': '', 'src/based.ts': '', 'path.ts': '',
+    }, 'the project');
+    const base = headSha(cwd), loaded = ['tools/a.ts', 'tools/first/b.ts', 'lib/c.js', 'packages/app/src/main.ts', 'packages/app/src/self.ts', 'packages/app/src/deep.ts', 'packages/plain/lib/index.js', 'src/based.ts'];
+    const touched = [...loaded, 'tools/one/b.ts', 'types/c.d.ts', 'packages/old/index.js', 'fixtures/left/index.js', 'path.ts'], at = { cwd, from: base, to: () => Promise.resolve('HEAD') };
+    // The work's own config leads nowhere, and is not what is read.
+    await commitFiles(cwd, { 'package.json': '{}', 'tsconfig.json': '{}', 'packages/app/package.json': '{}' }, 'the work');
+    expect(await loadedChangedAt({ run: 'node tools/check.ts' }, at, touched)).toEqual({ paths: loaded });
+  });
+
+  it('load what pnpm’s workspace names, and nothing through config that does not parse or that extends itself', async () => {
+    const cwd = await tempRepo();
+    await commitFiles(cwd, {
+      'package.json': '{ not json', 'tsconfig.json': '{"extends":"./tsconfig.json","compilerOptions":{"paths":{"~/*":["${configDir}/lib/*"]}}}', 'pnpm-workspace.yaml': 'packages:\n  - apps/**\n',
+      'apps/web/kit/package.json': '{"name":"kit"}', 'apps/web/kit/index.ts': '', 'lib/a.ts': '', 'check.ts': "import 'kit';\nimport '~/a';\nimport '#gone';\n",
+    }, 'the project');
+    const loads = (most?: number) => loadedChangedAt({ run: 'node ./check.ts' }, { cwd, from: 'HEAD', to: () => Promise.resolve('HEAD') }, ['apps/web/kit/index.ts', 'lib/a.ts'], most);
+    expect(await loads()).toEqual({ paths: ['apps/web/kit/index.ts', 'lib/a.ts'] });
+    // One config file read of four: what was not found for it is said, never taken for not loaded.
+    expect(await loads(1)).toEqual({ paths: [], cut: 1 });
+    const row = await pinnedCheck({ name: 'types', cwd, ref: 'HEAD', from: 'HEAD', paths: [], loaded: () => loads(1), cut: cutBeside(cwd), asLeft: () => Promise.resolve<Row>({ name: 'types', ok: true, evidence: 'fine' }) }, () => Promise.resolve<Row>({ name: 'types', ok: false, evidence: 'not run' }));
+    expect(row).toEqual({ name: 'types', ok: true, evidence: 'fine\n· not all this check’s program loads was read: it stops at 1 modules and 1 config files' });
   });
 
   // This repo's checks named no own files: its check scripts, what its package scripts run and its tools' config were the work's.

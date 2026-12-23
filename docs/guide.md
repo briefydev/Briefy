@@ -200,7 +200,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `.worktreeinclude` made that still holds your own file. Config any other tool finds on its own, such as `vitest.config.ts`, and the files a
   script imports are owned only where `"own"` names them. Where a task changed an imported file `"own"` does not name,
   the check runs once more with that file as the base has it, and a red there is a note to you and the reviewer, not a
-  hold. Name there the files your test runner loads before any test
+  hold. Imports are read in JavaScript and TypeScript, through a `tsconfig.json`'s `paths`, a `package.json`'s `imports`
+  and a workspace package's name too; for a check written in another language, such as Python or Go, name what its
+  program imports in `"own"`. Name there the files your test runner loads before any test
   file (its config, its setup files, the script that starts it) and every module they import, since a change to any
   of them changes what the check runs. A command that runs a package script,
   such as `npm run -s lint`, `npm test`, `npm run -w app lint`, `pnpm lint`, `node --run lint`, `bun run lint` or `bun lint`, owns the files the
@@ -320,9 +322,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   If the list of **Improve uploads** (g1) could not be filed before any task existed, `/resume g1` puts its card up
   again from the saved list.
 - **Reviews go first.** Reviews run in places of their own, as many as your worker count, so a review never waits for
-  a worker's place and a repo's own worker limit counts only its workers. Where the machine's memory or cores are short,
-  a review takes them before any new build. When a worker's slot frees, a review's fix runs before new build work,
-  unless you have put a task ahead with `/first`.
+  a worker's place and a repo's own worker limit counts only its workers. Builds leave one of the
+  machine's cores free, so a review starts beside them. Together, builds and reviews share all its cores and its memory:
+  where those are short, a review takes them before any new build. When a worker's slot frees, a review's fix runs
+  before new build work, unless you have put a task ahead with `/first`.
 - **Done needs a change or your checks' word, and a review needs a change.** A task whose branch changes no file has
   nothing to merge. Where its report lists changed files, it goes back at once. Where it lists none, your declared
   checks run on the tree as it stands, and the task ends `nothing to do here` only where they all pass. A check red
@@ -485,8 +488,8 @@ restarts, and the picker's question, the judge's, and the one on your environmen
 too; the judge's and the names' clocks start once they are sent. Stopping or pausing a worker that waits for the model
 ends the wait at once, and nothing is sent. A message told to it, or a switch of its model, ends the wait too, and the next leg
 is sent with the brief the first was given. A model whose output limit Briefy's price table does not know may write in
-one answer what its request leaves of the window its server last said, Ollama or one added with `/model add`, else
-4,000 tokens until it has said one; an answer that stops at that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
+one answer what its request leaves of the window its server last said, Ollama or one added with `/model add`, asked as
+the chat opens, else 4,000 tokens until it has said one; an answer that stops at that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
 where the server drops the start of the conversation to go on, is said as well, also where the request alone reached
 the window and the server reports only what it kept. A server that reports no token counts has its conversation measured
 by its length, so that it still restarts before the window is full. A request that leaves an answer no room in the
@@ -570,7 +573,12 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   submits every field and frame no form owns. A control that is no form control of its own, such as a box made to
   act as a button or a button inside a web component, submits the form it stands in. A press in no form at all
   submits the card fields and frames that stand in no form, as a checkout page whose script collects them. It also
-  submits a form with card fields that shows no submit button of its own, since only a press outside can send it. What a page's script does on a
+  submits a form with card fields that shows no submit button of its own, since only a press outside can send it. Where a form
+  shows card fields and a submit button, a press in no form counts as a payment too, since the page's script may pay
+  from it. What the element itself says keeps the ordinary ones free: a link that goes somewhere, a control marked as
+  opening a menu, a dialog or a section, a tab, a switch, a field. A plain button there, such as one that closes a
+  notice, is asked about. A page that pays with a saved card and shows no card field has nothing in it that marks the
+  press, so there a payment is held by its declaration alone. What a page's script does on a
   press is not known before it runs, so every press in a form with a card field counts, a radio or a checkbox too,
   and a frame in that form that Briefy cannot read counts as one holding a card field, unless it is a browser
   extension's own page. A press Briefy cannot place on
@@ -882,17 +890,20 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   an answer starts again from its own summary and the newest turns.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
-  for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that card
-  has no "always": each run is its own card. As the card comes up, Briefy copies the task's whole folder into its own
-  home, where no worker reads or writes (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in
-  the copy, so the files in the copy are the folder as it was when you were asked, scripts and the files they load by a
-  path inside it included (a `Makefile`, `package.json` or `Package.swift`), whatever the worker changes after.
+  for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
+  card has no "always": each run is its own card, so the worker is told to give the steps of one build as one command.
+  As the card comes up, Briefy copies the task's whole folder into its own home, where no worker reads or writes
+  (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in the copy, so the files in the copy
+  are the folder as it was when you were asked, scripts and the files they load by a path inside it included (a
+  `Makefile`, `package.json` or `Package.swift`), whatever the worker changes after.
   - Git's own files for the task's folder live in its git dir, which the worker writes, so that is copied beside the
-    copy too, and the copy's `.git` names that copy, with the common folder Briefy laid out when it made the checkout
-    (the copy's own, where the checkout keeps a store of its own, so the worker's commits are there). A git command the
-    run makes reads the task's git state as it was when you were asked. What the run
-    changes there (a commit, a staged file) is not kept. The task branch's own ref in the shared store is read as it is
-    when the command runs.
+    copy too, and the copy's `.git` names that copy. Your repo's refs, config, hooks and `info` folder are copied with
+    it, so a git command the run makes reads them, and the worker's commits, as they were when you were asked. What the
+    run changes there (a commit, a tag, a setting) is not kept and moves none of yours. The run's git is shown none of
+    your other checkouts. What Briefy does not copy is used where it is: your repo's objects, submodules' git folders,
+    Git LFS files, and a hooks folder or config file your config names elsewhere.
+  - The run's `TMPDIR` is an empty folder of its own, where no worker writes, removed after it. If something the
+    command left running still writes there, Briefy tries again at the next such run of any task.
   - On Linux the command runs in a mount namespace of its own (bubblewrap), with your rights and network. It sees the
     copy at the task folder's own path, so any path into that folder reads the copy, and every place any worker can
     write is read-only to it: a write there, such as to the npm cache, fails. The paths it prints name the task's
@@ -906,18 +917,20 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     not run and you are not asked, and the worker is told which ones and where. That is any worker's place, not only
     the asking one's: each sandbox Briefy builds records the places it writes (the task's folder, its git dir and its
     corner of the shared store, its temp folders, its goal's files, its CLI home, the package caches and Briefy's tool
-    home), and on macOS the task's own folder is one. A place a worker writes counts even when its mode says read-only
-    now, since a worker runs as you and can set the mode back.
-  - What a program reads from such a place by a path of its own, or by one the shell works out when it runs
-    (`$TMPDIR/x`), is read as it is then. The card says what is pinned, what is read live, and names the folders
-    workers' places are made in.
+    home), and on macOS the task's own folder is one. The folders Briefy makes workers' places in, and the git dirs of
+    the checkouts it made, count before any sandbox is built, as after a restart. A place a worker writes counts even
+    when its mode says read-only now, since a worker runs as you and can set the mode back.
+  - What a program reads from such a place by a path of its own, or by one the shell works out when it runs (`$DIR/x`,
+    with `DIR` set to `/tmp`), is read as it is then. The card says what is pinned, what is read live, and names the
+    folders workers' places are made in.
   - On macOS the copy is a clone that shares the files' blocks: on this repository's checkout, about 23,000 files, a
     run that does nothing took 4.7 to 6.4 seconds more on a heavily loaded machine. Elsewhere it is
     `cp -a --reflink=auto`, which shares blocks only where the filesystem can and copies them where it cannot. A
     folder with a file Briefy cannot read cannot be copied, and the command is not run, with the file named.
   - What the command changes in the copy is written back to the task's folder with the worker's own sandbox, so it can
     write nowhere the worker could not, and a change that cannot be written back is said with the reason. The copy is
-    then removed, read-only folders the command left in it included.
+    then removed, read-only folders the command left in it included; what cannot be removed yet is said, and tried again
+    at the next such run.
 
   An "always" you gave for a command in the sandbox never covers it outside. Docker, Podman and other container
   runtimes are refused inside the sandbox, because their daemon runs with the whole machine's rights; the worker is

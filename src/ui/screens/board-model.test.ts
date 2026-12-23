@@ -476,7 +476,7 @@ it('says a goal’s planning row and its plan card by the title the chat says, t
   const screen = { ...base.conversation.screen, names: { g1: ask }, questions: [card] };
   const f: FrameInput = { ...base, watched: reduceWatched(base.watched, ev({ type: 'goal.planning', goalId: 'g1', line: ask, step: '' })), conversation: { ...base.conversation, screen } };
   const titles = boardOf(f, { focused: false }).rows.filter((r) => r.kind === 'card' || r.kind === 'planning').map((r) => [r.kind, r.title]);
-  expect(titles).toEqual([['card', 'add a search command and an export command — 2 tasks, 1 can start now'], ['planning', 'add a search command and an export command']]);
+  expect(titles).toEqual([['card', 'add a search command and an export command… — 2 tasks, 1 can start now'], ['planning', 'add a search command and an export command…']]);
 });
 
 it('keeps a checking goal’s own words after approval and when its checking event is replayed alone', () => {

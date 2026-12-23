@@ -136,11 +136,21 @@ export const machineBytes = (m: Machine): number => Math.floor(m.totalBytes * RA
 /** The worker cores, leaving the daemon its own, and never preventing one worker from making progress. */
 export const machineCores = (m: Machine): number => Math.max(1, m.cores - CORES_KEPT);
 
+/** The cores a start books until its kind's use is measured: one, as `machineHolds` counts a worker. */
+export const START_CORES = 1;
+
+/** The cores a count of starts is held to, at `START_CORES` each: null where memory alone makes the count. */
+export const coresCounted = (m: Machine, count: Count): number | null => (count === 'memory' ? null : machineCores(m));
+
+/** `share`, the cores builds may hold between them, for a build; for a review, the core that share leaves free too. */
+export const coresIn = (lane: Lane, m: Machine, share: number | null): number | null =>
+  share === null || lane === 'work' ? share : share + Math.max(0, m.cores - machineCores(m));
+
 /** How many workers this machine can really hold at once: memory and cores, the smaller of the two. Never zero
  *  — a machine that can hold no worker at all cannot run Briefy, and answering 0 would turn a tight laptop into
  *  a daemon that queues for ever rather than one that is slow. */
 export const machineHolds = (m: Machine, o: { readonly count?: Count } = {}): number =>
-  Math.max(1, Math.min(Math.floor(machineBytes(m) / startBytes(m.workerBytes)), o.count === 'memory' ? Number.POSITIVE_INFINITY : machineCores(m)));
+  Math.max(1, Math.min(Math.floor(machineBytes(m) / startBytes(m.workerBytes)), coresCounted(m, o.count ?? 'fixed') ?? Number.POSITIVE_INFINITY));
 
 /** What one worker's checks hold at their peak, **measured** (S196): eslint alone held 650 MB on the owner's 16 GB Mac
  *  while four workers ran, and took it to critical memory twice in an hour… */

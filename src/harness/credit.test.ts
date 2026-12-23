@@ -282,7 +282,7 @@ describe('a /merge under this repo’s own hook', () => {
     const said = 'Held every landing to the hook of the repo it lands in, and kept the owner’s credit on it';
     const m = await mergedUnderOwnHook(coauthor, { work: said, brief: 'Hold every landing to the hook.', summary: 'Held it; the review was wrong', cites: 'R7, M11.' });
     const [subject = ''] = m.message.split('\n');
-    expect([subject, m.message.includes(said), m.said.includes('landed in short'), m.asked]).toEqual(['Held every landing to the hook of the repo it lands in', true, false, 1]);
+    expect([subject, m.message.includes(said), m.said.includes('landed in short'), m.asked]).toEqual(['Held every landing to the hook of the repo it lands in…', true, false, 1]);
     expect([times(m.message, BRIEFY_COAUTHOR), coauthored(m.message)]).toEqual([lines, lines > 0]);
   });
 
@@ -295,7 +295,7 @@ describe('a /merge under this repo’s own hook', () => {
     // Asked 5 times: the refused commit, the full message, the full message with the IDs its commits cite (refused for
     // its words too, `merge-way.ts worded`), the short form, and the commit that lands it.
     // Compare the trailer literally: the App's address contains regex syntax (`+` and brackets).
-    expect(/^Held [^\n…]*\n\nR19\. M11\.\n\nBriefy-Task: \d+([\s\S]*)$/u.exec(m.message)?.[1]).toBe(line);
+    expect(/^Held every landing to the owner’s own plan…\n\nR19\. M11\.\n\nBriefy-Task: \d+([\s\S]*)$/u.exec(m.message)?.[1]).toBe(line);
     expect([m.message.toLowerCase().includes(VENDOR), coauthored(m.message), m.said.includes('so it landed in short'), times(m.said, 'Briefy’s co-author line'), m.asked]).toEqual([false, line !== '', true, 0, 5]);
   });
 });
@@ -316,11 +316,11 @@ describe('a room’s /done committing what its CLI left', () => {
     const base = headSha(repo);
     writeFileSync(join(repo, 'LEFT.md'), 'the CLI left this\n');
     if (setting.refused === true) refusingCoauthor(repo, setting.refusing);
-    // A long first line: its subject is cut whole, never with `…`, the line whole under it (the third walk, 2026-11-28).
+    // A long first line: its subject is cut and says so, the line whole under it.
     const brief = 'write LEFT.md, the note the CLI left behind in the folder, with every word of it kept as written';
     const { said } = await roomDoneAt({ store, repo, branch: 'fix/room', base, brief, claimed: 'wrote LEFT.md' });
     const message = git(repo, ['log', '-1', '--format=%B', 'fix/room']).trim();
-    expect(message.split('\n\n').slice(0, 2)).toEqual(['write LEFT.md, the note the CLI left behind in the folder', brief]);
+    expect(message.split('\n\n').slice(0, 2)).toEqual(['write LEFT.md, the note the CLI left behind in the folder…', brief]);
     expect(times(message, BRIEFY_COAUTHOR)).toBe(lines);
     expect(coauthored(message)).toBe(lines > 0);
     expect(said.filter((s) => s.startsWith(LEFT_WITHOUT))).toEqual(notices);

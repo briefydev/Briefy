@@ -32,9 +32,10 @@ const bodyLines = (s: Snapshot): readonly string[] => {
 
 /** A press's payment fact with its frames' (`protocol.ts` `pays`): one that submits a form pays where a frame inside
  *  that form holds a payment field, or could not be read — none answered, or none was asked — as the worker's own
- *  browser holds a press it cannot read. A press in no form submits the frames no form owns, numbered the same way. */
+ *  browser holds a press it cannot read. A press in no form submits the frames no form owns, numbered the same way; the
+ *  frames in forms elsewhere on the page (`beside`) make it pay only where one was read and holds a payment field. */
 const paying = (s: Snapshot | null | undefined): boolean => s === null || s === undefined || s.payment === true;
-const formPays = (r: Ref, frames: ReadonlyMap<number, Snapshot | null>): Ref => (r.form?.some((n) => paying(frames.get(n))) === true ? { ...r, pays: true } : r);
+const formPays = (r: Ref, frames: ReadonlyMap<number, Snapshot | null>): Ref => (r.form?.some((n) => paying(frames.get(n))) === true || r.beside?.some((n) => frames.get(n)?.payment === true) === true ? { ...r, pays: true } : r);
 
 /** The top's rows with each frame's under its iframe's line: the frames' refs moved by the iframe's box, their
  *  lines indented one step deeper; an iframe with no frame under it — none named, or one that did not answer —

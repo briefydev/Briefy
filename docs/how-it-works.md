@@ -106,6 +106,10 @@ keeps a no and asks an unanswered card again.
 Task and goal pull request titles prefer a plain change summary within 60 characters, then a branch commit subject,
 then the summary shortened at a word, and use the ask only without either; reference wording and dangling articles are removed.
 
+A title or commit subject that does not fit is cut at the last word that does, and the cut is always marked `…`, so it
+never reads as the whole: `Skip the database migration step in CI unless the schema…`. A bracketed aside goes
+first, and the one `…` at the end says that too. A commit Briefy words keeps the whole line in its body.
+
 A merge refused on a conflict holds the task, and its line names the paths and who brings the landing branch into
 the work, for example: `Update slug handling (#1) did not merge — it conflicts with main in src/slugify.js · Resolve slug conflicts (#2) brings main into it and keeps
 both sides — /merge 2 lands both once it is checked and reviewed`. The unattended merge tries such a conflict once and
@@ -124,7 +128,9 @@ them and why, and asks whether to commit them too. Each file is read a piece at 
 never what it points at. Leaving them out is the answer when nobody answers, the card's clock runs
 out or the dial is at full-auto; a stop while the card is up commits nothing at all. A file that has a key's name but
 holds only public content is treated as any other file: PEM public keys and certificates that parse, OpenSSH public key
-lines, and a `.key` that is a zip archive, as a Keynote document is. One left out is named in the
+lines, a `.key` that is a zip archive, as a Keynote document is, and an `.npmrc` that holds only settings Briefy knows
+to be public (`save-exact=true`, a registry's bare address); a variable, a registry address with a path or a login, or
+any key it does not know keeps the `.npmrc` a secret. One left out is named in the
 commit's body and on the task, and the report is refused while one is staged, with the file named. A secret-named file
 that is gone from the worktree is no secret to commit, so its removal is kept without asking. A task whose worker died
 keeps its uncommitted work the same way, card included, and its end note names any such file left in its worktree,
@@ -377,7 +383,14 @@ passed on the same committed tree before is not run again, and still says what t
   has them. A file a check runs may be the very program it tests (boot's `src/cli.ts`), so only the project can say
   which modules make the check, and lists them under `own`. Where the task changed one `own` does not list, its gate
   runs the check once more with that module as the base has it, and a red there is a note to you and the reviewer,
-  never a hold. Imports through a path alias or in another language are not read. This repo lists every module its test runner and `scripts/near.mts` load
+  never a hold. An import that is no relative path is read where the base's own config leads it to a file of the repo:
+  the `paths` and `baseUrl` of the nearest `tsconfig.json` or `jsconfig.json` and what it extends, the `imports` of the
+  nearest `package.json`, and the name of a package the `workspaces` of a `package.json` or `pnpm-workspace.yaml` takes,
+  through its `exports` or `main`. Each target a manifest gives by condition is read, but `types`, since a check may be
+  run by any runtime. The config is read as text and nothing of the project is run. An import that leads to no file the
+  base holds, such as an installed package or a build's output, changes nothing. At most 10,000 modules and 10,000 config
+  files are read for a check, and its row says where that ended the search. Only JavaScript and TypeScript are read: a
+  module a Python, Go or other program imports counts only where `own` lists it. This repo lists every module its test runner and `scripts/near.mts` load
   before any test file, and `src/workers/check-files.test.ts` fails where one is missing. Where a task
   changed one, the verifier first runs the check as the task left it, as it would any other: a red there is red, so a
   check whose command runs the very program the task changed still runs the task's program. Where that passed, it cuts
@@ -1146,9 +1159,13 @@ When you open a CLI yourself, more of it is yours:
   `slowed: <why>` — `slowed: memory 12% free`. Load does not cut every adapter alike: once Briefy has measured an
   adapter's workers (its CPU watch reads each running task's processes every minute, keeping the most one was seen to
   spend), each start of that adapter books those cores against the worker cores the load leaves, so light workers keep
-  their slots while a heavy kind waits — `slowed: CPU 4.0 cores a worker`. An adapter not measured yet still meets
-  the load cap. Running workers and your answers are not held back. A plan's window slows only work placed on that
-  plan: work moved to a billed key runs at your cap, held by the machine and the day's budget.
+  their slots while a heavy kind waits — `slowed: CPU 4.0 cores a worker`. Each start of an adapter not measured yet
+  books one core, a build and a review alike; its measurement replaces the one core when it comes. Two limits hold them:
+  builds between them never pass the machine's cores less one, and builds and reviews together never pass its cores. So a
+  review still starts beside builds that fill their share, and the next review waits. The load does not shrink the cores
+  such a start meets, and its held row says `slowed: CPU budget in use`. With `scale.countFollowsMemory` on, memory
+  alone holds it. One start always runs, on the smallest machine too. Running workers and your answers are not held back. A plan's window slows
+  only work placed on that plan: work moved to a billed key runs at your cap, held by the machine and the day's budget.
   Its sub-agents fan out under the cap their task met. A start that names no adapter meets every plan's window.
 - **A task that holds the machine says so.** A running task whose processes hold `workerCores` (half the machine's cores
   unless you set it) at each of ten looks a minute apart says once on its row what ran and how much it held, and goes on:
@@ -1158,11 +1175,11 @@ When you open a CLI yourself, more of it is yours:
   many workers as this machine holds: the smaller of what its memory share holds and its cores less one.
 - **Reviews have places of their own.** As many reviews may run at once as workers may, counted apart: a review never
   waits for a worker's place, and a repo's own worker limit counts only its workers. Reviews and workers still share
-  the machine's memory, its cores and a login's sessions, so a review on a full machine waits and its row says
-  `memory budget in use`. `/status details` says both counts: `fleet · 3/4 running · 1 queued` and
-  `reviews · 1/4 running · 0 queued`. Where the screen is too short for every task, its last row says how many are left out, as in
-  `4 more below`. The tasks screen's header draws the review places beside the workers' while a
-  review runs or waits: `slots ▰▰▰▱ 3/4    reviews ▰▱▱▱ 1/4`. On a screen too narrow for the gauges it says the
+  the machine's memory, its cores and a login's sessions, so a review on a full machine waits, ahead of
+  every new build, and its row says `memory budget in use` or `slowed: CPU budget in use`. `/status details` says both
+  counts: `fleet · 3/4 running · 1 queued` and `reviews · 1/4 running · 0 queued`. Where the screen is too short for
+  every task, its last row says how many are left out, as in `4 more below`. The
+  tasks screen's header draws the review places beside the workers' while a review runs or waits: `slots ▰▰▰▱ 3/4    reviews ▰▱▱▱ 1/4`. On a screen too narrow for the gauges it says the
   numbers alone, `slots 3/4  reviews 1/4`, and where those do not fit beside the title either they wrap onto the next
   row. `/study` counts the review places' time apart from the workers', on a `review place time` line of its own.
 - **Settings are keys, not sentences.** The settings dialog keeps its choices — the co-author line, how and where

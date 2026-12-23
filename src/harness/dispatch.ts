@@ -166,17 +166,21 @@ export const forCall = (turn: ToolContext, callId: string): ToolContext => {
 /** What the chat reads back never holds a secret Briefy knows by where it came from (`keys.ts secretsKnown`). */
 const unread = (r: Result<unknown, string>, known = secretsKnown()): Result<unknown, string> => (r.ok ? ok(knownHidden(r.value, known)) : err(knownSaidHidden(r.error, known)));
 
+/** A call's answer; `refused` where it never ran — the dial, a card or a stop said no — so its error is no run's failure. */
+type Ran = { readonly result: Result<unknown, string>; readonly refused: boolean };
+
 /** **One call, however many times it was sent at once**: the same call in the same turn while the first is still in
  *  flight waits on it — one card, one act, the one answer handed to both. */
 export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
-  const inflight = new Map<string, Promise<Result<unknown, string>>>();
+  const inflight = new Map<string, Promise<Ran>>();
   let ran: { readonly turnId: string; readonly ids: Set<string> } = { turnId: '', ids: new Set() };
   const stopped = (ctx: ToolContext): boolean => ctx.signal?.aborted === true;
-  const run = async (tool: Tool, name: string, input: unknown, ctx: ToolContext): Promise<Result<unknown, string>> => {
-    if (stopped(ctx)) return err(CANCELLED);
-    const decision = await opts.permits(tool, input, ctx);
-    if (stopped(ctx)) return err(CANCELLED);
-    return decision === 'allow' ? unread(await opts.registry.call(name, input, ctx)) : err(decision.refused);
+  const run = async (tool: Tool, name: string, input: unknown, ctx: ToolContext): Promise<Ran> => {
+    let refused = false;
+    const decision = stopped(ctx) ? { refused: CANCELLED } : await opts.permits(tool, input, ctx);
+    const no = stopped(ctx) ? CANCELLED : decision === 'allow' ? null : decision.refused;
+    if (no !== null) return { result: err(no), refused: true };
+    return { result: unread(await opts.registry.call(name, input, { ...ctx, notRun: () => { refused = true; } })), refused };
   };
   return {
     dispatched: (turnId, callId) => ran.turnId === turnId && ran.ids.has(callId),
@@ -195,8 +199,8 @@ export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
       const key = `${ctx.turnId}\n${name}\n${JSON.stringify(input)}`;
       const once = inflight.get(key) ?? run(tool, name, input, ctx).finally(() => { inflight.delete(key); });
       inflight.set(key, once);
-      const result = await once;
-      opts.bus.emit({ type: 'tool.result', turnId: ctx.turnId, callId, name, output: result.ok ? result.value : { error: result.error }, ms: performance.now() - started });
+      const { result, refused } = await once;
+      opts.bus.emit({ type: 'tool.result', turnId: ctx.turnId, callId, name, output: result.ok ? result.value : { error: result.error, ...(refused ? { refused } : {}) }, ms: performance.now() - started });
       return result;
     },
   };
