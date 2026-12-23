@@ -149,6 +149,8 @@ const reviewedTipHooks = (): string => {
 
 /** A writer's task on its branch, and a reviewer start that answers each review of it with `findings` read at `tip`. */
 /** The writer's task reported done under a high review loop whose reviewer is model-b. */
+/** What a must-fix with no check is set down as once its round is over. */
+const UNSHOWN = `${ROUND_SPENT}, and ${NO_CHECK} to show it fixed`;
 const doneUnder = (h: ReturnType<typeof recordedHarness>, id: string, more: Omit<Parameters<typeof highLoop>[1], 'reviewerFor'>): Review => {
   const loop = highLoop(h, { ...more, reviewerFor: () => 'reviewer:model-b' });
   reportDone(h, id);
@@ -236,9 +238,9 @@ describe('review decisions', () => {
 
   /** A reviewed task taken through its one fix round in the writer's own session: the verdict sends its must-fix with its
    *  check there, the session finishes, and Briefy runs the check (`round-check.ts`), answering `verdict`. */
-  const oneRound = async (verdict: keyof typeof PRINTED = 'shown') => {
+  const oneRound = async (verdict: keyof typeof PRINTED = 'shown', o: { readonly unchecked?: true } = {}) => {
     const h = recordedHarness();
-    const finding = { path: 'src/storage.ts', line: 9, severity: 'must-fix' as const, claim: 'shutdown loses an unsaved update', check: CHECK };
+    const finding = { path: 'src/storage.ts', line: 9, severity: 'must-fix' as const, claim: 'shutdown loses an unsaved update', ...(o.unchecked === true ? {} : { check: CHECK }) };
     const id = filedTask(h, BRIEF, { branch: 'work', base: reviewRef('original'), adapter: 'writer-cli', model: 'model-a', report: reportJson(['src/storage.ts']) });
     const ran = ranChecks(verdict);
     // The session takes the findings up: its legs write the row, so a restart owes it nothing (`kept-session.ts feedbackOwed`).
@@ -282,6 +284,18 @@ describe('review decisions', () => {
     } finally { r.close(); }
   });
 
+  // A design or a security defect often has no test that shows it: it was a note nobody was sent to fix.
+  it('a must-fix with no check goes to the writer’s session for the one round, and is a note that nothing shows fixed', async () => {
+    const r = await oneRound('shown', { unchecked: true });
+    try {
+      expect(verdictsOf(r.h)).toMatchObject([{ blockers: 1, blocking: 1, inSession: true }]);
+      expect(r.runner.tell).toHaveBeenCalledWith(r.id, expect.stringContaining(r.finding.claim), 'briefy');
+      expect(r.notes()).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+      expect(findingsOf(r.h.store, r.id)).toEqual([setDown(r.finding, UNSHOWN)]);
+      expect([r.ran.mock.calls.length, r.runner.resume.mock.calls.length, r.start.mock.calls.length, taskIn(r.h.store, r.id)?.review?.blocking, r.h.asker.pending()]).toEqual([0, 1, 1, 0, []]);
+    } finally { r.close(); }
+  });
+
   it('a must-fix whose check passes after the one round becomes a note', async () => {
     const r = await oneRound('passed');
     try {
@@ -296,7 +310,7 @@ describe('review decisions', () => {
   it('a check that could not be run after the round is said so, never as failed', async () => {
     const r = await oneRound('unloaded');
     try {
-      expect(r.notes()).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · check could not be run for 1 · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+      expect(r.notes()).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
       expect(findingsOf(r.h.store, r.id).map((f) => [f.severity, f.claim])).toEqual([['nit', `not a blocker, as ${ROUND_SPENT} and its check could not be run — ${r.finding.claim}\nIts check printed:\n${PRINTED.unloaded}`]]);
       expect([taskIn(r.h.store, r.id)?.review?.blocking, r.h.asker.pending()]).toEqual([0, []]);
     } finally { r.close(); }
@@ -329,20 +343,6 @@ describe('review decisions', () => {
       expect(merge.mock.calls[1]?.[0]).toBe(r.id);
       expect(r.h.seen.filter((e) => e.type === 'task.reviewed')).toHaveLength(1);
     } finally { disposition.stop(); r.close(); }
-  });
-
-  it('a must-fix with no check is a note at once: no round, and nothing holds the work', async () => {
-    const h = recordedHarness();
-    const finding = { path: 'save.ts', line: 1, severity: 'must-fix' as const, claim: 'the shutdown path loses updates' };
-    const { id, start } = reviewedWriter(h, tip, [finding]);
-    const runner = { whenIdle: vi.fn().mockResolvedValue(undefined), tell: vi.fn().mockReturnValue(ok('queued')), resume: vi.fn().mockResolvedValue(ok(emptyReport())), reopens: vi.fn(() => null) };
-    const loop = doneUnder(h, id, { runner, start });
-    try {
-      await vi.waitFor(() => { expect(verdictsOf(h)).toMatchObject([{ taskId: id, blockers: 0, blocking: 0, fixTaskId: '' }]); }, { timeout: 10_000 });
-      expect(findingsOf(h.store, id)).toEqual([setDown(finding, NO_CHECK)]);
-      expect(taskIn(h.store, id)?.lastAction).toBe(`1 must-fix kept as a note: ${NO_CHECK} — the work goes on · /review ${id} reads them`);
-      expect([runner.tell.mock.calls.length, runner.resume.mock.calls.length, fixesOf(h.store, id).length, h.asker.pending()]).toEqual([0, 0, 0, []]);
-    } finally { loop.stop(); h.store.close(); }
   });
 
   it.each(['automatic', 'explicit'] as const)('historical clean reviews permit the first %s review of new work without an old decision', async (by) => {
@@ -424,8 +424,8 @@ describe('a correction on the default loop goes back into the writer’s session
     const h = recordedHarness();
     const runner = sessionRunner(null);
     const { judge, asked } = judgeSaying({ depth: 'none' });
-    // With no check, each must-fix is a note at once: nothing goes to a round, and new work is what the next review reads.
-    const { id, start } = reviewedWriter(h, tip, findings.map((f) => ({ path: f.path, line: f.line, severity: f.severity, claim: f.claim })), withSpec('persist pending updates', { ...SPEC, size: 'trivial' }));
+    // Nits alone: nothing goes to a round, and new work is what the next review reads.
+    const { id, start } = reviewedWriter(h, tip, findings.map((f) => ({ path: f.path, line: f.line, severity: 'nit', claim: f.claim })), withSpec('persist pending updates', { ...SPEC, size: 'trivial' }));
     const loop = createReview({ ...h, repo: '/repo', judge, runner, start, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'reviewer:model-b' });
     const waived = (): number => h.seen.filter((e) => e.type === 'task.unreviewed').length;
     try {
@@ -607,7 +607,7 @@ describe('the reviewer’s request', () => {
   });
 
   it.each([
-    { name: 'unchecked', check: undefined, rounds: 0, room: '', reason: NO_CHECK, shows: NO_CHECK },
+    { name: 'unchecked, spent', check: undefined, rounds: 1, room: '', reason: ROUND_SPENT, shows: ROUND_SPENT },
     { name: 'spent', check: CHECK, rounds: 1, room: '', reason: ROUND_SPENT, shows: ROUND_SPENT },
     { name: 'room', check: CHECK, rounds: 0, room: 'cli', reason: 'its fix round could not start: the room owns these findings', shows: 'its driver must address them' },
     { name: 'filing', check: CHECK, rounds: 0, room: '', reason: 'its fix round could not start: the blockers could not be filed as a fix task', shows: 'disk full' },
@@ -672,10 +672,10 @@ describe('the reviewer’s request', () => {
     const attached = reviewLineOf({ id: '7', brief: BRIEF, base: 'abc123' }, 'attached');
     expect(attached).toContain('Its diff follows.');
     expect(attached).not.toContain('git diff');
-    // Both review depths ask each must-fix for a check Briefy runs after its one fix round; one without is a note.
+    // Both review depths ask each must-fix for a check Briefy runs after its one fix round; one without goes back too, and is a note.
     for (const prompt of [line, attached]) {
       expect(prompt).toContain(RUN_REQUEST);
-      expect(prompt).toContain('A must-fix with no check is kept as a note and never fixed');
+      expect(prompt).toContain('A must-fix with no check goes back too, but nothing then shows it fixed');
       expect(prompt).not.toContain('review_check');
     }
     expect(line).toContain('Accept: WHEN a todo is added, THE SYSTEM SHALL show it in the list');
@@ -1194,12 +1194,13 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect([r.tip, r.row?.review?.upTo, r.row?.review?.blocking]).toEqual([r.fixTip, r.fixTip, 0]);
   });
 
-  it('a must-fix with no check is a note at once: no fix round is filed', async () => {
+  it('a must-fix with no check gets the one fix task, whose work is taken, and no second', async () => {
     const r = await roundOf(misspelled());
-    expect([r.asked.length, r.started, r.fixId, r.noted]).toEqual([1, [], '', []]);
-    expect(r.verdicts).toMatchObject([{ blockers: 0, blocking: 0, fixTaskId: '' }]);
-    expect(r.findings).toEqual([setDown({ path: 'README.md', line: 2, severity: 'must-fix', claim: 'the line is misspelled' }, NO_CHECK)]);
-    expect(r.row?.lastAction).toBe(`1 must-fix kept as a note: ${NO_CHECK} — the work goes on · /review ${r.id} reads them`);
+    expect([r.asked.length, r.verdicts.length, r.started.length, r.tip]).toEqual([1, 1, 1, r.fixTip]);
+    expect(r.verdicts[0]).toMatchObject({ blockers: 1, blocking: 1, fixTaskId: r.fixId });
+    expect(r.started[0]).toContain('the line is misspelled');
+    expect(r.findings).toEqual([{ ...setDown({ path: 'README.md', line: 2, severity: 'must-fix', claim: 'the line is misspelled' }, UNSHOWN), fix: r.fixId }]);
+    expect(r.noted).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
   });
 
   it('no second round: a check still red after the one round reaches the owner as a note with what it printed', async () => {
@@ -1344,7 +1345,7 @@ describe('review facts after a fix round', () => {
       await review.drain();
       expect(taskIn(h.store, id)?.review).toEqual({ ...had, blocking: 0, other: 1, upTo: after });
       expect([gitSync(repo, ['rev-parse', 'briefy/task-1']), ran.mock.calls.length]).toEqual([after, 0]);
-      expect(findingsOf(h.store, id)).toEqual([setDown(found, NO_CHECK)]);
+      expect(findingsOf(h.store, id)).toEqual([setDown(found, UNSHOWN)]);
     } finally { review.stop(); h.store.close(); }
   });
 });

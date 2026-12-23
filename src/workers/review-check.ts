@@ -72,10 +72,11 @@ export type ReviewCheck = z.infer<typeof findingCheckSchema>;
 export const REVIEW_CHECK_EXAMPLE: ReviewCheck = { file: 'src/__proof__/cart.test.ts', content: 'one focused test case, including its execution marker', run: 'npx vitest run src/__proof__/cart.test.ts' };
 
 /** **A must-fix comes with a check Briefy can run** (wave 7: one reviewer, its must-fixes proven by a check). The finding
- *  and its check go back to the worker for one fix round; then Briefy runs the check and reads its exit code. */
+ *  goes back to the worker for one fix round, with its check where it has one; then Briefy runs the check and reads its
+ *  exit code. */
 export const FINDING_CHECK_ASK = [
   `Give every blocker and must-fix a "check": ONE small test that FAILS on this code because of exactly that defect and PASSES once it is fixed — an assertion about behaviour, never a missing import or a syntax error. Its shape is ${JSON.stringify(REVIEW_CHECK_EXAMPLE)}.`,
-  'Briefy sends each must-fix with its check back to the worker for one fix round, then runs the check itself and reads its exit code. A must-fix with no check is kept as a note and never fixed, so give one wherever behaviour can show the defect. A nit needs no check.',
+  'Briefy sends each must-fix back to the worker for one fix round, then runs its check and reads the exit code. A must-fix with no check goes back too, but nothing then shows it fixed, so give one wherever behaviour can show the defect. Never leave a real defect out, or call it a nit, because no test can show it. A nit needs no check.',
   'Use the repo’s own test runner where it has one; file must be a NEW path, and run must run only that test from the repo root. As the first line inside the executed test case itself, never at module level, print the line `briefy-test-ran <file>` on its own line to standard output, with <file> exactly as in file.',
   'Briefy saves and runs the check in an isolated writable scratch checkout. Do not write into the reviewed checkout or run the check yourself.',
 ].join('\n');

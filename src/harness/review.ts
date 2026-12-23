@@ -29,7 +29,7 @@ import { reviewInOneCall, type CallInput } from './review-call.js';
 import { notRead, reviewMissing, reviewRan } from './reviewed.js';
 import { blockingIn, mustFixLine, reviewFact, reviewFailed, standingRow } from './severity.js';
 import { depthOf, reviewWork, startWithChanges, resumeFiledReview, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial } from './review-size.js';
-import { atOnce, NO_CHECK, roundLine, roundNotes, sendable, sentTo, takeFix, unstartedNotes, whyDown } from './round-check.js';
+import { atOnce, roundLine, roundNotes, sentTo, takeFix, unstartedNotes, whyDown } from './round-check.js';
 import { createFlight } from './review-flight.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewStands, runningReview, supersededKept } from './findings.js';
 import { clip, fixedIn, fixesIn, fixInSession, fixLineOf, owedBy, reviewAt, reviewTarget, fixOwnerRefusal, noFix, backInSession, reviewedTip, reviewBefore, continueReviewFeedback, type FixAttempt, type ReviewFeedback } from './fix-line.js';
@@ -155,16 +155,16 @@ export const createReview = (o: ReviewOptions): Review => {
    *  own session. A later review's must-fix are notes at once. */
   const roundSpent = (row: TaskRow): boolean => { const root = fixedIn(o.store, row) ?? row; return fixesOf(o.store, root.id).length > 0 || verdictsOf(root.id).some((e) => e.inSession === true || e.fixTaskId !== ''); };
 
-  /** A review's verdict, whoever gave it: the findings reach the developer. A must-fix with its check goes to the task's
-   *  one fix round — the writer's own session where it still reopens, else one fix task; any other is a note at once,
-   *  with why. `of` is the row the fix answers to; `reviewTaskId` is '' for a review that was one call.
+  /** A review's verdict, whoever gave it: the findings reach the developer. Each must-fix goes to the task's
+   *  one fix round — the writer's own session where it still reopens, else one fix task; where the round is spent or cannot start it is a note at
+   *  once, with why. `of` is the row the fix answers to; `reviewTaskId` is '' for a review that was one call.
    *
    *  `confidence` and `upTo` (the head it read) go on the board row's review where the review knows them. */
   const effectiveFindings = (row: TaskRow, found: readonly Finding[]): readonly Finding[] => supersededKept(storedFindings(o.store, row.id), found);
   const verdict = (reviewed: TaskRow, v: { readonly found: readonly Finding[]; readonly by: string; readonly reviewTaskId: string; readonly of: TaskRow; readonly confidence?: number | null | undefined; readonly upTo: string | null }): void => {
     // What the owner overruled stays so, restated or not (S146), before anything else reads the list.
     const found = effectiveFindings(reviewed, v.found);
-    const spent = roundSpent(reviewed), send = spent ? [] : sendable(found);
+    const spent = roundSpent(reviewed), send = spent ? [] : blockingIn(found);
     const session = backInSession(o, reviewed, { blockers: send });
     const attempt = send.length === 0 ? noFix('') : fixFor(reviewed, v.of, send);
     const filed = attempt.fix?.ok === true ? attempt.fix.value : '', sent: readonly Finding[] = session.inSession === true || filed !== '' ? send : [];
@@ -198,8 +198,7 @@ export const createReview = (o: ReviewOptions): Review => {
     noted(of, unstartedNotes(before, why), { upTo: rowOf(of.id)?.review?.upTo ?? '', took, line: `${mustFixLine(took.length)} kept as a note: the fix round could not start (${why}) — the work goes on; /review ${of.id} reads them` });
   };
   /** **The round's end** (`round-check.ts`): a fix task's work is taken into the task it fixes, each must-fix the round
-   *  took has its check run on the task's head, and each is set down as a note — settled where its check passes, still
-   *  red where it does not. No model reads the fix again, and no second round follows: the work goes on. */
+   *  took has its check run on the task's head, and each is set down as a note — settled only where its check passes. No model reads the fix again, and no second round follows: the work goes on. */
   const roundEnded = async (of: TaskRow, round: TaskRow): Promise<void> => {
     const fixId = round.id === of.id ? undefined : round.id, before = storedFindings(o.store, of.id), took = sentTo(before, fixId);
     if (took.length === 0 || !reviewCurrent(of)) return;
@@ -216,7 +215,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const owedFeedback = (): void => {
     for (const row of rows().filter((r) => r.reviewOf === null && feedbackOwed(r))) {
       const findings = storedFindings(o.store, row.id), blockers = sentTo(findings, undefined);
-      if (blockers.length === 0) { unstarted(row, NO_CHECK); continue; }
+      if (blockers.length === 0) continue;
       void continueReviewFeedback(o, row, { signal: feedback.signal, findings, blockers, file: (b) => fixFor(row, row, b) }).then((r) => { if (!r.ok && !feedback.signal.aborted) unstarted(row, r.error); });
     }
   };
