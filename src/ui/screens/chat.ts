@@ -231,10 +231,10 @@ export const doingRow = (d: Doing, o: { readonly glyph?: Cell; readonly clock?: 
   const to = o.to ?? RIGHT;
   // `◉` is the needs-you state and wears its red (T17); the card it points at keeps its own `warn` ground.
   if (d.kind === 'waiting') {
-    const lead = [c('fail', GLYPH.needsYou), p(' '), c('t2', 'waiting on you'), p(' '), c('t3', '· ')];
+    const lead = [c('fail', GLYPH.needsYou), p(' '), c('t2', 'waiting on you'), p(' ')];
     // The clock stays on the row; what waits gives way to it, and says it was cut.
-    const room = to - cellsWide(lead) - 1 - widthOf(d.elapsed);
-    return build('base').putAll(lead).put('t3', clipWords(d.note, Math.max(1, room))).endAt(to, 't4', d.elapsed).row();
+    const room = to - cellsWide(lead) - widthOf('· ') - 1 - widthOf(d.elapsed);
+    return build('base').putAll(lead).put('t3', `· ${clipWords(d.note, Math.max(1, room))}`).endAt(to, 't4', d.elapsed).row();
   }
   // The live line a worker's pane draws too (`status-row.ts`): the breathing star in the accent the design gives it,
   // the step bright, and what it has cost dim in brackets — `✶ Merging g125… (20s · 1.2k)` — then the way out.

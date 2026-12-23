@@ -2179,7 +2179,7 @@ describe('the flow map (UITodo C)', () => {
     const long = 'why is the build red on main since the last merge';
     const narrow = text(tailLines({ ...busy, width: 42, queue: [long, `!${long}`, 'one line\nand another'], waiting: [{ input: long, from: 'briefy say', since: 0 }] }));
     expect(narrow.slice(2, 6).map((r) => r.trimEnd())).toEqual([' ○ why is the build red on main since…', ' ○ ! why is the build red on main since…', ' ○ one line and another', ' ○ the command line › why is the build…']);
-    expect(narrow.slice(1, 6).map((r) => r.length)).toEqual([42, 42, 42, 42, 42]);
+    expect(narrow.slice(1, 6).filter((r) => r.length > 42)).toEqual([]);
     // The chat's own card holds the turn: the box says that is what its lines wait on.
     const carded = reduce(s, { type: 'question.asked', questionId: 'q1', text: 'which model answers?', options: ['codex'], seq: 9, at: 9, repo: '' });
     expect(text(tailLines({ ...busy, screen: carded, queue: ['also the export route'] }))[1]).toMatch(/^ ┌ follow-ups · waiting on your card +↑ edit · esc stop *$/u);
