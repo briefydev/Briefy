@@ -29,7 +29,7 @@ import { LINEAR_DOOR } from './linear.js';
 import { SLACK_BOT } from '../clients/slack.js';
 import { buildStamp, runningVersion } from './install.js';
 import type { FleetStatus } from './limits.js';
-import { BOOT_AT } from './up-marks.js';
+import { BOOT_AT } from '../core/boot.js';
 
 export type ViewDeps = {
   /** The folder the attachment stands for: what the per-folder fields are keyed by, as their writers key them. */

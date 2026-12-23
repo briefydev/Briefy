@@ -454,10 +454,10 @@ The images follow the same resize and placement handling as other pictures. Agen
 own artwork. A running client must be reopened from the updated installation to load rendering fixes.
 
 A picture is drawn in the conversation where the terminal supports one of those three: under the line you dropped it
-on in the chat, and under the call that returned it in a worker's pane. A click makes it as big as the pane allows, and
+on in the chat, and under the call that returned it, in the chat and in a worker's pane. A click makes it as big as the pane allows, and
 a second click makes it small again. Under a grown picture, `open outside` opens it in your image viewer; a picture that
 is already as big as it gets opens there on the first click. Other terminals, and any terminal inside tmux or screen,
-show one line with its size instead. A dropped JPEG is drawn on macOS only; elsewhere a line says so and the model still
+show one line with its size instead. A JPEG is drawn on macOS only; elsewhere a line says so and the model still
 gets it. A very large picture is drawn, and opened outside, from a smaller copy. A
 client you close and open again no longer shows earlier pictures.
 

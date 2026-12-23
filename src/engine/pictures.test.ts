@@ -286,6 +286,39 @@ describe('a picture in the chat', () => {
     m.app.quit();
   });
 
+  /** A turn of `n` calls named `name`, each answered, each with a picture of its own. */
+  const callsWith = (name: string, input: unknown, n: number) => {
+    const m = mount({ caps: { ...TEST_CAPS, images: 'kitty' } });
+    emitted(m, { type: 'turn.started', kind: 'chat', turnId: 't1', input: 'how does it look', seq: 1, at, repo: '' });
+    for (let i = 0; i < n; i += 1) {
+      const callId = `c${String(i)}`, seq = 2 + 3 * i;
+      emitted(
+        m,
+        { type: 'tool.called', turnId: 't1', callId, name, input, seq, at, repo: '' },
+        { type: 'tool.result', turnId: 't1', callId, name, output: '[image · 640×320]', ms: 1, seq: seq + 1, at, repo: '' },
+        { type: 'turn.picture', turnId: 't1', callId, since: at - 1, id: `one-t1-${callId}-0`, png, width: 640, height: 320, seq: seq + 2, at, repo: '' },
+      );
+    }
+    return m;
+  };
+
+  it('a tool gave back is drawn under its call, not under your line, and grows on a click', () => {
+    const m = callsWith('mcp__playwright__browser_take_screenshot', {}, 1);
+    const small = placedIn(m), rowOf = (text: string): number => m.frame().findIndex((line) => line.includes(text));
+    expect(rowOf('[image · 640×320]')).toBeGreaterThan(rowOf('how does it look'));
+    expect(small.row).toBeGreaterThan(rowOf('[image · 640×320]'));
+    click(m, small.col + 1, small.row + 1);
+    expect(placedIn(m).rows).toBeGreaterThan(small.rows);
+    m.app.quit();
+  });
+
+  it('of each look-up in a run is drawn under the run’s one line', () => {
+    const m = callsWith('read_file', { path: 'shot.png' }, 2);
+    const placed = [...m.term.written.join('').matchAll(/_Ga=p,i=\d+,p=(\d+)/gu)].map((p) => p[1]);
+    expect(new Set(placed).size).toBe(2);
+    m.app.quit();
+  });
+
   it('says why where the daemon had none to give, with the size it knew', () => {
     const m = mount({ caps: { ...TEST_CAPS, images: 'kitty' } });
     emitted(

@@ -142,7 +142,7 @@ const givenOpen = (l: Extract<Keyed, { kind: 'call' }>, d: Draw): boolean => d.o
 /** A run of look-ups as its one line, folded or opened as a press set it — keyed `front:look:<first call>`. */
 const lookedRows = (run: readonly Extract<Keyed, { kind: 'call' }>[], d: Draw): Row[] => {
   const id = `look:${run[0]?.callId ?? ''}`;
-  return [...lookRunRows(run, { plan: d.calls, now: d.now, width: d.width, open: d.open || d.folds[`${FRONT}:${id}`] === true, id, alive: d.alive, given: (l) => givenOpen(l, d) })];
+  return [...lookRunRows(run, { plan: d.calls, now: d.now, width: d.width, open: d.open || d.folds[`${FRONT}:${id}`] === true, id, alive: d.alive, given: (l) => givenOpen(l, d) }), ...run.flatMap((l) => chatPictures(l.seq, d, FRONT))];
 };
 
 const turnBefore = (lines: readonly Keyed[], n: number): Keyed | undefined => lines.slice(0, n).findLast((l) => l.kind === 'you');
@@ -352,7 +352,7 @@ const saidRows = (l: Exclude<Keyed, Fact>, around: Around, d: Draw): Row[] => {
     case 'reply':
       return around.brief === true ? newsRows(l.text, d, around) : replySaid(l, d, around);
     case 'call':
-      return callRows(l, d);
+      return [...callRows(l, d), ...chatPictures(l.seq, d, FRONT)];
     case 'result':
       return d.calls.callOf.has(l.seq) ? [] : [...resultRow(l, d)];
     case 'note':

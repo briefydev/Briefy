@@ -51,14 +51,17 @@ type Size = { readonly width: number; readonly height: number };
 export type Drawn = (Size & { readonly png: string }) | (Partial<Size> & { readonly undrawn: string });
 
 const drawnAs = (png: Buffer, size: Size): Drawn => ({ png: png.toString('base64'), ...size });
-const drawn = async (image: Image): Promise<Drawn> => {
+/** A picture as it came, of whatever kind: a tool may give back one no vendor is sent. */
+export type Encoded = { readonly mediaType: string; readonly data: string };
+const UNDRAWN: Readonly<Record<string, string>> = { 'image/png': 'this kind of PNG is not drawn', 'image/jpeg': 'a JPEG is drawn on macOS only' };
+const drawn = async (image: Encoded): Promise<Drawn> => {
   const bytes = Buffer.from(image.data, 'base64');
   const size = image.mediaType === 'image/png' ? pngSizeOf(bytes) : null;
   const light = bytes.length <= DRAWN_BYTES;
   if (size !== null && light && Math.max(size.width, size.height) <= MAX_SIDE) return drawnAs(bytes, size);
   if (process.platform === 'darwin') return await madeDrawable(bytes);
   if (size !== null) return light ? drawnAs(bytes, size) : { ...size, undrawn: 'too heavy to draw here' };
-  return { undrawn: image.mediaType === 'image/jpeg' ? 'a JPEG is drawn on macOS only' : 'this kind of PNG is not drawn' };
+  return { undrawn: UNDRAWN[image.mediaType] ?? 'only a PNG is drawn here' };
 };
 /** Any picture as a PNG light enough to send, made by macOS's own `sips`: its side only ever made smaller. */
 const madeDrawable = async (bytes: Buffer): Promise<Drawn> => {
@@ -81,7 +84,7 @@ const madeDrawable = async (bytes: Buffer): Promise<Drawn> => {
   return made.ok ? made.value : { undrawn: 'it could not be made a PNG' };
 };
 /** Each picture handed to `draw` by its place, as a terminal draws it or with why not. Never throws: nothing waits on it. */
-export const drawnOf = async (images: readonly Image[], draw: (picture: Drawn, i: number) => void): Promise<void> => {
+export const drawnOf = async (images: readonly Encoded[], draw: (picture: Drawn, i: number) => void): Promise<void> => {
   for (const [i, image] of images.entries()) {
     const made = await tryCatch(() => drawn(image));
     attempt(() => { draw(made.ok ? made.value : { undrawn: 'it could not be read' }, i); });
@@ -93,6 +96,7 @@ export const isPicture = (path: string): boolean => /\.(?:png|jpe?g)$/iu.test(pa
 
 /** What `read_file` answers of one: where it is. Its pixels follow the call's answers, as a message of their own. */
 const opened = z.object({ picture: z.string() });
+export const openedIn = (answer: unknown): string | undefined => opened.safeParse(answer).data?.picture;
 
 const picturesIn = (messages: readonly ChatMessage[]): readonly Image[] => messages.flatMap((m) => (m.role === 'user' ? m.images ?? [] : []));
 /** Whether a thread has no room left for the pictures one more line may bring, by count or by weight. */
@@ -105,7 +109,7 @@ export const picturesFull = (messages: readonly ChatMessage[]): boolean => {
  *  it "cannot describe binary content", where its CLI looks at the file. */
 export const picturesOpened = async (answers: readonly unknown[], before: readonly ChatMessage[] = []): Promise<readonly ChatMessage[]> => {
   const room = FRONT.picturesMost - picturesIn(before).length;
-  const shown = await Promise.all(answers.flatMap((a) => { const p = opened.safeParse(a); return p.success ? [p.data.picture] : []; }).map(async (path, i) => ({ path, late: i >= room, image: i >= room ? null : await pictureAt(path).catch(() => null) })));
+  const shown = await Promise.all(answers.flatMap((a) => openedIn(a) ?? []).map(async (path, i) => ({ path, late: i >= room, image: i >= room ? null : await pictureAt(path).catch(() => null) })));
   return shown.map(({ path, late, image }) => ({ role: 'user', content: image === null ? `[${path} ${late ? `is not shown: ${String(FRONT.picturesMost)} pictures at most in one conversation` : 'could not be read as a picture'}]` : `[image: ${basename(path)}]`, ...(image === null ? {} : { images: [image] }) }));
 };
 
@@ -114,7 +118,7 @@ export const picturesOpened = async (answers: readonly unknown[], before: readon
  *  path cannot show one, the call says so, so nothing is made up. */
 export const showing = (dispatch: Dispatch, to: () => Pick<Provider, 'show'>): Dispatch => async (name, input, signal) => {
   const r = await dispatch(name, input, signal);
-  const path = r.ok ? opened.safeParse(r.value).data?.picture : undefined;
+  const path = r.ok ? openedIn(r.value) : undefined;
   if (path === undefined) return r;
   const image = await pictureAt(path).catch(() => null);
   const shown = image !== null && (await to().show?.([image])) === true;

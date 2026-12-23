@@ -10,6 +10,7 @@ import type { EventBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
+import { picturesApart } from '../providers/tool-pictures.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
 import { inFolder, inScratch, ownRefusal, ownTool, type OwnDecided } from '../tools/own.js';
 import { saidAsYou } from '../tools/as-you.js';
@@ -117,11 +118,11 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
       if (call.kind === 'edit') edits.set(id, { path: resolve(ctx.cwd, call.path), made: copy?.kept === null, turnId: ctx.turnId });
       ctx.bus.emit({ type: 'tool.called', turnId: ctx.turnId, callId: id, name: shown.name, input: shown.input });
     },
-    said: (id, output, failed) => {
+    said: (id, answer, failed) => {
       const call = open.get(id);
       if (call === undefined) return;
       open.delete(id);
-      const ctx = o.context();
+      const ctx = o.context(), output = picturesApart({ bus: ctx.bus, turnId: call.turnId, callId: id }, answer);
       const line = lines.get(id);
       lines.delete(id);
       const kept = snaps.get(id);
