@@ -46,7 +46,7 @@ const cardOf = (f: FrameInput): Modal | undefined => cockpitFrom(f).modals?.find
 const words = (m: Modal | undefined): readonly string[] => (m?.cells ?? []).map((row) => row.map((cell) => cell.text).join('').trimEnd());
 /** The same rows with each bar left out and each gap one bar wide: what is read, not where it stands. */
 const read = (m: Modal | undefined): readonly string[] => words(m).map((row) => row.replace(/ *━+ */gu, ' | ').replace(/ {2,}/gu, ' | '));
-const expectOverviewKeys = (m: Modal | undefined): void => { expect(m?.keys?.map((k) => k.key)).toEqual(['w', 'd', '↑↓', 'esc']); };
+const expectOverviewKeys = (m: Modal | undefined): void => { expect(m?.keys?.map((k) => k.key)).toEqual(['w', 'm', 'd', '↑↓', 'esc']); };
 const DAY = { spentUsd: 2.52, ceilingUsd: 20 };
 
 describe('the card’s rows', () => {
@@ -329,7 +329,7 @@ describe('an honest work checkpoint', () => {
 
   it('wraps long diagnostics and missing-data explanations within narrow panes', () => {
     const base = opened({ ...AFTER_ANSWER, totals: { input: 900000, output: 10000 }, request: { input: 76000, output: 1000, reasoning: 500 } });
-    for (const page of [{}, { page: 'details' }, { page: 'workers' }] as const) {
+    for (const page of [{}, { page: 'details' }, { page: 'workers' }, { page: 'chat' }] as const) {
       const frame = { ...base, ui: { ...base.ui, usage: { taskId: '159', ...page } } };
       const modal = usageModal(frame, { dock: 32 });
       expect(modal?.cells.every((row) => cellsWide(row) <= 28)).toBe(true);

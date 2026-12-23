@@ -10,8 +10,12 @@ type Said = Omit<Extract<Event, { type: 'worker.quota' }>, 'type' | 'adapter' | 
 describe('the open usage card', () => {
   let m: Mounted | undefined;
   /** The day's money as the daemon stands, and how often it was asked. */
-  let spentUsd = 2.52, asked = 0;
+  let spentUsd = 2.52, asked = 0, askedChat = 0;
   const answer = (method: string): unknown => {
+    if (method === 'chat.usage') {
+      askedChat += 1;
+      return { rows: [{ path: 'fake:model', model: 'front-model', mine: true, calls: askedChat, untold: 0, sent: askedChat * 12_000, cached: 0, output: 3_000, costUsd: 0 }], newest: null };
+    }
     if (method !== 'status') return null;
     asked += 1;
     return { candidate: 'fake:model', prefixHash: '', busy: false, pending: [], day: { spentUsd, ceilingUsd: 20 } };
@@ -38,6 +42,12 @@ describe('the open usage card', () => {
     return m.app.frame().join('\n');
   };
   const resetsAt = Date.now() + 3_600_000;
+  /** One turn of the chat ended, and what is drawn after it. */
+  const turn = async (seq: number): Promise<string> => {
+    m?.fake.emit({ type: 'turn.done', turnId: `t${String(seq)}`, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, seq, at: Date.now(), repo: '/r/triage' });
+    await settle();
+    return m?.app.frame().join('\n') ?? '';
+  };
 
   it('draws the chat’s plan as its CLI says it', async () => {
     const drawn = await drawnAfter({ status: 'allowed_warning', utilization: 0.8, resetsAt, window: 'five_hour' });
@@ -56,11 +66,6 @@ describe('the open usage card', () => {
 
   it('reads the day’s money as it opens and after each turn, and once a turn when closed, for the bar', async () => {
     expect(await drawnAfter({ status: 'allowed', utilization: 0.1, resetsAt, window: 'five_hour' })).toMatch(/Last 24h .*13% +\$2\.52 of \$20\.00/u);
-    const turn = async (seq: number): Promise<string> => {
-      m?.fake.emit({ type: 'turn.done', turnId: `t${String(seq)}`, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, seq, at: Date.now(), repo: '/r/triage' });
-      await settle();
-      return m?.app.frame().join('\n') ?? '';
-    };
     spentUsd = 5;
     expect(await turn(2)).toMatch(/Last 24h .*25% +\$5\.00 of \$20\.00/u);
     m?.term.feed('\u001b[27u');
@@ -75,6 +80,26 @@ describe('the open usage card', () => {
     };
     expect(await worked(5, 0)).toBe(before + 1);
     expect(await worked(6, 0.4)).toBe(before + 2);
+  });
+
+  it('reads this chat’s calls only while their page is open, again after each turn', async () => {
+    await drawnAfter({ status: 'allowed', utilization: 0.1, resetsAt, window: 'five_hour' });
+    await turn(2);
+    const before = askedChat;
+    m?.term.feed('m');
+    await settle();
+    expect(m?.app.frame().join('\n')).toContain('Sub-agents count under');
+    expect(askedChat).toBe(before + 1);
+    expect(await turn(3)).toMatch(new RegExp(`${String((before + 2) * 12)}k .*on your plan`, 'u'));
+    m?.term.feed('a');
+    await settle();
+    expect(m?.app.frame().join('\n')).toContain('Every call is counted');
+    await turn(4);
+    expect(askedChat).toBe(before + 3);
+    m?.term.feed('m');
+    await settle();
+    await turn(5);
+    expect(askedChat).toBe(before + 3);
   });
 
   it('is about the model you switched to at once: no plan of the one you left, its context not known yet', async () => {

@@ -16,7 +16,7 @@ import { landedKeys, newestWins, retainedReads, sharedCalls } from './attached-r
 import { attachmentReads } from './attach.js';
 import { emptyExtra, type Extra } from '../ui/live.js';
 import { settingsEffect } from './settings-fetch.js';
-import { dayEffect } from './day-fetch.js';
+import { usageEffect } from './day-fetch.js';
 import { timelineEffect } from './timeline-fetch.js';
 import { checksEffect } from './checks-fetch.js';
 import { peekEffect } from './peek-fetch.js';
@@ -408,7 +408,7 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
    *  read rather than a shape you have to scan. */
   // Focus reports go before the screen fetch lets a detached pane's screen go: the program hears it lost the keys.
   const focus = focusReports({ state: s.state, send: (keys) => void client.call('task.keys', keysCall(keys.taskId, keys.bytes)) });
-  const EVERY: readonly (() => void)[] = [repoState, preview, repos, prs, settings, dayEffect({ client, state: s.state, setExtra: s.setExtra, changed: o.changed, asked }), folders, replay, transcript, files, menuCommands(s, { asked, changed: o.changed }), addressed, select, focus, screen, timeline.run, checks, ahead, boardBoot, boardAhead, peeks, diff, surface, resize, remember, ...cardEffects(s, o), pointer, picker, tabMarks(s)];
+  const EVERY: readonly (() => void)[] = [repoState, preview, repos, prs, settings, usageEffect({ client, state: s.state, setExtra: s.setExtra, changed: o.changed, asked }), folders, replay, transcript, files, menuCommands(s, { asked, changed: o.changed }), addressed, select, focus, screen, timeline.run, checks, ahead, boardBoot, boardAhead, peeks, diff, surface, resize, remember, ...cardEffects(s, o), pointer, picker, tabMarks(s)];
   return {
     reposChanged: () => { reposFor = null; },
     run: () => {

@@ -55,6 +55,7 @@
   "src/harness/throwaway.ts": {"fs": 2},
   "src/harness/verify-scope.ts": {"fs": 1},
   "src/harness/work-now.ts": {"fs": 2},
+  "src/memory/chat-usage.ts": {"sqlite": 1},
   "src/memory/db.ts": {"sqlite": 11},
   "src/memory/grants.ts": {"sqlite": 5},
   "src/memory/native-usage.ts": {"sqlite": 17},

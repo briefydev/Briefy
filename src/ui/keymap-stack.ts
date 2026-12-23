@@ -28,8 +28,9 @@ import type { ModalId } from './screens/cockpit.js';
 
 type UsageCard = NonNullable<KeyContext['ui']['usage']>;
 /** The usage card's pages by their key; the same key again goes back to the card. */
-const USAGE_PAGES: ReadonlyMap<string, NonNullable<UsageCard['page']>> = new Map([['d', 'details'], ['w', 'workers']]);
+const USAGE_PAGES: ReadonlyMap<string, NonNullable<UsageCard['page']>> = new Map([['d', 'details'], ['w', 'workers'], ['m', 'chat']]);
 const usagePage = (usage: UsageCard, input: string): Command[] | null => {
+  if (usage.page === 'chat' && input === 'a') return [patch({ usage: { taskId: usage.taskId, page: 'chat', ...(usage.all === true ? {} : { all: true }) }, modalScroll: 0 })];
   const page = USAGE_PAGES.get(input);
   return page === undefined ? null : [patch({ usage: { taskId: usage.taskId, ...(usage.page === page ? {} : { page }) }, modalScroll: 0 })];
 };

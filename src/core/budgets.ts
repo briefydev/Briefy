@@ -175,6 +175,8 @@ export const HOST = {
  *  time holds at most `unnamedMs` — the longest backoff (`harness/quota.ts`), the longest a start is slowed by it
  *  (`core/pressure.ts`). On one line, as `PRESSURE` is beside it: this file is at its 300-line cap (R6). */
 export const QUOTA = { windowMs: 18_000_000, unnamedMs: 300_000, oldReadingMs: 1_800_000 } as const; // 5 h, 5 min; the usage card says when a plan reading this old was taken
+/** The newest calls the usage card's page of one chat counts at each read, on the daemon's loop (`memory/chat-usage.ts`). */
+export const CHAT_CALLS = 2000;
 
 /** How hard the plan's pace, the machine's load and its free memory slow new worker starts, never a running one
  *  (`core/pressure.ts`): the load a core carries before measured workers' cores shrink, a bare plan warning's share, the

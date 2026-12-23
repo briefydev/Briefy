@@ -25,7 +25,7 @@ import { MEMORY, WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
 import { withSentPictures } from './sent-pictures.js';
 import { nativeUsage } from '../providers/native-control.js';
-import { servedWindows } from '../providers/server-window.js';
+import { servedWindows } from '../providers/server-window.js'; import { chatUsageSaid } from '../providers/chat-models.js';
 import { realDirIn } from '../core/files.js';
 import { readPreview } from './preview.js'; import { imageHandlers } from './task-image.js';
 import { buildStamp } from './install.js';
@@ -128,7 +128,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   handlers.set('chat.clear', () => front.clear().then(() => ok('')));
   // Walked on the diff reader's thread, not the loop (`diff-hub.ts`): every other call is answered meanwhile.
   handlers.set('repo.files', () => inRepo((root) => filesOff(root, FILES_LIMIT)));
-  // From where the conversation starts (task row 104): a `/clear`, or the folder leaving the sidebar, starts it again.
+  handlers.set('chat.usage', (params) => Promise.resolve(chatUsageSaid(store, { repo: b.repo, start: sinceStart(store, b.folder) }, params)));
   handlers.set('transcript.tail', (params) => {
     const p = tailParams.safeParse(params ?? {});
     return Promise.resolve(p.success ? mapErr(store.recent(REPLAYED_EVENTS, p.data.limit, undefined, sinceStart(store, b.folder)), (e) => e.message) : err('transcript.tail needs {limit?}'));

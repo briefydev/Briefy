@@ -1,0 +1,50 @@
+// A chat's calls summed by the model it was on. Every vendor's count is turned into the same three numbers first: tokens
+// sent anew, tokens read from the cache, and tokens written back.
+import type { ChatCall, ChatUsageStore } from '../memory/chat-usage.js';
+import { CHAT_CALLS } from '../core/budgets.js';
+import { mapErr, ok, type Result } from '../core/result.js';
+import { chatUsageParams, type ChatModelRow, type ChatUsageResult } from '../core/rpc.js';
+
+/** The paths whose vendor counts cached tokens beside `input`; every other path's `input` already holds them. */
+const CACHE_APART: ReadonlySet<string> = new Set(['claude-session', 'anthropic-api']);
+const cacheApart = (path: string): boolean => CACHE_APART.has(path.split(':')[0] ?? path);
+
+type Tokens = Pick<ChatModelRow, 'sent' | 'cached' | 'output'>;
+const tokensOf = ({ path, usage }: ChatCall): Tokens => {
+  if (usage === null) return { sent: 0, cached: 0, output: 0 };
+  const { input, output, cacheRead, cacheWrite } = usage;
+  if (usage.cacheKnown === false) return { sent: input, cached: null, output };
+  return { sent: cacheApart(path) ? input + cacheWrite : Math.max(0, input - cacheRead), cached: cacheRead, output };
+};
+
+const joined = (row: ChatModelRow, call: ChatCall, untold: number): ChatModelRow => {
+  const t = tokensOf(call);
+  return {
+    ...row, calls: row.calls + 1, untold: row.untold + untold, sent: row.sent + t.sent, output: row.output + t.output,
+    cached: row.cached === null || t.cached === null ? null : row.cached + t.cached, costUsd: row.costUsd + call.costUsd,
+  };
+};
+
+/** The model a ledger row is counted under. A call's only row is the chat's model's, whatever dated name its vendor
+ *  served it as; a call split by model names each. */
+const modelOf = (call: ChatCall, rows: number): string => (rows > 1 && call.served !== '' ? call.served : call.model);
+
+/** One row a model and whose calls they were, in the order each was first used. A call's untold tokens count once. */
+export const chatByModel = (calls: readonly ChatCall[]): readonly ChatModelRow[] => {
+  const rows = new Map<string, ChatModelRow>(), parts = new Map<string, number>(), told = new Set<string>();
+  for (const { id } of calls) parts.set(id, (parts.get(id) ?? 0) + 1);
+  for (const call of calls) {
+    const model = modelOf(call, parts.get(call.id) ?? 1), key = JSON.stringify([call.mine, call.path, model]);
+    rows.set(key, joined(rows.get(key) ?? { path: call.path, model, mine: call.mine, calls: 0, untold: 0, sent: 0, cached: 0, output: 0, costUsd: 0 }, call, call.whole || told.has(call.id) ? 0 : 1));
+    told.add(call.id);
+  }
+  return [...rows.values()];
+};
+
+/** What `chat.usage` answers: the newest calls, or every one when `all` was asked. */
+export const chatUsageSaid = (store: ChatUsageStore, chat: { readonly repo: string; readonly start: Parameters<ChatUsageStore['chatUsage']>[1] }, params: unknown): Result<ChatUsageResult, string> => {
+  const all = chatUsageParams.safeParse(params ?? {}).data?.all === true;
+  const read = mapErr(store.chatUsage(chat.repo, chat.start, all ? Number.MAX_SAFE_INTEGER - 1 : CHAT_CALLS), (e) => e.message);
+  if (!read.ok) return read;
+  return ok(read.value === null ? { rows: null, newest: null } : { rows: [...chatByModel(read.value.calls)], newest: read.value.older ? CHAT_CALLS : null });
+};

@@ -13,6 +13,7 @@ import type { Key } from './dialog.js';
 import { GLASS_SIDE } from './glass.js';
 import { telemetryRows } from './usage-facts.js';
 import { contextReading, dayReading, nowRows, planReadings, workerName, type Reading, type Title } from './usage-now.js';
+import { chatRows } from './usage-chat.js';
 import { workersRows } from './usage-workers.js';
 import { wrapRuns } from './wrap.js';
 
@@ -200,7 +201,7 @@ const detailsRows = (f: FrameInput, about: About, width: number): Rows => {
 /** Keyboard and pointer actions follow the same current account state. */
 export const usageSwitchAllowed = (f: FrameInput): boolean => {
   const taskId = f.ui.usage?.taskId;
-  if (typeof taskId !== 'string' || f.ui.usage?.page === 'workers') return false;
+  if (typeof taskId !== 'string' || f.ui.usage?.page === 'workers' || f.ui.usage?.page === 'chat') return false;
   const worker = lastWorkerOf(f.live.tree, taskId);
   if (worker === null) return false;
   return f.ui.usage?.page === 'details' || usedUp(allowanceOf(f, { taskId, w: worker }), f.live.now);
@@ -220,7 +221,7 @@ const readingsOf = (f: FrameInput, a: About): readonly Reading[] => {
 };
 
 const SWITCH_KEY: Key = { key: '↵', word: 'choose agent' };
-const NOW_KEYS: readonly Key[] = [{ key: 'w', word: 'workers' }, { key: 'd', word: 'details' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }];
+const NOW_KEYS: readonly Key[] = [{ key: 'w', word: 'workers' }, { key: 'm', word: 'models' }, { key: 'd', word: 'details' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }];
 const nowModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
   const width = Math.max(NARROWEST, Math.min(NOW_WIDEST, room)), button = usageSwitchAllowed(f);
   const rows = nowRows(f, { title: titleOf(f, a), readings: readingsOf(f, a), width }).flatMap((row) => (cellsWide(row) <= width ? [row] : wrapRuns(row, width)));
@@ -234,12 +235,12 @@ const detailsModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells
   return { cells, keys: [...(usageSwitchAllowed(f) ? [SWITCH_KEY] : []), { key: 'd', word: 'overview' }, { key: 's', word: 'full status' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }], picks: cells.map(() => null) };
 };
 
-const workersModal = (f: FrameInput, _a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
-  const cells = workersRows(f, Math.max(NARROWEST, Math.min(NOW_WIDEST, room)));
+const pageOf = (rows: (f: FrameInput, width: number) => Rows) => (f: FrameInput, _a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
+  const cells = rows(f, Math.max(NARROWEST, Math.min(NOW_WIDEST, room)));
   return { cells, keys: [{ key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'back' }], picks: cells.map(() => null), tight: true };
 };
 
-const PAGES = { card: nowModal, details: detailsModal, workers: workersModal } as const;
+const PAGES = { card: nowModal, details: detailsModal, workers: pageOf(workersRows), chat: pageOf(chatRows) } as const;
 
 /** The card, or null while it is closed. */
 export const usageModal = (f: FrameInput, o: { readonly dock: number }): Modal | null => {

@@ -81,6 +81,7 @@ const PATHS: Readonly<Record<string, string>> = {
   'action.list': 'a script\'s own page of the lines it named, over the socket (docs/sdk.md, front-door E1) — never a developer action in the room',
   'turn.join': 'the client itself, when its socket closed while a line answered: the socket that comes back asks for that line\'s answer by its ref, never sends the line again — never a developer action',
   'repo.files': '@path · the Deck (^Space) · ⌥E',
+  'chat.usage': 'm on the usage card: this chat by model',
   'transcript.tail': 'the work pane itself: filled on connect and scrolled with the wheel',
   'task.tell': '/tell',
   'decision.reverse': '^Z on an answer briefy gave a worker instead of asking you · /decisions lists every one of them',

@@ -134,7 +134,11 @@ the last 24 hours against your daily ceiling. The last row says how many workers
 CLI itself last said while it worked; a reading half an hour old or more says when it was taken. On an API key or a
 local model there are no plan rows. What nobody reported says **not reported**.
 Context means the messages, files and instructions the AI is working with. Press <kbd>w</kbd> for the
-workers running now, each with its model, context and cost, and <kbd>Esc</kbd> to go back. Press <kbd>d</kbd> for
+workers running now, each with its model, context and cost, and <kbd>Esc</kbd> to go back. Press <kbd>m</kbd> for
+this chat by model since it started or was last cleared: tokens sent new, read from the cache and written, and what
+they were billed. Sub-agents count under the model that started them, and calls Briefy made for itself have a row of
+their own. Past 2,000 calls only the newest are
+counted, and the page says so; <kbd>a</kbd> counts every call once. In a folder with no git repository this page has no numbers. Press <kbd>d</kbd> for
 recorded token counts and technical details, or <kbd>Esc</kbd> to close. Recorded token totals are not a percentage
 of your plan. Native account activity appears only on that connection's Details page, labeled with its recording
 period. The bottom bar uses the same account readings as the card. Enter opens the agent switcher only when

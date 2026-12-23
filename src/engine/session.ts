@@ -365,7 +365,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
       terminals: st.attached.terminals,
       glyphs: { ascii: props.caps.ascii, reader: props.caps.reader },
       images: st.images,
-      extra: { files: st.extra.files, preview: st.extra.preview, previewFailed: st.extra.previewFailed, repos: st.extra.repos, prs: st.extra.prs, day: st.extra.day, replay, screens: st.extra.screens, diff: st.extra.diff, outcomes: st.extra.outcomes, settings: st.extra.settings, ...(st.extra.boardReads === undefined ? {} : { boardReads: st.extra.boardReads }) },
+      extra: { files: st.extra.files, preview: st.extra.preview, previewFailed: st.extra.previewFailed, repos: st.extra.repos, prs: st.extra.prs, day: st.extra.day, chat: st.extra.chat, replay, screens: st.extra.screens, diff: st.extra.diff, outcomes: st.extra.outcomes, settings: st.extra.settings, ...(st.extra.boardReads === undefined ? {} : { boardReads: st.extra.boardReads }) },
       motion: drawnMotion(st.motion, { alive: alive(), panel: panelOf(st.ui), tray: trayUp({ ...d, ui: st.ui, fronts: st.extra.fronts }) }),
     };
   };

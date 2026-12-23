@@ -35,13 +35,13 @@ const hideCard = (c: KeyContext): Command[] | null => {
   return [patch({ cardHidden: q.questionId, modalScroll: 0 })];
 };
 
-/** The dial and the usage card close on Esc and say nothing else; the card's workers page goes back to the card. What
+/** The dial and the usage card close on Esc and say nothing else; the card's workers and chat pages go back to the card. What
  *  closes the one that is open, or null. */
 const shutOf = (ui: KeyContext['ui']): Partial<KeyContext['ui']> | null => {
   const usage = ui.usage ?? null;
   if (ui.dial) return { dial: false, dialPick: null };
   if (usage === null) return null;
-  return usage.page === 'workers' ? { usage: { taskId: usage.taskId }, modalScroll: 0 } : { usage: null };
+  return usage.page === 'workers' || usage.page === 'chat' ? { usage: { taskId: usage.taskId }, modalScroll: 0 } : { usage: null };
 };
 
 /** Esc closes whatever is open over the room, or steps back one screen; null when nothing is open. */

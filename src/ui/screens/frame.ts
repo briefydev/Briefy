@@ -87,7 +87,7 @@ export type FrameInput = {
   /** What the 13.8 screens draw from: the repo's files and the fetched preview, the repos, a task's stored events. */
   /** What the 13.8 screens draw from — the files, the preview, the repos, the attached worker's terminal (17.2), the
    *  task's diff and outcome (17.3) — and a task's stored events, replayed to the point scrubbed to. */
-  readonly extra: Pick<Extra, 'files' | 'preview' | 'previewFailed' | 'repos' | 'prs' | 'screens' | 'diff' | 'outcomes' | 'boardReads'> & { readonly replay: readonly Stamped[] | null; readonly settings?: Extra['settings']; readonly day?: Extra['day'] };
+  readonly extra: Pick<Extra, 'files' | 'preview' | 'previewFailed' | 'repos' | 'prs' | 'screens' | 'diff' | 'outcomes' | 'boardReads'> & { readonly replay: readonly Stamped[] | null; readonly settings?: Extra['settings']; readonly day?: Extra['day']; readonly chat?: Extra['chat'] };
   /** Where every moving thing is this frame (UITodo WP-C): settled, the frame is the state's own. */
   readonly motion: Motion;
 };

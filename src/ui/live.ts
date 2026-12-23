@@ -4,7 +4,7 @@ import type { CommandChoice } from '../core/command-options.js';
 import { basename } from 'node:path';
 import type { Stamped, WaitingLine } from '../core/events.js';
 import type { Fault } from '../core/fault.js';
-import type { FolderWire, FrontListResult, PreviewResult, PrWire, RepoSummaryWire, ScreenView, SettingsView, StatusResult } from '../core/rpc.js';
+import type { FolderWire, FrontListResult, PreviewResult, PrWire, RepoSummaryWire, ScreenView, SettingsView, StatusResult, ChatUsageResult } from '../core/rpc.js';
 import { noticeOf } from './derive.js';
 import type { Notifier, TurnMark } from './notify.js';
 import type { ReviewHunk } from './review.js';
@@ -26,6 +26,8 @@ export type DiffView = { readonly taskId: string; readonly hunks: readonly Revie
 export type Extra = {
   /** The last 24 hours' billed money and its ceiling, read while the usage card is open; null where the daemon does not say it. */
   readonly day?: NonNullable<StatusResult['day']> | null;
+  /** What this chat has used by model, read while its page is open; null where it could not be read. */
+  readonly chat?: ChatUsageResult | null;
   /** Where this copy's update stands, as the daemon last said it (`core/update-check.ts`): the status line's pill. Kept
    *  across folders — one machine runs one Briefy. */
   readonly update?: UpdateShown | null;
