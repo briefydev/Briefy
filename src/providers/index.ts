@@ -17,7 +17,7 @@ import { capabilityOf, costUsd, isModelId, MODELS, modelIds, shortOf, type Known
 import { sessionPlanNow, keyNow, planNow } from './keys.js';
 import { offlineCandidate } from './offline.js';
 import { OPENAI_URL, openaiProvider } from './openai.js';
-import type { Billing, CliTurnOptions, Dispatch, Effort, ManagedTool, OwnDoor, Provider, Usage } from './types.js';
+import type { Billing, CliTurnOptions, Dispatch, Effort, ManagedTool, OpenedOn, OwnDoor, Provider, Usage } from './types.js';
 
 export type Candidate = {
   readonly id: string;
@@ -41,7 +41,10 @@ export type Candidate = {
   /** The vendor's own login, for the client to hand the terminal to when this login has lapsed (S5 card). */
   readonly signIn?: { readonly command: string; readonly args: readonly string[] };
   /** Lazy: plan sessions spawn a CLI on construction, so only selected candidates may open. */
-  readonly open: () => Provider;
+  readonly open: (on?: OpenedOn) => Provider;
+  /** Whose saved conversations it takes up: rows with one word share them. Only a path opened with `OpenedOn` saves its
+   *  own, so a question asked on a fresh connection leaves none in your CLI's list. */
+  readonly saves?: string;
   /** The same model on a session that holds **no tool of any kind** — none of ours and none of the vendor's —
    *  built that way rather than asked per call, because a session path takes its tools at creation and a
    *  request's `tools: []` never reached it (R20 pass 6, B7: a worker's question was put to a session that
@@ -187,8 +190,8 @@ const sessionCandidates = (ctx: CandidateContext): Candidate[] =>
     const known = tabled(model);
     // Explicit plan-chat opt-in only (2026-11-08): the installed binary keeps its login and receives this chat's
     // prompts and MCP tools. Opt-in is the user's saved choice, not vendor permission. No sealed door is exposed.
-    const open = (): Provider => claudeChatProvider({ model, effort: known.effort, ...(thinksInChat(model) ? { thinks: true } : {}), ...ctx, frontTools: undefined, ...(ctx.own === undefined ? {} : { harness: wholeHarness(ctx.own, ctx.prefix, ctx.cwd) }) });
-    return { id: `claude-session:${model}`, model, mark: CLAUDE_MARK, short: shortOf(model), ...known, quota: 'plan', signIn: { command: 'claude', args: ['auth', 'login'] }, open, sealed: null };
+    const open = (on?: OpenedOn): Provider => claudeChatProvider({ ...(on === undefined ? {} : { on }), model, effort: known.effort, ...(thinksInChat(model) ? { thinks: true } : {}), ...ctx, frontTools: undefined, ...(ctx.own === undefined ? {} : { harness: wholeHarness(ctx.own, ctx.prefix, ctx.cwd) }) });
+    return { id: `claude-session:${model}`, model, mark: CLAUDE_MARK, short: shortOf(model), ...known, quota: 'plan', signIn: { command: 'claude', args: ['auth', 'login'] }, open, saves: 'claude', sealed: null };
   });
 
 /** The row of the login's own default where its config names no model. */

@@ -635,6 +635,44 @@ const spawnedCli = (reply: string) => vi.spyOn(childProcess, 'spawn').mockImplem
   return Object.assign(events, { stdin, stdout, stderr: new PassThrough(), kill: () => { stdout.end(); events.emit('exit', 0, null); return true; } }) as unknown as childProcess.ChildProcessWithoutNullStreams;
 });
 
+describe('a chat its CLI saves', () => {
+  it('is saved only for the chat, taken up by its id, and named once by the turn that says it', async () => {
+    const aside = await openedBinaryTurn(), fresh = await openedBinaryTurn({ on: { resume: null } }), again = await openedBinaryTurn({ on: { resume: BINARY_SESSION } });
+    const heard: string[] = [];
+    fresh.provider.saved?.named((id) => heard.push(id));
+    for (const at of [aside, fresh, again]) { at.run.emit(binaryResult()); await at.events; }
+    expect(aside.run.args).toContain('--no-session-persistence');
+    expect(aside.provider.saved).toBeUndefined();
+    expect(fresh.run.args).not.toContain('--no-session-persistence');
+    expect(fresh.run.args).not.toContain('--resume');
+    expect(fresh.provider.saved?.kept).toBeUndefined();
+    expect(heard).toEqual([BINARY_SESSION]);
+    expect(again.run.args.slice(again.run.args.indexOf('--resume')).slice(0, 2)).toEqual(['--resume', BINARY_SESSION]);
+    expect(await again.provider.saved?.kept?.()).toBe(true);
+    await Promise.all([aside, fresh, again].map((at) => at.provider.close()));
+  });
+
+  // Measured on 2.1.357: told to take up an id it has not, the CLI ends with 1 before it answers `initialize`.
+  it('says its CLI has not the conversation where that ends before its first answer', async () => {
+    const fixture = binaryFixture(['initialize']);
+    const provider = claudeChatProvider({ ...BINARY_OPTIONS, on: { resume: BINARY_SESSION } }, fixture.transport);
+    (await fixture.spawned()).finish({ code: 1, error: 'gone' });
+    expect(await provider.saved?.kept?.()).toBe(false);
+    await provider.close().catch(() => undefined);
+  });
+
+  // Measured on 2.1.357: its running total starts from the one saved, so the turns before were booked again.
+  it('books a taken-up conversation’s first turn as its own, and each later one as the difference', async () => {
+    const { provider, events, run } = await openedBinaryTurn({ on: { resume: BINARY_SESSION } });
+    run.emit(binaryResult('one', 31));
+    expect((await events).at(-1)).toEqual({ ...BINARY_DONE, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } });
+    const second = binaryEvents(provider.stream(asked('auto')));
+    run.emit(binaryResult('two', 35));
+    expect((await second).at(-1)).toEqual({ ...BINARY_DONE, usage: { input: 4, output: 4, cacheRead: 0, cacheWrite: 0 } });
+    await provider.close();
+  });
+});
+
 describe('the installed-binary front (no plan login is exercised)', () => {
   // The owner, 2026-10-29: a plan row opened the Agent SDK on the plan login, which Anthropic's terms forbid unless
   // approved; every plan row now runs the installed CLI and takes none of Briefy's own calls.

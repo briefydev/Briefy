@@ -329,6 +329,7 @@ describe('a restarted thread (Part B of the owner’s 2026-10-17 goal)', () => {
     expect(s.lines.at(-1)).toMatchObject({ kind: 'note', text: 'new thread · the old one held 126k · carried 7 decisions, 2 open asks, the last 6 turns' });
     expect(reduce(initial('x'), { type: 'front.restarted', ...at, carried: 1, decisions: 0, facts: 1, asks: 0 }).lines.at(-1)).toMatchObject({ text: 'new thread · the old one held 126k · carried 1 fact, the last turn' });
     expect(reduce(initial('x'), { type: 'front.restarted', ...at, carried: 0, decisions: 0, facts: 0, asks: 0 }).lines.at(-1)).toMatchObject({ text: 'new thread · the old one held 126k · carried nothing' });
+    expect(reduce(initial('x'), { type: 'front.restarted', ...at, held: 0, lost: true, carried: 6, decisions: 0, facts: 0, asks: 0 }).lines.at(-1)).toMatchObject({ text: 'new thread · the saved conversation could not be opened · carried the last 6 turns' });
   });
 });
 

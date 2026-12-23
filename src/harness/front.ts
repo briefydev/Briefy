@@ -28,7 +28,7 @@ import { inForce } from './shadow.js';
 import { command, knownTo, phoneRefusal, type Answer } from './front-commands.js';
 import { createShellTurns } from './shell.js';
 import { SHUT_UNDER, type TurnResult } from './turn.js';
-import { asideFor, managed, managedDoor, modelTurn, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
+import { asideFor, chatOn, managed, managedDoor, modelTurn, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import { createOwnDoor } from './own-door.js';
 import { digested, EVENT_PREFIX, type Digest } from './front-state.js';
 import { createWake, shownNews } from './front-wake.js'; 
@@ -190,7 +190,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   // conversation — tasks, the board, memory, every command — works exactly as it does with one (R22, §13).
   const choice = startingFront(available(), exact() ? (o.roles().front ?? null) : preferred(), { keepChat: keepChat(), planLogin: o.auth.sessionLogin, planChat: planChatChoice(o.chat, o.preferred) });
   if (!choice) return err('no front available: no API key, no plan login (R22)');
-  const session: Session = { o, candidate: choice.candidate, provider: choice.candidate.open(), prefix: prefix.text, specs: [], dispatcher, history: [], hidden: { count: 0 }, recent: [], carry: null, inbox: [],
+  const session: Session = { o, candidate: choice.candidate, provider: chatOn(o, choice.candidate), prefix: prefix.text, specs: [], dispatcher, history: [], hidden: { count: 0 }, recent: [], carry: null, inbox: [],
     spoke: (words) => { void local(o, `t${String(n += 1)}`, { kind: 'event', input: `${EVENT_PREFIX}the chat spoke`, answer: () => words }); } };
   readied(session);
   // What this folder's front said before this boot: its first turn opens on the newest of it (task row 52).
@@ -368,7 +368,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       handed.drop();
       front.cancel({ moved: CLEARED });
       return lane.run(async () => {
-        await reopen(session, CLEARED);
+        await reopen(session, CLEARED, { blank: true });
         o.bus.emit({ type: 'chat.cleared' });
       });
     },

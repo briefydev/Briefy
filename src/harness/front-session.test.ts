@@ -14,7 +14,7 @@ import { EMPTY_USAGE, lastUserContent, type ChatMessage, type ChatRequest, type 
 import { tools } from '../tools/index.js';
 import { askingPermits, createDispatcher } from './dispatch.js';
 import { FRONT, RAW } from '../core/budgets.js';
-import { asideFor, managedDoor, modelTurn, readied, resumed, settled, type Session, type Turn } from './front-session.js';
+import { asideFor, chatOn, managedDoor, modelTurn, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import type { SuggestMode } from './suggest-mode.js';
 import { noTasks } from './fixture.js';
 
@@ -551,6 +551,94 @@ describe('a front booted on turns it had before', () => {
     const opening = asked[1]?.[0];
     expect(opening?.role === 'user' ? opening.content : '').toMatch(/^This conversation was restarted[\s\S]*- asked: how do I run the parser\?\n {2}you said: with npm run parse\n\nwhere were we\?$/u);
     expect(lastUserContent(asked[1] ?? [])).toBe('go on');
+  });
+});
+
+/** A CLI that saves each conversation by id, its lines and what its own tools read, on whatever model it is opened. */
+describe('a chat whose CLI saves its own conversation', () => {
+  type Kept = { readonly line: string; readonly read: string };
+  const cli = () => {
+    const disk = new Map<string, Kept[]>();
+    /** What the CLI held as each turn was answered, and the model it ran on. */
+    const answered: { readonly model: string; readonly held: readonly Kept[]; readonly line: string }[] = [];
+    const row = (model: string): Candidate => ({
+      ...candidate(`plan-a:${model}`, () => answering('')), saves: 'plan-a',
+      open: (on) => {
+        const resume = on?.resume ?? null, id = resume ?? randomUUID();
+        const heard: { by?: (id: string) => void } = {};
+        return {
+          ...answering('ok'), toolMode: 'managed', keepsHistory: true,
+          saved: { named: (by) => { heard.by = by; }, ...(resume === null ? {} : { kept: () => Promise.resolve(disk.has(resume)) }) },
+          // eslint-disable-next-line @typescript-eslint/require-await
+          stream: async function* stream(req) {
+            const line = lastUserContent(req.messages), held = disk.get(id) ?? [];
+            answered.push({ model, held: [...held], line });
+            disk.set(id, [...held, { line, read: `what the tool read for ${line}` }]);
+            heard.by?.(id);
+            yield* [{ type: 'delta', text: 'ok' }, { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }] satisfies StreamEvent[];
+          },
+        };
+      },
+    });
+    return { disk, answered, row };
+  };
+  /** A daemon's chat on `c`, booted on what `store` holds, every event of it stored. */
+  const booted = (c: Candidate, store: Session['o']['store'], from = 0) => {
+    const { s, seen } = session(c);
+    let seq = from;
+    s.o.bus.subscribe((e) => { seq += 1; store.appendEvent(asStamped({ ...e }, { seq, at: Date.now() })); });
+    const mine: Session = { ...s, o: { ...s.o, store } };
+    mine.provider = chatOn(mine.o, c);
+    readied(mine);
+    resumed(mine);
+    return { s: mine, seen, last: () => seq };
+  };
+  const TEN = Array.from({ length: 10 }, (_, i) => `line ${String(i + 1)}`);
+  const talked = async (at: ReturnType<typeof cli>) => {
+    const store = memory(), first = booted(at.row('model-a'), store);
+    for (const line of TEN) await modelTurn(first.s, typed(line));
+    return { store, first };
+  };
+  const whole = TEN.map((line) => ({ line, read: `what the tool read for ${line}` }));
+
+  it('holds every turn, and what its tools read, after the daemon restarts, with no recap over them', async () => {
+    const at = cli(), { store, first } = await talked(at);
+    const next = booted(at.row('model-a'), store, first.last());
+    await modelTurn(next.s, typed('where were we?'));
+    expect(at.answered.at(-1)).toEqual({ model: 'model-a', held: whole, line: 'where were we?' });
+    expect(at.disk.size).toBe(1);
+    expect(next.seen.filter((e) => e.type === 'front.restarted')).toHaveLength(0);
+  });
+
+  it('holds every turn on another model of that CLI', async () => {
+    const at = cli(), { first } = await talked(at);
+    open(first.s, at.row('model-b'), 'picked');
+    await modelTurn(first.s, typed('go on'));
+    expect(at.answered.at(-1)).toEqual({ model: 'model-b', held: whole, line: 'go on' });
+  });
+
+  it('holds none after a clear, in this daemon and the next', async () => {
+    const at = cli(), { store, first } = await talked(at);
+    await reopen(first.s, 'a new conversation', { blank: true });
+    first.s.o.bus.emit({ type: 'chat.cleared' });
+    const next = booted(at.row('model-a'), store, first.last());
+    for (const s of [first.s, next.s]) {
+      await modelTurn(s, typed('hello'));
+      expect(at.answered.at(-1)).toMatchObject({ held: [], line: 'hello' });
+    }
+  });
+
+  it('opens on the recap, once, and says so, where the CLI no longer has the conversation', async () => {
+    const at = cli(), { store, first } = await talked(at);
+    at.disk.clear();
+    const next = booted(at.row('model-a'), store, first.last());
+    await modelTurn(next.s, typed('where were we?'));
+    expect(at.answered.at(-1)).toMatchObject({ held: [] });
+    expect(at.answered.at(-1)?.line).toMatch(/^This conversation was restarted[\s\S]*- asked: line 10\n[\s\S]*where were we\?$/u);
+    expect(next.seen.filter((e) => e.type === 'front.restarted')).toMatchObject([{ lost: true, carried: FRONT.recapTurns }]);
+    await modelTurn(next.s, typed('go on'));
+    expect(at.answered.at(-1)).toMatchObject({ held: [expect.anything()], line: 'go on' });
+    expect(next.seen.filter((e) => e.type === 'front.restarted')).toHaveLength(1);
   });
 });
 
