@@ -161,9 +161,12 @@ export const cardIdOf = ({ question, login }: OnScreen): string => question?.que
  *  under your hands, so it is not drawn yet. The corner and the bar say it is there. */
 export const cardWaits = (ui: Pick<Ui, 'cardKeys'>, q: Question): boolean => ui.cardKeys?.held === true && ui.cardKeys.id === q.questionId;
 
+type Up = Pick<Ui, 'cardKeys' | 'cardHidden' | 'focus' | 'attached'>;
+/** A card is on the screen, whether or not it has your keys yet. */
+export const cardUp = (ui: Up, q: Question | null): q is Question => q !== null && ui.cardHidden !== q.questionId && !holdingKeys(ui) && !cardWaits(ui, q);
+
 /** A card is up and has your keys: whatever is typed is its own, and your line is put aside until it goes. */
-export const cardHolds = (ui: Pick<Ui, 'cardKeys' | 'cardHidden' | 'focus' | 'attached'>, q: Question | null): q is Question =>
-  q !== null && ui.cardHidden !== q.questionId && !holdingKeys(ui) && cardTakes(ui, { question: q, login: null });
+export const cardHolds = (ui: Up, q: Question | null): q is Question => cardUp(ui, q) && cardTakes(ui, { question: q, login: null });
 
 /** Whether your keys are this card's yet (`Ui.cardKeys`). A key card has them as soon as it is up: a pasted key belongs in
  *  its field and nowhere else, and only Enter sends it. So has a hidden one, whose keys only bring it back. */

@@ -155,6 +155,9 @@ describe('a card and the keys typed as it comes', () => {
       keys(m, 'fix the');
       m.fake.emit(asStamped({ type: 'question.answered', questionId: 'p1', answer: 'deny' }, { seq: 31, at: 31, repo: '/r/triage' }));
       comes(m, permission('p2'));
+      // Up, and not yet given the keys: a letter is the line's from its first frame.
+      vi.advanceTimersByTime(PAUSE_MS + FRAME);
+      expect(first()).toMatch(/Yes, once +│/u);
       vi.advanceTimersByTime(LONG);
       expect(first()).toMatch(/Yes, once +│/u);
       // Its word stays: a click on it still opens the edit.
