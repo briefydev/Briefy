@@ -19,7 +19,7 @@ describe('a waiting row says what holds it and what lifts it', () => {
     ['the repo’s own cap', row('queued', repo), { kind: 'capacity', on: 'repo', wake: 'wip.changed' }],
     ['memory', row('queued', memory), { kind: 'capacity', on: 'memory', wake: 'wip.changed' }],
     ['a vendor’s window', row('queued', 'quota: waiting 4 min'), { kind: 'quota', on: '', wake: 'clock' }],
-    ['a stalled vendor', row('running', 'vendor: waiting for model-a — can’t connect; resumes from its checkout in a fresh session'), { kind: 'vendor', on: 'model-a', wake: 'clock' }],
+    ['a stalled vendor', row('running', 'vendor: waiting for model-a — can’t connect; goes on from its checkout if it stays silent'), { kind: 'vendor', on: 'model-a', wake: 'clock' }],
     ['the tasks it builds on', row('queued', afterRow(['131', '132'])), { kind: 'dependency', on: '131,132', wake: 'task.merged' }],
     ['a failed predecessor', row('blocked', '', { dependsOn: '["7"]' }), { kind: 'dependency', on: '7', wake: 'task.merged' }],
     ['a paused goal', row('queued', heldLine('goal g3 paused')), { kind: 'held', on: '', wake: 'task.resumed' }],

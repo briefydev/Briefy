@@ -1,7 +1,7 @@
 import { expectNoTaskFailures } from './retry-fixture.js';
 // A turn that ends without the worker failing keeps its work (the owner's speed drive, 2026-09-25).
 //
-// Working turns survive the clock. Silent turns start fresh from their checkout without a vendor checkpoint ask.
+// Working turns survive the clock. Silent turns go on from their checkout, in their conversation where it can be taken up, without a vendor checkpoint ask.
 //
 // Off the network: a DNS outage ended three workers with "Can't reach the API server" and each task failed for good
 // ("it should work automatically when internet is back"). Now the task waits, says it is offline, and the same
@@ -34,6 +34,7 @@ import * as head from '../workers/head.js';
 import * as progress from './progress.js';
 import * as fileFacts from './file-facts.js';
 import { BY_A_RESTART, ranLong } from '../core/words.js';
+import { RETAKEN } from '../core/worker-instructions.js';
 import { taskMemoryContext } from '../memory/store.js';
 import type { Assign } from './assign.js';
 import { bootHarness, held, NO_DOORS, recording } from './fixture.js';
@@ -523,6 +524,66 @@ describe('a turn past its clock', () => {
       expect(sessions[3]).not.toBe(sessions[2]);
       expect(inputs.map((input) => input.split('use pnpm').length - 1)).toEqual([0, 0, 1, 1]);
     } finally { await s.b.stop(); }
+  }, 60_000);
+
+  /** A worker whose sessions can be taken up again; `turns` says what each turn sent does, in order: goes silent at once,
+   *  works and then goes silent, is refused by the vendor, or finishes. `takes`: whether its adapter takes a session up. */
+  const retakes = (turns: readonly ('silent' | 'works, then silent' | 'refused' | 'done')[], o: { readonly takes?: boolean } = {}) => {
+    const spawned: { readonly id: string; readonly kept: string | undefined }[] = [], sent: { readonly id: string; readonly input: string }[] = [];
+    const adapter: WorkerAdapter = { capability: SCRIPTED, spawn: (w) => {
+      spawned.push({ id: w.workerId, kept: w.kept?.session });
+      const stop = new AbortController(), session = `session of ${w.workerId}`;
+      return {
+        id: w.workerId, capability: SCRIPTED, close: idle, interrupt: () => { stop.abort(); return idle(); },
+        kept: () => ({ home: w.cwd, cwd: w.cwd, session }), ...(w.kept === undefined || o.takes === false ? {} : { resumed: w.kept.session }),
+        async *send(input, signal) {
+          const does = turns[sent.push({ id: w.workerId, input }) - 1] ?? 'done';
+          if (does === 'refused') { yield { type: 'error', message: 'No conversation found with session ID' }; return; }
+          if (does !== 'silent') yield toolEvent('Read');
+          if (does === 'done') { yield { type: 'output', output: emptyReport({ summary: 'went on' }) }; return; }
+          // The tool's result is in: nothing holds the clock but the silence that follows.
+          yield { type: 'text', text: 'looking' };
+          await waitForAbort(signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]));
+        },
+      };
+    } };
+    return { adapter, spawned, sent };
+  };
+  /** The run to its end: whose session each worker that ran took up — which of them, from 0 — and what each turn was sent. */
+  const retaken = async (r: ReturnType<typeof retakes>) => {
+    const s = await started(r.adapter, { turnMs: TURN_MS }, 'investigate'), outcome = await s.running;
+    await s.b.stop();
+    const used = r.spawned.filter((w) => r.sent.some((t) => t.id === w.id)), from = used.map((w) => (w.kept === undefined ? null : used.findIndex((x) => `session of ${x.id}` === w.kept)));
+    return { summary: outcome.ok ? outcome.value.summary : outcome.error, failed: s.failed, from, first: r.sent[0]?.input ?? '', inputs: r.sent.map((t) => t.input) };
+  };
+
+  // Fifteen quiet minutes cost a worker its whole conversation: the next one started from the checkout and the brief.
+  it('takes up the conversation of a session that went silent, told what happened and not the brief again', async () => {
+    const got = await retaken(retakes(['works, then silent', 'done']));
+    expect([got.summary, got.failed, got.from]).toEqual(['went on', [], [null, 0]]);
+    expect(got.inputs[1]).toContain(RETAKEN);
+    expect(got.inputs[1]).not.toContain(REPORT_PROMPT);
+  }, 60_000);
+
+  it('takes it up once for each silence: silent again with nothing done, the next worker starts anew on the whole brief', async () => {
+    const got = await retaken(retakes(['works, then silent', 'silent', 'done']));
+    expect([got.summary, got.failed, got.from]).toEqual(['went on', [], [null, 0, null]]);
+    expect([got.inputs[2]?.includes(RETAKEN), got.inputs[2]?.includes(REPORT_PROMPT)]).toEqual([false, true]);
+  }, 60_000);
+
+  it('takes it up again after a conversation that worked before it went silent a second time', async () => {
+    const got = await retaken(retakes(['works, then silent', 'works, then silent', 'done']));
+    expect([got.summary, got.from]).toEqual(['went on', [null, 0, 1]]);
+  }, 60_000);
+
+  it('starts anew where the vendor refuses the conversation, and the task does not fail on it', async () => {
+    const got = await retaken(retakes(['works, then silent', 'refused', 'done']));
+    expect([got.summary, got.failed, got.from]).toEqual(['went on', [], [null, 0, null]]);
+  }, 60_000);
+
+  it('hands the whole brief to a worker whose adapter did not take the conversation up', async () => {
+    const got = await retaken(retakes(['works, then silent', 'done'], { takes: false }));
+    expect([got.summary, got.inputs[1]?.includes(RETAKEN), got.inputs[1]?.includes(REPORT_PROMPT)]).toEqual(['went on', false, true]);
   }, 60_000);
 
   // The ask the CLI's turn cap leads to goes to the same session; where the vendor stalls that ask too, the task waited

@@ -80,7 +80,7 @@ export const WORKER = {
   weighAfterMs: 15_000, // a spare's resident memory is read this long after it spawns — past the slower CLI's boot
   reclaimAfterDays: 7, // a goal merged or dropped this long ago gives back its checkout and its tasks'; branches stay
   dropWaitMs: 30_000, // `/drop` waits this long for a worker it asked to stop; past it, the reply says to drop again once it has
-  turnTimeoutMs: 900_000, // a worker turn silent this long, with no tool or card running, goes on in a fresh session
+  turnTimeoutMs: 900_000, // a worker turn silent this long, with no tool or card running, is ended; the next worker takes its conversation up
   // **A headless worker's shell call runs this long before the first CLI moves it to the background** (task row 62,
   // 2026-10-04). The CLI's own clock is 120 s — read off the bundled 2.1.282 and 2.1.289 binaries: 120000, overridden by
   // `BASH_DEFAULT_TIMEOUT_MS`, and the most a call may ask for stays max(600 s, this). Past it a call that may go to

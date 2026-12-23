@@ -49,6 +49,7 @@ import type { Check } from './verify.js';
 import { speech, relaySpeech } from './worker-speech.js';
 import type { DriveTurn } from '../drive/worker.js';
 import { waitFor } from '../core/wait.js';
+import { CHECKOUT_RECOVERY } from '../core/worker-instructions.js';
 import { announceDone, turnRequest, inputResponded, progressAfterTurn, type RequestBasis } from './task-completion.js';
 import { paidRequest } from '../memory/task-completion.js';
 import { nativeUsageFor } from './native-usage.js';
@@ -136,14 +137,13 @@ const addSpent = (a: Spent, b: Spent): Spent => ({ raw: a.raw + b.raw, weighted:
  *  runner because that is what they are about — and because `tasks.ts` sits at its 300-line cap (R6), so the
  *  room a new responsibility needs is paid for by putting an old one where it belonged (the same trade
  *  `gate.ts` made). Nothing about any of them changed in the move. */
-export type Paused = { readonly cp: Checkpoint; readonly contextTokens: number | null; readonly window: number | null; /** A silent session is replaced from its checkout, without a checkpoint ask (`tasks.ts`). */ readonly fresh?: true; /** The runner cut the turn short to ask for this checkpoint (`parking.ts checkpoint`). */ readonly asked?: true };
+export type Paused = { readonly cp: Checkpoint; readonly contextTokens: number | null; readonly window: number | null; /** A silent session is replaced from its checkout, without a checkpoint ask (`tasks.ts`). */ readonly fresh?: true; /** …and the worker that replaces it takes up its conversation, where it can. */ readonly keep?: true; /** The runner cut the turn short to ask for this checkpoint (`parking.ts checkpoint`). */ readonly asked?: true };
 
 /** Git is durable even when the vendor cannot answer a checkpoint request. */
-const CHECKOUT_RECOVERY = 'Read git status, git diff and the commits in this checkout; preserve completed work and continue the task. The previous session stopped responding.';
 export const fromCheckout = (p: Progress, r: Leg): { readonly p: Progress; readonly paused: Paused; readonly leg: Leg } => {
   const remaining = (p.prev?.remaining ?? [splitSpec(p.line).line]).filter((line) => line !== CHECKOUT_RECOVERY);
   const cp = { ...(p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line })), needs_answer: [], open_questions: [], remaining: [CHECKOUT_RECOVERY, ...remaining] };
-  return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true }, leg: { ...r, output: cp, error: null, cause: undefined, touched: true } };
+  return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true, ...(p.retaken === true ? {} : { keep: true }) }, leg: { ...r, output: cp, error: null, cause: undefined, touched: true } };
 };
 /** A silent leg's spend is counted as an ask's, never as a leg. */
 export const charged = (p: Progress, r: Leg): void => { if (r.timedOut === true) p.watch.ask(r.spent); else p.watch.leg(r.spent); };
@@ -171,6 +171,7 @@ export type Progress = {
   readonly prepared?: RequestBasis | undefined; readonly preparedLease?: Leased | undefined; readonly request?: string; readonly requestTold?: number; readonly requestLease?: Leased; readonly requestBrief?: string;
   readonly stopRevision?: number;
   readonly taskId: string;
+  /** Its worker took up a silent one's conversation and has done nothing yet: silent or refused, the next starts anew. */ readonly retaken?: boolean;
   readonly lease: Leased;
   readonly line: string;
   readonly mode: Mode;
@@ -318,7 +319,7 @@ export const leg = async (o: LegEnv, p: Progress, options: LegOptions): Promise<
   // by the report boundary must reach the model on every leg, including verifier feedback and recovery.
   const turn = (on: Progress, input: string, delivered?: () => void): Promise<Leg> => { const request = turnRequest(o.store, on, input, options.checkpoint); return request.ok ? oneLeg(o, on, { ...options, input: request.value.input, reply: firstAnswer(options.reply, delivered) }, request.value) : Promise.resolve(failedLeg(request.error.message)); };
   const ran = o.recover === undefined ? { p, leg: await turn(p, options.input) } : await o.recover(p, options.input, turn);
-  return { ...await salvageLeg(o, ran.p, ran.leg, options), on: progressAfterTurn(ran.p, ran.leg) };
+  return { ...await salvageLeg(o, ran.p, ran.leg, options), on: { ...progressAfterTurn(ran.p, ran.leg), ...(ran.leg.touched ? { retaken: false } : {}) } };
 };
 
 /** One worker turn: relay every event to the bus, the ledger and the board; keep the last output or error. */

@@ -12,7 +12,7 @@ import { taskChecks, taskDiffBase } from './checks.js'; import { keptBase } from
 import { leasedCredit } from './credit.js'; import { createProving } from './route-proof.js';
 import { identify, type Identity } from './identity.js'; import { keepStart } from './goal-waits.js';
 import { watchProgress, type ProgressWatch } from './progress.js';
-import { announce, board, briefFor, charged, cutShort, fromCheckout, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './task-row.js'; import { sayLanding } from './lands-on.js';
+import { RETAKEN } from '../core/worker-instructions.js'; import { announce, board, briefFor, charged, cutShort, fromCheckout, leg, oneRun, pausedOf, pausedOutcome, pauseIdle, reportLeg, settled, waiting, type Leg, type Paused, type Progress, type TaskRunnerOptions } from './legs.js'; import { rowSaved } from './task-row.js'; import { sayLanding } from './lands-on.js';
 import { browseOnTask } from './browsers.js';
 import { allowanceUnavailable, legForMode, refusedWorkerAdmission, taskWatch } from './spend.js';
 import { handBack, requeueLight } from './relight.js';
@@ -122,7 +122,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     if (wanted === null && paused.fresh !== true) return handed(await parking.inPlace(p, paused.cp, `Continue.\n${handoff(paused.cp, p.prev).text}\n${extra}`));
     const rotated = await rotation.rotate(p, paused, wanted);
     if (!rotated.ok) return rotated;
-    const input = `${await inputFor(rotated.value)}\n${extra}`;
+    const input = `${rotated.value.retaken === true ? RETAKEN : await inputFor(rotated.value)}\n${extra}`;
     // A kill said once the next worker took the task — on `worker.rotated`, or while its brief was built — sends it nothing.
     const killed = parking.killed(p.taskId);
     return killed === null ? handed(ok({ p: rotated.value, input })) : err(killed);
@@ -218,7 +218,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
    *  error by design (`error_during_execution`, 2026-09-08) — so it is no reason not to ask, and the leg that
    *  answers the ask is the one whose outcome stands, on the session that answered it (`parking.checkpoint`). */
   // The preceding turn was cut; the checkpoint ask still uses the task's normal capacity recovery.
-  const stopped = async (p: Progress, r: Leg, h: Sent): Promise<Checkpointed> => { if (r.timedOut === true) return fromCheckout(p, r); if (pausedOf(r) !== null || !toCheckpoint(p, r, h)) return { p, paused: pausedOf(r), leg: r }; checkpointing.add(p.taskId); try { return await parking.checkpoint(p, (lease) => active.set(p.taskId, lease)); } finally { checkpointing.delete(p.taskId); } };
+  const stopped = async (p: Progress, r: Leg, h: Sent): Promise<Checkpointed> => { if (r.timedOut === true || (p.retaken === true && r.error !== null && !userKills.has(p.taskId) && !asked(p.taskId, h))) return fromCheckout(p, r); if (pausedOf(r) !== null || !toCheckpoint(p, r, h)) return { p, paused: pausedOf(r), leg: r }; checkpointing.add(p.taskId); try { return await parking.checkpoint(p, (lease) => active.set(p.taskId, lease)); } finally { checkpointing.delete(p.taskId); } };
 
   type StartOptions = RunOptions & { readonly projection?: RequestBasis }; type Start = { readonly taskId: string; readonly line: string; readonly mode: Mode; readonly pick: Placement; readonly options: StartOptions; readonly wanted: AssignTask }; type Beginning = { readonly base: string; readonly handed: string; readonly projection?: RequestBasis | undefined; /** A CLI outside its route's tested versions (`route-versions.ts`): said on the start line. */ readonly untested: Untested; /** Why this worker took the task, read before the start is on its row: after that the row says only that it resumed. */ readonly why: string };
   const runningPatch = (s: Start, lease: Leased, id: Identity, base: string) => ({ state: 'running', fromStates: ['queued', 'running'], workerId: lease.worker.id, adapter: lease.adapter, worktree: lease.worktree.path, branch: lease.worktree.branch, base, rulesHash: id.rulesHash, cardHash: id.cardHash, dismissedAt: 0, reopen: reopened(s.options, lease) ? JSON.stringify(s.options.reopen) : '', model: lease.model ?? '' });

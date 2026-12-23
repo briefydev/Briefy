@@ -1,7 +1,6 @@
-// The handover a switch ends in (R15, g22): a `/switch`, a served model that changed under the task, or a session that
-// stopped answering — checkpoint, then a fresh session on that checkpoint. A full context
-// is not one: the worker's CLI compacts its own session. It sits apart from `tasks.ts` because that file is at its line
-// cap (R6), the same trade `parking.ts` made: the runner decides *when* a task rotates, and this is what one rotation is.
+// The handover a switch ends in (R15, g22): a `/switch` or a served model that changed under the task — checkpoint, then a
+// fresh session on it — or a session that stopped answering, whose conversation the next worker takes up where it can. A
+// full context is none: the CLI compacts its own session. The runner decides *when* a task rotates; this is what one is.
 //
 // Three things it holds to, each a way the old rotation let a task down:
 //   - **The checkpoint is on the row before the next worker exists.** A save that fails starts nothing: the task pauses
@@ -65,7 +64,7 @@ export const createRotation = ({ o, active }: Deps): Rotation => {
       unsaved.delete(p.taskId);
       // The checkpoint is saved: a session that stopped answering is replaced from it, as often as it goes silent —
       // a restart is a recovery, never a reason to pause the task (owner, 2026-12-13).
-      const next = await switchedLease(o.store, p.taskId, o.pool.rotate(p.lease, to?.adapter ?? null, to?.model), o.pool.park);
+      const next = await switchedLease(o.store, p.taskId, o.pool.rotate(p.lease, to?.adapter ?? null, to?.model, paused), o.pool.park);
       if (!next.ok) return next;
       // Before anything is said of it: whoever hears `worker.rotated` and stops the task stops this worker.
       active.set(p.taskId, next.value);
@@ -75,7 +74,7 @@ export const createRotation = ({ o, active }: Deps): Rotation => {
       // The watch travels with the task, it is not re-made for the session (27.1 row 1.29): its legs and
       // tokens are the task's, whichever session spent them.
       p.watch.rotated();
-      return ok({ ...p, lease: next.value, handoffText: await handedTo(p.lease, next.value, cp), prev: cp, rotations: p.rotations + 1 });
+      return ok({ ...p, retaken: next.value.worker.resumed !== undefined, lease: next.value, handoffText: await handedTo(p.lease, next.value, cp), prev: cp, rotations: p.rotations + 1 });
     },
   };
 };

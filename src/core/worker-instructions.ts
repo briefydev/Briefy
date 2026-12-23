@@ -6,3 +6,8 @@
 export const EVIDENCE_RULE =
   'run the checks your change needs; Briefy reruns the repo’s checks itself, so copy no output. In done_when list only the Accept and Omission lines you did not meet (`met: false`) or that do not apply (`applies: false`, never ticked; those Omission lines share one entry), each with why in evidence. Restate every Assumed and Answered line in decisions.';
 export const FINAL_MESSAGE_RULE = 'When finished, give your final message. For unfinished work, return a structured checkpoint.';
+
+/** What a worker reads first where the one before it went silent: git kept the work. */
+export const CHECKOUT_RECOVERY = 'Read git status, git diff and the commits in this checkout; preserve completed work and continue the task. The previous session stopped responding.';
+/** …and where it took up that one's conversation, whose brief is in it. */
+export const RETAKEN = 'Your last turn stopped responding and was ended there, so a command it was running may not have finished. Read git status and git diff in this checkout, then go on with the task from where you were.';
