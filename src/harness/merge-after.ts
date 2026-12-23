@@ -1,15 +1,11 @@
 // **After the merge lands** (T72, T73): the two things that used to be nobody's job.
 //
 // **The gate on the merged tree.** Every check a task's work had to pass, it passed *on its own branch*. Nothing ran them
-// on the result — and a merge is where two green branches become one tree that neither of them was. `plan.md` 1.19/1.20
-// has carried this since the first merge: "nothing runs the repo's checks on the merged result". Under full-auto
-// it is the whole difference between *"you can walk away"* and *"you can walk away and find out later"*, because
-// the owner is not there to type `npm test` after a merge they never saw happen.
+// on the result — and a merge is where two green branches become one tree that neither of them was. Under full-auto
+// nobody is there to type `npm test` after a merge they never saw happen.
 //
 // So the repo's own declared checks run on the commit the merge makes, **before the branch moves to it**
-// (`merge-into.ts gated`, S121): a red one leaves the branch where it was. It used to land first and `git revert` after,
-// and `/merge 279` left merge 1cf3348e and revert bff27488 in main's history for a check that was red all along. What
-// comes back is the check's own name and its tail, which is what a person needs to know what broke.
+// (`merge-into.ts gated`): a red one leaves the branch where it was, and comes back as the check's name and tail.
 //
 // **Whose checks, and where they run.** The merged tree is the worker's code as much as the developer's — its
 // tests, its scripts, its `package.json`, its `.briefy.json` — and on full-auto nobody read it before this runs. So
@@ -168,9 +164,9 @@ export const runnerIn = (dir: string, o: { readonly whole?: true; readonly recei
 /** A check run as the work left it, then whole with its own files as `from` has them, in a throwaway of `ref` (`pinnedCheck`). */
 export const pinnedWhole = (git: Git, c: DeclaredCheck, o: Omit<Parameters<typeof pinnedCheck>[0], 'name' | 'cut'>): Promise<Check> => pinnedCheck({ ...o, name: c.name, cut: (sha) => checkoutAt(git, o.cwd, sha) }, async (dir) => { const run = runnerIn(dir, { whole: true }); return run.ok ? run.value(c) : { name: c.name, ok: false, evidence: run.error }; });
 
-/** Selection stays inside the receipted run too: reusing a completed request runs no selector. */
+/** A merge runs no `wider` pass: a source with no test beside it runs the check whole. A reused request selects nothing. */
 const scopedIn = async (c: DeclaredCheck, o: { readonly dir: string; readonly files: readonly string[] | null; readonly one: (c: DeclaredCheck, line: string, whole?: boolean) => Promise<Check> }): Promise<Check> => {
-  const form = await planned(c, { cwd: o.dir, scope: o.files?.filter(existsIn(o.dir)) ?? null, ...(o.files === null ? { full: true } : { touched: o.files }), select: (line) => o.one(c, line, true) });
+  const form = await planned({ ...c, wider: undefined }, { cwd: o.dir, scope: o.files?.filter(existsIn(o.dir)) ?? null, ...(o.files === null ? { full: true } : { touched: o.files }), select: (line) => o.one(c, line, true) });
   if (form === null) return { name: c.name, ok: true, ungated: true, evidence: 'not applicable — no tests or files selected by this check' };
   if (form.error !== undefined) return { name: c.name, ok: false, evidence: form.error };
   const ran = await o.one(c, form.run);

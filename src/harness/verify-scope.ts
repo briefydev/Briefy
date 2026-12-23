@@ -6,7 +6,7 @@ import { isAbsolute, join } from 'node:path';
 import { attempt } from '../core/result.js';
 import { changedTestArgs } from '../test-near.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import { covered, fitOf, scopedRun, scopedWith, takesTests, widerRun, type DeclaredCheck, type Form } from './checks.js';
+import { covered, fitOf, scopedRun, scopedWith, takesTests, testsOf, widerRun, type DeclaredCheck, type Form } from './checks.js';
 import { startupError, withCase, withFiles } from './red-alone.js';
 import { cutClean, steadied, TEST_FILE, timeoutsAlone, type Alone } from './steady.js';
 import type { Check } from './verify.js';
@@ -84,10 +84,15 @@ const notApplicable = (c: DeclaredCheck, touched: readonly string[] | null): Che
 /** Its scoped form's files, said after what the check printed — never before it: a flaky check's evidence begins with its own words (`steady.ts`). */
 const scopedTo = (c: Check, files: readonly string[]): Check => (files.length === 0 ? c : { ...c, scoped: true, evidence: `${c.evidence}\n· scoped to ${String(files.length)} changed file${files.length === 1 ? '' : 's'}` });
 
-/** Whether a covered change runs the check's full form: one no scoped form can take, or one no test is found beside. */
-const wholeFor = (c: DeclaredCheck, scope: readonly string[]): boolean => {
-  const fit = fitOf(c, scope);
-  return c.scoped !== undefined && ((c.covers !== undefined && fit.length === 0) || (takesTests(c) && c.wider === undefined && fit.length > 0));
+/** Whether a covered change runs the check's full form: one no scoped form can take, or one with a source, deleted ones
+ *  too, whose own test is not in `form`, where neither `wider` nor `select` answers for it. */
+const wholeFor = (c: DeclaredCheck, form: Form | null, o: { readonly cwd: string; readonly scope: readonly string[]; readonly touched: readonly string[] }): boolean => {
+  const mine = (paths: readonly string[]): readonly string[] => fitOf(c, paths).filter((path) => covered(c, [path]));
+  if (form === null && c.covers !== undefined && mine(o.scope).length === 0) return c.scoped !== undefined;
+  return takesTests(c) && c.wider === undefined && c.select === undefined && mine(o.touched).some((path) => {
+    const own = testsOf([path], existsIn(o.cwd));
+    return !own.includes(path) && !own.some((test) => form?.files.includes(test));
+  });
 };
 
 /** The command a check runs here: its full form without a validated scope (`full`), else what `scopedRun` gives for `scope`,
@@ -98,9 +103,8 @@ export const formOf = (c: DeclaredCheck, o: { readonly cwd: string; readonly sco
   // A task that changed nothing the check covers — nothing at all, least of all — runs no such check.
   if (!covered(c, touched)) return null;
   const form = scopedRun(c, o.scope, existsIn(o.cwd));
-  // Only where the caller said what was touched: the progress watch gives no `touched`, and its full form after every
-  // write is the whole suite (`progress.ts measure`).
-  const whole = form === null && o.touched !== undefined && o.scope !== null && wholeFor(c, o.scope);
+  // The progress watch gives no `touched`: the whole suite would run after every write (`progress.ts measure`).
+  const whole = o.touched !== undefined && o.scope !== null && wholeFor(c, form, { cwd: o.cwd, scope: o.scope, touched: touched ?? o.scope });
   return whole ? { run: c.run, files: [] } : form;
 };
 

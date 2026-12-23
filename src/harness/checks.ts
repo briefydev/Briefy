@@ -42,7 +42,7 @@ export { declarationOf, type Declaration, type DeclaredCheck, type DeclaredSlowC
  *  with `{files}` where the changed paths go or `{tests}` where their tests go, and `of` the endings of the paths it can
  *  use (every changed file where it gives none). `wider`: a second pass with `{files}`, run once `scoped` held, for what
  *  is left of the check's time — `vitest related` follows the imports a test beside each source cannot. A task
- *  runs both; a merge with a green baseline runs `scoped` alone, and any other merge `run`.
+ *  runs both. A merge never runs `wider`: on a green baseline it runs `scoped`, or `run` where a source has no test.
  *
  *  `select`: for a check whose scoped form takes `{tests}`, a command that is given the changed files in `{files}` and
  *  prints the test files that reach them as one JSON array on a line, without running them. They are run once, with
