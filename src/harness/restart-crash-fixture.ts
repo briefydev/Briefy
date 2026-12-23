@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { z } from 'zod';
 import { toError } from '../core/result.js';
 import { markOf, OWNER, thisOwner } from '../workers/owner-mark.js';
-import { PROCESS_CUTS, processProof, invariantCounts } from './restart-proof-fixture.js';
+import { PROCESS_CUTS, processProof, invariantCounts, stepsOf, type Step } from './restart-proof-fixture.js';
 
 type Proof = z.infer<typeof processProof>;
 const HANDSHAKE_MS = 30_000;
@@ -22,10 +22,11 @@ export const restartRandom = (initial: number): (() => number) => {
   return () => { seed ^= seed << XOR_LEFT; seed ^= seed >>> XOR_RIGHT; seed ^= seed << XOR_LAST; return seed >>> 0; };
 };
 
-/** Await close even on a failed handshake, so failed proof leaves no fake daemon or open pipe behind. */
-const daemonRound = async (phase: Proof['phase'], at: { readonly path: string; readonly home: string }, cut: Proof['cut'], seed: number): Promise<Proof> => {
-  const { path, home } = at, owner = markOf(thisOwner());
-  const child = spawn(process.execPath, [fileURLToPath(new URL('./restart-process-fixture.ts', import.meta.url)), phase, path, cut, String(seed)], {
+/** Await close even on a failed handshake, so failed proof leaves no fake daemon or open pipe behind. A daemon `held` at a
+ *  step never leaves it, so its handshake times out as that step begins. */
+export const daemonRound = async (phase: Proof['phase'], at: { readonly path: string; readonly home: string; readonly held?: Step }, cut: Proof['cut'], seed: number): Promise<Proof> => {
+  const { path, home, held } = at, owner = markOf(thisOwner()), from = Date.now();
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./restart-process-fixture.ts', import.meta.url)), phase, path, cut, String(seed), held ?? ''], {
     env: { ...process.env, BRIEFY_HOME: home, [OWNER]: owner }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '', error = '', proof: Proof | undefined, failure: Error | undefined;
@@ -36,11 +37,15 @@ const daemonRound = async (phase: Proof['phase'], at: { readonly path: string; r
       resolve();
     });
   });
-  const timeout = setTimeout(() => {
-    failure ??= new Error(`handshake timed out\n${error}`);
+  const timedOut = (): void => {
+    failure ??= new Error(`handshake timed out ${stepsOf(error, from, Date.now())}`);
     child.kill('SIGKILL');
-  }, HANDSHAKE_MS);
-  child.stderr.on('data', (chunk: Buffer) => { error += chunk.toString(); });
+  };
+  const timeout = setTimeout(timedOut, HANDSHAKE_MS);
+  child.stderr.on('data', (chunk: Buffer) => {
+    error += chunk.toString();
+    if (held !== undefined && error.includes(` ${held}\n`)) timedOut();
+  });
   child.stdout.on('data', (chunk: Buffer) => {
     output += chunk.toString();
     if (!output.includes('\n') || proof !== undefined || failure !== undefined) return;
