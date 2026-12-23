@@ -19,6 +19,7 @@ import * as mergeWait from './merge-wait.js';
 import * as landed from './landed.js';
 import * as landsOn from './lands-on.js';
 import { createLandFix, refusedLanding } from './land-fix.js';
+import { setDown } from './severity.js';
 import type { SessionTeller } from './tell-card.js';
 import { heldInShadow } from './shadow.js';
 import * as mergeCard from './merge-card.js';
@@ -684,6 +685,21 @@ describe('where the work stands when nothing more will happen to it', () => {
         stop: () => { disposition.stop(); vouching.mockRestore(); },
       };
     };
+
+    // A round that cannot start is a note in the same breath as its verdict (`review.ts unstarted`): the work lands.
+    it('never calls work handed back that a newer verdict takes', async () => {
+      const s = feedbackOn();
+      try {
+        s.review();
+        s.h.store.updateTask(s.of, { reviewFindings: JSON.stringify(FINDINGS.map((f) => setDown(f, 'its fix round could not start'))), lastAction: '2 must-fix kept as a note' });
+        s.h.bus.emit({ type: 'task.review-accepted', taskId: s.of, reviewTaskId: '', adapter: 'raw-openai', upTo: '', followups: '', noted: '2 must-fix kept as a note', findings: FINDINGS });
+        await vi.waitFor(() => { expect(s.merge).toHaveBeenCalledTimes(1); });
+        await settled();
+        expect(s.merge).toHaveBeenCalledTimes(1);
+        expect(s.h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' ? [e.detail] : []))).toEqual([]);
+        expect(taskIn(s.h.store, s.of)?.lastAction).toBe('2 must-fix kept as a note');
+      } finally { s.stop(); }
+    });
 
     // Decision 22: a fix task is given every blocking finding, and so is the writer's session — `blocker` and an unknown
     // word included (`severity.ts isBlocking`); only a nit stays on the review.

@@ -333,14 +333,14 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   };
   const decideOnce = async (e: Reviewed): Promise<void> => {
     const decided = taskIn(o.store, e.taskId)?.state === 'merged' ? null : await verdictFor(e);
-    if (decided === null) return;
+    if (decided === null || deciding.get(e.taskId)?.on !== e) return;
     if (!decided.verdict.take) notTaken(decided.row, decided.verdict, e); else await taken(e.taskId, decided.verdict.note);
   };
-  /** One decision per task at a time, on the row the one before left; merged work has nothing left to decide (2026-12-10). */
-  const deciding = new Map<string, Promise<void>>();
+  /** One decision per task at a time, on the row the one before left: the newest verdict's alone, nothing for merged work. */
+  const deciding = new Map<string, { readonly on: Reviewed; readonly end: Promise<void> }>();
   const decide = (e: Reviewed): Promise<void> => {
-    const next = (deciding.get(e.taskId) ?? Promise.resolve()).then(() => decideOnce(e));
-    deciding.set(e.taskId, next.catch(() => undefined));
+    const next = (deciding.get(e.taskId)?.end ?? Promise.resolve()).then(() => decideOnce(e));
+    deciding.set(e.taskId, { on: e, end: next.catch(() => undefined) });
     return next;
   };
   /** A hold from a throw is still a hold: it obeys the same narration rule, and it cannot throw again from inside a
