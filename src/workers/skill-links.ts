@@ -19,7 +19,7 @@ type Listed = { readonly found: readonly Found[]; readonly out: readonly string[
 const missing = (e: Error): boolean => 'code' in e && e.code === 'ENOENT';
 
 /** A folder of skills; `within`: the folder each must really lie in, wherever a link of its leads. */
-type Root = { readonly root: string; readonly within?: string; readonly whose?: string };
+export type Root = { readonly root: string; readonly within?: string; readonly whose?: string };
 
 /** Whether `path` really lies in `dir`, or is it: each read through its links. */
 const liesIn = async (dir: string, path: string): Promise<boolean> => {
@@ -92,6 +92,26 @@ const skillText = async (file: string, reads: Laying['reads'], rewrite: (text: s
   const at = await tryCatch(() => realpath(file));
   if (!at.ok) return missing(at.error) ? null : { why: at.error.message };
   return at.value !== file && !reads(at.value) ? { why: `its ${SKILL} links to ${at.value}, which the sandbox does not read` } : { text: rewrite(await readFile(at.value, 'utf8')) };
+};
+
+/** A skill where it lives: the file its CLI would open, and that file's text. */
+export type SkillFile = { readonly name: string; readonly file: string; readonly text: string };
+/** The skills in `roots` as files the jail reads (`reads`), for a worker told of them where a home takes them laid out
+ *  (`laySkills`), and why any stays out. */
+export const skillFiles = async (roots: readonly Root[], reads: Laying['reads']): Promise<{ readonly files: readonly SkillFile[]; readonly out: readonly string[] }> => {
+  const each = await Promise.all(roots.map(async (root) => {
+    const { found, out } = await skillsIn([root]);
+    const read = await Promise.all(found.map(async ({ name, real }): Promise<SkillFile | string | null> => {
+      const file = join(real, SKILL), whose = `${root.whose ?? 'your skill'} ${name}`;
+      const said = await tryCatch(() => skillText(file, reads, (text) => text));
+      if (!said.ok) return `${whose} left out: ${said.error.message}`;
+      if (said.value === null) return null;
+      if ('why' in said.value) return `${whose} left out: ${said.value.why}`;
+      return reads(file) ? { name, file, text: said.value.text } : `${whose} left out: the sandbox does not read its ${SKILL}`;
+    }));
+    return { files: read.filter((r) => r !== null && typeof r !== 'string'), out: [...out, ...read.filter((r) => typeof r === 'string')] };
+  }));
+  return { files: each.flatMap((e) => e.files), out: each.flatMap((e) => e.out) };
 };
 
 type Read = Awaited<ReturnType<typeof skillText>>;

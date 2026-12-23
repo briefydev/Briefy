@@ -912,8 +912,8 @@ CLIs.
   program each needs is installed. The other vendor's CLI worker loads none of your settings or commands. It reads your skills, those of your
   Codex home and of `~/.agents/skills`, where they live, through links in its private home, read-only in its sandbox, and on its plan login it is
   handed Briefy's own packs, all of them or those the repo names ([Packs](#packs)). The native Codex
-  worker is told of Briefy's packs, each skill by its name, when to use it and its file, as its thread opens; it is told
-  of none of your own skills. The fourteen CLIs
+  worker is told of Briefy's packs and of those same skills of yours, each by its name, when to use it and its file, as
+  its thread opens, and reads the file in its sandbox. The fourteen CLIs
   keep their built-in commands; most do not carry your own.
 - **MCP servers**: `works` means the servers you added with `/context`. The worker on the CLI that reads `SKILL.md` skills also starts the
   servers your own CLI starts in that folder: your user-scope ones, and in a folder you trusted, the folder's own and
