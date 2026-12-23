@@ -214,7 +214,7 @@ export const roomDone = async (d: DoneDeps, l: Leased, row: TaskRow, o: { readon
   await saveDraft(d, l.worktree.repo, { taskId: row.id, head: completion.value.head, v: c.value });
   const summary = c.value.report.summary;
   // Held before the news: a review loop with its dial off answers inside `task.done` itself.
-  const saved = moveTask(d, { id: row.id, expectedState: row.state, publish: (event) => { o.passed(c.value); d.bus.inject(event); } }, { state: 'done', fromStates: ['queued', 'running', 'verifying', 'done'], summary, report: JSON.stringify(c.value.report), lastAction: 'checks passed · another model reads it' }, { type: 'task.done', summary, confidence: c.value.report.confidence, workerId: l.worker.id, kept: { facts: 0, decisions: 0 }, branch: row.branch ?? '', firstDone: false, reviewOf: row.reviewOf, needs: c.value.report.open_questions, completion: completion.value, repo: d.repo });
+  const saved = moveTask(d, { id: row.id, expectedState: row.state, publish: (event) => { o.passed(c.value); d.bus.inject(event); } }, { state: 'done', fromStates: ['queued', 'running', 'verifying', 'done'], summary, report: JSON.stringify(c.value.report), lastAction: 'checks passed · another model reads it' }, { type: 'task.done', summary, confidence: c.value.report.confidence, workerId: l.worker.id, kept: { facts: 0, decisions: 0 }, branch: row.branch ?? '', firstDone: false, reviewOf: row.reviewOf, leftOpen: c.value.report.open_questions, completion: completion.value, repo: d.repo });
   if (!rowSaved(d.bus, row.id, saved)) return err(saved.error.message);
   return c;
 };

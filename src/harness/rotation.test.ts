@@ -182,11 +182,11 @@ describe('what a rotation goes on from', () => {
   });
 
   it('keeps what the last checkpoint held and adds the sent-back report and its note', () => {
-    const prev = emptyCheckpoint({ goal: 'add auth', done: ['read the routes'], decisions: ['use jose'], remaining: ['wire it'], open_questions: ['which header?'] });
+    const prev = emptyCheckpoint({ goal: 'add auth', done: ['read the routes'], decisions: ['use jose'], remaining: ['wire it'], needs_answer: ['which header?'], open_questions: ['Assumed HS256.'] });
     const report = reportEvent('added auth');
     const leg = { output: report.type === 'output' ? report.output : null, contextTokens: 900, window: 1000 };
     expect(sentBack({ line: 'add auth to the api', prev }, leg, 'name the header')).toEqual({
-      cp: { ...prev, done: ['read the routes', 'added auth'], remaining: ['the verifier sent the last report back: name the header', 'wire it'], open_questions: [] },
+      cp: { ...prev, done: ['read the routes', 'added auth'], remaining: ['the verifier sent the last report back: name the header', 'wire it'], needs_answer: [], open_questions: [] },
       contextTokens: 900,
       window: 1000,
     });

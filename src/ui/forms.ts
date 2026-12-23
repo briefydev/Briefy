@@ -88,7 +88,7 @@ const keptOf = (e: Extract<Stamped, { type: 'task.done' }>): string => {
  *  `ungated` where no check ran (row 41), what the curator kept — is the trace's now,
  *  off the face, never lost. */
 const finished = (e: Extract<Stamped, { type: 'task.done' }>, { ungated }: Ran): Pair => {
-  const needs = e.needs ?? [];
+  const needs = [...(e.needs ?? []), ...(e.leftOpen ?? [])];
   const gate = [ungated ? UNGATED : 'verified', keptOf(e)].filter((part) => part !== '').join(' · ');
   const done = pair({
     key: `done:${e.taskId}`,

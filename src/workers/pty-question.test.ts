@@ -84,7 +84,7 @@ describe('a question with options, on the terminal path', () => {
     // One sentence, two shapes (R7). The words are `answersFor`'s and neither path writes its own.
     const r = room({ askTool: ASK_TOOL });
     const ruled = await r.rule({ tool: ASK_TOOL, input: { nothing: true } });
-    expect(ruled.reason).toBe('nobody is at this terminal to answer: put the question in your report’s open_questions, take the safer option and carry on');
+    expect(ruled.reason).toBe('nobody is at this terminal to answer: put the question in your report’s needs_answer, take the safer option and carry on');
   });
 
   it('leaves a vendor with no question tool exactly where it was', async () => {

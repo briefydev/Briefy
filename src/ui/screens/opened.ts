@@ -91,6 +91,6 @@ export const aboutOf = (v: Viewed | null): string => {
 const READING: readonly Hint[] = [{ key: 'esc', label: 'back' }];
 
 export const reading = (kind: Opened['kind'], arg: string): Opened => {
-  if (kind === 'report') return { kind, report: { id: arg, summary: 'reading…', branch: '', worktree: '', changes: [], doneWhen: [], decisions: [], lessons: [], openQuestions: [], risks: [], findings: [], cost: { total: '', split: '', reviews: [], usage: [], short: '' }, keys: READING } };
+  if (kind === 'report') return { kind, report: { id: arg, summary: 'reading…', branch: '', worktree: '', changes: [], doneWhen: [], decisions: [], lessons: [], needsAnswer: [], openQuestions: [], risks: [], findings: [], cost: { total: '', split: '', reviews: [], usage: [], short: '' }, keys: READING } };
   return { kind, memory: { kind: arg, kept: [], grants: [], at: 0, keys: READING } };
 };

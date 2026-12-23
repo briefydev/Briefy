@@ -35,8 +35,8 @@ export const card = (q: { readonly questionId: string; readonly text: string; re
  *  stored summary whole — a worker's 16,013-character story once — where the chat's line reads the headline
  *  (`headlineOf`) and the questions, one a line (`ui/forms.ts finished`). The rest is `/report`'s. */
 const doneText = (e: Extract<Stamped, { type: 'task.done' }>): string => {
-  const needs = e.needs ?? [];
-  return [`task #${e.taskId} done: ${headlineOf(e.summary)}`, ...(needs.length === 0 ? [] : ['needs you:', ...needs.map((q) => `• ${q}`)])].join('\n');
+  const listed = (head: string, lines: readonly string[] = []): readonly string[] => (lines.length === 0 ? [] : [head, ...lines.map((q) => `• ${q}`)]);
+  return [`task #${e.taskId} done: ${headlineOf(e.summary)}`, ...listed('needs you:', e.needs), ...listed('left open:', e.leftOpen)].join('\n');
 };
 
 /** A failure in the words its card says it in (`harness/fault.ts faultOf`): what failed, and what to do now — never

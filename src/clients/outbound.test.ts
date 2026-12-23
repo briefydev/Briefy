@@ -13,9 +13,10 @@ describe('relay mapping', () => {
   // failure's raw text; it sends the headline and what needs you, and a failure as its card says it.
   it('sends a finish as its headline and each question that needs you, and a failure without the vendor’s pages', () => {
     const story = `Added the retry in 3f9a2c1d. ${'Then I read the route again. '.repeat(500)}`;
-    const done = (needs?: string[]): unknown => outbound({ type: 'task.done', taskId: '4', summary: story, confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: null, ...(needs === undefined ? {} : { needs }), seq: 2, at: 0, repo: '' });
+    const done = (needs?: string[], leftOpen?: string[]): unknown => outbound({ type: 'task.done', taskId: '4', summary: story, confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: null, ...(needs === undefined ? {} : { needs }), ...(leftOpen === undefined ? {} : { leftOpen }), seq: 2, at: 0, repo: '' });
     expect(done()).toEqual({ text: 'task #4 done: Added the retry.' });
     expect(done(['Keep the old route?', 'Retry a cancelled upload?'])).toEqual({ text: 'task #4 done: Added the retry.\nneeds you:\n• Keep the old route?\n• Retry a cancelled upload?' });
+    expect(done([], ['Assumed port 3000.'])).toEqual({ text: 'task #4 done: Added the retry.\nleft open:\n• Assumed port 3000.' });
     const pages = `Codex Exec exited with code 1: Reading prompt from stdin...\n${Array.from({ length: 400 }, (_, i) => `stderr line ${String(i + 1)}`).join('\n')}`;
     const failed = outbound({ type: 'task.failed', taskId: '5', message: pages, seq: 3, at: 0, repo: '' });
     expect(failed?.text).toMatch(/^task #5 failed: /u);

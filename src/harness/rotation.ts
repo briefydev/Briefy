@@ -39,7 +39,7 @@ export const unusable = (cp: Checkpoint): string => (cp.goal.trim() === '' && cp
 export const sentBack = (p: Pick<Progress, 'line' | 'prev'>, r: Pick<Leg, 'output' | 'contextTokens' | 'window'>, note: string): Paused => {
   const report = r.output?.kind === 'report' ? r.output : null;
   const was = p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line });
-  const cp: Checkpoint = { ...was, done: [...was.done, ...(report === null ? [] : [report.summary])], decisions: [...was.decisions, ...(report?.decisions ?? [])], remaining: [`the verifier sent the last report back: ${note}`, ...was.remaining], open_questions: [] };
+  const cp: Checkpoint = { ...was, done: [...was.done, ...(report === null ? [] : [report.summary])], decisions: [...was.decisions, ...(report?.decisions ?? [])], remaining: [`the verifier sent the last report back: ${note}`, ...was.remaining], needs_answer: [], open_questions: [] };
   return { cp, contextTokens: r.contextTokens, window: r.window };
 };
 

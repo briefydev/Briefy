@@ -113,7 +113,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     const wanted = switches.get(p.taskId) ?? (paused.fresh === true ? capacity.instead(p) : null);
     switches.delete(p.taskId);
     // A kill while they were awaited ends the task here, before a session is reopened or a new one spawned (`parking.answers`).
-    const answers = await parking.answers(p, paused.cp.open_questions);
+    const answers = await parking.answers(p, paused.cp);
     if (!answers.ok) return answers;
     const extra = `${cutShort(paused)}${answers.value}`;
     // Tells stay queued through the hand-over, a rotation's awaits included, and are handed to the leg that takes over

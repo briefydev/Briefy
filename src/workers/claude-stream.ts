@@ -407,7 +407,7 @@ export const questionsIn = (input: unknown): readonly { readonly question: strin
  *  hands one over (`onAsk`). */
 export const answersFor = async (o: Pick<SpawnOptions, 'onAsk'>, input: unknown, signal?: AbortSignal): Promise<string> => {
   const asked = questionsIn(input);
-  if (asked.length === 0) return 'nobody is at this terminal to answer: put the question in your report’s open_questions, take the safer option and carry on';
+  if (asked.length === 0) return 'nobody is at this terminal to answer: put the question in your report’s needs_answer, take the safer option and carry on';
   const answers = await Promise.all(asked.map(async (q) => `- Q: ${q.question}\n  A: ${await o.onAsk(q.question, q.options, signal)}`));
   return `answered for you, do not ask again — carry on with these answers:\n${answers.join('\n')}`;
 };

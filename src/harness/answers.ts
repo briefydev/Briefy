@@ -4,7 +4,6 @@
 import { WORKER } from '../core/budgets.js';
 import { toldWords, type EventBus, type Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
-import { asks } from '../core/words.js';
 import type { Store } from '../memory/store.js';
 import { UNANSWERED_ASK, type WorkerRef } from '../workers/adapter.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
@@ -19,9 +18,9 @@ import { secretsHidden } from '../providers/keys.js';
 export type Answerer = {
   /** Retry card answers once the runner has finished testing or acquired the worker for a resumed task. */
   readonly flush?: (taskId: string) => void;
-  /** One block for the worker's next input: every open question that asks (`core/words.ts asks`) with its answer, or
-   *  with "no answer yet" — and nothing for an entry that asks nothing, "None — …", which is no card. */
-  readonly answer: (taskId: string, questions: readonly string[]) => Promise<string>;
+  /** One block for the worker's next input: every question it marked as needing an answer, with its answer or "no
+   *  answer yet". `leftOpen` needs none: no card, but one already up on its words stays. */
+  readonly answer: (taskId: string, questions: readonly string[], leftOpen?: readonly string[]) => Promise<string>;
   /** One question the worker raised **mid-turn**, with the options it offered (P1): the same path — memory,
    *  then a card, then parked — and the words alone, for a worker that is waiting on them right now. `signal`: the
    *  worker stopped waiting on them (`workers/adapter.ts onAsk`), and so does the ask (`fromUser`). */
@@ -55,8 +54,8 @@ const MS_PER_MINUTE = 60_000;
 /** A card nobody answered — its clock ran out, or its last client went — kept to ask again on `/resume` (S57). */
 const PARKED = UNANSWERED_ASK;
 /** A card its task or the worker took down — a stop, a nudge, an ended task: not one to raise again (S57). */
-const TAKEN_DOWN = 'no answer yet — its card came down: take the safer option, keep the question in open_questions, continue';
-const ASKED = 'The owner is being asked — put the question in open_questions and carry on with what does not depend on it.';
+const TAKEN_DOWN = 'no answer yet — its card came down: take the safer option, keep the question in needs_answer, continue';
+const ASKED = 'The owner is being asked — put the question in needs_answer and carry on with what does not depend on it.';
 /** How the answer reaches the worker: briefy's own voice, so a worker never reads a decision as the developer's
  *  words. The reason rides with it — a worker told *why* can tell when the answer stops fitting what it finds. */
 const said = (a: Answer): string => `briefy answered this for you: ${a.text} (${a.reason})`;
@@ -386,10 +385,8 @@ export const createAnswerer = (deps: Deps): Answerer => {
   return {
     flush: delivery.flush, gone,
     ask: async (by, question, options, signal) => (await one({ by: askerOf(by), taskId: by.taskId ?? '', question, options, whose: by.whose }, signal)) ?? PARKED,
-    answer: async (taskId, entries) => {
-      // Only an entry that asks is a card: "None — …" was one, and the task's next leg waited on it (row 41).
-      const questions = entries.filter(asks);
-      held.cards.settle(taskId, (q) => !questions.includes(q));
+    answer: async (taskId, questions, leftOpen = []) => {
+      held.cards.settle(taskId, (q) => !questions.includes(q) && !leftOpen.includes(q));
       if (questions.length === 0) return '';
       const lines = await Promise.all(questions.map(async (q) => `- Q: ${q}\n  A: ${(await one({ by: taskId, taskId, question: q, options: [] })) ?? PARKED}`));
       return `## answers\n${lines.join('\n')}`;

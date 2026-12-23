@@ -141,7 +141,7 @@ export type Paused = { readonly cp: Checkpoint; readonly contextTokens: number |
 const CHECKOUT_RECOVERY = 'Read git status, git diff and the commits in this checkout; preserve completed work and continue the task. The previous session stopped responding.';
 export const fromCheckout = (p: Progress, r: Leg): { readonly p: Progress; readonly paused: Paused; readonly leg: Leg } => {
   const remaining = (p.prev?.remaining ?? [splitSpec(p.line).line]).filter((line) => line !== CHECKOUT_RECOVERY);
-  const cp = { ...(p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line })), open_questions: [], remaining: [CHECKOUT_RECOVERY, ...remaining] };
+  const cp = { ...(p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line })), needs_answer: [], open_questions: [], remaining: [CHECKOUT_RECOVERY, ...remaining] };
   return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true }, leg: { ...r, output: cp, error: null, cause: undefined, touched: true } };
 };
 /** A silent leg's spend is counted as an ask's, never as a leg. */

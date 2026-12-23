@@ -175,7 +175,7 @@ export const announceDone = (o: Announcer, taskId: string, report: Report, worke
     const patch: TaskPatch = { ...o.session, state: 'done', fromStates: ['queued', 'running', 'verifying'], summary: report.summary, report: JSON.stringify(report), lastAction: '' };
     const rows = o.store.tasks(); if (!rows.ok) throw rows.error;
     const firstDone = rows.value.every((r) => r.id === taskId || r.repo !== o.repo || !DONE_STATES.has(r.state));
-    const event = { type: 'task.done', taskId, summary: report.summary, confidence: report.confidence, workerId, kept: { facts: 0, decisions: 0 }, branch: before.branch ?? '', firstDone, reviewOf: before.reviewOf, needs: report.open_questions, ...(o.completion === undefined ? {} : { completion: o.completion }), repo: before.repo ?? o.repo, at: Date.now() } as const;
+    const event = { type: 'task.done', taskId, summary: report.summary, confidence: report.confidence, workerId, kept: { facts: 0, decisions: 0 }, branch: before.branch ?? '', firstDone, reviewOf: before.reviewOf, needs: report.needs_answer ?? [], leftOpen: report.open_questions, ...(o.completion === undefined ? {} : { completion: o.completion }), repo: before.repo ?? o.repo, at: Date.now() } as const;
     guardLifecycle('task', before.state, patch.state, patch.fromStates);
     const allowed = taskCompletionPolicy(o.store)({ kind: 'task', id: taskId, before, patch, event });
     if (!allowed.ok) throw allowed.error;

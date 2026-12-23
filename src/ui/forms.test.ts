@@ -92,8 +92,8 @@ describe('what a task costs the conversation', () => {
   // The owner, 2026-10-15: the done line is the report's headline and what needs you — never the worker's story. The
   // review of task #331: the questions were joined with ` · ` and cut at 72, so every one after the first was lost.
   it('says a finish as its headline and, where it asks, its open questions as a note: one whole line each', () => {
-    const finish = (summary: string, needs?: readonly string[]): ReturnType<typeof pairOf> =>
-      pairOf(ev({ type: 'task.done', taskId: '8', summary, confidence: 1, workerId: 'w8', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-8', firstDone: false, reviewOf: null, ...(needs === undefined ? {} : { needs }) }));
+    const finish = (summary: string, needs?: readonly string[], leftOpen?: readonly string[]): ReturnType<typeof pairOf> =>
+      pairOf(ev({ type: 'task.done', taskId: '8', summary, confidence: 1, workerId: 'w8', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-8', firstDone: false, reviewOf: null, ...(needs === undefined ? {} : { needs }), ...(leftOpen === undefined ? {} : { leftOpen }) }));
     const story = finish('Added the retry in 3f9a2c1d. I started by reading the route, then wrote the test.');
     expect(story.subject).toBe('Added the retry.');
     expect(story.result).toBe('');
@@ -101,6 +101,7 @@ describe('what a task costs the conversation', () => {
     const long = 'Should a cancelled upload be retried on the next launch, or dropped with a note in the log for the user?';
     expect(finish('Retry an upload', ['Retry a cancelled upload?', long]).result.split('\n')).toEqual(['open questions', '• Retry a cancelled upload?', `• ${long}`]);
     expect(finish('Retry an upload', []).result).toBe('');
+    expect(finish('Retry an upload', ['Keep it?'], ['Assumed port 3000.']).result).toBe('open questions\n• Keep it?\n• Assumed port 3000.');
   });
 
   // Row 41 (2026-10-01): a task no check ran read `verified` on its row, the word a gate earns. The line says neither

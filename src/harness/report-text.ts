@@ -61,6 +61,7 @@ export const reportText = (store: Pick<Store, 'events' | 'tasks'>, row: { readon
     ...section('decided', [...r.decisions]),
     ...section('found', foundLines(r.findings)),
     ...section('learned', [...r.lessons]),
+    ...section('needs your answer', r.needs_answer ?? []),
     ...section('still open', [...r.open_questions]),
     // A line that does not apply (`tickOf` → `moot`) is neither ticked nor crossed.
     ...section('done when', r.done_when.map((d) => `${({ met: '✓', unmet: '✗', moot: '–' } satisfies Record<Tick, string>)[tickOf(d)]} ${d.criterion}${d.evidence === '' ? '' : ` — ${d.evidence}`}`)),

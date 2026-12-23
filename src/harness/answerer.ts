@@ -46,7 +46,7 @@ export const decided = (bus: EventBus, o: { readonly taskId: string; readonly qu
  *  every refusal this repo has had to go back and fix. `instead` empty means the question is the owner's again. */
 const reversalTell = (o: { readonly question: string; readonly withdrawn: string; readonly instead: string }): string =>
   o.instead === ''
-    ? `briefy is withdrawing the answer it gave you: to “${o.question}” it said “${o.withdrawn}”, and that no longer stands. Do not act on it. The owner is being asked instead — put the question in open_questions and carry on with what does not depend on it.`
+    ? `briefy is withdrawing the answer it gave you: to “${o.question}” it said “${o.withdrawn}”, and that no longer stands. Do not act on it. The owner is being asked instead — put the question in needs_answer and carry on with what does not depend on it.`
     : `briefy is withdrawing the answer it gave you: to “${o.question}” it said “${o.withdrawn}”, and the answer now is “${o.instead}”. Undo anything you did on the first answer that cannot stand beside the second.`;
 
 /** **Taking a decision back** (`^Z`, part E item 3). The whole of the behaviour lives here rather than in the

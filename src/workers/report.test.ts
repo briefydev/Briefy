@@ -159,6 +159,15 @@ describe('worker output', () => {
     expect(JSON.stringify(workerOutputJsonSchema)).toContain('"added"');
   });
 
+  it('reads the questions that need an answer apart from what was left open, and an older output as left open', () => {
+    const read = (o: object): unknown => { const out = parseWorkerOutput(o); return [out?.needs_answer, out?.open_questions]; };
+    const [needs_answer, open_questions] = [['Postgres or SQLite'], ['Assumed a TTL']];
+    expect(read({ kind: 'checkpoint', goal: 'g', needs_answer, open_questions })).toEqual([needs_answer, open_questions]);
+    expect(read({ kind: 'report', summary: 's', needs_answer, open_questions })).toEqual([needs_answer, open_questions]);
+    expect(read({ kind: 'checkpoint', goal: 'g', open_questions })).toEqual([[], open_questions]);
+    expect(read({ kind: 'report', summary: 's', open_questions })).toEqual([undefined, open_questions]);
+  });
+
   // One out-of-range field threw the whole report away, and nothing said which.
   it('drops only what the schema refuses, keeps the rest, and says in its notes what was dropped', () => {
     const out = parseWorkerOutput({ kind: 'report', summary: 'retry on 429', confidence: 85, decisions: 'one, two', changes: [{ path: 'a.ts', kind: 'modified' }, { path: 'b.ts', kind: 'added', note: 'new' }], open_questions: ['which limit?'], notes: 'why' });
@@ -203,7 +212,7 @@ describe('worker output', () => {
   // A report asks for what something reads and says how the work is taken back; how to work is the project's and the
   // CLI's own.
   it('asks a builder only for the fields something reads, how the work is handed back, and no habit of Briefy’s', () => {
-    const asked = ['summary', 'changes', 'commit', 'brief', 'done_when', 'open_questions', 'risks', 'decisions', 'notes', 'conflict', 'conflict_sides'];
+    const asked = ['summary', 'changes', 'commit', 'brief', 'done_when', 'needs_answer', 'open_questions', 'risks', 'decisions', 'notes', 'conflict', 'conflict_sides'];
     for (const field of asked) expect(REPORT_PROMPT).toContain(field);
     const example: unknown = JSON.parse(/\{.*?\}(?=;| —)/u.exec(outputShapesFor('implement'))?.[0] ?? '{}');
     expect(Object.keys(example ?? {})).toEqual(['kind', ...asked]);

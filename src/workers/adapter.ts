@@ -284,7 +284,7 @@ export const UNANSWERED_CALL = 'nobody answered the card, so this was not run';
 
 /** A question raised mid-turn whose card timed out, or whose last client went: the answer nobody gave (`answers.ts`).
  *  A park that settled on it is kept to ask again on `/resume`, the same as a call's card (S57, `waits.ts unanswered`). */
-export const UNANSWERED_ASK = 'no answer yet: take the safer option, keep the question in open_questions, continue';
+export const UNANSWERED_ASK = 'no answer yet: take the safer option, keep the question in needs_answer, continue';
 
 export type SpawnOptions = {
   readonly workerId: string;

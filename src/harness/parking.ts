@@ -23,7 +23,7 @@ export type Parking = {
   /** The answers a checkpoint's open questions wait on between legs (`tasks.ts proceed`) — or the kill that landed
    *  while they were awaited. A kill takes their cards down (`wake`), so they come back at once, and whatever came next,
    *  the session continued or a rotation, ran a leg on a task already stopped (R20 review of loose-ends, B1). */
-  readonly answers: (p: Progress, questions: readonly string[]) => Promise<Result<string, string>>;
+  readonly answers: (p: Progress, cp: Checkpoint) => Promise<Result<string, string>>;
   /** A worker that paused continues in place (`tasks.ts proceed`) — on the session it had, reopened first if the
    *  answers its checkpoint was waiting on took long enough to park it. Reached only after `answers` on the same
    *  lease. */
@@ -117,8 +117,9 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
       if (back === null) return null;
       return back.ok ? { next: back.value } : { outcome: back };
     },
-    answers: async (p, questions) => {
-      const said = await o.pool.waitOn(p.lease, o.answerer.answer(p.taskId, questions));
+    answers: async (p, cp) => {
+      for (const left of cp.open_questions) if (left.trim() !== '' && p.prev?.open_questions.includes(left) !== true) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `left open, asked of nobody: ${left}` });
+      const said = await o.pool.waitOn(p.lease, o.answerer.answer(p.taskId, cp.needs_answer.filter((q) => q.trim() !== ''), cp.open_questions));
       const killed = killedBy(p.taskId);
       return killed === null ? ok(said) : err(killed);
     },
