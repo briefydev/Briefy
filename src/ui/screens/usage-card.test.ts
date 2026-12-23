@@ -418,6 +418,10 @@ describe('the chat’s plan, as its own CLI said it while it worked', () => {
     expect(from(said([five({ utilization: 0.8 }), five({ window: 'seven_day', status: 'allowed_warning', at: at + 100 })]))).toEqual(['5-hour  80% used', '━'.repeat(24), 'Resets 3:40 pm', 'As of 12:20 pm', 'Weekly  close to the limit', 'Resets 3:40 pm', 'As of 12:20 pm · share not reported']);
   });
 
+  it('draws a window it has no name for by its share too', () => {
+    expect(from(said([five({ window: 'monthly_pool', utilization: 0.8 })]))).toEqual(['monthly_pool  80% used', '━'.repeat(24), 'Resets 3:40 pm', 'As of 12:20 pm']);
+  });
+
   it('says the state in words where the CLI gave no share, and never a guessed one', () => {
     expect(from(said([five()]))).toEqual(['5-hour  not reached', 'Resets 3:40 pm', 'As of 12:20 pm · share not reported']);
     expect(from(said([five({ status: 'rejected', resetsAt: null })]))).toEqual(['5-hour  limit reached', 'As of 12:20 pm · share not reported']);

@@ -44,6 +44,16 @@ const clocked = () => {
 };
 
 describe('the reason a task starts on an adapter', () => {
+  it('goes by the signal’s own window, never by the ones it lists for the usage card', () => {
+    const listed = [{ window: 'five_hour', utilization: 0.9, resetsAt: Date.now() + HOUR, status: 'rejected' as const }];
+    const placed = (more: object): readonly unknown[] => {
+      const { bus, quota } = spending(844_000);
+      bus.emit({ ...reading('allowed', Date.now() + HOUR), ...more });
+      return [quota.load(ID), quota.reason(ID), quota.backoff([ID]).ms, quota.view()[ID]?.utilization];
+    };
+    expect(placed({ chat: true, windows: listed })).toEqual(placed({}));
+  });
+
   it('says our own spend in tokens where no vendor sent a signal, and keeps the placement score as it was', () => {
     const { quota } = spending(844_000);
     expect(quota.reason('codex')).toBe('844k tokens this window');

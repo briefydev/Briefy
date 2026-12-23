@@ -4,7 +4,8 @@
 // (`harness/spill.ts`).
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { QUOTA } from '../core/budgets.js';
-import { heardAt, latestHeard, type HeardLimit } from '../core/meter.js';
+import { z } from 'zod';
+import { heardWindowSchema, latestHeard, type HeardLimit } from '../core/meter.js';
 import { attempt } from '../core/result.js';
 
 export type PlanLimit = { readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string };
@@ -30,8 +31,21 @@ export const planLimitOf = (m: Extract<SDKMessage, { type: 'rate_limit_event' }>
   window: m.rate_limit_info.rateLimitType ?? 'unknown',
 });
 
+/** **The windows the CLI lists beside the one its signal is about**, each with its share. The SDK's types do not name the
+ *  field, so an entry of any other shape is not read. Only the usage card takes these: placing goes by the signal's own. */
+const listedSchema = z.object({ unifiedWindows: z.record(z.string(), z.unknown()) });
+const windowSchema = z.object({ status: z.enum(['allowed', 'allowed_warning', 'rejected']), utilization: z.number().min(0).max(1), resetsAt: z.number().positive() });
+export const planWindowsOf = (info: unknown): { readonly windows?: z.infer<typeof heardWindowSchema>[] } => {
+  const listed = listedSchema.safeParse(info);
+  const windows = !listed.success ? [] : Object.entries(listed.data.unifiedWindows).flatMap(([window, value]) => {
+    const read = windowSchema.safeParse(value);
+    return read.success ? [{ ...read.data, resetsAt: inMs(read.data.resetsAt), window }] : [];
+  });
+  return windows.length === 0 ? {} : { windows };
+};
+
 /** A limit as one session heard it, with the CLI whose plan it is: the same plan, whichever repo's chat heard it. */
-type PlanHeard = PlanLimit & { readonly adapter: string; /** The chat's own CLI said it, on the login the chat runs on: the usage card shows no other. */ readonly chat?: true };
+type PlanHeard = PlanLimit & { readonly adapter: string; /** The chat's own CLI said it, on the login the chat runs on: the usage card shows no other. */ readonly chat?: true; readonly windows?: z.infer<typeof heardWindowSchema>[] };
 
 const listeners = new Set<(l: PlanHeard) => void>();
 
@@ -67,7 +81,7 @@ const said = new Map<string, readonly HeardLimit[]>();
 export const planSaid = (adapter: string): readonly HeardLimit[] => said.get(adapter) ?? [];
 
 export const planHeard = (l: PlanHeard): void => {
-  if (l.chat === true) said.set(l.adapter, latestHeard(planSaid(l.adapter), heardAt(l, Date.now())));
+  if (l.chat === true) said.set(l.adapter, latestHeard(planSaid(l.adapter), l, Date.now()));
   if (l.window === USAGE_LIMIT && l.status === 'rejected') spent.set(l.adapter, { heardAt: Date.now(), resetsAt: l.resetsAt });
   if (l.window === USAGE_LIMIT && l.status === 'allowed') spent.delete(l.adapter);
   for (const heard of [...listeners]) attempt(() => {

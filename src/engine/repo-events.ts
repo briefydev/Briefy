@@ -3,7 +3,7 @@
 // for the four reactions that share the same three actions.
 import { basename } from 'node:path';
 import type { Stamped } from '../core/events.js';
-import { heardAt, latestHeard } from '../core/meter.js';
+import { latestHeard } from '../core/meter.js';
 import { chatFollowed, leftBriefy } from '../core/repo.js';
 import { pathId } from '../core/same-path.js';
 import { standsIn, type FileTask } from './file-task.js';
@@ -123,7 +123,7 @@ const readAgain = (s: Session, a: Actions, e: Stamped): void => {
 /** The chat's CLI said where its plan stands: this client's copy of the list takes it, so the list is not asked for again. */
 const limitHeard = (s: Session, e: Stamped): void => {
   if (e.type !== 'worker.quota' || e.chat !== true) return;
-  s.setExtra((x) => (x.fronts === null ? x : { ...x, fronts: { ...x.fronts, fronts: x.fronts.fronts.map((f) => (f.allowanceAdapter === e.adapter ? { ...f, heard: [...latestHeard(f.heard ?? [], heardAt(e, e.at))] } : f)) } }));
+  s.setExtra((x) => (x.fronts === null ? x : { ...x, fronts: { ...x.fronts, fronts: x.fronts.fronts.map((f) => (f.allowanceAdapter === e.adapter ? { ...f, heard: latestHeard(f.heard ?? [], e, e.at) } : f)) } }));
 };
 
 /** A repo event, on this client: the rail asks for its rows again on any change to them — the list is fetched on a

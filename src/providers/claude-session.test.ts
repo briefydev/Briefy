@@ -120,7 +120,7 @@ async function* recorded(): AsyncGenerator<Record<string, unknown>> {
 /** The plan's word in the middle of a turn, as the CLI sends it: times in seconds, no share while there is room. */
 // eslint-disable-next-line @typescript-eslint/require-await
 async function* limited(): AsyncGenerator<Record<string, unknown>> {
-  yield { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: 1_800_000_000, rateLimitType: 'five_hour' } };
+  yield { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: 1_800_000_000, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { status: 'allowed', utilization: 0.25, resetsAt: 1_800_000_000 } } } };
   yield resultOf('limited');
 }
 /** Scripts that are the turn's whole reply, with no reply of their own after them. */
@@ -371,7 +371,7 @@ describe('a turn that thinks', () => {
     const off = onPlanLimit((l) => { said.push(l); });
     await saidTo('LIMITED', (ev) => ev.type);
     off();
-    expect(said).toEqual([{ adapter: 'claude-code', status: 'allowed', utilization: null, resetsAt: 1_800_000_000_000, window: 'five_hour', chat: true }]);
+    expect(said).toEqual([{ adapter: 'claude-code', status: 'allowed', utilization: null, resetsAt: 1_800_000_000_000, window: 'five_hour', chat: true, windows: [{ status: 'allowed', utilization: 0.25, resetsAt: 1_800_000_000_000, window: 'five_hour' }] }]);
   });
 
   it('says the thought opening, the CLI’s estimate as it grows, and its end — a sub-agent’s thought not among them', async () => {
