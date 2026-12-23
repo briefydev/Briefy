@@ -60,11 +60,14 @@ const readBy = (lookup: Lookup, words: readonly string[], cwd: string): readonly
   return [...named, ...[...(given.length > 0 ? [] : names), ...always].flatMap(({ file, keys }) => folders.map((folder) => ({ glob: posix.join(folder, file), keys })))];
 };
 
+/** What a program's own file may end in; `jest.json` is a config, not jest. */
+const PROGRAM_END = /\.(?:[cm]?js|cmd|exe)$/u;
+
 /** **The config the runners of a simple command find by themselves**, run in the folder `dir`. A runner is any word that
  *  names one, bare, as a path or at a version, so it is found behind `npx`, `python -m`, `uv run` or a package manager;
  *  a word that only looks like one adds files the check does not read, and holds nothing. */
 export const configsRead = (words: readonly string[], dir: string): readonly ConfigRead[] => words.flatMap((word, at) => {
-  const [name = ''] = posix.basename(word).split('@'), lookup = LOOKUPS.get(posix.parse(name).name);
+  const [name = ''] = posix.basename(word).split('@'), lookup = LOOKUPS.get(name.replace(PROGRAM_END, ''));
   return lookup === undefined ? [] : readBy(lookup, words.slice(at + 1), dir);
 });
 
