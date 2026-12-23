@@ -41,10 +41,8 @@ export { declarationOf, type Declaration, type DeclaredCheck, type DeclaredSlowC
 /** `scoped`: the check run on what the task changed alone — the tests of the changed files, lint on the changed files —
  *  with `{files}` where the changed paths go or `{tests}` where their tests go, and `of` the endings of the paths it can
  *  use (every changed file where it gives none). `wider`: a second pass with `{files}`, run once `scoped` held, for what
- *  is left of the check's time — `vitest related` follows the imports a test beside each source cannot (2026-10-14:
- *  #195 changed a worker and legs.ts and broke parking.test.ts, which no `{tests}` pick would have run).
- *  The verifier runs it for a task; the merge gate runs `run` (2026-10-14: at load 64 to 85 the whole-repo forms hit their
- *  caps and refused #188 and #190, whose own tests, lint and types passed in 15 s and 41 s).
+ *  is left of the check's time — `vitest related` follows the imports a test beside each source cannot. A task
+ *  runs both; a merge with a green baseline runs `scoped` alone, and any other merge `run`.
  *
  *  `select`: for a check whose scoped form takes `{tests}`, a command that is given the changed files in `{files}` and
  *  prints the test files that reach them as one JSON array on a line, without running them. They are run once, with
@@ -89,9 +87,7 @@ const besideOf = (path: string): string | null => {
 };
 
 /** **The tests of what changed**: a changed test file itself, and beside each changed source `x.ts` its own
- *  `x.test.ts` where `exists` finds it. Picked here, never by a runner's import graph (2026-10-14: `vitest related` on
- *  a task's eight changed files, `checks.test.ts` among them, said `No test files found` and, under
- *  `--passWithNoTests`, exited 0 — a green no test stood behind). */
+ *  `x.test.ts` where `exists` finds it. Picked here, never by a runner's import graph, which can find none and exit 0. */
 export const testsOf = (paths: readonly string[], exists: (path: string) => boolean): readonly string[] => [
   ...new Set(paths.flatMap((path) => {
     if (TEST_FILE.test(path)) return [path];
