@@ -914,7 +914,7 @@ describe('where the work stands when nothing more will happen to it', () => {
     s.h.store.updateTask(fix, { state: 'failed' });
     s.h.bus.emit({ type: 'task.failed', taskId: fix, message: 'the worker exited' });
     await vi.waitFor(() => { expect(s.merged).toEqual([s.of]); });
-    expect([s.noted.get(s.of)?.includes('2 must-fix stand unfixed'), s.said()]).toEqual([true, []]);
+    expect([s.noted.get(s.of)?.includes('2 must-fix stand unfixed: src/util.js:12 the retry loop has no ceiling, and 1 more'), s.said()]).toEqual([true, []]);
   });
 
   // Never past the commit its review read: what came since is a new review's (the review of PR #27, 2026-12-10).

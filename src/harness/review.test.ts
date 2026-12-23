@@ -29,7 +29,7 @@ import { REVIEW } from '../core/budgets.js';
 import * as prove from './prove.js';
 import { NO_CHECK } from './round-check.js';
 
-import { setDown } from './severity.js';
+import { leftUnfixed } from './severity.js';
 import { boardHandlers } from './board-list.js';
 import { rowNews } from './row-news.js';
 import { answeringReviews, executedReviewCheck, reviewerHarness, reviewRef } from './review-fixture.js';
@@ -229,7 +229,7 @@ describe('review decisions', () => {
       expect(sent.includes(findings[2]?.claim ?? 'no must-fix')).toBe(hasMustFix);
       reportDone(h, id);
       const n = String(hasMustFix ? 2 : 1);
-      const stands = `one fix round done: 0 of ${n} must-fix now pass their check · check failed for ${n} · what stands is a note, and the work goes on — /review ${id} reads them`;
+      const stands = `one fix round done: 0 of ${n} must-fix now pass their check · check failed for ${n} · not shown fixed: src/todo.ts:2 the empty list renders nothing${hasMustFix ? ', and 1 more' : ''} · what stands is a note, and the work goes on — /review ${id} reads them`;
       await vi.waitFor(() => { expect(taskIn(h.store, id)?.lastAction).toBe(stands); }, { timeout: 10_000 });
       expect(h.seen.filter((e) => e.type === 'task.review-accepted' && e.noted === stands)).toHaveLength(1);
       expect([ran.mock.calls.length, start.mock.calls.length, taskIn(h.store, id)?.review?.blocking, h.asker.pending().length]).toEqual([1, 1, 0, 0]);
@@ -268,7 +268,7 @@ describe('review decisions', () => {
     return { h, id, finding, runner, start, ran, options, loop, close, notes, restart };
   };
   /** The round's own sentence for one must-fix on task `id`, its check passing (`fixed` 1) or failing. */
-  const NOTED = (id: string, fixed = 0): string => `one fix round done: ${String(fixed)} of 1 must-fix now pass their check · ${fixed === 0 ? 'check failed for 1 · ' : ''}what stands is a note, and the work goes on — /review ${id} reads them`;
+  const NOTED = (id: string, fixed = 0): string => `one fix round done: ${String(fixed)} of 1 must-fix now pass their check · ${fixed === 0 ? 'check failed for 1 · not shown fixed: src/storage.ts:9 shutdown loses an unsaved update · ' : ''}what stands is a note, and the work goes on — /review ${id} reads them`;
 
   // Owner, 2026-12-05: only money, publishing, deleting, secrets and the project's own red check hold work. The review
   // card that waited for "one more round", "accept" or "split" held the work until someone answered: one round, then a note.
@@ -290,8 +290,8 @@ describe('review decisions', () => {
     try {
       expect(verdictsOf(r.h)).toMatchObject([{ blockers: 1, blocking: 1, inSession: true }]);
       expect(r.runner.tell).toHaveBeenCalledWith(r.id, expect.stringContaining(r.finding.claim), 'briefy');
-      expect(r.notes()).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
-      expect(findingsOf(r.h.store, r.id)).toEqual([setDown(r.finding, UNSHOWN)]);
+      expect(r.notes()).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · not shown fixed: src/storage.ts:9 shutdown loses an unsaved update · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+      expect(findingsOf(r.h.store, r.id)).toEqual([leftUnfixed(r.finding, UNSHOWN)]);
       expect([r.ran.mock.calls.length, r.runner.resume.mock.calls.length, r.start.mock.calls.length, taskIn(r.h.store, r.id)?.review?.blocking, r.h.asker.pending()]).toEqual([0, 1, 1, 0, []]);
     } finally { r.close(); }
   });
@@ -310,7 +310,7 @@ describe('review decisions', () => {
   it('a check that could not be run after the round is said so, never as failed', async () => {
     const r = await oneRound('unloaded');
     try {
-      expect(r.notes()).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+      expect(r.notes()).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · not shown fixed: src/storage.ts:9 shutdown loses an unsaved update · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
       expect(findingsOf(r.h.store, r.id).map((f) => [f.severity, f.claim])).toEqual([['nit', `not a blocker, as ${ROUND_SPENT} and its check could not be run — ${r.finding.claim}\nIts check printed:\n${PRINTED.unloaded}`]]);
       expect([taskIn(r.h.store, r.id)?.review?.blocking, r.h.asker.pending()]).toEqual([0, []]);
     } finally { r.close(); }
@@ -1207,15 +1207,15 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect([r.asked.length, r.verdicts.length, r.started.length, r.tip]).toEqual([1, 1, 1, r.fixTip]);
     expect(r.verdicts[0]).toMatchObject({ blockers: 1, blocking: 1, fixTaskId: r.fixId });
     expect(r.started[0]).toContain('the line is misspelled');
-    expect(r.findings).toEqual([{ ...setDown({ path: 'README.md', line: 2, severity: 'must-fix', claim: 'the line is misspelled' }, UNSHOWN), fix: r.fixId }]);
-    expect(r.noted).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+    expect(r.findings).toEqual([{ ...leftUnfixed({ path: 'README.md', line: 2, severity: 'must-fix', claim: 'the line is misspelled' }, UNSHOWN), fix: r.fixId }]);
+    expect(r.noted).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · no check ran for 1 · not shown fixed: README.md:2 the line is misspelled · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
   });
 
   it('no second round: a check still red after the one round reaches the owner as a note with what it printed', async () => {
     const check = executedReviewCheck("assert.match(require('node:fs').readFileSync(require.resolve('../README.md'), 'utf8'), /round 2/u);");
     const r = await roundOf(misspelled(check.check));
     expect([r.asked.length, r.verdicts.length, r.started.length, check.ran.mock.calls.length]).toEqual([1, 1, 1, 1]);
-    expect(r.noted).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · check failed for 1 · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+    expect(r.noted).toEqual([`one fix round done: 0 of 1 must-fix now pass their check · check failed for 1 · not shown fixed: README.md:2 the line is misspelled · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
     const [left] = r.findings;
     expect([left?.severity, left?.claim.startsWith(`not a blocker, as ${ROUND_SPENT} and its check is still red — the line is misspelled\nIts check printed:`)]).toEqual(['nit', true]);
     expect([r.row?.review?.blocking, fixesOf(r.h.store, r.id).length]).toEqual([0, 1]);
@@ -1369,7 +1369,7 @@ describe('review facts after a fix round', () => {
       await review.drain();
       expect(taskIn(h.store, id)?.review).toEqual({ ...had, blocking: 0, other: 1, upTo: after });
       expect([gitSync(repo, ['rev-parse', 'briefy/task-1']), ran.mock.calls.length]).toEqual([after, 0]);
-      expect(findingsOf(h.store, id)).toEqual([setDown(found, UNSHOWN)]);
+      expect(findingsOf(h.store, id)).toEqual([leftUnfixed(found, UNSHOWN)]);
     } finally { review.stop(); h.store.close(); }
   });
 });

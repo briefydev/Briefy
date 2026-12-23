@@ -27,7 +27,7 @@ import { diffRead, type DiffRead } from './branch-diff.js';
 import { touchedFiles } from './review-files.js';
 import { reviewInOneCall, type CallInput } from './review-call.js';
 import { notRead, reviewMissing, reviewRan } from './reviewed.js';
-import { blockingIn, mustFixLine, reviewFact, reviewFailed, standingRow } from './severity.js';
+import { blockingIn, firstNamed, mustFixLine, reviewFact, reviewFailed, standingRow } from './severity.js';
 import { depthOf, reviewWork, startWithChanges, resumeFiledReview, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial } from './review-size.js';
 import { atOnce, roundLine, roundNotes, sentTo, takeFix, unstartedNotes, whyDown } from './round-check.js';
 import { createFlight } from './review-flight.js';
@@ -198,7 +198,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const unstarted = (of: TaskRow, why: string): void => {
     const before = storedFindings(o.store, of.id), took = blockingIn(before).filter((f) => f.fix === undefined);
     if (took.length === 0) return;
-    noted(of, unstartedNotes(before, why), { upTo: rowOf(of.id)?.review?.upTo ?? '', took, line: `${mustFixLine(took.length)} kept as a note: the fix round could not start (${why}) — the work goes on; /review ${of.id} reads them` });
+    noted(of, unstartedNotes(before, why), { upTo: rowOf(of.id)?.review?.upTo ?? '', took, line: `${mustFixLine(took.length)} kept as a note: the fix round could not start (${why}) · ${firstNamed(took)} — the work goes on; /review ${of.id} reads them` });
   };
   /** **The round's end** (`round-check.ts`): a fix task's work is taken into the task it fixes, each must-fix the round
    *  took has its check run on the task's head, and each is set down as a note — settled only where its check passes. No model reads the fix again, and no second round follows: the work goes on. */

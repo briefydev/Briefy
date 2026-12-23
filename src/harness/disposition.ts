@@ -23,7 +23,7 @@ import { findingsOf } from './findings.js';
 import { fixedIn, NOT_CONTINUED, REVIEW_FEEDBACK } from './fix-line.js';
 import { fixesOf } from './review.js';
 import { notReviewed, NOTHING_TO_READ, type Unread } from './review-size.js';
-import { blockingIn, blockingOf, mustFixLine } from './severity.js';
+import { blockingIn, blockingOf, mustFixLine, openSaid } from './severity.js';
 import { newestVerdict, onBaseOf, saysUngated, verdictGate } from './nothing-ran.js';
 import { git } from '../core/git-output.js';
 import { landingOf } from './lands-on.js';
@@ -43,9 +43,7 @@ export type DispositionInput = {
   readonly profile: Profile;
   /** The reviewed task's state at the moment the review lands: only `done` (verified) work is takeable. */
   readonly state: string;
-  /** **Everything the review found that stands in the way** (`severity.ts`) — not the fix-task count. This gate
-   *  read `blockers`, which counted `severity === 'blocker'` alone, so `full-auto` would take a diff with four
-   *  `must-fix` against it and say `no blockers` on the row (T57 row 1). */
+  /** **Everything the review found that stands in the way** (`severity.ts`) — not the fix-task count. */
   readonly blocking: number;
   /** Every adapter that ran a leg of this task — not just the last one. A task that rotated at 60% of its
    *  window was written by two models, and the row only remembers the second (R20 review, blocker). */
@@ -57,7 +55,7 @@ export type DispositionInput = {
   readonly soleModel?: readonly string[];
   /** How many checks the repo's contract declares right now: zero is a note on the take, never a hold (owner, 2026-12-05). */
   readonly declaredChecks: number; /** What the take notes of its checks: none of its declared ones ran; absent, the plain sentence where none are declared. */ readonly note?: string;
-  readonly goalId: string | null; /** Briefy's one retry of the must-fix is over (`merge-wait.ts retryOver`): on full-auto a note on the take. */ readonly over?: boolean;
+  readonly goalId: string | null; /** Briefy's one retry of the must-fix is over (`merge-wait.ts retryOver`): on full-auto a note on the take. */ readonly over?: boolean; /** The must-fix the take leaves unfixed, as its note names them (`severity.ts openSaid`). */ readonly open?: string;
   /** Legacy publishing capability hint, retained for callers. A goal's members always wait for the goal. */
   readonly perTask?: boolean;
 };
@@ -88,7 +86,7 @@ export const disposeOf = (i: DispositionInput): Verdict => {
  *  are notes on the merge, never a hold (owner, 2026-12-05). Every model that touched the diff counts (R20 review). */
 const placed = (i: DispositionInput): Verdict => {
   const same = sameModelOf(i), how = same.shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed';
-  const { who } = same, [said, left] = i.blocking === 0 ? ['no blockers', ''] : ['must-fix noted', `${mustFixLine(i.blocking)} stand unfixed`];
+  const { who } = same, left = i.open ?? (i.blocking === 0 ? '' : `${mustFixLine(i.blocking)} stand unfixed`), said = left === '' ? 'no blockers' : 'must-fix noted';
   const notes = [who, i.note ?? '', left].filter((n) => n !== '');
   return takeNoted(`verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}`, notes);
 };
@@ -299,7 +297,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
-      declaredChecks: vouching, ...notesOf([vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`, pinnedNote(newest?.checks ?? [])]),
+      open: openSaid(findingsOf(o.store, row.id)), declaredChecks: vouching, ...notesOf([vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`, pinnedNote(newest?.checks ?? [])]),
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
     return { ...heldOn(disposeOf({ ...input, goalId: row.goalId }), hold), over: input.over };

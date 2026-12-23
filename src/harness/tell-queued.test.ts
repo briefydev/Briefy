@@ -319,13 +319,15 @@ it.each([
     const row = board(b.store, '1');
     expect(row?.review?.blocking).toBe(0);
     expect(check.ran).not.toHaveBeenCalled();
-    expect(row?.lastAction).toContain('the fix round could not start (the blockers could not be filed as a fix task: disk full)');
+    expect(row?.lastAction).toContain('the fix round could not start (the blockers could not be filed as a fix task: disk full) · WORK.md:1 fix arithmetic — the work goes on');
     expect(seen.flatMap((e) => e.type === 'task.alert' && e.kind === 'no-start' ? [[e.taskId, e.detail]] : []))
       .toContainEqual(['1', expect.stringContaining(failure)]);
     expect(inputs.map(({ session }) => session)).toEqual(['original-session']);
     expect(completed).toHaveLength(1);
     expect(row?.reopen).toBe(original.reopen);
     await released(original, 'merged');
+    // The merge says what it carries, so nobody has to open the review to know.
+    expect(seen.flatMap((e) => (e.type === 'task.merged' ? [e.note] : []))).toEqual([expect.stringContaining('1 must-fix not shown fixed: WORK.md:1 fix arithmetic')]);
   };
   const endings = { refused, unfiled };
   const recovered = (original: CompletedFeedback, tip: string): void => {
