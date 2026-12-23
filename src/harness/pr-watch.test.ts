@@ -1517,7 +1517,7 @@ describe('the PR watch, on full-auto', () => {
     const long = `${'The retry loop drops the last error. '.repeat(100)}Keep it, and rethrow it after the third try.`;
     expect(await briefOf(long)).toContain(long);
     const past = await briefOf('x'.repeat(7_000));
-    expect(past).toMatch(/\[\d+ of 7000 characters shown; the rest: gh pr view 12 --comments\]/u);
+    expect(past).toMatch(/\[\d+ of 7000 characters shown; the rest: gh api repos\/\{owner\}\/\{repo\}\/issues\/12\/comments --paginate --jq '/u);
   });
 
   it('keeps a standing PR lesson as owner authority only after an actual owner answer', async () => {

@@ -660,7 +660,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   asked, on which pull request, the model the task starts on and the branch it pushes to. `start` covers both the task and
   the push of its fix; with the sandbox off, the push is still held. `leave it` starts and posts nothing, and that comment
   is not asked about again. The card holds nothing else up, a restart brings it back until you answer, and a newer such
-  comment on the same pull request takes its place. A pull request from a fork gets a reply saying Briefy cannot push there.
+  comment on the same pull request takes its place. The fix is told the comments of people with a say in the repo,
+  not those of bots or anyone else, and how many were left out. A pull request from a fork gets a reply saying Briefy cannot push there.
 - **Another machine.** `briefy --host you@workstation` opens the cockpit here on that machine's daemon, over your own
   ssh. Its tasks, sandbox and logins stay there.
 - **Your other agents and scripts.** `briefy mcp` makes Briefy an MCP server (`say`, `wait`, `board`);

@@ -17,7 +17,7 @@ import { addDeclaredCheck } from './checks.js';
 import type { Gh } from './gh.js';
 import { prSnapshot, sayPr, sayPrState } from './pr-open.js';
 import { failureOf, type PrAct } from './pr-decide.js';
-import { logTail, OWN_MARK, type PrSaid } from './pr-read.js';
+import { logTail, OWN_MARK, restOf, type PrSaid } from './pr-read.js';
 import { git } from './results.js';
 import { carryTo } from './carry.js';
 import { keepOrAsk } from './keep-or-ask.js';
@@ -64,7 +64,7 @@ const SAID_CHARS = 6_000; // of one comment; past it the fix is told how to read
  *  lesson of 20k blanks and two backquotes cost the square of them. The same lessons and commands. */
 const CHECK_LESSON = /^check ([^:]+):\s*(?:`([^`]+)`?|([^`\s][^`]*)`?|\s`?)$/u;
 
-const threadsOf = (pr: PrRow): string => `repos/{owner}/{repo}/pulls/${String(pr.number)}/comments`; const bodyOf = (pr: PrRow, s: PrSaid): string => fitted(s.body, SAID_CHARS, () => `the rest: gh ${s.thread === '' ? `pr view ${String(pr.number)} --comments` : `api ${threadsOf(pr)} --paginate`}`);
+const listOf = (s: PrSaid, n: string): string => (s.thread !== '' ? `pulls/${n}/comments` : s.key.startsWith('review:') ? `pulls/${n}/reviews` : `issues/${n}/comments`); const bodyOf = (pr: PrRow, s: PrSaid): string => fitted(s.body, SAID_CHARS, () => `the rest: ${restOf(listOf(s, String(pr.number)))}`);
 
 /** What the fix is told: each red check with its URL and its log's last lines, each comment in its author's own
  *  words, and the conflict — then how to name what it learnt, so the landing can keep it. */

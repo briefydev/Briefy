@@ -9,12 +9,11 @@ import type { EventBus } from '../core/events.js';
 import type { Curator } from '../memory/curator.js';
 import type { Store } from '../memory/store.js';
 import type { Gh } from './gh.js';
-import { OWN_MARK } from './pr-read.js';
+import { OWN_MARK, speaker } from './pr-read.js';
 import { keepOrAsk, type KeepDeps } from './keep-or-ask.js';
 import { reviewerAsk, reviewerOutput, type ReviewerJob } from './review-session.js';
 import { namedJob } from './review-name.js';
 
-const TRUSTED: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const TOKENS = 1500;
 const HUNK_CHARS = 3000;
 /** What a kept note opens with: the shape `dismiss.ts` keeps a dismissed finding in, so both are read as one list. */
@@ -42,7 +41,7 @@ export const unanswered = (all: readonly LineComment[]): readonly { readonly roo
     .flatMap((root) => {
       const thread = all.filter((c) => c.reply === root.id);
       const answered = Math.max(0, ...thread.filter((c) => c.body.includes(OWN_MARK)).map((c) => c.id));
-      const open = thread.filter((c) => c.id > answered && TRUSTED.has(c.assoc) && !c.body.includes(OWN_MARK)).at(-1);
+      const open = thread.filter((c) => c.id > answered && speaker(c.who, '', c.assoc).trusted && !c.body.includes(OWN_MARK)).at(-1);
       return open === undefined ? [] : [{ root, reply: open }];
     });
 
