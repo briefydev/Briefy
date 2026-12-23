@@ -233,6 +233,18 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(lookup.mock.calls.map(([name]) => name).sort()).toEqual(['agent', 'copilot']);
   });
 
+  it('lets the chat ask for its sandbox as it is opened, while the front is still being made', async () => {
+    const asked: Promise<boolean>[] = [];
+    available([]);
+    vi.mocked(providers.candidates).mockImplementation((_auth, ctx) => [{ ...offlineCandidate(), id: 'codex-native-thread:cli', quota: 'plan', model: 'test', sealed: null, open: () => {
+      const box = ctx.own?.sandbox?.();
+      if (box !== undefined) asked.push(box.then((b) => { if (b.ok) b.value.done(); return true; }));
+      return model([]);
+    } }]);
+    chat(liveConfig({ ...DEFAULT_CONFIG, roles: { '/a': { front: 'codex-native-thread:cli' } } }, () => Promise.resolve()), '/a');
+    expect(await Promise.all(asked)).toEqual([true]);
+  });
+
   it('sends a picture on a chat line to the model, and to the clients to draw under it, and stores none of it', async () => {
     const dir = await tempDir();
     const png = pngOf(6, 4, () => [0, 128, 255]);

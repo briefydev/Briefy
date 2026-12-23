@@ -210,4 +210,8 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
 
 /** **The sandbox a harness's own commands run in for its whole session** (`harness/own-door.ts`): one caller on the proxy
  *  until `done`, and a card for a site asked in the turn that reaches it. */
-export const sessionSandbox = (context: () => ToolContext, also?: SandboxAlso): Promise<Result<Sandbox, string>> => chatSandbox(context().cwd, siteCards(context, 'A command the chat runs'), also);
+export const sessionSandbox = async (context: () => ToolContext, also?: SandboxAlso): Promise<Result<Sandbox, string>> => {
+  // The front opens its chat while it is still being made: the turn is read once it is whole.
+  await Promise.resolve();
+  return chatSandbox(context().cwd, siteCards(context, 'A command the chat runs'), also);
+};
