@@ -602,9 +602,11 @@ describe('a checkpoint’s questions', () => {
   });
 
   it('keeps a card already up while its question is still carried among what was left open', async () => {
+    vi.useFakeTimers();
     const b = boot();
     const answerer = createAnswerer(b);
-    await answerer.answer('3', [QUESTION]);
+    void answerer.answer('3', [QUESTION]);
+    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
     await answerer.answer('3', [], [QUESTION]);
     expect(b.asker.pending()).toHaveLength(1);
     await answerer.answer('3', []);
