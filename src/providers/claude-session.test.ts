@@ -1134,6 +1134,8 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       const prefix = options?.env?.['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
       expect([prefix.endsWith('-commands.sh'), readFileSync(prefix, 'utf8').includes("HTTPS_PROXY='http://chat:pw@127.0.0.1:1'")]).toEqual([true, true]);
       expect(args?.[(args.indexOf('--append-system-prompt')) + 1]).toContain('Your Bash commands run in Briefy’s sandbox');
+      // …and as flag settings, which say the same.
+      expect(JSON.parse(args?.[args.indexOf('--settings') + 1] ?? '')).toEqual({ env: { CLAUDE_CODE_SHELL: options?.env?.['CLAUDE_CODE_SHELL'], CLAUDE_CODE_SHELL_PREFIX: prefix } });
       expect(ended).toBe(0);
     } finally { await provider.close(); vi.restoreAllMocks(); }
     expect(ended).toBe(1);

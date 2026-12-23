@@ -39,14 +39,17 @@ const thinkingArguments = ({ thinks, effort }: ChatOptions): readonly string[] =
 /** The CLI's default tools for the whole harness, less what is held off; none for an aside. */
 const toolArguments = ({ harness }: ChatOptions): readonly string[] =>
   harness === undefined ? ['--tools', ''] : ['--tools', 'default', '--disallowedTools', (harness.options.disallowedTools ?? []).join(',')];
-const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; readonly said: string; readonly session: string | null }): readonly string[] => [
+/** The shell its commands run through, given as flag settings as well as in the environment, so both say the same. */
+const shellArguments = ({ env }: Shell): readonly string[] => (Object.keys(env).length === 0 ? [] : ['--settings', JSON.stringify({ env })]);
+const chatArguments = (o: ChatOptions, project: { readonly trusted: boolean; readonly shell: Shell; readonly session: string | null }): readonly string[] => [
   '--print', '--verbose', '--input-format', 'stream-json', '--output-format', 'stream-json',
   '--include-partial-messages', '--permission-prompt-tool', 'stdio',
   ...(o.on === undefined ? ['--no-session-persistence'] : []), ...(project.session === null ? [] : ['--resume', project.session]),
   '--setting-sources', [...(o.harness?.options.settingSources ?? []), ...(project.trusted ? ['project', 'local'] : [])].join(','),
   ...toolArguments(o),
   '--mcp-config', JSON.stringify({ mcpServers: { briefy: { type: 'sdk', name: 'briefy' } } }),
-  ...harnessArguments(o, project.said),
+  ...harnessArguments(o, project.shell.said),
+  ...shellArguments(project.shell),
   ...(o.model === 'default' ? [] : ['--model', o.model]),
   ...thinkingArguments(o),
   ...(o.tools.length === 0 ? [] : ['--prompt-suggestions']),
@@ -77,7 +80,7 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Tr
       // Freeze at receipt, before asynchronous MCP work; a delayed call cannot borrow a newer turn.
       mcp: { briefy: { manifest: mcpManifest(server(null)), message: (message, signal) => replyTo(server(lease, signal), message) } },
     } }, transport ?? installedWith(() => shell.env));
-    const ready = Promise.all([o.harness === undefined ? false : trustedByCli(o.cwd), o.harness?.shell?.() ?? NO_SHELL]).then(([trusted, started]) => { shell = started; return driver.open((session) => chatArguments(o, { trusted, said: started.said, session })); });
+    const ready = Promise.all([o.harness === undefined ? false : trustedByCli(o.cwd), o.harness?.shell?.() ?? NO_SHELL]).then(([trusted, started]) => { shell = started; return driver.open((session) => chatArguments(o, { trusted, shell: started, session })); });
     opening(ready);
     return {
       // The project's own settings where the user's own CLI already trusts this folder (`claude-trust.ts`); an aside reads none.

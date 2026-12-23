@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RoomCli } from './adapter.js';
 import { claudeCodeAdapter } from './claude-code.js';
 import { roomArgs, ROOM_VERSIONS } from './claude-room.js';
-import { tempDir } from './fixture.js';
+import { rawSpawn, tempDir } from './fixture.js';
+import * as config from './own-config.js';
+import * as terminal from './room-terminal.js';
 import * as bins from '../providers/cli-bins.js';
 import * as status from '../providers/claude-status.js';
 import * as logins from '../providers/login-homes.js';
@@ -89,6 +91,16 @@ describe('a room’s command line', () => {
 });
 
 describe('the CLI a room opens on', () => {
+  it('is given its shell settings as flag settings too', async () => {
+    vi.spyOn(config, 'seedOwnConfig').mockReturnValue(null);
+    const started = vi.spyOn(terminal, 'roomTerminal'), cwd = await tempDir(), home = await tempDir();
+    started.mockImplementation(() => { throw new Error('nothing is started here'); });
+    expect(() => claudeCodeAdapter.room?.open({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') }), vendorHome: home }, { session: 's-1', token: '', resume: false, cli: { file: '/stand-in/claude', version: ROOM_VERSIONS.proven, note: '' }, told: () => Promise.resolve(undefined) })).toThrow('nothing is started here');
+    const { args = [], env = {} } = started.mock.calls[0]?.[0] ?? {}, settings: unknown = JSON.parse(args[args.indexOf('--settings') + 1] ?? '');
+    expect(env['CLAUDE_CODE_SHELL_PREFIX']).toMatch(/-commands\.sh$/u);
+    expect(settings).toMatchObject({ env: { CLAUDE_CODE_SHELL: env['CLAUDE_CODE_SHELL'], CLAUDE_CODE_SHELL_PREFIX: env['CLAUDE_CODE_SHELL_PREFIX'] } });
+  });
+
   it('asks the public login interface for its selected binary and accepts only confirmed sign-in', async () => {
     vi.spyOn(bins, 'claudeExecutable').mockReturnValue({ pathToClaudeCodeExecutable: '/stand-in/claude' });
     vi.spyOn(bins, 'pickedBin').mockReturnValue(null);
