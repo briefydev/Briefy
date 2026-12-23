@@ -553,6 +553,15 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(h.seen.filter((e) => e.type === 'front.selected' && e.reason === 'reopened after a failed login')).toHaveLength(Number(recovering));
   });
 
+  it.each([[true, 'none'], [undefined, 'medium']] as const)('tells a chat whose CLI holds its own level (%s) %s, with no effort chosen', async (ownEffort, effort) => {
+    installedCli();
+    const requests: ChatRequest[] = [], id = 'acp:cursor:deep-2';
+    vi.spyOn(providers, 'candidates').mockImplementation(() => [{ ...offlineCandidate(), id, model: 'deep-2', open: () => ({ ...model(requests), ...(ownEffort === undefined ? {} : { ownEffort }) }) }]);
+    const { front } = chat(liveConfig({ ...DEFAULT_CONFIG, front: id, roles: { '/a': { front: id } } }, () => Promise.resolve()), '/a');
+    expect((await front.run('why is the sky blue')).ok).toBe(true);
+    expect(requests.map((r) => r.effort)).toEqual([effort]);
+  });
+
   it('asks once, writes the existing repo role settings, and reopens without asking or changing another repo', async () => {
     const path = join(await tempDir(), 'settings.json');
     expect((await writeConfig(path, { front: null })).ok).toBe(true);

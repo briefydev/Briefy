@@ -140,7 +140,7 @@ export const readied = (s: Session): void => {
 /** The effort chosen here, as near as the chat's model offers one (`levelFor`), else `KEY_EFFORT` on a model Briefy calls
  *  itself. Null where the CLI has a level of its own and none was chosen, or the model takes none. */
 const dialed = (s: Session): ModelEffort | null => {
-  const own = s.provider.tune !== undefined || s.candidate.model === 'default';
+  const own = s.provider.tune !== undefined || s.provider.ownEffort === true || s.candidate.model === 'default';
   const chosen = s.o.tasks.effort();
   return chosen === null && own ? null : levelFor(chosen ?? KEY_EFFORT, factsOf(s.candidate.model)?.efforts ?? null);
 };

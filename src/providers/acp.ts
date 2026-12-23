@@ -10,6 +10,7 @@ import { within } from '../core/time.js';
 import { turnBridge } from '../core/runtime.js';
 import { inside } from '../core/files.js';
 import { makeHome, paths, writeOwnerOnly } from '../core/paths.js';
+import { modelsOf, onModel } from './acp-models.js';
 import { acpOwn, STOPPED } from './acp-own.js';
 import { AcpError, connect, type Wire } from './acp-wire.js';
 import { onPathAsync } from './cli-bins.js';
@@ -41,16 +42,21 @@ export const acpInstallation = (): AcpInstallation => {
 
 export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flatMap((f) => {
   const bin = ctx.acpBin?.(f.id) ?? null;
-  return bin === null ? [] : [{
-    id: `acp:${f.id}`, model: 'default', mark: '◇', short: `${f.name} · installed CLI`,
+  if (bin === null) return [];
+  const row = (at: Pick<Candidate, 'id' | 'model' | 'short'>, pick?: string): Candidate => ({
+    ...at, mark: '◇',
     effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, sealed: null, signIn: { command: f.command, args: f.login },
-    open: () => acpProvider({ ...ctx, bin, args: f.args }),
-    proof: () => acpProvider({ bin, args: f.args, cwd: ctx.cwd, prefix: '', alone: true }),
-  }];
+    open: () => acpProvider({ ...ctx, bin, args: f.args, front: f.id, pick }),
+    proof: () => acpProvider({ bin, args: f.args, cwd: ctx.cwd, prefix: '', alone: true, front: f.id, pick }),
+  });
+  return [
+    row({ id: `acp:${f.id}`, model: 'default', short: `${f.name} · installed CLI` }),
+    ...modelsOf(f.id).map((model) => row({ id: `acp:${f.id}:${model}`, model, short: model }, model)),
+  ];
 });
 
 /** `alone`: asked with no tools of Briefy's and no turn behind it, as a pick's one-word check is (`answers.ts`). */
-type Options = CliTurnOptions & { readonly alone?: true; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor };
+type Options = CliTurnOptions & { readonly alone?: true; /** Whose CLI it is, and the model you chose of it; none is its own default. */ readonly front?: string; readonly pick?: string | undefined; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor };
 const AUTH_REQUIRED = -32000;
 const causeOf = (error: unknown): Cause | undefined => (error instanceof AcpError && error.code === AUTH_REQUIRED ? { kind: 'login' } : undefined);
 const object = z.record(z.string(), z.unknown());
@@ -70,10 +76,10 @@ const refusal = (o: Options, req: ChatRequest, owner: string | undefined): strin
   if (!isAbsolute(o.cwd) || !isAbsolute(o.bin)) return 'ACP needs an absolute folder and installed executable';
   if (o.alone !== true && (owner === undefined || owner.trim().length < OWNER_CHARS)) return 'ACP needs this turn’s tool-owner capability';
   if (req.prefix !== o.prefix) return 'ACP prefix differs from the front';
-  if (req.model !== 'default') return 'ACP uses the installed CLI’s default model';
   if (lastUserContent(req.messages).trim() === '' && lastUserImages(req.messages).length === 0) return 'ACP needs a user message';
-  return fixedToolsRefusal(req, 'tools');
+  return otherModel(o, req) ?? fixedToolsRefusal(req, 'tools');
 };
+const otherModel = (o: Options, req: ChatRequest): string | null => (req.model === (o.pick ?? 'default') ? null : `ACP answers on ${o.pick ?? 'the installed CLI’s default model'}`);
 const OWNER_CHARS = 32;
 // The front supplies its effort dial even for an unknown CLI model. Carry it as guidance; the CLI owns model settings.
 const prompt = (req: ChatRequest, messages: readonly unknown[] = req.messages): string => `${req.prefix}\n\nYour own tools are yours to use. The briefy MCP tools reach the board, the workers and the browser.${req.effort === 'none' ? '' : ` Effort preference: ${req.effort}.`} Conversation (role and content, in order):\n${JSON.stringify(messages)}`;
@@ -163,6 +169,7 @@ const opened = async (o: Options, owner: string, turn: Turn, need: { readonly im
     // The bridge's launch is every bridge's (`core/runtime.ts turnBridge`): it names the home with the owner file.
     const launch = turnBridge(ownerFile(directory), { ownTools: true });
     const made = await wire.call('session/new', { cwd: o.cwd, mcpServers: o.alone === true ? [] : [{ name: 'briefy', command: launch.command, args: launch.args, env: Object.entries(launch.env).map(([name, value]) => ({ name, value })) }] });
+    await onModel(wire, made, o);
     turn.abort.removeEventListener('abort', wire.close);
     at.live = { wire, directory, session: z.string().min(1).parse(made['sessionId']), initialized, heard: [], turn };
     return at.live;
@@ -257,7 +264,7 @@ export const acpProvider = (o: Options): Provider => {
     live = null;
     await ended(at);
   };
-  return { id: 'acp', toolMode: 'managed', keepsHistory: false, stream, close: async () => {
+  return { id: 'acp', toolMode: 'managed', keepsHistory: false, ownEffort: true, stream, close: async () => {
     closed = true;
     const turn = active;
     turn?.stop.abort();

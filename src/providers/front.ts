@@ -372,7 +372,8 @@ const INSTALLED_CLIS: readonly string[] = ['claude-binary:cli', 'codex-native-th
 const cliRank = (c: Candidate): number => {
   const i = INSTALLED_CLIS.indexOf(c.id);
   if (i >= 0) return i;
-  return c.id.startsWith('acp:') ? INSTALLED_CLIS.length : INSTALLED_CLIS.length + 1;
+  const [family, , model] = c.id.split(':');
+  return family === 'acp' && model === undefined ? INSTALLED_CLIS.length : INSTALLED_CLIS.length + 1;
 };
 
 /** **How you pay, first** (task row 125): your plans, then this machine, then your API keys — the picker heads each group

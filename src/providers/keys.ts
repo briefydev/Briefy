@@ -18,7 +18,7 @@ import { z } from 'zod';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Cause, Fault } from '../core/fault.js';
 import { KEY_FROM, SHELL_KEYS, shellKeysIn } from './shell-keys.js';
-import { catalog, type Family } from './catalog.js';
+import { catalog, onLearned, type Family } from './catalog.js';
 import { localDay, localHour } from '../core/time.js';
 import { MANAGE_USAGE } from './chatgpt-signin.js';
 import { planHeard, planSpent, USAGE_LIMIT } from './plan-limits.js';
@@ -359,10 +359,12 @@ export const cliLoginStatuses = async (bins: { readonly cli: string | null; read
  *  reading at once and starts the next one behind it, as an editor's status bar does: one reading in flight at a
  *  time, {} before the first, and a failed one keeps the last. **A reading that says something new is told**
  *  (`changed`; walk 2, 2026-11-28): the first-run picker is drawn from the list read at attach, before the first
- *  reading lands, so its rows wore `✳ ⬢ ◇` with none of the words `/models` gave them a minute later. */
+ *  reading lands, so its rows wore `✳ ⬢ ◇` with none of the words `/models` gave them a minute later. So is a list of
+ *  models an agent CLI's chat just told (`catalog.ts learned`). */
 export const loginsBehind = (read: () => Promise<Readonly<Record<string, CliLogin>>>, changed: () => void = () => undefined): (() => Readonly<Record<string, CliLogin>>) => {
   let last: Readonly<Record<string, CliLogin>> = {};
   let reading = false;
+  onLearned(changed);
   const landed = (now: Readonly<Record<string, CliLogin>>): void => {
     const moved = JSON.stringify(now) !== JSON.stringify(last);
     last = now;

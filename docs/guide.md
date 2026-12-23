@@ -521,6 +521,10 @@ asks again. `/role worker auto` runs it on what is here. `/model` opens the pick
 tab per role; `/models` prints every model and what each role runs on;
 `/role reviewer <model>` changes one.
 
+Cursor and Copilot say which models they offer only in a chat that is open. The first time you chat on one, its models
+join `/model` under its name, and Briefy keeps the list. Its first row leaves the choice to the CLI. If the CLI no longer
+offers the model you chose, the chat says so and does not answer on another one.
+
 Codex agent tabs check the installed CLI's model settings before opening and send effort settings in the format accepted by
 the sharing connection. Model and effort choices stay yours, including when reopening a saved session. After this
 update, existing rooms move to the updated background process when idle; busy turns continue on their current process.

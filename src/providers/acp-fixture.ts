@@ -50,11 +50,11 @@ export const acpProcess = (respond?: (m: AcpMessage) => void): {
   return { spawn, child, calls, prompts: prompts.promise, send, chunk, request, tool };
 };
 
-/** An agent that opens its session by itself and leaves each prompt to the test. */
-export const acpAgent = (prompted: (m: AcpMessage) => void): ReturnType<typeof acpProcess> => {
+/** An agent that opens its session by itself, with what `offers` says it takes, and leaves each prompt to the test. */
+export const acpAgent = (prompted: (m: AcpMessage) => void, offers: () => Readonly<Record<string, unknown>> = () => ({})): ReturnType<typeof acpProcess> => {
   const cli = acpProcess((m) => {
     if (m.method === 'initialize') cli.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1 } });
-    if (m.method === 'session/new') cli.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1' } });
+    if (m.method === 'session/new') cli.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1', ...offers() } });
     if (m.method === 'session/prompt') prompted(m);
   });
   return cli;
