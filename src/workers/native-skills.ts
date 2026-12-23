@@ -1,18 +1,19 @@
 // **The skills of a worker on the shared Codex server.** That server runs outside the jail, so its own list of skills
 // stays off: it would read them from the worker's checkout itself, where a worker can plant a link. The thread is told
 // of each skill instead, and opens it with its own jailed shell.
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { log } from '../core/log.js';
 import { tryCatch } from '../core/result.js';
 import { headFields, headOf } from './front-matter.js';
+import { wholeWritten } from './jail-written.js';
 
 const words = (value: unknown): string => (typeof value === 'string' ? value.replace(/\s+/gu, ' ').trim() : '');
 
 /** One skill as its line of the list, or null, said in the log, where its file cannot be read or does not say when to use it. */
 const lineOf = async (folder: string, name: string): Promise<string | null> => {
   const file = join(folder, name, 'SKILL.md');
-  const text = await tryCatch(() => readFile(file, 'utf8'));
+  const text = await tryCatch(async () => (await wholeWritten(file)).toString('utf8'));
   const about = text.ok ? words(headFields(headOf(text.value))?.['description']) : '';
   if (about !== '') return `- ${name}: ${about} (file: ${file})`;
   log(`skills, in a native Codex worker: ${file} left out: ${text.ok ? 'it has no description' : text.error.message}`);
