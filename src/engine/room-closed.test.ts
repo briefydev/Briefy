@@ -3,6 +3,7 @@
 // takes the keys, Esc lets it go — and nothing more goes into a program that is gone.
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../core/events.js';
+import { screenOf } from '../workers/fixture.js';
 import { mount, send, until } from './loop-fixture.js';
 
 const at = 1_788_080_273_000;
@@ -13,8 +14,8 @@ const roomEvents = (detail: string): readonly Stamped[] => [
 ];
 
 /** A client in room #110 of the demo repo, `/room` typed and the room's row saying `detail`. */
-const inRoom = async (detail: string): Promise<ReturnType<typeof mount>> => {
-  const m = mount({}, (method) => (method === 'task.room' ? { taskId: '110', signIn: '' } : null));
+const inRoom = async (detail: string, screen: unknown = null): Promise<ReturnType<typeof mount>> => {
+  const m = mount({}, (method) => (method === 'task.room' ? { taskId: '110', signIn: '' } : method === 'task.screen' ? screen : null));
   send(m.term, '/room codex');
   await until(() => m.fake.calls.includes('task.attach'));
   for (const e of roomEvents(detail)) m.fake.emit(e);
@@ -54,6 +55,27 @@ describe('a room whose CLI closes under your keys', () => {
     await until(() => fake.calls.includes('task.tell'));
     expect(fake.calls).toContain('task.tell');
     expect(fake.calls.filter((c) => c === 'task.keys')).toEqual([]);
+  });
+});
+
+describe('a room whose CLI could not start', () => {
+  const DIED = 'closed · failed to resume: exit 1 — ^A a tries again';
+  const WHY = 'failed to resume: exit 1';
+
+  it('says why where no screen came, and does not look at work', async () => {
+    const { term, frame } = await inRoom(DIED);
+    term.resize({ cols: 140, rows: 40 });
+    await until(() => frame().includes(WHY));
+    expect(frame()).toContain(WHY);
+    expect(frame()).not.toContain('Thinking…');
+  });
+
+  it('keeps what the CLI said in sight over why, where its screen is taller than the pane', async () => {
+    const { term, frame } = await inRoom(DIED, screenOf(['no license found', ...Array.from({ length: 59 }, () => '')]));
+    term.resize({ cols: 140, rows: 40 });
+    await until(() => frame().includes('no license found'));
+    expect(frame()).toContain('no license found');
+    expect(frame()).toContain(WHY);
   });
 });
 
