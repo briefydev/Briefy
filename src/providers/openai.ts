@@ -201,7 +201,7 @@ async function* streamOpenai(client: () => Promise<Client>, cap: number, req: Ch
           tool_choice: req.toolChoice === 'none' ? 'none' : 'auto',
           max_output_tokens: cap,
           // Unstored, reasoning comes back encrypted to resend.
-          ...(takesReasoning(req.model) ? { reasoning: { effort: req.effort }, include: ['reasoning.encrypted_content' as const] } : {}),
+          ...(takesReasoning(req.model) ? { ...(req.effort === undefined ? {} : { reasoning: { effort: req.effort } }), include: ['reasoning.encrypted_content' as const] } : {}),
           store: false,
           prompt_cache_key: CACHE_KEY,
           stream: true,

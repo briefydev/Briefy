@@ -96,6 +96,24 @@ it('says its route refused more usage when its API answered 429, and nothing of 
   }
 });
 
+// Every round was sent at medium, and a level chosen for the task or the repo never reached this worker.
+it('asks the effort chosen for it from its next request, and none where nothing was chosen', async () => {
+  const sent: ChatRequest[] = [];
+  const provider = standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
+    sent.push(request);
+    yield await Promise.resolve<StreamEvent>({ type: 'tool_call', call: { id: 'r1', name: 'report', input: emptyReport({ summary: 'did it' }) } });
+    yield { type: 'done', usage: USAGE, finish: 'tool', providerTtftMs: null };
+  });
+  const worker = rawAdapter({ id: 'raw-openai', model: 'stand-in', window: 100_000, quota: 'plan', open: () => provider }).spawn(rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }));
+  const leg = async (): Promise<void> => { for await (const e of worker.send('do a thing')) expect(e.type).not.toBe('error'); };
+  await leg();
+  await worker.tune?.({ effort: 'high' });
+  await leg();
+  await worker.tune?.({ effort: null });
+  await leg();
+  expect(sent.map((r) => ('effort' in r ? r.effort : 'its own'))).toEqual(['its own', 'high', 'its own']);
+});
+
 const LOCAL = 'http://127.0.0.1:11434/v1';
 const REPORTS: ToolCall = { id: 'r1', name: 'report', input: emptyReport({ summary: 'wrote it' }) };
 
