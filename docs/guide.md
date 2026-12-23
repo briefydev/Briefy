@@ -789,22 +789,29 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   1,024 files and 64 MB on a disk that cannot clone files, or a folder that holds a home), the line is a card that says
   no copy was kept, on every dial. Temp folders are free to write and delete in. A secret read is a secret's file the line opens, a variable
   whose value is a secret known by where it came from or a credential in its vendor's published format (an `sk-ant-`
-  API key or OAuth token, an OpenAI, OpenRouter or DeepSeek key, a GitHub or Slack token, an AWS access key id, a
-  private key, each with its real length and characters: `sk-learn-pipeline-v2` is none), or a secret known by where its value came from anywhere on the line,
+  API key or OAuth token, an OpenAI, OpenRouter or DeepSeek key, a GitHub, GitLab, Slack or npm token, a Stripe secret or
+  restricted key, a Google API key (`AIza…`), an AWS access key id, a private key, each with its real length and
+  characters: `sk-learn-pipeline-v2` is none), or a secret known by where its value came from anywhere on the line,
   as it is, percent-encoded as a URL writes it or escaped in a JSON string; a word such as `token` on the line is none,
-  and a variable's name alone counts for nothing. A secret known by where it came from is a key Briefy holds, or a
+  and a variable's name alone counts for nothing. Nor is a variable read where nothing fills it in: in single quotes, or
+  escaped, on a line that only says or keeps its words (`echo '$TOKEN' > notes.md`), or in a prompt handed to an agent,
+  whose own commands are each read. A secret known by where it came from is a key Briefy holds, or a
   value no worker is given of the environment Briefy started in or of a shell you opened `briefy` from (each `briefy`
   hands its shell's environment to the daemon over this machine's own socket, kept in its memory only), whatever its
-  format (a cloud secret key, a password). Only a value of 16 characters or more with no space in it counts, and not a
+  format (a cloud secret key, a password). Until its variable is said to hold a secret, only a value of 16 characters or more with no space in it counts, and not a
   path on disk or part of a value workers get: a shorter value turns up in ordinary text by chance and one with a
   space is words, so following them would take ordinary files and output for secrets, and a variable that holds one
-  is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker, but neither it nor
-  a read of its variable is held. Which of the longer values are settings (`GOPROXY`, a terminal's bundle id) is asked
-  of the chat model once per variable, by the variable's name alone, never its value; the answer is kept in Briefy's
-  store and a notice names the variables it called settings. Until the model has answered, a value is a secret. The
+  is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker. Which variables hold a secret and which a setting (`GOPROXY`, a
+  terminal's bundle id) is asked of the chat model once per variable, those with a short or spaced value included, by
+  the variable's name alone, never its value; the answer is kept in Briefy's store and a notice names the variables it
+  called settings whose values were held until then. Once a variable with a short or spaced value is said to hold a
+  secret, a read of it is held; a value of 16 characters or more with spaces is then hidden and held wherever it shows,
+  and a shorter one is still not looked for in text. Until the model has answered, a longer value with no space is a
+  secret; a command that reads one being asked about waits up to 15 seconds for the answer and is decided on it. The
   question goes only through the model's door with no tools, is booked as the chat's own calls are, and on a local
   model waits its turn. A chat model with no such door (an agent chat such as Cursor or Copilot, or integrated plan
-  chat) is not asked: a notice says so once, the values stay secrets, and the next chat model you pick is asked. Where
+  chat) is not asked: a notice says so once, with the `envSecrets` line to edit, the values stay secrets, and the next
+  chat model you pick is asked. Where
   the question fails (offline, signed out), a notice says so and it is asked again the next time you open `briefy`. A
   setting's value is no longer hidden or held, and is still never given to a worker. Your word stands over the
   model's: `"envSecrets": { "GOPROXY": false, "DEPLOY_TOKEN": true }` in `~/.briefy/config.json`, read when the daemon

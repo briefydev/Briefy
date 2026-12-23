@@ -114,6 +114,38 @@ describe('which environment variables hold a secret, asked of the chat model by 
     expect([keys.secretsHidden(`${SHORT} ${PHRASE}`), JSON.stringify(chat.asked).includes(SHORT), said]).toEqual([`${SHORT} [secret hidden]`, false, []]);
   });
 
+  it('waits 15 seconds for an answer that does not come, or until the call is stopped, then keeps the value a secret', async () => {
+    const { kept, keys } = await judging(), WAIT_MS = 15_000, stop = new AbortController();
+    await kept.learnKeptOut(SHELL);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const silent = askedRow('openai-api:silent', [], new Promise(() => undefined));
+      let over = 0;
+      const count = (): void => { over += 1; };
+      kept.chatIs(silent.c, askOf(silent.c));
+      const waits = [kept.namesAnswered().then(count), kept.namesAnswered(stop.signal).then(count)];
+      stop.abort();
+      await waits[1];
+      await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+      expect([over, kept.inQuestion('GOPROXY'), kept.inQuestion('the value of GOPROXY'), kept.inQuestion('.env')]).toEqual([1, true, true, false]);
+      await vi.advanceTimersByTimeAsync(1);
+      await Promise.all(waits);
+      expect([over, kept.inQuestion('GOPROXY'), keys.keyVariables(['GOPROXY'])]).toEqual([2, false, ['GOPROXY']]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('asks again after a round that throws, and says once that it could not ask', async () => {
+    const { kept, keys, said, store } = await judging(), judge = { yours: nobody, said: (line: string) => said.push(line) };
+    await kept.judgeEnvNames({ ...judge, store: { envNamesJudged: store.envNamesJudged, judgeEnvName: () => { throw new Error('the store is closed'); } } });
+    const chat = chatModel('openai-api:m', '{"GOPROXY": false, "DEPLOY_TOKEN": true, "DB_PASS": true}');
+    kept.chatIs(chat.c, askOf(chat.c));
+    await kept.takeShellEnv({ ...SHELL, DB_PASS: 'hunter2' });
+    await vi.waitFor(() => { expect(said.map((line) => line.includes('the store is closed'))).toEqual([true]); });
+    await kept.judgeEnvNames({ ...judge, store });
+    await vi.waitFor(() => { expect(keys.keyVariables(['GOPROXY', 'DEPLOY_TOKEN', 'DB_PASS'])).toEqual(['DEPLOY_TOKEN', 'DB_PASS']); });
+    expect(said).toHaveLength(2);
+  });
+
   // An agent chat's only door besides its conversation runs the agent with its own tools in the person's folder.
   it('asks nothing of a chat model with no door without tools, keeps every value a secret, says so once, and asks the next model', async () => {
     const judged = await judging(), { kept, keys, said } = judged;
