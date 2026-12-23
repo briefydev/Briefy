@@ -112,6 +112,13 @@ describe('the row of a card that takes your own words', () => {
     expect(m.frame().join('\n')).toContain('Which one?');
   });
 
+  it('reads a line typed at a set answer as no answer, whatever letters it holds and with its Enter', () => {
+    comes(CARDS['a permission']);
+    feed(...Array.from('hold on, any'), ENTER);
+    expect(answers()).toEqual([]);
+    expect(m.app.state().aside?.row).toBe(false);
+  });
+
   it('lands a paste in the row from any answer', () => {
     comes(CARDS['a question']);
     feed(pasted('teal'), ENTER);

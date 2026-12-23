@@ -113,7 +113,7 @@ export type Modal = {
   /** Drawn as glass over the bar's gauge it opened from, not centred in a box (task row 115, `glass-box.ts`): the card of
    *  what an agent has left, which belongs to the word you pressed. Its rows come laid out whole, title and legend in. */
   readonly glass?: true;
-  /** **A card, in the tray** (the owner, 2026-10-14): it grows up out of the composer — the composer's glass is its foot —
+  /** **A card, in the tray** (the owner, 2026-10-14): it takes the composer's place, grown out of its box,
    *  as wide as the composer, its title in the state's colour (`glass-box.ts drawTray`). Its rows are
    *  the dialog's own, unchanged. */
   readonly tray?: true; /** The ink of the mark before a card's title; absent, the one of a card that asks leave. */ readonly mark?: Ink; /** What `risk` says cannot be undone: the one line of a card in the warn ink. */ readonly risky?: true;
@@ -440,9 +440,8 @@ const drawSurface = (canvas: Canvas, v: View, rects: Rects): { readonly caret: C
 
 /** Everything that floats: the top dialog and the context menu. Says whether the caret is taken — the caret the
  *  surface drew would blink through them. The `/` menu on top of the stack floats nowhere — the dock drew it
- *  above the composer — so it takes nothing. **A card keeps the caret it does not cover**: it is answered in
- *  words on the composer's line (`addressedCard`), and its tray stands on that line, never over it (`glass-box.ts`),
- *  so the line you type your answer on keeps its cursor. Any other dialog has the keys itself, and takes it. A tray
+ *  above the composer — so it takes nothing. **A card has the caret only in its
+ *  own-words row** (`addressedCard`), where you type. Any other dialog has the keys itself, and takes it. A tray
  *  whose card has gone is drawn shrinking until its glass is back in the composer. */
 const drawOverlays = (canvas: Canvas, v: View, rects: Rects, caret: Caret | null): boolean => {
   const top = v.modals?.at(-1);
@@ -501,8 +500,9 @@ const floatsIn = (canvas: Canvas, v: View, rects: Rects): Where | null =>
  *  still to shrink back into the composer (`engine/motion.ts`). Says where the dialog is, for the caret. */
 const drawFloating = (canvas: Canvas, top: Modal | undefined, where: Where | null): Rect | null => {
   if (where === null) return null;
-  if (top?.tray === undefined && where.tray !== undefined && where.tray.shown > 0) drawTray(canvas, null, where.tray);
-  return top === undefined || top.kind === 'menu' ? null : drawModal(canvas, top, where);
+  // The composer's caret waits under a card still going down.
+  const going = top?.tray === undefined && where.tray !== undefined && where.tray.shown > 0 ? drawTray(canvas, null, where.tray) : null;
+  return top === undefined || top.kind === 'menu' ? going : drawModal(canvas, top, where);
 };
 
 /** A card keeps the caret its tray leaves uncovered — your line's — and the one in its own row. */

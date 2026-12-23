@@ -153,8 +153,8 @@ describe('a card is the dialog, and the diff pane is the change', () => {
   });
 
   // The owner, 2026-10-14 (replacing 2026-09-25's "the modal should be always centered of the briefy PTY screen"):
-  // every card grows up out of the composer, as wide as it, a block of its own — and your line stays whole under it.
-  it('stands over the composer, as wide as it, never over the line you answer on', () => {
+  // every card grows up out of the composer, as wide as it, a block of its own.
+  it('stands where the composer stood: its columns, its foot, and the bar right under it', () => {
     const trayIn = (f: FrameInput): { readonly rim: number; readonly x: number; readonly w: number; readonly foot: number } => {
       const rows = rowTexts(cockpitScreen(cockpitFrom(f)));
       const rim = rows.findIndex((line) => /╭─{8,}╮/u.test(line));
@@ -386,5 +386,19 @@ describe('the queue of cards', () => {
     // Any other dialog has the keys itself, and takes the caret.
     const picker = { ...wideFrame(), ui: { ...wideFrame().ui, dial: true } };
     expect(cockpitScreen(cockpitFrom(picker)).caret).toBeUndefined();
+  });
+
+  it('goes down with nothing flaring in it and no caret on it, then gives the line its caret back', () => {
+    const base = wideFrame();
+    const up = { ...base, question: { ...ASKING, detail: { who: '#58', run: 'npm install', reach: 'shell', reversible: false } } };
+    const card = top(up);
+    const going = (grow: number): FrameInput => ({ ...base, motion: { ...base.motion, tray: { open: false, grow, at: 0, rows: 18, card } } });
+    const screen = cockpitScreen(cockpitFrom(going(0.2)));
+    expect(rowTexts(screen).join('\n')).toContain('#58 is asking');
+    expect(screen.caret).toBeUndefined();
+    const keyInk = (s: ReturnType<typeof cockpitScreen>): string | undefined => s.rows[rowTexts(s).findIndex((r) => r.includes('1. Yes, once'))]?.cells.find((cell) => /^ *y *$/u.test(cell.text))?.ink;
+    expect(keyInk(screen)).toBe(keyInk(cockpitScreen(cockpitFrom(up))));
+    expect(keyInk(screen)).toBeDefined();
+    expect(cockpitScreen(cockpitFrom(going(1))).caret).toBeDefined();
   });
 });

@@ -146,15 +146,24 @@ const WRITES: ReadonlySet<Command['type']> = new Set(['edit', 'edit-draft', 'pas
 const opens = (cmd: Command, id: string): boolean => cmd.type === 'patch' && cmd.patch.answering === id;
 const writes = (cmd: Command): boolean => WRITES.has(cmd.type) || (cmd.type === 'patch' && (cmd.patch.search ?? null) !== null);
 
+/** Keys closer together than this are one word. */
+const WORD_MS = 500;
+const typed = ({ key, input }: KeyContext): boolean => key.return || (input !== '' && !key.ctrl && !key.meta);
+/** The rest of a word whose first letter went nowhere, and the Enter after it: `hold on` and Enter is never a yes. */
+const inWord = (c: KeyContext): boolean => typed(c) && c.now - (c.ui.strayAt ?? -Infinity) < WORD_MS;
+
 /** **With a card up there is no line but its own row.** A key that would write in one goes nowhere while the bar is on a
  *  set answer: it never begins a line you cannot see. A picture has only one place to go, so it opens the row. */
 export const onCard = (c: KeyContext, commands: Command[]): Command[] => {
   const q = c.question;
-  if (!cardHolds(c.ui, q) || commands.some((cmd) => opens(cmd, q.questionId))) return commands;
+  if (!cardHolds(c.ui, q)) return commands;
   const row = takesWords(q) ? inRow(q) : null;
+  const { questionId } = q;
   if (addressedCard(c.ui, q)) return commands;
+  if (inWord(c)) return [p({ strayAt: c.now })];
+  if (commands.some((cmd) => opens(cmd, questionId))) return commands;
   const picture = commands.filter((cmd) => cmd.type === 'paste-picture');
-  return picture.length > 0 && row !== null ? [p(row), ...picture] : commands.filter((cmd) => !writes(cmd));
+  return picture.length > 0 && row !== null ? [p(row), ...picture] : [...commands.filter((cmd) => !writes(cmd)), ...(typed(c) && commands.some(writes) ? [p({ strayAt: c.now })] : [])];
 };
 
 /** A card put away with Esc is **hidden, not answered** (§6): it is still pending, its row is still blocked, and

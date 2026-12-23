@@ -4,9 +4,9 @@
 // are, and this one where one dialog is.
 //
 // **Every card lands in one place: the tray** (the owner, 2026-10-14, replacing 2026-09-25's "the modal should be always
-// centered of the briefy PTY screen"). A card — a plan, a permission, a question, the git card, a key — grows up out of
-// the composer, as wide as it, the composer's glass its foot (`glass-box.ts drawTray`): the line you answer it on is
-// under it, in the same glass. A card used to have three homes — the dock's rows above the composer where they had room
+// centered of the briefy PTY screen"). A card — a plan, a permission, a question, the git card, a key — takes
+// the composer's place, as wide as it and with its foot on the same row (`glass-box.ts drawTray`): there is one box, and
+// your own words are typed in the card's row. A card used to have three homes — the dock's rows above the composer where they had room
 // (T19 row 5), floating over the panes where they did not, and the plan's own dialog — and which one you got depended on
 // how many rows the conversation had free that moment. The tray is one home whatever the rows: what is asked scrolls,
 // the answers stay pinned at its foot. Only the place and the glass changed; the rows are the reference CLI's own.

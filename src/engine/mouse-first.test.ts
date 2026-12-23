@@ -69,13 +69,13 @@ describe('a card that names its consequences', () => {
     expect(answered(m)).toEqual([{ questionId: 'q9', answer: 'take back' }]);
   });
 
-  it('takes the row under the bar from its `↵ take it` button, and hides from `esc hide`', () => {
+  it('takes the row under the bar from its `↵ take` button, and hides from `esc hide`', () => {
     const byKey = mount();
     emitted(byKey, CARD);
     keys(byKey, '\r');
     const byClick = mount();
     emitted(byClick, CARD);
-    clickOn(byClick, 'take it');
+    clickOn(byClick, '↵ take');
     expect(agreed(byClick, byKey, 'question.answer')).toEqual([{ questionId: 'q9', answer: 'keep' }]);
 
     const hidden = mount();

@@ -4,22 +4,19 @@
 // pressed, never over the line you type on. Below 256 colours no ground is painted and the edges degrade to the
 // hairline, as the board's lips do.
 //
-// **The card tray** is the same glass grown up out of the composer (the owner, 2026-10-14, the approved Liquid Glass
-// design): every card — a plan, a permission, a question, the git card, a key — stands here, one home always. The
-// composer's glass is its foot, so the card and the line you answer it on are one shape, never glass on glass:
+// **The card tray** is the composer's own box, grown: every card (a plan, a permission, a question, the git card, a
+// key) stands here, one home always. While it is up the composer is not drawn, so there is one box and never two:
 //
 //     ╭───────────────────────────────╮   its top line, the same thin rim as its sides and foot
 //     │#58 is asking                  │   the dialog's own rows, unchanged: the title, what is asked (it scrolls), the
 //     │ Do you want to proceed?       │   sentence, the numbered options under `❯`, the legend
 //     │ ❯ 1. start                    │
-//     │                               │   the composer's own top row, turned into the tray's body
-//     │❯ Answer the card, or type     │   the line you type on, where it always is
-//     ╰───────────────────────────────╯   the composer's foot, then the bar
+//     ╰───────────────── draft kept ──╯   on the row the composer's foot was on, then the bar
 //
 // Its edges are the frosted glass's thin rounded line (`glass.ts RIM`), as the composer's are (the owner,
 // 2026-10-14: the half-cell edges read as two thick bands).
 //
-// As wide as the composer, from its own first row up as far as the card needs and the screen has: what is asked scrolls
+// As wide as the composer, from its foot up as far as the card needs and the screen has: what is asked scrolls
 // and the answers stay pinned at its foot. In the chat the conversation gives up the rows it stands over; over a
 // terminal it stands over the program's last rows, which are never resized (`cockpit-dock.ts`). It grows and shrinks on
 // the motion clock (`engine/motion.ts`), and a frame draws it as tall as it has grown.
@@ -117,8 +114,8 @@ export const glassHit = (m: Modal, g: GlassRoom, at: { readonly x: number; reado
   return key === null ? { kind: 'chrome' } : { kind: 'key', key: key.key };
 };
 
-/** **Where the tray stands** (`cockpit-dialog.ts`): `line` is the row over the composer, which the tray's foot is drawn
- *  on, and its columns are the composer's; `top` the highest row it may rise to; `shown` how many rows of it this frame
+/** **Where the tray stands** (`cockpit-dialog.ts`): `line` is the row the composer's foot was on, which the tray's
+ *  foot is drawn on, and its columns are the composer's; `top` the highest row it may rise to; `shown` how many rows of it this frame
  *  draws. */
 export type TrayRoom = { readonly line: Rect; readonly top: number; /** The row of its pane's top border. */ readonly pane: number; readonly shown: number; /** A line you had begun waits for it to go. */ readonly kept: boolean; /** Its card is answered or put away, and it goes with its words. */ readonly leaving?: Modal };
 
@@ -181,6 +178,8 @@ type RowInk = (y: number) => Ink | null;
 /** From quiet to nearly full. */
 const STEPS = ['overlay0', 'overlay1', 'subtext0'] as const;
 const step = (i: number): Ink | null => { const ink = STEPS[i]; return ink === undefined ? null : inkOf(ink); };
+/** What rests quieter than the step keeps its own ink: nothing flares on its way. */
+const quieter = (own: Ink, ink: Ink): Ink => (STEPS.some((s) => inkOf(s) === own) && STEPS.findIndex((s) => inkOf(s) === own) < STEPS.findIndex((s) => inkOf(s) === ink) ? own : ink);
 /** A row comes up quiet and brightens a step for each row that comes up under it; the last ones settle as it lands. */
 const rising = (foot: number, left: number): RowInk => (y) => (left <= 0 ? null : step(foot - 1 - y + Math.max(0, STEPS.length - left)));
 /** The words go quiet together as the card sinks. */
@@ -203,14 +202,14 @@ const drawSheet = (canvas: Canvas, at: Rect, kept = false): void => {
 
 /** The card's rows from its title down, as many as the glass is tall: it slides up out of the composer whole, never
  *  uncovered from its foot, which read as a card with its top cut off. The first cell is the row's own
- *  indent, which the glass's side takes, so the options' `❯` stands over the composer's. A thumb on the right side where
+ *  indent, which the glass's side takes, so the options' `❯` stands in the composer's column. A thumb on the right side where
  *  what is asked scrolls. */
 const drawRows = (canvas: Canvas, laid: ReturnType<typeof tray>, o: { readonly from: number; readonly to: number; readonly x: number; readonly last: number; readonly ink: RowInk }): void => {
   laid.rows.forEach((row, i) => {
     const y = o.from + i;
     if (y >= o.to) return;
     const ink = o.ink(y);
-    canvas.put(o.x, y, ink === null ? row.cells : row.cells.map((cell) => c(ink, cell.text)), laid.room);
+    canvas.put(o.x, y, ink === null ? row.cells : row.cells.map((cell) => c(quieter(cell.ink, ink), cell.text)), laid.room);
     canvas.glyph(o.x, y, { ink: 'track', text: LINE_SIDE });
     if (laid.thumbs[i - laid.head] === true) canvas.glyph(o.last, y, { ink: inkOf('overlay1'), text: rightGlyph({ frosted: true, thumb: true }) });
   });

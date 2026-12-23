@@ -22,6 +22,8 @@ const rowOf = (m: Mounted, words: string): number => m.app.frame().findIndex((r)
 /** A press on what is drawn now, with nothing brought to rest first. */
 const press = (m: Mounted, words: string): void => { const row = rowOf(m, words); click(m, (m.app.frame()[row] ?? '').indexOf(words), row, { unflushed: true }); };
 const alwaysTaken = (m: Mounted): void => { m.term.feed('a'); expect(answers(m)).toEqual(['always']); };
+const entered = (m: Mounted): readonly unknown[] => { m.term.feed(ENTER); return answers(m); };
+const paused = (): void => { vi.advanceTimersByTime(PAUSE_MS + FRAME); };
 const ASKS = 'Do you want to proceed?';
 const CLEAR = '\u0015';
 
@@ -49,15 +51,12 @@ describe('a card and the keys typed as it comes', () => {
   it('comes up once you pause, and answers nothing on an Enter that was already on its way', () => {
     keys(m, `first${ENTER}`);
     comes(m, PERMISSION);
-    m.term.feed(ENTER);
-    expect(answers(m)).toEqual([]);
-    vi.advanceTimersByTime(PAUSE_MS + FRAME);
+    expect(entered(m)).toEqual([]);
+    paused();
     expect(screen(m)).toContain(ASKS);
-    m.term.feed(ENTER);
-    expect(answers(m)).toEqual([]);
-    vi.advanceTimersByTime(PAUSE_MS + FRAME);
-    m.term.feed(ENTER);
-    expect(answers(m)).toEqual(['allow']);
+    expect(entered(m)).toEqual([]);
+    paused();
+    expect(entered(m)).toEqual(['allow']);
   });
 
   it('takes a key as soon as it is drawn where nobody was typing', () => {

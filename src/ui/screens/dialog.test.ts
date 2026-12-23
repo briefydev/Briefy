@@ -321,7 +321,7 @@ describe('the plan — its card in the tray: its body between `╌╌╌` rules,
     expect(cellOf(on, '╭──').ink).toBe('track');
   });
 
-  it('at 80x24: the plan is windowed over the composer, never on it, and the answers and the legend are pinned under it', () => {
+  it('at 80x24: the plan is windowed in the card, with the answers and the legend pinned under it', () => {
     const f80 = at(f(), NARROW);
     const d = trayOf(f80);
     expect(d.rows.slice(0, 3)).toEqual(frame(['', plan(d.w - SIDES), '   move rate limiting behind one shared']));
