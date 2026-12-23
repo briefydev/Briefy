@@ -3,6 +3,7 @@
 // for the four reactions that share the same three actions.
 import { basename } from 'node:path';
 import type { Stamped } from '../core/events.js';
+import { heardAt, latestHeard } from '../core/meter.js';
 import { chatFollowed, leftBriefy } from '../core/repo.js';
 import { pathId } from '../core/same-path.js';
 import { standsIn, type FileTask } from './file-task.js';
@@ -119,6 +120,12 @@ const readAgain = (s: Session, a: Actions, e: Stamped): void => {
   if (e.type === 'chat.restored' && e.repo === here) a.rechat();
 };
 
+/** The chat's CLI said where its plan stands: this client's copy of the list takes it, so the list is not asked for again. */
+const limitHeard = (s: Session, e: Stamped): void => {
+  if (e.type !== 'worker.quota' || e.chat !== true) return;
+  s.setExtra((x) => (x.fronts === null ? x : { ...x, fronts: { ...x.fronts, fronts: x.fronts.fronts.map((f) => (f.allowanceAdapter === e.adapter ? { ...f, heard: [...latestHeard(f.heard ?? [], heardAt(e, e.at))] } : f)) } }));
+};
+
 /** A repo event, on this client: the rail asks for its rows again on any change to them — the list is fetched on a
  *  change and this is the change — and each event does its own part besides. */
 export const repoEvents = (s: Session, a: Actions) => (e: Stamped): void => {
@@ -126,6 +133,7 @@ export const repoEvents = (s: Session, a: Actions) => (e: Stamped): void => {
   if (e.type === 'repo.chosen') chosen(s, a, e);
   if (e.type === 'repo.left' || e.type === 'repo.joined' || e.type === 'repo.renewed') a.reposChanged();
   readAgain(s, a, e);
+  limitHeard(s, e);
   if (e.type === 'repo.left') left(s, a, e);
   if (e.type === 'repo.left' || e.type === 'repo.joined') void followed(s, a, e);
 };

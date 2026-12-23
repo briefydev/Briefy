@@ -4,6 +4,7 @@
 // (`harness/spill.ts`).
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { QUOTA } from '../core/budgets.js';
+import { heardAt, latestHeard, type HeardLimit } from '../core/meter.js';
 import { attempt } from '../core/result.js';
 
 export type PlanLimit = { readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string };
@@ -30,7 +31,7 @@ export const planLimitOf = (m: Extract<SDKMessage, { type: 'rate_limit_event' }>
 });
 
 /** A limit as one session heard it, with the CLI whose plan it is: the same plan, whichever repo's chat heard it. */
-type PlanHeard = PlanLimit & { readonly adapter: string };
+type PlanHeard = PlanLimit & { readonly adapter: string; /** The chat's own CLI said it, on the login the chat runs on: the usage card shows no other. */ readonly chat?: true };
 
 const listeners = new Set<(l: PlanHeard) => void>();
 
@@ -61,7 +62,12 @@ export const planTry = (adapter: string, now = Date.now()): void => {
   if (s !== undefined) spent.set(adapter, { ...s, tried: now });
 };
 
+/** Each plan's windows as last heard, for a client that connects after they were said (`index.ts frontAllowance`). */
+const said = new Map<string, readonly HeardLimit[]>();
+export const planSaid = (adapter: string): readonly HeardLimit[] => said.get(adapter) ?? [];
+
 export const planHeard = (l: PlanHeard): void => {
+  if (l.chat === true) said.set(l.adapter, latestHeard(planSaid(l.adapter), heardAt(l, Date.now())));
   if (l.window === USAGE_LIMIT && l.status === 'rejected') spent.set(l.adapter, { heardAt: Date.now(), resetsAt: l.resetsAt });
   if (l.window === USAGE_LIMIT && l.status === 'allowed') spent.delete(l.adapter);
   for (const heard of [...listeners]) attempt(() => {

@@ -127,7 +127,9 @@ keys or mouse wheel, or type to narrow it. <kbd>Enter</kbd>, <kbd>Tab</kbd> or a
 and file entries keep their usual completion behavior. A search with no results says **No matches**.
 
 Click the context indicator in the bottom bar to open **Usage & context**. It shows the selected
-connection's account limits, reset times and last report, followed by the current chat's context.
+connection's account limits, reset times and when each was reported, followed by the current chat's context.
+For the chat these include what its own CLI says of your plan while it works. Where the CLI gives no share, the
+card says so.
 Context means the messages, files and instructions the AI is working with. Press <kbd>d</kbd> for
 recorded token counts and technical details, or <kbd>Esc</kbd> to close. Missing reports stay unknown;
 recorded token totals are not a percentage of your plan. Native account activity appears only on that

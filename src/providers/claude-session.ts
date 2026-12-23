@@ -327,7 +327,7 @@ const accounted = (t: Turn, message: SDKMessage, out: StreamEvent): StreamEvent 
 const noted = (t: Turn, requests: Set<string>, m: SDKMessage): void => {
   t.heard(m);
   if (t.named !== null && 'session_id' in m && typeof m.session_id === 'string') { t.named(m.session_id); t.named = null; }
-  if (m.type === 'rate_limit_event') planHeard({ adapter: 'claude-code', ...planLimitOf(m) });
+  if (m.type === 'rate_limit_event') planHeard({ adapter: 'claude-code', ...planLimitOf(m), chat: true });
   if (m.type === 'assistant' && m.parent_tool_use_id === null) requests.add(m.message.id);
 };
 /** None seen is unknown, never zero: every answer is at least one request, and a stream without whole messages names none. */

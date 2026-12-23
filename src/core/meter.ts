@@ -45,6 +45,17 @@ export const meterSchema = z.object({
 export type Meter = z.infer<typeof meterSchema>;
 export type Limit = z.infer<typeof limitSchema>;
 
+/** A plan's window as its CLI said it while it worked (`worker.quota`): its state, and a share (0..1) and a reset only
+ *  where the CLI gave them. `at` is when it was heard. */
+export const heardLimitSchema = z.object({ status: wireEnum(['allowed', 'allowed_warning', 'rejected']), utilization: z.number().nullable(), resetsAt: z.number().nullable(), window: z.string(), at: z.number() });
+export type HeardLimit = z.infer<typeof heardLimitSchema>;
+
+export const heardAt = ({ status, utilization, resetsAt, window }: Omit<HeardLimit, 'at'>, at: number): HeardLimit => ({ status, utilization, resetsAt, window, at });
+
+/** The latest word on each window, in the order they were first heard. */
+export const latestHeard = (kept: readonly HeardLimit[], next: HeardLimit): readonly HeardLimit[] =>
+  kept.some((k) => k.window === next.window) ? kept.map((k) => (k.window === next.window ? next : k)) : [...kept, next];
+
 /** Briefy's recorded weekly Codex activity, separate from the vendor's account-wide allowance. */
 export const nativeUsageSchema = z.object({ input: z.number().nonnegative(), output: z.number().nonnegative(), since: z.number().nonnegative(), weekReset: z.number().nullable(), accountUsed: z.number().nullable(), observed: z.number().nullable(), stopAt: z.number().nullable(), stopped: z.boolean(), enabled: z.boolean() });
 export type NativeUsage = z.infer<typeof nativeUsageSchema>;

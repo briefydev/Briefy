@@ -10,7 +10,7 @@ import { cockpitFrom } from './cockpit-live.js';
 import { cockpitScreen, type Modal } from './cockpit.js';
 import { modalHit, modalRegion } from './cockpit-dialog.js';
 import type { BoardRow } from '../../core/rpc.js';
-import type { Meter } from '../../core/meter.js';
+import type { HeardLimit, Meter } from '../../core/meter.js';
 import type { FrameInput } from './frame.js';
 import { usageModal, usageSwitchAllowed } from './usage-card.js';
 import { cellsWide } from '../paint/lay.js';
@@ -69,7 +69,7 @@ describe('the card’s rows', () => {
 
   it('a CLI that tells Briefy nothing says so in one line — never an empty bar', () => {
     const said = words(cardOf(opened(undefined)));
-    expect(said).toContain('This connection has not reported usage');
+    expect(said).toContain('Unknown: this connection has not reported usage');
     expect(said.some((l) => l.includes('limit '))).toBe(false);
   });
 
@@ -256,7 +256,7 @@ describe('an honest work checkpoint', () => {
 
   it('distinguishes waiting for the first response, unavailable telemetry and an expired reset', () => {
     expect(words(cardOf(opened({ limits: [], allowanceState: 'awaiting' })))).toContain('Waiting for the first usage report');
-    expect(words(cardOf(opened({ limits: [], allowanceState: 'unavailable' })))).toContain('This connection has not reported usage');
+    expect(words(cardOf(opened({ limits: [], allowanceState: 'unavailable' })))).toContain('Unknown: this connection has not reported usage');
     const said = words(cardOf(opened({ limits: [{ used: 100, resets: NOW, minutes: 300 }] })));
     expect(said).toContain('Reset passed. Waiting for a new report.');
     expect(said.join('\n')).not.toMatch(/0% used|limit reached/u);
@@ -344,7 +344,7 @@ describe('a focused usage overview', () => {
     const modal = cardOf(frame);
     expect(words(modal)[0]).toBe('Usage & context');
     expect(words(modal)).toContain('Account usage');
-    expect(words(modal)).toContain('Last reported 3 min ago');
+    expect(words(modal)).toContain('As of 1:02 pm');
     expect(modal?.cells.flat().some((cell) => cell.ink === 'teal')).toBe(false);
     expect(words(modal).join('\n')).not.toMatch(/Recorded in Briefy|Optional stop|latest reported snapshot|CLI status line/u);
     const details = cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: '159', details: true } } });
@@ -373,17 +373,17 @@ describe('a focused usage overview', () => {
     const frame = { ...base, fronts: { ...fronts, nativeUsage: usage }, live: { ...base.live, tree: restoreTree([{ ...rowOf(undefined), adapter: 'codex-native' }]) } };
     const said = words(cardOf(frame)).join('\n');
     expect(said).toMatch(/Weekly +42% used/u);
-    expect(said).toContain('Last reported just now');
+    expect(said).toContain('As of 1:05 pm');
     expect(said).not.toContain('Recorded in Briefy');
     const other = words(cardOf({ ...frame, live: base.live })).join('\n');
     expect(other).not.toContain('42% used');
-    expect(other).toContain('This connection has not reported usage');
+    expect(other).toContain('Unknown: this connection has not reported usage');
   });
 
   it('keeps partial limit report ages beside the older limit', () => {
     const said = words(cardOf(opened({ ...AFTER_ANSWER, limitsAt: NOW, limits: AFTER_ANSWER.limits.map((limit) => ({ ...limit, at: NOW - MINUTE })) })));
-    expect(said.filter((line) => line === 'Last reported 1 min ago')).toHaveLength(2);
-    expect(said).toContain('Last reported just now');
+    expect(said.filter((line) => line === 'As of 1:04 pm')).toHaveLength(2);
+    expect(said).toContain('As of 1:05 pm');
   });
 
   it('only shows the scroll hint when needed and keeps the visible footer clickable', () => {
@@ -396,5 +396,48 @@ describe('a focused usage overview', () => {
       const y = drawn.findIndex((line) => line.includes('d details'));
       expect(modalHit(view, { cols: 100, rows }, drawn[y]?.indexOf('d details') ?? -1, y)).toEqual({ id: 'usage', hit: { kind: 'key', key: 'd' } });
     }
+  });
+});
+
+describe('the chat’s plan, as its own CLI said it while it worked', () => {
+  const at = NOW - 45 * MINUTE;
+  const resetsAt = new Date(2026, 9, 10, 15, 40).getTime();
+  const said = (heard: readonly HeardLimit[], o: { readonly meter?: Meter; readonly taskId?: string } = {}): readonly string[] => {
+    const base = opened(o.meter, o.taskId ?? null);
+    const front = { id: base.conversation.screen.candidate, model: 'front-model', mark: '', short: '', quota: 'plan' as const, selected: true, priced: true, allowanceAdapter: 'codex', heard: [...heard] };
+    return words(cardOf({ ...base, fronts: { chosen: true, fronts: [front], roles: [] } }));
+  };
+  const five = (over: Partial<HeardLimit> = {}): HeardLimit => ({ status: 'allowed', utilization: null, resetsAt, window: 'five_hour', at, ...over });
+  const from = (rows: readonly string[]): readonly string[] => rows.slice(rows.indexOf('Account usage') + 1, rows.indexOf('Includes account usage outside Briefy.')).map((r) => r.replace(/ {2,}/gu, '  '));
+
+  it('draws the share where the CLI gave one, with its reset and when it was said', () => {
+    expect(from(said([five({ status: 'allowed_warning', utilization: 0.8 })]))).toEqual(['5-hour  80% used', '━'.repeat(24), 'Resets 3:40 pm', 'As of 12:20 pm']);
+  });
+
+  it('says one time once, where a window without a share was heard a moment after one with it', () => {
+    expect(from(said([five({ utilization: 0.8 }), five({ window: 'seven_day', status: 'allowed_warning', at: at + 100 })]))).toEqual(['5-hour  80% used', '━'.repeat(24), 'Resets 3:40 pm', 'As of 12:20 pm', 'Weekly  close to the limit', 'Resets 3:40 pm', 'As of 12:20 pm · share not reported']);
+  });
+
+  it('says the state in words where the CLI gave no share, and never a guessed one', () => {
+    expect(from(said([five()]))).toEqual(['5-hour  not reached', 'Resets 3:40 pm', 'As of 12:20 pm · share not reported']);
+    expect(from(said([five({ status: 'rejected', resetsAt: null })]))).toEqual(['5-hour  limit reached', 'As of 12:20 pm · share not reported']);
+  });
+
+  it('shows a window it has no name for as the CLI sent it', () => {
+    expect(from(said([five({ window: 'monthly_pool' })]))[0]).toBe('monthly_pool  not reached');
+  });
+
+  it('keeps a share a room reported when the chat only says the window is open, and takes a newer one', () => {
+    const meter: Meter = { limits: [{ used: 40, resets: resetsAt, minutes: 300 }], limitsAt: NOW - 60 * MINUTE, allowanceScope: 'default' };
+    expect(from(said([five()], { meter }))[0]).toBe('5-hour  40% used');
+    expect(from(said([five({ utilization: 0.8 })], { meter }))[0]).toBe('5-hour  80% used');
+    expect(from(said([five({ utilization: 0.1, at: NOW - 90 * MINUTE })], { meter }))[0]).toBe('5-hour  40% used');
+  });
+
+  it('is unknown before the CLI says anything and once the reset has passed, and is never put on a task’s card', () => {
+    expect(from(said([]))).toEqual(['Unknown: this connection has not reported usage']);
+    expect(from(said([five({ resetsAt: NOW - 1 })]))).toEqual(['Unknown: this connection has not reported usage']);
+    expect(from(said([five({ utilization: 0.8, resetsAt: NOW - 1 })]))).toEqual(['Reset passed. Waiting for a new report.']);
+    expect(from(said([five({ utilization: 0.8 })], { taskId: '159' }))).toEqual(['Unknown: this connection has not reported usage']);
   });
 });

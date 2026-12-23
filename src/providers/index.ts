@@ -10,11 +10,13 @@ import type { FrontTools } from './mcp-rpc.js';
 import { codexThreadProvider, type CodexOptions } from './codex-thread.js';
 import { releaseServer, warmServer } from './codex-app.js';
 import { ok } from '../core/result.js';
+import type { HeardLimit } from '../core/meter.js';
 import { nativeChat, nativeSignIn } from './native-chat.js';
 import { nativeProblem } from './native-control.js';
 import { COMPAT, compatFamily, discovered, mergeModels, offered } from './catalog.js';
 import { capabilityOf, costUsd, isModelId, MODELS, modelIds, shortOf, type Known } from './models.js';
 import { sessionPlanNow, keyNow, planNow } from './keys.js';
+import { planSaid } from './plan-limits.js';
 import { offlineCandidate } from './offline.js';
 import { OPENAI_URL, openaiProvider } from './openai.js';
 import type { Billing, CliTurnOptions, Dispatch, Effort, ManagedTool, OpenedOn, OwnDoor, Provider, Usage } from './types.js';
@@ -140,9 +142,10 @@ export const frontPaid = (c: { readonly id: string; readonly quota: Billing }): 
 };
 
 /** These fronts use the same default connection as their CLI rooms. Per-room keys stay separate. */
-export const frontAllowance = (c: { readonly id: string; readonly quota: Billing }): { readonly allowanceAdapter?: string } => {
+export const frontAllowance = (c: { readonly id: string; readonly quota: Billing }): { readonly allowanceAdapter?: string; readonly heard?: readonly HeardLimit[] } => {
   if (c.quota !== 'plan') return {};
-  if (c.id.startsWith('claude-session:')) return { allowanceAdapter: 'claude-code' };
+  const heard = planSaid('claude-code');
+  if (c.id.startsWith('claude-session:')) return { allowanceAdapter: 'claude-code', ...(heard.length === 0 ? {} : { heard }) };
   return c.id.startsWith('codex-thread:') ? { allowanceAdapter: 'codex' } : {};
 };
 
