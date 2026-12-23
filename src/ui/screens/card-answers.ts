@@ -22,7 +22,7 @@ import { GUTTER, inGutter } from './card-gutter.js';
 type Rows = readonly (readonly Cell[])[];
 
 /** The words of the own-words row: what is in it, and whether the keys are its. */
-export type OwnWords = { readonly editor: Editor | null; readonly typing: boolean; readonly popup: Popup; /** Letters are off: they are a held line's (`state.ts CardHeld`), so no row offers one. */ readonly lettersOff: boolean; /** Enter is off until you go to an answer (`state.ts CardHeld.wordsOver`). */ readonly enterOff: boolean };
+export type OwnWords = { readonly editor: Editor | null; readonly typing: boolean; readonly popup: Popup; /** Letters are off: they are a held line's (`state.ts CardHeld`), so no row offers one. */ readonly lettersOff: boolean; /** Enter is off until you go to an answer (`card-model.ts enterOff`). */ readonly enterOff: boolean };
 
 /** The caret's own cell after the last letter, and one of air. */
 const FIELD_AIR = 2;

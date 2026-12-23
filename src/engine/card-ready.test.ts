@@ -222,10 +222,45 @@ describe('a card and the keys typed as it comes', () => {
       expect(m.app.state().editor.text).toBe('fix the login');
     });
 
-    it.each([['a digit', '3', 'deny'], ['Enter', ENTER, 'allow']])('still answers with %s', (_name, key, answer) => {
+    it('still answers with a digit', () => {
       over(PERMISSION);
-      m.term.feed(key);
-      expect([answers(m), m.app.state().editor.text]).toEqual([[answer], 'fix the']);
+      m.term.feed('3');
+      expect([answers(m), m.app.state().editor.text]).toEqual([['deny'], 'fix the']);
+    });
+
+    const YES_NO = { type: 'question.asked' as const, questionId: 'q1', text: 'Which one?', options: ['y', 'n'], seq: 1, at: 1 };
+    it.each([['a permission', PERMISSION, 'always'], ['a yes or no', YES_NO, 'n'], ['a question with a row for words', asks('q1', ['red', 'blue']), 'blue']])('takes no answer of %s on Enter until an arrow has moved to one', (_name, card, answer) => {
+      over(card);
+      m.term.feed(ENTER);
+      vi.advanceTimersByTime(FRAME);
+      expect(entered(m)).toEqual([]);
+      expect(askedFor(m, 'turn.run')).toEqual([]);
+      expect(screen(m)).toContain('draft kept');
+      expect(screen(m)).not.toContain('↵ take');
+      m.term.feed('\u001b[B');
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).toContain('↵ take');
+      expect(entered(m)).toEqual([answer]);
+      expect(m.app.state().editor.text).toBe('fix the');
+    });
+
+    it('turns Enter off again when more of the line comes after an arrow', () => {
+      over(PERMISSION);
+      m.term.feed('\u001b[B');
+      keys(m, ' yard');
+      up();
+      vi.advanceTimersByTime(BEGUN_MS + FRAME);
+      expect(entered(m)).toEqual([]);
+      expect(m.app.state().aside?.draft.text).toBe('fix the yard');
+    });
+
+    it('still opens the row for your own words on Enter, and sends what you type there', () => {
+      over(asks('q1', ['red']));
+      m.term.feed('\u001b[A');
+      m.term.feed('\u001b[27u');
+      m.term.feed(ENTER);
+      keys(m, `teal${ENTER}`);
+      expect([answers(m), m.app.state().editor.text]).toEqual([['teal'], 'fix the']);
     });
 
     it('names no letter while they are the line’s, on its rows or under them, and names them with no line begun', () => {

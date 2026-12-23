@@ -2,8 +2,8 @@
 // type waits until you pause: the line stays under your hands, and the corner and the bar say the card is there. Once up
 // it takes no key before the screen has shown it, and over a line you had begun not for a moment more. A key you type
 // before then is your line's, and the card steps back until you pause again. Over a line you had begun that holds for
-// every letter, however late: only a digit, an arrow, Enter, Esc or a click is the card's. A card with no row for words
-// steps back for them the same way, begun line or not, and then Enter is not its key until you go to an answer.
+// every letter, however late: only a digit, an arrow, Esc or a click is the card's. A card with no row for words
+// steps back for them the same way, begun line or not. Enter over a kept line answers only where you moved the bar.
 import { wordsAt } from '../ui/card-keys.js';
 import { blankDraft, cardIdOf, cardTakes, cardUp, takesWords } from '../ui/card-model.js';
 import { holdingKeys } from '../ui/breakpoint.js';
@@ -131,13 +131,14 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
     if (held().id === '' || held().id !== cardIdOf(onScreen())) return;
     interrupts = held().id;
     forget();
+    s.patch({ movedTo: undefined });
     put({ held: true, seen: false, drawn: false });
     wait();
   };
 
   /** A key the card does not get: it has none yet, or a line you had begun takes the letters. */
   const forLine = (i: Extract<Input, { kind: 'key' }>): boolean => held().id === '' || !cardTakes(s.state().ui, onScreen()) || (letter(i) && forDraft());
-  /** Words over a card with no row for them: your line has them, and Enter takes no answer nobody went to. */
+  /** Words over a card with no row for them: your line has them, and Enter takes no answer you did not go to, even once they are sent. */
   const over = (text: string): boolean => {
     const { ui } = s.state();
     const { question } = s.derived();

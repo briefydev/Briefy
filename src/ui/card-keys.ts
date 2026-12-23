@@ -1,7 +1,7 @@
 // The keys that answer a card (§4a S5): arrows walk the choices, Enter takes the one you are on, the letters
 // and digits answer directly, and what you type instead becomes the answer in your own words. The login card's
 // keys live here too, because the two cards stand in the same place.
-import { addressedCard, answerable, barAt, blankDraft, cardHolds, choicesFor, walkable, type CardChoice } from './card-model.js';
+import { addressedCard, answerable, barAt, blankDraft, cardHolds, choicesFor, enterOff, movedOver, walkable, type CardChoice } from './card-model.js';
 import { takesWords } from './derive.js';
 import { NO_WRAP, placeOf, wrapDraft } from './draft.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
@@ -67,7 +67,7 @@ const moved = (c: KeyContext, o: { readonly walk: readonly CardChoice[]; readonl
   const step = stepOf(c);
   if (step === STILL) return null;
   const choice = (o.at + step + o.walk.length) % o.walk.length;
-  return [p({ choice, answering: o.walk[choice]?.words === true ? o.id : null, wordsOver: undefined })];
+  return [p({ choice, answering: o.walk[choice]?.words === true ? o.id : null, ...movedOver(c.ui, o.id, choice) })];
 };
 
 /** Out of the own-words row, its words kept (`engine/card-line.ts`): to a neighbour, or with no step (Esc) onto the row
@@ -77,7 +77,8 @@ export const leaveRow = (c: KeyContext, step: number): Command[] | null => {
   const q = c.question;
   if (!addressedCard(c.ui, q) || q.secret === true) return null;
   const walk = walkable(q);
-  return walk.length <= 1 ? null : [p({ choice: (barAt(q, c.ui.choice) + step + walk.length) % walk.length, answering: null, ...(step === STILL ? { rowLeft: q.questionId } : {}) })];
+  const choice = (barAt(q, c.ui.choice) + step + walk.length) % walk.length;
+  return walk.length <= 1 ? null : [p({ choice, answering: null, ...(step === STILL ? { rowLeft: q.questionId } : movedOver(c.ui, q.questionId, choice)) })];
 };
 
 /** A bare ↑ on the first line of what is typed, or ↓ on the last: there is no line further that way. */
@@ -111,7 +112,7 @@ const cardNav = (c: KeyContext): Command[] | null => {
   if (walk.length === 0) return null;
   const at = barAt(q, c.ui.choice);
   if (c.key.return && blankDraft(c.editor.text)) {
-    if (c.ui.wordsOver === q.questionId) return [];
+    if (enterOff(c.ui, q)) return [];
     const chosen = walk[at];
     if (chosen === undefined) return null;
     // Enter on the field opens it, which is what landing on it with the arrows does — a card whose field is its
