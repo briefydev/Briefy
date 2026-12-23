@@ -616,6 +616,13 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   that same act (the same control on the same page, with the same text) until the page is read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
+- **A fix asked for on GitHub.** With `/review prs on`, Briefy reviews every pull request it did not open, and a comment
+  "@briefy fix" on one, from its repo's owner, a member or a collaborator, asks for the fix. It spends and it publishes,
+  so one card asks you first on every setting, full-auto included, and no setting or budget answers it for you: who
+  asked, on which pull request, the model the task starts on and the branch it pushes to. `start` covers both the task and
+  the push of its fix; with the sandbox off, the push is still held. `leave it` starts and posts nothing, and that comment
+  is not asked about again. The card holds nothing else up, a restart brings it back until you answer, and a newer such
+  comment on the same pull request takes its place. A pull request from a fork gets a reply saying Briefy cannot push there.
 - **Another machine.** `briefy --host you@workstation` opens the cockpit here on that machine's daemon, over your own
   ssh. Its tasks, sandbox and logins stay there.
 - **Your other agents and scripts.** `briefy mcp` makes Briefy an MCP server (`say`, `wait`, `board`);

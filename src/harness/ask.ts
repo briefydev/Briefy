@@ -10,10 +10,8 @@ type AskKind = 'permission' | 'question' | 'plan';
 
 type PendingQuestion = { readonly questionId: string; readonly text: string; readonly options: readonly string[]; } & Carried & { readonly detail?: Detail } & AskedAgain & Placed;
 
-/** A permission's own facts: who asked, what would run, what it reaches, and whether it can be taken back. They
- *  ride the card, not only the `permission.request` event — a client that attaches **after** a card was raised
- *  has no event to build them from, so a restart used to bring the card back without the one row that says what
- *  it costs, and without the `v` and `e` that show and edit it (found by driving it, R27; R29). */
+/** A permission's own facts: who asked, what would run, what it reaches, and whether it can be taken back. They ride the
+ *  card, not only the `permission.request` event: a client that attaches after it was raised has no event to read. */
 type Detail = { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean };
 
 /** What each answer costs, keyed by the answer it belongs to — never a positional array: `choicesFor` reorders
@@ -49,23 +47,17 @@ export type Asker = {
   readonly pending: () => readonly PendingQuestion[];
   /** When no client is left to answer, every open question is a "no": a blocked turn must end, not wait forever. */
   readonly denyAll: () => number;
-  /** **The task was stopped**: every card its run was waiting on comes down, on every client and in `status.pending`,
-   *  and is resolved `WITHDRAWN`. A card for a task you killed while it was parked stayed up until its own clock
-   *  refused it, ten minutes on, answering into nothing (delete-79's verifier, 2026-09-13). Cards about the task that
-   *  its run is not waiting on — a lesson it taught — outlive it. The same for **the front's turn** (the key
-   *  `stopsWithTurn` named): answered, or stopped by Esc or the next line, its cards come down. A turn stopped
-   *  under its card had left the card up and the goal behind it waiting on the front's browser lane: every later
-   *  read queued behind it without a word — two hours, the owner's LinkedIn card of 2026-09-23 23:29. `stopped`: a
-   *  kill took them down — yours or a watch's — and an answer that comes after is told so (`closed`); a wake, a room
-   *  at work again, a turn over are not stops, and say only that nothing waits on the answer. */
+  /** **The task was stopped**: every card its run was waiting on comes down, on every client and in `status.pending`, and
+   *  is resolved `WITHDRAWN`. Cards about the task that its run is not waiting on — a lesson it taught — outlive it. The
+   *  same for the front's turn (the key `stopsWithTurn` named), answered or stopped: a card left up behind it would hold
+   *  every later read of its lane. `stopped`: a kill took them down, and an answer that comes after is told so (`closed`);
+   *  a wake, a room at work again, a turn over are not stops, and say only that nothing waits on the answer. */
   readonly withdraw: (taskId: string, cause?: 'stopped') => number;
   /** **The cards this task's run is waiting on** (`stopsWithTask`), in the order they went up: what a tell must not cut
    *  short, and where a line that is one of its answers was meant to go (`tell-card.ts`). A lesson about the task is not one. */
   readonly waitedOn: (taskId: string) => readonly PendingQuestion[];
-  /** **The dial reached full-auto** (the owner, 2026-09-16, #70 "is asking" after the move: "it should adapt"): every
-   *  card up that full-auto would not have raised (`dialTakes`) comes down, on every client and in `status.pending`,
-   *  and is resolved `UNASKED`. Whether the dial has reached it is not decided here — `never.ts dialMovedTo` reads that
-   *  off the one reading every raiser reads (R7) — only which cards are its to take. */
+  /** **The dial reached full-auto**: every card up that full-auto would not have raised (`dialTakes`) comes down and is
+   *  resolved `UNASKED`. Whether the dial has reached it is `never.ts dialMovedTo`'s to say, not decided here. */
   readonly unask: () => number;
   /** **Why a card is closed**, for an answer that comes after it (row 41): the task it was for and the reason — or
    *  nothing, for a card this asker never held or no longer remembers (`CLOSED_KEPT`). `closedLine` says it. */
@@ -86,17 +78,13 @@ export type Closed = { readonly taskId?: string; readonly why: string };
 export const NO_CLIENT = 'parked';
 
 /** What a card gets when the dial reaches full-auto under it: not an answer either, and kept for nothing. Whoever raised
- *  it answers as full-auto would have — the compile assumes, the answerer asks the supervisor, the gate allows — and
- *  says in the digest that it did so when you moved. Moving the dial back down takes none of that back: an answer
- *  given is given, and the question is not asked again (2026-09-16). */
+ *  it answers as full-auto would have, and says so in the digest. Moving the dial back down takes none of that back. */
 const DIAL_MOVED = 'the dial moved to full-auto, where nobody is asked';
 export const UNASKED = `unasked: ${DIAL_MOVED}`;
 
-/** What a card gets when nothing is left to read its answer: its task was stopped under it, or — a question's card —
- *  its task ended, or stopped carrying its words. Not an answer either. Whoever raised it says the call was not run
- *  and records nothing as decided (`permissions.ts`, `answers.ts`). The word says only that nobody waits: it is kept
- *  in the transcript, and it read "the task was stopped" for a card taken down on a task still running (the cards
- *  lane's second R20 review). */
+/** What a card gets when nothing is left to read its answer: its task was stopped under it, or ended, or stopped carrying
+ *  its words. Not an answer either: whoever raised it says the call was not run and records nothing as decided. The word
+ *  says only that nobody waits, as the task may still be running. */
 export const WITHDRAWN = 'withdrawn: nothing is waiting on an answer';
 
 /** What a card a Briefy before this one left open is closed with, at this one's boot (scale step 6d): nothing waits on
@@ -154,12 +142,8 @@ export const answersCard = (card: Pick<PendingQuestion, 'options' | 'kind'>, lin
   return String(place) === said && place >= 1 && place <= card.options.length;
 };
 
-/** The optional half of a card, kept off `ask` itself: every field is the same "present or absent" shape, and
- *  four of them in one expression put it over the complexity cap. */
-/** Everything a card carries beside its text and its options, all optional and none of it behaviour: what the
- *  call is about, what kind of card it is, and what each answer costs. One declaration, because `AskExtra` and the
- *  pending card restating it was one shape written three times, and the third copy is how a field comes to reach one
- *  of them and not the others. Shadow's would-be answer rode here until shadow stopped raising cards (2026-09-14). */
+/** Everything a card carries beside its text and its options, all optional and none of it behaviour. One declaration, for
+ *  `AskExtra` and the pending card alike, so a field never reaches one of them and not the other. */
 type Carried = { readonly input?: unknown; readonly taskId?: string; /** The goal a plan card is of. */ readonly goalId?: string; /** The front's call the card is for (task row 100). */ readonly callId?: string; readonly kind?: AskKind; readonly consequences?: Consequences; /** What each answer makes **true**, keyed by the answer: said in the corner once it is taken, in place of the label echoed back (drive row 18). */ readonly outcomes?: Consequences; /** The words are a password (T43): echoed as dots, answered on the bus as `MASKED`. */ readonly secret?: true; };
 
 /** What `carried` reads it from: an ask's extra, or a `question.asked` event, whose absent fields are `undefined`. */
@@ -198,11 +182,8 @@ const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detai
  *  no run waits on), and whether the dial reaching full-auto does. */
 type Waiting = { readonly resolve: (answer: string) => void; readonly question: PendingQuestion; readonly stopsWith: string; readonly dialTakes: boolean; readonly turn: string };
 
-/** **A card's name, given once** (row 41, 2026-10-01): its name answers it, so no two cards may ever share one. Each
- *  asker, gate and answerer counted from 1 — a worker parked and resumed under a gate booted again asked
- *  `p-<worker>-1` a second time for another command, and a daemon started again named its first card `q1` once more,
- *  which a stale card on a phone would have answered. So every name counts on in this process and carries when it
- *  started. */
+/** **A card's name, given once**: its name answers it, so no two cards may ever share one, across gates and daemons — a
+ *  stale card on a phone would answer the new one. Every name counts on in this process and carries when it started. */
 const BASE36 = 36;
 const STARTED = Date.now().toString(BASE36);
 let named = 0;
@@ -250,8 +231,7 @@ export const createAsker = (bus: EventBus): Asker => {
         const shown = carried(extra);
         const question = { questionId, text, options, ...held(extra) };
         waiting.set(questionId, { resolve: (answer) => { detach(); resolve(answer); }, question, stopsWith: extra?.stopsWithTask === true ? (extra.taskId ?? '') : '', dialTakes: extra?.dialTakes === true, turn: extra?.stopsWithTurn ?? '' });
-        // **The card is stamped with its folder** (the 17-job matrix, 2026-11-30): a folder that is no repo asks on the
-        // machine's asker, whose bus stamps nothing, so its card crossed to every window as "briefy asks" with no name.
+        // A folder that is no repo asks on the machine's asker, whose bus stamps nothing: the card names its folder itself.
         stampedBy(bus, question.repo).emit({ type: 'question.asked', questionId, text, options: [...options], ...shown });
         detach = onAbort(signal, () => { close(questionId, WITHDRAWN, NOTHING_WAITS); });
         // A listener can answer or cancel synchronously while the asked event is delivered.
@@ -269,21 +249,11 @@ export const createAsker = (bus: EventBus): Asker => {
   };
 };
 
-/** A repo's own asker, plus the machine's.
+/** A repo's own asker, plus the machine's and every other repo's (`elsewhere`).
  *
- *  A card about a *folder* — the offer to make one a repo — is raised on the shared asker, because the folder
- *  has no attachment yet and every client of the daemon may answer it. But a client attached to a real repo
- *  answers through *that* repo's asker (`boot.ts`), which has never heard of the card: the answer was dropped
- *  and the card could not be dismissed at all. Driven by hand, 2026-09-06 (R27).
- *
- *  So a repo's asker also answers what the machine's is holding, and lists it as pending — which is what makes
- *  `status.pending` restore such a card to a client that attaches after it was raised.
- *
- *  **And what every other repo's is holding** (`elsewhere`, S206): a card crosses to every client (`serve.ts
- *  CROSSES_REPOS`) and its name is the daemon's alone (`cardId`), yet a client attached to Briefy answering a card
- *  asked in Z_1 was told "that card is closed" while it stood open there (the owner, 2026-10-17 22:01). The answer
- *  goes to the repo the card lives in, and every repo lists it as pending, as every screen shows it: `question.why`
- *  calls it open, and `status.pending` restores it to a client that attaches after it was raised. */
+ *  A card about a folder is raised on the machine's asker, because the folder has no attachment yet, and a card crosses to
+ *  every client (`serve.ts CROSSES_REPOS`), whichever repo that client is attached to. So a repo's asker also answers what
+ *  the others hold, and lists it as pending: that restores a card to a client that attaches after it was raised. */
 export const alsoAnswers = (own: Asker, shared: Asker, elsewhere: () => Iterable<Answers> = () => []): Asker => {
   // Own first, each once: the daemon's set of every repo's holds this one too.
   const every = (): readonly Answers[] => [...new Set([own, shared, ...elsewhere()])];

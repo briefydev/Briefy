@@ -1,7 +1,6 @@
-// **Full-auto on a GitHub repo** (row 1, 2026-09-24; asked first since 2026-12-11): before a repo's first push it asks
-// once how finished work goes out — PRs you merge, PRs merged on GitHub's own green, or merged here — and the watch
-// (`pr-watch.ts`) takes a PR on, fixing red CI, comments and conflicts. Briefy publishes, never a worker (`modes.ts
-// OUTWARD`), and `/github local` keeps it on this machine.
+// **Full-auto on a GitHub repo**: before a repo's first push it asks once how finished work goes out — PRs you merge, PRs
+// merged on GitHub's own green, or merged here — and the watch (`pr-watch.ts`) takes a PR on, fixing red CI, comments and
+// conflicts. Briefy publishes, never a worker (`modes.ts OUTWARD`), and `/github local` keeps it on this machine.
 import { err } from '../core/result.js';
 import { PUBLISHING_ANSWERS, PUBLISHING_ASK, PUBLISHING_SAID, type Publishing, type PublishingDoor } from '../core/config.js'; import type { Asker } from './ask.js';
 import { gh as realGh, type Gh } from './gh.js';
@@ -32,8 +31,7 @@ const publishes = async (d: Pick<PrDeps, 'store' | 'gh'>, cwd: string): Promise<
 /** Whether full-auto's work goes out as a PR here: the repo publishes, and no merge queue stands before its main. */
 const opensPr = async (d: PrDeps, cwd: string): Promise<boolean> => !(await queueOn(git, cwd)) && (await publishes(d, cwd));
 
-/** **Asked once per repo, before its first push** (the owner, 2026-12-11): Enter opens PRs you merge, `m` merges on GitHub's
- *  own green, `l` keeps it here — one card for all tasks done while it is up; with no door (a test's), as before. */
+/** **Asked once per repo, before its first push**: one card for all tasks done while it is up. */
 const asked = async (asker: Asker, door: PublishingDoor, id: string): Promise<Publishing | null> => {
   const w = PUBLISHING_ANSWERS[await asker.ask(PUBLISHING_ASK, Object.keys(PUBLISHING_ANSWERS), { taskId: id, consequences: { 'open PRs': PUBLISHING_SAID.pr, merge: PUBLISHING_SAID.merge, 'keep local': PUBLISHING_SAID.local } })] ?? null; if (w !== null) await door.keep(w); return w; };
 
@@ -55,7 +53,7 @@ const publishOrMerge = (d: PrDeps & { readonly gh: Gh; readonly repo: string; re
  *  the watch to stop with the attachment. */
 export type PrRoad = PrWatch & { readonly merge: AutoMerge; /** Repository publishing capability, independent of goal membership. */ readonly publishes: () => Promise<boolean> };
 
-export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () => Profile; readonly gh?: PrWatchDeps['gh']; readonly front?: Front }): PrRoad => {
+export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () => Profile; readonly gh?: PrWatchDeps['gh']; readonly front?: Front; /** The model a task starts on, said before one is paid for. */ readonly worker?: () => string }): PrRoad => {
   const gh = d.gh ?? realGh;
   const watch = createPrWatch({ ...d, gh });
   // What an earlier merge here left to ask — a worker's `.briefy.json` kept out of it — asked again: a card does not
@@ -65,7 +63,7 @@ export const createPrRoad = (d: Omit<PrWatchDeps, 'gh'> & { readonly dial: () =>
   // …and a PR that waited for the network when the daemon before this one stopped, taken up again (`rearmWaitingPrs`).
   rearmWaitingPrs(own, d.cwd, { dial: d.dial() });
   // Every PR Briefy did not open, reviewed on GitHub where the owner turned it on (`pr-review.ts`).
-  const reviews = createPrReviews({ gh, cwd: d.cwd, folder: repoKey(d.cwd), store: d.store, bus: d.bus, repo: d.repo, start: d.start, auto: d.auto, asker: d.asker, ...(d.publishing === undefined ? {} : { publishing: d.publishing }) });
+  const reviews = createPrReviews({ gh, cwd: d.cwd, folder: repoKey(d.cwd), store: d.store, bus: d.bus, repo: d.repo, start: d.start, auto: d.auto, asker: d.asker, ...(d.worker === undefined ? {} : { worker: d.worker }) });
   // Open issues labelled `briefy`, taken as work through the front's own door (`issues.ts`).
   const front = d.front;
   const issueDoor: FileIssue | null = front === undefined ? null : (line, said) => front.file(line, { ...said, origin: { kind: 'issue', ref: `${said.issue.tracker}:${said.issue.id}` } });
