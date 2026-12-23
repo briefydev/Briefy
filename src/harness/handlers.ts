@@ -267,8 +267,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
     if (!p.success) return Promise.resolve(err(`memory.restore needs {text, kind}, and text under ${String(MEMORY.textMax)} bytes — ${ONE_FACT}`));
     const kind = asKind(p.data.kind);
     const kept = b.curator.propose({ text: p.data.text, kind: kind ?? 'project', tags: [], source: 'undo', here: p.data.here });
-    // A fact written since that this one corrects is taken over by it: said, with what it was, as every ack says it (row 52).
-    return Promise.resolve(kept.ok ? ok(kept.value.replaced.length === 0 ? `remembered again: ${p.data.text}` : kept.value.ack) : kept);
+    return Promise.resolve(kept.ok ? ok(`remembered again: ${p.data.text}`) : kept);
   });
   handlers.set('task.resume', (params) => {
     const p = taskParams.safeParse(params);

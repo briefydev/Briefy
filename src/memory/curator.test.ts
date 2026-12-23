@@ -7,7 +7,7 @@ import { createCurator } from './curator.js';
 import { memoryRef } from './rules.js';
 
 describe('curator', () => {
-  it('writes new facts, refuses exact repeats, supersedes corrections, keeps digit changes distinct', () => {
+  it('writes new facts, refuses exact repeats, supersedes the row a correction names, keeps other texts apart', () => {
     const h = bootHarness();
     const store = { value: h.store };
     const seen: string[] = [];
@@ -16,7 +16,7 @@ describe('curator', () => {
     expect(curator.propose({ text: 'Node version is 24.', kind: 'project', tags: ['env'], source: 'test' })).toMatchObject({ ok: true, value: { id: 1, kept: true, supersedes: null } });
     expect(curator.propose({ text: 'node version is 24', kind: 'project', tags: [], source: 'test' })).toMatchObject({ ok: true, value: { id: 1, kept: false, supersedes: null } });
     expect(curator.propose({ text: 'Prefer tabs over spaces', kind: 'feedback', tags: [], source: 'test' }).ok).toBe(true);
-    const corrected = curator.propose({ text: 'Prefer spaces over tabs', kind: 'feedback', tags: [], source: 'test' });
+    const corrected = curator.propose({ text: 'Prefer spaces over tabs', kind: 'feedback', tags: [], source: 'test', replaces: 2 });
     expect(corrected.ok && corrected.value).toMatchObject({ kept: true, supersedes: 2 });
     expect(store.value.byKind('feedback').ok && store.value.byKind('feedback')).toEqual({ ok: true, value: [expect.objectContaining({ text: 'Prefer spaces over tabs' })] });
     expect(curator.propose({ text: 'db runs on port 5432', kind: 'project', tags: [], source: 'test' }).ok).toBe(true);
@@ -26,8 +26,7 @@ describe('curator', () => {
     expect(seen.filter((t) => t === 'memory.written')).toHaveLength(5);
   });
 
-  // One near-duplicate pair, proposed in both directions: 0.89 Jaccard, and the only differing word (`must`)
-  // holds no digit, so the dedupe treats them as one fact. Trust alone decides which text survives (A1).
+  // One pair, each naming the other as the row it corrects: trust alone decides whether it may (A1).
   const TYPED: ProposalInput = { text: 'the integration tests must run against the docker compose stack', kind: 'project', tags: [], source: 'you', provenance: 'user' };
   const INFERRED: ProposalInput = { text: 'the integration tests run against the docker compose stack', kind: 'project', tags: [], source: 'task:7', provenance: 'worker', confidence: 0.55 };
 
@@ -36,7 +35,8 @@ describe('curator', () => {
     const typed = curator.propose(TYPED);
     const id = typed.ok ? typed.value.id : 0;
     expect(typed.ok && typed.value.kept).toBe(true);
-    expect(curator.propose(INFERRED)).toMatchObject({ ok: true, value: { id, kept: false, supersedes: null } });
+    expect(curator.propose({ ...INFERRED, replaces: id })).toEqual({ ok: false, error: `nothing was kept: m${String(id)} is the user's own word, so it stands until they take it back with /forget m${String(id)}` });
+    expect(store.byKind('project')).toMatchObject({ ok: true, value: [{ id }] });
     const held = store.memoryById(id);
     expect(held.ok && held.value).toMatchObject({ text: TYPED.text, provenance: 'user', expiresAt: null });
   });
@@ -45,7 +45,7 @@ describe('curator', () => {
     const { curator, store } = bootHarness();
     const inferred = curator.propose(INFERRED);
     expect(inferred.ok && inferred.value.kept).toBe(true);
-    expect(curator.propose(TYPED)).toMatchObject({ ok: true, value: { kept: true, supersedes: inferred.ok ? inferred.value.id : 0 } });
+    expect(curator.propose({ ...TYPED, replaces: inferred.ok ? inferred.value.id : 0 })).toMatchObject({ ok: true, value: { kept: true, supersedes: inferred.ok ? inferred.value.id : 0 } });
     const rows = store.byKind('project');
     expect(rows.ok && rows.value).toEqual([expect.objectContaining({ text: TYPED.text, provenance: 'user', expiresAt: null })]);
   });
@@ -55,10 +55,7 @@ describe('curator', () => {
     // `remember` is proposalSchema minus `source`, so the model supplies both provenance and confidence.
     const first = curator.propose({ text: 'the deploy script uploads the release bundle to the staging bucket every night', kind: 'project', tags: [], source: 'you', provenance: 'user' });
     const id = first.ok ? first.value.id : 0;
-    // A correction says the fact again with words added or dropped. `staging` swapped for `production` was the
-    // correction here once; a word few facts hold names something, so that pair is two buckets now, kept side by
-    // side, as `api` and `web` are two services (row 52, near.test.ts).
-    const corrected = curator.propose({ text: 'the deploy script no longer uploads the release bundle to the staging bucket every night', kind: 'project', tags: [], source: 'you', provenance: 'user', confidence: 0.8 });
+    const corrected = curator.propose({ text: 'the deploy script no longer uploads the release bundle to the staging bucket every night', kind: 'project', tags: [], source: 'you', provenance: 'user', confidence: 0.8, replaces: id });
     expect(corrected.ok && corrected.value).toMatchObject({ kept: true, supersedes: id });
     const rows = store.byKind('project');
     expect(rows.ok && rows.value).toEqual([expect.objectContaining({ text: 'the deploy script no longer uploads the release bundle to the staging bucket every night' })]);
@@ -71,24 +68,47 @@ describe('curator', () => {
     const before = store.memoryById(id);
     const expiry = before.ok ? before.value?.expiresAt : null;
     const weaker = curator.propose({ text: 'the integration tests do not run against the docker compose stack', kind: 'project', tags: [], source: 'task:2', provenance: 'worker', confidence: 0.6 });
-    expect(weaker.ok && weaker.value).toMatchObject({ id, kept: false, supersedes: null });
+    expect(weaker.ok && weaker.value).toMatchObject({ kept: true, supersedes: null });
     const after = store.memoryById(id);
     // Decay is how a wrong worker fact dies. Disagreeing with it must not reset that clock.
     expect(after.ok && after.value?.expiresAt).toBe(expiry);
     expect(after.ok && after.value?.confirmed).toBe(0);
   });
 
-  it('says back the text that is actually held, not the one it declined (R29)', () => {
-    const h = bootHarness();
-    const said: { id: number; text: string }[] = [];
-    h.bus.subscribe((e) => { if (e.type === 'memory.duplicate') said.push({ id: e.id, text: e.text }); });
-    const kept = h.curator.propose(TYPED);
-    h.curator.propose(INFERRED);
-    expect(said).toEqual([{ id: kept.ok ? kept.value.id : 0, text: TYPED.text }]);
+  it('names no row that is not there, or not this repo’s: nothing is kept, and it says so', () => {
+    const { store, bus } = bootHarness();
+    const other = createCurator(store, bus, '/repos/web').propose({ ...TYPED, here: true });
+    const id = other.ok ? other.value.id : 0;
+    const api = createCurator(store, bus, '/repos/api');
+    for (const replaces of [id, 999]) expect(api.propose({ ...TYPED, text: 'the tests run nowhere', replaces })).toEqual({ ok: false, error: `nothing was kept: there is no m${String(replaces)} here to replace` });
+    expect(store.memoryById(id)).toMatchObject({ ok: true, value: { text: TYPED.text } });
+    expect(store.byKind('project', '/repos/api')).toEqual({ ok: true, value: [] });
   });
 
-  // Two rules naming different files: 0.87 Jaccard, and the differing words (`schema`, `client`) carry no digit, so
-  // filing the second must not delete the first.
+  it('a correction another row says already leaves that row alone, and one line of the two', () => {
+    const { curator, store } = bootHarness();
+    const old = curator.propose({ text: 'the tests run on node 20', kind: 'project', source: 'turn:t1', provenance: 'chat' }), stands = curator.propose({ ...TYPED });
+    const ids = [old, stands].map((r) => (r.ok ? r.value.id : 0));
+    expect(curator.propose({ ...TYPED, provenance: 'chat', replaces: ids[0] })).toMatchObject({ ok: true, value: { id: ids[1], supersedes: ids[0] } });
+    expect(store.byKind('project')).toMatchObject({ ok: true, value: [{ id: ids[1], provenance: 'user' }] });
+  });
+
+  it('a person’s correction never rests on a worker’s row, which would run out', () => {
+    const { curator, store } = bootHarness();
+    curator.propose(INFERRED);
+    const old = curator.propose({ text: 'the tests run on node 20', kind: 'project', source: 'you', provenance: 'user' });
+    curator.propose({ ...INFERRED, source: 'you', provenance: 'user', replaces: old.ok ? old.value.id : 0 });
+    const rows = store.byKind('project');
+    expect(rows.ok && rows.value.filter((m) => m.expiresAt === null).map((m) => m.text)).toEqual([INFERRED.text]);
+  });
+
+  it('corrects the capitals of a line it names', () => {
+    const { curator, store } = bootHarness();
+    const old = curator.propose({ text: 'the cache is redis', kind: 'project', source: 'you' });
+    curator.propose({ text: 'the cache is Redis', kind: 'project', source: 'you', replaces: old.ok ? old.value.id : 0 });
+    expect(store.byKind('project')).toMatchObject({ ok: true, value: [{ text: 'the cache is Redis' }] });
+  });
+
   const SCHEMA = 'never edit the generated file /srv/app/api/schema.ts by hand, regenerate it instead';
   const CLIENT = 'never edit the generated file /srv/app/api/client.ts by hand, regenerate it instead';
 
@@ -106,11 +126,11 @@ describe('curator', () => {
     expect(written).toEqual([null, null]);
   });
 
-  it('still lets a correction about the same file supersede (the dedupe is not switched off)', () => {
+  it('lets a rule that names the one it corrects take its place', () => {
     const h = bootHarness();
     const first = h.curator.propose({ text: SCHEMA, kind: 'rule', tags: [], source: 'you' });
     const stricter = SCHEMA.replace('regenerate it', 'always regenerate it');
-    const fixed = h.curator.propose({ text: stricter, kind: 'rule', tags: [], source: 'you' });
+    const fixed = h.curator.propose({ text: stricter, kind: 'rule', tags: [], source: 'you', replaces: first.ok ? first.value.id : 0 });
     expect(fixed.ok && fixed.value).toMatchObject({ kept: true, supersedes: first.ok ? first.value.id : 0 });
     const rules = h.store.byKind('rule');
     expect(rules.ok && rules.value.map((m) => m.text)).toEqual([stricter]);
@@ -190,6 +210,9 @@ describe('curator', () => {
     expect(h.curator.propose({ text: shape('Log in.', '3 sites (a, b, c)'), kind: 'workflow', tags: [], source: 'workflows', provenance: 'curator' })).toMatchObject({ ok: true, value: { kept: false } });
     const rows = h.store.byKind('workflow');
     expect(rows.ok && rows.value.map((m) => m.text.slice(0, 20))).toEqual(['workflow “sign up” —', 'workflow “Log in.” —']);
+    // A less trusted source's shape of the same goal leaves it exactly where it is.
+    expect(h.curator.propose({ text: shape('Log in.', '9 sites'), kind: 'workflow', tags: [], source: 'task:7', provenance: 'worker' })).toMatchObject({ ok: true, value: { id: 3, kept: false, supersedes: null } });
+    expect(h.store.memoryById(3)).toMatchObject({ ok: true, value: { text: shape('Log in.', '3 sites (a, b, c)'), confirmed: 1 } });
     // A line filed as a workflow that is not one: refused, so nothing typed is ever offered as a plan.
     expect(h.curator.propose({ text: 'click Sign in then wait', kind: 'workflow', tags: [], source: 'you' })).toEqual({ ok: false, error: 'a workflow is learned, not typed: it is what a goal done on two sites shares' });
   });

@@ -117,6 +117,42 @@ describe('/import', () => {
     expect(said).toContain('not kept: !!! ??? — no letters or digits in that');
   });
 
+  it('forgets a line its file no longer says, on the card first, and no line of another file or of yours', async () => {
+    const s = standing('import');
+    const file = (name: string, text: string): TaughtHere['taught'][number] => ({ place: name, file: name, text, kind: 'rule', here: true });
+    const run = (taught: TaughtHere['taught']): Promise<string> => importSaid({ repo: REPO, store: s.store, curator: s.curator, asker: { ask: s.ask }, taught: () => ({ taught, left: [] }) });
+    s.curator.propose({ text: 'Deploys go out on Mondays.', kind: 'rule', source: 'turn:t1' });
+    await run([file('A.md', 'Tests run on node 20.\n\nNever touch plan.md.'), file('B.md', 'Logs go to the vault.')]);
+    const old = listMemories(s.store).find((m) => m.text === 'Tests run on node 20')?.id;
+    const said = await run([file('A.md', 'Tests run on node 24.\n\nNever touch plan.md.')]);
+    expect(s.cards[1]?.text).toContain(`forgotten, as its file no longer says it: m${String(old)} Tests run on node 20`);
+    expect(said).toContain(`forgotten, as its file no longer says it (m${String(old)}): Tests run on node 20`);
+    expect(listMemories(s.store).map((m) => m.text).sort()).toEqual(['Deploys go out on Mondays', 'Logs go to the vault', 'Never touch plan.md', 'Tests run on node 24']);
+    // A file left with no line of its own teaches none.
+    await run([file('A.md', '# Nothing here')]);
+    expect(listMemories(s.store).map((m) => m.text).sort()).toEqual(['Deploys go out on Mondays', 'Logs go to the vault']);
+  });
+
+  it('leaves a line you said yourself, whatever its file drops: typed after the import, or by correcting another to it', async () => {
+    const s = standing('import');
+    const run = (text: string): Promise<string> => importSaid({ repo: REPO, store: s.store, curator: s.curator, asker: { ask: s.ask }, taught: () => ({ taught: [{ place: 'A.md', file: 'A.md', text, kind: 'rule', here: true }], left: [] }) });
+    await run('Never touch plan.md.\n\nTests run on node 20.\n\nLogs go to the vault.');
+    // A line you type is kept by the chat, in its own word; one a worker reports is not yours.
+    s.curator.propose({ text: 'never touch plan.md', kind: 'rule', source: 'turn:t2', provenance: 'chat' });
+    const old = s.curator.propose({ text: 'Tests run on node 18.', kind: 'rule', source: 'turn:t3', provenance: 'chat' });
+    s.curator.propose({ text: 'Tests run on node 20.', kind: 'rule', source: 'turn:t4', provenance: 'chat', replaces: old.ok ? old.value.id : 0 });
+    s.curator.propose({ text: 'Logs go to the vault.', kind: 'rule', source: 'task:7', provenance: 'worker' });
+    await run('Deploys go out on Mondays.');
+    expect(listMemories(s.store).map((m) => [m.text, m.source]).sort()).toEqual([['Deploys go out on Mondays', 'import:A.md'], ['Never touch plan.md', 'you'], ['Tests run on node 20', 'you']]);
+  });
+
+  it('forgets nothing when the answer is no', async () => {
+    const s = standing('not now');
+    s.curator.propose({ text: 'Tests run on node 20.', kind: 'rule', source: 'import:A.md', here: true });
+    await importSaid({ repo: REPO, store: s.store, curator: s.curator, asker: { ask: s.ask }, taught: () => ({ taught: [{ place: 'A.md', file: 'A.md', text: 'Tests run on node 24.', kind: 'rule', here: true }], left: [] }) });
+    expect(listMemories(s.store).map((m) => m.text)).toEqual(['Tests run on node 20']);
+  });
+
   // A segment of the brief keeps its newest lines first, and an import is newer than every line you typed: sixty
   // imported notes took the feedback cap, and every brief and every checkout's rules file lost your own words.
   it('never pushes a line you typed out of the brief: what it imports ranks below yours', async () => {
@@ -129,12 +165,11 @@ describe('/import', () => {
     const { feedback } = compileMemory(s.store, REPO);
     expect(feedback).toContain('- Say the result first, then the details\n');
     expect(feedback).toContain('run check 59');
-    // …and the answer says how many of them a brief carries, out of how many, and why the rest wait (row 53). Steps 0
-    // to 9 differ by a one-letter word, which the curator does not read, so they are kept as one line, corrected nine times.
+    // …and the answer says how many of them a brief carries, out of how many, and why the rest wait (row 53).
     const imported = listMemories(s.store, { kind: 'feedback', repo: REPO }).filter((m) => m.source.startsWith('import:'));
     const fit = imported.filter((m) => feedback.split('\n').includes(`- ${m.text}`)).length;
-    expect([imported.length, fit < imported.length]).toEqual([51, true]);
-    expect(said.split('\n')[1]).toBe(`in a brief: ${String(fit)} of 51 feedback lines (${String(BRIEF.feedback)}-token cap) — what you typed goes first`);
+    expect([imported.length, fit < imported.length]).toEqual([60, true]);
+    expect(said.split('\n')[1]).toBe(`in a brief: ${String(fit)} of 60 feedback lines (${String(BRIEF.feedback)}-token cap) — what you typed goes first`);
   });
 
   // Rules, feedback and who you are were global by kind, so a line of this repo's own instruction file, or a CLI's note
