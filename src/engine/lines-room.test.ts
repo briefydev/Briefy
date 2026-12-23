@@ -26,6 +26,17 @@ describe('the commands of the chat’s own CLI in the `/` menu', () => {
     expect(askedFor(m, 'turn.run')).toEqual([{ input: '/hello sam?' }]);
   });
 
+  it('are second under a name both have, and `?` on the row asks for that one’s help', async () => {
+    const m = mount({ answer: (method) => method === 'command.options' ? [{ value: '/cli init', label: '/cli init', description: '(Your CLI) write the notes' }] : null });
+    onTestFinished(() => { m.app.quit(); });
+    m.term.feed('/init');
+    await until(() => m.frame().join('\n').includes('(Your CLI) write the notes'));
+    m.term.feed('\u0015/cli in');
+    m.term.feed('?');
+    await until(() => askedFor(m, 'turn.run').length > 0);
+    expect(askedFor(m, 'turn.run')).toEqual([{ input: '/help /cli init' }]);
+  });
+
   it('leave the menu as it was where the daemon has no list', async () => {
     const m = mount({ answer: () => null });
     onTestFinished(() => { m.app.quit(); });

@@ -194,6 +194,12 @@ describe('a name that is not a command', () => {
     expect(noSuchCommand('/boadr')).toBe('no such command: /boadr — /help all lists every command');
     expect(noSuchCommand('/board')).toBe('no such command: /board — the sidebar is the board; /status says what is running');
     for (const name of ['/logout', '/permissions', '/hooks', '/sandbox', '/add-dir']) expect([route(name).kind, noSuchCommand(name)]).toEqual(['command', `no such command: ${name} — it changes your CLI’s own sign-in or guards: run your CLI in a terminal of its own and type it there`]);
+    expect(['/cli model x', '/cli resume', '/cli logout'].map((line) => [route(line).kind, noSuchCommand(line)])).toEqual([
+      ['command', '/cli model is not passed on — it changes the chat Briefy holds, so only Briefy’s own runs here: type /model'],
+      ['command', '/cli resume is not passed on — the chat goes on with the conversation Briefy holds; /resume <id> goes on with a task'],
+      ['command', '/cli logout is not passed on — it changes your CLI’s own sign-in or guards: run your CLI in a terminal of its own and type it there'],
+    ]);
+    expect(['/cli init', '/cli', '/clip model'].map((line) => route(line).kind)).toEqual(['chat', 'chat', 'chat']);
     expect(noSuchCommand('/usage')).toBe('no such command: /usage — /help all lists every command');
   });
 });

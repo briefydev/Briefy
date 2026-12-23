@@ -219,7 +219,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const heard = new WeakMap<Provider, Digest>();
   const unheard = (thread: Provider): Digest => news.filter((line) => heard.get(thread)?.includes(line) !== true);
   const hears = (thread: Provider, told: Digest, by?: Turn): void => {
-    if (by?.bare !== true) heard.set(thread, [...(heard.get(thread) ?? []), ...told].filter((line) => news.includes(line)));
+    if (by?.bare === undefined) heard.set(thread, [...(heard.get(thread) ?? []), ...told].filter((line) => news.includes(line)));
   };
   const slashes = cliCommands(() => ({ cli: calledOf(session.candidate), commands: session.provider.commands }));
   const onModel = async (kind: Turn['kind'], input: string, context: ModelInput = {}): Promise<Result<TurnResult, string>> => {
@@ -231,8 +231,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       stop.abort(); toolStop = null; inFlight = null;
       return local(o, turnId, { kind: 'command', input, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
     }
-    const told = unheard(session.provider), bare = await slashes.runs(input, { kind, door: turnDoor, ...turnFrom });
-    const t = await frontInput({ options: o, news: told.map((line) => line.line) }, { turnId, kind, input, bare, ...turnFrom, signal: inFlight.signal, landed: () => {
+    const told = unheard(session.provider), bare = await slashes.line(input, { kind, door: turnDoor, ...turnFrom });
+    const t = await frontInput({ options: o, news: told.map((line) => line.line) }, { turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, landed: () => {
       // …and what lands while it answers, between two of its rounds.
       const fresh = unheard(session.provider).filter((line) => !told.includes(line));
       hears(session.provider, fresh);
@@ -336,7 +336,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // A line the answer took is the owner's too: a goal that answer files carries it (task row 102's review).
     // One with a key or a picture in it waits for a turn of its own, which takes both as they are.
     ...steering({
-      fits: async (input) => keysIn(input).length === 0 && !(await slashes.runs(input, { kind: 'chat', door: 'here' })) && (await pictured(input, o.cwd)).images.length === 0,
+      fits: async (input) => keysIn(input).length === 0 && await slashes.line(input, { kind: 'chat', door: 'here' }) === null && (await pictured(input, o.cwd)).images.length === 0,
       into: () => ({ provider: session.provider, live: inFlight !== null, inbox: session.inbox }),
       kept: (said) => { turnLine = `${turnLine}\n${said}`; },
       gone: (said) => { const at = `${turnLine}\n`.lastIndexOf(`\n${said}\n`); if (at >= 0) turnLine = turnLine.slice(0, at) + turnLine.slice(at + 1 + said.length); },

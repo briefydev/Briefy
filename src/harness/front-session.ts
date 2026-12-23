@@ -233,7 +233,7 @@ const rejoined = async (s: Session): Promise<void> => {
   s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held: 0, carried: resumed(s), lost: true, decisions: 0, facts: 0, asks: 0 });
 };
 
-export type Turn = { /** A command of the CLI's own, sent alone: what stood in front of a line waits for the next one. */ readonly bare?: boolean; readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; /** What lands while it answers (`turn.ts heardSince`). */ readonly landed?: () => readonly string[] };
+export type Turn = { /** A command of the CLI's own, sent alone: what stood in front of a line waits for the next one. */ readonly bare?: string; readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; /** What lands while it answers (`turn.ts heardSince`). */ readonly landed?: () => readonly string[] };
 
 /** The vendor refused the login itself: never a plan whose usage is spent, which a fresh session cannot help. */
 const loginFailed = (r: Result<TurnResult, string>): boolean => causeIn(r)?.kind === 'login';
@@ -303,14 +303,14 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   await rejoined(s);
   await tuned(s);
   s.last = t.turnId;
-  const carry = t.bare === true ? null : s.carry;
+  const carry = t.bare !== undefined ? null : s.carry;
   const held = s.provider.keepsHistory ? s.provider.heldTokens : undefined;
   const base = shared(s, t);
   const parent = parentOf(s, t);
   if (!parent.ok) return err(parent.error.message);
   const provider = metered(s, parent.value);
   s.inbox.length = 0;
-  const keep = (messages: readonly ChatMessage[]): void => { if (t.bare !== true) s.carry = null; s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
+  const keep = (messages: readonly ChatMessage[]): void => { if (t.bare === undefined) s.carry = null; s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
   const turn = takeModel(s.provider, s.candidate.model, base.signal);
   try {
     const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.landed === undefined ? {} : { landed: t.landed }), ...(s.provider.keepsHistory ? {} : { cut: keep }), turn });

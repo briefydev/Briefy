@@ -133,4 +133,12 @@ describe('the commands of the chat’s own CLI', () => {
     expect(picks('/hello sam')).toEqual(['/hello sam']);
     expect(picks('/recap now')).toEqual([]);
   });
+
+  it('stand second, after /cli, where Briefy has the name', () => {
+    const both = [{ value: '/cli init', label: '/cli init', description: '(Your CLI) write the notes' }, { value: '/cli rename', label: '/cli rename [name]' }];
+    const said = (draft: string): readonly string[] => slashItems(draft, both).map((i) => i.insert);
+    expect([said('/ini'), said('/init')]).toEqual([['/init', '/cli init'], ['/init', '/cli init']]);
+    expect([said('/cli'), said('/cli re'), said('/cli rename'), said('/cli rename shop')]).toEqual([['/cli init', '/cli rename'], ['/cli rename'], ['/cli rename'], ['/cli rename shop']]);
+    expect(said('/')).toHaveLength(slashItems('/').length + both.length);
+  });
 });

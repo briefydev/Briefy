@@ -2,7 +2,7 @@
 // a Tab or Enter puts on the line. One-typo tolerance like the router's, aliases, hidden names by full match.
 // Which files and which commands come first is `complete.ts`'s (T19 row 3): this file says what matches.
 import type { CommandChoice } from '../core/command-options.js';
-import { COMMANDS, MENU_COMMANDS, requiredArgs, type Command } from '../core/commands.js';
+import { CLI_WORD, COMMANDS, MENU_COMMANDS, requiredArgs, type Command } from '../core/commands.js';
 import { guidedCommand } from './command-spec.js';
 import { withinOneEdit } from '../core/tokens.js';
 import type { Command as UiCommand } from './keymap.js';
@@ -88,7 +88,7 @@ const usageItem = (draft: string, own: readonly CommandChoice[]): readonly MenuI
   const command = COMMANDS.find((c) => c.name === name && c.args !== '');
   if (command !== undefined) return [{ label: command.name, hint: command.args, help: command.help, insert: draft }];
   // Whether it has all it takes is the CLI's to say, so Enter sends it as it stands.
-  return own.filter((c) => c.value === name).map(ownItem).filter((i) => i.hint !== '').map((i) => ({ ...i, insert: draft.trimEnd() }));
+  return own.filter((c) => draft.startsWith(`${c.value} `)).map(ownItem).filter((i) => i.hint !== '').map((i) => ({ ...i, insert: draft.trimEnd() }));
 };
 
 /** The row a menu that matches nothing still shows. **Typing after `/` narrows the list; it never closes it**
@@ -115,10 +115,11 @@ const nameItems = (draft: string, o: { readonly bare: boolean; readonly own: rea
   const { bare, own } = o;
   const typed = bare ? '/' : (ALIASES[draft] ?? draft);
   const exact = [...COMMANDS, ...CLIENT_OWN].filter((c) => c.name === typed);
-  if (exact.length > 0 && !bare) return exact.map(itemOf);
+  const second = own.filter((c) => !bare && c.value.startsWith(`${CLI_WORD} `) && `/${c.value.slice(CLI_WORD.length + 1)}`.startsWith(typed)).map(ownItem);
+  if (exact.length > 0 && !bare) return [...exact.map(itemOf), ...second.filter((i) => i.label === `${CLI_WORD} ${typed.slice(1)}`)];
   const named = own.filter((c) => c.value === typed);
   if (named.length > 0) return named.map((c) => ({ ...ownItem(c), insert: c.value }));
-  const prefix = [...LISTED.filter((c) => c.name.startsWith(typed)).map(itemOf), ...own.filter((c) => c.value.startsWith(typed)).map(ownItem)];
+  const prefix = [...LISTED.filter((c) => c.name.startsWith(typed)).map(itemOf), ...own.filter((c) => c.value.startsWith(typed)).map(ownItem), ...second];
   if (prefix.length > 0) return prefix;
   const near = LISTED.filter((c) => withinOneEdit(c.name.slice(0, typed.length), typed));
   const said = described(typed).filter((c) => !near.includes(c)).map(itemOf);
@@ -130,6 +131,8 @@ export const slashItems = (draft: string, own: readonly CommandChoice[] = []): r
   if (!draft.startsWith('/') || draft.includes('\n')) return [];
   // `/` and nothing but spaces is still the bare menu: a space narrows nothing, so it may not close anything.
   const bare = draft.trimEnd() === '/';
+  const typing = draft.startsWith(`${CLI_WORD} `) ? own.filter((c) => c.value.startsWith(draft)) : [];
+  if (typing.length > 0) return typing.map((c) => (c.value === draft ? { ...ownItem(c), insert: draft } : ownItem(c)));
   return draft.includes(' ') && !bare ? [...wordItems(draft), ...usageItem(draft, own)] : nameItems(draft, { bare, own });
 };
 
