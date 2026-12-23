@@ -10,7 +10,7 @@ import { foldDock } from '../cockpit-tree.js';
 import { c, row, type Cell } from '../paint/model.js';
 import { faultCard } from './fault-card.js';
 import type { FrameInput } from './frame.js';
-import { toastStack, counted, unsaid } from './dock-above.js';
+import { toastStack, counted, unsaid, quietShare } from './dock-above.js';
 import { toastRows as drawn } from './dialog.js';
 import { composerFit, composerRect } from './cockpit-dock.js';
 import { composerShape } from './cockpit-strip.js';
@@ -141,5 +141,22 @@ describe('a toast, said well', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toBe(' ● one two three four');
     expect(rows[1]?.startsWith('   five six')).toBe(true);
+  });
+});
+
+describe('a notice sharing the status bar’s row', () => {
+  const ASKS = { text: '#110 asks for permission', short: '#110 asks' }, WAY_OUT = [16, 6];
+  it.each([
+    ['all its words beside the whole hint', 42, 24, 26],
+    ['fewer words before the hint loses any', 41, 23, 11],
+    ['fewer words beside the whole hint', 27, 9, 11],
+    ['fewer words beside the hint’s own fewer', 17, 9, 11],
+    ['nothing where not even they fit', 12, 4, 0],
+  ])('has %s', (_what, field, room, takes) => {
+    expect(quietShare([ASKS], field, WAY_OUT)).toEqual({ room, takes });
+  });
+
+  it('has the whole row where nothing on the bar holds its place', () => {
+    expect(quietShare([ASKS], 24, [])).toEqual({ room: 24, takes: 26 });
   });
 });

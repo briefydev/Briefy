@@ -26,7 +26,7 @@ import type { Fault } from '../../core/fault.js';
 /** The semantic a toast's dot wears. Colour *and* the word in the message, never the dot alone. */
 export type Note = 'ok' | 'fail' | 'warn' | 'info' | 'hint';
 /** What just happened, for the row above the composer: the words, the news they are, and what they are about. */
-export type Toast = { readonly text: string; readonly note?: Note; readonly body?: string; /** The same words said this many times while it stood: one row with `×3`, never three rows (2026-10-05). */ readonly times?: number; /** A failure's fault, as its maker said it (`core/fault.ts`). */ readonly fault?: Fault };
+export type Toast = { readonly text: string; /** The same news in fewer words (`live.ts Outcome`). */ readonly short?: string; /** The card it names. */ readonly card?: string; readonly note?: Note; readonly body?: string; /** The same words said this many times while it stood: one row with `×3`, never three rows (2026-10-05). */ readonly times?: number; /** A failure's fault, as its maker said it (`core/fault.ts`). */ readonly fault?: Fault };
 
 /** Which of the reference CLI's dialogs a dialog is: it decides the box's ink and the inks of its rows. */
 export type Kind = 'card' | 'question' | 'opened' | 'menu';

@@ -1,7 +1,7 @@
 // The menu takes rows above the composer. Notices float over content in their corner, without taking rows.
 // Both reuse the dialog grammar; the existing outcomes clock owns when notices disappear.
 import { c, widthOf, type Cell } from '../paint/model.js';
-import { clipWords } from '../paint/lay.js';
+import { clipWhole } from '../paint/lay.js';
 import { toastRows, type Toast } from './dialog.js';
 import type { Modal, View } from './cockpit.js';
 import { cardWords, faultCard } from './fault-card.js';
@@ -58,13 +58,25 @@ export const drawToasts = (canvas: Canvas, toasts: readonly Toast[], given: Rect
 /** The status bar keeps notices to one quiet line each. The old room-entry key lesson belongs in help;
  *  repeating it here would replace the room's state and model with key prose. */
 const quietToasts = (toasts: readonly Toast[], room: number): readonly (readonly Cell[])[] =>
-  toasts.filter((t) => !t.text.endsWith(' talks to Briefy, it keeps running · /done checks it'))
-    .map((t) => [c('t3', clipWords([t.text, t.body, (t.times ?? 1) > 1 ? `×${String(t.times)}` : ''].filter(Boolean).join(' ').replace(/\s+/gu, ' '), room))]);
+  onOneLine(toasts).map((t) => [c('t3', quietForms(t).find((said) => widthOf(said) <= room) ?? clipWhole(quietForms(t).at(-1) ?? '', room))]);
 
-/** The columns the newest notice takes on the status bar's row, with the gap before it; none where nothing is said. */
-export const quietCols = (toasts: readonly Toast[], room: number): number => {
-  const said = quietToasts(toasts, room).at(-1);
-  return said === undefined ? 0 : said.reduce((n, cell) => n + widthOf(cell.text), BAR_GAP);
+const onOneLine = (toasts: readonly Toast[]): readonly Toast[] => toasts.filter((t) => !t.text.endsWith(' talks to Briefy, it keeps running · /done checks it'));
+
+/** A notice on one line: all of it, then its maker's fewer words where it has them. */
+const quietForms = (t: Toast): readonly string[] => [[t.text, t.body], ...(t.short === undefined ? [] : [[t.short]])]
+  .map((said) => [...said, (t.times ?? 1) > 1 ? `×${String(t.times)}` : ''].filter(Boolean).join(' ').replace(/\s+/gu, ' '));
+
+/** The status bar's row shared with the newest notice: the columns the notice may use, and those it takes with the gap
+ *  before it — none where nothing is said. A hint the bar never gives up (`keeps`, its widths, whole first) holds its
+ *  place: a card that waits is when the key to it matters. It is whole where any form of the notice fits beside it. */
+export const quietShare = (toasts: readonly Toast[], field: number, keeps: readonly number[]): { readonly room: number; readonly takes: number } => {
+  const rooms = keeps.length === 0 ? [field] : keeps.map((cols) => Math.max(0, field - cols - BAR_GAP));
+  const newest = onOneLine(toasts).at(-1);
+  if (newest === undefined) return { room: field, takes: 0 };
+  const least = Math.min(...quietForms(newest).map(widthOf));
+  const room = rooms.find((cols) => least <= cols) ?? rooms.at(-1) ?? field;
+  const cols = (quietToasts([newest], room)[0] ?? []).reduce((n, cell) => n + widthOf(cell.text), 0);
+  return { room, takes: cols === 0 ? 0 : cols + BAR_GAP };
 };
 const BAR_GAP = 2;
 

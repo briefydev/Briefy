@@ -95,6 +95,12 @@ export const clipWords = (text: string, cols: number): string => {
   return `${(atWord(text, room) || takeCells(text, room)).trimEnd().replace(/…$/u, '')}…`;
 };
 
+/** `clipWords`, or nothing where not even the first word fits: `ct…` names no key. */
+export const clipWhole = (text: string, cols: number): string => {
+  const [first = ''] = text.split(SPACE, 1);
+  return widthOf(text) > cols && widthOf(first) >= cols ? '' : clipWords(text, cols);
+};
+
 /** **Cut at the last whole clause that fits** — one ends at ` — `, ` · `, `; ` or `: `, outside brackets — and by
  *  `clipWords` only where the first does not: the `/` menu's helps cut at any word ended every row in `…` (developer
  *  drive, 2026-12-10), and a cut inside brackets left `(the default` open. */
