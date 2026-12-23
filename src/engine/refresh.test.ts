@@ -80,7 +80,7 @@ const daemon = () => {
   return { client, calls, asks, reply, replyAll, counted };
 };
 
-const props = (client: Client): ClientProps => ({ client, caps: TEST_CAPS, windowTokens: 1, repo: '/a', candidate: 'fake:/a', adapters: [], pending: [], fronts: null, board: [boardRow(1, 'running')], profile: 'auto-edits', tail: [] });
+const props = (client: Client): ClientProps => ({ client, caps: TEST_CAPS, repo: '/a', candidate: 'fake:/a', adapters: [], pending: [], fronts: null, board: [boardRow(1, 'running')], profile: 'auto-edits', tail: [] });
 
 /** A session on `/a` with its effects run as a keystroke runs them, and the switch that runs them after a move. */
 const rig = () => {

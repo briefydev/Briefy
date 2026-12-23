@@ -1,5 +1,6 @@
 // S1 — the default screen: a line becomes a task (§4a). The spine ties one turn together, and the compiled block
 // is the product made visible — which standing constraints apply here, and how each one will be enforced.
+import type { Fill } from '../usage.js';
 import { build, cellsWide, widest } from '../paint/lay.js';
 import { levels } from '../paint/meters.js';
 import { c, p, row, type Cell, type Row, type Screen } from '../paint/model.js';
@@ -17,7 +18,7 @@ const GAP = 3;
 const SPINE_CELLS = 3;
 
 /** What the task's own row shows of its spend: the numbers, without the columns they sit in. */
-type Gauges = { readonly context: number; readonly burn: readonly number[]; readonly tokens: string; readonly spend: string };
+type Gauges = { readonly context: Fill; readonly burn: readonly number[]; readonly tokens: string; readonly spend: string };
 
 type Constraint = { readonly name: string; readonly text: string; readonly how: readonly string[] };
 
@@ -147,7 +148,7 @@ export const TURN_DEMO: Turn = {
     right: [c('t2', '1m04s')],
     where: `${ADAPTER} · sonnet-5 · slot 2`,
     doing: 'editing src/routes/upload.ts',
-    instruments: { context: CONTEXT, burn: levels(BURN_SAMPLES), tokens: TOKENS, spend: '$0.08' },
+    instruments: { context: { share: CONTEXT, used: '', window: '' }, burn: levels(BURN_SAMPLES), tokens: TOKENS, spend: '$0.08' },
   },
   hints: [
     { key: '⌥T', label: 'tasks' },

@@ -58,7 +58,6 @@ import { themeOf, type Theme } from '../core/theme.js';
 export type ClientProps = Attachment & Pick<Ui, 'leave'> & ReloadHooks & {
   readonly client: Client; readonly rememberFrame?: true;
   /** The local launcher keeps pictures for its next open; embedded clients leave no disk cache. */
-  readonly windowTokens: number;
   /** What this terminal can show, read once before the first frame (§12). */
   readonly caps: Caps;
   /** Called on the first frame: the launcher's watchdog uses it to tell a blank screen from a slow one. */
@@ -261,7 +260,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
   };
 
   /** The three readings of the state the frame is built from (`readings.ts`), on this state and this clock. */
-  const liveInput = (tick: number): LiveInput => liveInputOf(st, { windowTokens: props.windowTokens, alive: alive() }, tick);
+  const liveInput = (tick: number): LiveInput => liveInputOf(st, { alive: alive() }, tick);
   const statusLine = (tick: number): StatusLine => statusLineOf(st, liveInput(tick));
 
   const overlayOpen = (d: Derived): boolean => d.question !== null || st.ui.dial || (st.ui.picking && st.extra.fronts !== null) || d.popup !== null;
@@ -334,7 +333,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
   const plan = perState(steady((): readonly Painted[] => planFrame(frame())));
   // A card in the tray (`modal-stack.ts trayUp`) is where its glass is heading on the motion clock. Asked by the
   // clock on every tick, so it is kept per state like the rest.
-  const targets = perState((): Targets => targetsOf(st.tree, { overlay: overlayOpen(derived()), windowTokens: props.windowTokens, lines: st.screen.lines, panel: panelOf(st.ui), tray: trayUp({ ...derived(), ui: st.ui, fronts: st.extra.fronts }) }));
+  const targets = perState((): Targets => targetsOf(st.tree, { overlay: overlayOpen(derived()), lines: st.screen.lines, panel: panelOf(st.ui), tray: trayUp({ ...derived(), ui: st.ui, fronts: st.extra.fronts }) }));
 
   const frameOf = (): FrameInput => {
     const d = derived();

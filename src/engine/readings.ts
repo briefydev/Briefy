@@ -20,7 +20,7 @@ import { taskChanges } from '../ui/tree-board.js';
 import { titleOf, type Titles } from '../ui/work-title.js';
 
 /** The tree and its clock as every screen reads them; `tick` is the frame's clock, held still when nothing moves. */
-export const liveInputOf = (st: State, o: { readonly windowTokens: number; readonly alive: boolean }, tick: number): LiveInput => ({ tree: st.tree, waiting: waitingTasks(st.screen.questions), stopping: st.watched.stopping, now: tick, windowTokens: o.windowTokens, selected: st.ui.selected, repo: basename(st.attached.folder), adapters: st.attached.adapters, alive: o.alive, flashes: st.motion.flashes });
+export const liveInputOf = (st: State, o: { readonly alive: boolean }, tick: number): LiveInput => ({ tree: st.tree, waiting: waitingTasks(st.screen.questions), stopping: st.watched.stopping, now: tick, selected: st.ui.selected, repo: basename(st.attached.folder), adapters: st.attached.adapters, alive: o.alive, flashes: st.motion.flashes });
 
 /** The action bar's whole line, from one reading of the state (P2, R7). Its subject is the **focused pane's**
  *  worker — the one `ctrl+a a` would attach to, and the same pane the composer's placeholder reads — so the

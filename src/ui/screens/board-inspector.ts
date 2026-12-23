@@ -1,5 +1,5 @@
 // The selected row's facts and inspector, using the client's existing question, plan, spend and named surfaces.
-import { plural } from '../../core/words.js'; import { contextShare, type TaskNode, type WorkerNode } from '../tree.js';
+import { plural } from '../../core/words.js'; import { fillSaid, workerFill } from '../usage.js'; import type { TaskNode, WorkerNode } from '../tree.js';
 import { modelOf } from '../worker-model.js';
 import { kOf, moneyOf, spanStart, spanWords, type Spend } from '../paint/units.js';
 import { bold, c, p, unbold, widthOf, type Cell } from '../paint/model.js';
@@ -25,7 +25,7 @@ export type InspectorInput = {
   readonly now: number;
   readonly agent: string;
   readonly identity: string;
-  readonly context: number | null;
+  readonly context: string; /** Its share, or the count alone where the window is not known; '' where neither is. */
   readonly spend: Spend;
   readonly tokensSpent: TaskNode['tokensSpent'];
   readonly change: TaskNode['change'];
@@ -34,7 +34,6 @@ export type InspectorInput = {
 };
 const PAD = 3;
 const WIDE = 50;
-const PERCENT = 100;
 const AIR_ROWS = 2;
 const BOTH = 2;
 const PEEK_PADDING = 5;
@@ -67,7 +66,7 @@ const identity = (f: FrameInput, w: WorkerNode | undefined): string => {
 };
 export const inspectorInput = (f: FrameInput, t: TaskNode, worker: WorkerNode | undefined): InspectorInput => ({
   now: f.live.now, agent: boardAgent(f, worker), identity: identity(f, worker),
-  context: worker === undefined || worker.contextTokens === 0 ? null : contextShare(worker, f.live.windowTokens),
+  context: worker === undefined ? '' : fillSaid(workerFill(worker)),
   spend: { costUsd: t.costUsd, estimateUsd: t.estimateUsd, contextTokens: worker?.contextTokens ?? 0 },
   tokensSpent: t.tokensSpent, change: t.change, answers: f.question?.taskId === t.taskId ? f.question.options : EMPTY,
   steps: f.watched.plans?.[t.taskId]?.items ?? EMPTY,
@@ -85,7 +84,7 @@ export const inspectorFacts = (input: InspectorInput): Pick<BoardRow, 'answers' 
   const { change, context, spend, tokensSpent, answers, steps } = input;
   const facts = [
     ...(change === undefined ? [] : [{ label: 'Changes', value: `+${String(change.added)} −${String(change.removed)} in ${plural(change.files, 'file')}` }]),
-    ...(context === null ? [] : [{ label: 'Context', value: `${String(Math.round(context * PERCENT))}%` }]),
+    { label: 'Context', value: context },
     { label: 'Spent', value: moneyOf(spend) },
     // Its watch's own lifetime count (Dependable, part 15): unknown until a leg has spent.
     ...(tokensSpent === undefined ? [] : [{ label: 'Tokens', value: kOf(tokensSpent) }]),

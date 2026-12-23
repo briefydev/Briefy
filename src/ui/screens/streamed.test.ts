@@ -240,7 +240,7 @@ const streamed = (answer: string, style: Style, width: number): { readonly frame
     if (notes.length < NOTES) notes.push(...moves.map((x) => `moved ${x}`), ...marks.map((x) => `raw ${JSON.stringify(x)}`));
     was = now;
   };
-  const targets = (): Parameters<typeof advance>[1] => targetsOf(emptyTree(), { overlay: false, windowTokens: 1_000_000, lines: s.lines, panel: false });
+  const targets = (): Parameters<typeof advance>[1] => targetsOf(emptyTree(), { overlay: false, lines: s.lines, panel: false });
   // A frame every 33 ms, the deltas that came before it applied, until every piece is in and the flow has caught up.
   for (let t = 0, next = 0; next < pieces.length || inFlight(m, targets()); t += FRAME_MS) {
     for (; next < pieces.length && next * style.every <= t; next += 1) {

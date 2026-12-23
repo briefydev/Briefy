@@ -6,6 +6,7 @@ import { FIVE_HOURS, ONE_WEEK, usedPercent, WHOLE, type Limit, type Meter } from
 import { localHour, localWeekday } from '../core/time.js';
 import { ageDue } from './paint/living.js';
 import { kOf, stepNext } from './paint/units.js';
+import type { WorkerNode } from './tree.js';
 
 /** How full a share reads: quiet, getting full, nearly out. */
 export type Level = 'ok' | 'warn' | 'fail';
@@ -41,6 +42,22 @@ export const limitUsed = (l: Limit): string => (l.used >= WHOLE ? 'limit reached
 
 /** The card and footer round the same context fraction; a small context does not get floored away. */
 export const contextPercent = (share: number): string => `${String(usedPercent(share * WHOLE))}%`;
+
+/** A context as every screen says it: its share only where the count and the model's window are both known, and '' for
+ *  the one nobody said. A count of 0 is one nobody said: no request carries nothing. */
+export type Fill = { readonly share: number | null; readonly used: string; readonly window: string };
+export const fillOf = (used: number, window: number): Fill => ({
+  share: used > 0 && window > 0 ? Math.min(1, used / window) : null, used: used > 0 ? kOf(used) : '', window: window > 0 ? kOf(window) : '',
+});
+
+/** A worker's context. What its CLI says of it wins over the count kept from before it compacted. */
+export const workerFill = (w: Pick<WorkerNode, 'contextTokens' | 'window' | 'meter'>): Fill => {
+  const said = w.meter?.context;
+  return said === undefined ? fillOf(w.contextTokens, w.window) : fillOf(said.used ?? 0, said.window);
+};
+
+/** A context in one word: its share, or the count alone where the window is not known. */
+export const fillSaid = ({ share, used }: Fill): string => (share === null ? used : `${String(Math.round(share * WHOLE))}%`);
 
 /** The context's share and counts: `38% used`, `76k / 200k` — the share only where both counts are known. */
 export const contextWords = (c: NonNullable<Meter['context']>): { readonly used: string; readonly counts: string; readonly share: number | null } => {

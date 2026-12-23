@@ -1,3 +1,4 @@
+import { workerFill } from './usage.js';
 import { describe, expect, it } from 'vitest';
 import { liveTasks } from './screens/live.js';
 import { workingWorkers } from './screens/crew.js';
@@ -147,7 +148,7 @@ describe('tree reducer', () => {
     t = reduceTree(t, { type: 'task.created', taskId: '4', brief: 'add a helper', compiled: null, seq: 1, at: 0, repo: '' });
     t = reduceTree(t, { type: 'task.done', taskId: '4', summary: 'done', confidence: 1, workerId: 'w-1', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-4', firstDone: false, reviewOf: null, seq: 2, at: 10, repo: '' });
     expect(t.tasks['4']?.branch).toBe('briefy/task-4');
-    const live = liveTasks({ tree: t, waiting: new Set(), stopping: new Set(), now: 20, windowTokens: 1, selected: null, repo: 'r', adapters: [] });
+    const live = liveTasks({ tree: t, waiting: new Set(), stopping: new Set(), now: 20, selected: null, repo: 'r', adapters: [] });
     const ready = live.groups.find((g) => g.group === 'ready');
     expect(ready?.tasks[0]?.mid.map((cell) => cell.text).join('')).toBe('briefy/task-4');
   });
@@ -167,14 +168,14 @@ describe('tree reducer', () => {
     let t = emptyTree();
     t = reduceTree(t, { type: 'task.created', taskId: '3', brief: 'add a retry', compiled: null, seq: 1, at: 0, repo: '' });
     t = reduceTree(t, { type: 'task.failed', taskId: '3', message: 'verifier: test failed\nI started by reading the route\nℹ fail 1', seq: 2, at: 10, repo: '' });
-    const row = liveTasks({ tree: t, waiting: new Set(), stopping: new Set(), now: 20, windowTokens: 1, selected: null, repo: 'r', adapters: [] }).groups.find((g) => g.group === 'failed')?.tasks[0];
+    const row = liveTasks({ tree: t, waiting: new Set(), stopping: new Set(), now: 20, selected: null, repo: 'r', adapters: [] }).groups.find((g) => g.group === 'failed')?.tasks[0];
     const said = row?.mid.map((cell) => cell.text).join('') ?? '';
     expect(said).toContain('verifier: test failed');
     expect(said).not.toContain('I started');
     // A stop Briefy made itself is no failure (2026-12-05: an early review no longer wanted read red on 15 rows).
     t = reduceTree(t, { type: 'task.created', taskId: '4', brief: 'review #3', compiled: null, seq: 3, at: 11, repo: '' });
     t = reduceTree(t, { type: 'task.failed', taskId: '4', message: 'stopped by Briefy: its early review no longer wanted', seq: 4, at: 12, repo: '' });
-    const groups = liveTasks({ tree: t, waiting: new Set(), stopping: new Set(), now: 20, windowTokens: 1, selected: null, repo: 'r', adapters: [] }).groups;
+    const groups = liveTasks({ tree: t, waiting: new Set(), stopping: new Set(), now: 20, selected: null, repo: 'r', adapters: [] }).groups;
     expect(groups.map((g) => [g.group, g.tasks.map((x) => x.id)])).toEqual([['failed', ['3']], ['done', ['4']]]);
   });
 
@@ -194,7 +195,7 @@ describe('tree reducer', () => {
     const said: Stamped = { type: 'task.alert', taskId: side, kind: 'misfiled', detail: 'a browse task is filed to drive a browser, not to change the checkout — allowed by full-auto', seq: 1, at: 5, repo: '' };
     const ended: Stamped = { type: 'worker.ended', taskId: side, workerId: 'w-chat', seq: 2, at: 6, repo: '' };
     const t = [said, ended].reduce(reduceTree, emptyTree());
-    const drawn = liveTasks({ tree: t, waiting: new Set(), stopping: new Set(), now: 20, windowTokens: 1, selected: null, repo: 'r', adapters: [] }).groups.flatMap((g) => g.tasks.map((row) => row.id));
+    const drawn = liveTasks({ tree: t, waiting: new Set(), stopping: new Set(), now: 20, selected: null, repo: 'r', adapters: [] }).groups.flatMap((g) => g.tasks.map((row) => row.id));
     expect({ rows: Object.keys(t.tasks), order: t.order, drawn, working: workingWorkers(t) }).toEqual({ rows: [], order: [], drawn: [], working: [] });
     // Read back on a reconnect, beside the board's own rows: still none.
     expect(reduceTree(restoreTree([boardRow(0, 'running')]), said).order).toEqual(['1']);
@@ -578,6 +579,22 @@ describe('the model a worker’s usage says served it', () => {
     expect(modelOf(started('x-opus-5-5'), served('x-sonnet-5', 2)), 'the model the vendor says served the turn replaces the one the task spawned on').toBe('x-sonnet-5');
     expect(modelOf(started('x-opus-5-5'), served(null, 2)), 'a reading that names no model leaves the known one alone').toBe('x-opus-5-5');
     expect(modelOf(started('x-opus-5-5'), switchedTo('gpt-6-astra', 2), served('x-opus-5-5', 3), served('x-opus-5-5', 4)), 'a live switch stands while every call from before it finishes on the old model').toBe('gpt-6-astra');
+  });
+
+  it('lets the window go with the model a switch left, and takes the next one from the model it moved to', () => {
+    const windowOf = (...events: readonly Stamped[]): unknown => { const w = events.reduce(reduceTree, emptyTree()).workers['w-9']; return w === undefined ? null : workerFill(w); };
+    const said = (model: string | null, seq: number, window: number | null): Stamped => ({ type: 'worker.usage', taskId: '9', workerId: 'w-9', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextTokens: 100_000, costUsd: 0, model, window, seq, at: seq * 10, repo: '' });
+    const before = [started('x-opus-5-5'), said('x-opus-5-5', 2, 1_000_000)];
+    const known = (share: number, window: string) => ({ share, used: '100k', window });
+    const unknown = { share: null, used: '100k', window: '' };
+    expect(windowOf(...before)).toEqual(known(0.1, '1M'));
+    expect(windowOf(...before, switchedTo('gpt-6-astra', 3))).toEqual(unknown);
+    expect(windowOf(...before, switchedTo('gpt-6-astra', 3), said('x-opus-5-5', 4, 1_000_000)), 'a call from before the switch says the window it left').toEqual(unknown);
+    expect(windowOf(...before, switchedTo('gpt-6-astra', 3), said('gpt-6-astra', 4, 200_000))).toEqual(known(0.5, '200k'));
+    expect(windowOf(...before, switchedTo('gpt-6-astra', 3), said(null, 4, 200_000)), 'a CLI that never names its model still says its window').toEqual(known(0.5, '200k'));
+    const meter: Stamped = { type: 'worker.meter', taskId: '9', workerId: 'w-9', meter: { limits: [], context: { used: 100_000, window: 1_000_000 } }, seq: 3, at: 30, repo: '' };
+    expect(windowOf(...before, meter, switchedTo('gpt-6-astra', 4)), 'what its CLI said of the model it left goes too').toEqual(unknown);
+    expect(windowOf(...before, switchedTo('x-opus-5-5', 3)), 'a switch of effort alone keeps it').toEqual(known(0.1, '1M'));
   });
 
   it('says a model no answer named as the one asked for, and only once an answer came back', () => {

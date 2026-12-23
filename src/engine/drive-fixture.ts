@@ -72,7 +72,6 @@ export const mount = (o: Stand = {}): Mounted => {
     adapters: ['codex'],
     terminals: o.terminals ?? [],
     tail: [...(o.tail ?? [])],
-    windowTokens: 1000,
     caps: { depth: '16', mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none', pointer: false, theme: 'clay', ...o.caps },
     ...statusKept(o),
     ...(o.again === undefined ? {} : { again: o.again }),

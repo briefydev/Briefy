@@ -16,7 +16,7 @@ const started = workerStarted({ taskId: TASK, workerId: WORKER_ID, at });
 const call = (id: string, name: string, input: unknown, seq: number): Stamped => asStamped({ type: 'worker.tool', id, taskId: TASK, workerId: WORKER_ID, name, input, parent: null }, { seq, at: at + seq, repo: '' });
 const gave = (id: string, seq: number): Stamped => asStamped({ type: 'worker.result', taskId: TASK, workerId: WORKER_ID, id, tail: 'ok', ok: true, lines: ['ok'] }, { seq, at: at + seq, repo: '' });
 
-const input = (events: readonly Stamped[], over: Partial<StatusInput> = {}): StatusInput => ({ ...paneInputOf({ events, taskId: TASK, at, windowTokens: 200_000, to: 120 }), ...over });
+const input = (events: readonly Stamped[], over: Partial<StatusInput> = {}): StatusInput => ({ ...paneInputOf({ events, taskId: TASK, at, to: 120 }), ...over });
 const text = (cells: readonly Cell[]): string => cells.map((cell) => cell.text).join('');
 const row = (events: readonly Stamped[], over: Partial<StatusInput> = {}): string => text(statusRow(input(events, over)));
 

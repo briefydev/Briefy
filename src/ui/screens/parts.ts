@@ -2,6 +2,7 @@
 // the chords that work here, and the composer is the only sunken row on the conversation.
 //
 // Nothing in here knows what a task is: parts take text and inks, and each screen module knows its own subject.
+import type { Fill } from '../usage.js';
 import { bandOf, build, cellsWide, clipStart, clipWords, padEnd, shortPaths, type Builder } from '../paint/lay.js';
 import { wrapRuns } from './wrap.js';
 import { burn, gauge, percent } from '../paint/meters.js';
@@ -232,8 +233,8 @@ export type Instruments = {
   readonly surface: Surface;
   readonly indent: number;
   readonly gap: number;
-  /** How full the window is, as a fraction: the gauge and the percent are drawn from this one number. */
-  readonly context: number;
+  /** How full the window is: the gauge and the percent are drawn from this one reading. */
+  readonly context: Fill;
   readonly burn: readonly number[];
   readonly tokens: string;
   readonly spend: string;
@@ -248,9 +249,7 @@ export const instruments = (o: Instruments): Row =>
     .pad(o.indent)
     .put('t3', 'context')
     .pad(o.gap - 1)
-    .putAll(contextBar(o.context))
-    .put('plain', ' ')
-    .put(o.pct, percent(o.context))
+    .putAll(contextCells(o.context, o.pct))
     .pad(o.gap)
     .put('t3', 'burn')
     .put('plain', ' ')
@@ -271,6 +270,11 @@ export const contextBar = (fraction: number): readonly Cell[] => {
   const lit = drawn.replaceAll('▱', '');
   return [c('accent', lit), c('t4', drawn.slice(lit.length))];
 };
+
+/** The gauge and its percent; the count alone where the window is not known, and `?` where nothing is: an empty gauge
+ *  there read as a context with nothing in it. */
+export const contextCells = ({ share, used }: Fill, ink: Ink): readonly Cell[] =>
+  share === null ? [c(ink, used === '' ? '?' : used)] : [...contextBar(share), p(' '), c(ink, percent(share))];
 
 /** A blank row and the chords this screen answers to — how every screen with actions ends. */
 export const keysFooter = (keys: readonly Hint[]): readonly Row[] => [row('base', [p(' ')]), hints(keys, [], 'accent')];

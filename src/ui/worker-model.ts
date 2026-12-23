@@ -14,3 +14,14 @@ export const usageModel = (w: WorkerNode | undefined, served: string | null, ask
   if (served === null) return { model: assignedTo(w, asked) ?? model, switching, unnamed: true };
   return switching === '' || switching === served ? { model: served, switching: '', unnamed: false } : { model, switching, unnamed: false };
 };
+
+/** The window a reading says. A call from before a switch finishes on the model it left, and says that one's; a reading
+ *  that names no model is taken at its word, as some CLIs never name it. */
+export const windowSaid = (e: { readonly model: string | null; readonly window?: number | null | undefined }, ran: Pick<WorkerNode, 'switching'>): Pick<WorkerNode, 'window'> | null => {
+  const left = e.model !== null && (ran.switching ?? '') !== '';
+  return typeof e.window === 'number' && !left ? { window: e.window } : null;
+};
+
+/** After a switch the window is the model's it left, in the node and in what its CLI said: not known until the next says. */
+export const windowLeft = (w: WorkerNode | undefined): Partial<WorkerNode> =>
+  w?.meter === undefined ? { window: 0 } : { window: 0, meter: { ...w.meter, context: undefined } };

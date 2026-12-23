@@ -49,7 +49,7 @@ const DEGRADATION_CHAT: readonly Stamped[] = [
 
 describe('e40-01 — degradation matrix (§12 complaint 6)', () => {
   test.each(THEMES.flatMap((theme) => (['truecolor', '256', '16', 'mono'] as const).map((depth) => ({ theme, depth }))))('$theme/$depth: state words, glyphs, width and colour depth', (look) => {
-    const tasks = liveTasks({ tree: degradationTree(), waiting: new Set(['1']), stopping: new Set(), now: 6, selected: '1', windowTokens: 200_000, repo: 'p-map', adapters: ADAPTERS });
+    const tasks = liveTasks({ tree: degradationTree(), waiting: new Set(['1']), stopping: new Set(), now: 6, selected: '1', repo: 'p-map', adapters: ADAPTERS });
     const chat = DEGRADATION_CHAT.reduce(reduce, initial('front'));
     const lines = [...tasksScreen(foldGroups({ ...tasks, width: 100 }, 3)).rows.map((r) => paintRow(r, look)),
       ...transcriptLines(chat, 100, [], { look }), ...tailLines({ screen: chat, width: 100, now: 0, turnStartedAt: null, queue: [], welcome: [], look })];

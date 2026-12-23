@@ -51,7 +51,7 @@ const treeOf = (over: Partial<WorkerNode> = {}, task: Partial<Tree['tasks'][stri
   };
 };
 
-const liveOf = (tree: Tree, waiting: readonly string[] = [], stopping: readonly string[] = []): LiveInput => ({ tree, waiting: new Set(waiting), stopping: new Set(stopping), now: 3 * MINUTE + 10_000, windowTokens: WINDOW, selected: null, repo: 'p-map', adapters: ['stream'] });
+const liveOf = (tree: Tree, waiting: readonly string[] = [], stopping: readonly string[] = []): LiveInput => ({ tree, waiting: new Set(waiting), stopping: new Set(stopping), now: 3 * MINUTE + 10_000, selected: null, repo: 'p-map', adapters: ['stream'] });
 
 const inputOf = (over: Partial<StatusInput> = {}): StatusInput => ({
   profile: 'auto-edits',

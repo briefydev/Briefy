@@ -84,7 +84,7 @@ const contextOf = (f: FrameInput, w: WorkerNode | null): ContextSaid | null => {
   }
   const said = w.meter?.context;
   if (said !== undefined) return reportedContext(said);
-  if (w.window > 0) return contextWords({ used: w.contextTokens, window: w.window });
+  if (w.window > 0) return reportedContext({ ...(w.contextTokens > 0 ? { used: w.contextTokens } : {}), window: w.window });
   return w.contextTokens > 0 ? { share: null, used: `${kOf(w.contextTokens)} used`, counts: 'capacity unknown' } : null;
 };
 

@@ -73,7 +73,6 @@ export const FRAME_ROWS = 40;
  *  draw the *room* — the banner, the conversation, the live block, the hint bar — must be narrower than that.
  *  The floor's own fixtures name their width themselves. */
 const FRAME_COLUMNS = 62;
-const WINDOW = 200_000;
 /** The gutter the screens keep on both sides (app.tsx). */
 const MARGIN = 2;
 
@@ -87,7 +86,7 @@ export const rowTexts = (screen: { readonly rows: readonly { readonly cells: rea
 
 export const frameInput = (over: Partial<FrameInput> = {}): FrameInput => {
   const screen = initial('front');
-  const live: LiveInput = { tree: emptyTree(), waiting: new Set(), stopping: new Set(), now: 0, windowTokens: WINDOW, selected: null, repo: 'p-map', adapters: ['raw-openai'] };
+  const live: LiveInput = { tree: emptyTree(), waiting: new Set(), stopping: new Set(), now: 0, selected: null, repo: 'p-map', adapters: ['raw-openai'] };
   const f: FrameInput = {
     size: { rows: FRAME_ROWS, columns: FRAME_COLUMNS },
     look: { depth: '16', theme: 'clay' },
@@ -159,12 +158,11 @@ const statusFor = (f: FrameInput): StatusLine => {
  *  so the work pane has the whole width. */
 /** A headless pane's input from a task's events (`stream-pane.ts`, `status-row.ts`): the tree and the timeline
  *  reduced from them, five seconds in, laid out to `to` columns. Both files' tests build this one shape. */
-export const paneInputOf = (o: { readonly events: readonly Stamped[]; readonly taskId: string; readonly at: number; readonly windowTokens: number; readonly to: number }): StatusInput => ({
+export const paneInputOf = (o: { readonly events: readonly Stamped[]; readonly taskId: string; readonly at: number; readonly to: number }): StatusInput => ({
   tree: o.events.reduce(reduceTree, emptyTree()),
   taskId: o.taskId,
   watched: o.events.reduce(reduceWatched, emptyWatched),
   now: o.at + PANE_SETTLED_MS,
-  windowTokens: o.windowTokens,
   waiting: null,
   still: false,
   to: o.to,

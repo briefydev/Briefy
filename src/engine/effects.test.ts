@@ -25,7 +25,7 @@ import { boardRow, observedTaskFields } from '../evals/board-fixture.js';
 import { restoreTree } from '../ui/tree.js';
 import { until } from './loop-fixture.js';
 
-const props = (client: ClientProps['client']): ClientProps => ({ client, candidate: 'fake:model', repo: '/demo', pending: [], fronts: null, board: [], profile: 'auto-edits', adapters: [], tail: [], windowTokens: 1, caps: { depth: '16', mouse: false, links: false, notify: false, reader: false, ascii: false, images: 'none', pointer: false, theme: 'clay' } });
+const props = (client: ClientProps['client']): ClientProps => ({ client, candidate: 'fake:model', repo: '/demo', pending: [], fronts: null, board: [], profile: 'auto-edits', adapters: [], tail: [], caps: { depth: '16', mouse: false, links: false, notify: false, reader: false, ascii: false, images: 'none', pointer: false, theme: 'clay' } });
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });

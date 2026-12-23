@@ -52,7 +52,7 @@ const mortal = (o: { readonly pending?: readonly (typeof CARD)[]; readonly tail?
 
 const session = (client: Client): ReturnType<typeof sessionOn> => sessionOn(client, { repo: '/a', candidate: 'fake:a', adapters: [] });
 /** The status bar's word for a session: what the person reads while the daemon is gone, busy or stopped. */
-const bar = (s: ReturnType<typeof session>): string => statusLineOf(s.state(), liveInputOf(s.state(), { windowTokens: 1, alive: false }, 0)).subject.head;
+const bar = (s: ReturnType<typeof session>): string => statusLineOf(s.state(), liveInputOf(s.state(), { alive: false }, 0)).subject.head;
 
 /** Polled until true, or thrown at after half a second: the reconnect tries every 5 ms here. */
 const POLL = { timeout: 500, interval: 5 };
@@ -264,7 +264,7 @@ describe('createReconnect', () => {
       { ...boardRow(6, 'running'), brief: 'Read the code and plan goal g12', goalId: 'g12', mode: 'investigate', origin: { kind: 'answer', ref: 'g12' } },
     ] });
     s.patch({ cockpit: { ...s.state().ui.cockpit, front: false } });
-    const hint = (): string => statusLineOf(s.state(), liveInputOf(s.state(), { windowTokens: 1, alive: false }, 0)).hint.text;
+    const hint = (): string => statusLineOf(s.state(), liveInputOf(s.state(), { alive: false }, 0)).hint.text;
     s.dispatch({ type: 'local.restore', questions: [{ ...CARD, taskId: '7' }] });
     expect(hint()).toBe('Plan asks');
     s.event({ type: 'goal.planning', goalId: 'g12', line: 'Search experience', step: '', seq: 3, at: 3 });

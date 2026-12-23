@@ -41,6 +41,7 @@ export const BOARD_FACTS = {
   plan: { done: 1, total: 4 },
 } satisfies Pick<BoardRow, 'change' | 'review' | 'plan'>;
 
+const WINDOW = 200_000;
 export const boardRow = (i: number, state: 'running' | 'done'): BoardRow => ({
   id: String(i + 1),
   at: i,
@@ -52,6 +53,7 @@ export const boardRow = (i: number, state: 'running' | 'done'): BoardRow => ({
   adapter: state === 'running' ? FIRST_ADAPTER : SECOND_ADAPTER,
   model: null,
   contextTokens: i * CTX_STEP,
+  meter: { limits: [], context: { used: i * CTX_STEP, window: WINDOW } },
   costUsd: 0,
   checks: '',
   lastAction: 'writing src/index.ts',

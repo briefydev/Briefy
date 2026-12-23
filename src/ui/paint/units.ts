@@ -92,8 +92,8 @@ export const moneyOf = (w: Spend): string => {
 };
 
 /** A plan login reports no price, and drawing `$0.00` for a task that spent an hour of quota is the same lie as
- *  inventing a number. Dollars where a vendor gave one; the context it used where it did not (§12, the meter). */
-export const spendOf = (w: Spend): string => moneyOf(w) || `${kOf(w.contextTokens)} ctx`;
+ *  inventing a number. Dollars where a vendor gave one; the context it used where it did not (§12, the meter), and a dash where nobody said either. */
+export const spendOf = (w: Spend): string => moneyOf(w) || (w.contextTokens > 0 ? `${kOf(w.contextTokens)} ctx` : '—');
 
 /** The same two forms as cells, styled alike: the number one step up, and the unit — `ctx`, where a vendor gave
  *  no price — in the quiet step, so a context count never reads as a price and a price never reads as a count.

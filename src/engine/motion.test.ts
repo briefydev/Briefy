@@ -7,6 +7,7 @@ import { asStamped } from '../core/events.js';
 import { restoreTree } from '../ui/tree.js';
 import { boardRow, observedWorkers } from '../evals/board-fixture.js';
 
+const WINDOW_10K = { limits: [], context: { used: 2_000, window: 10_000 } };
 const still = { overlay: true, gauges: {}, spends: {}, flow: null, panel: false, tray: false };
 
 describe('motion', () => {
@@ -90,9 +91,9 @@ describe('motion', () => {
   });
 
   it.each([2_000, 20_000])('keeps motion targets across task-only changes with %i workers', (count) => {
-    const tree = restoreTree(Array.from({ length: count }, (_, i) => boardRow(i, 'running')));
+    const tree = restoreTree(Array.from({ length: count }, (_, i) => ({ ...boardRow(i, 'running'), meter: WINDOW_10K })));
     const { workers, scans } = observedWorkers(tree);
-    const o = { overlay: true, windowTokens: 10_000, lines: [], panel: false };
+    const o = { overlay: true, lines: [], panel: false };
     const first = targetsOf({ ...tree, workers }, o);
     expect(first.gauges['w1']).toBe(0.2);
     expect(scans()).toBe(1);
@@ -101,17 +102,16 @@ describe('motion', () => {
     expect(taskOnly.spends).toBe(first.spends);
     expect(taskOnly.panel).toBe(true);
     expect(scans()).toBe(1);
-    expect(targetsOf({ ...tree, workers }, { ...o, windowTokens: 20_000 }).gauges['w1']).toBe(0.1);
     const worker = tree.workers['w1'];
     if (worker === undefined) throw new Error('missing worker');
-    const changed = targetsOf({ ...tree, workers: { ...workers, w1: { ...worker, contextTokens: 5_000, costUsd: 0.12 } } }, o);
+    const changed = targetsOf({ ...tree, workers: { ...workers, w1: { ...worker, meter: { limits: [], context: { used: 5_000, window: 10_000 } }, costUsd: 0.12 } } }, o);
     expect(changed.gauges['w1']).toBe(0.5);
     expect(changed.spends['w1']).toBe(0.12);
   });
 
   it('compares a large moving gauge table without copying its previous values', () => {
     const targets = targetsOf(restoreTree(Array.from({ length: 20_000 }, (_, i) => boardRow(i, 'running'))), {
-      overlay: true, windowTokens: 10_000, lines: [], panel: false, tray: false,
+      overlay: true, lines: [], panel: false, tray: false,
     });
     let scans = 0;
     const previous = new Proxy(targets.gauges, {

@@ -130,7 +130,7 @@ export const boot = async (o: BootOptions & { readonly crew: boolean } = { crew:
   const term = fakeTerm({ cols: o.cols ?? COLS, rows: o.rows ?? ROWS });
   const { client, calls, asked, emit } = daemonOf(o.screen === undefined ? {} : { screen: o.screen });
   const app = runClient(
-    { client, candidate: 'f', repo: '/tmp/r0', pending: [], fronts: null, board: o.crew ? board() : [], profile: 'auto-edits', adapters: ['raw-openai'], terminals: ['raw-openai'], tail: tail(), windowTokens: 1, ...(o.sizes === undefined ? {} : { sizes: o.sizes }), caps: { depth: 'truecolor', mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none', pointer: o.pointer === true, theme: 'clay' } },
+    { client, candidate: 'f', repo: '/tmp/r0', pending: [], fronts: null, board: o.crew ? board() : [], profile: 'auto-edits', adapters: ['raw-openai'], terminals: ['raw-openai'], tail: tail(), ...(o.sizes === undefined ? {} : { sizes: o.sizes }), caps: { depth: 'truecolor', mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none', pointer: o.pointer === true, theme: 'clay' } },
     term,
   );
   // The repos the daemon answers with land on a microtask. The client opens on the Briefy tab and stays there

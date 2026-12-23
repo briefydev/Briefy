@@ -47,7 +47,7 @@ const paneRows = (events?: readonly Stamped[]): string =>
 describe('a worker pane, with the worker running headless', () => {
   it('reuses the current layout and releases obsolete widths and fold combinations', () => {
     const frame = frameOn();
-    const input: StreamPane = { tree: frame.live.tree, watched: frame.watched, taskId: TASK, now: at, windowTokens: 200_000, waiting: null, still: true, to: 100, folds: { [`${TASK}:${TOOL}:command`]: true } };
+    const input: StreamPane = { tree: frame.live.tree, watched: frame.watched, taskId: TASK, now: at, waiting: null, still: true, to: 100, folds: { [`${TASK}:${TOOL}:command`]: true } };
     const cells = (o: Partial<StreamPane> = {}) => streamPane({ ...input, ...o }).rows.find((row) => row.some((cell) => cell.text.includes('npm run check')));
     const first = cells();
     expect(first?.map((cell) => cell.text).join('')).toContain('npm run check');
@@ -202,7 +202,7 @@ describe('the head of a worker pane, and its foot', () => {
   const plan: Stamped = { type: 'worker.tool', id: 'p1', taskId: TASK, workerId: WORKER, name: 'TodoWrite', input: { todos: [{ content: 'read the fetcher', status: 'completed' }, { content: 'add the cursor', status: 'in_progress' }, { content: 'test it', status: 'pending' }] }, parent: null, seq: 5, at: at + 3, repo: '' };
   const pane = (over: Partial<StreamPane> = {}, events: readonly Stamped[] = [...STREAM, plan]): ReturnType<typeof streamPane> => {
     const f = frameOn(events);
-    return streamPane({ tree: f.live.tree, watched: f.watched, taskId: TASK, now: at + 5_000, windowTokens: 200_000, waiting: null, still: true, to: 100, ...over });
+    return streamPane({ tree: f.live.tree, watched: f.watched, taskId: TASK, now: at + 5_000, waiting: null, still: true, to: 100, ...over });
   };
   const text = (row: readonly { readonly text: string }[]): string => row.map((cell) => cell.text).join('');
 

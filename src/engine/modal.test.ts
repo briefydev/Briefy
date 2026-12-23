@@ -13,7 +13,7 @@ import type { Ui } from '../ui/keymap.js';
 
 const attachment: Attachment = { repo: '/home/dev/p-map', candidate: 'fake:one', adapters: ['raw-openai'], pending: [], fronts: null, board: [], profile: 'auto-edits', tail: [] };
 
-const booted = () => createSession({ client: fakeClient(() => null).client, caps: TEST_CAPS, windowTokens: 1, ...attachment } satisfies ClientProps, { cols: 100, rows: 30 });
+const booted = () => createSession({ client: fakeClient(() => null).client, caps: TEST_CAPS, ...attachment } satisfies ClientProps, { cols: 100, rows: 30 });
 
 /** One `/why` record as the daemon puts it on the bus, named by its own text. */
 const why = (text: string): Stamped => ({ type: 'memory.why', id: 7, kind: 'rule', text, bornAt: 0, source: 'turn:t1', provenance: 'user', why: '', scope: null, seq: 1, at: 1 });

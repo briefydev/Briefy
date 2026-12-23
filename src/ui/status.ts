@@ -13,7 +13,7 @@
 // key that gives them back — the one `keys.json` binds to leave, never a spelling of its own. A new user in a CLI had
 // nothing on screen that said how to get out. Every other key stays the `?` overlay's.
 import { adapterSaid, ON_KEY, ON_KEY_BAR, onKey } from '../core/on-key.js';
-import { contextShare, lastWorkerOf, taskSpend, type Tree, type WorkerNode } from './tree.js';
+import { lastWorkerOf, taskSpend, type Tree, type WorkerNode } from './tree.js';
 import { modelOf } from './worker-model.js';
 import { DIAL_MARK, type Profile } from '../harness/modes.js';
 import { kOf, moneyOf, spanWords } from './paint/units.js';
@@ -26,7 +26,7 @@ import { momentOf, type LiveInput } from './screens/live.js';
 import type { Screen } from './state.js';
 import { offlineCandidate } from '../providers/offline.js';
 import { tightest, WHOLE, type Meter } from '../core/meter.js';
-import { contextPercent, levelOf, limitName, limitUsed, resetWords } from './usage.js';
+import { contextPercent, fillOf, levelOf, limitName, limitUsed, resetWords, workerFill, type Fill } from './usage.js';
 import { allowanceFor, limitsDue, nativeConnection } from './usage-readings.js';
 import { ctrlOf, KEY } from './keys.js';
 import { LEAVE } from './keymap-config.js';
@@ -53,7 +53,7 @@ export type StatusLine = {
   /** The context gauge: the share of the window that is gone, and the two counts it is made of — each only where
    *  the vendor said it (the owner, 2026-09-24: "check if all data are real"). No window: `share` is null and the
    *  bar shows the count alone. No count either: `used` is empty and the bar shows no gauge at all. */
-  readonly ctx: { readonly share: number | null; readonly used: string; readonly window: string };
+  readonly ctx: Fill;
   /** Who served the last turn — the model the vendor named, else the adapter that ran it. */
   readonly model: string;
   /** On your API key (task row 109): the word said after the model, given up before the model itself — '' on a plan. */
@@ -271,28 +271,14 @@ const idName = (i: Pick<StatusInput, 'screen' | 'tour'>): string => {
   return i.tour === true ? DRY_RUN : OFFLINE.short;
 };
 
-/** The gauge from what the vendor said and nothing else: a window it named, a count it measured. The share is the
- *  tree's own reading (`contextShare`), so the bar and the live block can never light different gauges. */
-const ctxOf = (used: number | null, window: number | null): StatusLine['ctx'] => {
-  if (window === null) return { share: null, used: used === null || used === 0 ? '' : kOf(used), window: '' };
-  if (used === null) return { share: null, used: '', window: kOf(window) };
-  return { share: contextShare({ contextTokens: used, window }, window), used: kOf(used), window: kOf(window) };
-};
-
 /** The right side: the selected worker's window, or the front's own with nothing selected. A worker's count is 0
  *  until its first request says otherwise, and a path that never says one stays 0 — read as not said. */
 const gaugeOf = (i: StatusInput, w: WorkerNode | null): Pick<StatusLine, 'ctx' | 'model' | 'billed' | 'spend' | 'limit' | 'usage'> => {
   // The window is the selected worker's; the money is the **task's** (row 6). The bar read `#4 working · $0.24`
   // over a task that had spent `$1.03`, because it took the price off the same node it takes the gauge off.
   const spend = i.subject === null ? '' : moneyOf(taskSpend(i.live.tree, i.subject));
-  const ctx = w === null ? ctxOf(i.screen.held, i.screen.window) : workerContext(w);
+  const ctx = w === null ? fillOf(i.screen.held ?? 0, i.screen.window ?? 0) : workerFill(w);
   return { ctx, model: w === null ? frontName(i) : workerModel(w), billed: billedOf(i, w), spend, ...usageOf(ctx, w, i) };
-};
-
-/** A post-compaction reading overrides the stale count retained by the tree. */
-const workerContext = (w: WorkerNode): StatusLine['ctx'] => {
-  const context = w.meter?.context;
-  return context === undefined ? ctxOf(w.contextTokens, w.window > 0 ? w.window : null) : ctxOf(context.used ?? null, context.window);
 };
 
 /** What the card of what the agent has left has to say (task row 115): the plan's word for the bar, and whether there is

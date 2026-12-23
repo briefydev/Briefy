@@ -9,7 +9,7 @@ import type { Spend } from './paint/units.js';
 import type { BoardRow } from '../core/rpc.js';
 import { doneState, heldOf, livePatch, loadedOf, meterGauge, meterPatch, replaceTask, reviewPatch, slotsPatch, taskPatch, taskTable, toolOf, unreadPatch } from './tree-board.js';
 import { estimateAfter, tokensOf } from './tree-spend.js';
-import { usageModel } from './worker-model.js';
+import { usageModel, windowLeft, windowSaid } from './worker-model.js';
 
 type WorkerState = 'working' | 'waiting' | 'rotated' | 'done' | 'failed';
 /** **`paused` is its own word** (2026-09-22 drive, row 3). It was folded into `queued` here, on the reading that
@@ -32,7 +32,7 @@ export type WorkerNode = {
   readonly lastAt: number;
   readonly tokens: { readonly input: number; readonly output: number; readonly cacheRead: number };
   readonly contextTokens: number;
-  /** The model's window as its adapter reported it; 0 until known, when the client's default stands in. */
+  /** The model's window as its adapter reported it; 0 until known, and again once a switch moves it to another model. */
   readonly window: number;
   /** The last few legs' token spend, oldest first: the shape of what this worker is burning. Kept as raw
    *  counts, because only the drawing knows how many levels its ramp has. */
@@ -361,13 +361,14 @@ const BURN_SAMPLES = 8;
 /** An effort-only switch names the model it is assigned (`task-switch.ts` emits `lease.model`), which the served one
  *  may differ from: it keeps the model it shows and any pending switch, and waits on no call. */
 const retargeted = (t: Tree, { workerId, model, effort, at }: Extract<WorkerEvent, { type: 'worker.retargeted' }>): Tree =>
-  model === (t.workers[workerId]?.assigned ?? t.workers[workerId]?.model) ? withWorker(t, workerId, { effort }, at) : withWorker(t, workerId, { model, assigned: model, effort, switching: model, unnamed: false }, at);
+  model === (t.workers[workerId]?.assigned ?? t.workers[workerId]?.model) ? withWorker(t, workerId, { effort }, at) : withWorker(t, workerId, { model, assigned: model, effort, switching: model, unnamed: false, ...windowLeft(t.workers[workerId]) }, at);
 
 const usage = (t: Tree, e: Extract<WorkerEvent, { type: 'worker.usage' }>): Tree => {
   const w = t.workers[e.workerId];
   const spent = e.usage.input + e.usage.output;
-  const seen = { tokens: tokensOf(w, e.usage), burn: [...(w?.burn ?? []), spent].slice(-BURN_SAMPLES), contextTokens: e.contextTokens, costUsd: (w?.costUsd ?? 0) + e.costUsd, ...(e.window === undefined || e.window === null ? {} : { window: e.window }) };
-  const next = withWorker(t, e.workerId, { ...seen, ...usageModel(w, e.model, e.asked), held: '' }, e.at);
+  const seen = { tokens: tokensOf(w, e.usage), burn: [...(w?.burn ?? []), spent].slice(-BURN_SAMPLES), contextTokens: e.contextTokens, costUsd: (w?.costUsd ?? 0) + e.costUsd };
+  const ran = usageModel(w, e.model, e.asked);
+  const next = withWorker(t, e.workerId, { ...seen, ...ran, ...windowSaid(e, ran), held: '' }, e.at);
   // The worker's own spend, and the task's (row 6). Both, because both are asked: the pane's instruments are one
   // worker's gauges, and every figure keyed to the *task* — its row, its bar, its ended line — is the whole bill.
   const task = next.tasks[e.taskId];
@@ -377,10 +378,6 @@ const usage = (t: Tree, e: Extract<WorkerEvent, { type: 'worker.usage' }>): Tree
 
 /** What a worker's CLI says it has left, on its node (task row 115, `tree-board.ts meterPatch`); a worker the tree has not met is not made up from it. */
 const metered = (t: Tree, e: Extract<WorkerEvent, { type: 'worker.meter' }>, w = t.workers[e.workerId]): Tree => (w === undefined ? t : withWorker(t, e.workerId, meterPatch(w, e.meter), e.at));
-
-/** How much of its window a worker has used: the window its adapter reported, or the client's default until then
- *  — one constant for every model read 100% on a 1M-window worker (the owner's worker screen, 2026-09-02). */
-export const contextShare = (w: Pick<WorkerNode, 'contextTokens' | 'window'>, fallback: number): number => Math.min(1, w.contextTokens / Math.max(1, w.window > 0 ? w.window : fallback));
 
 /** **What a task has cost, and the gauge that stands in where nothing priced it** — the one shape `units.ts`
  *  draws a spend from (`spendOf`, `spendCells`), so a row, a bar, an ended line and a pane's foot can never say

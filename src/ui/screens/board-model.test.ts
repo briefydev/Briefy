@@ -431,7 +431,7 @@ it('E15 render-100 keeps every fixture id, bounded rows and task hit ownership',
     return actions.map((action) => ({ ...action, seq: 0, at: i, repo: '' }));
   }).flat();
   const tree = events.reduce(reduceTree, emptyTree());
-  const live = liveTasks({ tree, waiting: new Set(), stopping: new Set(), now: 100, windowTokens: 200_000, selected: null, repo: 'p-map', adapters: ['raw-openai', 'raw-ollama'] });
+  const live = liveTasks({ tree, waiting: new Set(), stopping: new Set(), now: 100, selected: null, repo: 'p-map', adapters: ['raw-openai', 'raw-ollama'] });
   const rows = tasksScreen(foldGroups({ ...live, width: 120 }, Number.POSITIVE_INFINITY)).rows;
   const owned = rows.flatMap((row) => row.hit?.kind === 'task' ? [row.hit.id] : []);
   expect(new Set(owned)).toEqual(new Set(Array.from({ length: 100 }, (_, i) => String(i + 1))));
@@ -1045,13 +1045,14 @@ describe('the inspector metadata', () => {
     } finally { build.mockRestore(); }
   });
 
-  it('keeps finished-task context and task spend in numbers, including the window fallback', () => {
+  it('keeps finished-task context and task spend in numbers, and the count alone where the window is not known', () => {
     const used = ev({ type: 'worker.usage', taskId: '90', workerId: 'w90', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, contextTokens: 82_000, costUsd: 1.24, model: null });
-    const f = withEvents([created('90', 'add a settings page'), on(null), used, ev({ type: 'task.done', taskId: '90', summary: 'settings work', confidence: 1, workerId: 'w90' })]);
+    const windowed = ev({ ...used, costUsd: 0, window: 200_000 });
+    const done = (...events: readonly Stamped[]): FrameInput => withEvents([created('90', 'add a settings page'), on(null), used, ...events, ev({ type: 'task.done', taskId: '90', summary: 'settings work', confidence: 1, workerId: 'w90' })]);
     const numbers = (input: FrameInput) => boardOf(input, { focused: false }).rows.find((r) => r.key === '90')?.numbers?.map((c) => c.text).join('');
-    expect(headOf(f, '90')).toBe('#90 · codex · 0m');
-    expect(numbers(f)).toBe('context 41%  $1.24');
-    expect(numbers({ ...f, live: { ...f.live, windowTokens: 100_000 } })).toBe('context 82%  $1.24');
+    expect(headOf(done(windowed), '90')).toBe('#90 · codex · 0m');
+    expect(numbers(done(windowed))).toBe('context 41%  $1.24');
+    expect(numbers(done())).toBe('context 82k  $1.24');
   });
 
   // Dependable, part 15: the row reads the tokens its watch counted over every run — the
@@ -1091,7 +1092,7 @@ describe('E33 screen (R11, pain 15, §4a S4)', () => {
       ...(i < 8 ? [stamp({ type: 'task.failed', taskId, message: 'verifier: test failed' }, i + 1)] : []),
     ];
   }).flat();
-  const live: LiveInput = { tree: events.reduce(reduceTree, emptyTree()), waiting: new Set(['10']), stopping: new Set(), now: 12, windowTokens: 200_000, selected: '9', repo: 'p-map', adapters: ['raw-openai', 'raw-ollama'] };
+  const live: LiveInput = { tree: events.reduce(reduceTree, emptyTree()), waiting: new Set(['10']), stopping: new Set(), now: 12, selected: '9', repo: 'p-map', adapters: ['raw-openai', 'raw-ollama'] };
   const model = liveTasks(live);
   const screen = (width: number) => tasksScreen(foldGroups({ ...model, width }, 3)).rows;
 

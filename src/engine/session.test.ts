@@ -45,7 +45,7 @@ vi.mock('../ui/screens/board-model.js', async (orig) => {
 });
 
 const booted = (fake = fakeClient(() => null), over: Partial<ClientProps> = {}) => {
-  const props: ClientProps = { client: fake.client, caps: TEST_CAPS, windowTokens: 1, ...attachment('/home/dev/p-map', 'fake:one'), ...over };
+  const props: ClientProps = { client: fake.client, caps: TEST_CAPS, ...attachment('/home/dev/p-map', 'fake:one'), ...over };
   return createSession(props, { cols: 100, rows: 30 });
 };
 
@@ -66,7 +66,7 @@ describe('session.event across repos', () => {
   it('draws the review places the daemon says beside the workers’ on the board, and nothing for an idle review lane', () => {
     const s = booted();
     const rows = (width?: number): readonly string[] =>
-      tasksScreen({ ...liveTasks({ tree: s.state().tree, waiting: new Set(), stopping: new Set(), now: 0, windowTokens: 1, selected: null, repo: 'p-map', adapters: [] }), ...(width === undefined ? {} : { width }) }).rows.map(textOf);
+      tasksScreen({ ...liveTasks({ tree: s.state().tree, waiting: new Set(), stopping: new Set(), now: 0, selected: null, repo: 'p-map', adapters: [] }), ...(width === undefined ? {} : { width }) }).rows.map(textOf);
     const header = (): string => rows()[0] ?? '';
     s.event({ type: 'wip.changed', taken: 4, waiting: 1, limit: 6, reviews: { taken: 0, waiting: 0, limit: 6 }, seq: 1, at: 1, repo: '/home/dev/p-limit' });
     expect(header()).toMatch(/slots \S+ 4\/6 +today/u);
@@ -97,7 +97,7 @@ describe('a session booted on a repo in shadow', () => {
   it('opens with the rate and the switch the daemon said, not with shadow off', () => {
     const fake = fakeClient(() => null);
     const shadow = { state: 'shadow', line: 'shadow: agreed 19 of 20', mayConfirm: true } as const;
-    const s = createSession({ client: fake.client, caps: TEST_CAPS, windowTokens: 1, ...attachment('/home/dev/p-map', 'fake:one'), shadow }, { cols: 100, rows: 30 });
+    const s = createSession({ client: fake.client, caps: TEST_CAPS, ...attachment('/home/dev/p-map', 'fake:one'), shadow }, { cols: 100, rows: 30 });
     expect(s.state().ui.shadow).toEqual(shadow);
   });
 });
@@ -134,7 +134,7 @@ describe('the first-run picker across a re-attach', () => {
     // the card that had just arrived, invisible, and ate every letter typed at the card.
     const fake = fakeClient(() => null);
     const firstRun = frontList({ worker: 'v:small', by: 'follows the model you chose', chosen: false });
-    const s = createSession({ client: fake.client, caps: TEST_CAPS, windowTokens: 1, ...attachment('/tmp/f_new', 'fake:one'), fronts: firstRun }, { cols: 120, rows: 40 });
+    const s = createSession({ client: fake.client, caps: TEST_CAPS, ...attachment('/tmp/f_new', 'fake:one'), fronts: firstRun }, { cols: 120, rows: 40 });
     expect(s.state().ui.picking).toBe(true);
     s.patch({ picking: false, pick: -1, pickFor: 0 });
     s.reattach({ ...attachment('/tmp/f_new', 'fake:one'), fronts: firstRun });
@@ -374,7 +374,7 @@ describe('an idle second on the #496 stand', () => {
     // Two workers: one quiet for seconds, one whose quiet crosses the hour while the clock runs.
     const tail = [...workerStarted({ taskId: 't1', workerId: 'w1', at: E }), ...workerStarted({ taskId: 't2', workerId: 'w2', at: now - 30_000 }).map((e) => ({ ...e, seq: e.seq + 2 }))];
     const open = (create: typeof createSession): Session => {
-      const s = create({ client: fakeClient(() => null).client, caps: TEST_CAPS, windowTokens: 1, ...attachment(REPO, 'fake:one'), now: () => now }, { cols: 100, rows: 30 });
+      const s = create({ client: fakeClient(() => null).client, caps: TEST_CAPS, ...attachment(REPO, 'fake:one'), now: () => now }, { cols: 100, rows: 30 });
       for (const e of tail) s.event({ ...e, repo: REPO }, { replayed: true });
       return s;
     };

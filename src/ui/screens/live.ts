@@ -1,7 +1,8 @@
 // The running client's state, in the screens' own vocabulary (§4a). The daemon sends a tree of tasks and
 // workers; the screens take view models. This is the one place that translates, so a screen never learns what
 // a task is and the tree never learns what a surface is.
-import { contextBar, GLYPHS } from './parts.js';
+import { workerFill } from '../usage.js';
+import { contextBar, contextCells, GLYPHS } from './parts.js';
 import { GLYPH } from '../../core/glyphs.js';
 import { taskWord } from '../../core/words.js';
 import { clipWords } from '../paint/lay.js';
@@ -11,7 +12,7 @@ import { clock, clockRunning, kOf, moneyOf, spendOf, usd } from '../paint/units.
 import { breathing } from '../paint/living.js';
 import type { Moment } from '../paint/moving.js';
 import type { Flash } from '../../engine/motion.js';
-import { contextShare, lastWorkerOf, taskSpend, type Tree, type WorkerNode } from '../tree.js';
+import { lastWorkerOf, taskSpend, type Tree, type WorkerNode } from '../tree.js';
 import { GROUP_GLYPH, GROUPS, type Group, type Task, type Tasks } from './tasks.js';
 
 const DOING = 34;
@@ -57,7 +58,6 @@ export type LiveInput = {
    *  screen that draws a worker so the sidebar and the bar can never disagree about which rows those are (R7). */
   readonly stopping: ReadonlySet<string>;
   readonly now: number;
-  readonly windowTokens: number;
   readonly selected: string | null;
   readonly repo: string;
   readonly adapters: readonly string[];
@@ -106,16 +106,17 @@ const rightOf = (i: LiveInput, taskId: string, w: WorkerNode | null): readonly C
 };
 
 /** What it is doing now, with how full its window is — the sub-row under a working task. */
-const subOf = (i: LiveInput, w: WorkerNode | null): Task['sub'] | undefined => {
+const subOf = (w: WorkerNode | null): Task['sub'] | undefined => {
   if (w?.state !== 'working') return undefined;
   const doing = w.now === '' ? (w.lastTool === '' ? w.reason : w.lastTool) : w.now;
   if (doing === '') return undefined;
-  return { text: clipWords(doing, DOING), right: [c('t3', 'context'), p(' '), ...contextBar(contextShare(w, i.windowTokens))] };
+  const fill = workerFill(w);
+  return { text: clipWords(doing, DOING), right: [c('t3', 'context'), p(' '), ...(fill.share === null ? contextCells(fill, 't3') : contextBar(fill.share))] };
 };
 
 /** A finished branch held back by its disposition says why under its row — the ⇡ row's own sub-note (UITodo C);
  *  a working row says what it is doing. */
-const subFor = (i: LiveInput, w: WorkerNode | null, group: Group, why: string): Task['sub'] | undefined => (group === 'ready' && why !== '' ? { text: clipWords(why, HOLD), right: [] } : subOf(i, w));
+const subFor = (w: WorkerNode | null, group: Group, why: string): Task['sub'] | undefined => (group === 'ready' && why !== '' ? { text: clipWords(why, HOLD), right: [] } : subOf(w));
 
 /** The row's stable facts, defaulted once: an id the tree does not know draws as a blank queued row. */
 type Facts = { readonly state: string; readonly brief: string; readonly why: string; readonly branch: string; readonly review: boolean };
@@ -139,7 +140,7 @@ const taskOf = (i: LiveInput, taskId: string): Task => {
   const facts = factsOf(i, taskId);
   const w = lastWorkerOf(i.tree, taskId);
   const group = groupOf({ state: facts.state, waiting: i.waiting.has(taskId), review: facts.review });
-  const sub = subFor(i, w, group, facts.why);
+  const sub = subFor(w, group, facts.why);
   const row: Task = { id: taskId, brief: facts.brief, group, mid: midOf(w, { state: facts.state, group }, clipWords(facts.why, DOING), facts.branch), right: rightOf(i, taskId, w) };
   return decorated(row, { sub, focused: i.selected === taskId, mark: markOf(i, taskId, group) });
 };

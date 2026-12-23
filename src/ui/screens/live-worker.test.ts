@@ -20,7 +20,6 @@ const at = 1_700_000_000_000;
 const TASK = '33';
 const WORKER = 'w-33';
 const WINDOW_1M = 1_000_000;
-const CLIENT_DEFAULT = 200_000;
 const CONTEXT = 250_000;
 
 /** A task with one worker on it, as the reducer builds it from the bus. */
@@ -31,7 +30,7 @@ const started = (): Tree => {
 };
 
 const watchedOf = (events: readonly Stamped[]) => events.reduce(reduceWatched, emptyWatched);
-const callsOf = (events: readonly Stamped[], tree: Tree = started()) => liveStream({ tree, taskId: TASK, watched: watchedOf(events), now: at + 5000, windowTokens: CLIENT_DEFAULT }).calls;
+const callsOf = (events: readonly Stamped[], tree: Tree = started()) => liveStream({ tree, taskId: TASK, watched: watchedOf(events), now: at + 5000 }).calls;
 const rowsOf = (tree: Tree, events: readonly Stamped[]) => callsOf(events, tree).map((call) => `${call.verb} ${call.subject.map((cell) => cell.text).join('')}`);
 /** A call's words as its row says them. */
 const wordsOf = (tool: ToolRow | undefined): string => (tool?.said ?? []).map((ph) => `${ph.doing} ${ph.on}`).join(' · ');
@@ -76,8 +75,8 @@ describe("the worker screen's timeline (S7, the owner's screenshots 2026-09-02)"
     expect(merged).toEqual({ ...report, decisions: delivery === 'text first' ? [...echo.decisions, ...report.decisions] : [...report.decisions, ...echo.decisions] });
     const replayed = withHistory(watchedOf(events.slice(0, -2)), TASK, events);
     expect(replayed.calls[TASK]?.find((seen) => seen.id === `report:${WORKER}`)?.report).toEqual(merged);
-    expect(liveStream({ tree: started(), taskId: TASK, watched: replayed, now: at, windowTokens: CLIENT_DEFAULT }).calls.map((call) => call.subject.map((cell) => cell.text).join(''))).toEqual(['npm test', before, `Report\n${report.summary}`, after]);
-    const drawn = liveStream({ tree: started(), taskId: TASK, watched: replayed, now: at, windowTokens: CLIENT_DEFAULT }).calls.flatMap((call) => callRows({ ...call, to: 36 })).map((row) => row.cells.map((cell) => cell.text).join('').trim()).join(' ').replace(/\s+/gu, ' ');
+    expect(liveStream({ tree: started(), taskId: TASK, watched: replayed, now: at }).calls.map((call) => call.subject.map((cell) => cell.text).join(''))).toEqual(['npm test', before, `Report\n${report.summary}`, after]);
+    const drawn = liveStream({ tree: started(), taskId: TASK, watched: replayed, now: at }).calls.flatMap((call) => callRows({ ...call, to: 36 })).map((row) => row.cells.map((cell) => cell.text).join('').trim()).join(' ').replace(/\s+/gu, ' ');
     expect(drawn).toContain(before.replace(/\s+/gu, ' '));
     expect(drawn).toContain(after);
     const task = started().tasks[TASK];
@@ -153,8 +152,8 @@ describe("the worker screen's timeline (S7, the owner's screenshots 2026-09-02)"
     expect(watched.reportChunks?.[WORKER]).toBeUndefined();
     const replayed = withHistory(emptyWatched, TASK, events);
     const tree = events.reduce(reduceTree, started());
-    expect(liveStream({ tree, taskId: TASK, watched: replayed, now: at + 10, windowTokens: CLIENT_DEFAULT }).calls.map((call) => call.subject.map((cell) => cell.text).join(''))).toEqual([expected]);
-    expect(streamPane({ tree, taskId: TASK, watched: replayed, now: at + 10, windowTokens: CLIENT_DEFAULT, waiting: null, still: true, to: 80 }).rows.map((row) => row.map((cell) => cell.text).join('')).join('\n')).toContain(expected);
+    expect(liveStream({ tree, taskId: TASK, watched: replayed, now: at + 10 }).calls.map((call) => call.subject.map((cell) => cell.text).join(''))).toEqual([expected]);
+    expect(streamPane({ tree, taskId: TASK, watched: replayed, now: at + 10, waiting: null, still: true, to: 80 }).rows.map((row) => row.map((cell) => cell.text).join('')).join('\n')).toContain(expected);
   });
 
   it('keeps a separate closing Report for each resumed worker', () => {
@@ -164,16 +163,16 @@ describe("the worker screen's timeline (S7, the owner's screenshots 2026-09-02)"
 
   it('names every tool a worker adapter emits by its verb, never a five-letter cut (`comma`, `file_`, `mcp:s`)', () => {
     const named = (name: string, seq: number): Stamped => ({ type: 'worker.tool', id: `c${String(seq)}`, taskId: TASK, workerId: WORKER, name, input: 'x', parent: null, seq: seq + 3, at: at + seq, repo: '' });
-    const verbs = liveStream({ tree: started(), taskId: TASK, watched: watchedOf(['command', 'file_change', 'web_search', 'mcp:docs/lookup', 'edit_file', 'write_file'].map(named)), now: at + 5000, windowTokens: CLIENT_DEFAULT }).calls.map((c) => c.verb);
+    const verbs = liveStream({ tree: started(), taskId: TASK, watched: watchedOf(['command', 'file_change', 'web_search', 'mcp:docs/lookup', 'edit_file', 'write_file'].map(named)), now: at + 5000 }).calls.map((c) => c.verb);
     expect(verbs).toEqual(['bash', 'edit', 'find', 'mcp', 'edit', 'write']);
   });
 
-  it("measures context against the window the worker's adapter reported, and the client's default only until then", () => {
+  it("measures context against the window the worker's adapter reported, and says the count alone until then", () => {
     const events = (window: number | null): Stamped[] => [{ type: 'worker.usage', taskId: TASK, workerId: WORKER, usage: { input: 5000, output: 2000, cacheRead: 0, cacheWrite: 0 }, contextTokens: CONTEXT, costUsd: 0.46, model: 'big-1m', window, seq: 3, at: at + 2, repo: '' }];
-    const gauge = (window: number | null): number => liveStream({ tree: events(window).reduce(reduceTree, started()), taskId: TASK, watched: emptyWatched, now: at + 5000, windowTokens: CLIENT_DEFAULT }).instruments.context;
-    // 250k of context on a 1M window is a quarter; divided by the 200k default it read as a full gauge.
-    expect(gauge(WINDOW_1M)).toBe(CONTEXT / WINDOW_1M);
-    expect(gauge(null)).toBe(1);
+    const gauge = (window: number | null) => liveStream({ tree: events(window).reduce(reduceTree, started()), taskId: TASK, watched: emptyWatched, now: at + 5000 }).instruments.context;
+    // 250k of context on a 1M window is a quarter; divided by a guessed 200k it read as a full gauge.
+    expect(gauge(WINDOW_1M)).toEqual({ share: CONTEXT / WINDOW_1M, used: '250k', window: '1M' });
+    expect(gauge(null)).toEqual({ share: null, used: '250k', window: '' });
   });
 });
 
@@ -222,7 +221,7 @@ describe("a worker's thought, in the timeline", () => {
     expect(watchedOf(events.slice(0, 2)).calls[TASK]).toBeUndefined();
     // Live only, as the chat's are: a read-back from the store, which holds none, keeps the ones this client saw.
     const replayed = withHistory(watchedOf(events), TASK, events);
-    expect(liveStream({ tree: started(), taskId: TASK, watched: replayed, now: at + 5000, windowTokens: CLIENT_DEFAULT }).calls.map((call) => `${call.verb} ${call.subject.map((cell) => cell.text).join('')}`)).toEqual(rows);
+    expect(liveStream({ tree: started(), taskId: TASK, watched: replayed, now: at + 5000 }).calls.map((call) => `${call.verb} ${call.subject.map((cell) => cell.text).join('')}`)).toEqual(rows);
   });
 });
 
@@ -241,7 +240,7 @@ describe('the work, in the timeline (Phase 2, #1)', () => {
   const edit = (id: string, seq: number, file: string): Stamped => ({ type: 'worker.tool', taskId: TASK, workerId: WORKER, name: 'Edit', input: { file_path: file, old_string: 'a', new_string: 'b' }, parent: null, id, seq, at: at + seq, repo: '' });
 
   it('carries the change on the call, and its counts as the fact', () => {
-    const stream = liveStream({ tree: started(), taskId: TASK, watched: watchedOf([edit('e1', 3, 'src/a.ts')]), now: at + 5000, windowTokens: CLIENT_DEFAULT });
+    const stream = liveStream({ tree: started(), taskId: TASK, watched: watchedOf([edit('e1', 3, 'src/a.ts')]), now: at + 5000 });
     const call = stream.calls[0];
     expect(call?.fact).toEqual({ kind: 'delta', added: 1, removed: 1 });
     expect(call?.edit?.change.lines.map((l) => l.sign).join('')).toBe('-+');
@@ -249,7 +248,7 @@ describe('the work, in the timeline (Phase 2, #1)', () => {
 
   // Changed on purpose (the design, 2026-10-22): changes come forward — every edit open, its hunk cut at twelve lines.
   it('opens every edit', () => {
-    const stream = liveStream({ tree: started(), taskId: TASK, watched: watchedOf([edit('e1', 3, 'src/a.ts'), edit('e2', 4, 'src/b.ts')]), now: at + 5000, windowTokens: CLIENT_DEFAULT });
+    const stream = liveStream({ tree: started(), taskId: TASK, watched: watchedOf([edit('e1', 3, 'src/a.ts'), edit('e2', 4, 'src/b.ts')]), now: at + 5000 });
     expect(stream.calls.map((call) => call.edit?.open)).toEqual([true, true]);
   });
 
@@ -278,7 +277,7 @@ const call = (id: string, seq: number): readonly Stamped[] => [
   { type: 'worker.result', taskId: TASK, workerId: WORKER, id, tail: 'ok', ok: true, lines: ['ok'], seq: seq + 1, at: at + seq + 1, repo: '' },
 ];
 const events: readonly Stamped[] = [editCall('e1', 3, 'src/a.ts'), ...call('t1', 4), editCall('e2', 6, 'src/b.ts')];
-const foldedStream = (folds: Readonly<Record<string, boolean>>) => liveStream({ tree: started(), taskId: TASK, watched: events.reduce(reduceWatched, emptyWatched), now: at + 5000, windowTokens: 1000, folds });
+const foldedStream = (folds: Readonly<Record<string, boolean>>) => liveStream({ tree: started(), taskId: TASK, watched: events.reduce(reduceWatched, emptyWatched), now: at + 5000, folds });
 
 describe('folds over the timeline', () => {
   it('leaves the default alone when nothing is set: every edit open', () => {
@@ -307,7 +306,7 @@ describe('a test run under its call', () => {
     const tests = { passed: 18, failed: 2, ms: 1400, failures: [{ name: 'a.test.ts > adds', why: 'AssertionError: expected 1 to be 2' }] };
     const watched = call('t1', 4).map((e) => (e.type === 'worker.result' ? { ...e, tests } : e)).reduce(reduceWatched, emptyWatched);
     expect(watched.calls[TASK]?.map((seen) => seen.gave?.tests)).toEqual([tests]);
-    const stream = liveStream({ tree: started(), taskId: TASK, watched, now: at + 5000, windowTokens: 1000 });
+    const stream = liveStream({ tree: started(), taskId: TASK, watched, now: at + 5000 });
     expect(stream.calls.map((c) => c.tool?.tests)).toEqual([tests]);
     // An answer that was no run hands the row none.
     expect(foldedStream({}).calls.map((c) => c.tool?.tests)).toEqual([undefined, undefined, undefined]);
@@ -322,7 +321,7 @@ describe('a test run under its call', () => {
     ]) {
       const answer = answerOf(output, { ok: true });
       const watched = watchedOf(call('t1', 4).map((e) => (e.type === 'worker.result' ? { ...e, ...answer, lines: [...answer.lines] } : e)));
-      const pane = streamPane({ tree: started(), taskId: TASK, watched, now: at + 5000, windowTokens: CLIENT_DEFAULT, waiting: null, still: true, to: 100 });
+      const pane = streamPane({ tree: started(), taskId: TASK, watched, now: at + 5000, waiting: null, still: true, to: 100 });
       const rows = pane.rows.map((row) => row.map((cell) => cell.text).join(''));
       const head = pane.rows.find((row) => row.some((cell) => cell.text === 'Ran'));
       expect(head?.[0]).toMatchObject({ ink: mark, text: '⏺' });
@@ -336,7 +335,7 @@ describe('a test run under its call', () => {
   const CRASH = ['node:internal/modules/esm/resolve:271', '    throw new ERR_MODULE_NOT_FOUND(', '          ^', "Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/repo/money.js' imported from /repo/money.test.js", '    at finalizeResolution (node:internal/modules/esm/resolve:271:11)', '    at moduleResolve (node:internal/modules/esm/resolve:861:10)', "  code: 'ERR_MODULE_NOT_FOUND',", 'Node.js v22.11.0'];
   const paneOf = (command: string) => {
     const watched = watchedOf(call('t1', 4).map((e) => (e.type === 'worker.result' ? { ...e, tail: CRASH[0] ?? '', lines: CRASH } : e.type === 'worker.tool' ? { ...e, input: { command } } : e)));
-    return streamPane({ tree: started(), taskId: TASK, watched, now: at + 5000, windowTokens: CLIENT_DEFAULT, waiting: null, still: true, to: 100 });
+    return streamPane({ tree: started(), taskId: TASK, watched, now: at + 5000, waiting: null, still: true, to: 100 });
   };
   it('draws a program that crashed behind a pipe as failed, its error line first', () => {
     const pane = paneOf('node --test money.test.js 2>&1 | head -20');
@@ -354,7 +353,7 @@ describe('a test run under its call', () => {
       { type: 'worker.tool', taskId: TASK, workerId: WORKER, name: 'Write', input: { file_path: '/x/discount.js', content: 'export const applyDiscount = 1;\nexport const more = 2;\n' }, parent: null, id: 'w1', seq: 4, at: at + 4, repo: '' },
       { type: 'worker.result', taskId: TASK, workerId: WORKER, id: 'w1', tail: `${why.slice(0, 60)}…`, ok: false, lines: [why], seq: 5, at: at + 5, repo: '' },
     ];
-    const pane = streamPane({ tree: started(), taskId: TASK, watched: watchedOf(refused), now: at + 5000, windowTokens: CLIENT_DEFAULT, waiting: null, still: true, to: 70 });
+    const pane = streamPane({ tree: started(), taskId: TASK, watched: watchedOf(refused), now: at + 5000, waiting: null, still: true, to: 70 });
     const rows = pane.rows.map((row) => row.map((cell) => cell.text).join('').trimEnd());
     expect(rows.find((row) => row.includes('discount.js'))).toMatch(/^⏺ Could not change discount\.js +1 ms$/u);
     expect(rows.join('\n')).not.toMatch(/\+2 −0|export const/u);
@@ -372,7 +371,7 @@ describe('a test run under its call', () => {
 describe('a long command, while it runs', () => {
   const bashCall = (id: string, input: Record<string, unknown>): Stamped => ({ type: 'worker.tool', taskId: TASK, workerId: WORKER, name: 'Bash', input, parent: null, id, seq: 3, at, repo: '' });
   const answer = (id: string, seq: number, o: { readonly ok: boolean; readonly tail: string }): Extract<Stamped, { type: 'worker.result' }> => ({ type: 'worker.result', taskId: TASK, workerId: WORKER, id, tail: o.tail, ok: o.ok, lines: [o.tail], seq, at: at + seq * 1000, repo: '' });
-  const toolAt = (events: readonly Stamped[], now: number) => liveStream({ tree: started(), taskId: TASK, watched: watchedOf(events), now, windowTokens: 1000 }).calls[0]?.tool;
+  const toolAt = (events: readonly Stamped[], now: number) => liveStream({ tree: started(), taskId: TASK, watched: watchedOf(events), now }).calls[0]?.tool;
 
   it('a foreground call keeps its clock and discloses the complete command behind a plain label', () => {
     const command = `npm test -- src/a.test.ts\nprintf 'keep  both spaces and ${'x'.repeat(90)}'`;
@@ -380,7 +379,7 @@ describe('a long command, while it runs', () => {
     const tool = toolAt(events, at + 15_000);
     expect(tool).toMatchObject({ state: 'running', took: '   15s', since: at });
     expect(tool).not.toHaveProperty('background');
-    const draw = (o: { readonly open?: boolean } = {}) => liveStream({ tree: started(), taskId: TASK, watched: watchedOf(events), now: at + 15_000, windowTokens: 1000, folds: o.open === undefined ? {} : { [`${TASK}:b1:command`]: o.open } }).calls.flatMap((call) => callRows({ ...call, to: 36 }));
+    const draw = (o: { readonly open?: boolean } = {}) => liveStream({ tree: started(), taskId: TASK, watched: watchedOf(events), now: at + 15_000, folds: o.open === undefined ? {} : { [`${TASK}:b1:command`]: o.open } }).calls.flatMap((call) => callRows({ ...call, to: 36 }));
     const shut = draw();
     expect(shut).toHaveLength(1);
     expect(shut[0]?.cells.map((cell) => cell.text).join('').trimEnd()).toMatch(/^⏺ Running tests · a\.test\.ts ▸ +15s$/u);
@@ -399,7 +398,7 @@ describe('a long command, while it runs', () => {
   it('opens and closes a command without changing its output’s three fold states', () => {
     const lines = ['one', 'two', 'three', 'four', 'five', 'six'];
     const watched = watchedOf([bashCall('b1', { command: 'printf output' }), { ...answer('b1', 4, { ok: true, tail: 'six' }), lines }]);
-    const draw = (folds: Readonly<Record<string, boolean>>) => liveStream({ tree: started(), taskId: TASK, watched, now: at + 15_000, windowTokens: 1000, folds }).calls.flatMap((call) => callRows({ ...call, to: 60 }));
+    const draw = (folds: Readonly<Record<string, boolean>>) => liveStream({ tree: started(), taskId: TASK, watched, now: at + 15_000, folds }).calls.flatMap((call) => callRows({ ...call, to: 60 }));
     const text = (folds: Readonly<Record<string, boolean>>) => draw(folds).map((row) => row.cells.map((cell) => cell.text).join('').trimEnd());
     const shut = text({});
     expect(shut.slice(1)).toEqual(['  ⎿  one', '     two', '     three', '     … +3 lines · ctrl+o']);
@@ -445,7 +444,7 @@ describe('a long command, while it runs', () => {
   it('a running call read back from the store keeps the start it was stamped with, so its clock does not restart', () => {
     const live = watchedOf([bashCall('b1', { command: 'npm test' })]);
     const read = withHistory(live, TASK, [bashCall('b1', { command: 'npm test' })]);
-    const toolOf = (w: ReturnType<typeof watchedOf>) => liveStream({ tree: started(), taskId: TASK, watched: w, now: at + 15_000, windowTokens: 1000 }).calls[0]?.tool;
+    const toolOf = (w: ReturnType<typeof watchedOf>) => liveStream({ tree: started(), taskId: TASK, watched: w, now: at + 15_000 }).calls[0]?.tool;
     expect(toolOf(read)).toMatchObject({ state: 'running', took: '   15s', since: at });
     expect(toolOf(read)).toEqual(toolOf(live));
   });

@@ -2,20 +2,20 @@
 // What it is doing is its timeline's own words for it — thinking, the call it waits on, writing — never narration
 // made up here; its words stay in its transcript and sidebar. Motion-off freezes the glyph, and hovering a call still
 // discloses its why.
+import { workerFill } from '../usage.js';
 import type { Flash } from '../../engine/motion.js';
 import { build, cellsWide, clipWords } from '../paint/lay.js';
 import { LEAD_SWEEP, movingClock, movingSpan, movingStar, sweptCells, type Moment } from '../paint/moving.js';
-import { percent } from '../paint/meters.js';
 import { c, p, type Cell, type Ink } from '../paint/model.js';
 import { clock, duration, shortClock, spanOf, spendCells } from '../paint/units.js';
-import { contextShare, lastWorkerOf, taskSpend, type TaskNode, type Tree, type WorkerNode } from '../tree.js';
+import { lastWorkerOf, taskSpend, type TaskNode, type Tree, type WorkerNode } from '../tree.js';
 import { taskWord } from '../../core/words.js';
 import { isGoalId } from '../../core/goal.js';
 import { doingRow } from './chat.js';
 import type { Seen, Watched } from './live-worker.js';
 import { heardSince, QUIET_AMBER_MS, quietFor, quietRedFor, stepLine } from './live-fact.js';
 import { streamingCells } from '../thinking.js';
-import { contextBar, GLYPHS, RIGHT, rightAt } from './parts.js';
+import { contextCells, GLYPHS, RIGHT, rightAt } from './parts.js';
 import { titleOf, type Titles } from '../work-title.js';
 
 export type StatusInput = {
@@ -25,7 +25,6 @@ export type StatusInput = {
   readonly names?: Titles['goals'];
   readonly watched: Watched;
   readonly now: number;
-  readonly windowTokens: number;
   /** What this worker is holding on, when a card of its own is open (§6). */
   readonly waiting: string | null;
   /** Motion is off — a screen reader, an ASCII locale, `/motion` — so the glyph stands still. */
@@ -51,9 +50,8 @@ const GLYPH_CELLS = 2;
 const AIR = 3;
 
 /** `context ▰▱▱▱▱▱▱▱ 18%` at the row's right end, in the room a pane has beyond the page's margin. */
-const withContext = (cells: readonly Cell[], w: WorkerNode, windowTokens: number, to: number): readonly Cell[] => {
-  const fraction = contextShare(w, windowTokens);
-  const bar = [c('t3', 'context'), p(' '), ...contextBar(fraction), p(' '), c('t2', percent(fraction))];
+const withContext = (cells: readonly Cell[], w: WorkerNode, to: number): readonly Cell[] => {
+  const bar = [c('t3', 'context'), p(' '), ...contextCells(workerFill(w), 't2')];
   if (to <= RIGHT || cellsWide(cells) + AIR + cellsWide(bar) > to) return cells;
   return rightAt(build('base').putAll(cells), bar, 'base', to).cells;
 };
@@ -75,7 +73,7 @@ const workingRow = (i: StatusInput): readonly Cell[] => {
   // its rests) — still, in the silence's ink, once the worker has gone quiet.
   const words = drift === null ? sweptCells(c('t1', step), LEAD_SWEEP, at) : [c(drift, step)];
   const row = build('base').cell(movingStar(drift ?? 'accent', at)).put('plain', ' ').putAll(words).putAll(cost).row().cells;
-  return w === null ? row : withContext(row, w, i.windowTokens, to);
+  return w === null ? row : withContext(row, w, to);
 };
 
 /** What it has cost so far, dim in brackets: its clock running between frames, what streams, the spend, and how long it

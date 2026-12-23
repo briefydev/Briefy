@@ -169,7 +169,7 @@ const replayOf = (f: FrameInput): { readonly watched: Watched; readonly where: s
 /** S7 from the live timeline — or, replaying, from the task's stored events up to the point you scrubbed to. */
 const workerFull = (f: FrameInput, taskId: string): readonly Row[] => {
   const replay = replayOf(f);
-  const stream = liveStream({ tree: f.live.tree, taskId, watched: replay?.watched ?? f.watched, now: f.live.now, windowTokens: f.live.windowTokens });
+  const stream = liveStream({ tree: f.live.tree, taskId, watched: replay?.watched ?? f.watched, now: f.live.now });
   return streamScreen({ ...stream, where: replay?.where ?? stream.where, calls: stream.calls.slice(-Math.max(1, f.size.rows - STREAM_CHROME)) }, { to: Math.max(RIGHT, screenCols(f)) }).rows;
 };
 
