@@ -3,6 +3,7 @@
 // network half, and runs only while the tokens are kept.
 import { z } from 'zod';
 import { firstOf, partsOf } from '../core/fit.js';
+import { secretsHidden } from '../providers/keys.js';
 import type { Outbound } from './outbound.js';
 
 /** Under Slack's longest section text (3000), with room for what escaping adds; a longer card is several sections.
@@ -70,7 +71,8 @@ const sections = (text: string): readonly Record<string, unknown>[] =>
  *  (`outbound.ts inboundAnswer` reads it, as it does for Telegram). */
 export const messageOf = (out: Outbound): { readonly text: string; readonly blocks: readonly Record<string, unknown>[] } => {
   const buttons = out.options === undefined || out.questionId === undefined ? [] : [{ type: 'actions', elements: out.options.map((o, i) => ({ type: 'button', text: { type: 'plain_text', text: o }, action_id: `answer-${String(i)}`, value: `${out.questionId ?? ''}|${o}` })) }];
-  return { text: out.text, blocks: [...sections(out.text), ...buttons] };
+  const text = secretsHidden(out.text);
+  return { text, blocks: [...sections(text), ...buttons] };
 };
 
 /** The card once answered: its words, the answer under them, no buttons left to press. */

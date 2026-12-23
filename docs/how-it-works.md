@@ -139,7 +139,9 @@ read again once the card is answered, and one that took a secret meanwhile is le
 that holds a key Briefy holds is never committed: a secret-named one is left out with no choice on the card, and one of
 any other name stops the save with the file named. A file you said to commit lands with the task, and is read where it
 leaves only for a key Briefy holds; once it changes after your answer it is read as any other file. A secret Briefy knows, or a credential in its format, in the
-worker's commit message or summary is hidden in the message Briefy commits, as in the landing's own message.
+worker's commit message or summary is hidden in the message Briefy commits, as in the landing's own message. So it is in
+the words Briefy posts: a pull request's title and body, a comment, a reply, a review, a merge's message, and what goes to
+Slack or Telegram. Each is posted with `[secret hidden]` where the secret stood, and is never held for it.
 
 A worker's own `git commit` reaches its task's branch with no card, so what would leave is read first: before a merge
 moves your branch (or the merge queue's), and before any push Briefy or its chat makes (a pull request's branch, a fix

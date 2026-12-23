@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { fit, partsOf } from '../core/fit.js';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
+import { secretsHidden } from '../providers/keys.js';
 import type { Client } from '../ui/client.js';
 import { inboundAnswer, sendAnswer, type Outbound } from './outbound.js';
 
@@ -83,7 +84,7 @@ const updatesIn = (got: Result<unknown, string>): Result<readonly Update[], stri
  *  card with nothing to press (`outbound.ts card`). */
 export const messagesTo = (chatId: number, out: Outbound): readonly Readonly<Record<string, unknown>>[] => {
   const buttons = out.options && out.questionId !== undefined ? { reply_markup: { inline_keyboard: [out.options.map((o) => ({ text: o, callback_data: `${out.questionId ?? ''}|${o}` }))] } } : {};
-  return partsOf(out.text, MAX_TEXT).map((text, i, all) => ({ chat_id: chatId, text, ...(i === all.length - 1 ? buttons : {}) }));
+  return partsOf(secretsHidden(out.text), MAX_TEXT).map((text, i, all) => ({ chat_id: chatId, text, ...(i === all.length - 1 ? buttons : {}) }));
 };
 
 /** How long the relay waits before it tries Telegram again: a second after a first failure, twice the last wait after
