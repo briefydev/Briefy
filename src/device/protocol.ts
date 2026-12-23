@@ -46,5 +46,6 @@ export const TREELESS_BELOW = 3;
 /** How long one act on the hands may take before it is an error: a tap through `idb` is a fifth of a second;
  *  ten is a companion that is gone. */
 export const ACT_TIMEOUT_MS = 10_000;
-/** What `device.read()` says a screen in at most: one line an element, the same cap the browser's snapshot has. */
-export const READ_LINES = 40;
+/** What `device.read()` says a screen in at most, one line an element: past any screen a person reads, and short of a web
+ *  view that lists its whole page. */
+export const READ_LINES = 400;
