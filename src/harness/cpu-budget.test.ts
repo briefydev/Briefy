@@ -3,7 +3,8 @@
 // is a minute, and each process spends what the case gives it.
 import { describe, expect, it } from 'vitest';
 import { createBus } from '../core/events.js';
-import { createSemaphore } from '../core/semaphore.js';
+import type { Count } from '../core/limits.js';
+import { createSemaphore, type Lane } from '../core/semaphore.js';
 import { err, ok, type Result } from '../core/result.js';
 import { cpuSeconds, type Spent } from '../workers/cpu.js';
 import { legMark } from '../workers/owned.js';
@@ -121,6 +122,76 @@ describe('one worker never takes the machine', () => {
     } finally {
       watch.stop();
     }
+  });
+
+  /** A machine of `cores` whose load is `avg`, room for as many workers as its cores hold, and what each start was. */
+  const unmeasured = (cores: number, avg = 0, count: Count = 'fixed') => {
+    const pressure = createPressure({ bus: createBus(), load: () => ({ avg, cores }) });
+    const fleet = createFleet({ global: () => ({}), count: () => count, machine: { totalBytes: 64 * 1024 ** 3, cores }, pressure: pressure.admission, cpuBudget: pressure.cpuBudget });
+    const slots = createSemaphore(fleet.caps);
+    const started: string[] = [];
+    const ask = (lane: Lane, id: string, adapter = 'codex'): void => {
+      void slots.lane(lane).take(id, '/r', lane === 'review' ? 'review' : 'build', () => ({ adapter })).then(() => { started.push(id); });
+    };
+    /** `n` builds and `n` reviews asked for in turn, on two kinds. */
+    const mixed = async (n: number): Promise<void> => {
+      for (let i = 0; i < n; i += 1) {
+        ask('work', `b${String(i)}`);
+        ask('review', `r${String(i)}`, 'raw-ollama');
+      }
+      await Promise.resolve();
+    };
+    return { fleet, slots, started, ask, mixed };
+  };
+
+  it.each([['calm', 0], ['loaded', 24]])('starts builds and reviews nobody measured up to the cores less one between them, on a %s machine', async (_how, avg) => {
+    const { slots, started, mixed } = unmeasured(10, avg);
+    await mixed(9);
+    expect(started).toEqual(['b0', 'r0', 'b1', 'r1', 'b2', 'r2', 'b3', 'r3', 'b4']);
+    expect([slots.blockedBy('b5'), slots.blockedBy('r4')]).toEqual(['cpu', 'cpu']);
+    // A freed core goes to a review, though a build gave it back and builds wait.
+    slots.release('/r', 'b0');
+    await Promise.resolve();
+    expect(started.slice(9)).toEqual(['r4']);
+  });
+
+  it('books a kind’s measurement in place of the one core once it comes, for what runs and what waits', async () => {
+    const { fleet, slots, started, mixed } = unmeasured(10);
+    await mixed(9);
+    expect(started.length).toBe(9);
+    // Five builds at half a core free two and a half: two more reviews, which still book one each.
+    fleet.weighCpu('codex', 0.5);
+    slots.admit();
+    await Promise.resolve();
+    expect(started.slice(9)).toEqual(['r4', 'r5']);
+    fleet.weighCpu('raw-ollama', 0.5);
+    slots.admit();
+    await Promise.resolve();
+    expect(started.length).toBe(18);
+  });
+
+  it('runs one start at a time on two cores, a review before a build, and says why the other waits', async () => {
+    const { fleet, slots, started, ask } = unmeasured(2);
+    const { bus, seen } = recording();
+    const store = freshStore();
+    expect(store.ensureTask('waits', 'review the change', 'review').ok).toBe(true);
+    const gate = createGate({ store, bus, slots, quota: NO_QUOTA, repo: '/r', limits: () => fleet.of('/r'), holds: fleet.holds, slowed: fleet.slowed, assign: { rank: () => [{ adapter: 'codex', model: null }] }, doors: NO_DOORS });
+    ask('work', 'b0');
+    ask('work', 'b1');
+    const review = gate.slotFor({ taskId: 'waits', mode: 'review' });
+    expect(seen.filter((e) => e.type === 'task.alert').at(-1)).toMatchObject({ taskId: 'waits', detail: 'queued · review · next for a slot · slowed: CPU budget in use' });
+    slots.release('/r', 'b0');
+    await expect(review).resolves.toBeUndefined();
+    expect([started, slots.state().taken, slots.reviews().taken]).toEqual([['b0'], 0, 1]);
+    gate.freeSlot('waits');
+    await Promise.resolve();
+    expect(started).toEqual(['b0', 'b1']);
+  });
+
+  it('holds no unmeasured start on cores where memory alone makes the count', async () => {
+    const { started, mixed } = unmeasured(4, 0, 'memory');
+    await mixed(9);
+    expect(started.length).toBe(18);
   });
 
   it('reads ps’s CPU time in each of its shapes', () => {

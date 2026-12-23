@@ -16,7 +16,7 @@
 // speaking about itself — it becomes its own `here` — rather than raising a ceiling that is not its to raise. The
 // day's money it may lower and never raise (`core/limits.ts resolveLimits`).
 import { cpus, totalmem } from 'node:os';
-import { holdsNote, machineBytes, machineCores, machineHolds, resolveLimits, startBytes, type Count, type LimitName, type LimitPatch, type Limits, type Machine } from '../core/limits.js';
+import { coresCounted, holdsNote, machineBytes, machineCores, machineHolds, resolveLimits, START_CORES, startBytes, type Count, type LimitName, type LimitPatch, type Limits, type Machine } from '../core/limits.js';
 import type { Admission, Start } from '../core/pressure.js';
 import type { Places, SlotCaps } from '../core/semaphore.js';
 import { goalCeiling } from './floors.js';
@@ -94,7 +94,6 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
   // The heaviest adapter weighed, because a ceiling that is optimistic about memory is not a ceiling (P14).
   const heaviest = (): number | undefined => (weights.size === 0 ? undefined : Math.max(...weights.values()));
   const checks: number[] = [];
-  const checkPeak = (): number | undefined => (checks.length === 0 ? undefined : Math.max(...checks));
   const machineNow = (): Machine => {
     const workerBytes = heaviest();
     return { ...host, ...(workerBytes === undefined ? {} : { workerBytes }) };
@@ -126,7 +125,8 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
       login: (start) => o.login?.(start)?.cap ?? Number.POSITIVE_INFINITY,
       queued: () => of('').queued,
       memory: { budget: () => o.budget?.(machineBytes(host)) ?? null, cost: costOf },
-      cpu: { budget: () => o.cpuBudget?.(machineCores(host)) ?? null, cost: cpuOf },
+      // Load shrinks only a measured kind's cores: Briefy's own workers raise it, and it cuts no count (`core/pressure.ts`).
+      cpu: { budget: (start) => (cpuOf(start) === undefined ? coresCounted(host, count().count) : o.cpuBudget?.(machineCores(host)) ?? null), cost: (start) => cpuOf(start) ?? START_CORES },
     },
     slowed: (start) => {
       const why = pressed(of('').workers, start).why;
@@ -148,6 +148,6 @@ export const createFleet = (o: { readonly global: () => LimitPatch; readonly mac
       checks.push(bytes);
       if (checks.length > RECENT_CHECKS) checks.shift();
     },
-    checkBytes: () => checkPeak() ?? null,
+    checkBytes: () => (checks.length === 0 ? null : Math.max(...checks)),
   };
 };

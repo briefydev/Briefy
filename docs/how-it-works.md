@@ -1142,9 +1142,12 @@ When you open a CLI yourself, more of it is yours:
   `slowed: <why>` — `slowed: memory 12% free`. Load does not cut every adapter alike: once Briefy has measured an
   adapter's workers (its CPU watch reads each running task's processes every minute, keeping the most one was seen to
   spend), each start of that adapter books those cores against the worker cores the load leaves, so light workers keep
-  their slots while a heavy kind waits — `slowed: CPU 4.0 cores a worker`. An adapter not measured yet still meets
-  the load cap. Running workers and your answers are not held back. A plan's window slows only work placed on that
-  plan: work moved to a billed key runs at your cap, held by the machine and the day's budget.
+  their slots while a heavy kind waits — `slowed: CPU 4.0 cores a worker`. Each start of an adapter not measured yet
+  books one core, a build and a review alike, against the machine's cores less one, so the two together never pass that
+  many; its measurement replaces the one core when it comes. The load does not shrink the cores such a start meets, and
+  its held row says `slowed: CPU budget in use`. With `scale.countFollowsMemory` on, memory alone holds it. One start
+  always runs, on the smallest machine too. Running workers and your answers are not held back. A plan's window slows
+  only work placed on that plan: work moved to a billed key runs at your cap, held by the machine and the day's budget.
   Its sub-agents fan out under the cap their task met. A start that names no adapter meets every plan's window.
 - **A task that holds the machine says so.** A running task whose processes hold `workerCores` (half the machine's cores
   unless you set it) at each of ten looks a minute apart says once on its row what ran and how much it held, and goes on:
@@ -1154,10 +1157,10 @@ When you open a CLI yourself, more of it is yours:
   many workers as this machine holds: the smaller of what its memory share holds and its cores less one.
 - **Reviews have places of their own.** As many reviews may run at once as workers may, counted apart: a review never
   waits for a worker's place, and a repo's own worker limit counts only its workers. Reviews and workers still share
-  the machine's memory, its cores and a login's sessions, so a review on a full machine waits and its row says
-  `memory budget in use`. `/status details` says both counts: `fleet · 3/4 running · 1 queued` and
-  `reviews · 1/4 running · 0 queued`. Where the screen is too short for every task, its last row says how many are left out, as in
-  `4 more below`. The tasks screen's header draws the review places beside the workers' while a
+  the machine's memory, its cores and a login's sessions, so a review on a full machine waits, ahead of
+  every new build, and its row says `memory budget in use` or `slowed: CPU budget in use`. `/status details` says both
+  counts: `fleet · 3/4 running · 1 queued` and `reviews · 1/4 running · 0 queued`. Where the screen is too short for
+  every task, its last row says how many are left out, as in `4 more below`. The tasks screen's header draws the review places beside the workers' while a
   review runs or waits: `slots ▰▰▰▱ 3/4    reviews ▰▱▱▱ 1/4`. On a screen too narrow for the gauges it says the
   numbers alone, `slots 3/4  reviews 1/4`, and where those do not fit beside the title either they wrap onto the next
   row. `/study` counts the review places' time apart from the workers', on a `review place time` line of its own.

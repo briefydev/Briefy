@@ -97,8 +97,9 @@ export type SlotCaps = {
    *  memory is read, and bytes then hold nothing back — and what a start placed as `start`
    *  books for its worker. Running checks reserve bytes in this same semaphore without taking worker slots. */
   readonly memory?: { readonly budget: () => number | null; readonly cost: (start?: Start) => number };
-  /** Measured worker CPU shares the load-adjusted core budget. Unmeasured kinds meet the count alone. */
-  readonly cpu?: { readonly budget: () => number | null; readonly cost: (start?: Start) => number | undefined };
+  /** The machine's worker cores, which both lanes share: how many a start placed as `start` may bring the booked ones to
+   *  — null where cores do not hold it back — and what it books: its kind's measured CPU, else a default. */
+  readonly cpu?: { readonly budget: (start?: Start) => number | null; readonly cost: (start?: Start) => number };
 };
 
 /** What a new build start refused by the queue's bound says, handed on the same way. */
@@ -245,13 +246,13 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
   /** Re-read running placements so a first CPU measurement also charges workers that started before it. Checks
    *  remain in their own lane. One worker can always make progress, even if it alone exceeds the core budget. */
   const cpuFits = (start: Start | undefined, id?: string, rank?: number): boolean => {
-    const cores = caps.cpu?.cost(start);
-    const b = caps.cpu?.budget() ?? null;
-    if (cores === undefined || b === null) return true;
-    const left = ahead(id, rank).reduce((sum, q) => sum + (caps.cpu?.cost(placing(q.start).start) ?? 0), 0);
+    const { cpu } = caps;
+    const b = cpu?.budget(start) ?? null;
+    if (cpu === undefined || b === null) return true;
+    const left = ahead(id, rank).reduce((sum, q) => sum + cpu.cost(placing(q.start).start), 0);
     if (takenAll() === 0 && left === 0) return true;
-    const used = booked.filter((r) => r.group !== null).reduce((sum, r) => sum + (caps.cpu?.cost(r.start) ?? 1), 0);
-    return used + cores + left <= b;
+    const used = booked.filter((r) => r.group !== null).reduce((sum, r) => sum + cpu.cost(r.start), 0);
+    return used + cpu.cost(start) + left <= b;
   };
   const budget = (): number | null => caps.memory?.budget() ?? null;
   /** These bytes fit beside every start booked — always, on a machine where nothing runs or no memory is read — and,
