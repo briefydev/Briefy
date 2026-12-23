@@ -32,13 +32,13 @@ import { BAR_COLUMN, crewEntries, crewHeader, emptyRows, fitLabel, fitParts, fol
  *  so a repo whose every task a `kill -9` had paused read `working` with a live glyph. */
 /** **`starting` is the tenth** (row 59): a task whose slot is taken and whose spec and worker are being made — 15 s
  *  of a goal's first task, with no row in the crew at all until its worker started. A row stands for it from the
- *  first second, on a hollow mark: the hue it will work in, with nothing running yet. */
+ *  first second, on the mark it will work in: its slot is taken and the crew counts it as working. The word says which. */
 export type State = 'working' | 'starting' | 'stopping' | 'blocked' | 'paused' | 'closed' | 'done' | 'failed' | 'stopped' | 'merged' | 'idle' | 'unknown';
 
 
 /** Dots is herdr's default: one glyph for working, blocked and done, and the colour carries which. The symbols
  *  style spends a glyph on each instead, for a terminal whose colours you do not trust. */
-const DOTS: Readonly<Record<State, string>> = { working: '●', starting: '○', stopping: '●', blocked: '●', paused: '●', closed: '○', done: '●', failed: '●', stopped: '●', merged: '●', idle: '○', unknown: '·' };
+const DOTS: Readonly<Record<State, string>> = { working: '●', starting: '●', stopping: '●', blocked: '●', paused: '●', closed: '○', done: '●', failed: '●', stopped: '●', merged: '●', idle: '○', unknown: '·' };
 const SYMBOLS: Readonly<Record<State, string>> = { working: '◐', starting: '◔', stopping: '◒', blocked: '×', paused: '◌', closed: '□', done: '✓', failed: '×', stopped: '■', merged: '✓', idle: '○', unknown: '·' };
 /** herdr's `status_color` (`client/shell.rs:241-253`), token for token. Ours read `working` as the accent and
  *  `done` as green until the colour gate ran: the accent is *where your keys are*, and spending it on a state
@@ -46,7 +46,7 @@ const SYMBOLS: Readonly<Record<State, string>> = { working: '◐', starting: '�
  *  T17 each token is its own ink (`busy`, `teal`, `ok`, `fail`, and `stop` since row 67), so no state moves with the
  *  accent, `warn` or `you`. */
 const STATE_INK: Readonly<Record<State, Ink>> = {
-  // A worker being made wears the hue it will work in (row 59); its hollow mark is what says nothing runs yet.
+  // A worker being made wears the hue it will work in (row 59).
   working: inkOf('yellow'), starting: inkOf('yellow'),
   // `peach`'s ink is `stop`: a stop is the one state on this list that is there because you asked for it.
   stopping: inkOf('peach'),

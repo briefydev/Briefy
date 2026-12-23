@@ -317,7 +317,7 @@ describe('the sidebar', () => {
   });
 
   it('dots are herdr’s: one glyph for working, blocked and done, and the colour carries which', () => {
-    for (const s of ['working', 'blocked', 'done', 'stopped'] as const) expect(markOf(s).text).toBe('●');
+    for (const s of ['working', 'starting', 'blocked', 'done', 'stopped'] as const) expect(markOf(s).text).toBe('●');
     expect(markOf('idle').text).toBe('○');
     expect(markOf('unknown').text).toBe('·');
     expect(new Set((['working', 'blocked', 'done', 'stopped', 'idle'] as const).map((s) => markOf(s).ink)).size).toBe(5);

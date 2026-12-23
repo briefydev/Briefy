@@ -491,7 +491,7 @@ describe('the board, drawn', () => {
     const band = inspection(pane).map(text).map((line) => line.trim());
     expect(band).toEqual([
       'details', '◔ Tighten retry handling       #1', 'writing src/index.ts', '',
-      '✓ Read   ◑ Change   ○ Test', '○ Review', '',
+      '✓ Read   ● Change   ○ Test', '○ Review', '',
       '+212 −40 in 6 files', 'context 41%  $1.24', '',
       't tell  ␣ peek  d changes', 'p pause', '',
     ]);
@@ -618,7 +618,7 @@ describe('the board, drawn', () => {
     ]);
     const pane = paneOfFrame(realBoard({ theme: 'clay', depth: 'truecolor' }, { columns: 200, rows: 50 }, tree));
     expect(['1', '2', '3', '4'].map((id) => text(drawnRow(pane, id)).trim().split(/\s{2,}/u)[0])).toEqual([
-      '○ Review PR #7 · divide things', '○ Prove PR #7 · divide things', '○ Reply on PR #7 · src/math.ts', '○ upload retries · retry stalls',
+      '● Review PR #7 · divide things', '● Prove PR #7 · divide things', '● Reply on PR #7 · src/math.ts', '● upload retries · retry stalls',
     ]);
   });
 
@@ -1099,7 +1099,7 @@ describe('the drawn board tabs', () => {
     const pr = { ...task, key: '#1', opens: '1', kind: 'pr' as const, section: 'pull requests' as const };
     const shared = board({ rows: [task, other, pr] });
     const pane = boardPane(shared, RECT);
-    const glyph = { passed: '✓', running: '◑', failed: '✗' }[check];
+    const glyph = { passed: '✓', running: '●', failed: '✗' }[check];
     expect(titleText(pane)).toBe(`Board   Changes +212 −40   Review 3   Checks ${glyph}`);
     expect(pane.title).toBe(boardPane({ ...shared, focused: true, at: '1' }, RECT).title);
     expect(titleText(boardPane({ ...shared, at: '2' }, RECT))).toBe('Board   Changes −7   Review   Checks ✗');

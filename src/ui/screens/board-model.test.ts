@@ -1,5 +1,6 @@
 // The board's rows (the Briefy tab, 2026-09-24): which task lands in which section, in what order, wearing which
 // word — read off the same tree, the same `columnOf` and the same chips the rest of the client reads.
+import { asciiTwin } from '../paint/twins.js';
 import { describe, expect, it, vi, type MockInstance } from 'vitest';
 import { asStamped, type Stamped } from '../../core/events.js';
 import { KILLED_BY_YOU } from '../../core/words.js';
@@ -172,11 +173,14 @@ const alternateCachedRows = (f: FrameInput, tree: FrameInput['live']['tree'], bo
   }
 };
 
-it.each([[0, 4, '○'], [1, 4, '◔'], [2, 4, '◑'], [3, 4, '◕'], [0, 0, '○']] as const)('draws plan progress %i/%i as %s', (done, total, glyph) => {
+// `○` is what has not started: a row that works never wears it, and one with a step done says how far it is.
+it.each([[0, 4, '●'], [1, 4, '◔'], [2, 4, '◑'], [3, 4, '◕'], [0, 0, '●']] as const)('draws a working row with plan progress %i/%i as %s, in the working ink', (done, total, glyph) => {
   const base = frameInput();
   const wire = { ...boardRow(0, 'running'), plan: { done, total } };
   const f = { ...base, live: { ...base.live, tree: restoreTree([wire]), alive: false } };
-  expect(boardOf(f, { focused: true }).rows[0]?.mark).toEqual({ ink: 'teal', text: glyph, paint: { bold: true } });
+  expect(boardOf(f, { focused: true }).rows[0]?.mark).toEqual({ ink: markOf('working').ink, text: glyph, paint: { bold: true } });
+  // Plain text has one mark for all of them, never the one of what has not started nor a `?`.
+  expect(asciiTwin(glyph)).toBe(asciiTwin(markOf('working').text));
 });
 
 it.each([2_000, 20_000])('keeps compact inputs and builds only the viewport, two selections and one changed task at %i rows', (count) => {
@@ -288,7 +292,7 @@ it('breathes cached working and landing glyphs, keeps minute clocks still, and r
     expect(marks.every((cell) => [100, 300, 500, 700, 900].some((step) =>
       movedCell(cell, from + step).dim !== movedCell(cell, from).dim)), `glyphs stalled at phase ${String(phase)}`).toBe(true);
   }
-  expect(marks.map((cell) => cell.ch)).toEqual(expect.arrayContaining(['○', '↑']));
+  expect(marks.map((cell) => cell.ch)).toEqual(expect.arrayContaining(['●', '↑']));
   expect(b.rows.find((r) => r.key === '83')?.time?.text).toBe('0m');
   expect(b.rows.find((r) => r.key === '84')?.time?.text).toBe('0m');
   const view = b.rows.find((r) => r.key === '84');
@@ -368,7 +372,7 @@ it('refreshes cached clock widths, quiet words, streamed speech and motion setti
   expect(renewed.body).toBe('reading renewed output');
   const still: FrameInput = { ...speech, live: { ...speech.live, alive: false } };
   const stopped = read(still, '84');
-  expect(stopped.mark).toEqual({ ink: 'teal', text: '○', paint: { bold: true } });
+  expect(stopped.mark).toEqual({ ...markOf('working'), paint: { bold: true } });
   expect(stopped.time?.live).toBeUndefined();
   expect(stopped.head.every((c) => c.live === undefined)).toBe(true);
   expect(read({ ...still, ui: { ...still.ui, marks: 'symbols' } }, '84').mark).toEqual(stopped.mark);
@@ -382,7 +386,7 @@ it('keeps check news on cheap row entries and refreshes the selected row’s tab
   });
   expect(title(base)).toBe('Board   Changes   Review   Checks');
   const checking = advance(base, ev({ type: 'task.verifying', taskId: '84', checks: ['test'] }));
-  expect(title(checking)).toBe('Board   Changes   Review   Checks ◑');
+  expect(title(checking)).toBe('Board   Changes   Review   Checks ●');
   const green = advance(checking, ev({ type: 'task.progress', taskId: '84', check: 'test', ok: true, ms: 10, runs: 1 }));
   expect(green.watched.checked?.['84']).toBeUndefined();
   const verified = advance(green, ev({ type: 'task.verified', taskId: '84', passed: true, checks: [{ name: 'test', ok: true, rule: '', evidence: 'passed' }] }));
@@ -405,7 +409,7 @@ it('keeps check news on cheap row entries and refreshes the selected row’s tab
   const red = advance(done, ev({ type: 'task.progress', taskId: '84', check: 'test', ok: false, ms: 10, runs: 2 }));
   expect(title(red)).toBe('Board   Changes   Review   Checks ✗');
   const retry = advance(red, ev({ type: 'task.verifying', taskId: '84', checks: ['test'] }));
-  expect(title(retry)).toBe('Board   Changes   Review   Checks ◑');
+  expect(title(retry)).toBe('Board   Changes   Review   Checks ●');
   const refused = advance(retry, ev({ type: 'task.verified', taskId: '84', passed: false, checks: [{ name: 'test', ok: false, rule: '', evidence: 'broken' }] }));
   expect(title(refused)).toBe('Board   Changes   Review   Checks ✗');
   const renewed = advance(advance(refused, started('84')), ev({ type: 'task.progress', taskId: '84', check: 'test', ok: true, ms: 10, runs: 3 }));
@@ -671,7 +675,7 @@ describe('the board’s rows', () => {
   it('draws board glyphs while retaining each logical kind and the sidebar’s own marks', () => {
     const rows = boardOf(frameOf(), { focused: false }).rows;
     expect(rows.find((r) => r.key === '81')?.mark).toEqual({ ink: 'warn', text: '◆', paint: { bold: true } });
-    expect(rows.find((r) => r.key === '84')?.mark).toEqual({ ink: 'teal', text: '○', paint: { bold: true } });
+    expect(rows.find((r) => r.key === '84')?.mark).toEqual({ ...markOf('working'), paint: { bold: true } });
     expect(rows.find((r) => r.key === '50')?.mark).toEqual(markOf('idle'));
   });
 
@@ -965,7 +969,7 @@ describe('your own agents, on the board', () => {
   });
 
   it('keeps logical kinds and menus when the board uses its own glyphs', () => {
-    expect(['92', '93', '90', '95'].map((k) => rows.get(k)?.mark.text)).toEqual(['◆', '◆', '○', markOf('closed').text]);
+    expect(['92', '93', '90', '95'].map((k) => rows.get(k)?.mark.text)).toEqual(['◆', '◆', '●', markOf('closed').text]);
     expect(['92', '93', '90', '95'].map((k) => rows.get(k)?.kind)).toEqual(['asks', 'turn', 'working', 'closed']);
     // One whose CLI ended waits on nobody, and works no more: it says so, quietly, where it was `working`.
     expect(rows.get('95')?.word).toEqual({ ink: 't3', text: 'closed' });

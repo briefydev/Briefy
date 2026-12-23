@@ -5,19 +5,25 @@ import { movingGlyph, type Moment } from '../paint/moving.js';
 import { kOf } from '../paint/units.js';
 import type { RowPlan } from '../../core/board-row.js';
 import type { BoardKind, BoardRow } from './board-model.js';
+import { markOf } from './cockpit-sidebar.js';
 import { prRowCells } from './board-pr.js';
 
 const HALF = 0.5;
 const THREE_QUARTERS = 0.75;
-const progress = (plan: RowPlan | undefined): string => {
+/** How far a plan is, or null where none has a step done yet: a mark that says nothing began is not a running row's. */
+const progress = (plan: RowPlan | undefined): string | null => {
   const fraction = plan === undefined || plan.total === 0 ? 0 : plan.done / plan.total;
-  return fraction >= THREE_QUARTERS ? '◕' : fraction >= HALF ? '◑' : fraction > 0 ? '◔' : '○';
+  return fraction >= THREE_QUARTERS ? '◕' : fraction >= HALF ? '◑' : fraction > 0 ? '◔' : null;
+};
+const workingMark = (plan: RowPlan | undefined, at: Moment): Cell => {
+  const mark = markOf('working');
+  return movingGlyph(mark.ink, progress(plan) ?? mark.text, at);
 };
 const ASKS: ReadonlySet<BoardKind> = new Set(['answer', 'asks', 'card', 'turn']);
 const WORKS: ReadonlySet<BoardKind> = new Set(['working', 'starting', 'planning']);
 export const boardMark = (kind: BoardKind, plan: RowPlan | undefined, at: Moment, fallback: Cell): Cell => {
   if (ASKS.has(kind)) return bold(c('warn', '◆'));
-  if (WORKS.has(kind)) return movingGlyph('teal', progress(plan), at);
+  if (WORKS.has(kind)) return workingMark(plan, at);
   if (kind === 'merge' || kind === 'ready') return bold(c('ok', '✓'));
   if (kind === 'failed') return bold(c('fail', '✗'));
   if (kind === 'landing') return movingGlyph('meter', '↑', at);
