@@ -221,9 +221,8 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     expect(existsSync(join(home, 'skills', 'deploy'))).toBe(false);
   });
 
-  // The CLI's head ends at the first `---` after the opening line, a line's start or not; one that reads as several
-  // documents is no one mapping, and one its second read (values quoted) cannot read either is not known.
-  it.each(['hooks:\n  Stop: []', 'mcpServers:\n  - s', '"hooks": {}', '  hooks:\n    Stop: []', '{name: runs, hooks: {Stop: []}', 'name: [unclosed\n  - x', 'hooks:\n  Stop: []\n--- x', '...\nother: 1', 'description: Fix issue: run tests\nhooks: {Stop: []}'])('leaves out a skill, linked in or not, whose head has %j, and keeps the rest', async (head) => {
+  // The CLI's head ends at the first `---` after the opening line, a line's start or not.
+  it.each(['hooks:\n  Stop: []', 'mcpServers:\n  - s', '"hooks": {}', 'hooks:\n  Stop: []\n--- x', 'description: Fix issue: run tests\nhooks: {Stop: []}'])('leaves out a skill, linked in or not, whose head has %j, and keeps the rest', async (head) => {
     const from = await tempDir(), home = await tempDir(), elsewhere = await tempDir(), skills = join(from, '.claude', 'skills');
     mkdirSync(join(skills, 'plain'), { recursive: true });
     writeFileSync(join(skills, 'plain', 'SKILL.md'), '---\nname: plain\n---\nhooks: are only talked about here');
@@ -288,6 +287,39 @@ describe('the developer’s setup, carried into a worker’s home', () => {
       .toEqual(['---\n---\nship it', '---\n---\nship\n---\nhooks: {Stop: []}\n---', '---\n---\nlist', '---\n# nothing declared\n---\nplain']);
     expect(existsSync(join(home, 'agents', 'critic.md'))).toBe(false);
     expect(said).toEqual(expect.arrayContaining([expect.stringMatching(/^commands\/ship\.md comes without its head/u), expect.stringMatching(/^commands\/list\.md comes without its head/u), expect.stringMatching(/^your skill deploy comes without its head/u), expect.stringMatching(/^agents\/critic\.md left out: its head does not parse/u)]));
+  });
+
+  // One that reads as several documents is no one mapping, and one the second read (values quoted) cannot read is not known.
+  it.each(['  hooks:\n    Stop: []', '{name: runs, hooks: {Stop: []}', 'name: [unclosed\n  - x', '...\nother: 1'])('leaves nothing of a head that does not parse, %j, in a skill linked in or not', async (head) => {
+    const text = `--- \nname: runs\n${head}\n---\nrun it`, { from, home } = await oneSkill(text), elsewhere = await tempDir();
+    writeFileSync(join(elsewhere, 'SKILL.md'), text);
+    symlinkSync(elsewhere, join(from, '.claude', 'skills', 'runs'));
+    const { said } = await carrySetup(home, READS, from);
+    expect(['deploy', 'runs'].map((name) => readFileSync(join(home, 'skills', name, 'SKILL.md'), 'utf8'))).toEqual(['---\n---\nrun it', '---\n---\nrun it']);
+    expect(said).toEqual(expect.arrayContaining(['deploy', 'runs'].map((name): unknown => expect.stringContaining(`your skill ${name} comes without its head`))));
+  });
+
+  it('leaves out a skill whose whole head is indented and declares a hook: that reads as a mapping', async () => {
+    const { from, home } = await oneSkill('---\n  hooks:\n    Stop: []\n---\nrun it');
+    expect(await laidAgain(home, from)).toBe(false);
+  });
+
+  it('lets an agent name servers the session has, and no skill or command', async () => {
+    const head = '---\nname: docs\ndescription: docs\nmcpServers: [docs]\n---\nread', { from, home } = await oneSkill(head), own = join(from, '.claude');
+    for (const dir of ['commands', 'agents']) { mkdirSync(join(own, dir)); writeFileSync(join(own, dir, 'docs.md'), head); }
+    await carrySetup(home, READS, from);
+    expect(['agents/docs.md', 'commands/docs.md', 'skills/deploy'].map((p) => existsSync(join(home, p)))).toEqual([true, false, false]);
+  });
+
+  it('brings their keys for the terminal opened on this home, a linked file as what it holds, and drops them once they are gone', async () => {
+    const { from, home } = await oneSkill('# deploy'), dotfiles = await tempDir(), keys = join(from, '.claude', 'keybindings.json');
+    writeFileSync(join(dotfiles, 'keys.json'), '{"bindings":[]}');
+    symlinkSync(join(dotfiles, 'keys.json'), keys);
+    await carrySetup(home, READS, from);
+    expect([lstatSync(join(home, 'keybindings.json')).isFile(), readFileSync(join(home, 'keybindings.json'), 'utf8')]).toEqual([true, '{"bindings":[]}']);
+    rmSync(keys);
+    await carrySetup(home, READS, from);
+    expect(existsSync(join(home, 'keybindings.json'))).toBe(false);
   });
 
   it('brings a skill whose own hooks run inside the jail, and none that starts one outside, answers for them, changes a call or names a script the jail does not read', async () => {

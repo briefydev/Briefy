@@ -50,7 +50,7 @@ import { settingsCarried, settingsLeftOut } from './claude-settings.js';
 import { checkedHead, jailedHooks, joinedHooks, onlyHeadless, REWRITES, type Checked, type Hooks, type Origin } from './own-programs.js';
 import { REPORTS } from './final-call.js';
 import { PLUGIN_ROOT, PLUGIN_SERVER, PROGRAMS, programsOf } from './plugin-programs.js';
-import { CONFIG_DIR, objectAt, objectIn, SETTINGS } from './own-config.js';
+import { CONFIG_DIR, KEYS, objectAt, objectIn, SETTINGS } from './own-config.js';
 import { enabledPlugins, type OwnPlugin } from './own-plugins.js';
 import { agentShared, clearReads } from './agent-homes.js';
 import { heldOut, laySkills, skillShares } from './skill-links.js';
@@ -273,15 +273,17 @@ export const carrySetup = async (home: string, reads: (path: string) => boolean,
   const yours = { yours: true, unread: reads(join(from, scripts)) ? [] : [`${scripts}${sep}`] };
   // Your commands, agents and output styles are held to what the chat reads of them (`agentShared`): a file named as a
   // key stays out of the home the jail reads.
-  const [copied, skills, plugins, ...synced] = await Promise.all([
+  const [copied, keys, skills, plugins, ...synced] = await Promise.all([
     copyIn(dir, home, CARRIED, { whose: '', from: yours, reads: (path) => agentShared(path, from) }),
+    // For the terminal you may open on this home.
+    copyIn(dir, home, [KEYS], { whose: '', from: yours }),
     laySkills(ownSkills(from), join(home, SKILLS), { reads, vet: (text) => checkedHead(text, { ...yours, agent: false }), unlinked: [PLUGIN], apart: CLI_OWN }),
     carryPlugins(home, reads, from), syncedSaid(dir, SKILLS), syncedSaid(dir, 'plugins'),
   ]);
   const hooks = jailedHooks(own['hooks']), changing = REWRITES in hooks.kept ? { [REWRITES]: hooks.kept[REWRITES] ?? [] } : {};
   const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(own)), { mode: OWNER_ONLY }));
   const lines = [
-    ...copied, ...skills, ...synced.flat(), ...hooks.out, ...(REWRITES in changing ? [onlyHeadless('your')] : []),
+    ...copied, ...keys, ...skills, ...synced.flat(), ...hooks.out, ...(REWRITES in changing ? [onlyHeadless('your')] : []),
     ...settingsLeftOut(own), ...plugins.said, ...(settings.ok ? [] : [settings.error.message]),
   ].filter((line) => line !== '');
   said(lines);

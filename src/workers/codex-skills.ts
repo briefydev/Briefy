@@ -24,7 +24,7 @@
 // `skills/list`: Codex loads the plugins its config enables and no other in its cache, from the version named `local`,
 // else the newest; and with the feature off it reads their skills laid out in the home as yours, by their own names.
 import { readdirSync } from 'node:fs';
-import { mkdir, readdir, readFile, readlink, rm, symlink, unlink } from 'node:fs/promises';
+import { mkdir, readdir, readlink, realpath, rm, symlink, unlink } from 'node:fs/promises';
 import { parse as parseToml } from 'smol-toml';
 import { homedir } from 'node:os';
 import { basename, join, normalize, sep } from 'node:path';
@@ -34,7 +34,7 @@ import { onPath } from '../providers/cli-bins.js';
 import { isObject } from '../core/schema.js';
 import { codexHome } from '../providers/login-homes.js';
 import { objectIn } from './own-config.js';
-import { writtenText } from './jail-written.js';
+import { wholeWritten, writtenText } from './jail-written.js';
 import { textIn } from './room-home.js';
 import { laySkills, skillShares, type Laying } from './skill-links.js';
 
@@ -112,7 +112,8 @@ const pluginAt = async (home: string, id: string): Promise<CodexPlugin | string>
 /** The plugins your Codex config enables, and a line for each that cannot come. */
 const yourPlugins = async (from: string): Promise<{ readonly plugins: readonly CodexPlugin[]; readonly out: readonly string[] }> => {
   const home = codexHome(process.env, from);
-  const config = await tryCatch(async (): Promise<unknown> => parseToml(await readFile(join(home, 'config.toml'), 'utf8')));
+  // Resolved first: yours may be a link into your dotfiles, which the checked read refuses.
+  const config = await tryCatch(async (): Promise<unknown> => parseToml((await wholeWritten(await realpath(join(home, 'config.toml')))).toString('utf8')));
   const table = config.ok && isObject(config.value) && isObject(config.value['plugins']) ? config.value['plugins'] : {};
   const enabled = Object.entries(table).filter(([, p]) => isObject(p) && p['enabled'] === true).map(([id]) => id);
   const found = await Promise.all(enabled.map((id) => pluginAt(home, id)));

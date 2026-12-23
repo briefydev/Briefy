@@ -100,13 +100,14 @@ const barsHeadHooks = (hooks: unknown, unread: readonly string[]): string | null
   return REWRITES in kept ? `its ${REWRITES} hook may change a call, which Briefy could not rule on again in the attached terminal` : null;
 };
 
-/** An agent's servers named alone are ones the session already has: only one it describes is its own. */
+/** An agent's servers named alone are ones the session already has: only one it describes is its own. A skill or a
+ *  command has no such list. */
 const namesServers = (servers: unknown): boolean => Array.isArray(servers) && servers.every((s) => typeof s === 'string');
 
 /** Why the programs a head declares keep it out, or null where a worker may start each. */
 const barsHead = (head: Readonly<Record<string, unknown>>, from: Origin): string | null => {
   if (!from.yours) return 'hooks' in head || 'mcpServers' in head ? STARTS : null;
-  if ('mcpServers' in head && !namesServers(head['mcpServers'])) return STARTS;
+  if ('mcpServers' in head && !(from.agent && namesServers(head['mcpServers']))) return STARTS;
   return 'hooks' in head ? barsHeadHooks(head['hooks'], from.unread ?? []) : null;
 };
 

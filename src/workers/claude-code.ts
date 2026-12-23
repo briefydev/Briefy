@@ -34,7 +34,7 @@ import { OUTSIDE_SPEC, runOutside } from './outside.js'; import { workerOutputJs
 import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
-import { carryKeys, mcpConfigFile } from './own-config.js';
+import { mcpConfigFile } from './own-config.js';
 import { ruledAgain } from './final-call.js';
 import { REWRITES, type Hooks } from './own-programs.js';
 import { carryRepo, carrySetup, projectSetup, stillAsks, workerShares, type ProjectSetup } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
@@ -243,7 +243,6 @@ export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly sessio
 const attachTerminal = (o: SpawnOptions, w: { readonly facts: string; readonly home: string; readonly sessionId: string; readonly commands: Readonly<Record<string, string>>; readonly jail: Jail; readonly setup: Setup }): Worker => {
   // Its file tools held by a wall the CLI itself asks over HTTP, which nothing in the jail can answer (`wall-hook.ts`).
   const wall = wallHook({ rules: w.jail.rules, cwd: o.cwd });
-  carryKeys(w.home);
   const terminal = ptyWorker({
     ...o,
     // The CLI outside the jail, as the headless session is (task row 106): its commands are the jail's through `commands`.

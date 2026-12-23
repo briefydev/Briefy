@@ -126,7 +126,10 @@ describe('your Codex plugins, in a worker', () => {
   it('reads the folders a manifest names as Codex does: a `./` path below the plugin, else its `skills`; and none a link leads out of', async () => {
     const home = await tempDir(), { from } = await own(), laid = join(home, 'skills', 'yours-plugins');
     const at = plugin(from, 'kit@m', 'local'), says = (skills: unknown): void => { writeFileSync(join(at, '.codex-plugin', 'plugin.json'), JSON.stringify({ name: 'kit', skills })); };
-    writeFileSync(join(from, '.codex', 'config.toml'), '[plugins."kit@m"]\nenabled = true\n');
+    // Yours may be a link into your dotfiles.
+    const dotfiles = await tempDir();
+    writeFileSync(join(dotfiles, 'codex.toml'), '[plugins."kit@m"]\nenabled = true\n');
+    symlinkSync(join(dotfiles, 'codex.toml'), join(from, '.codex', 'config.toml'));
     write(join(at, 'other'), 'extra', skill('description: other'));
     for (const skills of ['.', './', '../kit', 'other', './other/../other']) {
       says(skills);
