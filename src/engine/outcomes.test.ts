@@ -39,6 +39,18 @@ describe('the corner names a card and a failure', () => {
     expect(asked.split('#12 asks a question')).toHaveLength(2);
   });
 
+  it('takes the line away when its card is answered, and leaves another card’s', () => {
+    const m = mount();
+    const permission = (requestId: string, taskId: string): Stamped => ({ type: 'permission.request', requestId, taskId, workerId: `w-${taskId}`, tool: 'Write', what: 'Write a.txt', blastRadius: '', reversible: true, input: {}, ...stamp });
+    emitted(m, permission('p1', '12'));
+    emitted(m, permission('p2', '13'));
+    expect(m.frame().join('\n')).toContain('#12 asks for permission');
+    emitted(m, { type: 'question.answered', questionId: 'p1', answer: 'allow', by: 'owner', ...stamp });
+    const after = m.frame().join('\n');
+    expect(after).not.toContain('#12 asks for permission');
+    expect(after).toContain('#13 asks for permission');
+  });
+
   // Task row 113: a red `✕ #157 failed · killed by you: handed over…` sat over the switch's own answer — the owner's
   // "3 vertical ugly errors". A stop you made is no failure: what you did answers in its own words.
   it('says nothing in red of a stop you made', () => {
