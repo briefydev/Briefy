@@ -26,7 +26,7 @@ import { worktreeRoot } from '../workers/worktree.js';
 import { turnText } from './fixture.js';
 import { z } from 'zod';
 import { attachRepo, bootFront, bootShared } from './boot.js';
-import type { Booted } from './booted.js';
+import { NOT_A_REPO, type Booted } from './booted.js';
 import { handlersFor } from './handlers.js';
 import { frontToolsHandler } from './front-tools.js';
 import { createFrontTools, createToolBridge } from '../providers/mcp-rpc.js';
@@ -481,7 +481,7 @@ describe('a pick made before the folder is a repo', () => {
 
 describe('an attachment that is on no repo', () => {
   it('names the state instead of serving the folder the daemon happened to be started in', async () => {
-    const t = await tableAt(await tempDir());
+    const cwd = await tempDir(), t = await tableAt(cwd);
     expect(t.repo).toBe('');
     // `.gitignore` is a real file of the directory this process was started in, and it is what `repo.read`
     // used to hand back from an attachment that had no repo at all — a dotfile of a folder nobody attached to.
@@ -493,6 +493,11 @@ describe('an attachment that is on no repo', () => {
     expect(errorOf(await t.call('repo.files'))).toContain('not a git repo');
     expect(errorOf(await t.call('repo.state'))).toContain('not a git repo');
     expect(errorOf(await t.call('rules.export'))).toContain('not a git repo');
+    // Typed, and previewed, it says the same words and writes nothing.
+    const typed = await t.call('turn.run', { input: '/export' });
+    expect(JSON.stringify(typed)).toContain(NOT_A_REPO);
+    expect(await t.call('command.preview', { name: '/export' })).toMatchObject({ ok: true, value: { valid: false, text: NOT_A_REPO } });
+    expect(existsSync(join(cwd, 'AGENTS.md'))).toBe(false);
     expect(errorOf(await t.call('task.diff', { taskId: '1' }))).toContain('not a git repo');
     await t.stop();
   });

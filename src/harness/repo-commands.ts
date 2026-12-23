@@ -13,10 +13,10 @@ import { declaredChecks } from './checks.js';
 import { repoLines, repoState } from './repo-state.js';
 import { archiveRepo, ARCHIVE, REMOVE, removeRepo, type LeaveAsk } from './repo-leave.js';
 import type { GoneRepo } from './repo-rows.js';
-import { plural } from '../core/words.js';
+import { err } from '../core/result.js'; import { plural } from '../core/words.js';
 import { localDay } from '../core/time.js';
 import type { Front, FrontOptions } from './front.js'; import { ciChecksBrief } from '../core/ci-checks.js';
-import { settled } from './offer-init.js';
+import { settled } from './offer-init.js'; import { NOT_A_REPO } from './booted.js';
 
 /** The same shape `front-commands.ts` stores in its table; `front` is unused by this group and stays for it. */
 export type RepoCommand = (o: FrontOptions, rest: readonly string[], front?: Pick<Front, 'file'>) => Promise<Answer> | Answer;
@@ -75,7 +75,7 @@ export const REPO_COMMANDS: Readonly<Record<string, RepoCommand>> = {
   // worker's own worktree at spawn, and this writes the *developer's* AGENTS.md in their own checkout, so their
   // own tools read the same rules. Nothing else does the second, which is why the cut left it standing.
   '/export': async (o) => {
-    const written = await exportManagedSection(compileMemory(o.store, o.repo), o.cwd, basename(o.cwd));
+    const written = o.repo === '' ? err(new Error(NOT_A_REPO)) : await exportManagedSection(compileMemory(o.store, o.repo), o.cwd, basename(o.cwd));
     return written.ok ? `rules exported to ${written.value.join(', ')}` : written.error.message;
   },
   '/checks': async (o, rest, front) => {
