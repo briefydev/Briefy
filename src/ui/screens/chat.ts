@@ -5,7 +5,7 @@ import { type Cell, type Ink, type Row, type Screen, bold, c, owned, p, row, wid
 import { composer, GLYPHS, hints, result, RIGHT, spine, tool, turnOpen, type Hint } from './parts.js';
 import { code, ref, replyRows, spoken, streamingReplyRows, t, type Block } from './reply.js';
 import { blocksOf } from './blocks.js';
-import { build, clipWords } from '../paint/lay.js';
+import { build, cellsWide, clipWords } from '../paint/lay.js';
 import { GLYPH } from '../../core/glyphs.js';
 import { senderWords } from '../../core/relay.js';
 import { editRows, type Edit } from './edit-diff.js';
@@ -230,7 +230,12 @@ export const liveWords = (d: Exclude<Doing, { kind: 'waiting' }>): string => {
 export const doingRow = (d: Doing, o: { readonly glyph?: Cell; readonly clock?: Cell; readonly to?: number; readonly hint?: string } = {}): Row => {
   const to = o.to ?? RIGHT;
   // `◉` is the needs-you state and wears its red (T17); the card it points at keeps its own `warn` ground.
-  if (d.kind === 'waiting') return build('base').put('fail', GLYPH.needsYou).put('plain', ' ').put('t2', 'waiting on you').put('plain', ' ').put('t3', `· ${d.note}`).endAt(to, 't4', d.elapsed).row();
+  if (d.kind === 'waiting') {
+    const lead = [c('fail', GLYPH.needsYou), p(' '), c('t2', 'waiting on you'), p(' ')];
+    // The clock stays on the row; what waits gives way to it, and says it was cut.
+    const room = to - cellsWide(lead) - widthOf('· ') - 1 - widthOf(d.elapsed);
+    return build('base').putAll(lead).put('t3', `· ${clipWords(d.note, Math.max(1, room))}`).endAt(to, 't4', d.elapsed).row();
+  }
   // The live line a worker's pane draws too (`status-row.ts`): the breathing star in the accent the design gives it,
   // the step bright, and what it has cost dim in brackets — `✶ Merging g125… (20s · 1.2k)` — then the way out.
   const b = build('base').cell(o.glyph ?? c('accent', SPIN)).put('plain', ' ').cell(bold(c('t1', liveWords(d)))).put('t4', ' (').cell(o.clock ?? c('t4', d.elapsed));
@@ -250,10 +255,15 @@ const QUEUE_HEAD = ' ┌ follow-ups';
 const KEYS_AIR = 2;
 const QUEUE_HELD = `${QUEUE_HEAD} · waiting on your card`;
 const queueKeys = (head: string, to: number): string => QUEUE_KEYS.find((keys) => widthOf(head) + KEYS_AIR + widthOf(keys) <= to - 1) ?? '';
+/** One waiting line on one row, its own words cut to what its sender's leave, and marked. */
+const queuedRow = (q: Queued, to: number): Row => {
+  const lead = [p(' '), c('t3', '○ '), ...(q.from === undefined ? [] : [c('t3', `${senderWords(q.from)} › `)]), ...(q.shell ? [c('t3', '!'), p(' ')] : [])];
+  return row('warn', [...lead, c('warn', clipWords(q.text.replace(/\s+/gu, ' ').trim(), Math.max(1, to - cellsWide(lead))))]);
+};
 /** `held`: the chat's own card holds the turn, so the box says that is what its lines wait on. */
 export const queueRows = (queue: readonly Queued[], to: number = RIGHT, held = false): readonly Row[] => [
-  build('warn').put('warn', held ? QUEUE_HELD : QUEUE_HEAD).endAt(to - 1, 't3', queue.some((q) => q.from === undefined) ? queueKeys(held ? QUEUE_HELD : QUEUE_HEAD, to) : '').row(),
-  ...queue.map((q) => row('warn', [p(' '), c('t3', '○ '), ...(q.from === undefined ? [] : [c('t3', `${senderWords(q.from)} › `)]), ...(q.shell ? [c('t3', '!'), p(' ')] : []), c('warn', q.text)])),
+  build('warn').put('warn', clipWords(held ? QUEUE_HELD : QUEUE_HEAD, to)).endAt(to - 1, 't3', queue.some((q) => q.from === undefined) ? queueKeys(held ? QUEUE_HELD : QUEUE_HEAD, to) : '').row(),
+  ...queue.map((q) => queuedRow(q, to)),
 ].map((r) => {
   const fill = Math.max(0, to - r.cells.reduce((n, cell) => n + widthOf(cell.text), 0));
   return { ...r, cells: [...r.cells, ...(fill === 0 ? [] : [p(' '.repeat(fill))])].map((cell) => ({ ...cell, surface: 'warn' as const })) };
