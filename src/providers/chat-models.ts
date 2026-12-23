@@ -2,6 +2,7 @@
 // sent anew, tokens read from the cache, and tokens written back.
 import type { ChatCall, ChatUsageStore } from '../memory/chat-usage.js';
 import { CHAT_CALLS } from '../core/budgets.js';
+import { countedAs } from '../core/model-said.js';
 import { mapErr, ok, type Result } from '../core/result.js';
 import { chatUsageParams, type ChatModelRow, type ChatUsageResult } from '../core/rpc.js';
 import { costUsd } from './models.js';
@@ -31,12 +32,9 @@ const joined = (row: ChatModelRow, call: ChatCall, untold: number): ChatModelRow
   };
 };
 
-/** What an installed CLI's row asks for when it leaves the model to the CLI: no model's name. */
-const UNNAMED = 'default';
-
 /** The model a ledger row is counted under. A call's only row is the chat's model's, whatever dated name its vendor
  *  served it as; a call split by model, or one that asked for no model by name, goes by what answered. */
-const modelOf = (call: ChatCall, rows: number): string => ((rows > 1 || call.model === UNNAMED) && call.served !== '' ? call.served : call.model);
+const modelOf = (call: ChatCall, rows: number): string => (rows > 1 && call.served !== '' ? call.served : countedAs(call.model, call.served));
 
 /** One row a model and whose calls they were, in the order each was first used. A call's untold tokens count once. */
 export const chatByModel = (calls: readonly ChatCall[]): readonly ChatModelRow[] => {

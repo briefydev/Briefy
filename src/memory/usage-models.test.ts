@@ -51,6 +51,14 @@ it('keeps no parts for a call on one model, whichever of its names an agent of i
   expect(read(at.path)).toMatchObject({ parts: [], rows: [{ i: 100 }, { i: 100 }, { i: 100 }] });
 });
 
+it('names the call’s own part by what answered where the call asked for no model by name', async () => {
+  const { path, store } = await onDisk();
+  call(store, 'own', [{ usage: used(100, 10), others: [part('small', 40, 4)] }], 'default');
+  call(store, 'silent', [{ usage: used(100, 10), others: [part('small', 40, 4)], model: '' }], 'default');
+  store.close();
+  expect(read(path).parts.map(([model, input]) => [model, input])).toEqual([['chat-served', 60], ['small', 40], ['default', 60], ['small', 40]]);
+});
+
 it('opens a store from before the table was made, and a row forgotten by any Briefy takes its parts with it', async () => {
   const { path, store: first } = await onDisk();
   call(first, 'old', [{ usage: used(100, 10) }]);

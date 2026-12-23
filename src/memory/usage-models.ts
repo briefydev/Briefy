@@ -4,6 +4,7 @@
 // Made beside the schema, as `usage-asked.ts` is, not by a version step: an older Briefy still opens this store. The
 // trigger is the store's own, so a row an older Briefy forgets takes its parts with it, and its id can be used again.
 import type { ModelShare, Usage } from '../providers/types.js';
+import { countedAs } from '../core/model-said.js';
 import { onFirstUse, type Db } from './db.js';
 
 export const modelsSchema = (db: Db): void => {
@@ -28,7 +29,7 @@ export const modelsWriter = (db: Db): ((usageId: number, whole: Whole, others: r
   return (usageId, whole, named) => {
     const others = named.filter((o) => o.model !== whole.model && o.model !== whole.served).map((o) => ({ ...o, costUsd: o.costUsd ?? 0 }));
     // The call's own model has what the others leave of the row, so the parts cannot miss it.
-    const own = others.reduce(minus, whole);
+    const own = others.reduce(minus, { ...whole, model: countedAs(whole.model, whole.served) });
     st().drop.run(usageId);
     if (others.length === 0 || !possible(own)) return;
     for (const { model, usage: u, costUsd } of [own, ...others]) st().add.run(usageId, model, u.input, u.output, u.cacheRead, u.cacheWrite, costUsd);
