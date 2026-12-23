@@ -2,6 +2,7 @@
 // checked is the request as it left, not as the code meant it.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isObject } from '../core/schema.js';
+import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { anthropicProvider } from '../providers/anthropic.js';
 import type { ChatMessage, ChatRequest, StreamEvent, ToolSpec } from '../providers/types.js';
 import { eventStream, legOf, rawSpawn, standIn, tempDir, type Heard, type Said, type StreamedEvent } from './fixture.js';
@@ -251,8 +252,10 @@ describe('a raw round asks the room the vendor gives agentic work', () => {
     expect(await roundCap('claude-haiku-4-5-20251001')).toBe(64_000);
   });
 
-  it('the old 4,000 on a model the table names no max for: an older model refuses a cap past its own', async () => {
+  it('4,000 on a model neither the table nor its vendor names a max for, and the vendor’s own where its list says it', async () => {
     expect(await roundCap('claude-sonnet-5-5')).toBe(4000);
+    setCatalog({ ...EMPTY_CATALOG, outputs: { 'claude-sonnet-5-5': 128_000, 'claude-old-1': 8192 } });
+    try { expect([await roundCap('claude-sonnet-5-5'), await roundCap('claude-old-1-20250101')]).toEqual([64_000, 8192]); } finally { setCatalog(EMPTY_CATALOG); }
   });
 });
 

@@ -10,9 +10,10 @@ import { ClaudeProtocol } from './claude-protocol.js';
 import * as binaries from './claude-binary.js';
 import * as bins from './cli-bins.js';
 import type { AuthStatus } from './auth.js';
-import { EMPTY_CATALOG, setCatalog } from './catalog.js';
+import { EMPTY_CATALOG, keepCatalog, loadCatalog, setCatalog } from './catalog.js';
+import { standIn, tempDir } from '../workers/fixture.js';
 import { candidates } from './index.js';
-import { chatModels, codexFacts, codexModels, discoverAll, liveSession, sessionFacts, sessionModels, type Probes } from './discover.js';
+import { chatModels, codexFacts, codexModels, discoverAll, liveMessagesKey, liveSession, sessionFacts, sessionModels, type Probes } from './discover.js';
 import { stampOf } from './file-stamp.js';
 
 const auth = (over: Partial<AuthStatus>): AuthStatus => ({ responsesKey: null, messagesKey: null, codexLogin: false, codexModel: null, sessionLogin: false, sessionHow: null, ollama: false, ollamaModels: [], endpoints: [], ...over });
@@ -144,7 +145,7 @@ describe('live Claude discovery on the folder switch', () => {
   it('keeps API-key discovery on the SDK with the user key', async () => {
     const driver = vi.spyOn(binaries, 'claudeBinaryDriver').mockImplementation(() => { throw new Error('API-key discovery must use the SDK.'); });
     const landed = await discoverAll(auth({ sessionLogin: true, messagesKey: 'stand-in-key' }), {
-      ...STUBS, session: liveSession, messagesKey: () => Promise.resolve(['claude-key-model']),
+      ...STUBS, session: liveSession, messagesKey: () => Promise.resolve([{ id: 'claude-key-model', maxOutput: null }]),
     }, EMPTY_CATALOG);
     expect([landed.failed, landed.catalog.families]).toEqual([[], {
       'claude-session': ['claude-opus-5', 'claude-fable-5', 'claude-sonnet-5', 'claude-haiku-4-5'],
@@ -205,7 +206,7 @@ describe('discoverAll — the owner’s machine: two plan logins, no key', () =>
   // 2026-11-16: a key's worker spawns the first vendor's CLI too, and with no pick it ran the SDK's 2.1.289.
   it('a key speaks for its vendor’s CLI: a binary is picked and kept for it, and that CLI lists its own models beside the key’s', async () => {
     const picks: string[] = [];
-    const probes: Probes = { ...STUBS, pick: (cli) => { picks.push(cli); return Promise.resolve(BINS[cli]); }, messagesKey: () => Promise.resolve(['claude-key-model']) };
+    const probes: Probes = { ...STUBS, pick: (cli) => { picks.push(cli); return Promise.resolve(BINS[cli]); }, messagesKey: () => Promise.resolve([{ id: 'claude-key-model', maxOutput: null }]) };
     const landed = await discoverAll(auth({ messagesKey: 'stand-in-key' }), probes, { at: 'yesterday', families: {}, bins: { claude: '/sdk/claude' } });
     expect(picks).toEqual(['claude']);
     expect([landed.failed, landed.catalog.families, landed.catalog.bins]).toEqual([[], { 'claude-session': ['claude-opus-5', 'claude-fable-5', 'claude-sonnet-5', 'claude-haiku-4-5'], 'anthropic-api': ['claude-key-model'] }, { claude: BINS.claude }]);
@@ -270,10 +271,28 @@ describe('discoverAll — the owner’s machine: two plan logins, no key', () =>
 
   it('a key lists through its SDK, with the key it was given', async () => {
     const seen: string[] = [];
-    const probes: Probes = { ...STUBS, pick: codexOnly(null), messagesKey: (k) => { seen.push(k); return Promise.resolve(['claude-x-9-20260901']); }, responsesKey: (k) => { seen.push(k); return Promise.resolve(['gpt-7', 'tts-1']); } };
+    const probes: Probes = { ...STUBS, pick: codexOnly(null), messagesKey: (k) => { seen.push(k); return Promise.resolve([{ id: 'claude-x-9-20260901', maxOutput: null }]); }, responsesKey: (k) => { seen.push(k); return Promise.resolve(['gpt-7', 'tts-1']); } };
     const landed = await discoverAll(auth({ messagesKey: 'ant', responsesKey: 'oai' }), probes, EMPTY_CATALOG);
     expect(seen.sort()).toEqual(['ant', 'oai']);
     expect(landed.catalog.families).toEqual({ 'anthropic-api': ['claude-x-9-20260901'], 'openai-api': ['gpt-7'] });
+  });
+
+  it('keeps the most one answer may write, as the key’s own list says it, through a refresh that does not answer and through the file', async () => {
+    const row = { type: 'model', created_at: '2026-01-01T00:00:00Z', display_name: 'X', max_input_tokens: 1_000_000, capabilities: null };
+    const stand = await standIn(() => ({ status: 200, type: 'application/json', body: JSON.stringify({ data: [{ ...row, id: 'claude-x-9-20260901', max_tokens: 128_000 }, { ...row, id: 'claude-y-1', max_tokens: null }], has_more: false, first_id: null, last_id: null }) }));
+    vi.stubEnv('ANTHROPIC_BASE_URL', stand.url);
+    const probes: Probes = { ...STUBS, pick: codexOnly(null), messagesKey: liveMessagesKey };
+    const landed = await discoverAll(auth({ messagesKey: 'ant' }), probes, EMPTY_CATALOG);
+    stand.close();
+    vi.unstubAllEnvs();
+    expect([landed.catalog.families, landed.catalog.outputs]).toEqual([{ 'anthropic-api': ['claude-x-9-20260901', 'claude-y-1'] }, { 'claude-x-9': 128_000 }]);
+    // A key's list says nothing of effort, so it says no fact of the model.
+    expect(landed.catalog.facts).toBeUndefined();
+    const silent = await discoverAll(auth({ messagesKey: 'ant' }), { ...probes, messagesKey: never }, landed.catalog);
+    expect(silent.catalog.outputs).toEqual({ 'claude-x-9': 128_000 });
+    const file = join(await tempDir(), 'models.json');
+    await keepCatalog(file, landed.catalog);
+    expect((await loadCatalog(file)).outputs).toEqual({ 'claude-x-9': 128_000 });
   });
 
   it('an endpoint of the developer’s own is a door of its own, on its url with its key, its list taken whole (D18)', async () => {

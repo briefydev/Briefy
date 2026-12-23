@@ -38,6 +38,9 @@ const DEFAULT_ALIAS = 'default';
 const run = promisify(execFile);
 type DiscoveryMode = { readonly messagesKey?: string | null };
 
+/** A model as the first vendor's key lists it: `maxOutput`, the most one answer may write, where the list says. */
+type Listed = { readonly id: string; readonly maxOutput: number | null };
+
 /** What each door answers, raw: the seam `discoverAll` takes so a test states the vendors' shapes itself. */
 export type Probes = {
   /** The binary a CLI's door is asked on, and every spawn then runs; null where the machine has none. */
@@ -46,7 +49,7 @@ export type Probes = {
   /** `debug models` on stdout, as JSON — parsed here. */
   readonly codex: (bin: string | null) => Promise<string>;
   readonly nativeCodex?: () => Promise<string>;
-  readonly messagesKey: (key: string) => Promise<readonly string[]>;
+  readonly messagesKey: (key: string) => Promise<readonly Listed[]>;
   /** The vendor's own list on its key, or any OpenAI-compatible server's on `baseURL` (D18): the same call. */
   readonly responsesKey: (key: string, baseURL: string) => Promise<readonly string[]>;
 };
@@ -101,10 +104,10 @@ export const liveCodex = async (bin: string | null): Promise<string> => {
   return (await run(bin, ['debug', 'models'], { maxBuffer: CATALOG_BYTES })).stdout;
 };
 
-const liveMessagesKey = async (key: string): Promise<readonly string[]> => {
-  const out: string[] = [];
+export const liveMessagesKey = async (key: string): Promise<readonly Listed[]> => {
+  const out: Listed[] = [];
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
-  for await (const m of new Anthropic({ apiKey: key }).models.list()) out.push(m.id);
+  for await (const m of new Anthropic({ apiKey: key }).models.list()) out.push({ id: m.id, maxOutput: m.max_tokens });
   return out;
 };
 
@@ -166,8 +169,10 @@ const CHAT_MODEL = /^(gpt-|o\d)/u;
 export const chatModels = (ids: readonly string[]): string[] => ids.filter((id) => CHAT_MODEL.test(id));
 
 /** What a door answers: the models, and — where the provider says it — what each can do. */
-type Answer = { readonly models: readonly string[]; readonly facts?: Readonly<Record<string, ModelFacts>> };
+type Answer = { readonly models: readonly string[]; readonly facts?: Readonly<Record<string, ModelFacts>>; readonly outputs?: Readonly<Record<string, number>> };
 type Door = { readonly family: Family; readonly ask: () => Promise<Answer> };
+const keyAnswer = (rows: readonly Listed[]): Answer =>
+  ({ models: rows.map((m) => m.id), outputs: Object.fromEntries(rows.flatMap((m) => (typeof m.maxOutput !== 'number' ? [] : [[bareModel(m.id), m.maxOutput] as const]))) });
 const namesOnly = async (names: Promise<readonly string[]>): Promise<Answer> => ({ models: await names });
 
 /** An endpoint's list is taken whole: the chat-model prefixes above are the vendor's, and a server of the
@@ -191,7 +196,7 @@ const doors = (auth: AuthStatus, p: Probes, bins: Readonly<Partial<Record<Cli, s
     // Wherever a Codex was picked (`wantsCodex`); on a token, a missing Codex is a line in the log.
     ...(codexLogin || bins.codex !== undefined ? [{ family: 'codex-thread' as const, ask: async (): Promise<Answer> => { const out = await p.codex(bins.codex ?? null); return { models: codexModels(out), facts: codexFacts(out) }; } }] : []),
     ...(auth.nativeCodex?.ok === true && auth.scripted !== true ? [{ family: 'codex-native-thread' as const, ask: async (): Promise<Answer> => { const out = await (p.nativeCodex ?? liveNativeCodex)(); return { models: codexModels(out), facts: codexFacts(out) }; } }] : []),
-    ...(messagesKey === null ? [] : [{ family: 'anthropic-api' as const, ask: (): Promise<Answer> => namesOnly(p.messagesKey(messagesKey)) }]),
+    ...(messagesKey === null ? [] : [{ family: 'anthropic-api' as const, ask: async (): Promise<Answer> => keyAnswer(await p.messagesKey(messagesKey)) }]),
     ...(responsesKey === null ? [] : [{ family: 'openai-api' as const, ask: async (): Promise<Answer> => ({ models: chatModels(await p.responsesKey(responsesKey, OPENAI_URL)) }) }]),
     ...auth.endpoints.map((e) => endpointDoor(e, p)),
   ];
@@ -265,7 +270,7 @@ const keptWith = (o: { readonly fresh: Partial<Record<Cli, string>>; readonly la
 export const discoverAll = async (auth: AuthStatus, probes: Probes = LIVE_PROBES, previous: Catalog = catalog(), mode: DiscoveryMode = {}): Promise<Landed> => {
   const families: Partial<Record<Family, readonly string[]>> = {};
   // What a door that did not answer last said stays true until it answers again, like its list does.
-  const facts: Record<string, ModelFacts> = { ...previous.facts };
+  const facts: Record<string, ModelFacts> = { ...previous.facts }, outputs: Record<string, number> = { ...previous.outputs };
   const failed: string[] = [];
   const noes: Partial<Record<Family, DoorNo>> = {};
   const answered: Family[] = [];
@@ -279,6 +284,7 @@ export const discoverAll = async (auth: AuthStatus, probes: Probes = LIVE_PROBES
       if (asked.ok && asked.value.models.length > 0) {
         families[door.family] = asked.value.models;
         Object.assign(facts, asked.value.facts ?? {});
+        Object.assign(outputs, asked.value.outputs ?? {});
         answered.push(door.family);
       } else {
         failed.push(`${door.family}: ${asked.ok ? 'it listed no model' : asked.error.message}`);
@@ -291,5 +297,5 @@ export const discoverAll = async (auth: AuthStatus, probes: Probes = LIVE_PROBES
   );
   const doorsNow = { asked: new Set(asking.map((d) => d.family)), answered: new Set(answered) };
   const withBins = binsAs(keptWith({ ...doorsNow, fresh: picks, last: previous.bins }), keptWith({ ...doorsNow, fresh: stamps, last: previous.stamps }));
-  return { catalog: { at: new Date().toISOString(), families: { ...agentLists(), ...families }, ...(Object.keys(facts).length === 0 ? {} : { facts }), ...withBins }, failed, noes, answered };
+  return { catalog: { at: new Date().toISOString(), families: { ...agentLists(), ...families }, ...(Object.keys(facts).length === 0 ? {} : { facts }), ...(Object.keys(outputs).length === 0 ? {} : { outputs }), ...withBins }, failed, noes, answered };
 };
