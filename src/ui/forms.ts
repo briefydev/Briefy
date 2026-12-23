@@ -16,7 +16,7 @@ import { KILL } from '../core/budgets.js';
 import { backForWork, renewedLine } from '../core/repo.js';
 import { STOPPED_BY_BRIEFY, plural, stoppedBy, UNGATED, WAITS_FOR_START } from '../core/words.js';
 import { blockingOf, mustFixLine } from '../harness/severity.js';
-import { IMPORTED } from '../memory/keep.js';
+import { IMPORTED } from '../memory/kinds.js';
 import { memoryRef, writtenLine } from '../memory/rules.js';
 import { faultOf, taskFailed } from '../harness/fault.js';
 import { withFault } from '../core/fault.js';

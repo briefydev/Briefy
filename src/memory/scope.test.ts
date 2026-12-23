@@ -40,7 +40,9 @@ describe('goal scope survives memory correction', () => {
     const other = idOf(say(['goal:g77']));
     expect([broad, own, other]).toEqual([1, 2, 3]);
     expect(say(['goal:g19'])).toMatchObject({ ok: true, value: { id: own, kept: false } });
-    const corrected = h.curator.propose({ text: 'the integration tests must run against the docker compose stack', kind: 'task', tags: ['goal:g19'], source: 'tool:t27' });
+    const corrected = h.curator.propose({ text: 'the integration tests must run against the docker compose stack', kind: 'task', tags: ['goal:g19'], source: 'tool:t27', replaces: own });
+    // Another goal's line is not this one's to correct.
+    expect(h.curator.propose({ text: 'the tests run nowhere', kind: 'task', tags: ['goal:g19'], source: 'tool:t27', replaces: other })).toEqual({ ok: false, error: `nothing was kept: m${String(other)} and this line do not belong to the same goal` });
     expect(corrected.ok && corrected.value.replaced.map((r) => r.id)).toEqual([own]);
     expect(h.store.memoryById(own)).toEqual({ ok: true, value: null });
     for (const id of [broad, other]) {
@@ -92,8 +94,8 @@ describe('a line taught for one repo (row 53)', () => {
     taught(api, 'the staging deploy always needs the vpn token', 'feedback');
     expect(stricter.ok && stricter.value).toMatchObject({ kept: true, replaced: [] });
     expect([repoOf(h, everywhere), repoOf(h, site)]).toEqual([null, SITE]);
-    // A correction of api's own line takes its place, as any correction does — not the global one beside it.
-    const own = taught(api, 'always run the whole test suite before every merge to main, twice', 'feedback');
+    // A correction that names api's own line takes its place — not the global one beside it.
+    const own = api.propose({ text: 'always run the whole test suite before every merge to main, twice', kind: 'feedback', source: 'you', replaces: idOf(stricter) });
     expect(own.ok && own.value.replaced.map((r) => r.id)).toEqual([idOf(stricter)]);
     expect(repoOf(h, everywhere)).toBeNull();
   });
@@ -130,16 +132,18 @@ describe('a line said in a project', () => {
     expect(told(SITE)).not.toContain(said);
   });
 
-  // The chat's near-duplicate of a correction the person said yes to took its place, and the row tasks are judged by
-  // became the model's paraphrase, no longer the person's acceptance.
+  // The row tasks are judged by stays the person's own words, never the model's paraphrase of them.
   it('never lets a note the chat files take the place of the person’s own; its own note it corrects', async () => {
     const h = bootHarness(), curator = createCurator(h.store, h.bus, API), ctx = toolCtx(API, { store: h.store, bus: h.bus, curator });
     const yours = curator.propose({ text: 'tests must cover coupon stacking order', kind: 'feedback', source: 'loop:review:7', provenance: 'user' });
-    await remember.invoke({ text: 'tests must cover the coupon stacking order', kind: 'feedback' }, ctx);
+    const refused = await remember.invoke({ text: 'tests must cover the coupon stacking order', kind: 'feedback', replaces: `m${String(idOf(yours))}` }, ctx);
+    expect(JSON.stringify(refused)).toContain('is the user\'s own word, so it stands until they take it back with /forget');
     expect(h.store.memoryById(idOf(yours))).toMatchObject({ ok: true, value: { text: 'tests must cover coupon stacking order', provenance: 'user' } });
     expect(listMemories(h.store, { repo: API }).map((m) => m.provenance)).toEqual(['user']);
     await remember.invoke({ text: 'answers lead with the result', kind: 'feedback' }, ctx);
-    await remember.invoke({ text: 'answers lead with the result first', kind: 'feedback' }, ctx);
+    const note = listMemories(h.store, { repo: API }).find((m) => m.provenance === 'chat');
+    const said = await remember.invoke({ text: 'answers lead with the result first', kind: 'feedback', replaces: `m${String(note?.id)}` }, ctx);
+    expect(JSON.stringify(said)).toContain(`replaced m${String(note?.id)} “answers lead with the result” from`);
     expect(listMemories(h.store, { repo: API }).map((m) => [m.text, m.provenance])).toEqual([['tests must cover coupon stacking order', 'user'], ['answers lead with the result first', 'chat']]);
   });
 

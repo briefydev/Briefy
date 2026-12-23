@@ -2,8 +2,7 @@
 // and the rules files a worktree gets at spawn (src/workers/rules-files.ts) — never typed twice.
 import { assembleBrief, type Assembled, type Item, type SegmentSpec } from '../core/brief.js';
 import { BRIEF } from '../core/budgets.js';
-import { dismissed, type MemoryKind } from './kinds.js';
-import { IMPORTED } from './keep.js';
+import { dismissed, IMPORTED, type MemoryKind } from './kinds.js';
 import { taskMemoryContext, type Memory, type Store } from './store.js';
 import { newerNote, newerOf, type Newer } from './newer.js';
 import { COAUTHOR_OFF } from '../core/prefer.js';

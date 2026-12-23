@@ -115,8 +115,8 @@ export type MemoryStore = {
   memoryById(id: number): Result<Memory | null, Error>;
   /** Curator only: a corrected fact replaces the old row. */
   deleteMemory(id: number): Result<void, Error>;
-  /** Curator only: the same fact came again — count it and move its expiry. */
-  confirmMemory(id: number, expiresAt: number | null): Result<void, Error>;
+  /** Curator only: the same fact came again — count it and move its expiry. `source`: whose word it is from now on. */
+  confirmMemory(id: number, expiresAt: number | null, source?: string): Result<void, Error>;
   /** Curator only: move a fact's expiry and count nothing — a fact a task found wrong is shortened (row 52). */
   setExpiry(id: number, expiresAt: number | null): Result<void, Error>;
   /** Curator only: a fact's tags anew — one a task found wrong loses the files that held it up (row 52). */
@@ -128,12 +128,6 @@ export type MemoryStore = {
   recall(query: string, limit: number, repo?: string, scope?: RecallScope): Result<readonly Memory[], Error>;
   /** Without goalId this is an inspection/export read; null explicitly selects only broad facts. */
   byKind(kind: MemoryKind, repo?: string, goalId?: string | null): Result<readonly Memory[], Error>;
-  /** How many of the live facts `repo` sees hold each word, out of how many it sees: what tells a word that names
-   *  something from one most facts say (row 52). FTS5's own tokenizer reads each word, so `services` counts the facts
-   *  that say `service`. Its `fts5vocab` table counts the same index, but keyed by the porter stem, which nothing here
-   *  can spell, and over every repo and every expired row. Measured 2026-10-03, four words: 0.23 ms at 200 facts,
-   *  2.2 ms at 2,000 — and it runs only for a near-duplicate that swaps words. */
-  factsHolding(words: readonly string[], repo?: string): Result<{ readonly facts: number; readonly each: ReadonlyMap<string, number> }, Error>;
   /** What the facts are now, as a word that changes whenever a fact is written here or another process writes the
    *  store: what a reading of them kept elsewhere is checked by (`compile.ts`). Expiry is the reader's own to watch. */
   factsMark(): string;
@@ -217,7 +211,7 @@ const FROM = 'FROM memories m LEFT JOIN memory_scope s ON s.memory_id = m.rowid'
  *  developer is are the developer's and stay global (`kinds.ts`) — except a line kept for this repo (`here`): one
  *  `/import` read off the repo's own files, or one the owner's `fresh` setting places here. The curator asks the same
  *  question before a write (`near.ts replaceableBy`), so what may be replaced and where a row lands are one reading. */
-export const belongsToRepo = (m: Pick<Memory, 'kind'> & Pick<Scope, 'here'>): boolean => m.here === true || SCOPED_KINDS.has(m.kind);
+const belongsToRepo = (m: Pick<Memory, 'kind'> & Pick<Scope, 'here'>): boolean => m.here === true || SCOPED_KINDS.has(m.kind);
 
 const memoryRow = (row: Record<string, unknown>): Memory => ({
   id: Number(row['id']),
@@ -296,7 +290,7 @@ export const memoryStore = (db: Db): MemoryStore => {
   // A scope row left by a store from before v40, when ids were reused, is replaced, never assumed absent.
   const scope = db.prepare('INSERT OR REPLACE INTO memory_scope (memory_id, repo, goal_id) VALUES (?, ?, ?)');
   const unscope = db.prepare('DELETE FROM memory_scope WHERE memory_id = ?');
-  const confirm = db.prepare('UPDATE memories SET confirmed = confirmed + 1, expires_at = ? WHERE rowid = ?');
+  const confirm = db.prepare('UPDATE memories SET confirmed = confirmed + 1, expires_at = ?, source = COALESCE(?, source) WHERE rowid = ?');
   const expiry = db.prepare('UPDATE memories SET expires_at = ? WHERE rowid = ?');
   const retag = db.prepare('UPDATE memories SET tags = ? WHERE rowid = ?');
   const targets = db.prepare('SELECT memory_id, target FROM memory_ratchet');
@@ -305,8 +299,6 @@ export const memoryStore = (db: Db): MemoryStore => {
   // Oldest first, and in the order written within one millisecond: a later rule is the newer word (task row 75).
   const listKind = db.prepare(`SELECT ${COLUMNS} ${FROM} WHERE m.kind = ? AND ${LIVE} AND ${SCOPED} AND ${GOAL_SCOPED} ORDER BY m.at ASC, m.rowid ASC`);
   const byId = db.prepare(`SELECT ${COLUMNS} ${FROM} WHERE m.rowid = ?`);
-  const live = db.prepare(`SELECT count(*) AS n ${FROM} WHERE ${LIVE} AND ${SCOPED}`);
-  const holding = db.prepare(`SELECT count(*) AS n ${FROM} WHERE memories MATCH ? AND ${LIVE} AND ${SCOPED}`);
   return {
     insertMemory: (input) =>
       wrote(attempt(() => {
@@ -332,9 +324,9 @@ export const memoryStore = (db: Db): MemoryStore => {
         remove.run(id);
         unscope.run(id);
       })),
-    confirmMemory: (id, expiresAt) =>
+    confirmMemory: (id, expiresAt, source) =>
       wrote(attempt(() => {
-        confirm.run(expiresAt, id);
+        confirm.run(expiresAt, source ?? null, id);
       })),
     setExpiry: (id, expiresAt) =>
       wrote(attempt(() => {
@@ -382,13 +374,6 @@ export const memoryStore = (db: Db): MemoryStore => {
         kinds.set(key, { mark, until: Math.min(Infinity, ...rows.flatMap((m) => (m.expiresAt === null ? [] : [m.expiresAt]))), rows });
         return rows;
       });
-    },
-    factsHolding: (words, repo) => {
-      const where = scopeOf(repo);
-      const now = Date.now();
-      // The word is a phrase in the fact's text column: quoted, so no word is read as FTS5 syntax.
-      const counted = (w: string): number => Number(holding.get(`text : "${w.replaceAll('"', '""')}"`, now, where, where)?.['n'] ?? 0);
-      return attempt(() => ({ facts: Number(live.get(now, where, where)?.['n'] ?? 0), each: new Map(words.map((w) => [w, counted(w)])) }));
     },
     factsMark,
     factsMoved: () => {

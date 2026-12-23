@@ -77,6 +77,8 @@ export const proposalSchema = z.object({
   source: z.string().default('unknown'),
   provenance: provenance.default('user'),
   confidence: z.number().min(0).max(1).default(1),
+  /** The row this one corrects, by its id: that row goes, and this one takes its place. */
+  replaces: z.number().int().positive().optional(),
   /** Decisions carry their reason; everything else leaves it empty. */
   why: z.string().default(''),
   /** **Where it holds** (task row 53). True: the curator's repo alone, whatever its kind — a line `/import` read off the
@@ -94,3 +96,7 @@ export type ProposalInput = z.input<typeof proposalSchema>;
  *  recalled`), never an answer to a worker (`answers.ts`), and below what the owner said themselves (`compile.ts`). */
 export const DISMISS = 'dismiss:';
 export const dismissed = (m: { readonly source: string }): boolean => m.source.startsWith(DISMISS);
+
+/** What the source of a fact `/import` kept opens with, before the file it was read from (task row 52): the room says
+ *  no memo of its own for one (`ui/forms.ts`), and the brief ranks it below what you said yourself (`compile.ts`). */
+export const IMPORTED = 'import:';

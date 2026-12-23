@@ -7,10 +7,10 @@
 import { basename } from 'node:path';
 import { importedReach, type Reach } from '../memory/compile.js';
 import { normalise, type Curator } from '../memory/curator.js';
-import { IMPORTED, proposeLine } from '../memory/keep.js';
-import type { MemoryKind } from '../memory/kinds.js';
+import { forgetLeft, leftTheirFiles, proposeLine } from '../memory/keep.js';
+import { IMPORTED, type MemoryKind } from '../memory/kinds.js';
 import { heldWhere, memoryRef } from '../memory/rules.js';
-import type { Store } from '../memory/store.js';
+import type { Memory, Store } from '../memory/store.js';
 import { plural } from '../core/words.js';
 import type { Taught, TaughtHere } from '../workers/taught.js';
 import type { Asker } from './ask.js';
@@ -108,28 +108,27 @@ const linesOf = (taught: readonly Taught[]): readonly Line[] => {
   return [...lines.values()];
 };
 
-/** A line as the card shows it. */
 const shown = (l: Line): string => `  ${l.kind} · ${l.text}`;
 
 /** A place as the card heads it, with where its lines will hold — the ack's own words (`rules.ts heldWhere`). Every
  *  line of one place holds in the same place: a file is the repo's or yours, and the notes are the repo's. */
 const placeLine = (repo: string, at: Line): string => `${at.place} — kept ${heldWhere(at.here ? basename(repo) : '')}`;
 
-const cardText = (repo: string, lines: readonly Line[], left: readonly string[]): string =>
+const cardText = (repo: string, lines: readonly Line[], { left, gone }: { readonly left: readonly string[]; readonly gone: readonly Memory[] }): string =>
   [
     `keep what your CLIs were taught for ${basename(repo)} as memory? each line below becomes one:`,
     ...[...new Map(lines.map((l) => [l.place, l])).values()].flatMap((at) => ['', placeLine(repo, at), ...lines.filter((l) => l.place === at.place).map(shown)]),
     '',
+    ...gone.map((m) => `forgotten, as its file no longer says it: ${memoryRef(m.id)} ${m.text}`),
     ...left.map((why) => `left out: ${why}`),
     'no file of yours is changed · /forget <id> takes back any line kept',
   ].join('\n');
 
 type Came = { readonly line: Line; readonly result: ReturnType<Curator['propose']> };
 
-/** A kept line in the curator's own ack: a rule's says its text; any other's is its id, so the line goes beside it —
- *  and what it replaced, since an import's lines are not said one memo each. */
-const keptLine = (c: Came, kept: { readonly supersedes: number | null; readonly ack: string }): string =>
-  `  ${kept.ack}${c.line.kind === 'rule' ? '' : ` · ${c.line.kind}: ${c.line.text}`}${kept.supersedes === null ? '' : ` (replaces ${memoryRef(kept.supersedes)})`}`;
+/** A kept line in the curator's own ack: a rule's says its text; any other's is its id, so the line goes beside it. */
+const keptLine = (c: Came, kept: { readonly ack: string }): string =>
+  `  ${kept.ack}${c.line.kind === 'rule' ? '' : ` · ${c.line.kind}: ${c.line.text}`}`;
 
 /** What each segment carries, as a person calls it. */
 const CARRIED: Readonly<Record<string, string>> = { rules: 'rules', card: 'project facts', feedback: 'feedback lines', profile: 'lines about you' };
@@ -156,10 +155,11 @@ export const importSaid = async (d: ImportDeps): Promise<string> => {
   const found = d.taught();
   const lines = linesOf(found.taught);
   const leftOut = found.left.length === 0 ? '' : ` · left out: ${found.left.join(' · ')}`;
-  if (lines.length === 0) return `nothing to import: no instruction file of yours here or in your CLIs’ homes, and no note of theirs for this repo${leftOut}`;
-  const consequences = { [IMPORT]: `${plural(lines.length, 'line')} kept as memory`, [NOT_NOW]: 'nothing is kept' };
-  const answer = await d.asker.ask(cardText(d.repo, lines, found.left), [IMPORT, NOT_NOW], { kind: 'question', consequences });
+  const gone = leftTheirFiles(d.store, d.repo, { files: new Set(found.taught.map((t) => t.file)), said: new Set(lines.map((l) => normalise(l.text).toLowerCase())) });
+  if (lines.length + gone.length === 0) return `nothing to import: no instruction file of yours here or in your CLIs’ homes, and no note of theirs for this repo${leftOut}`;
+  const consequences = { [IMPORT]: `${plural(lines.length, 'line')} kept as memory${gone.length === 0 ? '' : `, ${String(gone.length)} forgotten`}`, [NOT_NOW]: 'nothing is kept' };
+  const answer = await d.asker.ask(cardText(d.repo, lines, { left: found.left, gone }), [IMPORT, NOT_NOW], { kind: 'question', consequences });
   if (answer !== IMPORT) return 'nothing was kept — what you taught stays only where you wrote it';
   const came = lines.map((line) => ({ line, result: proposeLine(d.curator, { text: line.text, kind: line.kind, source: `${IMPORTED}${line.file}`, tags: ['import'], here: line.here }) }));
-  return saidOf(came, importedReach(d.store, d.repo));
+  return [saidOf(came, importedReach(d.store, d.repo)), ...forgetLeft(d.curator, gone)].join('\n');
 };

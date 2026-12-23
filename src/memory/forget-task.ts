@@ -5,7 +5,7 @@
 //
 // **…and what it corrected comes back** (task row 76; after Oracle Agent Memory, where a memory another supersedes is
 // kept, hidden, and valid again the moment the link to it goes). A decision that corrected an older one took its row
-// (`curator.ts`: a near-duplicate is replaced), so taking that decision back left nothing where the older one had
+// (`curator.ts`: the row it names is replaced), so taking that decision back left nothing where the older one had
 // stood: a later task said "auth tokens are no longer kept in redis…" over an earlier one's "…kept in redis…", its
 // merge was undone, and the repo had no decision about it at all (proven on dev, 2026-10-06). The row a write
 // replaced rides its `memory.written` on the event log, whole; it is put back as it was — its words, source, trust,

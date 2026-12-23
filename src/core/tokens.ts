@@ -20,23 +20,6 @@ export const fitted = (lines: readonly string[], room: number): string[] => {
   return kept;
 };
 
-/** Porter-lite: enough stemming that "tests", "testing" and "test" agree; FTS5's porter tokenizer does the same on disk. */
-const MIN_STEM = 4;
-const SUFFIXES: readonly (readonly [RegExp, string])[] = [
-  [/ies$/u, 'y'],
-  [/(ss|x|ch|sh)es$/u, '$1'],
-  [/ing$/u, ''],
-  [/ed$/u, ''],
-  [/s$/u, ''],
-];
-
-export const stem = (word: string): string => {
-  const w = word.toLowerCase();
-  if (w.length <= MIN_STEM) return w;
-  for (const [re, to] of SUFFIXES) if (re.test(w)) return w.replace(re, to);
-  return w;
-};
-
 const SWAP = 2;
 
 /** How many characters two strings agree on from the start. `withinOneEdit` asks it of two words; E79 asks it of

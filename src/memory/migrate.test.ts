@@ -279,8 +279,6 @@ describe('migrations forever', () => {
     expect(hit.ok && hit.value.map((m) => m.id)).toEqual([1]);
     const projects = s.byKind('project', '/r');
     expect(projects.ok && projects.value.map((m) => m.id)).toEqual([1, 5]);
-    const holding = s.factsHolding(['web'], '/r');
-    expect(holding.ok && [holding.value.facts, holding.value.each.get('web')]).toEqual([3, 1]);
     expect(s.factsUnder('/r')).toEqual({ ok: true, value: 1 });
     expect(s.insertMemory({ text: 'the docs build with mkdocs', kind: 'project', source: 't' })).toEqual({ ok: true, value: 6 });
     s.close();

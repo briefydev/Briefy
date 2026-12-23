@@ -6,9 +6,9 @@ import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { memoryScopeOf, reachableFrom } from './store-memories.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Report } from '../workers/report.js';
-import { DECISION_SHAPE, ONE_FACT, proposalSchema, workflowSubject, type Proposal, type ProposalInput, type Provenance } from './kinds.js';
+import { DECISION_SHAPE, IMPORTED, ONE_FACT, proposalSchema, workflowSubject, type Proposal, type ProposalInput, type Provenance } from './kinds.js';
 import { basename } from 'node:path';
-import { names, related, replaceableBy } from './near.js';
+import { names, related, sameGoal } from './near.js';
 import { heldWhere, keptAs, memoryRef, type Replaced } from './rules.js';
 import { DECLARATION, DEFAULT_FRESH } from '../core/prefer.js';
 import { settingIn } from '../core/setting.js';
@@ -44,19 +44,21 @@ export const normalise = (text: string): string => text.replace(/\s+/g, ' ').tri
  *  the model's paraphrase never takes the place of the developer's own word. */
 const TRUST: Readonly<Record<Provenance, number>> = { worker: 0, curator: 1, scan: 2, chat: 3, user: 4 };
 
-/** May this proposal replace that memory? Only when its source is at least as trusted, and at that rank at
- *  least as confident. Without this a worker's `lessons` line at 0.89 Jaccard deleted a rule the developer
- *  typed and put a 14-day expiry in its place — and the differing word is protected only when it holds a
- *  digit, so `must`, `only` and `always` were dropped as noise (A1). */
+/** May this proposal replace that memory? Only when its source is at least as trusted, and below the chat's rank at
+ *  least as confident (A1). */
 const outranks = (p: Proposal, m: Memory): boolean => {
   const theirs = TRUST[m.provenance];
   const ours = TRUST[p.provenance];
   if (ours !== theirs) return ours > theirs;
-  // At equal rank a person correcting themselves, or the chat its note of them, is the newest word, not a bid: `remember` is
-  // `proposalSchema` minus `source`, so `confidence` is a number the model chose, and gating on it threw away
-  // the developer's own correction and read it back as "already known" (R20 review).
+  // At equal rank a person correcting themselves, or the chat its note of them, is the newest word, not a bid.
   return ours >= TRUST.chat || p.confidence >= m.confidence;
 };
+
+/** The source of a line `/import` kept and the person then said themselves: theirs, whatever its file says later. Never a
+ *  turn's own, which a spend line is moved to a setting by (`dialog-rules.ts`). */
+const SAID_TOO = 'you';
+const saidToo = (exact: Memory, p: Proposal): string | undefined =>
+  exact.source.startsWith(IMPORTED) && !p.source.startsWith(IMPORTED) && TRUST[p.provenance] >= TRUST.chat ? SAID_TOO : undefined;
 
 /** A person's word never expires; what a worker or the curator inferred does, unless it is confirmed again. */
 const expiryFor = (p: Proposal, now: number): number | null => (p.provenance === 'worker' || p.provenance === 'curator' ? now + MEMORY.workerTtlMs : null);
@@ -96,51 +98,78 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
   /** A row that never expires stays so; any other is renewed. */
   const renewed = (exact: Memory, p: Proposal, now: number): number | null => (exact.expiresAt === null ? null : expiryFor(p, now));
   const reconfirm = (exact: Memory, p: Proposal, now: number): ReturnType<Curator['propose']> => {
-    store.confirmMemory(exact.id, renewed(exact, p, now));
+    store.confirmMemory(exact.id, renewed(exact, p, now), saidToo(exact, p));
     bus.emit({ type: 'memory.duplicate', id: exact.id, text: p.text, source: p.source });
     return ok({ id: exact.id, kept: false, supersedes: null, replaced: [], ...holding(p, exact.id) });
   };
-  /** A near-duplicate this proposal does not outrank: the trusted row stands as it is. This is **not** a
-   *  reconfirmation — the two texts differ, and one of them may be the other's contradiction, so renewing the
-   *  expiry would let disagreement defeat the decay that exists to kill a wrong fact. The line names the text
-   *  that is actually held, never the one that was turned away (R29, R20 review). */
-  const declined = (near: Memory, p: Proposal): ReturnType<Curator['propose']> => {
-    bus.emit({ type: 'memory.duplicate', id: near.id, text: near.text, source: p.source });
-    return ok({ id: near.id, kept: false, supersedes: null, replaced: [], ...holding(near, near.id) });
-  };
   /** Insert what survived and announce it (R16) with the row it took the place of, so no door says "kept" over a row
    *  that went. */
-  const write = (p: Proposal, o: { readonly near: Memory | null; readonly now: number; readonly publisher?: EventBus }): ReturnType<Curator['propose']> => {
+  const write = (p: Proposal, o: { readonly gone: Memory | null; readonly now: number; readonly publisher?: EventBus }): ReturnType<Curator['propose']> => {
     const inserted = store.insertMemory({ text: p.text, kind: p.kind, tags: p.tags, source: p.source, provenance: p.provenance, confidence: p.confidence, expiresAt: expiryFor(p, o.now), why: p.why, repo, here: p.here });
     if (!inserted.ok) return err(inserted.error.message);
-    const replaced = o.near === null ? [] : [asReplaced(o.near)];
+    const replaced = o.gone === null ? [] : [asReplaced(o.gone)];
     const supersedes = replaced[0]?.id ?? null;
     const holds = holding(p, inserted.value, replaced);
     (o.publisher ?? bus).emit({ type: 'memory.written', id: inserted.value, kind: p.kind, text: p.text, source: p.source, supersedes, replaced, back: false });
     return ok({ id: inserted.value, kept: true, supersedes, replaced, ...holds });
   };
-  /** A near-duplicate `exact` goes and `p` takes its place, in one transaction: said only once both are saved. */
-  const restood = (exact: Memory, p: Proposal, now: number): ReturnType<Curator['propose']> => {
+  /** The trusted row stands as it is, not renewed: `p` says something else, so it confirms nothing. */
+  const declined = (stands: Memory, p: Proposal): ReturnType<Curator['propose']> => {
+    bus.emit({ type: 'memory.duplicate', id: stands.id, text: stands.text, source: p.source });
+    return ok({ id: stands.id, kept: false, supersedes: null, replaced: [], ...holding(stands, stands.id) });
+  };
+  /** `gone` goes and `p` takes its place, in one transaction: said only once both are saved. */
+  const restood = (gone: Memory, p: Proposal, now: number): ReturnType<Curator['propose']> => {
     const pending: Stamped[] = [];
     const publisher = createBus((event) => store.nextSeq(event), (event) => pending.push(event)).forRepo(repo);
     const saved = store.transaction(() => attempt(() => {
-      const gone = store.deleteMemory(exact.id);
-      if (!gone.ok) throw gone.error;
-      const kept = write(p, { near: exact, now, publisher });
+      const deleted = store.deleteMemory(gone.id);
+      if (!deleted.ok) throw deleted.error;
+      const kept = write(p, { gone, now, publisher });
       if (!kept.ok) throw new Error(kept.error);
       return kept.value;
     }), () => { for (const event of pending) bus.inject(event); });
     return saved.ok ? saved : err(saved.error.message);
   };
+  /** One row off the store on purpose, said on the bus with what puts it back. */
+  const dropped = (m: Memory, o: { readonly quiet?: boolean } = {}): Result<void, Error> => {
+    const gone = store.deleteMemory(m.id);
+    if (gone.ok) bus.emit({ type: 'memory.forgotten', id: m.id, kind: m.kind, text: m.text, here: m.repo !== null, ...(o.quiet === true ? { quiet: true } : {}) });
+    return gone.ok ? ok(undefined) : err(gone.error);
+  };
+  /** Whether a row that says the correction already can stand for it: as trusted as its source, and holding as far. */
+  const standsFor = (exact: Memory, old: Memory, p: Proposal): boolean =>
+    exact.id !== old.id && TRUST[exact.provenance] >= TRUST[p.provenance] && (exact.repo === null || old.repo !== null);
+  /** A correction another row says already: that row stands as it is, and the one corrected goes. */
+  const givenWay = (old: Memory, stands: Memory, p: Proposal): ReturnType<Curator['propose']> => {
+    const gone = dropped(old, { quiet: true }), replaced = [asReplaced(old)];
+    if (gone.ok) store.confirmMemory(stands.id, stands.expiresAt, saidToo(stands, p));
+    return gone.ok ? ok({ id: stands.id, kept: true, supersedes: old.id, replaced, ...holding(p, stands.id, replaced) }) : err(gone.error.message);
+  };
+  /** The row a proposal says it corrects, or why it may not take that row's place. */
+  const corrected = (p: Proposal): Result<Memory | null, string> => {
+    if (p.replaces === undefined) return ok(null);
+    const found = store.memoryById(p.replaces), ref = memoryRef(p.replaces);
+    if (!found.ok) return err(found.error.message);
+    const row = found.value;
+    if (row === null || !reachableFrom(row, repo)) return err(`nothing was kept: there is no ${ref} here to replace`);
+    if (!sameGoal(p, row)) return err(`nothing was kept: ${ref} and this line do not belong to the same goal`);
+    return outranks(p, row) ? ok(row) : err(`nothing was kept: ${ref} is the user's own word, so it stands until they take it back with /forget ${ref}`);
+  };
+  /** `p` in the place of the row it names; `exact` is the row that says it already. */
+  const correct = (old: Memory, exact: Memory | null, p: Proposal): ReturnType<Curator['propose']> => {
+    if (exact !== null && standsFor(exact, old, p)) return givenWay(old, exact, p);
+    // It holds where the line it corrects did: here alone, or everywhere.
+    return restood(old, { ...p, here: old.repo !== null }, Date.now());
+  };
   const proposeOne = (p: Proposal): ReturnType<Curator['propose']> => {
     const now = Date.now();
-    const { exact, near } = related(store, p, repo);
-    if (exact) return reconfirm(exact, p, now);
-    const replaceable = replaceableBy(p, near, repo);
-    // A near-duplicate from a source this one does not outrank leaves the trusted row exactly where it is (A1).
-    if (replaceable !== null && !outranks(p, replaceable)) return declined(replaceable, p);
-    if (replaceable !== null) return restood(replaceable, p, now);
-    return write(p, { near: null, now });
+    const { exact, outdated } = related(store, p, repo), named = corrected(p);
+    if (!named.ok) return named;
+    if (named.value !== null && named.value.text !== p.text) return correct(named.value, exact, p);
+    if (exact !== null) return reconfirm(exact, p, now);
+    if (outdated === null) return write(p, { gone: null, now });
+    return outranks(p, outdated) ? restood(outdated, p, now) : declined(outdated, p);
   };
   const unreasoned = (p: Proposal): ReturnType<Curator['propose']> => {
     const r = proposeOne({ ...p, kind: 'project' });
@@ -178,9 +207,8 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
       // `/forget <id>` from one repo deleted another's private fact, and that repo's client heard nothing —
       // then `^Z` restored the text into the wrong repo, because undo asks the *current* curator (R27).
       if (!reachableFrom(found.value, repo)) return err(`${memoryRef(id)} belongs to ${found.value.repo ?? ''} — open briefy there to forget it`);
-      const gone = store.deleteMemory(id);
+      const gone = dropped(found.value, o);
       if (!gone.ok) return err(gone.error.message);
-      bus.emit({ type: 'memory.forgotten', id, kind: found.value.kind, text: found.value.text, here: found.value.repo !== null, ...(o?.quiet === true ? { quiet: true } : {}) });
       return ok(`forgot ${memoryRef(id)} (${found.value.kind}): ${found.value.text}`);
     },
     sweep: (now) => {

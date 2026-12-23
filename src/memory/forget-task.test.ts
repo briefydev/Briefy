@@ -21,8 +21,11 @@ const kept = (): { readonly store: Store; readonly bus: EventBus; readonly seen:
   return { store, bus, seen };
 };
 
-const decide = (store: Store, bus: EventBus, text: string, task: string): number => {
-  const r = createCurator(store, bus, REPO).propose({ text, why: WHY, kind: 'decision', source: `task:${task}`, provenance: 'worker' });
+/** `over`: the decision this one corrects, by its words. */
+const decide = (k: { readonly store: Store; readonly bus: EventBus }, text: string, task: string, over?: string): number => {
+  const rows = k.store.byKind('decision', REPO);
+  const old = rows.ok ? rows.value.find((m) => m.text === over) : undefined;
+  const r = createCurator(k.store, k.bus, REPO).propose({ text, why: WHY, kind: 'decision', source: `task:${task}`, provenance: 'worker', ...(old === undefined ? {} : { replaces: old.id }) });
   if (!r.ok) throw new Error(r.error);
   return r.value.id;
 };
@@ -35,17 +38,17 @@ const decisions = (store: Store): readonly { readonly text: string; readonly sou
 /** Task 1 decided; task 2 corrected it, and the correction took its row. */
 const corrected = (): ReturnType<typeof kept> => {
   const k = kept();
-  decide(k.store, k.bus, SAID, '1');
-  decide(k.store, k.bus, CORRECTED, '2');
+  decide(k, SAID, '1');
+  decide(k, CORRECTED, '2', SAID);
   return k;
 };
 
 describe('what a taken-back task corrected comes back', () => {
   it('an undone merge puts back the decision it had replaced, as it was', () => {
     const { store, bus, seen } = kept();
-    decide(store, bus, SAID, '1');
+    decide({ store, bus }, SAID, '1');
     const [before] = decisions(store);
-    decide(store, bus, CORRECTED, '2');
+    decide({ store, bus }, CORRECTED, '2', SAID);
     expect(decisions(store).map((d) => d.text)).toEqual([CORRECTED]);
     const settled = creditUndone(store, bus, '2', { repo: REPO, now: Date.now() });
     expect(settled).toEqual({ forgot: 1, back: 1, disputed: 0 });
@@ -62,7 +65,7 @@ describe('what a taken-back task corrected comes back', () => {
 
   it('puts back only the step taken back: undoing the last of three corrections leaves the middle one', () => {
     const { store, bus } = corrected();
-    decide(store, bus, `${CORRECTED} again`, '3');
+    decide({ store, bus }, `${CORRECTED} again`, '3', CORRECTED);
     expect(forgetTaught({ store, bus }, '3')).toEqual({ forgot: 1, back: 1 });
     expect(decisions(store).map((d) => d.text)).toEqual([CORRECTED]);
     // …and the task whose row went first stays gone: its decision was corrected by work that still stands.
@@ -71,16 +74,16 @@ describe('what a taken-back task corrected comes back', () => {
 
   it('never puts back the task’s own earlier word, one that ran out, or one a later row already says', () => {
     const own = kept();
-    decide(own.store, own.bus, SAID, '2');
-    decide(own.store, own.bus, CORRECTED, '2');
+    decide(own, SAID, '2');
+    decide(own, CORRECTED, '2', SAID);
     expect(forgetTaught(own, '2')).toEqual({ forgot: 1, back: 0 });
     expect(decisions(own.store)).toEqual([]);
 
     const ran = kept();
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
-      decide(ran.store, ran.bus, SAID, '1');
-      ran.store.setExpiry(decide(ran.store, ran.bus, CORRECTED, '2'), null);
+      decide(ran, SAID, '1');
+      ran.store.setExpiry(decide(ran, CORRECTED, '2', SAID), null);
       vi.setSystemTime(Date.now() + 15 * 86_400_000);
       expect(forgetTaught(ran, '2')).toEqual({ forgot: 1, back: 0 });
     } finally {

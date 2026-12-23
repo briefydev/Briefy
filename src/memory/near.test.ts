@@ -1,6 +1,5 @@
-// Which kept fact a new one is (row 52). Two facts that differ by a word few of the store's facts hold, swapped for
-// another, are two facts: both are kept, never one deleted for the other. And every door says "replaced" over a row
-// that went, with what it was — "kept" only where nothing did.
+// Which kept fact a new one is: the same text, whatever its case. Any other text is another fact and both are kept,
+// unless the new one names the row it corrects — and then every door says "replaced", with what it was.
 import { describe, expect, it } from 'vitest';
 import { outbound } from '../clients/outbound.js';
 import type { Stamped } from '../core/events.js';
@@ -25,15 +24,14 @@ const room = (h: TestHarness): readonly string[] => h.seen.flatMap((e) => {
 const phone = (h: TestHarness): readonly string[] => h.seen.flatMap((e) => outbound(e)?.text ?? []);
 
 
-describe('two facts that differ by a word that names something', () => {
-  // The three proven on 2026-10-03, and a value swapped for another — kept apart the way a port number already is
-  // (curator.test.ts). Each second line deleted the first, and its ack said "kept #N" with the first row's own id:
-  // the store gives the new row the id of the one just gone.
+describe('two facts that differ by a word', () => {
   const PAIRS: readonly (readonly [MemoryKind, string, string])[] = [
     ['project', 'the api service runs on node and talks to postgres over a unix socket', 'the web service runs on node and talks to postgres over a unix socket'],
     ['project', 'the backend tests run with vitest in watch mode on every save of a file', 'the frontend tests run with vitest in watch mode on every save of a file'],
     ['rule', 'never edit the generated api client by hand, always regenerate it from the spec', 'never edit the generated web client by hand, always regenerate it from the spec'],
     ['project', 'the deploy script uploads the release bundle to the staging bucket every night', 'the deploy script uploads the release bundle to the production bucket every night'],
+    ['project', 'the integration tests run in ci against the docker compose stack every night', 'the integration tests run on ci against the docker compose stack every night'],
+    ['feedback', 'Prefer tabs over spaces', 'Prefer spaces over tabs'],
   ];
 
   it.each(PAIRS)('keeps both %s facts, and says kept for each', (kind, first, second) => {
@@ -42,33 +40,9 @@ describe('two facts that differ by a word that names something', () => {
     expect(keep(h.curator, { text: second, kind, source: 'you' })).toMatch(/^kept m2\b/u);
     expect(texts(h, kind)).toEqual([first, second]);
   });
-
-  // A word most of the facts say is not a name, so a swap of two such words is the same fact said another way —
-  // but only once the store holds enough facts for "most" to mean something: in one fact every word is in all of them.
-  it('treats a swap of words most facts hold as the same fact, once there are enough facts to say so', () => {
-    const IN = 'the integration tests run in ci against the docker compose stack every night';
-    const ON = 'the integration tests run on ci against the docker compose stack every night';
-    const fresh = bootHarness();
-    keep(fresh.curator, { text: IN, kind: 'project', source: 'you' });
-    keep(fresh.curator, { text: ON, kind: 'project', source: 'you' });
-    expect(texts(fresh, 'project')).toEqual([IN, ON]);
-
-    const h = bootHarness();
-    const seeds = ['logs go in the vault on fridays', 'the cache sits in redis on the edge', 'secrets live in doppler on staging', 'builds run in docker on arm runners', 'docs are written in markdown on the wiki', 'payments settle in stripe on the hour', 'flags are kept in launchdarkly on prod', 'fonts are served in woff2 on the cdn', 'errors land in sentry on every throw', 'images are stored in s3 on upload'];
-    for (const text of seeds) keep(h.curator, { text, kind: 'project', source: 'you' });
-    keep(h.curator, { text: IN, kind: 'project', source: 'you' });
-    expect(keep(h.curator, { text: ON, kind: 'project', source: 'you' })).toMatch(/^replaced m11 “the integration tests run in ci/u);
-    expect(texts(h, 'project')).toEqual([...seeds, ON]);
-    // …and in that same store a word only one fact holds is still a name.
-    const api = 'the api service runs on node and talks to postgres over a unix socket in prod';
-    keep(h.curator, { text: api, kind: 'project', source: 'you' });
-    keep(h.curator, { text: api.replace('api', 'web'), kind: 'project', source: 'you' });
-    expect(texts(h, 'project').slice(-2)).toEqual([api, api.replace('api', 'web')]);
-  });
 });
 
 describe('a correction replaces, and every door says what it replaced (row 52)', () => {
-  // Words added on one side only are the same fact said again: "no longer", "must", "always", "--force".
   const OLD = 'the deploy script uploads the release bundle to the staging bucket every night';
   const NEW = 'the deploy script no longer uploads the release bundle to the staging bucket every night';
 
@@ -79,7 +53,7 @@ describe('a correction replaces, and every door says what it replaced (row 52)',
     const day = localDate(born.ok && born.value !== null ? born.value.at : 0);
     // The correction is a new memory with a new id: #1 is forgotten, and never handed to what replaced it (S48).
     const replaced = `replaced m1 “${OLD}” from ${day} with m2`;
-    expect(keep(h.curator, { text: NEW, kind: 'project', source: 'you' })).toBe(replaced);
+    expect(keep(h.curator, { text: NEW, kind: 'project', source: 'you', replaces: 1 })).toBe(replaced);
     expect(texts(h, 'project')).toEqual([NEW]);
     // Each id the line names is the memory it says: #1 the one gone, #2 the one kept.
     expect(h.store.memoryById(1)).toEqual({ ok: true, value: null });
@@ -92,21 +66,21 @@ describe('a correction replaces, and every door says what it replaced (row 52)',
   it('says replaced for a rule corrected the same way, and that every worker is told the new one', () => {
     const h = bootHarness();
     keep(h.curator, { text: 'never run git push', kind: 'rule', source: 'you' });
-    const ack = keep(h.curator, { text: 'never run git push --force', kind: 'rule', source: 'you' });
+    const ack = keep(h.curator, { text: 'never run git push --force', kind: 'rule', source: 'you', replaces: 1 });
     expect(ack).toMatch(/^replaced m1 “never run git push” from \d{4}-\d{2}-\d{2} with m2 everywhere: never run git push --force — every worker and the chat are told it$/u);
     expect(phone(h).at(-1)).toMatch(/^replaced m1 “never run git push” from \d{4}-\d{2}-\d{2} with m2: never run git push --force/u);
   });
 
-  // `^Z` after `/forget` proposes the text again, and a fact written since that it corrects went with nothing said:
-  // the reply was "remembered again: …" (proven on the old code, 2026-10-03).
-  it('says replaced when putting a forgotten fact back takes another fact’s place', async () => {
+  it('puts a forgotten fact back beside one written since that resembles it, and takes no place', async () => {
     const b = { value: await offlineFront() };
-    const { curator } = b.value;
-    const first = curator.propose({ text: 'the integration tests run against the docker compose stack', kind: 'project', source: 'you' });
+    const { curator, store } = b.value;
+    const first = curator.propose({ text: OLD, kind: 'project', source: 'you' });
     curator.forget(first.ok ? first.value.id : 0);
-    curator.propose({ text: 'the integration tests must run against the docker compose stack', kind: 'project', source: 'you' });
-    const restored = await handlersFor(b.value).handlers.get('memory.restore')?.({ text: 'the integration tests run against the docker compose stack', kind: 'project' });
-    expect(restored?.ok ? String(restored.value) : '').toMatch(/^replaced m\d+ “the integration tests must run against the docker compose stack” from \d{4}-\d{2}-\d{2} with m\d+$/u);
+    curator.propose({ text: NEW, kind: 'project', source: 'you' });
+    const restored = await handlersFor(b.value).handlers.get('memory.restore')?.({ text: OLD, kind: 'project' });
+    expect(restored).toEqual({ ok: true, value: `remembered again: ${OLD}` });
+    const rows = store.byKind('project');
+    expect(rows.ok ? rows.value.map((m) => m.text).filter((t) => t === OLD || t === NEW).sort() : []).toEqual([OLD, NEW].sort());
     await b.value.stop();
   });
 
