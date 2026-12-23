@@ -1,3 +1,4 @@
+import * as deps from '../workers/deps.js';
 import { mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -1545,9 +1546,11 @@ describe('a check that passed on the exact same tree is not run again', () => {
   it('runs the same request asked twice at once only once', async () => {
     useReceipts(freshStore());
     const dir = await tempRepo();
-    const slow = held(GREEN);
+    const slow = held(GREEN), stamp = vi.spyOn(deps, 'installStamp');
     const both = Promise.all([ask(dir, { run: slow.call }), ask(dir, { run: slow.call })]);
-    await vi.waitFor(() => { expect(slow.calls()).toBe(1); });
+    // The install stamp is the last thing a request waits for before it joins a run: two read, and both are at that run.
+    const arrived = (): number => stamp.mock.settledResults.filter((r) => r.type === 'fulfilled').length;
+    await vi.waitFor(() => { expect([arrived(), slow.calls()]).toEqual([2, 1]); });
     slow.land();
     expect(await both).toEqual([GREEN, GREEN]);
     expect(slow.calls()).toBe(1);
