@@ -174,7 +174,7 @@ const turnOf = async (d: McpDeps, ownerFile: string | undefined): Promise<{ read
 };
 
 const NO_TURN = 'no chat turn is running in this folder';
-/** An owner file goes with its turn: a call that comes after belongs to none. */
+/** An owner file names nobody between turns, or goes with its turn: a call that comes then belongs to none. */
 const lateSaid = (e: Error): string => ('code' in e && e.code === 'ENOENT' ? NO_TURN : e.message);
 
 export const served = async (d: McpDeps): Promise<Served> => {
@@ -208,6 +208,7 @@ export const served = async (d: McpDeps): Promise<Served> => {
       const mine = await tryCatch(ownerNow);
       if (!mine.ok) return err(lateSaid(mine.error));
       const owner = mine.value;
+      if (owner === '') return err(NO_TURN);
       const request = signal === undefined ? via : { ...via, signal };
       const called = await tryCatch(() => onConnection(request, typeof folder === 'string' ? folder : projectFolder, async (c, cwd) => {
         if (cwd !== projectFolder) return err('this chat turn has ended or belongs to another folder');
