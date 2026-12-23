@@ -195,13 +195,13 @@ export type MeasureOptions = { readonly ms?: number; readonly probe?: Probe | nu
  *  answer's words — a command could print a line that reads like one of ours. */
 export type MadeFact = { readonly verb: 'made' | 'changed' | 'moved'; readonly path: string; readonly facts: string };
 const madeIn = new Map<string, MadeFact[]>();
-const noteMade = (turnId: string, facts: readonly MadeFact[]): void => {
-  if (facts.length > 0) madeIn.set(turnId, [...(madeIn.get(turnId) ?? []), ...facts]);
-};
+/** A turn is its folder's: every folder's chat numbers its turns from `t1`, and one daemon runs them all. */
+const turnIn = (cwd: string, turnId: string): string => JSON.stringify([cwd, turnId]);
+const noteMade = (turn: string, facts: readonly MadeFact[]): void => { if (facts.length > 0) madeIn.set(turn, [...(madeIn.get(turn) ?? []), ...facts]); };
 /** What the turn's lines and edits measured, in order, taken once: the turn's end reads it, and forgets it. */
-export const madeThisTurn = (turnId: string): readonly MadeFact[] => {
-  const facts = madeIn.get(turnId) ?? [];
-  madeIn.delete(turnId);
+export const madeThisTurn = (cwd: string, turnId: string): readonly MadeFact[] => {
+  const turn = turnIn(cwd, turnId), facts = madeIn.get(turn) ?? [];
+  madeIn.delete(turn);
   return facts;
 };
 /** A file made or changed — or moved, from `from`, which is said and not measured: its bytes are as they were. */
@@ -234,7 +234,7 @@ export const madeLines = async (cwd: string, files: readonly Changed[], o: Measu
   clearTimeout(timer);
   stop.abort();
   const measured = shown.map((f, i) => ({ f, facts: facts[i] ?? 'not measured' }));
-  if (o.turnId !== undefined) noteMade(o.turnId, measured.map(({ f, facts: said }) => ({ verb: verbOf(f), path: inProject(cwd, f.path), facts: said })));
+  if (o.turnId !== undefined) noteMade(turnIn(cwd, o.turnId), measured.map(({ f, facts: said }) => ({ verb: verbOf(f), path: inProject(cwd, f.path), facts: said })));
   const lines = shown.length <= SHOWN ? measured.map(({ f, facts: said }) => `${verbOf(f)} ${inProject(cwd, f.path)} · ${said}`) : byFolder(cwd, measured);
   return known.length > MEASURED ? [...lines, `and ${plural(known.length - MEASURED, 'more file')} made or changed`] : lines;
 };

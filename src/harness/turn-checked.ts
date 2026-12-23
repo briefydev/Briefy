@@ -53,7 +53,7 @@ const ownEvent = (w: Watch, e: Stamped): void => {
 };
 
 /** `checks`: the declared checks, read as the turn starts; with none, only Briefy's own end-of-turn run counts. */
-export const receiptWatch = (bus: EventBus, turnId: string, checks: Promise<readonly Declared[]> = Promise.resolve([])): { readonly take: () => Receipt; readonly off: () => void } => {
+export const receiptWatch = (bus: EventBus, turnId: string, cwd = '', checks: Promise<readonly Declared[]> = Promise.resolve([])): { readonly take: () => Receipt; readonly off: () => void } => {
   const w: Watch = { calls: new Map(), codeChanged: false, after: [], delegating: 0, delegated: 0, filed: 0 };
   let declared: readonly Declared[] = [];
   void checks.then((r) => { declared = r; }, () => undefined);
@@ -62,7 +62,7 @@ export const receiptWatch = (bus: EventBus, turnId: string, checks: Promise<read
     else if ('turnId' in e && e.turnId === turnId) ownEvent(w, e);
   });
   // A turn that ends in a failure takes nothing: what it measured goes with the watch.
-  return { take: () => ({ ran: ranIn(w.after, declared), made: madeThisTurn(turnId), unfiled: w.filed === 0 ? w.delegated : 0 }), off: () => { off(); madeThisTurn(turnId); } };
+  return { take: () => ({ ran: ranIn(w.after, declared), made: madeThisTurn(cwd, turnId), unfiled: w.filed === 0 ? w.delegated : 0 }), off: () => { off(); madeThisTurn(cwd, turnId); } };
 };
 
 /** One fact a file, its first word kept: a file made and changed again is still made. */

@@ -702,11 +702,11 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
   });
   /** The folder declares these checks: a shell line that is exactly one's command is that check's run. */
   const DECLARED = [{ name: 'test', run: 'npm test' }, { name: 'unit', run: 'npx vitest run' }, { name: 'cargo', run: 'cargo test' }, { name: 'lint', run: 'npm run -s lint' }];
-  const doneOf = async (provider: (bus: EventBus) => Provider, input: string, declared = DECLARED): Promise<Stamped | undefined> => {
+  const doneOf = async (provider: (bus: EventBus) => Provider, input: string, declared = DECLARED, cwd = '/repo'): Promise<Stamped | undefined> => {
     const { bus, events, dispatcher } = stand();
     const read = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: declared, source: 'declared', note: '' });
     try {
-      await runTurn({ turnId: 't1', kind: 'chat', input, provider: provider(bus), request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, cwd: '/repo' });
+      await runTurn({ turnId: 't1', kind: 'chat', input, provider: provider(bus), request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, cwd });
     } finally { read.mockRestore(); }
     return events.find((e) => e.type === 'turn.done');
   };
@@ -714,8 +714,15 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
 
   it('says the check that passed after the last change by its name, and the file made with its measures', async () => {
     const tested: Step = { name: 'shell', input: { command: 'npm test' }, output: 'Test Files 2 passed\nTests 6 passed (6)' };
-    const done = await doneOf(acting([edit, tested], '/work'), 'make a 10-second vertical reel');
+    const done = await doneOf(acting([edit, tested], '/repo'), 'make a 10-second vertical reel');
     expect(done).toMatchObject({ receipt: 'checked: test passed · made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
+  });
+
+  it('says a made file on its own folder\'s turn only: every folder\'s chat counts its turns from t1, in one daemon', async () => {
+    // Another folder's turn of the same id has measured a file, and has not ended.
+    await madeLines('/work', [{ path: '/work/cut.mp4', made: true }], { probe: film, turnId: 't1' });
+    expect(await doneOf(acting([], '/repo'), 'make a reel')).toMatchObject({ receipt: 'checked: made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
+    expect(await doneOf(acting([]), 'and the cut?', DECLARED, '/work')).toMatchObject({ receipt: 'checked: made cut.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
   });
 
   it('says a failing run as failed, and nothing where it saw no declared check run after the last change', async () => {

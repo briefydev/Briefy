@@ -242,7 +242,7 @@ export const turnCheck = ({ bus, turnId, cwd, checks }: Watched, checking: Check
 export type TurnEnd = Pick<TurnCheck, 'off'> & { readonly take: () => Receipt; /** What the model is told before its turn may end: nothing where it ends. */ readonly due: (signal?: AbortSignal) => Promise<readonly ChatMessage[]> };
 /** Both, on one reading of the folder's declared checks; a turn in no folder owes no check. */
 export const turnEnd = ({ bus, turnId, cwd }: { readonly bus: EventBus; readonly turnId: string; readonly cwd?: string }): TurnEnd => {
-  const checks = cwd === undefined ? undefined : declaredChecks(cwd, 'HEAD').then((d) => d.checks), receipt = receiptWatch(bus, turnId, checks);
+  const checks = cwd === undefined ? undefined : declaredChecks(cwd, 'HEAD').then((d) => d.checks), receipt = receiptWatch(bus, turnId, cwd, checks);
   const check = cwd === undefined || checks === undefined ? null : turnCheck({ bus, turnId, cwd, checks });
   return { take: receipt.take, due: async (signal) => { const reason = await check?.due(signal); return typeof reason === 'string' ? [{ role: 'user', content: reason }] : []; }, off: () => { receipt.off(); check?.off(); } };
 };
