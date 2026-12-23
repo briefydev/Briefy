@@ -9,6 +9,7 @@
 // whose own files the checkout changed runs with them as HEAD has them too, in a throwaway (`workers/check-files.ts`): a new file
 // among them, which HEAD has none of, is not there.
 import { randomUUID } from 'node:crypto';
+import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ChatMessage } from './types.js';
 import type { EventBus, Stamped } from '../core/events.js';
@@ -25,7 +26,7 @@ import { git } from '../core/git-output.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { checkoutAt } from '../harness/throwaway.js';
 import { treeNow } from '../harness/work-now.js';
-import { ownChangedAt, pinnedCheck, type Throwaway } from '../workers/check-files.js';
+import { ownChangedAt, pinnedCheck, untrackedIn, type Throwaway } from '../workers/check-files.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { real } from '../workers/jail.js';
 import { TIMED_OUT } from '../workers/raw-tools.js';
@@ -41,7 +42,7 @@ const checkFor = (checks: readonly DeclaredCheck[], paths: readonly string[]): D
  *  jail here, or the jail did not start. `stopped`: it met its time limit, so it says nothing of the code. */
 export type Ran = { readonly ok: boolean; readonly output: string; readonly note?: string; readonly stopped?: true };
 /** What a run is made on: the folder as it stands, or `tree`, its files as they were; `signal` ends it with its turn. */
-type On = { readonly tree?: string; readonly signal?: AbortSignal | undefined };
+type On = { readonly tree?: string; /** When the turn began: an ignored file changed since is the turn's. */ readonly since?: number; readonly signal?: AbortSignal | undefined };
 /** `files`: the folder's files now, as a tree. */
 export type Checking = { readonly run: (cwd: string, check: DeclaredCheck, on: On) => Promise<Ran | null>; readonly files: (cwd: string) => Promise<Result<string, string>> };
 
@@ -111,13 +112,26 @@ const changedIn = async (cwd: string, args: readonly string[]): Promise<readonly
   return r.ok ? r.value.split('\0').filter((p) => p !== '') : null;
 };
 
-const jailedRun: Checking['run'] = async (cwd, check, { tree: past, signal }) => {
+/** The files under a check's own globs git does not track that changed since `since`: the tree of the files leaves out
+ *  an ignored one, such as an `.env`, and one from before the turn is the owner's own. Read by when the disk last changed
+ *  it, which no program sets back. Null where git could not say. */
+const leftSince = async (cwd: string, globs: readonly string[], since: number): Promise<readonly string[] | null> => {
+  const [top, left] = await Promise.all([daemonGit(cwd, ['rev-parse', '--show-toplevel']), untrackedIn(cwd, undefined)(globs)]);
+  if (!top.ok || left === null) return null;
+  const changed = await Promise.all(left.map((path) => tryCatch(() => lstat(join(top.value, path)))));
+  return left.filter((_, i) => { const at = changed[i]; return at?.ok === true && at.value.ctimeMs >= since; });
+};
+
+const jailedRun: Checking['run'] = async (cwd, check, { tree: past, since, signal }) => {
   if (!(await shellJail(cwd)).ok) return null;
   // One tree of the files, new ones too: read for what changed, and laid into the throwaway.
   let read: Promise<Result<string, string>> | undefined;
   const tree = (): Promise<Result<string, string>> => (read ??= past === undefined ? filesNow(cwd) : Promise.resolve(ok(past)));
   const to = async (): Promise<string | null> => { const now = await tree(); return now.ok ? now.value : null; };
-  const paths = await ownChangedAt(check, { cwd, from: 'HEAD', to }, async () => { const now = await to(); return now === null ? null : changedIn(cwd, ['HEAD', now]); });
+  const paths = await ownChangedAt(check, { cwd, from: 'HEAD', to }, async (globs) => {
+    const now = await to(), [made, wrote] = now === null ? [null, null] : await Promise.all([changedIn(cwd, ['HEAD', now]), since === undefined ? [] : leftSince(cwd, globs, since)]);
+    return made === null || wrote === null ? null : [...new Set([...made, ...wrote])];
+  });
   const left = async (): Promise<Ran | null> => (past === undefined ? ranOf(await lookFirst(cwd, check.run, signal)) : treeLook(cwd, check, past, signal));
   return paths?.length === 0 ? left() : pinnedLook(cwd, check, { paths, tree, left, signal });
 };
@@ -153,6 +167,7 @@ type Watched = { readonly bus: EventBus; readonly turnId: string; readonly cwd: 
  *  model is still answering, so it counts only where no such call began before it was read: with none for the turn's start, the change is read against HEAD and a red is not known to be old. */
 export const turnCheck = ({ bus, turnId, cwd, checks }: Watched, checking: Checking = CHECKING): TurnCheck => {
   const lines = new Map<string, string>(), ran = new Map<string, Promise<string | null>>();
+  const since = Date.now();
   let writes = 0, sent = false;
   const taken = async (): Promise<string | null> => {
     const at = writes, tree = await tryCatch(() => checking.files(cwd));
@@ -205,7 +220,7 @@ export const turnCheck = ({ bus, turnId, cwd, checks }: Watched, checking: Check
   const settled = async (signal: AbortSignal | undefined): Promise<string | null> => {
     const over = (): boolean => signal?.aborted === true;
     const due = await owed(), started = performance.now();
-    const now = due === null || over() ? null : await checking.run(cwd, due.check, { signal });
+    const now = due === null || over() ? null : await checking.run(cwd, due.check, { since, signal });
     // A turn the person stopped while its check ran is over: nothing more is run for it, or said on it.
     if (due === null || now === null || over()) return null;
     const before = !now.ok && now.stopped !== true && !sent && (await redBefore(due.check, now, signal));
