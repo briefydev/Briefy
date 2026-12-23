@@ -812,7 +812,7 @@ describe('the repo’s explicit CLI chat choice', () => {
 describe('bootFront', () => {
   it('boots with nothing logged in and says what to do about it (R22 never invents a key)', async () => {
     const r = await bootFront({
-      cwd: '/tmp',
+      cwd: await tempDir(),
       db: ':memory:',
       preferred: null,
       auth: { ...NO_AUTH, codexLogin: false },
@@ -994,7 +994,7 @@ describe('slash commands', () => {
   const auth = NO_AUTH;
   /** One front on an empty store, so each case reads only what it did itself. */
   const booted = async (): Promise<Extract<Awaited<ReturnType<typeof bootFront>>, { ok: true }>['value']> => {
-    const r = await bootFront({ cwd: '/tmp', db: ':memory:', auth });
+    const r = await bootFront({ cwd: await tempDir(), db: ':memory:', auth });
     if (!r.ok) throw new Error(r.error);
     return r.value;
   };

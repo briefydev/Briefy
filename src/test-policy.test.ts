@@ -885,6 +885,27 @@ const productCounts = (count: (file: string, text: string) => number): Record<st
     .sort(([a], [b]) => a.localeCompare(b)),
 );
 
+/** A front booted in a folder named outright, or in the temp folder itself: its commands write there (`/export` leaves an
+ *  AGENTS.md), where every other program on the machine reads it. */
+const sharedFolders = (file: string, text: string): readonly string[] =>
+  descendants(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)).flatMap((n) => {
+    if (!ts.isPropertyAssignment(n) || keyOf(n) !== 'cwd' || !ts.isCallExpression(n.parent.parent) || n.parent.parent.expression.getText() !== 'bootFront') return [];
+    const at = n.initializer;
+    return ts.isStringLiteralLike(at) || (ts.isCallExpression(at) && at.expression.getText() === 'tmpdir') ? [`${file}: a front booted in ${at.getText()} — give it a folder of its own (workers/fixture.ts tempDir)`] : [];
+  });
+
+describe('a front a test boots has a folder of its own', () => {
+  it('refuses a path named outright and the temp folder itself, and nothing else', () => {
+    const on = (cwd: string): number => sharedFolders('a.test.ts', `const r = await bootFront({ cwd: ${cwd}, db: ':memory:' });`).length;
+    expect(["'/tmp'", 'tmpdir()', 'await tempDir()', 'repo', "join(tmpdir(), 'x')"].map(on)).toEqual([1, 1, 0, 0, 0]);
+    expect(sharedFolders('a.test.ts', "candidates(auth, { cwd: '/tmp' })")).toEqual([]);
+  });
+
+  it('holds every test file here', () => {
+    expect(scanned(/bootFront/u, sharedFolders)).toEqual([]);
+  });
+});
+
 describe('a file Briefy reads again is replaced whole, never written in place', () => {
   it('counts a write by name, by an alias and through the module, and not one that only makes a new file', () => {
     const text = [

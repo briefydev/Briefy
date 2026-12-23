@@ -32,7 +32,7 @@ const PROBES: Probes = { pick: () => Promise.resolve(null), session: never, code
 /** A front on the one plan login `NO_AUTH` has (or `auth`), from whatever the catalog file says right now — the boot. */
 const bootedFrom = async (file: string, auth: AuthStatus = NO_AUTH): Promise<Booted> => {
   await loadDiscovered(file);
-  const booted = await bootFront({ cwd: '/tmp', db: ':memory:', auth, preferred: null });
+  const booted = await bootFront({ cwd: await tempDir(), db: ':memory:', auth, preferred: null });
   if (!booted.ok) throw new Error(booted.error);
   return booted.value;
 };
