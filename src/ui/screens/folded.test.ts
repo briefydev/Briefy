@@ -7,7 +7,7 @@ import { emptyTree, reduceTree, restoreTree } from '../tree.js';
 import { asStamped } from '../../core/events.js';
 import type { Tree } from '../tree.js';
 import { boardRow } from '../../evals/board-fixture.js';
-import { tasksScreen } from './tasks.js';
+import { tasksScreen, tasksWithin } from './tasks.js';
 import { textOf, widthOf } from '../paint/model.js';
 
 
@@ -92,6 +92,22 @@ describe('a folded group still says what it cost', () => {
     const unfolded = foldGroups(liveTasks(some), FOLD_AT, some).groups.every((g) => g.right === '');
     expect(unfolded).toBe(true);
     expect(bigger).toMatch(/\$\d/u);
+  });
+
+  // On a narrow screen the header's facts wrap onto rows of their own, and the last tasks fall under the cut.
+  it.each([[79, FOLD_AT + 3], [28, FOLD_AT + 3], [28, FOLD_AT + 20]])('counts every task the screen has no row for (%i columns, %i tasks)', (width, tasks) => {
+    const i = input(withTasks(tasks));
+    const model = { ...liveTasks(i), reviews: { busy: 1, of: 4 }, width };
+    const folded = foldGroups(model, FOLD_AT, i);
+    const whole = tasksScreen(folded).rows;
+    expect(tasksWithin(model, folded, whole.length)).toEqual(whole);
+    for (let rows = 1; rows < whole.length; rows += 1) {
+      const drawn = tasksWithin(model, folded, rows);
+      const said = drawn.reduce((n, r) => n + Number(/(\d+) more/u.exec(textOf(r))?.[1] ?? 0), 0);
+      expect(drawn).toHaveLength(rows);
+      expect(drawn.filter((r) => r.hit?.kind === 'task').length + said).toBe(tasks);
+      expect(drawn.slice(-1).map((r) => widthOf(textOf(r)) <= width)).toEqual([true]);
+    }
   });
 
   it('leaves the rule alone when nothing folded', () => {

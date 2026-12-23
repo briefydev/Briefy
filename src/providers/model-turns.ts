@@ -11,6 +11,10 @@ export const WAITS_FOR_MODEL = 'waiting for the model: another conversation on i
 /** What it says once its turn comes, so a wait said is never left standing as news after it ended. */
 export const HAS_THE_MODEL = 'its turn on the model came';
 
+/** What a chat turn says once the model is its own, until its first word or call: a server on this machine sends nothing
+ *  while it loads the model and reads what it was sent, which can take minutes. */
+export const NO_WORD_YET = 'no word yet — it loads if needed, reads the chat and may think first';
+
 /** A conversation's turn on a model: `busy` where another conversation held or awaited it when asked, and `taken`, the
  *  function that gives the turn back once it is this one's. */
 export type ModelTurn = { readonly busy: boolean; readonly taken: Promise<() => void> };

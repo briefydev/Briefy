@@ -177,6 +177,18 @@ export const tasksScreen = (v: Tasks): Screen => {
   };
 };
 
+/** S4 in `rows` rows. Where it is taller, its last row counts the tasks under the cut: `folded` is what is drawn, and
+ *  `all` the same groups before any fold, as a group whose rule is cut off says nothing of what it folded. */
+export const tasksWithin = (all: Tasks, folded: Tasks, rows: number): readonly Row[] => {
+  const drawn = tasksScreen(folded).rows;
+  if (drawn.length <= rows) return drawn;
+  const kept = drawn.slice(0, Math.max(0, rows - 1));
+  const shown = new Set(kept.flatMap((r) => (r.hit?.kind === 'task' ? [r.hit.id] : [])));
+  const ruled = new Set(kept.flatMap((r) => (r.hit?.kind === 'group' ? [r.hit.group] : [])));
+  const below = [...folded.groups.filter((g) => ruled.has(g.group)), ...all.groups.filter((g) => !ruled.has(g.group))].flatMap((g) => g.tasks).filter((t) => !shown.has(t.id)).length;
+  return [...kept, row('base', [p(' '), c('t4', GLYPHS.fold), p(' '), c('t3', `${String(below)} more below`)])];
+};
+
 /** A group's rule can carry a note — `done ▸ 2 folded` — and a total on the right. */
 const groupRuleWithNote = (g: Tasks['groups'][number]): Row => owned(ruleOf(g), { kind: 'group', group: g.group });
 
