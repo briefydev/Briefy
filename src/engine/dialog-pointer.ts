@@ -10,7 +10,8 @@ import { popupPress, pressFor, type Press } from '../ui/pointer-dialog.js';
 import type { ModalAt } from '../ui/screens/cockpit-dialog.js';
 import type { Composer } from '../ui/screens/cockpit-strip.js';
 import type { Modal } from '../ui/screens/cockpit.js';
-import { reduceEditor, type SelectHow } from '../ui/editor.js';
+import { emptyEditor, reduceEditor, type SelectHow } from '../ui/editor.js';
+import { blankDraft } from '../ui/card-model.js';
 import type { Session } from './session.js';
 
 type Deps = {
@@ -77,6 +78,16 @@ export const composerTakes = (v: Composer | null): 'pick' | 'caret' | null => {
 };
 
 
+/** A card up over a line you have begun. A key card's own line is what it saves, so it is never one of these. */
+const overDraft = (s: Session): boolean => s.targets().tray && s.derived().question?.secret !== true && !blankDraft(s.state().editor.text);
+
+/** A press on such a card is the card's: its keys are read as on an empty line, and the line stays as it is. */
+const besideDraft = (d: Deps): Deps => ({
+  ...d,
+  context: (input, key) => ({ ...d.context(input, key), focus: 'card', editor: emptyEditor(), popup: null }),
+  run: (commands) => { d.run(commands.some((c) => c.type === 'edit') ? [{ type: 'say', text: 'send or clear your line first' }] : commands); },
+});
+
 /** The two handlers `createPointing` needs, bound to one session. Built here rather than in the loop, which is
  *  at the 300-line rule: a file at its cap is split, not squeezed. */
 export const dialogPointer = (s: Session, apply: () => (c: Command) => void): { readonly modal: (at: ModalAt) => boolean; readonly composer: (at: { readonly row: number; readonly column: number; readonly rows: number; readonly width: number; readonly how: SelectHow }) => boolean } => {
@@ -89,7 +100,7 @@ export const dialogPointer = (s: Session, apply: () => (c: Command) => void): { 
     },
   };
   return {
-    modal: (at) => modalPressed(deps, at),
+    modal: (at) => modalPressed(overDraft(s) ? besideDraft(deps) : deps, at),
     composer: (at) =>
       composerPressed(
         {

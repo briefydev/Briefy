@@ -88,6 +88,63 @@ describe('the permission card', () => {
     expect(m.frame().join('\n')).not.toContain('rm -rf dist');
   });
 
+  describe('over a line you have begun', () => {
+    const drafted = (card: object): Mounted => {
+      const m = mount();
+      m.fake.emit({ ...CARD, ...card });
+      m.app.flush();
+      m.term.feed('fix the login');
+      m.app.flush();
+      return m;
+    };
+    const kept = (m: Mounted): void => {
+      expect(m.app.state().editor.text).toBe('fix the login');
+      expect(askedFor(m, 'turn.run')).toEqual([]);
+    };
+
+    it.each([
+      ['a permission', {}, 'No, nothing runs', 'deny'],
+      ['a question', { kind: 'question', options: ['red', 'blue'] }, 'blue', 'blue'],
+    ])('answers %s with the choice you clicked and leaves the line', (_name, card, words, answer) => {
+      const m = drafted(card);
+      clickOn(m, words);
+      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer }]);
+      kept(m);
+    });
+
+    it('takes a key pressed in the legend as the card\'s, never as a letter of the line', () => {
+      const m = drafted({});
+      clickOn(m, 'n no');
+      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'deny' }]);
+      kept(m);
+    });
+
+    it('hides on two quick presses outside it, and never clears the line', () => {
+      const m = drafted({});
+      click(m, 2, 40);
+      expect(m.frame().join('\n')).not.toContain('rm -rf dist');
+      click(m, 2, 40);
+      expect(askedFor(m, 'question.answer')).toEqual([]);
+      kept(m);
+    });
+
+    it('does not write the call over the line', () => {
+      const m = drafted({ input: { command: 'rm -rf dist' } });
+      clickOn(m, 'e edit');
+      expect(m.frame().join('\n')).toContain('send or clear your line first');
+      kept(m);
+    });
+
+    it('gives the line to the card once you press the row that takes words', () => {
+      const m = drafted({});
+      clickOn(m, 'tell it what to do');
+      kept(m);
+      m.term.feed('\r');
+      m.app.flush();
+      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'fix the login' }]);
+    });
+  });
+
   it('is modal to the pointer: the furniture behind it does not answer', async () => {
     const m = mount({ repos: REPOS });
     raise(m);
