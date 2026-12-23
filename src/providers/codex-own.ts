@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { isObject } from '../core/schema.js';
 import type { Answerer, AppServer, Notice } from './codex-app.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { tellRefused } from './codex-refused.js';
 import { toolAskOf, type ToolAsk } from './codex-tool-asks.js';
 import { actionsOf, commandOf, deltaOf, list, onlyReads, pathOfAction, pathsOf } from './command-actions.js';
 import { pictureAt } from './picture.js';
@@ -121,7 +122,8 @@ export const unreadItem = (n: Notice): readonly StreamEvent[] => {
 };
 
 /** The chat's thread, in its own harness: what answers its asks, and what reads its notices into the chat pane. */
-export type CodexHarness = { readonly answer: Answerer; readonly observe: (n: Notice) => void };
+/** `answer`: `server` is told why a call was refused, where one is given. */
+export type CodexHarness = { readonly answer: (...ask: [...Parameters<Answerer>, server?: AppServer]) => ReturnType<Answerer>; readonly observe: (n: Notice) => void };
 
 const MCP_CONFIG = z.object({ mcp_servers: z.record(z.string(), z.object({ tools: z.record(z.string(), z.unknown()).optional() }).loose()).optional() });
 const MCP_LAYERS = z.object({ config: MCP_CONFIG, layers: z.array(z.object({ name: z.object({ type: z.string() }).loose(), config: MCP_CONFIG })) });
@@ -177,24 +179,31 @@ export const codexHarness = (own: OwnDoor, cwd: string, jailed: () => boolean = 
     return refusalOf(own, paths.map((path, i) => [{ kind: 'edit', path }, `${item}:${String(i)}`] as const));
   };
   /** A server's call, drawn and put to the dial by the name every other route gives it. */
-  const serverAnswer = async (ask: ToolAsk): Promise<Readonly<Record<string, unknown>> | null> => {
+  const serverAnswer = async (ask: ToolAsk, tell: (why: string) => Promise<void>): Promise<Readonly<Record<string, unknown>> | null> => {
     const item = ask.item === null ? undefined : calls.started.get(ask.item);
     if (ask.item === null || item === undefined) return ask.reply('Briefy could not read which tool this call runs');
     const call: OwnCall = { kind: 'other', name: `mcp__${text(item['server'])}__${text(item['tool'])}`, input: item['arguments'] };
     own.seen(ask.item, call, { name: call.name, input: call.input });
     calls.drawn.add(ask.item);
     const refused = await refusalOf(own, [[call, ask.item]]);
-    if (refused !== null) refusals.set(ask.item, refused);
+    if (refused !== null) {
+      refusals.set(ask.item, refused);
+      await tell(refused);
+    }
     return ask.reply(refused);
   };
   return {
     // Any other request of a server (a form of its own) is refused by the process's own answer.
-    answer: async (method, p) => {
+    answer: async (method, p, server) => {
+      const tell = async (why: string): Promise<void> => { if (server !== undefined) await tellRefused(server, p, why); };
       const tool = toolAskOf(method, p, [...calls.started].filter(([id]) => !calls.drawn.has(id)));
-      if (tool !== null) return serverAnswer(tool);
+      if (tool !== null) return serverAnswer(tool, tell);
       if (method !== 'item/commandExecution/requestApproval' && method !== 'item/fileChange/requestApproval') return null;
       const refused = await decide(method, p);
-      if (refused !== null) refusals.set(text(p['itemId']), refused);
+      if (refused !== null) {
+        refusals.set(text(p['itemId']), refused);
+        await tell(refused);
+      }
       return { decision: refused === null ? 'accept' : 'decline' };
     },
     observe: (n) => {
