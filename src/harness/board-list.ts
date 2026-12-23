@@ -12,7 +12,7 @@ import { reviewsOut } from './review-out.js';
 import { cardsOf, rowWait, type OpenCards } from './row-wait.js';
 import { taking, type Handler } from './taking.js';
 import { goalStatus } from './goal-report.js';
-import type { Asker } from './ask.js';
+import type { Asker } from './ask.js'; import { listedAt } from '../providers/models.js';
 
 /** A board row carries titles and facts, never the stored brief/report/checkpoint/review bodies. */
 const TITLE_CHARS = 200;
@@ -31,7 +31,7 @@ const exitLine = (evidence: string): string => {
 };
 export const boardRowOf = (r: TaskRow, meter: Meter | undefined, cards?: OpenCards): BoardWire => ({
   id: r.id, at: r.at, updatedAt: r.updatedAt, brief: r.briefTitle ?? titleOf(r.brief), mode: r.mode, state: r.state,
-  workerId: r.workerId, adapter: r.adapter, model: r.model, ...(r.modelUnnamed === true ? { modelUnnamed: true } : {}), contextTokens: r.contextTokens, costUsd: r.costUsd,
+  workerId: r.workerId, adapter: r.adapter, model: r.model, ...(r.modelUnnamed === true ? { modelUnnamed: true } : {}), contextTokens: r.contextTokens, costUsd: r.costUsd, ...listedAt(r.unbilled),
   lastAction: r.lastAction, checks: r.checks, ...(r.excerpt === undefined || r.excerpt === '' ? {} : { excerpt: r.excerpt.split('\n', 1)[0] }),
   ...(r.executorExit === undefined ? {} : { executorExit: exitLine(r.executorExit) }),
   rulesHash: r.rulesHash.slice(0, HASH_CHARS), cardHash: r.cardHash.slice(0, HASH_CHARS), summary: r.summary,

@@ -1,22 +1,21 @@
 // The usage card: a few rows of what is used now (`usage-now.ts`), and the diagnostics on a page of their own.
 import { openLimits, WHOLE, type HeardLimit, type Limit, type Meter } from '../../core/meter.js';
-import { onKey } from '../../core/on-key.js';
-import { allowanceFor, chatHeard, latestReadings, limitsDue, nativeConnection, sourceWords, withHeard } from '../usage-readings.js';
+import { allowanceFor, chatHeard, hasPlan, latestReadings, limitsDue, nativeConnection, sourceWords, withHeard, workerPayment, type Payment } from '../usage-readings.js';
 import { kOf, usd } from '../paint/units.js';
 import { bold, c, p, type Cell } from '../paint/model.js';
 import { clipWords, cellsWide } from '../paint/lay.js';
 import { asOfWords, cacheWords, lengthSince, lengthWords, levelOf, limitName, limitUsed, resetWords, workerFill, type Level } from '../usage.js';
 import { lastWorkerOf, type WorkerNode } from '../tree.js';
-import { modelOf } from '../worker-model.js';
 import type { FrameInput } from './frame.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import type { Modal } from './cockpit.js';
 import type { Key } from './dialog.js';
 import { GLASS_SIDE } from './glass.js';
 import { telemetryRows } from './usage-facts.js';
-import { contextReading, dayReading, nowRows, planReadings, type Reading, type Title } from './usage-now.js';
+import { contextReading, dayReading, nowRows, planReadings, workerName, type Reading, type Title } from './usage-now.js';
+import { chatRows } from './usage-chat.js';
+import { workersRows } from './usage-workers.js';
 import { wrapRuns } from './wrap.js';
-import { isUnknown } from '../../core/schema.js';
 
 const SIDES = 2;
 /** The widest the card's words run, and the fewest: the drawn card is this and its glass. */
@@ -127,9 +126,6 @@ const plansSeen = (f: FrameInput, width: number): Rows => {
 const keysBilled = (f: FrameInput, width: number): Rows =>
   (f.fronts?.keys ?? []).filter((k) => k.state !== 'none').flatMap((k) => paired(k.name, k.state === 'off' ? 'off' : k.spentUsd === undefined ? 'Spend not reported' : `≈${usd(k.spentUsd)} this month in Briefy`, width));
 
-/** A worker's model in its CLI's own words where it gave some. */
-const workerName = (w: WorkerNode): string => w.meter?.label ?? (w.model === '' ? w.adapter : modelOf(w));
-
 /** The details' title. */
 const titleRow = (f: FrameInput, a: About, width: number): readonly Cell[] => {
   const w = a.w;
@@ -154,20 +150,10 @@ const usedUp = (meter: Meter | undefined, now: number): boolean => {
   return openLimits(meter, now).some((l) => l.used >= WHOLE);
 };
 
-/** Billing is explicit when known. Unknown CLI billing is never assumed to be a subscription. */
-const paymentOf = (f: FrameInput, a: About): 'api' | 'local' | 'unknown' | 'plan' => {
+const paymentOf = (f: FrameInput, a: About): Payment => {
   if (a.taskId === null) return chatFront(f)?.quota ?? 'unknown';
   return a.w === null ? 'unknown' : workerPayment(a.w);
 };
-
-const workerPayment = (w: WorkerNode): ReturnType<typeof paymentOf> => {
-  if (w.meter?.billing !== undefined) return isUnknown(w.meter.billing) ? 'unknown' : w.meter.billing;
-  if (onKey(w.adapter)) return 'api';
-  return w.adapter === 'raw-ollama' ? 'local' : 'unknown';
-};
-
-/** A key and a local model have no plan. */
-const hasPlan = (f: FrameInput, a: About): boolean => !['api', 'local'].includes(paymentOf(f, a));
 
 const allowanceOf = (f: FrameInput, a: About): Meter | undefined => {
   const front = chatFront(f);
@@ -198,7 +184,7 @@ const nativeWeeklyRows = (f: FrameInput, about: About, width: number): Rows => {
 /** Why a plan has no reading to show: not asked yet, never said, or its reset has passed. */
 const missingRows = (f: FrameInput, a: About): Rows => {
   const meter = allowanceOf(f, a);
-  return hasPlan(f, a) && openLimits(meter ?? NO_LIMITS, f.live.now).length === 0 ? [[c('t3', missingUsage(meter, f.live.now))]] : [];
+  return hasPlan(paymentOf(f, a)) && openLimits(meter ?? NO_LIMITS, f.live.now).length === 0 ? [[c('t3', missingUsage(meter, f.live.now))]] : [];
 };
 
 const detailsRows = (f: FrameInput, about: About, width: number): Rows => {
@@ -215,10 +201,10 @@ const detailsRows = (f: FrameInput, about: About, width: number): Rows => {
 /** Keyboard and pointer actions follow the same current account state. */
 export const usageSwitchAllowed = (f: FrameInput): boolean => {
   const taskId = f.ui.usage?.taskId;
-  if (typeof taskId !== 'string') return false;
+  if (typeof taskId !== 'string' || f.ui.usage?.page === 'workers' || f.ui.usage?.page === 'chat') return false;
   const worker = lastWorkerOf(f.live.tree, taskId);
   if (worker === null) return false;
-  return f.ui.usage?.details === true || usedUp(allowanceOf(f, { taskId, w: worker }), f.live.now);
+  return f.ui.usage?.page === 'details' || usedUp(allowanceOf(f, { taskId, w: worker }), f.live.now);
 };
 
 /** The model the card is about, what pays for it, and the task it runs. */
@@ -230,12 +216,12 @@ const titleOf = (f: FrameInput, a: About): Title => {
 /** What is used now: only the model you are on and the plan it runs on. */
 const readingsOf = (f: FrameInput, a: About): readonly Reading[] => {
   const gone = a.taskId !== null && a.w === null, now = f.live.now;
-  const plan = gone || !hasPlan(f, a) ? [] : planReadings(allowanceOf(f, a), heardOf(f, a), now);
+  const plan = gone || !hasPlan(paymentOf(f, a)) ? [] : planReadings(allowanceOf(f, a), heardOf(f, a), now);
   return [...(gone ? [] : [contextReading(a.w === null ? f.status.ctx : workerFill(a.w))]), ...plan, dayReading(f.extra.day)];
 };
 
 const SWITCH_KEY: Key = { key: '↵', word: 'choose agent' };
-const NOW_KEYS: readonly Key[] = [{ key: 'd', word: 'details' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }];
+const NOW_KEYS: readonly Key[] = [{ key: 'w', word: 'workers' }, { key: 'm', word: 'models' }, { key: 'd', word: 'details' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }];
 const nowModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
   const width = Math.max(NARROWEST, Math.min(NOW_WIDEST, room)), button = usageSwitchAllowed(f);
   const rows = nowRows(f, { title: titleOf(f, a), readings: readingsOf(f, a), width }).flatMap((row) => (cellsWide(row) <= width ? [row] : wrapRuns(row, width)));
@@ -249,11 +235,18 @@ const detailsModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells
   return { cells, keys: [...(usageSwitchAllowed(f) ? [SWITCH_KEY] : []), { key: 'd', word: 'overview' }, { key: 's', word: 'full status' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }], picks: cells.map(() => null) };
 };
 
+const pageOf = (rows: (f: FrameInput, width: number) => Rows) => (f: FrameInput, _a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
+  const cells = rows(f, Math.max(NARROWEST, Math.min(NOW_WIDEST, room)));
+  return { cells, keys: [{ key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'back' }], picks: cells.map(() => null), tight: true };
+};
+
+const PAGES = { card: nowModal, details: detailsModal, workers: pageOf(workersRows), chat: pageOf(chatRows) } as const;
+
 /** The card, or null while it is closed. */
 export const usageModal = (f: FrameInput, o: { readonly dock: number }): Modal | null => {
   const usage = f.ui.usage ?? null;
   if (usage === null) return null;
   const about: About = { taskId: usage.taskId, w: usage.taskId === null ? null : lastWorkerOf(f.live.tree, usage.taskId) }, room = o.dock - SIDES * GLASS_SIDE;
-  const page = usage.details === true ? detailsModal(f, about, room) : nowModal(f, about, room);
+  const page = PAGES[usage.page ?? 'card'](f, about, room);
   return { id: 'usage', kind: 'opened', title: '', ...page, scroll: f.ui.modalScroll, glass: true };
 };

@@ -77,6 +77,7 @@ export const resumeRoom = async (holder: Holder, s: Session, m: Marks): Promise<
   for (const id of Object.keys(s.state().tree.tasks)) if (!missed.ids.has(id)) s.event({ type: 'task.row', taskId: id, row: null, seq: m.seq, at });
   // The cards up are the daemon's to say, as on a whole read (`switch.ts landed`): a restarted daemon's own, never the
   // ones the last one held — those went with it.
+  s.setExtra((x) => ({ ...x, day: missed.status.day ?? null }));
   s.dispatch({ type: 'local.restore', questions: missed.status.pending.map((p) => questionOf(p, s.state().attached.repo)) });
   return true;
 };

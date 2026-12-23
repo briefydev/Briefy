@@ -20,7 +20,7 @@ const why = (text: string): Stamped => ({ type: 'memory.why', id: 7, kind: 'rule
 
 const scenarios: readonly { readonly name: string; readonly first: Partial<Ui>; readonly next: readonly Partial<Ui>[] }[] = [
   { name: 'reports', first: { screen: screenFromEvent(why('never run git push')) }, next: [{ screen: screenFromEvent(why('always run the tests first')) }] },
-  { name: 'usage pages and tasks', first: { usage: { taskId: null } }, next: [{ usage: { taskId: null, details: true } }, { usage: { taskId: '159' } }] },
+  { name: 'usage pages and tasks', first: { usage: { taskId: null } }, next: [{ usage: { taskId: null, page: 'details' } }, { usage: { taskId: '159' } }] },
 ];
 
 describe('the scroll of a dialog settles when the dialog changes', () => {
@@ -48,7 +48,7 @@ it('routes Enter from the usage action shown by the current session frame', asyn
   s.patch({ usage: { taskId: '159' } });
   const enter = () => routeKey(s.keyContext('', { ...NO_KEYS, return: true }));
   expect(enter()).toEqual([]);
-  s.patch({ usage: { taskId: '159', details: true } });
+  s.patch({ usage: { taskId: '159', page: 'details' } });
   expect(enter()).toContainEqual({ type: 'open-switch', taskId: '159' });
   s.patch({ usage: { taskId: '159' } });
   s.event({ type: 'worker.meter', taskId: '159', workerId: 'w159', meter: { limits: [{ used: 100, resets: Date.now() + 60000, minutes: 300 }] }, seq: 2, at: 2, repo: attachment.repo });

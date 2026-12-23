@@ -70,7 +70,7 @@ export const movesOf = (props: ClientProps, get: () => State, put: (next: State)
     const kept = same ? stayed(st, frame()) : arrived(st, folder, place);
     const fresh = same && o.asked !== true;
     const extra = fresh ? { ...kept.extra, diff: null, boardReads: {} } : kept.extra;
-    put({ ...st, attached_seq: o.asked === true && same ? st.attached_seq : st.attached_seq + 1, attached: room.attached, places, screen: room.screen, tree: room.tree, watched: room.watched, editor: place?.editor ?? emptyEditor(), aside: null, transcript: emptyTranscript(), ui: { ...ui, cockpitAt: sizedAt(cockpitAt, o.sizes), ...placeUi(ui.cockpit, place, o.sizes, room.tree), picking, pick, pickFor, tour, ...kept.ui, ...windowSwitches(st.ui) }, extra: { ...extra, fronts: o.fronts }, review: null, repo: kept.repo, paged: null });
+    put({ ...st, attached_seq: o.asked === true && same ? st.attached_seq : st.attached_seq + 1, attached: room.attached, places, screen: room.screen, tree: room.tree, watched: room.watched, editor: place?.editor ?? emptyEditor(), aside: null, transcript: emptyTranscript(), ui: { ...ui, cockpitAt: sizedAt(cockpitAt, o.sizes), ...placeUi(ui.cockpit, place, o.sizes, room.tree), picking, pick, pickFor, tour, ...kept.ui, ...windowSwitches(st.ui) }, extra: { ...extra, fronts: o.fronts, day: st.extra.day ?? null }, review: null, repo: kept.repo, paged: null });
   };
   return {
     reattach: (a, o = {}) => {

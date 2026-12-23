@@ -30,7 +30,7 @@ export type { IssueRef } from './store-issues.js';
 export type { Origin } from './work-origin.js';
 export type { SpendIdentity, SpendReservation, UsageRow } from './store-usage.js';
 import { WORKER_USAGE_V64, WORKER_USAGE_V63, SPEND_RESERVATIONS_V60, SPEND_RESERVATIONS_V66, REQUEST_USAGE_V65, usageStore, usageSnapshots, type SpendReservationStore, type UsageAccess } from './store-usage.js';
-import { INVOCATIONS_V61, INVOCATIONS_V68, INVOCATIONS_V69, invocationStore, type InvocationStore } from './invocation-usage.js'; import { REQUEST_ALLOWANCE_V67 } from './request-allowance.js';
+import { INVOCATIONS_V61, INVOCATIONS_V68, INVOCATIONS_V69, invocationStore, type InvocationStore } from './invocation-usage.js'; import { CALLS_BY_CHAT, chatUsageStore, type ChatUsageStore } from './chat-usage.js'; import { REQUEST_ALLOWANCE_V67 } from './request-allowance.js';
 import { GOALS_BY_REQUEST, workRequestStore, type WorkRequestStore } from './work-request.js';
 import { TASK_RETRIES_V62, taskRetryStore, type TaskRetryStore } from './task-retries.js';
 import { issueStore, type IssueStore } from './store-issues.js';
@@ -56,7 +56,7 @@ export type Store = ReturnType<typeof taskTransactions> & UsageAccess & TaskRetr
   RequestStore &
   CommandStore &
   LaterStore & IssueStore & NoticeStore & EnvNameStore & OriginStore & RowEventStore &
-  EventLog & NativeUsageStore & SpendReservationStore & InvocationStore & WorkRequestStore & {
+  EventLog & NativeUsageStore & SpendReservationStore & InvocationStore & ChatUsageStore & WorkRequestStore & {
     appendEvent(event: Stamped): Result<void, Error>;
     /** The newest `limit` events of the given types, oldest first — what a client replays on connect. `repo`
      *  keeps another repo's conversation out of this one's transcript (A8). `from` asks by meaning rather than by
@@ -272,7 +272,7 @@ const applyStep = (db: Db, step: { readonly version: number; readonly sql: reado
 };
 
 /** Add the lookup indexes on writable opens, including for stores already at this schema version. */
-const stamped = `PRAGMA user_version = ${String(SCHEMA_VERSION)}; ${EVENTS_BY_REPO}; ${GOALS_BY_REQUEST}; ${EVENTS_BY_RECEIPT}`;
+const stamped = `PRAGMA user_version = ${String(SCHEMA_VERSION)}; ${EVENTS_BY_REPO}; ${GOALS_BY_REQUEST}; ${EVENTS_BY_RECEIPT}; ${CALLS_BY_CHAT}`;
 
 const migrate = (db: Db): void => {
   const row = db.prepare('PRAGMA user_version').get();
@@ -345,7 +345,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
       ...sessionStore(db),
       ...lookStore(db),
       ...prs, ...forgetStore(db, removeTask),
-      ...receipts, ...requests, ...invocations, ...workRequests,
+      ...receipts, ...requests, ...invocations, ...chatUsageStore(db), ...workRequests,
       // The login key lives beside the store's file (T43); a store with no file keeps one for its own life.
       ...secretStore(db, path === MEMORY ? null : join(dirname(path), SECRETS_KEY)),
       nextSeq: (event, o) => {

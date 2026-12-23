@@ -53,6 +53,8 @@ type Daemon = {
   readonly answer: (method: string, params?: unknown) => unknown;
   /** The line of the attach the daemon answered last. */
   readonly line: () => string;
+  /** The day's money as that attach's `status` says it, new on every one, as the bar shows it. */
+  readonly money: () => string;
   /** Holds every `repo.attach` until the returned release: nothing fresh can land, so a frame is the client's own. */
   readonly hold: () => () => void;
 };
@@ -69,6 +71,7 @@ const daemon = (): Daemon => {
   };
   return {
     line: () => visitLine(here, visit),
+    money: () => `24h $${String(visit)}.00/$20`,
     hold: () => {
       let release = (): void => undefined;
       held = new Promise((r) => { release = r; });
@@ -83,7 +86,7 @@ const daemon = (): Daemon => {
       if (method === 'transcript.tail') return replayed(here, visit);
       // Every read the room is built from answers: one that did not keeps the room on screen (S17), and the
       // refresh being timed would never land.
-      if (method === 'status') return { candidate: 'fake:model', prefixHash: '', busy: false, pending: [] };
+      if (method === 'status') return { candidate: 'fake:model', prefixHash: '', busy: false, pending: [], day: { spentUsd: visit, ceilingUsd: 20 } };
       if (method === 'board.list') return [];
       if (method === 'profile.get') return 'auto-edits';
       return null;
@@ -175,7 +178,7 @@ describe('a switch between folders', () => {
     return { shows: (rows) => titled(folder)(rows) && has(kept)(rows), release: d.hold() };
   };
   // The visit after the click is the one a refreshed frame has to show: the line the daemon replays for that attach.
-  const refreshed: Timed = (d, folder) => ({ shows: (rows) => titled(folder)(rows) && d.line().startsWith(folder) && has(d.line())(rows), release: () => undefined });
+  const refreshed: Timed = (d, folder) => ({ shows: (rows) => titled(folder)(rows) && d.line().startsWith(folder) && has(d.line())(rows) && has(d.money())(rows), release: () => undefined });
   it.each([
     { what: 'cached switch paint', timed: cached },
     { what: 'complete refresh', timed: refreshed },
@@ -208,7 +211,7 @@ describe('a daemon that went away and came back', () => {
       const costs: Cost[] = [];
       for (let i = 0; i < RECONNECTS; i += 1) {
         // Not gone any more, and the line of the attach the daemon that came back answered: never the frame before.
-        const back = paintedAt(m, (rows) => !has(GONE)(rows) && has(BACK)(rows) && titled('/r/a')(rows) && has(d.line())(rows), CLIENT.reconnectMs + GIVE_UP_MS);
+        const back = paintedAt(m, (rows) => !has(GONE)(rows) && has(BACK)(rows) && titled('/r/a')(rows) && has(d.line())(rows) && has(d.money())(rows), CLIENT.reconnectMs + GIVE_UP_MS);
         (sockets.at(-1) ?? m.fake).die();
         m.app.flush();
         expect(m.app.frame().join('\n')).toContain(GONE);

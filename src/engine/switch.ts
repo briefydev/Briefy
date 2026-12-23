@@ -10,7 +10,7 @@ import { pathId } from '../core/same-path.js';
 import type { Client, There } from '../ui/client.js';
 import { goneFrom } from '../core/repo.js';
 import { plainly } from '../core/sentences.js';
-import { carriedFrom, fetchAttachment, repos as listRepos, type Attachment } from './attach.js';
+import { carriedFrom, daySaid, fetchAttachment, repos as listRepos, type Attachment } from './attach.js';
 import type { Session } from './session.js';
 import type { Question } from '../ui/state.js';
 import { keptTimelines } from '../ui/screens/live-extra.js';
@@ -111,7 +111,7 @@ export const restored = (s: Session, a: Pick<Attachment, 'pending' | 'statusLost
 export const landed = (s: Session, a: Attachment, carried: readonly Question[], o: { readonly asked?: boolean } = {}): void => {
   const before = s.state();
   s.reattach(a, o);
-  s.setExtra((x) => ({ ...x, waiting: a.waiting ?? [] }));
+  s.setExtra((x) => ({ ...x, waiting: a.waiting ?? [], ...daySaid(a) }));
   showUpdate({ setExtra: s.setExtra, focused: () => s.state().ui.focused }, a.update);
   for (const e of a.tail) s.event(e, { replayed: true });
   s.dispatch({ type: 'local.reopen', older: a.older === true });

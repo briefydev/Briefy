@@ -32,6 +32,8 @@
 // in spend-reservations, which reads the unknown claims every balance counts inside the reservation's own transaction.
 // A ledger row whose vendor named no model keeps the one it was asked for with one write beside the row's own, in
 // usage-asked; one delete there drops it where a native turn was moved to another model.
+// The usage card's page of one chat (`memory/chat-usage.ts`) is one read, asked as the page opens and once a turn while
+// it stays open, never on a timer.
 // This preserves atomicity, not a measured latency bound or permission for unrelated synchronous calls.
 //
 // What a file reaches is its imports, followed from `daemon.ts` (`test-near.ts importersOf`, read the other way): a

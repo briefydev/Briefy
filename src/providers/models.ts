@@ -225,3 +225,12 @@ export const costUsd = (model: string, u: { readonly input: number; readonly out
   if (m === null) return searchesOnly(u);
   return searchUsd(u.searches) + (fullPriced(m, u) * m.usdPerMTok.input + u.cacheRead * m.usdPerMTok.cachedInput + (u.cacheWrite ?? 0) * writePrice(m) + u.output * m.usdPerMTok.output) / PER_MILLION;
 };
+
+type ListedUse = Parameters<typeof costUsd>[1] & { readonly model: string; readonly whole: number };
+/** What work that billed nothing would cost at its models' API prices: null where one has none, or left its cache unsaid;
+ *  nothing said where nothing was read. */
+export const listedAt = (use: readonly ListedUse[] | undefined): { readonly listUsd?: number | null } => {
+  if (use === undefined) return {};
+  const prices = use.map((u) => (u.whole === 0 ? null : costUsd(u.model, u)));
+  return { listUsd: prices.reduce<number | null>((sum, usd) => (sum === null || usd === null ? null : sum + usd), 0) };
+};

@@ -15,6 +15,8 @@ import { taskIn, type Store } from '../memory/store.js';
 import { forRepo } from '../memory/store-repo.js';
 import { formOf } from '../ui/forms.js';
 import { reduceTree, restoreTree } from '../ui/tree.js';
+import { pricedIds } from '../providers/models-fixture.js';
+import { costUsd } from '../providers/models.js';
 import type { WorkerEvent } from '../workers/adapter.js';
 import { commitFiles, fixtureRepo, gitSync, headSha, until } from '../workers/fixture.js';
 import { unjailed } from '../workers/jail.js';
@@ -103,6 +105,31 @@ describe('plan counts from the worker relay', () => {
     } finally {
       update.mockRestore();
       for (const off of offs) off();
+      h.store.close();
+    }
+  });
+
+  it('says what work that billed nothing would cost, on each row a usage writes, the board’s own, and no row at rest', async () => {
+    const h = keeping(), off = rowNews(h.store, h.bus, () => true), [model = ''] = pricedIds();
+    const spent = { input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheWrite: 0 }, once = costUsd(model, spent) ?? 0;
+    const used = (billed: number, on: string | null = model): WorkerEvent => ({ type: 'usage', usage: spent, contextTokens: null, costUsd: billed, model: on, window: null });
+    const said = (): unknown => h.heard.map((e) => (e.type === 'task.row' ? e.row : null)).at(-1);
+    try {
+      await relayPlan(h, [used(0), used(0), used(3)]);
+      await turn();
+      expect(once).toBeGreaterThan(0);
+      expect(said()).toMatchObject({ costUsd: 3, listUsd: 2 * once });
+      const listed = await new Map(boardHandlers(h.store, REPO, undefined)).get('board.list')?.(undefined);
+      expect(listed).toMatchObject({ ok: true, value: [{ id: '7', costUsd: 3, listUsd: 2 * once }] });
+      expect(h.heard.reduce(reduceTree, restoreTree([])).tasks['7']).toMatchObject({ costUsd: 3, listUsd: 2 * once });
+      await relayPlan(h, [used(0, 'nobody-priced-it')]);
+      await turn();
+      expect(said()).toMatchObject({ costUsd: 3, listUsd: null });
+      h.store.updateTask('7', { state: 'failed' });
+      await turn();
+      expect(said()).not.toHaveProperty('listUsd');
+    } finally {
+      off();
       h.store.close();
     }
   });

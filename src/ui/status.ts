@@ -16,7 +16,8 @@ import { adapterSaid, ON_KEY, ON_KEY_BAR, onKey } from '../core/on-key.js';
 import { lastWorkerOf, taskSpend, type Tree, type WorkerNode } from './tree.js';
 import { modelOf } from './worker-model.js';
 import { DIAL_MARK, type Profile } from '../harness/modes.js';
-import { kOf, moneyOf, spanWords } from './paint/units.js';
+import type { Extra } from './live.js';
+import { kOf, moneyOf, spanWords, usd } from './paint/units.js';
 import { movingSpan } from './paint/moving.js';
 import type { Cell } from './paint/model.js';
 import { CLOSED_ROW, PARKED_ROW, resumeLift, RESUMING_ROW, roomHead, SIGNED_OUT_ROW, taskWord } from '../core/words.js';
@@ -26,8 +27,8 @@ import { momentOf, type LiveInput } from './screens/live.js';
 import type { Screen } from './state.js';
 import { offlineCandidate } from '../providers/offline.js';
 import { tightest, WHOLE, type Meter } from '../core/meter.js';
-import { contextPercent, fillOf, levelOf, limitName, limitUsed, resetWords, workerFill, type Fill } from './usage.js';
-import { allowanceFor, chatHeard, withHeard, limitsDue, nativeConnection } from './usage-readings.js';
+import { contextPercent, fillOf, levelOf, limitName, resetWords, sharePercent, workerFill, type Fill, type Level } from './usage.js';
+import { allowanceFor, chatHeard, hasPlan, withHeard, limitsDue, nativeConnection, workerPayment, type Payment } from './usage-readings.js';
 import { ctrlOf, KEY } from './keys.js';
 import { LEAVE } from './keymap-config.js';
 import { pillWords, type UpdateShown } from '../core/update-check.js';
@@ -58,9 +59,11 @@ export type StatusLine = {
   readonly model: string;
   /** On your API key (task row 109): the word said after the model, given up before the model itself — '' on a plan. */
   readonly billed?: string;
-  /** The plan window nearest its end (task row 115), once it is three quarters used — `5-hour limit 82% used · resets
-   *  3:40 pm` — in the ink of how near: absent below that, and where the CLI says no plan. */
-  readonly limit?: { readonly text: string; readonly level: 'warn' | 'fail' };
+  /** The fullest window of the plan this runs on, `5-hour 62%`, with its reset once it is three quarters used, in the ink
+   *  of how near: absent on a key or a local model, and where no share was reported. */
+  readonly limit?: { readonly text: string; readonly level: Level };
+  /** The chat's: what was billed in the last 24 hours against its ceiling, `24h $2.52/$20`. Absent until it is known. */
+  readonly day?: { readonly text: string; readonly level: Level };
   /** Whether a click on the gauge opens the card of what the agent has left (task row 115): there is something on it. */
   readonly usage?: boolean;
   /** Dollars where the vendor reported them, and empty where it did not: the tokens are already on this row,
@@ -81,6 +84,8 @@ export type StatusInput = {
   /** Where this copy's update stands (`ui/live.ts Extra.update`): the pill, null or absent for none. */
   readonly update?: UpdateShown | null;
   readonly profile: Profile;
+  /** The last 24 hours' billed money and its ceiling, where the daemon has said it. */
+  readonly day?: Extra['day'];
   /** The dial reads full-auto and it is not switched on here (`shadow.ts`): it merges nothing itself. */
   readonly shadowed?: boolean;
   readonly live: LiveInput;
@@ -273,12 +278,12 @@ const idName = (i: Pick<StatusInput, 'screen' | 'tour'>): string => {
 
 /** The right side: the selected worker's window, or the front's own with nothing selected. A worker's count is 0
  *  until its first request says otherwise, and a path that never says one stays 0 — read as not said. */
-const gaugeOf = (i: StatusInput, w: WorkerNode | null): Pick<StatusLine, 'ctx' | 'model' | 'billed' | 'spend' | 'limit' | 'usage'> => {
+const gaugeOf = (i: StatusInput, w: WorkerNode | null): Pick<StatusLine, 'ctx' | 'model' | 'billed' | 'spend' | 'day' | 'limit' | 'usage'> => {
   // The window is the selected worker's; the money is the **task's** (row 6). The bar read `#4 working · $0.24`
   // over a task that had spent `$1.03`, because it took the price off the same node it takes the gauge off.
   const spend = i.subject === null ? '' : moneyOf(taskSpend(i.live.tree, i.subject));
   const ctx = w === null ? fillOf(i.screen.held ?? 0, i.screen.window ?? 0) : workerFill(w);
-  return { ctx, model: w === null ? frontName(i) : workerModel(w), billed: billedOf(i, w), spend, ...usageOf(ctx, w, i) };
+  return { ctx, model: w === null ? frontName(i) : workerModel(w), billed: billedOf(i, w), spend, ...dayOf(i), ...usageOf(ctx, w, i) };
 };
 
 /** What the card of what the agent has left has to say (task row 115): the plan's word for the bar, and whether there is
@@ -286,9 +291,20 @@ const gaugeOf = (i: StatusInput, w: WorkerNode | null): Pick<StatusLine, 'ctx' |
  *  where its gauge has something to read. */
 const usageOf = (ctx: StatusLine['ctx'], w: WorkerNode | null, i: StatusInput): Pick<StatusLine, 'limit' | 'usage'> => {
   const meter = allowanceOf(i, w);
-  const limit = meter === undefined ? null : limitOf(meter, i.live.now);
+  const limit = meter === undefined || !hasPlan(w === null ? chatPayment(i) : workerPayment(w)) ? null : limitOf(meter, i.live.now);
   const frontKnown = i.fronts?.fronts.some((f) => f.id === i.screen.candidate) === true;
   return { ...(limit === null ? {} : { limit }), usage: w !== null || ctx.used !== '' || meter !== undefined || frontKnown };
+};
+
+const chatPayment = (i: StatusInput): Payment => i.fronts?.fronts.find((f) => f.id === i.screen.candidate)?.quota ?? 'unknown';
+
+const DAY = '24h ';
+const WHOLE_DOLLARS = /\.00$/u;
+/** A task's bar says the task's own money instead. */
+const dayOf = (i: StatusInput): Pick<StatusLine, 'day'> => {
+  const spent = i.day?.spentUsd ?? null;
+  if (i.subject !== null || i.day === undefined || i.day === null || spent === null) return {};
+  return { day: { text: `${DAY}${usd(spent)}/${usd(i.day.ceilingUsd).replace(WHOLE_DOLLARS, '')}`, level: levelOf((spent / i.day.ceilingUsd) * WHOLE) } };
 };
 
 const allowanceOf = (i: StatusInput, w: WorkerNode | null): Meter | undefined => {
@@ -297,14 +313,14 @@ const allowanceOf = (i: StatusInput, w: WorkerNode | null): Meter | undefined =>
   return withHeard(allowanceFor(i.live.tree, w, adapter, native ? i.fronts?.nativeUsage : undefined), i.subject === null ? chatHeard(i.fronts, i.screen.candidate) : []);
 };
 
-/** The window nearest its end, said on the bar once it is three quarters gone (`usage.ts levelOf`). */
+/** The window nearest its end, and when it resets once it is three quarters gone (`usage.ts levelOf`). */
 const limitOf = (m: Meter, now: number): NonNullable<StatusLine['limit']> | null => {
   limitsDue(m, now);
   const l = tightest(m, now);
-  const level = l === null ? 'ok' : levelOf(l.used);
-  if (l === null || level === 'ok') return null;
-  const share = l.used >= WHOLE ? 'reached' : limitUsed(l);
-  return { text: `${l.name ?? limitName(l.minutes)} ${share} · ${resetWords(l.resets, now)}`, level };
+  if (l === null) return null;
+  const level = levelOf(l.used), name = l.name ?? limitName(l.minutes);
+  const share = l.used >= WHOLE ? `${name} reached` : `${name.replace(' limit', '')} ${sharePercent(l.used)}`;
+  return { text: level === 'ok' ? share : `${share} · ${resetWords(l.resets, now)}`, level };
 };
 
 const NO_HINT: StatusLine['hint'] = { item: null, text: '' };
@@ -367,7 +383,7 @@ const contextSaid = (ctx: StatusLine['ctx']): string => (ctx.share !== null ? `c
 /** The same line as one sentence, for the reader (E62). It draws no bar — it has no columns to shed into — so
  *  it says every part, from the same parts, and cannot come to disagree with the row sighted people read. */
 export const statusSaid = (s: StatusLine): string =>
-  [s.dial === undefined ? '' : `${s.dial.word} mode`, [[s.subject.head, s.subject.branch].filter((t) => t !== '').join(' · '), s.subject.duration, s.subject.next].filter((t) => t !== '').join(' '), s.limit?.text ?? '', contextSaid(s.ctx), s.billed === undefined || s.billed === '' ? s.model : `${s.model} on your ${ON_KEY}`, s.spend, s.update === undefined ? '' : pillWords(s.update)]
+  [s.dial === undefined ? '' : `${s.dial.word} mode`, [[s.subject.head, s.subject.branch].filter((t) => t !== '').join(' · '), s.subject.duration, s.subject.next].filter((t) => t !== '').join(' '), s.limit?.text ?? '', s.day === undefined ? '' : `${s.day.text.slice(DAY.length)} in 24 hours`, contextSaid(s.ctx), s.billed === undefined || s.billed === '' ? s.model : `${s.model} on your ${ON_KEY}`, s.spend, s.update === undefined ? '' : pillWords(s.update)]
     .filter((t) => t !== '')
     .join(', ');
 
