@@ -67,9 +67,10 @@ const evaluated = (name: string, what: 'test' | 'goal', ctx: string): Promise<Re
     // The child is this program's own `site-eval` verb, fenced by the jail — off the network, off every process, off
     // Briefy's home and the developer's secrets (`jail.ts`). Bun has no permission model, and the compiled binary has
     // no runner file to hand one (T13), so the home is closed but for the program itself: the jail alone kept a
-    // module off the named secrets, and it read any other file of the home (the suite under bun, 2026-09-26).
+    // module off the named secrets, and it read any other file of the home. Its packages are named apart, as a
+    // worktree links them in from another checkout.
     const child = self('site-eval', [join(SITES_DIR, name), what, ctx]);
-    const cmd = backend.ok ? jailForCheckout(backend.value, SITES_DIR, { writable: [], guarded: [], closed: [runningFrom(), process.execPath] }).wrap(child.file, child.args) : child;
+    const cmd = backend.ok ? jailForCheckout(backend.value, SITES_DIR, { writable: [], guarded: [], closed: [runningFrom(), join(runningFrom(), 'node_modules'), process.execPath] }).wrap(child.file, child.args) : child;
     execFile(cmd.file, [...cmd.args], { timeout: EVAL_MS, maxBuffer: OUT_BYTES, cwd: SITES_DIR, env: child.env }, (e, stdout, stderr) => {
       if (e !== null) {
         resolve(err(`the site module ${name} did not answer: ${stderr.trim().split('\n').at(-1) ?? e.message}`));
