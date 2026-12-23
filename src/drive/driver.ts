@@ -11,6 +11,7 @@ import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { describeGoalRetry, describeGoalWrite, worldChangeReach } from '../workers/describe.js';
 import { isLoopbackUrl } from '../core/hosts.js';
+import { allowance, type Allowance } from './allowance.js';
 import { keptStep, type Kept, type Print } from './flows.js';
 import type { Hands, Look, Ran } from './hands.js';
 import { chooseRef } from './choose.js';
@@ -23,7 +24,6 @@ import { yourWords } from './removal.js';
 import { given } from './addresses.js';
 import type { Ask, DriveDeps, Finding } from './drive.js';
 
-const MS_PER_S = 1000;
 const IDLE: RunStep = { step: 'wait', signal: 'idle' };
 /** Asks a full-auto goal answers itself, re-planning on the screen read again: then it stops. */
 const ALONE_MAX = 2;
@@ -82,7 +82,7 @@ export type Driver = Pick<Hands, 'look'> & {
   readonly plan: (before?: Before) => Promise<Result<null, string>>;
   readonly known: (steps: readonly PlanStep[], o: { readonly pays: boolean }) => Promise<Result<null, string>>;
   readonly step: () => Promise<Stop | null>;
-  readonly budgetSpent: () => string | null;
+  readonly allowed: Allowance;
   /** The screen given until it is quiet, and read again: what the validator judges. */
   readonly settled: () => Promise<void>;
 };
@@ -93,6 +93,7 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   const scope: Scope = scopeOf({ goal: ask.goal, start: ask.start, mode: ask.mode });
   const s: State = { been: new Set([ask.start]), reread: false, alone: 0, observe: false, steps: [], at: 0, look: o.first, written: o.first, ran: [], flow: [], executed: 0, turns: 0, replans: 0, tried: [], rungs: new Set(), seen: new Set(), stuck: 0, findings: [], asked: false, askedFor: false, simulated: new Set(), visited: new Set([ask.start]), failed: '', kept: o.kept, known: false, note: '', paying: false, pays: false };
   const elapsed = (): number => Date.now() - began;
+  const allowed = allowance(s);
   const stop = (why: string): Stop => ({ why: whyLine(why, s.tried, elapsed()) });
   /** The files of step `i` the person never named and this goal never downloaded (`gate.ts`). */
   const unasked = (i: number): readonly string[] => { const st = s.steps[i]; return st === undefined ? [] : filesUnasked(ask, st, hands.downloaded?.() ?? []); };
@@ -359,7 +360,8 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
   const batch = async (): Promise<Stop | null> => {
     const steps = batchFrom(s, stops);
     // Keep a batch whole: splitting it could separate a press from its native-box answer or closing wait.
-    if (steps.length > GOAL.steps - s.executed) return stop(`the step budget (${String(GOAL.steps)}) cannot fit the next ${String(steps.length)} steps; ${String(GOAL.steps - s.executed)} remain`);
+    const { left, said } = allowed.steps();
+    if (steps.length > left) return stop(`${said} cannot fit the next ${String(steps.length)} steps; ${String(left)} remain`);
     const head = s.steps[s.at];
     if (head !== undefined && isRunnerStep(head) && stops(s.at) && !s.simulated.has(s.at)) return lookAhead(head);
     await eyed(steps);
@@ -385,7 +387,6 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     if (head.step === 'ask') return askStep(head);
     return batch();
   };
-  const budgetSpent = (): string | null => (s.executed >= GOAL.steps ? `the step budget (${String(GOAL.steps)}) is spent` : elapsed() >= GOAL.ms ? `the time budget (${String(GOAL.ms / MS_PER_S)} s) is spent` : null);
   /** The screen given until it is quiet and read again, before it is judged (2026-09-24, Google Flights: the results
    *  URL had come and its list had not — the validator read the deals behind it and said "not done"). */
   const settled = async (): Promise<void> => {
@@ -393,5 +394,5 @@ export const driver = (d: DriveDeps, ask: Ask, hands: Hands, o: Opening): Driver
     if (s.look.where === s.written.where) return;
     if ((await hands.run([SETTLE])).ok) await relook();
   };
-  return { s, elapsed, stop, plan, known, step, budgetSpent, look: relook, settled };
+  return { s, elapsed, stop, plan, known, step, allowed, look: relook, settled };
 };

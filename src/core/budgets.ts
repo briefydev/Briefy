@@ -396,8 +396,10 @@ export const BROWSER = {
 /** A goal in the paired Chrome (T5, D8 "no endless loops"): what one `do(goal)` may spend, and the three model
  *  calls it makes — the planner's one turn, the validator's verdict, the simulator's look ahead. */
 export const GOAL = {
-  steps: 25, // steps per goal, every batch counted; past this the goal stops and says so
-  ms: 90_000, // per goal, waits included; past this the goal stops and says what it tried
+  steps: 25, // steps without progress, every batch counted, and the most one plan holds; progress starts the count again
+  ms: 90_000, // the same in time, waits included
+  mostSteps: 250, // per goal, whatever progress it makes: a page that changes by itself reads as progress for ever
+  mostMs: 600_000, // the same in time, inside what a CLI waits on one tool call
   settleMs: 10_000, // a page given this long to go idle after a navigate before it is read as it stands
   plannerTokens: 2000, // one plan: twenty-five steps of JSON at most
   plannerMs: 60_000,

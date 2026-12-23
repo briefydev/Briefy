@@ -52,7 +52,7 @@ export const verificationHandoff = (r: Driver, question: (what: string) => Promi
     asked = true;
     if ((await question(request)).trim() === '') return err(`needs human verification. ${request}`);
     r.s.askedFor = true;
-    const over = r.budgetSpent();
+    const over = r.allowed.spent();
     if (over !== null) return err(over);
     const before = r.s.look, now = await r.look();
     if (!now.ok) return now;

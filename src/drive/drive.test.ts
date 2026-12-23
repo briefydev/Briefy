@@ -887,7 +887,7 @@ describe('driveGoal', () => {
     expect(r.runs).toEqual(plans.map((plan) => plan.steps));
     expect(r.judged).toHaveLength(3);
     expect(r.prompts.slice(1).map((prompt) => /After this plan, (\d+) more ordinary continuations/u.exec(prompt)?.[1])).toEqual(['1', '0', '0']);
-    expect(r.prompts[3]).toContain('Further continuations require a completed action and an observed page change, within the same remaining step and time limits.');
+    expect(r.prompts[3]).toContain('Further continuations require a completed action and an observed page change, and each such change starts the step and time limits again.');
   });
 
   it('continues from a previously seen list to a different item after the ordinary continuations', async () => {
@@ -1004,12 +1004,13 @@ describe('driveGoal', () => {
   it.each(['step', 'budget', 'planner'])('keeps a continuation %s failure authoritative and never saves its unfinished flow', async (failure) => {
     const flows = createFlows();
     const next = failure === 'budget'
-      ? [...Array.from({ length: 12 }, () => [{ step: 'key', text: 'ArrowDown', does: 'reads' }, { step: 'wait', signal: 'idle' }]).flat(), { step: 'key', text: 'Must not run' }]
+      ? [...Array.from({ length: 23 }, () => ({ step: 'key', text: 'ArrowDown', does: 'reads' })), { step: 'wait', signal: 'idle' }, { step: 'key', text: 'Must not run' }]
       : [{ step: 'click', ref: 'e10', does: 'reads' }, { step: 'wait', signal: 'idle' }];
     let batches = 0;
     const r = rig({ page: page(), flows, plans: [CLICK_WAIT, { steps: next }], profile: () => 'manual', card: () => false, run: (steps, shown) => {
       batches += 1;
-      shown.lines = [...page().lines, 'dialog "Pick a date" [e9]', 'button "19" [e10]', `button "Page ${String(batches)}" [e11]`];
+      // The budget is for a page that stopped moving: one that moves starts it again.
+      if (failure !== 'budget' || batches === 1) shown.lines = [...page().lines, 'dialog "Pick a date" [e9]', 'button "19" [e10]', `button "Page ${String(batches)}" [e11]`];
       return failure === 'step' && batches > 1 ? { ...STALE, error: 'step 1 click: e10 changed since it was read: name "19" → "19 ₹8,940"' } : allDone(steps);
     } });
     const once = r.deps.once;
@@ -1017,7 +1018,7 @@ describe('driveGoal', () => {
     const result = await driveGoal(deps, ask());
     if (!result.ok) throw new Error(result.error);
     expect(result.value.done).toBe(false);
-    expect(result.value.why).toContain(failure === 'step' ? 'e10 changed since it was read' : failure === 'budget' ? 'the step budget (25) cannot fit the next 2 steps; 1 remain' : 'planner disconnected');
+    expect(result.value.why).toContain(failure === 'step' ? 'e10 changed since it was read' : failure === 'budget' ? 'the step budget (25) since the page last changed cannot fit the next 2 steps; 1 remain' : 'planner disconnected');
     expect(r.judged).toHaveLength(0);
     expect(r.runs.flat()).not.toContainEqual({ step: 'key', text: 'Must not run' });
     expect(flows.onSite('browser', 'https://app.example')).toEqual([]);
@@ -1347,33 +1348,53 @@ describe('driveGoal', () => {
   it.each(['steps', 'time'] as const)('a preflight refusal keeps the original %s budget', (limit) => withDateClock(async () => {
     const prefix = limit === 'steps' ? Array.from({ length: GOAL.steps - 2 }, () => ({ step: 'key', text: 'ArrowDown', does: 'reads' })) : [];
     const r = rig({ page: page(), plans: [{ steps: [...prefix, ...CLICK_WAIT.steps] }, SELECT_MILK], run: (_steps, shown) => {
-      shown.lines = ['button "Use milk" [e10]'];
+      if (limit === 'time') shown.lines = ['button "Use milk" [e10]'];
       if (limit === 'time') vi.setSystemTime(Date.now() + GOAL.ms);
       return { of: 'run', done: prefix.length, error: 'step 1 click: the original target changed', facts: [], needsObservation: true };
     } });
-    await expectUnfinished(r, limit === 'steps' ? 'the step budget (25) cannot fit the next 3 steps; 2 remain' : 'the goal\'s time budget for a model answer is spent');
+    await expectUnfinished(r, limit === 'steps' ? 'the step budget (25) since the page last changed cannot fit the next 3 steps; 2 remain' : 'no time left for a model answer: the time budget (90 s) since the page last changed is spent');
     expect(r.runs).toHaveLength(1);
     expect(r.prompts).toHaveLength(limit === 'steps' ? 2 : 1);
     expect(r.cards).toEqual([]);
     expect(r.judged).toEqual([]);
   }));
 
-  it('a profile that asks is asked once, at the first change of strategy; the step budget ends a goal that keeps going', async () => {
+  it('a profile that asks is asked once, at the first change of strategy; a goal that keeps moving the page goes on past one step budget', async () => {
     const p = page();
     const manual = rig({ page: p, plans: [CLICK_WAIT], profile: () => 'manual', run: (steps) => (steps[0]?.step === 'click' && steps[0].name === undefined ? STALE : allDone(steps)) });
     expect((await outcomeOf(manual)).done).toBe(true);
     expect(manual.cards.map((c) => c.what)).toEqual(['browser: the plan for “add milk to the list” stalled — step 1 click: e2 is stale: the page no longer has it; try another way?']);
-    // Twelve batches, then a question, then a plan of two more: the next batch cannot fit, so neither step runs.
+    // Twelve batches, then a question, then a plan of two more: 28 steps, each batch leaving the page changed.
     const twelve = Array.from({ length: 12 }, () => [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }]).flat();
     let n = 0;
     const long = rig({ page: p, plans: [{ steps: [...twelve, { step: 'ask', what: 'more' }] }, { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }] }], question: 'go on', profile: () => 'manual', run: (steps, pg) => { n += 1; pg.lines = [...pg.lines, `button "More ${String(n)}" [e${String(n + 9)}]`]; return allDone(steps); } });
-    const spent = await outcomeOf(long);
-    expect(spent.done).toBe(false);
-    expect(spent.why).toMatch(/^the step budget \(25\) cannot fit the next 2 steps; 1 remain — tried nothing else in \d+ s$/u);
-    expect(long.runs).toHaveLength(12);
-    expect(long.runs.flat()).toHaveLength(24);
-    expect(long.judged).toHaveLength(0);
+    const moved = await outcomeOf(long);
+    expect(moved.done).toBe(true);
+    expect(long.runs).toHaveLength(14);
+    expect(long.runs.flat()).toHaveLength(28);
+    expect(long.judged).toHaveLength(1);
   });
+
+  // Every plan moves the page, and the goal is never met: a ticker reads the same way.
+  const endless = (o: { readonly msABatch: number }): Rig => {
+    let n = 0;
+    return rig({ page: page(), plans: Array.from({ length: GOAL.mostSteps }, (_, i) => ({ steps: [{ step: 'key', text: `F${String(i)}`, does: 'reads' }, { step: 'wait', signal: 'idle' }] })), verdict: '{"pass": false, "reason": "not there yet"}', run: (steps, shown) => {
+      n += 1;
+      shown.lines = [...page().lines, `button "More ${String(n)}" [e10]`];
+      vi.setSystemTime(Date.now() + o.msABatch);
+      return allDone(steps);
+    } });
+  };
+  it.each([
+    ['steps', 0, 'the most steps a goal may take (250) is spent', GOAL.mostSteps],
+    ['time', GOAL.ms - 10_000, 'the most time a goal may take (600 s) is spent', 16],
+  ] as const)('a page that never stops moving is ended by the most %s a goal may take, and its ending says so', (_limit, msABatch, why, steps) => withDateClock(async () => {
+    const r = endless({ msABatch });
+    const got = await outcomeOf(r);
+    expect(got.done).toBe(false);
+    expect(got.why).toContain(why);
+    expect(r.runs.flat()).toHaveLength(steps);
+  }));
 
   it.each([24, 25])('counts the closing wait before dispatching a batch of %i actions', async (count) => {
     const r = rig({ page: page(), plans: [{ steps: Array.from({ length: count }, () => ({ step: 'key', text: 'ArrowDown', does: 'reads' })) }] });
@@ -1382,12 +1403,12 @@ describe('driveGoal', () => {
     expect(r.runs.flat()).toHaveLength(count === 24 ? 25 : 0);
     if (count === 24) expect(r.runs[0]?.at(-1)).toEqual({ step: 'wait', signal: 'idle' });
     else {
-      expect(got.why).toContain('the step budget (25) cannot fit the next 26 steps; 25 remain');
+      expect(got.why).toContain('the step budget (25) since the page last changed cannot fit the next 26 steps; 25 remain');
       expect(r.judged).toHaveLength(0);
     }
   });
 
-  it.each([22, 23])('counts recovery navigation after %i completed steps before admitting the final batch', async (completed) => {
+  it.each([22, 23])('starts the budget again where recovery navigation after %i completed steps reached another page', async (completed) => {
     const next = 'https://app.example/next';
     const first = { steps: [...Array.from({ length: completed }, () => ({ step: 'key', text: 'ArrowDown', does: 'reads' })), { step: 'click', ref: 'e9', does: 'reads' }, { step: 'wait', signal: 'idle' }] };
     const r = rig({
@@ -1400,11 +1421,10 @@ describe('driveGoal', () => {
     const got = await outcomeOf(r, ask({ goal: `add milk to the list at ${next}` }));
     expect(r.asked.flatMap((call) => call.type === 'navigate' ? [call.url] : [])).toEqual([ask().start, next]);
     expect(r.runs[0]).toEqual(first.steps);
-    expect(r.runs.slice(1)).toEqual(completed === 22 ? [CLICK_WAIT.steps] : []);
+    expect(r.runs.slice(1)).toEqual([CLICK_WAIT.steps]);
     expect(r.prompts).toHaveLength(2);
-    expect(got.done).toBe(completed === 22);
-    if (completed === 22) expect(got.line).toContain(' · 25 steps · ');
-    else expect(got.why).toContain('the step budget (25) cannot fit the next 2 steps; 1 remain');
+    expect(got.done).toBe(true);
+    expect(got.line).toContain(` · ${String(completed + 3)} steps · `);
   });
 
   it('keeps the clock (T49): the model doors and the hands each on their own stopwatch inside the goal\'s seconds, the wire calls counted from the first planner call — the open and the first look off it', async () => {
@@ -1447,23 +1467,30 @@ describe('driveGoal', () => {
     expect(done.thoughtMs).toBe(85_000);
   }));
 
+  /** The rig's validator, whose answer comes once the goal's time is over. */
+  const judgedLate = (r: Rig) => vi.fn(async (...args: Parameters<DriveDeps['cheap']>) => {
+    const answer = await r.deps.cheap(...args);
+    vi.setSystemTime(Date.now() + GOAL.ms);
+    return answer;
+  });
   it.each(['before', 'during'] as const)('rejects a validator when the deadline passes %s its call and does not save the flow', (when) => withDateClock(async () => {
     const r = rig({ page: page(), plans: [CLICK_WAIT], run: (steps) => {
       if (when === 'before') vi.setSystemTime(Date.now() + GOAL.ms);
       return allDone(steps);
     } });
-    const cheap = vi.fn(async (...args: Parameters<DriveDeps['cheap']>) => {
-      const answer = await r.deps.cheap(...args);
-      vi.setSystemTime(Date.now() + GOAL.ms);
-      return answer;
-    });
+    const cheap = judgedLate(r);
     const done = await outcomeOf({ ...r, deps: { ...r.deps, cheap } });
     expect(cheap).toHaveBeenCalledTimes(when === 'before' ? 0 : 1);
     expect(r.prompts).toHaveLength(1);
     expect(r.runs).toHaveLength(1);
     expect(done.done).toBe(false);
-    expect(done.why).toContain(when === 'before' ? 'the goal\'s time budget for a model answer is spent' : `the browser decision did not answer within ${String(GOAL.judgeMs)} ms`);
+    expect(done.why).toContain(when === 'before' ? 'no time left for a model answer: the time budget (90 s) since the page last changed is spent' : `the browser decision did not answer within ${String(GOAL.judgeMs)} ms`);
     noFlow(r);
+  }));
+
+  it('says the goal’s time is spent where it cut a model’s answer short', () => withDateClock(async () => {
+    const r = rig({ page: page(), plans: [CLICK_WAIT], run: (steps) => { vi.setSystemTime(Date.now() + GOAL.ms - 5000); return allDone(steps); } });
+    expect((await outcomeOf({ ...r, deps: { ...r.deps, cheap: judgedLate(r) } })).why).toContain('the browser decision did not answer within 5000 ms — the time budget (90 s) since the page last changed is spent');
   }));
 
   it('ends a model wait whose caller ignores its allowance and discards the late plan', async () => {
