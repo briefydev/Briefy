@@ -19,7 +19,8 @@ const checkoutsOf = async (dir: string): Promise<readonly string[]> => {
   return main === undefined ? [dir] : [dir, main];
 };
 
-const configFile = (env: NodeJS.ProcessEnv): string => join(env['CLAUDE_CONFIG_DIR'] ?? homedir(), '.claude.json');
+/** Where the CLI keeps that file: in a config folder you moved, else beside the usual one. */
+export const configFile = (env: NodeJS.ProcessEnv = process.env): string => join(env['CLAUDE_CONFIG_DIR'] ?? homedir(), '.claude.json');
 
 /** The CLI's own config file: its user-scope servers, and what it keeps for each folder. */
 export const cliConfig = async (env: NodeJS.ProcessEnv = process.env): Promise<Readonly<Record<string, unknown>>> => {

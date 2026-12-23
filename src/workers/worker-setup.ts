@@ -38,7 +38,6 @@
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { constants } from 'node:fs';
 import { cp, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { log } from '../core/log.js';
 import { OWNER_ONLY } from '../core/paths.js';
@@ -47,11 +46,11 @@ import { isObject } from '../core/schema.js';
 import { cliConfig, serversIn, trustedIn, type CliServer } from '../providers/claude-trust.js';
 import { PLANS_DIR } from './claude-home.js';
 import { settingsCarried, settingsLeftOut } from './claude-settings.js';
-import { checkedHead, jailedHooks, joinedHooks, onlyHeadless, REWRITES, type Checked, type Hooks, type Origin } from './own-programs.js';
+import { commandOf, checkedHead, jailedHooks, joinedHooks, onlyHeadless, REWRITES, type Checked, type Hooks, type Origin } from './own-programs.js';
 import { REPORTS } from './final-call.js';
 import type { ServerStart } from './plugin-languages.js';
 import { PLUGIN_ROOT, PLUGIN_SERVER, PROGRAMS, programsOf } from './plugin-programs.js';
-import { CONFIG_DIR, KEYS, objectAt, objectIn, SETTINGS } from './own-config.js';
+import { CONFIG_DIR, KEYS, objectAt, objectIn, ownFolder, SETTINGS } from './own-config.js';
 import { enabledPlugins, type OwnPlugin } from './own-plugins.js';
 import { agentShared, clearReads } from './agent-homes.js';
 import { heldOut, laySkills, skillShares } from './skill-links.js';
@@ -76,27 +75,33 @@ const said = (lines: readonly string[]): void => {
   for (const line of lines.filter((l) => l !== '' && !told.has(l))) { told.add(line); log(`your setup, in a worker: ${line}`); }
 };
 
+const MOVES = 'CLAUDE_CONFIG_DIR';
+/** Your settings' hooks as a worker runs them. One that finds its script by the variable that moves the CLI's folder stays
+ *  out: in a worker that names its private home, and a hook with no script can be taken for a refusal. */
+const yourHooks = (own: Readonly<Record<string, unknown>> | null): ReturnType<typeof jailedHooks> =>
+  jailedHooks(own?.['hooks'], { bars: (hook) => (commandOf(hook).includes(MOVES) ? `it names ${MOVES}, which in a worker is its private home` : null) });
+
 /** Your settings as a worker's home holds them (see the file comment), for the headless session and the attached terminal
  *  both: your hooks but those that may change a call, which the headless session alone is handed (`carrySetup`). */
 export const workerSettings = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
-  const hooks = Object.fromEntries(Object.entries(jailedHooks(own['hooks']).kept).filter(([event]) => event !== REWRITES));
+  const hooks = Object.fromEntries(Object.entries(yourHooks(own).kept).filter(([event]) => event !== REWRITES));
   return { ...settingsCarried(own), ...(Object.keys(hooks).length === 0 ? {} : { hooks }) };
 };
 
 /** The folder your hooks' scripts are kept in, for the jail to read (`WorkerAdapter.shares`): none where no hook of yours
  *  runs in a worker. A hook inside the jail that cannot read its script fails, which the CLI takes for a refusal of the
  *  call it guards. */
-export const hookScripts = (from: string = homedir()): readonly string[] =>
-  (Object.keys(jailedHooks(objectAt(join(from, CONFIG_DIR, SETTINGS))?.['hooks']).kept).length > 0 ? [join(from, CONFIG_DIR, 'hooks')] : []);
+export const hookScripts = (from?: string): readonly string[] =>
+  (Object.keys(yourHooks(objectAt(join(ownFolder(from), SETTINGS))).kept).length > 0 ? [join(ownFolder(from), 'hooks')] : []);
 
 /** Your CLI's own skills folder. */
-export const ownSkills = (from: string = homedir()): string => join(from, CONFIG_DIR, SKILLS);
+export const ownSkills = (from?: string): string => join(ownFolder(from), SKILLS);
 
 /** Your plugins as a worker finds them: those you enabled for your own CLI (`own-plugins.ts`). */
-const yourPlugins = (from: string): Promise<readonly OwnPlugin[]> => enabledPlugins(join(from, CONFIG_DIR));
+const yourPlugins = (from?: string): Promise<readonly OwnPlugin[]> => enabledPlugins(ownFolder(from));
 
 /** The folders of yours a worker's jail reads: your hooks' scripts, and your skills and plugins where they live. */
-export const workerShares = async (from: string = homedir()): Promise<readonly string[]> => {
+export const workerShares = async (from?: string): Promise<readonly string[]> => {
   const plugins = await yourPlugins(from);
   const [skills, kept] = await Promise.all([skillShares([ownSkills(from)], plugins.map((p) => ({ root: join(p.dir, SKILLS), within: p.dir }))), clearReads(plugins.map((p) => p.dir))]);
   return [...hookScripts(from), ...skills, ...kept];
@@ -235,7 +240,7 @@ const together = (all: readonly Carried[]): Carried => ({
 
 /** **Your plugins in a worker's home**, each the plugin of its own name (`carryPlugin`); one whose name is no folder's,
  *  or is another's before it, stays out and is said, and all stay out where an earlier worker's copies cannot be cleared. */
-const carryPlugins = async (home: string, reads: (path: string) => boolean, from: string, start: ServerStart): Promise<Carried> => {
+const carryPlugins = async (home: string, reads: (path: string) => boolean, from: string | undefined, start: ServerStart): Promise<Carried> => {
   const root = join(home, YOUR_PLUGINS), plugins = await yourPlugins(from);
   const cleared = await tryCatch(() => rm(root, { recursive: true, force: true }));
   if (!cleared.ok) return { ...NOTHING, said: plugins.map((p) => `your plugin ${p.id} left out: ${cleared.error.message}`) };
@@ -271,9 +276,9 @@ export const syncedSaid = async (dir: string, kind: 'skills' | 'plugins'): Promi
 /** Your setup carried into a worker's `home`, your skills and plugins laid out as its jail reads them (`reads`), a plugin's
  *  language servers started in that jail (`start`). Nothing
  *  here stops a worker: it starts without what could not be carried, and what stays out is said. */
-export const carrySetup = async (home: string, reads: (path: string) => boolean, start: ServerStart, from: string = homedir()): Promise<Carried> => {
-  const dir = join(from, CONFIG_DIR), own = objectAt(join(dir, SETTINGS)) ?? {}, scripts = join(CONFIG_DIR, 'hooks');
-  const yours = { yours: true, unread: reads(join(from, scripts)) ? [] : [`${scripts}${sep}`] };
+export const carrySetup = async (home: string, reads: (path: string) => boolean, start: ServerStart, from?: string): Promise<Carried> => {
+  const dir = ownFolder(from), own = objectAt(join(dir, SETTINGS)) ?? {};
+  const yours = { yours: true, unread: reads(join(dir, 'hooks')) ? [] : [`${join(basename(dir), 'hooks')}${sep}`] };
   // Your commands, agents and output styles are held to what the chat reads of them (`agentShared`): a file named as a
   // key stays out of the home the jail reads.
   const [copied, keys, skills, plugins, ...synced] = await Promise.all([
@@ -283,7 +288,7 @@ export const carrySetup = async (home: string, reads: (path: string) => boolean,
     laySkills(ownSkills(from), join(home, SKILLS), { reads, vet: (text) => checkedHead(text, { ...yours, agent: false }), unlinked: [PLUGIN], apart: CLI_OWN }),
     carryPlugins(home, reads, from, start), syncedSaid(dir, SKILLS), syncedSaid(dir, 'plugins'),
   ]);
-  const hooks = jailedHooks(own['hooks']), changing = REWRITES in hooks.kept ? { [REWRITES]: hooks.kept[REWRITES] ?? [] } : {};
+  const hooks = yourHooks(own), changing = REWRITES in hooks.kept ? { [REWRITES]: hooks.kept[REWRITES] ?? [] } : {};
   const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(own)), { mode: OWNER_ONLY }));
   const lines = [
     ...copied, ...keys, ...skills, ...synced.flat(), ...hooks.out, ...(REWRITES in changing ? [onlyHeadless('your')] : []),
@@ -341,10 +346,10 @@ const jsonAt = async (file: string): Promise<Readonly<Record<string, unknown>>> 
 
 /** What your CLI loads for `cwd` (see the file comment): your MCP servers everywhere; where you trusted the folder, also
  *  the folder's own, the repo's `.mcp.json` ones you approved, and the repo's skills, commands and agents. None you turned off. */
-export const projectSetup = async (cwd: string, env: NodeJS.ProcessEnv = process.env, from: string = homedir()): Promise<ProjectSetup> => {
+export const projectSetup = async (cwd: string, env: NodeJS.ProcessEnv = process.env, from?: string): Promise<ProjectSetup> => {
   const config = await cliConfig(env), yours = tableOf(config), trusted = await trustedIn(config, cwd);
   if (trusted === null) return { plugin: null, servers: yours };
-  const { dir, kept } = trusted, own = await jsonAt(join(from, CONFIG_DIR, SETTINGS));
+  const { dir, kept } = trusted, own = await jsonAt(join(ownFolder(from), SETTINGS));
   const approved = namesIn(kept['enabledMcpjsonServers'], own['enabledMcpjsonServers']), refused = namesIn(kept['disabledMcpjsonServers']), off = namesIn(kept['disabledMcpServers']);
   const all = kept['enableAllProjectMcpServers'] === true || own['enableAllProjectMcpServers'] === true;
   const repo = Object.entries(tableOf(await jsonAt(join(dir, '.mcp.json')))).filter(([name]) => (all || approved.has(name)) && !refused.has(name));
@@ -358,8 +363,8 @@ export const projectSetup = async (cwd: string, env: NodeJS.ProcessEnv = process
 /** How deep the folders that are copied whole are looked through. */
 const COPY_DEEP = 5;
 /** The stamp of all a worker's home is laid out from here (`WorkerAdapter.setup`): `carrySetup`'s, and `projectSetup`'s. */
-export const setupStamp = async (cwd: string, from: string = homedir(), env: NodeJS.ProcessEnv = process.env): Promise<string> => {
-  const dir = join(from, CONFIG_DIR), [own, plugins, project] = await Promise.all([objectIn(join(dir, SETTINGS)), yourPlugins(from), projectSetup(cwd, env, from)]);
+export const setupStamp = async (cwd: string, from?: string, env: NodeJS.ProcessEnv = process.env): Promise<string> => {
+  const dir = ownFolder(from), [own, plugins, project] = await Promise.all([objectIn(join(dir, SETTINGS)), yourPlugins(from), projectSetup(cwd, env, from)]);
   const repo = project.plugin === null ? [] : PARTS.map((part) => join(cwd, CONFIG_DIR, part));
   return stampOf([own, plugins, project], [
     { at: ownSkills(from), deep: SKILL_DEEP }, ...[...CARRIED, KEYS].map((part) => join(dir, part)).concat(plugins.map((p) => p.dir), repo).map((at) => ({ at, deep: COPY_DEEP })),
@@ -369,10 +374,10 @@ export const setupStamp = async (cwd: string, from: string = homedir(), env: Nod
 const hooksIn = async (file: string): Promise<readonly string[]> => { const hooks = (await jsonAt(file))['hooks']; return isObject(hooks) ? Object.keys(hooks) : []; };
 
 /** Doctor's row: what a worker here takes of your setup, and the hooks left out, with why. */
-export const workerSetupCheck = async (cwd: string, env: NodeJS.ProcessEnv = process.env, from: string = homedir()): Promise<{ readonly name: string; readonly ok: boolean; readonly detail: string; readonly more?: readonly string[] }> => {
+export const workerSetupCheck = async (cwd: string, env: NodeJS.ProcessEnv = process.env, from?: string): Promise<{ readonly name: string; readonly ok: boolean; readonly detail: string; readonly more?: readonly string[] }> => {
   const setup = await projectSetup(cwd, env, from);
   const repo = setup.plugin === null ? [] : (await Promise.all([SETTINGS, 'settings.local.json', join('hooks', 'hooks.json')].map((f) => hooksIn(join(setup.plugin ?? '', f))))).flat();
-  const own = jailedHooks((await jsonAt(join(from, CONFIG_DIR, SETTINGS)))['hooks']);
+  const own = yourHooks(await jsonAt(join(ownFolder(from), SETTINGS)));
   const servers = Object.keys(setup.servers);
   const more = [...(Object.keys(own.kept).length === 0 ? [] : ['your hooks run in the sandbox']), ...own.out, ...(repo.length === 0 ? [] : [`the repo’s hooks stay off in workers: ${repo.join(', ')}`])];
   return {

@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { jailFor } from './jail.js';
 import { packsAt, preparedOn, sharedWith, yoursOf } from './pool-shared.js';
 
@@ -21,10 +19,11 @@ describe('what a worker’s jail is handed to read in a hidden folder', () => {
   });
 
   it('finds the folders of yours an adapter reads before each spawn, as it hands them, and none for one that reads none', async () => {
-    const asked: string[] = [];
-    const shares = (home: string): Promise<readonly string[]> => { asked.push(home); return Promise.resolve([join(home, '.claude', 'hooks')]); };
-    expect([await yoursOf({ shares }), await yoursOf({ shares: () => Promise.resolve([]) }), await yoursOf({})]).toEqual([{ yours: [join(homedir(), '.claude', 'hooks')] }, {}, {}]);
-    expect(asked).toEqual([homedir()]);
+    // With no home named: the adapter finds yours where your CLI does.
+    const asked: (string | undefined)[] = [];
+    const shares = (home?: string): Promise<readonly string[]> => { asked.push(home); return Promise.resolve(['/yours/hooks']); };
+    expect([await yoursOf({ shares }), await yoursOf({ shares: () => Promise.resolve([]) }), await yoursOf({})]).toEqual([{ yours: ['/yours/hooks'] }, {}, {}]);
+    expect(asked).toEqual([undefined]);
     // …and a respawn on the jail is prepared with the same.
     expect(preparedOn(jailFor({ ...spec, shells: '/s', ...sharedWith(null, [], [], ['/home/.claude/hooks']) }))).toEqual({ shells: '/s', yours: ['/home/.claude/hooks'] });
   });

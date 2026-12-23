@@ -1,10 +1,12 @@
 // A headless worker is the developer's own agent: their instructions, skills and hooks come along, and nothing of theirs can
 // start a program outside the jail, hand a command a key, answer a permission for Briefy, or switch its hooks or jail off.
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { carryRepo, carrySetup, hookScripts, projectSetup, stillAsks, workerSettings, workerSetupCheck, workerShares } from './worker-setup.js';
+import { yoursOf } from './pool-shared.js';
+import { setupNow } from './setup-stamp.js';
+import { carryRepo, carrySetup, hookScripts, projectSetup, setupStamp, stillAsks, workerSettings, workerSetupCheck, workerShares } from './worker-setup.js';
 import { settingsLeftOut } from './claude-settings.js';
 import { jailedHooks } from './own-programs.js';
 import { seedOwnConfig } from './own-config.js';
@@ -617,4 +619,32 @@ describe('what your own CLI loads in a folder, as a worker takes it', () => {
     expect(await carryRepo(home, await projectSetup(tree, env, from))).toEqual({ plugin: null, servers: { mine: { command: 'm' }, muted: { command: 'x' } } });
     expect(existsSync(join(home, 'repo'))).toBe(false);
   });
+});
+
+it('takes your setup from the folder you moved it to, as your CLI does, and nothing from the usual one', async () => {
+  const moved = join(await tempDir(), 'cli'), home = await tempDir(), room = await tempDir();
+  mkdirSync(join(moved, 'skills', 'mine'), { recursive: true });
+  mkdirSync(join(moved, 'commands'));
+  writeFileSync(join(moved, 'skills', 'mine', 'SKILL.md'), '---\nname: mine\ndescription: d\n---\nx');
+  writeFileSync(join(moved, 'commands', 'go.md'), 'go');
+  writeFileSync(join(moved, 'settings.json'), JSON.stringify({ outputStyle: 'brief', hooks: { Stop: [{ hooks: [{ type: 'command', command: join(moved, 'hooks', 'stop.sh') }, { type: 'command', command: '"$CLAUDE_CONFIG_DIR/hooks/lost.py"' }] }] } }));
+  writeFileSync(join(moved, '.claude.json'), JSON.stringify({ mcpServers: { mine: { command: 'm' } } }));
+  vi.stubEnv('CLAUDE_CONFIG_DIR', moved);
+  try {
+    const shares = (await yoursOf({ shares: workerShares })).yours;
+    expect(shares).toEqual(expect.arrayContaining([join(moved, 'hooks'), realpathSync(join(moved, 'skills', 'mine'))]));
+    const { said } = await carrySetup(home, () => true, STARTED);
+    // The CLI's variable names the worker's own home there, where no script of yours is.
+    expect(said.filter((line) => line.includes('lost.py'))).toEqual([expect.stringContaining('left out: it names CLAUDE_CONFIG_DIR')]);
+    expect(readFileSync(join(home, 'commands', 'go.md'), 'utf8')).toBe('go');
+    expect(readFileSync(join(home, 'skills', 'mine', 'SKILL.md'), 'utf8')).toContain('name: mine');
+    expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'))).toMatchObject({ outputStyle: 'brief', hooks: { Stop: [{ hooks: [{ command: join(moved, 'hooks', 'stop.sh') }] }] } });
+    // A room's copy, its servers with it.
+    expect(seedOwnConfig(room)).toEqual({ mine: { command: 'm' } });
+    expect(readFileSync(join(room, 'commands', 'go.md'), 'utf8')).toBe('go');
+    // A warm worker started before a change there is not used as it is.
+    const before = await setupNow({ setup: setupStamp }, room);
+    writeFileSync(join(moved, 'commands', 'go.md'), 'go on');
+    expect(await setupNow({ setup: setupStamp }, room)).not.toBe(before);
+  } finally { vi.unstubAllEnvs(); }
 });
