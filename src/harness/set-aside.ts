@@ -4,7 +4,7 @@
 // So once a merge has landed and its checkout is reclaimed, the tip is kept in Briefy's own ref — `refs/briefy/tasks/<id>`,
 // which `git branch` never lists and `git gc` keeps — and the branch goes. Those three read through the ref, and `^Z`
 // puts the branch back where the work can be merged again.
-import type { Result } from '../core/result.js'; import { givesNameBack } from '../workers/branch-names.js';
+import type { Result } from '../core/result.js'; import { unlessTaken } from '../workers/branch-hold.js'; import { givesNameBack } from '../workers/branch-names.js';
 import { WORK_OVER } from '../memory/store.js';
 
 type Git = (repo: string, args: readonly string[]) => Promise<Result<string, string>>;
@@ -22,7 +22,7 @@ export const setAside = async (git: Git, repo: string, row: { readonly id: strin
 /** Out of your branch list once nothing can advance it again: a task merged with a commit of its own, its checkout
  *  reclaimed or never kept. */
 export const setAsideMerged = async (git: Git, repo: string, row: { readonly id: string; readonly kind: string; readonly branch: string; readonly worktree: string | null }, after: { readonly reclaimed: string; readonly sha: string }): Promise<void> => {
-  if (row.kind === 'task' && after.sha !== '' && (after.reclaimed === 'gone' || row.worktree === null || row.worktree === '')) await setAside(git, repo, row);
+  if (row.kind === 'task' && after.sha !== '' && (after.reclaimed === 'gone' || row.worktree === null || row.worktree === '')) await unlessTaken(repo, row.branch, () => setAside(git, repo, row));
 };
 
 /** The ref a row's work is read through: its branch, or — set aside — Briefy's ref for it, `named` by the branch it
@@ -58,7 +58,7 @@ export const setAsideSpent = async (git: Git, repo: string, rows: readonly Spent
   for (const row of rows.filter(over)) {
     const branch = row.branch ?? '';
     if (branch === '' || live.has(branch) || !(await has(git, repo, `refs/heads/${branch}`))) continue;
-    if (await setAside(git, repo, { id: row.id, branch })) gone += 1;
+    if (await unlessTaken(repo, branch, () => setAside(git, repo, { id: row.id, branch }))) gone += 1;
   }
   return gone;
 };

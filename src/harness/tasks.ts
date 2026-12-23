@@ -8,7 +8,7 @@ import type { AdapterId, SteeredLine, WorkerScreen } from '../workers/adapter.js
 import { WARM_PREFIX, WARMING, type Leased } from '../workers/pool.js'; import { untestedOn, type Untested } from '../workers/route-versions.js'; import { BY_YOU, type TaskControls } from '../tools/types.js';
 import { emptyCheckpoint, type Checkpoint, type Report } from '../workers/report.js'; import { splitSpec } from './spec.js';
 import { createRouteRefusals, noStart, refusedLogin, workerRoute } from './login-refused.js';
-import { taskChecks, taskDiffBase } from './checks.js'; import { keptBase } from './diff-base.js'; import { putBack } from './set-aside.js'; import { git } from './landed.js';
+import { taskChecks, taskDiffBase } from './checks.js'; import { keptBase } from './diff-base.js'; import { putBack } from './set-aside.js'; import { takingUp } from '../workers/branch-hold.js'; import { git } from './landed.js';
 import { leasedCredit } from './credit.js'; import { createProving } from './route-proof.js';
 import { identify, type Identity } from './identity.js'; import { keepStart } from './goal-waits.js';
 import { watchProgress, type ProgressWatch } from './progress.js';
@@ -336,9 +336,8 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     warming(s);
     const was = rowOf(s.taskId);
     const stamped = projectionAfterMetadata(o.store, s.taskId, { source: s.options.projection, update: () => identify({ store: o.store, repo: o.repo }, { taskId: s.taskId, line: s.line, mode: s.mode, from: s.options.from }, was) }); if (!stamped.ok) { starting.delete(s.taskId); return { outcome: err(stamped.error.message), touched: false, refused: true }; } const { value: id, basis: projection } = stamped.value;
-    // An empty branch leaves the list when its task stops (`setAsideSpent`): a resume has it back before it is checked out.
-    const fresh = freshBranch(was); await putBack(git, o.repo, { ...was, id: s.taskId });
-    const acquired = await withQuota(s.taskId, s.pick.adapter, async () => leaseFor(s, id, { fresh, ...(await leasedCredit(o, s.taskId)) }), (r) => r.ok ? null : { error: r.error, cause: causeIn(r) });
+    // An empty branch leaves the list when its task stops (`setAsideSpent`): a resume has it back before it is checked out, and it stays though the task lands meanwhile.
+    const fresh = freshBranch(was), acquired = await takingUp(o.repo, { ...was, id: s.taskId }, { back: (row) => putBack(git, o.repo, row), cut: () => withQuota(s.taskId, s.pick.adapter, async () => leaseFor(s, id, { fresh, ...(await leasedCredit(o, s.taskId)) }), (r) => r.ok ? null : { error: r.error, cause: causeIn(r) }) });
     starting.delete(s.taskId);
     // Stopped while its worker was still booting: parked without a leg, never run and then stopped twice (R20 review, M4).
     // Asked before the lease's own failure: a stop takes the task's cards down, a lease waiting on one then fails on
