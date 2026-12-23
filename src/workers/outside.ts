@@ -44,7 +44,7 @@ export const outsideRequest = (command: string, cwd: string, copy: string, run: 
   const shown = seenAt === copy ? '' : ` The command sees it at ${seenAt} itself, and every place a worker writes is read-only to it.`;
   const git = run.gitCopied === true ? ` git's own files for it (a copy of the task's git dir, its store the one Briefy recorded, with that store's refs, config and hooks as this card came up; what the run changes there is not kept),` : '';
   const pinned = `Pinned: that copy,${git} an empty TMPDIR of the run's own, and that none of its links, git's links or the paths the line names lead where a worker can write.`;
-  const live = `Read live, as it is when it runs: anything a program there reads outside ${seenAt} by a path of its own or one the shell works out, such as /tmp, the package caches and every worker's places (${placeHomes().join(', ')}).`;
+  const live = `Read live, as it is when it runs: anything a program there reads outside ${seenAt} by a path of its own or one the shell works out, such as the machine's shared temp folder, the package caches and every worker's places (${placeHomes().join(', ')}).`;
   return { tool: 'Bash', input: { command, cwd }, what: `run outside the sandbox: ${command}`, blastRadius: `${UNJAILED}, in ${copy}: a copy of ${cwd} made as this card came up, which a later change to ${cwd} does not reach.${shown} ${pinned} ${live} What it changes there is written back to ${cwd}.`, reversible: false };
 };
 
