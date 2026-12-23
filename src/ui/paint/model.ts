@@ -72,9 +72,6 @@ export type Ink =
    *  it, and its lit top edge. */
   | 'blushed'
   | 'glint'
-  /** The card tray's lit edge (`screens/glass-box.ts drawTray`): lilac for a plan, amber for a card that asks. */
-  | 'planRim'
-  | 'askRim'
   /** Text on the `spot` ground: the room's own colour, so the active tab reads as a filled chip. Below 256
    *  colours no surface is painted at all, so it degrades to the accent, bold — weight, not a fill. */
   | 'onaccent'

@@ -93,7 +93,7 @@ const boxOf = (f: FrameInput): Drawn => {
 /** The tray's two glass sides, which the rows its card is laid out to leave (`glass-box.ts`). */
 const SIDES = 2;
 
-/** **A card, in the tray** (the owner, 2026-10-14): found by its lit rim; its title the first row; its rows down to the
+/** **A card, in the tray** (the owner, 2026-10-14): found by its rim; its title the first row; its rows down to the
  *  composer's own — the row it shares, then the line you type on — each read from its indent, as the box's were. */
 type Tray = { readonly x: number; readonly y: number; readonly w: number; readonly line: number; readonly title: string; readonly rows: readonly string[] };
 const trayOf = (f: FrameInput): Tray => {
@@ -158,7 +158,7 @@ const PERMISSION: Question = {
 // No `v` on a command: it has no change to open (the walk, 2026-12-08: the key was offered and did nothing).
 const LEGEND = [' ↵ take it · ↑↓ select · esc hide', ' space answer in words · y once · a always · n no', ' e edit'];
 
-describe('a permission card — in the tray, its rim amber, the risk row, the command three in', () => {
+describe('a permission card — in the tray, the risk row, the command three in', () => {
   const f = (): FrameInput => on({ question: PERMISSION }, { selected: '58' });
 
   it('at 120x40 with the bar on the first row: grown out of the composer, as wide as it, the title its first row', () => {
@@ -185,10 +185,12 @@ describe('a permission card — in the tray, its rim amber, the risk row, the co
     expect(d.y + d.rows.length + 3).toBe(d.line);
   });
 
-  it('wears the inks the grammar names: the title bold warn while it waits, the rim amber, the risk bold warn, the bar and its label accent, the rest quiet or content', () => {
+  it('wears the inks the grammar names: the title bold warn while it waits, the rim one ink on every edge, the risk bold warn, the bar and its label accent, the rest quiet or content', () => {
     const on = at(f(), WIDE);
     expect(cellOf(on, '#58 is asking')).toMatchObject({ ink: 'warn', paint: { bold: true } });
-    expect(cellOf(on, '╭──').ink).toBe('askRim');
+    expect(cellOf(on, '╭──').ink).toBe('track');
+    const titled = screenOf(on).rows.find((r) => r.cells.some((x) => x.text.includes('#58 is asking')))?.cells ?? [];
+    expect(titled[titled.findIndex((x) => x.text.includes('#58 is asking')) - 1]).toMatchObject({ text: '│', ink: 'track' });
     expect(cellOf(on, 'OUTSIDE the worktree')).toMatchObject({ ink: 'warn', paint: { bold: true } });
     expect(cellOf(on, 'npm test').ink).toBe('t2');
     expect(cellOf(on, '❯').ink).toBe('accent');
@@ -273,7 +275,7 @@ describe('a worker’s question — the same tray, `#62 asks` its first row, its
   });
 });
 
-describe('the plan — its card in the tray: the rim lilac, its body between `╌╌╌` rules, numbered steps', () => {
+describe('the plan — its card in the tray: its body between `╌╌╌` rules, numbered steps', () => {
   const f = (): FrameInput => on({ question: PLAN_CARD }, { screen: screenFromEvent(PLANNED_GOAL) });
   const plan = (w: number): string => `  ${'╌'.repeat(w - 4)}`;
 
@@ -311,7 +313,7 @@ describe('the plan — its card in the tray: the rim lilac, its body between `�
     expect(cellOf(on, '1. ').ink).toBe('t3');
     expect(cellOf(on, 'Do you want to proceed?').ink).toBe('t3');
     expect(cellOf(on, '╌'.repeat(d.w - SIDES - 4)).ink).toBe('t4');
-    expect(cellOf(on, '╭──').ink).toBe('planRim');
+    expect(cellOf(on, '╭──').ink).toBe('track');
   });
 
   it('at 80x24: the plan is windowed over the composer, never on it, and the answers and the legend are pinned under it', () => {

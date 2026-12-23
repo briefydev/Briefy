@@ -114,15 +114,13 @@ export type Modal = {
    *  what an agent has left, which belongs to the word you pressed. Its rows come laid out whole, title and legend in. */
   readonly glass?: true;
   /** **A card, in the tray** (the owner, 2026-10-14): it grows up out of the composer — the composer's glass is its foot —
-   *  as wide as the composer, tinted by what it asks: `plan` lilac, `ask` amber (`glass-box.ts drawTray`). Its rows are
+   *  as wide as the composer, its title in the state's colour (`glass-box.ts drawTray`). Its rows are
    *  the dialog's own, unchanged. */
-  readonly tray?: Tint;
+  readonly tray?: true;
   /** Drawn as `+`'s glass capsule (`capsule-box.ts`): a bar over the middle of the screen whose panel grows out of it,
    *  its status line under the glass, and what each part of a row stands for. */
   readonly capsule?: Capsule;
 };
-/** The tray's tint: lilac for a plan, amber for anything else that asks. */
-export type Tint = 'plan' | 'ask';
 /** The menu a right-click opens on the row under the pointer: a box where the pointer was, and nothing else on
  *  screen changes. herdr draws one and the brief names none; the capture is the territory. */
 export type Menu = { readonly at: { readonly x: number; readonly y: number }; readonly items: readonly string[]; readonly width?: number; /** The row the pointer opened on, filled with the accent. */ readonly highlighted?: number };

@@ -183,7 +183,7 @@ const cardModal = (f: FrameInput, o: Widths): Modal | null => {
   // (§1, `planAnswered`). Where the plan screen is not open the plain card is still the card — a plan nobody
   // can answer is worse than one answered without its graph. `cardShown` is that reading, shared with the keys.
   const q = cardShown(f);
-  return q === null ? null : { ...cardAt(f, q, o.dock), tray: q.kind === 'plan' ? 'plan' : 'ask' };
+  return q === null ? null : { ...cardAt(f, q, o.dock), tray: true };
 };
 
 /** The card for this question, laid out to `room` columns: the composer's own, which the tray is as wide as. */
@@ -246,8 +246,8 @@ const planAnswered = (f: FrameInput, m: Modal, o: Widths): Modal => {
   const q = f.question;
   if (q?.kind !== 'plan' || f.ui.screen?.kind !== 'plan') return m;
   // The id is the card's too: a press on one of these rows is the card's own `↑↓` then `↵` (`pointer-dialog.ts`). It is
-  // the plan's card, so it stands in the tray, lilac, laid out to the composer's width (`viewModal`).
-  return { ...m, title: `${m.title}${moreOf(f)}`, ...answersUnder(q, { choice: f.ui.choice, room: o.dock, kind: 'opened', above: m.cells, under: [], sentence: PROCEED, waiting: f.cards ?? 1, held: heldBy(f, q) }), tray: 'plan' };
+  // the plan's card, so it stands in the tray, laid out to the composer's width (`viewModal`).
+  return { ...m, title: `${m.title}${moreOf(f)}`, ...answersUnder(q, { choice: f.ui.choice, room: o.dock, kind: 'opened', above: m.cells, under: [], sentence: PROCEED, waiting: f.cards ?? 1, held: heldBy(f, q) }), tray: true };
 };
 
 /** **Which repo a card is from, only when it is not the one you are in** (the owner, 2026-09-14). A card follows
