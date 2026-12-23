@@ -126,16 +126,16 @@ role model pickers and repositories alongside commands, tasks and files. Browse 
 keys or mouse wheel, or type to narrow it. <kbd>Enter</kbd>, <kbd>Tab</kbd> or a click takes an action; command
 and file entries keep their usual completion behavior. A search with no results says **No matches**.
 
-Click the context indicator in the bottom bar to open **Usage & context**. It shows the selected
-connection's account limits, reset times and when each was reported, followed by the current chat's context.
-For the chat these include what its own CLI says of your plan while it works. Where the CLI gives no share, the
-card says so.
+Click the context indicator in the bottom bar to open the usage card. It is about the model you are on and nothing
+else, one bar a row: how full its context is, each limit of its plan with the time it resets, and what was billed in
+the last 24 hours against your daily ceiling. The last row says how many workers run. The plan's limits are what the
+CLI itself last said while it worked; a reading half an hour old or more says when it was taken. On an API key or a
+local model there are no plan rows. What nobody reported says **not reported**.
 Context means the messages, files and instructions the AI is working with. Press <kbd>d</kbd> for
-recorded token counts and technical details, or <kbd>Esc</kbd> to close. Missing reports stay unknown;
-recorded token totals are not a percentage of your plan. Native account activity appears only on that
-connection's Details page, labeled with its recording period. The bottom bar uses the same account
-readings as the modal and keeps token totals in Details. Enter opens the agent switcher only when
-the modal shows that action; it does nothing in the normal overview.
+recorded token counts and technical details, or <kbd>Esc</kbd> to close. Recorded token totals are not a percentage
+of your plan. Native account activity appears only on that connection's Details page, labeled with its recording
+period. The bottom bar uses the same account readings as the card. Enter opens the agent switcher only when
+the card shows that action.
 
 `/status` gives a short overview of current work, model, mode and cost. Waiting reasons and permission
 warnings stay visible. Use `/status details` for worker limits and usage breakdowns.

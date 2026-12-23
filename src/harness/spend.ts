@@ -10,7 +10,7 @@ import { beginRetryDispatch } from './retry-limits.js';
 // compared against that number is a ceiling that rises and falls on its own.
 import { BUDGET } from '../core/budgets.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import { taskRows, type Store, type UsageRow } from '../memory/store.js';
+import { taskRows, type Store } from '../memory/store.js';
 import { cachedInputRatio } from '../providers/models.js';
 import type { Usage } from '../providers/types.js';
 import { adapterOfRow } from './key-spend.js';
@@ -203,11 +203,11 @@ export const dayStart = (now: number): number => now - MS_PER_DAY;
  *  however the CLI priced it (the stream worker's `paid`), a raw worker off a key only (`workers/raw.ts`), the
  *  chat by its candidate's billing (`providers/index.ts spentOn`). `on` narrows it to the workers of those adapters,
  *  by the row's worker identity: what a plan spawn could add to (S115), never a key's or the chat's. */
-export const spentToday = (store: Store, now: number, on?: readonly string[]): number => {
+export const billedToday = (store: Pick<Store, 'usage'>, now: number, on?: readonly string[]): number | null => {
   const rows = store.usage({ since: dayStart(now) });
-  const mine = (r: UsageRow): boolean => on === undefined || (r.path === 'worker' && on.includes(adapterOfRow(r)));
-  return rows.ok ? rows.value.filter(mine).reduce((n, r) => n + r.costUsd, 0) : 0;
+  return rows.ok ? rows.value.filter((r) => on === undefined || (r.path === 'worker' && on.includes(adapterOfRow(r)))).reduce((n, r) => n + r.costUsd, 0) : null;
 };
+export const spentToday = (store: Store, now: number, on?: readonly string[]): number => billedToday(store, now, on) ?? 0;
 
 /** The day's token line for work that can bill a key, under a day of `dayUsd`. It moves with the dollar line:
  *  `/budget day <usd>` raises both, so the held words, and the line `/budget` says, stay true. It is held against the

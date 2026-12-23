@@ -41,8 +41,6 @@ export type GlassRoom = { readonly held: Rect; readonly right: number; readonly 
 
 /** The legend sits one column in from the words, as a dialog's does: its own indent takes the other. */
 const LEGEND_X = GLASS_SIDE - 1;
-/** The rim, the foot, and the blank row between the words and the legend. */
-const CHROME_ROWS = 3;
 /** The shadow's one column. */
 const SHADOW = 1;
 /** Both sides of the words, and the rim and the foot. */
@@ -52,15 +50,17 @@ const EDGES = 2;
 /** The rows the sheet holds, with what each stands for — the words, a blank, the legend — cut to the room: blank rows
  *  go first, then rows from the end of the words, so the title and the context are the last thing a short screen loses. */
 const fitted = (m: Modal, width: number, room: number): { readonly rows: readonly (readonly Cell[])[]; readonly picks: readonly (number | null)[]; readonly legendAt: number; readonly region: Room; readonly keys: readonly Key[] } => {
-  const words = [...(m.id === 'usage' ? [{ cells: [], pick: null }] : []), ...m.cells.map((cells, i) => ({ cells, pick: m.picks?.[i] ?? null }))];
+  const words = [...(m.id === 'usage' && m.tight !== true ? [{ cells: [], pick: null }] : []), ...m.cells.map((cells, i) => ({ cells, pick: m.picks?.[i] ?? null }))];
+  const gap = m.tight === true ? [] : [[]];
+  const chrome = EDGES + gap.length;
   const compactKeys = (m.keys ?? []).filter((key) => key.key !== '↑↓');
-  const fits = words.filter((word) => word.cells.length > 0 || word.pick !== null).length <= room - CHROME_ROWS - legend(compactKeys, width).length;
+  const fits = words.filter((word) => word.cells.length > 0 || word.pick !== null).length <= room - chrome - legend(compactKeys, width).length;
   const shownKeys = m.id === 'usage' && fits ? compactKeys : m.keys ?? [];
   const keys = legend(shownKeys, width);
-  const space = Math.max(0, room - CHROME_ROWS - keys.length);
+  const space = Math.max(0, room - chrome - keys.length);
   const content = words.length <= space ? words : words.filter((w) => w.cells.length > 0 || w.pick !== null);
   const kept = windowOf(content, { shown: space, back: m.scroll ?? 0, anchor: 'top' });
-  return { rows: [...kept.map((w) => w.cells), [], ...keys], picks: kept.map((w) => w.pick), legendAt: kept.length + 1, region: { total: content.length, shown: space }, keys: shownKeys };
+  return { rows: [...kept.map((w) => w.cells), ...gap, ...keys], picks: kept.map((w) => w.pick), legendAt: kept.length + gap.length, region: { total: content.length, shown: space }, keys: shownKeys };
 };
 
 /** How wide the sheet's words are: its widest row, never narrower than the legend. */

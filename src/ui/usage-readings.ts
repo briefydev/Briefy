@@ -1,11 +1,11 @@
 // Allowance readings retain their source and age. A provider summary is a latest observation,
 // never a sum of workers. Only rooms explicitly marked as the same connection share a reading.
-import { FIVE_HOURS, newestLimits, openLimits, tightest, ONE_WEEK, WHOLE, type HeardLimit, type Limit, type Meter, type NativeUsage } from '../core/meter.js';
+import { FIVE_HOURS, newestLimits, openLimits, ONE_WEEK, WHOLE, type HeardLimit, type Limit, type Meter, type NativeUsage } from '../core/meter.js';
 import { onKey } from '../core/on-key.js';
 import type { FrontListResult } from '../core/rpc.js';
 import type { Tree, WorkerNode } from './tree.js';
 import { ageDue } from './paint/living.js';
-import { lengthSince, levelOf, limitName, type Level } from './usage.js';
+import { lengthSince, limitName } from './usage.js';
 
 export type Reading = { readonly worker: WorkerNode; readonly meter: Meter };
 const MINUTE = 60_000;
@@ -136,24 +136,4 @@ export const sourceWords = (m: Meter | undefined, now: number): string => {
 const observedWords = (at: number, now: number): string => {
   const since = lengthSince(at, now);
   return now - at < MINUTE ? 'observed just now' : `observed ${since} ago`;
-};
-
-export type Attention = { readonly text: string; readonly level: Level };
-const allowanceAttention = (m: Meter | undefined, now: number): Attention | null => {
-  const limit = m === undefined ? null : tightest(m, now);
-  if (limit === null) return null;
-  const level = levelOf(limit.used);
-  const name = limit.name ?? limitName(limit.minutes);
-  if (limit.used >= WHOLE) return { text: `${name} reached`, level: 'fail' };
-  return level === 'ok' ? null : { text: `Watch ${name.toLowerCase()}`, level };
-};
-
-/** A warning about allowance wins over comfortable conversation context. No reading promises more work. */
-export const attentionOf = (m: Meter | undefined, now: number, context: number | null): Attention => {
-  if (m !== undefined) limitsDue(m, now);
-  const attention = allowanceAttention(m, now);
-  if (attention !== null) return attention;
-  if (context !== null && levelOf(context * WHOLE) !== 'ok') return { text: 'Conversation context filling up', level: levelOf(context * WHOLE) };
-  if (m === undefined || openLimits(m, now).length === 0) return { text: 'Allowance not known', level: 'ok' };
-  return { text: 'Allowance · latest reported snapshot', level: 'ok' };
 };
