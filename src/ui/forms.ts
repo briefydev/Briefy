@@ -14,11 +14,12 @@ import type { Line, Question } from './state.js';
 import { kOf, minutes, shortClock } from './paint/units.js';
 import { KILL } from '../core/budgets.js';
 import { backForWork, renewedLine } from '../core/repo.js';
-import { STOPPED_BY_BRIEFY, plural, stoppedBy, UNGATED, WAITS_FOR_START } from '../core/words.js';
+import { STOPPED_BY_BRIEFY, plural, stoppedBy, WAITS_FOR_START } from '../core/words.js';
 import { blockingOf, mustFixLine } from '../harness/severity.js';
 import { IMPORTED } from '../memory/kinds.js';
 import { memoryRef, writtenLine } from '../memory/rules.js';
 import { faultOf, taskFailed } from '../harness/fault.js';
+import { provedOnCard, provedSaid, type Proved } from './proved.js';
 import { withFault } from '../core/fault.js';
 import { headlineOf } from '../workers/report.js';
 import { planBackSaid } from '../providers/keys.js';
@@ -84,12 +85,11 @@ const keptOf = (e: Extract<Stamped, { type: 'task.done' }>): string => {
  *  worker left questions the rows under it are `open questions` and one line each, whole — never joined and cut, which
  *  hid every question after the first. A note, never `needs you`: nothing waits on them, the board said "Needs you 0"
  *  beside it and the work merged (developer drive, 2026-12-10); a question that holds work is a card. Where it left none, the line is the headline alone. What the line said before —
- *  `verified` (the path's own guarantee: `tasks.ts` announces `task.done` only where `verifyWorktree` passed), or
- *  `ungated` where no check ran (row 41), what the curator kept — is the trace's now,
+ *  `verified`, or what stood in its place (`proved.ts`), and what the curator kept — is the trace's now,
  *  off the face, never lost. */
-const finished = (e: Extract<Stamped, { type: 'task.done' }>, { ungated }: Ran): Pair => {
+const finished = (e: Extract<Stamped, { type: 'task.done' }>, proved: Proved): Pair => {
   const needs = [...(e.needs ?? []), ...(e.leftOpen ?? [])];
-  const gate = [ungated ? UNGATED : 'verified', keptOf(e)].filter((part) => part !== '').join(' · ');
+  const gate = [provedSaid(proved, e.taskId), keptOf(e)].filter((part) => part !== '').join(' · ');
   const done = pair({
     key: `done:${e.taskId}`,
     verb: `#${e.taskId}`,
@@ -109,12 +109,13 @@ const finished = (e: Extract<Stamped, { type: 'task.done' }>, { ungated }: Ran):
  *  developer typed (R29): a merge by disposition says it was taken for you. **A typed merge is on the record too**
  *  (task row 62, the R20 review): `/merge` and `m` answer in the corner, which expires, and the task's card went on
  *  offering `m merge` and its peek over work already merged — nothing in the conversation said it had landed. */
-const merged = (e: Extract<Stamped, { type: 'task.merged' }>): Pair => {
+const merged = (e: Extract<Stamped, { type: 'task.merged' }>, proved: Proved): Pair => {
   const shown = e.files.slice(0, MERGED_FILES);
   const rest = e.files.length > shown.length ? ` … +${String(e.files.length - shown.length)} more` : '';
   const files = shown.length === 0 ? '' : `${shown.join(', ')}${rest}`;
+  const taken = [provedOnCard(proved, e.taskId), e.note === undefined ? 'reviewed clean' : `note: ${e.note}`, files].filter((part) => part !== '').join(' · ');
   return e.auto
-    ? pair({ key: `merged:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: `taken for you · ${e.branch}`, result: `verified · ${e.note === undefined ? 'reviewed clean' : `note: ${e.note}`}${files === '' ? '' : ` · ${files}`}` })
+    ? pair({ key: `merged:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: `taken for you · ${e.branch}`, result: taken })
     : pair({ key: `merged:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: `merged · ${e.branch}`, result: files });
 };
 
@@ -259,25 +260,23 @@ const failedPair = (e: Extract<Stamped, { type: 'task.failed' }>): Pair | null =
 
 const accepted = (e: Extract<Stamped, { type: 'task.review-accepted' }>): Pair =>
   pair({ key: `accepted:${e.taskId}:${e.upTo}`, verb: e.noted === undefined ? 'owner accepted' : 'review noted', subject: `#${e.taskId}`, task: e.taskId, result: e.noted ?? `${mustFixLine(e.findings.length)} remain open in follow-up tasks ${e.followups}` });
-/** Whether any check ran for the task a finish tells of. */
-type Ran = { readonly ungated: boolean };
 type TaskEvent = Extract<Stamped, { type: 'task.done' | 'task.failed' | 'task.paused' | 'task.merged' | 'task.reviewed' | 'task.alert' | 'task.answered' | 'review.priced' }>;
 const TASK_TYPES: ReadonlySet<string> = new Set(['task.done', 'task.failed', 'task.paused', 'task.merged', 'task.reviewed', 'task.alert', 'task.answered', 'review.priced']);
 const isTaskEvent = (e: Stamped): e is TaskEvent => TASK_TYPES.has(e.type);
 
-const taskForm = (e: TaskEvent, ran: Ran): Line | null => {
+const taskForm = (e: TaskEvent, proved: Proved): Line | null => {
   switch (e.type) {
     case 'task.done':
       // A review still speaks through its verdict and never through its own done line: two lines for one review
       // is the noise this file exists to keep out.
-      return e.reviewOf === null ? finished(e, ran) : null;
+      return e.reviewOf === null ? finished(e, proved) : null;
     case 'task.failed':
       return failedPair(e);
     case 'task.paused':
       // Waiting, not failed (row 8): the line says who asked and names the one command that carries on.
       return pair({ key: `done:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: `paused ${e.why}`, result: e.lift });
     case 'task.merged':
-      return merged(e);
+      return merged(e, proved);
     case 'task.reviewed':
       return reviewed(e);
     case 'task.alert':
@@ -441,15 +440,6 @@ const degradedForm = (e: Extract<Stamped, { type: 'store.degraded' }>): Pair =>
  *  board (red-team B4, 2026-09-15). The whole sentence is the subject; nothing about it is a result. */
 const renewedForm = (e: Extract<Stamped, { type: 'repo.renewed' }>): Pair => pair({ key: `renewed:${String(e.seq)}`, verb: 'briefy', subject: renewedLine(e) });
 
-/** The tasks no check ran for, after this event: a verdict says it of its task, and a finish reads it once and lets it go. */
-export const ungatedAfter = (was: readonly string[], e: Stamped): readonly string[] => {
-  if (e.type !== 'task.verified' && e.type !== 'task.done') return was;
-  const rest = was.includes(e.taskId) ? was.filter((id) => id !== e.taskId) : was;
-  return e.type === 'task.verified' && e.passed && e.ungated === true ? [...rest, e.taskId] : rest;
-};
-
-/** The one form this event is worth in the conversation, or `null` when the board already says it. `ungated`:
- *  no check ran for the task a finish tells of — the one fact a done line cannot read off its own event. */
 /** A task line typed in a repo you archived put its row back: said in the room, because nobody typed `/repo add`. */
 const joinedForm = (e: Extract<Stamped, { type: 'repo.joined' }>): Pair | null => (e.why === 'work' ? pair({ key: `joined:${String(e.seq)}`, verb: 'briefy', subject: backForWork(e.name) }) : null);
 /** A plan held for its usage limit answering again (S206): the room says it is back, as it said the limit. */
@@ -486,8 +476,10 @@ const reposForm = (e: Extract<Stamped, { type: 'chat.repos' }>): Pair =>
 
 const noticeForm = (e: Stamped): Line | null =>
   e.type === 'tour.step' ? { kind: 'step', n: e.n, of: e.of, text: e.text, fail: e.fail, ...(e.taskId === undefined ? {} : { task: e.taskId }) } : e.type === 'store.degraded' ? degradedForm(e) : e.type === 'repo.renewed' ? renewedForm(e) : e.type === 'repo.joined' ? joinedForm(e) : e.type === 'worker.quota' ? backForm(e) : e.type === 'task.review-accepted' ? accepted(e) : e.type === 'task.told' ? toldForm(e) : e.type === 'chat.repos' ? reposForm(e) : null;
-export const formOf = (e: Stamped, ran: Ran = { ungated: false }): Line | null =>
-  isSaved(e) ? savedRow(e) : isTaskEvent(e) ? taskForm(e, ran) : isMemoryEvent(e) ? memoryForm(e) : isGoalEvent(e) ? goalForm(e) : noticeForm(e);
+/** The one form this event is worth in the conversation, or `null` when the board already says it. `proved`: what stood
+ *  behind each task, which its finish and its merge cannot read off their own events. */
+export const formOf = (e: Stamped, proved: Proved = {}): Line | null =>
+  isSaved(e) ? savedRow(e) : isTaskEvent(e) ? taskForm(e, proved) : isMemoryEvent(e) ? memoryForm(e) : isGoalEvent(e) ? goalForm(e) : noticeForm(e);
 
 /** Output the front's CLI sent that Briefy does not model (`workers/plainly.ts`), as a worker's pane says it: its kind and
  *  what it carried, one row per kind in a turn, counted. */

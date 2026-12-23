@@ -35,7 +35,7 @@ export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' 
   /** A6's PR interface for the details band: the same typed snapshot the one-line row reads. */
   readonly pr?: PrWire;
   /** Known check news for the selected row's tabs; absent until a check speaks. Never resolves cells. */
-  readonly check?: 'passed' | 'failed' | 'running';
+  readonly check?: 'passed' | 'failed' | 'running' | 'not run';
   /** Cheap, cached column widths; the pane never reads full offscreen words just to measure its grid. */
   readonly measure?: { readonly id: number; readonly word: number };
   /** Searchable facts, without resolving a row's presentation. */

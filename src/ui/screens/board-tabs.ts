@@ -9,6 +9,7 @@ import type { Rect } from './layout.js';
 import { retainedTabs } from '../../engine/attached-reads.js';
 import type { HeldTab } from '../../engine/attach.js';
 import { sameFields } from '../../core/json.js';
+import { CHECK_MARK } from '../verification.js';
 import { clockDue, withDue } from '../paint/living.js';
 
 type Title = Exclude<NonNullable<Pane['title']>, string>;
@@ -21,7 +22,7 @@ const CYCLE = '[ ]';
 const labels = new WeakMap<BoardRow, Map<string, Title>>();
 const emptyLabels = new Map<string, Title>();
 const number = new Intl.NumberFormat('en-US');
-const CHECKS: Readonly<Record<NonNullable<BoardRow['check']>, string>> = { passed: '✓', running: markOf('working').text, failed: '✗' };
+const CHECKS: Readonly<Record<NonNullable<BoardRow['check']>, string>> = { passed: CHECK_MARK.ok, running: markOf('working').text, failed: CHECK_MARK.fail, 'not run': CHECK_MARK['not run'] };
 
 const changeCount = (change: BoardRow['change']): string => {
   const { added = 0, removed = 0 } = change ?? {};

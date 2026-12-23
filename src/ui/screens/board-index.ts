@@ -1,6 +1,7 @@
 // Scalar addresses and column widths for the board's fixed-height rows. Stable task speech shares this
 // index with the next immutable row array; the pane resolves only the rows its window actually shows.
 import { widthOf } from '../paint/model.js';
+import type { Verified } from '../verification.js';
 import type { BoardKind, BoardRow, BoardSection } from './board-model.js';
 import type { FrameInput } from './frame.js';
 import type { TaskNode } from '../tree.js';
@@ -51,10 +52,15 @@ export const landedAfter = (rows: readonly BoardRow[], seen: number | undefined)
   return times.length - from;
 };
 
+/** A verdict's own mark: one with no check in it passes too, and that is no pass to draw. */
+const verdictSaid = (verdict: Verified | null | undefined): BoardRow['check'] =>
+  verdict === null || verdict === undefined ? undefined : !verdict.passed ? 'failed' : verdict.ungated === true ? 'not run' : 'passed';
 /** The latest check reading already held by the client; a new gate run supersedes its previous result. */
-const boardCheck = (f: Pick<FrameInput, 'watched'>, t: TaskNode): BoardRow['check'] => {
-  const checked = f.watched.checked?.[t.taskId] ?? f.watched.verification?.[t.taskId]?.verdict?.passed;
-  return t.stage === 'verify' ? 'running' : checked === false || t.lastAction.startsWith('gate refused') ? 'failed' : checked === true ? 'passed' : undefined;
+const boardCheck = ({ watched }: Pick<FrameInput, 'watched'>, t: TaskNode): BoardRow['check'] => {
+  if (t.stage === 'verify') return 'running';
+  if (t.lastAction.startsWith('gate refused')) return 'failed';
+  const run = watched.checked?.[t.taskId];
+  return run === undefined ? verdictSaid(watched.verification?.[t.taskId]?.verdict) : run ? 'passed' : 'failed';
 };
 
 /** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. */

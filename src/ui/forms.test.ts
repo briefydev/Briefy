@@ -2,6 +2,7 @@
 // what shape it takes: a C2 pair or one quiet memo, never a sentence of prose.
 import { describe, expect, it } from 'vitest';
 import { deniedForm, formOf, riskOf } from './forms.js';
+import type { Proved } from './proved.js';
 import { initial, reduce, type Keyed, type Line, type Screen } from './state.js';
 import { stampedSchema, type Stamped } from '../core/events.js';
 import { taskFailed } from '../harness/fault.js';
@@ -53,7 +54,7 @@ const asPair = (l: Keyed | Line | null | undefined): Pair => {
   if (l?.kind !== 'pair') throw new Error(`not a pair: ${JSON.stringify(l)}`);
   return { ...l, seq: 0 };
 };
-const pairOf = (e: Stamped): Pair => asPair(formOf(e));
+const pairOf = (e: Stamped, proved: Proved = {}): Pair => asPair(formOf(e, proved));
 
 /** A task's finished row once these events, then its `task.done`, have landed in order. */
 const doneRow = (taskId: string, before: readonly Stamped[]): Pair => {
@@ -80,9 +81,9 @@ describe('what a task costs the conversation', () => {
   // The owner, 2026-10-15: the line is the headline; that it verified and what was kept is the trace's. Slice 6a
   // (design #286): the next key is no longer said on the row — `d diff · m merge` is the `?` overlay's.
   it('says a finish as what changed, with no key strip, what it verified and kept in the trace', () => {
-    const done = pairOf(ev({ type: 'task.done', taskId: '5', summary: 'Did it.', confidence: 1, workerId: 'w5', kept: { facts: 1, decisions: 2 }, branch: 'briefy/task-5', firstDone: false, reviewOf: null }));
+    const done = pairOf(ev({ type: 'task.done', taskId: '5', summary: 'Did it.', confidence: 1, workerId: 'w5', kept: { facts: 1, decisions: 2 }, branch: 'briefy/task-5', firstDone: false, reviewOf: null }), { 5: null });
     expect(done).toMatchObject({ ink: 'accent', verb: '#5', subject: 'Did it.', fact: '', result: '', right: '', why: 'verified · kept 1 fact, 2 decisions' });
-    const bare = pairOf(ev({ type: 'task.done', taskId: '6', summary: 'Did it.', confidence: 1, workerId: 'w6', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-6', firstDone: false, reviewOf: null }));
+    const bare = pairOf(ev({ type: 'task.done', taskId: '6', summary: 'Did it.', confidence: 1, workerId: 'w6', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-6', firstDone: false, reviewOf: null }), { 6: null });
     expect(bare).toMatchObject({ result: '', why: 'verified' });
     // The repo's first finish teaches where the work waits; the ones after it do not repeat the lesson.
     const first = pairOf(ev({ type: 'task.done', taskId: '7', summary: 'Did it.', confidence: 1, workerId: 'w7', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-7', firstDone: true, reviewOf: null }));
@@ -233,10 +234,32 @@ describe('what a task costs the conversation', () => {
   // and the card went on offering `m merge` over merged work. It is a fact on the card now, told apart from one taken.
   it('draws a merge you asked for as yours and one made for you as taken (R29)', () => {
     expect(pairOf(ev({ type: 'task.merged', taskId: '4', branch: 'briefy/task-4', files: ['src/a.ts'], auto: false }))).toMatchObject({ subject: 'merged · briefy/task-4', result: 'src/a.ts' });
-    const taken = pairOf(ev({ type: 'task.merged', taskId: '5', branch: 'briefy/task-5', files: ['src/utils/greatest.js', 'src/utils/greatest.test.js'], auto: true }));
+    const taken = pairOf(ev({ type: 'task.merged', taskId: '5', branch: 'briefy/task-5', files: ['src/utils/greatest.js', 'src/utils/greatest.test.js'], auto: true }), { 5: null });
     expect(taken).toMatchObject({ subject: 'taken for you · briefy/task-5', result: 'verified · reviewed clean · src/utils/greatest.js, src/utils/greatest.test.js' });
     // Must-fix left after the fix round merge on full-auto as a note, said on the merge, never "reviewed clean".
-    expect(pairOf(ev({ type: 'task.merged', taskId: '6', branch: 'b', files: [], auto: true, note: '1 must-fix stand unfixed' }))).toMatchObject({ result: 'verified · note: 1 must-fix stand unfixed' });
+    expect(pairOf(ev({ type: 'task.merged', taskId: '6', branch: 'b', files: [], auto: true, note: '1 must-fix stand unfixed' }), { 6: null })).toMatchObject({ result: 'verified · note: 1 must-fix stand unfixed' });
+  });
+
+  it('says verified on a merge taken for you only where a project check ran and passed', () => {
+    const verdict = (over: Record<string, unknown>): Stamped => ev({ type: 'task.verified', taskId: '8', passed: true, checks: [{ name: 'test', ok: true, evidence: '3 passed' }], ...over });
+    const done = (disposition?: string): Stamped => ev({ type: 'task.done', taskId: '8', summary: 'Did it.', confidence: 1, workerId: 'w8', kept: { facts: 0, decisions: 0 }, branch: 'feat/x', firstDone: false, reviewOf: null, ...(disposition === undefined ? {} : { completion: { receipt: 'r', head: 'a'.repeat(40), tree: 'b'.repeat(40), disposition } }) });
+    const card = (...before: readonly Stamped[]): string => {
+      const events = [...before, ev({ type: 'task.merged', taskId: '8', branch: 'feat/x', files: ['a.js'], auto: true })];
+      return asPair(events.reduce<Screen>((s, e) => reduce(s, e), initial('front')).lines.find((l) => l.kind === 'pair' && l.key === 'merged:8')).result;
+    };
+    const own = { ungated: true, checks: [{ name: 'checks', ok: true, evidence: 'ungated — none of the project’s checks ran · .briefy.json: test' }] };
+    const nothing = { ungated: true, checks: [{ name: 'checks', ok: true, evidence: 'ungated — no checks ran' }] };
+    expect(card(verdict({}), done())).toBe('verified · reviewed clean · a.js');
+    expect(card(verdict(nothing), done())).toBe('checks not run · reviewed clean · a.js');
+    expect(card(verdict(own), done())).toBe('the project’s checks not run · reviewed clean · a.js');
+    expect(card(verdict({ passed: false, checks: [{ name: 'test', ok: false, evidence: '1 failed' }] }), done())).toBe('accepted over red checks: test · reviewed clean · a.js');
+    // A chat that opened after the verdict reads the finish's own record, and claims nothing where that is missing too.
+    expect(card(done('ungated'))).toBe('checks not run · reviewed clean · a.js');
+    expect(card(done('passing'))).toBe('verified · reviewed clean · a.js');
+    expect(card(done('accepted'))).toBe('its checks did not pass · reviewed clean · a.js');
+    expect(card(done())).toBe('reviewed clean · a.js');
+    // The newest verdict is the one that stands.
+    expect(card(verdict(nothing), done(), verdict({}), done())).toBe('verified · reviewed clean · a.js');
   });
 
   it('draws a no-start as `⏺ #N codex → other` / `⎿ couldn\'t start`, the vendor\'s text kept for the transcript only', () => {

@@ -396,6 +396,9 @@ it('keeps check news on cheap row entries and refreshes the selected row’s tab
   expect(done.watched.verification?.['84']?.verdict?.passed).toBe(true);
   expect(title(done)).toBe('Board   Changes   Review   Checks ✓');
   expect(title(done, '#12')).toBe('Board   Changes   Review   Checks ✓');
+  const none = advance(checking, ev({ type: 'task.verified', taskId: '84', passed: true, ungated: true, checks: [{ name: 'checks', ok: true, rule: '', evidence: 'ungated — no checks ran' }] }));
+  const landed = advance(none, ev({ type: 'task.done', taskId: '84', summary: 'no checks here', confidence: 1, workerId: 'w84' }));
+  expect(title(landed)).toBe('Board   Changes   Review   Checks ○');
 
   // Attach history can supply the verdict after the task row is already cached.
   const awaiting = { ...done, watched: base.watched };

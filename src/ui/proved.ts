@@ -1,0 +1,37 @@
+// What stood behind a task's change, for every line in the conversation that says so.
+import type { Stamped } from '../core/events.js';
+import { redAsBefore, UNGATED, UNGATED_OWN } from '../core/words.js';
+import { verdictGate } from '../harness/nothing-ran.js';
+
+/** By task: null where the project's own check ran and passed, else what to say instead. A task not here is unknown,
+ *  and a line about it claims nothing. Kept past the finish, since the merge comes after it. */
+export type Proved = Readonly<Record<string, string | null>>;
+
+/** A finish carries its own proof, for a chat that never heard the verdict. */
+const BY_DISPOSITION: Proved = { passing: null, ungated: UNGATED, accepted: 'its checks did not pass' };
+
+const provedBy = (was: Proved, e: Stamped): readonly [string, string | null] | null => {
+  if (e.type === 'task.verified') return [e.taskId, verdictGate(e)];
+  if (e.type === 'task.alert' && e.onBase !== undefined) return [e.taskId, redAsBefore(e.onBase)];
+  if (e.type !== 'task.done' || e.completion === undefined || was[e.taskId] !== undefined) return null;
+  const said = BY_DISPOSITION[e.completion.disposition];
+  return said === undefined ? null : [e.taskId, said];
+};
+
+export const provedAfter = (was: Proved, e: Stamped): Proved => {
+  const now = provedBy(was, e);
+  return now === null || was[now[0]] === now[1] ? was : { ...was, [now[0]]: now[1] };
+};
+
+/** The finish's word, in its trace. '' where nothing is known. */
+export const provedSaid = (proved: Proved, taskId: string): string => {
+  const said = proved[taskId];
+  return said === undefined ? '' : said ?? 'verified';
+};
+
+/** On a merged card, in the words the report's Checks line uses. */
+const ON_CARD: Readonly<Record<string, string>> = { [UNGATED]: 'checks not run', [UNGATED_OWN]: 'the project’s checks not run' };
+export const provedOnCard = (proved: Proved, taskId: string): string => {
+  const said = provedSaid(proved, taskId);
+  return ON_CARD[said] ?? said;
+};
