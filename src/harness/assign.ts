@@ -301,7 +301,7 @@ export const createAssign = (o: AssignOptions): Assign => {
       // A repo pin sits below a role choice (a task pin sits above both): say so, or the pin promises a start
       // the table refuses (R20 review).
       const chosen = o.chosen().worker ?? '';
-      return ok(id === null ? 'this repo is no longer pinned' : `this repo is pinned to ${adapter}${chosen === '' ? '' : ` — /role worker ${chosen} outranks it until /role worker auto`}`);
+      return ok(id === null ? 'this repo is no longer pinned' : `this repo is pinned to ${adapter}${chosen === '' ? '' : ` — /role worker ${chosen} outranks it until /role worker clear`}`);
     },
     pins: () => ({ ...taskPins.all(), ...(repoPin === null ? {} : { [REPO]: repoPin }) }),
   };

@@ -16,7 +16,7 @@ export const planMoves = (o: Kept): ((row: RoleRow) => Promise<boolean>) => {
     const key = `${o.repo} · ${row.role} → ${row.model}`;
     const kept = o.config?.().planMoves?.[key] ?? said.get(key);
     if (kept === 'move' || kept === 'wait') return kept === 'move';
-    const card = asking.get(key) ?? o.asker.ask(`${row.why}.\n\nRun this folder’s ${row.role} work on ${row.model} instead? Briefy keeps this answer for this move in this folder; /role ${row.role} auto chooses what is here.`, [MOVE_ON, WAIT_FOR], { id: `plan-move:${key}`, kind: 'question' }).finally(() => { asking.delete(key); }); asking.set(key, card);
+    const card = asking.get(key) ?? o.asker.ask(`${row.why}.\n\nRun this folder’s ${row.role} work on ${row.model} instead? Briefy keeps this answer for this move in this folder; /role ${row.role} clear chooses what is here.`, [MOVE_ON, WAIT_FOR], { id: `plan-move:${key}`, kind: 'question' }).finally(() => { asking.delete(key); }); asking.set(key, card);
     const answer = await card;
     if (answer !== MOVE_ON && answer !== WAIT_FOR) return false;
     said.set(key, answer === MOVE_ON ? 'move' : 'wait');

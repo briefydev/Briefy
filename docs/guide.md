@@ -549,7 +549,7 @@ not signed in inside Briefy, no longer here, or on an API key you switched off, 
 runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
-asks again. `/role worker auto` runs it on what is here. `/model` opens the picker, one
+asks again. `/role worker clear` runs it on what is here. `/model` opens the picker, one
 tab per role; `/models` prints every model and what each role runs on;
 `/role reviewer <model>` changes one.
 
