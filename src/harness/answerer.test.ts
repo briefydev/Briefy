@@ -9,7 +9,7 @@ import { WORKER } from '../core/budgets.js';
 import { type Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { lastUndo } from '../core/undo.js';
-import { REVERSE_MS, reverseDecision, SUPERVISED, SUPERVISOR } from './answerer.js';
+import { REVERSE_MS, reverseDecision, SAFEST, SUPERVISED, SUPERVISOR } from './answerer.js';
 import { createAnswerer } from './answers.js';
 import { createAsker, type Asker } from './ask.js';
 import { digestLines, digestText } from './digest.js';
@@ -154,16 +154,19 @@ describe('a worker’s question goes to a person before its default', () => {
     expect(await r.ask()).toBe(notice);
     const cards = r.seen.filter((e) => e.type === 'question.asked');
     expect(cards).toHaveLength(1);
-    expect(cards[0]).toMatchObject({ text: `${BRIEF}\n${QUESTION}`, options: [SUPERVISED.text, ...OPTIONS], taskId: '1', repo: REPO, kind: 'question' });
+    expect(cards[0]).toMatchObject({ text: `${BRIEF}\n${QUESTION}`, options: [SAFEST, ...OPTIONS], taskId: '1', repo: REPO, kind: 'question' });
     expect({ decisions: r.made(), answers: r.from() }).toEqual({ decisions: [], answers: [] });
   });
 
-  it('delivers the card answer to the worker without making a default decision', async () => {
+  it.each([
+    ['the owner’s own words as they are', 'use a fixed delay for this endpoint', 'use a fixed delay for this endpoint'],
+    ['the whole safest answer for the card’s short first choice', SAFEST, SUPERVISED.text],
+  ])('gives the worker %s, as the owner’s, without making a default decision', async (_, picked, told) => {
     const r = room();
     await r.ask();
-    expect(r.reply('use a fixed delay for this endpoint')).toBe(true);
+    expect(r.reply(picked)).toBe(true);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
-    expect(r.told).toEqual([{ taskId: '1', text: `To “${QUESTION}”: use a fixed delay for this endpoint`, by: 'briefy' }]);
+    expect(r.told).toEqual([{ taskId: '1', text: `To “${QUESTION}”: ${told}`, by: 'briefy' }]);
     expect(r.from()).toEqual(['user']);
     expect(r.made()).toEqual([]);
   });
