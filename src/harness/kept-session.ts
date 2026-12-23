@@ -19,7 +19,7 @@ export const keptOn = (text: string): Kept | null => {
 export const AWAITING_FEEDBACK = 'awaiting feedback';
 /** The saved pause whose tells after its accepted cursor never reached a leg. */
 export const CLOSING_TELLS = 'new instructions arrived while its worker was closing';
-export const REVIEW_FEEDBACK = 'review feedback';
+export const REVIEW_FEEDBACK = 'review feedback', NOT_CONTINUED = `${REVIEW_FEEDBACK} could not continue`;
 /** How long a finished task keeps its checkout for its review's findings to come back into its session
  *  (`reclaim.ts awaitsFeedback`): past a session review's own 15-minute limit and its slot wait. A verdict later than
  *  this finds the checkout gone and files a fix task, as before; the bound keeps the disk from filling (2026-10-20). */

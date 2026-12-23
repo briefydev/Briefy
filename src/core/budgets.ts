@@ -46,6 +46,7 @@ export const REVIEW = {
   fixRounds: 3, // repair rounds a PR's red CI check gets (`pr-fix.ts`); a task's review gets one fix round (`round-check.ts`)
   findingsShown: 12, // findings a verdict event carries; a fix brief carries every blocker whole (S41)
   claimChars: 300, // longest claim quoted onto a row or an event
+  namedChars: 160, // of the one claim that names what a merge leaves unfixed
   oneCallChars: 48_000, // of the diff a one-call review reads (~12k tokens); past it the tail is cut and said so
   oneCallTokens: 1500, // the findings list, never an essay
   oneCallFileChars: 32_000, // of the touched files, whole, a one-call review reads beside the diff (~8k tokens)

@@ -124,6 +124,12 @@ export const fixOpen = (fix: TaskRow): boolean => !TERMINAL.has(fix.state) && fi
 
 /** The fix round a review filed is over, or never began: no fix task, or one that failed. One you dropped or stopped (its saved stop, `task-stop.ts`) is yours. */
 export const roundOver = (rowOf: (id: string) => Pick<TaskRow, 'state' | 'stopReason'> | undefined, e: { readonly fixTaskId: string }): boolean => { const fix = rowOf(e.fixTaskId); return e.fixTaskId === '' || (fix?.state === 'failed' && (fix.stopReason ?? '') === ''); };
+/** A verdict by where its round went: one whose own session took nothing went on to a fix task (`fix-line.ts
+ *  continueReviewFeedback`), filed after the verdict was said, and is that task's from then on. */
+export const roundOf = <E extends { readonly taskId: string; readonly fixTaskId: string; readonly inSession?: true | undefined }>(e: E, fixes: (taskId: string) => readonly TaskRow[]): E => {
+  const late = e.inSession === true ? fixes(e.taskId).at(-1) : undefined;
+  return late === undefined ? e : { ...e, fixTaskId: late.id, inSession: undefined };
+};
 /** Briefy's one retry is over: no session round, its fix round over (`roundOver`), no fix on its way, and the branch is
  *  the commit the review read — only reviewed commits land, and a fix that never reached the branch stays unlanded. */
 export const retryOver = async (cwd: string, store: Store, row: TaskRow, e: { readonly fixTaskId: string; readonly inSession?: true | undefined }): Promise<boolean> =>

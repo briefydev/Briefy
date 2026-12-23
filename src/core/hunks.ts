@@ -134,6 +134,7 @@ export const claimAt = (f: { readonly path: string; readonly line: number; reado
 
 /** `superseded`: the owner overruled it, and why (S146) — kept on the record, never blocking, never raised again.
  *  `fix`: the fix task the verdict filed for it (S215) — once that fix is in the branch being merged, it is settled.
- *  `check`: the test that fails while the defect is there (`round-check.ts`); a must-fix without one is a note. */
-export type Finding = { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string; readonly superseded?: string; readonly fix?: string; readonly check?: FindingCheck | null | undefined };
+ *  `check`: the test that fails while the defect is there (`round-check.ts`); a must-fix without one is a note.
+ *  `unfixed`: a must-fix set down as a note with nothing showing it fixed, in its reviewer's own words (`severity.ts`). */
+export type Finding = { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string; readonly superseded?: string; readonly fix?: string; readonly unfixed?: string; readonly check?: FindingCheck | null | undefined };
 

@@ -13,7 +13,7 @@ import { carriedDraft } from './kept-saved.js';
 import { failing, runChecks, type Proof } from './prove.js';
 import { git } from './results.js';
 import { reviewHead } from './review-state.js';
-import { blockingIn, mustFixLine, setDown } from './severity.js';
+import { blockingIn, firstNamed, leftUnfixed, mustFixLine, setDown, unfixedIn } from './severity.js';
 
 /** Why a must-fix with no check is a note after its round, never settled: nothing Briefy can run shows it fixed. */
 export const NO_CHECK = 'it came with no check Briefy can run';
@@ -30,8 +30,8 @@ export const whyDown = ({ spent, couldNot }: { readonly spent: boolean; readonly
  *  it (S215), and every other is a note at once, with `why` — said on the row (`line`) where nothing went to a round. */
 export const atOnce = (all: readonly Finding[], o: { readonly sent: readonly Finding[]; readonly filed: string; readonly why: (f: Finding) => string; readonly taskId: string }): { readonly findings: readonly Finding[]; readonly line: { readonly lastAction?: string } } => {
   const down = blockingIn(all).filter((f) => !o.sent.includes(f));
-  const kept = (f: Finding): Finding => (o.sent.includes(f) ? (o.filed === '' ? f : { ...f, fix: o.filed }) : down.includes(f) ? setDown(f, o.why(f)) : f);
-  return { findings: all.map(kept), line: o.sent.length > 0 || down.length === 0 ? {} : { lastAction: `${mustFixLine(down.length)} kept as a note: ${[...new Set(down.map(o.why))].join('; ')} — the work goes on · /review ${o.taskId} reads them` } };
+  const kept = (f: Finding): Finding => (o.sent.includes(f) ? (o.filed === '' ? f : { ...f, fix: o.filed }) : down.includes(f) ? leftUnfixed(f, o.why(f)) : f);
+  return { findings: all.map(kept), line: o.sent.length > 0 || down.length === 0 ? {} : { lastAction: `${mustFixLine(down.length)} kept as a note: ${[...new Set(down.map(o.why))].join('; ')} · ${firstNamed(down)} — the work goes on · /review ${o.taskId} reads them` } };
 };
 
 /** The must-fix a round was sent and has not answered: the writer's own session's carry no tag; a
@@ -41,15 +41,15 @@ export const sentTo = (findings: readonly Finding[], fixId: string | undefined):
 
 const TAIL = 600;
 /** What a must-fix's check did after its round: passed, failed, or could not be run — no check, no head, not loaded, its
- *  case never seen to run. Hono's task 49 (2026-12-16) said the last as "0 of 1 must-fix now pass their check". */
+ *  case never seen to run. */
 type Outcome = 'passed' | 'failed' | 'unrun';
 const outcomeOf = (p: Proof | undefined): Outcome => (p?.verdict === 'passed' ? 'passed' : p !== undefined && failing(p.verdict) ? 'failed' : 'unrun');
 /** What the round's end says of one must-fix, by what its check did. */
 const noted = (f: Finding, p: Proof | undefined): Finding => {
-  if (!hasCheck(f)) return setDown(f, `${ROUND_SPENT}, and ${NO_CHECK} to show it fixed`);
+  if (!hasCheck(f)) return leftUnfixed(f, `${ROUND_SPENT}, and ${NO_CHECK} to show it fixed`);
   const did = outcomeOf(p);
   if (did === 'passed') return setDown(f, 'its check passes after the one fix round');
-  const said = setDown(f, `${ROUND_SPENT} and its check ${did === 'failed' ? 'is still red' : 'could not be run'}`), printed = (p?.evidence ?? '').trim().slice(-TAIL);
+  const said = leftUnfixed(f, `${ROUND_SPENT} and its check ${did === 'failed' ? 'is still red' : 'could not be run'}`), printed = (p?.evidence ?? '').trim().slice(-TAIL);
   return printed === '' ? said : { ...said, claim: `${said.claim}\nIts check printed:\n${printed}` };
 };
 
@@ -64,12 +64,12 @@ export const roundNotes = async (repo: string, head: Result<string, string>, fin
 };
 
 /** What a round's end says on its row: how many of what it took now pass, failed or could not be run, what went wrong on the way, and that it is a note. */
-export const roundLine = (taskId: string, n: Readonly<Record<Outcome, number>>, [taken, head]: readonly [Result<string, string>, Result<string, string>]): string =>
-  [`one fix round done: ${String(n.passed)} of ${mustFixLine(n.passed + n.failed + n.unrun)} now pass their check`, ...(n.failed === 0 ? [] : [`check failed for ${String(n.failed)}`]), ...(n.unrun === 0 ? [] : [`no check ran for ${String(n.unrun)}`]), ...(taken.ok ? [] : [`the fix was not taken in: ${taken.error}`]), ...(head.ok ? [] : [`its head could not be read: ${head.error}`]), `what stands is a note, and the work goes on — /review ${taskId} reads them`].join(' · ');
+export const roundLine = (taskId: string, n: Readonly<Record<Outcome, number>> & { readonly findings: readonly Finding[] }, [taken, head]: readonly [Result<string, string>, Result<string, string>]): string =>
+  [`one fix round done: ${String(n.passed)} of ${mustFixLine(n.passed + n.failed + n.unrun)} now pass their check`, ...(n.failed === 0 ? [] : [`check failed for ${String(n.failed)}`]), ...(n.unrun === 0 ? [] : [`no check ran for ${String(n.unrun)}`]), ...(n.failed + n.unrun === 0 ? [] : [`not shown fixed: ${firstNamed(unfixedIn(n.findings))}`]), ...(taken.ok ? [] : [`the fix was not taken in: ${taken.error}`]), ...(head.ok ? [] : [`its head could not be read: ${head.error}`]), `what stands is a note, and the work goes on — /review ${taskId} reads them`].join(' · ');
 
 /** What a round that could not start was to take — every must-fix no fix task holds — set down with why. */
 export const unstartedNotes = (findings: readonly Finding[], why: string): readonly Finding[] =>
-  findings.map((f) => (blockingIn([f]).length === 0 || f.fix !== undefined ? f : setDown(f, `its fix round could not start: ${why}`)));
+  findings.map((f) => (blockingIn([f]).length === 0 || f.fix !== undefined ? f : leftUnfixed(f, `its fix round could not start: ${why}`)));
 
 /** A fix task's work, taken into the task it fixes: its branch and checkout on the fix's last commit, which carries it. */
 export const takeFix = async (d: { readonly store: Pick<Store, 'events'>; readonly bus: EventBus; readonly repo: string }, of: TaskRow, fix: TaskRow): Promise<Result<string, string>> => {

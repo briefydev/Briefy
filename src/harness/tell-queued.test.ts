@@ -218,7 +218,8 @@ it('stops the watch a send-back started after a swap when the move it then asked
 
 it.each([
   { delivery: 'sent', changed: true, diff: 'WORK.md', sessions: ['original-session', 'original-session'] },
-  { delivery: 'refused', changed: true, diff: 'WORK.md', sessions: ['original-session'] },
+  { delivery: 'refused', changed: true, diff: 'WORK.md', sessions: ['original-session', 'fresh-session-1'] },
+  { delivery: 'unfiled', changed: true, diff: 'WORK.md', sessions: ['original-session'] },
   { delivery: 'reopen-failed', changed: true, diff: 'WORK.md', sessions: ['original-session', 'original-session', 'fresh-session-2'] },
   { delivery: 'sent', changed: false, diff: '', sessions: ['original-session'] },
 ] as const)('returns a must-fix review to the task’s session, recovering from its checkpoint if reopening fails ($delivery, changed: $changed)', async ({ delivery, changed, diff, sessions }) => {
@@ -294,22 +295,41 @@ it.each([
     expect(seen.filter((e) => e.type === 'task.unreviewed')).toMatchObject([{ taskId: '1', why: 'unchanged' }]);
     await released(original);
   };
+  const failure = 'feedback delivery refused';
+  /** The session took nothing, so its one round is a fix task's, whose end closes it as any round's does. */
   const refused = async (original: CompletedFeedback): Promise<void> => {
-    const failure = 'feedback delivery refused';
+    expect(await until(() => seen.some((e) => e.type === 'task.review-accepted' && e.taskId === '1'), 10_000)).toBe(true);
+    expect(seen.flatMap((e) => (e.type === 'task.alert' && e.detail.includes(failure) ? [[e.taskId, e.kind]] : []))).toEqual([['1', 'no-start']]);
+    expect(tellSpy.mock.calls.map(([id]) => id)).toEqual(['1']);
+    const fixes = taskRows(b.store).filter((r) => r.mode === 'implement' && r.reviewOf === '1');
+    expect(fixes.map((r) => times(r.brief, 'fix arithmetic'))).toEqual([1]);
+    expect(inputs.map(({ session }) => session)).toEqual(sessions);
+    expect(seen.flatMap((e) => (e.type === 'task.review-accepted' ? [e.noted] : []))).toEqual(['one fix round done: 1 of 1 must-fix now pass their check · what stands is a note, and the work goes on — /review 1 reads them']);
+    expect(gitIn(cwd, ['show', `${original.branch}:WORK.md`])).toBe('1 + 1 = 2');
+    await released(original, 'merged');
+    // One round and one review, whoever took the round; and nobody was told the work was theirs to land.
+    expect(taskRows(b.store).filter((r) => r.mode === 'implement' && r.reviewOf === '1')).toHaveLength(1);
+    expect(reviews).toHaveLength(1);
+    expect(seen.filter((e) => e.type === 'task.alert' && e.kind === 'no-take')).toEqual([]);
+  };
+  const unfiled = async (original: CompletedFeedback): Promise<void> => {
     expect(await until(() => seen.some((e) => e.type === 'task.alert' && e.detail.includes('feedback could not continue')), 10_000)).toBe(true);
     // A round that could not start is a note on the work, and the work goes on (`review.ts unstarted`).
     expect(await until(() => seen.some((e) => e.type === 'task.review-accepted' && e.taskId === '1'), 10_000)).toBe(true);
     const row = board(b.store, '1');
     expect(row?.review?.blocking).toBe(0);
     expect(check.ran).not.toHaveBeenCalled();
-    expect(row?.lastAction).toContain(failure);
+    expect(row?.lastAction).toContain('the fix round could not start (the blockers could not be filed as a fix task: disk full) · WORK.md:1 fix arithmetic — the work goes on');
     expect(seen.flatMap((e) => e.type === 'task.alert' && e.kind === 'no-start' ? [[e.taskId, e.detail]] : []))
       .toContainEqual(['1', expect.stringContaining(failure)]);
     expect(inputs.map(({ session }) => session)).toEqual(['original-session']);
     expect(completed).toHaveLength(1);
     expect(row?.reopen).toBe(original.reopen);
     await released(original, 'merged');
+    // The merge says what it carries, so nobody has to open the review to know.
+    expect(seen.flatMap((e) => (e.type === 'task.merged' ? [e.note] : []))).toEqual([expect.stringContaining('1 must-fix not shown fixed: WORK.md:1 fix arithmetic')]);
   };
+  const endings = { refused, unfiled };
   const recovered = (original: CompletedFeedback, tip: string): void => {
     if (delivery !== 'reopen-failed') return;
     expect(inputs.at(-1)?.text).toContain('correct the arithmetic without losing the saved work');
@@ -318,7 +338,10 @@ it.each([
     expect(taskRows(b.store).filter((r) => r.mode === 'implement').map((r) => r.id)).toEqual([original.id]);
   };
   const tell = runner.tell, resume = runner.resume;
-  const tellSpy = vi.spyOn(runner, 'tell').mockImplementation((...args) => delivery === 'refused' ? err('feedback delivery refused') : tell(...args));
+  const tellSpy = vi.spyOn(runner, 'tell').mockImplementation((...args) => {
+    if (delivery === 'unfiled') vi.spyOn(b.store, 'addTaskFrom').mockReturnValue(err(new Error('disk full')));
+    return delivery in endings ? err(failure) : tell(...args);
+  });
   const resumeSpy = vi.spyOn(runner, 'resume').mockImplementation(async (...args) => {
     await releaseFeedback.promise;
     return resume(...args);
@@ -347,8 +370,8 @@ it.each([
     expect(taskRows(b.store).slice(0, 2).map(plainRow)).toMatchObject([{ id: '1' }, { id: started[0], mode: 'review', reviewOf: '1', state: 'done', model: 'x-opus-6' }]);
     expect(reviews.map((r) => [r.mode, r.resume, r.kept])).toEqual([['review', undefined, undefined]]);
     releaseFeedback.resolve(undefined);
-    if (delivery === 'refused') {
-      await refused(original);
+    if (delivery === 'refused' || delivery === 'unfiled') {
+      await endings[delivery](original);
       return;
     }
     // The round's end: its check run once on the head the round left, and the must-fix a note — no second review.

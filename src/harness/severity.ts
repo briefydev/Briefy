@@ -1,22 +1,16 @@
-// **One severity vocabulary** (T57 row 1). A reviewer is asked for `blocker|must-fix|nit` (`review-call.ts`),
-// and until this file existed every reader made up its own mind about what those words meant: the verdict
-// counted `severity === 'blocker'` and nothing else, the review pane counted `blocker` and `must-fix`, the
-// front's line read the verdict's number, and `/report` read the builder's own list instead of the reviewer's.
-//
-// So on the developer drive (2026-09-21) a review that found **four `must-fix`** on task #1 reached the room as
-// *"Review of #1 clean, 0 blockers — merge 1 to land it"*, `/review 1` said `0 must-fix`, `/report 1` listed
-// none, and the change was merged by a developer who had been told there was nothing to read.
-//
-// One list of words, one blocking set, read by the verdict, the fix task and every screen.
+// **One severity vocabulary**: a reviewer is asked for `blocker|must-fix|nit` (`review-call.ts`), and the verdict, the fix
+// task and every screen judge the answer by this one list and one blocking set. A reader with its own idea of the words
+// says "0 blockers" over four must-fix.
 import type { RowReview } from '../core/board-row.js';
+import { REVIEW } from '../core/budgets.js';
+import { claimAt, type Finding } from '../core/hunks.js';
 
 /** The words a reviewer may answer with, worst first. `review-call.ts` offers exactly these to the model, so
  *  the vocabulary the readers below judge by is the vocabulary the reviewer was actually given. */
 export const SEVERITIES = ['blocker', 'must-fix', 'nit'] as const;
 
-/** Decision 21: classify against the request and evidence, never by words in the finding's prose. Asked of the one
- *  review; runtime readers still use the explicit severity. A rare way round is a nit (the builder race of 2026-12-03:
- *  three rounds chased aliases and unusual flags while the ordinary case went untried). */
+/** Classify against the request and evidence, never by words in the finding's prose. Asked of the one review; runtime
+ *  readers still use the explicit severity. A rare way round is a nit: the ordinary case is what gets tried. */
 export const REQUESTED_GUARD_RULE = 'A concrete way around a refusal or guard the request asks for is must-fix when ordinary use takes it. In the finding, give the command or input, explain the incorrect result, and quote the exact request sentence it violates. Try the ordinary case first and rank by how often real use meets it: a rare way round (an unusual flag, alias, wrapper or chain of commands) is a nit, so a fix round settles the common case instead of chasing every edge. A speculative risk with no shown failing input, or a missing-test note without a defect, stays a nit unless the request explicitly requires that test. The word "bypass" alone is not evidence.';
 
 /** The one word that does not stand in the way — everything else in the list blocks. */
@@ -24,10 +18,8 @@ const QUIET = 'nit';
 
 /** Does this finding stand in the way?
  *
- *  **Anything the vocabulary does not know blocks.** The defect this module exists to stop is a finding that
- *  reached nobody because no reader recognised its word, so a reviewer that answers `critical` — or `major`, or
- *  `high` — is heard rather than quietly filed as a note. Only `nit`, the word the ask itself offers for
- *  "worth saying, not worth stopping for", is quiet. */
+ *  **Anything the vocabulary does not know blocks**: a reviewer that answers `critical` or `high` is heard rather than
+ *  quietly filed as a note. Only `nit`, the word the ask itself offers for "not worth stopping for", is quiet. */
 export const isBlocking = (severity: string): boolean => {
   const word = severity.trim().toLowerCase();
   return word !== '' && word !== QUIET;
@@ -48,15 +40,25 @@ export const reviewFact = (findings: readonly { readonly severity: string; reado
 export const reviewFailed = (had: RowReview | undefined): RowReview => ({ state: 'failed', blocking: had?.blocking ?? 0, other: had?.other ?? 0, confidence: null, upTo: '' });
 
 /** A finding set down to a nit by evidence against it, the reason first: `not a blocker, as <why> — <claim>`. Every row a
- *  claim reaches clips its tail (`fix-line.ts clip`), and a reason written after a long claim was the part cut. Said as
- *  one sentence (the first-time walk, 2026-11-28: "set down: not shown: a test written for it passes…" read as noise). */
+ *  claim reaches clips its tail (`fix-line.ts clip`), so a reason written after a long claim would be the part cut. */
 export const setDown = <F extends { readonly severity: string; readonly claim: string }>(f: F, why: string): F => ({ ...f, severity: QUIET, claim: `not a blocker, as ${why} — ${f.claim}` });
 
-/** What a verdict blocks on, read off its event.
- *
- *  `blocking` is the whole blocking set; `blockers` is the part one fix task takes. A `task.reviewed` stored
- *  before T57 carries only `blockers`, and `blocking` defaults to 0 when such an event is replayed — so the
- *  larger of the two is what that event meant, and an old board still reads as it did. */
+/** A must-fix set down with nothing showing it fixed: its own claim stays with it, for the merge that leaves it so. */
+export const leftUnfixed = <F extends Finding>(f: F, why: string): F => ({ ...setDown(f, why), unfixed: f.claim });
+export const unfixedIn = (findings: readonly Finding[]): readonly Finding[] => findings.filter((f) => f.superseded === undefined && f.unfixed !== undefined);
+/** What a merge says of the must-fix it carries: how many, and the first of them; '' where none. */
+export const openSaid = (findings: readonly Finding[]): string => {
+  const stand = blockingIn(findings), left = unfixedIn(findings);
+  return stand.length > 0 ? `${mustFixLine(stand.length)} stand unfixed: ${firstNamed(stand)}` : left.length > 0 ? `${mustFixLine(left.length)} not shown fixed: ${firstNamed(left)}` : '';
+};
+/** The first of these by its place and what it says, on one line, and how many more there are. */
+export const firstNamed = (found: readonly Finding[]): string => {
+  const [first, ...more] = found, claim = (first?.unfixed ?? first?.claim ?? '').split('\n')[0] ?? '';
+  return first === undefined ? '' : `${claimAt({ ...first, claim: claim.length <= REVIEW.namedChars ? claim : `${claim.slice(0, REVIEW.namedChars)}…` })}${more.length === 0 ? '' : `, and ${String(more.length)} more`}`;
+};
+
+/** What a verdict blocks on, read off its event: `blocking` is the whole set, `blockers` the part one fix task takes. An
+ *  old stored event carries only `blockers` and replays with `blocking` 0, so the larger of the two is what it meant. */
 export const blockingOf = (e: { readonly blocking: number; readonly blockers: number }): number => Math.max(e.blocking, e.blockers);
 
 /** `3 must-fix` — the count in the word every screen says it in. `must-fix` takes no `s`. */
