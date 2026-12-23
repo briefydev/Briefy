@@ -1,7 +1,7 @@
 // The paths a jail draws its lines by, as the disk has them (split from `jail.ts` at its cap, task row 119): what is there,
 // what a path really is, a writable root resolved beside itself, a link left where a root was.
 import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, type Stats } from 'node:fs';
-import { lstat, mkdir, readdir, rm } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from 'node:path';
 import { attempt, tryCatch } from '../core/result.js';
 
@@ -83,6 +83,16 @@ const resolvedAt = (path: string): string | null => {
   const resolved = attempt(() => realpathSync.native(path));
   return resolved.ok ? resolved.value : null;
 };
+
+/** A path as the disk has it, or as written where the disk has none, asked without holding up the daemon. */
+export const foundOnDisk = async (path: string): Promise<string> => {
+  const found = await tryCatch(() => realpath(path));
+  return found.ok ? found.value : path;
+};
+
+/** `at` with the folder it lies in as the disk has it, its own name as written: a checkout's own folder is its
+ *  worker's to replace with a link, and is never followed. */
+export const besideItself = async (at: string): Promise<string> => join(await foundOnDisk(dirname(at)), basename(at));
 
 /** More links than any kernel follows in one path (macOS 32, Linux 40), and more names and letters than one can hold: past any the
  *  walk ends, at once and nowhere, as the kernel's own open does. */
