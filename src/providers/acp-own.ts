@@ -66,12 +66,30 @@ const oursOf = (call: NativeCall): { readonly name: string; readonly input: unkn
  *  comes, so a change is copied before it lands. */
 const unsaid = (call: NativeCall): boolean => (kindOf(call) === 'execute' || kindOf(call) === 'other') && call.status === 'pending' && isObject(call.rawInput) && Object.keys(call.rawInput).length === 0;
 /** What a call answered, as words where the CLI wraps them: Copilot's `{content, …}`, Cursor's `{exitCode, stdout, stderr}`. */
-const outputOf = (call: NativeCall): unknown => {
-  const raw = call.rawOutput;
-  if (!isObject(raw)) return raw ?? call.content ?? '';
+const rawOf = (raw: unknown): unknown => {
+  if (!isObject(raw)) return raw ?? '';
+  if (Object.keys(raw).length === 0) return '';
   if (typeof raw['content'] === 'string') return raw['content'];
   return typeof raw['stdout'] === 'string' ? [raw['stdout'], raw['stderr']].filter((part) => typeof part === 'string' && part !== '').join('\n') : raw;
 };
+const heldIn = (block: unknown): Record<string, unknown> => (isObject(block) && isObject(block['content']) ? block['content'] : {});
+const isPicture = (block: unknown): boolean => heldIn(block)['type'] === 'image';
+/** A call's blocks, as words where they hold nothing else. */
+const blocksOf = (blocks: readonly unknown[]): unknown => {
+  const texts = blocks.map((block) => heldIn(block)['text']);
+  return texts.every((text) => typeof text === 'string') ? texts.join('\n') : blocks;
+};
+/** A call's whole answer: its raw one, with the pictures only its blocks hold, or the blocks where the raw one is empty. */
+const outputOf = (call: NativeCall): unknown => {
+  const raw = rawOf(call.rawOutput), blocks = call.content ?? [];
+  if (raw === '') return blocksOf(blocks);
+  const pictures = blocks.filter(isPicture);
+  // A raw answer in blocks of its own holds its pictures already.
+  if (pictures.length === 0 || Array.isArray(raw) || (isObject(raw) && Array.isArray(raw['content']))) return raw;
+  return [typeof raw === 'string' ? { type: 'text', text: raw } : raw, ...pictures];
+};
+/** A call its CLI says failed, or a command that ended in an exit code other than 0, which Cursor calls completed. */
+const failedOf = (call: NativeCall): boolean => call.status === 'failed' || (isObject(call.rawOutput) && typeof call.rawOutput['exitCode'] === 'number' && call.rawOutput['exitCode'] !== 0);
 type Tracked = { ours: boolean; asked: boolean; call: NativeCall; readonly rows: Map<string, string>; finished: boolean };
 const keyOf = (call: OwnCall): string => call.kind === 'edit' || call.kind === 'read' ? `${call.kind}:${call.path}` : call.kind;
 const ended = (call: NativeCall): boolean => call.status === 'completed' || call.status === 'failed';
@@ -184,7 +202,7 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
       const state = remember(p.data);
       // Cursor's first word of a command is `Terminal` with an empty input, and the command comes in its next one.
       if (!unsaid(state.call)) start(state);
-      if (ended(state.call)) finish(state, outputOf(state.call), { failed: state.call.status === 'failed' });
+      if (ended(state.call)) finish(state, outputOf(state.call), { failed: failedOf(state.call) });
     },
     busy: () => [...tracked.values()].some((state) => !state.finished),
     close: () => {

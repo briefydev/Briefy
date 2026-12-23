@@ -4,16 +4,16 @@ import type { OwnCall, OwnDoor } from './types.js';
 
 /** What Cursor 2026.10.22 sends of one call, and what the door heard of it. */
 const cursor = () => {
-  const seen: OwnCall[] = [], asked: OwnCall[] = [], said: unknown[] = [], ruled: unknown[] = [];
+  const seen: OwnCall[] = [], asked: OwnCall[] = [], said: unknown[] = [], ruled: unknown[] = [], failed: boolean[] = [];
   const own: OwnDoor = {
     forbid: (name, input) => { ruled.push([name, input]); return Promise.resolve(null); },
     permit: (call) => { asked.push(call); return Promise.resolve(null); },
     seen: (_, call) => { seen.push(call); },
-    said: (_, output) => { said.push(output); },
+    said: (_, output, no) => { said.push(output); failed.push(no); },
   };
   const acp = acpOwn(own, '/work');
   return {
-    seen, asked, said, ruled,
+    seen, asked, said, ruled, failed,
     update: (more: object): void => { acp.observe({ toolCallId: 'c1', sessionUpdate: 'tool_call_update', ...more }); },
     ask: (toolCall: object) => acp.permit('s', { sessionId: 's', toolCall: { toolCallId: 'c1', status: 'pending', ...toolCall }, options: [{ kind: 'allow_once', optionId: 'yes' }] }, new AbortController().signal),
   };
@@ -31,6 +31,18 @@ describe('a call Cursor makes', () => {
     c.update({ status: 'completed', rawOutput: { exitCode: 0, stdout: 'gone\n', stderr: '' } });
     const command = [{ kind: 'shell', command: 'rm -rf build' }];
     expect([c.seen, c.asked, c.said]).toEqual([command, command, ['gone\n']]);
+  });
+
+  it('is said to have failed where its command ended in another code than 0, though Cursor calls it completed', () => {
+    const c = cursor();
+    c.update({ sessionUpdate: 'tool_call', title: '`npm test`', kind: 'execute', status: 'completed', rawInput: { command: 'npm test' }, rawOutput: { exitCode: 1, stdout: '', stderr: '1 failed' } });
+    expect([c.said, c.failed]).toEqual([['1 failed'], [true]]);
+  });
+
+  it('to a server’s tool answers in the words of its blocks where its raw answer is empty', () => {
+    const c = cursor();
+    c.update({ sessionUpdate: 'tool_call', title: 'shop-stock: stock', kind: 'other', status: 'completed', rawInput: { item: 'tea' }, rawOutput: {}, content: [{ type: 'content', content: { type: 'text', text: '3 left' } }] });
+    expect([c.said, c.failed]).toEqual([['3 left'], [false]]);
   });
 
   it('to a tool of Briefy’s own is left to Briefy’s dispatcher, and read by the person’s rules by its name', async () => {
