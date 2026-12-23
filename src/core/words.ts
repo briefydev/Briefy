@@ -192,7 +192,7 @@ export const taskWord = (task: { readonly state: string; readonly summary: strin
 /** **A finish no check ran** (row 41, 2026-10-01): the verifier's contract says it, and the task's row says it in
  *  place of `verified` — the word a gate earns. One spelling for both (R7). */
 /** What a session silent past its limit says, as the leg's error: the limit it met and where its work is. The runner then
- *  goes on from that checkout in a fresh session (`harness/legs.ts fromCheckout`), and this is never shown; it is the
+ *  goes on from that checkout in another worker (`harness/legs.ts fromCheckout`), and this is never shown; it is the
  *  task's word only when that did not happen — and it said "a checkpoint is taken and the task carries on" on a task
  *  that had failed (step 4, #173). */
 const MS_PER_MIN = 60_000;

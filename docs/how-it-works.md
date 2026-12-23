@@ -1330,9 +1330,11 @@ When you open a CLI yourself, more of it is yours:
 - **A stalled turn keeps its work.** After a turn's first activity, its clock counts silence, not its age:
   a tool call still running or a card waiting on you holds it. A turn whose first 5 minutes bring only the
   vendor's retries, or a later silence of 15 minutes, says so on its row —
-  `vendor: waiting for <model> — <why>; resumes from its checkout in a fresh session`.
+  `vendor: waiting for <model> — <why>; goes on from its checkout if it stays silent`.
   After 15 minutes of silence the session is not asked for a checkpoint it cannot write:
-  a fresh session takes the task up from its worktree's diff and commits. That hand-over is not counted as a leg.
+  it is ended, and the next worker takes up its conversation, told what happened, on the same CLI. Where that CLI cannot
+  take it up, refuses it, or is silent again before it did anything, a fresh session takes the task up from its worktree's
+  diff and commits. That hand-over is not counted as a leg.
 - **Front input is saved before dispatch.** Named requests, unnamed inputs and direct `front.run` calls use
   one durable intake boundary. An unnamed call receives one UUID; an existing named request joins or replays
   its original result, and a request interrupted before answering is not dispatched again. Existing replay

@@ -10,7 +10,7 @@ import type { Profile } from '../core/profile.js';
 import type { Compiled } from '../memory/compile.js';
 import type { Mode } from '../core/intent.js';
 import { listOf, type AdapterId, type AdapterList, type Decision, type KeptSession, type PermissionRequest, type SessionInfo, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerRef } from './adapter.js';
-import { assignmentHome, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, sessionAuthorityOf, nativeOwner, endNativeLeg, type NativeOwner, type Leg, closeLeg, rotationModel, egressFor, endAtClose, executorRef, forbidOf, taskReaderOf, heldOf, legMark, memoryOf, namedOf, proxyOf, shellsOf, spareServes, spawnedAs, netOf, workerIdOf, type RoomClaim } from './pool-room.js';
+import { assignmentHome, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, sessionAuthorityOf, nativeOwner, endNativeLeg, type NativeOwner, type Leg, closeLeg, keptOf, rotationModel, egressFor, endAtClose, executorRef, forbidOf, taskReaderOf, heldOf, legMark, memoryOf, namedOf, proxyOf, shellsOf, spareServes, spawnedAs, netOf, workerIdOf, type RoomClaim } from './pool-room.js';
 import type { Egress } from './egress.js';
 import { createHolds, type Parked } from './holds.js';
 import { createSubagents } from './subagents.js';
@@ -136,7 +136,7 @@ export type Pool = {
   readonly sessions: () => Promise<readonly (SessionInfo & { readonly adapter: AdapterId })[]>;
   /** Same worktree, fresh session — on the same adapter or the one named: the rotation and switch primitive (R15, R26).
    *  `model`: the one the next session runs, when it is not simply this one's; `null` is the adapter's own. */
-  readonly rotate: (lease: Leased, to: AdapterId | null, model?: string | null) => Promise<Result<Leased, string>>;
+  readonly rotate: (lease: Leased, to: AdapterId | null, model?: string | null, how?: { /** The next worker, on the same CLI, takes up this one's session where its adapter can (`Worker.kept`, then its `resumed`). */ readonly keep?: true }) => Promise<Result<Leased, string>>;
   /** The dial moved: every worker this pool holds — spare or leased — is told, so its own status line says the
    *  developer's word on its next redraw and no respawn is needed (§4). */
   readonly dial: (profile: Profile) => void;
@@ -468,7 +468,7 @@ export const createPool = (o: PoolOptions): Pool => {
       return got;
     },
     sessions: async () => (await Promise.all(listOf(o.adapters).map(async (a) => (a.sessions ? (await a.sessions(o.repo)).map((s) => ({ ...s, adapter: a.capability.id })) : [])))).flat().sort((a, b) => b.at - a.at),
-    rotate: (l, to, named) => {
+    rotate: (l, to, named, how) => {
       // A closed pool has already walked its workers: one spawned now is one nothing closes, and the answer that reached
       // a stopped daemon ran its task a whole leg on it (filed by the rotate lane's first round).
       if (closed) return Promise.resolve(err(CLOSED));
@@ -478,13 +478,14 @@ export const createPool = (o: PoolOptions): Pool => {
       // Every predecessor must finish cleanup before another worker gets the same checkout.
       // Native predecessors also retain their exact durable ownership checks.
       // Capture stop authority before forgetting the old worker's task mapping; recheck it after retirement.
+      const left = keptOf(l, id, how);
       const native = l.adapter === 'codex-native', permission = native ? sessionAuthorityOf(o.sessionAuthority, () => ({ workerId: l.worker.id, taskId: l.taskId, mode: l.mode })).sessionAuthority : undefined; forget(l.worker.id); active.delete(l); parked.add(l);
       const retired = tryCatch(() => closeLeg(l)); track(retired);
       // A model belongs to its adapter: a rotation on the same one keeps it, a switch to another does not — unless
       // the caller named the one it wants.
       const model = rotationModel(l, to, named);
       const replacement = (prepared: Prepared): Result<Leased, string> => { parked.delete(l); if (closed) return err(CLOSED); const owned = l.adapter === 'codex-native' ? l.retirementAuthority?.() : undefined; const allowed = owned?.ok === false ? owned : permission?.(); if (allowed?.ok === false) return err(`${NATIVE_REFUSED.authority} ${allowed.error}`); return mapErr(attempt(() => {
-        const next = spawn({ adapter, worktree: l.worktree, prepared, taskId: l.taskId, mode: l.mode, ...answerSession(l), port: l.port, ...(model === null ? {} : { model }) }); return l.taskId === null ? next : lease(next, l.taskId, l.mode);
+        const next = spawn({ adapter, worktree: l.worktree, prepared, taskId: l.taskId, mode: l.mode, ...answerSession(l), port: l.port, ...left, ...(model === null ? {} : { model }) }); return l.taskId === null ? next : lease(next, l.taskId, l.mode);
       }), (e) => e.message); };
       // A switch to another adapter is handed the folders of yours that one's CLI reads, found while the predecessor
       // retires; a rotation on the same one, its own.

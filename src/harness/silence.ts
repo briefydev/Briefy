@@ -124,4 +124,4 @@ export const legWatch = (worker: Pick<Worker, 'startup' | 'vendorWait'>, { limit
 
 const VENDOR_WAIT = /^vendor: waiting for (.+?) — /u;
 export const vendorWaiting = (line: string): string | null => VENDOR_WAIT.exec(line)?.[1] ?? null;
-export const vendorLine = (model: string, reason: string): string => `vendor: waiting for ${model} — ${reason}; resumes from its checkout in a fresh session`;
+export const vendorLine = (model: string, reason: string): string => `vendor: waiting for ${model} — ${reason}; goes on from its checkout if it stays silent`;

@@ -7,7 +7,7 @@ export { nativeOwner, type NativeOwner } from './native-owner.js';
 import { NATIVE_REFUSED } from '../core/words.js';
 import { basename, join } from 'node:path';
 import type { Mode } from '../core/intent.js';
-import type { Forbid, RepoSay, RoomDoor, RoomSpawn, SpawnOptions, Worker, WorkerAdapter, WorkerRef } from './adapter.js';
+import type { AdapterId, Forbid, RepoSay, RoomDoor, RoomSpawn, SpawnOptions, Worker, WorkerAdapter, WorkerRef } from './adapter.js';
 import type { Egress } from './egress.js';
 import type { Jail, JailSpec, Net, WorkerNetwork } from './jail.js';
 import { jailSpecOf, netFor } from './jail.js';
@@ -118,6 +118,11 @@ const closeOwned = async (l: Leg): Promise<void> => {
   if (line !== null) log(line);
   if (!ended.ok) { unconfirmed.set(l.worker, tracked); throw new WorkerCleanupError(ended.error); }
   unconfirmed.delete(l.worker);
+};
+/** The session a worker leaves for the one after it on the same CLI, where the rotation keeps it: read before it ends. */
+export const keptOf = (l: Pick<Leg, 'worker'> & { readonly adapter: AdapterId }, to: AdapterId, how: { readonly keep?: true } | undefined): Pick<SpawnOptions, 'kept'> => {
+  const kept = how?.keep === true && to === l.adapter ? l.worker.kept?.() ?? null : null;
+  return kept === null ? {} : { kept };
 };
 export const closeLeg = (l: Leg): Promise<void> => {
   if (retired.has(l.worker)) return Promise.resolve();
