@@ -842,6 +842,25 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     expect(alone.checks.find((c) => c.name === 'test')?.evidence).toBe('full');
   });
 
+  it.each([
+    { why: 'each source has a test beside it', work: { 'src/a.ts': 'a2', 'src/b.ts': 'b2' }, ran: 'ran src/a.test.ts src/b.test.ts' },
+    { why: 'a test alone was deleted beside the change', work: { 'src/a.ts': 'a2' }, gone: 'src/b.test.ts', ran: 'ran src/a.test.ts' },
+    { why: 'the untested source is one the check does not cover', work: { 'src/a.ts': 'a2', 'docs/x.ts': 'x' }, ran: 'ran src/a.test.ts' },
+    { why: 'one source has none', work: { 'src/a.ts': 'a2', 'src/c.ts': 'c' }, ran: 'full' },
+    { why: 'one source was deleted', work: { 'src/a.ts': 'a2' }, gone: 'src/b.ts', ran: 'full' },
+    { why: 'one source has none and a wider pass takes it', work: { 'src/a.ts': 'a2', 'src/c.ts': 'c' }, wider: 'echo related {files}', ran: 'ran src/a.test.ts', related: true },
+    { why: 'one source has none and a selection owns the files', work: { 'src/a.ts': 'a2', 'src/c.ts': 'c' }, select: `echo '["src/b.test.ts"]' # {files}`, ran: 'ran src/b.test.ts' },
+  ])('runs a {tests} form only where it answers for every covered source: $why', async ({ work, gone, wider, select, ran, related }) => {
+    const test: DeclaredCheck = { name: 'test', run: 'echo full', scoped: 'echo ran {tests}', of: ['.ts'], covers: ['src/**'], ...(wider === undefined ? {} : { wider }), ...(select === undefined ? {} : { select }) };
+    const dir = await fixtureRepo({ [DECLARATION]: declarationText([test]), 'src/a.ts': 'a', 'src/a.test.ts': 't', 'src/b.ts': 'b', 'src/b.test.ts': 't' }, 'mixed');
+    const base = headSha(dir);
+    if (gone !== undefined) gitSync(dir, ['rm', '-q', gone]);
+    await commitFiles(dir, work, 'the work');
+    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(Object.keys(work)) });
+    const lines = v.checks.find((c) => c.name === 'test')?.evidence.split('\n') ?? [];
+    expect([lines[0], lines.some((line) => line.startsWith('· related: passed'))]).toEqual([ran, related === true]);
+  });
+
   /** What vitest 4.1 prints, and exits with, when its filters match no test file (measured on this repo, 2026-10-14). */
   const NO_FILES = "printf ' RUN  v4.1.11 /r\\n\\n'; printf 'No test files found, exiting with code 1\\n\\nfilter: src/x.test.ts\\ninclude: src/**/*.test.{ts,tsx}\\nexclude:  **/node_modules/**\\n' >&2; exit 1";
 
@@ -1170,6 +1189,10 @@ describe('a task runs the checks that cover what it changed, and each test file 
     if (lint === undefined) throw new Error('no lint check');
     expect([formOf(lint, { cwd, scope: [] }), formOf(lint, { cwd, scope: ['README.md'] })]).toEqual([null, null]);
     expect(formOf(lint, { cwd, scope: [], touched: ['src/gone.ts'] })).toEqual({ run: lint.run, files: [] });
+    await writeFile(join(cwd, 'a.test.ts'), 't');
+    const test = { name: 'test', run: 'full', scoped: 'near {tests}', of: ['.ts'] }, scope = ['a.ts', 'b.ts'];
+    expect(formOf(test, { cwd, scope })).toEqual({ run: "near 'a.test.ts'", files: ['a.test.ts'] });
+    expect(formOf(test, { cwd, scope, touched: scope })).toEqual({ run: 'full', files: [] });
   });
 
   // `select` names the files the scoped pass runs with, so one of them that `testsOf` also picks runs once, `wider`

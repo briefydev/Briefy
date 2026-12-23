@@ -274,6 +274,31 @@ describe('the gate’s record of the commit it passed', () => {
 // Proof run 10: a checkout whose install broke under load failed every check on a green main, and main-watch filed a
 // heal for nothing. What is red heals, fixes or reverts — so red is red twice.
 describe('a check run in a throwaway checkout', () => {
+  // A merge runs no wider pass, so a source only that pass would reach runs the check whole.
+  it.each([
+    { why: 'a source with no test beside it', files: ['src/b.ts'], said: { evidence: 'whole' } },
+    { why: 'one source of two with none', files: ['src/a.ts', 'src/b.ts'], said: { evidence: 'whole' } },
+    { why: 'a source with its test', files: ['src/a.ts'], said: { evidence: 'near src/a.test.ts', scoped: true } },
+    { why: 'a covered file its forms cannot take', files: ['src/notes.md'], said: { evidence: 'not applicable — no tests or files selected by this check', ungated: true } },
+    { why: 'a file it does not cover', files: ['docs/x.ts'], covers: ['src/**'], said: { reused: true } },
+  ])('on a green baseline leaves no covered source of a check with a wider pass untested: $why', async ({ files, covers, said }) => {
+    vi.stubEnv('BRIEFY_JAIL', 'off');
+    try {
+      const dir = await tempRepo();
+      await mkdir(join(dir, 'src'));
+      for (const file of ['a.ts', 'a.test.ts', 'b.ts', 'notes.md']) await writeFile(join(dir, 'src', file), 'x\n');
+      const sha = gitIn(dir, ['rev-parse', 'HEAD']).trim(), tree = gitIn(dir, ['rev-parse', 'HEAD^{tree}']).trim();
+      const run = runnerIn(dir, { scope: { sha, tree, files, proof: { kind: 'full', tree, contract: '', checks: [], validUntil: 0 } } });
+      if (!run.ok) throw new Error(run.error);
+      const check: DeclaredCheck = { name: 'test', run: 'echo whole', scoped: 'echo near {tests}', wider: 'echo related {files}', of: ['.ts'], ...(covers === undefined ? {} : { covers }) };
+      const ran = await run.value(check);
+      expect(ran).toMatchObject({ ok: true, ...said });
+      expect(ran.scoped).toBe('scoped' in said ? true : undefined);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   onHost('counts as red only when it fails again in a checkout of its own', async () => {
     const repo = await tempRepo();
     const marker = join(mkdtempSync(join(tmpdir(), 'briefy-flaky-')), 'ran-once');
