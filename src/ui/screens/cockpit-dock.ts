@@ -155,6 +155,18 @@ const PANE_KEEP = 3;
  *  the `/` menu and the toasts are laid out to. The conversation is laid one column short of it (`talkCols`). */
 export const dockField = (rect: Rect): number => Math.max(1, rect.w - BORDERS - INSET * SIDES);
 
+/** A folded composer has no box, only its rule, a column of air in from each side: a card in its place keeps to it. */
+const flatIn = (d: Pick<Dock, 'collapsed' | 'held'>): number => (d.collapsed === true && d.held !== true ? INSET : 0);
+/** The columns a card's own rows are laid out to in a dock of this field, inside its rim. */
+export const cardField = (d: Pick<Dock, 'collapsed' | 'held'>, field: number): number => Math.max(1, field - flatIn(d) * SIDES);
+/** Where a card's foot stands: the composer's own columns, on the row its foot was on. */
+export const cardFoot = (d: Dock, rect: Rect): Rect => {
+  const at = composerRect(d, rect);
+  return { x: at.x + flatIn(d), y: at.y + composerBox(d, rect) - 1, w: Math.max(0, at.w - flatIn(d) * SIDES), h: 1 };
+};
+/** The rows a dock under other panes grows by to hold its card whole inside its box, so no border runs through one. */
+export const cardRise = (d: Dock, rect: Rect): number => (d.tray === undefined || d.held === true ? 0 : Math.max(0, d.tray + BORDERS + COMPOSER_HELD - rect.h));
+
 /** The column the scrollbar takes at the right of a pane's rows (`cockpit-panes.ts lines`). */
 const BAR = 1;
 

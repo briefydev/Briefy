@@ -13,8 +13,8 @@ import type { FrameInput } from './frame.js';
 import { BOARD_PANE, DIFF_PANE, boardTabOf, dockFills, drawnTree, panesIn, sizedOf, tabOf, type CockpitTab, type PaneRoom, type PaneRows } from '../cockpit-tree.js';
 import { boardOf, boardSubject, needsYou, type Board } from './board-model.js';
 import { boardRoom } from './cockpit-board.js';
-import { dockField, DOCK_ID, dockPane, dockRows, talking, talkingRows } from './cockpit-dock.js';
-import { alone, riseOf, talkOf } from './cockpit-talk.js';
+import { cardField, cardRise, type Dock, dockField, DOCK_ID, dockPane, dockRows, talking, talkingRows } from './cockpit-dock.js';
+import { alone, folded, riseOf, talkOf } from './cockpit-talk.js';
 import { countsOf, FILTER_OPTIONS } from './sidebar-crew.js';
 import { rowMenuFits, rowMenuLabels } from './row-menu.js';
 import { aboveOf } from './dock-above.js';
@@ -179,7 +179,7 @@ export const dockFieldOf = (o: DockAsk): number => dockField(layout(o.columns, o
  *  frame drew at — and be told it from the one place that decides it (R7), never measured a second time. */
 export const composerField = (o: DockAsk): number => composerCols(dockFieldOf(o));
 /** The same for the words typed in a card's own row. */
-export const wordField = (o: DockAsk): number => fieldCols(dockFieldOf(o));
+export const wordField = (f: FrameInput): number => fieldCols(cardField({ collapsed: folded(f), held: alone(f) }, dockFieldOf({ columns: f.size.columns, rows: f.size.rows, ui: f.ui })));
 
 /** How many rows the dock takes off the work area, from the one function that decides it (R7). Asked against
  *  the work area **without** a dock, which is what `layout()` is given before it subtracts one. */
@@ -263,9 +263,14 @@ const rectsOf = (f: FrameInput): ReturnType<typeof layout> => layout(f.size.colu
  *  come to disagree about where the panes stop (R7). */
 const geometryOf = (f: FrameInput): NonNullable<View['geometry']> => ({ ...sizedOf(f.ui, f.size.columns), dock: dockRowsIn(f), rise: riseIn(f) });
 
-/** The rows the folded dock's draft rises over the panes, off the dock's own columns (`riseOf`). Exported for the
- *  pointer's rectangles, which must hold the dock where the frame drew it (R7). */
-export const riseIn = (f: FrameInput): number => riseOf(f, dockFieldOf({ columns: f.size.columns, rows: f.size.rows, ui: f.ui }));
+/** The dock's box taller by what its card needs, over the panes above it. */
+const grown = (g: NonNullable<View['geometry']>, dock: Dock, r: ReturnType<typeof layout>): NonNullable<View['geometry']> => {
+  const more = r.work.h <= 0 ? 0 : cardRise(dock, r.dock);
+  return more === 0 ? g : { ...g, rise: r.dock.h - (g.dock ?? 0) + more, keep: 0 };
+};
+
+/** The rows the folded dock's draft rises over the panes, off the dock's own columns (`riseOf`). */
+const riseIn = (f: FrameInput): number => riseOf(f, dockFieldOf({ columns: f.size.columns, rows: f.size.rows, ui: f.ui }));
 
 /** What each region on screen holds and how much of it is shown: what **every write** to a pane's `back` is
  *  clamped against (§8). One owner, and it reads the rectangles and the `paneRoom` the frame itself draws with,
@@ -348,7 +353,8 @@ const dockRoom = (f: FrameInput, tab: CockpitTab, r: ReturnType<typeof layout>):
   const toasts = toastsOf(f);
   const { dock, modals } = dockAndModals(f, tab, r);
   const above = aboveOf({ modals, toasts });
-  return { total: dock.lines.length, shown: paneRoom(dockPane(dock, r.dock, above), r.dock) };
+  const rect = layout(f.size.columns, f.size.rows, grown(geometryOf(f), dock, r)).dock;
+  return { total: dock.lines.length, shown: paneRoom(dockPane(dock, rect, above), rect) };
 };
 
 /** One view per frame input (task row 71). A frame input is the state's own (`session.ts perState`) and the view is
@@ -386,7 +392,7 @@ const viewOf = (f: FrameInput): View => {
     tabs: tabsOf(f, board, { foot }),
     panes,
     tree,
-    geometry: geometryOf(f),
+    geometry: grown(geometryOf(f), dock, r),
     cols: f.size.columns,
     rows: f.size.rows,
     ...(sizedOf(f.ui, f.size.columns).diff ? { board: boardRegionOf(f), boardOwner: f.ui.cockpit.front ? BOARD_PANE : DIFF_PANE } : {}),

@@ -66,7 +66,7 @@ export type Cockpit = {
    *  the dock folded to one line so the worker has the height, and a draft of four lines showed only its last.
    *  The panes keep their rectangle — and the worker its `stty`, which never reads this — so typing never
    *  resizes a program; only the dock is drawn taller, up the rows it covers. Absent or zero: none. */
-  readonly rise?: number;
+  readonly rise?: number; /** The rows of the panes a risen dock leaves; absent, `RISE_KEEP`. */ readonly keep?: number;
 };
 
 /** herdr's `DEFAULT_MOBILE_WIDTH_THRESHOLD` (`src/config.rs:78`), and the width at or under which the sidebar
@@ -133,7 +133,7 @@ const mobile = (cols: number, rows: number, s: Cockpit): Rects => {
 const docked = (work: Rect, s: Cockpit): readonly [Rect, Rect] => {
   const h = Math.min(work.h, Math.max(0, Math.round(s.dock ?? 0)));
   const panes = { ...work, h: cut(work.h, h) };
-  const rise = Math.min(Math.max(0, Math.round(s.rise ?? 0)), cut(panes.h, RISE_KEEP));
+  const rise = Math.min(Math.max(0, Math.round(s.rise ?? 0)), cut(panes.h, s.keep ?? RISE_KEEP));
   return [panes, { ...work, y: panes.y + panes.h - rise, h: h + rise }];
 };
 

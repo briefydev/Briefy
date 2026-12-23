@@ -2,7 +2,7 @@
 // widths the dock leaves them, and the dock told how tall the card tray stands over it this frame (`glass-box.ts`), so
 // the conversation gives those rows up. One reading for the frame and for the wheel's room (R7).
 import type { CockpitTab } from '../cockpit-tree.js';
-import { composerBox, dockField, talkRoom, type Dock } from './cockpit-dock.js';
+import { cardField, composerBox, dockField, talkRoom, type Dock } from './cockpit-dock.js';
 import { dialogColsOf, trayFull, whereOf } from './cockpit-dialog.js';
 import { modalsOf } from './cockpit-modals.js';
 import { dockOf } from './cockpit-talk.js';
@@ -49,5 +49,5 @@ const sinking = (f: FrameInput, r: ReturnType<typeof layout>, dock: Dock): Dock 
 const widthsOf = (f: FrameInput, r: ReturnType<typeof layout>, dock: Dock): Parameters<typeof modalsOf>[1] => {
   const inside = talkRoom(dock, r.dock);
   const over = r.dock.y - r.work.y - RISE_KEEP;
-  return { cols: dialogColsOf(r, f.size.columns), dock: dockField(r.dock), menuRoom: Math.min(MENU_ROWS, Math.max(inside, over)) };
+  return { cols: dialogColsOf(r, f.size.columns), dock: cardField(dock, dockField(r.dock)), menuRoom: Math.min(MENU_ROWS, Math.max(inside, over)) };
 };

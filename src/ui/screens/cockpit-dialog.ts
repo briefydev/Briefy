@@ -24,11 +24,11 @@
 // **The window is `scroll.ts`'s, not a second one.** A dialog is a *document* — it opens at its top and is read
 // downwards — so its `scroll` is the same `back` a pane keeps under the `top` anchor, and the same `topOf`,
 // `windowOf` and `thumbsOf` answer it.
-import { aboveRect, composerBox, composerRect, DOCK_FOOT, type Dock } from './cockpit-dock.js';
+import { aboveRect, cardFoot, composerRect, DOCK_FOOT, type Dock } from './cockpit-dock.js';
 import { boxWidth, drawBox, EDGE_ROWS, INSET } from './dialog-box.js';
 import { aboveOf } from './dock-above.js';
 import { thumbsOf } from './scroll.js';
-import { besideOpen, layout, RAIL_WIDTH, type Rect, type Rects } from './layout.js';
+import { besideOpen, layout, RAIL_WIDTH, RISE_KEEP, type Rect, type Rects } from './layout.js';
 import { fitDialog, headRowsOf, modalRows, onRow, regionOf, roomFor, usedRoom, windowed, type ModalHit, type ModalRow } from './dialog-rows.js';
 import { box, wipe, type Canvas } from './canvas.js';
 import { trayCaret, drawGlass, drawTray, glassHit, glassRegion, trayHit, trayRegion, trayRows as trayRowsOf, type GlassRoom, type TrayRoom } from './glass-box.js';
@@ -78,14 +78,17 @@ export const whereOf = (rects: Rects, size: Size, dock: Dock | null): Where => {
   const foot = rects.dock.h <= 0 ? size.rows : dock === null ? rects.dock.y + rects.dock.h - DOCK_FOOT : composerRect(dock, rects.dock).y;
   const top = Math.min(STRIP, Math.max(0, foot - 1));
   const pane = sidePane(rects);
-  return { held: { x: 0, y: top, w: size.cols, h: Math.max(0, foot - top) }, size, ...(pane === undefined ? {} : { pane }), ...(rects.dock.h <= 0 ? {} : { dock: rects.dock }), ...(dock === null || rects.dock.h <= 0 ? {} : { tray: trayOn(dock, rects.dock, { top, pane: Math.max(top, rects.work.y) }) }) };
+  return { held: { x: 0, y: top, w: size.cols, h: Math.max(0, foot - top) }, size, ...(pane === undefined ? {} : { pane }), ...(rects.dock.h <= 0 ? {} : { dock: rects.dock }), ...(dock === null || rects.dock.h <= 0 ? {} : { tray: trayOn(dock, rects.dock, trayTop(dock, rects, top)) }) };
 };
 
+/** How high a card may rise. Under other panes it stays inside its dock's box, which rises with it (`cardRise`), and leaves
+ *  the pane its title and a row where it can. */
+const trayTop = (dock: Dock, rects: Rects, top: number): Pick<TrayRoom, 'top' | 'pane'> =>
+  (dock.held === true || rects.work.h <= 0 ? { top, pane: Math.max(top, rects.work.y) } : { top: Math.max(top, rects.work.y + BORDER), pane: Math.max(top, rects.work.y + RISE_KEEP) });
+
 /** The tray's room on this dock: the composer's columns, and its foot on the row the composer's is on, over the bar. */
-const trayOn = (dock: Dock, rect: Rect, up: { readonly top: number; readonly pane: number }): TrayRoom => {
-  const at = composerRect(dock, rect);
-  return { line: { x: at.x, y: at.y + composerBox(dock, rect) - 1, w: at.w, h: 1 }, ...up, shown: dock.tray ?? 0, kept: dock.kept === true, ...(dock.leaving === undefined ? {} : { leaving: dock.leaving }) };
-};
+const trayOn = (dock: Dock, rect: Rect, up: Pick<TrayRoom, 'top' | 'pane'>): TrayRoom =>
+  ({ line: cardFoot(dock, rect), ...up, shown: dock.tray ?? 0, kept: dock.kept === true, ...(dock.leaving === undefined ? {} : { leaving: dock.leaving }) });
 
 /** The tray grown whole for the card on top, in rows, or none: what the tray's glass shrinks from once its card is gone
  *  (`engine/motion.ts trayRows`). */

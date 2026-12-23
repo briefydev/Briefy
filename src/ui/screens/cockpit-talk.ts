@@ -99,7 +99,7 @@ const ownLine = (f: FrameInput): Composer => {
 };
 
 /** Folded on a worker tab only: on the Briefy tab the conversation is the tab, and is never folded away. */
-const folded = (f: FrameInput): boolean => f.ui.cockpit.dockCollapsed && !f.ui.cockpit.front;
+export const folded = (f: FrameInput): boolean => f.ui.cockpit.dockCollapsed && !f.ui.cockpit.front;
 
 /** The rows a folded dock rises over the panes to show its whole draft, up to the composer's six
  *  (`layout.ts Cockpit.rise`) — or, for a card in the tray over a terminal, the line's glass whole (`risen`). `width` is

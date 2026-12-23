@@ -2,7 +2,7 @@
 // it — the bar says it waits; `^Q` brings it up, grown from the bar over the CLI's last rows, and the CLI is never
 // resized for it (a resize makes it redraw everything); answered, it goes and the keys go back to the CLI.
 import { describe, expect, it, vi } from 'vitest';
-import { askedFor, emitted, mount, settle, type Mounted } from './drive-fixture.js';
+import { askedFor, clickOn, emitted, mount, settle, type Mounted } from './drive-fixture.js';
 import { cliScreen, inRoom as opened, REPO, resizes, ROOM } from './room-drive-fixture.js';
 import { asStamped } from '../core/events.js';
 import { UI } from '../core/budgets.js';
@@ -55,6 +55,49 @@ describe('a card over an agent’s terminal', () => {
     expect(m.fake.asked.some((a) => a.method === 'question.answer' || a.method === 'permission.answer')).toBe(true);
     expect(rimAt(m.frame())).toBe(-1);
     expect(resizes(m)).toEqual(told);
+  });
+});
+
+describe('a card in the chat strip under a room', () => {
+  /** The strip under the room, folded to its line, with the keys in it. */
+  const inStrip = async (cols: number, rows: number): Promise<Mounted> => {
+    const m = await opened(() => cliScreen({ cols: 60, rows: 30 }, WELCOME));
+    m.term.resize({ cols, rows });
+    for (const key of ['\u0011', '\u0001', 'c']) { m.term.feed(key); await settle(); }
+    clickOn(m, 'triage · 110');
+    await settle();
+    m.term.feed('\u0011');
+    await settle();
+    return m;
+  };
+  const RULE = /│ (─{8,}) │/u;
+  const span = (row = '', left = '╰', right = '╯'): readonly number[] => [row.indexOf(left), row.lastIndexOf(right)];
+
+  it.each([[150, 34], [80, 24]] as const)('at %dx%d keeps to the strip’s own line, and its box rises with it over the room', async (cols, rows) => {
+    const m = await inStrip(cols, rows);
+    const before = m.frame();
+    const foot = before.findIndex((r) => RULE.test(r));
+    expect(foot).toBeGreaterThan(0);
+    const from = (RULE.exec(before[foot] ?? '')?.index ?? 0) + 2;
+    const told = resizes(m).length;
+    emitted(m, PERMISSION);
+    await settle();
+    await settle();
+    const up = m.frame();
+    const line = [from, from + (RULE.exec(before[foot] ?? '')?.[1]?.length ?? 0) - 1];
+    expect(span(up[foot])).toEqual(line);
+    const top = up.findIndex((r) => /╭─{8,}╮/u.test(r));
+    expect(span(up[top], '╭', '╮')).toEqual(line);
+    // The strip's own top line is right over the card, and its sides run down past it: nothing crosses it.
+    expect(up[top - 1]?.slice(from - 2)).toMatch(/^┌ triage/u);
+    for (const row of up.slice(top, foot + 1)) expect(row.slice(from - 2, from)).toBe('│ ');
+    expect(up[1]).toContain('┌ #110');
+    expect(resizes(m)).toHaveLength(told);
+    clickOn(m, '1. Yes, once');
+    await settle();
+    await settle();
+    expect(m.frame().findIndex((r) => RULE.test(r))).toBe(foot);
+    m.app.quit();
   });
 });
 
