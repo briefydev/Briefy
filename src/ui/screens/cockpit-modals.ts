@@ -190,7 +190,7 @@ const cardModal = (f: FrameInput, o: Widths): Modal | null => {
 const cardAt = (f: FrameInput, q: Question, room: number): Modal => {
   const kind: Kind = q.kind === 'permission' ? 'card' : 'question';
   const who = q.taskId === undefined ? 'briefy' : workLabel(q.taskId);
-  if (q.secret === true) return secretCard(q, { typed: addressedCard(f.ui, q) ? f.editor.text : '', title: `${who} asks${fromElsewhere(f, q)}${moreOf(f)}`, room });
+  if (q.secret === true) return secretCard(q, { typed: addressedCard(f.ui, q) ? f.editor.text : '', title: `${who} asks${fromElsewhere(f, q)}${moreOf(f)}`, room, scroll: f.ui.modalScroll });
   const asked = keptAbout(f, q, room);
   return {
     ...answersUnder(q, { choice: f.ui.choice, room, kind, above: asked.about, under: asked.under, sentence: sentenceOf(q), waiting: f.cards ?? 1 }),
@@ -220,7 +220,7 @@ const TYPE_HERE = 'Type your answer, then Enter';
  *  answers *are* its card's. A consequence's rows are the choice's too, so a press on the line under the row you
  *  are on takes that row (M1); what is asked scrolls, what you can press never leaves the dialog (2026-09-16).
  *  The bar stands where Enter reads it (`barAt`), never past the last row. */
-const answersUnder = (q: Question, o: { readonly choice: number; readonly room: number; readonly kind: Kind; readonly above: readonly (readonly Cell[])[]; readonly under: readonly (readonly Cell[])[]; readonly sentence: string | null; readonly waiting: number }): Pick<Modal, 'id' | 'kind' | 'pinned' | 'picks' | 'keys'> => {
+const answersUnder = (q: Question, o: { readonly choice: number; readonly room: number; readonly kind: Kind; readonly above: readonly (readonly Cell[])[]; readonly under: readonly (readonly Cell[])[]; readonly sentence: string | null; readonly waiting: number }): Pick<Modal, 'id' | 'kind' | 'pinned' | 'bar' | 'picks' | 'keys'> => {
   const bar = barAt(q, o.choice);
   const rows = options(
     walkable(q).map((choice, i) => ({ label: choice.words === true && i === bar ? TYPE_HERE : choice.label, ...(choice.words === true ? { words: true } : {}), ...(choice.cost === undefined ? {} : { cost: choice.cost }) })),
@@ -231,6 +231,7 @@ const answersUnder = (q: Question, o: { readonly choice: number; readonly room: 
     id: 'card',
     kind: o.kind,
     pinned: [...lead, ...rows.flat()],
+    bar,
     picks: [...o.above.map(() => null), ...lead.map(() => null), ...rows.flatMap((r, i) => r.map(() => i))],
     keys: cardKeys(q, o.waiting),
   };

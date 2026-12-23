@@ -79,7 +79,7 @@ const NOTE_LEAST = 10;
  *  content's **whole** length (`total`), never from the window's: cut to six rows of a nine-row plan, the
  *  answers were numbered from six, and a press on `2.` read another row's pick — or none (found under load, with
  *  the dock the shared test home had been left at, 2026-09-16). */
-const footRowsOf = (m: Modal, room: number, total: number): readonly ModalRow[] => [
+export const footRowsOf = (m: Modal, room: number, total: number): readonly ModalRow[] => [
   ...(m.pinned ?? []).map((cells, i): ModalRow => ({ cells, at: { kind: 'content', index: total + i } })),
   ...(m.keys === undefined ? [] : [plain('chrome', BLANK), ...legend(m.keys, room).map((cells, line): ModalRow => ({ cells, at: { kind: 'keys', line } }))]),
 ];

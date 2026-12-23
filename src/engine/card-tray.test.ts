@@ -2,7 +2,7 @@
 // it — the bar says it waits; `^Q` brings it up, grown from the bar over the CLI's last rows, and the CLI is never
 // resized for it (a resize makes it redraw everything); answered, it goes and the keys go back to the CLI.
 import { describe, expect, it, vi } from 'vitest';
-import { emitted, settle } from './drive-fixture.js';
+import { askedFor, emitted, mount, settle, type Mounted } from './drive-fixture.js';
 import { cliScreen, inRoom as opened, REPO, resizes, ROOM } from './room-drive-fixture.js';
 import { asStamped } from '../core/events.js';
 import { UI } from '../core/budgets.js';
@@ -55,5 +55,44 @@ describe('a card over an agent’s terminal', () => {
     expect(m.fake.asked.some((a) => a.method === 'question.answer' || a.method === 'permission.answer')).toBe(true);
     expect(rimAt(m.frame())).toBe(-1);
     expect(resizes(m)).toEqual(told);
+  });
+});
+
+describe('a card rising out of the composer', () => {
+  const ASKED = asStamped({ type: 'question.asked', questionId: 'q1', text: 'Which colour?', options: ['red', 'blue'] }, { seq: 1, at: 1, repo: '' });
+
+  const has = (f: readonly string[], words: string): boolean => f.some((r) => r.includes(words));
+  /** The card arriving on a client with motion reduced or not: `seen` is told of every frame it paints. */
+  const rising = async (reduced: 'off' | '1', seen: (m: Mounted, f: readonly string[]) => void, until: () => void): Promise<void> => {
+    vi.stubEnv('BRIEFY_REDUCE_MOTION', reduced);
+    const m = mount({ size: { cols: 80, rows: 24 } });
+    await settle();
+    m.term.onWrite(() => { queueMicrotask(() => { seen(m, m.app.frame()); }); });
+    m.fake.emit(ASKED);
+    await vi.waitFor(until).finally(() => {
+      vi.unstubAllEnvs();
+      m.app.quit();
+    });
+  };
+
+  it('shows its title from the first rows it draws, and an answer key works before it has risen', async () => {
+    let answered: readonly unknown[] = [];
+    await rising('off', (m, f) => {
+      if (answered.length > 0 || !has(f, 'briefy asks') || has(f, '2. blue')) return;
+      m.term.feed('1');
+      answered = askedFor(m, 'question.answer');
+    }, () => { expect(answered).toMatchObject([{ questionId: 'q1', answer: 'red' }]); });
+  });
+
+  it('never shows an answer or a key without its title over them', async () => {
+    const frames: (readonly string[])[] = [];
+    await rising('off', (_, f) => { frames.push(f); }, () => { expect(frames.some((f) => has(f, 'take it'))).toBe(true); });
+    for (const f of frames.filter((rows) => has(rows, '1. red') || has(rows, 'take it'))) expect(f.join('\n')).toContain('briefy asks');
+  });
+
+  it('is whole on its first frame with motion off', async () => {
+    const frames: (readonly string[])[] = [];
+    await rising('1', (_, f) => { frames.push(f); }, () => { expect(frames.some((f) => has(f, 'briefy asks'))).toBe(true); });
+    expect(frames.find((f) => has(f, 'briefy asks'))?.join('\n')).toContain('take it');
   });
 });
