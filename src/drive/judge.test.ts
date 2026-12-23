@@ -54,10 +54,15 @@ describe('validate', () => {
     }
   });
 
-  // The validator judged a page by its first 4,000 characters as if they were all of it.
+  it('is shown the words of a page as long as one read of it', async () => {
+    const prompts: string[] = [];
+    await validate(saying('{"pass": true}', prompts), evidence({ text: `${'a row of the table\n'.repeat(500)}the total is 42` }));
+    expect(prompts[0]).toContain('the total is 42\n\nEnd of screen evidence');
+  });
+
   it('is told how much of the screen\'s words it is shown when they are not all there', async () => {
     const prompts: string[] = [];
-    const text = `${'a row of the table\n'.repeat(300)}the total is 42`;
+    const text = `${'a row of the table\n'.repeat(900)}the total is 42`;
     await validate(saying('{"pass": true}', prompts), evidence({ text }));
     expect(prompts[0]).toMatch(new RegExp(`\\[\\d+ of ${String(text.length)} characters shown; the rest is not shown here\\]\\n\\nEnd of screen evidence`, 'u'));
   });
