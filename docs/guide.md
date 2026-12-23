@@ -967,10 +967,10 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   never a yes or a no.
 - **A key typed before a card appeared stays with the composer.** A card that comes up while you type says so and takes
   your keys once you pause; a line you had begun still goes to Briefy. A click on the card gives it your keys at once.
-- **A long conversation keeps going.** On an API key or a local model, at 60% of the model's window the chat stops
-  sending its oldest tool results and goes on. At 85% it starts again: from its own summary, its newest turns as they
-  were with all they read, up to 15% of the window, and a few before them in words. Where the window is not known it does
-  both at 120,000 tokens. A fuller chat costs more a request on a key.
+- **A long conversation stays small.** On an API key, at 60% of the model's window, or at 120,000 tokens where the
+  window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
+  starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few
+  before them in words. A local model's chat does the same. A fuller chat costs more a request on a key.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
   for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
