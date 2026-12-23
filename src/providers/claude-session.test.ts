@@ -14,6 +14,7 @@ import type { ChatRequest, ManagedTool, StreamEvent } from './types.js';
 import { channel } from '../core/channel.js';
 import { claudeBinaryDriver } from './claude-binary.js';
 import { claudeChatProvider } from './claude-chat.js';
+import { watchedStart } from './claude-start.js';
 import { overAt, type Steered } from './claude-steered.js';
 import { wholeHarness } from './claude-own.js';
 import { heardDoor } from './own-fixture.js';
@@ -635,6 +636,20 @@ const spawnedCli = (reply: string) => vi.spyOn(childProcess, 'spawn').mockImplem
   return Object.assign(events, { stdin, stdout, stderr: new PassThrough(), kill: () => { stdout.end(); events.emit('exit', 0, null); return true; } }) as unknown as childProcess.ChildProcessWithoutNullStreams;
 });
 
+describe('a start watched for its reason', () => {
+  it('hands every line on as it came, one that is no JSON too, and still reads the reason after it', async () => {
+    const lines = ['A new version is out', JSON.stringify({ type: 'result', is_error: true, startup_failure_reason: 'resume_target_not_found' })];
+    const from = channel<string>();
+    lines.forEach((line) => { from.push(line); });
+    from.close();
+    const watched = watchedStart({ lines: from, ended: Promise.resolve({ code: 1, error: '' }), send: () => undefined, stop: () => undefined });
+    const read: string[] = [];
+    for await (const line of watched.process.lines) read.push(line);
+    expect(read).toEqual(lines);
+    expect(watched.because(new Error('ended'))).toMatchObject({ message: 'ended', reason: 'resume_target_not_found' });
+  });
+});
+
 describe('a chat its CLI saves', () => {
   it('is saved only for the chat, taken up by its id, and named once by the turn that says it', async () => {
     const aside = await openedBinaryTurn(), fresh = await openedBinaryTurn({ on: { resume: null } }), again = await openedBinaryTurn({ on: { resume: BINARY_SESSION } });
@@ -660,6 +675,7 @@ describe('a chat its CLI saves', () => {
     { why: 'refuses it and names no reason, as an older one does', frame: refusal(), kept: 'gone' },
     { why: 'names another reason', frame: refusal('config_file_invalid'), kept: 'failed' },
     { why: 'ends with no result', frame: null, kept: 'failed' },
+    { why: 'opens on a line that is no JSON', frame: 'A new version is out', kept: 'failed' },
   ])('reads the conversation as $kept where its CLI $why', async ({ frame, kept }) => {
     const fixture = binaryFixture(['initialize']);
     const provider = claudeChatProvider({ ...BINARY_OPTIONS, on: { resume: BINARY_SESSION } }, fixture.transport);

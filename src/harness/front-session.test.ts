@@ -603,14 +603,20 @@ describe('a chat whose CLI saves its own conversation', () => {
     return { store, first };
   };
   const whole = TEN.map((line) => ({ line, read: `what the tool read for ${line}` }));
+  /** The next daemon on that conversation, once `before` has happened to the CLI in between. */
+  const nextDaemon = async (at: ReturnType<typeof cli>, before: () => void = () => undefined) => {
+    const { store, first } = await talked(at);
+    before();
+    return booted(at.row('model-a'), store, first.last());
+  };
+  const restarts = (seen: readonly Stamped[]): readonly Stamped[] => seen.filter((e) => e.type === 'front.restarted');
+  const stillOne = (at: ReturnType<typeof cli>, seen: readonly Stamped[]): void => { expect([at.disk.size, restarts(seen).length]).toEqual([1, 0]); };
 
   it('holds every turn, and what its tools read, after the daemon restarts, with no recap over them', async () => {
-    const at = cli(), { store, first } = await talked(at);
-    const next = booted(at.row('model-a'), store, first.last());
+    const at = cli(), next = await nextDaemon(at);
     await modelTurn(next.s, typed('where were we?'));
     expect(at.answered.at(-1)).toEqual({ model: 'model-a', held: whole, line: 'where were we?' });
-    expect(at.disk.size).toBe(1);
-    expect(next.seen.filter((e) => e.type === 'front.restarted')).toHaveLength(0);
+    stillOne(at, next.seen);
   });
 
   it('holds every turn on another model of that CLI', async () => {
@@ -633,27 +639,22 @@ describe('a chat whose CLI saves its own conversation', () => {
 
   // Only the CLI's own word that it has the conversation no longer lets go of it: a missing program or a bad setting is no such word.
   it.each([{ failing: 1, said: 'the next start in the same turn' }, { failing: 2, said: 'a later turn' }])('keeps the conversation through $failing starts that fail for another reason, and holds every turn at $said', async ({ failing }) => {
-    const at = cli(), { store, first } = await talked(at);
-    at.starts.failing = failing;
-    const next = booted(at.row('model-a'), store, first.last());
+    const at = cli(), next = await nextDaemon(at, () => { at.starts.failing = failing; });
     const turns = [await modelTurn(next.s, typed('where were we?')), await modelTurn(next.s, typed('go on'))];
     expect(turns.map((r) => r.ok)).toEqual([failing === 1, true]);
     expect(at.answered.at(TEN.length)).toEqual({ model: 'model-a', held: whole, line: failing === 1 ? 'where were we?' : 'go on' });
-    expect(at.disk.size).toBe(1);
-    expect(next.seen.filter((e) => e.type === 'front.restarted')).toHaveLength(0);
+    stillOne(at, next.seen);
   });
 
   it('opens on the recap, once, and says so, where the CLI no longer has the conversation', async () => {
-    const at = cli(), { store, first } = await talked(at);
-    at.disk.clear();
-    const next = booted(at.row('model-a'), store, first.last());
+    const at = cli(), next = await nextDaemon(at, () => { at.disk.clear(); });
     await modelTurn(next.s, typed('where were we?'));
     expect(at.answered.at(-1)).toMatchObject({ held: [] });
     expect(at.answered.at(-1)?.line).toMatch(/^This conversation was restarted[\s\S]*- asked: line 10\n[\s\S]*where were we\?$/u);
-    expect(next.seen.filter((e) => e.type === 'front.restarted')).toMatchObject([{ lost: true, carried: FRONT.recapTurns }]);
+    expect(restarts(next.seen)).toMatchObject([{ lost: true, carried: FRONT.recapTurns }]);
     await modelTurn(next.s, typed('go on'));
     expect(at.answered.at(-1)).toMatchObject({ held: [expect.anything()], line: 'go on' });
-    expect(next.seen.filter((e) => e.type === 'front.restarted')).toHaveLength(1);
+    expect(restarts(next.seen)).toHaveLength(1);
   });
 });
 

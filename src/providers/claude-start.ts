@@ -1,5 +1,6 @@
 // Why an installed CLI ended before its first answer, where its own result says so: read as data, never off its words.
 import { z } from 'zod';
+import { attempt } from '../core/result.js';
 import type { BinaryProcess } from './claude-protocol.js';
 
 /** A start the CLI refused with a result of its own; `reason` null where it named none. Any other failed start is a plain error. */
@@ -13,7 +14,9 @@ export const watchedStart = (process: BinaryProcess): { readonly process: Binary
   let refused: { readonly reason: string | null } | null = null;
   const lines = async function* read(): AsyncGenerator<string> {
     for await (const line of process.lines) {
-      const said = starting ? refusal.safeParse(JSON.parse(line)) : null;
+      // A line that is no JSON is the protocol's to judge, never this reader's to fail on.
+      const frame = starting ? attempt((): unknown => JSON.parse(line)) : null;
+      const said = frame?.ok === true ? refusal.safeParse(frame.value) : null;
       if (said?.success === true) refused = { reason: said.data.startup_failure_reason ?? null };
       yield line;
     }
