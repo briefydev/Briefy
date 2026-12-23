@@ -9,6 +9,8 @@ import type { StreamEvent } from './types.js';
  *  a tool's result, a sub-agent's whole message, a model request going out. Unheard, the round's clock would end a long tool run as silent. */
 const WORK: ReadonlySet<string> = new Set(['task_started', 'task_progress', 'task_notification']);
 const requesting = (m: SDKMessage): boolean => m.type === 'system' && m.subtype === 'status' && m.status === 'requesting';
+/** The CLI naming the permission mode it is now in, as plan mode opens and ends: the plan's own card says it. */
+const modeNamed = (m: SDKMessage): boolean => m.type === 'system' && m.subtype === 'status' && m.status === null && m.permissionMode !== undefined && m.compact_result === undefined;
 export const working = (m: SDKMessage): boolean =>
   requesting(m) || m.type === 'tool_progress' || m.type === 'user' || (m.type === 'system' && WORK.has(m.subtype)) || (m.type === 'assistant' && typeof m.parent_tool_use_id === 'string');
 
@@ -31,8 +33,8 @@ export const unreadKind = (m: SDKMessage, read: ReadonlySet<string>, said: Said)
 };
 
 export const plainIn = (m: SDKMessage, said: Said): readonly StreamEvent[] => {
-  // These statuses are known, by their values: any other is still said as it came.
-  if (requesting(m)) return [];
+  // These statuses are known, by their fields: any other is still said as it came.
+  if (requesting(m) || modeNamed(m)) return [];
   const compacting = compactingSaid(m);
   if (compacting !== null) return compacting;
   const unread = unreadKind(m, READ, said);

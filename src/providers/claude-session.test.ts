@@ -101,10 +101,11 @@ async function* named(): AsyncGenerator<Record<string, unknown>> {
   yield { type: 'system', subtype: 'init', session_id: 'briefy-sid-1' };
 }
 
-/** Output the chat reads no part of: two statuses it does not know, after the one it does, and a block of the answer the API ran itself. */
+/** Output the chat reads no part of: two statuses it does not know, after the two it does, and a block of the answer the API ran itself. */
 // eslint-disable-next-line @typescript-eslint/require-await
 async function* unread(): AsyncGenerator<Record<string, unknown>> {
   yield { type: 'system', subtype: 'status', status: 'requesting' };
+  yield { type: 'system', subtype: 'status', status: null, permissionMode: 'plan' };
   yield { type: 'system', subtype: 'status', status: 'resting' };
   yield { type: 'system', subtype: 'status', status: null };
   yield { type: 'assistant', parent_tool_use_id: null, message: { model: 'm', usage: usageOf(1, 0, 1), content: [{ type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'bun pty' } }, { type: 'text', text: 'Found it.' }] } };
@@ -405,7 +406,7 @@ describe('a request the CLI tries again', () => {
 
 // The plan's wave 6: the session that closed says so where it reads the close — its fault beside its own words.
 describe('output the chat does not model', () => {
-  it('says each message and block of it plainly, by its kind, but a request going out, which only shows the CLI is alive', async () => {
+  it('says each message and block of it plainly, by its kind, but a request going out, which only shows the CLI is alive, and its mode', async () => {
     const seen = await saidTo('UNREAD', (ev) => (ev.type === 'unmodeled' ? `${ev.kind}: ${ev.text}` : ev.type));
     expect(seen).toEqual([
       'alive',
