@@ -1,17 +1,15 @@
 // **The PR body is the proof** (row 1, step 3; Symphony's "proof of work", learnt, not copied). A reader of the
 // PR should not have to trust that Briefy checked anything: the body says what changed, what ran on this machine
 // and whether it passed, and what the review found and what the fix did with it. Every line comes off a row or an event Briefy already wrote.
-//
-// **As a senior engineer writes one** (the owner, 2026-09-26: the body "is looking like giant"): the summary, the
-// changes that matter, how it was tested. The brief a worker was handed — its Accept, Omission and
-// Evidence lines — is Briefy's contract with the worker, not the reviewer's reading, and `/report` keeps the rest.
+// As a senior engineer writes one: the summary, the changes that matter, how it was tested. The brief a worker was handed
+// is Briefy's contract with the worker, not the reviewer's reading, and `/report` keeps the rest.
 import type { Store, TaskRow } from '../memory/store.js';
 import { taskRows } from '../memory/store.js';
 import { NOT_TAKEN } from '../memory/goal-completion.js';
 import { parseWorkerOutput } from '../workers/report.js';
 import type { Finding } from '../core/hunks.js';
 import { findingsOf, foundLines } from './findings.js';
-import { fixesOf } from './review.js';
+import { fixesOf } from './review.js'; import { mustFixLine, unfixedIn } from './severity.js';
 import { FILED_READ, filedEvent } from './filed-word.js';
 import { namesWork } from '../ui/links.js';
 import { REVIEW_UNREAD } from './reviewed.js';
@@ -68,24 +66,26 @@ const COMMITTED = /(?:^|(?<=[.!?]))\s*(?:(?:All )?(?:changes|work) (?:were |are 
 const HOLD_NOTE = new RegExp(`(?:^| · )${NOT_TAKEN}.*$`, 'su');
 export const plainSummary = (summary: string): string => summary.replace(HOLD_NOTE, '').replace(ON_HEAD, '').replace(COMMITTED, '').trim();
 
-/** `4 nits`, `1 must-fix, 2 nits`: the review in one count. */
+/** The must-fix the one fix round left with nothing showing them fixed: a count alone, since anyone may read this page. */
+const unfixed = (found: readonly Finding[]): readonly string[] => { const n = unfixedIn(found).length; return n === 0 ? [] : [`${mustFixLine(n)} not shown fixed`]; };
+/** `4 nits`, `1 must-fix not shown fixed, 2 nits`: the review in one count, those never as nits. */
 const counted = (found: readonly Finding[]): string => {
-  const by = new Map<string, number>();
-  for (const f of found) by.set(f.severity, (by.get(f.severity) ?? 0) + 1);
-  return [...by].map(([severity, n]) => `${String(n)} ${severity}${n === 1 || severity === 'must-fix' ? '' : 's'}`).join(', ');
+  const by = new Map<string, number>(), left = unfixedIn(found);
+  for (const f of found) if (!left.includes(f)) by.set(f.severity, (by.get(f.severity) ?? 0) + 1);
+  return [...unfixed(found), ...[...by].map(([severity, n]) => `${String(n)} ${severity}${n === 1 || severity === 'must-fix' ? '' : 's'}`)].join(', ');
 };
 
 /** A fix by Briefy's own task number, with no `#`: GitHub reads `#N` as an issue of the repo, and `fix #N` as closing it. */
 const fixTask = (id: string): string => `fix (Briefy task ${id})`;
 /** What the review found, as a count, and what the one fix round did with it. */
 const reviewed = (store: Store, row: TaskRow): readonly string[] => {
-  if (row.review?.state === 'failed') return [`review: ${REVIEW_UNREAD}`];
-  const found = findingsOf(store, row.id);
+  const found = findingsOf(store, row.id), left = unfixed(found);
+  if (row.review?.state === 'failed') return [`review: ${[REVIEW_UNREAD, ...left].join(' · ')}`];
   const fixes = fixesOf(store, row.id);
   // A fix whose round left nothing standing: the PR still says what was fixed (`round-check.ts`).
   if (found.length === 0 && fixes.length > 0) return ['review: its must-fix were fixed and re-checked clean', ...fixes.map((f) => `  - ${fixTask(f.id)}${f.summary === '' ? '' : ` — ${f.summary}`}`)];
   if (found.length === 0) return [row.reviewFindings === null ? 'review: none ran' : 'review: nothing found'];
-  const blocking = found.some((f) => f.severity !== 'nit');
+  const blocking = found.some((f) => f.severity !== 'nit') || left.length > 0;
   return [`review: ${counted(found)}${blocking ? '' : ', none blocking'}`, ...fixes.map((f) => `  - ${fixTask(f.id)}: ${f.state}${f.summary === '' ? '' : ` — ${f.summary}`}`)];
 };
 

@@ -3,7 +3,9 @@
 // log by the start of its fingerprint (2026-09-25), and says nothing of a log that is not sealed yet.
 import { describe, expect, it } from 'vitest';
 import { seedStore } from '../memory/fixture.js';
+import type { Finding } from '../core/hunks.js';
 import { plainSummary, prTitle, proofBody } from './pr-body.js';
+import { leftUnfixed, setDown } from './severity.js';
 
 const BRIEF = 'Build Orders page with status tabs\nDone when: the change is committed on the task branch\nSpec:\nAccept: WHEN the page loads, THE SYSTEM SHALL show every order\nEvidence: report every Accept line';
 const body = (store: ReturnType<typeof seedStore>, summary = 'Added the Orders page.'): string => proofBody(store, { id: '4', brief: BRIEF, summary });
@@ -45,6 +47,25 @@ describe('a PR body a reviewer reads', () => {
     const said = body(store);
     expect(said).toContain('  - fix (Briefy task 5): queued — tightened the guard\n');
     expect(said).not.toMatch(/#\d/u);
+  });
+
+  // The one fix round can end with a must-fix's check still red: it is kept as a note, so it no longer reads as blocking.
+  // Its words stay in the folded notes; the line everyone reads carries the count alone.
+  it('counts a must-fix not shown fixed, and never says none blocking over one', () => {
+    const must = { severity: 'must-fix', path: 'src/secret.ts', line: 3, claim: 'the guard is open' }, nit = { ...must, severity: 'nit', claim: 'name the constant' };
+    const left = leftUnfixed(must, 'its one fix round is spent and its check is still red'), fixed = setDown(must, 'its check passes after the one fix round');
+    const line = (...found: readonly Finding[]): string | undefined => {
+      const store = withReport(0);
+      store.updateTask('4', { reviewFindings: JSON.stringify(found) });
+      const [seen = '', notes = ''] = body(store).split('<details>');
+      expect([seen.includes(must.claim), seen.includes(must.path), notes.includes(found[0]?.claim ?? '')]).toEqual([false, false, true]);
+      return seen.split('\n').find((l) => l.startsWith('- review: '));
+    };
+    expect([line(left), line(left, nit, left), line({ ...left, superseded: 'not now' })]).toEqual(['- review: 1 must-fix not shown fixed', '- review: 2 must-fix not shown fixed, 1 nit', '- review: 1 nit, none blocking']);
+    const unread = withReport(0);
+    unread.updateTask('4', { reviewFindings: JSON.stringify([left]), review: { state: 'failed', blocking: 0, other: 1, confidence: null, upTo: '' } });
+    expect(body(unread)).toContain('- review: not reviewed — the last review did not read the change · 1 must-fix not shown fixed\n');
+    expect([line(nit), line(fixed), line(must, nit)]).toEqual(['- review: 1 nit, none blocking', '- review: 1 nit, none blocking', '- review: 1 must-fix, 1 nit']);
   });
 
   it('lists five changes and counts the rest', () => {
