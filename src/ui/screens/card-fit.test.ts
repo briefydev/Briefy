@@ -71,6 +71,13 @@ describe('a card in the room it has', () => {
     expect(border(at(ask('Pick one.', WORDY), [80, 16]))).toContain('╭');
   });
 
+  it('gives up the legend before what a permission risks', () => {
+    const risky = (height: number): readonly string[] => drawn(at({ ...ask('npm install dark-mode', ['allow', 'deny']), kind: 'permission', detail: { who: 'w5', run: 'npm install dark-mode', reach: 'this worktree', reversible: false } }, [60, height]));
+    const drew = Array.from({ length: 12 }, (_, i) => risky(i + 9)).map((rows) => ({ risk: row(rows, 'this worktree ·') > 0, legend: row(rows, 'esc hide') > 0 }));
+    expect(drew.some((d) => d.risk && !d.legend)).toBe(true);
+    expect(drew.some((d) => d.legend && !d.risk)).toBe(false);
+  });
+
   it('keeps a key’s field in sight on the smallest screen', () => {
     const rows = drawn(at({ ...ask(`Paste the key.\n${LONG}`, []), secret: true }, [60, 12]));
     expect(row(rows, 'briefy asks')).toBeGreaterThan(0);

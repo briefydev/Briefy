@@ -96,7 +96,7 @@ const squeezed = (m: Modal, p: Around, s: Split, o: { readonly room: number; rea
 };
 
 /** The card laid out to `height` rows of `room` columns. It gives up its blank rows first, then the legend's further
- *  lines, then answers you are not on, then what stands under its title and the legend. */
+ *  lines, then answers you are not on, then the legend, and last what stands under its title: what a permission risks. */
 export const cardFit = (m: Modal, o: { readonly room: number; readonly height: number }): CardFit => {
   const p = partsOf(m, o.room);
   const lean = { ...p, head: inked(p.head), keys: inked(p.keys) };
@@ -106,10 +106,10 @@ export const cardFit = (m: Modal, o: { readonly room: number; readonly height: n
   const next = [lean, short].find((q) => left(q) >= Math.min(p.asked.length, 1));
   if (next !== undefined) return stacked(m, next, { room: o.room, shown: left(next), whole: false });
   const s = splitOf(m, p);
-  const least = s.rows + SPARE;
-  if (o.height >= short.head.length + short.keys.length + least) return squeezed(m, short, s, o);
   const title = short.head.slice(0, 1);
-  return squeezed(m, { head: title, keys: o.height >= title.length + short.keys.length + least ? short.keys : [] }, s, o);
+  const bare = { head: title, keys: [] };
+  const around = [short, { head: short.head, keys: [] }, { head: title, keys: short.keys }].find((a) => o.height >= a.head.length + a.keys.length + s.rows + SPARE);
+  return squeezed(m, around ?? bare, s, o);
 };
 /** A row of the question and the row that counts, beside the answer Enter takes. */
 const SPARE = 2;
