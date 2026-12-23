@@ -2,7 +2,7 @@
 // every door that names one; it answers its own and refuses the rest, so the answer, not the server's name, says which.
 import { z } from 'zod';
 import { attempt } from '../core/result.js';
-import { askJson, endpointsNow, lacks, ollamaPs, ollamaSaid, ollamaServing, ollamaShow, ollamaWindow, readAs, tagged, type Answer, type AskOptions, type Endpoint } from './auth.js';
+import { askJson, endpointsNow, lacks, ollamaLoaded, ollamaPs, ollamaSaid, ollamaServing, ollamaShow, ollamaWindow, readAs, tagged, type Answer, type AskOptions, type Endpoint } from './auth.js';
 import { LLAMA_WORDS, LMSTUDIO_WORDS, OLLAMA_WORDS, UNNAMED_WORDS, VLLM_WORDS, type ModelServer, type ServedWindow, type WindowWords } from './local-window.js';
 
 /** A server of yours may be across a network, where Ollama's loopback ceiling is too short. */
@@ -157,7 +157,7 @@ export const ollamaServer: ModelServer = {
   windowOf: async (model) => ({ window: await ollamaWindow(model), words: OLLAMA_WORDS }),
   said: (model) => ({ window: ollamaSaid(model), words: OLLAMA_WORDS }),
   // Called, not held: `auth.ts` may still be loading when this is made.
-  local: { named: (model) => tagged(model) },
+  local: { named: (model) => tagged(model), loaded: (model) => ollamaLoaded(model) },
 };
 
 /** The server of yours a row `openai-compat:<name>:<model>` is on, among `endpoints`, and the model it names there. A

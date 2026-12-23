@@ -39,7 +39,7 @@ const hoveredCall = (f: FrameInput, subject: string, pane: string | undefined): 
 
 /** One animation in the whole room (P1): the pane's glyph turns only while the dock's own live edge is idle —
  *  and not at all when motion is off (`/motion`, T18 row 1). */
-const stillOf = (f: FrameInput): boolean => f.glyphs.reader || f.glyphs.ascii || f.conversation.screen.busy || f.conversation.alive === false;
+const stillOf = (f: FrameInput): boolean => f.glyphs.reader || f.glyphs.ascii || f.conversation.screen.busy || (f.conversation.sent ?? []).length > 0 || f.conversation.alive === false;
 
 /** The chord that interrupts the worker, on the pane that has the keys and only while it runs (row 1). */
 const hintOf = (f: FrameInput, subject: string, o: { readonly focused: boolean }): string =>

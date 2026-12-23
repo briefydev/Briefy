@@ -7,7 +7,7 @@ import { cancellationSignal, createCancellation } from '../core/abort.js';
 import { openStore } from '../memory/store.js';
 import type { Candidate } from '../providers/index.js';
 import { KEYS } from '../providers/keys.js';
-import { givenBack, modelTurn as takeModel, NO_WORD_YET, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
+import { givenBack, LOADS_FIRST, modelTurn as takeModel, NO_WORD_YET, READS_CHAT, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from '../providers/openai-fixture.js';
 import { planSpent } from '../providers/plan-limits.js';
 import { EMPTY_USAGE, lastUserContent, type ChatMessage, type ChatRequest, type Provider, type StreamEvent } from '../providers/types.js';
@@ -411,6 +411,12 @@ describe('the front\'s thread', () => {
     answer.resolve(undefined);
     expect(await Promise.all([first, second])).toEqual([[`qwen3: ${NO_WORD_YET}`], [`qwen3: ${WAITS_FOR_MODEL}`, `qwen3: ${NO_WORD_YET}`]]);
     expect(order).toEqual(['first', 'other', 'other done', 'first done', 'second', 'second done']);
+  });
+
+  it.each([[true, READS_CHAT], [false, LOADS_FIRST], [null, NO_WORD_YET]])('on a local model whose server says loaded is %s, says what its first word waits on', async (loaded, words) => {
+    const { s, seen } = session(candidate('ollama:qwen3', () => ({ ...answering('hi'), local: { server: `http://127.0.0.1:1/v1/${randomUUID()}`, named: (model) => model, loaded: () => Promise.resolve(loaded) } })));
+    await modelTurn(s, typed('hi'));
+    expect(seen.flatMap((e) => (e.type === 'turn.doing' ? [e.text] : []))).toEqual([`qwen3: ${words}`]);
   });
 
   // A full thread's account of itself was asked after its turn gave the local model back, beside the conversation that

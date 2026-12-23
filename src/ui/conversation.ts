@@ -35,7 +35,7 @@ import { queuedOf, queueRows } from './screens/chat.js';
 import { statusRowOf } from './front-row.js';
 import type { LiveFact } from './screens/live-fact.js';
 import { counted, GLYPHS, joined, resultRows, toolRows } from './screens/parts.js';
-import { liveRows, RESULT_LEAD, runsFor } from './live-line.js';
+import { liveRows, RESULT_LEAD, runsFor, type SentLine } from './live-line.js';
 import { actionRows, callPlan, givenId, lookRuns, lookRunRows, type CallPlan } from './screens/call-rows.js';
 import { replyRows, spoken, streamingReplyRows, withCursor, type Block, type ReplyWidth } from './screens/reply.js';
 import { retryRows } from './screens/retry-row.js';
@@ -66,7 +66,9 @@ export type ConversationInput = {
   readonly now: number;
   readonly turnStartedAt: number | null;
   readonly queue: readonly string[];
-  /** The lines another sender has waiting for the conversation's turn (`live.ts Extra.waiting`); none where not given. */
+  /** The lines sent whose turn has not started (`live.ts Extra.sent`); none where not given. */
+  readonly sent?: readonly SentLine[];
+  /** The lines waiting for the conversation's turn (`live.ts Extra.waiting`); none where not given. */
   readonly waiting?: readonly WaitingLine[];
   readonly welcome: readonly Welcome[];
   /** What this terminal can show; every colour below is a role resolved against it (§12). */

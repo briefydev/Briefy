@@ -12,14 +12,16 @@
 // turn. Nothing is sent again or put back into the composer: a line stopped before its work starts stays in the
 // history, where ↑ brings it back (`ui/editor.ts`).
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { bindPending, closePending, newTab } from '../ui/cockpit-tree.js';
 import type { Stamped } from '../core/events.js';
 import { hashOf } from '../core/prefix.js';
 import { remembered } from '../ui/editor.js';
 import type { Client } from '../ui/client.js';
 import { runTurn } from '../ui/turn-wire.js';
+import type { SentLine } from '../ui/live-line.js';
 import { updateDraft } from './secret-line.js';
-import type { Session } from './session.js';
+import { nowOf, type Session } from './session.js';
 
 /** A filed task's answer **opens with the ack's own arrow** (`core/intent.ts ackOf`: `→ implement #4 · …`),
  *  including a task that was filed and parked (`parked()` is the ack and then the reason). Anything else named
@@ -49,6 +51,27 @@ export type FileTask = {
 /** Whether a folder the daemon named is the one this session stands in — as the client was started, or as it
  *  attached since (§4b: a folder added from the sidebar became a repo and the client never re-attached). */
 export const standsIn = (s: Session, folder: string): boolean => folder === process.cwd() || folder === s.state().attached.folder;
+
+const turnLine = z.object({ input: z.string() });
+/** `client`, each `turn.run` asked of it kept in `Extra.sent` until its turn starts (`ui/live.ts begun`) or it is
+ *  answered, so a line refused or lost leaves with its call. The daemon says `turn.started` only once the turn is ready to
+ *  run — its folder read, what was ahead of it done, the model chosen — and the typed line alone read as nothing happening. */
+export const tellsSent = (s: Session, client: Pick<Client, 'call'>, changed: () => void): Pick<Client, 'call'> => ({
+  call: async (method, params, o) => {
+    const asked = method === 'turn.run' ? turnLine.safeParse(params) : null;
+    if (asked?.success !== true) return client.call(method, params, o);
+    const line: SentLine = { text: asked.data.input, at: nowOf(s.props) };
+    s.setExtra((x) => ({ ...x, sent: [...x.sent, line] }));
+    try {
+      return await client.call(method, params, o);
+    } finally {
+      if (s.state().extra.sent.includes(line)) {
+        s.setExtra((x) => ({ ...x, sent: x.sent.filter((l) => l !== line) }));
+        changed();
+      }
+    }
+  },
+});
 
 export const createFileTask = (s: Session, o: { readonly client: Client; readonly say: (text: string) => void }): FileTask => {
   /** The lines this window sent whose turns are not over: the words, the folder they were sent from, and the turn they

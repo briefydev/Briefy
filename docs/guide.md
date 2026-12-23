@@ -143,6 +143,9 @@ did not list before; the same pill counts them. `/update agents` runs each oneâ€
 Text clients get a short `/help`; use `/help status` for one command, `/help task` for a group, or `/help all`
 for the complete reference. Questions about the current mode show the current choice and any permission warning.
 
+The working line appears as soon as you send a line: `Getting your line readyâ€¦` until its turn starts, or that your line
+waits while the chat finishes something first. `briefy say` at a terminal says the same.
+
 Chat replies, task titles, notices, retry reasons and decision cards reflow to the pane's current width as you resize
 it. Wrapped task titles stay clickable. Tables wrap within their columns, then stack as labelled fields when the
 pane is too narrow.
@@ -462,8 +465,10 @@ door the server answered it does not have (404, 405, 410 or 501), and a vLLM-sty
 are not asked again until the picker, `briefy doctor` or a failed request asks them all; Ollama's own doors count as missing only where `/api/ps`
 is. A model you pick is asked one short question first; a local model that is still loading when 20 seconds have passed
 is said to have not answered yet, and the question runs on so the load finishes for your first line rather than starting
-again; its answer, when it comes, is said too. Until a local model's first word, the working line says there is none yet and why that can take a while, then that
-it is thinking where the model reasons first. Conversations on the same local model, the chat's and any worker's, take
+again; its answer, when it comes, is said too. Until a local model's first word, the working line says what it waits
+on, asked of Ollama once as the turn starts: that the model is loading first, or that it is loaded and reads the chat.
+Where the server does not say, the line says there is no word yet and why that can take a while. Then it says that it is
+thinking where the model reasons first. Conversations on the same local model, the chat's and any worker's, take
 turns, a whole turn each, so each keeps its prompt in the model's cache; the one waiting says it waits for the model,
 and says so again when its turn comes. The chat's turn includes the summary it writes of itself when its conversation
 restarts, and the picker's question, the judge's, and the one on your environment's variable names wait their turn

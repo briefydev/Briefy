@@ -40,7 +40,7 @@ import { createLines } from './lines.js';
 import { createAddRepo } from './add-repo.js';
 import { DOCK_PANE, focusPane, gotoTab } from '../ui/cockpit-tree.js';
 import { createAnchor } from './anchor.js';
-import { createFileTask, type FileTask } from './file-task.js';
+import { createFileTask, tellsSent, type FileTask } from './file-task.js';
 import { landFronts, agentLeft, newTask } from './room-open.js';
 import { createExit } from './exit.js';
 import { createTour } from './tour.js';
@@ -107,7 +107,7 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
     picked: () => { if (taskModelPicker(s.state().ui)) { s.patch(backToTask(s.state().ui)); painter.schedule(); } void tour.ready().then((moved) => { if (moved) painter.schedule(); }); }, fronts: () => s.state().extra.fronts, setFronts: (fronts) => { landFronts(s, fronts); } });
   // A card answered from here closes here (row 10): one wrapper over the `call` the keys, a typed line and a
   // click all share, so no card is ever answered twice and the line typed next is the work it says it is.
-  const call = reloadCall(s, closesCards(s, createCall(client, say, keepsRefusedCards(s, say))), o.finish);
+  const call = reloadCall(s, closesCards(s, createCall(tellsSent(s, client, painter.schedule), say, keepsRefusedCards(s, say))), o.finish);
   const quit = (): void => { client.close(); o.finish(); };
   // `✕ exit` (2026-10-05): Briefy stopped whole, the daemon and every agent in it, then this screen (`exit.ts`).
   const exited = createExit({ client, say, quit });

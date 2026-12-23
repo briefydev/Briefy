@@ -49,6 +49,29 @@ describe('the client on the engine', () => {
     }
   });
 
+  it('says a sent line is being worked on until its turn starts, and stops saying so when it is answered with none', async () => {
+    const answer = Promise.withResolvers<unknown>();
+    const { fake, term, app, frame } = mount({}, (method) => (method === 'turn.run' ? answer.promise : null));
+    try {
+      send(term, 'why is it red');
+      expect(frame()).toContain('Getting your line ready…');
+      fake.emit({ type: 'front.waiting', lines: [{ input: 'why is it red', since: 0 }], seq: 1, at: 0 });
+      expect(frame()).toContain('Your line waits: the chat is finishing something');
+      fake.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'why is it red', seq: 2, at: 0 });
+      expect(frame()).toContain('Thinking…');
+      expect(frame()).not.toContain('Your line waits');
+    } finally { app.quit(); }
+    // Answered with no turn begun, as a refusal is.
+    const late = Promise.withResolvers<unknown>();
+    const no = mount({}, (method) => (method === 'turn.run' ? late.promise : null));
+    try {
+      send(no.term, 'why is it red');
+      expect(no.frame()).toContain('Getting your line ready…');
+      late.resolve(null);
+      await until(() => !no.frame().includes('Getting your line ready…'));
+    } finally { no.app.quit(); }
+  });
+
   it('shows the welcome, streams a reply as blocks, queues while busy, takes the line back with ↑, and sends Enter as turn.run', async () => {
     const { fake, term, app, frame } = mount();
     // The cockpit has no banner and no hint bar — the brief permits no region it does not name. What is always

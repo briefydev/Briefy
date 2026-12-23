@@ -290,7 +290,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
       replaying: st.ui.replay?.taskId ?? null,
       wrapped: wrappedLines(welcomeNow({ question, popup })),
       prompts,
-      idle: idleOf({ busy: st.screen.busy, tree: st.tree, goals: st.watched.goals }),
+      idle: idleOf({ busy: st.screen.busy || st.extra.sent.length > 0, tree: st.tree, goals: st.watched.goals }),
     };
   };
 
@@ -347,7 +347,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
       cwd: basename(st.attached.folder),
       repoPath: st.attached.folder, ...(props.there === undefined ? {} : { elsewhere: true }),
       live: liveInput(tick),
-      conversation: { screen: st.screen, width: width(), now: st.now, turnStartedAt: st.extra.turnStartedAt, queue: st.extra.queue, waiting: st.extra.waiting, welcome: welcomeNow(d).lines, look: look(), alive: alive(), estimate: estimateOf(st), cardHidden: st.ui.cardHidden },
+      conversation: { screen: st.screen, width: width(), now: st.now, turnStartedAt: st.extra.turnStartedAt, queue: st.extra.queue, waiting: st.extra.waiting, sent: st.extra.sent, welcome: welcomeNow(d).lines, look: look(), alive: alive(), estimate: estimateOf(st), cardHidden: st.ui.cardHidden },
       wrapped: d.wrapped,
       talk: paneLines(welcomeNow(d), d),
       ui: st.ui,

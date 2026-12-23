@@ -14,6 +14,18 @@ export const HAS_THE_MODEL = 'its turn on the model came';
 /** What a chat turn says once the model is its own, until its first word or call: a server on this machine sends nothing
  *  while it loads the model and reads what it was sent, which can take minutes. */
 export const NO_WORD_YET = 'no word yet — it loads if needed, reads the chat and may think first';
+/** …where the server said it does not hold the model: true to the first word, since no server says when a load ends. */
+export const LOADS_FIRST = 'loading the model first, then it reads the chat';
+/** …and where it said it does. */
+export const READS_CHAT = 'reading the chat — the model is loaded, and may think first';
+
+/** What a chat turn on `path` says until its first word: which of the two it waits on, asked once before the request is
+ *  sent — the request itself loads the model — or null where it is no server on this machine. */
+export const untilFirstWord = async (path: Pick<Provider, 'local'>, model: string): Promise<string | null> => {
+  if (path.local === undefined) return null;
+  const loaded = (await path.local.loaded?.(model)) ?? null;
+  return loaded === null ? NO_WORD_YET : loaded ? READS_CHAT : LOADS_FIRST;
+};
 
 /** A conversation's turn on a model: `busy` where another conversation held or awaited it when asked, and `taken`, the
  *  function that gives the turn back once it is this one's. */

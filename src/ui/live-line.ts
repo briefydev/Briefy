@@ -11,6 +11,9 @@ import type { LiveFact } from './screens/live-fact.js';
 import { resultRows } from './screens/parts.js';
 import { railCells } from './screens/task-card.js';
 
+/** A line sent as a turn, and when. */
+export type SentLine = { readonly text: string; readonly at: number };
+
 /** What a live line is drawn into: the transcript's width and clock, whether motion is on, and whether a card's frame is
  *  round it (`card-frame.ts`), whose bottom edge says the steps instead of a rail on the line. */
 export type LineDraw = { readonly width: number; readonly now: number | null; readonly alive: boolean; readonly inFrame: boolean };
