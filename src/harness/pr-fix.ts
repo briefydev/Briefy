@@ -5,7 +5,7 @@
 // the PR opens. That last part is Briefy's own; nobody else we read does it.
 import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
-import { REVIEW } from '../core/budgets.js';
+import { REVIEW } from '../core/budgets.js'; import { fitted } from '../core/fit.js';
 import { briefLine } from '../core/intent.js';
 import type { Curator } from '../memory/curator.js';
 import { taskIn, taskRows, type PrRow, type Store, type TaskRow } from '../memory/store.js';
@@ -17,7 +17,7 @@ import { addDeclaredCheck } from './checks.js';
 import type { Gh } from './gh.js';
 import { prSnapshot, sayPr, sayPrState } from './pr-open.js';
 import { failureOf, type PrAct } from './pr-decide.js';
-import { logTail, OWN_MARK } from './pr-read.js';
+import { logTail, OWN_MARK, type PrSaid } from './pr-read.js';
 import { git } from './results.js';
 import { carryTo } from './carry.js';
 import { keepOrAsk } from './keep-or-ask.js';
@@ -58,13 +58,13 @@ const priorFixes = (pr: PrRow): readonly { readonly id: string; readonly before:
   });
 
 const SHORT = 8;
-const SAID_CHARS = 600;
+const SAID_CHARS = 6_000; // of one comment; past it the fix is told how to read the rest
 /** How the fix names a command that reproduces a red check, in its report's lessons. The command is read by what it
  *  starts with — a backquote, another mark, or only a blank — never by a blank traded back and forth (row 41): a
  *  lesson of 20k blanks and two backquotes cost the square of them. The same lessons and commands. */
 const CHECK_LESSON = /^check ([^:]+):\s*(?:`([^`]+)`?|([^`\s][^`]*)`?|\s`?)$/u;
 
-const clip = (t: string): string => (t.length <= SAID_CHARS ? t : `${t.slice(0, SAID_CHARS)}…`);
+const threadsOf = (pr: PrRow): string => `repos/{owner}/{repo}/pulls/${String(pr.number)}/comments`; const bodyOf = (pr: PrRow, s: PrSaid): string => fitted(s.body, SAID_CHARS, () => `the rest: gh ${s.thread === '' ? `pr view ${String(pr.number)} --comments` : `api ${threadsOf(pr)} --paginate`}`);
 
 /** What the fix is told: each red check with its URL and its log's last lines, each comment in its author's own
  *  words, and the conflict — then how to name what it learnt, so the landing can keep it. */
@@ -73,7 +73,7 @@ const fixBrief = (pr: PrRow, fix: Fix, tails: ReadonlyMap<string, string>, previ
     `Fix PR #${String(pr.number)} so it can merge. GitHub found on commit ${pr.pushed.slice(0, SHORT)}:`,
     ...(previous === '' ? [] : [`Previous fixes (do not repeat a change that left this check red):\n${previous}`]),
     ...fix.checks.flatMap((c) => [`- CI check \`${c.name}\` failed (${c.url})`, ...((tails.get(c.name) ?? '') === '' ? [] : ['  its log ends:', ...(tails.get(c.name) ?? '').split('\n').map((l) => `    ${l}`)])]),
-    ...fix.said.map((s) => `- ${s.author} said${s.path === '' ? '' : ` on ${s.path}`}: "${clip(s.body)}"`),
+    ...fix.said.map((s) => `- ${s.author} said${s.path === '' ? '' : ` on ${s.path}`}: "${bodyOf(pr, s)}"`),
     // "Into your checkout, where HEAD is": "merge into it" sent two fixes to check the PR's branch out by name, which a
     // worker may not write — the merge was made and could never be committed (proof runs 10 and 11, 2026-09-26).
     ...(fix.conflict ? [`- the branch conflicts with ${pr.base}: merge origin/${pr.base} into your checkout, where HEAD already is, and resolve every conflict — never check out a branch by name`] : []),
