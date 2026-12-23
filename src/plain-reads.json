@@ -34,6 +34,7 @@
     "src/memory/scan.ts": 3
   },
   "opened with its own checks at the read: never through a link, and only a plain file": {
+    "src/core/public-file.ts": 1,
     "src/core/secrets.ts": 1,
     "src/harness/kept.ts": 2,
     "src/harness/kept-saved.ts": 3,

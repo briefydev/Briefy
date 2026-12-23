@@ -12,6 +12,7 @@
 import { constants } from 'node:fs';
 import { lstat, open, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { provenPublic } from './public-file.js';
 import { attempt, tryCatch } from './result.js';
 
 /** `bulk` is not dangerous, it is just enormous: the directories that make a first commit take minutes and a
@@ -179,12 +180,12 @@ const gone = async (path: string): Promise<boolean> => {
 export type SecretFile = { readonly path: string; readonly why: string; readonly held?: true };
 const WHY = { named: 'named as secrets are', holding: 'holds a value of your environment no worker is given', formatted: 'holds a credential in its vendor’s format', held: 'holds a key Briefy holds' } as const;
 
-/** The `paths` under `cwd` a commit must not take unasked, each once and in this order: named like a secret and still
- *  on disk (`held` where it holds one of `held`), holding one of `known` in any of its forms, holding a credential by
+/** The `paths` under `cwd` a commit must not take unasked, each once and in this order: named like a secret, still
+ *  on disk and not proven public by its bytes (`provenPublic`; read as any other file then) (`held` where it holds one of `held`), holding one of `known` in any of its forms, holding a credential by
  *  its format; and `keyed`, the files not named like a secret that hold one of `held` (which `known` holds too), which
  *  stop the commit so the worker reads the key from the environment instead. */
 export const secretFiles = async (cwd: string, paths: readonly string[], values: { readonly known: readonly string[]; readonly held: readonly string[] }): Promise<{ readonly secret: readonly SecretFile[]; readonly keyed: readonly string[] }> => {
-  const there = await Promise.all(paths.map(async (p) => riskOf(p) === 'secret' && !(await gone(join(cwd, p)))));
+  const there = await Promise.all(paths.map(async (p) => riskOf(p) === 'secret' && !(await gone(join(cwd, p))) && !(await provenPublic(join(cwd, p)))));
   const named = paths.filter((_p, i) => there[i] === true), rest = paths.filter((p) => !named.includes(p));
   // One read of each file for both; only a file that holds either is read again, to say which.
   const known = { keys: values.known.flatMap(formsOf) }, hits = await filesHolding(cwd, rest, { ...known, formats: true });
