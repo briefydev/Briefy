@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { ChildProcess, execFile, type ExecException } from 'node:child_process';
 import { connect, createServer, Server } from 'node:net';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { spawnDaemon } from '../core/runtime.js';
+import { moveHome, spawnDaemon } from '../core/runtime.js';
 import { checkEnv, doorAgain, doorBlock, DOORS, doorsFull, freePort, leaked, listenDoor, listenLocal, lookDoors, ownPort, prepareWorkerShells, spawnEnv, workerEnv, workerGit } from './env.js';
 import { doorRange } from './door-range.js';
 import * as commands from '../providers/cli-bins.js';
@@ -701,6 +701,30 @@ describe('worker environment', () => {
     expect(ownPort(58326)).toBe(false);
     expect(ownPort(27017)).toBe(false);
     expect(ownPort(21000)).toBe(true);
+  });
+});
+
+describe('the folder a daemon’s successor starts in', () => {
+  it('is the one the daemon was started in, though it has moved to its home, and its home once that is gone', async () => {
+    const was = process.cwd(), project = realpathSync(await tempDir()), home = realpathSync(await tempDir());
+    const successorIn = async (): Promise<string> => {
+      const at = join(home, 'cwd');
+      rmSync(at, { force: true });
+      const child = spawnDaemon(openSync(at, 'a'), { file: process.execPath, args: ['-e', 'process.stdout.write(process.cwd())'], env: process.env });
+      await new Promise<void>((resolve) => { child.once('exit', () => { resolve(); }); });
+      return readFileSync(at, 'utf8');
+    };
+    try {
+      process.chdir(project);
+      expect(moveHome(home)).toBe(project);
+      expect(process.cwd()).toBe(home);
+      expect(await successorIn()).toBe(project);
+      process.chdir(home);
+      rmSync(project, { recursive: true });
+      expect(await successorIn()).toBe(home);
+    } finally {
+      process.chdir(was);
+    }
   });
 });
 

@@ -7,6 +7,7 @@ import { basename, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { built } from './build-info.js';
 import { paths } from './paths.js';
+import { attempt } from './result.js';
 import { withoutSession } from '../workers/env.js';
 import { asLaunched } from '../workers/owner-mark.js';
 import { launcherOf } from './versions.js';
@@ -62,12 +63,25 @@ export const turnBridge = (ownerFile: string, o: { /** The CLI holds its own fil
   return { command: file, args, env: { BRIEFY_HOME: paths.home, BRIEFY_TOOL_OWNER_FILE: ownerFile, ...(o.ownTools === true ? { BRIEFY_OWN_TOOLS: '1' } : {}) } };
 };
 
+let startedIn: string | null = null;
+/** Moves this daemon to `home` and gives the folder it was started in, which its successor is started in too: a daemon
+ *  serves the folder it starts in, and its home is no project of yours. */
+export const moveHome = (home: string): string => {
+  const cwd = process.cwd();
+  startedIn = cwd;
+  process.chdir(home);
+  return cwd;
+};
+
 /** The daemon started, detached, its output into `log` (an open file): the client's start (`start.ts`, which a
  *  revive starts through too), and an update's successor, started as the old daemon's process ends
  *  (`harness/safe-update.ts`). Every daemon launch is this one, so its environment is scrubbed here (R7, S144): no
  *  agent session's marks, every other entry as it was (`workers/env.ts withoutSession`), and the mark its starter was
  *  launched with, so a successor is never its predecessor's stray (`workers/owner-mark.ts asLaunched`). */
 export const spawnDaemon = (log: number, daemon: Command = self('daemon')): ChildProcess => {
+  const back = startedIn;
+  // One that is gone leaves the successor in the home, as it left this daemon.
+  if (back !== null) attempt(() => { process.chdir(back); });
   const child = spawn(daemon.file, [...daemon.args], { detached: true, stdio: ['ignore', log, log], cwd: process.cwd(), env: withoutSession(asLaunched({ ...SAMPLE_INTERVAL, ...daemon.env })) });
   child.unref();
   return child;

@@ -43,6 +43,7 @@ import { importedBy } from './harness/portable.js';
 import { phoneAttaches } from './harness/phone-attach.js';
 import { phoneModels } from './harness/phone-models.js';
 import { log } from './core/log.js';
+import { moveHome } from './core/runtime.js';
 import { logTasks } from './core/task-log.js';
 import { guardCrashes } from './core/crash.js';
 import { closeSlack, ensureSlack, slackDepsOf } from './clients/slack.js';
@@ -115,8 +116,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // moment that folder is known, because it outlives the folder. Started in a scratch folder the owner then
   // deleted, every child spawned without a `cwd` of its own — the offer's probe, `git status` on a temp store —
   // died on `Unable to read current working directory`, which read as a macOS privacy refusal (2026-09-16).
-  const cwd = process.cwd();
-  process.chdir(paths.home);
+  const cwd = moveHome(paths.home);
   // What the public price list said the last time (task row 63): every model the dated table has not met is priced
   // from it, before the first candidate list is drawn; fetched again behind the boot once it is a day old.
   await loadPriced(pricesPath());
