@@ -36,32 +36,36 @@ export const bridgeFor = (port: number): Bridge => {
  *  before the program runs — a program's first call must find the way already open. */
 export const READY = '/tmp/.briefy-forward';
 
-/** A forwarder for `<runtime> -e`: plain script, no import, so the worker's own runtime runs it as it is — what it
- *  listens on and joins each caller to written in, since a `-e` script's arguments differ by runtime. `first` runs
- *  before it listens. */
-const forwarder = (on: string, to: string, first = ''): string =>
-  `const n=require('node:net'),f=require('node:fs');${first}n.createServer((c)=>{const t=n.connect(${to});const end=()=>{c.destroy();t.destroy();};c.on('error',end);t.on('error',end);c.pipe(t).pipe(c);}).listen(${on},()=>f.writeFileSync(${JSON.stringify(READY)},''));`;
+/** One way of a forwarder: what it listens on, and what each caller is joined to, as script. */
+type Way = { readonly on: string; readonly to: string };
+/** A forwarder for `<runtime> -e`: plain script, no import, so the worker's own runtime runs it as it is — each way
+ *  written in, since a `-e` script's arguments differ by runtime. `first` runs before it listens; it says it is ready
+ *  once every way listens. */
+const forwarder = (ways: readonly Way[], first = ''): string => [
+  `const n=require('node:net'),f=require('node:fs');${first}let left=${String(ways.length)};const up=()=>{if(--left===0)f.writeFileSync(${JSON.stringify(READY)},'');};`,
+  ...ways.map(({ on, to }) => `n.createServer((c)=>{const t=n.connect(${to});const end=()=>{c.destroy();t.destroy();};c.on('error',end);t.on('error',end);c.pipe(t).pipe(c);}).listen(${on},up);`),
+].join('');
 
 /** The forwarder inside the namespace: the socket, each caller joined to the worker's port. A socket the last worker
  *  on this port left is unlinked first: its namespace is gone, the name is not. */
-export const insideScript = (b: Bridge): string => forwarder(JSON.stringify(b.socket), `${String(b.port)},'127.0.0.1'`, `f.rmSync(${JSON.stringify(b.socket)},{force:true});`);
+export const insideScript = (b: Bridge): string => forwarder([{ on: JSON.stringify(b.socket), to: `${String(b.port)},'127.0.0.1'` }], `f.rmSync(${JSON.stringify(b.socket)},{force:true});`);
 
 /** **The way out of a proxied jail on Linux** (rooms task row 6, the Linux proof). Its network is a namespace of its
  *  own, nothing in it but its loopback, so the daemon's egress proxy is carried in the way a `run` port is carried
  *  out — over a socket. Inside, a forwarder listens on 127.0.0.1 at the proxy's own port, the address HTTPS_PROXY
  *  already names, and joins each caller to the socket (`egressScript`); outside, the daemon joins each to the proxy
  *  (`egressOutside`). A process that reads no HTTPS_PROXY reaches nothing: the jail forces the way, as seatbelt's
- *  does on macOS. */
+ *  does on macOS. The login forwarders a worker is told of are on the host's loopback too, and come in the same way. */
 export const egressBridgeFor = (port: number): Bridge => {
   const dir = join(paths.bridges, `egress-${String(port)}`);
   return { port, dir, socket: join(dir, SOCKET) };
 };
 
-/** The forwarder inside a proxied jail: the proxy's port on the jail's own loopback, each caller joined to the socket. */
-export const egressScript = (b: Bridge): string => forwarder(`${String(b.port)},'127.0.0.1'`, JSON.stringify(b.socket));
+/** The forwarder inside a proxied jail: each port on the jail's own loopback, each caller joined to its socket. */
+export const egressScript = (bridges: readonly Bridge[]): string => forwarder(bridges.map((b) => ({ on: `${String(b.port)},'127.0.0.1'`, to: JSON.stringify(b.socket) })));
 
-/** The daemon's end of the way out: the socket, each caller joined to the proxy on the host's loopback. Made once the
- *  proxy listens; it goes when the daemon does. */
+/** The daemon's end of the way out: the socket, each caller joined to `port` on the host's loopback — the proxy's, or a
+ *  login forwarder's. Made once that listens; it goes when the daemon does. */
 export const egressOutside = (port: number): (() => void) => {
   const b = egressBridgeFor(port);
   mkdirSync(b.dir, { recursive: true });

@@ -252,7 +252,8 @@ export const egressThrough = (policy: EgressPolicy, rules: EgressRules): Egress 
     port: () => p.port,
     listening: () => first,
     portFor,
-    doors: (workerId) => (pins(p) ? [portFor(workerId), ...forwarderPorts()] : null),
+    // On Linux nothing of the host's loopback is in a jail but what it is told of here (`jail.ts doors`).
+    doors: (workerId) => (pins(p) || process.platform === 'linux' ? [portFor(workerId), ...forwarderPorts()] : null),
     pins: () => pins(p),
     env: (workerId) => {
       const port = p.own.get(workerId) ?? p.port;

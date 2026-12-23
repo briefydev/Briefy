@@ -78,8 +78,8 @@ export type JailSpec = {
    *  open to it — its own proxy port and the login forwarders — every other port of the block denied, so no worker
    *  reaches another's proxy port, whose password it could read (`ps`'s own call reads a process's environment). Every
    *  other loopback port stays open: a CLI's own local server, a test's, a database. Absent, the block is open too, as
-   *  before (`scale.pinLocal` off). Seatbelt's alone: under bubblewrap the jail's loopback is its own. A check's jail
-   *  names none, whatever its worker's does (`forChecks`). */
+   *  before (`scale.pinLocal` off). Under bubblewrap the jail's loopback is its own, so these are carried into it as the
+   *  proxy is, and nothing else is there. A check's jail names none, whatever its worker's does (`forChecks`). */
   readonly doors?: readonly number[];
   /** This lease's private temporary directory, also carried to the keeper and every wrapped command: the one place its
    *  local sockets may live. Bubblewrap isolates filesystem sockets by mounts, not its network namespace. */
@@ -428,12 +428,12 @@ const guardedMounts = (s: JailSpec): readonly string[] => existing(s.guarded).fi
  *  port. The allowlisting proxy (M11.2) is what tightens that.
  *  A `loopback` worker's port is reached from the host through the bridge directory, bound writable like the
  *  worktree so the forwarder inside can make its socket there (T12, `forward.ts`). */
-export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: Bridge | null = null): readonly string[] => {
+export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: readonly Bridge[] = []): readonly string[] => {
   const temp = jailTemps(s, () => existing(under(s.home, VENDOR_DIRS)));
   const vendor = [...reals([...temp.vendor, ...(bridge === null ? [] : [bridge.dir])]).flatMap((d) => ['--bind', d, d]), ...homeMounts(s)];
   // The way out of a proxied jail, read-only: the forwarder inside only connects to the daemon's socket, and connect()
   // works on a read-only mount — it cannot replace the socket with one of its own.
-  const way = reals(existing(egress === null ? [] : [egress.dir])).flatMap((d) => ['--ro-bind', d, d]);
+  const way = reals(existing(egress.map((b) => b.dir))).flatMap((d) => ['--ro-bind', d, d]);
   // The user's runtime dir holds ssh-agent's and gpg-agent's sockets; connect() works on a read-only mount, so it
   // is hidden, not merely unwritable (R20 review, M9).
   const runtime = [`/run/user/${String(process.getuid?.() ?? 0)}`, process.env['XDG_RUNTIME_DIR'] ?? ''].filter((d) => d !== '');
@@ -571,13 +571,13 @@ const HOLD = `${BE_BUN}=1 "$1" -e "$2" >/dev/null 2>&1 & i=0; while [ ! -e ${REA
 /** The jail under bubblewrap: its prefix, and the forwarder its spawns hold where a port or the proxy is carried across. */
 const bubblewrapped = (s: JailSpec): Confined => {
   const bridge = s.net === 'loopback' && s.port !== undefined ? bridgeFor(s.port) : null;
-  const egress = s.net === 'proxied' && s.proxy !== undefined && s.proxy > 0 ? egressBridgeFor(s.proxy) : null;
+  const egress = s.net === 'proxied' && s.proxy !== undefined && s.proxy > 0 ? [...new Set([s.proxy, ...(s.doors ?? [])])].map(egressBridgeFor) : [];
   readyBlanks(s);
   const prefix = bwrapArgs(s, bridge, egress);
   const wrap = (file: string, args: readonly string[]): Jailed => ({ file: 'bwrap', args: [...prefix, file, ...args] });
   // One forwarder at most: a jail is `loopback` or `proxied`, never both. The way out is every process's — each
   // spawn is a namespace of its own, a check's and an install's as much as the worker's.
-  const script = bridge !== null ? insideScript(bridge) : egress !== null ? egressScript(egress) : null;
+  const script = bridge !== null ? insideScript(bridge) : egress.length > 0 ? egressScript(egress) : null;
   const held = (w: typeof wrap) => (file: string, args: readonly string[]): Jailed => (script === null ? w(file, args) : w('/bin/sh', ['-c', HOLD, file, process.execPath, script, ...args]));
   // A program on its own pseudo-terminal keeps it as its terminal: `--new-session` left it none, so Ctrl+C
   // reached nothing and a shell ran without job control. What that flag guards against is TIOCSTI — typing
@@ -585,7 +585,7 @@ const bubblewrapped = (s: JailSpec): Confined => {
   // into it reaches only the program and what it started, all inside the namespace (2026-09-26).
   const onTty = prefix.filter((a) => a !== NEW_SESSION);
   const wrapOnTty = held((file, args) => ({ file: 'bwrap', args: [...onTty, file, ...args] }));
-  return { backend: s.backend, net: s.net, bridge, wrap: egress === null ? wrap : held(wrap), wrapWorker: held(wrap), wrapOnTty, viewing: viewingOf(prefix) };
+  return { backend: s.backend, net: s.net, bridge, wrap: egress.length === 0 ? wrap : held(wrap), wrapWorker: held(wrap), wrapOnTty, viewing: viewingOf(prefix) };
 };
 
 const confinement = (s: JailSpec): Confined => {

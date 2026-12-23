@@ -58,11 +58,14 @@ export const riskOf = (relPath: string): Risk | null => {
  *  length and charset: `sk-ant-` API and admin keys, and that vendor's OAuth tokens (`sk-ant-oat01-`, `sk-ant-ort01-`,
  *  bounded below only, as the vendor's own CLI bounds them where it redacts); OpenAI's keys (carrying `T3BlbkFJ`, base64 for its name);
  *  OpenRouter's `sk-or-v1-` and 64 hex; DeepSeek's `sk-` and 32 hex; a GitHub token, a Slack token, an AWS access key id,
- *  a PEM private key. A word that only starts like one (`sk-learn-pipeline-v2`) is none: a key with no published format
+ *  a PEM private key; Stripe's secret and restricted keys (`sk_`, `rk_`; its publishable `pk_` is no secret); npm's `npm_`;
+ *  a Google API key (`AIza`); GitLab's tokens, and their routable form with its length and checksum after a dot. A word that only starts like one (`sk-learn-pipeline-v2`) is none: a key with no published format
  *  is followed by where it came from (`Known`), never guessed from its shape. */
-const CREDENTIAL = String.raw`\b(?:sk-ant-(?:(?:api|admin)\d\d-[\w-]{93}AA|(?:oat|ort)\d\d-[\w-]{20,})|sk-(?:or-v1-[0-9a-f]{64}|[0-9a-f]{32})|sk-(?:(?:proj|svcacct|admin)-)?[\w-]{20,80}T3BlbkFJ[\w-]{20,80}|gh[opsur]_[A-Za-z0-9]{36}|github_pat_\w{82}|xox[abeoprs]-(?:\d+-)+[A-Za-z0-9]{24,64}|(?:AKIA|ASIA)[0-9A-Z]{16})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`;
-/** The most a credential by its format runs before its match is settled: a PEM key's header line, a key's whole length. */
-const CREDENTIAL_SPAN = 256;
+const GITLAB = String.raw`\bgl(?:(?:pat|dt|ft|ptt|soat|ffct|rct|rtr?)-(?:t[1-3]_)?[\w-]{20}|ptt-[\w-]{40}|oas-[\w-]{64}|agent-[\w-]{50}|imt-[0-9a-z]{20,25}|cbt-[0-9A-Za-z]{1,5}_[\w-]{20})(?![\w-])|\bgl(?:pat|dt|rct|rtr?|agent|wt|hcat)-[\w-]{23,300}\.(?:[0-9a-z]{2}\.)?[0-9a-z]{9}\b`;
+const CREDENTIAL = String.raw`${GITLAB}|\bAIza[\w-]{35}(?![\w-])|\b(?:(?:sk_(?:org_)?|rk_)(?:live|test)_[A-Za-z0-9]{24,99}|npm_[A-Za-z0-9]{36,48}|sk-ant-(?:(?:api|admin)\d\d-[\w-]{93}AA|(?:oat|ort)\d\d-[\w-]{20,})|sk-(?:or-v1-[0-9a-f]{64}|[0-9a-f]{32})|sk-(?:(?:proj|svcacct|admin)-)?[\w-]{20,80}T3BlbkFJ[\w-]{20,80}|gh[opsur]_[A-Za-z0-9]{36}|github_pat_\w{82}|xox[abeoprs]-(?:\d+-)+[A-Za-z0-9]{24,64}|(?:AKIA|ASIA)[0-9A-Z]{16})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`;
+/** The most a credential by its format runs before its match is settled: a PEM key's header line, a key's whole length
+ *  (GitLab's routable token, the longest, runs to 333). */
+const CREDENTIAL_SPAN = 512;
 export const isCredential = (value: string): boolean => new RegExp(CREDENTIAL, 'u').test(value);
 
 const SECRET_HIDDEN = '[secret hidden]';
@@ -87,16 +90,18 @@ const valuesHidden = (text: string, values: readonly string[]): string =>
 export const credentialsHidden = (text: string, held: readonly string[]): string => valuesHidden(text, held).replace(new RegExp(CREDENTIAL, 'gu'), SECRET_HIDDEN);
 
 /** **A secret by where its value came from**, whatever its format: a key Briefy holds, or a value of the person's
- *  environment that no worker is given, with the `variable` that held it. `said` names it without its value. */
-export type Known = { readonly said: string; readonly value: string; readonly variable?: string };
+ *  environment that no worker is given, with the `variable` that held it. `said` names it without its value. `readOnly`:
+ *  too short to look for in a text, so only a read of its variable counts. */
+export type Known = { readonly said: string; readonly value: string; readonly variable?: string; readonly readOnly?: true };
 
 /** **A value of the environment is a secret by where it came from only from 16 characters and with no space in it.**
  *  A shorter one turns up in ordinary text by chance (`hunter2`, a port, `development`), and one with a space is words,
  *  so following either would take ordinary files, output and code for secrets, and a variable holding one is most often
- *  a setting (`NODE_ENV`, `EDITOR`). Such a value is still never given to a worker; it is neither followed nor its
- *  variable's read held. */
+ *  a setting (`NODE_ENV`, `EDITOR`). Such a value is still never given to a worker; until its variable is said to hold a
+ *  secret, it is neither followed nor its variable's read held, and one too short (`tooShort`) is never followed. */
 const FOLLOWED_CHARS = 16;
-export const followable = (value: string): boolean => value.length >= FOLLOWED_CHARS && !/\s/u.test(value);
+export const tooShort = (value: string): boolean => value.length < FOLLOWED_CHARS;
+export const followable = (value: string): boolean => !tooShort(value) && !/\s/u.test(value);
 
 let keptOut: readonly Known[] = [];
 /** The person's environment values no worker is given (`workers/kept-out.ts`): learnt as the daemon starts and from
