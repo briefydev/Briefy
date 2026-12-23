@@ -130,7 +130,8 @@ describe('resident room containment', () => {
       const packet = keeperPacket(options, { session: 'the-session', resume: false, cli: { file: cli, version: '2.1.296', note: '' }, token: null, first: 'write allowed.txt first', told: () => undefined }, { adapter: 'claude-code', jail });
       const record = join(cwd, 'login-record.json');
       const maskedHome = join(home, 'vendor', 'room-2');
-      writeFileSync(maskedCli, `#!${process.execPath}\nconst fs=require('node:fs'); fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify({pid:process.pid,stamp:require('node:crypto').randomUUID(),token:process.env.COPILOT_GITHUB_TOKEN,proxy:process.env.HTTPS_PROXY,ca:fs.readFileSync(process.env.NODE_EXTRA_CA_CERTS,'utf8')})); process.stdin.resume(); setInterval(()=>{},1000);`);
+      // Written beside it and renamed: the test reads the record the instant its name exists.
+      writeFileSync(maskedCli, `#!${process.execPath}\nconst fs=require('node:fs'); fs.writeFileSync(${JSON.stringify(`${record}.part`)}, JSON.stringify({pid:process.pid,stamp:require('node:crypto').randomUUID(),token:process.env.COPILOT_GITHUB_TOKEN,proxy:process.env.HTTPS_PROXY,ca:fs.readFileSync(process.env.NODE_EXTRA_CA_CERTS,'utf8')})); fs.renameSync(${JSON.stringify(`${record}.part`)}, ${JSON.stringify(record)}); process.stdin.resume(); setInterval(()=>{},1000);`);
       chmodSync(maskedCli, 0o700);
       const maskedPacket = { ...packet, adapter: 'copilot', workerId: 'room-2', vendorHome: maskedHome, jail: { ...packet.jail, vendor: [maskedHome] }, room: { ...packet.room, cli: { file: maskedCli, version: '1.0.89', note: '' }, token: 'github_pat_test_holder', first: null } };
       owner = keeperOwner(home, [packet, maskedPacket]);
