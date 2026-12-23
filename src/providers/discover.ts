@@ -21,7 +21,7 @@ import { agentLists, binsAs, catalog, CLIS, compatFamily, type Catalog, type Cli
 import { noCodex, pickNewest } from './cli-bins.js';
 import { stampOf } from './file-stamp.js';
 import { claudeBinaryDriver } from './claude-binary.js';
-import { loadClaudeSdk } from './claude-protocol.js';
+import { loadClaudeSdk } from './claude-sdk.js';
 import { bareModel } from './models.js';
 import { OPENAI_URL } from './openai.js';
 import { nativeCatalog } from './native-session.js';

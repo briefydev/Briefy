@@ -49,7 +49,8 @@ import { serversStartIn } from './plugin-languages.js';
 import { wallHook } from './wall-hook.js';
 import { lineWritten } from './jail-written.js';
 import { claudeBinaryDriver, claudeWorkerTransport } from '../providers/claude-binary.js';
-import { claudeWorkerQuery, lazyClaudeQuery, loadClaudeSdk, sdkClaudeQuery, type ClaudeQuery } from '../providers/claude-protocol.js';
+import { claudeWorkerQuery, lazyClaudeQuery, type ClaudeQuery } from '../providers/claude-protocol.js';
+import { loadClaudeSdk, sdkClaudeQuery } from '../providers/claude-sdk.js';
 import { claudeControls } from '../providers/claude-controls.js';
 import { claudeSessions } from './claude-sessions.js';
 import { gitIn } from './worktree.js';
@@ -60,10 +61,10 @@ import { checkoutsIn } from './slots.js';
 const capabilityOn = (id: 'claude-code' | 'claude-code-key', quota: 'plan' | 'api', family: Family): Capability => ({
   // `interrupt` is the session's own (`q.interrupt`); the forbid hook sees every call, but permission prompts
   // skip allowed reads and may be answered by the vendor's auto mode. No universal Briefy permission gate.
-  // Usage is one event at the result (`claude-stream.ts usageEvent`); on the plan's installed CLI a line steers the running
-  // turn (`steerOn`), and nothing caps its spend.
+  // Usage is one event at the result (`claude-stream.ts usageEvent`); a line steers the running turn (`steerOn`), and
+  // nothing caps its spend.
   // The CLI itself runs outside the jail (`ownSpawn`, task row 106); only its commands enter it (`jailedCommands`).
-  id, controls: { stop: 'turn', steer: quota === 'plan' ? 'mid-turn' : 'none', permissions: 'none', usage: 'after-turn', spendCap: 'advisory', confinement: 'commands', egress: 'commands' },
+  id, controls: { stop: 'turn', steer: 'mid-turn', permissions: 'none', usage: 'after-turn', spendCap: 'advisory', confinement: 'commands', egress: 'commands' },
   window: 200_000,
   toolReliability: 'high',
   structuredOutput: true,
