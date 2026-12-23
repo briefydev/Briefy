@@ -478,8 +478,13 @@ export const rememberName = <S extends Named>(s: S, e: Stamped): S =>
 const toldForm = (e: Extract<Stamped, { type: 'task.told' }>): Pair | null =>
   e.by === 'briefy' || e.atResume === true ? null : pair({ key: `told:${e.taskId}:${String(e.seq)}`, verb: `#${e.taskId}`, subject: 'keeps your message', result: e.text });
 
+/** **Repositories a line of the chat's shell made below the project's root** (`tools/repos-aside.ts`): said to you here,
+ *  whatever the chat's answer passes on — in the fail ink where one is still there. */
+const reposForm = (e: Extract<Stamped, { type: 'chat.repos' }>): Pair =>
+  pair({ key: `repos:${String(e.seq)}`, ...(e.left === 0 ? {} : { ink: 'fail' }), verb: 'briefy', subject: e.left === 0 ? 'moved aside the repositories a line made below the project' : 'a repository below the project was not moved aside', result: e.said });
+
 const noticeForm = (e: Stamped): Line | null =>
-  e.type === 'tour.step' ? { kind: 'step', n: e.n, of: e.of, text: e.text, fail: e.fail, ...(e.taskId === undefined ? {} : { task: e.taskId }) } : e.type === 'store.degraded' ? degradedForm(e) : e.type === 'repo.renewed' ? renewedForm(e) : e.type === 'repo.joined' ? joinedForm(e) : e.type === 'worker.quota' ? backForm(e) : e.type === 'task.review-accepted' ? accepted(e) : e.type === 'task.told' ? toldForm(e) : null;
+  e.type === 'tour.step' ? { kind: 'step', n: e.n, of: e.of, text: e.text, fail: e.fail, ...(e.taskId === undefined ? {} : { task: e.taskId }) } : e.type === 'store.degraded' ? degradedForm(e) : e.type === 'repo.renewed' ? renewedForm(e) : e.type === 'repo.joined' ? joinedForm(e) : e.type === 'worker.quota' ? backForm(e) : e.type === 'task.review-accepted' ? accepted(e) : e.type === 'task.told' ? toldForm(e) : e.type === 'chat.repos' ? reposForm(e) : null;
 export const formOf = (e: Stamped, ran: Ran = { ungated: false }): Line | null =>
   isSaved(e) ? savedRow(e) : isTaskEvent(e) ? taskForm(e, ran) : isMemoryEvent(e) ? memoryForm(e) : isGoalEvent(e) ? goalForm(e) : noticeForm(e);
 

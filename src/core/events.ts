@@ -167,6 +167,10 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat.ran'), turnId: z.string(), id: z.string(), command: z.string(), root: z.string(), changed: z.number(), code: z.boolean().optional() }),
   /** …and put back by `^Z`: the snapshot `id` names is spent. */
   z.object({ type: z.literal('chat.unran'), id: z.string() }),
+  /** **Git repositories a line of the chat's shell made below the project's root** (`tools/repos-aside.ts`): `moved`
+   *  of them moved aside into `folder` ('' where none went), never deleted, and `left` still there, each with why —
+   *  `said` says which, its lists cut as it says. On the person's own row, whatever the chat's answer passes on. */
+  z.object({ type: z.literal('chat.repos'), turnId: z.string(), command: z.string(), folder: z.string(), moved: z.number(), left: z.number(), said: z.string() }),
   /** **A shell card judged first**, until 2026-12-15 (nothing writes one now; kept for the rows on disk): the exact `command`, the judge's `verdict`, `why` the card would
    *  have shown in Briefy's words, the typed `line`, the `door` that answered, whether it `ran` with no card, the `error`
    *  behind an unknown, and what the judge's call `spent` where its CLI said. */

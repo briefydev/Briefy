@@ -55,9 +55,10 @@ export const shell = measuring(defineTool({
     const no = await refusedAt(where, input.command, why, ctx);
     if (no !== null) { box?.done(); return err(no); }
     const pushes = await pushesOf(where, input.command, why, ctx);
+    const repos = await reposOf(box, input.command, ctx);
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
     const run = background ? startedOn : ran;
-    return kept(noted(await run(input.command, ctx, box, pushes), noteOf(where), box?.storeShut), snap, input.command, ctx);
+    return kept(noted(await run(input.command, ctx, { box, pushes, repos }), noteOf(where), box?.storeShut), snap, input.command, ctx);
   },
 }));
 
@@ -115,9 +116,30 @@ const pushesOf = (where: Where | null, command: string, why: string | null, ctx:
   }));
 /** What a run lets go of once it has ended: its sandbox, and its pushes' signal. */
 const release = async (box?: Sandbox, pushes?: Pushes): Promise<void> => { box?.done(); await pushes?.close(); };
+
+/** **The repos a line made below the root, settled** (`repos-aside.ts`): what was moved aside, and what is still there
+ *  with why, said on the person's own row, whatever the model passes on, and answered for the model. */
+type Repos = () => Promise<string | null>;
+const reposOf = async (box: Sandbox | undefined, command: string, ctx: ToolContext): Promise<Repos | undefined> => {
+  const settle = await box?.repos?.();
+  return settle === undefined ? undefined : async () => {
+    const a = await settle();
+    if (a === null) return null;
+    ctx.bus.emit({ type: 'chat.repos', turnId: ctx.turnId, command, folder: a.folder, moved: a.moved, left: a.left, said: a.said });
+    return a.said;
+  };
+};
+/** An answer with what was said of the line's repos after it. */
+const told = (answer: Result<string, string>, said: string | null | undefined): Result<string, string> => {
+  if (said === null || said === undefined) return answer;
+  return answer.ok ? toolOk(`${answer.value}\n${said}`) : err(`${answer.error}\n${said}`);
+};
+
 /** A line run here, foreground or left running, in `box` where one is given, else as the person, its pushes decided by
- *  `pushes`. */
-type Run = (command: string, ctx: ToolContext, box?: Sandbox, pushes?: Pushes) => Promise<Result<string, string>>;
+ *  `pushes`, and its repos settled by `repos` after it: a line left running a beat after its start and again when it
+ *  ends, by itself or stopped. */
+type Around = { readonly box?: Sandbox | undefined; readonly pushes?: Pushes | undefined; readonly repos?: Repos | undefined };
+type Run = (command: string, ctx: ToolContext, o: Around) => Promise<Result<string, string>>;
 
 /** **The programs this tool left running, and the folder each was started for** (the walk, 2026-12-08: every start
  *  answered "kill N stops it", but the jail of that day let no kill line signal them; four servers
@@ -125,6 +147,9 @@ type Run = (command: string, ctx: ToolContext, box?: Sandbox, pushes?: Pushes) =
  *  and nothing else: any other pid is a kill line's. Kept by this daemon alone: a restart forgets them,
  *  and one that ends by itself is forgotten (`startShell ended`), so a number the system gives out again is never signalled. */
 const leftOn = new Map<number, string>();
+/** The programs a `stop` is ending, and what was said of their repos as they ended (`Run`), for the stop's answer. */
+const stopping = new Set<number>();
+const endSaid = new Map<number, Promise<string | null>>();
 /** How long a stop waits for the program to end before it kills it, and the beat it looks on. */
 const STOP_WAIT_MS = 2000, BEAT_MS = 100;
 /** Whether the program is off the list within `ms`: its own end takes it off (`startShell ended`), nothing else does. */
@@ -136,25 +161,44 @@ const endedIn = async (pid: number, ms: number): Promise<boolean> => {
 /** **Stopped is said once it has ended, never when the signal is sent** (a fresh read, 2026-12-08: a program that
  *  ignores the first signal was called stopped, and forgotten, so nothing here could reach it again). Told to stop,
  *  it gets `STOP_WAIT_MS`; still there, it is killed; still there after that, the answer says so and it stays listed. */
-const stopLeft = async (pid: number, cwd: string, signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): Promise<Result<string, string>> => {
-  if (leftOn.get(pid) !== cwd) return err(`pid ${String(pid)} is not a program this chat left running here, or it has ended — a kill line stops any other`);
+const stopWith = async (pid: number, signal: 'SIGTERM' | 'SIGKILL'): Promise<Result<string, string>> => {
   if (!attempt(() => process.kill(-pid, signal)).ok) { leftOn.delete(pid); return toolOk(`pid ${String(pid)} had already ended`); }
-  if (await endedIn(pid, STOP_WAIT_MS)) return toolOk(signal === 'SIGTERM' ? `stopped pid ${String(pid)} and what it started` : `killed pid ${String(pid)} and what it started: it did not end when told to stop`);
-  return signal === 'SIGTERM' ? stopLeft(pid, cwd, 'SIGKILL') : err(`pid ${String(pid)} was told to stop, then killed, and has not ended yet — ask again, or stop it with a kill line`);
+  if (await endedIn(pid, STOP_WAIT_MS)) return told(toolOk(signal === 'SIGTERM' ? `stopped pid ${String(pid)} and what it started` : `killed pid ${String(pid)} and what it started: it did not end when told to stop`), await endSaid.get(pid));
+  return signal === 'SIGTERM' ? stopWith(pid, 'SIGKILL') : err(`pid ${String(pid)} was told to stop, then killed, and has not ended yet — ask again, or stop it with a kill line`);
 };
-const startedOn: Run = async (command, ctx, box, pushes) => {
-  // A program that ended by itself is forgotten at once: its number may be another program's later. Its pushes are
-  // decided while it runs.
-  const run = { over: false };
+const stopLeft = async (pid: number, cwd: string): Promise<Result<string, string>> => {
+  if (leftOn.get(pid) !== cwd) return err(`pid ${String(pid)} is not a program this chat left running here, or it has ended — a kill line stops any other`);
+  stopping.add(pid);
+  try { return await stopWith(pid, 'SIGTERM'); } finally { stopping.delete(pid); endSaid.delete(pid); }
+};
+/** What a program left running does as it ends: it is forgotten, its sandbox let go, and its repos settled, what was
+ *  said of them kept for a stop that waits on it. */
+type Over = { over: boolean; end?: Promise<string | null> | undefined };
+const endOf = (run: Over, { box, pushes, repos }: Around) => (pid: number): void => {
+  run.over = true;
+  run.end = repos?.();
+  if (run.end !== undefined && stopping.has(pid)) endSaid.set(pid, run.end);
+  leftOn.delete(pid);
+  void release(box, pushes);
+};
+/** A program's environment where it is left running: its sandbox's, else its pushes' signal. */
+const envOf = ({ box, pushes }: Around): { readonly env?: Readonly<Record<string, string>> } => {
   const env = box?.env ?? pushes?.env;
-  const started = await startShell(ctx.cwd, command, box?.jail, { ended: (pid) => { run.over = true; leftOn.delete(pid); void release(box, pushes); }, ...(env === undefined ? {} : { env }) });
-  if (!started.ok) { await release(box, pushes); return started; }
+  return env === undefined ? {} : { env };
+};
+const startedOn: Run = async (command, ctx, o) => {
+  // A program that ended by itself is forgotten at once: its number may be another program's later. Its pushes are
+  // decided while it runs; its repos as its start is answered, and again as it ends.
+  const { box, pushes, repos } = o;
+  const run: Over = { over: false };
+  const started = await startShell(ctx.cwd, command, box?.jail, { ended: endOf(run, o), ...envOf(o) });
+  if (!started.ok) { await release(box, pushes); return told(started, await run.end); }
   if (!run.over) leftOn.set(started.value, ctx.cwd);
   const pid = String(started.value);
   // One beat first: a line that puts its own program in the background (`server &`) ends its shell at once, and Briefy
   // then holds nothing of it to stop. Said here, where the answer would promise a stop that cannot come.
-  if (await endedIn(started.value, BEAT_MS)) return toolOk(`pid ${pid}, this line's own shell, ended at once: what it left running is not Briefy's to stop — a kill line stops it`);
-  return toolOk(`running on, pid ${pid}: shell with stop: ${pid} stops it`);
+  if (await endedIn(started.value, BEAT_MS)) return told(toolOk(`pid ${pid}, this line's own shell, ended at once: what it left running is not Briefy's to stop — a kill line stops it`), await run.end);
+  return told(toolOk(`running on, pid ${pid}: shell with stop: ${pid} stops it`), await (run.end ?? repos?.()));
 };
 
 /** **The turn's own temp folder** (`harness/turn-scratch.ts`), on a turn somebody typed: null on the daemon's news. */
@@ -164,11 +208,11 @@ const WINDOWED: ReadonlySet<string> = new Set(['open', 'osascript']);
 
 /** The line, run once — in its sandbox, or as the person. The turn's stop reaches it: Esc, the turn over, or the daemon
  *  closing the front stops its whole group. */
-const ran: Run = async (command, ctx, box, pushes) => {
+const ran: Run = async (command, ctx, { box, pushes, repos }) => {
   const temp = await tempOf(ctx);
   const env = { ...(temp === null ? {} : scratchEnv(temp)), ...box?.env, ...pushes?.env };
   const run = answered(await runShell(ctx.cwd, command, box?.jail, { ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), env }).finally(() => release(box, pushes)));
-  return run.ok && WINDOWED.has(deskProgram(command) ?? '') ? toolOk(`${run.value}\n${SEEN}`) : run;
+  return told(run.ok && WINDOWED.has(deskProgram(command) ?? '') ? toolOk(`${run.value}\n${SEEN}`) : run, await repos?.());
 };
 
 /** The project kept before the line, settled after it: the answer says what `^Z` takes back. */
