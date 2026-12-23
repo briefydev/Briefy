@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBus, LIVE_EVENTS, type EventBus, type Stamped } from '../core/events.js';
 import { formOf } from '../ui/forms.js';
 import { commitAll, commitFiles, fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
-import { createAsker, NO_CLIENT } from './ask.js';
+import { createAsker, NO_CLIENT, WITHDRAWN } from './ask.js';
+import { WORKER } from '../core/budgets.js';
 import { bootFront } from './boot.js';
 import { COMMANDS } from '../core/commands.js';
 import { ROLE_LABEL } from '../core/roles.js';
@@ -436,6 +437,30 @@ describe('the repo’s explicit CLI chat choice', () => {
     await front.run('/resume 1');
     expect(resume).toHaveBeenCalledTimes(2);
     expect(resume.mock.calls[1]?.[3]).toBe(true);
+  });
+
+  it('takes a card down in time on a turn nobody typed here, the turn going on, and leaves a typed turn’s up', async () => {
+    const id = 'codex-native-thread:cli';
+    installedCli();
+    const came: unknown[] = [], clock = new AbortController(), timed = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(clock.signal);
+    vi.spyOn(providers, 'candidates').mockImplementation((_auth, ctx) => [scriptedCandidate(id, async function* () {
+      came.push(await ctx.dispatch('ask_user', { text: 'Which one?', options: ['a', 'b'] }));
+      yield { type: 'delta', text: 'went on' };
+      yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
+    })]);
+    const { front, h } = chat(liveConfig({ ...DEFAULT_CONFIG, roles: { '/a': { front: id } } }, () => Promise.resolve()), '/a', tools(), { profile: () => 'auto-edits' });
+    const card = async (): Promise<string> => { await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); }); return h.asker.pending()[0]?.questionId ?? ''; };
+    const typed = front.run('pick one');
+    const first = await card();
+    expect(timed).not.toHaveBeenCalledWith(WORKER.askTimeoutMs);
+    h.asker.answer(first, 'a');
+    expect(turnText(await typed)).toBe('went on');
+    const phoned = front.run('pick one', { door: 'remote' });
+    await card();
+    expect(timed).toHaveBeenCalledWith(WORKER.askTimeoutMs);
+    clock.abort();
+    expect(turnText(await phoned)).toBe('went on');
+    expect([h.asker.pending(), came]).toEqual([[], [ok({ answer: 'a' }), ok({ answer: WITHDRAWN })]]);
   });
 
   it('routes a scripted day without resolving or calling the supervisor', async () => {

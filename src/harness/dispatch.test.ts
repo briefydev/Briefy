@@ -126,6 +126,8 @@ describe('askingPermits', () => {
     expect(await askingPermits(on('yours'), {}, ctx('auto-edits'))).toBe('allow');
     expect(refusal(await askingPermits(on('write'), {}, ctx('auto-edits')))).toBe('denied by user: t-write');
     expect(asked).toEqual(['t-write']);
+    // A card that closed with no answer is not the person's no.
+    expect(refusal(await askingPermits(on('write'), {}, { ...ctx('auto-edits'), ask: () => Promise.resolve('withdrawn') }))).toBe('not allowed: t-write. Its card closed with “withdrawn”');
     expect(await askingPermits(on('write'), {}, ctx('full-auto'))).toBe('allow');
     // Outward never rides the dial: full-auto was never consent to leave the machine.
     expect(refusal(await askingPermits(on('outward'), {}, ctx('full-auto')))).toBe('denied by user: t-outward');

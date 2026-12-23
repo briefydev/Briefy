@@ -9,7 +9,7 @@ import { secretsKnown } from '../providers/keys.js';
 import type { Registry } from '../tools/registry.js';
 import { calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
 import { nobodyAskedFor } from './never.js';
-import { KILLED_BY_YOU } from '../core/words.js';
+import { cardRefused, KILLED_BY_YOU } from '../core/words.js';
 import { startupFailed } from './silence.js';
 import { inForce } from './shadow.js';
 import type { Profile } from '../core/profile.js';
@@ -90,7 +90,7 @@ const onceFor = async (tool: Tool, input: unknown, ctx: ToolContext, target: str
 const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> => {
   const target = tool.alwaysOf?.(input) ?? null;
   const answer = await (target === null ? asks(tool, input, ctx) : onceFor(tool, input, ctx, target));
-  return ['y', 'allow', 'always'].includes(answer) ? 'allow' : { refused: `denied by user: ${tool.name}` };
+  return ['y', 'allow', 'always'].includes(answer) ? 'allow' : { refused: cardRefused(tool.name, answer) };
 };
 const recovering = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision | null> => {
   const taskId = ctx.turnKind === 'event' ? (tool.recoversOf?.(input) ?? null) : null;
