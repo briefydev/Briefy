@@ -6,7 +6,7 @@
 import { planPath } from './plan-doc.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as config from '../core/config.js';
@@ -555,6 +555,22 @@ describe('an attachment on a repo', () => {
     expect(now.ok && now.value.dirty).toContain('landed.txt');
     expect(files.ok && files.value).toContain('landed.txt');
     await b.stop();
+  });
+});
+
+describe('/export', () => {
+  it('writes the repo’s top from a folder below it, typed, previewed or asked by a client', async () => {
+    const repo = await tempRepo(), below = join(repo, 'packages', 'app');
+    mkdirSync(below, { recursive: true });
+    const t = await tableAt(below), at = join(t.repo, 'AGENTS.md');
+    const preview = await t.call('command.preview', { name: '/export' });
+    expect(JSON.stringify(preview)).toContain(at);
+    for (const ask of [() => t.call('turn.run', { input: '/export' }), () => t.call('rules.export')]) {
+      expect(JSON.stringify(await ask())).toContain('AGENTS.md');
+      expect([existsSync(at), existsSync(join(below, 'AGENTS.md'))]).toEqual([true, false]);
+      rmSync(at);
+    }
+    await t.stop();
   });
 });
 

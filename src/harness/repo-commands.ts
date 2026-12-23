@@ -75,7 +75,7 @@ export const REPO_COMMANDS: Readonly<Record<string, RepoCommand>> = {
   // worker's own worktree at spawn, and this writes the *developer's* AGENTS.md in their own checkout, so their
   // own tools read the same rules. Nothing else does the second, which is why the cut left it standing.
   '/export': async (o) => {
-    const written = o.repo === '' ? err(new Error(NOT_A_REPO)) : await exportManagedSection(compileMemory(o.store, o.repo), o.cwd, basename(o.cwd));
+    const written = o.repo === '' ? err(new Error(NOT_A_REPO)) : await exportManagedSection(compileMemory(o.store, o.repo), o.repo, basename(o.repo));
     return written.ok ? `rules exported to ${written.value.join(', ')}` : written.error.message;
   },
   '/checks': async (o, rest, front) => {
