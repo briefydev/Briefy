@@ -544,6 +544,24 @@ describe('installed ACP chat', () => {
     expect(cli.calls.find((m) => m.method === 'session/new')?.params?.['mcpServers']).toEqual([]);
   });
 
+  it('refuses alone a call it cannot read, says why, and lets the turn go on', async () => {
+    const cli = acpProcess(), said = vi.fn(), permit = vi.fn(() => Promise.reject(new Error('the door broke')));
+    const provider = acpProvider({ ...acpOptions(), own: { permit, forbid: () => null, seen: () => undefined, said } });
+    const result = collectAcp(provider.stream(acpRequest())), prompt = await cli.prompts;
+    const once = { kind: 'allow_once', optionId: 'once' }, reject = { kind: 'reject_once', optionId: 'not-this' };
+    const answer = async (id: string, toolCall: object, options: readonly object[]) => (await cli.request(id, 'session/request_permission', { sessionId: 's1', toolCall, options })).result;
+    const refused = { outcome: { outcome: 'selected', optionId: 'not-this' } };
+    expect(await answer('path', { toolCallId: 'path', title: 'change it', kind: 'edit' }, [once, reject])).toEqual(refused);
+    expect(await answer('always', { toolCallId: 'always', title: 'run', kind: 'execute', rawInput: { command: 'pwd' } }, [{ kind: 'allow_always', optionId: 'always' }, reject])).toEqual(refused);
+    expect(await answer('shape', { title: 'no id' }, [once, reject])).toEqual(refused);
+    expect(permit).not.toHaveBeenCalled();
+    expect(await answer('door', { toolCallId: 'door', title: 'run', kind: 'execute', rawInput: { command: 'pwd' } }, [once, reject])).toEqual(refused);
+    expect(said.mock.calls.map((c: readonly unknown[]) => c.slice(0, 2))).toEqual([['path', expect.stringContaining('which file')], ['always', expect.stringContaining('allow this once')], ['door', 'the door broke']]);
+    cli.send({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'end_turn' } });
+    expect((await result).map((e) => e.type)).toEqual(['done']);
+    await provider.close();
+  });
+
   it('maps ACP kinds to existing call classes and refuses file operations whose paths are unknown', async () => {
     const permit = vi.fn(() => Promise.resolve(null));
     const { cli, provider } = asking(permit);
