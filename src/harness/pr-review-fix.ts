@@ -1,11 +1,9 @@
-// **`@briefy fix` on anyone's PR**. Briefy's review of a PR it did not open ends "Reply `@briefy fix`". A comment saying
-// so, from someone with a say in the repo, raises one card: the fix spends and publishes, and a comment consents to
-// neither. Yes files one fix task on that PR's own head, told the review's line comments and the words of the ask; when it
-// lands, its commits are pushed to the PR's branch — Briefy opens nothing of its own — and the ask is answered with what
-// changed. A PR from a fork is not Briefy's to push to.
-//
-// The task answers to the PR (`reviewOf: pr:<n>`), not to a task of the board, so Briefy's own review, disposition,
-// re-check and stall watch all leave it alone: its ending is this module's.
+// **`@briefy fix` on anyone's PR**. A comment saying so, from someone with a say in the repo, raises one card: the fix
+// spends and publishes, and a comment consents to neither. Yes files one fix task on that PR's own head, told the
+// review's line comments and the words of the ask; when it lands, its commits are pushed to the PR's branch — Briefy
+// opens nothing of its own — and the ask is answered with what changed. A PR from a fork is not Briefy's to push to.
+// The task answers to the PR (`reviewOf: pr:<n>`), not to a task of the board, so Briefy's own review, disposition and
+// stall watch leave it alone: its ending is this module's.
 import { z } from 'zod';
 import type { EventBus } from '../core/events.js';
 import { briefLine } from '../core/intent.js';
@@ -17,16 +15,15 @@ import type { StartTask } from '../tools/types.js';
 import { ownAnswer, type Asker } from './ask.js';
 import { fixOpen } from './merge-wait.js';
 import type { Gh } from './gh.js';
-import { OWN_MARK } from './pr-read.js';
+import { counts, OWN_MARK, restOf, speaker } from './pr-read.js';
 import { PROOF_HEADING } from './prove.js';
-import { commentBodies, everyPage } from './issues.js';
+import { everyPage } from './issues.js';
 import { git } from './results.js';
 import { pushChecked } from '../workers/landed-secrets.js';
 import { mayBriefy } from './own-delivery.js';
 import { sayPr } from './pr-open.js';
 
 const MENTION = /@briefy\s+fix\b/iu;
-const TRUSTED: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const SHORT = 8;
 const COMMENTS_CHARS = 6000, ASK_CHARS = 600;
 const START = 'start', LEAVE = 'leave it';
@@ -35,30 +32,35 @@ const START = 'start', LEAVE = 'leave it';
 export type Askable = { readonly number: number; readonly title: string; readonly head: string; readonly branch: string; readonly fork: boolean };
 type Ask = { readonly id: number; readonly body: string; readonly by: string };
 
+/** One of the PR's lists of comments, each with who said it (`pr-read.ts speaker`). */
+const spoken = async (gh: Gh, cwd: string, list: string) => {
+  const said = await everyPage(gh, cwd, `repos/{owner}/{repo}/${list}?per_page=100`, z.object({ id: z.number(), body: z.string().default(''), path: z.string().default(''), line: z.number().nullish(), author_association: z.string().default(''), user: z.object({ login: z.string(), type: z.string().default('') }).nullish() }));
+  return said.ok ? ok(said.value.map((c) => ({ ...c, by: speaker(c.user?.login ?? '', c.user?.type ?? '', c.author_association) }))) : said;
+};
+
 /** The newest `@briefy fix` from someone with a say in the repo, where Briefy has not answered since. */
 const askOn = async (gh: Gh, cwd: string, pr: Askable): Promise<Ask | null> => {
-  const said = await everyPage(gh, cwd, `repos/{owner}/{repo}/issues/${String(pr.number)}/comments?per_page=100`, z.object({ id: z.number(), body: z.string().default(''), author_association: z.string().default(''), user: z.object({ login: z.string() }).nullish() }));
-  if (!said.ok) return null;
-  const all = said.value;
+  const said = await spoken(gh, cwd, `issues/${String(pr.number)}/comments`);
+  const all = said.ok ? said.value : [];
   // Answered is on GitHub itself — Briefy's own reply after the ask — so a restart never answers an ask twice.
   const answered = Math.max(0, ...all.filter((c) => c.body.includes(OWN_MARK)).map((c) => c.id));
-  const ask = all.findLast((c) => c.id > answered && TRUSTED.has(c.author_association) && MENTION.test(c.body) && !c.body.includes(OWN_MARK) && !c.body.startsWith(PROOF_HEADING));
-  return ask === undefined ? null : { id: ask.id, body: ask.body, by: ask.user?.login ?? 'ghost' };
+  const ask = all.findLast((c) => c.id > answered && c.by.trusted && MENTION.test(c.body) && !c.body.includes(OWN_MARK) && !c.body.startsWith(PROOF_HEADING));
+  return ask === undefined ? null : { id: ask.id, body: ask.body, by: ask.by.author || 'ghost' };
 };
 
 /** The proof of this head's review (`prove.ts`), if one was posted: its tests, which the fix adds and makes pass. */
 const proofOf = async (gh: Gh, cwd: string, pr: Askable): Promise<string> =>
-  (await commentBodies(gh, cwd, pr.number).then((said) => (said.ok ? said.value : []))).filter((b) => b.startsWith(PROOF_HEADING) && b.includes(pr.head.slice(0, SHORT))).at(-1) ?? '';
+  (await spoken(gh, cwd, `issues/${String(pr.number)}/comments`).then((said) => (said.ok ? said.value : []))).findLast((c) => counts(c.by) && c.body.startsWith(PROOF_HEADING) && c.body.includes(pr.head.slice(0, SHORT)))?.body ?? '';
 
-/** What the fix is told: the ask, every line comment on the PR — the review's, with its suggestions — and the tests
- *  that showed the defects, to keep: a defect a review found stays found. */
+/** What the fix is told: the ask, the PR's line comments — the review's, with its suggestions — and the tests that showed
+ *  the defects, to keep. Only words that count (`pr-read.ts counts`) are told, and how many were left out. */
 const briefOf = async (gh: Gh, cwd: string, pr: Askable, ask: Ask): Promise<string> => {
-  const route = `repos/{owner}/{repo}/pulls/${String(pr.number)}/comments`, comments = await gh(cwd, ['api', route, '--paginate', '--jq', '.[] | "- \\(.path):\\(.line) \\(.body)"']);
-  const lines = comments.ok ? fitted(comments.value, COMMENTS_CHARS, () => `the rest: gh api ${route} --paginate`) : '';
-  const proof = fitted(await proofOf(gh, cwd, pr), COMMENTS_CHARS, () => `the rest is the PR's comment that starts "${PROOF_HEADING}": gh pr view ${String(pr.number)} --comments`);
+  const n = String(pr.number), read = await spoken(gh, cwd, `pulls/${n}/comments`), all = read.ok ? read.value : [], told = all.filter((c) => counts(c.by)), left = all.length - told.length;
+  const lines = fitted(told.map((c) => `- ${c.path}:${String(c.line)} ${c.body}`).join('\n'), COMMENTS_CHARS, () => `the rest: ${restOf(`pulls/${n}/comments`)}`);
+  const proof = fitted(await proofOf(gh, cwd, pr), COMMENTS_CHARS, () => `the rest is the PR's comment that starts "${PROOF_HEADING}": ${restOf(`issues/${n}/comments`)}`);
   const kept = proof === '' ? [] : ['Each must-fix was written as a test and run on this code. Add every test below that failed, at its own path, as written, and make it pass:', proof];
   return briefLine({
-    task: [`Fix PR #${String(pr.number)} (${pr.title}) on its own branch, as a teammate asked: "${ask.body.trim()}"`, 'The review on it said:', lines, ...kept].join('\n'),
+    task: [`Fix PR #${String(pr.number)} (${pr.title}) on its own branch, as a teammate asked: "${ask.body.trim()}"`, 'The review on it said:', lines, ...(left === 0 ? [] : [`${String(left)} comment${left === 1 ? '' : 's'} by others left out`]), ...kept].join('\n'),
     constraints: ['fix the cause of what the review and the ask name, wherever in the code it is; change nothing they do not need'],
     doneWhen: ['the fix is committed', 'existing tests still pass', ...(proof === '' ? [] : ['every test the proof showed failing is added and passes'])],
     mode: 'implement',

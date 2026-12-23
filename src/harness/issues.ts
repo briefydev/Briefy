@@ -33,8 +33,6 @@ export const everyPage = async <T>(gh: Gh, cwd: string, path: string, item: z.Zo
 /** GitHub lists a pull request among the issues, under a `pull_request` key: that one is no issue. */
 const listed = z.object({ node_id: z.string(), number: z.number(), title: z.string().default(''), body: z.string().nullable().default('').transform((b) => b ?? ''), pull_request: z.unknown().optional() });
 type Issue = z.infer<typeof listed>;
-/** Every comment's words on an issue or PR. */
-export const commentBodies = async (gh: Gh, cwd: string, n: number): Promise<Result<readonly string[], string>> => { const all = await everyPage(gh, cwd, `repos/{owner}/{repo}/issues/${String(n)}/comments?per_page=100`, z.object({ body: z.string().default('') })); return all.ok ? ok(all.value.map((c) => c.body)) : all; };
 /** The line the issue is filed as: its title, its words, and the reference its PR closes. */
 const lineOf = (i: Issue): string => [i.title, '', fitted(i.body, BODY_CHARS, () => `the rest: gh issue view ${String(i.number)}`), '', issueRef(i.number)].join('\n');
 
@@ -75,7 +73,7 @@ const github = (gh: Gh, cwd: string): Tracker<Issue> => ({
   ref: (i) => ({ tracker: 'github', id: i.node_id, closes: `Closes #${String(i.number)}` }),
   name: (i) => `issue #${String(i.number)}`,
   line: lineOf,
-  marked: async (i) => { const said = await commentBodies(gh, cwd, i.number); return said.ok ? ok(said.value.some((b) => b.includes(OWN_MARK))) : said; },
+  marked: async (i) => { const said = await everyPage(gh, cwd, `repos/{owner}/{repo}/issues/${String(i.number)}/comments?per_page=100`, z.object({ body: z.string().default('') })); return said.ok ? ok(said.value.some((c) => c.body.includes(OWN_MARK))) : said; },
   say: (i, words) => gh(cwd, ['issue', 'comment', String(i.number), '--body', `${words} ${OWN_MARK}`]),
 });
 

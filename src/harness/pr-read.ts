@@ -75,10 +75,11 @@ const checkOf = (n: Node): PrCheck => {
 const TRUSTED: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 export const counts = (s: Pick<PrSaid, 'trusted' | 'bot'>): boolean => s.trusted && !s.bot;
 
-const authorOf = (n: Node): { readonly author: string; readonly bot: boolean; readonly trusted: boolean } => {
-  const login = text(at(n, 'author', 'login'));
-  return { author: login, bot: at(n, 'author', '__typename') === 'Bot' || login.endsWith('[bot]') || login === '', trusted: TRUSTED.has(text(n['authorAssociation'])) };
-};
+/** The command that reads the rest of one of a PR's lists, those words alone. */
+export const restOf = (list: string): string => `gh api repos/{owner}/{repo}/${list} --paginate --jq '.[] | select(.user.type != "Bot" and (.author_association | IN(${[...TRUSTED].map((t) => `"${t}"`).join(',')}))) | "\\(.path // "") \\(.line // "") \\(.body)"'`;
+export const speaker = (login: string, type: string, association: string): { readonly author: string; readonly bot: boolean; readonly trusted: boolean } =>
+  ({ author: login, bot: type === 'Bot' || login.endsWith('[bot]') || login === '', trusted: TRUSTED.has(association) });
+const authorOf = (n: Node): ReturnType<typeof speaker> => speaker(text(at(n, 'author', 'login')), text(at(n, 'author', '__typename')), text(n['authorAssociation']));
 
 /** What people said that still stands: unresolved threads, plain comments, and reviews that asked for changes. */
 const saidOf = (pr: Node): readonly PrSaid[] => {

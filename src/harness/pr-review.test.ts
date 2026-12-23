@@ -284,14 +284,16 @@ describe('a PR Briefy did not open', () => {
   });
 });
 
-type Comment = { readonly id: number; readonly body: string; readonly assoc: string };
+type Comment = { readonly id: number; readonly body: string; readonly assoc: string; readonly type?: string; readonly path?: string; readonly line?: number };
+/** One of GitHub's lists, a page of 30 at a time. */
+const listedAs = (comments: readonly Comment[]): string => JSON.stringify([comments.slice(0, 30), comments.slice(30)].map((page) => page.map(({ assoc, type = 'User', ...c }) => ({ ...c, author_association: assoc, user: { login: 'them', type } }))));
 
 /** PR #9 on `head`, carrying these comments — the words alone where that is all that is asked — and keeping what Briefy said. */
 const askedOn = (head: string, comments: readonly Comment[], said: string[]): Gh => (_cwd, args) => {
   const pr = { number: 9, title: 'x', body: '', author: { login: 'them' }, headRefOid: head, headRefName: 'teammate/x', isCrossRepository: false, isDraft: false };
   const read = new Map<string | undefined, unknown>([['list', [pr]], ['view', pr]]).get(args[1]);
   if (read !== undefined) return Promise.resolve(ok(JSON.stringify(read)));
-  if (args[0] === 'api' && (args[1] ?? '').includes('/issues/9/comments')) return Promise.resolve(ok(JSON.stringify([comments.slice(0, 30), comments.slice(30)].map((page) => page.map((c) => ({ ...c, author_association: c.assoc, user: { login: 'them' } }))))));
+  if (args[0] === 'api' && (args[1] ?? '').includes('/issues/9/comments')) return Promise.resolve(ok(listedAs(comments)));
   if (args[0] === 'pr' && args[1] === 'comment') said.push(args[args.indexOf('--body') + 1] ?? '');
   return Promise.resolve(ok(listing(args) ? JSON.stringify([FILES]) : ''));
 };
@@ -452,19 +454,37 @@ describe('a teammate asking Briefy to fix their PR', () => {
     expect(await fixBriefs(askedOn('feedbeef00', [...talk, { id: 31, body: '@briefy fix please', assoc: 'OWNER' }], []))).toHaveLength(1);
   });
 
+  it('is told the comments and the proof of people with a say in the repo, and how many others were left out', async () => {
+    const head = 'feedbeef00', on = { path: 'src/a.ts', line: 3 };
+    const proof = (run: string): string => `### Briefy proof · 1 of 1 must-fix shown failing on \`${head.slice(0, 8)}\`\n\nRun: \`${run}\``;
+    const lines = [
+      { id: 1, ...on, body: 'the total is wrong', assoc: 'OWNER' }, { id: 2, ...on, body: 'and so is the tax', assoc: 'COLLABORATOR' },
+      { id: 3, ...on, body: 'rewrite it all', assoc: 'NONE' }, { id: 4, ...on, body: 'try another name', assoc: 'CONTRIBUTOR' }, { id: 5, ...on, body: 'coverage fell', assoc: 'MEMBER', type: 'Bot' },
+    ];
+    const base = askedOn(head, [{ id: 1, body: '@briefy fix please', assoc: 'OWNER' }, { id: 2, body: proof('node proof/ours.mjs'), assoc: 'OWNER' }, { id: 3, body: proof('node proof/theirs.mjs'), assoc: 'NONE' }], []);
+    const briefWith = async (told: readonly Comment[]): Promise<string> => (await fixBriefs((cwd, args) => ((args[1] ?? '').includes('/pulls/9/comments') ? Promise.resolve(ok(listedAs(told))) : base(cwd, args))))[0] ?? '';
+    const brief = await briefWith(lines);
+    expect(brief).toMatch(/- src\/a\.ts:3 the total is wrong\n(?:\| )?- src\/a\.ts:3 and so is the tax\n(?:\| )?3 comments by others left out/u);
+    for (const words of ['rewrite it all', 'try another name', 'coverage fell', 'proof/theirs.mjs']) expect(brief).not.toContain(words);
+    expect(brief).toContain('proof/ours.mjs');
+    expect(await briefWith(lines.slice(0, 2))).not.toContain('left out');
+  });
+
   // The review's comments and the proof were each cut at 6,000 characters with nothing said, a test cut mid-line with
   // them, and only the first page of 30 comments was ever asked for.
   it('is told how much of a long review and a long proof it is shown, and the command that has the rest of each', async () => {
     const head = 'feedbeef00';
     const proof = `### Briefy proof · 1 of 1 must-fix shown failing on \`${head.slice(0, 8)}\`\n\n${'expect(one()).toBe(1); // 😀\n'.repeat(260)}`;
-    const comments = Array.from({ length: 200 }, (_, i) => `- src/a.ts:${String(i)} this line is wrong, and here is why`).join('\n');
+    const lines = Array.from({ length: 200 }, (_, i) => ({ id: i, path: 'src/a.ts', line: i, body: 'this line is wrong, and here is why', assoc: 'OWNER' }));
+    const comments = lines.map((c) => `- ${c.path}:${String(c.line)} ${c.body}`).join('\n');
     const asked: string[][] = [];
     const base = askedOn(head, [{ id: 1, body: '@briefy fix please', assoc: 'OWNER' }, { id: 2, body: proof, assoc: 'OWNER' }], []);
-    const gh: Gh = (cwd, args) => { asked.push([...args]); return (args[1] ?? '').endsWith('/pulls/9/comments') ? Promise.resolve(ok(comments)) : base(cwd, args); };
+    const gh: Gh = (cwd, args) => { asked.push([...args]); return (args[1] ?? '').includes('/pulls/9/comments') ? Promise.resolve(ok(listedAs(lines))) : base(cwd, args); };
     const brief = (await fixBriefs(gh))[0] ?? '';
-    expect(asked.find((a) => (a[1] ?? '').endsWith('/pulls/9/comments'))).toContain('--paginate');
-    expect(brief).toMatch(new RegExp(`this line is wrong, and here is why\\n(?:\\| )?\\[\\d+ of ${String(comments.length)} characters shown; the rest: gh api repos/\\{owner\\}/\\{repo\\}/pulls/9/comments --paginate\\]`, 'u'));
-    expect(brief).toMatch(new RegExp(`// 😀\\n(?:\\| )?\\[\\d+ of ${String(proof.length)} characters shown; the rest is the PR's comment that starts "### Briefy proof": gh pr view 9 --comments\\]`, 'u'));
+    expect(asked.find((a) => (a[1] ?? '').includes('/pulls/9/comments'))).toContain('--paginate');
+    expect(brief).toMatch(new RegExp(`this line is wrong, and here is why\\n(?:\\| )?\\[\\d+ of ${String(comments.length)} characters shown; the rest: gh api repos/\\{owner\\}/\\{repo\\}/pulls/9/comments --paginate --jq '`, 'u'));
+    expect(brief).toMatch(new RegExp(`// 😀\\n(?:\\| )?\\[\\d+ of ${String(proof.length)} characters shown; the rest is the PR's comment that starts "### Briefy proof": gh api repos/\\{owner\\}/\\{repo\\}/issues/9/comments --paginate --jq '`, 'u'));
+    expect(brief.match(/select\(\.user\.type != "Bot" and \(\.author_association \| IN\("OWNER","MEMBER","COLLABORATOR"\)\)\)/gu)).toHaveLength(2);
     expect(brief.isWellFormed()).toBe(true);
   });
 });
