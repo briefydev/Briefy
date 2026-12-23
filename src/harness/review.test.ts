@@ -1282,7 +1282,15 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const { h, id, started, review } = await reviewedWith({ answer: replying('{"findings":[],"session":true}') });
     review.stop();
     expect(started).toHaveLength(1);
+    expect(started[0]).not.toContain('A quick reviewer');
     expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail === 'review: full · the quick reviewer asked for a session — a reviewer reads the branch')).toBe(true);
+  });
+
+  it('hands that session what the quick reviewer had already found, to check against the branch', async () => {
+    const { started, review } = await reviewedWith({ answer: replying('{"findings":[{"path":"README.md","line":3,"severity":"must-fix","claim":"the total loses a saved item"}],"session":true}') });
+    review.stop();
+    expect(started).toHaveLength(1);
+    expect(started[0]).toContain('Check each one against the code, and report it if it holds:\n- must-fix README.md:3 — the total loses a saved item');
   });
 
   it('falls back when the call cannot be made, but refuses a session without a findings verdict', async () => {
