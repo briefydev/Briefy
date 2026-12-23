@@ -60,3 +60,31 @@ describe('a card that takes only words', () => {
     expect(m.fake.calls).not.toContain('turn.run');
   });
 });
+
+const asks = (questionId: string, text: string, options: string[]) => ({ type: 'question.asked' as const, questionId, text, options, kind: 'question' as const, seq: 1, at: 1 });
+const FIRST = asks('q1', 'Which colour?', ['red', 'blue', 'green']);
+const answeredElsewhere = { type: 'question.answered' as const, questionId: FIRST.questionId, answer: 'red', seq: 2, at: 2 };
+const DOWN = `${ESC}[B`;
+
+describe('a card opened after one answered in another window', () => {
+  const next = [
+    { name: 'opens on its first answer', gap: true, card: asks('q2', 'Delete the branch?', ['keep', 'delete', 'ask later']), lit: '❯ 1. keep', answer: 'keep' },
+    { name: 'opens on its first answer where the two changed in one frame', gap: false, card: asks('q2', 'Delete the branch?', ['keep', 'delete', 'ask later']), lit: '❯ 1. keep', answer: 'keep' },
+    { name: 'opens on its first answer with fewer of them', gap: true, card: asks('q2', 'Delete the branch?', ['keep', 'delete']), lit: '❯ 1. keep', answer: 'keep' },
+  ];
+  it.each(next)('$name', ({ gap, card, lit, answer }) => {
+    const m = mount();
+    m.fake.emit(FIRST);
+    m.app.flush();
+    m.term.feed(DOWN);
+    m.app.flush();
+    expect(m.frame().join('\n')).toContain('❯ 2. blue');
+    m.fake.emit(answeredElsewhere);
+    if (gap) m.app.flush();
+    m.fake.emit(card);
+    m.app.flush();
+    expect(m.frame().join('\n')).toContain(lit);
+    typeLine(m, '');
+    expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q2', answer }]);
+  });
+});
