@@ -199,6 +199,14 @@ describe('a native lease', () => {
     expect([row?.id, row?.ok, row?.tail.includes('HEAD is detached on purpose')]).toEqual(['call_1', false, true]);
   });
 
+  it('keeps what a failed call printed, with the reason after it, where only a part of it was refused', async () => {
+    const t = await leased();
+    await t.ask(COMMAND, command('call_1', 'git switch main'));
+    const [row] = await t.turn([ended('call_1', 'failed', 'built\n2 errors')]);
+    expect(row?.lines.slice(0, 2)).toEqual(['built', '2 errors']);
+    expect([row?.ok, row?.tail.includes('HEAD is detached'), row?.lines.slice(2).join(' ').includes('HEAD is detached on purpose')]).toEqual([false, false, true]);
+  });
+
   it('opens its thread asking of every act and every context tool, is answered while leased, and is not after', async () => {
     const t = await leased();
     const { calls } = t.call.mock;
