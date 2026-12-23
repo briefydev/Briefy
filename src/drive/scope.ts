@@ -12,8 +12,8 @@ export type Scope = { readonly origins: ReadonlySet<string>; readonly loopback: 
 
 const URL_IN_TEXT = /\bhttps?:\/\/[^\s<>"')\]]+/giu;
 /** A bare host in a goal — `stripe.com`, `app.example.org` — read as https. A word with a dot and a letter after
- *  it: `v1.2` and `file.ts` are not hosts, `docs.stripe.com` is. */
-const HOST_IN_TEXT = /(?<![\w./@-])(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai|co|edu|gov|uk|de|fr|jp|in|us|me|sh)\b(?![\w.-])/giu;
+ *  it: `v1.2` and `file.ts` are not hosts, `docs.stripe.com` is, and so is one that ends its sentence. */
+const HOST_IN_TEXT = /(?<![\w./@-])(?:[a-z0-9-]+\.)+(?:com|org|net|io|dev|app|ai|co|edu|gov|uk|de|fr|jp|in|us|me|sh)\b(?![\w-]|\.\w)/giu;
 
 const originOf = (text: string): string | null => {
   try {
