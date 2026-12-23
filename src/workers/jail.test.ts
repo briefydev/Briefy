@@ -29,8 +29,8 @@ const RUN_MS = 60_000;
  *  that built ten timed out under the full suite. */
 /** A command of a jail with no scratch, run in a cache of its own (`scratch.ts FRESH`). */
 const FRESH: readonly unknown[] = ['/bin/sh', '-c', expect.stringContaining('mktemp -d'), 'own'];
-/** npm told of its cache folder in the tool home (`scratch.ts npmEnv`), and with no network to take what it holds. */
-const npmNamed = (o: { readonly net: boolean }): readonly string[] => ['/usr/bin/env', `npm_config_cache=${join(toolHome(), 'npm')}`, ...(o.net ? [] : ['npm_config_prefer_offline=true'])];
+/** npm told, in a jail with no way to a registry, of its cache folder in the tool home and to take what it holds (`scratch.ts npmEnv`). */
+const npmShut = (): readonly string[] => ['/usr/bin/env', `npm_config_cache=${join(toolHome(), 'npm')}`, 'npm_config_prefer_offline=true'];
 const spec = (over: Partial<JailSpec> = {}): JailSpec => ({ backend: 'seatbelt', worktree: '/wt/task-1', writable: ['/repo/.git'], net: 'none', home: '/Users/dev', denied: [], guarded: [], vendor: [], ...over });
 
 describe('the jail', () => {
@@ -656,11 +656,11 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     // Its checks have a network of their own with nothing carried in: on Linux there is no door of Briefy's to reach.
     const checks = bw.forChecks().wrap('/bin/sh', ['-c', 'npm test']).args;
     expect([checks.includes('--unshare-net'), checks.join(' ').includes(realpathSync(way.dir))]).toEqual([true, false]);
-    expect(checks.slice(checks.indexOf('--'))).toEqual(['--', ...FRESH, ...npmNamed({ net: false }), '/bin/sh', '-c', 'npm test']);
+    expect(checks.slice(checks.indexOf('--'))).toEqual(['--', ...FRESH, ...npmShut(), '/bin/sh', '-c', 'npm test']);
     // Before the proxy listens there is no way out at all: the jail fails closed, never open.
     const closed = jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'proxied', proxy: 0 })).wrap('/bin/sh', ['-c', 'ls']).args;
     expect(closed).toContain('--unshare-net');
-    expect(closed.slice(closed.indexOf('--'))).toEqual(['--', ...FRESH, ...npmNamed({ net: true }), '/bin/sh', '-c', 'ls']);
+    expect(closed.slice(closed.indexOf('--'))).toEqual(['--', ...FRESH, ...npmShut(), '/bin/sh', '-c', 'ls']);
   });
 
   onHost("carries a `run` task's port into a bubblewrap namespace, and only there (T12): the bridge bound, the forwarder the worker's background job, a command wrapped bare", async () => {
@@ -672,9 +672,9 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(bound).toContain(`--bind ${realpathSync(join(paths.bridges, '47123'))} ${realpathSync(join(paths.bridges, '47123'))}`);
     expect(bound).toContain('--unshare-net');
     // The shell holds the forwarder in the background on the worker's own runtime, then becomes the worker.
-    const tail = bw.wrapWorker('node', ['server.js']).args.slice(-13);
+    const tail = bw.wrapWorker('node', ['server.js']).args.slice(-14);
     // It waits — at most 2 s — for the forwarder to say it listens, so the program's first call finds the way open.
-    expect(tail).toEqual(['/bin/sh', '-c', expect.stringMatching(/^BUN_BE_BUN=1 "\$1" -e "\$2" >\/dev\/null 2>&1 & i=0; while \[ ! -e \/tmp\/\.briefy-forward \].* done; shift 2 && exec "\$0" "\$@"$/u), '/bin/sh', process.execPath, expect.stringContaining(`n.connect(47123,'127.0.0.1')`), ...FRESH.slice(1), ...npmNamed({ net: true }), 'node', 'server.js']);
+    expect(tail).toEqual(['/bin/sh', '-c', expect.stringMatching(/^BUN_BE_BUN=1 "\$1" -e "\$2" >\/dev\/null 2>&1 & i=0; while \[ ! -e \/tmp\/\.briefy-forward \].* done; shift 2 && exec "\$0" "\$@"$/u), '/bin/sh', process.execPath, expect.stringContaining(`n.connect(47123,'127.0.0.1')`), ...FRESH.slice(1), ...npmShut(), 'node', 'server.js']);
     // On its own pty the worker keeps that pty as its terminal (Ctrl+C, job control): the one flag that took it is
     // left out, and nothing else differs. Every other command keeps its own session.
     const worker = bw.wrapWorker('node', ['server.js']), tty = bw.wrapOnTty('node', ['server.js']);
@@ -682,9 +682,9 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(worker.args).toContain('--new-session');
     expect([tty.file, flags(tty.args)]).toEqual([worker.file, flags(worker.args).filter((a) => a !== '--new-session')]);
     // …where the CLI's own environment names none: a room's may (`room-home.ts xdgRoom`).
-    expect(tty.args.slice(flags(tty.args).length)).toEqual(['--', ...tail.slice(0, 6), '-c', expect.stringContaining('mktemp -d'), 'kept', ...npmNamed({ net: true }), 'node', 'server.js']);
+    expect(tty.args.slice(flags(tty.args).length)).toEqual(['--', ...tail.slice(0, 6), '-c', expect.stringContaining('mktemp -d'), 'kept', ...npmShut(), 'node', 'server.js']);
     // A command of the worker's — a check, a tool call — starts no forwarder: its namespace ends with it.
-    expect(bw.wrap('/bin/sh', ['-c', 'ls']).args.slice(-10)).toEqual(['--', ...FRESH, ...npmNamed({ net: true }), '/bin/sh', '-c', 'ls']);
+    expect(bw.wrap('/bin/sh', ['-c', 'ls']).args.slice(-11)).toEqual(['--', ...FRESH, ...npmShut(), '/bin/sh', '-c', 'ls']);
     // No port, or a net with the host's loopback: no bridge, and the worker is wrapped like any command.
     expect(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'loopback' })).bridge).toBeNull();
     expect(jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'https', port: 47123 })).bridge).toBeNull();
@@ -705,7 +705,7 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     // git's own upkeep off inside (the third walk: a room's commit printed "error: task 'pack-refs' failed"), and no
     // credential helper: one printed "fatal: failed to store" after every fetch through the proxy.
     const upkeep = [['GIT_CONFIG_COUNT', '4'], ['GIT_CONFIG_KEY_0', 'gc.auto'], ['GIT_CONFIG_VALUE_0', '0'], ['GIT_CONFIG_KEY_1', 'maintenance.auto'], ['GIT_CONFIG_VALUE_1', 'false'], ['GIT_CONFIG_KEY_2', 'repack.updateServerInfo'], ['GIT_CONFIG_VALUE_2', 'false'], ['GIT_CONFIG_KEY_3', 'credential.helper'], ['GIT_CONFIG_VALUE_3', '']];
-    const xdg = [...FRESH, ...npmNamed({ net: false })];
+    const xdg = [...FRESH, ...npmShut()];
     expect(sb.args.slice(-21)).toEqual(['/usr/bin/env', 'BRIEFY_JAILED=seatbelt', ...upkeep.map(([k, v]) => `${k ?? ''}=${v ?? ''}`), ...xdg, '/bin/sh', '-c', 'ls']);
     const bw = jailFor(spec({ backend: 'bwrap' })).wrap('/bin/sh', ['-c', 'ls']);
     expect(bw.args.slice(0, 3)).toEqual([...step, 'bwrap']);
@@ -1042,9 +1042,16 @@ describe('the package managers’ homes a jail opens', () => {
     expect([join(home, '.npm/_cacache'), join(home, '.local/share/pnpm/store')].every((dir) => profile.includes(dir))).toBe(true);
     const rules = jailRules(spec({ home }));
     expect(['.npm/_cacache', '.local/share/pnpm/store'].map((dir) => rules.writes(join(home, dir, 'x')))).toEqual([true, true]);
-    expect(['pnpm', '.tools/x', 'global/x'].map((file) => join(home, '.local/share/pnpm', file)).map((file) => [rules.reads(file), rules.writes(file)])).toEqual([[true, false], [true, false], [true, false]]);
     expect(['.npm/_npx/x', '.npm/_logs/x', '.npm/x'].map((file) => [rules.reads(join(home, file)), rules.writes(join(home, file))])).toEqual([[false, false], [false, false], [false, false]]);
     expect(['.bun', '.yarn'].map((dir) => rules.writes(join(home, dir, 'bin', 'x')))).toEqual([false, false]);
+  });
+
+  // In a home outside the temp folders, which every jail writes whole.
+  onHost('reads the programs beside pnpm’s store and writes none of them', () => {
+    const home = realpathSync(outsideScratch()), pnpm = join(home, '.local/share/pnpm');
+    mkdirSync(join(pnpm, 'store'), { recursive: true });
+    const rules = jailRules(spec({ home }));
+    expect(['store/x', 'pnpm', '.tools/x', 'global/x'].map((file) => join(pnpm, file)).map((file) => [rules.reads(file), rules.writes(file)])).toEqual([[true, true], [true, false], [true, false], [true, false]]);
   });
 });
 

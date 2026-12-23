@@ -127,10 +127,12 @@ it('makes pnpm’s store where pnpm’s folder is, and nothing where it is not',
   expect(existsSync(join(pnpm, 'store'))).toBe(true);
 });
 
-it('names npm’s cache folder in every jail that writes the tool home, and has it ask no registry where there is no network', () => {
+it('names npm’s cache folder in every jail that writes the tool home, and has it ask no registry where none can be reached', () => {
   const named = (s: Omit<Parameters<typeof inScratch>[1], 'home'>): readonly string[] =>
     inScratch((file, args) => ({ file, args }), { home: '/Users/dev', ...s }, { kept: false })('true', []).args.filter((a) => a.startsWith('npm_config_'));
   const cache = `npm_config_cache=${join(toolHome(), 'npm')}`;
-  expect([named({}), named({ net: 'proxied', scratch: '/s' }), named({ net: 'none' })]).toEqual([[cache], [cache], [cache, 'npm_config_prefer_offline=true']]);
+  const reaching = [{ net: 'https' }, { net: 'proxied', proxy: 47124, scratch: '/s' }].map(named), shut = [{ net: 'none' }, { net: 'local' }, { net: 'loopback' }, { net: 'proxied', proxy: 0 }].map(named);
+  expect(reaching).toEqual(reaching.map(() => [cache]));
+  expect(shut).toEqual(shut.map(() => [cache, 'npm_config_prefer_offline=true']));
   expect([named({ temps: [] }), named({ backend: 'off' })]).toEqual([[], []]);
 });

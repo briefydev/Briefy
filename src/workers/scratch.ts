@@ -85,10 +85,13 @@ export const readyCaches = (s: Wrapped): void => {
     if (existing([yours]).length > 0) symlinkSync(yours, ours);
   });
 };
-/** npm told of its cache folder, over any you name: no other is written in a jail. With no network, what the cache holds is
+/** Whether a jail reaches anything past this machine: over https, or through a proxy that is listening. A gate's checks do
+ *  not (`local`), nor does a run task (`loopback`). */
+const reachesOut = (s: Wrapped): boolean => s.net === 'https' || (s.net === 'proxied' && (s.proxy ?? 0) > 0);
+/** npm told of its cache folder, over any you name: no other is written in a jail. With no way to a registry, what the cache holds is
  *  taken as it is: npm asks the registry again first, and waits a minute for no answer. */
 const npmEnv = (s: Wrapped): Record<string, string> =>
-  !ownsCaches(s) ? {} : { npm_config_cache: npmHome(), ...(s.net === 'none' ? { npm_config_prefer_offline: 'true' } : {}) };
+  !ownsCaches(s) ? {} : { npm_config_cache: npmHome(), ...(reachesOut(s) ? {} : { npm_config_prefer_offline: 'true' }) };
 
 /** With lease scratch, hide the daemon's temp files too: read-only host sockets still accept connections. */
 const inheritedTemp = (scratch?: string): { readonly own: readonly string[]; readonly hidden: readonly string[] } =>
@@ -107,7 +110,7 @@ export const jailTemps = (s: { readonly temps?: readonly string[]; readonly scra
  *  runs (`jail-home.ts`): what you installed there is named by its tool's own variable instead (`installedCaches`). Named
  *  by the jail's own wrapping alone, never in a CLI's environment: a CLI that runs outside the jail would read a cache
  *  its workers write. */
-type Wrapped = { readonly home: string; readonly backend?: string | undefined; readonly net?: string | undefined; readonly scratch?: string | undefined; readonly goalFiles?: string | undefined; readonly cache?: string | undefined; readonly temps?: readonly string[] | undefined };
+type Wrapped = { readonly home: string; readonly backend?: string | undefined; readonly net?: string | undefined; readonly proxy?: number | undefined; readonly scratch?: string | undefined; readonly goalFiles?: string | undefined; readonly cache?: string | undefined; readonly temps?: readonly string[] | undefined };
 const cacheHome = (s: Wrapped): string | null => {
   if (s.temps !== undefined) return s.temps[0] === undefined ? null : join(s.temps[0], 'cache');
   return s.scratch === undefined ? null : join(s.scratch, 'cache');

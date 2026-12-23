@@ -8,6 +8,7 @@ import { basename, join } from 'node:path';
 import { POINTER_BYTES } from './git-pointer.js';
 import { ok } from './result.js';
 import { refusal, withoutGit } from './git-fixture.js';
+import { onHost } from '../workers/jail-fixture.js';
 import { asideFolder, asideLabel, folderState, fromHome, GIT_ENV, gitUntilExit, goneFrom, headOf, leftBriefy, mainCheckoutOf, previousKey, renewedLine, repoIdOf, repoRoot, underHome } from './repo.js';
 
 describe('underHome', () => {
@@ -182,10 +183,16 @@ describe('repoIdOf', () => {
   });
 
   // A worker can write a pointer of its checkout, and these reads hold whoever asks: neither is worth waiting on.
-  it('reads no pointer longer than one can be, and waits on no pipe in its place', () => {
-    const repo = marked('honest'), { wt, gitdir } = linked(repo), pointer = join(wt, '.git'), commondir = join(gitdir, 'commondir');
+  it('reads no pointer longer than one can be', () => {
+    const { wt, gitdir } = linked(marked('honest')), pointer = join(wt, '.git');
     writeFileSync(pointer, `gitdir: ${gitdir}\n${'\n'.repeat(POINTER_BYTES)}`);
     expect(repoIdOf(wt).ok).toBe(false);
+    writeFileSync(pointer, `gitdir: ${gitdir}\n`);
+    expect(repoIdOf(wt)).toEqual(ok('honest'));
+  });
+
+  onHost('waits on no pipe in a pointer’s place', () => {
+    const { wt, gitdir } = linked(marked('honest')), pointer = join(wt, '.git'), commondir = join(gitdir, 'commondir');
     rmSync(pointer);
     execFileSync('mkfifo', [pointer]);
     expect(repoIdOf(wt).ok).toBe(false);
