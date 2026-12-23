@@ -7,7 +7,7 @@ import { nativeHalt } from '../providers/native-control.js';
 import { untrusted } from '../providers/codex-sealed.js';
 import { contextForCodex } from './context-servers.js';
 import { WORKER_WEB_SEARCH } from './codex.js';
-import { packsSaid } from './native-skills.js';
+import { skillsSaid } from './native-skills.js';
 import { nativeSlot, type NativeSlot } from './native-slot.js';
 import { executorAuthorityRefusal } from './native-executor.js';
 import { nativeAsks } from './native-asks.js';
@@ -28,7 +28,7 @@ export const drainNative = async (ended: Promise<void>): Promise<boolean> => {
 
 /** What a new thread alone is given: one taken up again keeps its instructions and its tools. */
 const toldOnce = async (o: SpawnOptions, browser: NativeBrowser | undefined): Promise<Readonly<Record<string, unknown>>> => {
-  const skills = await packsSaid(o.packs ?? []);
+  const skills = await skillsSaid(o.packs ?? [], { reads: o.jail.rules.reads });
   return { ...(skills === '' ? {} : { developerInstructions: skills }), ...(browser === undefined ? {} : { dynamicTools: browser.declarations }) };
 };
 

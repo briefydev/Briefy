@@ -36,7 +36,7 @@ import { codexHome } from '../providers/login-homes.js';
 import { objectIn } from './own-config.js';
 import { wholeWritten, writtenText } from './jail-written.js';
 import { textIn } from './room-home.js';
-import { laySkills, skillShares, type Laying } from './skill-links.js';
+import { laySkills, skillFiles, skillShares, type Laying, type Root } from './skill-links.js';
 
 /** The folders Codex reads skills from, a room's worktree at `cwd`: yours, then the repo's. */
 const roots = (cwd: string, home: string): readonly string[] => [join(home, '.agents', 'skills'), join(cwd, '.agents', 'skills'), join(cwd, '.codex', 'skills')];
@@ -120,9 +120,18 @@ const yourPlugins = async (from: string): Promise<{ readonly plugins: readonly C
   return { plugins: found.filter((p) => typeof p !== 'string'), out: found.filter((p) => typeof p === 'string') };
 };
 
+const pluginRoots = (plugins: readonly CodexPlugin[]): readonly Root[] => plugins.flatMap((p) => p.skills.map((root) => ({ root, within: p.dir, whose: `your plugin ${p.id}’s skill` })));
+
 /** The folders of yours a Codex worker's jail reads (`WorkerAdapter.shares`): your skills and your plugins', where they live. */
 export const codexShares = async (from: string = homedir()): Promise<readonly string[]> =>
-  skillShares([...yourSkills(from).values()], (await yourPlugins(from)).plugins.flatMap((p) => p.skills.map((root) => ({ root, within: p.dir }))));
+  skillShares([...yourSkills(from).values()], pluginRoots((await yourPlugins(from)).plugins));
+
+/** The skills those folders hold, for a worker told of them (`native-skills.ts`), and what of yours stays out. */
+export const yourSkillFiles = async (reads: Laying['reads'], from: string = homedir()): ReturnType<typeof skillFiles> => {
+  const { plugins, out } = await yourPlugins(from);
+  const read = await skillFiles([...[...yourSkills(from).values()].map((root) => ({ root })), ...pluginRoots(plugins)], reads);
+  return { files: read.files, out: [...out, ...read.out] };
+};
 
 /** Your plugins' skills laid out in `to`, replaced whole, a folder to a plugin; returns what stays out, and why. */
 const layPlugins = async (to: string, o: { readonly reads: Laying['reads']; readonly from: string }): Promise<readonly string[]> => {

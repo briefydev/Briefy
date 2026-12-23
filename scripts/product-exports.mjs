@@ -32,6 +32,7 @@ const TEST_ONLY = {
   'src/harness/restart-crash-part-fixture.ts': 'runs one part of the seeded daemon kill/restarts as a test, one file a part, so CI\'s jobs share them; the product never kills its own daemon',
   'src/harness/pr-publication-fixture.ts': 'scripts remote PR responses and readbacks for publication recovery tests; production calls GitHub directly',
   'src/workers/submodule-fixture.ts': 'builds a repo with one committed submodule for the tests of the git a shell line can reach past the jail; the product reads the person\'s own repos and never makes one',
+  'src/workers/codex-home-fixture.ts': 'makes an empty home with a Codex home in it, so a skills test never reads this machine\'s own; the product reads the person\'s home',
   'src/workers/native-fixture.ts': 'scripts native server replies, executor streams and lifetime fences for protocol tests; production uses installed native processes',
   'src/workers/native-usage-fixture.ts': 'builds synthetic token snapshots for native accounting regressions; production reads vendor observations',
   'src/workers/piped-process-fixture.ts': 'constructs in-memory child-process pipes for protocol tests; production spawns real binaries',

@@ -1,11 +1,20 @@
 // The skills a Codex room leaves off (task row 36): those whose allowed commands the room cannot run — Superset's
 // `superset-browser` on a machine with no `superset` — read from yours and the repo's, as Codex reads them.
-import { mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { codexNativeAdapterFor } from './codex-native.js';
 import { codexShares, commandsOf, handSkills, skillsOff, unrunnable } from './codex-skills.js';
+import { skillsSaid } from './native-skills.js';
 import { roomArgs } from './codex-room.js';
+import { ownCodex } from './codex-home-fixture.js';
 import { tempDir } from './fixture.js';
+import { attempt } from '../core/result.js';
+import { jailFor } from './jail.js';
+import { detectJailBackend } from './jail-backend.js';
+import { onHost } from './jail-fixture.js';
 
 const skill = (allowed: string): string => `---\nname: s\ndescription: d\n${allowed}\n---\n<!-- body -->\n`;
 
@@ -46,17 +55,10 @@ describe('the skills a room leaves off', () => {
 });
 
 const READS = (): boolean => true;
-/** A home of yours, your Codex home in it whatever this machine's `CODEX_HOME` says. */
-const own = async (): Promise<{ readonly from: string; readonly codex: string; readonly agents: string }> => {
-  const from = realpathSync(await tempDir());
-  vi.stubEnv('CODEX_HOME', join(from, '.codex'));
-  onTestFinished(() => { vi.unstubAllEnvs(); });
-  return { from, codex: join(from, '.codex', 'skills'), agents: join(from, '.agents', 'skills') };
-};
 
 describe('the packs a Codex worker is handed', () => {
   it('are links of Briefy’s own in its home’s skills, a pack no longer handed taken away and yours left', async () => {
-    const [home, packs, { from }] = [await tempDir(), await tempDir(), await own()];
+    const [home, packs, { from }] = [await tempDir(), await tempDir(), await ownCodex()];
     write(join(home, 'skills'), 'mine', skill('description: yours'));
     symlinkSync(join(packs, 'old', 'skills'), join(home, 'skills', 'briefy-old'));
     await handSkills(home, [join(packs, 'video'), join(packs, 'excel')], { reads: READS, from });
@@ -69,7 +71,7 @@ describe('the packs a Codex worker is handed', () => {
 
 describe('your own skills, in a Codex worker', () => {
   it('are laid out where they live: your Codex home’s and your installers’, gone once you keep none', async () => {
-    const home = await tempDir(), { from, codex, agents } = await own();
+    const home = await tempDir(), { from, codex, agents } = await ownCodex();
     write(codex, 'deploy', skill('description: yours'));
     writeFileSync(join(codex, 'deploy', 'run.sh'), 'echo ran');
     write(agents, 'linear', skill('description: an installer’s'));
@@ -84,11 +86,26 @@ describe('your own skills, in a Codex worker', () => {
   });
 
   it('open to its jail each skill’s folder, and not one beside a file named as a key', async () => {
-    const { from, codex, agents } = await own();
+    const { from, codex, agents } = await ownCodex();
     write(codex, 'deploy', skill('description: yours'));
     write(agents, 'linear', skill('description: an installer’s'));
     writeFileSync(join(agents, 'linear', '.env'), 'LINEAR_API_KEY=k');
     expect(await codexShares(from)).toEqual([join(codex, 'deploy')]);
+  });
+
+  onHost('reach a worker on the shared server the same way: told of each its jail reads, and no other folder of yours opened', async () => {
+    const { from, codex, agents } = await ownCodex(), cwd = await tempDir();
+    const deploy = write(codex, 'deploy', skill('description: Use when shipping.')), linear = write(agents, 'linear', skill('description: an installer’s'));
+    writeFileSync(join(agents, 'linear', '.env'), 'LINEAR_API_KEY=k');
+    const apart = write(join(from, 'notes'), 'private', 'mine alone');
+    const yours = await codexNativeAdapterFor(null).shares?.(from) ?? [];
+    expect(yours).toEqual(await codexShares(from));
+    const backend = detectJailBackend();
+    if (!backend.ok) throw new Error(backend.error);
+    const jail = jailFor({ backend: backend.value, worktree: cwd, writable: [], net: 'none', home: homedir(), denied: [from], shared: yours, guarded: [], vendor: [] });
+    expect((await skillsSaid([], { reads: jail.rules.reads, from })).split('\n').filter((l) => l.startsWith('- '))).toEqual([`- deploy: Use when shipping. (file: ${deploy})`]);
+    const opens = (file: string): boolean => { const cat = jail.wrap('/bin/cat', [file]); return attempt(() => execFileSync(cat.file, [...cat.args], { stdio: 'pipe' })).ok; };
+    expect([deploy, linear, apart].map(opens)).toEqual([true, false, false]);
   });
 });
 
@@ -102,7 +119,7 @@ describe('your Codex plugins, in a worker', () => {
   };
 
   it('come as the skills of each one your config enables, in the version Codex loads, and say what of them stays off', async () => {
-    const home = await tempDir(), { from } = await own();
+    const home = await tempDir(), { from } = await ownCodex();
     for (const version of ['1.9.0', '1.10.0-beta.1', '1.10.0']) plugin(from, 'kit@m', version);
     plugin(from, 'off@m', '1.0.0');
     const newest = plugin(from, 'mine@m', 'local');
@@ -124,7 +141,7 @@ describe('your Codex plugins, in a worker', () => {
   });
 
   it('reads the folders a manifest names as Codex does: a `./` path below the plugin, else its `skills`; and none a link leads out of', async () => {
-    const home = await tempDir(), { from } = await own(), laid = join(home, 'skills', 'yours-plugins');
+    const home = await tempDir(), { from } = await ownCodex(), laid = join(home, 'skills', 'yours-plugins');
     const at = plugin(from, 'kit@m', 'local'), says = (skills: unknown): void => { writeFileSync(join(at, '.codex-plugin', 'plugin.json'), JSON.stringify({ name: 'kit', skills })); };
     // Yours may be a link into your dotfiles.
     const dotfiles = await tempDir();
