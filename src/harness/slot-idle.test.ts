@@ -74,6 +74,18 @@ describe('slot time left idle', () => {
     expect(idleLine(reviews, 7, 'review place time')).toMatch(/^review place time, last 7 days: 50% free of 2\.0 slot-hours — 50% while work waited/u);
   });
 
+  // Up through 0–2 h at a cap of 2, 1 taken, 1 review waiting on memory. 0–1 h: a record that says no review places, so
+  // the review waited for one of the only places there were, 1 of them free: its wait is the workers' places', known as
+  // memory. 1–2 h: a record that says both, the review waiting for a review place: the workers' free place waits for
+  // nobody. The review places are unknown for the first hour and counted for the second.
+  it('sets a review’s wait against the workers’ places only where the record says no review places', () => {
+    const events = written(life(0, 2 * HOUR), [slots(0, 1, 1, 2), alert(0, 'r1', waitFor.capacity('memory')), lanes(HOUR, { taken: 1, waiting: 0, limit: 2 }, { taken: 0, waiting: 1, limit: 2 })]);
+    const laneOf = (id: string): Lane => (id === 'r1' ? 'review' : 'work');
+    const idle = (lane: Lane) => idleOf(events, { from: 0, to: 2 * HOUR }, [], { lane, laneOf });
+    expect(idle('work')).toMatchObject({ slotMs: 4 * HOUR, freeMs: 2 * HOUR, waitedMs: HOUR, unknownMs: 0, why: { memory: HOUR } });
+    expect(idle('review')).toMatchObject({ slotMs: 2 * HOUR, freeMs: 2 * HOUR, waitedMs: 2 * HOUR, unknownMs: HOUR, why: { memory: HOUR, beyond: HOUR } });
+  });
+
   // Up through 0–4 h. No record before the window: 0–3 h is unknown, never idle. 3–4 h: 0 of 1 taken, nothing waiting —
   // 1 slot-hour, free. A record after the window's end changes nothing. With no record and no mark at all, the whole
   // window is the daemon not known up, and there is no share to give.

@@ -7,7 +7,7 @@ import { cancellationSignal, createCancellation } from '../core/abort.js';
 import { openStore } from '../memory/store.js';
 import type { Candidate } from '../providers/index.js';
 import { KEYS } from '../providers/keys.js';
-import { givenBack, modelTurn as takeModel, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
+import { givenBack, modelTurn as takeModel, NO_WORD_YET, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from '../providers/openai-fixture.js';
 import { planSpent } from '../providers/plan-limits.js';
 import { EMPTY_USAGE, lastUserContent, type ChatMessage, type ChatRequest, type Provider, type StreamEvent } from '../providers/types.js';
@@ -386,7 +386,7 @@ describe('the front\'s thread', () => {
   });
 
   // Two conversations on one local model took it in turns request by request, each pushing the other's prompt out.
-  it('on a local model, takes turns with another chat on it, the waiting one saying so; another model goes at once', async () => {
+  it('on a local model, takes turns with another chat on it, each saying what it waits on; another model goes at once', async () => {
     const answer = Promise.withResolvers<undefined>();
     const order: string[] = [];
     const server = `http://127.0.0.1:1/v1/${randomUUID()}`;
@@ -409,7 +409,7 @@ describe('the front\'s thread', () => {
     const second = chat('ollama:qwen3', on('second'));
     await chat('ollama:llama3', on('other'));
     answer.resolve(undefined);
-    expect(await Promise.all([first, second])).toEqual([[], [`qwen3: ${WAITS_FOR_MODEL}`]]);
+    expect(await Promise.all([first, second])).toEqual([[`qwen3: ${NO_WORD_YET}`], [`qwen3: ${WAITS_FOR_MODEL}`, `qwen3: ${NO_WORD_YET}`]]);
     expect(order).toEqual(['first', 'other', 'other done', 'first done', 'second', 'second done']);
   });
 

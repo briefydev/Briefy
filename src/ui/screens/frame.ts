@@ -29,7 +29,7 @@ import { liveReview } from './live-review.js';
 import { liveStream, type Watched } from './live-worker.js';
 import { RIGHT } from './parts.js';
 import { reviewScreen } from './review.js';
-import { tasksScreen } from './tasks.js';
+import { tasksWithin } from './tasks.js';
 import { streamScreen } from './worker.js';
 import { filesScreen } from './files.js';
 import { graphScreen } from './graph.js';
@@ -155,7 +155,7 @@ const cockpit = (f: FrameInput): readonly Painted[] => {
 const tasksFull = (f: FrameInput): readonly Row[] => {
   const model = { ...liveTasks(f.live), width: screenCols(f) };
   // No key strip under it (slice 6a): a row's keys are the `?` overlay's, read off the router that runs them.
-  return tasksScreen(foldGroups(model, Math.max(FOLD_AT, f.size.rows - CHROME), f.live)).rows.slice(0, f.size.rows);
+  return tasksWithin(model, foldGroups(model, Math.max(FOLD_AT, f.size.rows - CHROME), f.live), f.size.rows);
 };
 
 /** What the worker screen replays, if anything: the stored events up to the point scrubbed to, and the caption. */
