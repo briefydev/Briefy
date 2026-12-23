@@ -158,22 +158,15 @@ describe('a worker’s question goes to a person before its default', () => {
     expect({ decisions: r.made(), answers: r.from() }).toEqual({ decisions: [], answers: [] });
   });
 
-  it('delivers the card answer to the worker without making a default decision', async () => {
+  it.each([
+    ['the owner’s own words as they are', 'use a fixed delay for this endpoint', 'use a fixed delay for this endpoint'],
+    ['the whole safest answer for the card’s short first choice', SAFEST, SUPERVISED.text],
+  ])('gives the worker %s, as the owner’s, without making a default decision', async (_, picked, told) => {
     const r = room();
     await r.ask();
-    expect(r.reply('use a fixed delay for this endpoint')).toBe(true);
+    expect(r.reply(picked)).toBe(true);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
-    expect(r.told).toEqual([{ taskId: '1', text: `To “${QUESTION}”: use a fixed delay for this endpoint`, by: 'briefy' }]);
-    expect(r.from()).toEqual(['user']);
-    expect(r.made()).toEqual([]);
-  });
-
-  it('gives the worker the whole safest answer for the card’s short first choice, as the owner’s', async () => {
-    const r = room();
-    await r.ask();
-    expect(r.reply(SAFEST)).toBe(true);
-    await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
-    expect(r.told).toEqual([{ taskId: '1', text: `To “${QUESTION}”: ${SUPERVISED.text}`, by: 'briefy' }]);
+    expect(r.told).toEqual([{ taskId: '1', text: `To “${QUESTION}”: ${told}`, by: 'briefy' }]);
     expect(r.from()).toEqual(['user']);
     expect(r.made()).toEqual([]);
   });
