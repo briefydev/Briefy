@@ -12,6 +12,7 @@ import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
 import { inFolder, inScratch, ownRefusal, ownTool, type OwnDecided } from '../tools/own.js';
+import { saidAsYou } from '../tools/as-you.js';
 import { nativeCommand } from '../tools/own-shell.js';
 import { asksFirst, skipped, skippedRead, type Snap } from '../tools/weighed.js';
 import { sessionSandbox } from '../tools/sandbox.js';
@@ -110,6 +111,7 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
       for (const [was, left] of open) if (left.turnId !== ctx.turnId) open.delete(was);
       for (const [was, left] of edits) if (left.turnId !== ctx.turnId) edits.delete(was);
       for (const was of lines.keys()) if (!open.has(was)) lines.delete(was);
+      if (call.kind === 'shell') saidAsYou(ctx, { jailed: call.jailed === true });
       const copy = copyFor(ctx.turnId, call, ctx.cwd);
       open.set(id, { at: performance.now(), name: shown.name, turnId: ctx.turnId, copy });
       if (call.kind === 'edit') edits.set(id, { path: resolve(ctx.cwd, call.path), made: copy?.kept === null, turnId: ctx.turnId });

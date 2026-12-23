@@ -6,6 +6,7 @@ import { asStamped } from '../core/events.js';
 import type { CommandAction } from '../providers/command-actions.js';
 import { transcriptLines } from './conversation.js';
 import { tailLines } from './screen-fixture.js';
+import { AS_YOU } from '../tools/as-you.js';
 import { callDoing, frontLook, lookedAt, workerCallPhrases, type WorkerCall } from './doing-words.js';
 
 /** A call's phrases as its row reads them. */
@@ -268,6 +269,15 @@ describe('the git tool’s batch on the screen', () => {
 });
 
 describe('output the chat does not model', () => {
+  it('shows the whole note that a chat’s commands run as the person, wrapped to a narrow pane', () => {
+    const s = reduce(started(), ev({ type: 'turn.unmodeled', turnId: 't1', ...AS_YOU }));
+    for (const width of [80, 40]) {
+      const rows = transcriptLines(s, width, [], { look: LOOK }).map((l) => l.map((span) => span.text).join('').trimEnd());
+      expect(Math.max(...rows.map((r) => r.length))).toBeLessThanOrEqual(width);
+      expect(rows.map((r) => r.trim()).join(' ')).toContain(`⏺ ${AS_YOU.kind} ${AS_YOU.text}`);
+    }
+  });
+
   it('draws each kind as one row of the turn before its answer, its text on one line, counted when it comes again', () => {
     let s = started();
     s = reduce(s, ev({ type: 'turn.unmodeled', turnId: 't1', kind: 'system/status', text: '{"status":\n"compacting"}' }));

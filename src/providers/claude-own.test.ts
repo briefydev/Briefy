@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { err } from '../core/result.js';
+import { err, ok } from '../core/result.js';
 import { askingPermits } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { endTurn } from '../harness/turn-scratch.js';
@@ -18,6 +18,7 @@ import { ownCallOf, shownOf } from './claude-calls.js';
 import { wholeHarness } from './claude-own.js';
 import { checkoutDoor, heardDoor } from './own-fixture.js';
 import { claudeControls } from './claude-controls.js';
+import type { OwnSandbox } from './types.js';
 
 const ask: Parameters<CanUseTool>[2] = { signal: new AbortController().signal, toolUseID: 'u0' } as Parameters<CanUseTool>[2];
 const pre = (tool: string, input: Record<string, unknown>, id: string): HookInput => ({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, tool_use_id: id, session_id: 's', transcript_path: '', cwd: '/repo' });
@@ -212,6 +213,19 @@ describe('the chat’s own commands', () => {
       expect(asked).toEqual([]);
     } finally { harness.done?.(); await endTurn(dir, 't1'); }
   }, 60_000);
+
+  // A call its own CLI refuses early never reaches a hook, and is shown from its answer: it is marked too.
+  it('are shown as run in the sandbox where they are, one the CLI refused before any hook included', async () => {
+    const { door } = heardDoor(), marks: unknown[] = [];
+    // Only its wrapping is asked of it here: no command is run.
+    const jail = { wrap: (file: string, args: readonly string[]) => ({ file, args }) } as unknown as OwnSandbox['jail'];
+    const { heard, options, shell } = wholeHarness({ ...door, seen: (id, call) => { marks.push([id, call.kind === 'shell' && call.jailed === true]); }, sandbox: () => Promise.resolve(ok({ jail, env: {}, shut: null, done: () => undefined })) }, '', '/repo');
+    await shell?.();
+    await run(options.hooks?.PreToolUse?.[0]?.hooks[2], pre('Bash', { command: 'npm test' }, 'u1'));
+    heard({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'u2', name: 'Bash', input: { command: 'npm run' } }] } } as unknown as Parameters<typeof heard>[0]);
+    heard({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u2', content: 'refused', is_error: true }] } });
+    expect(marks).toEqual([['u1', true], ['u2', true]]);
+  });
 
   it('run as the person where this machine has no sandbox, with a publish read off the line and the chat told', async () => {
     const { h, door } = heardDoor();
