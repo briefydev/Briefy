@@ -23,7 +23,10 @@ export const ownRefusal = (call: OwnCall, o: { readonly remote: boolean }): stri
   if (!o.remote) return null;
   if (call.kind === 'shell') return notFromAPhone('a shell command');
   // A helper agent runs on past the phone's turn, with a shell of its own.
-  return call.kind === 'other' && call.name === 'agent' ? notFromAPhone('a helper agent') : null;
+  if (call.kind !== 'other') return null;
+  // A tool Briefy does not know may do the same, or leave a turn to start later as the person's own.
+  if (call.name === 'agent') return notFromAPhone('a helper agent');
+  return call.unknown === true ? notFromAPhone(call.name) : null;
 };
 
 const never = (): Promise<Result<never, string>> => Promise.resolve(err('the model’s own harness runs this call, never Briefy'));
@@ -67,6 +70,11 @@ const readSecret = defineTool({ name: 'read_file', description: 'a read of a sec
 
 /** How much of another tool's input its card shows. */
 const SHOWN_CHARS = 160;
+/** Those characters, and how many more there are: a card never hides that it was cut. */
+const given = (input: unknown): string => {
+  const words = inWords(input ?? {}), more = words.length - SHOWN_CHARS;
+  return more > 0 ? `${words.slice(0, SHOWN_CHARS)}… (${String(more)} more characters)` : words;
+};
 
 /** How a server's tool is named: its server's name and its own, so one name is one tool. */
 const SERVER_TOOL = 'mcp__';
@@ -80,10 +88,12 @@ const other = defineTool({
   schema: z.object({ name: z.string(), input: z.unknown() }),
   permission: 'outward',
   cost: 'io',
-  asked: (i) => `use ${i.name} — ${inWords(i.input ?? {}).slice(0, SHOWN_CHARS)}?`,
+  asked: (i) => `use ${i.name} — ${given(i.input)}?`,
   always: (i) => (i.name.startsWith(SERVER_TOOL) ? i.name : null),
   handler: never,
 });
+/** …and one of the harness's own it asks leave for: the dial decides it as it does a write. */
+const otherOwn: Tool = { ...other, permission: 'write' };
 
 /** Whether `path` is inside `root`, by the paths they really have (a link that leads out is out), and in no git store
  *  at any depth, where a change is a repo's history and not a file. */
@@ -148,6 +158,6 @@ export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>
     case 'read':
       return secretRead(resolve(cwd, call.path)) ? { tool: readSecret, input: { path: resolve(cwd, call.path) } } : { tool: read, input: { path: call.path } };
     case 'other':
-      return { tool: other, input: { name: call.name, input: call.input } };
+      return { tool: call.unknown === true ? otherOwn : other, input: { name: call.name, input: call.input } };
   }
 };
