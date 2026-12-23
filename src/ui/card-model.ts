@@ -176,9 +176,9 @@ export const secretTakes = (ui: Addressed, q: Question | null): q is Question =>
 /** **Shell mode** (task row 85; the owner, 2026-10-07: "so that people understand that they are running shell
  *  commands"): the line typed is a `!` line, which runs as you on this machine and reaches no model
  *  (`front.ts shellTurn`). The composer wears the `shell` ink for it and the bar's hint says it in words; never
- *  while a secret card has the line, whose dots must not say what the secret starts with. */
+ *  while a card has the line, whose words are its answer whatever they start with. */
 export const typingShell = (text: string, ui: Addressed, q: Question | null): boolean =>
-  text.startsWith('!') && !secretTakes(ui, q);
+  text.startsWith('!') && !addressedCard(ui, q);
 
 /** The one line that says a card also takes words (R27: "allow, deny, or type something else"). A words-only
  *  card is addressed from the start (`addressedCard`), so the reader is told to type, not to press Enter first. */

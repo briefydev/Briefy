@@ -87,13 +87,13 @@ describe('a card rising out of the composer', () => {
 
   it('never shows an answer or a key without its title over them', async () => {
     const frames: (readonly string[])[] = [];
-    await rising('off', (_, f) => { frames.push(f); }, () => { expect(frames.some((f) => has(f, 'take it'))).toBe(true); });
-    for (const f of frames.filter((rows) => has(rows, '1. red') || has(rows, 'take it'))) expect(f.join('\n')).toContain('briefy asks');
+    await rising('off', (_, f) => { frames.push(f); }, () => { expect(frames.some((f) => has(f, '↵ take'))).toBe(true); });
+    for (const f of frames.filter((rows) => has(rows, '1. red') || has(rows, '↵ take'))) expect(f.join('\n')).toContain('briefy asks');
   });
 
   it('is whole on its first frame with motion off', async () => {
     const frames: (readonly string[])[] = [];
     await rising('1', (_, f) => { frames.push(f); }, () => { expect(frames.some((f) => has(f, 'briefy asks'))).toBe(true); });
-    expect(frames.find((f) => has(f, 'briefy asks'))?.join('\n')).toContain('take it');
+    expect(frames.find((f) => has(f, 'briefy asks'))?.join('\n')).toContain('↵ take');
   });
 });

@@ -4,7 +4,7 @@
 import { UI } from '../../core/budgets.js';
 import { addressedCard, typingShell } from '../card-model.js';
 import { IN_THE_CARD, inviting } from '../derive.js';
-import { rangeOf } from '../editor.js';
+import { emptyEditor, rangeOf, type Editor } from '../editor.js';
 import { c, partOf, row, type Cell, type Row, type RowHit } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import type { FrameInput } from './frame.js';
@@ -27,13 +27,16 @@ import type { Rect } from './layout.js';
 const labelsOf = (popup: NonNullable<FrameInput['popup']>): readonly string[] =>
   popup.items.map((item) => (typeof item === 'string' ? item : item.label));
 
-/** Whether a secret card has the line: its own field draws it (task row 125, `secret-card.ts`), so the composer shows none
- *  of it and no caret of its own. */
-const toSecret = (f: FrameInput): boolean => f.question?.secret === true && addressedCard(f.ui, f.question);
+/** Whether a card has the line (`engine/card-line.ts`): it draws what you type, and the composer shows your own draft with
+ *  no caret in it. */
+const inCard = (f: FrameInput): boolean => addressedCard(f.ui, f.question);
+
+/** Your own line, whoever has the keys. */
+const yours = (f: FrameInput): Editor => (inCard(f) ? f.draft ?? emptyEditor() : f.editor);
 
 /** The dock is its bar alone (`breakpoint.ts barAlone`): no line drawn, and so no caret — it would sit on the bar. One
  *  reading for the dock's rows, its drawing and the pointer (R7). */
-export const alone = (f: FrameInput): boolean => barAlone(f.ui, { quiet: f.editor.text === '' && inviting(f.placeholder), tasks: f.live.tree.tasks }) || risen(f);
+export const alone = (f: FrameInput): boolean => barAlone(f.ui, { quiet: yours(f).text === '' && inviting(f.placeholder), tasks: f.live.tree.tasks }) || risen(f);
 
 /** The dock is its bar alone (`held`), and its line risen over the pane for a card (`line`). */
 const heldOf = (f: FrameInput): Pick<Dock, 'held' | 'line'> => (alone(f) ? { held: true, ...(risen(f) ? { line: true } : {}) } : {});
@@ -43,11 +46,11 @@ const heldOf = (f: FrameInput): Pick<Dock, 'held' | 'line'> => (alone(f) ? { hel
 const risen = (f: FrameInput): boolean => lineRises(f.ui, f.live.tree.tasks) && trayUp(f);
 
 /** The line the composer draws, what it says while empty, and its caret — the caret the composer's whenever it has the
- *  keys, and the worker's while you are attached. A secret card's line is none of it: the card draws it. The editor's
+ *  keys, and the worker's while you are attached. A line a card has is none of it: the card draws it. The editor's
  *  own **index**, not a count of cells: the composer resolves a press to an index and draws the caret from one, and a
  *  draft holding a wide glyph makes those two different numbers (1.37). */
 const lineOf = (f: FrameInput): { readonly text: string; readonly placeholder: string; readonly cursor?: number } =>
-  toSecret(f) ? { text: '', placeholder: IN_THE_CARD } : { text: f.editor.text, placeholder: f.placeholder, ...(!alone(f) || risen(f) ? { cursor: f.editor.cursor } : {}) };
+  inCard(f) ? { text: yours(f).text, placeholder: IN_THE_CARD } : { text: f.editor.text, placeholder: f.placeholder, ...(!alone(f) || risen(f) ? { cursor: f.editor.cursor } : {}) };
 
 /** The guess at your next line, where the frame has one (task row 96): the composer draws it in the placeholder's place. */
 const guessPart = (f: FrameInput): { readonly guess?: string } => (typeof f.guess === 'string' ? { guess: f.guess } : {});
@@ -59,17 +62,23 @@ const STOP_HINT = 'ctrl+c to stop';
 const WAYS_IN = '@ files · / commands';
 const hintPart = (f: FrameInput): { readonly hint?: string } => {
   if (f.conversation.screen.busy) return { hint: STOP_HINT };
-  return f.editor.text === '' && inviting(f.placeholder) ? { hint: WAYS_IN } : {};
+  if (inCard(f)) return {};
+  return yours(f).text === '' && inviting(f.placeholder) ? { hint: WAYS_IN } : {};
+};
+
+const pickedIn = (f: FrameInput): Pick<Composer, 'selection'> => {
+  const range = holdingKeys(f.ui) ? null : rangeOf(f.editor);
+  return range === null ? {} : { selection: range };
 };
 
 const composerOf = (f: FrameInput): Composer => {
   // The `/` menu is a dialog whatever its size (§4.10), so the composer keeps the line you are typing on and
   // the list opens above it — you can still see what you typed while you choose.
-  const popup = f.popup?.kind === 'menu' ? null : f.popup;
+  const own = !inCard(f);
+  const popup = f.popup?.kind === 'menu' || !own ? null : f.popup;
   // The range the pointer made, derived from the editor's two ends rather than stored beside them, and only
   // while the composer has the keys: a highlight in a box whose caret belongs to a worker says nothing (1.38).
-  const range = !holdingKeys(f.ui) ? rangeOf(f.editor) : null;
-  const picked = range === null ? {} : { selection: range };
+  const picked = own ? pickedIn(f) : {};
   const line = lineOf(f);
   // Shell mode holds through a picker: `!c` lists your past `!` lines on these rows, and the rules stay its colour.
   const shell = typingShell(f.editor.text, f.ui, f.question) ? { shell: true } : {};

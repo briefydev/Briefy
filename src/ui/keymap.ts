@@ -33,7 +33,7 @@ import type { CrewFilter } from './screens/sidebar-crew.js';
 import type { Watched } from './screens/live-worker.js';
 import { FOCUS_IN, FOCUS_OUT, focusReport, KITTY_REPLY } from './notify.js';
 import type { CardHeld, Login, Question } from './state.js';
-import { cardFocusKey } from './card-keys.js';
+import { cardFocusKey, ownRowKey } from './card-keys.js';
 import type { Program } from './handover.js';
 import { transcriptKey, type TranscriptKey } from './transcript.js';
 import type { Chip } from './offer.js';
@@ -359,7 +359,7 @@ export type KeyContext = {
   readonly columns: number;
   /** The columns the frame lays a dialog out to (`cockpit-dialog.ts dialogCols`): the chat's beside an open side pane.
    *  What a press on a dialog's row and a form's field are read at. Absent: `columns`. */
-  readonly dialogCols?: number;
+  readonly dialogCols?: number; /** The columns a card's own row wraps its words to (`card-answers.ts fieldCols`). */ readonly wordCols?: number;
   /** The terminal's own row count. `rows` above is the task rows and was named first; the cockpit's chords need
    *  the *screen*, because `h j k l` are answered against the rectangle the panes were actually laid into. */
   readonly screenRows: number;
@@ -560,7 +560,7 @@ const routed = (c: KeyContext): Command[] => {
   // A card holds the keys while the draft is empty (`focusOf`): the one drawn on top, a plan card under its own
   // dialog, a hidden one waiting to be brought back, the login card. A hidden card yields to the focused Board.
   if (cardHasKeys(c)) return cardFocusKey(c) ?? inputKey(c);
-  return boardOrInput(c);
+  return ownRowKey(c) ?? boardOrInput(c);
 };
 
 /** The board's keys, when it has them; a letter it has no use for goes back to the composer and is typed there;

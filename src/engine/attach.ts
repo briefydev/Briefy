@@ -19,7 +19,7 @@ import { readBoard } from './board-read.js';
 import type { Theme } from '../core/theme.js';
 import type { Asked } from './attached-reads.js';
 import type { Session } from './session.js';
-import { yourDraft } from './secret-line.js';
+import { yourDraft } from './card-line.js';
 import { peeksKept } from './peek-fetch.js';
 import { boardOf, litRow } from '../ui/screens/board-model.js';
 import type { FrameInput } from '../ui/screens/frame.js';

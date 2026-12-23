@@ -1,14 +1,15 @@
 // What a submitted line does (UITodo WP-B5; M17 17.3): the router says where it goes — a word to a worker, an
 // answer to a card, a repo switch, the queue, a turn — and this runs it. A `!` line is a turn like any other: the
 // front runs it as you and its output lands in the conversation, whatever task is selected (task row 89).
-import { reduceEditor } from '../ui/editor.js';
+import { reduceEditor, remembered } from '../ui/editor.js';
 import { routeLine, type LineRoute } from '../ui/derive.js';
 import { noted } from '../ui/complete.js';
 import { asking } from '../ui/review.js';
 import { KEY } from '../ui/keys.js';
+import { updateDraft } from './card-line.js';
 import type { Session } from './session.js';
 import { addressOf } from '../ui/breakpoint.js';
-import { secretTakes } from '../ui/card-model.js';
+import { addressedCard } from '../ui/card-model.js';
 import { openAgents, openForm, openFromForm, openRoomOn, type RoomDeps } from './room-open.js';
 import { switchFromForm } from './switch-form.js';
 import type { SwitchAsk } from '../ui/new-form.js';
@@ -144,9 +145,10 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
   const runLine = (text: string, shown = text): void => {
     const derived = s.derived();
     const st = s.state();
-    // **A secret card has the line** before anything reads it (task row 85): a password is never a shell line, a
-    // command, an agent to open or a word to a worker, whatever it starts with (`card-model.ts secretTakes`).
-    if (secretTakes(st.ui, derived.question)) {
+    // **A card has the line typed in it** before anything reads it: a password or an answer is never a shell line, a
+    // command, an agent to open or a word to a worker, whatever it starts with (`card-model.ts addressedCard`).
+    if (addressedCard(st.ui, derived.question)) {
+      if (derived.question.secret !== true) updateDraft(s, (e) => remembered(e, text));
       d.answerCard(derived.question.questionId, text);
       return;
     }

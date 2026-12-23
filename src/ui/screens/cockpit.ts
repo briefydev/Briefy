@@ -18,7 +18,7 @@ import { drawSlide, slideIn, type Slide } from './diff-slide.js';
 import { drawPanes, paneField, paneInner, paneRects, paneRoom, VENDOR_CHROME, type Node, type Pane } from './cockpit-panes.js';
 import { aboveRect, choiceRect, composerFit, composerRect, DOCK_ID, dockPane, drawDock, type Dock } from './cockpit-dock.js';
 import { composerShape } from './cockpit-strip.js';
-import { drawMenu, drawModal, menuRect, whereOf, within, type Where } from './cockpit-dialog.js';
+import { trayCaretIn, drawMenu, drawModal, menuRect, whereOf, within, type Where } from './cockpit-dialog.js';
 import { drawTray } from './glass-box.js';
 import { aboveOf, drawToasts, unsaid } from './dock-above.js';
 import { topOf } from './scroll.js';
@@ -92,6 +92,7 @@ export type Modal = {
    *  and chrome to the window, which is sized around them. */
   readonly pinned?: readonly (readonly Cell[])[];
   /** The pick Enter takes among the pinned rows: the answer a card too tall for its room keeps drawn (`card-fit.ts`). */
+  readonly field?: { readonly row: number; readonly column: number; readonly cols: number; readonly caret: { readonly row: number; readonly column: number } }; /** The own-words row being typed in: its first content row, the column its words start at, what they wrap to, and its caret. */
   readonly waits?: string; /** What a card says while its keys are still your line's (`card-fit.ts waiting`). */
   readonly bar?: number;
   /** How far down its own content this dialog is scrolled (§1, §6). Present means **it scrolls**: the window is
@@ -116,7 +117,7 @@ export type Modal = {
   /** **A card, in the tray** (the owner, 2026-10-14): it grows up out of the composer — the composer's glass is its foot —
    *  as wide as the composer, its title in the state's colour (`glass-box.ts drawTray`). Its rows are
    *  the dialog's own, unchanged. */
-  readonly tray?: true;
+  readonly tray?: true; /** The ink of the mark before a card's title; absent, the one of a card that asks leave. */ readonly mark?: Ink; /** What `risk` says cannot be undone: the one line of a card in the warn ink. */ readonly risky?: true;
   /** Drawn as `+`'s glass capsule (`capsule-box.ts`): a bar over the middle of the screen whose panel grows out of it,
    *  its status line under the glass, and what each part of a row stands for. */
   readonly capsule?: Capsule;
@@ -434,8 +435,8 @@ const drawSurface = (canvas: Canvas, v: View, rects: Rects): { readonly caret: C
   drawDiff(canvas, v, rects.diff);
   // The `/` menu is laid out above the composer; notices are drawn over content after the surface.
   const dock = v.dock === undefined || rects.dock.h <= 0 ? null : drawDock(canvas, lit(v, DOCK_ID, v.dock), rects.dock, aboveOf(v));
-  // The worker's cursor first where there is one — it is the one that says where the next key goes.
-  return { caret: drawn.caret ?? dock?.caret ?? null, composerRow: dock?.row ?? null };
+  // A card's own row first, then a worker's cursor: whichever says where the next key goes.
+  return { caret: trayCaretIn(v, { cols: canvas.cols, rows: canvas.rows }) ?? drawn.caret ?? dock?.caret ?? null, composerRow: dock?.row ?? null };
 };
 
 /** Everything that floats: the top dialog and the context menu. Says whether the caret is taken — the caret the
@@ -480,7 +481,7 @@ const noticeRect = (v: View, rects: Rects): Rect & { readonly quiet?: boolean } 
   const d = v.dock;
   const work = paneRects(v.tree, rects.work).at(-1)?.rect ?? rects.work;
   const at = work.h > BORDERS ? work : rects.dock;
-  const bottom = at === work || d === undefined ? at.y + at.h - BORDER : composerRect(d, at).y - Math.max(0, (d.tray ?? 0) - BORDER);
+  const bottom = at === work || d === undefined ? at.y + at.h - BORDER : composerRect(d, at).y - (d.tray ?? 0);
   return { x: at.x + BORDER, y: at.y + BORDER, w: Math.max(0, at.w - BORDERS), h: Math.max(0, bottom - at.y - BORDER) };
 };
 
@@ -505,8 +506,8 @@ const drawFloating = (canvas: Canvas, top: Modal | undefined, where: Where | nul
   return top === undefined || top.kind === 'menu' ? null : drawModal(canvas, top, where);
 };
 
-/** A card keeps the caret its box or its tray leaves uncovered: the line you answer it on. */
-const keepsCaret = (top: Modal | undefined, box: Rect, caret: Caret | null): boolean => (top?.id === 'card' || top?.tray !== undefined) && caret !== null && !within(box, caret);
+/** A card keeps the caret its tray leaves uncovered — your line's — and the one in its own row. */
+const keepsCaret = (top: Modal | undefined, box: Rect, caret: Caret | null): boolean => (top?.id === 'card' || top?.tray !== undefined) && caret !== null && (top.field !== undefined || !within(box, caret));
 
 const AT_REST: Handling = { over: null, held: null };
 

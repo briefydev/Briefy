@@ -1,0 +1,73 @@
+// **The line a card has is its own.** While one takes the words typed, your draft waits beside the editor and stands
+// untouched in the composer, and the editor is the card's alone: its text, its kills, its undo. The card draws it where
+// you answer, in its own row (`screens/card-answers.ts`) or its own field (`screens/secret-card.ts`). Left in the one
+// editor, a half-typed key was drawn in the composer, sent as a line, and brought back by `^Y`, `^S` or undo.
+//
+// Words you leave in a row wait there until the card goes. A secret's never do: they go with the editor, however it goes.
+import { addressedCard, blankDraft, takesWords } from '../ui/card-model.js';
+import { emptyEditor, expandPastes, remembered, type Editor } from '../ui/editor.js';
+import { cardHere } from '../ui/card-home.js';
+import type { Session, State } from './session.js';
+
+/** The card that has the line, and your draft beside it until that card goes. */
+export type Aside = { readonly id: string; readonly draft: Editor; readonly secret: boolean };
+
+/** Your own draft, whoever has the line: what a reload and a project you leave keep. */
+export const yourDraft = (st: { readonly editor: Editor } & Partial<Pick<State, 'aside'>>): Editor => st.aside?.draft ?? st.editor;
+
+/** What the frame draws beside the line: your draft under a card that has it, and the words left in rows. */
+export const besideLine = (st: Pick<State, 'aside' | 'cardWords'>): { readonly draft?: Editor; readonly cardWords?: Words } =>
+  ({ ...(st.aside === null ? {} : { draft: st.aside.draft }), ...(st.cardWords === undefined ? {} : { cardWords: st.cardWords }) });
+
+type Words = NonNullable<State['cardWords']>;
+
+/** The words the card that had the line leaves behind: none of a secret's, and none where it was empty. */
+const leftIn = (st: State): string | null => (st.aside === null || st.aside.secret || blankDraft(st.editor.text) ? null : st.aside.id);
+
+/** The words kept for the cards still up, with the row just left. */
+const wordsLeft = (st: State): Words => {
+  const up = new Set(st.screen.questions.map((q) => q.questionId));
+  const left = leftIn(st);
+  const kept = Object.entries(st.cardWords ?? {}).filter(([id]) => up.has(id) && id !== st.aside?.id);
+  return Object.fromEntries(left !== null && up.has(left) ? [...kept, [left, st.editor]] : kept);
+};
+
+/** Your draft back. Words half typed for a card that has gone are one `↑` away, never lost. */
+const draftBack = (st: State): Editor => {
+  const left = leftIn(st);
+  const gone = left !== null && !st.screen.questions.some((q) => q.questionId === left);
+  return gone ? remembered(yourDraft(st), expandPastes(st.editor).trim()) : yourDraft(st);
+};
+
+/** Whether any card could have the line, or left words behind. */
+const plain = (st: State): boolean => st.aside === null && st.cardWords === undefined && !st.screen.questions.some(takesWords);
+
+/** The state with the line where it belongs: every state a session holds is put through this. */
+export const lineApart = (st: State): State => {
+  if (plain(st)) return st;
+  const q = cardHere(st.screen.questions, st.ui);
+  const taken = addressedCard(st.ui, q) ? q : null;
+  if (taken?.questionId === st.aside?.id) return st;
+  const cardWords = wordsLeft(st);
+  const draft = draftBack(st);
+  if (taken === null) return { ...st, editor: draft, aside: null, cardWords };
+  return { ...st, editor: cardWords[taken.questionId] ?? emptyEditor(), aside: { id: taken.questionId, draft, secret: taken.secret === true }, cardWords };
+};
+
+/** Words put back in your draft — from your editor, a declined line — and never in a card's line. */
+export const updateDraft = (s: Pick<Session, 'state' | 'set' | 'updateEditor'>, f: (e: Editor) => Editor): void => {
+  const { aside } = s.state();
+  if (aside === null) s.updateEditor(f);
+  else s.set({ aside: { ...aside, draft: f(aside.draft) } });
+};
+
+/** Words written elsewhere for the line that had the keys then: a card's row takes them while it still has them, your
+ *  draft otherwise. A secret's own line never does. */
+export const updateLine = (s: Pick<Session, 'state' | 'set' | 'updateEditor'>, asked: Aside | null, f: (e: Editor) => Editor): void => {
+  const { aside } = s.state();
+  if (asked !== null && !asked.secret) {
+    if (aside?.id === asked.id) s.updateEditor(f);
+    return;
+  }
+  updateDraft(s, f);
+};

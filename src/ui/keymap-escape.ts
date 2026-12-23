@@ -1,7 +1,8 @@
 // Esc (M17 17.3 split from the keymap): it closes whatever is open over the room, steps back one screen, leaves
 // the floor for the room, interrupts the turn, declines the card, and last of all clears the draft — in that order,
 // so the key always does the nearest thing and never two.
-import { blankDraft, cardTakes } from './card-model.js';
+import { addressedCard, blankDraft, cardTakes } from './card-model.js';
+import { leaveRow } from './card-keys.js';
 import { cockpitEscape } from './keymap-cockpit.js';
 import { offerKeys } from './keymap-offer.js';
 import type { Command, Focus, KeyContext, Ui } from './keymap.js';
@@ -29,9 +30,9 @@ const escapeDraft = (c: KeyContext): Command[] => {
 const hideCard = (c: KeyContext): Command[] | null => {
   const q = c.question;
   // One that does not take your keys yet still goes away: hiding it answers nothing.
-  const waits = c.focus === 'input' && blankDraft(c.editor.text) && !cardTakes(c.ui, c);
+  const waits = c.focus === 'input' && ((blankDraft(c.editor.text) && !cardTakes(c.ui, c)) || addressedCard(c.ui, c.question));
   if ((c.focus !== 'card' && !waits) || q === null || c.ui.cardHidden === q.questionId) return null;
-  // A secret card's half-typed line goes with it (`secret-line.ts`).
+  // A secret card's half-typed line goes with it (`card-line.ts`).
   return [patch({ cardHidden: q.questionId, modalScroll: 0 })];
 };
 
@@ -46,7 +47,8 @@ const shutOf = (ui: KeyContext['ui']): Partial<KeyContext['ui']> | null => {
 
 /** Esc closes whatever is open over the room, or steps back one screen; null when nothing is open. */
 const closeOpen = (c: KeyContext): Command[] | null => {
-  const card = hideCard(c);
+  // Out of the own-words row first, with its words kept; the next Esc puts the card away.
+  const card = leaveRow(c) ?? hideCard(c);
   if (card !== null) return card;
   if (c.ui.picking) return pickerEscape(c);
   const shut = shutOf(c.ui);

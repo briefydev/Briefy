@@ -398,11 +398,12 @@ const goalMoment = (e: Exclude<GoalEvent, Planning | { readonly type: 'goal.inpu
 /** **What a card's run can change, in words** (walk 7, 2026-11-29: a grep and a test run were carded "irreversible"): a
  *  call that takes nothing back says so; a shell held in the worktree changes only the worktree, which the task's branch
  *  keeps; only a reach past it — outside, the network, unknown — is irreversible. */
+export const RISK = 'irreversible';
 export const riskOf = (reach: string, o: { readonly reversible: boolean }): string => {
   // A read is never undone, and never needs to be: a look that still asks does so for what it reads (the read of 2026-11-30).
   if (o.reversible && reach.startsWith('shell reading')) return 'only reads: changes nothing, but what it reads is seen';
   if (o.reversible) return 'can be undone';
-  return /^(?:shell|files and shell) in (?:the worktree|this worker|the jail)/u.test(reach) && !reach.includes('OUTSIDE') ? 'can change files in the worktree' : 'irreversible';
+  return /^(?:shell|files and shell) in (?:the worktree|this worker|the jail)/u.test(reach) && !reach.includes('OUTSIDE') ? 'can change files in the worktree' : RISK;
 };
 
 /** **One timeout, one line** (walk 7, 2026-11-29: `denied · npm test` and then `paused — nobody answered its card` for the

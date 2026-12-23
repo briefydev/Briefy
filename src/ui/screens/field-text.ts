@@ -10,6 +10,8 @@ export type FieldText = {
   readonly cols: number;
   readonly cursor?: number | undefined;
   readonly rows?: number | undefined;
+  /** The terminal's own caret stands on it: none is drawn. */
+  readonly bare?: true;
   readonly placeholder?: string | undefined;
   readonly selection?: { readonly from: number; readonly to: number } | null | undefined;
 };
@@ -23,14 +25,14 @@ const span = (text: string, at: number, selection: FieldText['selection']): read
 };
 
 export const fieldText = (o: FieldText): readonly (readonly Cell[])[] => {
-  if (o.text === '') return [[marked(' '), c(inkOf('overlay0'), takeCells(o.placeholder ?? '', o.cols))]];
+  if (o.text === '') return [[...(o.bare === true ? [] : [marked(' ')]), c(inkOf('overlay0'), takeCells(o.placeholder ?? '', o.cols))]];
   const rows = wrapDraft(o.text, o.cols);
   const cursor = Math.max(0, Math.min(o.text.length, o.cursor ?? o.text.length));
   const at = placeOf(rows, cursor);
   const height = o.rows ?? rows.length;
   const top = topRow({ total: rows.length, h: height, caret: at.row });
   return rows.slice(top, top + height).map((row, i) => {
-    if (top + i !== at.row) return span(row.text, row.at, o.selection);
+    if (top + i !== at.row || o.bare === true) return span(row.text, row.at, o.selection);
     const before = row.text.slice(0, cursor - row.at);
     const rest = row.text.slice(cursor - row.at);
     const char = Array.from(rest)[0] ?? ' ';

@@ -12,6 +12,9 @@ import type { Composer } from '../ui/screens/cockpit-strip.js';
 import type { Modal } from '../ui/screens/cockpit.js';
 import { emptyEditor, reduceEditor, type SelectHow } from '../ui/editor.js';
 import { blankDraft } from '../ui/card-model.js';
+import { leaveRow } from '../ui/card-keys.js';
+import { indexOfCell, placeOf, topRow, wrapDraft } from '../ui/draft.js';
+import { FIELD_ROWS } from '../ui/screens/card-answers.js';
 import type { Session } from './session.js';
 
 type Deps = {
@@ -78,8 +81,23 @@ export const composerTakes = (v: Composer | null): 'pick' | 'caret' | null => {
 };
 
 
-/** A card up over a line you have begun. A key card's own line is what it saves, so it is never one of these. */
+/** A card up over a line you have begun: your draft, or the words in its own row. A key card's own line is what it saves,
+ *  so it is never one of these. */
 const overDraft = (s: Session): boolean => s.targets().tray && s.derived().question?.secret !== true && !blankDraft(s.state().editor.text);
+
+/** A press in the row you are typing in puts the caret there, as one on the composer does. False: it was not in it. */
+const inOwnRow = (s: Session, m: Modal | null, hit: ModalAt['hit']): boolean => {
+  const field = m?.field;
+  if (field === undefined || hit.kind !== 'row') return false;
+  const { text, cursor } = s.state().editor;
+  const rows = wrapDraft(text, field.cols);
+  const line = hit.index - field.row;
+  const drawn = Math.min(FIELD_ROWS, rows.length);
+  if (line < 0 || line >= drawn) return false;
+  const top = topRow({ total: rows.length, h: drawn, caret: placeOf(rows, cursor).row });
+  s.updateEditor((e) => reduceEditor(e, { type: 'select', at: indexOfCell(rows, top + line, Math.max(0, hit.column - field.column)), how: 'caret' }));
+  return true;
+};
 
 /** A press on such a card is the card's: its keys are read as on an empty line, and the line stays as it is. */
 const besideDraft = (d: Deps): Deps => ({
@@ -87,6 +105,14 @@ const besideDraft = (d: Deps): Deps => ({
   context: (input, key) => ({ ...d.context(input, key), focus: 'card', editor: emptyEditor(), popup: null }),
   run: (commands) => { d.run(commands.some((c) => c.type === 'edit') ? [{ type: 'say', text: 'send or clear your line first' }] : commands); },
 });
+
+/** A press on the dialog on top, with the line you have begun left as it is. In a card's own row it places the caret; a
+ *  key of that card is said for the words in it, so `↵ send` sends them. */
+const cardPressed = (s: Session, deps: Deps, at: ModalAt): boolean => {
+  const typing = s.state().aside?.secret === false;
+  if (typing && inOwnRow(s, deps.modal(), at.hit)) return true;
+  return modalPressed(overDraft(s) && !(typing && at.hit.kind === 'key') ? besideDraft(deps) : deps, at);
+};
 
 /** The two handlers `createPointing` needs, bound to one session. Built here rather than in the loop, which is
  *  at the 300-line rule: a file at its cap is split, not squeezed. */
@@ -109,10 +135,13 @@ export const dialogPointer = (s: Session, apply: () => (c: Command) => void): { 
         // What stands where its keys will is a sentence, not a key.
         if (card.held && at.hit.kind === 'key') return true;
       }
-      return modalPressed(overDraft(s) ? besideDraft(deps) : deps, at);
+      return cardPressed(s, deps, at);
     },
-    composer: (at) =>
-      composerPressed(
+    composer: (at) => {
+      // A press on your own line is you going back to it: the card's row lets the keys go, its words kept.
+      const left = s.state().aside?.secret === false ? leaveRow(deps.context('', NO_KEYS)) : null;
+      if (left !== null) deps.run(left);
+      return composerPressed(
         {
           composer: () => cockpitFrom(s.frame()).dock?.strip.composer ?? null,
           rows: at.rows,
@@ -127,6 +156,7 @@ export const dialogPointer = (s: Session, apply: () => (c: Command) => void): { 
           },
         },
         at,
-      ),
+      );
+    },
   };
 };

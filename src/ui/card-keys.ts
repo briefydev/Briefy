@@ -3,6 +3,7 @@
 // keys live here too, because the two cards stand in the same place.
 import { addressedCard, answerable, barAt, blankDraft, choicesFor, walkable, type CardChoice } from './card-model.js';
 import { takesWords } from './derive.js';
+import { NO_WRAP, placeOf, wrapDraft } from './draft.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
 import { OPTION_DIGITS } from './keys.js';
 import { MASKED } from '../core/events.js';
@@ -67,6 +68,37 @@ const moved = (c: KeyContext, o: { readonly walk: readonly CardChoice[]; readonl
   if (step === STILL) return null;
   const choice = (o.at + step + o.walk.length) % o.walk.length;
   return [p({ choice, answering: o.walk[choice]?.words === true ? o.id : null })];
+};
+
+/** Off the own-words row to a neighbour, its words kept (`engine/card-line.ts`). Null where the row is the card's only
+ *  one, or no card has the line: there is nowhere to go. */
+export const leaveRow = (c: KeyContext, step: number = BACK): Command[] | null => {
+  const q = c.question;
+  if (!addressedCard(c.ui, q) || q.secret === true) return null;
+  const walk = walkable(q);
+  return walk.length <= 1 ? null : [p({ choice: (barAt(q, c.ui.choice) + step + walk.length) % walk.length, answering: null })];
+};
+
+/** A bare ↑ on the first line of what is typed, or ↓ on the last: there is no line further that way. */
+const atEdge = (c: KeyContext): boolean => {
+  const { key, editor } = c;
+  if (key.shift || key.meta || key.ctrl || (!key.upArrow && !key.downArrow)) return false;
+  const rows = wrapDraft(editor.text, c.wordCols ?? NO_WRAP);
+  return placeOf(rows, editor.cursor).row === (key.upArrow ? 0 : rows.length - 1);
+};
+
+/** The arrows in a row with words in it: they move the caret as in the composer, and at its first or last line they
+ *  leave the row. Tab leaves it from anywhere. */
+export const ownRowKey = (c: KeyContext): Command[] | null => {
+  if (c.popup !== null || !addressedCard(c.ui, c.question)) return null;
+  if (c.key.tab) return leaveRow(c, stepOf(c));
+  return atEdge(c) ? leaveRow(c, stepOf(c)) : null;
+};
+
+/** ⇧↑ and ⇧↓ move what is asked a row, where it is longer than the card shows: the bare arrows walk the answers. */
+const scrolled = (c: KeyContext): Command[] | null => {
+  const by = c.key.upArrow ? BACK : c.key.downArrow ? FORTH : STILL;
+  return c.question !== null && c.key.shift && by !== STILL ? [{ type: 'scroll-modal', by, unit: 'rows' }] : null;
 };
 
 /** ↑↓ ←→ and Tab walk the choices you can land on; Enter takes the one the bar is on. Taking the `words` row
@@ -140,13 +172,16 @@ const queued = (c: KeyContext): Command[] | null => {
   return [{ type: 'defer-card', ...(c.key.leftArrow ? { back: true as const } : {}) }, p({ choice: 0, answering: null, modalScroll: 0 })];
 };
 
+/** What is asked scrolled, the queue, then the answers walked. */
+const walked = (c: KeyContext): Command[] | null => scrolled(c) ?? queued(c) ?? cardNav(c);
+
 /** Every key an open card takes, in order: bringing a hidden one back, the queue, movement, the address, then a
  *  letter or digit that answers, then the composer. The page keys never reach here — they read the dialog itself, and
  *  `scrollKey` answers them before anything else does (§1). */
 export const cardFocusKey = (c: KeyContext): Command[] | null => {
   const first = hidden(c);
   if (first !== null) return first.length > 0 ? first : null;
-  const nav = queued(c) ?? cardNav(c);
+  const nav = walked(c);
   if (nav !== null) return nav;
   // Once the card is addressed every letter is a letter of your answer — `y` is not "yes" in the middle of a
   // word, and `s` is not "say" when you are already saying something. The editor takes them. Addressed is read

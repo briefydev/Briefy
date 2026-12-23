@@ -95,6 +95,8 @@ export type PopupInput = {
   readonly commands: readonly CommandChoice[];
   readonly deck: Omit<DeckInput, 'files' | 'limit'> & { readonly open: boolean };
   readonly folders: readonly FolderWire[];
+  /** A card has the line (`engine/card-line.ts`). */
+  readonly inCard?: boolean;
   readonly search: Ui['search'];
   /** What `/` and `@` rank and preview by (T19 row 3): the record of use, the clock, this worker's touched
    *  files, and the state a command's preview reads. */
@@ -110,6 +112,9 @@ const sigilPopup = (editor: Editor, menuIndex: number): Popup => {
     const items = [editor.text, ...older];
     return older.length === 0 ? null : { kind: 'history', items, index: Math.min(menuIndex, items.length - 1), query: editor.text, typed: true };
   }
+  return emojiPopup(editor, menuIndex);
+};
+const emojiPopup = (editor: Editor, menuIndex: number): Popup => {
   const m = emojiAt(editor.text, editor.cursor);
   const found = m === null ? [] : emojiItems(m.query, MENTION_LIMIT);
   return found.length === 0 ? null : { kind: 'emoji', items: found, index: Math.min(menuIndex, found.length - 1) };
@@ -133,7 +138,14 @@ const foldersPopup = (editor: Editor, menuIndex: number, folders: readonly Folde
 const deckQuery = (text: string, input: DeckInput): readonly DeckItem[] => text.startsWith('/') && /\s/u.test(text)
   ? argumentItems(text, input) : deckItems(text.replace(/^\//u, ''), input);
 
-export const popupOf = ({ focus, editor, menuIndex, files, commands, deck, folders, search, complete }: PopupInput): Popup => {
+/** An answer names files; it is never a command or a shell line, whatever it starts with. */
+const answerPopup = (o: Pick<PopupInput, 'editor' | 'menuIndex' | 'files' | 'complete'>): Popup => filesPopup(o.editor, o.menuIndex, o.files, o.complete) ?? emojiPopup(o.editor, o.menuIndex);
+
+/** What a line of your own opens as you type it. */
+const linePopup = ({ editor, menuIndex, files, commands, folders, complete }: Pick<PopupInput, 'editor' | 'menuIndex' | 'files' | 'commands' | 'folders' | 'complete'>): Popup =>
+  foldersPopup(editor, menuIndex, folders) ?? menuPopup({ editor, menuIndex, commands, complete }) ?? filesPopup(editor, menuIndex, files, complete) ?? sigilPopup(editor, menuIndex);
+
+export const popupOf = ({ focus, editor, menuIndex, files, commands, deck, folders, inCard, search, complete }: PopupInput): Popup => {
   if (focus !== 'input' && focus !== 'pty') return null;
   // `^R`: the history, searched backwards as you type; the index wraps so `^R` again keeps cycling.
   if (search !== null) {
@@ -147,9 +159,7 @@ export const popupOf = ({ focus, editor, menuIndex, files, commands, deck, folde
     const items = deckMenu(deckQuery(editor.text, input));
     return { kind: 'deck', items, index: Math.min(menuIndex, Math.max(0, items.length - 1)) };
   }
-  const folder = foldersPopup(editor, menuIndex, folders);
-  if (folder !== null) return folder;
-  return menuPopup({ editor, menuIndex, commands, complete }) ?? filesPopup(editor, menuIndex, files, complete) ?? sigilPopup(editor, menuIndex);
+  return inCard === true ? answerPopup({ editor, menuIndex, files, complete }) : linePopup({ editor, menuIndex, files, commands, folders, complete });
 };
 
 /** The `/` menu: the names ranked and previewed (T19 row 3); a command's own arguments keep the registry's order. */
@@ -225,7 +235,7 @@ const cardPlaceholder = (ui: Ui, card: Question | null | undefined): string => {
   // "Answer the card, or type" over a card whose only row was the field, typed, and watched the answer become
   // task #2 (D2, 2026-09-16). It is also the only thing on screen that moves when ⏎ opens the field on such a
   // card, since the dialog has nowhere else to put the bar (#62, the owner, 2026-09-14).
-  if (addressedCard(ui, card ?? null)) return card?.secret === true ? IN_THE_CARD : 'Type your answer, then Enter';
+  if (addressedCard(ui, card ?? null)) return IN_THE_CARD;
   // Put away with Esc, still pending: the one way back is the thing to say, or a `1` typed here is a chat line
   // the daemon cannot act on (the owner, 2026-09-16).
   if (ui.cardHidden !== null && ui.cardHidden === card?.questionId) return 'A card is waiting — Enter brings it back';

@@ -106,7 +106,7 @@ describe('the quiet line on an empty composer', () => {
   } as const;
 
   it('says the card is open once ⏎ opened it, or the key reads as having done nothing (#62, the owner)', () => {
-    expect(states.open).toBe('Type your answer, then Enter');
+    expect(states.open).toBe('Type in the card above');
     // The card you opened outranks a worker you attached to earlier, exactly as `routeLine` sends the line.
     expect(placeholderOf({ ...ui, answering: 'p-9', choice: ON_FIELD, attached: '60' }, { busy: false, focus: 'card', card: question })).toBe(states.open);
     // An opening left over from a card answered elsewhere is not this card's: its keys are still answers, so

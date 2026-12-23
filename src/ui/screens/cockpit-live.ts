@@ -4,6 +4,7 @@
 // other.
 //
 // The vocabulary is the brief's: herdr's space is our repo, its agent our worker, its tab our task.
+import { fieldCols } from './card-answers.js';
 import { UI } from '../../core/budgets.js';
 import { commandReadRows } from './command-read.js';
 import { clockDue } from '../paint/living.js';
@@ -213,6 +214,8 @@ export const dockFieldOf = (o: DockAsk): number => dockField(layout(o.columns, o
  *  spends. `↑` and `↓` walk the rows the draft wraps to (1.37), so the reducer has to be told the width the
  *  frame drew at — and be told it from the one place that decides it (R7), never measured a second time. */
 export const composerField = (o: DockAsk): number => composerCols(dockFieldOf(o));
+/** The same for the words typed in a card's own row. */
+export const wordField = (o: DockAsk): number => fieldCols(dockFieldOf(o));
 
 /** How many rows the dock takes off the work area, from the one function that decides it (R7). Asked against
  *  the work area **without** a dock, which is what `layout()` is given before it subtracts one. */

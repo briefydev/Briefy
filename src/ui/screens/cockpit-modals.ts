@@ -22,17 +22,16 @@ import { MENU_COMMANDS } from '../../core/commands.js';
 import { c, widthOf, type Cell } from '../paint/model.js';
 import { ROLE_LABEL, SHOWN_ROLES, type Role } from '../../core/roles.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js';
-import { addressedCard, barAt, blankDraft, choicesFor, walkable } from '../card-model.js';
+import { addressedCard, blankDraft } from '../card-model.js';
 import { secretCard } from './secret-card.js';
 import type { MenuItem } from '../menu.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import { apiHeadingOf, groupedRows, offerLabel, offerSaid, WELCOME, type Paid } from './picker-rows.js';
-import { OPTION_DIGITS } from '../keys.js';
-import { riskOf } from '../forms.js';
+import { RISK, riskOf } from '../forms.js';
 import type { Question } from '../state.js';
 import { browseRows, type Browse } from '../browse.js';
 import { cardShown, menuShown, openModals, pickerShown, viewShown } from '../modal-stack.js';
-import { about, ABOUT_INDENT, BLANK, indented, legend, menuRows, options, quiet, sentence, type Key, type Kind, type MenuRow, type Option } from './dialog.js';
+import { about, ABOUT_INDENT, BLANK, indented, menuRows, options, quiet, sentence, type Key, type Kind, type MenuRow, type Option } from './dialog.js';
 import { wideIn } from './cockpit-dialog.js';
 import { changeIn, diffLineRows, EDIT_ROWS, longEdit, type DiffLine } from './edit-diff.js';
 import { eventModal } from './cockpit-event.js';
@@ -40,7 +39,9 @@ import { timelineDialog, turnLines } from './overlay.js';
 import { currentOf, groupOf, rideOf, rowName } from './model-words.js';
 import { settingsDialog, settingsIn } from './settings-dialog.js';
 import type { FrameInput } from './frame.js';
+import { GUTTER } from './card-gutter.js';
 import type { Modal, ModalId } from './cockpit.js';
+import { answersUnder, type OwnWords } from './card-answers.js';
 import { newTaskModal } from './new-form-modal.js';
 import { taskModelPicker } from '../task-setup.js';
 import { confirmModal } from './confirm-modal.js';
@@ -188,17 +189,45 @@ const cardModal = (f: FrameInput, o: Widths): Modal | null => {
 
 /** The card for this question, laid out to `room` columns: the composer's own, which the tray is as wide as. */
 const cardAt = (f: FrameInput, q: Question, room: number): Modal => {
-  const kind: Kind = q.kind === 'permission' ? 'card' : 'question';
+  const { kind, mark, asks } = lookOf(q);
   const who = q.taskId === undefined ? 'briefy' : workLabel(q.taskId);
   if (q.secret === true) return secretCard(q, { typed: addressedCard(f.ui, q) ? f.editor.text : '', title: `${who} asks${fromElsewhere(f, q)}${moreOf(f)}`, room, scroll: f.ui.modalScroll });
-  const asked = keptAbout(f, q, room);
+  const named = headed(q, room);
+  const asked = keptAbout(f, { ...q, text: named?.rest ?? q.text }, room);
   return {
-    ...answersUnder(q, { choice: f.ui.choice, room, kind, above: asked.about, under: asked.under, sentence: sentenceOf(q), waiting: f.cards ?? 1, held: heldBy(f, q) }),
-    title: `${who} ${kind === 'card' ? 'is asking' : 'asks'}${fromElsewhere(f, q)}${moreOf(f)}`,
-    ...(q.detail === undefined ? {} : { risk: `${q.detail.reach} · ${riskOf(q.detail.reach, { reversible: q.detail.reversible })}` }),
+    ...answersUnder(q, { choice: f.ui.choice, room, kind, above: asked.about, under: asked.under, sentence: sentenceOf(q, room), waiting: f.cards ?? 1, held: heldBy(f, q), own: ownOf(f, q) }),
+    title: `${named?.title ?? `${who} ${asks}`}${fromElsewhere(f, q)}${moreOf(f)}`,
+    ...reachOf(q),
+    mark,
     cells: asked.about,
     scroll: f.ui.modalScroll,
   };
+};
+
+/** A card's kind, the ink of its mark and the word its title asks with. */
+const lookOf = (q: Question): { readonly kind: Kind; readonly mark: 'warn' | 'plan' | 'accent'; readonly asks: string } =>
+  q.kind === 'permission' ? { kind: 'card', mark: 'warn', asks: 'is asking' } : { kind: 'question', mark: q.kind === 'plan' ? 'plan' : 'accent', asks: 'asks' };
+
+/** A plan's card says what it is on its first line (`core/goal.ts planCard`): that line is its title, where it is short. */
+const headed = (q: Question, room: number): { readonly title: string; readonly rest: string } | null => {
+  const cut = q.kind === 'plan' ? q.text.indexOf('\n') : -1;
+  return cut <= 0 || cut > room * TITLE_ROWS - TITLE_AIR ? null : { title: q.text.slice(0, cut), rest: q.text.slice(cut + 1) };
+};
+const TITLE_ROWS = 2;
+/** The gutter and the ends of the title's rows, which its words cannot fill. */
+const TITLE_AIR = 16;
+
+/** What a permission can reach, and whether it cannot be undone. */
+const reachOf = (q: Question): Pick<Modal, 'risk' | 'risky'> => {
+  if (q.detail === undefined) return {};
+  const said = riskOf(q.detail.reach, { reversible: q.detail.reversible });
+  return { risk: `${q.detail.reach} · ${said}`, ...(said === RISK ? { risky: true } : {}) };
+};
+
+/** The words of the card's own row: the line while the card has it, else what you left there. */
+const ownOf = (f: FrameInput, q: Question): OwnWords => {
+  const left = f.cardWords?.[q.questionId] ?? null;
+  return addressedCard(f.ui, q) ? { editor: f.editor, typing: true, popup: f.popup } : { editor: left, typing: false, popup: null };
 };
 
 /** What a card is about, and on a plan card the words kept on its own goal under it (`keptRows`). */
@@ -210,34 +239,6 @@ const keptAbout = (f: FrameInput, q: Question, room: number): ReturnType<typeof 
 /** The one sentence a permission and a plan ask with, directly over their options — the reference CLI's own. */
 const PROCEED = 'Do you want to proceed?';
 
-/** What the words row says while the bar stands on it: the composer has the caret, and the line you type is the
- *  answer (`addressedCard`). Off the bar it says what typing there does — refuse with your words, say what to
- *  change — so the row reads as a choice among the others and as an instruction once it is yours. */
-const TYPE_HERE = 'Type your answer, then Enter';
-
-/** A card's answers as the rows **pinned under the window** — a blank, the sentence, then the options — what
- *  each row stands for, and the legend: one builder for the card and for the plan dialog (R7), because the plan's
- *  answers *are* its card's. A consequence's rows are the choice's too, so a press on the line under the row you
- *  are on takes that row (M1); what is asked scrolls, what you can press never leaves the dialog (2026-09-16).
- *  The bar stands where Enter reads it (`barAt`), never past the last row. */
-const answersUnder = (q: Question, o: { readonly choice: number; readonly room: number; readonly kind: Kind; readonly above: readonly (readonly Cell[])[]; readonly under: readonly (readonly Cell[])[]; readonly sentence: string | null; readonly waiting: number; readonly held: string | null }): Pick<Modal, 'id' | 'kind' | 'pinned' | 'bar' | 'waits' | 'picks' | 'keys'> => {
-  const bar = barAt(q, o.choice);
-  const rows = options(
-    walkable(q).map((choice, i) => ({ label: choice.words === true && i === bar && o.held === null ? TYPE_HERE : choice.label, ...(choice.words === true ? { words: true } : {}), ...(choice.cost === undefined ? {} : { cost: choice.cost }) })),
-    { bar, room: o.room, kind: o.kind },
-  );
-  const lead = [...o.under, ...(o.above.length === 0 && o.under.length === 0 ? [] : [BLANK]), ...(o.sentence === null ? [] : sentence(o.sentence, { room: o.room, kind: o.kind }))];
-  return {
-    id: 'card',
-    kind: o.kind,
-    pinned: [...lead, ...rows.flat()],
-    bar,
-    picks: [...o.above.map(() => null), ...lead.map(() => null), ...rows.flatMap((r, i) => r.map(() => i))],
-    ...(o.held === null ? {} : { waits: o.held }),
-    keys: o.held === null ? cardKeys(q, o.waiting) : inPlaceOf(cardKeys(q, o.waiting), o.held, o.room),
-  };
-};
-
 /** The plan dialog with its card's answers under it (D6, the owner, 2026-09-16). The dialog drew the plan and a
  *  legend of its own and **no answer rows at all**: no bar, nothing to click, and words the card never sent. The
  *  rows, the bar, the picks and the legend are the card's, from the one card model, so what the legend says is
@@ -247,7 +248,7 @@ const planAnswered = (f: FrameInput, m: Modal, o: Widths): Modal => {
   if (q?.kind !== 'plan' || f.ui.screen?.kind !== 'plan') return m;
   // The id is the card's too: a press on one of these rows is the card's own `↑↓` then `↵` (`pointer-dialog.ts`). It is
   // the plan's card, so it stands in the tray, laid out to the composer's width (`viewModal`).
-  return { ...m, title: `${m.title}${moreOf(f)}`, ...answersUnder(q, { choice: f.ui.choice, room: o.dock, kind: 'opened', above: m.cells, under: [], sentence: PROCEED, waiting: f.cards ?? 1, held: heldBy(f, q) }), tray: true };
+  return { ...m, title: `${m.title}${moreOf(f)}`, ...answersUnder(q, { choice: f.ui.choice, room: o.dock, kind: 'opened', above: m.cells, under: [], sentence: PROCEED, waiting: f.cards ?? 1, held: heldBy(f, q), own: ownOf(f, q) }), mark: 'plan', tray: true };
 };
 
 /** **Which repo a card is from, only when it is not the one you are in** (the owner, 2026-09-14). A card follows
@@ -258,33 +259,11 @@ const fromElsewhere = (f: FrameInput, q: Question): string => {
   return ` · ${f.extra.repos.find((r) => r.repo === q.repo)?.name ?? q.repo.split('/').filter((part) => part !== '').at(-1) ?? q.repo}`;
 };
 
-/** The words on as many rows as the keys will take, so no answer moves under the pointer when the keys come back. */
-const inPlaceOf = (keys: readonly Key[], words: string, room: number): readonly Key[] =>
-  legend(keys, room).map((_, line) => ({ key: line === 0 ? words : ' '.repeat(room), word: '' }));
-
 /** What a card says in place of its keys while they are still your line's (`engine/card-ready.ts`), else null. */
 const heldBy = (f: FrameInput, q: Question): string | null => {
   if (f.ui.cardKeys?.held !== true || f.ui.cardKeys.id !== q.questionId || q.secret === true) return null;
   return blankDraft(f.editor.text) ? 'takes your keys once you pause typing' : 'your line goes to Briefy first';
 };
-
-/** The legend the card actually offers, read off the model that decides it (R7): a card with no `input` has no
- *  `v` and no `e`, and one that takes no words has no `space` — a legend that advertises what the card does not
- *  answer is the same defect as a card nobody can see. The primary first and the rarest last, because a narrow
- *  dialog cuts it from the right (`dialog.ts legendSpans`): Enter, the arrows, Esc, then Space, then the
- *  **letters** that still answer, `y a n`, and last the pair that only shows something. */
-const cardKeys = (q: Question, waiting: number): readonly Key[] => {
-  const all = choicesFor(q);
-  const words = all.filter((choice) => choice.words === true).map((choice) => ({ key: 'space', word: choice.short }));
-  const letters = all.filter((choice) => choice.answer !== '' && choice.key !== '' && !OPTION_DIGITS.includes(choice.key)).map((choice) => ({ key: choice.key, word: choice.short }));
-  const shows = all.filter((choice) => choice.quiet === true).map((choice) => ({ key: choice.key, word: choice.short }));
-  // The arrows only walk where there is more than one row to walk: a card of one choice said `↑↓ select` (walk 2).
-  return [TAKE, ...(walkable(q).length > 1 ? [WALK] : []), ...(waiting > 1 ? [NEXT] : []), HIDE, ...words, ...letters, ...shows];
-};
-const TAKE: Key = { key: '↵', word: 'take it' };
-const HIDE: Key = { key: 'esc', word: 'hide' };
-/** `←→` walk the queue of cards (`card-keys.ts`), offered only while more than one waits. */
-const NEXT: Key = { key: '←→', word: 'next card' };
 
 /** **The queue, said** (2026-09-25): one card is drawn at a time, and the others wait behind it — oldest first,
  *  the way they arrived (`state.ts questions`). The title says how many more, so a second worker blocked behind
@@ -304,7 +283,7 @@ const moreOf = (f: FrameInput): string => {
 const aboutOf = (q: Question, room: number, o: { readonly whole: boolean }): { readonly about: readonly (readonly Cell[])[]; readonly under: readonly (readonly Cell[])[] } => {
   const shadow = q.shadow === undefined ? [] : about(q.shadow, { room, ink: 'overlay1' }), change = changeOf(q.input, room, o);
   if (q.detail !== undefined) return { about: [...about(q.detail.run, { room }), ...change], under: shadow };
-  return { about: [...(oneSentence(q.text) ? [] : about(q.text, { room })), ...change], under: shadow };
+  return { about: [...(oneSentence(q.text, room) ? [] : about(q.text, { room })), ...change], under: shadow };
 };
 
 /** **The change itself, on the card that asks leave for it** (the walk, 2026-12-08: manual mode asked "change
@@ -322,8 +301,10 @@ const changeOf = (input: unknown, room: number, o: { readonly whole: boolean }):
 
 /** The sentence over a card's options: the reference CLI's for a permission, the card's own text when that is one
  *  sentence, and none when the text is the thing asked about — a question drawn twice is a question asked twice. */
-const sentenceOf = (q: Question): string | null => (q.detail !== undefined ? PROCEED : oneSentence(q.text) ? q.text : null);
-const oneSentence = (text: string): boolean => !text.includes('\n');
+const sentenceOf = (q: Question, room: number): string | null => (q.detail !== undefined ? PROCEED : oneSentence(q.text, room) ? q.text : null);
+const oneSentence = (text: string, room: number): boolean => !text.includes('\n') && sentence(text, { room: room - GUTTER, kind: 'question' }).length <= SENTENCE_ROWS;
+/** The most rows a question stands on pinned over its answers; a longer one is read as a plan is, scrolled. */
+const SENTENCE_ROWS = 3;
 
 /** The settings dialog (`^A s`, `/settings`, ≡ settings at the foot of the sidebar): every setting, on six tabs
  *  (`settings-dialog.ts`). */

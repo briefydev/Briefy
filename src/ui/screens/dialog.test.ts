@@ -93,8 +93,8 @@ const boxOf = (f: FrameInput): Drawn => {
 /** The tray's two glass sides, which the rows its card is laid out to leave (`glass-box.ts`). */
 const SIDES = 2;
 
-/** **A card, in the tray** (the owner, 2026-10-14): found by its rim; its title the first row; its rows down to the
- *  composer's own — the row it shares, then the line you type on — each read from its indent, as the box's were. */
+/** **A card, in the tray** (the owner, 2026-10-14): found by its rim; its title the first row, its rows down to its foot,
+ *  each read from its indent, as the box's were; and the composer's own glass right under it, `line` the row you type on. */
 type Tray = { readonly x: number; readonly y: number; readonly w: number; readonly line: number; readonly title: string; readonly rows: readonly string[] };
 const trayOf = (f: FrameInput): Tray => {
   const rows = rowTexts(screenOf(f));
@@ -104,9 +104,9 @@ const trayOf = (f: FrameInput): Tray => {
   const w = (rows[y]?.indexOf('╮') ?? 0) - x + 1;
   const foot = rows.findIndex((r, i) => i > y && r[x] === '╰');
   // The side takes each row's first cell, its indent: read back as the space it stands for.
-  const inside = rows.slice(y + 1, foot - 2).map((r) => ` ${r.slice(x + 1, x + w - 1)}`.trimEnd());
-  expect(rows[foot - 2]?.slice(x + 1, x + w - 1).trim(), 'the composer’s own row, the tray’s body').toBe('');
-  return { x, y, w, line: foot - 1, title: inside[0]?.trim() ?? '', rows: inside.slice(1) };
+  const inside = rows.slice(y + 1, foot).map((r) => ` ${r.slice(x + 1, x + w - 1)}`.trimEnd());
+  expect(rows[foot + 1]?.[x], 'the composer’s own glass under it').toBe('╭');
+  return { x, y, w, line: foot + 2, title: inside[0]?.trim() ?? '', rows: inside.slice(1) };
 };
 
 /** The top edge a title cuts into, `w` columns wide. */
@@ -130,6 +130,9 @@ it.each(['settings', 'dial'] as const)('keeps %s choices and the full key legend
   expect(drawn).toContain(id === 'settings' ? 'esc close' : 'esc keep current mode');
   if (id === 'settings') expect(drawn).toContain('? details');
 });
+
+/** An answer's row with the key that takes it at its right end, in a card `w` wide. */
+const keyed = (row: string, key: string, w: number): string => `${row}${' '.repeat(w - SIDES - 1 - row.length - key.length)}${key}`;
 
 /** The frame the grammar says, trailing air trimmed: what `dialogOf` is compared with, row for row. */
 const frame = (rows: readonly string[]): readonly string[] => rows.map((r) => r.trimEnd());
@@ -156,48 +159,49 @@ const PERMISSION: Question = {
 
 /** The legend at the tray's width beside the sidebar and the diff pane: every key, on as many rows as it takes. */
 // No `v` on a command: it has no change to open (the walk, 2026-12-08: the key was offered and did nothing).
-const LEGEND = [' ↵ take it · ↑↓ select · esc hide', ' space answer in words · y once · a always · n no', ' e edit'];
+const LEGEND = ['   ↵ take · ↑↓ select · esc hide · e edit'];
 
 describe('a permission card — in the tray, the risk row, the command three in', () => {
   const f = (): FrameInput => on({ question: PERMISSION }, { selected: '58' });
 
   it('at 120x40 with the bar on the first row: grown out of the composer, as wide as it, the title its first row', () => {
     const d = trayOf(at(f(), WIDE));
-    expect(d.title).toBe('#58 is asking');
+    expect(d.title).toBe('◆ #58 is asking');
     expect(d.rows).toEqual(
       frame([
-        ' shell reaching OUTSIDE the worktree · irreversible',
+        '   shell reaching OUTSIDE the worktree · irreversible',
         '',
         '   npm test',
         '',
-        ' Do you want to proceed?',
-        ' ❯ 1. Yes, once',
-        '   2. Yes, and remember this',
-        '   3. No, nothing runs',
-        '   4. No, and tell it what to do differently',
+        '   Do you want to proceed?',
+        keyed(' ❯ 1. Yes, once', 'y', d.w),
+        keyed('   2. Yes, and remember this', 'a', d.w),
+        keyed('   3. No, nothing runs', 'n', d.w),
+        keyed('   4. No, and tell it what to do differently', 'space', d.w),
         '',
         ...LEGEND,
       ]),
     );
-    // The composer's line is under it, in the same glass — the `❯` you answer on, never covered (the owner, 2026-10-14).
+    // The composer's line is whole under it, in its own glass (the owner, 2026-10-14).
     const rows = rowTexts(screenOf(at(f(), WIDE)));
     expect(rows[d.line]?.slice(d.x, d.x + 2)).toBe('│❯');
-    expect(d.y + d.rows.length + 3).toBe(d.line);
+    expect(d.y + d.rows.length + 4).toBe(d.line);
   });
 
-  it('wears the inks the grammar names: the title bold warn while it waits, the rim one ink on every edge, the risk bold warn, the bar and its label accent, the rest quiet or content', () => {
+  it('wears the inks the grammar names: the mark warn while it waits, the title bold, the rim one ink on every edge, the risk warn, the bar and its label accent, the rest quiet or content', () => {
     const on = at(f(), WIDE);
-    expect(cellOf(on, '#58 is asking')).toMatchObject({ ink: 'warn', paint: { bold: true } });
+    expect(cellOf(on, '#58 is asking')).toMatchObject({ ink: 't1', paint: { bold: true } });
+    expect(cellOf(on, '◆ ').ink).toBe('warn');
     expect(cellOf(on, '╭──').ink).toBe('track');
     const titled = screenOf(on).rows.find((r) => r.cells.some((x) => x.text.includes('#58 is asking')))?.cells ?? [];
-    expect(titled[titled.findIndex((x) => x.text.includes('#58 is asking')) - 1]).toMatchObject({ text: '│', ink: 'track' });
-    expect(cellOf(on, 'OUTSIDE the worktree')).toMatchObject({ ink: 'warn', paint: { bold: true } });
+    expect(titled[titled.findIndex((x) => x.text.includes('#58 is asking')) - 2]).toMatchObject({ text: '│', ink: 'track' });
+    expect(cellOf(on, 'OUTSIDE the worktree').ink).toBe('warn');
     expect(cellOf(on, 'npm test').ink).toBe('t2');
     expect(cellOf(on, '❯').ink).toBe('accent');
     expect(cellOf(on, 'Yes, once').ink).toBe('accent');
     expect(cellOf(on, 'Yes, and remember this').ink).toBe('t2');
     expect(cellOf(on, '2. ').ink).toBe('t3');
-    expect(cellOf(on, '↵ take it').ink).toBe('t3');
+    expect(cellOf(on, '↵ take').ink).toBe('t3');
   });
 
   // Its own body (`raise`) stood half a cell inside every edge line and stopped a row above the line you answer on: a
@@ -210,18 +214,18 @@ describe('a permission card — in the tray, the risk row, the command three in'
   });
 
   it('at 120x40 with the bar on the second row, whose consequence is the quiet line under it', () => {
-    expect(trayOf(at(f(), WIDE, { choice: 1 })).rows.slice(4, 10)).toEqual(
-      frame([' Do you want to proceed?', '   1. Yes, once', ' ❯ 2. Yes, and remember this', '      this repo, this exact line, for 7 days', '   3. No, nothing runs', '   4. No, and tell it what to do differently']),
+    const d = trayOf(at(f(), WIDE, { choice: 1 }));
+    expect(d.rows.slice(4, 10)).toEqual(
+      frame(['   Do you want to proceed?', keyed('   1. Yes, once', 'y', d.w), keyed(' ❯ 2. Yes, and remember this', 'a', d.w), '      this repo, this exact line, for 7 days', keyed('   3. No, nothing runs', 'n', d.w), keyed('   4. No, and tell it what to do differently', 'space', d.w)]),
     );
     expect(cellOf(at(f(), WIDE, { choice: 1 }), 'this repo, this exact line').ink).toBe('t3');
   });
 
-  it('at 80x24: the legend goes on to as many rows as it needs, and no key is dropped — nor the title, the risk or the answers', () => {
+  it('at 80x24: gives up nothing but its blank rows — the title, the risk, the answers with their keys and the legend stay', () => {
     const d = trayOf(at(f(), NARROW));
-    expect(d.title).toBe('#58 is asking');
-    // Short, the tray gives up its blank rows first (the glass sheet's rule), so the command keeps a row.
-    expect(d.rows.slice(0, 3)).toEqual(frame([' shell reaching OUTSIDE the', ' worktree · irreversible', '   npm test']));
-    expect(d.rows.slice(-5)).toEqual(frame([' ↵ take it · ↑↓ select', ' esc hide', ' space answer in words', ' y once · a always · n no', ' e edit']));
+    expect(d.title).toBe('◆ #58 is asking');
+    const said = d.rows.join(' ').replace(/\s+/gu, ' ');
+    for (const words of ['shell reaching OUTSIDE the worktree · irreversible', 'npm test', '❯ 1. Yes, once y', '3. No, nothing runs n', '↵ take · ↑↓ select', 'esc hide · e edit']) expect(said).toContain(words);
     expect(d.x + d.w).toBeLessThanOrEqual(NARROW.columns);
   });
 });
@@ -232,11 +236,11 @@ describe('a card of the window’s own, whose one option is a single key', () =>
   it('says each key once with what it does, its one row as the key and its words, and no select with one row', () => {
     const drawn = (q: Question): readonly string[] => trayOf(at(on({ question: q }), WIDE)).rows;
     const stopped = drawn({ questionId: 'stopped', text: 'Briefy was stopped — press S to start it again here', options: ['S'], consequences: { S: 'starts Briefy again here' } });
-    expect(stopped.slice(-3)).toEqual([' ❯ 1. S starts Briefy again here', '', ' ↵ take it · esc hide · S starts Briefy again here']);
-    expect(drawn({ questionId: 'update', text: 'This window runs older code', options: ['R'] }).slice(-3)).toEqual([' ❯ 1. Reload this window', '', ' ↵ take it · esc hide · R reload']);
-    expect(drawn({ questionId: 'bare', text: 'A card that says nothing of its key', options: ['X'] }).at(-1)).toBe(' ↵ take it · esc hide · X');
+    expect(stopped.slice(-3)).toEqual([' ❯ 1. S starts Briefy again here', '', '   ↵ take · esc hide']);
+    expect(drawn({ questionId: 'update', text: 'This window runs older code', options: ['R'] }).slice(-3)).toEqual([expect.stringMatching(/^ ❯ 1\. Reload this window {2,}R$/u), '', '   ↵ take · esc hide']);
+    expect(drawn({ questionId: 'bare', text: 'A card that says nothing of its key', options: ['X'] }).slice(-3)).toEqual([' ❯ 1. X', '', '   ↵ take · esc hide']);
     // Two rows to walk: the arrows are offered again.
-    expect(drawn({ questionId: 'two', text: 'Undo this?', options: ['y', 'n'] }).at(-1)).toBe(' ↵ take it · ↑↓ select · esc hide · y yes · n no');
+    expect(drawn({ questionId: 'two', text: 'Undo this?', options: ['y', 'n'] }).at(-1)).toBe('   ↵ take · ↑↓ select · esc hide');
   });
 });
 
@@ -244,18 +248,19 @@ describe('a worker’s question — the same tray, `#62 asks` its first row, its
   const f = (): FrameInput => on({ question: WORDS_CARD });
   const ROWS = {
     // One row, nothing to walk: no `↑↓ select` (walk 2, 2026-11-28).
-    wide: frame(['', '   Before task #62 starts, 1 thing the repo and memory do not settle:', '   1. which store?', '', ' ❯ 1. Type your answer, then Enter', '', ' ↵ take it · esc hide · space answer in words']),
-    narrow: frame(['', '   Before task #62 starts, 1 thing the repo and', '   memory do not settle:', '   1. which store?', '', ' ❯ 1. Type your answer, then Enter', '', ' ↵ take it · esc hide · space answer in words']),
+    wide: frame(['', '   Before task #62 starts, 1 thing the repo and memory do not settle:', '   1. which store?', '', ' ❯ 1. Type your answer', '', '   ↵ send · esc hide']),
+    narrow: frame(['', '   Before task #62 starts, 1 thing the repo and', '   memory do not settle:', '   1. which store?', '', ' ❯ 1. Type your answer', '', '   ↵ send · esc hide']),
   };
 
-  it('at 120x40 and at 80x24: the question three in, the one words row on the bar, all quiet — a question asks in the warn ink too', () => {
+  it('at 120x40 and at 80x24: the question three in, the one words row on the bar, all quiet — its mark in the accent', () => {
     for (const [size, rows] of [[WIDE, ROWS.wide], [NARROW, ROWS.narrow]] as const) {
       const d = trayOf(at(f(), size));
-      expect(d.title).toBe('#62 asks');
+      expect(d.title).toBe('◆ #62 asks');
       expect(d.rows).toEqual(rows);
     }
     const on = at(f(), WIDE);
-    expect(cellOf(on, '#62 asks')).toMatchObject({ ink: 'warn', paint: { bold: true } });
+    expect(cellOf(on, '#62 asks')).toMatchObject({ ink: 't1', paint: { bold: true } });
+    expect(cellOf(on, '◆ ').ink).toBe('accent');
     // A one-sentence question is the bold sentence itself.
     const one = at({ ...f(), question: { ...WORDS_CARD, text: 'which store?', options: ['sqlite', 'postgres'] } }, WIDE);
     expect(cellOf(one, 'which store?')).toMatchObject({ ink: 't1', paint: { bold: true } });
@@ -281,7 +286,7 @@ describe('the plan — its card in the tray: its body between `╌╌╌` rules,
 
   it('at 120x40: the title and its file on the first row, `1.` on every step with its path in the accent, then the answers and one legend', () => {
     const d = trayOf(at(f(), WIDE));
-    expect(d.title).toMatch(/^plan mode · g1 {2,}~\/\.briefy\/plans\/g1\.md$/u);
+    expect(d.title).toMatch(/^◆ plan mode · g1 {2,}~\/\.briefy\/plans\/g1\.md$/u);
     expect(d.rows).toEqual(
       frame([
         '',
@@ -297,17 +302,17 @@ describe('the plan — its card in the tray: its body between `╌╌╌` rules,
         '   variance  a guide from past work here: running past it never stops the goal',
         plan(d.w - SIDES),
         '',
-        ' Do you want to proceed?',
+        '   Do you want to proceed?',
         ' ❯ 1. Yes, and use auto mode',
         '   2. Yes, manually approve edits',
         '   3. No, drop this plan',
-        '   4. Say what to change — it plans again',
+        keyed('   4. Say what to change — it plans again', 'space', d.w),
         '',
-        ' ↵ take it · ↑↓ select · esc hide · space say what to change · e edit',
+        '   ↵ take · ↑↓ select · esc hide · e edit',
       ]),
     );
     const on = at(f(), WIDE);
-    expect(cellOf(on, 'plan mode · g1')).toMatchObject({ ink: 'accent', paint: { bold: true } });
+    expect(cellOf(on, 'plan mode · g1')).toMatchObject({ ink: 't1', paint: { bold: true } });
     expect(cellOf(on, 'move rate limiting behind')).toMatchObject({ ink: 't1', paint: { bold: true } });
     expect(cellOf(on, 'src/limit.ts').ink).toBe('accent');
     expect(cellOf(on, '1. ').ink).toBe('t3');
@@ -320,8 +325,8 @@ describe('the plan — its card in the tray: its body between `╌╌╌` rules,
     const f80 = at(f(), NARROW);
     const d = trayOf(f80);
     expect(d.rows.slice(0, 3)).toEqual(frame(['', plan(d.w - SIDES), '   move rate limiting behind one shared']));
-    expect(d.rows.slice(-8)).toEqual(frame([' Do you want to proceed?', ' ❯ 1. Yes, and use auto mode', '   2. Yes, manually approve edits', '   3. No, drop this plan', '   4. Say what to change — it plans again', '', ' ↵ take it · ↑↓ select · esc hide', ' space say what to change · e edit']));
-    // The composer's line is whole under it, in the same glass.
+    expect(d.rows.slice(-7)).toEqual(frame(['   Do you want to proceed?', ' ❯ 1. Yes, and use auto mode', '   2. Yes, manually approve edits', '   3. No, drop this plan', keyed('   4. Say what to change — it plans again', 'space', d.w), '', '   ↵ take · ↑↓ select · esc hide · e edit']));
+    // The composer's line is whole under it.
     expect(rowTexts(screenOf(f80))[d.line]?.slice(d.x, d.x + 2)).toBe('│❯');
   });
 });

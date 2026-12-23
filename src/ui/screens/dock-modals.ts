@@ -28,7 +28,7 @@ const trayed = (f: FrameInput, r: ReturnType<typeof layout>, dock: Dock, top: Mo
     // Settled shut, or no card to shrink from: nothing is drawn, and nothing is built for it on a frame at rest.
     if (way.open || way.grow >= 1) return dock;
     const left = Math.round(way.rows * extent(way, { open: false }));
-    return left > 0 ? { ...dock, tray: left } : dock;
+    return left > 0 ? { ...dock, tray: left, ...(way.card === undefined ? {} : { leaving: way.card }) } : dock;
   }
   return { ...dock, tray: Math.round(trayFull(top, whereOf(r, { cols: f.size.columns, rows: f.size.rows }, dock)) * extent(way, { open: true })) };
 };

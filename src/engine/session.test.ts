@@ -15,7 +15,7 @@ import { UI } from '../core/budgets.js';
 import type { Attachment } from './attach.js';
 import { fakeClient, frontList, TEST_CAPS, workerStarted } from '../evals/frame-fixture.js';
 import { reduceEditor, type Editor, type EditorAction } from '../ui/editor.js';
-import { updateDraft } from './secret-line.js';
+import { updateDraft } from './card-line.js';
 import { landed } from './switch.js';
 import { restoreClient, takeUpdate, type ReloadState } from './reload.js';
 import type { Question } from '../ui/state.js';

@@ -15,7 +15,7 @@
 // the next line"): a label, a description and the legend all wrap to the dialog's width.
 //
 // The `/` menu takes rows above the composer. Toasts reuse this grammar over content in their corner.
-import { clipClauses, clipWords, padEnd } from '../paint/lay.js';
+import { cellsWide, clipClauses, clipWords, padEnd } from '../paint/lay.js';
 import { bold, c, widthOf, type Cell, type Ink } from '../paint/model.js';
 import { wrapHung, wrapPlain } from '../markdown.js';
 import { groundOf, inkOf, type ChromeInk } from '../theme.js';
@@ -115,7 +115,10 @@ export const sentence = (text: string, o: { readonly room: number; readonly kind
 /** One option: its label; what taking it costs, drawn under it while the bar is on it; a description in a quiet
  *  column after the label (the picker); whether it is the current item (green, with `✔`); whether it is the
  *  words row (all quiet, like the reference's `Type something.`). */
-export type Option = { readonly label: string; readonly cost?: string; readonly description?: string; readonly current?: boolean; readonly words?: boolean };
+export type Option = { readonly label: string; readonly cost?: string; readonly description?: string; readonly current?: boolean; readonly words?: boolean; /** The key that takes it, quiet at the row's right end. */ readonly key?: string; /** Rows drawn in the label's place: the words typed in it. */ readonly typed?: readonly (readonly Cell[])[] };
+
+/** The column an option's words start at. */
+export const OPTION_INDENT = INDENT + BAR.length + 1 + DOT.length;
 
 /** The label's ink: accent on the bar row, green for the current item, quiet for the words row, content else. */
 const labelInk = (item: Option, o: { readonly on: boolean }): ChromeInk => (item.current === true ? 'green' : o.on ? 'accent' : item.words === true ? 'overlay1' : 'subtext0');
@@ -132,18 +135,32 @@ const DESCRIPTION_LEAST = 12;
  *  its column, the cost — so a row longer than the dialog goes on under itself and is never cut (2026-09-25:
  *  the picker's `price unknown` was cut at the dialog's edge). */
 export const options = (items: readonly Option[], o: { readonly bar: number; readonly room: number; readonly kind: Kind }): readonly (readonly (readonly Cell[])[])[] => {
-  const label = INDENT + BAR.length + 1 + DOT.length;
+  const label = OPTION_INDENT;
   const lay: Lay = { label, room: Math.max(1, o.room - label), column: Math.max(0, ...items.map((item) => widthOf(named(item)))) + REST.length };
   return items.map((item, i) => {
     const on = i === o.bar;
     const head = [c(inkOf('accent'), `${pad(INDENT)}${on ? BAR : REST}`), c(inkOf('overlay1'), OPTION_DIGITS[i] === undefined ? pad(1 + DOT.length) : `${OPTION_DIGITS[i]}${DOT}`)];
     const cost = on && item.cost !== undefined && item.cost !== '' ? wrapPlain(item.cost, lay.room).map((line) => under(label, line, 'overlay1')) : [];
-    return [...labelRows(item, head, { ...lay, ink: labelInk(item, { on }) }), ...cost];
+    if (item.typed !== undefined) return item.typed.map((row, line) => [...(line === 0 ? head : [c('plain', pad(label))]), ...row]);
+    return [...keyed(item, head, { ...lay, ink: labelInk(item, { on }) }), ...cost];
   });
 };
 
 /** Where an option's words go: the column its label starts at, the room after it, and its description column. */
 type Lay = { readonly label: number; readonly room: number; readonly column: number };
+
+/** The label's rows, the key that takes it at the right end of the first with the room; with none, the words wrap short of it. */
+const keyed = (item: Option, head: readonly Cell[], o: Lay & { readonly ink: ChromeInk }): readonly (readonly Cell[])[] => {
+  const key = item.key ?? '';
+  if (key === '') return labelRows(item, head, o);
+  const end = o.label + o.room - 1 - widthOf(key);
+  const whole = labelRows(item, head, o);
+  const fits = whole.findIndex((row) => cellsWide(row) + KEY_AIR <= end);
+  const rows = fits >= 0 ? whole : labelRows(item, head, { ...o, room: Math.max(1, o.room - widthOf(key) - KEY_AIR - 1) });
+  const on = Math.max(0, fits);
+  return rows.map((row, i) => (i === on ? [...row, c('plain', pad(end - cellsWide(row))), c(inkOf('overlay0'), key)] : row));
+};
+const KEY_AIR = 2;
 
 /** The label as it reads: with the current item's `✔`. */
 const named = (item: Option): string => item.label + (item.current === true ? TICK : '');

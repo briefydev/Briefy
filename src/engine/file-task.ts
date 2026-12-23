@@ -20,7 +20,7 @@ import { remembered } from '../ui/editor.js';
 import type { Client } from '../ui/client.js';
 import { runTurn } from '../ui/turn-wire.js';
 import type { SentLine } from '../ui/live-line.js';
-import { updateDraft } from './secret-line.js';
+import { updateDraft } from './card-line.js';
 import { nowOf, type Session } from './session.js';
 
 /** A filed task's answer **opens with the ack's own arrow** (`core/intent.ts ackOf`: `→ implement #4 · …`),

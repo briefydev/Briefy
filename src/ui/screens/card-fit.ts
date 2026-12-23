@@ -1,7 +1,7 @@
 // A card's rows in the height it has: never cut. The question scrolls and the answers stay under it; where the answers
 // alone outgrow the room they become a window of their own that follows the one Enter takes, so the wheel can never
 // put it out of sight. What is not drawn is counted on a row of the card.
-import { clipWords } from '../paint/lay.js';
+import { cellsWide, clipWords } from '../paint/lay.js';
 import { c, widthOf } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import type { Modal } from './cockpit.js';
@@ -78,13 +78,17 @@ const answersSaid = (s: Split, from: number, shown: number): string => {
   return `${first === last ? `answer ${String(first + 1)}` : `answers ${String(first + 1)}–${String(last + 1)}`} of ${String(at(s.answers.length - 1) + 1)}`;
 };
 
+/** The count beside the title. */
+const counted = ([title, ...rest]: Rows, count: string, room: number): Rows => (title === undefined ? [] : [count === '' ? title : beside(title, count, room), ...rest]);
+
 /** Two windows, and one row that says what is out of each. */
 const squeezed = (m: Modal, p: Around, s: Split, o: { readonly room: number; readonly height: number }): CardFit => {
   const space = Math.max(1, o.height - p.head.length - p.keys.length);
   const fits = s.asked.length + s.answers.length <= space;
-  const mark = !fits && space > 1 ? 1 : 0;
-  const body = space - mark;
   const least = Math.min(s.asked.length, ASKED_LEAST);
+  // The count takes a row of its own unless the answer Enter takes needs it: then it stands beside the title.
+  const mark = !fits && space - 1 - Math.min(1, least) >= s.rows ? 1 : 0;
+  const body = space - mark;
   const kept = Math.max(1, Math.min(s.answers.length, Math.max(s.rows, body - least), Math.max(1, body - Math.min(1, least))));
   const region = viewOf(m, s.asked, body - kept);
   const shown = Math.min(s.answers.length, body - region.shown);
@@ -92,7 +96,9 @@ const squeezed = (m: Modal, p: Around, s: Split, o: { readonly room: number; rea
   const drawn = s.answers.slice(from, from + shown);
   const out = hidden(region);
   const words = [...(out === '' ? [] : [`question ${out}`]), ...(m.bar === undefined || drawn.length === s.answers.length ? [] : [answersSaid(s, from, shown)])];
-  return { rows: [...p.head, ...seen(s.asked, region), ...drawn, ...(mark === 0 || words.length === 0 ? [] : [said(words.join(' · '), o.room)]), ...p.keys], region, head: p.head.length, whole: false };
+  const count = words.join(' · ');
+  const head = mark === 0 ? counted(p.head, count, o.room) : p.head;
+  return { rows: [...head, ...seen(s.asked, region), ...drawn, ...(mark === 0 || count === '' ? [] : [said(count, o.room)]), ...p.keys], region, head: p.head.length, whole: false };
 };
 
 /** The card laid out to `height` rows of `room` columns. It gives up its blank rows first, then the legend's further
@@ -115,8 +121,20 @@ export const cardFit = (m: Modal, o: { readonly room: number; readonly height: n
 const waiting = (m: Modal, a: Around, room: number): Around => {
   const [title, ...rest] = a.head;
   if (m.waits === undefined || a.keys.length > 0 || title === undefined) return a;
-  const spare = Math.max(0, room - widthOf(title.cells.map((cell) => cell.text).join('')));
-  return { ...a, head: [{ ...title, cells: [...title.cells, c(inkOf('overlay1'), clipWords(` · ${m.waits}`, spare))] }, ...rest] };
+  return { ...a, head: [beside(title, m.waits, room), ...rest] };
+};
+/** Where a title's row keeps the air before what stands at its right end: the cell before the last. */
+const PAD = -2;
+/** Words quiet beside the title, in the air before what stands at the row's right end, or in what is left of the row. */
+const beside = (title: ModalRow, words: string, room: number): ModalRow => {
+  const { cells } = title;
+  const [pad] = cells.slice(PAD);
+  const gap = pad !== undefined && cells.length > 1 - PAD && pad.text.trim() === '' ? cells.length + PAD : -1;
+  const air = gap < 0 ? Math.max(0, room - cellsWide(cells)) : Math.max(0, widthOf(cells[gap]?.text ?? '') - 1);
+  const text = clipWords(` · ${words}`, air);
+  const lead = gap < 0 ? cells : cells.slice(0, gap);
+  const end = gap < 0 ? [] : [c('plain', ' '.repeat(air + 1 - widthOf(text))), ...cells.slice(gap + 1)];
+  return { ...title, cells: [...lead, c(inkOf('overlay1'), text), ...end] };
 };
 /** A row of the question and the row that counts, beside the answer Enter takes. */
 const SPARE = 2;

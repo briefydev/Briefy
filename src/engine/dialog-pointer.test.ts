@@ -112,10 +112,10 @@ describe('the permission card', () => {
       kept(m);
     });
 
-    it('takes a key pressed in the legend as the card\'s, never as a letter of the line', () => {
+    it('takes a key pressed on the card as the card\'s, never as a letter of the line', () => {
       const m = drafted({});
-      clickOn(m, 'n no');
-      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'deny' }]);
+      clickOn(m, '↵ take');
+      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'allow' }]);
       kept(m);
     });
 
@@ -135,13 +135,17 @@ describe('the permission card', () => {
       kept(m);
     });
 
-    it('gives the line to the card once you press the row that takes words', () => {
+    it('takes your answer in the row that takes words, and leaves the line as it was', () => {
       const m = drafted({});
       clickOn(m, 'tell it what to do');
-      kept(m);
+      m.term.feed('use trash instead');
+      m.app.flush();
+      expect(m.frame().find((r) => r.includes('❯ 4.'))).toContain('❯ 4. use trash instead');
+      expect(m.frame().some((r) => r.includes('❯ fix the login'))).toBe(true);
       m.term.feed('\r');
       m.app.flush();
-      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'fix the login' }]);
+      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'use trash instead' }]);
+      kept(m);
     });
   });
 

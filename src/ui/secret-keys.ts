@@ -8,7 +8,7 @@ export const secretKeys = (c: KeyContext): Command[] => {
   const q = c.question;
   if (q === null) return [];
   if (c.key.escape) return [
-    // Before the answer: the card closes as it leaves, and the line is your draft's again (`secret-line.ts`).
+    // Before the answer: the card closes as it leaves, and the line is your draft's again (`card-line.ts`).
     { type: 'edit', action: { type: 'clear' } },
     { type: 'call', method: 'question.answer', params: answerParams(q, '') },
     { type: 'patch', patch: { cardHidden: q.questionId, answering: null, choice: 0, modalScroll: 0 } },

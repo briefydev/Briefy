@@ -7,7 +7,7 @@ import { cockpitSizes } from '../core/rpc.js';
 import { emptyEditor } from '../ui/editor.js';
 import { closePending } from '../ui/cockpit-tree.js';
 import { draftOf } from '../ui/new-form.js';
-import { yourDraft } from './secret-line.js';
+import { yourDraft } from './card-line.js';
 import { pickForReload, reloadPick } from './reload-form.js';
 import type { Session, State } from './session.js';
 import { answeredHere } from './local-card.js';

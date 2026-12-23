@@ -22,6 +22,7 @@ import { widthOf, type Cell, type Placement, type RowHit } from '../paint/model.
 import { clamp, gripOffset, type Rect } from './layout.js';
 import { ageDue } from '../paint/living.js';
 import type { FrameInput } from './frame.js';
+import type { Modal } from './cockpit.js';
 
 /** The dock, as a frame draws it: the conversation, the composer, and the status line under it. */
 export type Dock = {
@@ -57,9 +58,11 @@ export type Dock = {
    *  for the card tray to grow out of. Read with `held`: a card summoned over a terminal (`card-home.ts summon`), or one
    *  on a worker tab whose dock is its bar alone. */
   readonly line?: true;
-  /** How many rows the card tray stands over this frame, the composer's own first row included (`glass-box.ts`): the
-   *  conversation gives up the rest, so the chat moves up as the card rises. Absent: no tray. */
+  /** How many rows the card tray stands over the composer this frame (`glass-box.ts`): the
+   *  conversation gives them up, so the chat moves up as the card rises. Absent: no tray. */
   readonly tray?: number;
+  /** The card a shrinking tray still shows. */
+  readonly leaving?: Modal;
   /** Why the dock stands taller than you left it, in the longest words that fit after its title (`talkAside`). */
   readonly aside?: readonly string[];
 };
@@ -253,8 +256,8 @@ const aboveIn = (d: Dock, rect: Rect, given: Above): { readonly at: Rect; readon
   return { at: { x: rect.x, y: (lift === 0 ? rect.y : Math.min(rect.y, composerRect(d, rect).y - lift)) - h, w: rect.w, h }, inside: false, above };
 };
 
-/** The rows the card tray stands over above the composer's own first row, which it shares (`glass-box.ts`). */
-const trayLift = (d: Dock): number => Math.max(0, (d.tray ?? 0) - 1);
+/** The rows the card tray stands over above the composer (`glass-box.ts`). */
+const trayLift = (d: Dock): number => d.tray ?? 0;
 
 export const aboveRect = (d: Dock, rect: Rect, above: Above): Rect => aboveIn(d, rect, above).at;
 

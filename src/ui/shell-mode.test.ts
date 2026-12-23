@@ -57,8 +57,7 @@ describe('the composer in shell mode', () => {
   });
 
   it('says nothing of a secret that starts with `!`: the composer keeps its own inks and draws none of it (task row 125)', () => {
-    // The key card stands in the tray on the composer, so the row over the line is the tray's body, not the lit edge
-    // (2026-10-14); the foot keeps its own ink, never the shell's.
-    expect(composerInks(typed('!pa55', SECRET))).toEqual({ ...OWN, rules: [undefined, 'track'], typed: undefined });
+    // The key card is a block of its own over the composer, whose edges keep their own inks, never the shell's.
+    expect(composerInks(typed('!pa55', SECRET))).toEqual({ ...OWN, typed: undefined });
   });
 });
