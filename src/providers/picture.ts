@@ -77,7 +77,9 @@ const madeDrawable = async (bytes: Buffer): Promise<Drawn> => {
   const [from, to] = [join(dir, 'from'), join(dir, 'to.png')];
   const made = await tryCatch(async (): Promise<Drawn> => {
     await writeFile(from, bytes, { flag: 'wx' });
-    const [width, height] = [...(await sips(['-g', 'pixelWidth', '-g', 'pixelHeight', from])).stdout.matchAll(pixelsSaid)].map((m) => Number(m[1]));
+    // An older `sips` fails on a file it cannot read, where a newer one answers with no size: both are the same answer.
+    const sized = await tryCatch(() => sips(['-g', 'pixelWidth', '-g', 'pixelHeight', from]));
+    const [width, height] = sized.ok ? [...sized.value.stdout.matchAll(pixelsSaid)].map((m) => Number(m[1])) : [];
     if (width === undefined || height === undefined) return { undrawn: 'it could not be read as a picture' };
     for (const side of [MAX_SIDE, LAST_SIDE]) {
       await sips(['-s', 'format', 'png', ...(Math.max(width, height) > side ? ['-Z', String(side)] : []), from, '--out', to]);
