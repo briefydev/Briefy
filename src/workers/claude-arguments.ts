@@ -11,13 +11,12 @@ import type { Hooks } from './own-programs.js';
 export type Setup = { readonly plugins: readonly string[]; readonly servers: McpFile; readonly hooks: Hooks };
 export const NO_SETUP: Setup = { plugins: [], servers: mcpConfigFile(null), hooks: {} };
 
-/** What Briefy's own flag settings say; a job answered from its own text reads none of yours, so the sync is off here too. */
-export const flagSettings = (o: Pick<SpawnOptions, 'fast' | 'textOnly'>): Settings => ({ ...(o.fast === true ? { fastMode: true } : {}), ...(o.textOnly === true ? NO_SYNC : {}) });
+/** What Briefy's own flag settings say: a session's calls come to Briefy's gate while it plans, as in every other mode
+ *  (`useAutoModeDuringPlan`). A job answered from its own text reads none of yours, so the sync is off here too. */
+export const flagSettings = (o: Pick<SpawnOptions, 'fast' | 'textOnly'>): Settings => ({ useAutoModeDuringPlan: false, ...(o.fast === true ? { fastMode: true } : {}), ...(o.textOnly === true ? NO_SYNC : {}) });
 /** Those settings with the hooks handed on (`worker-setup.ts`): as text where there are any, since the SDK types each it knows. */
-export const settingsWith = (flags: Settings, hooks: Hooks): Pick<SdkOptions, 'settings'> => {
-  if (Object.keys(hooks).length > 0) return { settings: JSON.stringify({ ...flags, hooks }) };
-  return Object.keys(flags).length === 0 ? {} : { settings: flags };
-};
+export const settingsWith = (flags: Settings, hooks: Hooks): Pick<SdkOptions, 'settings'> =>
+  ({ settings: Object.keys(hooks).length > 0 ? JSON.stringify({ ...flags, hooks }) : flags });
 
 export const pluginDirs = (dirs: readonly string[]): readonly string[] => dirs.flatMap((dir) => ['--plugin-dir', dir]);
 

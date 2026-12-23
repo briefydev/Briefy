@@ -229,7 +229,8 @@ describe('a Claude worker reads the repo’s instructions and none of its settin
     expect(options['plugins']).toBeUndefined();
     // No hook is switched off: those of yours that run inside the jail are all its home's settings hold
     // (`worker-setup.ts jailedHooks`), and their scripts are read there, as their skills are where they live.
-    expect(options['settings']).toBeUndefined();
+    // What Briefy's own flags add: its gate is asked while a session plans, as in every other mode.
+    expect(options['settings']).toEqual({ useAutoModeDuringPlan: false });
     expect([claudeCodeAdapter.shares, claudeCodeKeyAdapter.shares]).toEqual([workerShares, workerShares]);
     expect(options['additionalDirectories']).toEqual([cwd]);
     expect(options['env']).toMatchObject({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' });
@@ -296,7 +297,7 @@ describe('a headless worker’s home', () => {
         expect(turns.map((events) => events.filter((e) => e.type === 'output').length)).toEqual([1, 1]);
         expect(run.args.flatMap((a, i) => (run.args[i - 1] === '--plugin-dir' ? [a] : []))).toEqual(['/briefy/packs/video', '/home/your-plugins/kit']);
         const after = (flag: string): readonly string[] => run.args.flatMap((a, i) => (run.args[i - 1] === flag ? [a] : []));
-        expect(after('--settings').map((text): unknown => JSON.parse(text))).toEqual([{ hooks: { PreToolUse: [{ hooks: [guard] }] } }]);
+        expect(after('--settings').map((text): unknown => JSON.parse(text))).toEqual([{ useAutoModeDuringPlan: false, hooks: { PreToolUse: [{ hooks: [guard] }] } }]);
         const files = await Promise.all(after('--mcp-config').filter((path) => path.startsWith('/')).map((path) => readFile(path, 'utf8')));
         expect(files.map((text): unknown => JSON.parse(text))).toEqual([{ mcpServers: { 'plugin:kit:docs': { command: 'docs' } } }]);
       });
@@ -584,7 +585,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
         '--tools', 'default', '--exclude-dynamic-system-prompt-sections', '--disallowedTools', 'Workflow,ScheduleWakeup,ListAgents',
         '--setting-sources', 'user', '--include-partial-messages', '--strict-mcp-config',
         '--json-schema', '--model', 'opus', '--resume', SESSION_ID,
-        '--settings', '{"fastMode":true}', '--allowedTools', 'mcp__docs',
+        '--settings', '{"useAutoModeDuringPlan":false,"fastMode":true}', '--allowedTools', 'mcp__docs',
       ]));
       // The repo's packs, each as a plugin folder of Briefy's own, then the plugins the developer enabled for themselves.
       expect(run.args.slice(-4)).toEqual(['--plugin-dir', '/briefy/packs/video', '--plugin-dir', '/briefy/packs/sheet']);
