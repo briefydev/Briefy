@@ -143,15 +143,23 @@ describe('a turn’s own bookkeeping', () => {
     expect(talk(s).join('\n')).not.toContain('record_ledger');
   });
 
-  // Walk 5, turn t37: the answer, the ledger, then the answer again in other words — and the chat drew both, as one reply.
-  it('draws an answer said again after it once — never both while it is written, and the later words in its place', () => {
-    const answer = (it: string): string => `I haven’t filed ${it}, because rule 19 says never change package.json. Send /override 19 to let it through.`;
-    const writing = go(opened(), said(900, answer('it')), ...kept(1000), said(1100, `\n\n${answer('the version bump')}`));
+  it('draws an answer said again after it once, never both while it is written, with what the later one adds', () => {
+    const answer = 'I haven’t filed it, because rule 19 says never change package.json.';
+    const writing = go(opened(), said(900, answer), ...kept(1000), said(1100, `\n\n${answer} Send /override 19 to let it through.`));
     expect(times(writing, 'rule 19 says')).toBe(1);
-    expect(talk(writing).join('\n')).toContain('filed it,');
     const done = go(writing, ended(1200));
     expect(times(done, 'rule 19 says')).toBe(1);
-    expect(talk(done).join('\n')).toContain('filed the version bump,');
+    expect(talk(done).join('\n')).toContain('/override 19');
+  });
+
+  it('keeps both of two replies that share most of their words, or all of them in another order', () => {
+    const before = '3 tests fail in the parser on main, so I am fixing them now.', after = '0 tests fail in the parser on main, so I am done fixing them now.';
+    const ran = go(opened(), said(900, before), called(1000, 'c1', 'shell', { command: 'npm test' }), answered(1050, 'c1', 'shell', 'ok'), said(1100, after), ended(1200));
+    expect([times(ran, '3 tests fail'), times(ran, '0 tests fail')]).toEqual([1, 1]);
+    const held = go(opened(), said(900, 'Merge a, not b.'), ...kept(1000), said(1100, '\n\nMerge b, not a.'), ended(1200));
+    expect([times(held, 'Merge a, not b.'), times(held, 'Merge b, not a.')]).toEqual([1, 1]);
+    const short = go(opened(), said(900, '3 tests fail.'), called(1000, 'c1', 'shell', { command: 'npm test' }), answered(1050, 'c1', 'shell', 'ok'), said(1100, '13 tests fail.'), ended(1200));
+    expect(times(short, 'tests fail.')).toBe(2);
   });
 
   it('keeps a real second part whole, under the answer', () => {

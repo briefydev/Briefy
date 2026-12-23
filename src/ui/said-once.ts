@@ -22,36 +22,12 @@ type Reply = Extract<Keyed, { kind: 'reply' }>;
 /** `whole`: the stretch was written to its end — the turn went on to a line of its own, or ended by itself. */
 type Ended = { readonly whole: boolean };
 
-/** The share of a text's words another must carry to say it again. High, so a real second part that reuses a few of
- *  the first one's words — "The tests pass on main." and then "The tests pass on the branch too." — stands. */
-const REPEATS = 0.9;
+/** A text as its words in order, spaced alike: a repeat may break its lines elsewhere. */
+const inOrder = (text: string): string => ` ${text.trim().split(/\s+/u).join(' ')} `;
 
-const LETTER = /[\p{L}\p{N}]/u;
-/** The marks a word may open on and still name a thing by: `/forget`, `#19`, `@src`, `~/notes`, `.env`, `-v`. */
-const NAMES: ReadonlySet<string> = new Set(['/', '#', '@', '~', '.', '-']);
-
-/** A word without the marks around it that a repeat does not read — quotes, backticks, a full stop: "`/forget 19`."
- *  reads `/forget` and `19`, and `package.json` stays whole. */
-const bare = (word: string): string => {
-  let from = -1, to = -1, at = 0;
-  for (const ch of word) {
-    if (from < 0 && (LETTER.test(ch) || NAMES.has(ch))) from = at;
-    if (LETTER.test(ch)) to = at + ch.length;
-    at += ch.length;
-  }
-  return from < 0 || to <= from ? '' : word.slice(from, to);
-};
-
-const wordsOf = (text: string): ReadonlySet<string> => new Set(text.toLowerCase().split(/\s+/u).map(bare).filter((w) => w !== ''));
-
-/** Whether `later` carries all but a tenth of `earlier`'s words: `earlier` said again, so drawing `later` alone loses
- *  nothing of it. */
-const carries = (later: string, earlier: string): boolean => {
-  const want = wordsOf(earlier);
-  if (want.size === 0) return true;
-  const have = wordsOf(later);
-  return [...want].filter((w) => have.has(w)).length / want.size >= REPEATS;
-};
+/** Whether `later` has `earlier` in it word for word, so drawing `later` alone loses nothing. A text that only shares
+ *  most of its words ("3 tests fail", "0 tests fail") is another text, and stands. */
+const carries = (later: string, earlier: string): boolean => earlier.trim() === '' || inOrder(later).includes(inOrder(earlier));
 
 /** What stands of words held after `earlier`: the later in their place where they say them again — only from a stretch
  *  written whole, since a cut-short one may stop short of the earlier's last words — the earlier alone where either
@@ -63,7 +39,7 @@ const joined = (earlier: string, later: string, o: Ended): 'later' | 'earlier' |
   return carries(earlier, later) ? 'earlier' : 'both';
 };
 
-/** A reply with what it held put in: "I haven't filed it…" and then "I haven't filed the version bump…" reads the second. */
+/** A reply with what it held put in. */
 const settle = (l: Reply, o: Ended): Reply => {
   if (l.after === undefined) return l;
   const { after, ...reply } = l;
