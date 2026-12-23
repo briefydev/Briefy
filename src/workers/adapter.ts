@@ -675,11 +675,11 @@ export type WorkerAdapter = {
   /** Folders of yours its CLI's commands read in the jail though a hidden folder holds them, and never write (`jail.ts
    *  shared`), found before each spawn (`pool-shared.ts preparedFor`): the scripts your Claude Code hooks run and your
    *  skills where they live (`worker-setup.ts workerShares`), your Codex skills (`codex-skills.ts codexShares`). Absent
-   *  for every other adapter. */
-  readonly shares?: (home: string) => Promise<readonly string[]>;
+   *  for every other adapter. With no `home` named, each finds yours where your CLI does, moved or not. */
+  readonly shares?: (home?: string) => Promise<readonly string[]>;
   /** A stamp of the setup of yours its workers' homes are laid out from, for `cwd`: a warm spare whose stamp is not
    *  today's is respawned on its claim (`setup-stamp.ts`). Absent where a home is laid out from none. */
-  readonly setup?: (cwd: string, home: string) => Promise<string>;
+  readonly setup?: (cwd: string, home?: string) => Promise<string>;
   /** Sessions the vendor's own tool left behind for this directory, newest first — what adoption can take over. */
   sessions?(dir: string): Promise<readonly SessionInfo[]>;
   /** Absent where the vendor's CLI cannot host a room yet. */

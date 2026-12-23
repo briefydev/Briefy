@@ -3,7 +3,6 @@
 // the worker after the next one. So a spare is claimed as it is only where the stamp of that setup has not changed.
 import { createHash } from 'node:crypto';
 import { readdir, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { tryCatch } from '../core/result.js';
 import type { WorkerAdapter } from './adapter.js';
@@ -30,6 +29,6 @@ export const stampOf = async (read: unknown, laid: readonly Laid[]): Promise<str
 
 /** The stamp of an adapter's setup for a checkout; '' for one that lays none out, or whose setup cannot be read. */
 export const setupNow = async ({ setup }: Pick<WorkerAdapter, 'setup'>, cwd: string): Promise<string> => {
-  const now = await tryCatch(async () => (await setup?.(cwd, homedir())) ?? '');
+  const now = await tryCatch(async () => (await setup?.(cwd)) ?? '');
   return now.ok ? now.value : '';
 };

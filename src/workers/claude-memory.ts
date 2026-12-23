@@ -10,11 +10,10 @@
 // stand-in for the API on loopback, no model: the CLI read the note in the folder it was pointed at, inside the room's
 // jail as outside it, and a note it tried to save in a folder it could not write was refused with the session going on.
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pinnedDirs } from './daemon-git.js';
 import { real } from './jail.js';
-import { ownSetting } from './own-config.js';
+import { ownFolder, ownSetting } from './own-config.js';
 
 /** How much of a key is kept whole; a longer one is cut there and ends in the path's hash (`Jx` in the bundle). */
 const KEY_CHARS = 200;
@@ -46,9 +45,9 @@ const mainCheckoutOf = (checkout: string): string | null => {
 /** **The memory your own CLI keeps for the repo a checkout belongs to**, for a room to read. Null where you keep none
  *  for it yet — a room only reads, so nothing is made in your home — where Briefy holds no pin for the checkout, or where
  *  your settings keep your memory in a folder of their own: the room then keeps its own, as before. */
-export const sharedMemoryOf = (checkout: string, from: string = homedir()): string | null => {
+export const sharedMemoryOf = (checkout: string, from?: string): string | null => {
   const main = mainCheckoutOf(checkout);
   if (main === null || ownSetting('autoMemoryDirectory', from) !== undefined) return null;
-  const memory = join(from, '.claude', 'projects', projectKey(main), 'memory');
+  const memory = join(ownFolder(from), 'projects', projectKey(main), 'memory');
   return existsSync(memory) ? memory : null;
 };

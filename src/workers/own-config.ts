@@ -14,14 +14,18 @@
 import { randomUUID } from 'node:crypto';
 import { constants, cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { OWNER_ONLY, paths } from '../core/paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
+import { claudeHome } from '../providers/login-homes.js';
+import { configFile } from '../providers/claude-trust.js';
 
 export const CONFIG_DIR = '.claude';
-/** The developer's own file of user-scope MCP servers, beside the config directory rather than in it. */
+/** Your own CLI's config folder, found as the CLI finds it (`CLAUDE_CONFIG_DIR`, run on 2.1.325 and 2.1.357: moved, it reads
+ *  nothing of `~/.claude`). `from` names a home outright instead. */
+export const ownFolder = (from?: string): string => (from === undefined ? claudeHome() : join(from, CONFIG_DIR));
+/** The developer's own file of user-scope MCP servers, beside a config directory in its usual place rather than in it. */
 const SERVERS_FILE = '.claude.json';
 export const SETTINGS = 'settings.json';
 /** The settings a project folder gives the CLI, each time it opens there: their `env` and hooks run as the person. */
@@ -43,7 +47,7 @@ export const objectIn = async (path: string): Promise<Record<string, unknown> | 
 const objectOf = (read: Result<unknown, Error>): Record<string, unknown> | null => (read.ok && isObject(read.value) ? read.value : null);
 
 /** One setting of the developer's own, as their settings file has it, or undefined. */
-export const ownSetting = (key: string, from: string = homedir()): unknown => objectAt(join(from, CONFIG_DIR, SETTINGS))?.[key];
+export const ownSetting = (key: string, from?: string): unknown => objectAt(join(ownFolder(from), SETTINGS))?.[key];
 
 /** The settings a terminal of the developer's own reads: all but `LEFT_OUT`. */
 const terminalSettings = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => Object.fromEntries(Object.entries(own).filter(([key]) => !LEFT_OUT.has(key)));
@@ -75,8 +79,8 @@ export const sweepMcpConfigs = async (since: number): Promise<void> => {
 /** The developer's own config copied into `home`, their settings as `read` gives them; the MCP servers they added for
  *  themselves, for `mcpConfigFile`, or null when they have none. Their skills are laid out apart, where they live
  *  (`skill-links.ts`). */
-export const seedOwnConfig = (home: string, from: string = homedir(), read = terminalSettings): Readonly<Record<string, unknown>> | null => {
-  const dir = join(from, CONFIG_DIR);
+export const seedOwnConfig = (home: string, from?: string, read = terminalSettings): Readonly<Record<string, unknown>> | null => {
+  const dir = ownFolder(from);
   for (const name of CARRIED) {
     const at = join(dir, name);
     if (existsSync(at)) cpSync(at, join(home, name), { recursive: true, force: true, mode: constants.COPYFILE_FICLONE });
@@ -84,6 +88,6 @@ export const seedOwnConfig = (home: string, from: string = homedir(), read = ter
   const settings = objectAt(join(dir, SETTINGS));
   // Written for its owner alone: a developer's settings can carry an `env` of their own secrets.
   if (settings !== null) ownerOnly(join(home, SETTINGS), JSON.stringify(read(settings)), 'w');
-  const servers = objectAt(join(from, SERVERS_FILE))?.['mcpServers'];
+  const servers = objectAt(from === undefined ? configFile() : join(from, SERVERS_FILE))?.['mcpServers'];
   return isObject(servers) && Object.keys(servers).length > 0 ? servers : null;
 };

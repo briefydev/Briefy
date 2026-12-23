@@ -1,6 +1,5 @@
 // What a worker's jail is handed to read though it lies in a hidden folder (`jail.ts shared`), kept beside the pool that
 // asks for it (`pool.ts spawn`).
-import { homedir } from 'node:os';
 import type { SpawnOptions, WorkerAdapter } from './adapter.js';
 import { seePrograms } from './agent-homes.js';
 import { prepareWorkerShells } from './env.js';
@@ -26,7 +25,7 @@ export type Prepared = Pick<Jail, 'shells'> & Pick<JailSpec, 'yours'>;
 
 /** The folders of yours an adapter's CLI reads, as they stand now (`WorkerAdapter.shares`): none for one that reads none. */
 export const yoursOf = async ({ shares }: Pick<WorkerAdapter, 'shares'>): Promise<Pick<JailSpec, 'yours'>> => {
-  const yours = await shares?.(homedir()) ?? [];
+  const yours = await shares?.() ?? [];
   return yours.length === 0 ? {} : { yours };
 };
 
