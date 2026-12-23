@@ -28,7 +28,7 @@
 //   room's jail to read — never to write (your word, 2026-10-03) — and nothing else of your CLI's home with it
 //   (`claude-memory.ts`, `jail.ts sharedRules`): what you taught your CLI reaches the room, and nothing a room writes
 //   reaches your CLI. On Linux too: bubblewrap binds the folder back read-only (`jail.ts bwrapArgs`, task row 53).
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { log } from '../core/log.js';
 import { ok, type Result } from '../core/result.js';
 import { newer } from '../core/update-check.js';
@@ -48,7 +48,7 @@ import { outside } from './jail.js';
 import { jailedCommands } from './jail-prefix.js';
 import { seedOwnConfig } from './own-config.js';
 import { laySkills } from './skill-links.js';
-import { ownSkills } from './worker-setup.js';
+import { ownSkills, syncedSaid } from './worker-setup.js';
 import { leftOutNote, pluginFlags, vetPlugins } from './own-plugins.js';
 import { ROOM_TERMINAL } from './pty-worker.js';
 import type { Titles } from './room-signals.js';
@@ -78,10 +78,11 @@ export const ROOM_TITLES: Titles = { working: /^[⠀-⣿◐-◓] /u, idle: /^✳
 export const ROOM_REFUSAL: Refusal = { where: 'hook', failed: 'rate_limit', words: PLAN_LIMIT };
 
 /** Flag settings, which outrank your own: the CLI's sandbox off, every hook on (a setting of yours that turned them
- *  all off would blind the room), remote control off, and the full-screen renderer pinned (the owner, 2026-09-30, on
+ *  all off would blind the room), remote control off, no plugin synced from your account (it would load past `vetPlugins`;
+ *  a synced skill comes, as every skill of yours does here), and the full-screen renderer pinned (the owner, 2026-09-30, on
  *  the reference's recommendation): it redraws in place, which the room's VT takes ~6× faster than scrolling text, and
  *  the CLI gates it by install age and flags — pinned, every room draws the same whatever those decide. */
-const ROOM_SETTINGS = { sandbox: { enabled: false }, disableAllHooks: false, disableRemoteControl: true, tui: 'fullscreen' } as const;
+const ROOM_SETTINGS = { sandbox: { enabled: false }, disableAllHooks: false, disableRemoteControl: true, tui: 'fullscreen', syncClaudeAiPlugins: false } as const;
 
 /** `--effort` as far back as it was shown here: in the `--help` of 2.1.282, the oldest CLI on this machine (2026-10-01).
  *  An older one starts on its own effort — a flag it does not know would stop it at launch. */
@@ -160,8 +161,8 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
   chat: '2.1.296',
   memory: (checkout, cli) => (newer(MEMORY_FROM, cli.version) ? null : sharedMemoryOf(checkout)),
   prepare: async ({ home, reads }) => {
-    const left = await laySkills(ownSkills(), join(home, 'skills'), { reads });
-    for (const line of left) log(`your skills, in a room: ${line}`);
+    const left = [...await laySkills(ownSkills(), join(home, 'skills'), { reads }), ...await syncedSaid(dirname(ownSkills()), 'plugins')];
+    for (const line of left) log(`your setup, in a room: ${line}`);
     return left;
   },
   open: (o, r) => {

@@ -44,7 +44,7 @@ describe('a room’s command line', () => {
     expect(args).toEqual(expect.arrayContaining(['--session-id', 's-1', '--setting-sources=user', '--strict-mcp-config', '--add-dir', '/w']));
     expect(args.join(' ')).not.toMatch(/--permission-mode|--dangerously|--resume|--model/u);
     const settings: unknown = JSON.parse(args[args.indexOf('--settings') + 1] ?? '');
-    expect(settings).toMatchObject({ sandbox: { enabled: false }, disableAllHooks: false, disableRemoteControl: true, tui: 'fullscreen', hooks: { Stop: [{ hooks: [{ type: 'command', timeout: 5 }] }] } });
+    expect(settings).toMatchObject({ sandbox: { enabled: false }, disableAllHooks: false, disableRemoteControl: true, tui: 'fullscreen', syncClaudeAiPlugins: false, hooks: { Stop: [{ hooks: [{ type: 'command', timeout: 5 }] }] } });
   });
 
   it('points its memory at the folder your own CLI keeps for the repo, where the room shares it (task row 52)', () => {
@@ -145,5 +145,14 @@ describe('your skills in a room', () => {
     writeFileSync(join(skill, 'a.pem'), 'key');
     const shut = await door?.prepare?.({ home, reads: (at) => ![join(skill, 'token.json'), join(skill, 'a.pem'), join(skill, 'SKILL.md')].includes(at) });
     expect([readFileSync(join(laid, 'SKILL.md'), 'utf8'), shut]).toEqual(['---\nname: deploy\nhooks:\n  Stop: []\n---\n', ['your skill deploy comes without a.pem, token.json: the sandbox does not read them where they are kept']]);
+  });
+
+  it('come with those synced from your account, and no plugin synced so, which is named', async () => {
+    const door = claudeCodeAdapter.room, home = await tempDir(), dir = await tempDir();
+    own.skills = join(dir, 'skills');
+    mkdirSync(join(own.skills, 'synced', 'account', 'docs'), { recursive: true });
+    mkdirSync(join(dir, 'plugins', 'synced', 'account', 'kit'), { recursive: true });
+    expect(await door?.prepare?.({ home, reads: () => true })).toEqual([expect.stringMatching(/^your plugins synced from claude\.ai left out: kit\. /u)]);
+    expect(existsSync(join(home, 'skills', 'synced', 'account', 'docs'))).toBe(true);
   });
 });
