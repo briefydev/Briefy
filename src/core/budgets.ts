@@ -13,7 +13,8 @@ export const FRONT = {
   askMaxOptions: 8, // one key per option, and the ninth for the row that takes your own words
   replyMaxTokens: 900, // R14: a chat reply is field-budgeted, never an essay — room for R24's twelve whole lines (task row 95)
   // A conversation Briefy keeps lets go of its oldest tool outputs past the first share of the window its model says it
-  // has, and is restarted at the second; both are 120k where none is said. A CLI's own thread compacts itself.
+  // has (so does the small worker), and is restarted at the second; both are 120k where none is said. A CLI's own thread
+  // compacts itself.
   threadTokens: 120_000,
   letGoShare: 0.6,
   threadShare: 0.85,
