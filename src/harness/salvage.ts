@@ -49,7 +49,7 @@ export const salvaged = async (report: Result<Report, string>, { cwd, base }: { 
   if (commits === 0) return report;
   const names = await daemonGit(cwd, ['diff', '--name-status', `${base}..HEAD`]);
   const changes = changesOf(names.ok ? names.value : '');
-  return ok(emptyReport({ summary: `salvaged: the work is in ${String(commits)} commit${commits === 1 ? '' : 's'} touching ${String(changes.length)} path${changes.length === 1 ? '' : 's'}, but the worker sent no report — judged by the repo's checks alone`, changes: [...changes], confidence: 0 }));
+  return ok(emptyReport({ summary: `salvaged: the work is in ${String(commits)} commit${commits === 1 ? '' : 's'} touching ${String(changes.length)} path${changes.length === 1 ? '' : 's'}, but the worker sent no report — this line was read from git`, changes: [...changes], confidence: 0 }));
 };
 
 /** Direct sends, read-only answers and checkpoint asks retain the adapter's ordinary problem handling. */

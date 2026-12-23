@@ -25,7 +25,8 @@ describe('salvaged', () => {
     const r = await salvaged(err(NO_REPORT), { cwd, base });
     const report = r.ok ? r.value : null;
     expect(report?.confidence).toBe(0);
-    expect(report?.summary).toMatch(/^salvaged: the work is in 1 commit touching 3 paths, but the worker sent no report/u);
+    // What judges it is the verdict's to say: a repo may declare no check at all.
+    expect(report?.summary).toBe('salvaged: the work is in 1 commit touching 3 paths, but the worker sent no report — this line was read from git');
     expect(new Set(report?.changes.map((c) => `${c.kind} ${c.path}`))).toEqual(new Set(['modified a.txt', 'added b.txt', 'deleted gone.txt']));
   });
   it('nothing committed stays the failure it was', async () => {
