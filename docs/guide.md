@@ -466,7 +466,8 @@ on in the chat, and under the call that returned it, in the chat and in a worker
 a second click makes it small again. Under a grown picture, `open outside` opens it in your image viewer; a picture that
 is already as big as it gets opens there on the first click. Other terminals, and any terminal inside tmux or screen,
 show one line with its size instead. A JPEG is drawn on macOS only; elsewhere a line says so and the model still
-gets it. A very large picture is drawn, and opened outside, from a smaller copy. A
+gets it. A very large picture is drawn, and opened outside, from a smaller copy. The chat takes PNG, JPEG and WebP; on
+macOS also a GIF, as its first frame, and an iPhone's HEIC photo. Elsewhere those two stay in the line as the file's path. A
 client you close and open again no longer shows earlier pictures.
 
 Ghostty's `xterm-ghostty` identity enables full colour and compact brand images even when `COLORTERM`

@@ -12,6 +12,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
+import { PICTURE_ENDS } from '../core/files.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { imageParams, TASK_IMAGE_CHARS, type TaskImage } from '../core/rpc.js';
 import type { Store } from '../memory/store.js';
@@ -44,7 +45,7 @@ type Picture = Sent & Pick<TaskImage, 'bytes'>;
 type Found = { readonly bytes: Buffer; readonly kind: Kind; readonly size: Size };
 
 /** The endings a picture's name may have: the same list the phone asks by (`TaskImage.names`). */
-const ENDING = /\.(?:png|jpe?g|gif|webp|heic)$/iu;
+const ENDING = new RegExp(`${PICTURE_ENDS}$`, 'iu');
 /** A picture file larger than this is not read at all. */
 const SOURCE_BYTES = 40_000_000;
 /** A picture that says it has more pixels than this is not decoded, here or on the phone: it is a gigabyte unpacked. */

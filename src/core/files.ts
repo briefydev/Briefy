@@ -11,6 +11,9 @@ const SKIP_DIRS: ReadonlySet<string> = new Set(['node_modules', '.git', 'dist', 
 const SEARCH_LINE_CHARS = 200;
 const MAX_DEPTH = 12;
 
+/** The endings a picture's file has, for a pattern to be made of. */
+export const PICTURE_ENDS = String.raw`\.(?:png|jpe?g|webp|gif|heic)`;
+
 /** Whether `path` is `dir` or lies in it — as written, never resolved. */
 export const within = (path: string, dir: string): boolean => path === dir || path.startsWith(`${dir}${sep}`);
 

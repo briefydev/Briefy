@@ -36,7 +36,7 @@ export type DriveDecision = z.infer<typeof driveDecision>;
 export const browserReplySchema = z.object({
   content: z.array(z.discriminatedUnion('type', [
     z.object({ type: z.literal('text'), text: z.string() }),
-    z.object({ type: z.literal('image'), data: z.base64().min(1), mimeType: z.enum(['image/png', 'image/jpeg']) }),
+    z.object({ type: z.literal('image'), data: z.base64().min(1), mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']) }),
   ])).min(1),
   isError: z.boolean().optional(),
   workerDrive: z.literal(true).optional(),

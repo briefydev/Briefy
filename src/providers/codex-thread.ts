@@ -109,7 +109,7 @@ const inputOf = async (said: string, images: readonly Image[]): Promise<{ readon
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'briefy-look-')));
   try {
   const paths = await Promise.all(images.map(async (i, n) => {
-    const path = join(dir, `${String(n)}.${i.mediaType === 'image/png' ? 'png' : 'jpg'}`);
+    const path = join(dir, `${String(n)}.${i.mediaType.replace('image/', '')}`);
     await writeFile(path, Buffer.from(i.data, 'base64'), { flag: 'wx', mode: 0o600 });
     const canonical = await realpath(path);
     if (!canonical.startsWith(`${dir}/`)) throw new Error('Briefy’s attachment escaped its private temporary folder. Attach the image again.');

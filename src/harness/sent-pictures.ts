@@ -9,7 +9,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { underHome } from '../core/repo.js';
 import { err, ok, toError, type Result } from '../core/result.js';
-import type { Image } from '../providers/types.js';
 
 /** At most this many pictures ride one line, as a dropped line's do (`front-images.ts MAX_IMAGES`). */
 const SENT_PICTURES = 4;
@@ -24,7 +23,7 @@ export const starts = (bytes: Buffer, magic: Buffer): boolean => bytes.subarray(
 export const SENT_NAME = /^\d+-sent-\d\.(?:jpg|png)$/u;
 
 /** The line with a mention for each picture kept, or why one was refused: nothing is kept unless all are pictures. */
-export const withSentPictures = async (home: string, input: string, images: readonly Image[] | undefined, now = Date.now()): Promise<Result<string, string>> => {
+export const withSentPictures = async (home: string, input: string, images: readonly { readonly mediaType: keyof typeof BEGINS; readonly data: string }[] | undefined, now = Date.now()): Promise<Result<string, string>> => {
   if (images === undefined || images.length === 0) return ok(input);
   if (images.length > SENT_PICTURES) return err(`a line carries at most ${String(SENT_PICTURES)} pictures`);
   if (images.reduce((n, i) => n + i.data.length, 0) > SENT_PICTURE_CHARS) return err('the pictures are too large to send together: send fewer, or smaller ones');

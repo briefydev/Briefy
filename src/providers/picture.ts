@@ -7,6 +7,7 @@ import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { FRONT } from '../core/budgets.js';
+import { PICTURE_ENDS } from '../core/files.js';
 import { attempt, err, tryCatch } from '../core/result.js';
 import { pngSizeOf } from '../ui/paint/png.js';
 import { pdfMessage } from './pdf.js';
@@ -17,20 +18,26 @@ const MAX_BYTES = 4_500_000;
 /** The longest side a picture made smaller keeps: a screen's words still read at it. */
 const MAX_SIDE = 2000;
 
-/** How a PNG and a JPEG begin: the type sent is the bytes' own, since a vendor refuses one its name got wrong. */
-const STARTS = [{ type: 'image/png', start: Buffer.from('89504e47', 'hex') }, { type: 'image/jpeg', start: Buffer.from('ffd8ff', 'hex') }] as const;
+/** How the pictures every vendor takes begin: the type sent is the bytes' own, since a vendor refuses one its name got wrong. */
+const STARTS = [{ type: 'image/png', at: 0, start: Buffer.from('89504e47', 'hex') }, { type: 'image/jpeg', at: 0, start: Buffer.from('ffd8ff', 'hex') }, { type: 'image/webp', at: 8, start: Buffer.from('WEBP') }] as const;
 
 /** macOS's own picture tool, never waited on longer than this: a small file can name a huge picture. */
 const SIPS_MS = 10_000;
 const sips = (args: readonly string[]): Promise<{ readonly stdout: string }> => promisify(execFile)('sips', [...args], { timeout: SIPS_MS, killSignal: 'SIGKILL' });
 
-/** The picture's bytes as a vendor takes them: as they are, or — too big — a JPEG made smaller by macOS's own
- *  `sips`; null where it is too big and cannot be made smaller here, or is no picture whatever its name (a Git LFS
- *  pointer, an empty file): a vendor refuses the whole request over one. */
+/** A picture no vendor surely takes, a GIF or an iPhone's HEIC, as a PNG: its first frame, and null off macOS. */
+const madePng = async (bytes: Buffer): Promise<Image | null> => {
+  if (process.platform !== 'darwin') return null;
+  const made = await madeDrawable(bytes);
+  return 'png' in made ? { mediaType: 'image/png', data: made.png } : null;
+};
+/** The picture's bytes as a vendor takes them: as they are, or — too big, or of another kind — made so by macOS's own
+ *  `sips`; null where that cannot be done here, or it is no picture whatever its name (a Git LFS pointer, an empty
+ *  file): a vendor refuses the whole request over one. */
 export const pictureAt = async (path: string): Promise<Image | null> => {
   const bytes = await readFile(path);
-  const kind = STARTS.find(({ start }) => bytes.subarray(0, start.length).equals(start));
-  if (kind === undefined) return null;
+  const kind = STARTS.find(({ at, start }) => bytes.subarray(at, at + start.length).equals(start));
+  if (kind === undefined) return await madePng(bytes);
   if (bytes.length <= MAX_BYTES) return { mediaType: kind.type, data: bytes.toString('base64') };
   if (process.platform !== 'darwin') return null;
   const out = join(tmpdir(), `briefy-${randomUUID()}.jpg`);
@@ -93,7 +100,8 @@ export const drawnOf = async (images: readonly Encoded[], draw: (picture: Drawn,
 };
 
 /** A file this reads as a picture, by its name. */
-export const isPicture = (path: string): boolean => /\.(?:png|jpe?g)$/iu.test(path);
+const ENDS = new RegExp(`${PICTURE_ENDS}$`, 'iu');
+export const isPicture = (path: string): boolean => ENDS.test(path);
 
 /** What `read_file` answers of one: where it is. Its pixels follow the call's answers, as a message of their own. */
 const opened = z.object({ picture: z.string() });
