@@ -125,7 +125,7 @@ const awaiting = (h: TestHarness): Promise<void> =>
     expect(goalOf(h)?.state).toBe('awaiting');
   }, WAIT);
 
-const HELD = heldByTheDay('$100.00 spent today, of a $50 daily ceiling', 'spend up to $51 a day');
+const HELD = heldByTheDay('$100.00 spent in the last 24 hours, of a $50 daily ceiling', 'spend up to $51 a day');
 /** The day holds a task as the runner holds it — the row, then the event: money, which holds what waits on it. */
 const hold = (h: TestHarness, id = '1'): void => {
   h.store.updateTask(id, { state: 'paused', summary: pausedOutcome(HELD) });

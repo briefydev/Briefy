@@ -325,16 +325,16 @@ describe('the day’s ceiling', () => {
 
     const outcome = await started(b);
     expect(outcome.ok).toBe(false);
-    expect(outcome.ok || outcome.error).toContain('$1.00 spent today, of a $0.1 daily ceiling');
+    expect(outcome.ok || outcome.error).toContain('$1.00 spent in the last 24 hours, of a $0.1 daily ceiling');
     // Nothing was spawned: the ceiling is checked before the slot, not after the worker. Held, not failed (S115):
     // #313 read `failed` on every screen for a task nothing had gone wrong with.
     expect(rowOf(b, '1').state).toBe('paused');
-    expect(rowOf(b, '1').summary).toContain('held by the day’s ceiling: $1.00 spent today');
+    expect(rowOf(b, '1').summary).toContain('held by the day’s ceiling: $1.00 spent in the last 24 hours');
     expect(seen.some((e) => e.type === 'task.failed')).toBe(false);
     // A decision nobody was asked about is said where P12's decisions are read, with the rule that lifts it.
     const decided = seen.filter((e) => e.type === 'supervisor.decided');
     expect(decided.map((e) => e.lift)).toContain('/budget day 2');
-    expect(digestLines(decided).join('\n')).toContain('would have started a worker past $1.00 spent today');
+    expect(digestLines(decided).join('\n')).toContain('would have started a worker past $1.00 spent in the last 24 hours');
     await b.stop();
   });
 
@@ -350,7 +350,7 @@ describe('the day’s ceiling', () => {
   it('stays the digest’s first line while its task is still held, however many decisions came after the hold', async () => {
     const b = await heldByTheDay();
     decidedOnAnotherTask(b, BUSY_HOUR);
-    expect(digestAt(b)[0]).toContain('would have started a worker past $1.00 spent today');
+    expect(digestAt(b)[0]).toContain('would have started a worker past $1.00 spent in the last 24 hours');
     await b.stop();
   });
 
@@ -359,7 +359,7 @@ describe('the day’s ceiling', () => {
     liftTheDay();
     expect((await started(b)).ok).toBe(true);
     decidedOnAnotherTask(b, BUSY_HOUR);
-    expect(digestAt(b)[0]).not.toContain('spent today');
+    expect(digestAt(b)[0]).not.toContain('spent in the last 24 hours');
     await b.stop();
   });
 
@@ -370,7 +370,7 @@ describe('the day’s ceiling', () => {
   // left it, and the row still waits on a `/resume` — row 4's filed defect again, a day later.
   it('is said as today’s no more a day after the hold, and is still listed while its row is held, once the window has left it', async () => {
     const said = (await aDayAfterTheHold(BUSY_HOUR)).join('\n');
-    expect(said).not.toContain('spent today');
+    expect(said).not.toContain('spent in the last 24 hours');
     expect(said).toContain(LAPSED);
   });
 

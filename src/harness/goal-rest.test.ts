@@ -295,7 +295,7 @@ describe('a goal with a task that stopped beside a paused one', () => {
 
   it('names one the day holds beside one you paused, each with its own lift', async () => {
     const { h, s } = await working(TWO);
-    const held = heldByTheDay('$100.00 spent today, of a $50 daily ceiling', 'spend up to $51 a day');
+    const held = heldByTheDay('$100.00 spent in the last 24 hours, of a $50 daily ceiling', 'spend up to $51 a day');
     pause(h, '2');
     pause(h, '1', held);
     await idle(s);

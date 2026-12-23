@@ -168,7 +168,7 @@ export const costText = (o: Pick<FrontOptions, 'store'>, now: number = Date.now(
   const unpriced = rows.value.filter((r) => r.costUsd === 0).length;
   const dollars = priced > 0 ? `$${priced.toFixed(USD_DECIMALS)} priced` : 'nothing priced';
   const plan = unpriced === 0 ? '' : ` · ${String(unpriced)} of ${String(rows.value.length)} turns ran where no price is known — a plan login, a local model, an endpoint of yours`;
-  return `today (last 24 h): $${spentToday(o.store, now).toFixed(USD_DECIMALS)} priced · all time: ${dollars} · ${humanTokens(tokens)} tokens${cacheSaid(rows.value)} over ${plural(rows.value.length, 'turn')}${plan}`;
+  return `last 24 hours: $${spentToday(o.store, now).toFixed(USD_DECIMALS)} priced · all time: ${dollars} · ${humanTokens(tokens)} tokens${cacheSaid(rows.value)} over ${plural(rows.value.length, 'turn')}${plan}`;
 };
 
 /** **The cache is most of the work, so it is said** (first-time walk, 2026-11-28): "23k tokens" stood for the new
@@ -187,7 +187,7 @@ export const usageText = (o: Pick<FrontOptions, 'store'>, now: number = Date.now
   const since = dayStart(now);
   const day = usageOf(o.store, { since });
   const lines = day.ok ? usageLines(day.value) : [day.error.message];
-  return [`usage today (last 24 h): ${lines[0] ?? ''}`, ...lines.slice(1).map((l) => `  ${l}`)].join('\n');
+  return [`usage, last 24 hours: ${lines[0] ?? ''}`, ...lines.slice(1).map((l) => `  ${l}`)].join('\n');
 };
 
 /** `/budget [day] [usd]`: a ceiling kept as a setting for every project (`core/setting.ts`) — planned work's, or with
@@ -247,7 +247,7 @@ const todayShort = (o: Pick<FrontOptions, 'store'>, now: number = Date.now()): s
   const cache = rows.value.reduce((n, r) => n + r.cacheRead + r.cacheWrite, 0);
   const billed = spentToday(o.store, now);
   const used = rows.value.length === 0 ? 'nothing used yet' : `${humanTokens(tokens)} tokens${cache === 0 ? '' : ` + ${humanTokens(cache)} cache`}${billed > 0 ? ` · $${billed.toFixed(USD_DECIMALS)} billed` : ''}`;
-  return `Today: ${used} · /status details for more`;
+  return `Last 24 hours: ${used} · /status details for more`;
 };
 
 /** The overview in a few rows — what runs or waits, where chat and tasks run, the dial, today; `/status details` has the rest. */

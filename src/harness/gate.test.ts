@@ -220,7 +220,7 @@ describe('a freed slot, by rank', () => {
     try {
       store.addUsage({ taskId: null, workerId: 'billed', path: 'worker', role: '', input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 10_000 });
       const reason = gate.overToday(asked('1'));
-      expect(reason).toBe('— held by the day’s ceiling: $10000.00 spent today, of a $50 daily ceiling, on work that bills money (“/budget day 10001” raises it, or /resume once a day has passed)');
+      expect(reason).toBe('— held by the day’s ceiling: $10000.00 spent in the last 24 hours, of a $50 daily ceiling, on work that bills money (“/budget day 10001” raises it, or /resume once a day has passed)');
       expect(seen.seen.filter((e) => e.type === 'supervisor.decided')).toMatchObject([{ taskId: '1', outcome: 'parked', lift: '/budget day 10001' }]);
       onTestFinished(() => { holdSettings({}); });
       const lifted = billedAt(store, 10_001);
@@ -248,10 +248,10 @@ describe('a freed slot, by rank', () => {
     const { store, reserve, spent } = claimsDay(['1', '2']);
     // Filled to its line, the day is held, counting the claims open beside it, in the words every pause says it in.
     spent(7_500_000);
-    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8000k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 52” raises it, or /resume once a day has passed)');
+    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8000k tokens on a key in the last 24 hours, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 52” raises it, or /resume once a day has passed)');
     // Past its line, it is refused before the claim, counting them the same.
     spent(400_000);
-    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8400k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 55” raises it, or /resume once a day has passed)');
+    expect(reserve(50, '3')).toBe('— held by the day’s ceiling: 8400k tokens on a key in the last 24 hours, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 55” raises it, or /resume once a day has passed)');
     // The ceiling and a dollar still holds it; the lift offered lets the leg on with its whole slice.
     expect([reserve(51, '3'), reserve(52, '3')].map((held) => held.includes('“/budget day 55” raises it'))).toEqual([true, true]);
     expect(reserve(55, '3')).toBe('');
@@ -262,7 +262,7 @@ describe('a freed slot, by rank', () => {
   it('counts the unsettled claims in the hold a task meets before it claims, so its lift lets the task on', () => {
     const day = claimsDay(['1', '2']);
     day.spent(8_100_000);
-    expect(day.gateAt(50).overToday(asked('3'))).toBe('— held by the day’s ceiling: 8600k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 56” raises it, or /resume once a day has passed)');
+    expect(day.gateAt(50).overToday(asked('3'))).toBe('— held by the day’s ceiling: 8600k tokens on a key in the last 24 hours, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 56” raises it, or /resume once a day has passed)');
     expect(day.reserve(53, '3')).toContain('“/budget day 56” raises it');
     expect([day.gateAt(56).overToday(asked('3')), day.reserve(56, '3')]).toEqual(['', '']);
   });
@@ -271,7 +271,7 @@ describe('a freed slot, by rank', () => {
   it('holds a task at the day’s line before it claims as its claim would, and the one lift offered lets both on', () => {
     const day = claimsDay(['1', '2']);
     day.spent(7_500_000);
-    const held = '— held by the day’s ceiling: 8000k tokens on a key today, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 52” raises it, or /resume once a day has passed)';
+    const held = '— held by the day’s ceiling: 8000k tokens on a key in the last 24 hours, 500k of them held by work not yet settled, of a 8000k daily ceiling, on work that bills money (“/budget day 52” raises it, or /resume once a day has passed)';
     expect([day.gateAt(50).overToday(asked('3')), day.reserve(50, '3')]).toEqual([held, held]);
     expect([day.gateAt(52).overToday(asked('3')), day.reserve(52, '3')]).toEqual(['', '']);
   });
@@ -280,7 +280,7 @@ describe('a freed slot, by rank', () => {
   it('offers at the first pause a lift the leg’s first call fits in too', () => {
     const day = claimsDay([]);
     day.spent(8_100_000);
-    expect(day.gateAt(50).overToday(asked('5'))).toContain('8100k tokens on a key today, of a 8000k daily ceiling, on work that bills money (“/budget day 53” raises it');
+    expect(day.gateAt(50).overToday(asked('5'))).toContain('8100k tokens on a key in the last 24 hours, of a 8000k daily ceiling, on work that bills money (“/budget day 53” raises it');
     expect([day.gateAt(53).overToday(asked('5')), day.reserve(53, '5'), day.reserve(53, '5', 150_000)]).toEqual(['', '', '']);
   });
 
@@ -298,7 +298,7 @@ describe('a freed slot, by rank', () => {
   it('offers a call the day refuses a lift its whole size fits, its own leg’s claim aside', () => {
     const { reserve, spent } = claimsDay(['1']);
     spent(7_700_000);
-    expect(reserve(50, '1', 400_000)).toContain('7700k tokens on a key today, and a call of up to 400k, of a 8000k daily ceiling, on work that bills money (“/budget day 51” raises it');
+    expect(reserve(50, '1', 400_000)).toContain('7700k tokens on a key in the last 24 hours, and a call of up to 400k, of a 8000k daily ceiling, on work that bills money (“/budget day 51” raises it');
     expect(reserve(51, '1', 400_000)).toBe('');
   });
 
