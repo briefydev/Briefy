@@ -33,6 +33,10 @@ describe('what Briefy says in Slack', () => {
     expect(answeredOf('git push?', 'allow').blocks).toEqual([{ type: 'section', text: { type: 'mrkdwn', text: escaped('git push?\n→ allow') } }]);
   });
 
+  it('hides a secret in the words, in the notice and on the card', () => {
+    expect(messageOf({ text: `met ghp_${'a'.repeat(36)}` })).toEqual({ text: 'met [secret hidden]', blocks: [{ type: 'section', text: { type: 'mrkdwn', text: 'met [secret hidden]' } }] });
+  });
+
   // A section takes 3000 characters: a longer card ended in "…" and its question with it.
   it('draws words longer than one section as several, nothing left out, the buttons after the last', () => {
     const text = `${'a line of the plan 😀\n'.repeat(400)}allow the push?`;

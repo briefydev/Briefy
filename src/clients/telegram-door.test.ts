@@ -24,6 +24,11 @@ describe('the Telegram door', () => {
     for (const secret of [{}, { secret: true as const }]) expect(messagesTo(42, card({ questionId: 'q4', text: 'which?', options: [], ...secret })).at(0)).not.toHaveProperty('reply_markup');
   });
 
+  it('hides a secret in the words, one that would run over two messages too', () => {
+    const token = `ghp_${'a'.repeat(36)}`, sent = messagesTo(42, { text: `${'x'.repeat(4080)} ${token} end` });
+    expect(sent.map((m) => String(m['text'])).join('')).toBe(`${'x'.repeat(4080)} [secret hidden] end`);
+  });
+
   // Telegram takes 4096 characters a message: a longer card lost its end, and its last lines are where it asks.
   it('sends words longer than one message as several, nothing left out, the buttons under the last', () => {
     const text = `${'😀'.repeat(2047)}é\n${'a line of the plan\n'.repeat(300)}allow the push?`;

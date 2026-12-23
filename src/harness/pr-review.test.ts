@@ -102,6 +102,15 @@ describe('a diff, read for review', () => {
 });
 
 describe('a PR Briefy did not open', () => {
+  it('posts a review with a secret its reviewer quoted hidden', async () => {
+    const { gh, posted } = fakeGh(), token = `ghp_${'a'.repeat(36)}`;
+    const r = reviewerHarness({ answer: JSON.stringify({ summary: `adds ${token}`, files: [], findings: [{ path: 'src/a.ts', line: 3, severity: 'nit', claim: `${token} is in the code`, suggestion: '' }] }) });
+    expect((await reviewPr({ gh, cwd: '/r', job: r.job }, PR)).ok).toBe(true);
+    const review = posting.parse(posted[0]);
+    expect(review.body).toContain('adds [secret hidden]');
+    expect(review.comments[0]?.body).toContain('[secret hidden] is in the code');
+  });
+
   it('gets a review on its head: a line comment with a one-click fix, the rest in the summary', async () => {
     const { gh, posted } = fakeGh();
     const r = reviewerHarness({ answer: PR_ANSWER });

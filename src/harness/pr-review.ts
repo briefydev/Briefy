@@ -19,6 +19,7 @@ import { readConfig, writeConfig, type Config, type PublishingDoor } from '../co
 import type { EventBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
 import type { Store } from '../memory/store.js';
+import { postedJson } from '../providers/posted.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { repoKey } from '../core/same-path.js';
 import type { StartTask } from '../tools/types.js';
@@ -178,7 +179,7 @@ export const reviewPr = async (d: { readonly gh: Gh; readonly cwd: string; reado
   const dir = await mkdtemp(join(tmpdir(), 'briefy-review-'));
   try {
     const file = join(dir, 'review.json');
-    await writeFile(file, JSON.stringify(payload));
+    await writeFile(file, postedJson(payload));
     const posted = await d.gh(d.cwd, ['api', '--method', 'POST', `repos/{owner}/{repo}/pulls/${String(pr.number)}/reviews`, '--input', file]);
     if (!posted.ok) return err(`the review of PR #${String(pr.number)} did not post: ${posted.error}`);
     return ok(`reviewed PR #${String(pr.number)} — ${String(found.length)} finding${found.length === 1 ? '' : 's'}, ${String(inline.length)} on its lines${await proved(d, { pr, musts: blockingIn(found) })}`);
