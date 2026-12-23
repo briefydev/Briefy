@@ -115,6 +115,7 @@ const reportOf = (claimed: string, changed: readonly Changed[]): Report => cutTo
   summary: claimed === '' ? 'the agent said nothing of what it did' : claimed,
   changes: changed.map((c) => ({ path: c.file, kind: 'modified', note: '' })),
   decisions: [],
+  needs_answer: [],
   open_questions: [],
   lessons: [],
   confidence: null,
