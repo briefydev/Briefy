@@ -126,8 +126,8 @@ export const fixOpen = (fix: TaskRow): boolean => !TERMINAL.has(fix.state) && fi
 export const roundOver = (rowOf: (id: string) => Pick<TaskRow, 'state' | 'stopReason'> | undefined, e: { readonly fixTaskId: string }): boolean => { const fix = rowOf(e.fixTaskId); return e.fixTaskId === '' || (fix?.state === 'failed' && (fix.stopReason ?? '') === ''); };
 /** A verdict by where its round went: one whose own session took nothing went on to a fix task (`fix-line.ts
  *  continueReviewFeedback`), filed after the verdict was said, and is that task's from then on. */
-export const roundOf = <E extends { readonly taskId: string; readonly fixTaskId: string; readonly inSession?: true | undefined }>(store: Store, e: E): E => {
-  const late = e.inSession === true ? fixesOf(store, e.taskId).at(-1) : undefined;
+export const roundOf = <E extends { readonly taskId: string; readonly fixTaskId: string; readonly inSession?: true | undefined }>(e: E, fixes: (taskId: string) => readonly TaskRow[]): E => {
+  const late = e.inSession === true ? fixes(e.taskId).at(-1) : undefined;
   return late === undefined ? e : { ...e, fixTaskId: late.id, inSession: undefined };
 };
 /** Briefy's one retry is over: no session round, its fix round over (`roundOver`), no fix on its way, and the branch is

@@ -181,6 +181,11 @@ export const continueReviewFeedback = async (o: ReviewFeedback, row: TaskRow, at
   const root = fixedIn(o.store, row) ?? row, sent = await inOwnSession(o, row, root, at);
   if (sent !== null) return sent;
   const { findings, blockers } = at.read(); // again: one may have been dismissed while the session was asked
+  if (blockers.length === 0) {
+    o.store.updateTask(row.id, { lastAction: `its must-fix were dismissed, so no fix round follows · /merge ${row.id} lands the work` });
+    await release(o, root);
+    return ok(row.id);
+  }
   const attempt = at.file(blockers);
   if (attempt.fix?.ok !== true) return err(attempt.why);
   const id = attempt.fix.value;
