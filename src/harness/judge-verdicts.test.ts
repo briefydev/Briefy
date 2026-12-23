@@ -14,6 +14,7 @@ import type { Profile } from './modes.js';
 import { WORKER } from '../core/budgets.js';
 import { useKeptOut } from '../core/secrets.js';
 import { learnKeptOut } from '../workers/kept-out.js';
+import { namesBeingAsked, SETTING, TOKEN } from '../workers/kept-out-fixture.js';
 import { answerOf, type Answer } from '../workers/filter.js';
 
 const REF: WorkerRef = { workerId: 'w1', taskId: '7', mode: 'implement' };
@@ -131,6 +132,21 @@ describe('with the wall off', () => {
     const token = `ghp_${'c'.repeat(36)}`, formatted = room({ ...LIVE, unfenced: true });
     expect(JSON.stringify(formatted.gave(`deploy:\n  token: ${token}`))).not.toContain(token);
     expect(await parked(formatted, shell('swift build'))).toContain('parked because: taint — a credential in its vendor’s format was read earlier in this task');
+  });
+
+  it('reads a call made while a variable is being asked about on the answer, and keeps every other secret it named', async () => {
+    const { answer } = await namesBeingAsked('openai-api:taint');
+    const asks = [`echo $${SETTING}`, `echo $${TOKEN}`, `echo $${SETTING}; cat .env`].map((command) => {
+      const r = room({ ...LIVE, unfenced: true });
+      r.ran('Bash', { command });
+      return r.ask(shell('swift build')).then((d) => denialOf(d) ?? '(allowed)');
+    });
+    answer();
+    const [setting, token, file] = await Promise.all(asks);
+    expect(setting).toBe('(allowed)');
+    expect(token).toContain(`taint — ${TOKEN} was read earlier in this task`);
+    expect(file).toContain('taint — .env was read earlier in this task');
+    useKeptOut([]);
   });
 
   it('reads a command and a file tool as it reads a run outside the wall, on every dial', async () => {

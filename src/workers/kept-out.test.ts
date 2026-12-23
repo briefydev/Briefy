@@ -103,6 +103,17 @@ describe('which environment variables hold a secret, asked of the chat model by 
     expect([keys.secretsHidden(`${GOPROXY} ${TOKEN}`), chat.asked.length]).toEqual([`${GOPROXY} [secret hidden]`, 2]);
   });
 
+  it('holds the read of a short variable only once it is said to hold a secret, never its value, and follows a long one with spaces then', async () => {
+    const { kept, keys, said } = await judging(), PHRASE = 'correct horse battery staple', SHORT = 'hunter2';
+    expect(await kept.takeShellEnv({ PATH: '/usr/bin:/bin', DB_PASS: SHORT, PASSPHRASE: PHRASE, NODE_ENV: 'development', MODE: 'fast' })).toEqual(ok(0));
+    const names = ['DB_PASS', 'PASSPHRASE', 'NODE_ENV', 'MODE'];
+    expect([keys.keyVariables(names), keys.secretsHidden(`${SHORT} ${PHRASE}`)]).toEqual([[], `${SHORT} ${PHRASE}`]);
+    const chat = chatModel('openai-api:m', '{"DB_PASS": true, "PASSPHRASE": true, "NODE_ENV": false}');
+    kept.chatIs(chat.c, askOf(chat.c));
+    await vi.waitFor(() => { expect(keys.keyVariables(names)).toEqual(['DB_PASS', 'PASSPHRASE']); });
+    expect([keys.secretsHidden(`${SHORT} ${PHRASE}`), JSON.stringify(chat.asked).includes(SHORT), said]).toEqual([`${SHORT} [secret hidden]`, false, []]);
+  });
+
   // An agent chat's only door besides its conversation runs the agent with its own tools in the person's folder.
   it('asks nothing of a chat model with no door without tools, keeps every value a secret, says so once, and asks the next model', async () => {
     const judged = await judging(), { kept, keys, said } = judged;
@@ -111,6 +122,8 @@ describe('which environment variables hold a secret, asked of the chat model by 
     kept.chatIs(c, askOf(c));
     await vi.waitFor(() => { expect(said).toHaveLength(1); });
     expect([said[0]?.startsWith('acp:cursor is not asked whether environment variables hold secrets (the chat’s model (acp:cursor) has no tool-free door to ask through)'), agent.asked, keys.secretsHidden(`${GOPROXY} ${TOKEN}`)]).toEqual([true, [], '[secret hidden] [secret hidden]']);
+    // The line to paste keeps each a secret as it stands, so pasted unread it gives nothing away.
+    expect(said[0]).toContain('"envSecrets": {"GOPROXY":true,"DEPLOY_TOKEN":true}');
     expect(await kept.takeShellEnv({ ...SHELL, OTHER_TOKEN: 'Zx81-Qp02-Lm77-Rt45-Kd19' })).toEqual(ok(1));
     await new Promise((resolve) => setImmediate(resolve));
     expect([said.length, agent.asked]).toEqual([1, []]);

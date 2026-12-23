@@ -24,6 +24,7 @@ import { sends } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
 import { agentShared } from '../workers/agent-homes.js';
 import { ownHome, ownLog, secretPlace } from '../workers/jail.js';
+import { namesAnswered } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
 import { takesYours } from './yours.js';
 
@@ -148,7 +149,13 @@ const opensOwnHome = (cwd: string, command: string): boolean => linesIn(command)
  *  write at all, so neither is read off its words. */
 export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean }): Promise<string | null> => {
   const door = o.jailed === true;
-  const said = limitOf(command, { ctx, there: await placesThere(ctx.cwd, command), door });
+  const at = { ctx, there: await placesThere(ctx.cwd, command), door };
+  let said = limitOf(command, at);
+  if (said === READS_SECRET) {
+    // The variable it reads may be one the chat model is being asked about now: decided on the answer.
+    await namesAnswered();
+    said = limitOf(command, at);
+  }
   if (said !== undefined) return said;
   if (!door && scan(command).unsure) return UNREAD_LINE;
   if (!door && opensOwnHome(ctx.cwd, command)) return OWN_HOME;

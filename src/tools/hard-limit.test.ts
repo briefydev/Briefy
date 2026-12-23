@@ -10,6 +10,7 @@ import { hardLimit, UNREAD_LINE } from './hard-limit.js';
 import { takesYours } from './yours.js';
 import { useKeptOut } from '../core/secrets.js';
 import { learnKeptOut } from '../workers/kept-out.js';
+import { namesBeingAsked, SETTING, TOKEN } from '../workers/kept-out-fixture.js';
 
 /** Those of `lines` that run unasked in a project with a secret and a film in it. */
 const unasked = async (lines: readonly string[]): Promise<readonly string[]> => {
@@ -87,6 +88,15 @@ describe('the one reading of which commands ask first', () => {
     expect(await hardLimit(own, ctx, null)).toBe('it opens Briefy’s own settings and records');
     // In the chat's sandbox (`sandbox.ts`) that home takes no write, so a line that names it asks nothing.
     expect(await hardLimit(own, ctx, null, true)).toBeNull();
+  });
+
+  it('decides a read of a variable still being asked about on the answer, not before it', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.md': 'x\n' }, 'base')), { answer } = await namesBeingAsked('openai-api:limit');
+    const read = Promise.all([SETTING, TOKEN].map((name) => hardLimit(['echo $', name].join(''), ctx, null)));
+    expect(await hardLimit('ls', ctx, null)).toBeNull();
+    answer();
+    expect(await read).toEqual([null, 'it reads a secret']);
+    useKeptOut([]);
   });
 
   // In the chat's sandbox the code-host door refuses a publish at the request: no word of one is read, an unreadable

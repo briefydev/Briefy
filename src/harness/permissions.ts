@@ -11,9 +11,10 @@ import { GRANT, WORKER } from '../core/budgets.js';
 import { cardId, EDIT_PREFIX, NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import { browserChangesTheWorld, commandOf, rulingUnder, shellGrantTarget, type Profile } from './modes.js';
 import { oneSpaced } from './shell-line.js';
-import { openSite, PARK_MS, secretReadIn } from './floors.js';
+import { openSite, PARK_MS } from './floors.js';
 import { nobodyAskedFor } from './never.js';
 import { AT_ONCE, lineLimit, runsLimited } from '../tools/hard-limit.js';
+import { createTaint } from '../tools/taint.js';
 import { changesTheWorldOn, isUnjailed, paysOn, sessionReachOf } from '../workers/describe.js';
 import { EVERY_REPO } from '../memory/grants.js';
 import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
@@ -187,7 +188,7 @@ const heldLine = async (deps: Deps, at: At, tainted: string | null): Promise<Hel
 };
 
 const unfenced = (deps: Deps, req: PermissionRequest): boolean => isUnjailed(req) || deps.unfenced?.() === true;
-const heldOf = async (deps: Deps, at: At, tainted: Map<string, string>): Promise<Held | null> => {
+const heldOf = async (deps: Deps, at: At, tainted: ReadonlyMap<string, string>): Promise<Held | null> => {
   const secret = tainted.get(at.id) ?? null;
   if (browserChangesTheWorld(at.req)) return heldPage(at.req);
   if (!unfenced(deps, at.req)) return null;
@@ -221,14 +222,6 @@ const byGrant = (deps: Deps, seen: Seen, at: At): boolean => {
   return true;
 };
 
-/** **What taints a task**: the first secret any of its calls names, recorded on the way in whatever becomes of the
- *  call, since a read of `.env` is usually allowed outright. The first is enough to say why what follows is held. */
-const remember = (tainted: Map<string, string>, taskId: string | null, req: { readonly input: unknown; readonly what: string }, there: (taskId: string) => (path: string) => boolean): void => {
-  if (taskId === null || tainted.has(taskId)) return;
-  const secret = secretReadIn(req, there(taskId));
-  if (secret !== null) tainted.set(taskId, secret);
-};
-
 /** A path is there to read when a file answers to it from the task's checkout, or from home; a word that names no
  *  settled path — a glob, a variable, a task with no checkout on record — is taken to be there. */
 const UNSETTLED = /[*?$`{}[\]]/u;
@@ -247,20 +240,20 @@ const nobodyHere = (deps: Deps): boolean => nobodyAskedFor(deps.dial?.() ?? deps
 export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>) => {
   // The grants already said, by task and target (`sayGranted`).
   const granted = new Set<string>();
-  /** **Taint**: the first secret each task has named, by task (`remember`). */
-  const tainted = new Map<string, string>();
+  const taint = createTaint(), tainted = taint.first;
   const there = thereFor(deps.store);
   // **Where taint arms**: this gate is the vendor's ask surface, and a plain `Read` of `.env` resolves to allow and
   // never reaches it. So `worker.tool`, the call every adapter announces before any permission, feeds the same
-  // `remember`: a task is tainted if anything it touched named a secret. A call's output that held a secret by where
+  // taint: a task is tainted if anything it touched named a secret. A call's output that held a secret by where
   // it came from (`workers/filter.ts answerOf`) taints it too.
   deps.bus.subscribe((e) => {
-    if (e.type === 'worker.tool') remember(tainted, e.taskId, { input: e.input, what: e.name }, there);
-    else if (e.type === 'worker.result' && e.secret !== undefined && !tainted.has(e.taskId)) tainted.set(e.taskId, e.secret);
+    if (e.type === 'worker.tool') taint.read(e.taskId, { input: e.input, what: e.name }, there(e.taskId));
+    else if (e.type === 'worker.result' && e.secret !== undefined) taint.note(e.taskId, e.secret);
   });
   // `signal`: the vendor's cancel for the call, where its stream carries one (`workers/adapter.ts onPermission`).
   return async (ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal): Promise<Decision> => {
-    remember(tainted, ref.taskId, req, there);
+    if (ref.taskId !== null) taint.read(ref.taskId, req, there(ref.taskId));
+    await taint.settled(ref.taskId ?? '');
     const now = deps.now?.() ?? Date.now();
     const card = (): Promise<Decision> => {
       // The developer is at the worker's own terminal (task row 7): the vendor asks them there, in the pane they are
@@ -292,7 +285,7 @@ const saySession = (deps: Deps, granted: Set<string>, at: At, by: Profile): void
 };
 
 /** What the gate keeps across requests: the grants said, and each task's taint. */
-type Seen = { readonly granted: Set<string>; readonly tainted: Map<string, string> };
+type Seen = { readonly granted: Set<string>; readonly tainted: ReadonlyMap<string, string> };
 
 /** The mode and the dial, then an "always", then full-auto's own answer, then the
  *  card. **In shadow the dial asked for is what answers** (R20 review): the position in force asks, full-auto would not. */

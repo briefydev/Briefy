@@ -1,13 +1,14 @@
 // What a worker is never given of the person's environment, known by its values: a secret by where it came from.
 // Which variables hold a secret and which a setting is asked of the chat model by name alone, once per name, and kept;
-// the person's word stands over its answer. Until either has answered, a value is a secret.
+// the person's word stands over its answer. Until either has answered, a value is a secret, but one too short or wordy
+// to follow, which is a secret only once either says so.
 import { lstat } from 'node:fs/promises';
 import { delimiter, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
-import { followable, useKeptOut, type Known } from '../core/secrets.js';
+import { followable, tooShort, useKeptOut, type Known } from '../core/secrets.js';
 import type { EnvNameStore } from '../memory/store-env-names.js';
 import { toolFreeDoor } from '../providers/answers.js';
 import type { Candidate } from '../providers/index.js';
@@ -30,13 +31,23 @@ export const keptOutOf = async (base: NodeJS.ProcessEnv = process.env): Promise<
   return out.filter((_e, i) => places[i] !== true).map(([name, value]) => ({ said: `the value of ${name}`, value, variable: name }));
 };
 
-/** Every value learnt, before any variable's answer is applied. */
-let learnt: readonly Known[] = [];
+/** The rest of `base` no worker is given, by variable: what is too short or wordy to follow until its variable is said
+ *  to hold a secret. */
+const unfollowedOf = async (base: NodeJS.ProcessEnv): Promise<readonly Known[]> => {
+  const given = workerEnv(base);
+  const out = Object.entries(base).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1] !== '' && !followable(e[1]) && given[e[0]] === undefined);
+  const places = await Promise.all(out.map(([, value]) => placeOnDisk(value)));
+  return out.filter((_e, i) => places[i] !== true).map(([name, value]) => ({ said: `the value of ${name}`, value, variable: name, ...(tooShort(value) ? { readOnly: true } : {}) }));
+};
+
+/** Every value learnt, before any variable's answer is applied: those followed, and those too short or wordy to be. */
+let learnt: readonly Known[] = [], unfollowed: readonly Known[] = [];
 /** The chat model's answers, as the store keeps them, and the person's word (`config.envSecrets`). */
 let judged = new Map<string, boolean>();
 let yours: Readonly<Record<string, boolean>> = {};
-const holdsSecret = (name: string): boolean => yours[name] ?? judged.get(name) ?? true;
-const publish = (): void => { useKeptOut(learnt.filter((k) => k.variable === undefined || holdsSecret(k.variable))); };
+/** Whether `k` counts as a secret: the person's word, else the model's answer, else `unanswered`. */
+const heldAs = (k: Known, o: { readonly unanswered: boolean }): boolean => (k.variable === undefined ? o.unanswered : yours[k.variable] ?? judged.get(k.variable) ?? o.unanswered);
+const publish = (): void => { useKeptOut([...learnt.filter((k) => heldAs(k, { unanswered: true })), ...unfollowed.filter((k) => heldAs(k, { unanswered: false }))]); };
 
 /** What asking needs: where answers are kept, the person's word read now, and where a verdict is said. */
 export type Judge = {
@@ -60,6 +71,9 @@ let toldUnasked = false;
 /** How many names one question carries, and how long it may take. */
 const NAMES_A_QUESTION = 50;
 const ASK_MS = 120_000;
+/** How long a call that reads a variable still being asked about waits for the answer: bounded, since on a local model
+ *  the question waits for the very turn that made the call. */
+const ANSWER_WAIT_MS = 15_000;
 const ANSWER_TOKENS = 2_000;
 const questionOf = (names: readonly string[]): string => `${[
   'You sort environment variable names. Answer with one JSON object and nothing else. Each name given is a key.',
@@ -88,8 +102,10 @@ const settingsSaid = (names: readonly string[]): string =>
 const unaskedSaid = (id: string, names: readonly string[], why: string): string =>
   `${id} could not be asked whether ${names.length === 1 ? 'an environment variable holds a secret' : `${String(names.length)} environment variables hold secrets`} (${why}), so their values stay secrets: hidden, and holding work that shows them. It is asked again the next time briefy is opened. To settle one yourself, set "envSecrets": { "<NAME>": false } in ${paths.config}.`;
 
-const doorlessSaid = (id: string, why: string): string =>
-  `${id} is not asked whether environment variables hold secrets (${why}), so every value not yet answered stays a secret: hidden, and holding work that shows them. The chat model picked next is asked. To settle one yourself, set "envSecrets": { "<NAME>": false } in ${paths.config}.`;
+const doorlessSaid = (id: string, names: readonly string[], why: string): string =>
+  `${id} is not asked whether environment variables hold secrets (${why}), so every value not yet answered stays a secret: hidden, and holding work that shows them. The chat model picked next is asked. To settle them yourself, put this in ${paths.config} with true made false for each that is only a setting: "envSecrets": ${JSON.stringify(Object.fromEntries(names.map((n) => [n, true])))}. It is read each time briefy is opened.`;
+
+const namesOf = (known: readonly Known[]): readonly string[] => [...new Set(known.flatMap((k) => k.variable ?? []))];
 
 /** One batch asked; why not, where the question failed. */
 const askBatch = async (at: Chat, j: Judge, names: readonly string[]): Promise<string | null> => {
@@ -104,31 +120,56 @@ const askBatch = async (at: Chat, j: Judge, names: readonly string[]): Promise<s
     judged.set(name, secret);
     unanswered.delete(name);
   }
-  if (answers.size < names.length) log(`${at.c.id} answered ${String(answers.size)} of ${String(names.length)} environment variable names; the rest stay secrets`);
+  if (answers.size < names.length) log(`${at.c.id} answered ${String(answers.size)} of ${String(names.length)} environment variable names; the rest stay as they were`);
   publish();
-  const settings = [...answers].filter(([name, secret]) => !secret && yours[name] === undefined).map(([name]) => name);
+  // Only what was held until now is said: a value never followed changes nothing by being a setting.
+  const followed = namesOf(learnt), settings = [...answers].filter(([name, secret]) => !secret && yours[name] === undefined && followed.includes(name)).map(([name]) => name);
   if (settings.length > 0) j.said(settingsSaid(settings));
   return null;
 };
 
-/** Every learnt name no one has answered, put to the chat model, a batch at a time. */
+/** `names` put to the chat model, a batch at a time; why not, where a question failed. The first that fails ends the
+ *  round: the rest would fail alike, and the person is told once. */
+const askAll = (at: Chat, j: Judge, names: readonly string[]): Promise<string | null> => {
+  const batches = Array.from({ length: Math.ceil(names.length / NAMES_A_QUESTION) }, (_v, i) => names.slice(i * NAMES_A_QUESTION, (i + 1) * NAMES_A_QUESTION));
+  return batches.reduce<Promise<string | null>>((before, batch) => before.then((why) => why ?? askBatch(at, j, batch)), Promise.resolve(null)).finally(() => { names.forEach((n) => flying.delete(n)); });
+};
+
+/** Every learnt name no one has answered, put to the chat model: those whose values are followed first, since work waits
+ *  on them (`namesAnswered`), then the rest, which hold nothing until answered. */
 const askNames = async (): Promise<void> => {
   const at = chat, j = judge;
   if (at === null || j === null) return;
-  const names = [...new Set(learnt.flatMap((k) => k.variable ?? []))].filter((n) => yours[n] === undefined && !judged.has(n) && !flying.has(n) && !unanswered.has(n));
-  const door = toolFreeDoor(at.c);
+  const open = (known: readonly Known[]): readonly string[] => namesOf(known).filter((n) => yours[n] === undefined && !judged.has(n) && !flying.has(n) && !unanswered.has(n));
+  const names = open(learnt), rest = open(unfollowed).filter((n) => !names.includes(n)), door = toolFreeDoor(at.c);
   if (!door.ok) {
-    names.forEach((n) => unanswered.add(n));
-    if (names.length > 0 && !toldUnasked) { toldUnasked = true; j.said(doorlessSaid(at.c.id, door.error)); }
+    [...names, ...rest].forEach((n) => unanswered.add(n));
+    if (names.length > 0 && !toldUnasked) { toldUnasked = true; j.said(doorlessSaid(at.c.id, names, door.error)); }
     return;
   }
-  names.forEach((n) => flying.add(n));
-  const batches = Array.from({ length: Math.ceil(names.length / NAMES_A_QUESTION) }, (_v, i) => names.slice(i * NAMES_A_QUESTION, (i + 1) * NAMES_A_QUESTION));
-  // The first question that fails ends this round: the rest would fail alike, and the person is told once.
-  const failed = await batches.reduce<Promise<string | null>>((before, batch) => before.then((why) => why ?? askBatch(at, j, batch)), Promise.resolve(null)).finally(() => { names.forEach((n) => flying.delete(n)); });
-  if (failed !== null) j.said(unaskedSaid(at.c.id, names.filter((n) => !judged.has(n) && !unanswered.has(n)), failed));
+  [...names, ...rest].forEach((n) => flying.add(n));
+  const failed = await askAll(at, j, names);
+  if (failed === null) {
+    void inBackground(askAll(at, j, rest).then((why) => { if (why !== null) log(`${at.c.id} could not be asked about ${String(rest.length)} more environment variable names: ${why}`); }));
+    return;
+  }
+  rest.forEach((n) => flying.delete(n));
+  j.said(unaskedSaid(at.c.id, names.filter((n) => !judged.has(n) && !unanswered.has(n)), failed));
 };
-const asking = (): void => { void askNames().catch((cause: unknown) => { log(`environment variable names were not asked about: ${cause instanceof Error ? cause.message : String(cause)}`); }); };
+/** `asked`, with a throw logged and never the caller's. */
+const inBackground = (asked: Promise<void>): Promise<void> => asked.catch((cause: unknown) => { log(`environment variable names were not asked about: ${cause instanceof Error ? cause.message : String(cause)}`); });
+
+let answered: Promise<void> = Promise.resolve(), waiting = 0;
+const asking = (): void => {
+  waiting += 1;
+  const bound = new Promise<void>((resolve) => { setTimeout(resolve, ANSWER_WAIT_MS).unref(); });
+  answered = Promise.all([answered, Promise.race([inBackground(askNames()), bound])]).then(() => { waiting -= 1; });
+};
+/** Whether names whose values are followed are being asked about now, and may still be waited for. */
+export const namesOpen = (): boolean => waiting > 0;
+/** **Once the names being asked about now are answered**, or have been waited for long enough: a call that reads one is
+ *  decided on the answer, not before it. Past the wait, a value not answered is a secret as before. */
+export const namesAnswered = (): Promise<void> => answered;
 
 /** **Where answers are kept and asked**, from the daemon's store and config: the kept answers apply at once, and the
  *  names still unanswered are asked once there is a chat model. */
@@ -153,7 +194,16 @@ export const chatIs = (c: Candidate, ask: Ask): void => {
 };
 
 /** Learnt from the environment the daemon started in. */
-export const learnKeptOut = async (base: NodeJS.ProcessEnv = process.env): Promise<void> => { learnt = await keptOutOf(base); publish(); };
+export const learnKeptOut = async (base: NodeJS.ProcessEnv = process.env): Promise<void> => {
+  [learnt, unfollowed] = await Promise.all([keptOutOf(base), unfollowedOf(base)]);
+  publish();
+};
+
+/** Those of `next` that `known` does not hold, by variable and value. */
+const newIn = (known: readonly Known[], next: readonly Known[]): readonly Known[] => {
+  const keyOf = (k: Known): string => `${k.variable ?? ''}\0${k.value}`, seen = new Set(known.map(keyOf));
+  return next.filter((k) => !seen.has(keyOf(k)));
+};
 
 /** **A shell's environment, handed over** (`env.shell`, sent by `start.ts connectHere`): what it keeps out of workers
  *  joins what the daemon's own start did, so a secret exported after the daemon started is followed too. Nothing is
@@ -161,11 +211,11 @@ export const learnKeptOut = async (base: NodeJS.ProcessEnv = process.env): Promi
 export const takeShellEnv = async (params: unknown): Promise<Result<number, string>> => {
   const given = z.record(z.string(), z.string()).safeParse(params);
   if (!given.success) return err('env.shell needs {VARIABLE: value}');
-  const [shell, word] = await Promise.all([keptOutOf(given.data), judge?.yours()]);
+  const [shell, quiet, word] = await Promise.all([keptOutOf(given.data), unfollowedOf(given.data), judge?.yours()]);
   // Read after the wait, so two shells handed over at once both count.
-  const seen = new Set(learnt.map((k) => `${k.variable ?? ''}\0${k.value}`));
-  const added = shell.filter((k) => !seen.has(`${k.variable ?? ''}\0${k.value}`));
+  const added = newIn(learnt, shell);
   learnt = [...learnt, ...added];
+  unfollowed = [...unfollowed, ...newIn(unfollowed, quiet)];
   if (word !== undefined) yours = word;
   publish();
   asking();
