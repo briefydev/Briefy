@@ -9,11 +9,12 @@ import { asking, serveDiscovery } from './discovery.js';
 import { freshStore, held, savedConfig } from './fixture.js';
 import { createBus } from '../core/events.js';
 import { discovered, EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
+import { KEYS } from '../providers/keys.js';
 import { tempDir } from '../workers/fixture.js';
 import { fixLineOf } from './fix-line.js';
 import type { WorkerModel } from './worker-model.js';
 import type { Mode } from '../core/intent.js';
-import { familyOfAdapter, NO_CONTROLS, type AdapterId, type Capability, type WorkerAdapter } from '../workers/adapter.js';
+import { asAdapterId, familyOfAdapter, NO_CONTROLS, type AdapterId, type Capability, type WorkerAdapter } from '../workers/adapter.js';
 import type { Quota } from './quota.js';
 import type { RepoPolicy } from './light.js';
 import type { Role } from './roles.js';
@@ -189,6 +190,18 @@ describe('E28 assignment table', () => {
     const eligible = want === 'raw-openai' ? ['raw-openai', 'raw-ollama'] : load['codex'] === Number.POSITIVE_INFINITY ? ['codex'] : ['codex', 'raw-ollama'];
     expect(actual.filter((id) => !eligible.includes(id))).toEqual([]);
     expect(actual.includes('raw-openai')).toBe(want === 'raw-openai');
+  });
+  // The first task spent on the CLI and finished nothing, as one ended by your no on its card does.
+  it('keeps the next task on the CLI answering you after one that did not finish', () => {
+    const plan = KEYS[0]?.plan, id = asAdapterId(plan?.adapter ?? '');
+    if (plan === undefined || id === null) throw new Error('an installed CLI answers the chat');
+    const placed = (load: number, outcomes: ReadonlyMap<AdapterId, { done: number; failed: number }>) => {
+      const assign = createAssign(optionsOf({ adapters: [declared(id), LIGHT], quota: quotaOf({ [id]: load }), outcomes: () => outcomes, front: () => `${plan.installed.family}:cli` }));
+      return { order: assign.rank(taskOf(SMALL)), row: assign.roles().find((r) => r.role === 'worker') };
+    };
+    const after = placed(0.3, new Map([[id, { done: 0, failed: 1 }]]));
+    expect(after).toEqual(placed(0, new Map()));
+    expect([after.order[0]?.adapter, after.row?.by, after.row?.why]).toEqual([id, 'follows the model you chose', 'the family answering you, on the model its CLI is set to']);
   });
   it('a measured outcome is cited', () => {
     const measured = ranked({}, {}, new Map([['codex', { done: 3, failed: 1 }]]));

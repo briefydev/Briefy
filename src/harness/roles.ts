@@ -2,7 +2,7 @@
 // against it, the supervisor's call opens on it. Every role is answerable: with nothing set, each row says which rule
 // decided it, and everything follows the model you chose. A second vendor is crossed only by choice.
 import { ROLE_LABEL, ROLES, type Role } from '../core/roles.js';
-import { collide, identityOf, sameModel, splitIdentity, workerOfFront, type Identity } from '../workers/adapter.js';
+import { collide, identityOf, sameModel, splitIdentity, workerOfCliRow, workerOfFront, type Identity } from '../workers/adapter.js';
 import { shortOfIdentity } from '../providers/models.js';
 import { DEFAULT_WORKER_MODEL, lineWanted, newestOfLine, type ModelLine, type WorkerModel } from './worker-model.js';
 
@@ -91,9 +91,9 @@ const installed = (i: RoleInput, role: Role, model: string): boolean => {
   return a !== undefined && (id.model === '' || a.models.length === 0 || a.models.some((m) => sameModel(m, id.model)));
 };
 
-/** The family behind the model answering chat, as a worker: the one rule when nothing is chosen. */
+/** The family behind the model answering chat, as a worker: the one rule when nothing is chosen. A CLI's own row names no model. */
 const family = (i: RoleInput): Installed | undefined => {
-  const worker = i.front === '' ? null : workerOfFront(i.front);
+  const worker = i.front === '' ? null : (workerOfFront(i.front) ?? workerOfCliRow(i.front, ''));
   return worker === null ? undefined : adapterOf(i, splitIdentity(worker).adapter);
 };
 
@@ -180,7 +180,7 @@ export const modelForRole = (i: RoleInput, o: { readonly role: Role; readonly ad
 
 /** The half of a row's `why` that says whether it is on the model answering you. */
 const onWhy = (i: RoleInput, id: string): string =>
-  onAdapter(i, id).followed ? 'on the model answering you' : 'on the model its CLI is set to — the model answering you does not run here';
+  onAdapter(i, id).followed ? 'on the model answering you' : `on the model its CLI is set to${workerOfCliRow(i.front, '') === id ? '' : ' — the model answering you does not run here'}`;
 
 /** Why a worker row names nothing on a machine whose every worker bills an API key. */
 const KEY_ONLY = 'none chosen, and an API key runs only a worker you choose — /role worker <model> chooses one';
