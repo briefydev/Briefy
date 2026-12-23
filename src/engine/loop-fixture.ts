@@ -78,7 +78,7 @@ export const clientLogFrom = (o: { readonly timers?: boolean } = {}): (() => str
   };
 };
 
-const props = (client: Socket): ClientProps =>({ client, candidate: 'fake:model', repo: 'demo', pending: [], fronts: null, board: [], profile: 'auto-edits' as const, adapters: ['codex'], tail: [], windowTokens: 1000, caps: { depth: '16' as const, mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none' as const, pointer: false, theme: 'clay' as const } });
+const props = (client: Socket): ClientProps =>({ client, candidate: 'fake:model', repo: 'demo', pending: [], fronts: null, board: [], profile: 'auto-edits' as const, adapters: ['codex'], tail: [], caps: { depth: '16' as const, mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none' as const, pointer: false, theme: 'clay' as const } });
 
 /** A session over the caller's own socket, on the loop tests' props: what a test that is about the socket
  *  itself needs (`reconnect.test.ts`), rather than the fake every other test stands on. */

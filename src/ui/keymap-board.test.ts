@@ -117,7 +117,7 @@ it('answers and opens words for the selected pending plan beyond the hidden olde
   const oldest = { questionId: 'q-old', kind: 'plan' as const, text: 'plan for "oldest"', options: ['approve', 'cancel'], input: { tasks: [] } };
   const selected = { ...oldest, questionId: 'q-selected', text: 'plan for "selected"', repo: '/other' };
   const session = createSession({
-    client: fakeClient(() => null).client, caps: TEST_CAPS, windowTokens: 1,
+    client: fakeClient(() => null).client, caps: TEST_CAPS,
     repo: '/project', candidate: 'fake:one', adapters: [], pending: [],
     fronts: null, board: [], profile: 'auto-edits', tail: [],
   }, { cols: 120, rows: 40 });

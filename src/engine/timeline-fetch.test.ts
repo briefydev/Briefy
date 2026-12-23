@@ -82,7 +82,7 @@ const drawn = (w: Watched): readonly string[] => (w.calls[TASK] ?? []).map((s) =
 const released = { windows: 0, raw: 0, reads: 0, buffered: 0 };
 // Every fold open (`ctrl+o`): a finished task's pane is its answer over its work folded to a line (2026-10-22), and these
 // cases read the prose in that work.
-const pane = (st: St): readonly string[] => streamPane({ tree: st.tree, watched: st.watched, taskId: TASK, now: 100, windowTokens: 200_000, waiting: null, still: true, to: 80, details: true }).rows.map((row) => row.map((cell) => cell.text).join(''));
+const pane = (st: St): readonly string[] => streamPane({ tree: st.tree, watched: st.watched, taskId: TASK, now: 100, waiting: null, still: true, to: 80, details: true }).rows.map((row) => row.map((cell) => cell.text).join(''));
 const saved = (summary: string): string => JSON.stringify({ kind: 'report', summary });
 // Current board fixtures deliberately omit bodies; legacy bodies must not prevent a canonical read either.
 const restored = (report?: string, count = 1): Tree => restoreTree(boardResult.parse([
@@ -478,7 +478,7 @@ describe('a pane paged back through its whole run (#1439)', () => {
     const s = await readPage();
     const pictures = (): readonly string[] => streamPane({
       tree: s.state().tree, watched: s.state().watched, taskId: TASK, now: 4000,
-      windowTokens: 200_000, waiting: null, still: true, to: 80, images: 'kitty',
+      waiting: null, still: true, to: 80, images: 'kitty',
     }).pictures.flatMap((p) => p === null ? [] : [p.png]);
     for (let i = 0; i < 5; i += 1) s.fold({
       type: 'worker.image', taskId: TASK, workerId: 'w', id: `c${String(3000 - i)}`,

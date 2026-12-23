@@ -1,6 +1,7 @@
 // S7 — a worker, structured, and S8 — a worker, attached (§4a). The structured stream is the default because it
 // is the only one that carries stable tool-call ids, cost, session ids for resume and file deltas; the PTY is
 // the escape hatch, and inside that rectangle the screen is the vendor's, not ours.
+import type { Fill } from '../usage.js';
 import { build } from '../paint/lay.js';
 import { c, p, row, type Cell, type Row, type Screen } from '../paint/model.js';
 import { levels } from '../paint/meters.js';
@@ -17,7 +18,7 @@ export type Stream = {
   readonly calls: readonly Call[];
   readonly inForce: readonly string[];
   readonly holding: string;
-  readonly instruments: { readonly context: number; readonly burn: readonly number[]; readonly tokens: string; readonly spend: string };
+  readonly instruments: { readonly context: Fill; readonly burn: readonly number[]; readonly tokens: string; readonly spend: string };
 };
 
 const head = (o: { readonly id: string; readonly cells: readonly Cell[]; readonly right: readonly Cell[]; readonly to: number }): Row => {
@@ -132,7 +133,7 @@ export const STREAM_DEMO: Stream = {
   ],
   inForce: ['test-shape', 'auth-types', 'deps'],
   holding: '3 held · 0 tripped',
-  instruments: { context: CONTEXT, burn: levels(BURN_SAMPLES), tokens: '12.4k', spend: '$0.02' },
+  instruments: { context: { share: CONTEXT, used: '', window: '' }, burn: levels(BURN_SAMPLES), tokens: '12.4k', spend: '$0.02' },
 };
 
 export const ATTACHED_DEMO: Attached = {

@@ -22,6 +22,7 @@ const END_STATES = {
 const START = 1_000;
 const NOW = 30_000;
 const CONTEXT = 82_000;
+const WINDOW = 200_000;
 const COST = 1.24;
 const LANDED = 14;
 const NEW_LANDINGS = 2;
@@ -60,7 +61,7 @@ export const boardMenuFrame = (input: FrameInput, at = 0): FrameInput => {
 export const inspectorFrame = (state: InspectorState, look: Look, size: FrameInput['size']): FrameInput => {
   const wire = {
     ...boardRow(0, 'running'), ...BOARD_FACTS, brief: 'Tighten retry handling', adapter: 'codex',
-    at: START, updatedAt: NOW, contextTokens: CONTEXT, costUsd: COST,
+    at: START, updatedAt: NOW, contextTokens: CONTEXT, meter: { limits: [], context: { used: CONTEXT, window: WINDOW } }, costUsd: COST,
   };
   const withRow = (over: Partial<typeof wire>): FrameInput => realBoard(look, size, restoreTree([{ ...wire, ...over }, boardRow(1, 'running')]));
   const f = withRow({});

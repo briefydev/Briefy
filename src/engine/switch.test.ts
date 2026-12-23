@@ -62,7 +62,7 @@ const daemon = (): { readonly client: Client; readonly calls: Call[]; readonly a
 };
 
 const session = (client: Client, there?: There) => {
-  const props: ClientProps = { client, caps: TEST_CAPS, windowTokens: 1, repo: '/a', candidate: 'fake:a', adapters: [], pending: [], fronts: null, board: [], profile: 'auto-edits', tail: [], ...(there === undefined ? {} : { there }) };
+  const props: ClientProps = { client, caps: TEST_CAPS, repo: '/a', candidate: 'fake:a', adapters: [], pending: [], fronts: null, board: [], profile: 'auto-edits', tail: [], ...(there === undefined ? {} : { there }) };
   return createSession(props, { cols: 100, rows: 30 });
 };
 

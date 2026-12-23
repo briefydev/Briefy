@@ -40,7 +40,7 @@ const usage: readonly Stamped[] = SPENT.map((spent, i) =>
 const done: Stamped = asStamped({ type: 'task.done', taskId: TASK, summary: 'done', confidence: 1, workerId: WORKER_ID, kept: { facts: 0, decisions: 0 }, branch: 'b', firstDone: false, reviewOf: null }, { seq: 20, at: at + 3_000, repo: '' });
 const failed: Stamped = asStamped({ type: 'task.failed', taskId: TASK, message: 'stopped by you' }, { seq: 20, at: at + 3_000, repo: '' });
 
-const paneOf = (events: readonly Stamped[], o: Partial<StreamPane> = {}): StreamPane => ({ ...paneInputOf({ events, taskId: TASK, at, windowTokens: WINDOW, to: WIDE }), ...o });
+const paneOf = (events: readonly Stamped[], o: Partial<StreamPane> = {}): StreamPane => ({ ...paneInputOf({ events, taskId: TASK, at, to: WIDE }), ...o });
 
 const text = (cells: readonly Cell[]): string => cells.map((cell) => cell.text).join('');
 const living = (events: readonly Stamped[], o: Partial<StreamPane> = {}): readonly Cell[] => streamPane(paneOf(events, o)).living;

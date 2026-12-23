@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { c } from '../paint/model.js';
 import { bandOf } from '../paint/lay.js';
-import { contextBar, instruments, resultRows, tool, toolRows } from './parts.js';
+import { contextBar, contextCells, instruments, resultRows, tool, toolRows } from './parts.js';
 
 const GAUGE_CELLS = 8;
 
@@ -22,9 +22,16 @@ describe('contextBar', () => {
   });
 });
 
+describe('contextCells', () => {
+  it('draws no gauge where the share is not known: the count alone, and `?` where nobody said one', () => {
+    expect(contextCells({ share: null, used: '84k', window: '' }, 't2')).toEqual([c('t2', '84k')]);
+    expect(contextCells({ share: null, used: '', window: '200k' }, 't2')).toEqual([c('t2', '?')]);
+  });
+});
+
 describe('instruments', () => {
   it('is the same row it was before the gauge split moved out of it', () => {
-    const row = instruments({ surface: 'sink', indent: 1, gap: 4, context: 0.18, burn: [1, 3, 6], tokens: '12.4k', spend: '$0.02', pct: 't2' });
+    const row = instruments({ surface: 'sink', indent: 1, gap: 4, context: { share: 0.18, used: '36k', window: '200k' }, burn: [1, 3, 6], tokens: '12.4k', spend: '$0.02', pct: 't2' });
     expect(row.surface).toBe('sink');
     expect(row.cells).toEqual([
       c('plain', ' '), c('t3', 'context'), c('plain', '   '), c('accent', '▰'), c('t4', '▱▱▱▱▱▱▱'), c('plain', ' '), c('t2', '18%'),

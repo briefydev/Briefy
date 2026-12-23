@@ -8,7 +8,8 @@
 import { motionHeldBy, type Env } from '../ui/caps.js';
 import type { Stamped } from '../core/events.js';
 import type { Keyed } from '../ui/state.js';
-import { contextShare, type Tree } from '../ui/tree.js';
+import type { Tree } from '../ui/tree.js';
+import { workerFill } from '../ui/usage.js';
 import { flowStep } from '../ui/screens/streamed.js';
 import { FRAME_MS } from '../ui/coalesce.js';
 import { extent, type Way } from '../ui/screens/glass.js';
@@ -92,25 +93,25 @@ const flowTarget = (lines: readonly Keyed[]): Targets['flow'] => {
   return last?.kind === 'reply' && !last.done ? { key: last.seq, length: last.text.length } : null;
 };
 
-const workerTargets = new WeakMap<Tree['workers'], { readonly windowTokens: number; readonly value: Pick<Targets, 'gauges' | 'spends'> }>();
-const gaugesOf = (tree: Tree, windowTokens: number): Pick<Targets, 'gauges' | 'spends'> => {
+const workerTargets = new WeakMap<Tree['workers'], Pick<Targets, 'gauges' | 'spends'>>();
+const gaugesOf = (tree: Tree): Pick<Targets, 'gauges' | 'spends'> => {
   const kept = workerTargets.get(tree.workers);
-  if (kept?.windowTokens === windowTokens) return kept.value;
+  if (kept !== undefined) return kept;
   const working = workingWorkers(tree);
   const value = {
-    gauges: Object.fromEntries(working.map((w) => [w.workerId, contextShare(w, windowTokens)])),
+    gauges: Object.fromEntries(working.map((w) => [w.workerId, workerFill(w).share ?? 0])),
     spends: Object.fromEntries(working.filter((w) => w.costUsd > 0).map((w) => [w.workerId, w.costUsd])),
   };
-  workerTargets.set(tree.workers, { windowTokens, value });
+  workerTargets.set(tree.workers, value);
   return value;
 };
 
 /** Where every value is heading on this state: the overlay as asked, each working worker's gauge and spend, and the
  *  streaming reply's length. */
-export const targetsOf = (tree: Tree, o: { readonly overlay: boolean; readonly windowTokens: number; readonly lines: readonly Keyed[]; readonly panel: boolean; readonly tray?: boolean }): Targets => {
+export const targetsOf = (tree: Tree, o: { readonly overlay: boolean; readonly lines: readonly Keyed[]; readonly panel: boolean; readonly tray?: boolean }): Targets => {
   return {
     overlay: o.overlay,
-    ...gaugesOf(tree, o.windowTokens),
+    ...gaugesOf(tree),
     flow: flowTarget(o.lines),
     panel: o.panel,
     tray: o.tray === true,

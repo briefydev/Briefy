@@ -25,7 +25,6 @@ import { failed } from './verbs.js';
 
 /** How long a blank alternate screen is a slow start rather than a broken one (§12 phase 0). */
 const FIRST_FRAME_MS = 4000;
-const DEFAULT_WINDOW = 200_000;
 
 /** The client is a full screen on a terminal. Without one it drew into a pipe and waited for keys that could never
  *  come — with a daemon started behind it (launch audit, 2026-09-14). A home that is wrong is still said first. */
@@ -117,7 +116,6 @@ const open = async (client: Client, d: Daemon, freshened = ''): Promise<void> =>
       profile: dial,
       tail: replay,
       older,
-      windowTokens: DEFAULT_WINDOW,
       caps,
       leave: keys.leave,
       again: d.again,

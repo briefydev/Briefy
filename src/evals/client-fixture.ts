@@ -11,8 +11,6 @@ import type { Caps } from '../ui/caps.js';
 
 /** What the launcher's client has and this one does too: a true-colour terminal with a mouse, nothing announced. */
 const LAUNCHED_CAPS: Caps = { depth: 'truecolor', mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none', pointer: false, theme: 'clay' };
-/** `cli.ts DEFAULT_WINDOW`: the window the strip's meter is drawn against. */
-const WINDOW_TOKENS = 200_000;
 
 /** The wire to a listening daemon's socket; a socket that refuses is thrown, for the stand to say. */
 export const wireTo = async (socket: string): Promise<Client> => {
@@ -47,7 +45,6 @@ export const openClient = async (wire: Client, folder: string, term: Term, again
       board: rows,
       profile: dial,
       tail: replay,
-      windowTokens: WINDOW_TOKENS,
       caps: LAUNCHED_CAPS,
       ...(notice === '' ? {} : { notice }),
       ...(again === undefined ? {} : { again }),

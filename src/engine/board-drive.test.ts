@@ -136,7 +136,7 @@ describe('E24 composer', { concurrent: false }, () => {
   beforeAll(async () => {
     const fake = fakeClient((method) => method === 'repo.files' ? ['src/index.js', 'README.md'] : null);
     const term = fakeTerm({ cols: 62, rows: 30 });
-    const app = runClient({ client: fake.client, candidate: 'f', repo: 'demo', pending: [], fronts: null, board: [], profile: 'auto-edits', adapters: ['codex'], tail: [], windowTokens: 1,
+    const app = runClient({ client: fake.client, candidate: 'f', repo: 'demo', pending: [], fronts: null, board: [], profile: 'auto-edits', adapters: ['codex'], tail: [],
       caps: { depth: '16', mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none', pointer: false, theme: 'clay' } }, term);
     m = { fake, term, app, frame: () => { app.flush(); return app.frame(); } };
     await until(() => text(m).includes('demo'));

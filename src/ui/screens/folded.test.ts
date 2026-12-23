@@ -24,7 +24,7 @@ const withTasks = (n: number): Tree => {
   return tree;
 };
 
-const input = (tree: Tree): LiveInput => ({ tree, waiting: new Set(), stopping: new Set(), now: 10_000, windowTokens: 200_000, selected: null, repo: 'demo', adapters: ['codex'] });
+const input = (tree: Tree): LiveInput => ({ tree, waiting: new Set(), stopping: new Set(), now: 10_000, selected: null, repo: 'demo', adapters: ['codex'] });
 
 describe('a folded group still says what it cost', () => {
   it('uses the draw width for live titles and keeps metadata aligned after resizing', () => {

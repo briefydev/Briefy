@@ -333,7 +333,7 @@ const patchedRows = (f: FrameInput, kept: TaskIndex): Pick<TaskIndex, 'value' | 
 /** Rank cheap entries, retaining the tree's node identities. No head, chip or cell is built by this walk. */
 const taskRows = (f: FrameInput): readonly BoardRow[] => {
   const { tree } = f.live;
-  const deps = [tree.tasks, tree.workers, f.fronts, f.ui.marks, f.live.alive, f.live.windowTokens, f.look.theme, f.look.depth, f.watched.calls, f.watched.calling, f.watched.progress, f.watched.thinking, f.watched.checked, f.watched.verification, f.watched.plans, f.question?.taskId, f.question?.text, f.question?.options];
+  const deps = [tree.tasks, tree.workers, f.fronts, f.ui.marks, f.live.alive, f.look.theme, f.look.depth, f.watched.calls, f.watched.calling, f.watched.progress, f.watched.thinking, f.watched.checked, f.watched.verification, f.watched.plans, f.question?.taskId, f.question?.text, f.question?.options];
   const kept = indexes.get(tree.order);
   if (kept !== undefined && sameIndex(kept, deps, f)) return kept.value;
   if (kept !== undefined && sameIndex(kept, [kept.deps[0], ...deps.slice(1)], f)) {

@@ -32,7 +32,7 @@ const stand = (lines: readonly Keyed[]) => {
       return new Promise<Result<unknown, string>>((resolve) => { held.push(() => { resolve(ok(ANSWER)); }); });
     },
   };
-  const s = createSession({ ...attachment('/a'), client, caps: TEST_CAPS, windowTokens: 1 }, { cols: 100, rows: 30 });
+  const s = createSession({ ...attachment('/a'), client, caps: TEST_CAPS }, { cols: 100, rows: 30 });
   const show = (screen: Partial<Screen>): void => { s.set({ screen: { ...s.state().screen, ...screen } }); };
   show({ lines });
   const run = peekEffect({

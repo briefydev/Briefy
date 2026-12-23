@@ -16,7 +16,7 @@ const at = 1_757_000_000_000;
 const { edit, said } = turnEvents({ taskId: TASK, workerId: WORKER_ID, at });
 const started = workerStarted({ taskId: TASK, workerId: WORKER_ID, at });
 const events = [...started, ...edit('e1', 'src/a.ts'), said('Added the limiter.'), ...edit('e2', 'src/b.ts'), said('Tests pass.'), ...edit('e3', 'src/c.ts')];
-const watched = paneInputOf({ events, taskId: TASK, at, windowTokens: 1, to: 120 }).watched;
+const watched = paneInputOf({ events, taskId: TASK, at, to: 120 }).watched;
 const turns = turnLines(watched.calls[TASK] ?? []);
 /** The second turn, which every case below forks from. */
 const second = turns[1] ?? { n: 1, summary: '', said: '', files: [], failed: false, calls: 0 };

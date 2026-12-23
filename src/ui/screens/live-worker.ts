@@ -4,6 +4,7 @@
 //
 // It used to build S8's view model too — the attached screen. **Attached is not a screen** any more (§3): the
 // work pane already is the worker's terminal, and taking its keys changes who the bytes go to and nothing else.
+import { fillOf, workerFill } from '../usage.js';
 import { pictured, plainRow } from './live-shown.js';
 import { adapterSaid } from '../../core/on-key.js';
 import type { Stamped, TestRun } from '../../core/events.js';
@@ -18,7 +19,7 @@ import { called } from './worker-calls.js';
 import { streamed, without, type WorkerCalling, type WorkerOutput } from './worker-streamed.js';
 import { planningAfter, readyAfter, readyOf, type PlanningGoals, type ReadyGoal, type ReadyGoals } from './planning-goals.js';
 import type { Ink } from '../paint/model.js';
-import { contextShare, lastWorkerOf, taskSpend, type Tree, type WorkerNode } from '../tree.js';
+import { lastWorkerOf, taskSpend, type Tree, type WorkerNode } from '../tree.js';
 import { modelOf } from '../worker-model.js';
 import type { Fact } from './chat.js';
 import type { Stream } from './worker.js';
@@ -449,7 +450,6 @@ export type WorkerInput = {
   readonly taskId: string;
   readonly watched: Watched;
   readonly now: number;
-  readonly windowTokens: number;
   /** The folds a press set (slice #2), keyed `task:call`. Absent or unset for a call, the default holds: the
    *  latest edit open, everything else folded — which is what every recorded golden draws. */
   readonly folds?: Readonly<Record<string, boolean>>;
@@ -470,10 +470,10 @@ const whereOf = (w: WorkerNode | null): string => (w === null ? 'no worker yet' 
  *  own task row), and the bar under it already says the task's: two prices for one task on one screen is the
  *  confusion this row was fixed to end, not a second reading to keep. What one session spent on its own is on the
  *  graph, where a worker is the subject (`graph.ts workerRight`). */
-const instrumentsOf = (spend: { readonly costUsd: number; readonly contextTokens: number }, w: WorkerNode | null, windowTokens: number): Stream['instruments'] => {
-  if (w === null) return { context: 0, burn: [], tokens: kOf(0), spend: '—' };
+const instrumentsOf = (spend: { readonly costUsd: number; readonly contextTokens: number }, w: WorkerNode | null): Stream['instruments'] => {
+  if (w === null) return { context: fillOf(0, 0), burn: [], tokens: kOf(0), spend: '—' };
   const tokens = w.tokens.input + w.tokens.output;
-  return { context: contextShare(w, windowTokens), burn: levelsOf(w.burn), tokens: kOf(tokens), spend: spendOf(spend) };
+  return { context: workerFill(w), burn: levelsOf(w.burn), tokens: kOf(tokens), spend: spendOf(spend) };
 };
 
 const elapsedOf = (task: Tree['tasks'][string] | undefined, now: number): string => {
@@ -505,7 +505,7 @@ export const liveStream = (i: WorkerInput): Stream => {
     calls: callsOf(reportedCalls(i), i.folds ?? {}, { taskId: i.taskId, running: task === undefined || task.state === 'running', waiting: i.askedOn === true, pictures: i.watched.images[i.taskId] ?? {}, images: i.images ?? 'none', room: i.room, now: i.now, details: i.details === true, legOf: (id) => legOf(task, id), ended: endedOf(task, i.now) }),
     inForce: held,
     holding: `${String(held.length)} held · ${String(i.watched.tripped[i.taskId] ?? 0)} tripped`,
-    instruments: instrumentsOf(taskSpend(i.tree, i.taskId), w, i.windowTokens),
+    instruments: instrumentsOf(taskSpend(i.tree, i.taskId), w),
   };
 };
 

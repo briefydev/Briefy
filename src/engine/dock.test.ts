@@ -38,7 +38,7 @@ const REPOS = [
   { repo: '/r/there', name: 'there', attached: false, tasks: 0, counts: {}, branch: 'main' },
 ];
 
-const props = (client: ClientProps['client']): ClientProps => ({ client, candidate: 'fake:model', repo: '/r/here', pending: [], fronts: null, board: [boardRow(TASK, 'running')], profile: 'auto-edits', adapters: [ADAPTER], terminals: [ADAPTER], tail: [], windowTokens: 1000, caps: { depth: '16', mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none', pointer: false, theme: 'clay' } });
+const props = (client: ClientProps['client']): ClientProps => ({ client, candidate: 'fake:model', repo: '/r/here', pending: [], fronts: null, board: [boardRow(TASK, 'running')], profile: 'auto-edits', adapters: [ADAPTER], terminals: [ADAPTER], tail: [], caps: { depth: '16', mouse: true, links: true, notify: false, reader: false, ascii: false, images: 'none', pointer: false, theme: 'clay' } });
 
 /** The sidebar's own columns at the default width: what a search for the dock's title has to start past. */
 const SIDEBAR_END = 26;

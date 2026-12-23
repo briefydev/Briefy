@@ -11,7 +11,7 @@ import type { Stamped } from '../core/events.js';
 /** Every method this client was asked to call: a `turn.run` among them is a line sent again. */
 const called: string[] = [];
 const client: Client = { call: (method) => { called.push(method); return Promise.resolve(ok(true)); }, attach: () => undefined, onEvent: () => () => undefined, close: () => undefined };
-const props: ClientProps = { client, caps: TEST_CAPS, windowTokens: 1, repo: '/a', candidate: 'fake:a', adapters: [], pending: [], fronts: null, board: [], profile: 'auto-edits', tail: [] };
+const props: ClientProps = { client, caps: TEST_CAPS, repo: '/a', candidate: 'fake:a', adapters: [], pending: [], fronts: null, board: [], profile: 'auto-edits', tail: [] };
 
 /** The sidebar listing the folder this client stands in: nothing follows anywhere. */
 const here = (): Promise<readonly { readonly repo: string }[]> => Promise.resolve([{ repo: '/a' }]);

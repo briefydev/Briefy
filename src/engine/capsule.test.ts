@@ -163,7 +163,7 @@ describe('the capsule holds workers, and nothing else', () => {
 describe('the panel moves like glass', () => {
   // The owner, 2026-10-13: "the animation is damn slow" — seven frames, counted, took over a second on a loaded machine.
   it('grows out of the bar in 150 ms by the clock — a late frame skips ahead — and shrinks back the same way', () => {
-    const open = targetsOf(emptyTree(), { overlay: false, windowTokens: 1, lines: [], panel: true });
+    const open = targetsOf(emptyTree(), { overlay: false, lines: [], panel: true });
     const shut = { ...open, panel: false };
     const start = 1000;
     let m = { ...SETTLED, overlay: 0 };

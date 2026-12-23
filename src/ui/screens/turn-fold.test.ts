@@ -23,12 +23,12 @@ const events = [...started, ...read('r1', 'src/a.ts'), ...grep('g1', 'retry'), .
 
 const text = (cells: readonly Cell[]): string => cells.map((cell) => cell.text).join('');
 const pane = (over: Partial<Parameters<typeof streamPane>[0]> = {}, list = events): ReturnType<typeof streamPane> =>
-  streamPane({ ...paneInputOf({ events: list, taskId: TASK, at, windowTokens: 200_000, to: 120 }), ...over });
+  streamPane({ ...paneInputOf({ events: list, taskId: TASK, at, to: 120 }), ...over });
 const rowsOf = (over: Partial<Parameters<typeof streamPane>[0]> = {}, list = events): readonly string[] => pane(over, list).rows.map(text);
 
 describe('turns', () => {
   it('end on the worker’s sentence, and what follows the last one is the turn in flight', () => {
-    const seen = paneInputOf({ events, taskId: TASK, at, windowTokens: 1, to: 120 }).watched.calls[TASK] ?? [];
+    const seen = paneInputOf({ events, taskId: TASK, at, to: 120 }).watched.calls[TASK] ?? [];
     expect(turnsOf(seen)).toEqual([{ from: 0, to: 4 }, { from: 4, to: 7 }]);
   });
 });
@@ -92,10 +92,10 @@ const REPORT = [
 
 describe('a worker’s prose (the drive’s row 8)', () => {
   const reported = [...started, ...call('r1', 'src/store.ts'), ...REPORT.map(said)];
-  const rows = (): readonly string[] => streamPane(paneInputOf({ events: reported, taskId: TASK, at, windowTokens: 200_000, to: 120 })).rows.map(text);
+  const rows = (): readonly string[] => streamPane(paneInputOf({ events: reported, taskId: TASK, at, to: 120 })).rows.map(text);
 
   it('is one note, whatever it was said in — not a turn per line', () => {
-    const seen = paneInputOf({ events: reported, taskId: TASK, at, windowTokens: 1, to: 120 }).watched.calls[TASK] ?? [];
+    const seen = paneInputOf({ events: reported, taskId: TASK, at, to: 120 }).watched.calls[TASK] ?? [];
     expect(seen.filter((s) => s.verb === '')).toHaveLength(1);
     expect(turnsOf(seen)).toEqual([{ from: 0, to: 2 }]);
     expect(rows().filter((r) => r.includes('0 calls'))).toEqual([]);
@@ -120,7 +120,7 @@ describe('a worker’s prose (the drive’s row 8)', () => {
     const before = 'Reading the retry tests first.\nKeeping the existing contract.';
     const between = 'Added the limiter to the retry path. Then I ran the whole suite twice to be sure it held.\nThe helper keeps its original name.';
     const list = [...started, said(before), ...read('a1', 'src/a.ts'), ...read('a2', 'src/b.ts'), said(between), ...call('e2', 'src/d.ts')];
-    const drawn = streamPane(paneInputOf({ events: list, taskId: TASK, at, windowTokens: 200_000, to }));
+    const drawn = streamPane(paneInputOf({ events: list, taskId: TASK, at, to }));
     const prose = drawn.rows.map(text).filter((r, n) => drawn.hits[n] === null && /^(?:⏺ | {2}\S)/u.test(r) && !r.trimStart().startsWith('⎿') && !/^ {2}[+−]/u.test(r));
     expect(prose.map((r) => r.replace(/^⏺ /u, '').trim()).join(' ')).toBe([before, between].join('\n').replace(/\n/gu, ' '));
     for (const r of drawn.rows.map(text)) expect(r.length).toBeLessThanOrEqual(to);

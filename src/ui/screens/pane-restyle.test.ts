@@ -50,7 +50,7 @@ const drawnPane = (events: readonly Stamped[], o: { readonly back?: number } = {
 describe('the worker pane', () => {
   it("keeps a screen's worth of scrollback, not sixty calls", () => {
     const many = [...started, ...calls(300)];
-    const stream = liveStream({ tree: many.reduce(reduceTree, emptyTree()), taskId: TASK, watched: many.reduce(reduceWatched, emptyWatched), now: at, windowTokens: 1000 });
+    const stream = liveStream({ tree: many.reduce(reduceTree, emptyTree()), taskId: TASK, watched: many.reduce(reduceWatched, emptyWatched), now: at });
     // Each answered call is two rows and the blank row the pane lays under every block (the reference CLI's
     // rhythm, 2026-09-16); the budget is the same one a worker's own terminal keeps.
     const rows = stream.calls.reduce((n, call) => n + 2 + (call.result === undefined ? 0 : 1), 0);
@@ -109,7 +109,7 @@ describe('the worker pane', () => {
 
   it('S7 lays out to the width it is given, and to the page margin when given none', () => {
     const events = [...started, ...calls(1), ...CHECKS];
-    const stream = liveStream({ tree: events.reduce(reduceTree, emptyTree()), taskId: TASK, watched: events.reduce(reduceWatched, emptyWatched), now: at, windowTokens: 1000 });
+    const stream = liveStream({ tree: events.reduce(reduceTree, emptyTree()), taskId: TASK, watched: events.reduce(reduceWatched, emptyWatched), now: at });
     const at120 = streamScreen(stream, { to: 120 }).rows.map((r) => r.cells.map((cell) => cell.text).join(''));
     const at76 = streamScreen(stream).rows.map((r) => r.cells.map((cell) => cell.text).join(''));
     const check = (rows: readonly string[]): number => (rows.find((r) => r.includes('exit 0')) ?? '').indexOf('exit 0');
