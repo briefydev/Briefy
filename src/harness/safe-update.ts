@@ -28,6 +28,10 @@ const LOOK_EVERY_MS = 1000;
 const DEADLINE_MS = 120_000;
 
 export const UPDATE_SAID = 'Briefy restarts once every agent is between turns, and paused tasks continue by themselves after';
+/** What ends the wait: the deadline for workers, never for an answer (`mustFinish`, a chat turn); `rolling` off, no deadline. */
+export const waitEnds = (o: Pick<UpdateRules, 'rolling'>): string => o.rolling?.() === false
+  ? 'a card that comes up meanwhile holds it until you answer'
+  : 'a worker holds it for 2 minutes at most and goes on after it; a chat turn, a plan or a review is let finish';
 /** **An update nobody at the screen asked for waits for no card** (speed build 6; the owner 2026-10-27, "file both"):
  *  the merge queue asks one after it lands work on main (`scripts/gate.sh take_main`), and a restart closes every card
  *  still up (`cards-left.ts`), so while one waits on you it is not asked at all — the next landing asks again. */
@@ -175,7 +179,7 @@ export const safeUpdate = (o: { readonly all: () => readonly Attached[]; readonl
         look();
       }
       const on = waitsOn();
-      return Promise.resolve(on === '' ? UPDATE_SAID : `${UPDATE_SAID} — ${on}`);
+      return Promise.resolve(on === '' ? UPDATE_SAID : `${UPDATE_SAID} — ${on} · ${waitEnds(o)}`);
     },
     survey: () => ({ busy: busyHere(), named: named() }),
   };

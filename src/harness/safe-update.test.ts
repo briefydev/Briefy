@@ -18,7 +18,7 @@ import { pausedOutcome } from './legs.js';
 import { createFleet } from './limits.js';
 import { createPressure } from './pressure.js';
 import { afterRestart, goOn, pausedForUpdate } from './restart.js';
-import { exitCodeAtStop, HELD_FOR_CARD, safeUpdate, UPDATE_SAID } from './safe-update.js';
+import { exitCodeAtStop, HELD_FOR_CARD, safeUpdate, UPDATE_SAID, waitEnds } from './safe-update.js';
 import { keptLines } from './turn-join.js';
 import { fakeDone } from './completion-fixture.js';
 import { createLeaving } from './update-leave.js';
@@ -52,7 +52,7 @@ describe('an update that cuts no agent (task row 128)', () => {
     const bus = createBus();
     const update = safeUpdate({ all: () => [{ folder: '/repo', store, bus, asker: createAsker(bus), tasks }], chatting: () => chatting, taken: () => taken, stop: () => (stopped += 1), everyMs: EVERY_MS });
     // It says what it waits on (S143): the task a worker runs and the room mid-turn.
-    expect(await update.request()).toBe(`${UPDATE_SAID} — waiting on task #${running}, a room in /repo mid-turn`);
+    expect(await update.request()).toBe(`${UPDATE_SAID} — waiting on task #${running}, a room in /repo mid-turn · ${waitEnds({})}`);
     // The room's row is never paused: it comes back on its own session.
     expect(paused).toEqual([`${running} ${FOR_AN_UPDATE}`]);
     store.updateTask(running, { state: 'paused' });
@@ -319,9 +319,9 @@ describe('an update that cuts no agent (task row 128)', () => {
   });
 
   it.each([
-    { rolling: true, roomsHold: true, left: 1, stopped: 1 },
-    { rolling: false, roomsHold: true, left: 0, stopped: 0 },
-    { rolling: true, roomsHold: false, left: 1, stopped: 1 },
+    { rolling: true, roomsHold: true, left: 1, stopped: 1, says: 'holds it for 2 minutes at most' },
+    { rolling: false, roomsHold: true, left: 0, stopped: 0, says: 'holds it until you answer' },
+    { rolling: true, roomsHold: false, left: 1, stopped: 1, says: 'holds it for 2 minutes at most' },
   ])('at its deadline (rolling $rolling, rooms hold $roomsHold): $left left, $stopped stop', async (c) => {
     const store = freshStore();
     const working = filedTask({ store }, 'add a README', { state: 'running' });
@@ -330,7 +330,7 @@ describe('an update that cuts no agent (task row 128)', () => {
     const tasks = { pause: () => ok('pauses at its next checkpoint'), roomsAtWork: () => !c.roomsHold, leaveForUpdate: (id: string) => { left.push(id); return Promise.resolve(); } };
     const bus = createBus();
     const update = safeUpdate({ all: () => [{ folder: '/repo', store, bus, asker: createAsker(bus), tasks }], chatting: () => false, stop: () => (stopped += 1), everyMs: EVERY_MS, deadlineMs: QUIET_MS, rolling: () => c.rolling, roomsHold: () => c.roomsHold });
-    await update.request();
+    expect(await update.request()).toContain(c.says);
     await sleep(QUIET_MS * 3);
     expect([left.length, stopped]).toEqual([c.left, c.stopped]);
     if (c.left > 0) expect(left).toEqual([working]);
@@ -357,7 +357,7 @@ describe('an update that cuts no agent (task row 128)', () => {
     expect([paused, stopped]).toEqual([[], 0]);
     asker.answer(asker.pending().find((q) => q.text.startsWith('Merge'))?.questionId ?? '', 'Not now');
     await card;
-    expect(await update.request({ ifNoCard: true })).toBe(`${UPDATE_SAID} — waiting on task #${running}`);
+    expect(await update.request({ ifNoCard: true })).toBe(`${UPDATE_SAID} — waiting on task #${running} · ${waitEnds({})}`);
     store.updateTask(running, { state: 'paused' });
     expect([await until(() => stopped === 1, WAIT_MS), paused]).toEqual([true, [running]]);
   });
