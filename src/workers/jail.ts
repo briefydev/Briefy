@@ -215,8 +215,9 @@ const OWN_TTY = '/dev/tty';
  *  runs in the jail caches in a folder of its jail's instead (`scratch.ts cacheHome`). Not `~/.bun` or `~/.yarn`: a program
  *  put in their `bin` runs outside the jail at the person's next command; bun's and yarn's caches go to the tool home
  *  (`scratch.ts toolHomeEnv`). Of npm's, the packages it checks by hash alone: what `npx` installed beside them runs
- *  unchecked, so a jail's `npx` installs in the tool home (`scratch.ts npmHomeMade`). */
-const VENDOR_DIRS: readonly string[] = [NPM_CONTENT, '.local/share/pnpm'];
+ *  unchecked, so a jail's `npx` installs in the tool home (`scratch.ts npmHomeMade`). Of pnpm's, its store alone: on Linux
+ *  the folder around it holds pnpm and the programs it installs, and is on the person's PATH. */
+const VENDOR_DIRS: readonly string[] = [NPM_CONTENT, '.local/share/pnpm/store'];
 /** Briefy's tool home, opened as the worktree is (it lies in Briefy's own home, closed to every jail), wherever the
  *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. */
 const toolHomeOf = (s: Pick<JailSpec, 'temps'>): readonly string[] => (s.temps === undefined ? existing([toolHome()]) : []);

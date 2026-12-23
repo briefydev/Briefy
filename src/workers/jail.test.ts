@@ -1031,15 +1031,16 @@ describe('a root the worker writes, turned into a link before the next spawn', (
 
 // A program put in `~/.bun/bin` or `~/.yarn/bin` runs outside the jail at the person's next command: those homes are
 // never opened to writes. Of npm's cache folder only the packages are, each checked by its hash as it is read: what `npx`
-// installed beside them runs unchecked. pnpm's store stays open.
+// installed beside them runs unchecked. Of pnpm's folder only its store is: the programs beside it are on the PATH.
 describe('the package managers’ homes a jail opens', () => {
   it('opens npm’s packages and the pnpm store, never what npx installed, ~/.bun or ~/.yarn', async () => {
     const home = realpathSync(await tempDir());
-    for (const dir of ['.npm/_cacache', '.npm/_npx', '.bun', '.yarn', '.local/share/pnpm']) mkdirSync(join(home, dir), { recursive: true });
+    for (const dir of ['.npm/_cacache', '.npm/_npx', '.bun', '.yarn', '.local/share/pnpm/store']) mkdirSync(join(home, dir), { recursive: true });
     const profile = seatbeltProfile(spec({ home }));
-    expect([join(home, '.npm/_cacache'), join(home, '.local/share/pnpm')].every((dir) => profile.includes(dir))).toBe(true);
+    expect([join(home, '.npm/_cacache'), join(home, '.local/share/pnpm/store')].every((dir) => profile.includes(dir))).toBe(true);
     const rules = jailRules(spec({ home }));
-    expect(['.npm/_cacache', '.local/share/pnpm'].map((dir) => rules.writes(join(home, dir, 'x')))).toEqual([true, true]);
+    expect(['.npm/_cacache', '.local/share/pnpm/store'].map((dir) => rules.writes(join(home, dir, 'x')))).toEqual([true, true]);
+    expect(['pnpm', '.tools/x', 'global/x'].map((file) => join(home, '.local/share/pnpm', file)).map((file) => [rules.reads(file), rules.writes(file)])).toEqual([[true, false], [true, false], [true, false]]);
     expect(['.npm/_npx/x', '.npm/_logs/x', '.npm/x'].map((file) => [rules.reads(join(home, file)), rules.writes(join(home, file))])).toEqual([[false, false], [false, false], [false, false]]);
     expect(['.bun', '.yarn'].map((dir) => rules.writes(join(home, dir, 'bin', 'x')))).toEqual([false, false]);
   });
