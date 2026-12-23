@@ -7,7 +7,7 @@ import type { WorkerUsageLookup } from '../core/worker-usage.js';
 // box and its own status line into the pane, and no amount of cropping makes those go away — they are the
 // picture. Headless there is no picture at all, so the pane is Briefy's rendering by construction, and the
 // vendor's terminal is opened only when the developer asks for it (`claude-attach.ts`).
-import type { CanUseTool, HookCallback, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, HookCallback, PermissionResult, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { withAbort } from '../core/abort.js';
@@ -398,22 +398,25 @@ export const questionsIn = (input: unknown): readonly { readonly question: strin
   return parsed.success ? parsed.data.questions.map((q) => ({ question: q.question, options: q.options.map((o) => o.label) })) : [];
 };
 
-/** **What a question with options is answered with**, as the worker reads it. The tool never runs — there is
- *  nothing for it to draw on — so the answer arrives as the reason the call was refused, which is the one
- *  channel the vendor reads a refusal's prose from.
- *
- *  Exported because **both adapters answer the same question** (part E item 3): this path through `canUseTool`,
- *  and the pseudo-terminal's own `PreToolUse` hook, which had no branch for the question tool at all and walled
- *  it instead. One sentence, two shapes — never two sentences (R7). `signal`: the call's cancel, where the vendor
- *  hands one over (`onAsk`). */
-export const answersFor = async (o: Pick<SpawnOptions, 'onAsk'>, input: unknown, signal?: AbortSignal): Promise<string> => {
-  const asked = questionsIn(input);
-  if (asked.length === 0) return 'nobody is at this terminal to answer: put the question in your report’s needs_answer, take the safer option and carry on';
-  const answers = await Promise.all(asked.map(async (q) => `- Q: ${q.question}\n  A: ${await o.onAsk(q.question, q.options, signal)}`));
-  return `answered for you, do not ask again — carry on with these answers:\n${answers.join('\n')}`;
+/** Each question's answer; none where the call cannot be read. `signal`: the call's cancel, where the vendor hands one over
+ *  (`onAsk`). */
+const answered = (o: Pick<SpawnOptions, 'onAsk'>, input: unknown, signal?: AbortSignal): Promise<readonly { readonly question: string; readonly answer: string }[]> =>
+  Promise.all(questionsIn(input).map(async (q) => ({ question: q.question, answer: await o.onAsk(q.question, q.options, signal) })));
+
+const NOBODY = 'nobody is at this terminal to answer: put the question in your report’s needs_answer, take the safer option and carry on';
+
+/** **What a question is answered with in a worker's own terminal**: the tool would draw its dialog there, so the answer
+ *  arrives as the reason its `PreToolUse` hook refused the call. */
+export const answersFor = async (o: Pick<SpawnOptions, 'onAsk'>, input: unknown): Promise<string> => {
+  const answers = await answered(o, input);
+  return answers.length === 0 ? NOBODY : `answered for you, do not ask again — carry on with these answers:\n${answers.map((a) => `- Q: ${a.question}\n  A: ${a.answer}`).join('\n')}`;
 };
 
-const answerQuestions = async (o: Pick<SpawnOptions, 'onAsk'>, input: unknown, signal: AbortSignal): Promise<{ readonly behavior: 'deny'; readonly message: string }> => ({ behavior: 'deny', message: await answersFor(o, input, signal) });
+/** A worker with no terminal has its answers in the tool's own `answers`: the CLI draws nothing and says them as answers. */
+const answerQuestions = async (o: Pick<SpawnOptions, 'onAsk'>, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
+  const answers = await answered(o, input, signal);
+  return answers.length === 0 ? { behavior: 'deny', message: NOBODY } : { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(answers.map((a) => [a.question, a.answer])) } };
+};
 
 /** What the gate knows about this vendor beside the call itself: the tools that only report, the tools whose
  *  whole purpose is to hand the screen to a developer and what the worker is told instead, and the worker's own

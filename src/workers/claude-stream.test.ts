@@ -294,15 +294,15 @@ describe('a question the worker asks, with its options', () => {
     expect(questionsIn({ nothing: true })).toEqual([]);
   });
 
-  it('goes to the developer as a card with the worker’s own options, and the answer comes back as words', async () => {
+  it('goes to the developer as a card with the worker’s own options, and the answer comes back as the tool’s own', async () => {
     // The recorder is this file's, and this is the only case in it that asks anything.
     const ask = HEADLESS_TURN.flatMap((m) => (m.type === 'assistant' ? m.message.content.filter((b) => b.type === 'tool_use' && b.name === ASK_TOOL) : []))[0];
     expect(ask?.type === 'tool_use' && ask.id).toBe(ASK_USE_ID);
-    const decision = await decide(permissionGate(spawnOptions(), WALLS), ASK_TOOL, fields(ask?.type === 'tool_use' ? ask.input : {}));
+    const decision = await permissionGate(spawnOptions(), WALLS)(ASK_TOOL, fields(ask?.type === 'tool_use' ? ask.input : {}), gateOptions);
     expect(asked).toEqual([{ question: 'Which limiter should the retry path use?', options: ['the shared token bucket', 'a per-route bucket'] }]);
-    // The tool itself never runs — there is no screen for it to draw on — and the worker reads the answer.
-    expect(decision.behavior).toBe('deny');
-    expect(decision.message).toContain('a per-route bucket');
+    expect(decision).toEqual({ behavior: 'allow', updatedInput: { ...fields(ask?.type === 'tool_use' ? ask.input : {}), answers: { 'Which limiter should the retry path use?': 'a per-route bucket' } } });
+    // A call it cannot read is never let through with no answer.
+    expect(await decide(permissionGate(spawnOptions(), WALLS), ASK_TOOL, { nothing: true })).toMatchObject({ behavior: 'deny' });
   });
 
   // Row 41: a pause cut the worker's turn under its question and the client cancelled the call, but the question had no
