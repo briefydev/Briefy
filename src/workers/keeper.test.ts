@@ -103,10 +103,10 @@ describe('resident room containment', () => {
     const home = join(root, 'home');
     const cwd = join(root, 'repo');
     mkdirSync(home); mkdirSync(cwd);
-    // A skill of yours with a key file in it: the holder lays it out before the CLI starts, and says what stays out.
-    mkdirSync(join(home, '.claude', 'skills', 'deploy'), { recursive: true });
-    writeFileSync(join(home, '.claude', 'skills', 'deploy', 'SKILL.md'), '# deploy');
-    writeFileSync(join(home, '.claude', 'skills', 'deploy', '.env'), 'KEY=k');
+    // A skill of yours with a key file in it, in the folder your CLI is told to use: the holder lays it out before the CLI starts, and says what stays out.
+    mkdirSync(join(home, 'own-config', 'skills', 'deploy'), { recursive: true });
+    writeFileSync(join(home, 'own-config', 'skills', 'deploy', 'SKILL.md'), '# deploy');
+    writeFileSync(join(home, 'own-config', 'skills', 'deploy', '.env'), 'KEY=k');
     const cli = standInCli(root);
     const starts = join(root, 'starts');
     writeFileSync(cli, `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(starts)}, String(process.pid) + '\\n'); require('node:fs').writeFileSync(${JSON.stringify(join(root, 'proxy'))}, process.env.HTTPS_PROXY);\n${readFileSync(cli, 'utf8')}`);
