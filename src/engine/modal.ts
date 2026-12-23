@@ -31,7 +31,7 @@ const pageIn = (shown: number): number => Math.max(1, shown - 1);
 
 const usageAbout = (ui: Ui): string => {
   const usage = ui.usage ?? null;
-  return usage === null ? '' : `usage:${usage.taskId ?? 'front'}:${String(usage.details === true)}`;
+  return usage === null ? '' : `usage:${usage.taskId ?? 'front'}:${usage.page ?? ''}`;
 };
 
 const scrollPicker = (s: Session, top: Modal, rows: number): void => {

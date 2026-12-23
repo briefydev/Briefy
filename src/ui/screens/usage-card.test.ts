@@ -46,7 +46,7 @@ const cardOf = (f: FrameInput): Modal | undefined => cockpitFrom(f).modals?.find
 const words = (m: Modal | undefined): readonly string[] => (m?.cells ?? []).map((row) => row.map((cell) => cell.text).join('').trimEnd());
 /** The same rows with each bar left out and each gap one bar wide: what is read, not where it stands. */
 const read = (m: Modal | undefined): readonly string[] => words(m).map((row) => row.replace(/ *━+ */gu, ' | ').replace(/ {2,}/gu, ' | '));
-const expectOverviewKeys = (m: Modal | undefined): void => { expect(m?.keys?.map((k) => k.key)).toEqual(['d', '↑↓', 'esc']); };
+const expectOverviewKeys = (m: Modal | undefined): void => { expect(m?.keys?.map((k) => k.key)).toEqual(['w', 'd', '↑↓', 'esc']); };
 const DAY = { spentUsd: 2.52, ceilingUsd: 20 };
 
 describe('the card’s rows', () => {
@@ -68,7 +68,7 @@ describe('the card’s rows', () => {
   });
 
   it('leaves the cache and the session to the details', () => {
-    const detailed = words(cardOf({ ...opened(AFTER_ANSWER), ui: { ...opened(AFTER_ANSWER).ui, usage: { taskId: '159', details: true } } }));
+    const detailed = words(cardOf({ ...opened(AFTER_ANSWER), ui: { ...opened(AFTER_ANSWER).ui, usage: { taskId: '159', page: 'details' } } }));
     expect(detailed).toContain('Cache      warm for 4 more min');
     expect(detailed).toContain('Session    18 min · +142 −37 lines');
     expect(words(cardOf(opened(AFTER_ANSWER))).join('\n')).not.toContain('Cache');
@@ -137,7 +137,7 @@ describe('the chat’s own card, what pays', () => {
       { vendor: 'v2', name: 'Second API key', state: 'none' as const, source: '' as const },
     ],
   };
-  const said = words(cardOf({ ...base, fronts, status: { ...base.status, model: '◇ One' }, ui: { ...base.ui, usage: { taskId: null, details: true } } }));
+  const said = words(cardOf({ ...base, fronts, status: { ...base.status, model: '◇ One' }, ui: { ...base.ui, usage: { taskId: null, page: 'details' } } }));
 
   it('names what pays for the chat, each plan’s windows under its name, and what each key was billed', () => {
     expect(said[2]).toBe('◇ One · API key');
@@ -221,8 +221,8 @@ describe('the card’s keys', () => {
       expect(commands.some((command) => command.type === 'open-switch')).toBe(offered);
     }
     expect(routeKey(keyContext({ ui, key: { ...NO_KEYS, return: true } }))).toEqual([]);
-    expect(usageSwitchAllowed({ ...opened(AFTER_ANSWER, '404'), ui: { ...ui, usage: { taskId: '404', details: true } } })).toBe(false);
-    expect(usageSwitchAllowed({ ...opened(AFTER_ANSWER), ui: { ...ui, usage: { taskId: '159', details: true } } })).toBe(true);
+    expect(usageSwitchAllowed({ ...opened(AFTER_ANSWER, '404'), ui: { ...ui, usage: { taskId: '404', page: 'details' } } })).toBe(false);
+    expect(usageSwitchAllowed({ ...opened(AFTER_ANSWER), ui: { ...ui, usage: { taskId: '159', page: 'details' } } })).toBe(true);
   });
 
   it('Esc closes it', () => {
@@ -230,8 +230,8 @@ describe('the card’s keys', () => {
   });
 
   it('d toggles diagnostics without opening the switch or typing into the terminal', () => {
-    expect(routeKey(keyContext({ ui, input: 'd' }))).toEqual([{ type: 'patch', patch: { usage: { taskId: '159', details: true }, modalScroll: 0 } }]);
-    expect(routeKey(keyContext({ ui: { ...ui, usage: { taskId: '159', details: true } }, input: 'd' }))).toEqual([{ type: 'patch', patch: { usage: { taskId: '159', details: false }, modalScroll: 0 } }]);
+    expect(routeKey(keyContext({ ui, input: 'd' }))).toEqual([{ type: 'patch', patch: { usage: { taskId: '159', page: 'details' }, modalScroll: 0 } }]);
+    expect(routeKey(keyContext({ ui: { ...ui, usage: { taskId: '159', page: 'details' } }, input: 'd' }))).toEqual([{ type: 'patch', patch: { usage: { taskId: '159' }, modalScroll: 0 } }]);
   });
 
   it('arrows and page keys scroll the card rather than the terminal beneath it', () => {
@@ -244,7 +244,7 @@ describe('useful telemetry without invented readings', () => {
   it('derives headroom and cache reuse, and keeps session totals separate from context', () => {
     const m: Meter = { ...AFTER_ANSWER, request: { input: 76000, cached: 38000, output: 1000, reasoning: 500 }, totals: { input: 900000, output: 10000 }, costUsd: 1.25, contextAt: NOW - MINUTE };
     const frame = opened(m);
-    const said = words(cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: '159', details: true } } }));
+    const said = words(cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: '159', page: 'details' } } }));
     expect(said).toContain('Headroom   124k tokens');
     expect(said).toContain('Reuse      50% of last input cached');
     expect(said).toContain('Last call  76k in · 1.0k out');
@@ -284,14 +284,14 @@ describe('an honest work checkpoint', () => {
   });
 
   it('says not reported for a plan never read and for a window past its reset, and why on the details', () => {
-    const page = (meter: Meter, usage: { readonly details?: true } = {}): readonly string[] => { const f = opened(meter); return read(cardOf({ ...f, ui: { ...f.ui, usage: { taskId: '159', ...usage } } })); };
+    const page = (meter: Meter, usage: { readonly page?: 'details' } = {}): readonly string[] => { const f = opened(meter); return read(cardOf({ ...f, ui: { ...f.ui, usage: { taskId: '159', ...usage } } })); };
     const past: Meter = { limits: [{ used: 100, resets: NOW, minutes: 300 }] };
     expect(page({ limits: [], allowanceState: 'awaiting' })).toContain('Plan | not reported');
     expect(page(past)).toContain('5-hour | not reported');
     expect(page(past).join('\n')).not.toMatch(/0%|limit reached/u);
-    expect(page({ limits: [], allowanceState: 'awaiting' }, { details: true })).toContain('Waiting for the first usage report');
-    expect(page({ limits: [], allowanceState: 'unavailable' }, { details: true })).toContain('Unknown: this connection has not reported usage');
-    expect(page(past, { details: true })).toContain('Reset passed. Waiting for a new report.');
+    expect(page({ limits: [], allowanceState: 'awaiting' }, { page: 'details' })).toContain('Waiting for the first usage report');
+    expect(page({ limits: [], allowanceState: 'unavailable' }, { page: 'details' })).toContain('Unknown: this connection has not reported usage');
+    expect(page(past, { page: 'details' })).toContain('Reset passed. Waiting for a new report.');
   });
 
   it('does not round a near-limit observation into a reached limit or a switch button', () => {
@@ -314,7 +314,7 @@ describe('an honest work checkpoint', () => {
   it('does not invent zero spend for a key with no ledger reading', () => {
     const base = opened(undefined, null);
     const fronts = { chosen: true, fronts: [], roles: [], keys: [{ vendor: 'v1', name: 'First API key', state: 'on' as const, source: 'sealed' as const }] };
-    const said = words(cardOf({ ...base, fronts, ui: { ...base.ui, usage: { taskId: null, details: true } } })).join('\n');
+    const said = words(cardOf({ ...base, fronts, ui: { ...base.ui, usage: { taskId: null, page: 'details' } } })).join('\n');
     expect(said).toContain('Spend not reported');
     expect(said).not.toContain('$0.00');
   });
@@ -322,15 +322,15 @@ describe('an honest work checkpoint', () => {
   it('keeps a key’s cost on the details, as an estimate, and never shows it a plan’s windows', () => {
     // A resumed log can still contain a previous plan's limits. They do not belong to the API connection.
     const f = opened({ billing: 'api', costUsd: 1.25, limits: [{ used: 100, resets: NOW + MINUTE, minutes: 300 }] });
-    const now = words(cardOf(f)).join('\n'), details = words(cardOf({ ...f, ui: { ...f.ui, usage: { taskId: '159', details: true } } })).join('\n');
+    const now = words(cardOf(f)).join('\n'), details = words(cardOf({ ...f, ui: { ...f.ui, usage: { taskId: '159', page: 'details' } } })).join('\n');
     expect(details).toContain('≈$1.25');
     expect(now).not.toMatch(/5-hour|Plan|100%|Choose another agent/u);
   });
 
   it('wraps long diagnostics and missing-data explanations within narrow panes', () => {
     const base = opened({ ...AFTER_ANSWER, totals: { input: 900000, output: 10000 }, request: { input: 76000, output: 1000, reasoning: 500 } });
-    for (const details of [false, true]) {
-      const frame = { ...base, ui: { ...base.ui, usage: { taskId: '159', details } } };
+    for (const page of [{}, { page: 'details' }, { page: 'workers' }] as const) {
+      const frame = { ...base, ui: { ...base.ui, usage: { taskId: '159', ...page } } };
       const modal = usageModal(frame, { dock: 32 });
       expect(modal?.cells.every((row) => cellsWide(row) <= 28)).toBe(true);
     }
@@ -359,7 +359,7 @@ it('keeps small observed counts and the existing context-refresh policy on Detai
   const screen = { ...f.conversation.screen, held: 19000, window: 1000000, contextPolicy: { kind: 'checkpoint' as const, limit: 120000 }, tokens: { input: 72, output: 300, cacheRead: 4000000 } };
   const frame = { ...f, conversation: { ...f.conversation, screen }, status: { ...f.status, ctx: { share: 0.019, used: '19k', window: '1M' } } };
   expect(words(cardOf(frame)).some((row) => row.includes(' 2%'))).toBe(true);
-  const said = words(cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: null, details: true } } }));
+  const said = words(cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: null, page: 'details' } } }));
   expect(said).toContain('Briefy     fresh thread after 120k');
   expect(said).toContain('Handoff    101k tokens until refresh');
   expect(said).toContain('Seen usage 72 in · 300 out');
@@ -373,7 +373,7 @@ describe('a focused usage overview', () => {
   it('has no heading, source or unrelated total on it', () => {
     const frame = { ...opened({ ...AFTER_ANSWER, limitsAt: NOW - 3 * MINUTE }), fronts };
     expect(words(cardOf(frame)).join('\n')).not.toMatch(/Usage & context|Account usage|Recorded in Briefy|CLI status line|Includes/u);
-    const details = cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: '159', details: true } } });
+    const details = cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: '159', page: 'details' } } });
     expect(words(details).join('\n')).not.toContain('Recorded in Briefy');
   });
 
@@ -381,7 +381,7 @@ describe('a focused usage overview', () => {
     const base = opened(AFTER_ANSWER);
     const frame = { ...base, fronts, live: { ...base.live, tree: restoreTree([{ ...rowOf(AFTER_ANSWER), adapter: 'codex-native' }]) } };
     expect(words(cardOf(frame)).join('\n')).not.toContain('Recorded in Briefy');
-    const detailed = { ...frame, ui: { ...frame.ui, usage: { taskId: '159', details: true } } };
+    const detailed: FrameInput = { ...frame, ui: { ...frame.ui, usage: { taskId: '159', page: 'details' } } };
     const said = words(cardOf(detailed)).join('\n');
     expect(said).toContain('Recorded in Briefy · Codex');
     expect(said).toContain('Last 7 days');
@@ -468,5 +468,43 @@ describe('the chat’s plan, as its own CLI said it while it worked', () => {
     expect(from(said([five({ resetsAt: NOW - 1 })]))).toEqual(['Plan | not reported']);
     expect(from(said([five({ utilization: 0.8, resetsAt: NOW - 1 })]))).toEqual(['5-hour | not reported']);
     expect(from(said([five({ utilization: 0.8 })], { taskId: '159' }))).toEqual(['Plan | not reported']);
+  });
+});
+
+describe('the workers page', () => {
+  const task = (id: string, o: Partial<BoardRow>): BoardRow => ({ ...rowOf(undefined), id, workerId: `w-${id}`, name: `job ${id}`, model: 'model-a', room: '', lastAction: 'Editing a.ts', contextTokens: 0, costUsd: 0, ...o });
+  const page = (rows: readonly BoardRow[]): FrameInput => {
+    const f = opened(undefined, null);
+    return { ...f, live: { ...f.live, tree: restoreTree(rows) }, ui: { ...f.ui, usage: { taskId: null, page: 'workers' } } };
+  };
+  const ROWS = [
+    task('1', { contextTokens: 100_000, meter: { limits: [], billing: 'api', context: { used: 100_000, window: 200_000 } }, costUsd: 0.48 }),
+    task('2', { meter: { limits: [], billing: 'plan' } }),
+    task('3', { meter: { limits: [], billing: 'local', context: { used: 31_000, window: 0 } } }),
+    task('4', {}),
+    task('5', { state: 'done' }),
+    task('6', { room: 's-6', lastAction: 'idle' }),
+  ];
+
+  it('says each running worker’s model, context and cost, and why where there is none — never a nought', () => {
+    const m = cardOf(page(ROWS));
+    expect(read(m)).toEqual(['Workers', 'job 1 | model-a | 50% | $0.48', 'job 2 | model-a | not reported | on your plan', expect.stringMatching(/^job 3 \| model-a \| .*no charge$/u), 'job 4 | model-a | not reported | not reported']);
+    expect(m?.keys?.map((k) => `${k.key} ${k.word}`)).toEqual(['↑↓ scroll', 'esc back']);
+    expect(read(cardOf(page([])))).toEqual(['Workers', 'No workers running']);
+  });
+
+  it('gives a name its own row in a narrow pane, and cuts no reading', () => {
+    const m = usageModal(page(ROWS), { dock: 48 });
+    expect(m?.cells.every((row) => cellsWide(row) <= 44)).toBe(true);
+    expect(read(m ?? undefined).slice(1, 3)).toEqual(['job 1', 'model-a | 50% | $0.48']);
+  });
+
+  it('opens on w, goes back to the card on w or Esc, and offers no switch', () => {
+    const ui = page(ROWS).ui, back = { usage: { taskId: null }, modalScroll: 0 };
+    expect(routeKey(keyContext({ ui: { ...ui, usage: { taskId: null } }, input: 'w' }))).toEqual([{ type: 'patch', patch: { usage: { taskId: null, page: 'workers' }, modalScroll: 0 } }]);
+    expect(routeKey(keyContext({ ui, input: 'w' }))).toEqual([{ type: 'patch', patch: back }]);
+    expect(escapeKey(keyContext({ ui, key: { ...NO_KEYS, escape: true } }))).toEqual([{ type: 'patch', patch: back }]);
+    const full = opened({ limits: [{ used: 100, resets: NOW + MINUTE, minutes: 300 }] });
+    expect([usageSwitchAllowed(full), usageSwitchAllowed({ ...full, ui: { ...full.ui, usage: { taskId: '159', page: 'workers' } } })]).toEqual([true, false]);
   });
 });

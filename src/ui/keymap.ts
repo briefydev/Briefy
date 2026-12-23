@@ -163,7 +163,7 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
   readonly dial: boolean;
   /** The card of what an agent has left — its context and its plan's windows (task row 115): a click on the bar's gauge
    *  opens it on the task the bar was about (null: the chat's own model), Esc closes it. Absent or null is closed. */
-  readonly usage?: { readonly taskId: string | null; readonly details?: boolean } | null;
+  readonly usage?: { readonly taskId: string | null; /** The page it is on; absent, the card itself. */ readonly page?: 'details' | 'workers' } | null;
   /** What is open over the panes: a view an **event** built — `/why` (S3), a gate that refused (S2), a plan card
    *  (S6) — or one a **command** asked for (pass 4 §2: `/report`, `/memory`, `/checks`). Esc closes it. */
   readonly screen: Viewed | null;

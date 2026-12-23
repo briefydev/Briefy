@@ -10,6 +10,7 @@ import { cellsWide, clipWords } from '../paint/lay.js';
 import { usd } from '../paint/units.js';
 import { asOfWords, levelOf, limitName, resetWords, sharePercent, type Fill, type Level } from '../usage.js';
 import type { WorkerNode } from '../tree.js';
+import { modelOf } from '../worker-model.js';
 import { liveWorkers, wordFor } from './crew.js';
 import { crewCounts } from './sidebar-crew.js';
 import type { FrameInput } from './frame.js';
@@ -23,14 +24,14 @@ const NAME = 11;
 const BAR = { most: 24, least: 6 };
 const PERCENT = 5;
 const GAP = 1;
-const NOT_REPORTED = 'not reported';
+export const NOT_REPORTED = 'not reported';
 
 const wide = (text: string): number => cellsWide([p(text)]);
 const spread = (left: readonly Cell[], right: string, width: number): readonly Cell[] =>
   right === '' ? left : [...left, p(' '.repeat(Math.max(1, width - cellsWide(left) - wide(right)))), c('t3', right)];
-const inkOf = (level: Level): 't1' | 'warn' | 'fail' => (level === 'ok' ? 't1' : level);
+export const inkOf = (level: Level): 't1' | 'warn' | 'fail' => (level === 'ok' ? 't1' : level);
 
-const barOf = (used: number, cells: number): readonly Cell[] => {
+export const barOf = (used: number, cells: number): readonly Cell[] => {
   const lit = Math.max(0, Math.min(cells, Math.round((used / WHOLE) * cells))), level = levelOf(used);
   return [c(level === 'ok' ? 'accent' : level, '━'.repeat(lit)), c('track', '━'.repeat(cells - lit))].filter((x) => x.text !== '');
 };
@@ -101,6 +102,9 @@ export const dayReading = (day: FrameInput['extra']['day']): Reading => {
   return { name: 'Last 24h', used: (spent / day.ceilingUsd) * WHOLE, right: `${usd(spent)} of ${usd(day.ceilingUsd)}` };
 };
 
+/** A worker's model in its CLI's own words where it gave some. */
+export const workerName = (w: WorkerNode): string => w.meter?.label ?? (w.model === '' ? w.adapter : modelOf(w));
+
 export type Title = { readonly model: string; readonly paid: string; readonly task: string };
 const titleRow = (t: Title, width: number): readonly Cell[] => {
   const name = clipWords(t.model, width), paid = t.paid === '' ? '' : ` · ${t.paid}`;
@@ -109,7 +113,7 @@ const titleRow = (t: Title, width: number): readonly Cell[] => {
 };
 
 /** The workers the sidebar counts as working: not a CLI at rest in its tab, nor one that waits for you. */
-const runningWorkers = (f: FrameInput): readonly WorkerNode[] => liveWorkers(f).filter((w) => crewCounts([wordFor(f, w)]).working > 0);
+export const runningWorkers = (f: FrameInput): readonly WorkerNode[] => liveWorkers(f).filter((w) => crewCounts([wordFor(f, w)]).working > 0);
 
 /** The whole card: its title, its readings in one shape, and how many workers run. */
 export const nowRows = (f: FrameInput, o: { readonly title: Title; readonly readings: readonly Reading[]; readonly width: number }): Rows => {

@@ -133,7 +133,8 @@ else, one bar a row: how full its context is, each limit of its plan with the ti
 the last 24 hours against your daily ceiling. The last row says how many workers run. The plan's limits are what the
 CLI itself last said while it worked; a reading half an hour old or more says when it was taken. On an API key or a
 local model there are no plan rows. What nobody reported says **not reported**.
-Context means the messages, files and instructions the AI is working with. Press <kbd>d</kbd> for
+Context means the messages, files and instructions the AI is working with. Press <kbd>w</kbd> for the
+workers running now, each with its model, context and cost, and <kbd>Esc</kbd> to go back. Press <kbd>d</kbd> for
 recorded token counts and technical details, or <kbd>Esc</kbd> to close. Recorded token totals are not a percentage
 of your plan. Native account activity appears only on that connection's Details page, labeled with its recording
 period. The bottom bar uses the same account readings as the card. Enter opens the agent switcher only when

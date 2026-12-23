@@ -26,6 +26,16 @@ import { rangeOf } from './editor.js';
 import { secretKeys } from './secret-keys.js';
 import type { ModalId } from './screens/cockpit.js';
 
+type UsageCard = NonNullable<KeyContext['ui']['usage']>;
+/** The usage card's pages by their key; the same key again goes back to the card. */
+const USAGE_PAGES: ReadonlyMap<string, NonNullable<UsageCard['page']>> = new Map([['d', 'details'], ['w', 'workers']]);
+const usagePage = (usage: UsageCard, input: string): Command[] | null => {
+  const page = USAGE_PAGES.get(input);
+  return page === undefined ? null : [patch({ usage: { taskId: usage.taskId, ...(usage.page === page ? {} : { page }) }, modalScroll: 0 })];
+};
+
+const plainInput = (c: KeyContext): string => (c.key.ctrl || c.key.meta ? '' : c.input);
+
 const usageScroll = (c: KeyContext): Command[] => {
   if (c.key.upArrow || c.key.downArrow) return [{ type: 'scroll-modal', by: c.key.upArrow ? -1 : 1, unit: 'rows' }];
   if (c.key.pageUp || c.key.pageDown) return [{ type: 'scroll-modal', by: c.key.pageUp ? -1 : 1, unit: 'pages' }];
@@ -43,9 +53,10 @@ const DIALOG_KEYS: Readonly<Record<ModalId, (c: KeyContext) => Command[] | null>
   usage: (c) => {
     const usage = c.ui.usage ?? null;
     if (usage === null) return null;
-    const input = c.key.ctrl || c.key.meta ? '' : c.input;
+    const input = plainInput(c);
     if (input === 's') return [patch({ usage: null }), { type: 'line', text: '/status details' }];
-    if (input === 'd') return [patch({ usage: { ...usage, details: usage.details !== true }, modalScroll: 0 })];
+    const page = usagePage(usage, input);
+    if (page !== null) return page;
     return c.key.return && usage.taskId !== null && c.usageSwitch === true ? [patch({ usage: null }), { type: 'open-switch', taskId: usage.taskId }] : usageScroll(c);
   },
   // Letters stay silent on the picker, as they do on the reference CLI's own: its legend names the arrows, Tab,

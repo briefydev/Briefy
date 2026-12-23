@@ -6,14 +6,14 @@ import { bold, c, p, type Cell } from '../paint/model.js';
 import { clipWords, cellsWide } from '../paint/lay.js';
 import { asOfWords, cacheWords, lengthSince, lengthWords, levelOf, limitName, limitUsed, resetWords, workerFill, type Level } from '../usage.js';
 import { lastWorkerOf, type WorkerNode } from '../tree.js';
-import { modelOf } from '../worker-model.js';
 import type { FrameInput } from './frame.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import type { Modal } from './cockpit.js';
 import type { Key } from './dialog.js';
 import { GLASS_SIDE } from './glass.js';
 import { telemetryRows } from './usage-facts.js';
-import { contextReading, dayReading, nowRows, planReadings, type Reading, type Title } from './usage-now.js';
+import { contextReading, dayReading, nowRows, planReadings, workerName, type Reading, type Title } from './usage-now.js';
+import { workersRows } from './usage-workers.js';
 import { wrapRuns } from './wrap.js';
 
 const SIDES = 2;
@@ -125,9 +125,6 @@ const plansSeen = (f: FrameInput, width: number): Rows => {
 const keysBilled = (f: FrameInput, width: number): Rows =>
   (f.fronts?.keys ?? []).filter((k) => k.state !== 'none').flatMap((k) => paired(k.name, k.state === 'off' ? 'off' : k.spentUsd === undefined ? 'Spend not reported' : `≈${usd(k.spentUsd)} this month in Briefy`, width));
 
-/** A worker's model in its CLI's own words where it gave some. */
-const workerName = (w: WorkerNode): string => w.meter?.label ?? (w.model === '' ? w.adapter : modelOf(w));
-
 /** The details' title. */
 const titleRow = (f: FrameInput, a: About, width: number): readonly Cell[] => {
   const w = a.w;
@@ -203,10 +200,10 @@ const detailsRows = (f: FrameInput, about: About, width: number): Rows => {
 /** Keyboard and pointer actions follow the same current account state. */
 export const usageSwitchAllowed = (f: FrameInput): boolean => {
   const taskId = f.ui.usage?.taskId;
-  if (typeof taskId !== 'string') return false;
+  if (typeof taskId !== 'string' || f.ui.usage?.page === 'workers') return false;
   const worker = lastWorkerOf(f.live.tree, taskId);
   if (worker === null) return false;
-  return f.ui.usage?.details === true || usedUp(allowanceOf(f, { taskId, w: worker }), f.live.now);
+  return f.ui.usage?.page === 'details' || usedUp(allowanceOf(f, { taskId, w: worker }), f.live.now);
 };
 
 /** The model the card is about, what pays for it, and the task it runs. */
@@ -223,7 +220,7 @@ const readingsOf = (f: FrameInput, a: About): readonly Reading[] => {
 };
 
 const SWITCH_KEY: Key = { key: '↵', word: 'choose agent' };
-const NOW_KEYS: readonly Key[] = [{ key: 'd', word: 'details' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }];
+const NOW_KEYS: readonly Key[] = [{ key: 'w', word: 'workers' }, { key: 'd', word: 'details' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }];
 const nowModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
   const width = Math.max(NARROWEST, Math.min(NOW_WIDEST, room)), button = usageSwitchAllowed(f);
   const rows = nowRows(f, { title: titleOf(f, a), readings: readingsOf(f, a), width }).flatMap((row) => (cellsWide(row) <= width ? [row] : wrapRuns(row, width)));
@@ -237,11 +234,18 @@ const detailsModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells
   return { cells, keys: [...(usageSwitchAllowed(f) ? [SWITCH_KEY] : []), { key: 'd', word: 'overview' }, { key: 's', word: 'full status' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }], picks: cells.map(() => null) };
 };
 
+const workersModal = (f: FrameInput, _a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
+  const cells = workersRows(f, Math.max(NARROWEST, Math.min(NOW_WIDEST, room)));
+  return { cells, keys: [{ key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'back' }], picks: cells.map(() => null), tight: true };
+};
+
+const PAGES = { card: nowModal, details: detailsModal, workers: workersModal } as const;
+
 /** The card, or null while it is closed. */
 export const usageModal = (f: FrameInput, o: { readonly dock: number }): Modal | null => {
   const usage = f.ui.usage ?? null;
   if (usage === null) return null;
   const about: About = { taskId: usage.taskId, w: usage.taskId === null ? null : lastWorkerOf(f.live.tree, usage.taskId) }, room = o.dock - SIDES * GLASS_SIDE;
-  const page = usage.details === true ? detailsModal(f, about, room) : nowModal(f, about, room);
+  const page = PAGES[usage.page ?? 'card'](f, about, room);
   return { id: 'usage', kind: 'opened', title: '', ...page, scroll: f.ui.modalScroll, glass: true };
 };
