@@ -1,6 +1,6 @@
 // A failed check went back to its worker as its last 600 characters and two lines that name an error: the other errors of
 // a long compiler log were gone, and nothing said so.
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useKeptOut } from '../core/secrets.js';
@@ -58,6 +58,15 @@ describe('a failed check with a long log', () => {
     expect(log).toContain('error: refused [secret hidden]');
     expect(await readFile(join(scratch, 'check-a_b.log'), 'utf8')).toContain('error: refused [secret hidden]');
     expect(await readFile(theirs, 'utf8')).toBe('mine');
+  });
+
+  it('keeps nothing where a link stands in the temporary folder’s place, and writes nowhere else', async () => {
+    const elsewhere = await tempDir();
+    await rm(scratch, { recursive: true });
+    await symlink(elsewhere, scratch);
+    const { log } = await checkLog(checkout, 'test', `error: first\n${'x'.repeat(2000)}`, 'xxx');
+    expect(log).toContain('the rest could not be kept');
+    expect(await readdir(elsewhere)).toEqual([]);
   });
 
   it('says the rest could not be kept where the checkout has no temporary folder', async () => {
