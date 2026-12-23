@@ -20,7 +20,9 @@ export type ModalScroll = {
   /** The open dialog's content moves by `by`, in rows or in pages, held inside what the box can show. */
   readonly scroll: (by: number, unit: 'rows' | 'pages') => void;
   /** Called every settle: a dialog that scrolls goes back to its top when it becomes a **different** dialog. A
-   *  second card opened at the row you had scrolled the first one to is a card whose first line nobody read. */
+   *  second card opened at the row you had scrolled the first one to is a card whose first line nobody read. A card
+   *  that becomes another one opens on its first answer too, however the one before it closed: Enter never takes an
+   *  answer nobody chose. */
   readonly settle: () => void;
 };
 
@@ -67,6 +69,7 @@ export const modalScroller = (s: Session): ModalScroll => {
   // What the top dialog that scrolls is about. The two that do are one field of state each, so this is read off
   // the state rather than by rebuilding the modal stack, which the frame already does once a frame.
   let about = '';
+  let card = '';
   return {
     scroll: (by, unit) => {
       const st = s.state();
@@ -81,7 +84,12 @@ export const modalScroller = (s: Session): ModalScroll => {
     },
     settle: () => {
       const st = s.state();
-      const key = `${s.derived().question?.questionId ?? ''}:${aboutOf(st.ui.screen)}:${usageAbout(st.ui)}`;
+      const asked = s.derived().question?.questionId ?? '';
+      if (asked !== card) {
+        card = asked;
+        if (st.ui.choice !== 0) s.patch({ choice: 0 });
+      }
+      const key = `${asked}:${aboutOf(st.ui.screen)}:${usageAbout(st.ui)}`;
       if (key === about) return;
       about = key;
       if (st.ui.modalScroll !== 0) s.patch({ modalScroll: 0 });
