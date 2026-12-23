@@ -15,7 +15,7 @@ import { request as secure } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
-import { answerInto } from './egress.js';
+import { answerInto } from './forward.js';
 import { tlsDoor, type Carry, type Entry } from './login-mask-tls.js';
 import type { Upstream } from './login-mask.js';
 import { roomAuthority, type Authority, type Sealed } from './room-authority.js';

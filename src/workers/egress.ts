@@ -23,7 +23,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect, createServer as listener, type Server, type Socket } from 'node:net';
 import { doorAgain, doorRefused, listenDoor } from './env.js';
-import { egressOutside } from './forward.js';
+import { answerInto, egressOutside } from './forward.js';
 import { doorFor } from './login-mask.js';
 import type { Entry } from './login-mask-tls.js';
 
@@ -100,7 +100,6 @@ const HTTP = 80;
 export const onList = (host: string, port?: number): boolean => (port === undefined || port === HTTP) && LISTED.some((d) => host === d || host.endsWith(`.${d}`));
 
 const FORBIDDEN = 403;
-const BAD_GATEWAY = 502;
 const REFUSED = 'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n';
 const UNREADABLE = 'Request refused: no readable host and port.\n';
 const BAD_TARGET = `HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: ${String(Buffer.byteLength(UNREADABLE))}\r\n\r\n${UNREADABLE}`;
@@ -212,12 +211,6 @@ const tunnel = async (ways: Ways, req: IncomingMessage, client: Socket, head: Bu
   });
   upstream.on('error', () => client.destroy());
   client.on('close', () => upstream.destroy());
-};
-
-/** A host's answer handed on as it came: its status, its headers, its body streamed. */
-export const answerInto = (res: ServerResponse) => (answer: IncomingMessage): void => {
-  res.writeHead(answer.statusCode ?? BAD_GATEWAY, answer.headers);
-  answer.pipe(res);
 };
 
 /** A plain http request — its absolute URL — carried only where the policy lets the host through, and no door

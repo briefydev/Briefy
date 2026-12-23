@@ -6,7 +6,7 @@ import { createServer, request } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { createLoginMask, everyLease, revokeLeases } from './egress-link.js';
 import { anthropicKeyForwarder, oneHostDoor, type Masked, type Paths } from './login-mask.js';
-import { callThrough, maskedRoom, portOf, renewingLogin, vendorStandIn } from './mask-fixture.js';
+import { callThrough, endingsThrough, HONEST_ENDINGS, maskedRoom, portOf, renewingLogin, vendorStandIn } from './mask-fixture.js';
 import { onHost } from './jail-fixture.js';
 
 const REAL = 'the-real-token';
@@ -85,6 +85,13 @@ describe('a masked login', () => {
     expect(said).toEqual([expect.stringMatching(/^closed, the forwarder failed on it \([\w ]+\)$/u)]);
     expect((await call(sound, sound.placeholder)).status).toBe(200);
     expect(api.seen).toEqual([`Bearer ${REAL}`]);
+  });
+
+  onHost('ends its answer as the vendor ended it: cut where it was cut, whole where it was whole', async () => {
+    expect(await endingsThrough(async (port) => {
+      const m = await maskedRoom({ upstream: { host: '127.0.0.1', port, secure: false } }, REAL);
+      return { port: new URL(m.url).port, path: '/v1/messages', headers: { authorization: `Bearer ${m.placeholder}` } };
+    })).toEqual(HONEST_ENDINGS);
   });
 
   onHost('takes only the calls an allow list names', async () => {

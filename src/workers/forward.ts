@@ -14,6 +14,7 @@
 // first answer well inside the two seconds the gate allows, eight callers at once, the namespace still without the
 // host's network, the port silent once the worker was gone.
 import { mkdirSync, rmSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { log } from '../core/log.js';
@@ -92,6 +93,15 @@ const joined = (a: Socket, b: Socket): void => {
   a.on('error', end);
   b.on('error', end);
   a.pipe(b).pipe(a);
+};
+
+const BAD_GATEWAY = 502;
+
+/** A host's answer handed on as it came: its status, its headers, its body streamed — and cut where the host cut it.
+ *  A pipe passes on an end, never a cut: without this the caller waits for the rest of a body that is not coming. */
+export const answerInto = (res: ServerResponse) => (answer: IncomingMessage): void => {
+  answer.on('error', () => { res.destroy(); });
+  answer.pipe(res.writeHead(answer.statusCode ?? BAD_GATEWAY, answer.headers));
 };
 
 type Open = { readonly server: Server; readonly dir: string; readonly holders: Set<string>; /** The callers on the port right now, ended with it. */ readonly callers: Set<Socket> };
