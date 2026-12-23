@@ -14,6 +14,7 @@ import { modelsOf, onModel } from './acp-models.js';
 import { acpOwn, STOPPED } from './acp-own.js';
 import { AcpError, connect, type Wire } from './acp-wire.js';
 import { onPathAsync } from './cli-bins.js';
+import { heartbeat, type Heartbeat } from './heartbeat.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type CliTurnOptions, type Image, type OwnDoor, type Provider, type StreamEvent } from './types.js';
 
@@ -121,7 +122,7 @@ const privateDirectory = async (cwd: string): Promise<string> => {
   return mkdtemp(join(paths.toolOwners, 'turn-'));
 };
 
-type Turn = { readonly feed: Channel<StreamEvent>; readonly own: ReturnType<typeof acpOwn>; readonly abort: AbortSignal };
+type Turn = { readonly feed: Channel<StreamEvent>; readonly own: ReturnType<typeof acpOwn>; readonly beat: Heartbeat; readonly abort: AbortSignal };
 /** **One CLI process and its session, kept from turn to turn** (the owner, 2026-12-15: each line started a new process
  *  and sent the whole chat again, and Copilot took twice its own time). `heard`: the messages it has been sent. */
 type Live = { readonly wire: Wire; readonly directory: string; readonly session: string; readonly initialized: Record<string, unknown>; heard: readonly ChatMessage[]; turn: Turn | null };
@@ -213,8 +214,8 @@ export const acpProvider = (o: Options): Provider => {
     const abort = AbortSignal.any([stop.signal, ...(signal === undefined ? [] : [signal])]);
     const done = Promise.withResolvers<undefined>();
     active = { stop, finished: done.promise };
-    const turn: Turn = { feed: channel<StreamEvent>(), own: acpOwn(o.own, o.cwd), abort };
-    const { feed } = turn;
+    const feed = channel<StreamEvent>(), own = acpOwn(o.own, o.cwd);
+    const turn: Turn = { feed, own, beat: heartbeat(own.busy, () => { feed.push({ type: 'alive' }); }), abort };
     /** Whether the session can go on after this prompt; null until it is sent. */
     const ran: { prompt: Promise<boolean> | null; over: boolean } = { prompt: null, over: false };
     const cancel = (): void => {
@@ -245,6 +246,7 @@ export const acpProvider = (o: Options): Provider => {
       yield { type: 'error', message: `ACP: ${String(error)}`, ...withCause(causeOf(error)) };
     } finally {
       abort.removeEventListener('abort', cancel);
+      turn.beat.stop();
       turn.own.close();
       settling = rested(abort.aborted || ran.over ? ran.prompt : null);
       if (!abort.aborted) await settling;
@@ -275,10 +277,11 @@ export const acpProvider = (o: Options): Provider => {
   } };
 };
 
-const hear = ({ feed, own }: Turn, session: string | null, method: string, params: Record<string, unknown>): void => {
+const hear = ({ feed, own, beat }: Turn, session: string | null, method: string, params: Record<string, unknown>): void => {
   if (method !== 'session/update') return;
   const p = update.safeParse(params);
   if (!p.success || p.data.sessionId !== session) return;
+  beat.stirred();
   const u = p.data.update;
   own.observe(u);
   const content = textContent.safeParse(u['content']);

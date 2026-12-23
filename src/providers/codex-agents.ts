@@ -11,11 +11,28 @@
 import { isObject } from '../core/schema.js';
 import { GONE, type AppServer, type Notice } from './codex-app.js';
 import { unreadItem, type CodexHarness } from './codex-own.js';
+import { heartbeat } from './heartbeat.js';
 import { asUsage, codexTurnUsage, HEARD_NOTHING, heardOf, minus, NO_TOKENS, partialUsage, usageOf, type Breakdown } from './codex-heard.js';
 import { addUsage, EMPTY_USAGE, type StreamEvent, type Usage } from './types.js';
 
 /** Put into the turn's inbox when a sub-agent's usage moves, so the turn says the new sum. */
 const SPENT = 'briefy/sub-agent-spent';
+/** Put into the turn's inbox while something of it runs and says nothing (`heartbeat.ts`). */
+const BEAT = 'briefy/beat';
+
+/** What the CLI has at work, by its items: a command, a change, a server's call, from its start to its end, its card's
+ *  wait with it. A thought or an answer is not one: a model that stops in the middle of it is silent. */
+const itemsOpen = (): { readonly observe: (n: Notice) => void; readonly any: () => boolean } => {
+  const open = new Set<unknown>();
+  const observe = (n: Notice): void => {
+    const item = n.params['item'];
+    if (!isObject(item)) return;
+    if (n.method === 'item/completed') open.delete(item['id']);
+    else if (n.method === 'item/started' && !WORDS.has(item['type'])) open.add(item['id']);
+  };
+  return { observe, any: () => open.size > 0 };
+};
+const WORDS: ReadonlySet<unknown> = new Set(['agentMessage', 'reasoning', 'userMessage']);
 
 /** One thread a turn started: the turn it runs now, whether it was stopped mid-way, and its usage — where it is counted
  *  from, and its sum now. */
@@ -32,7 +49,7 @@ type Agents = {
   /** Said before the turn's end, where it watched any thread: its usage with theirs, and why it is short where one was
    *  stopped before its usage came. That request's usage is then incomplete (`invocation-stream.ts`), never zero. */
   readonly ending: (measured: Done) => readonly StreamEvent[];
-  /** Stops listening; what each thread came to is kept for the chat's next turn. */
+  /** Stops listening, and its heartbeat; what each thread came to is kept for the chat's next turn. */
   readonly close: () => void;
 };
 
@@ -106,7 +123,11 @@ export const watchAgents = (w: Watch): Agents => {
     const unasked = w.harness === undefined || w.harness === null ? null : w.server.asks(id, w.harness.answer);
     children.set(id, { turn: null, running: o.running, cut: false, base: booked, total: booked, off: () => { off(); unasked?.(); } });
   };
+  const running = (): boolean => [...children.values()].some((c) => c.running);
+  const items = itemsOpen(), beat = heartbeat(() => items.any() || running(), () => { w.inbox.push({ method: BEAT, params: {} }); });
   const observe = (n: Notice): void => {
+    beat.stirred();
+    items.observe(n);
     const said = activityOf(n);
     if (said?.kind === 'started') watch(said.id, { running: true });
     const ended = said?.kind === 'completed' ? children.get(said.id) : undefined;
@@ -128,7 +149,7 @@ export const watchAgents = (w: Watch): Agents => {
       const timer = setTimeout(resolve, w.drainMs);
       timer.unref();
       settle = () => {
-        if ([...children.values()].some((c) => c.running)) return;
+        if (running()) return;
         clearTimeout(timer);
         resolve();
       };
@@ -144,6 +165,7 @@ export const watchAgents = (w: Watch): Agents => {
     return [{ type: 'alive', usageObservation: { usage, completeness: usage === null ? 'unknown' : 'partial', ...(cut === 0 ? {} : { incompleteReason: cutSaid(cut) }) } }];
   };
   const close = (): void => {
+    beat.stop();
     for (const [id, c] of children) {
       c.off();
       w.booked.set(id, c.total ?? NO_TOKENS);
@@ -160,6 +182,7 @@ export async function* relayed(inbox: AsyncIterable<Notice>, t: { readonly model
   let heard = HEARD_NOTHING;
   let cut = false;
   for await (const n of inbox) {
+    if (n.method === BEAT) { yield { type: 'alive' }; continue; }
     const step = heardOf(n, heard, turn);
     heard = step.heard;
     if (n.method === SPENT) yield agents.counted(partialUsage(codexTurnUsage(heard, turn)));
