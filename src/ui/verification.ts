@@ -2,12 +2,14 @@
 import { z } from 'zod';
 import { stampedSchema, type Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { keptMissOf, RAN_NOTHING, UNGATED, UNGATED_OWN } from '../core/words.js';
+import { CHECK_MARK, checkStatus, type CheckStatus } from '../core/check-mark.js';
+import { keptMissOf } from '../core/words.js';
 import { keptOnCheck, madeIn, madeShort, type MadeHeld } from '../core/made.js';
 import { executionLines, loadedRunOf, ranPastTime } from '../core/check-words.js';
 import { clipWords } from './paint/lay.js';
 import { c, type Cell, type Ink } from './paint/model.js';
 
+export { CHECK_MARK, checkStatus, type CheckStatus };
 export type Verified = Extract<Stamped, { type: 'task.verified' }>;
 export type Verification = {
   readonly verdict: Verified | null;
@@ -18,11 +20,8 @@ export type Verification = {
 };
 export type Verifications = Readonly<Record<string, Verification>>;
 export type VerifiedCheck = Verified['checks'][number];
-export type CheckStatus = 'ok' | 'fail' | 'not run';
 const EMPTY: Verification = { verdict: null, seqs: [] };
 
-/** The marks a check wears on the Checks tab and in the line that sums a task's checks up. */
-export const CHECK_MARK: Readonly<Record<CheckStatus, string>> = { ok: '✓', fail: '✗', 'not run': '○' };
 /** How the evidence under a row's words starts: the board's detail and Changes' head find it by this (`evidenceSplit`). */
 const CHECKS_LEAD = 'checks  ';
 /** How the line of the checks the task's own `.briefy.json` added starts, under the project's: apart, and marked as the
@@ -32,15 +31,29 @@ const OWN_LEAD = 'the task’s own  ';
 const NAMED_PASSES = 3;
 const NAME_CHARS = 24;
 
+/** The runner's own count, where this row is that run's. */
+const countSaid = (check: VerifiedCheck, status: CheckStatus): string => {
+  const run = status === 'not run' ? null : loadedRunOf(check.evidence);
+  if (run === null) return '';
+  if (run.failed === 0) return `${String(run.passed)} passed`;
+  // A pass on a second run keeps the red run's words, whose counts are not this pass's.
+  return status === 'noted' ? '' : `${String(run.failed)} failed, ${String(run.passed)} passed`;
+};
+/** What stands after its name. */
+const howSaid = (check: VerifiedCheck, status: CheckStatus, ran: readonly string[]): string => {
+  if (status === 'not run') return 'not run';
+  if (ranPastTime(check.evidence)) return 'ran past its time';
+  return [...ran, status === 'noted' ? 'noted' : ''].filter((part) => part !== '').join(', ');
+};
+
 /** One check in the tab's own mark and its runner's own count: `✓ test 11 passed`, `✗ test 2 failed, 9 passed`,
- *  `○ lint not run`; a check that only exits says its name alone. */
+ *  `○ lint not run`, `△ summary noted`; a check that only exits says its name alone. */
 const checkSaid = (check: VerifiedCheck): string => {
   const status = checkStatus(check);
-  const run = status === 'not run' ? null : loadedRunOf(check.evidence);
-  const counted = run === null ? '' : run.failed > 0 ? `${String(run.failed)} failed, ${String(run.passed)} passed` : `${String(run.passed)} passed`;
+  const counted = countSaid(check, status);
   // A file refused is said in its own numbers: the reason is the whole of what a reader needs of that check.
   const missed = status === 'fail' ? keptMissOf(check.name, check.evidence) ?? '' : '';
-  const how = status === 'not run' ? 'not run' : ranPastTime(check.evidence) ? 'ran past its time' : [counted, keptOnCheck(check), missed].filter((part) => part !== '').join(', ');
+  const how = howSaid(check, status, [counted, keptOnCheck(check), missed]);
   // A name on one line: a task's own check is named by its worker, line breaks and control characters and all.
   return [CHECK_MARK[status], clipWords(check.name.replace(/[\s\p{Cc}]+/gu, ' ').trim(), NAME_CHARS), how].filter((part) => part !== '').join(' ');
 };
@@ -48,7 +61,7 @@ const checkSaid = (check: VerifiedCheck): string => {
 /** **What a task's checks said, in one line** (the owner, 2026-11-27: "check what would be best here"). Under a
  *  finished task's summary stood three lists — tests run, setup failed, left out — that only a review's own proof test
  *  fills (`review-check.ts`), so an ordinary task read `none recorded` three times and nothing said whether its checks
- *  passed. The line answers that: what failed first, then what did not run, then what passed — a run that counted its
+ *  passed. The line answers that: what failed first, then what has a note, what did not run, then what passed — a run that counted its
  *  tests by name, the other passes past three as a count. '' before any verdict; a verdict with no check says so,
  *  since nothing then stood behind the change. The checks the task's own `.briefy.json` added are on a line of their
  *  own under it (`OWN_LEAD`), each by its mark, its name and what it kept, never among the project's. */
@@ -67,7 +80,7 @@ export const checksSaid = (checks: readonly VerifiedCheck[]): string => {
   // So is a pass that kept a file: the file is what the task was for.
   const counted = by('ok').filter((check) => loadedRunOf(check.evidence) !== null || keptOnCheck(check) !== '');
   const plain = by('ok').filter((check) => !counted.includes(check));
-  const named = [...by('fail'), ...by('not run'), ...counted].map(checkSaid);
+  const named = [...by('fail'), ...by('noted'), ...by('not run'), ...counted].map(checkSaid);
   // Short, since a 40-column pane holds it beside a counted run: the mark already says they passed. **A count says where
   // its names are** (first-time walk, 2026-11-28): "✓ 6 others" named nothing, and `/checks` lists the repo's declared
   // checks, not Briefy's own (brief, committed, summary…) — the Checks tab lists every one of them.
@@ -85,19 +98,15 @@ export const executionFor = (held: Verifications | undefined, taskId: string, ma
 
 /** An evidence line as cells: each check's mark in the ink the Checks tab gives it, so a red `✗` under a summary is
  *  seen before the words are read; the words stay quiet. */
-const MARK_INK: Readonly<Record<string, Ink>> = { [CHECK_MARK.ok]: 'ok', [CHECK_MARK.fail]: 'fail', [CHECK_MARK['not run']]: 't4' };
+const MARK_INK: Readonly<Record<string, Ink>> = { [CHECK_MARK.ok]: 'ok', [CHECK_MARK.fail]: 'fail', [CHECK_MARK.noted]: 'warn', [CHECK_MARK['not run']]: 't4' };
 export const evidenceCells = (line: string): readonly Cell[] =>
-  line.split(/([✓✗○])/u).filter((part) => part !== '').map((part) => c(MARK_INK[part] ?? 't3', part));
+  line.split(/([✓✗△○])/u).filter((part) => part !== '').map((part) => c(MARK_INK[part] ?? 't3', part));
 
 /** A row's body as its words and the evidence lines under them (`board-model.ts bodyOf` joins them). */
 export const evidenceSplit = (body: string): { readonly said: string; readonly evidence: readonly string[] } => {
   const at = body.lastIndexOf(`\n${CHECKS_LEAD}`);
   return at < 0 ? { said: body, evidence: [] } : { said: body.slice(0, at), evidence: body.slice(at + 1).split('\n') };
 };
-
-export const checkStatus = (check: VerifiedCheck): CheckStatus =>
-  check.notChecked === true || check.evidence.startsWith(RAN_NOTHING) || check.evidence.startsWith(UNGATED) || check.evidence.startsWith(UNGATED_OWN) || /^(?:not applicable —|(?:did not run|not run)\b)/u.test(check.evidence)
-    ? 'not run' : check.ok ? 'ok' : 'fail';
 
 const addVerdict = (was: Verification = EMPTY, e: Verified): Verification => {
   if (was.seqs.includes(e.seq)) return was;

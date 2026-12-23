@@ -3,6 +3,7 @@
 // 2026-11-29 it says what the checks said and what the task made: asked to open the film the board showed kept, the chat
 // read a report with neither, searched the disk — Briefy's store is hidden from its shell — and said the film was never
 // kept. What a task made is the record's (`core/made.ts`), in the record's words.
+import { CHECK_MARK, checkStatus } from '../core/check-mark.js';
 import type { RowReview } from '../core/board-row.js';
 import type { Stamped } from '../core/events.js';
 import type { Finding } from '../core/hunks.js';
@@ -24,7 +25,7 @@ type Row = Extract<Stamped, { type: 'task.verified' }>['checks'][number];
 /** One check: its mark, its name on one line, and what it kept or its first words. */
 const checkLine = (c: Row): string => {
   const kept = keptOnCheck(c), said = c.evidence.trim().split('\n')[0] ?? '';
-  return `${c.ok ? '✓' : '✗'} ${nameSaid(c.name)}${kept !== '' ? ` ${kept}` : said === '' ? '' : ` — ${said.slice(0, EVIDENCE_CHARS)}`}`;
+  return `${CHECK_MARK[checkStatus(c)]} ${nameSaid(c.name)}${kept !== '' ? ` ${kept}` : said === '' ? '' : ` — ${said.slice(0, EVIDENCE_CHARS)}`}`;
 };
 /** Each check of the newest verdict, the project's (`checks`) — and, apart under their own name, the ones the task's own
  *  `.briefy.json` added (`own`, `verify.ts Verification`): `✓ render-short` among the project's read as one of them. */
@@ -42,8 +43,7 @@ const checkLines = (store: Pick<Store, 'events'>, id: string): { readonly projec
 /** Briefy's own word on the pull request the work asked for, where origin is no GitHub (`lands-on.ts sayPublished`): said
  *  under the worker's headline, whatever that said of one. */
 const publishedOf = (store: Pick<Store, 'events'>, id: string): readonly string[] => {
-  const read = store.events(id, 1, ['task.landing']);
-  const said = read.ok ? read.value[0] : undefined;
+  const read = store.events(id, 1, ['task.landing']), said = read.ok ? read.value[0] : undefined;
   return said?.type === 'task.landing' && said.published !== undefined ? [said.published] : [];
 };
 export const reportText = (store: Pick<Store, 'events' | 'tasks'>, row: { readonly id: string; readonly label: string; readonly review?: RowReview | undefined }, r: Report, o: { readonly reviewed: readonly Finding[]; readonly usage: readonly string[]; /** Where the work came from (`memory/work-origin.ts originLine`). */ readonly filed?: readonly string[]; readonly time: readonly string[] }): string => {

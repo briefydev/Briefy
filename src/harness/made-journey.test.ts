@@ -149,4 +149,12 @@ describe('a new user’s film, as every surface says it', () => {
     const chat = reportOf(r.store, r.id);
     expect(chat.ok ? chat.value : chat.error).toContain(`\nchecks:\n  ✓ render — rendered\n\nthe task’s own checks:\n  ✓ render short kept out/short.mp4 1 KB ${short.sha256.slice(0, 8)} 30.0 s 1080×1920 sound\n`);
   });
+
+  it('ticks only a plain pass in the chat’s report, and gives a note and a check that never ran their own marks', async () => {
+    const r = await readyTask(), { bus } = recording(r.store);
+    const rows = [{ name: 'committed', ok: true, evidence: 'clean' }, { name: 'proven', ok: true, warning: true as const, evidence: 'warning: no declared check ran' }, { name: 'checks', ok: true, ungated: true as const, evidence: 'ungated — no checks ran' }];
+    bus.emit({ type: 'task.verified', taskId: r.id, passed: true, ungated: true, ...verifiedRows({ checks: rows }) });
+    const chat = reportOf(r.store, r.id);
+    expect(chat.ok ? chat.value : chat.error).toContain('\nchecks:\n  ✓ committed — clean\n  △ proven — warning: no declared check ran\n  ○ checks — ungated — no checks ran\n');
+  });
 });
