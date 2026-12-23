@@ -2,14 +2,11 @@
 // `status` is what the command wrote, the event that repaints every open client is emitted in the same call, and
 // a boot that must not touch a developer's file (`preferred` given) still answers.
 import { describe, expect, it } from 'vitest';
-import { bootFront } from './boot.js';
-import { NO_AUTH } from '../evals/scripted.js';
+import { offlineFront } from './fixture.js';
 
 describe('/theme', () => {
   it('reports the default, changes it through the live config, emits theme.changed, and refuses an unknown word', async () => {
-    const r = await bootFront({ cwd: '/tmp', db: ':memory:', preferred: null, auth: NO_AUTH });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
+    const r = { value: await offlineFront() };
     const said = async (input: string): Promise<string> => {
       const turn = await r.value.front.run(input);
       return turn.ok ? turn.value.text : turn.error;
