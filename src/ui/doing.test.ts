@@ -77,6 +77,8 @@ describe('the status row through a turn', () => {
     const hidden = (id: string | null): string => (tailLines({ screen: asked, width: 80, now: 3000, turnStartedAt: 0, queue: [], welcome: [], look: LOOK, cardHidden: id })[1] ?? []).map((span) => span.text).join('').trimEnd();
     expect(status(asked)).toMatch(/^◉ waiting on you · a card is open {2,}3s$/u);
     expect(hidden('q1')).toMatch(/^◉ waiting on you · ↵ reopens the card {2,}3s$/u);
+    // On a narrow pane the note gives way, marked, and the clock stays on the row.
+    expect(status(asked, 30)).toBe('◉ waiting on you · a card…  3s');
     // A worker's card holds that worker, not the turn: the row stays the front's own.
     const worker = reduce(started(), ev({ type: 'question.asked', questionId: 'q2', text: 'may I delete dist?', options: ['allow', 'deny'], taskId: '62' }));
     expect(status(worker)).toBe('✳ Thinking… (3s)');
