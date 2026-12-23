@@ -22,6 +22,7 @@ import type { Names } from '../workers/env.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
+import { PLAN_DONE, PLAN_TOOLS, planned, STILL_PLANNING } from './claude-plan.js';
 import { answered, QUESTION_TOOL } from './claude-question.js';
 import { OWN_SHELLS, whereCommandsRun, type OwnCall, type OwnDoor } from './types.js';
 
@@ -29,9 +30,8 @@ import { OWN_SHELLS, whereCommandsRun, type OwnCall, type OwnDoor } from './type
  *  Its `Bash` runs each command in Briefy's sandbox (`sandboxed`); Briefy's shell is not given beside it, and Briefy's
  *  git is, for what the sandbox refuses: a push, a private fetch (`OWN_SHELLS`). */
 const OWN_TOOLS = { type: 'preset', preset: 'claude_code' } as const;
-/** Kept off, for Briefy has its own and each needs wiring to it: plan mode (the dial), and the
- *  folder the chat works in, which `^Z` and its rows read. */
-const HELD_OFF: readonly string[] = ['EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree'];
+/** Kept off: they work inside the CLI's own settings folder, which the chat's sandbox holds whole. */
+const HELD_OFF: readonly string[] = ['EnterWorktree', 'ExitWorktree'];
 
 /** The CLI's tools that only look (the web as `browser` reads it, a skill, a deferred tool's schema, its own
  *  background command): allowed without a card, as Briefy's own reads are. A phone turn's refusal still holds on the hook. Any other tool of
@@ -84,7 +84,7 @@ const SERVER_TOOL = 'mcp__';
 /** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is. */
 const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
   const call = ownCallOf(tool, input);
-  if (call.kind === 'other' && tool !== QUESTION_TOOL && !LOOKS.has(tool) && !tool.startsWith(SERVER_TOOL)) return { ...call, unknown: true };
+  if (call.kind === 'other' && tool !== QUESTION_TOOL && !PLAN_TOOLS.has(tool) && !LOOKS.has(tool) && !tool.startsWith(SERVER_TOOL)) return { ...call, unknown: true };
   return call.kind === 'shell' && state.jailed ? { ...call, jailed: true } : call;
 };
 
@@ -95,10 +95,12 @@ const ours = (from: { readonly name: string; readonly source: string } | undefin
  *  for them itself. */
 type CallOf = ReturnType<typeof callIn>;
 const gate =
-  (own: OwnDoor, callOf: CallOf): CanUseTool =>
+  (own: OwnDoor, calls: Calls, callOf: CallOf): CanUseTool =>
   async (tool, input, { signal, mcpServer, toolUseID }) => {
     if (tool === QUESTION_TOOL) return answered(own, input);
+    if (tool === PLAN_DONE) return planned(own, input);
     const call = callOf(tool, input);
+    if (call.kind === 'edit' && calls.planning.has(toolUseID)) return { behavior: 'deny', message: STILL_PLANNING };
     if (ours(mcpServer) || (LOOKS.has(tool) && (await own.asks?.(tool, input, call)) !== true)) return { behavior: 'allow', updatedInput: input };
     const refused = await own.permit(call, signal, toolUseID);
     return refused === null ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: refused };
@@ -107,7 +109,7 @@ const gate =
 /** The session's calls as its own messages wrote them, and the ones its hook has shown: a call the CLI's own input
  *  checks refuse — an edit whose text is not in the file, a file not read yet — never reaches a hook (measured on
  *  2.1.294, task row 100), so its row is drawn from these when its refusal comes back. */
-type Calls = { readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; readonly cwd: string };
+type Calls = { readonly written: Map<string, { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }>; readonly shown: Set<string>; /** The calls the CLI made in its plan mode, until each is answered. */ readonly planning: Set<string>; readonly cwd: string };
 
 /** **A call Briefy decides goes to `gate` whatever the CLI's settings say**: an allow list lets a call run with no
  *  question, and `gate` never hears of it; this answer sends it there. */
@@ -126,6 +128,7 @@ const seenHook =
   (input) => {
     if (input.hook_event_name !== 'PreToolUse') return Promise.resolve({});
     calls.shown.add(input.tool_use_id);
+    if (input.permission_mode === 'plan') calls.planning.add(input.tool_use_id);
     const args = isObject(input.tool_input) ? input.tool_input : {};
     const shown = shownOf(input.tool_name, args, input.cwd);
     if (shown !== null) own.seen(input.tool_use_id, callOf(input.tool_name, args), shown);
@@ -205,6 +208,7 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
   for (const block of answers) {
     if (block.type !== 'tool_result') continue;
     refusedEarly(own, calls, block.tool_use_id, callOf);
+    calls.planning.delete(block.tool_use_id);
     own.said(block.tool_use_id, block.is_error === true ? refusal(block.content) : (fact ?? joined(block.content)), block.is_error === true);
   }
 };
@@ -216,7 +220,7 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
 export type Harness = { readonly options: Partial<Options>; readonly heard: (m: SDKMessage) => void; readonly hosts: (tool: string) => boolean; readonly shell?: () => Promise<Shell>; readonly done?: () => void };
 
 export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness => {
-  const calls: Calls = { written: new Map(), shown: new Set(), cwd };
+  const calls: Calls = { written: new Map(), shown: new Set(), planning: new Set(), cwd };
   const state: Sandboxed = { jailed: false, done: () => undefined };
   const callOf = callIn(state);
   return {
@@ -227,7 +231,7 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       // The developer's own settings, skills, plugins and servers — never the repo's project or local ones.
       settingSources: ['user'],
       strictMcpConfig: false,
-      canUseTool: gate(own, callOf),
+      canUseTool: gate(own, calls, callOf),
       hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
     },
     heard: heardFrom(own, calls, callOf),

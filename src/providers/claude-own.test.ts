@@ -42,7 +42,7 @@ describe('wholeHarness', () => {
     expect(options.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' });
     expect(JSON.stringify(options.systemPrompt)).toContain('BRIEFY PREFIX');
     expect(options.tools).toEqual({ type: 'preset', preset: 'claude_code' });
-    expect(options.disallowedTools).toEqual(['EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree']);
+    expect(options.disallowedTools).toEqual(['EnterWorktree', 'ExitWorktree']);
     expect(options.settingSources).toEqual(['user']);
     expect(options.settings).toBeUndefined();
     // Told which memory its workers read: a rule kept in the CLI's own folder alone reaches no worker.
@@ -131,6 +131,48 @@ describe('wholeHarness', () => {
 
     it('says so where a question cannot be read, and never answers it empty', async () => {
       expect((await put('auto-edits', { questions: 'which?' })).said).toMatchObject({ behavior: 'deny' });
+    });
+  });
+
+  describe('the CLI’s own plan mode', () => {
+    const PLAN = { plan: '# Plan\n1. do it', planFilePath: '/home/plans/a.md' };
+    const at = (profile: Profile, answer = 'go ahead') => {
+      const { ctx, dir } = watchedCtx('own-plan');
+      const cards: string[] = [];
+      const permits = vi.fn<Permits>(() => Promise.resolve('allow'));
+      const { options } = wholeHarness(createOwnDoor({ permits, context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => profile }, ask: (text) => { cards.push(text); return Promise.resolve(answer); } }) }), '', dir);
+      const seen = options.hooks?.PreToolUse?.[0]?.hooks[2];
+      const write = async (mode: string, id: string) => {
+        const input = { file_path: join(dir, 'a.ts'), content: 'x' };
+        await run(seen, { ...pre('Write', input, id), permission_mode: mode });
+        return options.canUseTool?.('Write', input, { ...ask, toolUseID: id });
+      };
+      return { cards, permits, write, done: (input: Record<string, unknown> = PLAN) => options.canUseTool?.('ExitPlanMode', input, ask) };
+    };
+
+    it('refuses an edit the CLI asks for while it says it is planning, and leaves the same edit to the dial after', async () => {
+      const { permits, write } = at('auto-edits');
+      expect(await write('plan', 'w1')).toMatchObject({ behavior: 'deny', message: expect.stringContaining('you are in plan mode') as unknown });
+      expect(permits).not.toHaveBeenCalled();
+      expect(await write('default', 'w2')).toMatchObject({ behavior: 'allow' });
+      expect(permits).toHaveBeenCalledOnce();
+    });
+
+    it('puts the whole plan on a card and names its file, and goes on only at a yes', async () => {
+      const long = `# Plan\n${'a step\n'.repeat(400)}the last step`;
+      const yes = at('auto-edits');
+      expect(await yes.done({ ...PLAN, plan: long })).toMatchObject({ behavior: 'allow' });
+      expect(yes.cards).toEqual([`Go ahead with this plan?\n\n${long}\n\nKept in /home/plans/a.md`]);
+      expect(await at('auto-edits', 'keep planning').done()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('keep planning') as unknown });
+      expect(await at('manual', 'use sqlite').done()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('They said: use sqlite') as unknown });
+      expect(await yes.done({})).toMatchObject({ behavior: 'deny' });
+    });
+
+    it('offers no way past the dial at plan, and asks nobody on full-auto', async () => {
+      const [plan, auto] = [at('plan'), at('full-auto')];
+      expect(await plan.done()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('the dial is at plan') as unknown });
+      expect(await auto.done()).toMatchObject({ behavior: 'allow' });
+      expect([plan.cards, auto.cards]).toEqual([[], []]);
     });
   });
 

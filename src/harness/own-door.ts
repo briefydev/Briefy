@@ -13,7 +13,7 @@ import { putEach } from '../core/undo.js';
 import { picturesApart } from '../providers/tool-pictures.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
 import { inFolder, inScratch, ownRefusal, ownTool, type OwnDecided } from '../tools/own.js';
-import { askPerson } from '../tools/ask_user.js';
+import { askPerson, askPlan } from '../tools/ask_user.js';
 import { saidAsYou } from '../tools/as-you.js';
 import { nativeCommand } from '../tools/own-shell.js';
 import { asksFirst, skipped, skippedRead, type Snap } from '../tools/weighed.js';
@@ -104,6 +104,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
     question: (text, options) => askPerson(text, options, o.context()),
+    plan: (plan, file) => askPlan(plan, file, o.context()),
     sandbox: (also) => sessionSandbox(o.context, also),
     forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, onTurn(o.context()))),
     seen: (id, call, shown) => {

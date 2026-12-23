@@ -80,6 +80,8 @@ export type OwnDoor = {
   readonly asks?: (tool: string, input: unknown, call: OwnCall) => Promise<boolean>;
   /** A question of the harness's own tool, put to the person as `ask_user` puts one: what they answered, or why nobody was asked. */
   readonly question?: (text: string, options: readonly string[]) => Promise<string>;
+  /** A finished plan, put to the person: null to go ahead with it, else why not, in the words the model reads. */
+  readonly plan?: (plan: string, file: string) => Promise<string | null>;
   /** Briefy's sandbox for the harness's own commands (`tools/sandbox.ts`), or why there is none on this machine. */
   readonly sandbox?: (also?: SandboxAlso) => Promise<Result<OwnSandbox, string>>;
   /** A call about to run, before it runs: drawn in the chat as Briefy's own tools' rows are — `shown` in Briefy's
