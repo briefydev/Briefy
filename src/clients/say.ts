@@ -248,7 +248,10 @@ const sentLine = async (c: Holder, o: Saying, at: { readonly folder: string; rea
   const ref = a.requestId ?? randomUUID();
   if (bare !== null) return bare;
   const quiet = o.io === undefined ? undefined : saysProgress(c, a.line, d.fail);
-  return orCard(c, { repo: at.repo, ref, task: a.task === true }, runTurn(c, { input: a.line, via: 'say', ...(a.task === true ? { kind: 'task' as const } : {}), ref }, () => openAgain(c, d))).finally(() => { quiet?.(); });
+  // Said and over, the say lets its socket go: the turn still waiting there is no reason to open another.
+  let over = false;
+  const back = (): Promise<string | null> => (over ? Promise.resolve('the say is over') : openAgain(c, d));
+  return orCard(c, { repo: at.repo, ref, task: a.task === true }, runTurn(c, { input: a.line, via: 'say', ...(a.task === true ? { kind: 'task' as const } : {}), ref }, back)).finally(() => { over = true; quiet?.(); });
 };
 
 export const sayLine = async (a: SayArgs, d: Deps): Promise<number> => {
