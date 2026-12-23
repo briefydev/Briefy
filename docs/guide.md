@@ -341,9 +341,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   Finished work with nothing a review reads —
   a lock file alone, a merge that changed no file — says `review: none · no changes to review`. Automatic reviews,
   `/review` and reviews resumed after a restart all skip it.
-- **One review, one fix round.** A must-fix that comes with a check Briefy can run goes back to the worker once. Briefy
-  then runs the check, and what is still red is a note on the work. A must-fix with no such check is a note at once, and
-  no second review reads the fix.
+- **One review, one fix round.** Every must-fix goes back to the worker once. Briefy then runs the check it came
+  with, and what is still red is a note on the work. One that came with no check Briefy can run is a note too, which says
+  nothing shows it fixed. No second review reads the fix.
 - **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. A folder
   starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;

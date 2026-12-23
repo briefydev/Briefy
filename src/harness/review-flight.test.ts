@@ -411,18 +411,21 @@ describe('a restart between a review’s answer and its verdict', () => {
     await q.close();
   });
 
-  it('reads an answer already saved however late, and buys no other', async () => {
+  it('reads an answer already saved however late, files its one fix and buys no other review', async () => {
     const q = await answeredMustFix();
     twoDaysOn();
     await takenUp(q);
-    expect([q.verdicts().length, q.started, saidUnread(q)]).toEqual([1, [q.job], 0]);
-    expect(JSON.stringify(q.verdicts())).toContain(MUST_FIX.claim);
+    const [verdict, ...more] = q.verdicts();
+    expect([more, q.started, saidUnread(q)]).toEqual([[], [q.job, verdict?.fixTaskId], 0]);
+    expect(taskIn(q.h.store, verdict?.fixTaskId ?? '')).toMatchObject({ mode: 'implement', reviewOf: q.id });
+    expect(JSON.stringify(verdict)).toContain(MUST_FIX.claim);
     await q.close();
   });
 
   it('ends a round the writer’s own session finished, however late, and buys no review', async () => {
     const q = await answeredMustFix();
     await takenUp(q);
+    const before = [...q.started];
     const findings = [{ ...MUST_FIX, check: { file: 'spelled.test.sh', content: 'exit 1', run: 'sh spelled.test.sh' } }];
     q.set(q.id, { reviewFindings: JSON.stringify(findings) });
     q.h.bus.emit({ type: 'task.reviewed', taskId: q.id, reviewTaskId: q.job, adapter: 'plan-session', blockers: 1, blocking: 1, fixTaskId: '', inSession: true, findings });
@@ -430,7 +433,8 @@ describe('a restart between a review’s answer and its verdict', () => {
     q.finish();
     twoDaysOn();
     await takenUp(q);
-    expect([q.started, saidUnread(q)]).toEqual([[q.job], 0]);
+    expect([q.started, saidUnread(q)]).toEqual([before, 0]);
+    expect(before.filter((id) => taskIn(q.h.store, id)?.mode === 'review')).toEqual([q.job]);
     expect(taskIn(q.h.store, q.id)?.reviewFindings).not.toContain('"must-fix"');
     await q.close();
   });
