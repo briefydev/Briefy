@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { paths } from '../core/paths.js';
 import { freePort } from './env.js';
 import { tempDir } from './fixture.js';
-import { bridgeFor, forwardsOn, insideScript, type Bridge } from './forward.js';
+import { bridgeFor, egressScript, forwardsOn, insideScript, type Bridge } from './forward.js';
 import { onHost } from './jail-fixture.js';
 
 const waitFor = async (ready: () => boolean, ms = 5000): Promise<boolean> => {
@@ -60,6 +60,23 @@ describe('the forward (T12)', () => {
     expect(body).toBe(`hello from :${String(port)}`);
     inside.kill();
     app.close();
+  });
+
+  onHost('the way out of a proxied jail: one runtime joins each port it is told of to that port\'s own socket', async () => {
+    const bridges = [await bridgeAt(await freePort()), await bridgeAt(await freePort())];
+    // What stands in for the daemon's ends: each answers with its own name.
+    const ends = await Promise.all(bridges.map(async (b, i) => {
+      const end = createServer((c) => { c.on('data', () => c.write(`end ${String(i)}`)); });
+      await listening(end, b.socket);
+      return end;
+    }));
+    const inside: ChildProcess = spawn(process.execPath, ['-e', egressScript(bridges)], { stdio: 'ignore' });
+    try {
+      for (const [i, b] of bridges.entries()) await expect.poll(() => roundTrip(b.port, 'who'), { timeout: 5000 }).toBe(`end ${String(i)}`);
+    } finally {
+      inside.kill();
+      for (const end of ends) end.close();
+    }
   });
 
   onHost('the host\'s end: one listener per port however many workers hold it, the callers ended and the directory gone with the last', async () => {

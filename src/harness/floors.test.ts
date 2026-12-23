@@ -157,6 +157,17 @@ describe('what a task has read that is a secret (the taint)', () => {
     expect([read(`echo ${value('AWS_SECRET_ACCESS_KEY')}`), read(`aws configure set aws_secret_access_key ${SECRET}`)]).toEqual(['AWS_SECRET_ACCESS_KEY', 'the value of AWS_SECRET_ACCESS_KEY']);
     useKeptOut([]);
   });
+  it('a variable written where nothing fills it in is text, and one a program on the line may fill in is a read', () => {
+    const name = value(HELD);
+    readsAs({
+      [`echo '${name}'`]: null, [`echo "\\${name}"`]: null, [`printf '%s' 'set ${name} first' > notes.md`]: null, [`cat > notes.md <<'E'\nexport ${name}\nE`]: null,
+      [`echo "${name}"`]: HELD, [`cat <<E\n${name}\nE`]: HELD, [`sh -c 'echo ${name}'`]: HELD, [`echo 'echo ${name}' | sh`]: HELD, [`eval 'echo ${name}'`]: HELD,
+      [`X='${name}'; echo hi`]: HELD, [`echo '${name}' # don't`]: HELD, [`echo '${name}' "$(ls)"`]: HELD, [`echo $'${name}'`]: HELD,
+    });
+    expect(secretReadIn({ input: { description: 'deploy', prompt: `Deploy with ${name}` }, what: 'Task' }, there([]))).toBeNull();
+    expect(secretReadIn({ input: { command: `echo ${name}`, prompt: 'deploy' }, what: 'Bash' }, there([]))).toBe(HELD);
+    expect(secretReadIn({ input: { prompt: `Deploy with ${VALUE}` }, what: 'Task' }, there([]))).not.toBeNull();
+  });
   it('a key file that is there taints, and a held key’s variable taints wherever it is', () => {
     expect(secretReadIn({ input: { file_path: 'certs/server.key' }, what: 'Read' }, there(['certs/server.key']))).toBe('certs/server.key');
     expect(secretReadIn({ input: { command: `echo ${value(COPY)}` }, what: 'Bash' }, there([]))).toBe(COPY);

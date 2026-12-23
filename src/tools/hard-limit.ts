@@ -24,6 +24,7 @@ import { sends } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
 import { agentShared } from '../workers/agent-homes.js';
 import { ownHome, ownLog, secretPlace } from '../workers/jail.js';
+import { inQuestion, namesAnswered } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
 import { takesYours } from './yours.js';
 
@@ -59,6 +60,8 @@ const AS_ADMIN = 'it runs as the administrator', ON_MACHINE = 'it reaches the ma
 /** The reasons a person's "always" may cover: none is money, a publish, a file of theirs deleted or a secret. */
 export const MAY_STAND: ReadonlySet<string> = new Set([AS_ADMIN, ON_MACHINE, ELSEWHERE]);
 const READS_SECRET = 'it reads a secret';
+/** The same of a variable the chat model is being asked about now: decided on the answer, and never said. */
+const READS_ASKED = 'it reads a variable being asked about';
 const KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
 /** Said of a line that names Briefy's own home where no sandbox walls it. */
 const OWN_HOME = 'it opens Briefy’s own settings and records';
@@ -79,7 +82,8 @@ type Limit = (command: string, at: At) => string | undefined;
 // (`egress-policy.ts`).
 const secretOf: Limit = (command, { ctx, there }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
-  if (secretReadIn(req, there) !== null) return READS_SECRET;
+  const secret = secretReadIn(req, there);
+  if (secret !== null) return inQuestion(secret) ? READS_ASKED : READS_SECRET;
   // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
   return placesOf(ctx.cwd, opened(command)).some((p) => secretPlace(p) && !agentShared(p)) ? KEYS : undefined;
 };
@@ -147,15 +151,22 @@ const opensOwnHome = (cwd: string, command: string): boolean => linesIn(command)
  *  asked. The chat's commands and a worker's run outside the sandbox (`permissions.ts`) are read here alike. `temp`: the
  *  scratch folder whose files are the line's to delete. `since`: a file born later is the line's own. `jailed`: the line
  *  runs in the chat's sandbox (`sandbox.ts`), where Briefy's own home takes no write and a code host or registry no
- *  write at all, so neither is read off its words. */
+ *  write at all, so neither is read off its words. `signal` ends its wait on the names being asked about. */
 export const lineLimit = async (command: string, ctx: Place, o: Reading): Promise<string | null> => (await lineLimits(command, ctx, o))[0] ?? null;
-type Reading = { readonly temp: string | null; readonly since: number; readonly jailed?: boolean };
+type Reading = { readonly temp: string | null; readonly since: number; readonly jailed?: boolean; readonly signal?: AbortSignal | undefined };
 /** Every such reason, the first the one its card says. */
 const lineLimits = async (command: string, ctx: Place, o: Reading): Promise<readonly string[]> => {
   const door = o.jailed === true;
+  const at = { ctx, there: await placesThere(ctx.cwd, command), door };
+  let said = limitsOf(command, at);
+  if (said[0] === READS_ASKED) {
+    await namesAnswered(o.signal);
+    said = limitsOf(command, at);
+  }
   const takes = await Promise.all(linesIn(command).map((line) => takesYours(ctx.cwd, line, o)));
   return [
-    ...limitsOf(command, { ctx, there: await placesThere(ctx.cwd, command), door }),
+    // Still unanswered where the wait was cut short: a secret, as any value nobody has answered for.
+    ...said.map((why) => (why === READS_ASKED ? READS_SECRET : why)),
     ...(!door && scan(command).unsure ? [UNREAD_LINE] : []),
     ...(!door && opensOwnHome(ctx.cwd, command) ? [OWN_HOME] : []),
     ...(takes.includes(true) ? ['it deletes or replaces a file of yours past the project'] : []),
@@ -164,7 +175,7 @@ const lineLimits = async (command: string, ctx: Place, o: Reading): Promise<read
 
 /** **Why a line of the chat's asks first**, or null (`lineLimit`). */
 export const hardLimit = (command: string, ctx: ToolContext, temp: string | null, jailed = false): Promise<string | null> =>
-  lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), jailed });
+  lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), jailed, signal: ctx.signal });
 /** Whether a yes to this line, run as the person, may be kept (`MAY_STAND`). */
 export const mayStand = async (command: string, ctx: ToolContext, temp: string | null): Promise<boolean> =>
-  (await lineLimits(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId) })).every((why) => MAY_STAND.has(why));
+  (await lineLimits(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), signal: ctx.signal })).every((why) => MAY_STAND.has(why));

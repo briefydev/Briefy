@@ -158,6 +158,18 @@ const readAt = (line: string, nested: number): string => {
   return swaps.length === 0 ? line : spliced(line, swaps.map(([from, to]) => [from, to] as const), (from) => by.get(from)?.[2] ?? '');
 };
 
+/** Programs that show, list or keep the words they are handed, and run and fill in none of them. */
+const SAYS: ReadonlySet<string> = new Set(['echo', 'printf', 'cat', 'head', 'tail', 'wc', 'tee', 'ls', 'cd', 'mkdir', 'touch']);
+/** **Whether a line hands its words on as they are written**: the shell fills in nothing on it, and each program on it
+ *  only says them, so a `$NAME` there is text. Any other program may fill one in itself (`sh -c '…'`, `node -e '…'`), and
+ *  a comment or a quote left open can hide where a quote ends, so such a line is not. */
+export const saysOnly = (line: string): boolean => {
+  const { comments, heredocs, unsure } = scan(line);
+  if (unsure || comments.length > 0) return false;
+  const rest = spliced(line, heredocs.filter((h) => h.quote !== '').map((h) => [h.body, h.end] as const), () => '');
+  return literal(rest) && commandsOf(rest).every((c) => SAYS.has(c.words[0]?.said ?? ''));
+};
+
 /** The last few lines read: the floors and the outward reading each ask this of the same two strings of one call — its
  *  command and its card's sentence — and the reading is pure, as `shell-scan.ts scan` is. */
 const recent = new Map<string, string>();

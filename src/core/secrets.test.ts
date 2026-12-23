@@ -69,8 +69,16 @@ describe('a credential in words someone typed', () => {
       `github_pat_${'A1b_'.repeat(20)}xy`, `xoxb-1234567890-0987654321-${'aB3d'.repeat(6)}`, 'AKIAIOSFODNN7EXAMPLE',
       `sk-ant-oat01-${'Qw3-'.repeat(23)}xAA`, `sk-ant-ort01-${'Qw3_'.repeat(10)}`, `sk-or-v1-${'0f'.repeat(32)}`, `sk-${'0f'.repeat(16)}`,
     ];
+    // Each prefix is joined to its body here, so no scanner takes this file for a leak.
+    const made = (prefix: readonly string[], unit: string, length: number, end = ''): string => `${prefix.join('')}${unit.repeat(length).slice(0, length)}${end}`;
+    keys.push(
+      made(['sk', '_live_'], 'aB3', 24), made(['sk', '_test_'], 'aB3', 99), made(['rk', '_live_'], 'aB3', 99), made(['sk', '_org_live_'], 'aB3', 99),
+      made(['npm', '_'], 'aB3', 36), made(['AI', 'za'], 'aB-3_', 35), made(['gl', 'pat-'], 'aB-3_', 20), made(['gl', 'rt-t1_'], 'aB3', 20), made(['gl', 'ptt-'], 'a1', 40),
+      made(['gl', 'pat-'], 'aB-3_', 40, '.0zabc1234'), made(['gl', 'pat-'], 'aB-3_', 300, '.01.0zabc1234'),
+    );
     for (const key of keys) expect(credentialsHidden(`use ${key} now`, []), key).toBe('use [secret hidden] now');
-    for (const word of ['sk-learn-pipeline-v2', 'sk-folding-cube-2', `sk-${'0f'.repeat(15)}`, 'sk-ant-oat01-short', `sk-ant-api03-${'x9Y'.repeat(30)}`, 'ghp_short1', '<div class="sk-folding-cube sk-chasing-dots-wrapper">']) {
+    const names = [made(['pk', '_live_'], 'aB3', 99), 'sk_test_helper_for_the_checkout_page', 'npm_config_registry', 'npm_package_config_something_long', 'AIza-shaped-placeholder', 'glpat-token', 'glpat-this-is-a-placeholder-for-docs'];
+    for (const word of [...names, 'sk-learn-pipeline-v2', 'sk-folding-cube-2', `sk-${'0f'.repeat(15)}`, 'sk-ant-oat01-short', `sk-ant-api03-${'x9Y'.repeat(30)}`, 'ghp_short1','<div class="sk-folding-cube sk-chasing-dots-wrapper">']) {
       expect(credentialsHidden(`use ${word} now`, []), word).toBe(`use ${word} now`);
     }
   });
