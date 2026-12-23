@@ -280,8 +280,8 @@ export const renewRepo = async (d: RenewDeps, o: { readonly cwd: string; readonl
   const mark = o.repo === '' ? await bareFolder(d, repoKey(o.cwd), now).then(() => '') : await settleMark(d, o.repo, now);
   d.curator.sweep(now);
   if (o.scan && o.repo !== '') {
-    await refreshCard({ store: d.store, curator: d.curator }, o.cwd, o.repo);
-    followLandings(d, o);
+    await refreshCard({ store: d.store, curator: d.curator }, o.repo, o.repo); // The repo's top: `cwd` may be a folder below it.
+    followLandings(d, o.repo);
   }
   return { mark };
 };
@@ -295,11 +295,11 @@ const following = new Map<string, () => void>();
  *  added, and "README says: … No dependencies"). It was scanned once, at attach, and nothing read it again. Every landing
  *  Briefy makes or takes back now runs the same scan (`refreshCard`), one at a time for the repo, which replaces only
  *  the facts the files no longer say: read from the repo's own files by software, never a worker's words (decision 26). */
-const followLandings = (d: Pick<RenewDeps, 'store' | 'curator' | 'bus'>, o: { readonly cwd: string; readonly repo: string }): void => {
-  following.get(o.repo)?.();
-  following.set(o.repo, d.bus.subscribe((e) => {
+const followLandings = (d: Pick<RenewDeps, 'store' | 'curator' | 'bus'>, repo: string): void => {
+  following.get(repo)?.();
+  following.set(repo, d.bus.subscribe((e) => {
     if (!LANDINGS.has(e.type)) return;
-    void oneAtATime(`card:${o.repo}`, () => refreshCard({ store: d.store, curator: d.curator }, o.cwd, o.repo)).catch((error: unknown) => {
+    void oneAtATime(`card:${repo}`, () => refreshCard({ store: d.store, curator: d.curator }, repo, repo)).catch((error: unknown) => {
       log(`the project card was not read again after ${e.type}: ${error instanceof Error ? error.message : String(error)}`);
     });
   }));

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { Stamped } from '../core/events.js';
 import { previousKey, repoIdOf } from '../core/repo.js';
@@ -341,5 +341,19 @@ describe('the project card after a landing', () => {
     d.bus.emit({ type: 'task.merged', taskId: '16', branch: 'feat/ts', files: ['package.json'], auto: false });
     await until(() => facts().includes('npm scripts: test=`node --test` typecheck=`tsc --noEmit`'), WAIT_MS);
     expect(facts()).toEqual(['npm scripts: test=`node --test` typecheck=`tsc --noEmit`']);
+  });
+
+  it('is read from the repo’s top when Briefy was opened in a folder below it, and after a landing too', async () => {
+    const repo = repoKey(await tempRepo()), below = join(repo, 'packages', 'app');
+    mkdirSync(below, { recursive: true });
+    writeFileSync(join(below, 'notes.txt'), 'notes');
+    const d = stand(repo);
+    const facts = (): readonly string[] => { const kept = d.store.byKind('project', repo); return kept.ok ? kept.value.map((m) => m.text) : []; };
+    await renewRepo(d, { cwd: below, repo, scan: true });
+    expect(facts()).toEqual(expect.arrayContaining([`repo: ${basename(repo)}`, 'top-level dirs: packages']));
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'linkbox', scripts: { test: 'node --test' } }));
+    d.bus.emit({ type: 'task.merged', taskId: '16', branch: 'feat/ts', files: ['package.json'], auto: false });
+    await until(() => facts().includes('npm scripts: test=`node --test`'), WAIT_MS);
+    expect(facts()).toContain(`repo: ${basename(repo)}`);
   });
 });
