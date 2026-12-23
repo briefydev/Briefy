@@ -63,12 +63,13 @@ export type ViewDeps = {
   readonly attach: () => void;
   /** A frame is due: what a view fetched has landed (task row 116). */
   readonly changed: () => void;
-} & Pick<ApplyInput['view'], 'rowMenu' | 'boardMenu' | 'menuAct' | 'browse' | 'fileTask' | 'openRoom' | 'switchTask' | 'scrollModal' | 'runLine' | 'tour'>;
+} & Pick<ApplyInput['view'], 'rowMenu' | 'boardMenu' | 'menuAct' | 'browse' | 'fileTask' | 'openRoom' | 'switchTask' | 'scrollModal' | 'runLine' | 'tour' | 'pastePicture'>;
 
 export const viewActions = (d: ViewDeps): ApplyInput['view'] => {
   const s = d.session;
   return {
     runLine: d.runLine,
+    pastePicture: d.pastePicture,
     tour: d.tour,
     transcript: (k) => {
       const st = s.state();

@@ -11,6 +11,7 @@ export const BINDINGS: readonly Binding[] = [
   { keys: '^D', action: 'quit (twice) · delete forward when there is text', when: 'input' },
   { keys: '↑ ↓ · ^P ^N', action: 'move a row inside a multi-line draft, keeping the column you were in, then history · ↑ on an empty line takes a queued line back', when: 'input' },
   { keys: 'Home End · ^A ^A · ⌥↑ ⌥↓', action: 'start and end of the line you are on (^A is the cockpit prefix, so ^A ^A is start-of-line) · the start and end of the whole draft', when: 'input' },
+  { keys: '^V', action: 'the picture on your clipboard, into the draft', when: 'input' },
   { keys: '^E', action: 'the draft in your editor ($VISUAL, $EDITOR, else vi) — back into the composer as you saved it', when: 'input' },
   { keys: 'click the line you type on', action: 'the caret goes to that character — a row below the first is the line drawn there, not the start of the draft', when: 'input' },
   { keys: 'click a dialog', action: 'an answer, a row, a chord on its footer or an action does what that key does · a click outside it is Esc', when: 'always' },

@@ -175,6 +175,7 @@ describe('E31 documented bindings', () => {
     ['Esc', (c) => ({ ...c, key: { ...NO_KEYS, escape: true }, busy: true }), ['call']],
     ['Esc Esc', (c) => ({ ...c, key: { ...NO_KEYS, escape: true }, ui: { ...c.ui, lastEsc: 900 } }), ['clearDraft']],
     ['Home End · ^A ^A · ⌥↑ ⌥↓', (c) => ({ ...c, key: { ...NO_KEYS, end: true } }), ['edit']],
+    ['^V', (c) => ({ ...c, input: 'v', key: { ...NO_KEYS, ctrl: true } }), ['paste-picture']],
     ['^E', (c) => ({ ...c, input: 'e', key: { ...NO_KEYS, ctrl: true } }), ['edit-draft']],
     ['^C', (c) => ({ ...c, input: 'c', key: { ...NO_KEYS, ctrl: true } }), ['edit']],
     ['^D', (c) => ({ ...c, input: 'd', key: { ...NO_KEYS, ctrl: true } }), ['edit']],

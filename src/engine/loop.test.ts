@@ -255,8 +255,8 @@ describe('the client on the engine', () => {
 
   it('says so when a chord is bound to nothing', () => {
     const { term, app, frame } = mount();
-    term.feed('');
-    expect(frame()).toContain('^V is not bound');
+    term.feed('');
+    expect(frame()).toContain('^X is not bound');
     app.quit();
   });
 

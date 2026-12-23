@@ -17,6 +17,7 @@ import { otherCopy, runningVersion } from './harness/install.js';
 import { revive, type Wake } from './revive.js';
 import { connectHere, connectOrStart, startDaemon } from './start.js';
 import { capsLine, capsOf, themeAsked, type Caps } from './ui/caps.js';
+import { clippedPicture } from './ui/clipboard.js';
 import type { Client, There } from './ui/client.js';
 import { keysFrom } from './ui/keymap-config.js';
 import { mouseEnabled } from './ui/mouse.js';
@@ -121,6 +122,7 @@ const open = async (client: Client, d: Daemon, freshened = ''): Promise<void> =>
       caps,
       leave: keys.leave,
       again: d.again,
+      clipboard: () => clippedPicture(),
       ...reloadHooks(d, (kept) => { reload = kept; }, notice),
       ...(d.there === undefined ? {} : { there: d.there }),
       onReady: () => {

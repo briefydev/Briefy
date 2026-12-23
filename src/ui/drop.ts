@@ -104,6 +104,14 @@ export const keepLarge = (home: string) => (text: string): string | null => {
   }
 };
 
+/** A picture pasted off the clipboard, written under the home's drops for this account alone, and its path. */
+export const keepPasted = (home: string, png: Buffer): string => {
+  const dir = join(home, 'drops'), kept = join(dir, `${String(Date.now())}-paste.png`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(kept, png, { mode: 0o600, flag: 'wx' });
+  return kept;
+};
+
 /** A drop with the daemon on another machine (`briefy --host`): the file is here and whatever reads a mention is
  *  there, so no mention is made — it would name a file that machine does not have, or has as something else. The
  *  text stays as it arrived (false: not taken), and a drop that named files here says so. */

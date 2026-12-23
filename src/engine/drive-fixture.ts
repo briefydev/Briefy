@@ -39,6 +39,8 @@ export type Stand = {
   readonly again?: ClientProps['again'];
   readonly reload?: ClientProps['reload'];
   readonly resume?: ClientProps['resume'];
+  /** What `^V` reads: a test's own, never this machine's clipboard. */
+  readonly clipboard?: ClientProps['clipboard']; readonly there?: ClientProps['there'];
   /** What the terminal admits to, over the 16-colour Clay one every other mount draws on. */
   readonly caps?: Partial<ClientProps['caps']>;
 };
@@ -51,7 +53,7 @@ export type Mounted = {
   readonly frame: () => readonly string[];
 };
 
-const reloadHooks = (o: Stand): Pick<ClientProps, 'reload' | 'resume'> => ({ ...(o.reload === undefined ? {} : { reload: o.reload }), ...(o.resume === undefined ? {} : { resume: o.resume }) });
+const reloadHooks = (o: Stand): Pick<ClientProps, 'reload' | 'resume' | 'clipboard' | 'there'> => ({ ...(o.clipboard === undefined ? {} : { clipboard: o.clipboard }), ...(o.there === undefined ? {} : { there: o.there }), ...(o.reload === undefined ? {} : { reload: o.reload }), ...(o.resume === undefined ? {} : { resume: o.resume }) });
 
 /** What `status` said at launch beyond the defaults: the folder's kept layout, where an update stands. */
 const statusKept = (o: Stand): Pick<ClientProps, 'sizes' | 'update'> => ({ ...(o.sizes === undefined ? {} : { sizes: o.sizes }), ...(o.update === undefined ? {} : { update: o.update }) });

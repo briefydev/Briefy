@@ -267,7 +267,8 @@ export type Command =
   /** Hand the terminal to your editor on the plan document and take it back (§12 phase 3). */
   | { readonly type: 'edit-plan' }
   /** `^E`: the draft in your editor, and back into the composer as you saved it (T19 row 3). */
-  | { readonly type: 'edit-draft' }
+  /** …and `^V`: the clipboard's picture into it (`engine/draft-files.ts`). */
+  | { readonly type: 'edit-draft' | 'paste-picture' }
   /** `^A o`: the worker's checkout in your editor (plan step 2b, `engine/open-in.ts`). */
   | { readonly type: 'open-checkout'; readonly taskId: string }
   /** `l` on the login card: hand the terminal to the vendor's login, then reopen the front on that login. `room-sign-in`:
@@ -487,6 +488,7 @@ const inputKey = (c: KeyContext): Command[] => {
   if (c.ui.search !== null) return searchKey(c, c.ui.search);
   if (c.key.return) return enterKey(c);
   if (editorKey(c)) return [{ type: 'edit-draft' }];
+  if (c.key.ctrl && c.input === 'v') return [{ type: 'paste-picture' }];
   const meta = metaLetterOf(c);
   if (meta !== null) return [...metaKey(c, meta), patch({ lastEsc: 0, menuIndex: 0 })];
   if (c.key.ctrl && c.input === 'd') return ctrlD(c);
