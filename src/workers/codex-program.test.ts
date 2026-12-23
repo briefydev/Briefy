@@ -17,16 +17,16 @@ describe('the helper program beside Codex', () => {
   it('is found beside the program’s own file, and never through a link', async () => {
     const { linked, helper } = await installed(), other = realpathSync(await tempDir());
     writeFileSync(join(other, 'codex'), '');
-    expect([helperOf(linked), helperOf(join(other, 'codex'))]).toEqual([helper, null]);
+    expect([await helperOf(linked), await helperOf(join(other, 'codex'))]).toEqual([helper, null]);
     symlinkSync(helper, join(other, 'codex-code-mode-host'));
-    expect(helperOf(join(other, 'codex'))).toBeNull();
+    expect(await helperOf(join(other, 'codex'))).toBeNull();
   });
 
   it('is named with why and what to do on the error of a Codex that cannot reach it, and on no other', async () => {
     const { linked, bin, helper } = await installed(), lost = { type: 'error', message: `failed to spawn ${helper}: not found` } as const, other = { type: 'error', message: 'quota exhausted' } as const;
     const closed = helperExplained(linked, { reads: () => false }), open = helperExplained(linked, { reads: () => true });
-    expect(closed(lost)).toMatchObject({ ...lost, fault: { what: 'Codex cannot reach its helper program', fix: { again: true } } });
-    expect(JSON.stringify(closed(lost))).toContain(`(${bin})`);
-    expect([closed(other), open(lost)]).toEqual([other, lost]);
+    expect(await closed(lost)).toMatchObject({ ...lost, fault: { what: 'Codex cannot reach its helper program', fix: { again: true } } });
+    expect(JSON.stringify(await closed(lost))).toContain(`(${bin})`);
+    expect([await closed(other), await open(lost)]).toEqual([other, lost]);
   });
 });

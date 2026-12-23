@@ -298,8 +298,8 @@ async function* send(thread: Thread, input: string, o: { readonly report: Report
   yield* workerEvents(metered(started.value.events), o.report);
 }
 
-async function* mapped(events: AsyncIterable<WorkerEvent>, as: (e: WorkerEvent) => WorkerEvent): AsyncGenerator<WorkerEvent> {
-  for await (const e of events) yield as(e);
+async function* mapped(events: AsyncIterable<WorkerEvent>, as: (e: WorkerEvent) => Promise<WorkerEvent>): AsyncGenerator<WorkerEvent> {
+  for await (const e of events) yield await as(e);
 }
 
 /** The SDK takes a path to a binary, not a command line: a one-line script under Briefy's home enters the jail
