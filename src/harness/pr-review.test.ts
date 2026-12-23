@@ -49,6 +49,8 @@ const ANSWER = JSON.stringify({
 /** The reviewer's answer to a PR's review, and the proof writer's to its must-fix: no test. */
 const PR_ANSWER = (prompt: string): string => (prompt.includes('You check the findings') ? '{"tests":[]}' : ANSWER);
 
+const alertsOf = (h: ReturnType<typeof bootHarness>): readonly string[] => h.seen.filter((e) => e.type === 'task.alert').map((e) => e.detail);
+
 /** The watch on, looking twice: the second look must find nothing new to do. */
 const lookedTwice = async (o: { readonly gh: Gh; readonly cwd: string; readonly h: ReturnType<typeof bootHarness>; readonly start: StartTask }): Promise<ReturnType<typeof createPrReviews>> => {
   const reviews = createPrReviews({ gh: o.gh, cwd: o.cwd, folder: o.cwd, store: o.h.store, bus: o.h.bus, repo: o.cwd, start: answeringReviews(o.h, PR_ANSWER, o.start), on: () => Promise.resolve(true), everyMs: 3_600_000, auto: () => true, asker: o.h.asker, worker: () => 'some-cli:model-w' });
@@ -81,7 +83,21 @@ describe('a diff, read for review', () => {
     for (const name of ['src/café.ts', 'docs/a b/sp ace.md', 'q"uote.ts']) expect(prompt).toContain(`diff of ${name} (`);
     expect(prompt).toContain('diff of logo.png (added)\nGitHub sent no text diff of this file');
     expect(posting.parse(fake.posted[0]).comments.map((c) => c.path)).toEqual(['src/café.ts', 'docs/a b/sp ace.md']);
+    expect(posting.parse(fake.posted[0]).body.split('\n')).toContain('**Not read** — GitHub sent no text diff of `logo.png`');
     expect(filesIn(Array.from({ length: 3000 }, (_, i) => ({ filename: `f${String(i)}`, status: 'added' }))).at(-1)?.text).toBe('GitHub lists at most 3000 files of a pull request: any past these were not read');
+  });
+
+  it('says on the PR that files past GitHub’s 3,000 were not read, and counts the undiffed names one line cannot hold', async () => {
+    const many = Array.from({ length: 3000 }, (_, i) => ({ filename: `assets/image-${String(i)}.png`, status: 'added' }));
+    const r = reviewerHarness({ answer: '{"summary":"s","files":[],"findings":[]}' });
+    const fake = fakeGh();
+    const gh: Gh = (cwd, args) => (listing(args) ? Promise.resolve(ok(JSON.stringify([many]))) : fake.gh(cwd, args));
+    expect((await reviewPr({ gh, cwd: '/r', job: r.job }, PR)).ok).toBe(true);
+    const unread = posting.parse(fake.posted[0]).body.split('\n').filter((l) => l.startsWith('**Not read**'));
+    expect(unread).toHaveLength(1);
+    const named = (unread[0] ?? '').match(/assets\/image-\d+\.png/gu)?.length ?? 0;
+    expect(named).toBeGreaterThan(0);
+    expect(unread[0]).toContain(` and ${String(many.length - named)} more; GitHub lists at most 3000 files of a pull request: any past these were not read`);
   });
 
   it('is read in batches that each fit one call, a file too big for one read whole in pieces that keep its line numbers', () => {
@@ -115,6 +131,7 @@ describe('a PR Briefy did not open', () => {
     expect(review.body).toContain('| File | What changed |\n|---|---|\n| `src/a.ts` | b is 3; c added |');
     expect(review.body).toContain('`src/a.ts:40` — a far line');
     expect(review.body).toContain('@briefy fix');
+    expect(review.body).not.toContain('Not read');
     assertReviewRoute(r, 2);
     expect(r.starts[0]?.line).toContain('PR #7 by someone');
     expect(r.starts.map((s) => taskIn(r.h.store, s.id)?.inputState?.head)).toEqual(['abc123', 'abc123']);
@@ -199,6 +216,27 @@ describe('a PR Briefy did not open', () => {
     reviews.stop();
     expect(posted).toHaveLength(1);
     expect(h.seen.flatMap((e) => (e.type === 'pr.reviewed' ? [e.number] : []))).toEqual([7]);
+  });
+
+  it('is reviewed however many newer ones are open, and says once that the older ones’ comments are not read', async () => {
+    const h = recordedHarness();
+    const open = Array.from({ length: 40 }, (_, i) => ({ ...PR, number: 40 - i, head: `head${String(40 - i)}` }));
+    for (const p of open.slice(0, -1)) h.bus.forRepo('/r').emit({ type: 'pr.reviewed', number: p.number, head: p.head, said: 'reviewed' });
+    const { gh: answers, posted } = fakeGh(open);
+    const read = new Set<string>();
+    const gh: Gh = (cwd, args) => { if (args[1]?.includes('/issues/') === true) read.add(args[1]); return answers(cwd, args); };
+    (await lookedTwice({ gh, cwd: '/r', h, start: () => undefined })).stop();
+    expect(posted.map((p) => posting.parse(p).commit_id)).toEqual(['head1']);
+    expect(read.size).toBe(30);
+    expect(alertsOf(h).filter((a) => a.startsWith('comments are read'))).toEqual(['comments are read on the newest 30 of 40 open pull requests here: @briefy fix or a reply on an older one is not seen']);
+  });
+
+  it('says once when the list is longer than one read takes, or cannot be read', async () => {
+    const h = bootHarness(), down = bootHarness();
+    (await lookedTwice({ gh: fakeGh(Array.from({ length: 1000 }, (_, i) => ({ ...PR, number: 1000 - i }))).gh, cwd: '/r', h, start: () => undefined })).stop();
+    expect(alertsOf(h)).toContain('only the newest 1000 open pull requests here are reviewed: any older are not');
+    (await lookedTwice({ gh: () => Promise.resolve(err('error connecting to api.github.com')), cwd: '/r', h: down, start: () => undefined })).stop();
+    expect(alertsOf(down)).toEqual(['no pull request here is being reviewed: error connecting to api.github.com']);
   });
 });
 

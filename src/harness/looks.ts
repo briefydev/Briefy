@@ -8,10 +8,8 @@ export type Looks = { readonly tick: () => Promise<void>; readonly stop: () => v
 /** A look's wait on work outside the loop — a fetch, a `gh` call, a jailed check, the jobs thread, the front. */
 export type Away = <T>(waiting: Promise<T>) => Promise<T>;
 
-/** A look is marked only while it runs on the loop (2026-10-18, lost with the tree restored on 10-20 and put back in
- *  scale step 1): "look main-watch" was named for holds while it waited minutes on a fetch or a check, and so was every
- *  look that waits — whatever held the loop then was not theirs. It is unmarked across what it awaits through `away`,
- *  and marked again when it goes on. */
+/** A look is marked only while it runs on the loop, so a loop held while it waits on something else is never put down to
+ *  it: it is unmarked across what it awaits through `away`, and marked again when it goes on. */
 export const everyLook = (look: (away: Away) => Promise<void>, everyMs: number, name: string): Looks => {
   let running: Promise<void> | null = null;
   const tick = (): Promise<void> => {

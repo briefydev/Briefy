@@ -81,11 +81,12 @@ describe('actions', () => {
   it('never runs an action whose caller left while it waited, and names only its own filings', async () => {
     const bus = createBus();
     const actions = createActions(bus);
-    const log: string[] = [];
+    const log: string[] = [], alerts: string[] = [];
+    bus.subscribe((e) => { if (e.type === 'task.alert') alerts.push(e.detail); });
     const ahead = gate(log, 'merge 5');
     const merging = actions.line(['checkout'], undefined, ahead.turn);
     const caller = new AbortController();
-    const dropped = actions.line(['checkout'], caller.signal, () => Promise.resolve(ok({ text: 'ran' })));
+    const dropped = actions.line(['checkout'], caller.signal, () => Promise.resolve(ok({ text: 'ran' })), '/tidy\n  the docs');
     caller.abort();
     const filed = await actions.line([], undefined, (own) => {
       own(() => { bus.emit({ type: 'task.created', taskId: '9', brief: 'add a readme', compiled: null }); });
@@ -96,5 +97,7 @@ describe('actions', () => {
     ahead.go();
     await merging;
     expect(await dropped).toEqual({ ok: false, error: GONE });
+    // The answer went to a closed socket: the chat says it, in one row.
+    expect(alerts).toEqual([`/tidy the docs: ${GONE}`]);
   });
 });

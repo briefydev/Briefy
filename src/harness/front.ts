@@ -139,8 +139,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   // Built again when the folder grows into a repo (`refit`): it holds the project card.
   let prefix = assemblePrefix(o.segments);
   let turnId = 't0';
-  // **Whose turn this is** (2026-09-22 row 1), beside its id and set in the same breath: the gate asks it to tell
-  // an act the developer's line named from one the model thought of while reading the daemon's own news.
+  // **Whose turn this is**: the gate tells an act the person's line named from one the model thought of on the news.
   let turnKind: TurnKind = 'chat';
   let turnLine = '';
   // …and where it was typed: the model's own acts on a phone's turn run through the phone's commands alone.
@@ -150,9 +149,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   let turnFrom: { readonly from?: string } = {};
   // The model's `delegate` files through the same door as the composer's `+` (`delegated.ts`), and its `act` and
   // `git` run the slash command the composer would have — the front is an operator, and these are its hands.
-  // **Through the one offer that holds a "no" for the turn** (`heldOffer`): the model's own `git init` two seconds
-  // after the person declined its delegate hears the decline, not a second card. The person's typed `/init` takes
-  // `o` itself and asks whenever they want.
+  // **Through the one offer that holds a "no" for the turn** (`heldOffer`): an act of the model's after the person declined
+  // hears the decline, not a second card. The person's typed `/init` takes `o` itself and asks whenever they want.
   // …and a tell in its own words is said to be Briefy's, never offered back to the person as theirs (row 79).
   // …and a goal it files carries the line the owner typed this turn as their words: a news turn's line is '' (`begin`).
   // Taken per call: what the attachment hands (`boot.ts`) is read through to the body its folder has now.
@@ -179,9 +177,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const commandOn = (via: FrontOptions, line: string, door: Door = turnDoor, { ownerResume = true, from }: { readonly ownerResume?: boolean; readonly from?: string | undefined } = {}): Promise<Answer> | Answer => { const scoped: FrontOptions = { ...via, tasks: { ...via.tasks, resume: (id, settled, by) => via.tasks.resume(id, settled, by, ownerResume ? true : undefined), ...onlyYou({ person: ownerResume && door === 'here' && from === undefined }, via.tasks) } }; return door === 'remote' ? (phoneRefusal(line, via.tasks.profile()) ?? command(scoped, front, line)) : command(scoped, front, line); };
   const permits = askingPermits, dispatcher = createDispatcher({ registry: o.registry, bus: o.bus, permits, context, ready: grownFirst(o.growth, () => toolStop?.signal) }), dispatch = showing(managedDoor(dispatcher, () => session.accounting === true, () => turnParent), () => session.provider);
   const frontTools = createFrontTools({ tools: managed(o.registry), dispatch, folder: o.cwd, turn: () => toolStop === null || toolStop.signal.aborted ? null : { id: turnId, ...(toolOwner === undefined ? {} : { owner: toolOwner }) } });
-  // Read every time it is asked, never once at boot: the candidates fold in what each sign-in said it offers,
-  // and that lands behind the boot (`discovery.ts`) — a list taken here would be the dated one for the daemon's
-  // whole life, which is the picker the owner saw (2026-09-16). A handful of closures per call.
+  // Read each time it is asked, never once at boot: what each sign-in offers lands behind the boot (`discovery.ts`).
   // The model's own harness asks through the same dial and shows its calls as these do (task row 99).
   const cli = cliInstallation(), acp = acpInstallation(), ready = async (): Promise<void> => { await Promise.all([cli.ready(), acp.ready(), planInstallation.ready()]); }; void ready();
   const ctx: CandidateContext = { get prefix() { return prefix.text; }, cwd: o.cwd, tools: managed(o.registry), dispatch, frontTools, own: createOwnDoor({ permits, context }), planChat: planChatChoice(o.chat, o.preferred), cliBin: cli.binary, planBin: planInstallation.binary, acpBin: acp.binary, toolOwner: () => toolOwner };
@@ -325,7 +321,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
           if (kind === 'command') return local(o, id, { kind, ...by, answer: () => commandOn(owned(o, own, caller.request), input, doorOf(opts), { from: opts.from }) });
           if (here !== null) return local(o, id, { kind: 'command', ...by, answer: () => here });
           return boxes.line(id, (signal) => local(o, id, { kind: 'task', ...by, answer: () => delegated(growingDoor(() => ({ ...owned(o, own, caller.request), news: (line) => front.wake(`${EVENT_PREFIX}${line}`) }), o.growth, signal), input, { person: true, origin: { kind: opts.sender ?? 'typed', ref: turnRef(run, caller.request, id) }, ...(opts.from === undefined ? {} : { from: opts.from }), ...sentLine(run, caller.request, id, input) }) }));
-        });
+        }, input);
       }
       return answered(opts.signal, { input, from: opts.from }, async () => {
         begin(kind, input, doorOf(opts), { owner: opts.toolOwner, from: opts.from });
@@ -334,9 +330,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
         return onModel(kind, input, { tab: opts.context, ...(caller.request === undefined ? {} : { parent: caller.request }) });
       });
     })),
-    // **News holds no line up** (front-door E3: 129 news turns held the lane for 22 min in a day): it is said as it is, with
-    // no model, each line naming its next command. The answer in flight reads it between two rounds, the next line typed
-    // carries it in its state, and on full-auto the end of the chat's own work is a turn of its own (`front-follow.ts`).
+    // **News holds no line up**: it is said as it is, with no model, each line naming its next command. The answer in flight
+    // reads it between two rounds, the next line typed carries it, and on full-auto it can be a turn (`front-follow.ts`).
     wake: (input, how) => {
       news = digested(news, { lines: input.slice(EVENT_PREFIX.length).split('\n'), routine: how?.routine === true });
       return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, ...(how?.news === undefined ? {} : { news: how.news }), answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(); if (!r.ok) throw new Error(r.error); });
@@ -396,10 +391,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       await ready();
       return cliLoginStatuses({ cli: cli.binary(), plan: planInstallation.binary(), acp: acp.binary });
     },
-    // **A pick answers at once** (the owner, 2026-12-13: "very laggy"); the one word that proves it is asked behind it
-    // (2026-12-11, `providers/answers.ts`). A row that does not answer is kept and said in its CLI's words, with a sign-in
-    // offered only where its CLI's status, read then, says signed out (a model its plan refuses is no sign-in). Its CLI is
-    // the one whose own row signs in with the same command.
+    // **A pick answers at once**; the one word that proves it is asked behind it (`providers/answers.ts`). A row that does
+    // not answer is kept and said in its CLI's words, with a sign-in offered only where the CLI whose own row signs in with
+    // the same command says, asked then, that it is signed out: a model its plan refuses is no sign-in.
     select: async (id, opts) => { await ready(); const r = await selectFront(selection, id, opts); if (r.ok) void proved(session.candidate).catch((e: unknown) => { log(`the picked model could not be asked: ${e instanceof Error ? e.message : String(e)}`); }); return r; },
     idle: () => Promise.all([lane.drained(), actions.drained()]).then(() => undefined),
     waiting: lane.waiting,

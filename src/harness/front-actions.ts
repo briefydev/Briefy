@@ -1,9 +1,7 @@
-// The front's actions (front-door E1, docs/research/front-door-2026-10-27.md): a slash command, a `+` filing, a rule to
-// keep, an answer from Briefy's own state — every line no model answers — taken at once, never behind the chat's turn.
-// On 2026-10-27 the front's one lane held 41 `/merge` turns for 86 min in a day (up to 10.2 min each), and one chat turn
-// that dug for 26 min held 13 lines behind it. An action waits only for earlier actions on what it holds: its task, so
-// `/resume 5` then `/merge 5` keep their order, and the owner's checkout, so no two acts run git in it at once. The
-// conversation keeps its own lane (`front-lane.ts`): what a turn says is still said in the order it was typed.
+// The front's actions: a slash command, a `+` filing, a rule to keep, an answer from Briefy's own state — every line no
+// model answers — taken at once, never behind the chat's turn. An action waits only for earlier actions on what it
+// holds: its task, so `/resume 5` then `/merge 5` keep their order, and the owner's checkout, so no two acts run git in
+// it at once. The conversation keeps its own lane (`front-lane.ts`).
 import { randomUUID } from 'node:crypto';
 import type { EventBus, TurnKind } from '../core/events.js';
 import { isGoalId } from '../core/goal.js';
@@ -37,9 +35,8 @@ const changesChat = (input: string): boolean => {
 export const isAction = (kind: TurnKind, input: string, here: string | null): boolean =>
   !input.startsWith('!') && (kind !== 'chat' || here !== null) && !changesChat(input);
 
-/** **Who sent a line, when it is not the person at their own composer** (front-door E2): on 2026-10-27 another agent's
- *  `briefy say` lines were drawn in the chat as the owner's own. The label rides the line's `turn.started`, so a screen
- *  that replays the conversation draws it the same way; the composer's own lines carry none and stay `you`. */
+/** **Who sent a line, when it is not the person at their own composer**: the label rides the line's `turn.started`, so a
+ *  screen that replays the conversation draws it the same way; the composer's own lines carry none and stay `you`. */
 const SAY_FROM = 'briefy say';
 const AGENT_FROM = 'an agent';
 export const lineFrom = (p: { readonly door?: Door | undefined; readonly via?: 'say' | 'mcp' | 'slack' | 'telegram' | undefined }): { readonly from?: string } => {
@@ -69,16 +66,11 @@ export const holds = (kind: TurnKind, input: string): readonly string[] => {
   return CHECKOUT_FREE.has(word) ? task : [CHECKOUT, ...task];
 };
 
-/** **A merge never holds the line that asked for it** (front-door E1): on 2026-10-27 41 `/merge` turns took 86 min, up
- *  to 10.2 min each, and the line that asked — a `briefy say`, the composer's — was held the whole while for an answer
- *  the news says anyway. It still runs as an action, after the earlier actions on its task and the checkout and before
- *  the later ones, and is never dropped when its caller leaves — nor when its daemon goes (`createLater`). One that ends
- *  within `TAKEN_MS` answers in its own words; one still running is answered as taken, and how it ended is said as news
- *  (`soonOrNews`). */
+/** **A merge never holds the line that asked for it**: it runs as an action, in its place among those on its task and the
+ *  checkout, and is never dropped when its caller leaves, nor when its daemon goes (`createLater`). One that ends within
+ *  `TAKEN_MS` answers in its own words; one still running is answered as taken, and its end is said as news (`soonOrNews`). */
 const LATER: ReadonlySet<string> = new Set(['/merge']);
-/** A merge that ends within this answers with its own words — a refusal stays a refusal, a landing keeps its `^Z`. Under
- *  a second (E171, 2026-10-28): at 1.5 s a burst's /merge answered at 1.74 s, past the one-second p95 the front door is
- *  held to; a merge still going is said as news, so a shorter wait loses no word. */
+/** Under a second, the longest an action may take to answer; a merge still going is said as news, so no word is lost. */
 const TAKEN_MS = 600;
 const NEWS_RETRY_MS = 1_000;
 
@@ -96,10 +88,9 @@ const rowNamed = (store: Pick<Store, 'task' | 'goal'>, input: string): { readonl
 /** Whether what a kept command names has merged: one cut after it landed is not run again. */
 const merged = (store: Pick<Store, 'task' | 'goal'>, input: string): boolean => { const { row } = rowNamed(store, input); return row.ok && row.value?.state === 'merged'; };
 
-/** How a command taken for later ended, as one line of news — or nothing, for a task or a goal it merged: that
- *  `task.merged` or `goal.merged` is news already (`front-wake.ts mergedLine`), and the same landing would be said twice
- *  (the sixth walk, 2026-11-29: "goal g1 merged", then "merged goal g1 … 6 files landed"). A refusal is the refusal's own
- *  words, which name the work: led by the command typed, its `/merge 19` was the chip under "…, /merge 21 lands both". */
+/** How a command taken for later ended, as one line of news — or nothing, for a task or a goal it merged: its own
+ *  `task.merged` or `goal.merged` is news already (`front-wake.ts mergedLine`). A refusal is in its own words, which name
+ *  the work it is about, never led by the command typed. */
 export const endedNews = (input: string, r: Result<string, string>, store: Pick<Store, 'task' | 'goal'>): string | null => {
   if (r.ok) return merged(store, input) ? null : r.value;
   const id = namedIn(input);
@@ -116,14 +107,6 @@ type Ending = {
   readonly deferred?: () => void;
 };
 
-/** How a command taken for later ended, said as news once it does. */
-const newsOf = (said: Promise<Result<string, string>>, end: Ending): void => {
-  void said.then(async (r) => {
-    const news = end.news(r);
-    if (news !== null) await end.say(news);
-  });
-};
-
 /** The command's own answer where it ends within `TAKEN_MS`, else the line that says it is taken — and how it ended
  *  said as news when it does. */
 export const soonOrNews = async (said: Promise<Result<string, string>>, input: string, end: Ending): Promise<Result<string, string>> => {
@@ -132,14 +115,17 @@ export const soonOrNews = async (said: Promise<Result<string, string>>, input: s
   clearTimeout(timer);
   if (soon !== null) return soon;
   end.deferred?.();
-  newsOf(said, end);
+  void said.then(async (r) => {
+    const news = end.news(r);
+    if (news !== null) await end.say(news);
+  });
   return ok(end.taken ?? `${input.trim()} ${TAKEN}`);
 };
 
 export type Actions = {
   /** The action's turn, once every earlier action on what it holds has ended — and, as on the lane, dropped there when
-   *  its caller left first. It names what its own acts filed and resumed (`ownInto`), whichever actions run beside it. */
-  readonly line: <T>(keys: readonly string[], caller: Caller | undefined, turn: (own: Own) => Promise<Result<T, string>>) => Promise<Result<T & Filing, string>>;
+   *  its caller left first, said in the chat by its `input`. It names what its own acts filed and resumed (`ownInto`), whichever actions run beside it. */
+  readonly line: <T>(keys: readonly string[], caller: Caller | undefined, turn: (own: Own) => Promise<Result<T, string>>, input?: string) => Promise<Result<T & Filing, string>>;
   /** Every action taken so far ended, or one model round gone by — whichever comes first, as `Lane.drained`. */
   readonly drained: () => Promise<void>;
 };
@@ -148,10 +134,14 @@ export const createActions = (bus: EventBus, filing: Filed = (filed) => ({ filed
   /** The newest action on each thing held: the next one on it starts after that one ends. */
   const tails = new Map<string, Promise<unknown>>();
   const running = new Set<Promise<unknown>>();
-  const line = <T>(keys: readonly string[], caller: Caller | undefined, turn: (own: Own) => Promise<Result<T, string>>): Promise<Result<T & Filing, string>> => {
+  const line = <T>(keys: readonly string[], caller: Caller | undefined, turn: (own: Own) => Promise<Result<T, string>>, input = 'a line'): Promise<Result<T & Filing, string>> => {
     const before = keys.map((k) => tails.get(k) ?? Promise.resolve());
     const job = Promise.all(before).then(async (): Promise<Result<T & Filing, string>> => {
-      if (caller?.aborted === true) return err(GONE);
+      if (caller?.aborted === true) {
+        // Its answer goes to a closed socket, so the chat is where a person can see it.
+        bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `${input.trim().split(/\s+/u).join(' ')}: ${GONE}` });
+        return err(GONE);
+      }
       const filed: string[] = [];
       const r = await turn(ownInto(bus, filed, caller?.filed));
       return r.ok ? ok({ ...r.value, ...filing(filed) }) : r;
@@ -168,11 +158,9 @@ export const createActions = (bus: EventBus, filing: Filed = (filed) => ({ filed
   return { line, drained: () => endedOr(Promise.all([...running])) };
 };
 
-/** **A command taken for later outlives the daemon that took it** (2026-10-28, briefy-5a's report): it lived in this
- *  daemon's memory alone, so the restart for main at 13:25 dropped the `/merge g188` taken at 13:19 with no word, and
- *  restarts came every 15 min that day. It is kept in the store from acceptance through outcome publication
- *  (`store-later.ts`): whatever cuts it — an update's deadline, a crash, a kill — the next daemon takes it up again at its
- *  boot and says how it ended. While it runs here it holds the update's safe point and the idle clocks (`laterRunning`). */
+/** **A command taken for later outlives the daemon that took it**: it is kept in the store until its outcome is said
+ *  (`store-later.ts`), so whatever cuts it — an update's deadline, a crash, a kill — the next daemon takes it up again at
+ *  its boot and says how it ended. While it runs here it holds the update's safe point and the idle clocks. */
 const taking = new Map<string, { readonly repo: string; readonly input: string }>();
 
 /** The commands taken for later and still running in this daemon: one repo's, or every repo's. */
@@ -206,8 +194,7 @@ export const createLater = (actions: Pick<Actions, 'line'>, l: Later): Taken => 
     catch (cause: unknown) { log(`outcome not saved; retained until news is recorded: ${String(cause)}`); }
   };
   const heard = (id: string): boolean => checked(l.store.recent(['turn.delta'], 1, l.repo, { turns: [id] })).length > 0;
-  /** `''`: nothing to say — the work's own event spoke (`endedNews`), and a stand-in line, "/merge 3 landed", was drawn as
-   *  a bare chip under it (the sixth walk, 2026-11-29). */
+  /** `''`: nothing to say — the work's own event spoke (`endedNews`). */
   const publish = async (id: string, input: string, state: Delivery): Promise<void> => {
     const news = state.news ?? '';
     if (news !== '' && !heard(id)) {
