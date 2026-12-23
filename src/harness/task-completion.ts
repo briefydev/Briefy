@@ -7,7 +7,7 @@ import { guardLifecycle } from '../core/lifecycle.js';
 import type { Store, TaskRow, TaskPatch } from '../memory/store.js';
 import { taskAcceptedPart, completionRequest, requiredTask, keepCompletion, taskCompletionPolicy } from '../memory/task-completion.js';
 import { daemonGit } from '../workers/daemon-git.js';
-import type { Report } from '../workers/report.js';
+import { leftToYou, type Report } from '../workers/report.js';
 import type { Verification } from './verify.js';
 import { pausedBy, type Leg, type Progress, type TaskRunnerOptions } from './legs.js';
 import { moveTask, rowSaved } from './task-row.js';
@@ -175,7 +175,7 @@ export const announceDone = (o: Announcer, taskId: string, report: Report, worke
     const patch: TaskPatch = { ...o.session, state: 'done', fromStates: ['queued', 'running', 'verifying'], summary: report.summary, report: JSON.stringify(report), lastAction: '' };
     const rows = o.store.tasks(); if (!rows.ok) throw rows.error;
     const firstDone = rows.value.every((r) => r.id === taskId || r.repo !== o.repo || !DONE_STATES.has(r.state));
-    const event = { type: 'task.done', taskId, summary: report.summary, confidence: report.confidence, workerId, kept: { facts: 0, decisions: 0 }, branch: before.branch ?? '', firstDone, reviewOf: before.reviewOf, needs: report.needs_answer ?? [], leftOpen: report.open_questions, ...(o.completion === undefined ? {} : { completion: o.completion }), repo: before.repo ?? o.repo, at: Date.now() } as const;
+    const event = { type: 'task.done', taskId, summary: report.summary, confidence: report.confidence, workerId, kept: { facts: 0, decisions: 0 }, branch: before.branch ?? '', firstDone, reviewOf: before.reviewOf, ...leftToYou(report), ...(o.completion === undefined ? {} : { completion: o.completion }), repo: before.repo ?? o.repo, at: Date.now() } as const;
     guardLifecycle('task', before.state, patch.state, patch.fromStates);
     const allowed = taskCompletionPolicy(o.store)({ kind: 'task', id: taskId, before, patch, event });
     if (!allowed.ok) throw allowed.error;

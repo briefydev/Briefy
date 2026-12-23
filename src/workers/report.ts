@@ -151,6 +151,8 @@ const wireSchema = z.object({
 });
 
 export type Report = z.infer<typeof reportSchema>;
+/** What a report leaves to the person, as every finish event says it: `needs` is a list always, empty where it asks nothing. */
+export const leftToYou = (r: Report): { readonly needs: string[]; readonly leftOpen: string[] } => ({ needs: r.needs_answer ?? [], leftOpen: r.open_questions });
 export type Criterion = z.infer<typeof criterion>;
 
 /** Where an acceptance line stands, in one reading every surface draws (R7): a line that does not apply is neither
