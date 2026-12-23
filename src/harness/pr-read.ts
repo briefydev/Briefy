@@ -19,7 +19,7 @@ export type PrCheck = {
   readonly failure?: CheckFailure;
 };
 
-/** One thing a person said: a review thread's first comment, or a plain comment on the PR. `trusted`: said by
+/** One thing a person said: a review thread, its replies under it, or a plain comment on the PR. `trusted`: said by
  *  someone with a say in the repo (`TRUSTED`). */
 export type PrSaid = { readonly key: string; readonly body: string; readonly author: string; readonly bot: boolean; readonly trusted: boolean; readonly thread: string; readonly path: string };
 
@@ -69,11 +69,11 @@ const checkOf = (n: Node): PrCheck => {
   return { name: text(n['name']), state: PASSED.has(c) ? 'pass' : FAILED.has(c) ? 'fail' : 'pending', url: text(n['detailsUrl']) };
 };
 
-/** Who may ask for a fix: the repo's owner, its organisation's members and the people it let in. Anyone can
- *  comment on a public repo's PR, and what they say becomes a fix's brief — on full-auto with nobody asked — and
- *  the fix's app is then run for the video. GitHub says who someone is to the repo (`authorAssociation`); a word
- *  that does not say so — an older answer, a stand-in — is a stranger's. */
+/** Whose words a fix is told, a thread's first comment and its replies alike: the repo's owner's, its organisation's
+ *  members' and the people's it let in. Anyone can comment on a public repo's PR, and a fix may start with nobody asked.
+ *  GitHub says who someone is to the repo (`authorAssociation`); one it does not name is a stranger. */
 const TRUSTED: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+export const counts = (s: Pick<PrSaid, 'trusted' | 'bot'>): boolean => s.trusted && !s.bot;
 
 const authorOf = (n: Node): { readonly author: string; readonly bot: boolean; readonly trusted: boolean } => {
   const login = text(at(n, 'author', 'login'));
@@ -83,8 +83,8 @@ const authorOf = (n: Node): { readonly author: string; readonly bot: boolean; re
 /** What people said that still stands: unresolved threads, plain comments, and reviews that asked for changes. */
 const saidOf = (pr: Node): readonly PrSaid[] => {
   const threads = nodes(pr['reviewThreads']).filter((t) => t['isResolved'] !== true).flatMap((t) => {
-    const first = nodes(t['comments'])[0];
-    return first === undefined ? [] : [{ key: `thread:${text(t['id'])}`, body: text(first['body']), ...authorOf(first), thread: text(t['id']), path: text(t['path']) }];
+    const [first, ...rest] = nodes(t['comments']).map((c) => ({ ...authorOf(c), body: text(c['body']) })), replies = rest.filter((r) => counts(r) && !r.body.includes(OWN_MARK)).map((r) => `${r.author} replied: ${r.body}`);
+    return first === undefined || first.body.includes(OWN_MARK) ? [] : [{ ...first, key: `thread:${text(t['id'])}`, body: [first.body, ...replies, ...(hasMore(t['comments']) ? ['[the thread goes on past what is shown here]'] : [])].join('\n'), thread: text(t['id']), path: text(t['path']) }];
   });
   const comments = nodes(pr['comments']).map((c) => ({ key: `comment:${String(c['databaseId'])}`, body: text(c['body']), ...authorOf(c), thread: '', path: '' }));
   const reviews = nodes(pr['reviews']).filter((r) => r['state'] === 'CHANGES_REQUESTED' && text(r['body']).trim() !== '').map((r) => ({ key: `review:${String(r['databaseId'])}`, body: text(r['body']), ...authorOf(r), thread: '', path: '' }));

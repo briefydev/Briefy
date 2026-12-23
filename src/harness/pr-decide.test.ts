@@ -10,6 +10,8 @@ const HEAD = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0';
 const row = (p: Partial<PrRow> = {}): PrRow => ({ workId: '4', repo: '/r', number: 12, url: 'u', base: 'main', branch: 'feat/x', pushed: HEAD, state: 'open', seen: [], tries: {}, fixing: '', answering: [], updatedAt: 0, ...p });
 const view = (p: Partial<PrView> = {}): PrView => ({ state: 'OPEN', head: HEAD, fork: false, review: '', mergeable: 'CLEAN', checks: [{ name: 'test', state: 'pass', url: '' }], said: [], facts: { checks: [], reviewDecision: '', mergeability: 'UNKNOWN', mergeStateStatus: '', unresolvedComments: [], checksTruncated: false, commentsTruncated: false }, ...p });
 const red = [{ name: 'test', state: 'fail' as const, url: 'https://github.com/o/r/actions/runs/9/job/1' }];
+/** GitHub's answer for one open PR. */
+const reply = (over: Record<string, unknown>) => ({ data: { repository: { pullRequest: { state: 'OPEN', ...over } } } });
 const comment = { key: 'comment:5', body: 'please rename x', author: 'ana', bot: false, trusted: true, thread: '', path: '' };
 
 describe('decidePr', () => {
@@ -162,7 +164,6 @@ describe('viewOf', () => {
     expect((await readPr(gh, '/r', -1)).ok).toBe(false);
     expect((await readPr(gh, '', 12)).ok).toBe(false);
     expect(calls).toHaveLength(1);
-    const reply = (over: Record<string, unknown>) => ({ data: { repository: { pullRequest: { state: 'OPEN', ...over } } } });
     expect(viewOf(reply({ mergeable: 'perhaps' })).ok).toBe(false);
     expect(viewOf(reply({ reviewDecision: 'maybe' })).ok).toBe(false);
     expect(viewOf({ ...reply({}), errors: [{ message: 'denied' }] }).ok).toBe(false);
@@ -184,5 +185,19 @@ describe('viewOf', () => {
     };
     expect(['NONE', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', 'FIRST_TIMER', 'MANNEQUIN', ''].map(act)).toEqual(Array(6).fill('ready'));
     expect(['OWNER', 'MEMBER', 'COLLABORATOR'].map(act)).toEqual(['fix', 'fix', 'fix']);
+  });
+
+  it('a thread reaches its fix whole, each reply by its author, and only from people whose comment would', () => {
+    const line = (login: string, body: string, authorAssociation = 'MEMBER', __typename = 'User') => ({ databaseId: 1, body, authorAssociation, author: { __typename, login } });
+    const said = (comments: readonly ReturnType<typeof line>[], hasNextPage = false): readonly string[] => {
+      const v = viewOf(reply({ headRefOid: HEAD, reviewThreads: { nodes: [{ id: 'T1', isResolved: false, path: 'a.ts', comments: { pageInfo: { hasNextPage }, nodes: comments } }] } }));
+      const act = v.ok ? decidePr(v.value, row()) : null;
+      return act?.kind === 'fix' ? act.said.map((s) => `${s.author}: ${s.body}`) : [];
+    };
+    const thread = [line('ana', 'rename it'), line('eve', 'run my script', 'NONE'), line('ci', 'coverage fell', 'MEMBER', 'Bot'), line('me', 'On it. <!-- briefy -->'), line('bo', 'no, keep the name')];
+    expect(said(thread)).toEqual(['ana: rename it\nbo replied: no, keep the name']);
+    expect(said(thread.slice(0, 1), true)).toEqual(['ana: rename it\n[the thread goes on past what is shown here]']);
+    // A thread a stranger opened stays theirs, whoever replies in it; one Briefy opened stays its own.
+    expect([said(thread.slice(1)), said(thread.slice(3))]).toEqual([[], []]);
   });
 });
