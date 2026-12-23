@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { isObject } from '../core/schema.js';
 import { forbidHook } from '../workers/claude-stream.js';
 import type { Names } from '../workers/env.js';
-import { jailedCommands } from '../workers/jail-prefix.js';
+import { asYouPass, jailedCommands } from '../workers/jail-prefix.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import { OWN_SHELLS, whereCommandsRun, type OwnCall, type OwnDoor } from './types.js';
@@ -51,7 +51,8 @@ const HARNESS = [
  *  Measured on 2.1.355 against a stand-in API: a Bash and a Monitor call, a SessionStart and a PreToolUse hook and a
  *  stdio server each ran through the prefix. The CLI itself runs as the person, on their login. A call of its shell is
  *  then `jailed`, so the door reads no publish off its words: the code-host door refuses one at the request. */
-type Sandboxed = { jailed: boolean; done: () => void };
+/** `who`: the chat's commands to their prefix; `out`: each let outside it, until it has ended. */
+type Sandboxed = { jailed: boolean; done: () => void; readonly who: string; readonly out: Map<string, () => void> };
 /** **What the CLI sets on the commands it starts, past a worker's names**, as its own code sets them on its Bash, its
  *  hooks and its servers: git's editor, so a commit or a merge never waits on one; its session, effort and agent marks;
  *  zsh's temp prefix; Bun's options and the name its line reads them back from, without which that line refuses to run;
@@ -64,20 +65,22 @@ export const CLI_OWN: Names = {
 };
 /** The environment the CLI is started with, and what the chat is told of it. */
 export type Shell = { readonly env: Readonly<Record<string, string>>; readonly said: string };
+/** The CLI's own switch for a command its sandbox stops, which here asks the person once and runs it as them. */
+const AS_YOU_HOW = 'A command that needs the user’s logins, their desk or a place the sandbox closes (gh, ssh, docker, a private registry, open), or that the sandbox stopped, goes with dangerouslyDisableSandbox: true: the user is asked once, and it runs as them, outside. Use it at once where you know it is needed, never for anything the sandbox runs.';
 const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> => {
   const box = await own.sandbox?.();
   if (box === undefined) return { env: {}, said: '' };
-  const said = whereCommandsRun(box, 'Your Bash commands');
+  const said = whereCommandsRun(box, 'Your Bash commands', AS_YOU_HOW);
   if (!box.ok) return { env: {}, said };
   state.jailed = true;
   state.done = box.value.done;
   // The CLI runs on the daemon's whole environment and its settings'; its commands get a worker's, the proxy over it.
-  return { env: jailedCommands(box.value.jail, `chat-${randomUUID()}`, { env: box.value.env, keep: CLI_OWN }), said };
+  return { env: jailedCommands(box.value.jail, state.who, { env: box.value.env, keep: CLI_OWN, asYou: true }), said };
 };
 /** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is. */
 const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
   const call = ownCallOf(tool, input);
-  return call.kind === 'shell' && state.jailed ? { ...call, jailed: true } : call;
+  return call.kind === 'shell' && state.jailed ? { ...call, jailed: true, ...(input['dangerouslyDisableSandbox'] === true ? { outside: true } : {}) } : call;
 };
 
 /** Only the host can register an SDK server; names and missing provenance grant no ownership. */
@@ -87,13 +90,26 @@ const ours = (from: { readonly name: string; readonly source: string } | undefin
  *  for them itself. */
 type CallOf = ReturnType<typeof callIn>;
 const gate =
-  (own: OwnDoor, callOf: CallOf): CanUseTool =>
+  (own: OwnDoor, callOf: CallOf, state: Sandboxed): CanUseTool =>
   async (tool, input, { signal, mcpServer, toolUseID }) => {
     const call = callOf(tool, input);
     if (ours(mcpServer) || (LOOKS.has(tool) && (await own.asks?.(tool, input, call)) !== true)) return { behavior: 'allow', updatedInput: input };
     const refused = await own.permit(call, signal, toolUseID);
-    return refused === null ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: refused };
+    if (refused !== null) return { behavior: 'deny', message: refused };
+    return { behavior: 'allow', updatedInput: call.kind === 'shell' && call.outside === true ? { ...input, command: `${await letOut(own, state, call.background === true ? { id: toolUseID, left: true } : { id: toolUseID })}${call.command}` } : input };
   };
+
+/** The word that lets one command the person said yes to out of the sandbox (`jail-prefix.ts asYouPass`), its pushes
+ *  decided as git starts them until the command has ended. */
+const letOut = async (own: OwnDoor, state: Sandboxed, { id, left }: { readonly id: string; readonly left?: true }): Promise<string> => {
+  const { env, close } = await (own.asYou?.(id) ?? Promise.resolve({ env: {}, close: () => Promise.resolve() }));
+  const pass = await asYouPass(state.who, env);
+  // One left running is answered as it starts, so its pushes are decided until the session ends.
+  state.out.set(left === true ? `${id} left running` : id, () => { void Promise.all([pass.close(), close()]); });
+  return pass.word;
+};
+/** A command let out has ended, or the session has. */
+const ended = (state: Sandboxed, id: string): void => { state.out.get(id)?.(); state.out.delete(id); };
 
 /** The session's calls as its own messages wrote them, and the ones its hook has shown: a call the CLI's own input
  *  checks refuse — an edit whose text is not in the file, a file not read yet — never reaches a hook (measured on
@@ -188,13 +204,14 @@ const wroteIn = (m: SDKMessage, calls: Calls): void => {
 /** The session's answers to its own calls, as they come back in the stream: each one's words, and whether it failed —
  *  a card said no, a rule forbade it, the command failed, the CLI refused its input. A helper agent's calls are rows
  *  as well: its hook showed them, so their answers close them. One answer to a message carries its structured twin, which the row reads its fact from; a refusal keeps its words. */
-const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage): void => {
+const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf, state: Sandboxed) => (m: SDKMessage): void => {
   wroteIn(m, calls);
   if (m.type !== 'user' || !Array.isArray(m.message.content)) return;
   const answers = m.message.content.filter((b) => isObject(b) && b.type === 'tool_result');
   const fact = answers.length === 1 ? factOfOwn(m.tool_use_result) : null;
   for (const block of answers) {
     if (block.type !== 'tool_result') continue;
+    ended(state, block.tool_use_id);
     refusedEarly(own, calls, block.tool_use_id, callOf);
     own.said(block.tool_use_id, block.is_error === true ? refusal(block.content) : (fact ?? joined(block.content)), block.is_error === true);
   }
@@ -208,7 +225,7 @@ export type Harness = { readonly options: Partial<Options>; readonly heard: (m: 
 
 export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness => {
   const calls: Calls = { written: new Map(), shown: new Set(), cwd };
-  const state: Sandboxed = { jailed: false, done: () => undefined };
+  const state: Sandboxed = { jailed: false, done: () => undefined, who: `chat-${randomUUID()}`, out: new Map() };
   const callOf = callIn(state);
   return {
     options: {
@@ -217,12 +234,12 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       // The developer's own settings, skills, plugins and servers — never the repo's project or local ones.
       settingSources: ['user'],
       strictMcpConfig: false,
-      canUseTool: gate(own, callOf),
+      canUseTool: gate(own, callOf, state),
       hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), asksHook(own, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
     },
-    heard: heardFrom(own, calls, callOf),
+    heard: heardFrom(own, calls, callOf, state),
     hosts: (tool) => !OWN_SHELLS.has(tool),
     shell: sandboxed(own, state),
-    done: () => { state.done(); },
+    done: () => { for (const id of [...state.out.keys()]) ended(state, id); state.done(); },
   };
 };

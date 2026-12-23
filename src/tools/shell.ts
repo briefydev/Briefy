@@ -80,13 +80,15 @@ const whereOf = async (input: { readonly command: string; readonly outside?: boo
   return { outside: `${OUTSIDE}: ${desk} reaches your desk, which the sandbox closes` };
 };
 const boxOf = (where: Where | null): Sandbox | undefined => (where !== null && 'sandbox' in where ? where.sandbox : undefined);
+/** Why a line that runs as the person asks: a limit it meets, or no copy kept for ^Z, before that it does. */
+export const outsideWhy = (why: string | null, outside: string = OUTSIDE): string => (why === null || why === '' ? outside : `${why}; and ${outside}`);
 /** Why a line does not run where it would, or null: a typed line runs; one outside the sandbox asks for that, every
  *  time, its card naming the reading's `why` first — a limit, or no copy kept for ^Z; any other asks only where `why`
  *  says so. */
 const refusedAt = (where: Where | null, command: string, why: string | null, ctx: ToolContext): Promise<string | null> => {
   if (where === null) return Promise.resolve(null);
   if (!('outside' in where)) return refused(command, why, ctx);
-  return refused(command, why === null || why === '' ? where.outside : `${why}; and ${where.outside}`, ctx);
+  return refused(command, outsideWhy(why, where.outside), ctx);
 };
 /** What the answer says of where the line ran, past its output: a folder the sandbox kept read-only, or no sandbox. */
 const noteOf = (where: Where | null): string | null => {
@@ -110,12 +112,14 @@ type Pushes = Awaited<ReturnType<typeof pushAsks>>;
  *  alias's. What it would publish is read for secrets first (`push-secrets.ts`); then one its card did not name asks. In
  *  the sandbox the code-host door refuses it instead, and a typed line is the person's own push. */
 const pushesOf = (where: Where | null, command: string, why: string | null, ctx: ToolContext): Promise<Pushes | undefined> =>
-  (where === null || 'sandbox' in where ? Promise.resolve(undefined) : pushAsks(async (push) => {
-    const held = await pushedSecret(push);
-    if (held !== null) return `not pushed: ${held}`;
-    if (why === PUBLISHING || why === UNREAD_LINE) return null;
-    return await ctx.ask(askedOf(command, pushSaid(push)), ['y', 'n']) === 'y' ? null : 'not pushed: denied by user';
-  }));
+  (where === null || 'sandbox' in where ? Promise.resolve(undefined) : pushesAsYou(command, why, ctx));
+/** The same for a line known to run as the person; `why`: what its card already named. */
+export const pushesAsYou = (command: string, why: string | null, ctx: ToolContext): Promise<Pushes> => pushAsks(async (push) => {
+  const held = await pushedSecret(push);
+  if (held !== null) return `not pushed: ${held}`;
+  if (why === PUBLISHING || why === UNREAD_LINE) return null;
+  return await ctx.ask(askedOf(command, pushSaid(push)), ['y', 'n']) === 'y' ? null : 'not pushed: denied by user';
+});
 /** What a run lets go of once it has ended: its sandbox, and its pushes' signal. */
 const release = async (box?: Sandbox, pushes?: Pushes): Promise<void> => { box?.done(); await pushes?.close(); };
 

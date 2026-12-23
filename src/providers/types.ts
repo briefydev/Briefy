@@ -32,7 +32,7 @@ export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => P
 export type OwnCall =
   | { readonly kind: 'read'; readonly path: string }
   | { readonly kind: 'edit'; readonly path: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown }
-  | { readonly kind: 'shell'; readonly command: string; /** Left running past its answer. */ readonly background?: true; /** Run in Briefy's sandbox (`tools/sandbox.ts`), whose code-host door refuses a publish at the request. */ readonly jailed?: true }
+  | { readonly kind: 'shell'; readonly command: string; /** Left running past its answer. */ readonly background?: true; /** Run in Briefy's sandbox (`tools/sandbox.ts`), whose code-host door refuses a publish at the request. */ readonly jailed?: true; /** Asked to run outside that sandbox this once, as the person, on their yes. */ readonly outside?: true }
   | { readonly kind: 'other'; readonly name: string; readonly input: unknown };
 
 /** **A path as the chat pane shows it** (task row 99): from the folder where it is inside it, as Briefy's own tools
@@ -60,13 +60,13 @@ export type OwnSandbox = { readonly jail: Jail; readonly env: Readonly<Record<st
 export type SandboxAlso = { readonly vendor?: readonly string[]; readonly doors?: readonly number[]; readonly reads?: readonly string[]; readonly programs?: readonly string[] };
 
 /** What a harness's model is told of where its commands run: in Briefy's sandbox, or as the person where there is none.
- *  `commands`: what it calls them. */
-export const whereCommandsRun = (box: Result<Pick<OwnSandbox, 'shut' | 'storeShut'>, string>, commands: string): string => {
+ *  `commands`: what it calls them; `outside`: how one is run outside it, where the harness has a way. */
+export const whereCommandsRun = (box: Result<Pick<OwnSandbox, 'shut' | 'storeShut'>, string>, commands: string, outside = ''): string => {
   if (!box.ok) return `${commands} run as the user, outside any sandbox: ${box.error}.`;
   const { shut, storeShut } = box.value;
   const store = storeShut === undefined ? ', its git store' : '';
   const why = shut !== null ? ` It keeps this folder read-only: ${shut}.` : storeShut === undefined ? '' : ` It keeps the git store read-only: ${storeShut}. Commit, stash, switch and the like with your git tool.`;
-  return `${commands} run in Briefy’s sandbox: they write this folder${store} and temp, and nothing else of the user’s; the user’s logins and keys are hidden from them; code hosts and package registries take reads alone, with no login, so a push, a publish or a fetch of a private repo is refused there. Fetch, pull and push with your git tool, which asks the user and runs as them. A site off Briefy’s list asks the user first.${why}`;
+  return `${commands} run in Briefy’s sandbox: they write this folder${store} and temp, and nothing else of the user’s; the user’s logins and keys are hidden from them; code hosts and package registries take reads alone, with no login, so a push, a publish or a fetch of a private repo is refused there. Fetch, pull and push with your git tool, which asks the user and runs as them. A site off Briefy’s list asks the user first.${why}${outside === '' ? '' : ` ${outside}`}`;
 };
 
 /** What a harness that runs its own tools reaches Briefy through (task row 99). */
@@ -80,6 +80,9 @@ export type OwnDoor = {
   readonly asks?: (tool: string, input: unknown, call: OwnCall) => Promise<boolean>;
   /** Briefy's sandbox for the harness's own commands (`tools/sandbox.ts`), or why there is none on this machine. */
   readonly sandbox?: (also?: SandboxAlso) => Promise<Result<OwnSandbox, string>>;
+  /** What a command let run outside the sandbox (`outside`) is started with, git's push signal in its environment, and
+   *  what ends that once the command has. */
+  readonly asYou?: (callId: string) => Promise<{ readonly env: Readonly<Record<string, string>>; readonly close: () => Promise<void> }>;
   /** A call about to run, before it runs: drawn in the chat as Briefy's own tools' rows are — `shown` in Briefy's
    *  words (shell, read_file, edit, search), never the vendor's — and a file it edits is kept as it was, for `^Z`. */
   readonly seen: (id: string, call: OwnCall, shown: { readonly name: string; readonly input: unknown }) => void;

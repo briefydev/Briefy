@@ -13,7 +13,7 @@ import { putEach } from '../core/undo.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
 import { inFolder, inScratch, ownRefusal, ownTool, type OwnDecided } from '../tools/own.js';
 import { saidAsYou } from '../tools/as-you.js';
-import { nativeCommand } from '../tools/own-shell.js';
+import { KEPT_SAID, nativeCommand } from '../tools/own-shell.js';
 import { asksFirst, skipped, skippedRead, type Snap } from '../tools/weighed.js';
 import { sessionSandbox } from '../tools/sandbox.js';
 import type { ToolContext } from '../tools/types.js';
@@ -45,9 +45,6 @@ export const keepNow = (path: string): Copy | undefined => {
   return copied.ok ? { path, id, kept } : undefined;
 };
 
-/** Read by the model beside the answer of a command the project was kept before: it told a user a deleted file was gone. */
-const KEPT_SAID = 'Briefy kept the project as it was before this command: ^Z puts back what it deleted or changed.';
-
 export type OwnDoorOptions = { readonly permits: Permits; readonly context: () => ToolContext };
 
 export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
@@ -72,15 +69,16 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
    *  comes back, so the answer carries it. */
   const lines = new Map<string, string>();
   /** The project kept before a command that may lose a file, until its answer comes back (`tools/own-shell.ts`). */
-  const snaps = new Map<string, { readonly snap: Snap; readonly command: string }>();
+  const snaps = new Map<string, { readonly snap: Snap; readonly command: string }>(), yes = new Map<string, Awaited<ReturnType<typeof nativeCommand>>['asYou']>();
   const dialled = async ({ tool, input }: OwnDecided, ctx: ToolContext): Promise<string | null> => {
     const decision = await o.permits(tool, input, ctx);
     return decision === 'allow' ? null : decision.refused;
   };
   const command = async (call: Extract<OwnCall, { readonly kind: 'shell' }>, ctx: ToolContext, callId: string | undefined): Promise<string | null> => {
-    const { tool, input, snap, why } = await nativeCommand(call, ctx);
+    const { tool, input, snap, why, asYou } = await nativeCommand(call, ctx);
     const refused = skipped(why, ctx) ?? await dialled({ tool, input }, ctx);
     if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
+    if (refused === null && call.outside === true && callId !== undefined) yes.set(callId, asYou);
     return refused;
   };
   const edited = async (call: Extract<OwnCall, { readonly kind: 'edit' }>, ctx: ToolContext): Promise<string | null> => {
@@ -103,6 +101,7 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
     sandbox: (also) => sessionSandbox(o.context, also),
+    asYou: async (id) => { const start = yes.get(id); yes.delete(id); return start === undefined ? Promise.reject(new Error('nobody let this command run outside the sandbox')) : start(); },
     forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, { remote: o.context().turnDoor === 'remote' })),
     seen: (id, call, shown) => {
       const ctx = o.context();

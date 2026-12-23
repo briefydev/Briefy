@@ -45,6 +45,7 @@ export const weighed = async (call: Command, ctx: ToolContext): Promise<{ readon
  *  where none could be kept. On manual the person's own allow list is their yes. */
 export const asksFirst = async (call: OwnCall, ctx: ToolContext): Promise<boolean> => {
   if (call.kind !== 'shell') return call.kind === 'read' && secretRead(resolve(ctx.cwd, call.path));
+  if (call.outside === true) return true;
   if ((await hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call.jailed === true)) !== null) return true;
   return dialOf(ctx) !== null && !plainlyLooks(describePermission('Bash', { command: call.command }, ctx.cwd));
 };

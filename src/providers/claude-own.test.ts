@@ -3,7 +3,7 @@
 import type { CanUseTool, HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { err, ok } from '../core/result.js';
 import { askingPermits } from '../harness/dispatch.js';
@@ -23,6 +23,12 @@ import type { OwnSandbox } from './types.js';
 const ask: Parameters<CanUseTool>[2] = { signal: new AbortController().signal, toolUseID: 'u0' } as Parameters<CanUseTool>[2];
 const pre = (tool: string, input: Record<string, unknown>, id: string): HookInput => ({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, tool_use_id: id, session_id: 's', transcript_path: '', cwd: '/repo' });
 const run = (hook: HookCallback | undefined, input: HookInput): ReturnType<HookCallback> => hook?.(input, undefined, { signal: new AbortController().signal }) ?? Promise.resolve({});
+
+/** The harness on the real door in `dir`, each card kept in `asked` and answered by the next of `answers`, else no. */
+const askingHarness = (dir: string, asked: string[], answers: string[] = []): ReturnType<typeof wholeHarness> => {
+  const ctx = { ...toolCtx(dir), ask: (text: string) => { asked.push(text); return Promise.resolve(answers.shift() ?? 'n'); } };
+  return wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir);
+};
 
 describe('wholeHarness', () => {
   it('has its after-call hook forwarded to the installed CLI under an id of its own', () => {
@@ -188,8 +194,7 @@ describe('the chat’s own commands', () => {
   inSandbox('run in Briefy’s sandbox for the whole session: a push refused at the door with no card, git’s config, the CLI’s settings and servers unwritten, the daemon’s keys unset', async () => {
     const dir = await fixtureRepo({ 'a.txt': 'one\n', '.mcp.json': '{"mcpServers":{}}' }, 'base');
     const asked: string[] = [];
-    const ctx = { ...toolCtx(dir), ask: (text: string) => { asked.push(text); return Promise.resolve('n'); } };
-    const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir);
+    const harness = askingHarness(dir, asked);
     // The CLI starts with the daemon's whole environment, a key among it.
     vi.stubEnv('BRIEFY_PROBE_TOKEN', 'not-a-secret');
     const shell = await harness.shell?.();
@@ -226,6 +231,43 @@ describe('the chat’s own commands', () => {
     heard({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u2', content: 'refused', is_error: true }] } });
     expect(marks).toEqual([['u1', true], ['u2', true]]);
   });
+
+  // `gh`, ssh and a push need the person's logins, which the sandbox hides: they failed, where the plain CLI runs them.
+  it.skipIf(insideJail() || !sandboxBuilt())('run outside the sandbox, one on one yes, where the CLI’s own switch asks for it, and in it again after', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base'), asked: string[] = [], answers = ['y', 'n'];
+    const harness = askingHarness(dir, asked, answers);
+    const shell = await harness.shell?.(), prefix = shell?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
+    const passes = `${prefix.replace(/-commands\.sh$/u, '')}-as-you`;
+    /** A line as the CLI hands it over, its command quoted inside its own words. */
+    const line = (command: unknown): Promise<string> => new Promise((resolve) => { execFile(prefix, [`true && eval '${String(command)}' < /dev/null`], { cwd: dir, env: { ...process.env, ...shell?.env, YOURS: 'kept' } }, (_e, stdout, stderr) => { resolve(`${stdout}${stderr}`.trim()); }); });
+    const probe = 'echo "jail=[$BRIEFY_JAILED] yours=[$YOURS] push=[$GIT_CONFIG_COUNT]"';
+    const put = async (id: string): Promise<unknown> => {
+      const said = await harness.options.canUseTool?.('Bash', { command: probe, dangerouslyDisableSandbox: true }, { ...ask, toolUseID: id });
+      return said?.behavior === 'allow' ? said.updatedInput?.['command'] : said;
+    };
+    const answered = (id: string): void => { harness.heard({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } }); };
+    try {
+      const let1 = await put('u1');
+      expect(await line(let1)).toMatch(/^jail=\[\] yours=\[kept\] push=\[\d+\]$/u);
+      // Spent: the same line again is in the sandbox, as every other is.
+      expect(await line(let1)).toMatch(/^jail=\[(?:seatbelt|bwrap)\] yours=\[\]/u);
+      expect(await line(probe)).toMatch(/^jail=\[(?:seatbelt|bwrap)\]/u);
+      answered('u1');
+      // A no lets nothing out, and leaves no pass.
+      expect(await put('u2')).toMatchObject({ behavior: 'deny', message: 'denied by user: shell' });
+      expect(readdirSync(passes)).toEqual([]);
+      // One let out that never ran is void once its call is answered.
+      answers.push('y');
+      const late = await put('u3');
+      expect(readdirSync(passes)).toHaveLength(1);
+      answered('u3');
+      await expect.poll(() => readdirSync(passes)).toEqual([]);
+      expect(await line(late)).toMatch(/^jail=\[(?:seatbelt|bwrap)\]/u);
+      // Nor can a command in the sandbox see where the passes are kept.
+      expect(await line(`ls "${passes}" 2>&1 | wc -c; cat "${prefix}" 2>&1 | grep -c as-you`)).toMatch(/(?:^|\n)0$/u);
+      expect(asked).toEqual(Array.from({ length: 3 }, () => `It runs outside Briefy’s sandbox, as you, with your logins. Run “${probe}”?`));
+    } finally { harness.done?.(); await endTurn(dir, 't1'); }
+  }, 60_000);
 
   it('run as the person where this machine has no sandbox, with a publish read off the line and the chat told', async () => {
     const { h, door } = heardDoor();
