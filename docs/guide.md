@@ -776,7 +776,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   full-auto too; the card shows the whole command. That CLI's chat does the same for a command that needs your logins or
   that the sandbox stopped (`gh`, ssh, docker, a push): it asks with the CLI's own switch for running one unsandboxed,
   and your yes lets that one command run as it would in the plain CLI, with your settings and environment. The next one is
-  in the sandbox again. That CLI's chat runs its commands without your shell's aliases
+  in the sandbox again. The card offers `always` for that exact command in this project, kept for a week and taken back in
+  `/memory`: on any command but one that publishes, reads a secret or deletes a file of yours. That CLI's chat runs its commands without your shell's aliases
   and functions, which your shell's startup files hold.
   On Linux (bubblewrap) the sandbox binds paths, not patterns, so it holds those lines another way: the git store is
   read-only, and the chat is told so, so it commits with its git tool and no repo a command makes below the project

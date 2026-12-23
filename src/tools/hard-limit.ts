@@ -55,6 +55,9 @@ const PIECES = /[\s'"=@:,;|&()<>`]+/u;
 export const PUBLISHING = 'it publishes';
 /** Said of a line the scan could not read whole: a quote, a group or a heredoc left open, so a push may be hidden in it. */
 export const UNREAD_LINE = 'it could not be read whole, and may publish';
+const AS_ADMIN = 'it runs as the administrator', ON_MACHINE = 'it reaches the machine’s settings or clipboard', ELSEWHERE = 'it reaches another machine';
+/** The reasons a person's "always" may cover: none is money, a publish, a file of theirs deleted or a secret. */
+export const MAY_STAND: ReadonlySet<string> = new Set([AS_ADMIN, ON_MACHINE, ELSEWHERE]);
 const READS_SECRET = 'it reads a secret';
 const KEYS = 'it opens a folder where keys and logins are kept', READS_KEYCHAIN = 'it reads the keychain';
 /** Said of a line that names Briefy's own home where no sandbox walls it. */
@@ -100,11 +103,11 @@ const publishes = (run: readonly string[]): boolean => run.some((_w, i) => {
 /** No copy of the project holds its git store: a stash dropped is gone. */
 const stashLost = (run: readonly string[]): boolean => { const at = gitVerbAt(run); return run[at] === 'stash' && ['drop', 'clear'].includes(run[at + 1] ?? ''); };
 const RUN_LIMITS: readonly (readonly [(name: string, run: readonly string[], door: boolean) => boolean, string])[] = [
-  [(name) => ADMIN.has(name), 'it runs as the administrator'],
+  [(name) => ADMIN.has(name), AS_ADMIN],
   [(_name, run, door) => !door && publishes(run), PUBLISHING],
   [(name) => name === KEYCHAIN, READS_KEYCHAIN],
-  [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), 'it reaches the machine’s settings or clipboard'],
-  [(name, run) => NETWORK.has(name) || (name === 'rsync' && run.some((w) => AWAY.test(w))), 'it reaches another machine'],
+  [(name, run) => MACHINE.has(name) || (name === 'defaults' && DEFAULTS_WRITE.has(run[1] ?? '')), ON_MACHINE],
+  [(name, run) => NETWORK.has(name) || (name === 'rsync' && run.some((w) => AWAY.test(w))), ELSEWHERE],
   [(name, run) => name === 'git' && stashLost(run), 'it throws away stashed work, which ^Z cannot bring back'],
 ];
 const runLimit = (run: readonly string[], door = false): string | undefined => RUN_LIMITS.find(([asks]) => asks(word(run[0] ?? ''), run, door))?.[1];
@@ -119,11 +122,10 @@ const innerOf = (command: string, runs: readonly (readonly string[])[]): readonl
   ...scan(command).heredocs.filter((h) => h.quote === '').map((h) => command.slice(h.body + 1, h.close)).flatMap((body) => [...filledIn(body), `echo ${(body.match(/\$\{?\w+\}?/gu) ?? []).join(' ')}`]),
   ...piecesOf(command).map((p) => command.slice(p.from, p.to)).filter((raw) => !raw.startsWith("'")).flatMap(filledIn),
 ];
-const limitOf = (command: string, at: At): string | undefined => {
+const limitsOf = (command: string, at: At): readonly string[] => {
   const text = bodiless(command), runs = runsIn(text);
-  return runs.map((run) => runLimit(run, at.door)).find((why) => why !== undefined)
-    ?? secretOf(text, at)
-    ?? innerOf(command, runs).map((inner) => limitOf(inner, at)).find((why) => why !== undefined);
+  return [...runs.map((run) => runLimit(run, at.door)), secretOf(text, at)].filter((why) => why !== undefined)
+    .concat(innerOf(command, runs).flatMap((inner) => limitsOf(inner, at)));
 };
 /** A line, and every line it runs inside it. */
 const linesIn = (command: string): readonly string[] => { const text = bodiless(command); return [text, ...innerOf(command, runsIn(text)).flatMap(linesIn)]; };
@@ -146,18 +148,23 @@ const opensOwnHome = (cwd: string, command: string): boolean => linesIn(command)
  *  scratch folder whose files are the line's to delete. `since`: a file born later is the line's own. `jailed`: the line
  *  runs in the chat's sandbox (`sandbox.ts`), where Briefy's own home takes no write and a code host or registry no
  *  write at all, so neither is read off its words. */
-export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean }): Promise<string | null> => {
+export const lineLimit = async (command: string, ctx: Place, o: Reading): Promise<string | null> => (await lineLimits(command, ctx, o))[0] ?? null;
+type Reading = { readonly temp: string | null; readonly since: number; readonly jailed?: boolean };
+/** Every such reason, the first the one its card says. */
+const lineLimits = async (command: string, ctx: Place, o: Reading): Promise<readonly string[]> => {
   const door = o.jailed === true;
-  const said = limitOf(command, { ctx, there: await placesThere(ctx.cwd, command), door });
-  if (said !== undefined) return said;
-  if (!door && scan(command).unsure) return UNREAD_LINE;
-  if (!door && opensOwnHome(ctx.cwd, command)) return OWN_HOME;
-  for (const line of linesIn(command)) {
-    if (await takesYours(ctx.cwd, line, o)) return 'it deletes or replaces a file of yours past the project';
-  }
-  return null;
+  const takes = await Promise.all(linesIn(command).map((line) => takesYours(ctx.cwd, line, o)));
+  return [
+    ...limitsOf(command, { ctx, there: await placesThere(ctx.cwd, command), door }),
+    ...(!door && scan(command).unsure ? [UNREAD_LINE] : []),
+    ...(!door && opensOwnHome(ctx.cwd, command) ? [OWN_HOME] : []),
+    ...(takes.includes(true) ? ['it deletes or replaces a file of yours past the project'] : []),
+  ];
 };
 
 /** **Why a line of the chat's asks first**, or null (`lineLimit`). */
 export const hardLimit = (command: string, ctx: ToolContext, temp: string | null, jailed = false): Promise<string | null> =>
   lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), jailed });
+/** Whether a yes to this line, run as the person, may be kept (`MAY_STAND`). */
+export const mayStand = async (command: string, ctx: ToolContext, temp: string | null): Promise<boolean> =>
+  (await lineLimits(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId) })).every((why) => MAY_STAND.has(why));

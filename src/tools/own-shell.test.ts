@@ -15,11 +15,11 @@ import type { ToolContext } from './types.js';
 
 type Asked = { readonly door: OwnDoor; readonly cards: string[] } & Pick<ReturnType<typeof watchedCtx>, 'dir' | 'events'>;
 /** The door on a project folder at `dial`, every card it raises kept and answered `answer`. */
-const at = (dial: Profile, over: Partial<ToolContext> = {}, answer = 'n'): Asked => {
+const at = (dial: Profile, over: Partial<ToolContext> = {}, answer = 'n', offered: (readonly string[])[] = []): Asked => {
   const { dir, ctx, events } = watchedCtx('own-shell');
   mkdirSync(join(dir, '.git'));
   const cards: string[] = [];
-  const turn: ToolContext = { ...ctx, ...over, tasks: { ...ctx.tasks, profile: () => dial }, ask: (text) => { cards.push(text); return Promise.resolve(answer); } };
+  const turn: ToolContext = { ...ctx, ...over, tasks: { ...ctx.tasks, profile: () => dial }, ask: (text, options) => { cards.push(text); offered.push(options); return Promise.resolve(answer); } };
   return { dir, events, cards, door: createOwnDoor({ permits: askingPermits, context: () => turn }) };
 };
 const line = (command: string): OwnCall => ({ kind: 'shell', command });
@@ -31,6 +31,28 @@ const ranUnasked = async ({ door, cards, events }: Pick<ReturnType<typeof at>, '
   expect(cards).toEqual([]);
   expect(lastUndo(events).kind).toBe('call');
 };
+
+describe('a command let outside the sandbox', () => {
+  const outside = (command: string): OwnCall => ({ kind: 'shell', command, jailed: true, outside: true });
+
+  it('asks once for a line given an "always", on that exact line alone, and again in another project', async () => {
+    const one = at('full-auto', {}, 'always'), other = at('full-auto');
+    for (const command of ['gh pr list', 'gh pr list', 'gh pr list --state all']) expect(await one.door.permit(outside(command), undefined, command)).toBeNull();
+    expect(one.cards.map((c) => c.split('Run ')[1])).toEqual(['“gh pr list”?', '“gh pr list --state all”?']);
+    expect(await other.door.permit(outside('gh pr list'))).toBe('denied by user: shell');
+    // In the sandbox the same line needs no yes, and gives none.
+    expect(await one.door.permit({ kind: 'shell', command: 'gh pr list', jailed: true })).toBeNull();
+    expect(one.cards).toHaveLength(2);
+  });
+
+  it('offers "always" on any line but one that publishes, reads a secret or deletes a file of yours, wherever in the line it does', async () => {
+    const offered: (readonly string[])[] = [], { door, dir } = at('full-auto', {}, 'n', offered);
+    writeFileSync(join(dir, 'deploy.sh'), '#!/bin/sh\n');
+    const offers = async (command: string): Promise<boolean> => { await door.permit(outside(command)); return offered.at(-1)?.includes('always') === true; };
+    for (const command of ['docker ps', './deploy.sh', 'make deploy', 'ssh host uptime', 'sudo ls']) expect(await offers(command), command).toBe(true);
+    for (const command of ['git push origin main', 'npm publish', 'ssh host uptime && npm publish', 'sudo rm -f /etc/hosts', `security find-generic-password -s x`]) expect(await offers(command), command).toBe(false);
+  });
+});
 
 describe('a command in the model’s own harness', () => {
   it.each(['auto-edits', 'full-auto'] as const)('runs the project’s everyday commands at %s with no card', async (dial) => {
