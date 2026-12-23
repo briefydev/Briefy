@@ -67,11 +67,16 @@ const WINDOWS: Readonly<Record<string, { readonly minutes?: number; readonly nam
   seven_day_overage_included: { minutes: ONE_WEEK, name: 'Weekly · with extra usage' }, overage: { name: 'Extra usage' }, unknown: { name: 'Plan limit' },
 };
 
+/** A window's length and name. One of no known length sorts last, and always has a name to be drawn by. */
+const windowOf = (window: string): { readonly minutes: number; readonly name?: string } => {
+  const { minutes = Number.POSITIVE_INFINITY, name } = WINDOWS[window] ?? { name: window };
+  return { minutes, ...(name === undefined ? {} : { name }) };
+};
+
 /** A signal as a window with its share, where the CLI gave enough to draw one; a window it shut is all used. */
 const limitHeard = (h: HeardLimit): Limit | null => {
-  const { minutes, name } = WINDOWS[h.window] ?? {};
   const share = h.status === 'rejected' ? 1 : h.utilization;
-  return minutes === undefined || share === null || h.resetsAt === null ? null : { used: share * WHOLE, resets: h.resetsAt, minutes, at: h.at, ...(name === undefined ? {} : { name }) };
+  return share === null || h.resetsAt === null ? null : { ...windowOf(h.window), used: share * WHOLE, resets: h.resetsAt, at: h.at };
 };
 
 /** The plan's reading with what the chat's CLI said of it: each window as it was last reported by either. */
@@ -87,14 +92,14 @@ export const withHeard = (meter: Meter | undefined, heard: readonly HeardLimit[]
 export type Unmeasured = { readonly name: string; readonly status: HeardLimit['status']; readonly resets: number | null; readonly at: number };
 
 const nameOf = (window: string): string => {
-  const { minutes, name } = WINDOWS[window] ?? { name: window };
-  return name ?? limitName(minutes ?? ONE_WEEK).replace(' limit', '');
+  const { minutes, name } = windowOf(window);
+  return name ?? limitName(minutes).replace(' limit', '');
 };
 
 /** The window's own share, as last drawn. */
 const drawnFor = (meter: Meter | undefined, window: string, now: number): Limit | undefined => {
-  const at = WINDOWS[window];
-  return at === undefined || meter === undefined ? undefined : openLimits(meter, now).find((l) => l.minutes === at.minutes && l.name === at.name);
+  const at = windowOf(window);
+  return meter === undefined ? undefined : openLimits(meter, now).find((l) => l.minutes === at.minutes && l.name === at.name);
 };
 
 /** The signals no share can be drawn for, until their reset. One is left out where the window's own share says as much. */

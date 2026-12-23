@@ -50,11 +50,22 @@ export type Limit = z.infer<typeof limitSchema>;
 export const heardLimitSchema = z.object({ status: wireEnum(['allowed', 'allowed_warning', 'rejected']), utilization: z.number().nullable(), resetsAt: z.number().nullable(), window: z.string(), at: z.number() });
 export type HeardLimit = z.infer<typeof heardLimitSchema>;
 
-export const heardAt = ({ status, utilization, resetsAt, window }: Omit<HeardLimit, 'at'>, at: number): HeardLimit => ({ status, utilization, resetsAt, window, at });
+/** One window of the several a signal may list, each with a share and a reset. */
+export const heardWindowSchema = heardLimitSchema.omit({ at: true }).extend({ utilization: z.number(), resetsAt: z.number() });
+type Heard = Omit<HeardLimit, 'at'> & { readonly windows?: readonly z.infer<typeof heardWindowSchema>[] | undefined };
+
+/** Every window one signal speaks of. The one it is about keeps its own state, and takes the listed share. */
+const windowsIn = ({ status, utilization, resetsAt, window, windows = [] }: Heard): readonly Omit<HeardLimit, 'at'>[] => {
+  const listed = windows.find((w) => w.window === window);
+  return [{ status, utilization: utilization ?? listed?.utilization ?? null, resetsAt: resetsAt ?? listed?.resetsAt ?? null, window }, ...windows.filter((w) => w !== listed)];
+};
 
 /** The latest word on each window, in the order they were first heard. */
-export const latestHeard = (kept: readonly HeardLimit[], next: HeardLimit): readonly HeardLimit[] =>
-  kept.some((k) => k.window === next.window) ? kept.map((k) => (k.window === next.window ? next : k)) : [...kept, next];
+export const latestHeard = (kept: readonly HeardLimit[], said: Heard, at: number): HeardLimit[] =>
+  windowsIn(said).reduce<HeardLimit[]>((all, w) => {
+    const next = { ...w, at };
+    return all.some((k) => k.window === w.window) ? all.map((k) => (k.window === w.window ? next : k)) : [...all, next];
+  }, [...kept]);
 
 /** Briefy's recorded weekly Codex activity, separate from the vendor's account-wide allowance. */
 export const nativeUsageSchema = z.object({ input: z.number().nonnegative(), output: z.number().nonnegative(), since: z.number().nonnegative(), weekReset: z.number().nullable(), accountUsed: z.number().nullable(), observed: z.number().nullable(), stopAt: z.number().nullable(), stopped: z.boolean(), enabled: z.boolean() });

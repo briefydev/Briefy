@@ -190,6 +190,16 @@ describe('pressure on a running daemon', () => {
     d.stop();
   });
 
+  it('is not pressed by the windows a signal lists for the usage card', () => {
+    const cap = (more: object): unknown => {
+      const bus = createBus(), pressure = createPressure({ bus, load: () => CALM_LOAD, now: () => NOW });
+      bus.emit({ ...quota('allowed', null), ...more });
+      return pressure.admission(CAP);
+    };
+    expect(cap({ chat: true, windows: [{ window: 'five_hour', utilization: 1, resetsAt: NOW + 4 * HOUR, status: 'rejected' }] })).toEqual(cap({}));
+    expect(cap({ utilization: 1, status: 'rejected' })).not.toEqual(cap({}));
+  });
+
   it('holds starts on a no that names no reopening time only until the longest backoff on it is over', async () => {
     const d = daemon();
     // What a room's refusal sends (`room-quota.ts`), and nothing after it: its room went on in another CLI.
