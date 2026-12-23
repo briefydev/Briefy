@@ -211,17 +211,32 @@ const pthFolders = async (site: string, name: string): Promise<readonly string[]
 const sitesOf = async (env: string): Promise<readonly string[]> =>
   (await readdir(join(env, 'lib')).catch(() => [])).map((version) => join(env, 'lib', version, 'site-packages'));
 
+/** A file that makes its folder a Python project's own, where a flat layout keeps its packages beside everything else. */
+const PROJECT: ReadonlySet<string> = new Set(['pyproject.toml', 'setup.py', 'setup.cfg']);
+/** What an import finds in a folder: a package's folder, a module's file, an install's metadata (`importlib`). */
+const PACKAGE = /^[\p{L}_][\p{L}\p{N}_]*$/u;
+const MODULE = /^[\p{L}_][\p{L}\p{N}_]*(?:\.[\w-]+)?\.(?:py|pyc|so|pyd)$/u;
+const METADATA = /\.(?:egg|dist)-info$/u;
+const imported = (e: Dirent): boolean => PROJECT.has(e.name) || METADATA.test(e.name) || MODULE.test(e.name) || (!e.isFile() && PACKAGE.test(e.name));
+/** **What an editable install's folder is opened as**: a source folder (`src`) whole; a project's own folder, or the
+ *  repo's, only what an import finds in it, never the settings and keys that lie beside. */
+const importedFrom = async (repo: string, folder: string): Promise<readonly string[]> => {
+  const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+  const flat = folder === repo || entries.some((e) => PROJECT.has(e.name));
+  return flat ? entries.filter(imported).map((e) => join(folder, e.name)) : [folder];
+};
+
 /** **What the repo's installed folders name in its own tree, recorded for its checkouts' jails** (`linkedOf`): an
  *  editable install — uv's, poetry's, `pip install -e` — puts a path file in the environment naming the repo's source
- *  (`repo/src`, or the repo's root for a flat layout), which the jail closes with the home. Each folder is read from the
- *  path files themselves, never guessed; one inside an installed folder is opened with it already. Read as the repo's installs are placed in a
- *  checkout, and for a checkout pinned again after a restart (`daemon-git.ts pinFromRepo`). */
+ *  (`repo/src`, or the repo's root for a flat layout, `importedFrom`), which the jail closes with the home. Each folder
+ *  is read from the path files themselves, never guessed; one inside an installed folder is opened with it already. Read
+ *  as the repo's installs are placed in a checkout, and for a checkout pinned again after a restart (`daemon-git.ts pinFromRepo`). */
 export const noteReached = async (repo: string): Promise<void> => {
   const at = resolve(repo), envs = [...INSTALLED].filter((name) => name !== SPREAD).map((name) => join(at, name));
   const sites = (await Promise.all(envs.map(sitesOf))).flat();
   const named = (await Promise.all(sites.map(async (site) => (await Promise.all((await readdir(site).catch(() => [])).map((name) => pthFolders(site, name)))).flat()))).flat();
   const folders = [...new Set(named)].filter((f) => within(at, f) && !envs.some((e) => within(e, f)));
-  reached.set(at, folders);
+  reached.set(at, [...new Set((await Promise.all(folders.map((f) => importedFrom(at, f)))).flat())]);
 };
 
 /** Whether a name is one of the installed folders a checkout holds as Briefy's copy of the repo's own. */

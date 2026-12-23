@@ -5,6 +5,7 @@ import { execFile } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
+import { pointerText } from './git-pointer.js';
 import { attempt, err, ok, tryCatch, type Result } from './result.js';
 import { gitSaid } from './sentences.js';
 import { megabytes, plural } from './words.js';
@@ -107,9 +108,8 @@ type GitDir = { readonly dir: string; readonly linked: boolean };
 
 const gitDirOf = (repo: string): GitDir => {
   const dot = join(repo, '.git');
-  const pointer = attempt(() => (statSync(dot).isDirectory() ? '' : readFileSync(dot, 'utf8')));
-  if (!pointer.ok) return { dir: dot, linked: false };
-  const named = GIT_DIR.exec(pointer.value.trim())?.[1] ?? '';
+  // A `.git` that is a directory is no pointer, and reads as none.
+  const named = GIT_DIR.exec(pointerText(dot) ?? '')?.[1] ?? '';
   return named === '' ? { dir: dot, linked: false } : { dir: resolve(repo, named), linked: true };
 };
 
@@ -123,9 +123,9 @@ const gitDirOf = (repo: string): GitDir => {
  *  spawn too many. */
 export const headOf = (repo: string): { readonly branch: string; readonly born: boolean } => {
   const { dir } = gitDirOf(repo);
-  const head = attempt(() => readFileSync(join(dir, 'HEAD'), 'utf8'));
-  if (!head.ok) return { branch: '', born: false };
-  const branch = HEAD_REF.exec(head.value.trim())?.[1] ?? '';
+  const head = pointerText(join(dir, 'HEAD'));
+  if (head === null) return { branch: '', born: false };
+  const branch = HEAD_REF.exec(head)?.[1] ?? '';
   // Detached: HEAD is a sha, which is a commit by definition. No name to show, and nothing unborn about it.
   if (branch === '') return { branch: '', born: true };
   // A linked worktree's branches are in the store it shares.
@@ -174,9 +174,9 @@ export const fromHome = (path: string, home: string): string => (path.startsWith
 export const commonDirOf = (repo: string): Result<string, Error> => {
   const { dir, linked } = gitDirOf(repo);
   if (!linked) return ok(dir);
-  const common = attempt(() => readFileSync(join(dir, 'commondir'), 'utf8'));
-  if (!common.ok) return ok(dir);
-  const at = resolve(dir, common.value.trim());
+  const common = pointerText(join(dir, 'commondir'));
+  if (common === null) return ok(dir);
+  const at = resolve(dir, common);
   const holder = dirname(dirname(dir));
   if (at.startsWith(`${dir}${sep}`) && basename(dirname(dir)) === 'worktrees') return ok(holder);
   return dir.startsWith(`${at}${sep}`) ? ok(at) : err(new Error(`${dir} names a commondir outside itself, ${at} — not followed`));

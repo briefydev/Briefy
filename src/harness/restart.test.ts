@@ -1330,7 +1330,7 @@ describe('the checkouts a restart finds on the board', () => {
     // Until its git folder is laid out a jail built there writes no git and keeps its guards; once the boot's wait is
     // over, it is granted its own.
     expect(gitWritableOf(honest).writable).toEqual([]);
-    expect(gitWritableOf(honest).guarded).toContain(join(realpathSync(join(repo, '.git')), 'refs'));
+    expect(gitWritableOf(honest).guarded).toContain(realpathSync(join(repo, '.git')));
     await found.laidOut;
     expect(gitWritableOf(honest).writable).not.toEqual([]);
     expect((await uncommittedWork(honest)).ok).toBe(true);

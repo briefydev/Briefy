@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { gitSync as git, refStoreOf, workedCheckout as worked } from './fixture.js';
 import { refRootOf } from '../core/branch.js';
 import { advanceBranch, followHead } from './head.js';
 import { gitDirsOf, removeWorktree, type Worktree } from './worktree.js';
 import { gitWritableOf } from './checkout-common.js';
+
+/** How long a followed commit is waited for, and how far apart the commits are: several polls of `followHead` each. */
+const SEEN_MS = 20_000, BETWEEN_MS = 1000;
 
 /** `merge-base --is-ancestor` answers with its exit status, which `execFileSync` turns into a throw. */
 const isAncestor = (repo: string, older: string, newer: string): boolean => {
@@ -84,6 +87,22 @@ describe('a worker does not write the shared ref store', () => {
     expect(git(repo, ['rev-parse', w.branch])).toBe(head);
   });
 
+  // Such a commit moves the branch the checkout is on and never its `HEAD` file: only HEAD's log says it was made.
+  it('takes in a commit made on a branch the checkout was switched to by hand, while it is still followed', async () => {
+    const { repo, w } = await worked();
+    git(w.path, ['switch', '-qc', 'by-hand']);
+    const follow = followHead(w);
+    // Commits until one is seen: the first may land before the poll has read what it compares with.
+    let made = 0;
+    await vi.waitFor(() => {
+      const seen = git(repo, ['rev-parse', w.branch]);
+      if (seen === w.base) commitIn(w, 'a.txt', `${String((made += 1))}\n`);
+      expect(seen).not.toBe(w.base);
+    }, { timeout: SEEN_MS, interval: BETWEEN_MS });
+    await follow.stop();
+    expect(git(repo, ['cat-file', '-t', git(w.path, ['rev-parse', 'by-hand'])])).toBe('commit');
+  });
+
   it('is granted nothing under refs/heads for its own branch', async () => {
     const { repo, w } = await worked();
     const { writable, guarded } = gitWritableOf(w.path);
@@ -98,7 +117,7 @@ describe('a worker does not write the shared ref store', () => {
     }
     expect(writable.some((p) => p.endsWith(join('refs', 'heads', refRootOf(w.branch))))).toBe(false);
     expect(writable.filter((p) => p.includes(`${sep}refs`) || p.includes(`${sep}logs`))).toEqual([]);
-    expect(guarded.some((p) => p.endsWith(join('.git', 'logs')))).toBe(true);
+    expect(guarded).toContain(realpathSync(join(repo, '.git')));
     await removeWorktree(w);
     expect(git(repo, ['rev-parse', '--verify', w.branch]).length).toBe(40);
   });

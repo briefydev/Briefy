@@ -6,6 +6,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { pointerNow } from '../core/git-pointer.js';
 import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 
@@ -14,8 +15,7 @@ const checkoutsOf = async (dir: string): Promise<readonly string[]> => {
   const at = join(dir, '.git'), there = await tryCatch(() => stat(at));
   if (!there.ok) return dirname(dir) === dir ? [] : checkoutsOf(dirname(dir));
   if (there.value.isDirectory()) return [dir];
-  const link = await tryCatch(() => readFile(at, 'utf8'));
-  const main = link.ok ? /^gitdir: (.+)\/\.git\/worktrees\//u.exec(link.value)?.[1] : undefined;
+  const main = /^gitdir: (.+)\/\.git\/worktrees\//u.exec((await pointerNow(at)) ?? '')?.[1];
   return main === undefined ? [dir] : [dir, main];
 };
 

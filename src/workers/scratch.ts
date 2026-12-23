@@ -2,12 +2,12 @@
 // never the checkout's: even a reviewer may write here without opening the files it is reviewing.
 import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, renameSync } from 'node:fs';
-import { chmod, mkdir, rm } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
-import { tmpdir } from 'node:os';
+import { chmod, mkdir, rm, symlink } from 'node:fs/promises';
+import { basename, dirname, join, relative } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
 import { nearestExisting, paths, socketTooLong, toolHome } from '../core/paths.js';
-import { attempt } from '../core/result.js';
-import { real, realBeside, realFolders } from './jail-paths.js';
+import { attempt, tryCatch } from '../core/result.js';
+import { existing, real, realBeside, realFolders, realFoldersAsync } from './jail-paths.js';
 import { installedCaches } from './installed-caches.js';
 import type { Jail, Jailed } from './jail.js';
 import { SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
@@ -63,6 +63,29 @@ export const scratchEnv = (scratch?: string, goalFiles?: string, cache?: string)
   ...(goalFiles === undefined ? {} : { [GOAL_FILES]: goalFiles }),
 });
 
+/** npm's downloaded packages under a home, each read back by its hash. */
+export const NPM_CONTENT = join('.npm', '_cacache');
+const npmHome = (): string => join(toolHome(), 'npm');
+/** **npm's cache folder for what runs in a jail**, in the tool home: what `npx` installs there and npm's logs are the
+ *  jails' own, and the packages in it are a link to yours, so an install finds what you have downloaded already. Made as
+ *  the pool starts, where you have such a cache; a link that is there is left. */
+export const npmHomeMade = async (home: string = homedir()): Promise<void> => {
+  const yours = join(home, NPM_CONTENT);
+  if (existing([yours]).length === 0) return;
+  await tryCatch(async () => {
+    await realFoldersAsync(paths.home, npmHome());
+    await symlink(yours, join(npmHome(), basename(NPM_CONTENT)));
+  });
+};
+/** npm told of it: by a jail that writes the tool home, where its packages are this home's, and never over another cache
+ *  folder you name (`npm run` names its own default to what it starts). */
+const npmEnv = (s: Pick<Wrapped, 'home' | 'temps'>): Record<string, string> => {
+  const named = process.env['npm_config_cache'] ?? '';
+  if (s.temps !== undefined || (named !== '' && named !== join(s.home, dirname(NPM_CONTENT)))) return {};
+  const packages = existing([join(npmHome(), basename(NPM_CONTENT))]).map(real);
+  return packages.includes(real(join(s.home, NPM_CONTENT))) ? { npm_config_cache: npmHome() } : {};
+};
+
 /** With lease scratch, hide the daemon's temp files too: read-only host sockets still accept connections. */
 const inheritedTemp = (scratch?: string): { readonly own: readonly string[]; readonly hidden: readonly string[] } =>
   scratch === undefined ? { own: [tmpdir()], hidden: [] } : { own: [], hidden: [tmpdir()] };
@@ -108,7 +131,7 @@ const FRESH = [
  *  a CLI spawned off a terminal take the jail's XDG cache; a CLI on one (`kept`) takes it where it names none. */
 export const inScratch = (wrap: Jail['wrap'], s: Wrapped, o: { readonly kept: boolean }): Jail['wrap'] => {
   const xdg = cacheHome(s), installed = installedCaches(s.home).flatMap((c) => (c.name === undefined ? [] : [[c.name, c.dir] as const]));
-  const set = [...installed, ...Object.entries(scratchEnv(s.scratch, s.goalFiles, s.cache)), ...(xdg === null || o.kept ? [] : [['XDG_CACHE_HOME', xdg] as const])].map(([k, v]) => `${k}=${v}`);
+  const set = [...installed, ...Object.entries(npmEnv(s)), ...Object.entries(scratchEnv(s.scratch, s.goalFiles, s.cache)), ...(xdg === null || o.kept ? [] : [['XDG_CACHE_HOME', xdg] as const])].map(([k, v]) => `${k}=${v}`);
   const named = (file: string, args: readonly string[]): Jailed => (set.length === 0 ? { file, args } : { file: '/usr/bin/env', args: [...set, file, ...args] });
   const shell = (line: string, zero: string): Jail['wrap'] => (file, args) => { const n = named(file, args); return wrap('/bin/sh', ['-c', line, zero, n.file, ...n.args]); };
   if (xdg === null) return shell(FRESH, o.kept ? 'kept' : 'own');
@@ -153,6 +176,7 @@ export const homeSocketTooLong = (home: string): string => {
 
 export const createScratches = (rootPath?: string): Scratches => {
   const held = new Map<string, string>();
+  void npmHomeMade();
   /** Moved aside at once, so the checkout's next scratch starts empty, and deleted behind it: a worker's folder of installs
    *  held the daemon, and every window with it, for 2.5 s (2026-12-16). One a stopped daemon left goes at the next boot. */
   const drop = (checkout: string): void => {

@@ -22,14 +22,43 @@ import { sbString } from './jail-net.js';
  *  Build folders are opened inside it, but their mount points cannot be replaced. */
 export const readOnlyRules = (s: JailSpec): readonly string[] => {
   if (s.readOnly === undefined) return [];
-  const openings = s.readOnly.writable.map(realBeside);
-  const root = `(subpath ${sbString(real(s.readOnly.root))})`;
-  const filter = openings.length === 0 ? root : `(require-all ${root} ${openings.map((p) => `(require-not (subpath ${sbString(p)}))`).join(' ')})`;
+  return closedBut(real(s.readOnly.root), s.readOnly.writable.map(realBeside));
+};
+
+/** `root` never written but inside `openings`, whose own paths stay where they are. */
+const closedBut = (root: string, openings: readonly string[]): readonly string[] => {
+  const whole = `(subpath ${sbString(root)})`;
+  const filter = openings.length === 0 ? whole : `(require-all ${whole} ${openings.map((p) => `(require-not (subpath ${sbString(p)}))`).join(' ')})`;
   return [
     `(deny file-write* ${filter})`,
     ...openings.map((p) => `(deny file-write* (literal ${sbString(p)}))`),
   ];
 };
+
+const inside = (path: string, dir: string): boolean => path.startsWith(`${dir}${sep}`);
+
+/** **The writable roots that lie inside a guarded folder**, as the disk has it: a checkout's gitdir in the `.git` it
+ *  shares (`checkout-common.ts`). The folder is closed but for these, and a path guarded inside one stays closed. */
+const openedIn = (s: JailSpec, guard: string): readonly string[] => s.writable.map(realBeside).filter((w) => inside(w, guard));
+
+/** Whether `path`, as the disk has it, is one a guard of `guards` holds: not inside a root opened in it. */
+export const guardedAt = (s: JailSpec, guards: readonly string[]): ((path: string) => boolean) => {
+  const held = guards.map((at) => ({ at, opened: openedIn(s, at) }));
+  return (path) => held.some(({ at, opened }) => (path === at || inside(path, at)) && !opened.some((o) => inside(path, o)));
+};
+
+/** The guarded paths on seatbelt: those held whole in one rule, and each that holds a writable root in rules of its own. */
+export const guardRules = (s: JailSpec, guards: readonly string[]): readonly string[] => {
+  const holding = guards.filter((g) => openedIn(s, g).length > 0), whole = guards.filter((g) => !holding.includes(g));
+  return [...(whole.length === 0 ? [] : [`(deny file-write* ${whole.map((g) => `(subpath ${sbString(g)})`).join(' ')})`]), ...holding.flatMap((g) => closedBut(g, openedIn(s, g)))];
+};
+
+/** The guarded paths there to bind on bubblewrap, as the disk has them. */
+const guardsThere = (s: JailSpec): readonly string[] => existing(s.guarded).filter(notLink).map(realBeside);
+
+/** Each guarded path held whole, bound read-only over itself after every writable bind: a later mount covers an earlier
+ *  one. One that holds a writable root is bound with the pins (`guardPinMounts`), before what it opens. */
+export const guardedMounts = (s: JailSpec): readonly string[] => guardsThere(s).filter((g) => openedIn(s, g).length === 0).flatMap((p) => ['--ro-bind', p, p]);
 
 /** Moving an ancestor must not carry a protected checkout or git store out from under its path rule. */
 export const readOnlyParents = (s: JailSpec): readonly string[] => {
@@ -91,8 +120,8 @@ export const guardFolders = (s: JailSpec): readonly string[] => [...new Set(s.gu
 /** Whether `path` lies in the read-only checkout but none of its openings: nothing there makes it, and bubblewrap could
  *  not make a mount point there either, so the whole spawn would stop on it. */
 const keptReadOnly = (s: JailSpec, path: string): boolean => {
-  const inside = (d: string): boolean => path === d || path.startsWith(`${d}${sep}`);
-  return s.readOnly !== undefined && inside(s.readOnly.root) && !s.readOnly.writable.some(inside);
+  const holds = (d: string): boolean => path === d || inside(path, d);
+  return s.readOnly !== undefined && holds(s.readOnly.root) && !s.readOnly.writable.some(holds);
 };
 
 /** A blank not there with a plain way down to it, where it could be made: what bubblewrap holds by an empty folder. */
@@ -113,8 +142,17 @@ export const readyBlanks = (s: JailSpec): void => {
 };
 
 /** Every folder a guarded path there or a blank to hold lies in, pinned on bubblewrap — each a mount of itself, parents
- *  first, bound right after the writable roots so a hiding inside them still covers what it hides. */
-export const guardPinMounts = (s: JailSpec): readonly string[] => selfMounts([...new Set([...guardFolders(s), ...blanksToHold(s).flatMap((b) => plainWayTo(s, b) ?? []).map(real)])]);
+ *  first, bound right after the writable roots so a hiding inside them still covers what it hides. In the same order, a
+ *  guarded folder that holds a writable root, read-only, then that root over it: a bind of a folder brings the disk's own
+ *  tree, so one made after the guard would open it again. */
+export const guardPinMounts = (s: JailSpec): readonly string[] => {
+  const pins = [...guardFolders(s), ...blanksToHold(s).flatMap((b) => plainWayTo(s, b) ?? []).map(real)];
+  const stores = guardsThere(s).filter((g) => openedIn(s, g).length > 0);
+  const opened = existing(s.writable).filter(notLink).map(realBeside).filter((w) => stores.some((g) => inside(w, g)));
+  const held = guardedAt(s, stores);
+  const writable = new Set([...pins.filter((p) => !held(p) || opened.includes(p)), ...opened]);
+  return [...writable, ...stores].sort((a, b) => a.length - b.length).flatMap((d) => [writable.has(d) ? '--bind' : '--ro-bind', d, d]);
+};
 
 /** Each blank to hold, an empty folder bound read-only where it would be. */
 export const blankMounts = (s: JailSpec): readonly string[] => blanksToHold(s).flatMap((b) => ['--ro-bind', emptyFolder(), realBeside(b)]);

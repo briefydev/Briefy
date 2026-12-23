@@ -14,14 +14,14 @@ import { WORKER } from '../core/budgets.js';
 import { paths, toolHome } from '../core/paths.js';
 import { ok, type Result } from '../core/result.js';
 import { existing, foldersAbove, notLink, onDiskSoFar, placeOnDisk, real, realBeside, reals, selfMounts, under } from './jail-paths.js';
-import { blankMounts, guardFolders, guardPinMounts, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
+import { blankMounts, guardedAt, guardedMounts, guardFolders, guardPinMounts, guardRules, homeMounts, readyBlanks, readOnlyMounts, readOnlyParents, readOnlyRules } from './jail-guards.js';
 export { real, realBeside, detectJailBackend };
 import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
 import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
-import { inScratch, jailTemps } from './scratch.js';
+import { inScratch, jailTemps, NPM_CONTENT } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js';
 import { literals, sbNet, sbString, subpaths } from './jail-net.js';
@@ -61,8 +61,9 @@ export type JailSpec = {
   readonly home: string;
   /** Paths hidden from the worker, read and write, whatever hook its CLI does or does not have. */
   readonly denied: readonly string[];
-  /** Readable but never writable, last: the main repo's hooks, config, HEAD and index (R20 review, B2), and the
-   *  tags, `packed-refs` and reflog a worker was found rewriting through the shared store (bugs ledger 1). */
+  /** Readable but never writable, last: the main repo's `.git` whole, but for a root of `writable` that lies inside it
+   *  (`jail-guards.ts openedIn`), a checkout's own `.git` file, its CLI's settings. On bubblewrap one not there yet cannot
+   *  be bound: the folder it would be made in is guarded instead, or `blanks` holds it. */
   readonly guarded: readonly string[];
   /** This worker's own private vendor home (R20 review, B3) — the login seeded in, nothing shared. */
   readonly vendor: readonly string[];
@@ -213,8 +214,9 @@ const OWN_TTY = '/dev/tty';
  *  repo's own checks. Not `~/.cache`: pre-commit's cache there runs unjailed at the developer's next commit, and what
  *  runs in the jail caches in a folder of its jail's instead (`scratch.ts cacheHome`). Not `~/.bun` or `~/.yarn`: a program
  *  put in their `bin` runs outside the jail at the person's next command; bun's and yarn's caches go to the tool home
- *  (`scratch.ts toolHomeEnv`). */
-const VENDOR_DIRS: readonly string[] = ['.npm', '.local/share/pnpm'];
+ *  (`scratch.ts toolHomeEnv`). Of npm's, the packages it checks by hash alone: what `npx` installed beside them runs
+ *  unchecked, so a jail's `npx` installs in the tool home (`scratch.ts npmHomeMade`). */
+const VENDOR_DIRS: readonly string[] = [NPM_CONTENT, '.local/share/pnpm'];
 /** Briefy's tool home, opened as the worktree is (it lies in Briefy's own home, closed to every jail), wherever the
  *  package managers' caches are: a jail given its own `temps` (a typed chat line's) has neither. */
 const toolHomeOf = (s: Pick<JailSpec, 'temps'>): readonly string[] => (s.temps === undefined ? existing([toolHome()]) : []);
@@ -316,7 +318,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     // Readable, never writable, last: the main repo's hooks, config, HEAD, index — a hook written here runs
     // unjailed at the developer's next commit (R20 review, B2) — and the developer's own tags, `packed-refs` and
     // reflog, which stayed writable through the shared store until 2026-09-05 (bugs ledger 1).
-    ...(neverWritten(s).length === 0 ? [] : [`(deny file-write* ${subpaths(neverWritten(s))})`]),
+    ...guardRules(s, neverWritten(s)),
     ...(s.unwritten ?? []).map((pattern) => `(deny file-write* (regex ${sbString(pattern)}))`),
     ...readOnlyRules(s),
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
@@ -353,7 +355,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const shared = sharedOf(s, hidden, secrets, line), homeClosed = closedBy(line);
   const briefy = real(paths.home);
   const closedTo = s.closed === undefined ? null : reals(s.closed);
-  const guarded = neverWritten(s);
+  const guarded = guardedAt(s, neverWritten(s));
   const readOnly = s.readOnly === undefined ? null : { root: real(s.readOnly.root), writable: s.readOnly.writable.map(realBeside) };
   const pinned = new Set(pinnedIn(s));
   const patterns = (s.unwritten ?? []).map((pattern) => new RegExp(pattern, 'u'));
@@ -372,7 +374,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const writes = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
     const checkout = readOnly === null || !inside(at, [readOnly.root]) || (inside(at, readOnly.writable) && !readOnly.writable.includes(at));
-    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !homeClosed(p) && !inside(p, guarded) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
+    return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
   };
   // A search from a folder reads every file under it: one that holds a secret, or Briefy's home, is closed to it whole.
   const closedBelow = [...secrets.filter((d) => !inside(d, shared)), briefy];
@@ -412,13 +414,6 @@ const answersMounts = (s: JailSpec): readonly string[] => {
   const at = existing(answersIn(s)).filter(notLink).map(realBeside)[0];
   return at === undefined ? [] : ['--tmpfs', dirname(at), '--ro-bind', at, at];
 };
-
-/** Readable, never writable, last (`JailSpec.guarded`), as bubblewrap can say it: each one there bound read-only over itself
- *  after every writable bind — a later mount covers an earlier one. The root is read-only wherever no bind opened it, so
- *  only a guarded path inside a writable one needs it — the chat's read-only look wrote into your folder where it lay in
- *  the jail's own TMPDIR (task row 116). One not there yet cannot be bound; seatbelt's subpath rule covers a later one, and
- *  here an empty folder holds one where its reader takes that for nothing there (`JailSpec.blanks`, task row 124). */
-const guardedMounts = (s: JailSpec): readonly string[] => existing(s.guarded).filter(notLink).map(realBeside).flatMap((p) => ['--ro-bind', p, p]);
 
 /** The bubblewrap arguments (Linux): the whole filesystem read-only, the worktree and its git directories bound
  *  writable, Briefy's home and the secrets hidden under an empty tmpfs — mounted before the binds so a worktree

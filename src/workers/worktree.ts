@@ -1,9 +1,10 @@
 // One worktree per task (§1): a fresh checkout on its own branch, carrying the compiled rules files at spawn.
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { access, mkdir, readdir, readFile, realpath, rmdir, unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { access, mkdir, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { paths } from '../core/paths.js';
+import { pointerNow, pointerText } from '../core/git-pointer.js';
 import { folderState, repoIdOf } from '../core/repo.js';
 import { sleep } from '../core/time.js';
 import { gitSaid } from '../core/sentences.js';
@@ -547,31 +548,18 @@ export const rebaseWorktree = async (w: Worktree, want: string, rules: Compiled,
   return ok({ ...w, branch, base: base.ok ? base.value : w.base });
 };
 
-const readText = (path: string): string | null => {
-  try {
-    return readFileSync(path, 'utf8').trim();
-  } catch {
-    return null;
-  }
-};
-
 /** The gitdir a worktree's `.git` file points at, or null for a checkout whose `.git` is the directory itself. */
 const gitdirIn = (worktree: string, pointer: string | null): string | null => (pointer?.startsWith('gitdir: ') === true ? resolve(worktree, pointer.slice('gitdir: '.length)) : null);
 const dirsOf = (gitdir: string, common: string | null): string[] => [gitdir, ...(common === null ? [] : [resolve(gitdir, common)])].map((d) => (basename(d) === 'worktrees' ? dirname(d) : d));
 
 /** The git directories a linked worktree writes to: its own gitdir and the main repo's common dir. */
 export const gitDirsOf = (worktree: string): string[] => {
-  const gitdir = gitdirIn(worktree, readText(join(worktree, '.git')));
-  return gitdir === null ? [] : dirsOf(gitdir, readText(join(gitdir, 'commondir')));
-};
-
-const readTextNow = async (path: string): Promise<string | null> => {
-  const read = await tryCatch(() => readFile(path, 'utf8'));
-  return read.ok ? read.value.trim() : null;
+  const gitdir = gitdirIn(worktree, pointerText(join(worktree, '.git')));
+  return gitdir === null ? [] : dirsOf(gitdir, pointerText(join(gitdir, 'commondir')));
 };
 
 /** `gitDirsOf`, read without holding the loop (scale step 1): what a checkout's stamp reads on every refresh. */
 export const gitDirsNow = async (worktree: string): Promise<string[]> => {
-  const gitdir = gitdirIn(worktree, await readTextNow(join(worktree, '.git')));
-  return gitdir === null ? [] : dirsOf(gitdir, await readTextNow(join(gitdir, 'commondir')));
+  const gitdir = gitdirIn(worktree, await pointerNow(join(worktree, '.git')));
+  return gitdir === null ? [] : dirsOf(gitdir, await pointerNow(join(gitdir, 'commondir')));
 };

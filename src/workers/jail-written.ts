@@ -111,15 +111,15 @@ export const lastWritten = (path: string, most: number = WRITTEN_BYTES): Buffer 
   return read.ok ? read.value : null;
 };
 
-/** One read whole, for a caller that cannot wait; null too where it is longer than is read. */
-export const shortWritten = (path: string): Buffer | null => {
-  const bytes = lastWritten(path, WRITTEN_BYTES + 1);
-  return bytes === null || bytes.length > WRITTEN_BYTES ? null : bytes;
+/** One read whole, for a caller that cannot wait; null too where it is longer than `most`. */
+export const shortWritten = (path: string, most: number = WRITTEN_BYTES): Buffer | null => {
+  const bytes = lastWritten(path, most + 1);
+  return bytes === null || bytes.length > most ? null : bytes;
 };
 
 /** The text of a short one, whole; null where it is missing, blank, not a plain file, or too long to be one. */
-export const writtenText = (path: string): string | null => {
-  const text = shortWritten(path)?.toString('utf8') ?? '';
+export const writtenText = (path: string, most?: number): string | null => {
+  const text = shortWritten(path, most)?.toString('utf8') ?? '';
   return text.trim() === '' ? null : text;
 };
 

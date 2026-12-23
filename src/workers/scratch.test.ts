@@ -2,12 +2,12 @@ import { readFileSync } from 'node:fs';
 import { mkdir, symlink } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import ts from 'typescript';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { runDirs, testRoot } from '../../vitest.config.js';
 import { JAILED, SOCKET_SCRATCH } from './jail-backend.js';
-import { homeSocketTooLong, scratchOf } from './scratch.js';
+import { homeSocketTooLong, inScratch, npmHomeMade, scratchOf } from './scratch.js';
 import { HOST } from '../core/budgets.js';
-import { socketTooLong } from '../core/paths.js';
+import { paths, socketTooLong, toolHome } from '../core/paths.js';
 import { tempDir } from './fixture.js';
 import { real } from './jail-paths.js';
 
@@ -86,4 +86,22 @@ it('keeps scratch’s runtime import graph clear of room-home and jail', () => {
     pending.push(...runtimeImports(file));
   }
   expect(forbidden).toEqual([]);
+});
+
+it('gives npm in a jail a cache folder in the tool home whose packages are yours, and leaves one you name alone', async () => {
+  const home = real(await tempDir()), original = paths.home;
+  Object.defineProperty(paths, 'home', { value: real(await tempDir()) });
+  vi.stubEnv('npm_config_cache', '');
+  onTestFinished(() => { vi.unstubAllEnvs(); Object.defineProperty(paths, 'home', { value: original }); });
+  const named = (over: { readonly temps?: readonly string[]; readonly home?: string } = {}): boolean =>
+    inScratch((file, args) => ({ file, args }), { home, ...over }, { kept: false })('true', []).args.includes(`npm_config_cache=${join(toolHome(), 'npm')}`);
+  await npmHomeMade(home);
+  expect(named()).toBe(false);
+  await mkdir(join(home, '.npm', '_cacache'), { recursive: true });
+  await npmHomeMade(home);
+  expect(real(join(toolHome(), 'npm', '_cacache'))).toBe(join(home, '.npm', '_cacache'));
+  // Not by a jail that does not write the tool home, nor for another home.
+  expect([named(), named({ temps: [] }), named({ home: real(await tempDir()) })]).toEqual([true, false, false]);
+  vi.stubEnv('npm_config_cache', '/elsewhere');
+  expect(named()).toBe(false);
 });

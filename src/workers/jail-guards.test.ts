@@ -21,6 +21,36 @@ const checkout = async (): Promise<{ readonly worktree: string; readonly setting
   return { worktree, settings, hooks: join(worktree, '.github', 'hooks'), build };
 };
 
+/** A repo under a folder the jail writes, with one checkout's git dir in its `.git`, a name guarded inside that. */
+const sharedStore = async (): Promise<{ readonly s: JailSpec; readonly store: string; readonly gitdir: string; readonly own: string }> => {
+  const temp = realpathSync(await tempDir()), store = join(temp, 'repo', '.git'), gitdir = join(store, 'worktrees', 'task-1'), own = join(gitdir, 'commondir');
+  mkdirSync(gitdir, { recursive: true });
+  writeFileSync(own, '');
+  return { s: spec({ worktree: temp, writable: [gitdir], guarded: [own, store] }), store, gitdir, own };
+};
+
+// Your `.git` is guarded as one folder with the checkout's own git dir open in it: a name not made yet is held too.
+describe('a guarded folder that holds a writable root', () => {
+  it('is closed whole on seatbelt but inside that root, whose own guarded names stay closed', async () => {
+    const { s, store, gitdir, own } = await sharedStore(), { rules } = jailFor(s), profile = seatbeltProfile(s);
+    expect([store, join(store, 'config'), join(store, 'not-made-yet'), join(store, 'worktrees', 'task-2', 'HEAD'), gitdir, own].map((p) => rules.writes(p))).toEqual([false, false, false, false, false, false]);
+    expect([join(gitdir, 'HEAD'), join(store, '..', 'a.ts')].map((p) => rules.writes(p))).toEqual([true, true]);
+    expect(profile).toContain(`(deny file-write* (require-all (subpath "${store}") (require-not (subpath "${gitdir}"))))`);
+    expect(profile).toContain(`(deny file-write* (literal "${gitdir}"))`);
+    expect(profile).toContain(`(deny file-write* (subpath "${own}"))`);
+  });
+
+  onHost('is bound read-only on bubblewrap after the folder it lies in, then that root over it, then the names guarded there', async () => {
+    const { s, store, gitdir, own } = await sharedStore();
+    const args = bwrapArgs({ ...s, backend: 'bwrap' }).join(' ');
+    const order = [`--bind ${join(store, '..')} ${join(store, '..')} `, `--ro-bind ${store} ${store} `, `--bind ${gitdir} ${gitdir} `, `--ro-bind ${own} ${own} `].map((mount) => args.lastIndexOf(mount));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // The folder between them is never a mount of its own: it would come back writable.
+    expect(args).not.toContain(`--bind ${join(store, 'worktrees')} `);
+  });
+});
+
 describe('a guarded path in a writable checkout', () => {
   it('keeps a checkout under writable scratch read-only except pinned build output', async () => {
     const { worktree, build } = await checkout();
