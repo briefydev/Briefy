@@ -914,8 +914,9 @@ CLIs.
 | Key and local model workers | no | no | no | no | no | no | no |
 | The fourteen CLIs that open only as yours | unknown | passes through | no for most | unknown | works for thirteen | no | unknown |
 
-- **Plan mode**: on the other vendor's CLI the plan setting of Briefy's dial becomes the CLI's own plan mode, fixed
-  when the worker starts; the worker cannot switch it. Neither Codex route has a plan mode to set. A key or local
+- **Plan mode**: on the other vendor's CLI the plan setting of Briefy's dial becomes the CLI's own plan mode when
+  the worker starts, and the worker cannot leave it while the dial is there. On any other setting the worker may plan first
+  on its own: it raises no card, its calls are still asked about as before, and its report names the plan's file. Neither Codex route has a plan mode to set. A key or local
   model worker has no CLI mode, and Briefy's permission gate reads each of its tool calls instead.
 - **Slash commands and skills**: a worker receives Briefy's brief as plain text, so nothing you type is read as the
   CLI's command. The worker on the CLI that reads `SKILL.md` skills loads your skills, commands and agents, and each

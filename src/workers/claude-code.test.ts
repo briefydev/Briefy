@@ -22,7 +22,7 @@ import { blankScreen, rawSpawn, tempDir } from './fixture.js';
 import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
 import type { BrowserAccess, BrowserInput } from './browser-tool.js';
 import { HEADLESS_TURN, RESUMED_TOTAL_USD, RESUMED_TURN, RESUMED_TURN_USD, SESSION_ID } from './transcripts/headless-turn.js';
-import { listSessions, type ModelUsage, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { listSessions, type CanUseTool, type ModelUsage, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { GoalInput } from './goal-tools.js';
 import { NO_CLOCK } from '../drive/clock.js';
 import { ok } from '../core/result.js';
@@ -220,6 +220,22 @@ const spawned = async (adapter = claudeCodeKeyAdapter): Promise<{ readonly cwd: 
   await worker.close();
   return { cwd, options: opened[0] ?? {} };
 };
+
+it('answers its plan tools off the dial the person last set', async () => {
+  opened.length = 0;
+  const cards = vi.fn<SpawnOptions['onPermission']>(() => Promise.resolve('allow'));
+  const worker = await sdkWorker({ profile: 'full-auto', onPermission: cards });
+  try {
+    const { canUseTool, hooks } = z.object({ canUseTool: z.custom<CanUseTool>(), hooks: z.object({ PostToolUse: z.array(z.object({ matcher: z.string() })) }) }).parse(opened[0]);
+    // Told to name its plan, and still told of a sub-folder's instructions.
+    expect(hooks.PostToolUse.map((h) => h.matcher)).toEqual(['ExitPlanMode', expect.stringContaining('Edit')]);
+    const done = async () => (await canUseTool('ExitPlanMode', {}, { signal: new AbortController().signal, toolUseID: 't', requestId: 'r' }))?.behavior;
+    const first = await done();
+    worker.dial?.('plan');
+    expect([first, await done()]).toEqual(['allow', 'deny']);
+    expect(cards).not.toHaveBeenCalled();
+  } finally { await worker.close(); }
+});
 
 describe('a Claude worker reads the repo’s instructions and none of its settings', () => {
   it('opens the headless session on the developer’s own settings and plugins, the worktree named again for its instruction files alone', async () => {

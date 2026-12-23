@@ -424,13 +424,12 @@ const answerQuestions = async (o: Pick<SpawnOptions, 'onAsk'>, input: Record<str
   return answers.length === 0 ? { behavior: 'deny', message: NOBODY } : { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(answers.map((a) => [a.question, a.answer])) } };
 };
 
-/** What the gate knows about this vendor beside the call itself: the tools that only report, the tools whose
- *  whole purpose is to hand the screen to a developer and what the worker is told instead, and the worker's own
+/** What the gate knows about this vendor beside the call itself: the tools that only report, and the worker's own
  *  private home — which is not "outside the worktree" (2026-09-04, #49). */
-export type Walls = { readonly reporting: ReadonlySet<string>; readonly asksDeveloper: ReadonlyMap<string, string>; readonly own: string };
+export type Walls = { readonly reporting: ReadonlySet<string>; readonly own: string };
 
 /** Every tool call, in the one order every worker gets: never-rules first (the hook), then reporting tools, then
- *  the question channel, then the wall, then the card. Nothing here draws on a screen, so nothing can wait on one.
+ *  the question channel, then the card. Nothing here draws on a screen, so nothing can wait on one.
  *
  *  The card is handed the call's own signal: the client aborts it when the CLI cancels the call — read in SDK 0.3.282,
  *  `control_cancel_request` reaches `handleControlCancelRequest` — so a card the worker no longer waits on comes down
@@ -440,8 +439,6 @@ export const permissionGate = (o: SpawnOptions, walls: Walls): CanUseTool => asy
   if (toolName === ASK_TOOL) return answerQuestions(o, input, signal);
   // Reporting is the contract, not an effect: it changes nothing a card could protect — but a rule binds first.
   if (walls.reporting.has(toolName)) return { behavior: 'allow', updatedInput: input };
-  const wall = walls.asksDeveloper.get(toolName);
-  if (wall !== undefined) return { behavior: 'deny', message: wall };
   const decision = await o.onPermission(describePermission(toolName, fields(input), o.cwd, { ...o.jail, own: walls.own }), signal);
   const refusal = denialOf(decision);
   if (refusal !== null) return { behavior: 'deny', message: refusal };
