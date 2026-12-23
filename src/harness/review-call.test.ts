@@ -209,6 +209,9 @@ describe('the call', () => {
     const asked = [oneCallPrompt({ line: 'l', diff: 'd', files: '--- src/entries.js\nexport function remove() {}', wrote: '' })];
     expect(asked[0]).toContain('The files it touches, whole:\n--- src/entries.js\nexport function remove() {}');
     expect(asked[0]).toContain('A claim about code you were not shown is a guess, not a finding');
+    // Told to leave the worry out, the reviewer said nothing of it and asked for nobody who could look.
+    expect(asked[0]).toContain('where your worry turns on such code, add "session": true rather than drop it');
+    expect(asked[0]).not.toContain('leave it out');
   });
 
   it('cuts a diff past the budget and says so, rather than sending it whole', () => {
