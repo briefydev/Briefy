@@ -132,7 +132,9 @@ describe('the permission card', () => {
 
     it('writes the call in the card’s own row, never over the line', () => {
       const m = drafted({ input: { command: 'rm -rf dist' } });
-      clickOn(m, 'e edit');
+      // `e` is the line's now, so the card says the word alone; a click on it is still a click on it.
+      const at = find(m, `esc hide${KEY_GAP}edit`);
+      click(m, at.col + `esc hide${KEY_GAP}`.length, at.row);
       expect(m.frame().find((r) => r.includes('❯ 4.'))).toContain('edit:{"command":"rm -rf dist"}');
       kept(m);
     });

@@ -145,10 +145,11 @@ describe('a card and the keys typed as it comes', () => {
       expect([answers(m), m.app.state().editor.text]).toEqual([[answer], 'fix the']);
     });
 
-    it('offers no letter on its rows while they are the line’s, and offers them with no line begun', () => {
+    it('names no letter while they are the line’s, on its rows or under them, and names them with no line begun', () => {
       const first = (): string => m.app.frame()[rowOf(m, '1. Yes, once')] ?? '';
       comes(m, PERMISSION);
       expect(first()).toMatch(/Yes, once +y +│/u);
+      expect(screen(m)).toContain('esc hide · e edit');
       m.term.feed('\u001b');
       vi.advanceTimersByTime(FRAME);
       keys(m, 'fix the');
@@ -156,6 +157,8 @@ describe('a card and the keys typed as it comes', () => {
       comes(m, permission('p2'));
       vi.advanceTimersByTime(LONG);
       expect(first()).toMatch(/Yes, once +│/u);
+      // Its word stays: a click on it still opens the edit.
+      expect(screen(m)).toMatch(/esc hide · edit +│/u);
     });
   });
 
