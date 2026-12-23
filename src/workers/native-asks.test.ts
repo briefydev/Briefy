@@ -192,19 +192,35 @@ describe('a native lease', () => {
   };
   const ended = (id: string, status: string, output: string | null = null): Params => ({ type: 'commandExecution', id, command: 'git switch main', aggregatedOutput: output, exitCode: output === null ? null : 1, status });
 
-  it('says on a refused command’s row why, where Codex ends it with no words', async () => {
+  /** The row of a command Briefy refused, or a part of it, once Codex ends it so. */
+  const refusedRow = async (status: string, output: string | null = null) => {
     const t = await leased();
     await t.ask(COMMAND, command('call_1', 'git switch main'));
-    const [row] = await t.turn([ended('call_1', 'declined')]);
+    return (await t.turn([ended('call_1', status, output)]))[0];
+  };
+
+  it('says on a refused command’s row why, where Codex ends it with no words', async () => {
+    const row = await refusedRow('declined');
     expect([row?.id, row?.ok, row?.tail.includes('HEAD is detached on purpose')]).toEqual(['call_1', false, true]);
   });
 
   it('keeps what a failed call printed, with the reason after it, where only a part of it was refused', async () => {
-    const t = await leased();
-    await t.ask(COMMAND, command('call_1', 'git switch main'));
-    const [row] = await t.turn([ended('call_1', 'failed', 'built\n2 errors')]);
+    const row = await refusedRow('failed', 'built\n2 errors');
     expect(row?.lines.slice(0, 2)).toEqual(['built', '2 errors']);
     expect([row?.ok, row?.tail.includes('HEAD is detached'), row?.lines.slice(2).join(' ').includes('HEAD is detached on purpose')]).toEqual([false, false, true]);
+  });
+
+  it('forgets a reason once its call ends, however it ends, and every one when the lease retires', async () => {
+    const t = await leased();
+    const refuse = (id: string) => t.ask(COMMAND, command(id, 'git switch main'));
+    await refuse('call_1');
+    await refuse('call_2');
+    await t.turn([ended('call_1', 'declined'), ended('call_2', 'completed')]);
+    const again = await t.turn([ended('call_1', 'failed', 'its own error'), ended('call_2', 'failed', 'its own error')]);
+    expect(again.map((row) => row.lines)).toEqual([['its own error'], ['its own error']]);
+    await refuse('call_3');
+    await retireNativeLease(t.lease);
+    expect(t.lease.takeRefusal('call_3')).toBeUndefined();
   });
 
   it('opens its thread asking of every act and every context tool, is answered while leased, and is not after', async () => {

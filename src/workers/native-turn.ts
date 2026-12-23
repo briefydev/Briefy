@@ -14,7 +14,7 @@ import { drainNative, nativeIdOf, type NativeLease } from './native-lease.js';
 import { executorAuthorityRefusal, type ExecutorExit } from './native-executor.js';
 
 /** What a turn uses of its lease: its asks are the lease's own, answered from opening to retirement. */
-type TurnLease = Pick<NativeLease, 'server' | 'slot' | 'id' | 'browser'> & Partial<Pick<NativeLease, 'refusals'>>;
+type TurnLease = Pick<NativeLease, 'server' | 'slot' | 'id' | 'browser'> & Partial<Pick<NativeLease, 'takeRefusal'>>;
 
 export type NativeTurn = { readonly send: (input: string, signal?: AbortSignal) => AsyncIterable<WorkerEvent>; readonly interrupt: () => Promise<void>; readonly vendorWait: () => { readonly model: string | null; readonly since: number } | null };
 type Options = { readonly model: string | undefined; readonly effort: string | null; readonly fast: boolean; readonly before: Breakdown | null; readonly saved: (before: Breakdown | null) => void; readonly onRateLimits?: () => void; readonly report?: ReportContext | undefined; readonly resumed?: boolean | undefined; readonly accounting?: { readonly profile: string; readonly started: (id: string) => void; readonly ended: (id: string) => void } };
@@ -31,15 +31,15 @@ const failedStart = async (lease: TurnLease, started: Result<Record<string, unkn
 };
 /** A failed call's row says why Briefy refused it, after what the call itself gave back: one part of a command may be
  *  refused and the rest run. */
-const withWhy = (event: WorkerEvent, refusals: NativeLease['refusals'] | undefined): WorkerEvent => {
-  const why = event.type === 'result' && !event.ok ? refusals?.get(event.id) : undefined;
-  if (event.type !== 'result' || why === undefined) return event;
+const withWhy = (event: WorkerEvent, takeRefusal: NativeLease['takeRefusal'] | undefined): WorkerEvent => {
+  const why = event.type === 'result' ? takeRefusal?.(event.id) : undefined;
+  if (event.type !== 'result' || event.ok || why === undefined) return event;
   const said = answerOf(why, { ok: false });
   return { ...said, ...event, tail: event.tail || said.tail, lines: [...event.lines, ...said.lines] };
 };
 async function* accountedEvents(inbox: AsyncIterable<Notice>, lease: TurnLease, turnId: string, options: Options): AsyncGenerator<WorkerEvent> {
   for await (const event of nativeWorkerEvents(inbox, { ...options, turnId, asked: options.model ?? null }, options.saved)) {
-    yield event.type === 'usage' && options.accounting !== undefined ? { ...event, nativeMetered: { profile: options.accounting.profile, threadId: lease.id, turnId } } : withWhy(event, lease.refusals);
+    yield event.type === 'usage' && options.accounting !== undefined ? { ...event, nativeMetered: { profile: options.accounting.profile, threadId: lease.id, turnId } } : withWhy(event, lease.takeRefusal);
   }
 }
 

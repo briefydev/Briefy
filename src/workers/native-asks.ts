@@ -82,7 +82,7 @@ const verdictOf = (a: Asked, method: string): { readonly why: string | null; rea
 const answerOf = async (server: AppServer, a: Asked & { readonly refusals: Map<string, string> }, method: string): Promise<Reply> => {
   const { why, reply, item } = verdictOf(a, method);
   if (why !== null) {
-    a.refusals.set(item, why);
+    if (item !== '') a.refusals.set(item, why);
     log(`native ask refused ${JSON.stringify({ method, threadId: text(a.p['threadId']), itemId: text(a.p['itemId']), why })}`);
     await tellRefused(server, a.p, why);
   }
@@ -97,14 +97,17 @@ const tracking = (started: Map<string, Params>) => (n: Notice): void => {
   if (n.method === 'item/started' && askedOf(item) !== null) started.set(item['id'], item);
 };
 
-/** The thread's asks answered while it is leased: `unasked` stops answering, and its asks are refused after. `refusals` is
- *  why each refused call was refused, by its item: the CLI's own notice of its end carries no words. */
-export const nativeAsks = (server: AppServer, threadId: string, o: CallHolder, browser?: NativeBrowser): { readonly unasked: () => void; readonly refusals: ReadonlyMap<string, string> } => {
+/** The thread's asks answered while it is leased: `unasked` stops answering, and its asks are refused after. `takeRefusal`
+ *  gives why a call was refused, once, by its item: the CLI's own notice of its end carries no words. */
+export const nativeAsks = (server: AppServer, threadId: string, o: CallHolder, browser?: NativeBrowser): { readonly unasked: () => void; readonly takeRefusal: (item: string) => string | undefined } => {
   const refusals = new Map<string, string>();
   const started = new Map<string, Params>();
   const unlisten = server.listen(threadId, tracking(started));
   const answer: Answerer = (method, p) => method === 'item/tool/call' && browser !== undefined && p['threadId'] === threadId
     ? browser.call(p) : answerOf(server, { o, started, p, refusals }, method);
   const off = server.asks(threadId, answer);
-  return { unasked: () => { off(); unlisten(); started.clear(); }, refusals };
+  return {
+    unasked: () => { off(); unlisten(); started.clear(); refusals.clear(); },
+    takeRefusal: (item) => { const why = refusals.get(item); refusals.delete(item); return why; },
+  };
 };
