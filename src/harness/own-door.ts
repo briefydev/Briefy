@@ -17,7 +17,7 @@ import { nativeCommand } from '../tools/own-shell.js';
 import { asksFirst, skipped, skippedRead, type Snap } from '../tools/weighed.js';
 import { sessionSandbox } from '../tools/sandbox.js';
 import type { ToolContext } from '../tools/types.js';
-import { forCall, type Permits } from './dispatch.js';
+import { forCall, personTyped, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
 import { EDITS, settleSnap } from './snapshot.js';
 
@@ -48,9 +48,10 @@ export const keepNow = (path: string): Copy | undefined => {
 /** Read by the model beside the answer of a command the project was kept before: it told a user a deleted file was gone. */
 const KEPT_SAID = 'Briefy kept the project as it was before this command: ^Z puts back what it deleted or changed.';
 
-export type OwnDoorOptions = { readonly permits: Permits; readonly context: () => ToolContext };
+/** Whose turn a call is on. The line is spent as its turn ends: a turn the CLI starts itself after it is nobody's. */
+const onTurn = (ctx: ToolContext): Parameters<typeof ownRefusal>[1] => ({ remote: ctx.turnDoor === 'remote', typed: personTyped(ctx) && (ctx.turnLine ?? '') !== '' });
 
-export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
+export const createOwnDoor = (o: { readonly permits: Permits; readonly context: () => ToolContext }): OwnDoor => {
   const open = new Map<string, Open>();
   /** The files this turn has kept already: `^Z` goes back to before the turn's first edit of each. */
   const keptIn = new Map<string, Set<string>>();
@@ -98,12 +99,12 @@ export const createOwnDoor = (o: OwnDoorOptions): OwnDoor => {
     },
     permit: async (call, _signal, callId) => {
       const ctx = callId === undefined ? o.context() : forCall(o.context(), callId);
-      if (call.kind === 'shell') return ownRefusal(call, { remote: ctx.turnDoor === 'remote' }) ?? command(call, ctx, callId);
+      if (call.kind === 'shell') return ownRefusal(call, onTurn(ctx)) ?? command(call, ctx, callId);
       return call.kind === 'edit' ? edited(call, ctx) : (call.kind === 'read' ? skippedRead(call.path, ctx) : null) ?? dialled(await ownTool(call, ctx.cwd), ctx);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
     sandbox: (also) => sessionSandbox(o.context, also),
-    forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, { remote: o.context().turnDoor === 'remote' })),
+    forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, onTurn(o.context()))),
     seen: (id, call, shown) => {
       const ctx = o.context();
       // Turns run one at a time (`front-lane.ts`): a call of an earlier turn that never heard its answer (the turn

@@ -895,8 +895,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's git 2.50
   does not; `briefy doctor` says so on its git line), and a push with `--no-verify` skips it. Never from a phone.
 - The chat on your plan's own CLI (not the Codex chat) has the tools that CLI gives by default. What that CLI runs without
-  asking, runs here without asking; what it asks leave for, your permission mode answers. A line from your phone cannot
-  use the ones that may act later or elsewhere, such as a schedule, a workflow or a message to another session. Its own
+  asking, runs here without asking; what it asks leave for, your permission mode answers. The ones
+  that may act later or elsewhere, such as a schedule, a workflow or a message to another session, run only on a line
+  you type at your own machine, never on a phone's, a script's or a turn the chat starts by itself. Its own
   question card, plan mode and worktree tools are off: Briefy has its own.
 - **A chat on your own Codex login, Cursor or Copilot runs its own shell.** Their CLI holds your own sign-in, which a
   sandbox around the whole process would hand to every command in it, so their commands run as you, as in that CLI;

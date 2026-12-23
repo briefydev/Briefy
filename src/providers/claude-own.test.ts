@@ -104,20 +104,22 @@ describe('wholeHarness', () => {
   });
 
   // What the CLI runs unasked reaches no gate; what it asks leave for does, and the dial answers it there.
-  it('leaves a tool of the CLI’s own it does not know to the CLI’s asking, answers that by the dial, and never runs it for a phone', async () => {
+  it('leaves a tool of the CLI’s own it does not know to the CLI’s asking on a typed line, and refuses it on every other turn', async () => {
     const { ctx, dir } = watchedCtx('own-unknown');
-    const from = { remote: false }, permits = vi.fn<Permits>(() => Promise.resolve({ refused: 'the person said no' }));
-    const { options } = wholeHarness(createOwnDoor({ context: () => ({ ...ctx, ...(from.remote ? { turnDoor: 'remote' as const } : {}) }), permits }), '', dir);
+    const typed = { ...ctx, turnLine: 'tell the other session' }, permits = vi.fn<Permits>(() => Promise.resolve({ refused: 'the person said no' }));
+    const at = { ctx: typed as typeof ctx };
+    const { options } = wholeHarness(createOwnDoor({ context: () => at.ctx, permits }), '', dir);
     const [forbid, asks] = options.hooks?.PreToolUse?.[0]?.hooks ?? [];
-    for (const tool of ['Workflow', 'ToolOfANewerCli']) {
-      const call = pre(tool, { to: 'x' }, tool);
-      from.remote = false;
-      expect([await run(forbid, call), await run(asks, call)]).toEqual([{}, {}]);
-      expect(await options.canUseTool?.(tool, { to: 'x' }, ask)).toEqual({ behavior: 'deny', message: 'the person said no' });
-      from.remote = true;
-      expect(await run(forbid, call)).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } });
+    const call = pre('ToolOfANewerCli', { to: 'x' }, 'u1');
+    expect([await run(forbid, call), await run(asks, call)]).toEqual([{}, {}]);
+    expect(await options.canUseTool?.('ToolOfANewerCli', { to: 'x' }, ask)).toEqual({ behavior: 'deny', message: 'the person said no' });
+    expect(permits.mock.calls.map(([tool]) => tool.permission)).toEqual(['write']);
+    // The daemon's news, a turn the CLI starts itself once the line is spent, a phone, a script and an agent.
+    const others = [{ turnKind: 'event' as const, turnLine: '' }, { turnLine: '' }, { turnDoor: 'remote' as const }, { turnFrom: 'briefy say' }, { turnFrom: 'an agent' }];
+    for (const from of others) {
+      at.ctx = { ...typed, ...from };
+      expect(JSON.stringify(await run(forbid, call))).toContain('ToolOfANewerCli runs only on a line the user typed at their own machine');
     }
-    expect(permits.mock.calls.map(([tool]) => tool.permission)).toEqual(['write', 'write']);
   });
 
   // The owner, 2026-11-30 (D1/D2): a checkout edit goes to the dial, which here allows everything, and so does a command (2026-12-15).
