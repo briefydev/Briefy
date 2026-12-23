@@ -2,7 +2,7 @@
 // its length and when it starts over; and a worker's node taking its CLI's reading without its clock moving.
 import { describe, expect, it } from 'vitest';
 import { openLimits, tightest } from '../core/meter.js';
-import { cacheWords, contextWords, lengthWords, levelOf, limitName, limitUsed, resetWords } from './usage.js';
+import { cacheWords, lengthWords, levelOf, limitName, limitUsed, resetWords, sharePercent } from './usage.js';
 import { emptyTree, reduceTree, restoreTree } from './tree.js';
 import type { BoardRow } from '../core/rpc.js';
 
@@ -33,9 +33,8 @@ describe('the words', () => {
     expect(limitUsed({ used: 100, resets: 0, minutes: 300 })).toBe('limit reached');
   });
 
-  it('the context: its share and both counts, or what is not known since it compacted', () => {
-    expect(contextWords({ used: 76_000, window: 200_000 })).toEqual({ used: '38% used', counts: '76k / 200k', share: 0.38 });
-    expect(contextWords({ window: 1_000_000 })).toEqual({ used: 'not known since it compacted', counts: '— / 1M', share: null });
+  it('a share beside its bar: a little is never 0%, and nearly all is never 100%', () => {
+    expect([0, 0.2, 38, 99.6, 100].map(sharePercent)).toEqual(['0%', '<1%', '38%', '>99%', '100%']);
   });
 
   it('the cache: warm for how long yet, or cold', () => {

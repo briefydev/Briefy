@@ -44,46 +44,77 @@ const opened = (meter: Meter | undefined, taskId: string | null = '159'): FrameI
 /** The card, as the frame builds it. */
 const cardOf = (f: FrameInput): Modal | undefined => cockpitFrom(f).modals?.find((m) => m.id === 'usage');
 const words = (m: Modal | undefined): readonly string[] => (m?.cells ?? []).map((row) => row.map((cell) => cell.text).join('').trimEnd());
-const expectOverviewKeys = (m: Modal | undefined): void => { expect(m?.keys?.map((k) => k.key)).toEqual(['d', 's', '↑↓', 'esc']); };
+/** The same rows with each bar left out and each gap one bar wide: what is read, not where it stands. */
+const read = (m: Modal | undefined): readonly string[] => words(m).map((row) => row.replace(/ *━+ */gu, ' | ').replace(/ {2,}/gu, ' | '));
+const expectOverviewKeys = (m: Modal | undefined): void => { expect(m?.keys?.map((k) => k.key)).toEqual(['d', '↑↓', 'esc']); };
+const DAY = { spentUsd: 2.52, ceilingUsd: 20 };
 
 describe('the card’s rows', () => {
-  it('the model in its CLI’s words; the context and each plan window with its bar; the cache and the session', () => {
-    const m = cardOf(opened(AFTER_ANSWER));
-    expect([m?.id, m?.glass]).toEqual(['usage', true]);
-    const said = words(m);
-    expect(said[2]).toBe('Model Three (200k context)');
-    expect(said.find((l) => l.startsWith('Chat context'))).toMatch(/^Chat context +38% used$/u);
-    expect(said.some((l) => l.includes('76k / 200k'))).toBe(true);
-    expect(said.find((l) => l.startsWith('5-hour'))).toMatch(/^5-hour +7% used$/u);
-    expect(said.find((l) => l.startsWith('Weekly'))).toMatch(/^Weekly +20% used$/u);
-    expect(said).not.toContain('Cache      warm for 4 more min');
-    const detailed = words(cardOf({ ...opened(AFTER_ANSWER), ui: { ...opened(AFTER_ANSWER).ui, usage: { taskId: '159', details: true } } }));
-    expect(detailed).toContain('Cache      warm for 4 more min');
-    expect(detailed).toContain('Session    18 min · +142 −37 lines');
-    // Only account limits have bars; context remains an explicit count.
-    const bar = said[said.findIndex((l) => l.startsWith('Chat context')) + 1] ?? '';
-    expect(bar).toBe('76k / 200k tokens');
-    expect(m?.cells.flat().filter((cell) => cell.ink === 'accent' && /^━+$/u.test(cell.text)).reduce((count, cell) => count + cell.text.length, 0)).toBe(7);
+  it('are the model in its CLI’s words, then a bar each for the context, the plan’s windows and the last 24 hours, then the workers', () => {
+    const base = opened({ ...AFTER_ANSWER, limitsAt: NOW });
+    const m = cardOf({ ...base, extra: { ...base.extra, day: DAY } });
+    expect([m?.id, m?.glass, m?.tight]).toEqual(['usage', true, true]);
+    expect(read(m)).toEqual(['Model Three (200k context) | task #159', 'Context | 38% | 76k of 200k', '5-hour | 7% | resets 3:40 pm', 'Weekly | 20% | resets Tue 9:00 am', 'Last 24h | 13% | $2.52 of $20.00', 'No workers running']);
+    const bars = (m?.cells ?? []).slice(1, 5).map((row) => row.filter((cell) => cell.text.startsWith('━')).map((cell) => [cell.ink, cell.text.length]));
+    expect(bars).toEqual([[['accent', 9], ['track', 15]], [['accent', 2], ['track', 22]], [['accent', 5], ['track', 19]], [['accent', 3], ['track', 21]]]);
     expectOverviewKeys(m);
   });
 
-  it('a CLI that tells Briefy nothing says so in one line — never an empty bar', () => {
-    const said = words(cardOf(opened(undefined)));
-    expect(said).toContain('Unknown: this connection has not reported usage');
-    expect(said.some((l) => l.includes('limit '))).toBe(false);
+  it('counts the workers the sidebar calls working: not a CLI at rest, nor one that waits for you', () => {
+    const f = opened(undefined);
+    const last = (o: Partial<BoardRow>, waiting: ReadonlySet<string> = new Set()): string | undefined => words(cardOf({ ...f, live: { ...f.live, waiting, tree: restoreTree([{ ...rowOf(undefined), ...o }]) } })).at(-1);
+    expect([last({ lastAction: 'idle' }), last({ room: '', lastAction: 'Editing a.ts' })]).toEqual(['No workers running', '1 worker running']);
+    expect(last({ room: '', lastAction: 'Editing a.ts' }, new Set(['159']))).toBe('No workers running');
+  });
+
+  it('leaves the cache and the session to the details', () => {
+    const detailed = words(cardOf({ ...opened(AFTER_ANSWER), ui: { ...opened(AFTER_ANSWER).ui, usage: { taskId: '159', details: true } } }));
+    expect(detailed).toContain('Cache      warm for 4 more min');
+    expect(detailed).toContain('Session    18 min · +142 −37 lines');
+    expect(words(cardOf(opened(AFTER_ANSWER))).join('\n')).not.toContain('Cache');
+  });
+
+  it('say the day’s money only once it is known: blank until the answer, never $0 for a ledger nobody could read', () => {
+    const base = opened(undefined, null);
+    const day = (d: FrameInput['extra']['day']): string | undefined => read(cardOf({ ...base, extra: { ...base.extra, day: d } })).find((row) => row.startsWith('Last 24h'));
+    expect(day(undefined)).toBe('Last 24h');
+    expect(day(null)).toBe('Last 24h | not reported');
+    expect(day({ spentUsd: null, ceilingUsd: 20 })).toBe('Last 24h | not reported');
+    expect(day({ spentUsd: 0, ceilingUsd: 20 })).toBe('Last 24h | 0% | $0.00 of $20.00');
+    expect(day({ spentUsd: 0.05, ceilingUsd: 20 })).toBe('Last 24h | <1% | $0.05 of $20.00');
+  });
+
+  it('say when a plan’s reading was taken only once it is half an hour old', () => {
+    const at = (age: number): readonly string[] => read(cardOf(opened({ ...AFTER_ANSWER, limitsAt: NOW - age })));
+    expect(at(29 * MINUTE).join('\n')).not.toContain('as of');
+    expect(at(30 * MINUTE).filter((row) => row === ' | as of 12:35 pm')).toHaveLength(2);
+  });
+
+  it('have no plan row on a key or a local model, and say nothing of it', () => {
+    for (const quota of ['api', 'local'] as const) {
+      const base = opened({ ...AFTER_ANSWER, allowanceScope: 'default' }, null);
+      const fronts = { chosen: true, roles: [], fronts: [{ id: base.conversation.screen.candidate, model: 'one', mark: '', short: 'One', quota, priced: true, selected: true, paid: 'API key', allowanceAdapter: 'codex' }] };
+      expect(read(cardOf({ ...base, fronts })).map((row) => row.split(' | ')[0]).slice(1)).toEqual(['Context', 'Last 24h', 'No workers running']);
+    }
+  });
+
+  it('a CLI that tells Briefy nothing says so in the bar’s place — never an empty bar', () => {
+    const m = cardOf(opened(undefined));
+    expect(read(m)).toContain('Plan | not reported');
+    expect(m?.cells.find((row) => row[0]?.text.startsWith('Plan'))?.some((cell) => cell.text.includes('━'))).toBe(false);
   });
 
   it('a window used up offers the switch, filled — the one way to keep working before it resets', () => {
     const out: Meter = { ...AFTER_ANSWER, limits: [{ used: 100, resets: NOW + 90 * MINUTE, minutes: 300 }] };
     const m = cardOf(opened(out));
     expect(words(m).at(-1)).toBe('  ⏎ Choose another agent');
-    expect(words(m).find((l) => l.startsWith('5-hour'))).toMatch(/limit reached$/u);
+    expect(read(m)).toContain('5-hour | 100% | resets 2:35 pm');
     expect(m?.picks?.at(-1)).toBe(0);
   });
 
   it('a task removed while its card was open is named by its number, never by the chat’s model', () => {
     const f = opened(AFTER_ANSWER, '404');
-    expect(words(cardOf(f))[2]).toBe('#404');
+    expect(words(cardOf(f))[0]).toBe('#404');
   });
 
   it('the chat’s own card: its gauge alone, no switch to offer', () => {
@@ -141,7 +172,7 @@ describe('the chat’s own card in its own tab', () => {
     const { rim, foot } = glassAt(drawn);
     expect(rim).toBeGreaterThan(0);
     expect(foot - rim).toBeGreaterThan(3);
-    expect(drawn.slice(rim, foot).some((l) => l.includes('Chat context'))).toBe(true);
+    expect(drawn.slice(rim, foot).some((l) => l.includes('Context '))).toBe(true);
     expect(drawn.findIndex((l) => l.includes('❯ '))).toBeGreaterThan(foot);
   });
 });
@@ -225,47 +256,48 @@ describe('useful telemetry without invented readings', () => {
 
   it('does not turn unknown post-compaction context into zero or fake headroom', () => {
     const said = words(cardOf(opened({ limits: [], context: { window: 200000 } })));
-    expect(said.some((l) => l.includes('Waiting for the next context reading'))).toBe(true);
+    expect(said.some((l) => /^Context +not reported$/u.test(l))).toBe(true);
     expect(said.some((l) => l.startsWith('Headroom'))).toBe(false);
   });
 
   it('a removed worker never borrows the chat context', () => {
     const f = opened(undefined, '404');
-    expect(words(cardOf({ ...f, status: { ...f.status, ctx: { share: 0.5, used: '100k', window: '200k' } } })).some((l) => l.startsWith('Chat context'))).toBe(false);
+    expect(words(cardOf({ ...f, status: { ...f.status, ctx: { share: 0.5, used: '100k', window: '200k' } } })).some((l) => l.startsWith('Context'))).toBe(false);
   });
 
   it('a different worker has only its own model and readings', () => {
     const f = opened(AFTER_ANSWER);
     const other = { ...rowOf({ limits: [], label: 'Opus 5.5', context: { used: 100000, window: 1000000 } }), id: '160', workerId: 'w-160', adapter: 'other-adapter', model: 'opus-5-5' };
     const said = words(cardOf({ ...f, live: { ...f.live, tree: restoreTree([rowOf(AFTER_ANSWER), other]) }, ui: { ...f.ui, usage: { taskId: '160' } } }));
-    expect(said[2]).toBe('Opus 5.5');
-    expect(said.some((l) => l.includes('10% used'))).toBe(true);
-    expect(said.some((l) => l.includes('Model Three') || l.includes('5-hour limit'))).toBe(false);
+    expect(said[0]).toMatch(/^Opus 5\.5 /u);
+    expect(said.some((l) => l.includes('10%'))).toBe(true);
+    expect(said.some((l) => l.includes('Model Three') || l.includes('5-hour'))).toBe(false);
   });
 });
 
 describe('an honest work checkpoint', () => {
-  it('puts the weekly constraint above a nearly empty context, with no promise of more work', () => {
-    const frame = opened({ ...AFTER_ANSWER, context: { used: 19000, window: 1000000 }, limits: [{ used: 99, resets: NOW + 60 * MINUTE, minutes: 10080 }] });
-    const said = words(cardOf(frame));
-    expect(said.indexOf('Watch weekly limit')).toBeLessThan(said.findIndex((l) => l.startsWith('Chat context')));
-    expect(said.join('\n')).toContain('99% used');
-    expect(said.join('\n')).toContain('2% used');
-    expect(said.join('\n')).not.toMatch(/room to continue|available|model room/u);
+  it('shows a nearly spent week in its own ink beside a nearly empty context, with no promise of more work', () => {
+    const m = cardOf(opened({ ...AFTER_ANSWER, limitsAt: NOW, context: { used: 19000, window: 1000000 }, limits: [{ used: 99, resets: NOW + 60 * MINUTE, minutes: 10080 }] }));
+    expect(read(m)).toEqual(expect.arrayContaining(['Weekly | 99% | resets 2:05 pm', 'Context | 2% | 19k of 1M']));
+    expect(m?.cells.flat().filter((cell) => cell.ink === 'fail').map((cell) => cell.text.trim())).toEqual(['━'.repeat(24), '99%']);
+    expect(words(m).join('\n')).not.toMatch(/room to continue|available|model room/u);
   });
 
-  it('distinguishes waiting for the first response, unavailable telemetry and an expired reset', () => {
-    expect(words(cardOf(opened({ limits: [], allowanceState: 'awaiting' })))).toContain('Waiting for the first usage report');
-    expect(words(cardOf(opened({ limits: [], allowanceState: 'unavailable' })))).toContain('Unknown: this connection has not reported usage');
-    const said = words(cardOf(opened({ limits: [{ used: 100, resets: NOW, minutes: 300 }] })));
-    expect(said).toContain('Reset passed. Waiting for a new report.');
-    expect(said.join('\n')).not.toMatch(/0% used|limit reached/u);
+  it('says not reported for a plan never read and for a window past its reset, and why on the details', () => {
+    const page = (meter: Meter, usage: { readonly details?: true } = {}): readonly string[] => { const f = opened(meter); return read(cardOf({ ...f, ui: { ...f.ui, usage: { taskId: '159', ...usage } } })); };
+    const past: Meter = { limits: [{ used: 100, resets: NOW, minutes: 300 }] };
+    expect(page({ limits: [], allowanceState: 'awaiting' })).toContain('Plan | not reported');
+    expect(page(past)).toContain('5-hour | not reported');
+    expect(page(past).join('\n')).not.toMatch(/0%|limit reached/u);
+    expect(page({ limits: [], allowanceState: 'awaiting' }, { details: true })).toContain('Waiting for the first usage report');
+    expect(page({ limits: [], allowanceState: 'unavailable' }, { details: true })).toContain('Unknown: this connection has not reported usage');
+    expect(page(past, { details: true })).toContain('Reset passed. Waiting for a new report.');
   });
 
   it('does not round a near-limit observation into a reached limit or a switch button', () => {
     const modal = cardOf(opened({ limits: [{ used: 99.6, resets: NOW + MINUTE, minutes: 300 }] }));
-    expect(words(modal).join('\n')).toContain('>99% used');
-    expect(words(modal).join('\n')).not.toContain('limit reached');
+    expect(words(modal).join('\n')).toContain('>99%');
+    expect(words(modal).join('\n')).not.toContain('100%');
     expect(modal?.picks?.every((pick) => pick === null)).toBe(true);
   });
 
@@ -274,9 +306,9 @@ describe('an honest work checkpoint', () => {
     const newer = { ...rowOf({ ...first, limitsAt: NOW, context: { used: 19000, window: 1000000 }, limits: [{ used: 99, resets: NOW + MINUTE, minutes: 10080 }] }), id: '160', workerId: 'w-160' };
     const base = opened(first);
     const said = words(cardOf({ ...base, live: { ...base.live, tree: restoreTree([rowOf(first), newer]) } }));
-    expect(said.join('\n')).toContain('99% used');
-    expect(said.join('\n')).toContain('38% used');
-    expect(said.join('\n')).not.toContain('2% used');
+    expect(said.join('\n')).toContain('99%');
+    expect(said.join('\n')).toContain('38%');
+    expect(said.join('\n')).not.toContain(' 2%');
   });
 
   it('does not invent zero spend for a key with no ledger reading', () => {
@@ -287,14 +319,12 @@ describe('an honest work checkpoint', () => {
     expect(said).not.toContain('$0.00');
   });
 
-  it('shows API cost as an estimate instead of an account allowance', () => {
+  it('keeps a key’s cost on the details, as an estimate, and never shows it a plan’s windows', () => {
     // A resumed log can still contain a previous plan's limits. They do not belong to the API connection.
-    const said = words(cardOf(opened({ billing: 'api', costUsd: 1.25, limits: [{ used: 100, resets: NOW + MINUTE, minutes: 300 }] }))).join('\n');
-    expect(said).toContain('Paid per token · API key');
-    expect(said).toContain('≈$1.25');
-    expect(said).not.toContain('Account usage');
-    expect(said).not.toContain('limit reached');
-    expect(said).not.toContain('Choose another agent');
+    const f = opened({ billing: 'api', costUsd: 1.25, limits: [{ used: 100, resets: NOW + MINUTE, minutes: 300 }] });
+    const now = words(cardOf(f)).join('\n'), details = words(cardOf({ ...f, ui: { ...f.ui, usage: { taskId: '159', details: true } } })).join('\n');
+    expect(details).toContain('≈$1.25');
+    expect(now).not.toMatch(/5-hour|Plan|100%|Choose another agent/u);
   });
 
   it('wraps long diagnostics and missing-data explanations within narrow panes', () => {
@@ -308,14 +338,15 @@ describe('an honest work checkpoint', () => {
 
   it('keeps every reading reachable on a short screen, with the legend still clickable', () => {
     const base = opened({ ...AFTER_ANSWER, context: { used: 19000, window: 1000000 } });
-    const frame = { ...base, size: { columns: 80, rows: 18 } };
-    const size = { cols: 80, rows: 18 };
+    const frame = { ...base, size: { columns: 80, rows: 14 } };
+    const size = { cols: 80, rows: 14 };
     const initial = cockpitFrom(frame);
     const region = modalRegion(initial, size);
     expect(region?.total).toBeGreaterThan(region?.shown ?? 0);
     const bottom = cockpitFrom({ ...frame, ui: { ...frame.ui, modalScroll: 10000 } });
+    expect(rowTexts(cockpitScreen(initial)).some((row) => row.includes('19k of 1M'))).toBe(true);
     const drawn = rowTexts(cockpitScreen(bottom));
-    expect(drawn.some((row) => row.includes('19k / 1M'))).toBe(true);
+    expect(drawn.some((row) => row.includes('Last 24h'))).toBe(true);
     const y = drawn.findIndex((row) => row.includes('d details'));
     const x = drawn[y]?.indexOf('d details') ?? -1;
     expect(modalHit(bottom, size, x, y)).toEqual({ id: 'usage', hit: { kind: 'key', key: 'd' } });
@@ -327,7 +358,7 @@ it('keeps small observed counts and the existing context-refresh policy on Detai
   const f = opened(undefined, null);
   const screen = { ...f.conversation.screen, held: 19000, window: 1000000, contextPolicy: { kind: 'checkpoint' as const, limit: 120000 }, tokens: { input: 72, output: 300, cacheRead: 4000000 } };
   const frame = { ...f, conversation: { ...f.conversation, screen }, status: { ...f.status, ctx: { share: 0.019, used: '19k', window: '1M' } } };
-  expect(words(cardOf(frame)).some((row) => row.includes('2% used'))).toBe(true);
+  expect(words(cardOf(frame)).some((row) => row.includes(' 2%'))).toBe(true);
   const said = words(cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: null, details: true } } }));
   expect(said).toContain('Briefy     fresh thread after 120k');
   expect(said).toContain('Handoff    101k tokens until refresh');
@@ -339,14 +370,9 @@ describe('a focused usage overview', () => {
   const nativeUsage = { input: 72, output: 0, since: NOW - MINUTE, weekReset: null, accountUsed: null, observed: null, stopAt: null, stopped: false, enabled: true };
   const fronts = { chosen: true, fronts: [], roles: [], nativeUsage };
 
-  it('uses the primary accent and omits the healthy summary and unrelated totals', () => {
+  it('has no heading, source or unrelated total on it', () => {
     const frame = { ...opened({ ...AFTER_ANSWER, limitsAt: NOW - 3 * MINUTE }), fronts };
-    const modal = cardOf(frame);
-    expect(words(modal)[0]).toBe('Usage & context');
-    expect(words(modal)).toContain('Account usage');
-    expect(words(modal)).toContain('As of 1:02 pm');
-    expect(modal?.cells.flat().some((cell) => cell.ink === 'teal')).toBe(false);
-    expect(words(modal).join('\n')).not.toMatch(/Recorded in Briefy|Optional stop|latest reported snapshot|CLI status line/u);
+    expect(words(cardOf(frame)).join('\n')).not.toMatch(/Usage & context|Account usage|Recorded in Briefy|CLI status line|Includes/u);
     const details = cardOf({ ...frame, ui: { ...frame.ui, usage: { taskId: '159', details: true } } });
     expect(words(details).join('\n')).not.toContain('Recorded in Briefy');
   });
@@ -371,28 +397,26 @@ describe('a focused usage overview', () => {
     const base = opened(undefined);
     const usage = { ...nativeUsage, accountUsed: 42, weekReset: NOW + MINUTE, observed: NOW };
     const frame = { ...base, fronts: { ...fronts, nativeUsage: usage }, live: { ...base.live, tree: restoreTree([{ ...rowOf(undefined), adapter: 'codex-native' }]) } };
-    const said = words(cardOf(frame)).join('\n');
-    expect(said).toMatch(/Weekly +42% used/u);
-    expect(said).toContain('As of 1:05 pm');
+    const said = read(cardOf(frame)).join('\n');
+    expect(said).toContain('Weekly | 42% | resets 1:06 pm');
     expect(said).not.toContain('Recorded in Briefy');
-    const other = words(cardOf({ ...frame, live: base.live })).join('\n');
-    expect(other).not.toContain('42% used');
-    expect(other).toContain('Unknown: this connection has not reported usage');
+    const other = read(cardOf({ ...frame, live: base.live })).join('\n');
+    expect(other).not.toContain('42%');
+    expect(other).toContain('Plan | not reported');
   });
 
-  it('keeps partial limit report ages beside the older limit', () => {
-    const said = words(cardOf(opened({ ...AFTER_ANSWER, limitsAt: NOW, limits: AFTER_ANSWER.limits.map((limit) => ({ ...limit, at: NOW - MINUTE })) })));
-    expect(said.filter((line) => line === 'As of 1:04 pm')).toHaveLength(2);
-    expect(said).toContain('As of 1:05 pm');
+  it('says the age of an old window alone beside a new one', () => {
+    const said = read(cardOf(opened({ ...AFTER_ANSWER, limitsAt: NOW, limits: AFTER_ANSWER.limits.map((l) => (l.minutes === 300 ? { ...l, at: NOW - 45 * MINUTE } : l)) })));
+    expect(said.slice(2, 5)).toEqual(['5-hour | 7% | resets 3:40 pm', ' | as of 12:20 pm', 'Weekly | 20% | resets Tue 9:00 am']);
   });
 
   it('only shows the scroll hint when needed and keeps the visible footer clickable', () => {
-    for (const rows of [40, 12]) {
+    for (const rows of [40, 9]) {
       const base = opened(AFTER_ANSWER);
       const frame = { ...base, size: { columns: 100, rows } };
       const view = cockpitFrom(frame);
       const drawn = rowTexts(cockpitScreen(view));
-      expect(drawn.some((line) => line.includes('↑↓ scroll'))).toBe(rows === 12);
+      expect(drawn.some((line) => line.includes('↑↓ scroll'))).toBe(rows === 9);
       const y = drawn.findIndex((line) => line.includes('d details'));
       expect(modalHit(view, { cols: 100, rows }, drawn[y]?.indexOf('d details') ?? -1, y)).toEqual({ id: 'usage', hit: { kind: 'key', key: 'd' } });
     }
@@ -405,43 +429,44 @@ describe('the chat’s plan, as its own CLI said it while it worked', () => {
   const said = (heard: readonly HeardLimit[], o: { readonly meter?: Meter; readonly taskId?: string } = {}): readonly string[] => {
     const base = opened(o.meter, o.taskId ?? null);
     const front = { id: base.conversation.screen.candidate, model: 'front-model', mark: '', short: '', quota: 'plan' as const, selected: true, priced: true, allowanceAdapter: 'codex', heard: [...heard] };
-    return words(cardOf({ ...base, fronts: { chosen: true, fronts: [front], roles: [] } }));
+    return read(cardOf({ ...base, fronts: { chosen: true, fronts: [front], roles: [] } }));
   };
   const five = (over: Partial<HeardLimit> = {}): HeardLimit => ({ status: 'allowed', utilization: null, resetsAt, window: 'five_hour', at, ...over });
-  const from = (rows: readonly string[]): readonly string[] => rows.slice(rows.indexOf('Account usage') + 1, rows.indexOf('Includes account usage outside Briefy.')).map((r) => r.replace(/ {2,}/gu, '  '));
+  /** The plan’s rows alone: between the context and the day. */
+  const from = (rows: readonly string[]): readonly string[] => rows.slice(rows.findIndex((r) => r.startsWith('Context')) + 1, rows.findIndex((r) => r.startsWith('Last 24h')));
 
   it('draws the share where the CLI gave one, with its reset and when it was said', () => {
-    expect(from(said([five({ status: 'allowed_warning', utilization: 0.8 })]))).toEqual(['5-hour  80% used', '━'.repeat(24), 'Resets 3:40 pm', 'As of 12:20 pm']);
+    expect(from(said([five({ status: 'allowed_warning', utilization: 0.8 })]))).toEqual(['5-hour | 80% | resets 3:40 pm', ' | as of 12:20 pm']);
   });
 
-  it('says one time once, where a window without a share was heard a moment after one with it', () => {
-    expect(from(said([five({ utilization: 0.8 }), five({ window: 'seven_day', status: 'allowed_warning', at: at + 100 })]))).toEqual(['5-hour  80% used', '━'.repeat(24), 'Resets 3:40 pm', 'As of 12:20 pm', 'Weekly  close to the limit', 'Resets 3:40 pm', 'As of 12:20 pm · share not reported']);
+  it('gives each window its own state and age', () => {
+    expect(from(said([five({ utilization: 0.8 }), five({ window: 'seven_day', status: 'allowed_warning', at: NOW })]))).toEqual(['5-hour | 80% | resets 3:40 pm', ' | as of 12:20 pm', 'Weekly | close to the limit | resets 3:40 pm']);
   });
 
   it('draws a window it has no name for by its share too', () => {
-    expect(from(said([five({ window: 'monthly_pool', utilization: 0.8 })]))).toEqual(['monthly_pool  80% used', '━'.repeat(24), 'Resets 3:40 pm', 'As of 12:20 pm']);
+    expect(from(said([five({ window: 'monthly_pool', utilization: 0.8 })]))).toEqual(['monthly_pool | 80% | resets 3:40 pm', ' | as of 12:20 pm']);
   });
 
   it('says the state in words where the CLI gave no share, and never a guessed one', () => {
-    expect(from(said([five()]))).toEqual(['5-hour  not reached', 'Resets 3:40 pm', 'As of 12:20 pm · share not reported']);
-    expect(from(said([five({ status: 'rejected', resetsAt: null })]))).toEqual(['5-hour  limit reached', 'As of 12:20 pm · share not reported']);
+    expect(from(said([five()]))).toEqual(['5-hour | not reported | resets 3:40 pm', ' | as of 12:20 pm']);
+    expect(from(said([five({ status: 'rejected', resetsAt: null })]))).toEqual(['5-hour | limit reached', ' | as of 12:20 pm']);
   });
 
   it('shows a window it has no name for as the CLI sent it', () => {
-    expect(from(said([five({ window: 'monthly_pool' })]))[0]).toBe('monthly_pool  not reached');
+    expect(from(said([five({ window: 'monthly_pool' })]))[0]).toBe('monthly_pool not reported | resets 3:40 pm');
   });
 
   it('keeps a share a room reported when the chat only says the window is open, and takes a newer one', () => {
     const meter: Meter = { limits: [{ used: 40, resets: resetsAt, minutes: 300 }], limitsAt: NOW - 60 * MINUTE, allowanceScope: 'default' };
-    expect(from(said([five()], { meter }))[0]).toBe('5-hour  40% used');
-    expect(from(said([five({ utilization: 0.8 })], { meter }))[0]).toBe('5-hour  80% used');
-    expect(from(said([five({ utilization: 0.1, at: NOW - 90 * MINUTE })], { meter }))[0]).toBe('5-hour  40% used');
+    expect(from(said([five()], { meter }))[0]).toBe('5-hour | 40% | resets 3:40 pm');
+    expect(from(said([five({ utilization: 0.8 })], { meter }))[0]).toBe('5-hour | 80% | resets 3:40 pm');
+    expect(from(said([five({ utilization: 0.1, at: NOW - 90 * MINUTE })], { meter }))[0]).toBe('5-hour | 40% | resets 3:40 pm');
   });
 
   it('is unknown before the CLI says anything and once the reset has passed, and is never put on a task’s card', () => {
-    expect(from(said([]))).toEqual(['Unknown: this connection has not reported usage']);
-    expect(from(said([five({ resetsAt: NOW - 1 })]))).toEqual(['Unknown: this connection has not reported usage']);
-    expect(from(said([five({ utilization: 0.8, resetsAt: NOW - 1 })]))).toEqual(['Reset passed. Waiting for a new report.']);
-    expect(from(said([five({ utilization: 0.8 })], { taskId: '159' }))).toEqual(['Unknown: this connection has not reported usage']);
+    expect(from(said([]))).toEqual(['Plan | not reported']);
+    expect(from(said([five({ resetsAt: NOW - 1 })]))).toEqual(['Plan | not reported']);
+    expect(from(said([five({ utilization: 0.8, resetsAt: NOW - 1 })]))).toEqual(['5-hour | not reported']);
+    expect(from(said([five({ utilization: 0.8 })], { taskId: '159' }))).toEqual(['Plan | not reported']);
   });
 });

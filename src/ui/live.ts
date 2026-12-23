@@ -3,7 +3,7 @@
 import { basename } from 'node:path';
 import type { Stamped, WaitingLine } from '../core/events.js';
 import type { Fault } from '../core/fault.js';
-import type { FolderWire, FrontListResult, PreviewResult, PrWire, RepoSummaryWire, ScreenView, SettingsView } from '../core/rpc.js';
+import type { FolderWire, FrontListResult, PreviewResult, PrWire, RepoSummaryWire, ScreenView, SettingsView, StatusResult } from '../core/rpc.js';
 import { noticeOf } from './derive.js';
 import type { Notifier, TurnMark } from './notify.js';
 import type { ReviewHunk } from './review.js';
@@ -23,6 +23,8 @@ export type DiffFile = { readonly file: string; readonly added: number; readonly
 export type DiffView = { readonly taskId: string; readonly hunks: readonly ReviewHunk[]; readonly files?: readonly DiffFile[]; /** Its lock files, out of `files` and every count, said in one line (`changes.ts lockSaid`). */ readonly quiet?: readonly DiffFile[]; readonly loaded?: readonly string[]; /** Lazy read failures belong to their file, not the whole change or review. */ readonly fileErrors?: Readonly<Record<string, string>>; readonly seq?: number; readonly review?: Pick<import('./review.js').Review, 'findings' | 'reviewer' | 'checkout'>; /** Why git's answer never came (task row 62, the R20 review): a task with no branch, a branch gone. A pane that read nothing says so, instead of reading for ever. */ readonly unread?: string };
 
 export type Extra = {
+  /** The last 24 hours' billed money and its ceiling, read while the usage card is open; null where the daemon does not say it. */
+  readonly day?: NonNullable<StatusResult['day']> | null;
   /** Where this copy's update stands, as the daemon last said it (`core/update-check.ts`): the status line's pill. Kept
    *  across folders — one machine runs one Briefy. */
   readonly update?: UpdateShown | null;

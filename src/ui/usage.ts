@@ -44,6 +44,12 @@ export const asOfWords = (at: number, now: number): string => {
   return `As of ${midnight > now ? '' : `${localWeekday(at)} `}${localHour(at)}`;
 };
 
+/** A share as a number to read beside its bar: a little is never `0%`, and nearly all is never `100%`. */
+export const sharePercent = (used: number): string => {
+  if (used > 0 && usedPercent(used) === 0) return '<1%';
+  return used < WHOLE && used > WHOLE - 1 ? '>99%' : `${String(usedPercent(used))}%`;
+};
+
 /** A window's share: `7% used`, and `limit reached` once it is all gone. */
 export const limitUsed = (l: Limit): string => (l.used >= WHOLE ? 'limit reached' : l.used > WHOLE - 1 ? '>99% used' : `${String(usedPercent(l.used))}% used`);
 
@@ -65,12 +71,6 @@ export const workerFill = (w: Pick<WorkerNode, 'contextTokens' | 'window' | 'met
 
 /** A context in one word: its share, or the count alone where the window is not known. */
 export const fillSaid = ({ share, used }: Fill): string => (share === null ? used : `${String(Math.round(share * WHOLE))}%`);
-
-/** The context's share and counts: `38% used`, `76k / 200k` — the share only where both counts are known. */
-export const contextWords = (c: NonNullable<Meter['context']>): { readonly used: string; readonly counts: string; readonly share: number | null } => {
-  const share = c.used === undefined || c.window <= 0 ? null : Math.min(1, c.used / c.window);
-  return { used: share === null ? 'not known since it compacted' : `${String(usedPercent(share * WHOLE))}% used`, counts: `${c.used === undefined ? '—' : kOf(c.used)} / ${kOf(c.window)}`, share };
-};
 
 /** The prompt cache: warm for how long yet, or cold. A reply while it is warm costs less and starts sooner. */
 export const cacheWords = (cache: NonNullable<Meter['cache']>, now: number): string => {

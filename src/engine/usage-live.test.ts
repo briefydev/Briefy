@@ -8,15 +8,30 @@ type Said = Omit<Extract<Event, { type: 'worker.quota' }>, 'type' | 'adapter' | 
 
 describe('the open usage card', () => {
   let m: Mounted | undefined;
-  afterEach(() => m?.app.quit());
+  /** The day's money as the daemon stands, and how often it was asked. */
+  let spentUsd = 2.52, asked = 0;
+  const answer = (method: string): unknown => {
+    if (method !== 'status') return null;
+    asked += 1;
+    return { candidate: 'fake:model', prefixHash: '', busy: false, pending: [], day: { spentUsd, ceilingUsd: 20 } };
+  };
+  afterEach(() => {
+    m?.app.quit();
+    spentUsd = 2.52;
+  });
+
+  const open = async (on: Mounted): Promise<void> => {
+    const bar = on.frame().findIndex((row) => row.includes('auto-edits · shift+tab'));
+    click(on, (on.frame()[bar] ?? '').lastIndexOf('model'), bar);
+    await settle();
+  };
 
   /** The card opened from the bar, and what it shows once the chat's CLI said this. */
   const drawnAfter = async (said: Said): Promise<string> => {
-    m = mount({ fronts: { chosen: true, fronts: [front], roles: [] } });
+    m = mount({ answer, fronts: { chosen: true, fronts: [front], roles: [] } });
     await settle();
-    const bar = m.frame().findIndex((row) => row.includes('auto-edits · shift+tab'));
-    click(m, (m.frame()[bar] ?? '').lastIndexOf('model'), bar);
-    expect(m.app.frame().join('\n')).toContain('has not reported usage');
+    await open(m);
+    expect(m.app.frame().join('\n')).toMatch(/Plan +not reported/u);
     m.fake.emit({ type: 'worker.quota', adapter: 'agent-x', chat: true, ...said, seq: 1, at: Date.now(), repo: '/r/triage' });
     await settle();
     return m.app.frame().join('\n');
@@ -25,16 +40,61 @@ describe('the open usage card', () => {
 
   it('draws the chat’s plan as its CLI says it', async () => {
     const drawn = await drawnAfter({ status: 'allowed_warning', utilization: 0.8, resetsAt, window: 'five_hour' });
-    expect(drawn).toContain('80% used');
-    expect(drawn).not.toContain('has not reported usage');
+    expect(drawn).toMatch(/5-hour .*80%/u);
+    expect(drawn).not.toContain('not reported │');
+    expect(drawn).not.toMatch(/Plan +not reported/u);
   });
 
   it('draws every window that signal lists, and keeps the state it said of its own', async () => {
     const listed = (window: string, utilization: number) => ({ window, utilization, resetsAt, status: 'allowed' as const });
     const drawn = await drawnAfter({ status: 'rejected', utilization: null, resetsAt, window: 'seven_day', windows: [listed('seven_day', 0.4), listed('five_hour', 0.2), listed('monthly_pool', 0.8)] });
     expect(drawn).toMatch(/Weekly +limit reached/u);
-    expect(drawn).toMatch(/5-hour +20% used/u);
-    expect(drawn).toMatch(/monthly_pool +80% used/u);
-    expect(drawn).not.toContain('share not reported');
+    expect(drawn).toMatch(/5-hour .*20%/u);
+    expect(drawn).toMatch(/monthly_pool .*80%/u);
+  });
+
+  it('reads the day’s money as it opens and after each turn, and asks nothing once closed', async () => {
+    expect(await drawnAfter({ status: 'allowed', utilization: 0.1, resetsAt, window: 'five_hour' })).toMatch(/Last 24h .*13% +\$2\.52 of \$20\.00/u);
+    const turn = async (seq: number): Promise<string> => {
+      m?.fake.emit({ type: 'turn.done', turnId: `t${String(seq)}`, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, seq, at: Date.now(), repo: '/r/triage' });
+      await settle();
+      return m?.app.frame().join('\n') ?? '';
+    };
+    spentUsd = 5;
+    expect(await turn(2)).toMatch(/Last 24h .*25% +\$5\.00 of \$20\.00/u);
+    m?.term.feed('\u001b[27u');
+    await settle();
+    const before = asked;
+    expect(await turn(3)).not.toContain('Last 24h');
+    expect(asked).toBe(before);
+  });
+
+  it('is about the model you switched to at once: no plan of the one you left, its context not known yet', async () => {
+    const key = { ...front, id: 'fake:key', model: 'key-model', short: 'key-model', quota: 'api' as const, selected: false, paid: 'API key', allowanceAdapter: undefined };
+    m = mount({ answer, fronts: { chosen: true, fronts: [{ ...front, paid: 'Max plan' }, key], roles: [] } });
+    await settle();
+    m.fake.emit({ type: 'turn.done', turnId: 't1', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1, held: 92_000, window: 200_000, seq: 1, at: Date.now(), repo: '/r/triage' });
+    m.fake.emit({ type: 'worker.quota', adapter: 'agent-x', status: 'allowed', utilization: 0.6, resetsAt, window: 'five_hour', chat: true, seq: 2, at: Date.now(), repo: '/r/triage' });
+    await settle();
+    await open(m);
+    const before = m.app.frame().join('\n');
+    expect(before).toMatch(/Context .*46% .*92k of 200k/u);
+    expect(before).toMatch(/5-hour .*60%/u);
+    m.fake.emit({ type: 'front.selected', candidate: 'fake:key', reason: 'picked', seq: 3, at: Date.now(), repo: '/r/triage' });
+    await settle();
+    const after = m.app.frame().join('\n');
+    expect(after).toMatch(/key-model · API key/u);
+    expect(after).toMatch(/Context +not reported/u);
+    expect(after).not.toMatch(/5-hour|Weekly|Plan /u);
+  });
+
+  it('keeps every reading whole when the terminal is made narrow and wide again', async () => {
+    await drawnAfter({ status: 'allowed', utilization: 0.62, resetsAt, window: 'five_hour' });
+    for (const cols of [80, 60, 140]) {
+      m?.term.resize({ cols, rows: 30 });
+      await settle();
+      const drawn = m?.app.frame().join('\n') ?? '';
+      for (const reading of ['62%', '13%', '$2.52 of $20.00', 'resets ', 'No workers running', 'esc close']) expect(drawn, `${String(cols)} columns`).toContain(reading);
+    }
   });
 });

@@ -71,6 +71,8 @@ export type Modal = {
   /** The keys it answers, as one quiet legend row joined by ` · `, primary first: a narrow dialog cuts it
    *  from the right by whole keys. */
   readonly keys?: readonly Key[];
+  /** The words and the keys with no blank row over or between them: a sheet that is only a few rows. */
+  readonly tight?: true;
   /** A line you type into, under the head's blank row. */
   readonly input?: string;
   /** The editor's insertion point; a simple append-only field defaults to its end. */

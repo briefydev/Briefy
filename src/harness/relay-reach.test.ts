@@ -34,3 +34,13 @@ onHost('status says the dial up or down to an attachment made before it came up,
   await b.stop();
   await stub.close();
 }, 15_000);
+
+onHost('status says what was billed in the last 24 hours, and the ceiling it is held against', async () => {
+  const b = await offlineFront();
+  const day = async (): Promise<unknown> => { const s = await handlersFor(b).handlers.get('status')?.({}); return s?.ok === true && isObject(s.value) ? s.value['day'] : null; };
+  const { dayUsd } = b.front.settings.fleet().view.limits;
+  expect(await day()).toEqual({ spentUsd: 0, ceilingUsd: dayUsd });
+  expect(b.store.addUsage({ taskId: null, workerId: 'raw-openai-1', path: 'worker', role: '', input: 1, output: 1, cacheRead: 0, cacheWrite: 0, costUsd: 1.5 }).ok).toBe(true);
+  expect(await day()).toEqual({ spentUsd: 1.5, ceilingUsd: dayUsd });
+  await b.stop();
+});

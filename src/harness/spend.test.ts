@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '../memory/store.js';
 import { freshStore } from './fixture.js';
 import { costText, usageText } from './front-self.js';
-import { dayStart, legForMode, dayHeld, allowanceUnavailable, reserveDayTokens, settleReservation, spentOf, spentOnTask, spentToday, taskCost, taskWatch, usageOf } from './spend.js';
+import { dayStart, legForMode, dayHeld, allowanceUnavailable, reserveDayTokens, settleReservation, spentOf, spentOnTask, billedToday, spentToday, taskCost, taskWatch, usageOf } from './spend.js';
 import { usageLines, type UsageTotals } from './spend-usage.js';
 import { NATIVE_USAGE_BASELINE, NATIVE_USAGE_BOUNDARY, NATIVE_USAGE_UNREPORTED } from '../core/native-usage.js';
 import { BUDGET } from '../core/budgets.js';
@@ -56,6 +56,15 @@ const onClock = (start: number, body: (store: Store) => void): void => {
     vi.useRealTimers();
   }
 };
+
+it('tells a day that billed nothing from a ledger nobody could read', () => {
+  onClock(Date.UTC(2026, 0, 10), (store) => {
+    expect(billedToday(store, Date.now())).toBe(0);
+    billed(store, { taskId: null, workerId: 'raw-openai-1', role: '', costUsd: 1.25 });
+    expect(billedToday(store, Date.now())).toBe(1.25);
+    expect(billedToday({ usage: () => err(new Error('locked')) }, Date.now())).toBeNull();
+  });
+});
 
 describe('what a task cost', () => {
   it('sums every leg of the task — the drive’s #1, an older leg then the builder', () => {
