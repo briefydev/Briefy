@@ -306,10 +306,10 @@ describe('a plan held for its usage limit', () => {
 const drawn = (events: readonly Stamped[], titles: Readonly<Record<string, string>>): readonly string[] =>
   transcriptRows(events.reduce<Screen>((s, e) => reduce(s, e), initial('front')), 100, [], { look: { depth: 'truecolor', theme: 'clay' }, titled: (id) => titles[id] ?? '' }).map(textOf);
 
-/** Each task's title as the client makes it of its ask (`work-title.ts titleOf`): a label, cut where a phrase ends. */
+/** Each task's title as the client makes it of its ask (`work-title.ts titleOf`): a label, its cut marked. */
 const labels = (briefs: Readonly<Record<string, string>>): Readonly<Record<string, string>> =>
   Object.fromEntries(Object.entries(briefs).map(([id, brief]) => [id, titleOf(id, { goals: {}, tasks: { [id]: { brief, name: '', reviewOf: null, goal: '', mode: 'implement' } } })]));
-/** An ask longer than a label, cut before its `or` (the sixth walk, 2026-11-29). */
+/** An ask longer than a label. */
 const SEARCH = 'Add a search command that finds links whose title or URL contains all the given words, ignoring case.';
 
 // The fifth walk, 2026-11-29: the approved line said two steps on one row as one sentence — "⎿ Add a search command
@@ -320,7 +320,7 @@ describe('a plan approved', () => {
     const titles = { g1: 'add a search command and an export command', ...labels({ '7': SEARCH, '8': 'Add an export command that writes all links as JSON or CSV' }) };
     expect(drawn([ev({ type: 'goal.approved', goalId: 'g1', taskIds: ['7', '8'] })], titles)).toEqual([
       '⏺ add a search command and an export command approved',
-      '  ⎿  Add a search command that finds links whose title…',
+      '  ⎿  Add a search command that finds links whose title or URL contains all…',
       '     Add an export command that writes all links as JSON or CSV',
     ]);
   });
@@ -331,7 +331,8 @@ describe('a plan approved', () => {
 describe('a cut title before other words', () => {
   it('ends in its mark on a finished task’s head, so the headline after it is not read as its end', () => {
     const rows = drawn([ev({ type: 'task.done', taskId: '7', summary: 'add search command: case-insensitive match.', confidence: 1, workerId: 'w7', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-7', firstDone: false, reviewOf: null })], labels({ '7': SEARCH }));
-    expect(rows.filter((r) => r.includes('⏺ Add a search command that finds links whose title… add search command: case-insensitive match.'))).toHaveLength(1);
+    // The whole card, inside its frame: said once, on the two rows a pane of 100 columns takes.
+    expect(rows.slice(1, -1).map((r) => r.replaceAll('│', '').trim())).toEqual(['⏺ Add a search command that finds links whose title or URL contains all… add search command:', 'case-insensitive match.']);
   });
 });
 
@@ -349,7 +350,7 @@ describe('words you told a task', () => {
       ev({ type: 'task.paused', taskId: '17', why: 'by you', lift: '/resume 17' }),
       told({}), told({ by: 'briefy', text: 'Fix what the review found' }), told({ atResume: true, text: 'carry on' }),
     ], labels({ '17': brief }));
-    expect(rows.slice(-2)).toEqual(['⏺ Add a --json flag to the list command… keeps your message', '  ⎿  a test that list --json prints [] with no links']);
+    expect(rows.slice(-2)).toEqual(['⏺ Add a --json flag to the list command so that it prints every stored… keeps your message', '  ⎿  a test that list --json prints [] with no links']);
     expect(rows.filter((r) => r.includes('keeps your message'))).toHaveLength(1);
     expect(rows.filter((r) => r.includes('paused'))).not.toHaveLength(0);
   });

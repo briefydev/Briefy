@@ -68,13 +68,14 @@ it('saves before normalizing the report, keeps file notes, follows HEAD and runs
 });
 
 // The third walk, 2026-11-28: the user's history read `add single HTML page and tested page-logic module for the we…` —
-// a report's headline cut mid-word under a `…`. A subject is a whole short phrase, the whole headline under it.
-it('commits a long headline under a whole subject, the headline whole as its body', async () => {
+// a report's headline cut mid-word, the rest of it nowhere. A subject is cut between words and says so, the whole
+// headline under it.
+it('commits a long headline under a subject that says it was cut, the headline whole as its body', async () => {
   const t = await reportedTask();
   writeFileSync(join(t.w.path, 'a.txt'), 'after\n');
   const headline = 'Save the edited files with their notes kept, and the page-logic module for the web view';
   expect((await t.send(emptyReport({ summary: headline }))).error).toBeNull();
-  expect(gitIn(t.w.path, ['log', '-1', '--format=%B'])).toBe(`Save the edited files with their notes kept\n\n${headline}`);
+  expect(gitIn(t.w.path, ['log', '-1', '--format=%B'])).toBe(`Save the edited files with their notes kept, and the…\n\n${headline}`);
 });
 
 type Reported = Awaited<ReturnType<typeof reportedTask>>;

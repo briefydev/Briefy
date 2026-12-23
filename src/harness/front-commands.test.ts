@@ -217,7 +217,7 @@ describe('the running line says the work you asked for, by its title once', () =
       expect(await first()).toBe('Nothing is running · no tasks in this repo yet');
       const id = filed('add a search command (find links by text in the title or url) and an export command', 'running');
       // A phone draws no titles: the id stays, to `/tell` or `/kill` it by; the chat says it once (`work-title.ts`).
-      expect(await first()).toBe(`1 running · #${id} add a search command and an export command`);
+      expect(await first()).toBe(`1 running · #${id} add a search command and an export command…`);
     } finally { await b.stop(); }
   });
 });
