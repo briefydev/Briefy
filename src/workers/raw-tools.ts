@@ -1,8 +1,9 @@
 // The raw worker's tools (R3: tools are data): read, write, edit, list, run — each confined to the worktree,
 // each passing the same permission gate as a vendor's tool would — and `report`, which ends the leg.
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { onAbort } from '../core/abort.js';
 import { RAW } from '../core/budgets.js';
@@ -17,7 +18,7 @@ import { denialOf, type Decision, type PermissionRequest, type SpawnOptions } fr
 import { daemonGit } from './daemon-git.js';
 import { describePermission } from './describe.js';
 import { spawnEnv, workerEnv } from './env.js';
-import { filterOutput } from './filter.js';
+import { filterOutput, withoutAnsi } from './filter.js';
 import { GOAL_SPECS, goalInputOf, NO_GOALS } from './goal-tools.js';
 import type { Jail } from './jail.js';
 import { walledWords } from './jail-calls.js';
@@ -192,12 +193,12 @@ export type Owned = { readonly stop: () => void; readonly close: () => Promise<v
  *  developer's (`harness/shell.ts`); stdout and stderr filtered, failures as `err`. Every command gets a detached group
  *  and finishes its cleanup before the caller can close the transcript. execFile cannot create a process group. An
  *  owned line delegates cleanup to its owner; an unowned command ends its group even on normal exit. */
-/** The last line of a command's output that `runCommand` stopped at `RAW.toolTimeoutMs`. */
+/** The last line of a command's output that `runCommand` stopped at its limit, `RAW.toolTimeoutMs` where none was given. */
 export const TIMED_OUT = 'stopped at its time limit';
 /** …and of one whose turn was stopped while it ran (`signal`). */
 const TURN_STOPPED = 'stopped with its turn';
 
-export const runCommand = (cwd: string, command: string, jail: Jail, o: { readonly env?: Readonly<Record<string, string>>; readonly own?: (child: ChildProcess) => Owned; readonly ms?: number; readonly signal?: AbortSignal | undefined } = {}): Promise<Result<string, string>> => new Promise((resolve) => {
+export const runCommand = (cwd: string, command: string, jail: Jail, o: { readonly env?: Readonly<Record<string, string>>; readonly own?: (child: ChildProcess) => Owned; readonly ms?: number; readonly signal?: AbortSignal | undefined; /** The output as its reader is shown it; absent, filtered and cut. */ readonly shown?: (output: string) => Promise<string> } = {}): Promise<Result<string, string>> => new Promise((resolve) => {
   const { file, args } = jail.wrap('/bin/sh', ['-c', command]);
   const child = spawn(file, [...args], { cwd, env: { ...(o.env ?? workerEnv()) }, detached: true });
   const owned = o.own?.(child);
@@ -234,9 +235,10 @@ export const runCommand = (cwd: string, command: string, jail: Jail, o: { readon
       const closed = await tryCatch(async () => owned?.close());
       if (!closed.ok) why = `could not stop command group: ${closed.error.message}`;
       const ending = why || (signal === null ? `exit ${String(code)}` : `ended by ${signal}`);
+      const shown = o.shown ?? ((text: string) => Promise.resolve(filterOutput(text)));
       resolve(code === 0 && why === ''
-        ? ok(filterOutput(`${output.stdout}${output.stderr === '' ? '' : `\n${output.stderr}`}`))
-        : err(filterOutput(`${output.stdout}\n${output.stderr}\n${ending}`)));
+        ? ok(await shown(`${output.stdout}${output.stderr === '' ? '' : `\n${output.stderr}`}`))
+        : err(await shown(`${output.stdout}\n${output.stderr}\n${ending}`)));
     });
   };
   for (const stream of ['stdout', 'stderr'] as const) child[stream].setEncoding('utf8').on('data', (text: string) => {
@@ -255,10 +257,28 @@ export const runCommand = (cwd: string, command: string, jail: Jail, o: { readon
   child.once('close', finish);
 });
 
+/** **An output too long to show is kept whole beside the worktree**, in the worker's own temporary folder, where no commit
+ *  can take it, and the answer says where. Secrets are hidden before it is written, and it is written inside the jail, as
+ *  the file tools write. */
+const keptWhole = (ctx: ToolContext) => async (output: string): Promise<string> => {
+  const text = knownSaidHidden(withoutAnsi(output), secretsKnown()), shown = filterOutput(text), { scratch } = ctx.jail;
+  if (scratch === undefined || filterOutput(text, Number.POSITIVE_INFINITY).length <= RAW.toolOutputChars) return shown;
+  const file = join(scratch, `output-${randomUUID()}.txt`);
+  const kept = await inJail(ctx, 'cat > "$1"', file, { input: text });
+  return kept.ok ? `[cut: only the start and the end are shown. The whole output is in ${file}; read the part you need with sed or grep]\n${shown}` : `[cut, and the whole output could not be kept: ${kept.error}]\n${shown}`;
+};
+
+/** The limit a call asked for, never past the longest one. */
+const limitOf = (asked: unknown): { readonly ms?: number } => (typeof asked === 'number' && asked > 0 ? { ms: Math.min(asked, RAW.toolTimeoutMostMs) } : {});
+
 const bashTool: RawTool = {
-  spec: { name: 'bash', description: 'Run a shell command in the worktree; output is capped.', inputSchema: toJsonSchema(z.object({ command: z.string() })) },
+  spec: {
+    name: 'bash',
+    description: `Run a shell command in the worktree. It is stopped after ${String(RAW.toolTimeoutMs)} ms unless \`timeout_ms\` asks for longer, at most ${String(RAW.toolTimeoutMostMs)}. A long output shows its start and end, and says which file holds all of it.`,
+    inputSchema: toJsonSchema(z.object({ command: z.string(), timeout_ms: z.number().int().positive().max(RAW.toolTimeoutMostMs).optional() })),
+  },
   permission: (input, cwd, jail) => describePermission('Bash', { command: str(input['command']) }, cwd, jail ?? ''),
-  handler: (input, ctx) => runCommand(ctx.cwd, str(input['command']), ctx.jail, { env: spawnEnv(ctx) }),
+  handler: (input, ctx) => runCommand(ctx.cwd, str(input['command']), ctx.jail, { env: spawnEnv(ctx), shown: keptWhole(ctx), ...limitOf(input['timeout_ms']) }),
 };
 
 /** `report` carries the schema-shaped output; the loop ends when the model calls it. */

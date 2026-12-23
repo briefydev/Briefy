@@ -9,11 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RAW } from '../core/budgets.js';
 import { killGroup } from '../core/shell.js';
 import type { SpawnOptions } from './adapter.js';
-import { rawSpawn, tempDir, until } from './fixture.js';
-import { callRawTool, RAW_TOOLS, runCommand } from './raw-tools.js';
+import { rawSpawn, tempDir, tempRepo, until } from './fixture.js';
+import { callRawTool, RAW_TOOLS, runCommand, TIMED_OUT } from './raw-tools.js';
 import { learnKeptOut } from './kept-out.js';
 import { useKeptOut } from '../core/secrets.js';
-import { ended, insideJail, onHost, signalPid } from './jail-fixture.js';
+import { ended, hostBackend, insideJail, onHost, signalPid } from './jail-fixture.js';
 import { jailFor, jailRules, unjailed } from './jail.js';
 
 // Shared socket helpers can load before this file's process mocks. They must not cache the real PID table reader.
@@ -184,6 +184,44 @@ const spawnOptions = (cwd: string, asked: string[]): SpawnOptions =>
     },
     forbid: (_tool, input) => (JSON.stringify(input).includes('secret') ? 'never touch secret files' : null),
   });
+
+describe('a raw worker’s long commands', () => {
+  // Every command was stopped at two minutes, so a whole test suite or build never finished.
+  it.each([
+    [undefined, RAW.toolTimeoutMs],
+    [300_000, 300_000],
+    [RAW.toolTimeoutMostMs * 2, RAW.toolTimeoutMostMs],
+  ])('asked for %s ms, a command is stopped at %s', async (asked, limit) => {
+    vi.useFakeTimers();
+    const { child } = commandChild();
+    vi.mocked(processes.spawn).mockReturnValueOnce(child);
+    vi.spyOn(process, 'kill').mockImplementation(() => { queueMicrotask(() => child.emit('close', null, 'SIGKILL')); return true; });
+    const settled = vi.fn();
+    void callRawTool(spawnOptions('/worktree', []), 'bash', { command: 'npm test', ...(asked === undefined ? {} : { timeout_ms: asked }) }).then(settled);
+    await vi.advanceTimersByTimeAsync(limit - 1);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledExactlyOnceWith({ ok: false, error: `\n\n${TIMED_OUT}` });
+  });
+
+  // The middle of a long log was gone for good: nothing said where the rest was, and running it again cut it again.
+  onHost('keep an output too long to show whole where the worker can read it and no commit takes it, its secrets hidden', async () => {
+    const [cwd, scratch, home] = [await tempRepo(), await tempDir(), await tempDir()], PASSWORD = 'correct-Horse-9-battery-staple';
+    const jail = jailFor({ backend: hostBackend(), worktree: cwd, writable: [scratch], scratch, net: 'none', home, denied: [], guarded: [], vendor: [] });
+    const o: SpawnOptions = { ...spawnOptions(cwd, []), jail };
+    await learnKeptOut({ PATH: '/usr/bin:/bin', DB_PASSWORD: PASSWORD });
+    try {
+      const long = await callRawTool(o, 'bash', { command: `i=0; while [ $i -lt 2000 ]; do i=$((i+1)); if [ $i -eq 1000 ]; then echo "error: the first ${PASSWORD}"; else echo "line $i"; fi; done` });
+      expect(long.ok && long.value).not.toContain('error: the first');
+      const file = /The whole output is in (\S+);/u.exec(long.ok ? long.value : '')?.[1] ?? '';
+      expect(await readFile(file, 'utf8')).toContain('line 999\nerror: the first [secret hidden]\nline 1001');
+      expect(await callRawTool(o, 'bash', { command: `sed -n 999,1001p ${file}` })).toEqual({ ok: true, value: 'line 999\nerror: the first [secret hidden]\nline 1001' });
+      expect(processes.execFileSync('git', ['-C', cwd, 'status', '--porcelain', '--ignored'], { encoding: 'utf8' })).toBe('');
+      expect(await callRawTool(o, 'bash', { command: 'echo short' })).toEqual({ ok: true, value: 'short' });
+      expect((await readdir(scratch)).filter((name) => name.startsWith('output-'))).toHaveLength(1);
+    } finally { useKeptOut([]); }
+  });
+});
 
 describe('raw worker tools', () => {
   it('carries the leg mark through the tool boundary into shell launch options', async () => {
