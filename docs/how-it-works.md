@@ -305,8 +305,7 @@ at every start, so a change to it reaches the start after next.
   33.9% to 50.5%, focused ones most; the skills an agent wrote for itself lowered it; and on a test of video agents
   1,909 words of editing advice made no real difference.
 
-Not there yet: packs on the other vendor's CLI on your key, on either Codex route and on a key or local model
-worker; packs inside the compiled binary (a checkout has them, an installed binary has none yet); a line on the
+Not there yet: packs on the other vendor's CLI on your key and on a key or local model worker; packs inside the compiled binary (a checkout has them, an installed binary has none yet); a line on the
 task's row that says which packs its worker was handed; and scripts inside a pack, since a command that names a
 folder outside the checkout is declined to a worker nobody answers for. A skill gives the exact commands to run on
 the checkout's own files instead.
@@ -912,7 +911,8 @@ CLIs.
   one it is installed in. The other vendor's CLI worker loads none of your settings or commands. It reads your skills, those of your
   Codex home and of `~/.agents/skills`, where they live, through links in its private home, read-only in its sandbox, and on its plan login it is
   handed Briefy's own packs, all of them or those the repo names ([Packs](#packs)). The native Codex
-  session lists no skills. The fourteen CLIs
+  worker is told of Briefy's packs, each skill by its name, when to use it and its file, as its thread opens; it is told
+  of none of your own skills. The fourteen CLIs
   keep their built-in commands; most do not carry your own.
 - **MCP servers**: `works` means the servers you added with `/context`. The worker on the CLI that reads `SKILL.md` skills also starts the
   servers your own CLI starts in that folder: your user-scope ones, and in a folder you trusted, the folder's own and

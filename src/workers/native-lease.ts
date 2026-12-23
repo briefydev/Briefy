@@ -7,6 +7,7 @@ import { nativeHalt } from '../providers/native-control.js';
 import { untrusted } from '../providers/codex-sealed.js';
 import { contextForCodex } from './context-servers.js';
 import { WORKER_WEB_SEARCH } from './codex.js';
+import { packsSaid } from './native-skills.js';
 import { nativeSlot, type NativeSlot } from './native-slot.js';
 import { executorAuthorityRefusal } from './native-executor.js';
 import { nativeAsks } from './native-asks.js';
@@ -25,6 +26,12 @@ export const drainNative = async (ended: Promise<void>): Promise<boolean> => {
   finally { clearTimeout(timer); }
 };
 
+/** What a new thread alone is given: one taken up again keeps its instructions and its tools. */
+const toldOnce = async (o: SpawnOptions, browser: NativeBrowser | undefined): Promise<Readonly<Record<string, unknown>>> => {
+  const skills = await packsSaid(o.packs ?? []);
+  return { ...(skills === '' ? {} : { developerInstructions: skills }), ...(browser === undefined ? {} : { dynamicTools: browser.declarations }) };
+};
+
 export const openNativeLease = async (o: SpawnOptions, sessionId: string | null, session: NativeSession): Promise<Result<NativeLease, string>> => {
   const slot = await nativeSlot(o, session);
   if (!slot.ok) return slot;
@@ -34,7 +41,7 @@ export const openNativeLease = async (o: SpawnOptions, sessionId: string | null,
   const mcp = Object.fromEntries(Object.entries(contextForCodex(o.context ?? [])).map(([name, config]) => [name, { ...config, ...('command' in config ? { cwd: o.cwd } : {}), required: true, environment_id: slot.value.environment.environmentId, default_tools_approval_mode: 'prompt' }]));
   const settings = { cwd: o.cwd, approvalPolicy: 'untrusted', sandbox: 'danger-full-access', ...(o.model === undefined ? {} : { model: o.model }), config: { web_search: WORKER_WEB_SEARCH, project_doc_max_bytes: 0, mcp_servers: mcp, projects: untrusted(o.cwd) } };
   const opened = sessionId === null
-    ? await server.call('thread/start', { ...settings, allowProviderModelFallback: false, environments: [slot.value.environment], ...(browser === undefined ? {} : { dynamicTools: browser.declarations }) })
+    ? await server.call('thread/start', { ...settings, allowProviderModelFallback: false, environments: [slot.value.environment], ...(await toldOnce(o, browser)) })
     : await server.call('thread/resume', { ...settings, threadId: sessionId, excludeTurns: true });
   const id = opened.ok ? nativeIdOf(opened.value['thread']) : null;
   if (id === null) {

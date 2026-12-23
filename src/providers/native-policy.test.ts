@@ -2,7 +2,7 @@
 import { describe, expect, it, vi, type TestContext } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { chmod, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
@@ -28,6 +28,7 @@ import * as channels from '../browser/channel.js';
 import { rawSpawn } from '../workers/fixture.js';
 import { nativeFence, pipedNativeProcess, scriptedNativeServer } from '../workers/native-fixture.js';
 import { nativeSlot } from '../workers/native-slot.js';
+import { openNativeLease, retireNativeLease } from '../workers/native-lease.js';
 import * as logging from '../core/log.js';
 import { createBus, stampedSchema, type Stamped } from '../core/events.js';
 import { freshStore } from '../harness/fixture.js';
@@ -54,14 +55,20 @@ const sse = (o: Readonly<Record<string, unknown>>): string => `event: ${String(o
 const USAGE = { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } };
 /** What the tool calls gave back, as a request carries them to the model. */
 const givenBack = (body: Readonly<Record<string, unknown>> | undefined): unknown[] => (Array.isArray(body?.['input']) ? (body['input'] as { readonly type?: string; readonly output?: unknown }[]) : []).filter((i) => i.type === 'function_call_output').map((i) => i.output);
-/** The model stood in: it asks `view_image` for each path in turn, then ends the turn. */
-const imageAsker = (paths: readonly string[]): ReturnType<typeof standIn> => standIn(({ body }) => {
-  const n = givenBack(body).length, path = paths[n];
-  const item = path === undefined
+/** The model stood in: it makes each call in turn, then ends the turn. */
+const calling = (name: string, calls: readonly Readonly<Record<string, unknown>>[]): ReturnType<typeof standIn> => standIn(({ body }) => {
+  const n = givenBack(body).length, call = calls[n];
+  const item = call === undefined
     ? { type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'seen' }] }
-    : { type: 'function_call', id: `fc${String(n)}`, call_id: `c${String(n)}`, name: 'view_image', status: 'completed', arguments: JSON.stringify({ path }) };
+    : { type: 'function_call', id: `fc${String(n)}`, call_id: `c${String(n)}`, name, status: 'completed', arguments: JSON.stringify(call) };
   return { status: 200, type: 'text/event-stream', body: [{ type: 'response.created', response: { id: 'r' } }, { type: 'response.output_item.done', item }, { type: 'response.completed', response: { id: 'r', usage: USAGE, output: [item] } }].map(sse).join('') };
 });
+/** One turn of `thread`, run to its end. */
+const oneTurn = async (server: AppServer, thread: string, text: string): Promise<void> => {
+  const ended = new Promise<void>((resolve) => { server.watch((n) => { if (n.method === 'turn/completed') resolve(); }); });
+  expect((await server.call('turn/start', { threadId: thread, input: [{ type: 'text', text }] })).ok).toBe(true);
+  await ended;
+};
 /** Whether the Codex this machine finds is the pinned release, byte for byte: what `nativeRuntime` copies from. */
 const pinnedHere = async (): Promise<boolean> => {
   const entry = onPath('codex');
@@ -318,17 +325,15 @@ describe('the native Codex startup policy', () => {
     const jail = jailFor({ backend: 'seatbelt', worktree: cwd, writable: [vendor], net: 'none', home: homedir(), denied: [closed], guarded: [], vendor: [vendor] });
     const cat = jail.wrap('/bin/cat', [outside]);
     expect(() => execFileSync(cat.file, [...cat.args], { stdio: 'pipe' })).toThrow();
-    const model = await imageAsker([inside, outside]);
+    const model = await calling('view_image', [{ path: inside }, { path: outside }]);
     const { bin, server } = await policyOwner(`${model.url}/v1`);
     const executor = await nativeExecutor({ cwd, jail, vendorHome: vendor, context: [], port: 0, sessionAuthority: () => ok(undefined) } as unknown as SpawnOptions, bin);
     if (!executor.ok) throw new Error(executor.error);
     try {
       expect((await server.call('environment/add', { environmentId: 'slot', execServerUrl: executor.value.url, authBearerToken: executor.value.token })).ok).toBe(true);
-      const ended = new Promise<void>((resolve) => { server.watch((n) => { if (n.method === 'turn/completed') resolve(); }); });
       const opened = await server.call('thread/start', { cwd, approvalPolicy: 'never', sandbox: 'danger-full-access', model: 'gpt-6.1-sol', allowProviderModelFallback: false, environments: [{ environmentId: 'slot', cwd }] });
       const thread = opened.ok ? (opened.value['thread'] as { readonly id: string }).id : opened.error;
-      expect((await server.call('turn/start', { threadId: thread, input: [{ type: 'text', text: 'look at both frames' }] })).ok).toBe(true);
-      await ended;
+      await oneTurn(server, thread, 'look at both frames');
       const [seen, kept] = givenBack(model.heard.at(-1)?.body);
       expect(seen).toEqual([{ type: 'input_image', image_url: `data:image/png;base64,${PIXEL.toString('base64')}` }]);
       expect(String(kept)).toContain('Operation not permitted');
@@ -337,6 +342,25 @@ describe('the native Codex startup policy', () => {
       expect((await stopNativeOwner(server)).ok).toBe(true);
       model.close();
     }
+  }, 60000);
+
+  onHost('tells a native worker of its repo’s packs, and its jailed shell reads the skill named', async (ctx) => {
+    await needsPinned(ctx);
+    const cwd = await tempRepo(), hidden = await tempDir(), vendor = await tempDir();
+    const pack = join(hidden, 'video'), skill = join(pack, 'skills', 'cut-footage', 'SKILL.md');
+    await mkdir(join(pack, 'skills', 'cut-footage'), { recursive: true });
+    await writeFile(skill, '---\nname: cut-footage\ndescription: Use when the task is to cut clips.\n---\nCUT WITH CARE');
+    const jail = jailFor({ backend: 'seatbelt', worktree: cwd, writable: [vendor], net: 'none', home: homedir(), denied: [hidden], shared: [pack], guarded: [], vendor: [vendor] });
+    const model = await calling('exec_command', [{ cmd: `cat '${skill}'` }]);
+    const { bin, profile, server } = await policyOwner(`${model.url}/v1`);
+    try {
+      const lease = await openNativeLease({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') }), jail, vendorHome: vendor, model: 'gpt-6.1-sol', packs: [pack] }, null, { server, bin, profile });
+      if (!lease.ok) throw new Error(lease.error);
+      await oneTurn(server, lease.value.id, 'cut the clips');
+      expect(JSON.stringify(model.heard[0]?.body)).toContain(`- cut-footage: Use when the task is to cut clips. (file: ${skill})`);
+      expect(String(givenBack(model.heard.at(-1)?.body)[0])).toContain('CUT WITH CARE');
+      expect((await retireNativeLease(lease.value)).ok).toBe(true);
+    } finally { model.close(); expect((await stopNativeOwner(server)).ok).toBe(true); }
   }, 60000);
 
   it('accepts scalar preferences and the file auth store, and refuses known unsafe, nested and unknown settings', () => {
