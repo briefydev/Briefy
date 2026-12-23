@@ -78,7 +78,8 @@ describe('a card rising out of the composer', () => {
   it('shows its title from the first rows it draws, and an answer key works before it has risen', async () => {
     let answered: readonly unknown[] = [];
     await rising('off', (m, f) => {
-      if (answered.length > 0 || !has(f, 'briefy asks') || has(f, '2. blue')) return;
+      // A key is the card's once the terminal has drawn it, never in the tick that painted it.
+      if (answered.length > 0 || m.app.state().ui.cardKeys?.drawn !== true || !has(f, 'briefy asks') || has(f, '2. blue')) return;
       m.term.feed('1');
       answered = askedFor(m, 'question.answer');
     }, () => { expect(answered).toMatchObject([{ questionId: 'q1', answer: 'red' }]); });

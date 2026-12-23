@@ -2,7 +2,7 @@
 // alone outgrow the room they become a window of their own that follows the one Enter takes, so the wheel can never
 // put it out of sight. What is not drawn is counted on a row of the card.
 import { clipWords } from '../paint/lay.js';
-import { c } from '../paint/model.js';
+import { c, widthOf } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import type { Modal } from './cockpit.js';
 import { footRowsOf, headRowsOf, type ModalRow } from './dialog-rows.js';
@@ -109,7 +109,14 @@ export const cardFit = (m: Modal, o: { readonly room: number; readonly height: n
   const title = short.head.slice(0, 1);
   const bare = { head: title, keys: [] };
   const around = [short, { head: short.head, keys: [] }, { head: title, keys: short.keys }].find((a) => o.height >= a.head.length + a.keys.length + s.rows + SPARE);
-  return squeezed(m, around ?? bare, s, o);
+  return squeezed(m, waiting(m, around ?? bare, o.room), s, o);
+};
+/** A card with no room for its legend says beside its title that it does not take your keys yet: the title is always drawn. */
+const waiting = (m: Modal, a: Around, room: number): Around => {
+  const [title, ...rest] = a.head;
+  if (m.waits === undefined || a.keys.length > 0 || title === undefined) return a;
+  const spare = Math.max(0, room - widthOf(title.cells.map((cell) => cell.text).join('')));
+  return { ...a, head: [{ ...title, cells: [...title.cells, c(inkOf('overlay1'), clipWords(` · ${m.waits}`, spare))] }, ...rest] };
 };
 /** A row of the question and the row that counts, beside the answer Enter takes. */
 const SPARE = 2;

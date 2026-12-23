@@ -100,7 +100,17 @@ export const dialogPointer = (s: Session, apply: () => (c: Command) => void): { 
     },
   };
   return {
-    modal: (at) => modalPressed(overDraft(s) ? besideDraft(deps) : deps, at),
+    modal: (at) => {
+      // A press on a card is you going to it: it has your keys from here, unless the screen has not shown it yet.
+      const card = s.state().ui.cardKeys;
+      if (card !== undefined && at.hit.kind !== 'away' && deps.modal()?.id === 'card') {
+        if (!card.drawn) return true;
+        if (card.held) s.patch({ cardKeys: { ...card, held: false } });
+        // What stands where its keys will is a sentence, not a key.
+        if (card.held && at.hit.kind === 'key') return true;
+      }
+      return modalPressed(overDraft(s) ? besideDraft(deps) : deps, at);
+    },
     composer: (at) =>
       composerPressed(
         {

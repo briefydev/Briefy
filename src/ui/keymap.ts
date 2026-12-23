@@ -32,7 +32,7 @@ import type { Spot } from './screens/cockpit-hit.js';
 import type { CrewFilter } from './screens/sidebar-crew.js';
 import type { Watched } from './screens/live-worker.js';
 import { FOCUS_IN, FOCUS_OUT, focusReport, KITTY_REPLY } from './notify.js';
-import type { Login, Question } from './state.js';
+import type { CardHeld, Login, Question } from './state.js';
 import { cardFocusKey } from './card-keys.js';
 import type { Program } from './handover.js';
 import { transcriptKey, type TranscriptKey } from './transcript.js';
@@ -51,7 +51,7 @@ import type { KeyFlags } from './key-flags.js';
 /** What the daemon answered a line typed into a settings row: the row's id, its words, and whether it refused. */
 type SettingsSaid = { readonly row: string; readonly text: string; readonly bad: boolean };
 
-export type Ui = WheelSet & CommandUi & {
+export type Ui = WheelSet & CommandUi & CardHeld & {
 
   /** The first run (task row 54): the welcome card while it stands — what the machine already has ready — or null. */
   readonly welcome: { readonly found: readonly string[] } | null;

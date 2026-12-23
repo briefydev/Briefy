@@ -90,6 +90,7 @@ export type Modal = {
    *  and chrome to the window, which is sized around them. */
   readonly pinned?: readonly (readonly Cell[])[];
   /** The pick Enter takes among the pinned rows: the answer a card too tall for its room keeps drawn (`card-fit.ts`). */
+  readonly waits?: string; /** What a card says while its keys are still your line's (`card-fit.ts waiting`). */
   readonly bar?: number;
   /** How far down its own content this dialog is scrolled (§1, §6). Present means **it scrolls**: the window is
    *  held to the room, a bar appears in the last column the moment it overflows, and the wheel, `↑↓` and the

@@ -4,7 +4,7 @@ import { PLAN_ANSWERS } from '../core/goal.js';
 import { GRANT } from '../core/budgets.js';
 import { PERMISSION_KEYS } from '../core/words.js';
 import type { Ui } from './keymap.js';
-import type { Question } from './state.js';
+import type { Login, Question } from './state.js';
 import { changeIn, longEdit } from './screens/edit-diff.js';
 
 export type CardChoice = {
@@ -143,6 +143,17 @@ export const walkable = (q: Question): readonly CardChoice[] => choicesFor(q).fi
  *  from another client, and the next card may have fewer rows than the one it was walked on. */
 export const barAt = (q: Question, choice: number): number => Math.min(choice, walkable(q).length - 1);
 
+type OnScreen = { readonly question: Question | null; readonly login: Login | null };
+/** What the card on screen is known by; a lapsed login is a card too, under any question. */
+export const cardIdOf = ({ question, login }: OnScreen): string => question?.questionId ?? (login === null ? '' : `login:${login.candidate}`);
+
+/** Whether your keys are this card's yet (`Ui.cardKeys`). A key card has them at once: a pasted key belongs in its field
+ *  and nowhere else, and only Enter sends it. So has a hidden one, whose keys only bring it back. */
+export const cardTakes = (ui: Pick<Ui, 'cardKeys' | 'cardHidden'>, card: OnScreen): boolean =>
+  ui.cardKeys === undefined || card.question?.secret === true || (card.question !== null && ui.cardHidden === card.question.questionId) || (ui.cardKeys.id === cardIdOf(card) && ui.cardKeys.drawn && !ui.cardKeys.held);
+
+type Addressed = Pick<Ui, 'answering' | 'choice' | 'cardHidden' | 'cardKeys'>;
+
 /** The card is **addressed**: the line typed next is its answer, and every letter is a letter of it. Two ways to
  *  be there, one reading, because the keys, the router and the composer's own line all have to agree on what
  *  Enter will do (R7): you took the field — Space, `s`, ⏎ on it, the arrows landing on it (`ui.answering`) — or
@@ -152,21 +163,21 @@ export const barAt = (q: Question, choice: number): number => Math.min(choice, w
  *  choice: there a typed line is new work and `y` still allows, because a card that quietly eats a brief is how
  *  three task lines became one worker. Never while the card is hidden: a card nobody can see takes nothing, and
  *  the composer says how to bring it back rather than that it is listening. */
-export const addressedCard = (ui: Pick<Ui, 'answering' | 'choice' | 'cardHidden'>, q: Question | null): q is Question => {
-  if (!takesWords(q) || ui.cardHidden === q.questionId) return false;
+export const addressedCard = (ui: Addressed, q: Question | null): q is Question => {
+  if (!takesWords(q) || ui.cardHidden === q.questionId || !cardTakes(ui, { question: q, login: null })) return false;
   return ui.answering === q.questionId || walkable(q)[barAt(q, ui.choice)]?.words === true;
 };
 
 /** **A secret card has the line** (task row 85): what you type is its answer whatever it starts with. A password that
  *  began with `!` ran as a shell line and one that began with `/` went out as a command — both in the clear, on the
  *  screen and in the record — because the router reads those two first (`derive.ts plainRoute`). */
-export const secretTakes = (ui: Pick<Ui, 'answering' | 'choice' | 'cardHidden'>, q: Question | null): q is Question => q?.secret === true && addressedCard(ui, q);
+export const secretTakes = (ui: Addressed, q: Question | null): q is Question => q?.secret === true && addressedCard(ui, q);
 
 /** **Shell mode** (task row 85; the owner, 2026-10-07: "so that people understand that they are running shell
  *  commands"): the line typed is a `!` line, which runs as you on this machine and reaches no model
  *  (`front.ts shellTurn`). The composer wears the `shell` ink for it and the bar's hint says it in words; never
  *  while a secret card has the line, whose dots must not say what the secret starts with. */
-export const typingShell = (text: string, ui: Pick<Ui, 'answering' | 'choice' | 'cardHidden'>, q: Question | null): boolean =>
+export const typingShell = (text: string, ui: Addressed, q: Question | null): boolean =>
   text.startsWith('!') && !secretTakes(ui, q);
 
 /** The one line that says a card also takes words (R27: "allow, deny, or type something else"). A words-only

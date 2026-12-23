@@ -179,6 +179,7 @@ describe('the client on the engine', () => {
   it('says a card\'s answer once the daemon said ok, and the refusal alone when it did not (#79, 2026-09-20)', async () => {
     const card = { questionId: 'p-9', text: 'worker-3: run: cat > /tmp/x', options: ['allow', 'deny', 'always'], kind: 'permission' as const, taskId: '79', repo: '/o/sites' };
     const { fake, term, app, frame } = mount({ pending: [card] });
+    expect(frame()).toContain('worker-3');
     term.feed('y');
     await until(() => frame().includes('allowed once'));
     expect(fake.asked.find((a) => a.method === 'question.answer')).toEqual({ method: 'question.answer', params: { questionId: 'p-9', answer: 'allow', repo: '/o/sites' } });
@@ -188,6 +189,7 @@ describe('the client on the engine', () => {
     const refusing = fakeClient(() => null);
     const client = { ...refusing.client, call: (method: string, params?: unknown) => refusing.client.call(method, params).then(() => ({ ok: false as const, error: 'no such question' })) };
     const again = mount({ pending: [card], client });
+    expect(again.frame()).toContain('worker-3');
     again.term.feed('y');
     await until(() => again.frame().includes('rejected: no such question'));
     expect(again.frame()).not.toContain('allowed once');

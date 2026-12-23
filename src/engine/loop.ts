@@ -5,6 +5,7 @@
 import { reloadCall, restoreClient, takeUpdate, updateCard } from './reload.js';
 import { showUpdate, updateSeen } from './update-shown.js';
 import { secretTakes } from '../ui/card-model.js';
+import { createCardReady } from './card-ready.js';
 import { openRooms, partingLine } from '../ui/parting.js';
 import { coalesce, FRAME_MS } from '../ui/coalesce.js';
 import { answerCardIn, createSwitch, restored } from './switch.js';
@@ -58,9 +59,8 @@ import { createReconnect, holderOf } from './reconnect.js';
 import { chatTail, cockpitKept, repos as listRepos, sizedAt } from './attach.js';
 import type { Term } from './terminal.js';
 import { createAway } from '../ui/away.js';
-import { advance, inFlight, moved } from './motion.js';
-import { turnsAt } from './motion-settle.js';
-import { release } from './wheel.js';
+import { inFlight, moved } from './motion.js';
+import { atRest, stepped, turnsAt } from './motion-settle.js';
 import { takesKeys } from '../ui/breakpoint.js';
 import type { Painted } from '../ui/screens/frame.js';
 import { STEP_MS } from '../ui/paint/living.js';
@@ -74,8 +74,6 @@ const PASTE_MS = 2000;
 /** Four ticks a second for the ages while work runs and nothing animates; ten while anything is in progress (C5,
  *  `living.ts STEP_MS`), its moving cells drawn alone; thirty while a value is mid-flight (C0); none while nothing moves. */
 const CLOCK_MS = 250;
-/** More frames than any tween needs to arrive: a flush never spins. */
-const SETTLE_FRAMES = 120;
 const READER_ON = 'screen reader mode on: linear text, no meters, the bell when something needs you. ? lists every key.';
 
 export type Client = {
@@ -222,7 +220,8 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   const done = new Promise<void>((resolve) => { finished = resolve; });
   // A region scrolled back stays on its row while rows arrive, in every frame that is painted (`anchor.ts`).
   const anchor = createAnchor(s);
-  const painter = createPainter(s, term, bell, { before: anchor, painted: (f) => { watch.painted(f); trace?.painted(f); }, answered: watch.answered });
+  const painter = createPainter(s, term, bell, { before: anchor, painted: (f) => { watch.painted(f); trace?.painted(f); ready.painted(); }, answered: () => { watch.answered(); ready.painted(); } });
+  const ready = createCardReady(s, { write: term.write, changed: painter.schedule });
   const finish = (): void => { painter.stop(); term.close(); finished(); };
   // `say` is the actions' own, bound late: the effects are built first because the actions need them back.
   const effects = createEffects(s, { bell, changed: painter.schedule, setMouse: term.setMouse, copy: (text) => { sendCopy(text, term.write); }, say: (text) => { actions.say(text); }, fronts: () => { void actions.frontsChanged(); } });
@@ -283,6 +282,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   const settle = (): void => {
     anchor();
     actions.settleModal();
+    ready.settle();
     sendsHeldAnswers(s, actions.call);
     const st = s.state();
     if (!st.screen.busy && !st.extra.gone && st.extra.queue.length > 0) {
@@ -318,11 +318,12 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     if (actions.pickerHolds(i)) return;
     if (i.kind === 'key') {
       if (i.input.length > 1 && actions.insertDrop(i.input)) return;
+      ready.key(i);
       actions.apply(i.input, i);
     } else if (i.kind === 'paste') paste(s, i.text, actions);
     else if (i.kind === 'mouse') actions.onMouse(i.report);
     else if (i.kind === 'focus') focusChanged({ focused: i.focused });
-    else { painter.reply(i.text); trace?.reply(i.text); }
+    else { painter.reply(i.text); ready.reply(i.text); trace?.reply(i.text); }
   };
   const keys = decodeStream({ onInput: (i) => { alone(() => { handle(i); }); }, onSettle: () => { alone(settle); }, escapeMs: ESCAPE_MS, pasteMs: PASTE_MS });
   // The clock runs at the pace the screen needs and stops when nothing moves (2.1d iv, `clock-pace.ts`): thirty a second
@@ -335,9 +336,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   };
   // …and pays the wheel's debt a frame's worth at a time (T21, `wheel.ts`): what a burst owed beyond the notch.
   const tick = (): void => {
-    const now = nowOf(s.props);
-    s.set({ now, motion: s.alive ? advance(s.state().motion, s.targets(), now) : s.state().motion });
-    release(s, now);
+    stepped(s, nowOf(s.props));
     painter.schedule();
     pace();
   };
@@ -362,21 +361,19 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     trace?.stop();
     stopClock();
     keys.stop();
+    ready.stop();
     for (const off of offs) off();
     batch.stop();
   });
-  /** Everything mid-flight brought to rest: a test compares the settled frame, never a frame on its way. */
-  const settleMotion = (): void => {
-    release(s, nowOf(s.props), { whole: true });
-    for (let i = 0; i < SETTLE_FRAMES && s.alive && inFlight(s.state().motion, s.targets()); i += 1) s.set({ motion: advance(s.state().motion, s.targets()) });
-  };
   return {
     state: s.state, frame: painter.frame, plan: painter.lastPlan,
     regionAt: (col, row) => regionUnder(s, col, row),
     flush: () => {
       batch.stop();
       settle();
-      settleMotion();
+      atRest(s, nowOf(s.props));
+      painter.paintNow();
+      ready.rest();
       painter.paintNow();
     },
     quit: finish,
