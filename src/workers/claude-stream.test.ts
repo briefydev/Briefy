@@ -157,7 +157,7 @@ describe('a headless turn, off the vendor’s own stream', () => {
     const marks: Marks = { costSoFar: 0, sessionId: '', context: null };
     const known = (m: Record<string, unknown>): unknown => fromMessage(claudeSdkMessage({ uuid: '00000000-0000-0000-0000-000000000003', session_id: SESSION_ID, ...m }), marks).map((e) => [e.type, e.type === 'unmodeled' && e.known === true]);
     const status = { type: 'system', subtype: 'status' };
-    for (const m of [{ type: 'command_lifecycle', command_uuid: 'c', state: 'queued' }, { type: 'system', subtype: 'background_tasks_changed', tasks: [] }, { ...status, status: 'requesting' }, { ...status, status: null, permissionMode: 'plan' }]) {
+    for (const m of [{ type: 'command_lifecycle', command_uuid: 'c', state: 'queued' }, { type: 'system', subtype: 'background_tasks_changed', tasks: [] }, { type: 'system', subtype: 'commands_changed', commands: [] }, { ...status, status: 'requesting' }, { ...status, status: null, permissionMode: 'plan' }]) {
       expect(known(m)).toEqual([['unmodeled', true]]);
     }
     for (const m of [{ ...status, status: 'compacting' }, { ...status, status: 'resting' }, { ...status, status: null, permissionMode: 'plan', compact_result: 'failed' }, { type: 'brand_new' }]) {

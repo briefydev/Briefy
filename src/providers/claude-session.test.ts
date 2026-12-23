@@ -1414,6 +1414,27 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     await provider.close();
   });
 
+  // Measured on 2.1.357: the whole list comes again moments after the start, with the commands loaded since.
+  it('takes the command list its CLI pushes in place of the one its start listed, and says nothing of the push', async () => {
+    const fixture = binaryFixture(['initialize']);
+    const provider = claudeChatProvider(BINARY_OPTIONS, fixture.transport);
+    const events = binaryEvents(provider.stream(asked('auto')));
+    const run = await fixture.spawned();
+    const initialize = z.object({ request_id: z.string() }).parse(await binaryWrite(run, 'control_request'));
+    const row = (name: string) => ({ name, description: `runs ${name}`, argumentHint: '' });
+    run.emit({ type: 'control_response', response: { subtype: 'success', request_id: initialize.request_id, response: { commands: [row('hello')] } } });
+    const atStart = await provider.commands?.();
+    await run.user;
+    run.emit({ type: 'system', subtype: 'commands_changed', commands: [row('hello'), row('later')], session_id: BINARY_SESSION });
+    // A push in another shape replaces nothing.
+    run.emit({ type: 'system', subtype: 'commands_changed', commands: 'later', session_id: BINARY_SESSION });
+    run.emit(binaryDelta('Filed #42'));
+    run.emit(binaryResult());
+    expect(await events).toEqual([{ type: 'delta', text: 'Filed #42' }, BINARY_DONE]);
+    expect([atStart, await provider.commands?.()]).toEqual([[row('hello')], [row('hello'), row('later')]]);
+    await provider.close();
+  });
+
   it.each([
     { reason: 'max_tokens', finish: 'length' },
     { reason: 'end_turn', finish: 'stop' },
