@@ -412,7 +412,7 @@ export const GOAL = {
   attempts: 2, // the planner asked once more when its answer is not the schema
   memoryLines: 6, // what the store knows about the origin, shown to the planner
   learnedConfidence: 0.6, // a site's limit the planner learned (task row 10): Briefy's inference, below a fact you typed
-  textChars: 4000, // the page's words shown to the planner, at most; the tree is capped by the snapshot
+  textChars: 12_000, // the page's words shown to the planner and the judge, as many as one part of a read; neither can ask for the rest
   stuckBatches: 2, // two batches leaving the same fingerprint is stuck: the next rung, not a third
   replans: 1, // recovery depth: one re-plan per goal, then the report
   diffLines: 40, // what a re-plan is shown of the last diff
