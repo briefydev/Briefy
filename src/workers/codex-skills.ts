@@ -36,6 +36,7 @@ import { codexHome } from '../providers/login-homes.js';
 import { objectIn } from './own-config.js';
 import { wholeWritten, writtenText } from './jail-written.js';
 import { textIn } from './room-home.js';
+import { SKILL_DEEP, stampOf } from './setup-stamp.js';
 import { laySkills, skillFiles, skillShares, type Laying, type Root } from './skill-links.js';
 
 /** The folders Codex reads skills from, a room's worktree at `cwd`: yours, then the repo's. */
@@ -131,6 +132,12 @@ export const yourSkillFiles = async (reads: Laying['reads'], from: string = home
   const { plugins, out } = await yourPlugins(from);
   const read = await skillFiles([...[...yourSkills(from).values()].map((root) => ({ root })), ...pluginRoots(plugins)], reads);
   return { files: read.files, out: [...out, ...read.out] };
+};
+
+/** The stamp of the skills of yours a Codex worker's home is laid out from (`WorkerAdapter.setup`). */
+export const codexSetup = async (_cwd: string, from: string = homedir()): Promise<string> => {
+  const found = await yourPlugins(from);
+  return stampOf(found, [...yourSkills(from).values(), ...found.plugins.flatMap((p) => p.skills)].map((at) => ({ at, deep: SKILL_DEEP })));
 };
 
 /** Your plugins' skills laid out in `to`, replaced whole, a folder to a plugin; returns what stays out, and why. */

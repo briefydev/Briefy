@@ -677,6 +677,9 @@ export type WorkerAdapter = {
    *  skills where they live (`worker-setup.ts workerShares`), your Codex skills (`codex-skills.ts codexShares`). Absent
    *  for every other adapter. */
   readonly shares?: (home: string) => Promise<readonly string[]>;
+  /** A stamp of the setup of yours its workers' homes are laid out from, for `cwd`: a warm spare whose stamp is not
+   *  today's is respawned on its claim (`setup-stamp.ts`). Absent where a home is laid out from none. */
+  readonly setup?: (cwd: string, home: string) => Promise<string>;
   /** Sessions the vendor's own tool left behind for this directory, newest first — what adoption can take over. */
   sessions?(dir: string): Promise<readonly SessionInfo[]>;
   /** Absent where the vendor's CLI cannot host a room yet. */

@@ -37,7 +37,7 @@ import { claudeExecutable, onPath } from '../providers/cli-bins.js';
 import { mcpConfigFile } from './own-config.js';
 import { ruledAgain } from './final-call.js';
 import { REWRITES, type Hooks } from './own-programs.js';
-import { carryRepo, carrySetup, projectSetup, stillAsks, workerShares, type ProjectSetup } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
+import { carryRepo, carrySetup, projectSetup, setupStamp, stillAsks, workerShares, type ProjectSetup } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
 import { nestedNotes } from './nested-notes.js';
 import { claudeRoom } from './claude-room.js';
 import { cacheLife, CLIENT_APP, HEADLESS_SHELL, INSTRUCTIONS_ONLY, NO_MARKETPLACE, NO_MEMORY, QUIET_CLI, seededHome, SESSIONS, WORKER_TOOLS_OFF } from './claude-home.js';
@@ -321,7 +321,7 @@ const projectSessions = async (dir: string) => {
 
 const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
   // Your hooks run in its jail, so the jail reads their scripts, and your skills, read where they live.
-  capability: pay.capability, shares: workerShares,
+  capability: pay.capability, shares: workerShares, setup: setupStamp,
   // Your own CLI in a room of its own (rooms P1b, task row 4): `claude-room.ts` — on your plan's sign-in alone.
   ...(pay.room ? { room: claudeRoom(CAPABILITY) } : {}),
   sessions: async (dir) => pay.capability.quota === 'plan'

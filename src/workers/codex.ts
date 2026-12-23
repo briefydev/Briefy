@@ -13,7 +13,7 @@ import type { SpawnOptions } from './adapter.js';
 import { gitDirsOf } from './worktree.js';
 import { hooksFileIn, holdCodexCalls, type HeldCalls } from './codex-hooks.js';
 import { carryInstructions, untrustedLine } from './codex-checkout.js';
-import { codexShares, handSkills } from './codex-skills.js';
+import { codexSetup, codexShares, handSkills } from './codex-skills.js';
 import { saidFirst } from './setup-said.js';
 import { heldFile, writeMade } from './room-home.js';
 import { attempt, ok, tryCatch, type Result } from '../core/result.js';
@@ -353,7 +353,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
   // The worker's call hook, in its home as the room's is: read-only to its jail, so no call of its can rewrite the hook.
   held: heldFile(hooksFileIn),
   // Your own Codex skills, read where they live, and the helper program its commands run through.
-  shares: async (home) => [...await codexShares(home), ...await codexHelpers([{}, unattendedPick({ unattended: true })])],
+  setup: codexSetup, shares: async (home) => [...await codexShares(home), ...await codexHelpers([{}, unattendedPick({ unattended: true })])],
   spawn: (given) => {
     const { o, carried } = takenUp(given, { folder: 'sessions', file: (id) => `${id}.jsonl`, nested: true });
     /** The turn running now, cut by `interrupt` (row 50): a thread aborted mid-turn resumes whole, measured on 0.157.1. */

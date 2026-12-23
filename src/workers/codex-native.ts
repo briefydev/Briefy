@@ -11,7 +11,7 @@ import { nativeMeter, type NativeMeter } from './native-meter.js';
 import { nativeAdmission, nativeProblem, nativeUsage } from '../providers/native-control.js';
 import { nativeWeeklyQuota } from '../providers/native-limits.js';
 import { codexAdapterFor, codexApproval } from './codex.js';
-import { codexShares } from './codex-skills.js';
+import { codexSetup, codexShares } from './codex-skills.js';
 import { denialOf, type RouteControls, type SendOptions, type Worker, type WorkerAdapter, type WorkerEvent } from './adapter.js';
 import { answerAsk, FACTS_DIR, watchAsks } from './browser-asks.js';
 import { CODEX_MODELS } from './roles.js';
@@ -58,7 +58,7 @@ export const codexNativeAdapterFor = (defaultModel: string | null): WorkerAdapte
   const controls: RouteControls = { stop: 'turn', steer: 'none', permissions: 'at-spawn', usage: 'after-turn', spendCap: 'advisory', confinement: 'commands', egress: 'commands' };
   const capability = { ...codexAdapterFor(defaultModel).capability, id: 'codex-native' as const, controls, bin: () => null, get models() { const found = discovered('codex-native-thread'); return mergeModels(newestOf(CODEX_MODELS, found), found); } };
   // Your own Codex skills, read where they live, as the exec route's are.
-  return { capability, shares: codexShares, spawn: (o) => {
+  return { capability, shares: codexShares, setup: codexSetup, spawn: (o) => {
     let lease: NativeLease | null = null;
     const resume = o.resume ?? (o.kept?.cwd === o.cwd ? o.kept.session : undefined);
     let sessionId = resume ?? null;

@@ -55,6 +55,7 @@ import { CONFIG_DIR, KEYS, objectAt, objectIn, SETTINGS } from './own-config.js'
 import { enabledPlugins, type OwnPlugin } from './own-plugins.js';
 import { agentShared, clearReads } from './agent-homes.js';
 import { heldOut, laySkills, skillShares } from './skill-links.js';
+import { SKILL_DEEP, stampOf } from './setup-stamp.js';
 
 const SKILLS = 'skills', AGENTS = 'agents';
 /** What a plugin folder holds that starts no program, each replaced whole: one you removed goes with the next worker. */
@@ -352,6 +353,17 @@ export const projectSetup = async (cwd: string, env: NodeJS.ProcessEnv = process
     plugin: (await tryCatch(() => stat(plugin))).ok ? plugin : null,
     servers: Object.fromEntries([...Object.entries(yours), ...repo, ...Object.entries(tableOf(kept))].filter(([name]) => !off.has(name))),
   };
+};
+
+/** How deep the folders that are copied whole are looked through. */
+const COPY_DEEP = 5;
+/** The stamp of all a worker's home is laid out from here (`WorkerAdapter.setup`): `carrySetup`'s, and `projectSetup`'s. */
+export const setupStamp = async (cwd: string, from: string = homedir(), env: NodeJS.ProcessEnv = process.env): Promise<string> => {
+  const dir = join(from, CONFIG_DIR), [own, plugins, project] = await Promise.all([objectIn(join(dir, SETTINGS)), yourPlugins(from), projectSetup(cwd, env, from)]);
+  const repo = project.plugin === null ? [] : PARTS.map((part) => join(cwd, CONFIG_DIR, part));
+  return stampOf([own, plugins, project], [
+    { at: ownSkills(from), deep: SKILL_DEEP }, ...[...CARRIED, KEYS].map((part) => join(dir, part)).concat(plugins.map((p) => p.dir), repo).map((at) => ({ at, deep: COPY_DEEP })),
+  ]);
 };
 
 const hooksIn = async (file: string): Promise<readonly string[]> => { const hooks = (await jsonAt(file))['hooks']; return isObject(hooks) ? Object.keys(hooks) : []; };
