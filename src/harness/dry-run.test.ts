@@ -7,6 +7,7 @@ import type { Stamped } from '../core/events.js';
 import { NO_AUTH } from '../evals/scripted.js';
 import { NOTHING_SIGNED_IN } from '../providers/auth.js';
 import { PROBE } from '../workers/dry-run.js';
+import { paths } from '../core/paths.js';
 import { tempDir, tempRepo } from '../workers/fixture.js';
 import { attachRepo, bootShared } from './boot.js';
 import type { Booted } from './booted.js';
@@ -34,7 +35,8 @@ const stand = async () => {
   const attached = new Map<string, Booted>();
   const archived: string[] = [];
   let watched = false;
-  const home = await tempDir();
+  // The home every sandbox closes, as the daemon hands it over: a demo made where one may not look fails here too.
+  const { home } = paths;
   const dry = createDryRun({
     home,
     attach: async (folder) => {
@@ -105,7 +107,7 @@ describe('the dry run', () => {
     const reviewed = s.shared.store.events(taskId, 1, ['task.reviewed']);
     expect(reviewed.ok && reviewed.value[0]?.type === 'task.reviewed' ? [reviewed.value[0].blocking, reviewed.value[0].findings.map((f) => f.severity)] : null).toEqual([0, ['nit']]);
     await s.dry.end();
-    expect(existsSync(folder)).toBe(false);
+    expect([existsSync(folder), existsSync(dirname(dirname(folder)))]).toEqual([false, false]);
     expect(s.archived).toEqual([folder]);
     // Its demo task and its review are forgotten with it (task row 107), and their numbers stay taken: the next task
     // of yours never shares a number the dry run showed you (the first-time walk, 2026-11-28).
@@ -129,14 +131,13 @@ describe('the dry run', () => {
 
   // A daemon stopped part way through putting a run away left its row archived (the row goes first): the next boot's
   // sweep still finds it there, and leaves alone an archived folder that is no run of its.
-  it('sweeps a run left behind that only the archived list names', async () => {
+  it('sweeps a run left behind that only the archived list names, and what an earlier version left in the home', async () => {
     const s = await stand();
-    const left = join(s.home, 'dry-runs', '1', 'dry-run'), yours = await tempDir();
-    await mkdir(left, { recursive: true });
-    await s.dry.sweep({ repos: [], archived: [left, yours] });
-    expect(existsSync(dirname(left))).toBe(false);
-    expect(existsSync(yours)).toBe(true);
-    expect(s.archived).toEqual([left]);
+    const left = join(`${s.home}-dry-runs`, '1', 'dry-run'), before = join(s.home, 'dry-runs', '1', 'dry-run'), unnamed = join(s.home, 'dry-runs', '2', 'dry-run'), yours = await tempDir();
+    for (const dir of [left, before, unnamed]) await mkdir(dir, { recursive: true });
+    await s.dry.sweep({ repos: [], archived: [left, before, yours] });
+    expect([left, before, unnamed, `${s.home}-dry-runs`, join(s.home, 'dry-runs'), yours].map((dir) => existsSync(dir))).toEqual([false, false, false, false, false, true]);
+    expect(s.archived).toEqual([left, before]);
     await s.shared.close();
   });
 
@@ -144,7 +145,7 @@ describe('the dry run', () => {
     const s = await stand();
     expect(s.dry.bootFor('/somewhere/else')).toEqual({});
     // An ended run's folder that comes back up (walk 6, 2026-11-29) boots signed out, with no worker: nothing spends.
-    expect(s.dry.bootFor(join(s.home, 'dry-runs', '1', 'dry-run'))).toEqual({ adapters: [], auth: NOTHING_SIGNED_IN, preferred: null });
+    for (const runs of [`${s.home}-dry-runs`, join(s.home, 'dry-runs')]) expect(s.dry.bootFor(join(runs, '1', 'dry-run'))).toEqual({ adapters: [], auth: NOTHING_SIGNED_IN, preferred: null });
     await s.shared.close();
   });
 });

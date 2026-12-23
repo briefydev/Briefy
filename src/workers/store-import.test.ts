@@ -1,14 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { paths } from '../core/paths.js';
 import { gitSync as git, NO_RULES, tempRepo } from './fixture.js';
 import { daemonGit, pinnedDirs } from './daemon-git.js';
+import { onHost } from './jail-fixture.js';
 import { createWorktree } from './worktree.js';
 
 /** A pinned checkout with its own store, and git run in it as its worker's git is: plain, from the checkout. */
-const workerCheckout = async () => {
-  const repo = await tempRepo();
+const workerCheckout = async (repoAt = tempRepo) => {
+  const repo = await repoAt();
   const cut = await createWorktree(repo, 'feat/store', NO_RULES, { fresh: true, detach: true });
   if (!cut.ok) throw cut.error;
   const pin = pinnedDirs(cut.value.path);
@@ -62,6 +64,19 @@ describe("a worker's own object store", () => {
     expect(added).toHaveLength(1);
     const listed = execFileSync('git', ['--git-dir', join(store.shared, '..'), 'show-index'], { input: readFileSync(join(store.shared, 'pack', added[0] ?? '')), encoding: 'utf8' });
     expect(listed.trim().split('\n')).toHaveLength(3);
+  });
+
+  // Every sandbox closes Briefy's own home: a repo in it is one the import may not read, whatever stands there.
+  onHost('says a store its sandbox may not read, never that it held nothing', async () => {
+    const inHome = join(paths.home, `repo-${String(process.pid)}`);
+    onTestFinished(() => { rmSync(inHome, { recursive: true, force: true }); });
+    const { wt, store, asWorker, shared } = await workerCheckout(async () => { execFileSync('git', ['clone', '-q', await tempRepo(), inHome]); return inHome; });
+    writeFileSync(join(wt, 'd.txt'), 'd');
+    asWorker(['add', 'd.txt']);
+    asWorker(['commit', '-qm', 'unseen']);
+    const read = await daemonGit(wt, ['log', '-1', '--format=%s']);
+    expect(read.ok ? '' : read.error.message).toContain(`the sandbox may not read ${store.own}`);
+    expect(shared(asWorker(['rev-parse', 'HEAD']))).toBe(false);
   });
 
   it('names each object by its own hash, so a file under another object’s name stands for nothing', async () => {
