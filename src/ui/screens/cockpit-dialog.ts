@@ -82,9 +82,9 @@ export const whereOf = (rects: Rects, size: Size, dock: Dock | null): Where => {
 };
 
 /** How high a card may rise. Under other panes it stays inside its dock's box, which rises with it (`cardRise`), and leaves
- *  the pane its title and a row where it can. */
+ *  the pane its title where it can; with no row to spare it takes the box's top line too, as on the Briefy tab. */
 const trayTop = (dock: Dock, rects: Rects, top: number): Pick<TrayRoom, 'top' | 'pane'> =>
-  (dock.held === true || rects.work.h <= 0 ? { top, pane: Math.max(top, rects.work.y) } : { top: Math.max(top, rects.work.y + BORDER), pane: Math.max(top, rects.work.y + RISE_KEEP) });
+  (dock.held === true || rects.work.h <= 0 ? { top, pane: Math.max(top, rects.work.y) } : { top: Math.max(top, rects.work.y), pane: Math.max(top, rects.work.y + RISE_KEEP) });
 
 /** The tray's room on this dock: the composer's columns, and its foot on the row the composer's is on, over the bar. */
 const trayOn = (dock: Dock, rect: Rect, up: Pick<TrayRoom, 'top' | 'pane'>): TrayRoom =>

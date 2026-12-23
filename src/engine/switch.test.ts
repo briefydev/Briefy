@@ -125,6 +125,9 @@ describe('createSwitch', () => {
     s.updateEditor((e) => reduceEditor(e, { type: 'set', text: 'ask the room about the limiter' }));
     s.patch({ selected: '3', cockpit: newTab(room, { pending: true }) });
     for (const to of ['b', 'a']) await switchRepo(to);
+    // A card waits in the project: it stands in the line's place, and the draft is back once it is put away.
+    expect(s.state().aside?.draft.text).toBe('ask the room about the limiter');
+    s.patch({ cardHidden: 'qb' });
     const back = s.state().ui;
     expect([back.selected, s.state().editor.text]).toEqual(['3', 'ask the room about the limiter']);
     // The tabs as they were — less the `#…` one still waiting on an answer, which would bind to the wrong work.
