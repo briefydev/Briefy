@@ -298,8 +298,8 @@ export const RAW = {
   toolTimeoutMostMs: 600_000, // the longest a command may ask for: a whole test suite or build
   outsideMs: 600_000, // one command a worker runs outside the sandbox: a whole SwiftPM or Bazel build (`workers/outside.ts`)
   maxOutputTokens: 4000, // one model round, on a model whose max output the provider table does not name (`outputRoom`)
-  // Tool outputs a round is shown whole; older ones are masked in steps of this (`workers/mask.ts`). The Complexity
-  // Trap's tuned M on SWE-bench Verified (2025): a dated option (R23), re-measured on E162, never a law.
+  // Tool outputs a round is still shown whole once its window is filling; older ones are masked in steps of this
+  // (`workers/mask.ts`). The Complexity Trap's tuned M on SWE-bench Verified (2025): a dated option (R23), never a law.
   keepOutputs: 10,
 } as const;
 
