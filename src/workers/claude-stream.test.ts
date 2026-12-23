@@ -92,7 +92,7 @@ const spawnOptions = (): SpawnOptions => ({
   profile: 'auto-edits',
 });
 
-const WALLS = { reporting: new Set<string>(['TodoWrite']), asksDeveloper: new Map<string, string>(), own: '/tmp/home' };
+const WALLS = { reporting: new Set<string>(['TodoWrite']), own: '/tmp/home' };
 
 describe('a headless turn, off the vendor’s own stream', () => {
   it('names the session, so a real terminal can be opened on this very conversation', () => {
@@ -332,11 +332,10 @@ describe('a permission, answered on the permission channel', () => {
     expect(heard).toEqual([gateOptions.signal]);
   });
 
-  it('allows a reporting tool without a card, and denies a wall with the words the worker is told', async () => {
+  it('allows a reporting tool without a card', async () => {
     cards.length = 0;
-    const gate = permissionGate(spawnOptions(), { ...WALLS, asksDeveloper: new Map([['EnterPlanMode', 'plan mode is Briefy’s dial']]) });
+    const gate = permissionGate(spawnOptions(), WALLS);
     expect((await decide(gate, 'TodoWrite', {})).behavior).toBe('allow');
-    expect((await decide(gate, 'EnterPlanMode', {})).message).toBe('plan mode is Briefy’s dial');
     expect(cards).toEqual([]);
   });
 });

@@ -22,6 +22,7 @@ import type { Capability, SpawnOptions, Worker, WorkerAdapter, WorkerEvent, Work
 import { ASK_TOOL, forbidHook, refusalOf, permissionGate, sendOn, steerOn, type Session } from './claude-stream.js';
 import { spawnEnv } from './env.js';
 import { hookSettings } from './hooks.js';
+import { plansFirst, PLAN_NAMED } from './claude-plan.js';
 import { killGroup, quoted } from '../core/shell.js';
 import { DIAL_MARK, type Profile } from '../core/profile.js';
 import { ptyWorker, ROOM_TERMINAL } from './pty-worker.js';
@@ -113,14 +114,10 @@ const REPORT = 'report.json';
  *  reads nothing outside the worker's own session, writes no file, opens no socket. A rule still binds first. */
 const REPORTING_TOOLS: ReadonlySet<string> = new Set(['ReportFindings', 'TodoWrite']);
 
-/** Tools whose whole purpose is to hand the screen to the developer, and what the worker is told instead. There
- *  is no screen: headless the turn would hang until the timeout killed it (measured 2026-09-04, task #40).
- *  `AskUserQuestion` is no longer among them — it is a card now (`claude-stream.ts`), which is the whole of P1
- *  accept 2; these two are the plan gate, which is Briefy's dial and never the worker's. Dated (R23). */
+/** Tools whose whole purpose is to hand the screen to the developer, and what a worker on its terminal is told instead:
+ *  nobody is there to answer. The headless session plans first on its own word (`claude-plan.ts`), and its
+ *  `AskUserQuestion` is a card (`claude-stream.ts`). */
 const ASKS_DEVELOPER: ReadonlyMap<string, string> = new Map([
-  // The CLI writes its plan into its private home — outside the worktree, so full-auto raised a card no dial
-  // lifts — and then waits for an approval nobody can give (2026-09-04, #49: EnterPlanMode, ExitPlanMode, then
-  // nothing). Briefy's own `plan` profile is the only plan gate, and the developer sets it.
   ['EnterPlanMode', 'plan mode is Briefy’s dial, not yours, and nobody is at this terminal to approve a plan: do the work now, and put anything you would have asked into your report’s needs_answer'],
   ['ExitPlanMode', 'you are not in a plan session Briefy opened, and nobody is at this terminal to approve one: carry on with the work and report what you did'],
 ]);
@@ -337,7 +334,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // `briefy browser do` from the attach terminal, or a shell the worker runs, lands its ask here (T5).
     const asks = watchAsks(facts, (ask, signal) => answerAsk(o.browser, ask, signal));
     const redial = lineWritten(join(facts, DIAL_FILE));
-    const dial = (profile: Profile): void => { redial(dialLine(profile)); };
+    let profile = o.profile;
+    const dial = (to: Profile): void => { profile = to; redial(dialLine(to)); };
     dial(o.profile);
     // The two channels a person answers through, cuttable by a park (P15), and the process a park waits out.
     const held = cuttable(o);
@@ -350,8 +348,8 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // (`providers/index.ts sessionCandidates`). Your key keeps the SDK.
     const binary = pay.capability.quota === 'plan';
     let rewrites = false, setup = NO_SETUP;
-    const forbids = { ...o, jail }, { allowedTools } = contextForClaude(o.context ?? []), flags = flagSettings(o);
-    const gate = permissionGate({ ...o, onPermission: held.onPermission, onAsk: held.onAsk }, { reporting: REPORTING_TOOLS, asksDeveloper: ASKS_DEVELOPER, own: home });
+    const forbids = { ...o, jail }, { allowedTools } = contextForClaude(o.context ?? []), flags = flagSettings(o), notes = nestedNotes(o.cwd);
+    const gate = plansFirst(() => profile, permissionGate({ ...o, onPermission: held.onPermission, onAsk: held.onAsk }, { reporting: REPORTING_TOOLS, own: home }));
     const options: SdkOptions = {
         ...claudeExecutable(),
         cwd: o.cwd,
@@ -379,7 +377,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // hook or on the announced-call stream, never here.
         permissionMode: sdkMode(o.profile),
         canUseTool: ruledAgain(gate, { refuse: refusalOf(forbids), rewrites: () => rewrites, allowed: allowedTools }),
-        hooks: { PreToolUse: [{ hooks: [forbidHook(forbids), stillAsks(home, () => rewrites)] }], ...nestedNotes(o.cwd) },
+        hooks: { PreToolUse: [{ hooks: [forbidHook(forbids), stillAsks(home, () => rewrites)] }], ...notes, PostToolUse: [...PLAN_NAMED, ...notes.PostToolUse ?? []] },
         spawnClaudeCodeProcess: ownSpawn(o, (started) => { child = started; }, (ending) => { cleanup = Promise.all([cleanup, tryCatch(() => ending)]).then(([, killed]) => { if (!killed.ok) cleanupError ??= killed.error; }); }),
         // The role table is the only thing that names a model for a spawn (16.5b): absent means absent, and the
         // row says the table named nothing rather than a tier silently becoming the strongest one.

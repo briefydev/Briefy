@@ -140,7 +140,7 @@ type Front = 'stream' | 'terminal' | 'raw';
 /** Invoke only the permission callback: the stand-in denies the command before any handler can run it. */
 const ask = async (front: Front, o: SpawnOptions, path: string): Promise<void> => {
   if (front === 'stream') {
-    const gate = permissionGate(o, { own: join(o.cwd, 'cli'), reporting: new Set(), asksDeveloper: new Map() });
+    const gate = permissionGate(o, { own: join(o.cwd, 'cli'), reporting: new Set() });
     await gate('Write', { file_path: path }, { signal: new AbortController().signal, toolUseID: 'scratch', requestId: 'scratch' });
   } else if (front === 'terminal') {
     await preToolVerdict({
