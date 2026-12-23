@@ -7,8 +7,11 @@ import { tryCatch } from './result.js';
 /** A command as its CLI lists it at its start: no slash in `name`, and `aliases` are other names for it. */
 const command = z.object({ name: z.string(), aliases: z.array(z.string()).optional(), argumentHint: z.string(), description: z.string() });
 export type CliCommand = z.infer<typeof command>;
+const listing = z.object({ commands: z.array(command) });
+/** The commands a message of the CLI's lists whole; null where it says them in another shape. */
+export const commandsIn = (said: unknown): readonly CliCommand[] | null => listing.safeParse(said).data?.commands ?? null;
 /** The commands in the CLI's answer to its start; none where it says them in another shape. */
-export const commandsListed = (answer: unknown): readonly CliCommand[] => z.object({ commands: z.array(command) }).safeParse(answer).data?.commands ?? [];
+export const commandsListed = (answer: unknown): readonly CliCommand[] => commandsIn(answer) ?? [];
 
 const namesOf = (c: CliCommand): readonly string[] => [c.name, ...(c.aliases ?? [])];
 const isOurs = (name: string): boolean => commandNamed(`/${name}`) !== null || wasCut(`/${name}`);

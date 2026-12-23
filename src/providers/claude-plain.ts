@@ -15,9 +15,10 @@ export const working = (m: SDKMessage): boolean =>
   requesting(m) || m.type === 'tool_progress' || m.type === 'user' || (m.type === 'system' && WORK.has(m.subtype)) || (m.type === 'assistant' && typeof m.parent_tool_use_id === 'string');
 
 export type Kind = Exclude<SDKMessage['type'], 'system'> | `system/${Extract<SDKMessage, { type: 'system' }>['subtype']}`;
-const SDK_READ: readonly Kind[] = ['stream_event', 'assistant', 'user', 'result', 'rate_limit_event', 'tool_progress', 'prompt_suggestion', 'system/init', 'system/api_retry', 'system/thinking_tokens'];
+const SDK_READ: readonly Kind[] = ['stream_event', 'assistant', 'user', 'result', 'rate_limit_event', 'tool_progress', 'prompt_suggestion', 'system/init', 'system/api_retry', 'system/thinking_tokens', 'system/commands_changed'];
 /** The kinds the chat session reads: its words, thought and calls, its end, its plan's limit, the signs of a tool at
- *  work, the CLI's guess at your next line, and a line's progress (`claude-steered.ts`), a frame the SDK's types omit. */
+ *  work, the CLI's guess at your next line, its commands as they change (`ClaudeProtocol.commands`), and a line's
+ *  progress (`claude-steered.ts`), a frame the SDK's types omit. */
 const READ: ReadonlySet<string> = new Set([...SDK_READ, ...[...WORK].map((subtype) => `system/${subtype}`), 'command_lifecycle']);
 const SAID_BLOCKS: ReadonlySet<string> = new Set(['text', 'thinking', 'redacted_thinking', 'tool_use']);
 

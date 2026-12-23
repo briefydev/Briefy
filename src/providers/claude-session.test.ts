@@ -522,6 +522,12 @@ const binaryWrite = async (run: BinaryRun, type: string): Promise<Record<string,
     if (m.type === type) return m;
   }
 };
+/** A start whose `initialize` waits on the test: its run, and `started`, which answers that request. */
+const heldStart = async (fixture: ReturnType<typeof binaryFixture>) => {
+  const run = await fixture.spawned();
+  const initialize = z.object({ request_id: z.string() }).parse(await binaryWrite(run, 'control_request'));
+  return { run, started: (response: Record<string, unknown>): void => { run.emit({ type: 'control_response', response: { subtype: 'success', request_id: initialize.request_id, response } }); } };
+};
 const binaryBarrier = async (run: BinaryRun): Promise<void> => {
   run.emit({ type: 'control_request', request_id: 'barrier', request: { subtype: 'unsupported' } });
   expect(await binaryWrite(run, 'control_response')).toMatchObject({ response: { request_id: 'barrier', subtype: 'error' } });
@@ -1032,9 +1038,8 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     const args = vi.fn((session: string | null) => ['--print', ...(session === null ? [] : ['--resume', session])]);
     const driver = claudeBinaryDriver({ cwd: ctx.cwd, resume: BINARY_SESSION, observer: { message: (value) => { messages.push(value); }, ended } }, fixture.transport);
     const opening = driver.open(args);
-    const run = await fixture.spawned();
-    const initialize = z.object({ request_id: z.string() }).parse(await binaryWrite(run, 'control_request'));
-    run.emit({ type: 'control_response', response: { subtype: 'success', request_id: initialize.request_id, response: { models: [{ value: 'opus', resolvedModel: 'claude-opus-5-5' }] } } });
+    const { run, started } = await heldStart(fixture);
+    started({ models: [{ value: 'opus', resolvedModel: 'claude-opus-5-5' }] });
     const protocol = await opening;
     expect(await protocol.initialize()).toEqual({ models: [{ value: 'opus', resolvedModel: 'claude-opus-5-5' }] });
     expect(await protocol.initialize()).toEqual({ models: [{ value: 'opus', resolvedModel: 'claude-opus-5-5' }] });
@@ -1411,6 +1416,26 @@ describe('the installed-binary front (no plan login is exercised)', () => {
       { type: 'delta', text: 'Filed #42' },
       BINARY_DONE,
     ]);
+    await provider.close();
+  });
+
+  // Measured on 2.1.357: the whole list comes again moments after the start, with the commands loaded since.
+  it('takes the command list its CLI pushes in place of the one its start listed, and says nothing of the push', async () => {
+    const fixture = binaryFixture(['initialize']);
+    const provider = claudeChatProvider(BINARY_OPTIONS, fixture.transport);
+    const events = binaryEvents(provider.stream(asked('auto')));
+    const { run, started } = await heldStart(fixture);
+    const row = (name: string) => ({ name, description: `runs ${name}`, argumentHint: '' });
+    started({ commands: [row('hello')] });
+    const atStart = await provider.commands?.();
+    await run.user;
+    run.emit({ type: 'system', subtype: 'commands_changed', commands: [row('hello'), row('later')], session_id: BINARY_SESSION });
+    // A push in another shape replaces nothing.
+    run.emit({ type: 'system', subtype: 'commands_changed', commands: 'later', session_id: BINARY_SESSION });
+    run.emit(binaryDelta('Filed #42'));
+    run.emit(binaryResult());
+    expect(await events).toEqual([{ type: 'delta', text: 'Filed #42' }, BINARY_DONE]);
+    expect([atStart, await provider.commands?.()]).toEqual([[row('hello')], [row('hello'), row('later')]]);
     await provider.close();
   });
 

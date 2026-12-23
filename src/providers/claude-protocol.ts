@@ -1,5 +1,5 @@
 // The binary driver's single stdout owner. No SDK runtime or authentication boundary.
-import { commandsListed, type CliCommand } from '../core/cli-commands.js';
+import { commandsIn, commandsListed, type CliCommand } from '../core/cli-commands.js';
 import { z } from 'zod';
 import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { channel, type Channel } from '../core/channel.js';
@@ -69,6 +69,7 @@ export class ClaudeProtocol {
   private failure: Error | null = null;
   private closing: Promise<void> | null = null;
   private initialized: Promise<JsonObject> | null = null;
+  private pushed: readonly CliCommand[] | null = null;
   private steers = false;
   private readonly reader: Promise<void>;
   constructor(
@@ -103,6 +104,11 @@ export class ClaudeProtocol {
       sdkMcpServers: Object.keys(mcp), sdkMcpServerManifests: Object.fromEntries(Object.entries(mcp).map(([name, server]) => [name, server.manifest])),
     }) });
   }
+  /** Its slash commands: the list it last pushed whole, which replaces the one its start listed. The push is read
+   *  after the start's answer, for one can land while that is awaited. */
+  async commands(): Promise<readonly CliCommand[]> { const listed = commandsListed(await this.initialize()); return this.pushed ?? listed; }
+  /** A push in another shape replaces nothing. */
+  private relisted(push: unknown): void { this.pushed = commandsIn(push) ?? this.pushed; }
   begin(content: unknown, sessionId: string | null, uuid?: string, delivery: Turn['delivery'] = 'turn'): Turn {
     if (this.turn !== null) throw new Error('The installed CLI is still draining its previous turn.');
     const turn: Turn = { messages: channel<unknown>(), done: Promise.withResolvers<undefined>(), ...(uuid === undefined ? {} : { uuid }), delivery, failure: null, complete: false };
@@ -126,11 +132,13 @@ export class ClaudeProtocol {
     // The acknowledgement and the turn's result are separate frames; both must drain.
     await Promise.all([this.control(interruptOf(o)), turn.done.promise]);
   }
-  /** What any frame says of the session: its id; what the CLI can do (a turn's `init`); and that the open turn's own
-   *  line has begun — its `started` lifecycle frame, never another turn's `init`, which can come while it still waits. */
-  private heard(m: z.infer<typeof metadata>, type: string): void {
+  /** What any frame says of the session: its id; what the CLI can do (a turn's `init`); its commands, pushed whole as
+   *  they change; and that the open turn's own line has begun — its `started` lifecycle frame, never another turn's
+   *  `init`, which can come while it still waits. */
+  private heard(value: unknown, m: z.infer<typeof metadata>, type: string): void {
     if (m.session_id !== undefined) this.notifications.session(m.session_id);
     if (type === 'system' && m.subtype === 'init') this.steers = STEERS.every((c) => m.capabilities?.includes(c) === true);
+    if (type === 'system' && m.subtype === 'commands_changed') this.relisted(value);
     if (type !== 'command_lifecycle' || m.state !== 'started') return;
     this.whose.begins();
     if (this.turn !== null && m.command_uuid === this.turn.uuid) this.turn.started = true;
@@ -202,7 +210,7 @@ export class ClaudeProtocol {
   }
   private deliver(value: unknown, type: string): void {
     const m = metadata.parse(value);
-    this.heard(m, type);
+    this.heard(value, m, type);
     if (this.went(value, m, type)) return;
     const foreground = this.foreground(m, type);
     const observer = this.notifications.observer;
@@ -253,7 +261,7 @@ type WorkerSource = {
 };
 
 /** Both readers need this small query surface, independent of the SDK's runtime. */
-export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { readonly interrupt: (o?: Stop) => Promise<unknown>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** Hears the messages of a turn the CLI started itself. */ readonly between?: (listener: (m: SDKMessage) => void) => void; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean; /** What its start listed. */ readonly commands?: () => Promise<readonly CliCommand[]> };
+export type ClaudeQuery = Pick<Query, 'next' | 'setModel' | 'applyFlagSettings'> & { readonly interrupt: (o?: Stop) => Promise<unknown>; readonly close: () => void | Promise<void>; /** A steered line no step has read yet, taken back: false where it was too late. */ readonly unsteer?: (uuid: string) => Promise<boolean>; /** Hears the messages of a turn the CLI started itself. */ readonly between?: (listener: (m: SDKMessage) => void) => void; /** `ClaudeProtocol.steer`, where the reader has one. */ readonly steer?: (content: string, uuid: string) => boolean; /** `ClaudeProtocol.commands`, where the reader has one. */ readonly commands?: () => Promise<readonly CliCommand[]> };
 
 /** Start loading immediately, retain failures for the reader, and close even during construction. */
 export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery => {
@@ -311,7 +319,7 @@ export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observe
     between: (listener) => { aside = listener; },
     steer: (content, uuid) => ready?.steer(content, source.sessionId(), uuid) ?? false,
     unsteer: async (uuid) => (await ready?.control({ subtype: 'cancel_async_message', message_uuid: uuid }))?.['cancelled'] === true,
-    commands: async () => commandsListed(await (await source.ready).initialize()),
+    commands: async () => (await source.ready).commands(),
     setModel: async (model) => { await (await source.ready).control({ subtype: 'set_model', model }); },
     applyFlagSettings: async (settings) => { await (await source.ready).control({ subtype: 'apply_flag_settings', settings }); },
     close: () => {
