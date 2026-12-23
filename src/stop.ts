@@ -113,7 +113,7 @@ const restartWhenSafe = async (o: { readonly told: (line: string) => void; reado
   client.value.close();
   if (!later.ok) return err(`the daemon is too old to restart at a safe point (${later.error}) — \`briefy restart --force\` restarts it anyway`);
   if (typeof later.value === 'string' && later.value.startsWith(HELD_FOR_CARD)) return err(later.value);
-  o.told(`waiting for every agent to be between turns: ${typeof later.value === 'string' ? later.value : ''}`);
+  o.told(`waiting for every agent to be between turns: ${typeof later.value === 'string' ? later.value : ''} · a card that comes up meanwhile holds it until you answer`);
   return (await socketGone(SAFE_POLLS)) ? ok({ how: 'stopped', windows: '' }) : err('the agents were still mid-turn after half an hour — `briefy restart --force` restarts it anyway');
 };
 
