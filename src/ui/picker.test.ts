@@ -357,6 +357,16 @@ it('heads each installed CLI’s models with its name, and no row repeats what i
   expect(drawn(fronts, tab('worker')).filter((l) => l.endsWith('models'))).toEqual([' Codex models']);
 });
 
+it('lists the models of the agent CLI you chat on under its name, and no other agent’s', () => {
+  const row = (id: string, short: string, selected = false) => ({ id, model: short, short, mark: '', quota: 'plan' as const, priced: false, selected });
+  const login = { signedIn: null, billing: null, plan: null };
+  const fronts = list({ fronts: [{ ...row('acp:cursor', 'Cursor · installed CLI'), login }, { ...row('acp:copilot', 'Copilot · installed CLI'), login }, row('acp:cursor:fast-1', 'fast-1', true), row('acp:cursor:deep:2', 'deep:2'), row('acp:copilot:other-3', 'other-3')] });
+  const drawn = (role: number) => picker(role, fronts).lines.map((l) => l.trim().replace(/\s+/gu, ' '));
+  expect(drawn(0).slice(3, 7)).toEqual(['', 'Cursor models', '❯ 3. fast-1 ✔', '4. deep:2']);
+  expect(drawn(0).join()).not.toContain('other-3');
+  expect(drawn(tab('worker')).join()).not.toContain('fast-1');
+});
+
 // The third walk: Tab from the worker's tab to the reviewer's narrowed the box, and the chat showed at its sides.
 it('keeps one box width from role tab to role tab, the widest tab’s', () => {
   const f = frameInput();

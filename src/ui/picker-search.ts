@@ -3,13 +3,11 @@ import type { FrontListResult } from '../core/rpc.js';
 import { spawns } from '../harness/roles.js';
 import { runsNoWorker } from '../workers/adapter.js';
 import { keyOffers, localOffered, type PickerList } from './derive.js';
-import { currentOf } from './screens/model-words.js';
+import { cliRowOf, currentOf } from './screens/model-words.js';
 
 /** A terminal may deliver the search opener and its first words in one read. */
 export const searchAfterSlash = (c: { readonly input: string; readonly key: { readonly ctrl: boolean; readonly meta: boolean } }): string | null =>
   c.input.startsWith('/') && !c.key.ctrl && !c.key.meta && !/\p{Cc}/u.test(c.input) ? c.input.slice(1) : null;
-
-const familyOf = (id: string): string => id.slice(0, id.indexOf(':') + 1);
 
 /** **One installed CLI's models at a time** (the owner, 2026-11-23, on choosing one CLI and still being offered
  *  another's models: "why?"): the models listed under the CLIs are those of the CLI the role is on now, so choosing
@@ -17,9 +15,9 @@ const familyOf = (id: string): string => id.slice(0, id.indexOf(':') + 1);
  *  models listed: they are the only way to it. Null for a row that is not such a model. */
 const closedModel = (list: FrontListResult, role: Role): ((f: FrontListResult['fronts'][number]) => boolean) => {
   const row = list.roles.find((r) => r.role === role);
-  const open = familyOf(list.fronts.find((x) => currentOf(x, role, row).current)?.id ?? '');
-  const clis = new Set(list.fronts.filter((x) => x.id.endsWith(':cli') && !(spawns(role) && runsNoWorker(x.id))).map((x) => familyOf(x.id)));
-  return (f) => !f.id.endsWith(':cli') && clis.has(familyOf(f.id)) && familyOf(f.id) !== open;
+  const open = cliRowOf(list.fronts.find((x) => currentOf(x, role, row).current)?.id ?? '');
+  const clis = new Set(list.fronts.filter((x) => x.id === cliRowOf(x.id) && !(spawns(role) && runsNoWorker(x.id))).map((x) => x.id));
+  return (f) => f.id !== cliRowOf(f.id) && clis.has(cliRowOf(f.id)) && cliRowOf(f.id) !== open;
 };
 
 /** **A row that cannot be chosen for this role is not listed** (the third walk: the worker's tab listed `Codex · chat

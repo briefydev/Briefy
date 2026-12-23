@@ -9,6 +9,8 @@
 
 import { z } from 'zod';
 import { readChecked } from '../core/json-file.js';
+import { log } from '../core/log.js';
+import { tryCatch } from '../core/result.js';
 import { bareModel, lineOf } from './models.js';
 import { writeOwnerOnly } from '../core/paths.js';
 
@@ -17,7 +19,9 @@ const FAMILIES = ['claude-session', 'codex-thread', 'anthropic-api', 'openai-api
 /** An endpoint of the developer's own (D18) is a family per name — `openai-compat:<name>` — so what each one
  *  serves is kept and refreshed the way a sign-in's list is, and a candidate id reads `openai-compat:<name>:<model>`. */
 export const COMPAT = 'openai-compat';
-export type Family = (typeof FAMILIES)[number] | `${typeof COMPAT}:${string}`;
+/** An agent CLI's own models are a family per CLI, told by its chat's session and by no sign-in (`acp-models.ts`). */
+const AGENT = 'acp';
+export type Family = (typeof FAMILIES)[number] | `${typeof COMPAT | typeof AGENT}:${string}`;
 export const compatFamily = (name: string): Family => `${COMPAT}:${name}`;
 
 /** What a provider said a model **can do**, beside its name (the owner, 2026-09-25: "make sure all models are fetched
@@ -67,7 +71,8 @@ const catalogFile = z.object({ at: z.string(), families: z.record(z.string(), z.
 /** A family a vendor's sign-in feeds — a key or a plan login — as against an endpoint of the developer's own. */
 export type SignIn = (typeof FAMILIES)[number];
 export const isSignIn = (name: string): name is SignIn => FAMILIES.some((f) => f === name);
-const isFamily = (name: string): name is Family => isSignIn(name) || name.startsWith(`${COMPAT}:`);
+const isFamily = (name: string): name is Family => isSignIn(name) || name.startsWith(`${COMPAT}:`) || isAgent(name);
+const isAgent = (name: string): boolean => name.startsWith(`${AGENT}:`);
 
 let current: Catalog = EMPTY_CATALOG;
 
@@ -115,6 +120,7 @@ const fromFile = (data: z.infer<typeof catalogFile>): Catalog => {
 /** The cached catalog under the daemon's home, if there is one that parses; an unreadable file is an empty
  *  catalog, never a failed boot — the refresh behind the boot writes a good one. */
 export const loadCatalog = async (file: string): Promise<Catalog> => {
+  readFrom = file;
   const data = await readChecked(file, catalogFile);
   return data === null ? EMPTY_CATALOG : fromFile(data);
 };
@@ -122,6 +128,23 @@ export const loadCatalog = async (file: string): Promise<Catalog> => {
 /** Indented like `config.json` beside it: a person reads this file to see why a model is or is not listed. */
 const INDENT = 2;
 export const keepCatalog = (file: string, c: Catalog): Promise<void> => writeOwnerOnly(file, `${JSON.stringify(c, null, INDENT)}\n`);
+
+/** The file the catalog was read from, where what a chat learns is kept too; null before one was. */
+let readFrom: string | null = null;
+const hearers = new Set<() => void>();
+/** Told whenever a chat's session changed a list. */
+export const onLearned = (hear: () => void): void => { hearers.add(hear); };
+
+/** What a chat's own session said it offers: current at once, kept for the next daemon, and told where it is new. */
+export const learned = (family: Family, models: readonly string[]): void => {
+  if (models.length === 0 || JSON.stringify(models) === JSON.stringify(discovered(family))) return;
+  setCatalog({ ...current, families: { ...current.families, [family]: models } });
+  const file = readFrom, now = current;
+  if (file !== null) void tryCatch(() => keepCatalog(file, now)).then((kept) => { if (!kept.ok) log(`models: ${file} was not written — ${kept.error.message}`); });
+  for (const hear of hearers) hear();
+};
+/** Every list a chat's session told: no sign-in answers for one, so a refresh of the sign-ins carries them over. */
+export const agentLists = (): Catalog['families'] => Object.fromEntries(listed(current).filter(([name]) => isAgent(name)));
 
 /** The rows a family lists (task row 58, the owner: "these models should be automatically updated if any providers
  *  update or introduce their new models"): what its sign-in last answered, in the sign-in's own order — a model the

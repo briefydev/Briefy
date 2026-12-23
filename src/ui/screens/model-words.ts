@@ -54,11 +54,17 @@ export const rideOf = (x: Front, o: { readonly said?: boolean; readonly why?: st
 /** A model's name as a row shows it: the short name where the sign-in gave one. */
 export const modelName = (x: Front): string => (x.short === '' ? x.model : x.short);
 
+/** The row of the installed CLI a model's row belongs to: `acp:<cli>` for an agent chat, `<family>:cli` for the rest. */
+export const cliRowOf = (id: string): string => {
+  const [family = '', name = ''] = id.split(':');
+  return family === 'acp' ? `${family}:${name}` : `${family}:cli`;
+};
+
 /** The picker's heading for a row: your installed CLIs, then each one's models under its own name — so no row repeats
  *  `installed CLI` or `own login` after its own. Undefined: the heading of how it is paid (`picker-rows.ts`). */
 export const groupOf = (x: Front, all: readonly Front[]): string | undefined => {
   if (x.login !== undefined) return 'installed CLIs';
-  const cli = all.find((f) => f.id === `${x.id.slice(0, x.id.indexOf(':') + 1)}cli`);
+  const cli = all.find((f) => f.id === cliRowOf(x.id));
   return cli === undefined || cli === x ? undefined : `${rowName(cli)} models`;
 };
 

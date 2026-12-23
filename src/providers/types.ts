@@ -214,6 +214,8 @@ export type Provider = {
    *  one answer there may write (`models.ts roundRoom`). Absent on a vendor's API. */
   readonly windowSaid?: (model: string) => number | null;
   stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<StreamEvent>;
+  /** Set where the model thinks at a level its own CLI holds: with none chosen here, it is told none. */
+  readonly ownEffort?: true;
   /** **The effort dial reaches the chat** (2026-09-25): a path whose session is fixed at creation takes a new level
    *  mid-session here. A path that is sent the effort on every request needs none of this and leaves it out. */
   readonly tune?: (effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max') => Promise<void>;

@@ -17,7 +17,7 @@ import { withAbort } from '../core/abort.js';
 import { statusOf } from './cause.js';
 import { tryCatch } from '../core/result.js';
 import { keysOf, type AuthStatus, type Endpoint } from './auth.js';
-import { binsAs, catalog, CLIS, compatFamily, type Catalog, type Cli, type Family, type ModelFacts } from './catalog.js';
+import { agentLists, binsAs, catalog, CLIS, compatFamily, type Catalog, type Cli, type Family, type ModelFacts } from './catalog.js';
 import { noCodex, pickNewest } from './cli-bins.js';
 import { stampOf } from './file-stamp.js';
 import { claudeBinaryDriver } from './claude-binary.js';
@@ -291,5 +291,5 @@ export const discoverAll = async (auth: AuthStatus, probes: Probes = LIVE_PROBES
   );
   const doorsNow = { asked: new Set(asking.map((d) => d.family)), answered: new Set(answered) };
   const withBins = binsAs(keptWith({ ...doorsNow, fresh: picks, last: previous.bins }), keptWith({ ...doorsNow, fresh: stamps, last: previous.stamps }));
-  return { catalog: { at: new Date().toISOString(), families, ...(Object.keys(facts).length === 0 ? {} : { facts }), ...withBins }, failed, noes, answered };
+  return { catalog: { at: new Date().toISOString(), families: { ...agentLists(), ...families }, ...(Object.keys(facts).length === 0 ? {} : { facts }), ...withBins }, failed, noes, answered };
 };
