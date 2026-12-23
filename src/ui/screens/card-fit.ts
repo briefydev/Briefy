@@ -41,12 +41,13 @@ const said = (words: string, room: number): ModalRow => ({ cells: [c('plain', ' 
 const viewOf = (m: Modal, asked: Rows, shown: number): View => ({ total: asked.length, shown: Math.min(asked.length, Math.max(0, shown)), back: m.scroll ?? 0, anchor: 'top' });
 const seen = (rows: Rows, v: View): Rows => windowOf(rows, { shown: v.shown, back: v.back, anchor: 'top' });
 
-/** Every answer under the question's window; the blank row between them counts what is out of it. */
+/** Every answer under the question's window; a row between them counts what is out of it, with air under it where the
+ *  card has the height. */
 const stacked = (m: Modal, p: Parts, o: { readonly room: number; readonly shown: number; readonly whole: boolean }): CardFit => {
   const region = viewOf(m, p.asked, o.shown);
   const words = hidden(region);
   const gap = words === '' ? -1 : p.pinned.findIndex(blank);
-  const pinned = p.pinned.map((row, i) => (i === gap ? said(words, o.room) : row));
+  const pinned = p.pinned.flatMap((row, i) => (i === gap ? [said(words, o.room), ...(o.whole ? [row] : [])] : [row]));
   return { rows: [...p.head, ...seen(p.asked, region), ...pinned, ...p.keys], region, head: p.head.length, whole: o.whole };
 };
 
@@ -108,7 +109,8 @@ export const cardFit = (m: Modal, o: { readonly room: number; readonly height: n
   const lean = { ...p, head: inked(p.head), keys: inked(p.keys) };
   const short = { ...lean, keys: lean.keys.slice(0, 1) };
   const left = (q: Parts): number => o.height - q.head.length - q.keys.length - q.pinned.length;
-  if (left(p) >= Math.min(p.asked.length, ASKED_LEAST)) return stacked(m, p, { room: o.room, shown: left(p), whole: true });
+  if (left(p) >= p.asked.length) return stacked(m, p, { room: o.room, shown: left(p), whole: true });
+  if (left(p) > ASKED_LEAST) return stacked(m, p, { room: o.room, shown: left(p) - 1, whole: true });
   const next = [lean, short].find((q) => left(q) >= Math.min(p.asked.length, 1));
   if (next !== undefined) return stacked(m, next, { room: o.room, shown: left(next), whole: false });
   const s = splitOf(m, p);

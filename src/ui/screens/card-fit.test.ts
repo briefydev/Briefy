@@ -55,6 +55,16 @@ describe('a card in the room it has', () => {
     expect(row(drawn(at(ask(LONG, ['yes', 'no']), size, { modalScroll: out })), `${String(out)} more above`)).toBeGreaterThan(0);
   });
 
+  it('leaves a blank row between what is out of the window and the answers, where the card has the height', () => {
+    const gapAt = (size: readonly [number, number]): string => {
+      const rows = drawn(at(ask(LONG, ['yes', 'no']), size));
+      const count = row(rows, 'more below');
+      expect(count, size.join('x')).toBeGreaterThan(0);
+      return (rows.slice(count + 1, row(rows, '❯ 1. yes')).at(0) ?? 'none').replace(/[─│┃┌┐└┘\s]/gu, '');
+    };
+    for (const size of [[150, 34], [80, 24]] as const) expect(gapAt(size), size.join('x')).toBe('');
+  });
+
   it('counts only the answers drawn whole, and presses the answer drawn where it is pressed', () => {
     const f = at(ask('Pick one.', WORDY), [80, 13], { choice: 4 });
     const rows = drawn(f);
