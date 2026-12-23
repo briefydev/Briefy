@@ -440,16 +440,17 @@ describe('a publish from the chat’s own shell', () => {
   });
 
   // A line left running is looked at as its start is answered, and again as it ends, by itself or stopped: what it
-  // made meanwhile is moved aside then, the stop's answer and the person's row saying so.
+  // made meanwhile is moved aside then, the stop's answer and the person's row saying so. `early` comes in whole, by a
+  // rename: the first look can fall while git still writes a repo, and git then fails.
   it('moves aside a repo a line left running made, when it ends by itself and when it is stopped', async () => {
-    const dir = await repo();
+    const [dir, out] = [await repo(), await tempDir()];
     const { rows, ...at } = reposRows(dir, 'bwrap');
     try {
       const said = [JSON.stringify(await at.gate.call('s', 'shell', { command: 'sleep 1; git init -q self', background: true }))];
       await vi.waitFor(() => { expect(existsSync(join(dir, 'self'))).toBe(true); expect(rows.length).toBeGreaterThan(0); }, { timeout: 10_000 });
-      const started = await at.gate.call('l', 'shell', { command: 'trap \'git init -q late; exit 0\' TERM; git init -q early && touch ready; while :; do sleep 0.1; done', background: true });
+      const started = await at.gate.call('l', 'shell', { command: 'trap \'git init -q late; exit 0\' TERM; git init -q "$OUT/early" && mv "$OUT/early" early && touch ready; while :; do sleep 0.1; done'.replaceAll('$OUT', out), background: true });
       const pid = pidOf(started);
-      await vi.waitFor(() => { expect(existsSync(join(dir, 'ready'))).toBe(true); });
+      await vi.waitFor(() => { expect(existsSync(join(dir, 'ready'))).toBe(true); }, { timeout: 10_000 });
       said.push(JSON.stringify(started), JSON.stringify(await at.gate.call('k', 'shell', { command: `kill ${String(pid)}`, stop: pid })));
       expect(said[2]).toContain('late/.git');
       expect(['self/.git', 'early/.git', 'late/.git'].map((p) => existsSync(join(dir, p)))).toEqual([false, false, false]);
