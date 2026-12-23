@@ -89,7 +89,7 @@ describe('memory a developer can see', () => {
   it('shows where a fact came from and how long it has left', () => {
     const { store } = fresh();
     const curator = createCurator(store, createBus(), '/repos/api');
-    curator.propose({ text: 'use zod because vendors reject bare unions', kind: 'decision', source: 'task:3', provenance: 'worker', confidence: 0.9 });
+    curator.propose({ text: 'use zod', why: 'vendors reject bare unions', kind: 'decision', source: 'task:3', provenance: 'worker', confidence: 0.9 });
     const [line = ''] = memoryLines(listMemories(store, { kind: 'decision', repo: '/repos/api' }), Date.now());
     expect(line).toContain('decision: use zod');
     expect(line).toContain('why: vendors reject bare unions');
