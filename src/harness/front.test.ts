@@ -1171,6 +1171,8 @@ describe('slash commands', () => {
       const said = await front.front.run(line);
       expect(said.ok ? said.value.text : said.error, line).toBe('workers are off on this daemon (workers: none)');
     }
+    // A conversation of yours is picked from Briefy's own list: a line sent to the daemon opens none, nor a fresh room.
+    for (const line of ['/drive codex resume', '/drive codex resume c-1', '/drive resume']) expect(await front.front.settings.line(line)).toEqual(err('a conversation of yours is picked in Briefy itself: type /drive <cli> resume there'));
     await front.stop();
   });
 

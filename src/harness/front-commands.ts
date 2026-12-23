@@ -109,6 +109,7 @@ const drive: Command = async (o, _front, rest) => {
   if (rest[0] === 'keys') return roomKeys(taskRows(o.store), taskWord(rest[1]));
   if (rest[0] === 'revoke') return revokeSaid(taskRows(o.store), taskWord(rest[1]));
   if (rest[0] === 'race') return o.tasks.roomRace(rest.slice(1, RACE_WORDS), rest.slice(RACE_WORDS).join(' '));
+  if (rest[0] === 'resume' || rest[1] === 'resume') return err('a conversation of yours is picked in Briefy itself: type /drive <cli> resume there');
   return openedLine(o, rest[0] ?? '');
 };
 

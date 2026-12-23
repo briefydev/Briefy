@@ -91,6 +91,7 @@ const PATHS: Readonly<Record<string, string>> = {
   'task.frame': 'the same attached pane, kept current: on every screen event only the rows that changed come back (rooms task row 1) — never a developer action',
   'task.attach': '^A a on a worker pane: the vendor\'s own terminal opens on that worker\'s session, in the pane it was drawn in',
   'task.detach': '^Q while attached (Esc is the program\'s own): the terminal closes and the pane goes back to Briefy\'s rendering of the worker — a room\'s stays open, running, for ^A a',
+  'room.bring': '/drive <cli> resume, the conversation picked from its list: the agent opens on a copy of it',
   'task.room': '/room <cli> in the composer: your own CLI opens in a room of its own and the keys go to it (rooms task row 4); or `+` on the tab strip, a room chip, Enter (2026-10-01)',
   'room.clis': '`+` on the tab strip, Enter on a room chip: the form’s chips are the CLIs a room opens on here (2026-10-01)',
   'room.signed': 'l on Briefy’s empty line over your agent whose CLI shows its login screen — the bar says ctrl+q l: its CLI’s own login runs, then the agent opens again on it (2026-10-05)',

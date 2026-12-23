@@ -247,6 +247,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `task.frame` | `taskId`, `since` | only the rows changed since the revision you hold |
 | `task.attach` · `task.detach` | `taskId` | opens the vendor's own terminal on the task · closes it — a room's is left running |
 | `task.room` | `cli`, `model?`, `effort?`, `prompt?` | opens a room: your own agent CLI, named as you type it, on its own terminal in a worktree of its own — starting on `prompt`, at `model` and `effort` where its room passes them (absent: the CLI's own); answers its task id |
+| `room.bring` | `cli`, `chat`, `model?`, `effort?`, `prompt?` | opens a room, as `task.room` does, on a copy of a conversation you had with that CLI in this repo: `chat` is its id, as `command.options` lists it for `source: chat` and that `cli`; the original is only read; never a call a phone may make |
 | `room.clis` | — | what the `+` form offers: every CLI a room opens on here, as its own check last said (no CLI is run for it), with the models it can start on and each model's efforts |
 | `room.signed` | `taskId` | you signed in for an agent whose CLI showed its own login screen: it opens again on that login |
 | `task.keys` | `taskId`, and `data` or `bytes` | keys to that terminal: `data` is the bytes as base64, written unchanged; `bytes` is text, written as UTF-8 |

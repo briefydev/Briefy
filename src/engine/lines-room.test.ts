@@ -221,6 +221,21 @@ describe('a room that answers', () => {
     }
   });
 
+  it('/drive <cli> resume lists your conversations with it, and opens the CLI on the one you pick', async () => {
+    const CHATS = [{ value: 'c-1', label: 'fix the login page', description: 'Dec 1, 2026' }, { value: 'c-2', label: 'the older one' }];
+    const m = mount({ answer: (method) => (method === 'command.options' ? CHATS : method === 'room.bring' ? { taskId: '111', signIn: '', mark: '⬢' } : null) });
+    onTestFinished(() => { m.app.quit(); });
+    m.term.feed('/drive codex resume\r');
+    await until(() => m.frame().join('\n').includes('the older one'));
+    expect(askedFor(m, 'command.options')).toEqual([expect.objectContaining({ source: 'chat', cli: 'codex' })]);
+    m.term.feed('\r');
+    await until(() => !m.frame().join('\n').includes('the older one'));
+    m.term.feed('\r');
+    await until(() => askedFor(m, 'room.bring').length > 0);
+    expect(askedFor(m, 'room.bring')).toEqual([expect.objectContaining({ cli: 'codex', chat: 'c-1' })]);
+    expect([askedFor(m, 'task.room'), askedFor(m, 'turn.run')]).toEqual([[], []]);
+  });
+
   it('leaves the room you were in the ^Q way, then takes the keys', async () => {
     const { s, calls, run } = lines((method) => (method === 'task.room' ? { taskId: '111', signIn: '' } : null));
     s.patch({ attached: ROOM, focus: 'pty' });

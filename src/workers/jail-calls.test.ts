@@ -187,6 +187,27 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     expect(run(`echo answered > ${join(hooks, 'Stop.ans')} && cat ${join(hooks, 'Stop.ans')}`)).toBe('answered');
   });
 
+  // A room opened on a copy of your own conversation: old words can hold a secret, so no command and no file tool reads it.
+  onHost('keeps a room’s commands and file tools out of the transcripts it closes, and in its long tool outputs', () => {
+    const { worktree, spec } = w;
+    const cli = join(paths.home, 'vendor', `shut-${String(process.pid)}`), folder = join(cli, 'projects', 'room-1'), outputs = join(folder, 's', 'tool-results');
+    mkdirSync(outputs, { recursive: true });
+    onTestFinished(() => { rmSync(cli, { recursive: true, force: true }); });
+    const [chat, output] = [join(folder, 's.jsonl'), join(outputs, 'a.txt')];
+    writeFileSync(chat, 'OLDWORDS'); writeFileSync(output, 'long output');
+    const jail = jailFor({ ...spec, vendor: [cli] }).forCli([], { folder, but: [outputs] });
+    const script = commandPrefix(jail, `shut-${String(process.pid)}`, '/bin/zsh');
+    onTestFinished(() => { rmSync(script, { force: true }); });
+    const run = (line: string): string => execFileSync(script, [`{ ${line}; } 2>/dev/null || echo SHUT`], { cwd: worktree, encoding: 'utf8' }).trim();
+    expect([`cat ${chat}`, `ln ${chat} hard && cat hard`, `ln -s ${chat} soft && cat soft`, `cp ${chat} copy && cat copy`].map(run)).toEqual(['SHUT', 'SHUT', 'SHUT', 'SHUT']);
+    expect(run(`cat ${output}`)).toBe('long output');
+    expect([walledCall(jail.rules, worktree, 'Read', { file_path: output }), walledCall(jail.rules, worktree, 'Read', { file_path: chat }), walledCall(jail.rules, worktree, 'Grep', { pattern: 'OLD', path: cli })]).toEqual([null, expect.stringContaining("Briefy's jail keeps"), expect.stringContaining("Briefy's jail keeps")]);
+    const args = bwrapArgs({ ...spec, backend: 'bwrap', vendor: [cli], cliOutside: { open: [], shut: { folder, but: [outputs] } } }).join(' ');
+    const [hidden, back] = [realpathSync(folder), realpathSync(outputs)];
+    expect(args.indexOf(`--tmpfs ${hidden}`)).toBeGreaterThan(args.indexOf(`--ro-bind ${realpathSync(cli)}`));
+    expect(args.indexOf(`--ro-bind ${back} ${back}`)).toBeGreaterThan(args.indexOf(`--tmpfs ${hidden}`));
+  });
+
   onHost('runs a hook of yours a worker keeps inside the seatbelt, reading its script from your hooks folder alone', () => {
     const { home, worktree, spec } = w;
     const scripts = join(home, '.claude', 'hooks');

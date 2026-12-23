@@ -22,7 +22,7 @@ import { board } from './task-row.js';
 /** How a room opens: `/again`'s — the commit its branch starts at, where that turn began, and the prompt its CLI starts
  *  on — or the `+` form's pick (2026-10-01): the prompt, and the model and effort it runs at, each absent for the CLI's
  *  own default. */
-export type RoomOpen = { readonly from?: string; readonly first?: string; readonly model?: string; readonly effort?: string; /** The room it carries on (a hand-over): its title, and the branch that names, are this one's (task row 92). */ readonly of?: string };
+export type RoomOpen = { /** A conversation of yours it opens on a copy of (`workers/own-chats.ts`). */ readonly chat?: string; readonly from?: string; readonly first?: string; readonly model?: string; readonly effort?: string; /** The room it carries on (a hand-over): its title, and the branch that names, are this one's (task row 92). */ readonly of?: string };
 
 /** A switch, in place (task row 113): the CLI the room goes on in — absent, its own — the model and effort it starts on,
  *  each absent for the CLI's own, the words it starts with — your line — what another CLI is handed (task row 122), and

@@ -4,7 +4,7 @@ import { emptyEditor, type Editor } from './editor.js';
 import type { CommandChoice } from '../core/command-options.js';
 export type { CommandChoice } from '../core/command-options.js';
 
-export type ChoiceSource = 'task' | 'room' | 'queued' | 'ready' | 'repo' | 'cli' | 'model' | 'memory' | 'schedule' | 'team' | 'site' | 'server' | 'vendor' | 'turn' | 'finding' | 'recording';
+export type ChoiceSource = 'task' | 'room' | 'queued' | 'ready' | 'repo' | 'cli' | 'model' | 'memory' | 'schedule' | 'team' | 'site' | 'server' | 'vendor' | 'turn' | 'finding' | 'recording' | 'chat';
 export type CommandField = {
   readonly key: string;
   readonly label: string;
@@ -22,7 +22,7 @@ export type CommandOperation = {
   readonly fields: readonly CommandField[];
   readonly read?: boolean;
   readonly call?: 'grant.revoke';
-  readonly handoff?: 'switch' | 'rename' | 'tell' | 'into' | 'merge' | 'pr' | 'kill' | 'remove' | 'diff' | 'report' | 'why' | 'repo' | 'add' | 'review';
+  readonly handoff?: 'switch' | 'rename' | 'tell' | 'into' | 'merge' | 'pr' | 'kill' | 'remove' | 'diff' | 'report' | 'why' | 'repo' | 'add' | 'review' | 'bring';
 };
 export type CommandSpec = { readonly name: string; readonly title: string; readonly operations: readonly CommandOperation[]; readonly status?: string };
 export type CommandForm = {

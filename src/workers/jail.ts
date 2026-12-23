@@ -20,7 +20,7 @@ import { BE_BUN } from '../core/runtime.js';
 import { detectJailBackend, JAILED } from './jail-backend.js';
 import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bridge } from './forward.js';
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
-import { containerPaths } from './jail-containers.js';
+import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
 import { inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
 import { viewingOf } from './jail-view.js';
@@ -112,7 +112,7 @@ export type JailSpec = Programs & {
   /** **A CLI that runs outside the jail** (task row 106): its own home (`vendor`) read and never written by the commands it
    *  runs and by its own file tools — a command that rewrote the CLI's settings would take the next one out of the jail,
    *  since their `env` can name another prefix — but for these folders in it: its hooks' answers, its plans. */
-  readonly cliOutside?: { readonly open: readonly string[] };
+  readonly cliOutside?: { readonly open: readonly string[]; readonly shut?: ShutChats | undefined };
   /** **Where the daemon answers this jail's hooks** (task row 116, `hooks.ts answersOf`): read, never written — a folder
    *  under Briefy's home, so nothing above it is the jail's to move either. On Linux it is a mount of its own, in a mount
    *  of its own: Briefy's home is a writable tmpfs there, and a folder in one can be renamed with what it holds. */
@@ -174,7 +174,7 @@ export type Jail = {
   /** **The same jail for a CLI that runs outside it** (task row 106): its home read-only to its commands and its tools
    *  but for the folders `open` names in it (`cliOutside`) — the jail its commands' prefix enters, the rules its file tools
    *  are held to. The CLI itself is spawned through `outside`. */
-  readonly forCli: (open: readonly string[]) => Jail;
+  readonly forCli: (open: readonly string[], shut?: ShutChats) => Jail;
   /** **A run outside the jail, shown `copy` at `at`** (`jail-view.ts`): bubblewrap's own namespace for it, with every place
    *  this jail writes read-only there; null where the backend draws no mounts to show it in. */
   readonly viewing: ((copy: string, at: string) => (file: string, args: readonly string[]) => Jailed) | null;
@@ -313,7 +313,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     `(deny file-write* ${subpaths([real(paths.home)])})`,
     ...(kept.length === 0 ? [] : [`(allow file-read* ${subpaths(kept)})`]),
     `(allow file-read* file-write* ${subpaths(own)})`,
-    ...homeRule(line),
+    ...shutRule(s.cliOutside?.shut), ...homeRule(line),
     `(deny file-read* file-write* ${subpaths(secrets)})`,
     // A folder of yours a room shares lies inside a hidden one (`sharedRules`), so it is opened after them.
     ...sharedRules(sharedOf(s, hidden, secrets, line), s.programs ?? []),
@@ -369,7 +369,7 @@ export const jailRules = (s: JailSpec): JailRules => {
   const inside = (at: string, dirs: readonly string[]): boolean => dirs.some((d) => at === d || at.startsWith(d.endsWith(sep) ? d : `${d}${sep}`));
   if (s.chat !== true) recordWritten(readOnly === null ? own : [...own.filter((o) => !inside(o, [readOnly.root])), ...readOnly.writable]);
   const owners = [real(paths.toolOwners)];
-  const secret = (at: string): boolean => inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
+  const shut = shutPaths(s.cliOutside?.shut), secret = (at: string): boolean => shut.shuts(at) || inside(at, owners) || ((inside(at, secrets) || homeClosed(at)) && !inside(at, shared));
   const listed = new Set(listedBy(line));
   const reads = (path: string): boolean => {
     const { at, through } = placeOnDisk(path);
@@ -384,7 +384,7 @@ export const jailRules = (s: JailSpec): JailRules => {
     return checkout && (inside(at, own) || (inside(at, scratch) && !inside(at, [briefy]))) && [at, ...through].every((p) => !inside(p, secrets) && !homeClosed(p) && !guarded(p) && !pinned.has(p) && !patterns.some((re) => re.test(p)));
   };
   // A search from a folder reads every file under it: one that holds a secret, or Briefy's home, is closed to it whole.
-  const closedBelow = [...secrets.filter((d) => !inside(d, shared)), briefy];
+  const closedBelow = [...secrets.filter((d) => !inside(d, shared)), ...shut.folders, briefy];
   const searches = (path: string): boolean => {
     const at = onDiskSoFar(path);
     return reads(at) && !holdsClosed(line, at) && !closedBelow.some((d) => d !== at && inside(d, [at]) && !inside(d, own));
@@ -558,7 +558,7 @@ export const jailFor = (given: JailSpec): Jail => {
   readyCaches(s);
   const confined = confinement(s);
   const wrap = (f: Jail['wrap'], o: { readonly kept: boolean }): Jail['wrap'] => { const run = inScratch(f, s, o); return (file, args) => gentle(run(file, args)); };
-  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: wrap(confined.wrap, { kept: false }), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (s.net === 'local' && s.doors?.length === 0 ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open) => jailFor({ ...s, cliOutside: { open } }) };
+  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: wrap(confined.wrap, { kept: false }), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (s.net === 'local' && s.doors?.length === 0 ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open, shut) => jailFor({ ...s, cliOutside: { open, ...(shut === undefined ? {} : { shut }) } }) };
   specifications.set(jail, s); return jail;
 };
 

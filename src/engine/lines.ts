@@ -33,7 +33,9 @@ const ROOM_LINE = /^\/(?:drive|room)(?:\s+(\S+))?$/u;
 const AGENTS = '/agents';
 /** `/chatgpt sign in` (or `login`): Briefy's own ChatGPT sign-in, run here (task row 107). */
 const CHATGPT_SIGN_IN = /^\/chatgpt\s+(?:sign\s*in|log\s*in)$/iu;
-const DAEMON_ROOM_WORDS: ReadonlySet<string> = new Set(['login', 'keys', 'revoke', 'race', 'spec']);
+const DAEMON_ROOM_WORDS: ReadonlySet<string> = new Set(['login', 'keys', 'revoke', 'race', 'spec', 'resume']);
+/** `/drive <cli> resume <id>`, as its list hands it over: opened here alone, never by a line sent from elsewhere. */
+const BRING_LINE = /^\/(?:drive|room)\s+(\S+)\s+resume\s+(\S+)$/u;
 
 export type LineDeps = {
   readonly call: (method: string, params?: unknown) => void;
@@ -82,10 +84,10 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
   /** `/drive <cli>` (rooms task row 4, task row 64): it opens on a tab of its own, as `+` opens one, and its keys are
    *  yours at once, as `^A a` hands them over — your own CLI is in front of you the moment it draws, and `^Q` — or the
    *  chord `keys.json` binds — takes you back to Briefy, leaving it running. */
-  const openRoom = (line: string, cli: string): void => {
+  const openRoom = (line: string, cli: string, chat?: string): void => {
     d.echo(line);
     // A CLI whose rooms run on a key goes to the `+` form on it, whose hidden field takes the key.
-    openRoomOn(s, rooms, { cli }, { refused: d.say, keyed: (waits) => void openForm(s, d.changed, waits.id) });
+    openRoomOn(s, rooms, { cli, ...(chat === undefined ? {} : { chat }) }, { refused: d.say, keyed: (waits) => void openForm(s, d.changed, waits.id) });
   };
 
   /** Briefy's own ChatGPT sign-in, which takes the terminal as a room's sign-in does (task row 107). */
@@ -94,6 +96,13 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
     d.echo(shown);
     if (rooms.login === undefined) d.say('this client has no terminal for the sign-in — `briefy login chatgpt` in one');
     else void signInChatgpt(s, { ...rooms.login, say: d.say });
+    return true;
+  };
+
+  const bringLine = (line: string, shown: string): boolean => {
+    const [, cli, chat] = BRING_LINE.exec(line) ?? [];
+    if (cli === undefined) return false;
+    openRoom(shown, cli, chat);
     return true;
   };
 
@@ -125,7 +134,7 @@ export const createLines = (s: Session, d: LineDeps): { readonly runLine: (text:
   };
 
   /** A line answered before it is routed: the client's own, or one the dry run takes. */
-  const taken = (text: string, shown: string): boolean => reviewLine(text.trim()) || ownLine(text, shown) || d.takes(text);
+  const taken = (text: string, shown: string): boolean => reviewLine(text.trim()) || bringLine(text.trim(), shown) || ownLine(text, shown) || d.takes(text);
   /** A line sent from Briefy's line over a room shuts it: the keys go back to the CLI (`room-keys.ts openLine`). **A
    *  command keeps it open** (task row 107): `/done 4` typed there handed the keys straight back to the CLI, and the
    *  ready card it asked for waited behind `ctrl+q answer` — a command is talk with Briefy, and Esc still goes back. */
