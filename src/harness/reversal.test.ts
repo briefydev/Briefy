@@ -102,7 +102,7 @@ describe('the day’s spend', () => {
 
     const text = digestText(h.store, h.repo);
     const first = text.split('\n')[0] ?? '';
-    expect(first).toContain('$1.00 spent today');
+    expect(first).toContain('$1.00 spent in the last 24 hours');
     expect(first).toContain('$0.1 daily ceiling');
   });
 
@@ -111,7 +111,7 @@ describe('the day’s spend', () => {
     const LEDGER = { usd: 182, dayUsd: 50 };
     const task = { taskId: '313', mode: 'implement' as const };
     const keyed = bootHarness();
-    expect(gateOverLedger(keyed, LEDGER).overToday(task)).toMatch(/^— held by the day’s ceiling: \$182\.00 spent today, of a \$50 daily ceiling/u);
+    expect(gateOverLedger(keyed, LEDGER).overToday(task)).toMatch(/^— held by the day’s ceiling: \$182\.00 spent in the last 24 hours, of a \$50 daily ceiling/u);
     const plan = bootHarness();
     const parks: string[] = [];
     plan.bus.subscribe((e) => { if (e.type === 'supervisor.decided') parks.push(e.what); });

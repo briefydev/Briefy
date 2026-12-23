@@ -156,17 +156,17 @@ describe('a short status with details on request', () => {
       expect(summary[1]).toMatch(/^Chat: .+ · Tasks/u);
       expect(summary[1]).not.toContain(b.front.candidate);
       expect(summary[2]).toMatch(/^Mode: /u);
-      expect(summary[3]).toBe('Today: nothing used yet · /status details for more');
-      expect(summary.join('\n')).not.toMatch(/baseline:|unrelated-red|ceilings|usage today|all time|no price is known/u);
+      expect(summary[3]).toBe('Last 24 hours: nothing used yet · /status details for more');
+      expect(summary.join('\n')).not.toMatch(/baseline:|unrelated-red|ceilings|usage, last|all time|no price is known/u);
       const details = text(await b.front.run('/status details'));
       expect(details).toContain('all time:');
       expect(details).toContain('fleet ·');
-      expect(details).toContain('usage today (last 24 h):');
+      expect(details).toContain('usage, last 24 hours:');
       // No baseline is recorded, so no comparison is said (developer drive, 2026-12-10): only real numbers stand there.
       expect(details).not.toContain('baseline:');
       expect(details).not.toContain('not read:');
       b.store.addUsage({ taskId: null, workerId: 'front', role: '', path: 'front', input: 900, output: 300, cacheRead: 40_000, cacheWrite: 0, costUsd: 0.25 });
-      expect(text(await b.front.run('/status')).split('\n').at(-1)).toBe('Today: 1k tokens + 40k cache · $0.25 billed · /status details for more');
+      expect(text(await b.front.run('/status')).split('\n').at(-1)).toBe('Last 24 hours: 1k tokens + 40k cache · $0.25 billed · /status details for more');
     } finally { await b.stop(); }
   });
 

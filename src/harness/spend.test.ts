@@ -156,7 +156,7 @@ describe('what a goal and a day spent, in tokens', () => {
     used(store, 'loop', { input: 4_000_001, cacheRead: 0 });
     expect(overDay(store, BUDGET.perDayUsd, Date.now())).toBe('');
     used(store, 'loop', { input: BUDGET.perDayTokens, cacheRead: 0 });
-    expect(overDay(store, BUDGET.perDayUsd, Date.now())).toContain('tokens on a key today, of a 8000k daily ceiling');
+    expect(overDay(store, BUDGET.perDayUsd, Date.now())).toContain('tokens on a key in the last 24 hours, of a 8000k daily ceiling');
     store.close();
   });
 
@@ -166,7 +166,7 @@ describe('what a goal and a day spent, in tokens', () => {
     const raised = (BUDGET.perDayUsd * 3);
     expect(overDay(store, raised, Date.now())).toBe('');
     used(store, 'busy', { input: BUDGET.perDayTokens * 2, cacheRead: 0 });
-    expect(overDay(store, raised, Date.now())).toContain('tokens on a key today, of a 24000k daily ceiling');
+    expect(overDay(store, raised, Date.now())).toContain('tokens on a key in the last 24 hours, of a 24000k daily ceiling');
     store.close();
   });
 
@@ -182,7 +182,7 @@ describe('what a goal and a day spent, in tokens', () => {
     expect(dayAfter(BUDGET.perDayTokens, { workerId: 'front', path: 'codex-thread:gpt-5' })).toBe('');
     // A key's own tokens still meet the line, its chat's beside its workers'.
     expect(dayAfter(BUDGET.perDayTokens / 2, {})).toBe('');
-    expect(dayAfter(BUDGET.perDayTokens / 2 + 1, { workerId: 'front', path: 'openai-api:gpt-5' })).toBe('8000k tokens on a key today, of a 8000k daily ceiling');
+    expect(dayAfter(BUDGET.perDayTokens / 2 + 1, { workerId: 'front', path: 'openai-api:gpt-5' })).toBe('8000k tokens on a key in the last 24 hours, of a 8000k daily ceiling');
     store.close();
   });
 });
@@ -200,7 +200,7 @@ describe('what today spent, beside all time', () => {
       vi.setSystemTime(now);
       billed(store, { taskId: null, workerId: 'front', role: '', costUsd: 0.25 });
       expect(spentToday(store, now)).toBeCloseTo(0.25);
-      expect(costText({ store }, now).startsWith('today (last 24 h): $0.25 priced · all time: $1.25 priced · ')).toBe(true);
+      expect(costText({ store }, now).startsWith('last 24 hours: $0.25 priced · all time: $1.25 priced · ')).toBe(true);
     });
   });
 
@@ -315,7 +315,7 @@ describe('what a task and a day used, by kind and model', () => {
       // The task's own total still holds yesterday's row: the day is a filter on the ledger, never a second one.
       expect(used(store, { taskId: 'a' }).tokens.input).toBe(5100);
       const text = usageText({ store }, now).split('\n');
-      expect(text[0]).toBe(`usage today (last 24 h): ${usageLines(day)[0] ?? ''}`);
+      expect(text[0]).toBe(`usage, last 24 hours: ${usageLines(day)[0] ?? ''}`);
       expect(text).toContain(`  ${usageLines(day)[1] ?? ''}`);
       expect(usageText({ store }, now)).toBe(usageText({ store }, now));
     });
@@ -323,7 +323,7 @@ describe('what a task and a day used, by kind and model', () => {
 
   it('says a day with nothing used in words', () => {
     const store = freshStore();
-    expect(usageText({ store }, Date.now())).toBe('usage today (last 24 h): no usage recorded');
+    expect(usageText({ store }, Date.now())).toBe('usage, last 24 hours: no usage recorded');
     store.close();
   });
 });
@@ -367,7 +367,7 @@ describe('the day a plan spawn is held against', () => {
   it('holds a key day over its dollars exactly as before', () => {
     const store = freshStore();
     billed(store, { taskId: '1', workerId: 'raw-openai-1', role: 'builder', costUsd: 60 });
-    expect(overDay(store, KEY_DAY, Date.now())).toBe('$60.00 spent today, of a $50 daily ceiling');
+    expect(overDay(store, KEY_DAY, Date.now())).toBe('$60.00 spent in the last 24 hours, of a $50 daily ceiling');
     store.close();
   });
 
@@ -377,14 +377,14 @@ describe('the day a plan spawn is held against', () => {
     billed(store, { taskId: null, workerId: 'front', role: '', costUsd: 1 });
     expect(overDay(store, KEY_DAY, Date.now(), ON_PLANS)).toBe('');
     // …and the same day still holds work that can bill the key.
-    expect(overDay(store, KEY_DAY, Date.now())).toBe('$182.00 spent today, of a $50 daily ceiling');
+    expect(overDay(store, KEY_DAY, Date.now())).toBe('$182.00 spent in the last 24 hours, of a $50 daily ceiling');
     store.close();
   });
 
   it('holds a plan spawn on its own workers’ extra usage, which is billed money', () => {
     const store = freshStore();
     billed(store, { taskId: '1', workerId: 'codex-2', role: 'builder', costUsd: 60 });
-    expect(overDay(store, KEY_DAY, Date.now(), ON_PLANS)).toBe('$60.00 spent today, of a $50 daily ceiling');
+    expect(overDay(store, KEY_DAY, Date.now(), ON_PLANS)).toBe('$60.00 spent in the last 24 hours, of a $50 daily ceiling');
     store.close();
   });
 });
@@ -427,7 +427,7 @@ describe('the day’s key tokens, reserved before dispatch', () => {
       firstHolds(store);
       const b = claim(store, 'b');
       expect(b.id).toBeNull();
-      expect(b.held).toContain('8000k tokens on a key today, 200k of them held by work not yet settled');
+      expect(b.held).toContain('8000k tokens on a key in the last 24 hours, 200k of them held by work not yet settled');
       expect(open(store)).toEqual([{ taskId: 'a', tokens: LEFT }]);
       expect(open(store).reduce((n, r) => n + r.tokens, 0)).toBeLessThanOrEqual(LEFT);
     } finally { store.close(); }

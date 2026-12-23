@@ -170,7 +170,7 @@ describe('a call that can no longer report all it spent', () => {
     await lost(ON_KEY, [sentAgain(1, USAGE)]);
     expect(dayLine(store)).toEqual(ok(''));
     await lost(ON_KEY, [sentAgain(1, USAGE)]);
-    expect(dayLine(store)).toEqual(ok('$60.00 spent today, of a $50 daily ceiling'));
+    expect(dayLine(store)).toEqual(ok('$60.00 spent in the last 24 hours, of a $50 daily ceiling'));
     // A plan's own reading of the day holds none of it, and neither does a day begun after these calls.
     expect([dayLine(store, 0, ['stand-in']), dayLine(store, 2 * DAY)]).toEqual([ok(''), ok('')]);
   }));
@@ -182,14 +182,14 @@ describe('a call that can no longer report all it spent', () => {
     expect(store.endInvocation('lost', { outcome: 'cancelled' }).ok).toBe(true);
     const ask = reservationIdentity(store, '1');
     expect(reserveDayTokens(store, ask, BUDGET.perDayUsd, Date.now())).toMatchObject({ ok: true, value: { id: null } });
-    expect([dayLine(store), dayLine(store, 2 * DAY)]).toEqual([ok('8001k tokens on a key today, 8001k of them held by work not yet settled, of a 8000k daily ceiling'), ok('')]);
+    expect([dayLine(store), dayLine(store, 2 * DAY)]).toEqual([ok('8001k tokens on a key in the last 24 hours, 8001k of them held by work not yet settled, of a 8000k daily ceiling'), ok('')]);
   }));
 
   it('holds a row from before its dollars were kept as tokens, with the room to reason it left out', () => onLine((store, request) => {
     begun(store, request, { model: 'gpt-5-nano', tokens: 199_936_000 });
     expect(store.endInvocation('lost', { outcome: 'error' }).ok).toBe(true);
     expect(callsToday(store, Date.now())).toBe(200_000_000);
-    expect(dayLine(store)).toEqual(ok('200000k tokens on a key today, 200000k of them held by work not yet settled, of a 8000k daily ceiling'));
+    expect(dayLine(store)).toEqual(ok('200000k tokens on a key in the last 24 hours, 200000k of them held by work not yet settled, of a 8000k daily ceiling'));
   }));
 });
 

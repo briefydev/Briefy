@@ -192,11 +192,11 @@ export const taskUsage = (store: Store, id: string): UsageRead => {
 
 const USD_DECIMALS = 2;
 
-/** **The accounting day's first millisecond**: the last 24 hours. One boundary for every reading of "today" — the
+/** **The accounting day's first millisecond**: the last 24 hours. One boundary for every reading of the day — the
  *  dollars the gate holds, the token line, and the usage line `/status` says — so their totals reconcile. */
 export const dayStart = (now: number): number => now - MS_PER_DAY;
 
-/** The dollars this daemon spent in the last 24 hours, across every repo: the one reading of "today", so the day a
+/** The dollars this daemon spent in the last 24 hours, across every repo: the one reading of the day, so the day a
  *  ceiling is held against and the day the chat says are the same day.
  *
  *  **Only money is in it** — every writer books a row's dollars as billed or as nothing: a plan's turn at `$0`
@@ -223,10 +223,10 @@ export type KeyLine = { readonly over: string; readonly needUsd: number };
 export const keyLine = (day: { readonly spent: number; readonly claimed: number }, ask: number, dayUsd: number, want = ask): KeyLine => {
   const tokens = day.spent + day.claimed, ceiling = dayTokens(dayUsd);
   const unsettled = day.claimed > 0 ? `, ${thousands(day.claimed)} of them held by work not yet settled` : '', asked = ask > 1 ? `, and a call of up to ${thousands(ask)}` : '';
-  return { over: tokens + ask > ceiling ? `${thousands(tokens)} tokens on a key today${unsettled}${asked}, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: dayUsdOf(tokens + Math.max(ask, want)) };
+  return { over: tokens + ask > ceiling ? `${thousands(tokens)} tokens on a key in the last 24 hours${unsettled}${asked}, of a ${thousands(ceiling)} daily ceiling` : '', needUsd: dayUsdOf(tokens + Math.max(ask, want)) };
 };
 
-/** Everything this daemon has run today, across every repo, against the two ceilings a day has: dollars billed (a key,
+/** Everything this daemon has run in the last 24 hours, across every repo, against the two ceilings a day has: dollars billed (a key,
  *  a metered endpoint, a plan's extra usage), and tokens on a key no price is known for, which book `$0`, read as a
  *  claim reads them (`spend-reservations.ts keyDayOf`), the claim of the task `on.taskId` aside. `plan`, the adapters
  *  a spawn on no key could land on, reads the day as that work's own: its workers' dollars and no token line, which a
@@ -239,7 +239,7 @@ export const dayHeld = (store: Store, dayUsd: number, now: number, on: { readonl
   const line = attempt(() => (plan === undefined ? keyDayOf(store, { dayUsd, now }, taskId) : null));
   if (!line.ok) return line;
   const usd = mine.reduce((sum, row) => sum + row.costUsd, 0);
-  if (usd > dayUsd || line.value === null) return ok({ over: usd > dayUsd ? `$${usd.toFixed(USD_DECIMALS)} spent today, of a $${String(dayUsd)} daily ceiling` : '', needUsd: usd });
+  if (usd > dayUsd || line.value === null) return ok({ over: usd > dayUsd ? `$${usd.toFixed(USD_DECIMALS)} spent in the last 24 hours, of a $${String(dayUsd)} daily ceiling` : '', needUsd: usd });
   return ok({ over: line.value.over, needUsd: Math.max(usd, line.value.needUsd) });
 };
 

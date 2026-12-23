@@ -74,7 +74,7 @@ const decided = (taskId: string, o: { readonly what: string; readonly lift: stri
   asStamped({ type: 'supervisor.decided', taskId, what: o.what, outcome: o.lift === '' ? 'allowed' : 'parked', rule: o.rule ?? '', lift: o.lift, until: 0 }, { seq: o.seq, at: Date.now() - o.hours * HOUR_MS, repo: '' });
 
 /** The park the day's ceiling wrote on `taskId`, as `gate.ts` words it. */
-const dayPark = (taskId: string, o: { readonly seq: number; readonly hours: number }): Stamped => decided(taskId, { what: pastTheDay('$1.00 spent today, of a $0.1 daily ceiling'), lift: 'spend up to $2 a day', ...o });
+const dayPark = (taskId: string, o: { readonly seq: number; readonly hours: number }): Stamped => decided(taskId, { what: pastTheDay('$1.00 spent in the last 24 hours, of a $0.1 daily ceiling'), lift: 'spend up to $2 a day', ...o });
 
 /** More decisions on another task, just now, than the digest's window reads back. */
 const aBusyHour = (from: number): readonly Stamped[] => Array.from({ length: 50 }, (_, i) => decided('9', { what: `ran check ${String(i)}`, lift: '', seq: from + i, hours: 0 }));
@@ -105,7 +105,7 @@ describe('the digest’s reversal promises', () => {
 
 /** The row the runner pauses a spawn the day refused with (S115), and the failed `held: ` row it left before: a store
  *  keeps that one until its `/resume`, so #1 is held the old way and every other id the new. */
-const HELD_ROW = { state: 'paused', summary: pausedOutcome(heldByTheDay('$1.00 spent today, of a $0.1 daily ceiling', 'spend up to $2 a day')) } as const;
+const HELD_ROW = { state: 'paused', summary: pausedOutcome(heldByTheDay('$1.00 spent in the last 24 hours, of a $0.1 daily ceiling', 'spend up to $2 a day')) } as const;
 const HELD_BEFORE = { state: 'failed', summary: 'held: $1.00 spent today, of a $0.1 daily ceiling — /resume tomorrow' } as const;
 
 /** A store whose `held` rows read as the runner leaves a spawn the day refused, the last of them written to last: a
@@ -131,7 +131,7 @@ describe('the day’s parks that still hold tasks, in the digest', () => {
   // wrote to an older held row put its lapsed park in front and said nothing of the one that stands. Nor is the order
   // rows were filed in the order the parks happened.
   it('hoists the newest park that stands across every held row, not the park of the row written to last', () => {
-    expect(threeHolds()[0]).toBe('#2 parked: would have started a worker past $1.00 spent today, of a $0.1 daily ceiling — “spend up to $2 a day” lets it through');
+    expect(threeHolds()[0]).toBe('#2 parked: would have started a worker past $1.00 spent in the last 24 hours, of a $0.1 daily ceiling — “spend up to $2 a day” lets it through');
   });
 
   // R20 re-review of the held-park hoist, must-fix 2: a park a day old was dropped with the window, and its task waits
