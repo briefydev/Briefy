@@ -24,7 +24,7 @@ import { paintRow, surfaceBackground } from '../paint/paint.js';
 import type { Look } from '../theme.js';
 import * as boardDrawing from './cockpit-board.js';
 import { compose, renderGrid } from '../../engine/grid.js';
-import { runsOfRow } from '../../core/cell.js';
+import { runsOfRow, type Cell as GridCell } from '../../core/cell.js';
 import { between } from '../paint/lay.js';
 import { inspectorLines, inspectorRows } from './board-inspector.js';
 import { row as paintModelRow } from '../paint/model.js';
@@ -936,14 +936,15 @@ describe('the drawn board tabs', () => {
   });
 
   it('holds real grouped menu frames, walking and scrolling without changing any cell outside the board', () => {
-    for (const [columns, rows] of [[200, 50], [120, 40], [80, 24], [120, 12]] as const) {
-      const base = inspectorFrame('ready', { theme: 'clay', depth: 'truecolor' }, { columns, rows });
+    // The landing row's arrow moves under the sheet; the ready row's frames are the ones held.
+    for (const [columns, rows, state] of [[200, 50, 'ready'], [120, 40, 'ready'], [80, 24, 'ready'], [120, 12, 'ready'], [200, 50, 'landing'], [80, 24, 'landing']] as const) {
+      const base = inspectorFrame(state, { theme: 'clay', depth: 'truecolor' }, { columns, rows });
       const input = { ...base, live: { ...base.live, alive: true } };
       const before = drawnFrame(input);
-      expect(before.painted.some((cell) => cell.live !== undefined)).toBe(true);
+      expect(state === 'ready' || before.painted.some((cell) => cell.live?.moving.kind === 'breath')).toBe(true);
       const { rect } = before;
       const outside = (_: unknown, i: number): boolean => Math.floor(i / columns) <= rect.y || Math.floor(i / columns) >= rect.y + rect.h - 1 || i % columns <= rect.x || i % columns >= rect.x + rect.w - 1;
-      const frames = [...BOARD_MENU.merge.keys()].map((at) => {
+      const frames = [...BOARD_MENU[state === 'ready' ? 'merge' : state].keys()].map((at) => {
         const open = boardMenuFrame(input, at);
         const drawn = drawnFrame(open);
         expect(drawn.view.menu).toBeUndefined();
@@ -961,6 +962,7 @@ describe('the drawn board tabs', () => {
         expect(drawnFrame({ ...open, ui: { ...open.ui, rowMenu: null } }).painted).toEqual(before.painted);
         return { at, frame: boardFrame(drawn).join('\n'), paint: digest(sheet) };
       });
+      if (state === 'landing') continue;
       expect(frames).toMatchSnapshot(`${String(columns)}x${String(rows)} row menu`);
       const open = boardMenuFrame(input);
       const folded = { ...open, ui: { ...open.ui, diffPin: 'off' as const } };
@@ -1226,8 +1228,9 @@ describe('the drawn board tabs', () => {
           const input = inspectorFrame(state, { theme, depth }, { columns, rows });
           const cells = insideBoard(drawnFrame({ ...input, live: { ...input.live, alive: true } }), columns);
           const after = cells.map((cell) => movedCell(cell, input.live.now + 1_000));
-          expect(after.filter((cell) => cell.live?.moving.kind === 'breath').map((cell) => cell.dim))
-            .not.toEqual(cells.filter((cell) => cell.live?.moving.kind === 'breath').map((cell) => cell.dim));
+          const breaths = (of: readonly GridCell[]): readonly GridCell[] => of.filter((cell) => cell.live?.moving.kind === 'breath');
+          expect([...new Set(breaths(cells).map((cell) => cell.ch))]).toEqual(state === 'landing' ? ['↑'] : []);
+          expect(breaths(after).map((cell) => cell.dim)).toEqual(breaths(cells).map((cell) => !cell.dim));
           expect(cells.filter((cell) => cell.live?.moving.kind === 'clock')).toEqual([]);
           expect(after.map((cell) => cell.ch)).toEqual(cells.map((cell) => cell.ch));
           expect(after.map((cell) => cell.bg)).toEqual(cells.map((cell) => cell.bg));

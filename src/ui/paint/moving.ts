@@ -24,7 +24,7 @@ const BREATH_MS = 1500;
 const HALVES = 2;
 const TURN = HALVES * Math.PI;
 const dimAt = (now: number): boolean => Math.cos(now * TURN / BREATH_MS) > 0;
-/** A plan's progress stays legible while its hue breathes, without planning another row. */
+/** A mark whose hue breathes, without planning another row. */
 export const movingGlyph = (ink: Ink, text: string, at: Moment): Cell =>
   at.alive ? { ink, text, paint: { bold: true, dim: dimAt(at.now) }, live: { kind: 'breath' } } : { ink, text, paint: { bold: true } };
 
