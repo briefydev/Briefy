@@ -63,7 +63,7 @@ export const ranAlone = <T>(program: string, args: readonly string[], schema: z.
     child.stdout.on('data', (chunk: Buffer) => { output += chunk.toString(); });
     child.stderr.on('data', (chunk: Buffer) => { error += chunk.toString(); });
     child.once('error', reject);
-    child.once('exit', (code) => {
+    child.once('close', (code) => {
       if (code !== 0 || error !== '') reject(new Error(`a program run alone exited ${String(code)}: ${error}`));
       else {
         const parsed = schema.safeParse(JSON.parse(output));

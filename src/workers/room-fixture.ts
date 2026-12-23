@@ -43,7 +43,7 @@ const hook = (event, fields) => new Promise((resolve) => {
   const child = spawn('/bin/sh', ['-c', spec.command], { stdio: ['pipe', 'pipe', 'ignore'] });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
-  child.on('exit', () => resolve(out));
+  child.on('close', () => resolve(out));
   child.stdin.end(JSON.stringify({ hook_event_name: event, session_id: session, transcript_path: '', cwd: process.cwd(), ...fields }));
   if (spec.async === true) resolve('');
 });

@@ -184,13 +184,16 @@ const left: number[] = [];
 
 /** An idle process left in `cwd` the way `nohup … &` leaves one: its parent gone, so launchd's child. */
 const leave = (cwd: string): Promise<number> =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     const sh = spawn('/bin/sh', ['-c', 'sleep 600 >/dev/null 2>&1 & echo $!'], { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
     let said = '';
     sh.stdout.on('data', (chunk: Buffer) => { said += chunk.toString(); });
-    sh.once('exit', () => {
-      left.push(Number(said.trim()));
-      resolve(Number(said.trim()));
+    // `close`, not `exit`: the shell can be gone before its line is read, and no pid would read as pid 0.
+    sh.once('close', () => {
+      const pid = Number(said.trim());
+      if (pid <= 1) { reject(new Error(`the shell named no process it left: “${said}”`)); return; }
+      left.push(pid);
+      resolve(pid);
     });
   });
 
@@ -225,6 +228,8 @@ describe('a task that ends', () => {
   onHost('stops what it left in its checkout, and nothing in another task’s or outside every checkout', async () => {
     const at = homeOfTasks();
     const [ending, other, outside] = [await leave(at.ending), await leave(at.other), await leave(at.outside)];
+    // A sweep that finds nothing says nothing: where each runs is read first, so a miss is named here and not waited out.
+    expect(await cwdsOf([ending, other, outside])).toEqual(new Map([[ending, at.ending], [other, at.other], [outside, at.outside]]));
     const bus = createBus();
     const said = new Promise<string>((resolve) => {
       reapOnEnd({ bus, worktreeOf: (id) => (id === '1' ? at.ending : at.other), log: resolve, worktrees: at.worktrees, machine: thisMachineWith([ending, other, outside]) });
