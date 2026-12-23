@@ -66,19 +66,37 @@ describe('a usage block a compatible server cut short', () => {
 });
 
 describe('a local model whose window the chat does not fit', () => {
-  const failed = async (prefix: string): Promise<StreamEvent | undefined> => {
-    const stand = await standIn(() => eventStream([{ type: 'response.failed', response: { id: 'r1', model: 'qwen3:8b', output: [], error: { code: 'server_error', message: 'request (5000 tokens) exceeds the available context size (4096 tokens)' } } }]));
+  const FAILED = eventStream([{ type: 'response.failed', response: { id: 'r1', model: 'qwen3:8b', output: [], error: { code: 'server_error', message: 'request (5000 tokens) exceeds the available context size (4096 tokens)' } } }]);
+  /** One request's events and what the server heard, on a server last said to run the model at `said` and now at `now`. */
+  const asked = async (prefix: string, said: number | null, now = 4096): Promise<{ readonly events: readonly StreamEvent[]; readonly heard: readonly Readonly<Record<string, unknown>>[] }> => {
+    const stand = await standIn(() => FAILED);
     const events: StreamEvent[] = [];
-    for await (const event of openaiProvider('test-key', `${stand.url}/v1`, () => Promise.resolve({ window: 4096, words: OLLAMA_WORDS }), { said: () => 4096, named: (model) => model }).stream({ model: 'qwen3:8b', prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: 'none' })) events.push(event);
+    for await (const event of openaiProvider('test-key', `${stand.url}/v1`, () => Promise.resolve({ window: now, words: OLLAMA_WORDS }), { said: () => said, named: (model) => model }).stream({ model: 'qwen3:8b', prefix, messages: [{ role: 'user', content: 'hi' }], tools: [], toolChoice: 'auto', maxOutputTokens: 4000, effort: 'none' })) events.push(event);
     stand.close();
-    return events.find((e) => e.type === 'error');
+    return { events, heard: stand.heard.map((h) => h.body) };
   };
+  const failed = async (prefix: string): Promise<StreamEvent | undefined> => (await asked(prefix, null)).events.find((e) => e.type === 'error');
+  const UNFITTED = { type: 'error', fault: { what: 'The chat does not fit in this model’s window', next: 'Start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more), or choose a model with a bigger window with /use' } };
 
   it('says the window the server runs it at and the fix, not only the server’s words', async () => {
     const big = await failed('p'.repeat(20_000));
-    expect(big).toMatchObject({ type: 'error', fault: { what: 'The chat does not fit in this model’s window', next: 'Start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or more), or choose a model with a bigger window with /use' } });
+    expect(big).toMatchObject(UNFITTED);
     expect(big?.type === 'error' && big.fault?.why).toMatch(/^qwen3:8b runs with a 4,096-token window, and this chat needs about 5,0\d\d\.$/u);
     expect(await failed('p')).not.toHaveProperty('fault');
+  });
+
+  // The server would drop the start of the conversation and write a few tokens, and say it completed.
+  it('is not sent where the window the server said leaves it no room, and says why', async () => {
+    const { events, heard } = await asked('p'.repeat(20_000), 4096);
+    expect(heard).toEqual([]);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject(UNFITTED);
+    expect(events[0]?.type === 'error' && events[0].fault?.why).toMatch(/^qwen3:8b runs with a 4,096-token window, and this chat needs about 5,0\d\d\.$/u);
+  });
+
+  it('is sent where the server runs the model at a bigger window now, with room from that window', async () => {
+    const { heard } = await asked('p'.repeat(20_000), 4096, 32_768);
+    expect(heard.map((b) => b['max_output_tokens'])).toEqual([4000]);
   });
 });
 
@@ -116,6 +134,15 @@ describe('an answer on a local server', () => {
     expect(note).toEqual({ type: 'unmodeled', kind: 'context shift', text: 'qwen3:8b ran past its 4,096-token window (4,500 tokens): its server dropped the start of the conversation to go on, so the rest of this answer was written without it' });
     expect(end?.type === 'done' && end.reading).toEqual({ context: 4500, window: WINDOW, model: 'qwen3:8b' });
     expect((await answered({ input: 3000, output: 1000 }, 2000)).events.filter((e) => e.type === 'unmodeled')).toEqual([]);
+  });
+
+  it('says it where the request alone reached the window, though the server reports only what it kept', async () => {
+    const stand = await standIn(() => ended({ input: 3000, output: 50 }, 100_000));
+    const provider = openaiProvider('test-key', `${stand.url}/v1`, () => Promise.resolve({ window: WINDOW, words: OLLAMA_WORDS }), { ...server, said: () => null });
+    const events: StreamEvent[] = [];
+    for await (const event of provider.stream({ ...request, prefix: 'p'.repeat(20_000) })) events.push(event);
+    stand.close();
+    expect(events.flatMap((e) => (e.type === 'unmodeled' ? [e.text] : []))).toEqual([expect.stringMatching(/^qwen3:8b ran past its 4,096-token window \(5,0\d\d tokens\): its server dropped the start/u)]);
   });
 });
 

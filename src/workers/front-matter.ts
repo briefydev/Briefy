@@ -16,14 +16,48 @@ export const headOf = (text: string): string => {
   return end < 0 ? '' : body.slice(from, end);
 };
 
-/** A head's top keys, a merge key merged in; none for an empty head; null where it does not parse as one mapping: a
- *  list, a single value or several documents, and an alias bomb among them. */
-export const headKeys = (head: string): readonly string[] | null => {
+type Read = { readonly ok: true; readonly value: unknown } | { readonly ok: false };
+const yamlOf = (text: string): Read => {
   try {
-    const read: unknown = Bun.YAML.parse(head);
-    if (read === null || read === undefined) return [];
-    return typeof read === 'object' && !Array.isArray(read) ? Object.keys(read) : null;
+    return { ok: true, value: Bun.YAML.parse(text) };
   } catch {
-    return null;
+    return { ok: false };
   }
+};
+
+/** A value the CLI quotes before its second read: one holding what YAML reads as more than plain text. */
+const LOSSY = /[{}[\]*&#!|>%@`]|: /u;
+/** A top-level `key: value` line, as the CLI matches it for quoting. */
+const KEY_LINE = /^([a-zA-Z_-]+):\s+(\S.*)$/u;
+
+const quoted = (value: string): boolean => (value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"));
+const flowList = (value: string): boolean => {
+  if (!value.startsWith('[') || !value.endsWith(']')) return false;
+  const read = yamlOf(value);
+  return read.ok && Array.isArray(read.value);
+};
+
+/** **A head as the CLI reads it again where it does not parse** (2.1.325): each top-level `key: value` whose value holds
+ *  what YAML reads as more than text, unless quoted already or a flow list that parses, quoted whole; leading tabs as two
+ *  spaces each. So `argument-hint: [pr-number] [priority]` and `description: Fix issue: run tests` load in the CLI. */
+const requoted = (head: string): string =>
+  head
+    .split('\n')
+    .map((line) => {
+      const [, key, value] = KEY_LINE.exec(line) ?? [];
+      if (key === undefined || value === undefined || quoted(value) || flowList(value) || !LOSSY.test(value)) return line;
+      return `${key}: "${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+    })
+    .join('\n')
+    .replace(/^\t+/gmu, (tabs) => '  '.repeat(tabs.length));
+
+/** A head's top keys as the CLI reads them, its retry (`requoted`) where the head does not parse as written, a merge key
+ *  merged in; none for an empty head; null where neither parses as one mapping: a list, a single value or several
+ *  documents, and an alias bomb among them. */
+export const headKeys = (head: string): readonly string[] | null => {
+  const asWritten = yamlOf(head);
+  const read = asWritten.ok ? asWritten : yamlOf(requoted(head));
+  if (!read.ok) return null;
+  if (read.value === null || read.value === undefined) return [];
+  return typeof read.value === 'object' && !Array.isArray(read.value) ? Object.keys(read.value) : null;
 };

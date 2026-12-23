@@ -236,7 +236,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   which the sandbox can read; the rest of that folder it cannot. Left out, since they would run outside the sandbox with nobody there: a hook with
   `args`, a PowerShell, http, agent or MCP tool hook, the repo's own hooks (`briefy doctor` lists every one), a skill,
   command or agent that declares hooks or MCP servers of its own or whose front matter does not read as one YAML
-  mapping, and one the repo links in from outside its checkout. Each plugin you enabled comes as its skills, commands,
+  mapping, read the way your CLI reads it (once more with its values quoted where it does not parse as written, so
+  `description: Fix issue: run tests` reads), and one the repo links in from outside its checkout. Your instructions
+  come whatever their file opens with, as your CLI starts nothing from them. Each plugin you enabled comes as its skills, commands,
   agents and output styles alone, under its own name; where they name the plugin's own folder, they name the one it is
   installed in, read where it is. Of those folders a worker gets the files the CLI loads, and any other file only where
   the sandbox reads it in the plugin's own folder. Nothing else of it loads in a worker: its hooks, settings, MCP and language servers and the rest
@@ -455,7 +457,7 @@ before, or restarts its thread at 120,000 tokens where the list has none. Asking
 router is asked with `autoload=false`. After each answer the chat asks again each door whose answer may change, so a
 model LM Studio, Ollama or a llama-server router loads later, or a door that was slow once, still names its window. A
 door the server answered it does not have (404, 405, 410 or 501), and a vLLM-style `/v1/models` list that has answered,
-are not asked again until the picker or doctor asks them all; Ollama's own doors count as missing only where `/api/ps`
+are not asked again until the picker, `briefy doctor` or a failed request asks them all; Ollama's own doors count as missing only where `/api/ps`
 is. A model you pick is asked one short question first; a local model that is still loading when 20 seconds have passed
 is said to have not answered yet, and the question runs on so the load finishes for your first line rather than starting
 again; its answer, when it comes, is said too. Conversations on the same local model, the chat's and any worker's, take
@@ -467,7 +469,11 @@ ends the wait at once, and nothing is sent. A message told to it, or a switch of
 is sent with the brief the first was given. A model whose output limit Briefy's price table does not know may write in
 one answer what its request leaves of the window its local server reports, else 4,000 tokens; an answer that stops at
 that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
-where the server drops the start of the conversation to go on, is said as well. When the worker you chose for a role is
+where the server drops the start of the conversation to go on, is said as well, also where the request alone reached
+the window and the server reports only what it kept. A request that leaves an answer no room in the window its local
+server last said is not sent: the server is asked its window again, as it may run the model at a bigger one since, and
+where the request still does not fit, the chat or worker says the window, about how much it needs, and the fix. A model
+Ollama has not loaded since a restart is read at the window Ollama fixes for it, such as `OLLAMA_CONTEXT_LENGTH`. When the worker you chose for a role is
 not signed in inside Briefy, no longer here, or on an API key you switched off, `/model` says which, and before work
 runs on another model a card
 asks whether it may, also where nothing else is named for the role and the work would go to the first worker signed

@@ -446,7 +446,9 @@ jobs:
     // main to a file the bump also wrote does not close the open request. With no request open the branch is cut again
     // from main. The push job reads the request and holds no write to it. It reads the whole history, so a commit on
     // the branch that main lacks is told apart (run below on a local origin).
-    expect(jobs.get('push')).toContain('git diff --quiet FETCH_HEAD -- package.json package-lock.json; then');
+    expect(bump).toContain('bun scripts/sdk-bump.mts --message sdk-bump.txt --pins sdk-pins.json');
+    expect(bump).toMatch(/^ {12}sdk-pins\.json$/mu);
+    expect(jobs.get('push')).toContain("git show FETCH_HEAD:package.json | jq -e --slurpfile pins bumped/sdk-pins.json '.dependencies as $on | $pins[0] | to_entries | all(.value == $on[.key])' > /dev/null; then");
     expect(jobs.get('push')).toContain('with: { ref: main, fetch-depth: 0 }');
     expect(jobs.get('push')).toMatch(/open=\$\(gh pr list --head sdks-latest --base main --state open [^\n]*\)\n\s+if \[ -n "\$open" \] && git fetch /u);
     expect(jobs.get('push')).toContain('permissions: { contents: write, pull-requests: read }');
@@ -562,14 +564,17 @@ describe('the daily SDK job\'s push, run on a local origin', () => {
   afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
   // Only this run's identities and hooks: never the machine's git config.
   const quiet = (root: string): NodeJS.ProcessEnv => ({ ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(root, 'gitconfig') });
-  const pin = (dir: string, version: string): void => {
-    for (const file of ['package.json', 'package-lock.json']) writeFileSync(join(dir, file), `{ "sdk": "${version}" }\n`);
+  /** The SDK pinned at `version` in package.json and the lockfile, with main's own `script` beside it. */
+  const pin = (dir: string, version: string, script = 'one'): void => {
+    writeFileSync(join(dir, 'package.json'), `${JSON.stringify({ scripts: { main: script }, dependencies: { sdk: version, other: '1' } })}\n`);
+    writeFileSync(join(dir, 'package-lock.json'), `${JSON.stringify({ main: script, sdk: version })}\n`);
   };
 
   /** Main, and `sdks-latest` cut from it with the job's bump to 2 and, where `owner`, a commit of the owner's on top
-   *  (`landed`: one main holds a copy of too). The step then runs on a checkout of main with the bump's patch to
-   *  `version` and request #7 open. What it printed and returned, and the branch as the origin holds it after. */
-  const push = (o: { readonly version: string; readonly owner?: 'branch' | 'landed' }) => {
+   *  (`landed`: one main holds a copy of too); `script`: main's later edit to package.json and the lockfile beside the
+   *  pins. The step then runs on a checkout of main with the bump's patch to `version` and request #7 open. What it
+   *  printed and returned, and the branch as the origin holds it after. */
+  const push = (o: { readonly version: string; readonly owner?: 'branch' | 'landed'; readonly script?: string }) => {
     const root = mkdtempSync(join(tmpdir(), 'sdks-push-'));
     roots.push(root);
     writeFileSync(join(root, 'gitconfig'), '');
@@ -597,15 +602,17 @@ describe('the daily SDK job\'s push, run on a local origin', () => {
     git(seed, ['switch', '-q', 'main']);
     if (o.owner === 'landed') git(seed, ['cherry-pick', 'sdks-latest']);
     writeFileSync(join(seed, 'other.md'), 'main moves on\n');
-    git(seed, ['add', 'other.md']);
+    if (o.script !== undefined) pin(seed, o.owner === 'landed' ? '2' : '1', o.script);
+    git(seed, ['add', '-A']);
     git(seed, ['commit', '-q', '-m', 'Main moves on']);
     git(seed, ['push', '-q', 'origin', 'main']);
     git(root, ['clone', '-q', origin, work]);
     const before = git(origin, ['rev-parse', 'sdks-latest']);
     // The bump job's artifact: its patch on main, and its message.
-    pin(work, o.version);
+    pin(work, o.version, o.script);
     mkdirSync(join(work, 'bumped'));
     writeFileSync(join(work, 'bumped', 'sdk-bump.patch'), git(work, ['diff', '--binary']));
+    writeFileSync(join(work, 'bumped', 'sdk-pins.json'), `${JSON.stringify({ sdk: o.version })}\n`);
     git(work, ['checkout', '--', '.']);
     writeFileSync(join(work, 'bumped', 'sdk-bump.txt'), 'The vendor SDKs move to their latest releases\n\nnewer\n');
     writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho 7\n', { mode: 0o755 });
@@ -621,6 +628,14 @@ describe('the daily SDK job\'s push, run on a local origin', () => {
   onHost('keeps the open request where the branch already pins these versions, whatever else it holds', () => {
     const r = push({ version: '2', owner: 'branch' });
     expect([r.status, r.output, r.after]).toEqual([0, 'pushed=no\n', r.before]);
+  });
+
+  // Main's own edits to package.json and the lockfile are no newer versions: the request stays, and stays green.
+  onHost('keeps the open request where only main\'s other lines of package.json and the lockfile moved', () => {
+    for (const owner of [undefined, 'branch'] as const) {
+      const r = push({ version: '2', script: 'two', ...(owner === undefined ? {} : { owner }) });
+      expect([r.status, r.output, r.after], owner).toEqual([0, 'pushed=no\n', r.before]);
+    }
   });
 
   // Cutting the branch again from main would drop the owner's commit from the open request without a word.

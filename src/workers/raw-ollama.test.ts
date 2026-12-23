@@ -95,6 +95,20 @@ describe('a local worker reads the window Ollama runs its model at', () => {
     stand.close();
   });
 
+  // Restarted with a bigger window, Ollama has not loaded the model again yet: the kept window is no longer its own.
+  it('takes the window Ollama fixes for a model it has not loaded over the one it kept', async () => {
+    let loaded = true;
+    const stand = await standIn((h) => {
+      if (h.url === '/api/show') return { status: 200, type: 'application/json', body: JSON.stringify({ serving_context_length: 32_768 }) };
+      return { status: 200, type: 'application/json', body: JSON.stringify({ models: loaded ? [{ name: 'fresh:latest', model: 'fresh:latest', size: 1, digest: 'd', context_length: 4096 }] : [] }) };
+    });
+    vi.stubEnv('OLLAMA_HOST', stand.url);
+    expect(await ollamaWindow('fresh')).toBe(4096);
+    loaded = false;
+    expect([await ollamaWindow('fresh'), ollamaServer.said('fresh')]).toEqual([32_768, 32_768]);
+    stand.close();
+  });
+
   // A stock Ollama: the doctor said every route ✓, then the first message did not fit (api/types.go `ServingContextLength`).
   it('says the window Ollama will serve a model at before it loads it, and fails a window Briefy’s chat does not fit', async () => {
     const fixed: Readonly<Record<string, number>> = { 'big:latest': 32_768, 'small:latest': 4096 };
