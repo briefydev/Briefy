@@ -128,7 +128,9 @@ them and why, and asks whether to commit them too. Each file is read a piece at 
 never what it points at. Leaving them out is the answer when nobody answers, the card's clock runs
 out or the dial is at full-auto; a stop while the card is up commits nothing at all. A file that has a key's name but
 holds only public content is treated as any other file: PEM public keys and certificates that parse, OpenSSH public key
-lines, and a `.key` that is a zip archive, as a Keynote document is. One left out is named in the
+lines, a `.key` that is a zip archive, as a Keynote document is, and an `.npmrc` that holds only settings Briefy knows
+to be public (`save-exact=true`, a registry's bare address); a variable, a registry address with a path or a login, or
+any key it does not know keeps the `.npmrc` a secret. One left out is named in the
 commit's body and on the task, and the report is refused while one is staged, with the file named. A secret-named file
 that is gone from the worktree is no secret to commit, so its removal is kept without asking. A task whose worker died
 keeps its uncommitted work the same way, card included, and its end note names any such file left in its worktree,

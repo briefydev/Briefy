@@ -8,32 +8,27 @@ import { madeThisTurn, type MadeFact } from './made-here.js';
 /** The id prefix of the test run Briefy makes itself at a turn's end (`providers/turn-check.ts`): never a vendor's. */
 export const CHECKED_ID = 'checked-';
 
-/** How a run ended: its exit, never a count read out of a runner's free text. */
-type Tested = { readonly ok: boolean };
 type Declared = { readonly name: string; readonly run: string };
-/** `ran`: each declared check run after the last code change, by name, with its own last exit. `unfiled`: the turn's delegate calls, where none filed anything; 0 otherwise. */
-export type Receipt = { readonly ran: readonly (Tested & { readonly name: string })[]; readonly made: readonly MadeFact[]; readonly unfiled?: number };
+/** `ran`: each declared check run after the last code change, by name, with its own last exit, never a count read out of a runner's free text. `unfiled`: the turn's delegate calls, where none filed anything; 0 otherwise. */
+export type Receipt = { readonly ran: readonly { readonly name: string; readonly ok: boolean }[]; readonly made: readonly MadeFact[]; readonly unfiled?: number };
 
-/** The line's whole length on the event: a screen clips it to its own width. */
+/** The line's whole length on the event, but for a first fact longer than it alone: a screen clips it to its own width. */
 const RECEIPT_CHARS = 400;
 const failedOutput = (output: unknown): boolean => isObject(output) && 'error' in output;
-
-const testedOf = (output: unknown): Tested => ({ ok: !failedOutput(output) });
-
 type Call = { readonly name: string; readonly input: Readonly<Record<string, unknown>> };
 const EDIT_TOOLS: ReadonlySet<string> = new Set(['edit', 'edit_file']);
 const commandOf = (c: Call): string => (typeof c.input['command'] === 'string' ? c.input['command'] : '');
 const pathOf = (c: Call): string => (typeof c.input['path'] === 'string' ? c.input['path'] : '');
-/** A shell line waited for to its end: one cut off at its time limit neither passed nor failed. */
-const waitedOut = (c: Call, output: unknown): boolean => c.name === 'shell' && c.input['background'] !== true && !(isObject(output) && output['stopped'] === true);
+/** A shell line that ran, waited for to its end: one refused, or cut off at its time limit, neither passed nor failed. */
+const waitedOut = (c: Call, output: unknown): boolean => c.name === 'shell' && c.input['background'] !== true && !(isObject(output) && (output['stopped'] === true || output['refused'] === true));
 /** A shell line answered after the last code change: its call, its command and its end. */
-type Shelled = { readonly id: string; readonly command: string; readonly tested: Tested };
+type Shelled = { readonly id: string; readonly command: string; readonly ok: boolean };
 /** The check a shell line ran and waited for, by name: the declared check whose command the line exactly is, so its
  *  exit is the check's (`npm test | tail` exits as `tail` does), or Briefy's own run, by its command. */
 const checkOf = (s: Shelled, declared: readonly Declared[]): readonly string[] => [declared.find((c) => s.command.trim() === c.run.trim())?.name ?? (s.id.startsWith(CHECKED_ID) ? s.command : [])].flat();
 /** Each check among `after` once, where it first ran, with its last exit: a red one stays beside a later green of another. */
 const ranIn = (after: readonly Shelled[], declared: readonly Declared[]): Receipt['ran'] =>
-  [...new Map(after.flatMap((s) => checkOf(s, declared).map((name) => [name, s.tested.ok] as const)))].map(([name, ok]) => ({ name, ok }));
+  [...new Map(after.flatMap((s) => checkOf(s, declared).map((name) => [name, s.ok] as const)))].map(([name, ok]) => ({ name, ok }));
 /** **The turn's checks, heard off its own events**: each code change that went through, by an edit or a shell line
  *  (`chat.ran`), clears the shell lines heard before it; each waited-for line after it is kept, read once the turn ends. */
 type Watch = { readonly calls: Map<string, Call>; codeChanged: boolean; after: Shelled[]; delegating: number; delegated: number; filed: number };
@@ -47,7 +42,7 @@ const answered = (w: Watch, e: Extract<Stamped, { type: 'tool.result' }>): void 
   if (call.name === 'delegate') w.delegating -= 1;
   if (EDIT_TOOLS.has(call.name) && !failedOutput(e.output) && isCode(pathOf(call))) codeChanged(w);
   // Briefy's own run is made only over a code change, one a shell line made too, which no event here says.
-  else if ((w.codeChanged || e.callId.startsWith(CHECKED_ID)) && waitedOut(call, e.output)) w.after.push({ id: e.callId, command: commandOf(call), tested: testedOf(e.output) });
+  else if ((w.codeChanged || e.callId.startsWith(CHECKED_ID)) && waitedOut(call, e.output)) w.after.push({ id: e.callId, command: commandOf(call), ok: !failedOutput(e.output) });
 };
 const ownEvent = (w: Watch, e: Stamped): void => {
   if (e.type === 'tool.called') {
@@ -82,15 +77,13 @@ const byPath = (made: readonly MadeFact[]): readonly MadeFact[] => {
 
 const ranSaid = (r: Receipt['ran'][number]): string => `${r.name} ${r.ok ? 'passed' : 'failed'}`;
 const fileSaid = (f: MadeFact): string => `${f.verb} ${f.path} (${f.facts.split(' · ').join(', ')})`;
-
 const unfiledSaid = (n: number): string => `nothing was filed: delegate was refused ${n === 1 ? 'once' : `${String(n)} times`}`;
 
-/** **The receipt's one line**, or null where Briefy measured nothing. It says nothing of what it did not see. */
+/** **The receipt's one line**, failed checks first, or null where Briefy measured nothing. It says nothing of what it did not see. */
 const receiptLine = (r: Receipt): string | null => {
-  const parts = [...((r.unfiled ?? 0) > 0 ? [unfiledSaid(r.unfiled ?? 0)] : []), ...r.ran.map(ranSaid), ...byPath(r.made).map(fileSaid)];
-  if (parts.length === 0) return null;
-  const whole = `checked: ${parts.join(' · ')}`;
-  return whole.length <= RECEIPT_CHARS ? whole : `${whole.slice(0, RECEIPT_CHARS - 1)}…`;
+  const parts = [...r.ran.filter((c) => !c.ok).map(ranSaid), ...((r.unfiled ?? 0) > 0 ? [unfiledSaid(r.unfiled ?? 0)] : []), ...r.ran.filter((c) => c.ok).map(ranSaid), ...byPath(r.made).map(fileSaid)];
+  const first = (n: number): string => `checked: ${[...parts.slice(0, n), ...(n < parts.length ? [`+${String(parts.length - n)} more`] : [])].join(' · ')}`;
+  return parts.length === 0 ? null : parts.map((_, i) => first(parts.length - i)).find((said) => said.length <= RECEIPT_CHARS) ?? first(1);
 };
 
 /** The receipt as `turn.done` carries it: absent where there is none, so older readers see the event they knew. */

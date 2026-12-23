@@ -41,7 +41,7 @@ describe('the board tool (know)', () => {
     expect(fakeDone(c.store, a.value, { summary: 'README added', branch: 'briefy/task-1', costUsd: 0.42 }).ok).toBe(true);
     c.store.updateTask(b.value, { state: 'running', adapter: 'raw-openai', lastAction: 'Read src/x.ts' });
     const text = boardText(c.store, { all: false });
-    expect(text).toContain('#1 · done · implement · no worker yet · $0.42 · branch briefy/task-1 · add a readme · summary: README added');
+    expect(text).toContain('#1 · done · implement · no worker yet · $0.42 · branch briefy/task-1 · add a readme [12 of 33 characters of the brief shown; board with id "1" has it whole] · summary: README added');
     // Who pays, and no `$0.00` for a turn not billed yet: on that, the chat told the owner a key worker ran on his
     // plan (step 4, 2026-10-12 t15).
     expect(text).toContain('#2 · running · investigate · raw-openai · paid by your API key · no cost billed yet — a turn is billed when it ends · no branch · why does the build fail · last: Read src/x.ts');
@@ -51,6 +51,20 @@ describe('the board tool (know)', () => {
     expect(said.ok && typeof said.value === 'string' ? said.value.startsWith(`${text}\n\nceilings · $20 a goal\n\nevery command the user can type: `) : said).toBe(true);
     expect(said.ok ? String(said.value).split('\n').at(-1)?.split(' ') : []).toEqual(expect.arrayContaining(['/merge', '/review', '/undo']));
     expect(commands).toEqual(['/status details']);
+  });
+
+  it('says how much of a brief and a summary it shows, and gives the task or goal of an id whole', async () => {
+    const c = toolCtx(), brief = `move the parser\n${'every caller too. '.repeat(20)}end of brief`, summary = `${'moved it all '.repeat(20)}end of summary`;
+    const a = c.store.addTask(brief, 'implement'), g = c.store.addGoal('ship the login page\nwith its tests', '/r');
+    if (!a.ok || !g.ok) throw new Error('no rows');
+    expect(fakeDone(c.store, a.value, { summary, branch: 'briefy/task-1', costUsd: 0 }).ok).toBe(true);
+    const listed = boardText(c.store, { all: true });
+    expect(listed).toContain(`move the parser [15 of ${String(brief.length)} characters of the brief shown; board with id "${a.value}" has it whole]`);
+    expect(listed).toContain(`of ${String(summary.length)} characters of the summary shown; board with id "${a.value}" has it whole]`);
+    const whole = async (id: string): Promise<unknown> => { const said = await board.invoke({ id }, c); return said.ok ? said.value : said.error; };
+    expect(await whole(`#${a.value}`)).toContain(`${brief} · summary: ${summary}`);
+    expect(await whole(g.value)).toContain('ship the login page\nwith its tests');
+    expect(await whole('99')).toBe('no task or goal 99 on this board');
   });
 
   // Step 4 (#160 #162 #164): a room you closed read `failed` to the chat; a task you stopped reads `stopped`.
