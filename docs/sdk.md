@@ -323,7 +323,7 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   came: its `kind` and `text`), `turn.doing` (what the
   front's model says it is doing — its preamble, a reasoning title — the status row's words, live only, never stored),
   `turn.thinking` (the front's model thinking, where its vendor says so: a stretch opening, its running `tokens`
-  estimate, its end as `ended` — the status row's, live only, never stored), `turn.calling` (the call the front's model
+  estimate, 0 where the server gives none, said about once a second, its end as `ended` — the status row's, live only, never stored), `turn.calling` (the call the front's model
   is writing, where its vendor streams one: `callId`, the tool and its `input` as far as it is whole in Briefy's words,
   and the `lines` of a change written so far — the status row's, live only, never stored), `turn.steered` (a line typed while the front answered, taken into that answer where it went in), `front.waiting` (the lines waiting for the conversation's turn, each with its words, `from` when another sender's and `since` — the whole list each time it changes, live only, never stored), `tool.called`,
   `tool.result` (also each call the front's model makes with its own harness's tools — read, search, edit, a command —
@@ -363,7 +363,7 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
 - **Workers:** `worker.text`, `worker.unmodeled` (worker output Briefy does not read, shown in the pane as it came: its
   `kind` and `text`), `worker.delta` (the words a worker is writing that no `worker.text` has said yet, all of
   them each time), `worker.thinking` (a stretch of thought opening, what it is about, the vendor's running estimate of
-  its tokens, its end; live only), `worker.calling` (the call the model is writing, from its first byte: its tool, its
+  its tokens, 0 where it gives none, its end; live only), `worker.calling` (the call the model is writing, from its first byte: its tool, its
   input as far as it is whole, the lines of a change so far; live only), `worker.progress` (a running call's latest
   output lines; live only), `worker.tool`, `worker.result`, `worker.usage` (its `model` names the model that served the
   call, or `null` when its vendor named none, never the model asked for; after a live switch it may still name the previous model, without changing the task's

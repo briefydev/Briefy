@@ -332,6 +332,12 @@ passed on the same committed tree before is not run again, and still says what t
 - One kept file may be 8 GB at most (a guess, not a measurement).
 - A check that keeps files runs whole: it takes no `scoped`, `wider` or `select` form. `covers` still decides whether
   it runs at all, so a task that touched none of the files it covers builds nothing and keeps nothing.
+- A check whose `scoped` form takes `{tests}` runs only the tests beside the changed files, and only where every
+  changed source it covers has one. Where one has none, the check runs whole, unless it declares a
+  `wider` form or a `select` of its own. A merge never runs `wider`. A test named after a Go or Python source does not
+  show that no other test reaches it, so those are narrowed only where every changed file the check covers is a test
+  file: the packages of the changed `*_test.go` files, for a module at the repository's root, or the changed pytest
+  files whose names no other tracked file shares or mentions. Any Rust change runs the check whole.
 - A task's own new checks run beside the project's: a check the task's `.briefy.json` declares under a name the
   project's does not use is run the same way, in the same sandbox, and keeps and measures its own files. It is the
   task's own evidence and never the gate until it lands, also where the project declares no check: only the checks
@@ -343,27 +349,31 @@ passed on the same committed tree before is not run again, and still says what t
   check (`"own": ["scripts/**", "tsconfig.json"]`), read on the landing branch, and each simple command of a check's
   lines owns the file it runs, unlisted: its program where that is a path to a file in the repo (`scripts/tsc.sh`,
   `./scripts/check.sh`), past `NAME=value` words and wrappers that run a command (`env`, `cross-env`, `nice`, `nohup`,
-  `time`, `exec`), or the operand of a runtime that runs a file, as each one's usage says (`node`, `sh`, `bash`,
-  `python3`, `bun`, `bun run`, `deno run`). A word right after one of its flags may be that flag's value, such as the
+  `time`, `exec`, `npx`, `bunx`), or the operand of a runtime that runs a file, as each one's usage says (`node`, `sh`, `bash`,
+  `python3`, `bun`, `bun run`, `deno run`, `tsx`, `ts-node`), also behind a package manager (`npm exec tsx x.ts`, `yarn tsx x.ts`). A word right after one of its flags may be that flag's value, such as the
   module `node --import` loads, so it is owned and the next word too; a flag that makes the operand something else
   (`node --test`, `node -e`, `sh -c`, `python3 -m`) ends it. The other operands are what the program reads, such as a
   linter's sources, and stay the work's. A command that runs a package script by npm's or bun's own form (`npm run
   [flags] <name>`, its aliases, `npm test`, `bun run <name>`, `bun <name>`, `bun run --parallel` with several names)
   reads every word after the runner up to `--` as a name it may run, a flag's value such as `npm run -w app lint`'s
-  among them, and owns the files the definitions it runs run the same way, with their `pre` and `post` scripts and the scripts
+  among them (pnpm's, yarn's and `node --run`'s forms are read alike), and owns the files the definitions it runs run the same way, with their `pre` and `post` scripts and the scripts
   they run in turn, read from `package.json` at the base; it owns `package.json` only where those definitions differ
-  between the base and the work. It owns the config its runners and runtimes read by themselves from where they run, as
+  between the base and the work. A workspace's scripts and a makefile's recipes are read the same way. It owns the config its runners and runtimes read by themselves from where they run, as
   each one documents its lookup: npm's per-project `.npmrc` (`npm help npmrc`), which `npx` reads too; bun's
   `bunfig.toml` and `tsconfig.json`, the defaults `bun --help` gives `--config` and `--tsconfig-override`, and the
-  `.env` files it loads unless `--no-env-file`; deno's `deno.json` and `deno.jsonc` (`deno run --help`). node reads
+  `.env` files it loads unless `--no-env-file`; deno's `deno.json` and `deno.jsonc` (`deno run --help`);
+  yarn's `.yarnrc.yml`, `.yarnrc` and `.npmrc`; pnpm's `.npmrc`, `pnpm-workspace.yaml` and `.pnpmfile.cjs`; the
+  `tsconfig.json` of `tsx` and `ts-node`; and the makefile `make` finds. node reads
   none unless a flag names it. A word the shell looks up on `PATH` that is no such runtime is not read. The task's gate
   reads, beside what the task committed, every file its checkout holds under a check's own globs that git does not
   track, ignored ones too, so a `.env` a worker left there is an own file the task changed. Git is asked only where
   the globs reach, so files ignored elsewhere, however many, are never listed. What Briefy put in the checkout is not
   the task's: its own files, the installs it links, and a copy `.worktreeinclude` made that still holds your file's
-  bytes, read never through a link. What a file a check runs imports is not read: a file a
-  check runs may be the very program it tests (boot's `src/cli.ts`), so only the project can say which modules make
-  the check, and lists them under `own`. This repo lists every module its test runner and `scripts/near.mts` load
+  bytes, read never through a link. The modules those files import are read as the base
+  has them. A file a check runs may be the very program it tests (boot's `src/cli.ts`), so only the project can say
+  which modules make the check, and lists them under `own`. Where the task changed one `own` does not list, its gate
+  runs the check once more with that module as the base has it, and a red there is a note to you and the reviewer,
+  never a hold. Imports through a path alias or in another language are not read. This repo lists every module its test runner and `scripts/near.mts` load
   before any test file, and `src/workers/check-files.test.ts` fails where one is missing. Where a task
   changed one, the verifier first runs the check as the task left it, as it would any other: a red there is red, so a
   check whose command runs the very program the task changed still runs the task's program. Where that passed, it cuts
@@ -1144,7 +1154,8 @@ When you open a CLI yourself, more of it is yours:
   waits for a worker's place, and a repo's own worker limit counts only its workers. Reviews and workers still share
   the machine's memory, its cores and a login's sessions, so a review on a full machine waits and its row says
   `memory budget in use`. `/status details` says both counts: `fleet · 3/4 running · 1 queued` and
-  `reviews · 1/4 running · 0 queued`. The tasks screen's header draws the review places beside the workers' while a
+  `reviews · 1/4 running · 0 queued`. Where the screen is too short for every task, its last row says how many are left out, as in
+  `4 more below`. The tasks screen's header draws the review places beside the workers' while a
   review runs or waits: `slots ▰▰▰▱ 3/4    reviews ▰▱▱▱ 1/4`. On a screen too narrow for the gauges it says the
   numbers alone, `slots 3/4  reviews 1/4`, and where those do not fit beside the title either they wrap onto the next
   row. `/study` counts the review places' time apart from the workers', on a `review place time` line of its own.
