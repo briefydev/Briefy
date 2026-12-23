@@ -437,7 +437,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
       id: o.workerId,
       capability: pay.capability,
       send: (input, signal, report) => turn.track(stoppedBy(told(sendOn(session, input, signal, report)), signal, interrupt)),
-      dial,
+      dial, levelOf: flagLevel,
       interrupt, steer: (text, line) => steerOn(session, text, line),
       // Where this session is on disk, for the worker that takes it up after a stop (5a): its transcript is in this home.
       kept: () => (session.sessionId === '' ? null : { home, cwd: o.cwd, session: session.sessionId }),

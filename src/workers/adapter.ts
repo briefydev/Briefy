@@ -22,6 +22,9 @@ import type { ToolBridge } from '../providers/mcp-rpc.js';
 
 export type AdapterId = 'claude-code' | 'claude-code-key' | 'codex' | 'codex-native' | 'raw-openai' | 'raw-anthropic' | 'raw-ollama' | RoomOnlyId | 'dry-run';
 
+/** An effort word as the level this worker runs at, for a person to read; '' where none was chosen. */
+export const levelSaid = ({ levelOf }: Pick<Worker, 'levelOf'>, effort: string): string => (effort === '' || levelOf === undefined ? effort : levelOf(effort) ?? 'its own level');
+
 /** The CLIs Briefy opens as your own in a room and nothing else (rooms P3, task row 6): no headless worker of theirs. */
 export type RoomOnlyId = 'gemini' | 'copilot' | 'cursor' | 'opencode' | 'amp' | 'aider' | 'kilo' | 'pi' | 'droid' | 'qwen' | 'kimi' | 'grok' | 'crush' | 'goose';
 
@@ -472,6 +475,8 @@ export type Worker = {
    *  asks for the vendor's own default — a model its provider says takes no effort. Absent where the vendor has no
    *  way to be told; the leg then runs on whatever the spawn chose. */
   readonly tune?: (o: { readonly effort: string | null }) => Promise<void>;
+  /** The level `tune` makes of a word, null for the CLI's own; absent where the word goes to the CLI as it is. */
+  readonly levelOf?: (effort: string) => string | null;
   /** **Another model on the same session** (row 50, a switch): the next call is the new model's, every turn before it
    *  kept. An error is the vendor's refusal — a model its client does not know — and the switch rotates instead. */
   readonly retarget?: (model: string) => Promise<Result<string, string>>;

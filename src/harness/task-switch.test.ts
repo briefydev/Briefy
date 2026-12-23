@@ -24,7 +24,7 @@ import * as salvage from './salvage.js';
 
 type Going = { readonly taskId: string; readonly lease: Lease; readonly effort?: string | undefined };
 type Seen = { readonly tuned: (string | null)[]; readonly models: string[]; interrupted: number };
-type Lease = { readonly worker: Pick<Worker, 'id' | 'tune' | 'retarget'>; readonly adapter: AdapterId; readonly model: string | null };
+type Lease = { readonly worker: Pick<Worker, 'id' | 'tune' | 'levelOf' | 'retarget'>; readonly adapter: AdapterId; readonly model: string | null };
 
 /** A worker that records what a switch asked of it; `refuse` is the vendor's word for a model its client does not know. */
 const leaseOf = (seen: Seen, o: { readonly live: boolean; readonly refuse?: string }): Lease => ({
@@ -87,6 +87,15 @@ describe('a running task on another model (task row 50)', () => {
     // The running loop reads the moved model and the effort into its progress at the leg's end.
     const held = heldOf(t);
     expect([held.lease.model, held.effort]).toEqual(['gpt-5.6-luna', 'high']);
+  });
+
+  it('answers with the level the worker runs at, and keeps the word you typed for the next one', async () => {
+    const t = setup({ live: true });
+    t.active.set('7', { ...t.lease, worker: { ...t.lease.worker, levelOf: (word) => (word === 'minimal' ? 'low' : null) } });
+    const said = async (effort: string): Promise<unknown> => { const r = await t.switcher.switch('7', { adapter: 'raw-openai', effort }); return r.ok && r.value; };
+    expect(await said('minimal')).toContain('· low from its next call');
+    expect([t.events.at(-1), heldOf(t).effort]).toEqual([expect.objectContaining({ type: 'worker.retargeted', effort: 'low' }), 'minimal']);
+    expect(await said('no-level')).toContain('· its own level from its next call');
   });
 
   it('sets only the effort when the model stays, and `default` gives the leg back to the dial', async () => {
