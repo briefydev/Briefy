@@ -7,7 +7,7 @@ import type { StreamEvent } from './types.js';
 
 /** The session at work while it says nothing to draw: a tool's heartbeat, a background task starting, moving and ending,
  *  a tool's result, a sub-agent's whole message, a model request going out. Unheard, the round's clock would end a long tool run as silent. */
-const WORK: ReadonlySet<string> = new Set(['task_started', 'task_progress', 'task_notification']);
+const WORK: ReadonlySet<string> = new Set(['task_started', 'task_progress', 'task_updated', 'task_notification', 'background_tasks_changed']);
 const requesting = (m: SDKMessage): boolean => m.type === 'system' && m.subtype === 'status' && m.status === 'requesting';
 /** The CLI naming the permission mode it is now in, as plan mode opens and ends: the plan's own card says it. */
 const modeNamed = (m: SDKMessage): boolean => m.type === 'system' && m.subtype === 'status' && m.status === null && m.permissionMode !== undefined && m.compact_result === undefined;
