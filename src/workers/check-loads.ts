@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import { attempt } from '../core/result.js';
-import { aliasesIn, type Aliased } from './check-aliases.js';
+import { aliasesIn, type Led } from './check-aliases.js';
 import { daemonGit, LISTING_BYTES } from './daemon-git.js';
 
 /** Every path a commit holds, from its top; none where git could not say. */
@@ -47,11 +47,11 @@ const READ_MOST = 10_000;
 /** What a check's program loads of the files asked about, and `cut`, the most read, where that ended the search. */
 export type Loaded = { readonly paths: readonly string[]; readonly cut?: number };
 
-/** **Those of `among` that `seeds` load as `ref` has them**, read an import ring at a time until each is found, nothing
+/** **Those of `among` that the files `seeds` takes load as `ref` has them**, a tsconfig those it extends or references, read an import ring at a time until each is found, nothing
  *  more is loaded or `most` were read. */
-export const loadedAmong = async (at: { readonly cwd: string; readonly ref: string }, seeds: readonly string[], among: readonly string[], most = READ_MOST): Promise<Loaded> => {
+export const loadedAmong = async (at: { readonly cwd: string; readonly ref: string }, seeds: RegExp, among: readonly string[], most = READ_MOST): Promise<Loaded> => {
   const held = await pathsAt(at.cwd, at.ref), sought = among.filter((path) => held.has(path)), named = namedIn(held);
-  const seen = new Set(seeds.filter((path) => held.has(path)));
+  const seen = new Set([...held].filter((path) => seeds.test(path)));
   const spent = { cut: false };
   /** Reads files of the commit, `most` in all. */
   const reader = (): ((paths: readonly string[]) => Promise<ReadonlyMap<string, string>>) => {
@@ -64,11 +64,11 @@ export const loadedAmong = async (at: { readonly cwd: string; readonly ref: stri
     };
   };
   const modules = reader(), missing = (): boolean => !sought.every((path) => seen.has(path));
-  let ring = [...seen], aliased: Aliased | undefined;
+  let ring = [...seen], led: Led | undefined;
   while (ring.length > 0 && missing()) {
     const texts = await modules(ring.filter((path) => LOADERS.has(posix.extname(path))));
-    const aliases = (aliased ??= await aliasesIn(held, reader(), named));
-    ring = [...new Set([...texts].flatMap(([path, text]) => importsOf(path, text).flatMap((spec) => (spec.startsWith('.') ? named(posix.join(posix.dirname(path), spec)) : aliases(path, spec)))))].filter((path) => !seen.has(path));
+    const { aliased, leads } = (led ??= await aliasesIn(held, new Set(seen), reader(), named));
+    ring = [...new Set([...ring.flatMap(leads), ...[...texts].flatMap(([path, text]) => importsOf(path, text).flatMap((spec) => (spec.startsWith('.') ? named(posix.join(posix.dirname(path), spec)) : aliased(path, spec))))])].filter((path) => !seen.has(path));
     for (const path of ring) seen.add(path);
   }
   return { paths: sought.filter((path) => seen.has(path)), ...(spent.cut && missing() ? { cut: most } : {}) };

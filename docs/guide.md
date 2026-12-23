@@ -200,7 +200,11 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `.worktreeinclude` made that still holds your own file. Config any other tool finds on its own, such as `vitest.config.ts`, and the files a
   script imports are owned only where `"own"` names them. Where a task changed an imported file `"own"` does not name,
   the check runs once more with that file as the base has it, and a red there is a note to you and the reviewer, not a
-  hold. Imports are read in JavaScript and TypeScript, through a `tsconfig.json`'s `paths`, a `package.json`'s `imports`
+  hold. The same second run and note cover the config that `vitest`, `jest`, `mocha`, `eslint`, `tsc` and `pytest` find by
+  themselves, or that a flag such as `--config` names: a task that edits `vitest.config.ts` or `conftest.py` so that the
+  failing test is left out passes, and the note says the check fails with your copy. In `package.json`, `pyproject.toml`,
+  `tox.ini` and `setup.cfg` only the runner's own section counts, so a new dependency runs nothing twice. Name such a
+  config in `"own"` to have a red with your copy hold the work instead, and any other tool's to have it looked at. Imports are read in JavaScript and TypeScript, through a `tsconfig.json`'s `paths`, a `package.json`'s `imports`
   and a workspace package's name too; for a check written in another language, such as Python or Go, name what its
   program imports in `"own"`. Name there the files your test runner loads before any test
   file (its config, its setup files, the script that starts it) and every module they import, since a change to any

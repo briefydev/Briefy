@@ -382,7 +382,15 @@ passed on the same committed tree before is not run again, and still says what t
   run by any runtime. The config is read as text and nothing of the project is run. An import that leads to no file the
   base holds, such as an installed package or a build's output, changes nothing. At most 10,000 modules and 10,000 config
   files are read for a check, and its row says where that ended the search. Only JavaScript and TypeScript are read: a
-  module a Python, Go or other program imports counts only where `own` lists it. This repo lists every module its test runner and `scripts/near.mts` load
+  module a Python, Go or other program imports counts only where `own` lists it. The config a test or lint runner finds
+  by itself gets the same second run and note, by the lookup in each one's source (`src/workers/check-configs.ts`):
+  `vitest` (`vitest.config.*`, `vite.config.*`, its workspace files), `jest`, `mocha`, `eslint` (`.eslintrc*` too), `tsc`
+  and `pytest` (each `conftest.py` too), also behind `npx`, `python -m` or a package manager and in the package scripts
+  and recipes a check runs. A `--config`, `-c` or `-p` takes the lookup's place. A tsconfig brings those it `extends` or
+  references, and a config in JavaScript or TypeScript what it imports. A runner's section of `package.json`,
+  `pyproject.toml`, `tox.ini` or `setup.cfg` counts where that section differs between the base and the work. A file an
+  ignored or uncommitted copy adds counts where the runner looks first, not further down, where installs keep their own.
+  A check run from a folder by `cd` is read as run from the top. This repo lists every module its test runner and `scripts/near.mts` load
   before any test file, and `src/workers/check-files.test.ts` fails where one is missing. Where a task
   changed one, the verifier first runs the check as the task left it, as it would any other: a red there is red, so a
   check whose command runs the very program the task changed still runs the task's program. Where that passed, it cuts

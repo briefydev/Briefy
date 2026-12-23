@@ -73,26 +73,31 @@ const entriesOf = ({ exports, main }: Fields, rest: string): readonly string[] =
 };
 
 /** The files an import that is no relative path names, none for one that is an install's, a built-in or not found. */
-export type Aliased = (from: string, spec: string) => readonly string[];
+type Aliased = (from: string, spec: string) => readonly string[];
+/** A commit's own config as it leads from a file to others: `aliased`, an import's; `leads`, those a tsconfig extends or
+ *  references. */
+export type Led = { readonly aliased: Aliased; readonly leads: (path: string) => readonly string[] };
 
-/** **The aliases of a commit that holds `held`**: `texts` reads its files, and `named` says which of them a path without
- *  its ending may be. */
-export const aliasesIn = async (held: ReadonlySet<string>, texts: (paths: readonly string[]) => Promise<ReadonlyMap<string, string>>, named: (path: string) => readonly string[]): Promise<Aliased> => {
+/** **The aliases of a commit that holds `held`**, its tsconfigs of other names among `configured`: `texts` reads its
+ *  files, and `named` says which of them a path without its ending may be. */
+export const aliasesIn = async (held: ReadonlySet<string>, configured: ReadonlySet<string>, texts: (paths: readonly string[]) => Promise<ReadonlyMap<string, string>>, named: (path: string) => readonly string[]): Promise<Led> => {
   const configs = new Map<string, Fields>();
   const read = async (paths: readonly string[]): Promise<void> => { for (const [path, text] of await texts(paths)) configs.set(path, configOf(path, text)); };
   const names = new Set([MANIFEST, PNPM, ...TSCONFIGS]);
-  await read([...held].filter((path) => names.has(posix.basename(path))));
+  await read([...held].filter((path) => names.has(posix.basename(path)) || (configured.has(path) && posix.extname(path) === '.json')));
   const packages = packagesOf(configs);
 
+  const configAt = (at: string): readonly string[] => [at, `${at}.json`, posix.join(at, 'tsconfig.json')].filter((one) => held.has(one)).slice(0, 1);
   /** The configs one extends, the last the strongest: a path from it, or one in a workspace package. */
   const extendedBy = (path: string): readonly string[] => wordsOf(configs.get(path)?.['extends']).flatMap((spec) => {
     const { name, rest } = packageIn(spec), dir = packages.get(name);
     const at = spec.startsWith('.') ? posix.join(posix.dirname(path), spec) : dir === undefined ? undefined : posix.join(dir, rest);
-    return at === undefined ? [] : [at, `${at}.json`, posix.join(at, 'tsconfig.json')].filter((one) => held.has(one)).slice(0, 1);
+    return at === undefined ? [] : configAt(at);
   });
+  const leads = (path: string): readonly string[] => [...extendedBy(path), ...listOf(configs.get(path)?.['references']).flatMap((one) => wordsOf(fieldsOf(one)['path'])).flatMap((to) => configAt(posix.join(posix.dirname(path), to)))];
   const asked = new Set(configs.keys());
   for (let ring = [...asked]; ring.length > 0;) {
-    ring = [...new Set(ring.flatMap(extendedBy))].filter((path) => !asked.has(path));
+    ring = [...new Set(ring.flatMap(leads))].filter((path) => !asked.has(path));
     for (const path of ring) asked.add(path);
     await read(ring);
   }
@@ -133,9 +138,10 @@ export const aliasesIn = async (held: ReadonlySet<string>, texts: (paths: readon
     const manifest = nearest(from, [MANIFEST], held);
     return manifest === undefined ? [] : targetsFor(fieldsOf(configs.get(manifest)?.['imports']), spec).flatMap((target) => (target.startsWith('.') ? named(posix.join(posix.dirname(manifest), target)) : packaged(from, target)));
   };
-  return (from, spec) => {
+  const aliased: Aliased = (from, spec) => {
     if (isBuiltin(spec)) return [];
     const files = mapped(from, spec);
     return files.length > 0 ? files : spec.startsWith('#') ? imported(from, spec) : packaged(from, spec);
   };
+  return { aliased, leads };
 };
