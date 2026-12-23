@@ -230,8 +230,9 @@ export type Provider = {
   /** **What the model says when no line asked** — a command it left running has ended: the words of that turn, whole. */
   readonly speaks?: (listener: (words: string) => void) => void;
   /** **The conversation its CLI saved**, on a path opened to save one (`OpenedOn`): `named` hears its id as a turn first
-   *  says it; `kept` is whether the CLI took up the one it was opened on, absent where it was opened on none. */
-  readonly saved?: { readonly named: (listener: (id: string) => void) => void; readonly kept?: () => Promise<boolean> };
+   *  says it; `kept` is what became of the one it was opened on, absent where it was opened on none: `gone` only where the
+   *  CLI itself says it has it no longer, `failed` where the CLI did not start for any other reason. */
+  readonly saved?: { readonly named: (listener: (id: string) => void) => void; readonly kept?: () => Promise<'held' | 'gone' | 'failed'> };
   close(): Promise<void>;
 };
 

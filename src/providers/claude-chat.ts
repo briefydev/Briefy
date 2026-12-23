@@ -8,6 +8,7 @@ import { claudeControls } from './claude-controls.js';
 import { wholeHarness, type Shell } from './claude-own.js';
 import { trustedByCli } from './claude-trust.js';
 import { claudeWorkerQuery } from './claude-protocol.js';
+import { StartRefused } from './claude-start.js';
 import { claudeSessionProvider, type SessionOptions } from './claude-session.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { mcpManifest, replyTo, type FrontTools, type Served } from './mcp-rpc.js';
@@ -87,10 +88,13 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Tr
   }, { foregroundOnly: true });
 };
 
+/** What a CLI told to take up a conversation says where it has it no longer; one that names no reason says it by ending so. */
+const NOT_FOUND: ReadonlySet<string | null> = new Set(['resume_target_not_found', null]);
+const lostBy = (cause: unknown): 'gone' | 'failed' => (cause instanceof StartRefused && NOT_FOUND.has(cause.reason) ? 'gone' : 'failed');
+
 export const claudeChatProvider = (o: ChatOptions, transport?: Transport): Provider => {
-  // A CLI that has not the conversation it is told to take up ends before its first answer (2.1.357): read there, not off its words.
-  let kept = Promise.resolve(false);
-  const provider = claudeSessionProvider(o, (inbox) => chatQuery(o, inbox, transport, (started) => { kept = started.then(() => true, () => false); }));
+  let kept: Promise<'held' | 'gone' | 'failed'> = Promise.resolve('failed');
+  const provider = claudeSessionProvider(o, (inbox) => chatQuery(o, inbox, transport, (started) => { kept = started.then(() => 'held', lostBy); }));
   const saved = provider.saved === undefined || typeof o.on?.resume !== 'string' ? {} : { saved: { ...provider.saved, kept: () => kept } };
   return { ...provider, ...saved, async *stream(req, signal) {
     if (o.planChat?.() === false) { yield { type: 'error', message: PLAN_CHAT_SETUP }; return; }

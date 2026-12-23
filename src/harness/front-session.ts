@@ -193,12 +193,10 @@ const restart = async (s: Session, held: number, parent: RequestIdentity): Promi
   s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held, carried: carryOver(s, 'to keep it short', account), decisions: 0, facts: 0, asks: 0 });
 };
 
-/** What the transcript keeps of a turn: its start, its words, its end. */
 const TURN_ROWS: readonly string[] = ['turn.started', 'turn.delta', 'turn.done', 'turn.error'];
-/** Of those, the newest read back at boot: a turn is three once its words are packed (`store-events.ts`). */
+/** How many of those rows are read back at boot: a turn is three once its words are packed (`store-events.ts`). */
 const RECAP_ROWS = 400;
 const afterStart = (e: Stamped): e is Extract<Stamped, { type: 'turn.delta' | 'turn.done' | 'turn.error' }> => e.type === 'turn.delta' || e.type === 'turn.done' || e.type === 'turn.error';
-/** A turn read back, from its start until its end. */
 type Reading = Carried & { readonly turnId: string };
 
 /** One row read onto the chat turn it belongs to: a start opens one and closes whatever was open; words grow it; `done`
@@ -224,11 +222,13 @@ export const resumed = (s: Session): number => {
   return carryOver(s, 'in a new session');
 };
 
-/** A chat opened on what its CLI saved holds the turns itself. One its CLI could not take up starts anew on the recap, and says so. */
+/** A chat opened on what its CLI saved holds the turns itself. One its CLI has no longer starts anew on the recap, and
+ *  says so. A CLI that failed to start is started once more on it: still failing, the turn says why, and it is kept. */
 const rejoined = async (s: Session): Promise<void> => {
+  if ((await s.provider.saved?.kept?.()) === 'failed') await reopen(s, 'its CLI did not start');
   const kept = await s.provider.saved?.kept?.();
-  if (kept === true) s.carry = null;
-  if (kept !== false) return;
+  if (kept === 'held') s.carry = null;
+  if (kept !== 'gone') return;
   await reopen(s, 'its saved conversation could not be opened', { blank: true });
   s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held: 0, carried: resumed(s), lost: true, decisions: 0, facts: 0, asks: 0 });
 };

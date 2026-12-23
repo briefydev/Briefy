@@ -648,16 +648,25 @@ describe('a chat its CLI saves', () => {
     expect(fresh.provider.saved?.kept).toBeUndefined();
     expect(heard).toEqual([BINARY_SESSION]);
     expect(again.run.args.slice(again.run.args.indexOf('--resume')).slice(0, 2)).toEqual(['--resume', BINARY_SESSION]);
-    expect(await again.provider.saved?.kept?.()).toBe(true);
+    expect(await again.provider.saved?.kept?.()).toBe('held');
     await Promise.all([aside, fresh, again].map((at) => at.provider.close()));
   });
 
-  // Measured on 2.1.357: told to take up an id it has not, the CLI ends with 1 before it answers `initialize`.
-  it('says its CLI has not the conversation where that ends before its first answer', async () => {
+  // Measured on 2.1.357: told to take up an id it has not, the CLI ends with 1 before it answers `initialize`, its result
+  // naming the reason. A bad flag or setting ends with 1 there too, and sends no result.
+  const refusal = (reason?: string): Record<string, unknown> => ({ ...binaryResult(), subtype: 'error_during_execution', is_error: true, num_turns: 0, session_id: BINARY_SESSION, errors: ['said'], ...(reason === undefined ? {} : { startup_failure_reason: reason }) });
+  it.each([
+    { why: 'names the conversation as not found', frame: refusal('resume_target_not_found'), kept: 'gone' },
+    { why: 'refuses it and names no reason, as an older one does', frame: refusal(), kept: 'gone' },
+    { why: 'names another reason', frame: refusal('config_file_invalid'), kept: 'failed' },
+    { why: 'ends with no result', frame: null, kept: 'failed' },
+  ])('reads the conversation as $kept where its CLI $why', async ({ frame, kept }) => {
     const fixture = binaryFixture(['initialize']);
     const provider = claudeChatProvider({ ...BINARY_OPTIONS, on: { resume: BINARY_SESSION } }, fixture.transport);
-    (await fixture.spawned()).finish({ code: 1, error: 'gone' });
-    expect(await provider.saved?.kept?.()).toBe(false);
+    const run = await fixture.spawned();
+    if (frame !== null) run.emit(frame);
+    run.finish({ code: 1, error: 'said' });
+    expect(await provider.saved?.kept?.()).toBe(kept);
     await provider.close().catch(() => undefined);
   });
 

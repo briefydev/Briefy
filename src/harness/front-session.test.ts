@@ -557,18 +557,21 @@ describe('a front booted on turns it had before', () => {
 /** A CLI that saves each conversation by id, its lines and what its own tools read, on whatever model it is opened. */
 describe('a chat whose CLI saves its own conversation', () => {
   type Kept = { readonly line: string; readonly read: string };
+  const failingStart = (): Provider => ({ ...provider([{ type: 'error', message: 'the CLI did not start' }]), toolMode: 'managed', keepsHistory: true });
   const cli = () => {
     const disk = new Map<string, Kept[]>();
     /** What the CLI held as each turn was answered, and the model it ran on. */
+    const starts = { failing: 0 };
     const answered: { readonly model: string; readonly held: readonly Kept[]; readonly line: string }[] = [];
     const row = (model: string): Candidate => ({
       ...candidate(`plan-a:${model}`, () => answering('')), saves: 'plan-a',
       open: (on) => {
         const resume = on?.resume ?? null, id = resume ?? randomUUID();
+        if (resume !== null && starts.failing > 0) { starts.failing -= 1; return { ...failingStart(), saved: { named: () => undefined, kept: () => Promise.resolve('failed') } }; }
         const heard: { by?: (id: string) => void } = {};
         return {
           ...answering('ok'), toolMode: 'managed', keepsHistory: true,
-          saved: { named: (by) => { heard.by = by; }, ...(resume === null ? {} : { kept: () => Promise.resolve(disk.has(resume)) }) },
+          saved: { named: (by) => { heard.by = by; }, ...(resume === null ? {} : { kept: () => Promise.resolve(disk.has(resume) ? 'held' : 'gone') }) },
           // eslint-disable-next-line @typescript-eslint/require-await
           stream: async function* stream(req) {
             const line = lastUserContent(req.messages), held = disk.get(id) ?? [];
@@ -580,7 +583,7 @@ describe('a chat whose CLI saves its own conversation', () => {
         };
       },
     });
-    return { disk, answered, row };
+    return { disk, answered, starts, row };
   };
   /** A daemon's chat on `c`, booted on what `store` holds, every event of it stored. */
   const booted = (c: Candidate, store: Session['o']['store'], from = 0) => {
@@ -626,6 +629,18 @@ describe('a chat whose CLI saves its own conversation', () => {
       await modelTurn(s, typed('hello'));
       expect(at.answered.at(-1)).toMatchObject({ held: [], line: 'hello' });
     }
+  });
+
+  // Only the CLI's own word that it has the conversation no longer lets go of it: a missing program or a bad setting is no such word.
+  it.each([{ failing: 1, said: 'the next start in the same turn' }, { failing: 2, said: 'a later turn' }])('keeps the conversation through $failing starts that fail for another reason, and holds every turn at $said', async ({ failing }) => {
+    const at = cli(), { store, first } = await talked(at);
+    at.starts.failing = failing;
+    const next = booted(at.row('model-a'), store, first.last());
+    const turns = [await modelTurn(next.s, typed('where were we?')), await modelTurn(next.s, typed('go on'))];
+    expect(turns.map((r) => r.ok)).toEqual([failing === 1, true]);
+    expect(at.answered.at(TEN.length)).toEqual({ model: 'model-a', held: whole, line: failing === 1 ? 'where were we?' : 'go on' });
+    expect(at.disk.size).toBe(1);
+    expect(next.seen.filter((e) => e.type === 'front.restarted')).toHaveLength(0);
   });
 
   it('opens on the recap, once, and says so, where the CLI no longer has the conversation', async () => {
