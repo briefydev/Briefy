@@ -247,7 +247,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   one whose headers a command makes (`headersHelper`) is left out. In a trusted folder it gets a copy of the repo's
   skills, commands and agents too, each name led by the repo's config folder. `/context add` names one more server for
   every worker. What a worker leaves out of your setup, and why, is the first row of its first turn in the task's pane,
-  and is in the log; a server of your own or the repo's left out is in the log alone.
+  and is in the log; a server of your own or the repo's left out is in the log alone. A change you make to your setup
+  reaches the next task that starts, and not a worker already running.
   - **Your hooks run inside the sandbox**: each command hook run by bash and each prompt hook. Keep their scripts in the
     `hooks` folder of your CLI's config folder, which the sandbox can read; the rest of that folder it cannot. Left out:
     a hook that would run outside the sandbox (one with `args`, a PowerShell, http, agent or MCP tool hook), one that

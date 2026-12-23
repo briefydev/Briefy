@@ -131,7 +131,7 @@ const adaptersForPool = (adapter: WorkerAdapter, alsoNative: true | undefined): 
   return alsoNative === true ? [adapter, { ...adapter, capability, spawn: (o) => ({ ...adapter.spawn(o), capability }) }] : [adapter];
 };
 
-const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly alsoNative?: true; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly bin?: () => string | null; readonly onClose?: () => void } & Daemonish): Promise<PoolStand> => {
+const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly alsoNative?: true; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly bin?: () => string | null; readonly given?: Pick<WorkerAdapter, 'setup'>; readonly onClose?: () => void } & Daemonish): Promise<PoolStand> => {
   const spawned: Spawned[] = [];
   const told: string[] = [];
   const closed: string[] = [];
@@ -153,6 +153,7 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
   // A worker that writes down every time the dial reached it — the wire §4 adds, and the only way to see it.
   const adapter = {
     ...scripted,
+    ...o.given,
     spawn: (s: Parameters<typeof scripted.spawn>[0]) => {
       const child = o.process === 'real' ? standing(spawn(process.execPath, ['-e', `${watchParent(String(process.pid))} // ${mark}`], { cwd: s.cwd, stdio: 'ignore' })) : null;
       const close = async (): Promise<void> => {
@@ -684,6 +685,22 @@ describe('the warm pool', () => {
     expect(got.ok && got.value.worker.id === spawned[0]?.id).toBe(false);
     expect(spawned[0]?.context).toEqual(['code']);
     expect(spawned[1]?.context).toEqual(['code', 'hosted']);
+    await pool.close();
+  });
+
+  it('respawns a spare started before your setup changed, and keeps one started with today’s', async () => {
+    let setup = 'one skill';
+    const { pool, spawned } = await poolOn({ spareModel: () => MODEL, given: { setup: () => Promise.resolve(setup) } });
+    const takenBy = async (taskId: string): Promise<string | false> => {
+      await pool.warm();
+      if (taskId === '2') setup = 'two skills';
+      const got = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', model: MODEL, branch: `feat/setup-${taskId}` });
+      return got.ok && got.value.worker.id;
+    };
+    expect(await takenBy('1')).toBe(spawned[0]?.id);
+    const second = await takenBy('2');
+    expect(spawned[1]?.id).toBeDefined();
+    expect(second).not.toBe(spawned[1]?.id);
     await pool.close();
   });
 
