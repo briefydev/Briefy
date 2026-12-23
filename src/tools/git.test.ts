@@ -86,6 +86,11 @@ describe('the git tool runs nothing a shell line planted', () => {
     const c = toolCtx(repo);
     const made = await git.invoke({ args: ['add', 'f.txt'], then: [['commit', '-m', 'add f']] }, c);
     expect(made.ok && String(made.value)).toContain('add f');
+    // Said, so a commit never reads as one its hooks let through; only the hooks git would have run, from where it finds them.
+    expect(made.ok && String(made.value)).toContain('not run: this repo’s own pre-commit (in ');
+    const alone = await git.invoke({ args: ['commit', '--allow-empty', '-m', 'none'] }, c);
+    expect(alone.ok && String(alone.value)).toContain('own pre-commit (in ');
+    execFileSync('git', ['-C', repo, 'reset', '-q', '--soft', 'HEAD~1']);
     expect(execFileSync('git', ['-C', repo, 'log', '-1', '--format=%s'], { encoding: 'utf8' }).trim()).toBe('add f');
     expect(existsSync(marker)).toBe(false);
   });
@@ -131,6 +136,13 @@ describe('the git tool runs nothing a shell line planted', () => {
 });
 
 // `gh pr create --fill` reads the commits through a git it starts, as the person: with the git tool's settings.
+describe('a commit in a repo with no hooks', () => {
+  it('says nothing of any', async () => {
+    const made = await git.invoke({ args: ['commit', '--allow-empty', '-m', 'none'] }, toolCtx(await tempRepo()));
+    expect(made.ok && String(made.value)).not.toContain('not run');
+  });
+});
+
 describe('a checkout change in a project too large to keep for ^Z', () => {
   it('is a card only where it can throw away what nobody committed, a new file among it', async () => {
     const kept = vi.spyOn(snapshots, 'takeSnap').mockResolvedValue(err('the project holds more than 20,000 files'));

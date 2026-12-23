@@ -11,7 +11,7 @@ import { gitIn } from '../workers/worktree.js';
 
 /** The git folder, the shared store, and the hooks folder git runs from, wherever the config points it: three paths
  *  git names from the repo's root, in one call. */
-const gitPlaces = async (root: string): Promise<Result<{ readonly gitdir: string; readonly common: string; readonly hooks: string }, string>> => {
+export const gitPlaces = async (root: string): Promise<Result<{ readonly gitdir: string; readonly common: string; readonly hooks: string }, string>> => {
   const said = await gitIn(root, ['rev-parse', '--absolute-git-dir', '--git-common-dir', '--git-path', 'hooks']);
   if (!said.ok) return err(said.error.message);
   const [gitdir, common, hooks] = said.value.split('\n').map((line) => resolve(root, line.trim()));
