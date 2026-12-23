@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -199,6 +199,18 @@ describe('a turn-end check whose own files the checkout changed', () => {
     await writeFile(join(cwd, 'spec/new.t'), 'new\n');
     const ran = await CHECKING.run(cwd, specs, {}), plain = await CHECKING.run(cwd, { name: 'specs', run: specs.run }, {});
     expect([ran?.ok, ran?.note, ran?.output.trim().split('\n').at(-1), plain?.output.trim(), await readFile(join(cwd, 'spec/new.t'), 'utf8')]).toEqual([true, "warning: this task changed specs's own files (spec/new.t), so after it passed as the task left them it ran whole with them as the base has them", 'absent', 'present', 'new\n']);
+  }, 60_000);
+
+  // An ignored file is in no tree of the folder's files: one the turn wrote passed the check, and one of the owner's stays.
+  onHost('runs without an ignored own file the turn wrote, and once where it was there before the turn', async () => {
+    const cwd = await tempRepo();
+    const check = { name: 'typecheck', run: '[ -f local.cfg ] || grep -q ok types.txt', own: ['local.cfg'] };
+    await commitFiles(cwd, { '.gitignore': 'local.cfg\n', 'types.txt': 'bad\n' }, 'the project');
+    const local = join(cwd, 'local.cfg');
+    await writeFile(local, 'PASS=1\n');
+    const changed = Math.floor((await stat(local)).ctimeMs);
+    const [wrote, before] = [await CHECKING.run(cwd, check, { since: changed }), await CHECKING.run(cwd, check, { since: changed + 1 })];
+    expect([wrote?.ok, wrote?.output.split('\n', 1)[0], before, await readFile(local, 'utf8')]).toEqual([false, "this task changed typecheck's own files (local.cfg), so after it passed as the task left them it ran whole with them as the base has them", { ok: true, output: '' }, 'PASS=1\n']);
   }, 60_000);
 
   // A typecheck that runs a package script named no files: the script it calls, and its definition, were the chat's to rewrite.
