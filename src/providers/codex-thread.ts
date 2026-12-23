@@ -139,7 +139,7 @@ const steered = async ({ current: on }: Active, input: readonly unknown[]): Prom
 async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: AbortSignal; readonly active: Active; readonly harness: CodexHarness | null }): AsyncGenerator<StreamEvent> {
   const { signal } = o;
   const inbox = channel<Notice>();
-  const agents = watchAgents({ server: t.server, booked: t.agents, drainMs: DRAIN_MS, inbox, harness: o.harness });
+  const agents = watchAgents({ server: t.server, model: t.model, booked: t.agents, drainMs: DRAIN_MS, inbox, harness: o.harness });
   const off = t.server.listen(t.id, (n) => {
     o.harness?.observe(n);
     agents.observe(n);

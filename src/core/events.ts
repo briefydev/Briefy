@@ -261,8 +261,9 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('shadow.compared'), taskId: z.string(), question: z.string(), owner: z.string(), supervisor: z.string(), verdict: wireEnum(['agreed', 'differed', 'unclear']), rules: z.string().default('') }),
   z.object({ type: z.literal('front.selected'), candidate: z.string(), reason: z.string() }),
   /** The id the chat's CLI (`by`, `Candidate.saves`) saves this folder's conversation under: what the next daemon, or
-   *  another model of that CLI, takes up. */
-  z.object({ type: z.literal('front.saved'), by: z.string(), id: z.string() }),
+   *  another model of that CLI, takes up. `totals`: the CLI's running count for each model, as far as it is
+   *  booked, which that CLI counts on from; absent where nobody kept it. */
+  z.object({ type: z.literal('front.saved'), by: z.string(), id: z.string(), totals: z.record(z.string(), z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheReadInputTokens: z.number(), cacheCreationInputTokens: z.number() })).optional() }),
   /** The front's thread held `held` tokens, past `FRONT.threadTokens`, and was restarted with its newest `carried`
    *  turns in its first message — a worker's checkpoint, never a compaction (T67 row 3) — inside `FRONT.carryTokens`.
    *  `lost`: it was restarted because its CLI could not take up the conversation it had saved.

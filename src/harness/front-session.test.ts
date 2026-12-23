@@ -10,7 +10,7 @@ import { KEYS } from '../providers/keys.js';
 import { givenBack, LOADS_FIRST, modelTurn as takeModel, NO_WORD_YET, READS_CHAT, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from '../providers/openai-fixture.js';
 import { planSpent } from '../providers/plan-limits.js';
-import { EMPTY_USAGE, lastUserContent, type ChatMessage, type ChatRequest, type Provider, type StreamEvent } from '../providers/types.js';
+import { EMPTY_USAGE, lastUserContent, type ChatMessage, type ChatRequest, type ModelTotals, type Provider, type StreamEvent } from '../providers/types.js';
 import { tools } from '../tools/index.js';
 import { askingPermits, createDispatcher } from './dispatch.js';
 import { FRONT, RAW } from '../core/budgets.js';
@@ -624,6 +624,20 @@ describe('a chat whose CLI saves its own conversation', () => {
     resumed(mine);
     return { s: mine, seen, last: () => seq };
   };
+  it('is taken up with the totals said with it, and with none where the save said none', () => {
+    const totals = { m: { inputTokens: 5, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 } };
+    const heard: { by?: (id: string, totals?: ModelTotals) => void } = {}, opened: unknown[] = [];
+    const row: Candidate = { ...cli().row('small'), open: (on) => { opened.push(on); return { ...answering('ok'), saved: { named: (by) => { heard.by = by; } } }; } };
+    const at = booted(row, memory());
+    opened.length = 0;
+    chatOn(at.s.o, row);
+    heard.by?.('c1');
+    chatOn(at.s.o, row);
+    heard.by?.('c1', totals);
+    chatOn(at.s.o, row);
+    expect(opened).toEqual([{ resume: null }, { resume: 'c1', totals: undefined }, { resume: 'c1', totals }]);
+  });
+
   const TEN = Array.from({ length: 10 }, (_, i) => `line ${String(i + 1)}`);
   const talked = async (at: ReturnType<typeof cli>) => {
     const store = memory(), first = booted(at.row('model-a'), store);

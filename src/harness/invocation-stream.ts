@@ -28,11 +28,11 @@ const readingModel = (event: StreamEvent): Pick<InvocationObservation, 'model' |
 const observationOf = (event: StreamEvent): InvocationObservation | null => {
   if (event.usageObservation !== undefined) return { ...event.usageObservation, terminal: event.usageObservation.terminal ?? event.type === 'done', ...readingModel(event) };
   if (event.type !== 'done') return null;
-  return { usage: event.usageKnown === false ? null : event.usage, completeness: event.usageKnown === false ? 'unknown' : 'complete', terminal: true, ...readingModel(event) };
+  return { ...(event.others === undefined ? {} : { others: event.others }), usage: event.usageKnown === false ? null : event.usage, completeness: event.usageKnown === false ? 'unknown' : 'complete', terminal: true, ...readingModel(event) };
 };
 const priced = (options: Options, observation: InvocationObservation): InvocationObservation => {
   const cost = observation.usage === null ? null : options.cost?.(observation.usage);
-  return { ...observation, ...(cost === undefined || cost === null ? {} : { costUsd: cost }) };
+  return { ...observation, ...(cost === undefined || cost === null ? {} : { costUsd: cost }), ...(observation.others === undefined ? {} : { others: observation.others.map((o) => ({ ...o, costUsd: options.cost?.(o.usage) ?? 0 })) }) };
 };
 const counted = (tries: number | null | undefined): number => (tries !== null && tries !== undefined && Number.isSafeInteger(tries) && tries > 0 ? tries : 0);
 /** **The tries an event tells of, where it numbers them**: a transport's own count at its end (`fetch-observation.ts`), or

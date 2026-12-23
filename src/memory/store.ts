@@ -36,6 +36,7 @@ import { TASK_RETRIES_V62, taskRetryStore, type TaskRetryStore } from './task-re
 import { issueStore, type IssueStore } from './store-issues.js';
 import { mustPassSchema } from './must-pass.js';
 import { askedSchema } from './usage-asked.js';
+import { modelsSchema } from './usage-models.js';
 import { originSchema, originStore, type OriginStore } from './work-origin.js';
 import { noticeStore, type NoticeStore } from './store-notices.js'; import { envNameStore, type EnvNameStore } from './store-env-names.js';
 import { NATIVE_USAGE_V59, type NativeUsageStore } from './native-usage.js';
@@ -300,7 +301,7 @@ export const openStore = (path: string, onLost: (line: string) => void = () => u
   attempt(() => {
     const db = o.reading === true ? openDbReading(path, SCHEMA_VERSION) : openDb(path);
     db.exec(`PRAGMA busy_timeout = ${String(BUSY_TIMEOUT_MS)};`);
-    if (o.reading !== true) { db.exec('PRAGMA journal_mode = WAL'); migrate(db); originSchema(db); mustPassSchema(db); askedSchema(db); }
+    if (o.reading !== true) { db.exec('PRAGMA journal_mode = WAL'); migrate(db); originSchema(db); mustPassSchema(db); askedSchema(db); modelsSchema(db); }
     const insertEvent = db.prepare('INSERT INTO events (seq, at, type, body) SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM events WHERE seq = ? AND body = ?)');
     const persistEvent = (event: Stamped): void => {
       const body = JSON.stringify(event); insertEvent.run(event.seq, event.at, event.type, body, event.seq, body);

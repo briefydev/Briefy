@@ -103,7 +103,7 @@ const guessed = (s: Session, line: string): void => {
 export const chatOn = (o: SessionDeps, c: Candidate, blank = false): Provider => {
   const read = blank || c.saves === undefined ? null : o.store.recent(['front.saved'], 1, undefined, sinceStart(o.store, folderKey(o.cwd, o.repo)));
   const last = read?.ok === true ? read.value.at(-1) : undefined;
-  return c.open({ resume: last?.type === 'front.saved' && last.by === c.saves ? last.id : null });
+  return c.open(last?.type === 'front.saved' && last.by === c.saves ? { resume: last.id, totals: last.totals } : { resume: null });
 };
 
 export const open = (s: Session, candidate: Candidate, reason: string, blank = false): void => {
@@ -135,7 +135,7 @@ export const readied = (s: Session): void => {
   s.provider.warm?.();
   s.provider.hears?.((line) => { guessed(s, line); });
   const by = s.candidate.saves;
-  if (by !== undefined) s.provider.saved?.named((id) => { s.o.bus.emit({ type: 'front.saved', by, id }); });
+  if (by !== undefined) s.provider.saved?.named((id, totals) => { s.o.bus.emit({ type: 'front.saved', by, id, ...(totals === undefined ? {} : { totals }) }); });
   s.provider.speaks?.((words) => { s.spoke?.(words); });
 };
 

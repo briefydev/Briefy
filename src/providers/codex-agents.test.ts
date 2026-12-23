@@ -38,7 +38,7 @@ const standIn = (o: { readonly stops?: false } = {}) => {
     asks: () => () => undefined, alive: () => true, watch: () => () => undefined,
   };
   const started = (thread: string, turnId: string): void => { say(thread, 'turn/started', { turn: { id: turnId, status: 'inProgress' } }); };
-  const spawned = (parent: string, child: string, kind = 'started'): void => { say(parent, 'item/started', { item: { type: 'subAgentActivity', id: 'call_1', kind, agentThreadId: child, model: 'gpt-x' } }); };
+  const spawned = (parent: string, child: string, kind = 'started', model = 'gpt-x'): void => { say(parent, 'item/started', { item: { type: 'subAgentActivity', id: 'call_1', kind, agentThreadId: child, model } }); };
   return {
     server, say, interrupts, started, spawned,
     listening: (id: string): number => listeners.get(id)?.size ?? 0,
@@ -54,7 +54,7 @@ type Agents = ReturnType<typeof watchAgents>;
 /** One turn of the chat's thread `th`, as `turnOn` reads it: what it said, once `script` has said its notices. */
 const turn = async (p: StandIn, script: (agents: Agents) => Promise<void> | void, o: { readonly booked?: Map<string, Breakdown>; readonly drainMs?: number } = {}): Promise<readonly StreamEvent[]> => {
   const inbox = channel<Notice>();
-  const agents = watchAgents({ server: p.server, booked: o.booked ?? new Map<string, Breakdown>(), drainMs: o.drainMs ?? 1000, inbox });
+  const agents = watchAgents({ server: p.server, model: 'gpt-x', booked: o.booked ?? new Map<string, Breakdown>(), drainMs: o.drainMs ?? 1000, inbox });
   const off = p.server.listen('th', (n) => { agents.observe(n); inbox.push(n); });
   const said = (async () => { await tick(); await script(agents); })();
   const out: StreamEvent[] = [];
@@ -97,7 +97,7 @@ describe('the threads a codex chat turn starts are counted with it', () => {
       p.running();
       p.spent('th', [400, 4]);
       await tick();
-      p.spawned('a1', 'a2');
+      p.spawned('a1', 'a2', 'started', 'gpt-small');
       p.started('a2', 'at2');
       p.spent('a2', [300, 3]);
       p.ended('a2', 'at2');
@@ -109,7 +109,8 @@ describe('the threads a codex chat turn starts are counted with it', () => {
       p.spent('th', [1000, 10], [600, 6]);
       p.ended('th', 'tu1');
     });
-    expect(out.at(-1)).toMatchObject({ type: 'done', usage: { input: 1500, output: 15 } });
+    // The one on another model is said apart too; the one on the chat's own is not.
+    expect(out.at(-1)).toMatchObject({ type: 'done', usage: { input: 1500, output: 15 }, others: [{ model: 'gpt-small', usage: { input: 300, output: 3 } }] });
     expect(inputs(out)).toEqual([...inputs(out)].sort((a, b) => a - b));
     expect(inputs(out)).toContain(700);
     expect(reasons(out)).toEqual([]);
@@ -158,7 +159,8 @@ describe('the threads a codex chat turn starts are counted with it', () => {
     const p = standIn();
     const booked = new Map<string, Breakdown>();
     await turn(p, () => {
-      p.running();
+      p.spawned('th', 'a1', 'started', 'gpt-small');
+      p.started('a1', 'at1');
       p.spent('a1', [250, 3]);
       p.ended('a1', 'at1');
       p.ended('th', 'tu1');
@@ -172,7 +174,7 @@ describe('the threads a codex chat turn starts are counted with it', () => {
       p.spent('th', [100, 1]);
       p.ended('th', 'tu1');
     }, { booked });
-    expect(out.at(-1)).toMatchObject({ type: 'done', usage: { input: 400, output: 4 } });
+    expect(out.at(-1)).toMatchObject({ type: 'done', usage: { input: 400, output: 4 }, others: [{ model: 'gpt-small', usage: { input: 300, output: 3 } }] });
     expect(p.interrupts).toEqual([]);
   });
 
