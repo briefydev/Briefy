@@ -25,6 +25,7 @@ import * as boundary from '../workers/jail.js';
 import * as aside from '../workers/ignored-aside.js';
 import { SEEN } from '../harness/show-file.js';
 import { recording } from '../harness/fixture.js';
+import { AS_YOU } from './as-you.js';
 import { askedOf, asksFirst } from './weighed.js';
 import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
 import { toolCaches } from '../harness/typed-reach.js';
@@ -706,12 +707,15 @@ describe('Briefy’s own home in the chat’s sandbox', () => {
   // a card for that alone, with the answer saying it ran outside any sandbox. A card on every line held ordinary work.
   it('runs a line as the person where this machine has no sandbox, reading it for a publish, and says so', async () => {
     const run = sandboxedRuns(err('no jail here'));
-    const dir = await folder();
+    const dir = await folder(), said: string[] = [];
     try {
       const full = behindTheGate(dir, 'n', dialAt('full-auto'));
+      full.ctx.bus.subscribe((e) => { if (e.type === 'turn.unmodeled') said.push(e.kind); });
       expect(await full.gate.call('l', 'shell', { command: 'npm test' })).toEqual({ ok: true, value: 'done\nRan as the user, outside any sandbox: no jail here.' });
       expect(await full.gate.call('p', 'shell', { command: 'git push origin main' })).toEqual({ ok: false, error: 'denied by user: shell' });
       expect([full.asked, run.mock.calls.map(([, line, jail]) => [line, jail])]).toEqual([['It publishes. Run “git push origin main”?'], [['npm test', undefined]]]);
+      // The person is told in the chat too, once, not only the model in the answer.
+      expect(said).toEqual([AS_YOU.kind]);
     } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
   });
 

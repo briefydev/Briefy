@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createBus, type EventBus, type Stamped } from '../core/events.js';
 import { lastUndo } from '../core/undo.js';
+import { AS_YOU } from '../tools/as-you.js';
 import { watchedCtx } from '../tools/fixture.js';
 import type { Permits } from './dispatch.js';
 import { createOwnDoor, putBack } from './own-door.js';
@@ -29,6 +30,18 @@ describe('createOwnDoor', () => {
     expect(await door.permit({ kind: 'shell', command: 'touch made.txt' })).toBe('denied by user: shell');
     expect(await door.permit({ kind: 'edit', path: 'README.md' })).toBeNull();
     expect(decided).toEqual(['shell:read:{"command":"touch made.txt"}', 'edit:write:{"path":"README.md"}']);
+  });
+
+  // The Cursor and Copilot chats, and a Codex chat on your own login, run no command in the sandbox and said nothing.
+  it('says once that the chat’s commands run as the person, before the first one’s row, and again after a chat in the sandbox', () => {
+    const { events, door } = opened();
+    const run = (id: string, jailed = false): void => { door.seen(id, { kind: 'shell', command: 'npm test', ...(jailed ? { jailed: true } : {}) }, { name: 'shell', input: { command: 'npm test' } }); };
+    door.seen('r1', { kind: 'read', path: 'README.md' }, { name: 'read_file', input: { path: 'README.md' } });
+    for (const id of ['a', 'b']) run(id);
+    run('c', true);
+    run('d');
+    const rows = events.flatMap((e) => (e.type === 'tool.called' ? [e.callId] : e.type === 'turn.unmodeled' ? [e.kind] : []));
+    expect(rows).toEqual(['r1', AS_YOU.kind, 'a', 'b', 'c', AS_YOU.kind, 'd']);
   });
 
   it('shows a call and its answer as Briefy rows, keeps an edited file as the turn found it, and ^Z puts it back', () => {

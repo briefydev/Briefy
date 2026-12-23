@@ -62,10 +62,10 @@ type ServerCalls = { readonly started: Map<string, Item>; readonly drawn: Set<st
 const outcomeOf = (item: Item): unknown => (isObject(item['error']) ? item['error']['message'] : isObject(item['result']) ? item['result']['content'] : undefined);
 
 /** What each kind of item the CLI runs puts in the chat pane, at its start and at its end. */
-const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly done: boolean; readonly refused: string; readonly changes: Map<string, readonly string[]>; readonly calls: ServerCalls; readonly cwd: string }) => void>> = {
-  commandExecution: (own, item, { done, refused }) => {
+const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly done: boolean; readonly refused: string; readonly changes: Map<string, readonly string[]>; readonly calls: ServerCalls; readonly cwd: string; readonly jailed: boolean }) => void>> = {
+  commandExecution: (own, item, { done, refused, jailed }) => {
     const id = text(item['id']);
-    if (!done) own.seen(id, { kind: 'shell', command: commandOf(item) }, { name: 'shell', input: { command: commandOf(item) } });
+    if (!done) own.seen(id, { kind: 'shell', command: commandOf(item), ...(jailed ? { jailed: true } : {}) }, { name: 'shell', input: { command: commandOf(item) } });
     else own.said(id, text(item['aggregatedOutput']) || refused, failedOf(item) || (typeof item['exitCode'] === 'number' && item['exitCode'] !== 0));
   },
   // Each file of a change is a row of its own, kept as it was before the change is let through.
@@ -142,7 +142,7 @@ export const personServers = async (server: AppServer, cwd: string, o: { readonl
   return ok(o.asked ? harnessServers(layers.data) : serversOff(layers.data));
 };
 
-/** `jailed`: whether the thread's process runs in Briefy's sandbox, read at each ask. */
+/** `jailed`: whether the thread's process runs in Briefy's sandbox, read at each call. */
 export const codexHarness = (own: OwnDoor, cwd: string, jailed: () => boolean = () => false): CodexHarness => {
   /** Each file change's paths, by its item, from its start until its ask is answered. */
   const changes = new Map<string, readonly string[]>();
@@ -184,7 +184,7 @@ export const codexHarness = (own: OwnDoor, cwd: string, jailed: () => boolean = 
       const item = n.params['item'];
       if (!isObject(item) || (n.method !== 'item/started' && n.method !== 'item/completed')) return;
       const id = text(item['id']), done = n.method === 'item/completed';
-      SHOWN[text(item['type'])]?.(own, item, { done, refused: refusals.get(id) ?? '', changes, calls, cwd });
+      SHOWN[text(item['type'])]?.(own, item, { done, refused: refusals.get(id) ?? '', changes, calls, cwd, jailed: jailed() });
       if (done) refusals.delete(id);
     },
   };

@@ -85,6 +85,13 @@ describe('codexHarness', () => {
     expect([h.permitted, h.seen]).toEqual([[], []]);
   });
 
+  it('marks a command it shows as run in the sandbox only where its process is in one', () => {
+    const { door } = heardDoor(), marks: unknown[] = [];
+    const seen: typeof door.seen = (_id, call) => { marks.push(call.kind === 'shell' && call.jailed === true); };
+    for (const jailed of [true, false]) codexHarness({ ...door, seen }, '/r', () => jailed).observe(notice('item/started', { type: 'commandExecution', id: 'c1', command: 'npm test', status: 'inProgress' }));
+    expect(marks).toEqual([true, false]);
+  });
+
   it('shows a command as the person typed it and a failed one as failed, and a web search once it is done', () => {
     const { h, door } = heardDoor();
     const { observe } = codexHarness(door, '/r');

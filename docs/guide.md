@@ -786,6 +786,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   the next one (run such a command with `outside`). Where the machine has no sandbox (Windows, or `BRIEFY_JAIL=off`),
   a command runs as you, read as a signed-in CLI's are below, and its answer says it ran outside any sandbox. A line you
   typed yourself runs as you, as it would in your terminal.
+  Any chat whose commands run as you says so once, on a `no sandbox` row before the first one.
   A card also comes first, on every dial, for a command Briefy reads as one that reads a secret, deletes or replaces a
   file past the project, runs as the administrator, changes the machine's settings or reaches another machine. No
   command is read as one that pays: nothing on a line shows that it does, and a URL that says *pay* is no proof. A command only reads where each program it runs has no way to write a file or run another (`cat`, `grep`,
@@ -832,7 +833,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   Briefy reads each one first and holds one that publishes, reads a secret or deletes past the project for your
   card. That is a
   reading of the command's text, as above. On Cursor and Copilot the card comes only for the calls their CLI asks
-  about; what it allows by itself, Briefy shows and does not hold.
+  about; what it allows by itself, Briefy shows and does not hold. The chat says so once, as above.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Below

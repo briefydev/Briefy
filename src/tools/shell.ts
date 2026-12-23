@@ -14,6 +14,7 @@ import { measuring } from '../harness/made-here.js';
 import { scratchEnv, turnScratch } from '../harness/turn-scratch.js';
 import { settleSnap } from '../harness/snapshot.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
+import { saidAsYou } from './as-you.js';
 import { chatSandbox, siteCards, type Sandbox } from './sandbox.js';
 import { PUBLISHING, UNREAD_LINE } from './hard-limit.js';
 import { pushAsks, pushSaid } from './push-ask.js';
@@ -71,6 +72,7 @@ type Where = { readonly sandbox: Sandbox } | { readonly outside: string } | { re
 const whereOf = async (input: { readonly command: string; readonly outside?: boolean | undefined }, ctx: ToolContext): Promise<Where> => {
   if (input.outside === true) return { outside: OUTSIDE };
   const sandbox = await chatSandbox(ctx.cwd, siteCards(() => ctx, `“${input.command}”`));
+  saidAsYou(ctx, { jailed: sandbox.ok });
   if (!sandbox.ok) return { open: sandbox.error };
   const desk = deskProgram(input.command);
   if (desk === undefined) return { sandbox: sandbox.value };

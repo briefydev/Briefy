@@ -113,13 +113,13 @@ const asksHook =
 
 /** Every call, before it runs, whether it will ask or not: shown, and a file it edits kept as it was. */
 const seenHook =
-  (own: OwnDoor, calls: Calls): HookCallback =>
+  (own: OwnDoor, calls: Calls, callOf: CallOf): HookCallback =>
   (input) => {
     if (input.hook_event_name !== 'PreToolUse') return Promise.resolve({});
     calls.shown.add(input.tool_use_id);
     const args = isObject(input.tool_input) ? input.tool_input : {};
     const shown = shownOf(input.tool_name, args, input.cwd);
-    if (shown !== null) own.seen(input.tool_use_id, ownCallOf(input.tool_name, args), shown);
+    if (shown !== null) own.seen(input.tool_use_id, callOf(input.tool_name, args), shown);
     return Promise.resolve({});
   };
 
@@ -134,13 +134,13 @@ const measuredHook =
   };
 
 /** A call the CLI refused before any hook ran, drawn as its answer comes back — with its refusal under it. */
-const refusedEarly = (own: OwnDoor, calls: Calls, id: string): void => {
+const refusedEarly = (own: OwnDoor, calls: Calls, id: string, callOf: CallOf): void => {
   const call = calls.written.get(id);
   calls.written.delete(id);
   const hooked = calls.shown.delete(id);
   if (call === undefined || hooked) return;
   const shown = shownOf(call.tool, call.input, calls.cwd);
-  if (shown !== null) own.seen(id, ownCallOf(call.tool, call.input), shown);
+  if (shown !== null) own.seen(id, callOf(call.tool, call.input), shown);
 };
 
 /** The CLI's own refusal in the words a person reads: its `<tool_use_error>` wrapping gone. */
@@ -188,14 +188,14 @@ const wroteIn = (m: SDKMessage, calls: Calls): void => {
 /** The session's answers to its own calls, as they come back in the stream: each one's words, and whether it failed —
  *  a card said no, a rule forbade it, the command failed, the CLI refused its input. A helper agent's calls are rows
  *  as well: its hook showed them, so their answers close them. One answer to a message carries its structured twin, which the row reads its fact from; a refusal keeps its words. */
-const heardFrom = (own: OwnDoor, calls: Calls) => (m: SDKMessage): void => {
+const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage): void => {
   wroteIn(m, calls);
   if (m.type !== 'user' || !Array.isArray(m.message.content)) return;
   const answers = m.message.content.filter((b) => isObject(b) && b.type === 'tool_result');
   const fact = answers.length === 1 ? factOfOwn(m.tool_use_result) : null;
   for (const block of answers) {
     if (block.type !== 'tool_result') continue;
-    refusedEarly(own, calls, block.tool_use_id);
+    refusedEarly(own, calls, block.tool_use_id, callOf);
     own.said(block.tool_use_id, block.is_error === true ? refusal(block.content) : (fact ?? joined(block.content)), block.is_error === true);
   }
 };
@@ -218,9 +218,9 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       settingSources: ['user'],
       strictMcpConfig: false,
       canUseTool: gate(own, callOf),
-      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), asksHook(own, callOf), seenHook(own, calls)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
+      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), asksHook(own, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
     },
-    heard: heardFrom(own, calls),
+    heard: heardFrom(own, calls, callOf),
     hosts: (tool) => !OWN_SHELLS.has(tool),
     shell: sandboxed(own, state),
     done: () => { state.done(); },
