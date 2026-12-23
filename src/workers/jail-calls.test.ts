@@ -19,6 +19,7 @@ import { ended, needs, onHost, signalPid } from './jail-fixture.js';
 import { sharedWith } from './pool-shared.js';
 import { CLI_OWN } from '../providers/claude-own.js';
 import { jailedHooks } from './own-programs.js';
+import { serversStartIn } from './plugin-languages.js';
 import { carrySetup, workerShares } from './worker-setup.js';
 
 /** A home with a key, a CLI login and a worktree of its own, all under a temp folder (`real` paths, as the kernel spells them). */
@@ -111,6 +112,8 @@ describe('a tool call held to those lines', () => {
     expect(walledCall(r, worktree, 'Edit', { file_path: join(worktree, 'a.ts') })).toBeNull();
     expect(walledCall(r, worktree, 'Read', { file_path: 'looks-harmless' })).toContain("Briefy's jail keeps");
     expect(walledCall(r, worktree, 'Read', { file_path: join(home, '.claude', '.credentials.json') })).toContain("Briefy's jail keeps");
+    expect(walledCall(r, worktree, 'LSP', { filePath: 'a.ts' })).toBeNull();
+    expect(walledCall(r, worktree, 'LSP', { filePath: join(home, '.claude', '.credentials.json') })).toContain("Briefy's jail keeps");
     expect(walledCall(r, worktree, 'Write', { file_path: join(home, '.ssh', 'authorized_keys') })).toContain("Briefy's jail keeps");
     expect(walledCall(jailRules({ ...spec, home: '/nonexistent-home-row106' }), worktree, 'NotebookEdit', { notebook_path: '/nonexistent-home-row106/code/n.ipynb' })).toContain("Briefy's jail keeps");
     expect(walledCall(r, worktree, 'Grep', { pattern: 'token', path: home })).toContain("Briefy's jail keeps");
@@ -216,7 +219,7 @@ describe.runIf(process.platform === 'darwin')('a command through the prefix, on 
     for (const dir of [keyed, app]) writeFileSync(join(dir, '.env'), 'API_KEY=k');
     for (const dir of [kept, other, keyed]) symlinkSync(dir, join(skills, basename(dir)));
     const jail = jailFor({ ...spec, home, vendor: [vendor], ...sharedWith(null, [], [], await workerShares(home)) });
-    await carrySetup(vendor, jail.rules.reads, home);
+    await carrySetup(vendor, jail.rules.reads, serversStartIn(jail, 'row106-languages'), home);
     expect(readdirSync(join(vendor, 'skills')).sort()).toEqual(['deploy', 'keyed', 'review']);
     const run = prefixed(jail, 'skills', worktree);
     expect([run(`sh ${join(vendor, 'skills', 'deploy', 'run.sh')}`), run(`sh ${join(vendor, 'skills', 'review', 'run.sh')}`), run(`cat ${join(vendor, 'skills', 'keyed', 'SKILL.md')}`)]).toEqual(['ran', 'ran', '# a skill']);

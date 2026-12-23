@@ -8,13 +8,18 @@
 // worker cannot read a plugin's server list where it lives. No reading of a name or a value tells a password from a setting,
 // so a server that sets a variable stays out, as does one that takes a value from your environment; and one on the web,
 // which the CLI itself would reach, past the jail's proxy. A key in its command's own words is known by its format alone.
-import { join, resolve, sep } from 'node:path';
+import { constants } from 'node:fs';
+import { access } from 'node:fs/promises';
+import { isAbsolute, join, resolve, sep } from 'node:path';
+import { tryCatch } from '../core/result.js';
+import { onPathAsync } from '../providers/cli-bins.js';
 import { isCredential } from '../core/secrets.js';
 import { isObject } from '../core/schema.js';
 import { quoted } from '../core/shell.js';
 import { serversIn, type CliServer } from '../providers/claude-trust.js';
 import { objectIn } from './own-config.js';
 import type { OwnPlugin } from './own-plugins.js';
+import type { ServerStart } from './plugin-languages.js';
 import { barsUnread, commandOf, jailedHooks, onlyHeadless, REWRITES, type Hooks } from './own-programs.js';
 
 /** The CLI's names for the folder a plugin is installed in, and for the one it may write. */
@@ -24,12 +29,12 @@ export const PLUGIN_ROOT = `\${${ROOT}}`;
 /** How the CLI's names for a plugin's servers begin. */
 export const PLUGIN_SERVER = 'plugin:';
 /** The files a plugin declares each in where its manifest names none, by the manifest's own field. */
-const DECLARED = { hooks: join('hooks', 'hooks.json'), mcpServers: '.mcp.json' } as const;
+const DECLARED = { hooks: join('hooks', 'hooks.json'), mcpServers: '.mcp.json', lspServers: '.lsp.json' } as const;
 /** The entries of a plugin's folder and the fields of its manifest read here: what of them stays out is said here. */
-export const PROGRAMS: ReadonlySet<string> = new Set(['hooks', '.mcp.json', 'mcpServers']);
+export const PROGRAMS: ReadonlySet<string> = new Set(['hooks', '.mcp.json', 'mcpServers', '.lsp.json', 'lspServers']);
 
 /** What a worker runs of a plugin's own programs, and a line for each it does not. */
-export type Programs = { readonly hooks: Hooks; readonly servers: Readonly<Record<string, CliServer>>; readonly out: readonly string[] };
+export type Programs = { readonly hooks: Hooks; readonly servers: Readonly<Record<string, CliServer>>; /** Its language servers, for the manifest of the worker's copy. */ readonly languages: Readonly<Record<string, Table>>; readonly out: readonly string[] };
 /** The plugin, its name, its manifest, and the entries of its folder the jail does not read. */
 export type Declares = { readonly plugin: OwnPlugin; readonly name: string; readonly manifest: Readonly<Record<string, unknown>>; readonly unread: readonly string[] };
 
@@ -117,9 +122,41 @@ const serversOf = async (p: Declares, whose: string): Promise<Pick<Programs, 'se
   };
 };
 
-/** The hooks and MCP servers of a plugin of yours that run inside a worker's jail, and why each other stays out. */
-export const programsOf = async (p: Declares): Promise<Programs> => {
+/** Every text in a value, however deep. */
+const textsIn = (v: unknown): readonly string[] => (typeof v === 'string' ? [v] : v !== null && typeof v === 'object' ? Object.values(v).flatMap(textsIn) : []);
+
+/** Why a language server stays out, or null: what bars an MCP server, asked of its settings too, and a program not there. */
+const barsLanguage = async (entry: Table, command: string, dir: string, bars: (words: string) => string | null): Promise<string | null> => {
+  if (entry['transport'] === 'socket') return 'it speaks over a socket, which the sandbox does not pass on';
+  const env = Object.fromEntries(Object.entries(isObject(entry['env']) ? entry['env'] : {}).map(([name, value]) => [name, String(value)]));
+  const why = barsServer({ command, args: [...textsIn(entry)], env }, dir, bars);
+  if (why !== null) return why;
+  const there = isAbsolute(command) ? (await tryCatch(() => access(command, constants.X_OK))).ok : (await onPathAsync(command)) !== null;
+  return there ? null : `${command} is not installed`;
+};
+
+const languagesOf = async (p: Declares, whose: string, start: ServerStart): Promise<Pick<Programs, 'languages' | 'out'>> => {
+  const { tables, unread } = await tablesOf(p, 'lspServers'), bars = barsUnread(spelled(p.plugin.dir, p.unread));
+  const ruled = await Promise.all(tables.flatMap((table) => Object.entries(table)).map(async ([name, declared], i, all) => {
+    const entry: unknown = JSON.parse(JSON.stringify(declared), (_, value: unknown) => (typeof value === 'string' ? inDir(value, p) : value));
+    if (!isObject(entry) || typeof entry['command'] !== 'string') return { name, why: 'its entry names no command' };
+    if (all.findIndex(([other]) => other === name) !== i) return { name, why: 'the plugin declares another of that name before it' };
+    const command = entry['command'], why = await barsLanguage(entry, command, p.plugin.dir, bars);
+    return why === null ? { name, server: { ...entry, command: start(name, command, listed(entry['args']).map(String)), args: [], env: { ...(isObject(entry['env']) ? entry['env'] : {}), [ROOT]: p.plugin.dir } } } : { name, why };
+  }));
+  return {
+    languages: Object.fromEntries(ruled.flatMap((r) => (r.server === undefined ? [] : [[r.name, r.server]]))),
+    out: [
+      ...ruled.flatMap((r) => (r.why === undefined ? [] : [`${whose} language server ${r.name} left out: ${r.why}`])),
+      ...unread.map((file) => `${whose} language servers in ${file} left out: it holds none that could be read`),
+    ],
+  };
+};
+
+/** The hooks, MCP servers and language servers of a plugin of yours that run inside a worker's jail, and why each other
+ *  stays out. */
+export const programsOf = async (p: Declares, start: ServerStart): Promise<Programs> => {
   const whose = `your plugin ${p.plugin.id}’s`;
-  const [hooks, servers] = await Promise.all([hooksOf(p, whose), serversOf(p, whose)]);
-  return { hooks: hooks.hooks, servers: servers.servers, out: [...hooks.out, ...servers.out] };
+  const [hooks, servers, languages] = await Promise.all([hooksOf(p, whose), serversOf(p, whose), languagesOf(p, whose, start)]);
+  return { hooks: hooks.hooks, servers: servers.servers, languages: languages.languages, out: [...hooks.out, ...servers.out, ...languages.out] };
 };

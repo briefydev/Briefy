@@ -45,6 +45,7 @@ import { claudeOnKey } from './claude-key.js';
 import { claudeHome, sharedLogin } from '../providers/login-homes.js';
 import { outside, type Jail } from './jail.js';
 import { jailedCommands } from './jail-prefix.js';
+import { serversStartIn } from './plugin-languages.js';
 import { wallHook } from './wall-hook.js';
 import { lineWritten } from './jail-written.js';
 import { claudeBinaryDriver, claudeWorkerTransport } from '../providers/claude-binary.js';
@@ -397,7 +398,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     // The CLI starts only once your setup, and a kept session's transcript, are in its home: copied off the loop, awaited.
     const opened = (): ClaudeQuery => { const on = { ...options, ...settingsWith(flags, setup.hooks) }; return binary ? binaryQuery(o, on, inbox, setup) : sdkClaudeQuery(inbox, (sdk) => ({ ...on, ...workerServers(o, sdk, setup) })); };
     // What your setup left out heads the first turn; a setup that failed fails that turn through the session instead.
-    const yours = Promise.resolve(carried).then(() => carrySetup(home, jail.rules.reads)), told = saidFirst(() => yours.then((mine) => mine.said, () => []));
+    const yours = Promise.resolve(carried).then(() => carrySetup(home, jail.rules.reads, serversStartIn(jail, o.workerId))), told = saidFirst(() => yours.then((mine) => mine.said, () => []));
     // …and the servers its CLI starts itself, yours here, your plugins' and the context ones, in their file. A job answered
     // from its own text starts none, and no hook.
     const q = lazyClaudeQuery(async () => {
