@@ -21,7 +21,8 @@ import { shortOf } from './models.js';
 type ChatOptions = SessionOptions & CliTurnOptions & Pick<CandidateContext, 'planChat'> & { readonly binary?: string; readonly frontTools?: FrontTools | undefined };
 type Transport = Parameters<typeof claudeBinaryDriver>[1];
 type Lease = { readonly owner: string; readonly turn: string };
-const ENDED = 'this chat turn has ended or belongs to another folder';
+/** Read by a helper still working in the background: what it puts in its report is all the chat hears of it. */
+const ENDED = 'The chat’s turn that this call belongs to is over, so Briefy’s tools are closed to it. Do not call it again: say in your report what you wanted from this tool and with what input, and the chat can do it in its next turn.';
 
 /** Flags mirror the SDK's existing whole-harness options; auth and environment stay with the installed CLI. `said`:
  *  where its commands run, told after Briefy's own words. */
@@ -64,7 +65,8 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Tr
   const call = (mine: Lease | null, name: string, input: unknown): ReturnType<Dispatch> => {
     // A kept plan chat's row (`index.ts sessionCandidates`): the front's dispatcher, as the SDK session's tools had it.
     if (o.frontTools === undefined) return o.dispatch(name, input);
-    return mine === null ? Promise.resolve(err(ENDED)) : o.frontTools.callTool({ action: 'call', ...mine, name, input });
+    if (mine === null) return Promise.resolve(err(ENDED));
+    return o.frontTools.tools(mine.owner).turn !== mine.turn ? Promise.resolve(err(ENDED)) : o.frontTools.callTool({ action: 'call', ...mine, name, input });
   };
   const server = (mine: Lease | null, signal?: AbortSignal): Served => ({ tools, name: 'briefy', eras: 'both', rawArguments: true, result: textResult, dispatch: (name, input) =>
     signal?.aborted === true ? Promise.resolve(err(ENDED)) : call(mine, name, input),
