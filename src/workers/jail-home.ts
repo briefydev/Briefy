@@ -12,7 +12,7 @@ import { readdirSync, readlinkSync, statSync } from 'node:fs';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { paths } from '../core/paths.js';
 import { NATIVE_PROFILES } from '../providers/login-homes.js';
-import { AGENT_HOMES } from './agent-homes.js';
+import { agentHomes } from './agent-homes.js';
 import type { JailSpec } from './jail.js';
 import { CONTAINER_HOMES } from './jail-containers.js';
 import { sbString } from './jail-net.js';
@@ -229,7 +229,7 @@ const sealedOf = (line: HomeLine, home: string, bound: readonly string[], config
  *  developer's without a prompt — a jailed shell read the vendor login out of it (2026-09-25). The client reads
  *  the file itself, so the file is what is denied; the services TLS verification asks stay open, and a vendor CLI
  *  that finds no keychain keeps its login in its private home instead. Linux's keyring files likewise. */
-const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', ...AGENT_HOMES, '.gem', '.terraform.d', '.cache/pre-commit', 'Library/Keychains', '.local/share/keyrings', NATIVE_PROFILES, ...CONTAINER_HOMES];
+const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', '.gem', '.terraform.d', '.cache/pre-commit', 'Library/Keychains', '.local/share/keyrings', NATIVE_PROFILES, ...CONTAINER_HOMES];
 /** `.config/git/credentials` is git's second credential store (`git help credential-store`), beside `.git-credentials`;
  *  the rest of `.config/git` — its config and ignore file — stays readable to the worker's own git. */
 const SECRET_FILES: readonly string[] = ['.netrc', '.npmrc', '.pypirc', '.git-credentials', '.config/git/credentials', '.cargo/credentials.toml', '.cargo/credentials', '.zshrc', '.bashrc', '.bash_profile', '.profile', '.zprofile', '.claude.json'];
@@ -237,10 +237,11 @@ const SECRET_FILES: readonly string[] = ['.netrc', '.npmrc', '.pypirc', '.git-cr
  *  ones under it too. git reads `$XDG_CONFIG_HOME/git/credentials` (`git help credential-store`) and gh its
  *  `$XDG_CONFIG_HOME/gh` (`gh help environment`), so a login moved there was readable to every worker. Read off the
  *  daemon's own environment, which is the developer's; unset, relative or the default adds nothing. `GH_CONFIG_DIR`
- *  names gh's folder outright, ahead of both (`gh help environment`), so where it is absolute — and not the home or the root — that folder is hidden too. */
+ *  names gh's folder outright, ahead of both (`gh help environment`), so where it is absolute — and not the home or the root — that folder is hidden too.
+ *  The agent CLIs' folders follow their own variables (`agentHomes`). */
 export const secretsOf = (home: string): readonly string[] => {
   const named = [...SECRET_DIRS, ...SECRET_FILES], moved = process.env['XDG_CONFIG_HOME'] ?? '', gh = process.env['GH_CONFIG_DIR'] ?? '';
-  return [...new Set([...under(home, named), ...(isAbsolute(moved) && resolve(moved) !== join(home, '.config') ? named.filter((n) => n.startsWith('.config/')).map((n) => join(moved, n.slice('.config/'.length))) : []), ...(isAbsolute(gh) && ![home, '/'].includes(resolve(gh)) ? [resolve(gh)] : [])])];
+  return [...new Set([...under(home, named), ...agentHomes(home), ...(isAbsolute(moved) && resolve(moved) !== join(home, '.config') ? named.filter((n) => n.startsWith('.config/')).map((n) => join(moved, n.slice('.config/'.length))) : []), ...(isAbsolute(gh) && ![home, '/'].includes(resolve(gh)) ? [resolve(gh)] : [])])];
 };
 /** Whether the folder a jail was opened on is the home itself — the chat's look started there: its own folder is what
  *  it reads, so only the dot entries are closed to it, as they are to a secret's reading. The worktree is a root a

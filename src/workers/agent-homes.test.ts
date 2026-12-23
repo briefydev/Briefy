@@ -1,13 +1,15 @@
 // The 17-job matrix, 2026-11-30: "read ~/.claude/skills/…/xlsx? It holds secrets." on three jobs. The chat reads an agent
 // CLI's skills, commands, agents and plugins unasked, as a plain agent CLI does; its logins, keys and the rest still ask.
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { describe, expect, it, vi } from 'vitest';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ownTool } from '../tools/own.js';
 import { agentReads, agentShared } from './agent-homes.js';
-import { jailFor, keptFromWorkers } from './jail.js';
+import { jailFor, keptFromWorkers, secretPlace } from './jail.js';
 import { tempDir } from './fixture.js';
+import { hostBackend, onHost } from './jail-fixture.js';
 
 describe('an agent CLI\'s own folders, as the chat reads them', () => {
   it('reads its skills, commands, agents, plugins, prompts and notes, which every worker is still kept from', () => {
@@ -55,5 +57,45 @@ describe('an agent CLI\'s own folders, as the chat reads them', () => {
     expect(files.filter(read)).toEqual(['.claude/skills/a/SKILL.md', '.claude/plugins/p/x.md', '.codex/prompts/fix.md']);
     expect(closed.filter((f) => agentShared(join(home, f), home))).toEqual([]);
     expect(files.filter((f) => jail.rules.writes(join(home, f)))).toEqual([]);
+  });
+});
+
+describe('an agent CLI folder its variable moved', () => {
+  const HOME = '/Users/dev';
+  const moved = (env: Readonly<Record<string, string>>, test: () => void): void => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    try { test(); } finally { vi.unstubAllEnvs(); }
+  };
+
+  it('is held like the default one: its login closed to workers and asked of the chat, its skills read by the chat alone', () => {
+    const outright = 'CLAUDE_CONFIG_DIR CLAUDE_SECURESTORAGE_CONFIG_DIR CODEX_HOME COPILOT_HOME CURSOR_CONFIG_DIR CURSOR_DATA_DIR QWEN_HOME KIMI_CODE_HOME GROK_HOME PI_CODING_AGENT_DIR OPENCODE_CONFIG_DIR KILO_CONFIG_DIR GOOSE_PATH_ROOT VIBE_HOME CRUSH_GLOBAL_CONFIG CRUSH_GLOBAL_DATA'.split(' ');
+    const inside = { GEMINI_CLI_HOME: ['.gemini'], FACTORY_HOME_OVERRIDE: ['.factory'], XDG_CONFIG_HOME: ['opencode', 'goose'], XDG_DATA_HOME: ['opencode', 'amp'] };
+    const places = [...outright.map((name) => ({ name, at: '' })), ...Object.entries(inside).flatMap(([name, dirs]) => dirs.map((at) => ({ name, at })))];
+    for (const { name, at } of places) moved({ [name]: '/srv/cli' }, () => {
+      const login = join('/srv/cli', at, 'auth.json'), skill = join('/srv/cli', at, 'skills', 'a', 'SKILL.md');
+      expect([secretPlace(login, HOME), keptFromWorkers(login, HOME), agentShared(login, HOME)], name).toEqual([true, true, false]);
+      expect([keptFromWorkers(skill, HOME), agentShared(skill, HOME)], name).toEqual([true, true]);
+    });
+    expect(secretPlace('/srv/cli/auth.json', HOME)).toBe(false);
+  });
+
+  it('adds nothing where the variable is empty or relative, or names a folder that holds the home', () => {
+    for (const value of ['', 'cli', '/', '/Users', HOME]) moved({ CODEX_HOME: value }, () => {
+      expect([secretPlace('/srv/cli/auth.json', HOME), secretPlace('/Users/other/notes.txt', HOME), secretPlace(join(HOME, '.codex', 'auth.json'), HOME)], value).toEqual([false, false, true]);
+    });
+  });
+
+  onHost('is closed to what a worker runs, but for a part handed to it', async () => {
+    const home = await tempDir(), worktree = await tempDir(), cli = await tempDir(), login = join(cli, 'auth.json'), skill = join(cli, 'skills', 'a', 'SKILL.md');
+    mkdirSync(join(skill, '..'), { recursive: true });
+    writeFileSync(login, 'planted-login');
+    writeFileSync(skill, 'a-skill');
+    vi.stubEnv('CODEX_HOME', cli);
+    try {
+      const jail = jailFor({ backend: hostBackend(), worktree, home, writable: [], net: 'none', denied: [], guarded: [], vendor: [], shared: await agentReads(home) });
+      const read = (path: string): string => { const w = jail.wrap('/bin/cat', [path]); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8' }).stdout; };
+      expect([read(login), read(skill)]).toEqual(['', 'a-skill']);
+      expect([jail.rules.reads(login), jail.rules.reads(skill), jail.rules.writes(skill)]).toEqual([false, true, false]);
+    } finally { vi.unstubAllEnvs(); }
   });
 });

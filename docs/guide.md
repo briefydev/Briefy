@@ -786,6 +786,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   itself: one the worker replaced with a link to another folder opens nothing of that folder in the next sandbox, and a
   link in the repository's installed dependencies or source opens nothing it points at. Your home, and the folders on the way to what is open, cannot be listed; the repository folder
   the installed dependencies lie in can, names only, since a package resolver such as Bun's finds `node_modules` that way.
+  An agent CLI's folder is hidden in its usual place, and where the CLI's own variable moves it.
   `~/.cache` is hidden whole, since tools keep logins there too. Every command and check in a sandbox gets
   `XDG_CACHE_HOME` in a folder of its own: a task's in its scratch folder, emptied when the task ends, and each command
   the chat runs and each of Briefy's own checks and installs (a merge's gate, a goal's check, the chat's look at a page)

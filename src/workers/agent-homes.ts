@@ -2,13 +2,32 @@
 // one vendor's worker must never see another's. Their instruction folders hold none, and the chat reads them.
 import type { Dirent } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
+import { paths } from '../core/paths.js';
 import { riskOf } from '../core/secrets.js';
 import { onDiskSoFar, under } from './jail-paths.js';
 
 /** Under the home: each agent CLI's own folder. */
-export const AGENT_HOMES: readonly string[] = ['.claude', '.codex', '.gemini', '.copilot', '.cursor', '.local/share/opencode', '.config/opencode', '.local/share/amp', '.config/amp', '.config/kilo', '.local/share/kilo', '.kilo', '.kilocode', '.pi', '.factory', '.qwen', '.kimi-code', '.kimi', '.grok', '.vibe', '.config/crush', '.local/share/crush', '.config/goose', '.local/share/goose'];
+const AGENT_HOMES: readonly string[] = ['.claude', '.codex', '.gemini', '.copilot', '.cursor', '.local/share/opencode', '.config/opencode', '.local/share/amp', '.config/amp', '.config/kilo', '.local/share/kilo', '.kilo', '.kilocode', '.pi', '.factory', '.qwen', '.kimi-code', '.kimi', '.grok', '.vibe', '.config/crush', '.local/share/crush', '.config/goose', '.local/share/goose'];
+/** The variables that move one of those folders, and the folder's place in what each names: read off each CLI's own source
+ *  or binary (its room's file says where, and Crush's and Vibe's source). */
+const MOVES: readonly (readonly [name: string, at: string])[] = [
+  ['CLAUDE_CONFIG_DIR', ''], ['CLAUDE_SECURESTORAGE_CONFIG_DIR', ''], ['CODEX_HOME', ''], ['COPILOT_HOME', ''], ['CURSOR_CONFIG_DIR', ''], ['CURSOR_DATA_DIR', ''],
+  ['GEMINI_CLI_HOME', '.gemini'], ['QWEN_HOME', ''], ['KIMI_CODE_HOME', ''], ['GROK_HOME', ''], ['PI_CODING_AGENT_DIR', ''], ['FACTORY_HOME_OVERRIDE', '.factory'],
+  ['OPENCODE_CONFIG_DIR', ''], ['KILO_CONFIG_DIR', ''], ['GOOSE_PATH_ROOT', ''], ['VIBE_HOME', ''], ['CRUSH_GLOBAL_CONFIG', ''], ['CRUSH_GLOBAL_DATA', ''],
+  ...[['XDG_CONFIG_HOME', '.config/'], ['XDG_DATA_HOME', '.local/share/']].flatMap(([name = '', usual = '']) => AGENT_HOMES.filter((d) => d.startsWith(usual)).map((d) => [name, d.slice(usual.length)] as const)),
+];
+
+/** **Each agent CLI's own folder, where it is**: under the home, and where the daemon's environment, which is yours, moved
+ *  it. A relative path names no one folder. One that holds the home or Briefy's own is passed over: closed, it would take
+ *  every checkout with it. */
+export const agentHomes = (home: string): readonly string[] => {
+  const holds = (dir: string): boolean => [home, paths.home].some((p) => p === dir || p.startsWith(dir.endsWith(sep) ? dir : `${dir}${sep}`));
+  const moved = MOVES.flatMap(([name, at]) => { const to = process.env[name] ?? ''; return isAbsolute(to) ? [resolve(to, at)] : []; });
+  return [...new Set([...under(home, AGENT_HOMES), ...moved.filter((dir) => !holds(dir))])];
+};
+
 /** The folders of an agent CLI's home that hold instructions and tools, never a login: the skills, commands, agents,
  *  plugins and prompts a person installs and an agent reads to do its work. */
 const SHARED: readonly string[] = ['skills', 'commands', 'agents', 'plugins', 'prompts', 'output-styles'];
@@ -21,7 +40,7 @@ const SHARED: readonly string[] = ['skills', 'commands', 'agents', 'plugins', 'p
 export const agentShared = (path: string, home: string = homedir()): boolean => {
   const at = onDiskSoFar(path);
   const below = (dirs: readonly string[]): string | undefined => dirs.map(onDiskSoFar).find((d) => at.startsWith(`${d}${sep}`));
-  const dir = below(sharedDirs(home)) ?? (at.endsWith('.md') ? below(under(home, AGENT_HOMES)) : undefined), rel = dir === undefined ? '' : at.slice(dir.length + 1);
+  const dir = below(sharedDirs(home)) ?? (at.endsWith('.md') ? below(agentHomes(home)) : undefined), rel = dir === undefined ? '' : at.slice(dir.length + 1);
   return dir !== undefined && !kept(dir, rel);
 };
 
@@ -33,8 +52,8 @@ const closedDir = (root: string, rel: string): boolean => rel.split(sep).include
 /** Whether a file of an instruction folder stays closed: by its name, or the folder it lies in. */
 const kept = (root: string, rel: string): boolean => riskOf(rel) === 'secret' || SECRET_NAME.test(basename(rel)) || closedDir(root, dirname(rel));
 
-/** Each agent CLI's instruction folders under `home`, as written. */
-const sharedDirs = (home: string): readonly string[] => under(home, AGENT_HOMES.flatMap((d) => SHARED.map((s) => join(d, s))));
+/** Each agent CLI's instruction folders, as written. */
+const sharedDirs = (home: string): readonly string[] => agentHomes(home).flatMap((d) => SHARED.map((s) => join(d, s)));
 
 /** How many entries the folders may hold in all and still be opened to a jail: past it, what is left stays closed. */
 const READ_ENTRIES = 20_000;
