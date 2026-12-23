@@ -269,8 +269,7 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   };
   /** The names two rows or more share: what a line has to say more about (T6). */
   const duplicated = (rows: readonly Exclude<Row, 'skip'>[]): ReadonlySet<string> => {
-    const seen = new Set<string>();
-    const dup = new Set<string>();
+    const seen = new Set<string>(), dup = new Set<string>();
     for (const row of rows) {
       const name = row === 'more' || row.entry === null ? '' : row.entry.name.toLowerCase();
       if (name !== '') (seen.has(name) ? dup : seen).add(name);
@@ -279,10 +278,11 @@ export const installMirror = (snapshotRefs: number, textChars: number): void => 
   };
   /** What pressing an element pays with, off the payment script's mark (`content-payment.ts`). Without the mark nothing
    *  was read, so the press is held as one that pays. */
-  const paidOf = (el: Element): Pick<Ref, 'pays' | 'form'> => {
-    const v = callOn(PAYMENT_MARK, 'of', [el]), form = got(v, 'form');
+  const paidOf = (el: Element): Pick<Ref, 'pays' | 'form' | 'beside'> => {
+    const v = callOn(PAYMENT_MARK, 'of', [el]), numbers = (list: unknown): number[] | null => (Array.isArray(list) ? list.filter((n): n is number => typeof n === 'number') : null);
     if (typeof v !== 'object' || v === null) return { pays: true };
-    return { ...(got(v, 'pays') === true ? { pays: true } : {}), ...(Array.isArray(form) ? { form: form.filter((n): n is number => typeof n === 'number') } : {}) };
+    const form = numbers(got(v, 'form')), beside = numbers(got(v, 'beside'));
+    return { ...(got(v, 'pays') === true ? { pays: true } : {}), ...(form === null ? {} : { form }), ...(beside === null ? {} : { beside }) };
   };
   const snapshot = (filter: 'interactive' | 'all'): Answer => {
     const rows = rowsOf(filter), dup = duplicated(rows);

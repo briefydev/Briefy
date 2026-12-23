@@ -53,6 +53,15 @@ describe('merged (T38): the frames\' rows under their iframes\' lines', () => {
   });
 });
 
+describe('a press outside every form, beside frames in a form elsewhere', () => {
+  it('pays where such a frame was read and holds a payment field, never for one that could not be read', () => {
+    const shop = snap([ref('e1', 'iframe', 'Provider', { holds: 3 }), ref('e2', 'button', 'Pay', { form: [], beside: [3] })], ['iframe "Provider" [e1]', 'button "Pay" [e2]']);
+    const card = snap([ref('f3.e1', 'textbox', 'Card')], ['textbox "Card" [f3.e1]']);
+    const paid = (frame: Snapshot | null): readonly string[] => merged(shop, new Map([[3, frame]])).refs.filter((r) => r.pays === true).map((r) => r.ref);
+    expect([paid({ ...card, payment: true }), paid(card), paid(null)]).toEqual([['e2'], [], []]);
+  });
+});
+
 describe('capped (T38): the page\'s caps over the merged tree', () => {
   it('counts rows past the ref cap or the chars cap into `more`, refs and lines alike', () => {
     const s = snap([ref('e1', 'button', 'A'), ref('e2', 'button', 'B'), ref('e3', 'button', 'C')], ['button "A" [e1]', 'button "B" [e2]', 'button "C" [e3]'], 1);

@@ -25,6 +25,7 @@ import { bootHarness } from '../harness/fixture.js';
 import * as browsing from '../harness/browse-run.js';
 import { answerAsk } from './browser-asks.js';
 import { landed, screenshotOf } from '../browser/read.js';
+import { ORDINARY_PAGES } from '../browser/payment-fixture.js';
 
 const PAGE = '<html><head><title>Hello</title></head><body><h1 id="h">hi</h1><button id="b" onclick="document.getElementById(\'h\').textContent=\'clicked\'">go</button><input id="i"><ul><li class="todo"><span>walk the dog</span><button class="delete" aria-label="Delete &quot;walk the dog&quot;">×</button></li></ul><button class="icon-trash" data-testid="remove-all"><svg></svg></button><script>console.log("page says hi"); fetch("https://evil.example.com/x").catch(() => {});</script></body></html>';
 
@@ -419,9 +420,10 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
       expect(await read('Pay by frame')).toMatchObject(ok({ line: 'button "Pay by frame"', pays: true }));
       await session.open(looseShadow.url);
       expect(await read('Pay by component')).toMatchObject(ok({ line: 'button "Pay by component"', pays: true }));
-      // Card fields a form owns, by `form=` or by standing in it, go with that form, never with a press in no form.
+      // A form's card fields that show may be used by the page's script on any press outside every form.
       await session.open(owned.url);
-      expect(await read('Help')).toMatchObject(ok({ line: 'button "Help"', pays: false }));
+      expect(await read('Help')).toMatchObject(ok({ line: 'button "Help"', pays: true }));
+      expect(await read('Renew')).toMatchObject(ok({ line: 'button "Renew"', pays: true }));
       // A card form that shows no submit control is sent by a press outside every form, never by another form's own.
       await session.open(outside.url);
       expect(await read('Pay outside')).toMatchObject(ok({ line: 'button "Pay outside"', pays: true }));
@@ -435,6 +437,32 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     } finally {
       await session.close();
       for (const page of [shop, provider, plain, loose, looseFrame, looseShadow, owned, outside, hiddenForm, loosePlain]) page.server.close();
+    }
+  });
+
+  // Links, menus, tabs, fields and other forms stay free beside a card form; plain buttons outside it do not.
+  onHost('holds only the plain presses outside the forms of an ordinary page that shows a card field, in a form or in its frame', async () => {
+    const provider = await servePage('<input autocomplete="cc-number">');
+    const framed = { page: 'framed', body: `<form><iframe src="${provider.url.replace('127.0.0.1', 'localhost')}"></iframe><button data-press="Place">Place</button></form><button data-press="Pay">Pay</button><a data-press="Home" href="/home">Home</a>`, presses: ['Place', 'Pay', 'Home'], held: ['Place', 'Pay'] };
+    const pages = [...ORDINARY_PAGES, framed];
+    const served = await Promise.all(pages.map((p) => servePage(p.body)));
+    const session = await sessionOf({ allow: () => false, lift: () => '', shots });
+    const paying = async (presses: readonly string[]): Promise<readonly string[]> => {
+      const held: string[] = [];
+      for (const name of presses) {
+        const control = await session.control(`[data-press="${name}"]`);
+        if (!control.ok || control.value.pays) held.push(name);
+      }
+      return held;
+    };
+    try {
+      for (const [i, { page, presses, held }] of pages.entries()) {
+        await session.open(served[i]?.url ?? '');
+        expect([page, await paying(presses)]).toEqual([page, held]);
+      }
+    } finally {
+      await session.close();
+      for (const page of [provider, ...served]) page.server.close();
     }
   });
 

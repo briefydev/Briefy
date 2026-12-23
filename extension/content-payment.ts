@@ -6,7 +6,9 @@
 // form — its frames by the numbers the frame script gave them (`content-frame.ts`), for the daemon to read — and,
 // standing in no form itself, also anything no form owns, which its script collects; a press with no form submits what
 // no form owns and stands in no form, as a checkout's script collects it. A form with no submit control on the page is
-// sent by a press outside it, so a press standing in no form submits what goes with such a form too.
+// sent by a press outside it, so a press standing in no form submits what goes with such a form too. Where a form shows
+// a card field, the page's script may pay from any press outside every form: such a press counts too, unless the element
+// itself says it opens, moves or fills something (`noPay`), or it is a link that goes somewhere.
 // A frame with no number is read from here where the browser lets this document in; one it does not, and that is no
 // browser extension's own page, counts as one that pays.
 // The document's payment fields and iframes are walked once a snapshot, through the tree script's mark
@@ -19,9 +21,9 @@ import type { Ref } from '../src/browser/protocol.js';
 
 /** What the mirror reads off the mark (`content-mirror.ts paidOf`): one element's fact, and whether the document
  *  holds a payment field or a frame that may. */
-type PaymentMark = { readonly of: (el: Element) => Pick<Ref, 'pays' | 'form'>; readonly payment: () => boolean };
+type PaymentMark = { readonly of: (el: Element) => Pick<Ref, 'pays' | 'form' | 'beside'>; readonly payment: () => boolean };
 
-export const installPayment = (paymentField: string): void => {
+export const installPayment = (paymentField: string, noPay: string): void => {
   const MARK = '__briefyPayment';
   if (Reflect.has(globalThis, MARK)) return;
   const FRAME = 'iframe', BLANK = 'about:blank';
@@ -76,15 +78,26 @@ export const installPayment = (paymentField: string): void => {
     return null;
   };
 
-  const of = (el: Element): Pick<Ref, 'pays' | 'form'> => {
+  /** A link that leaves this page, or moves to a named place in it: one that does neither is a button to its script. */
+  const goesSomewhere = (el: Element): boolean => {
+    const link = el.closest('a[href]:not([role="button" i])');
+    if (!(link instanceof HTMLAnchorElement) || link.protocol === 'javascript:') return false;
+    return link.hash !== '' || link.href.split('#')[0] !== document.URL.split('#')[0];
+  };
+
+  const of = (el: Element): Pick<Ref, 'pays' | 'form' | 'beside'> => {
     const { fields, frames, holding, sent } = scan(), around = standsIn(el), owner = formOf(el) ?? around;
+    const mayPay = owner === null && !el.matches(noPay) && !goesSomewhere(el);
     const submitted = (n: Element): boolean => {
       const own = formOf(n), form = own ?? standsIn(n);
       if (around === null && form !== null && !sent.has(form)) return true;
       return own !== null ? own === owner : (around === null && owner !== null) || form === owner;
     };
-    const inForm = frames.filter(submitted), form = inForm.map(frameNumber).filter((n): n is number => n !== null);
-    return { ...(fields.some(submitted) || inForm.some((f) => holding.has(f)) ? { pays: true } : {}), form };
+    const numbersOf = (of: readonly Element[]): number[] => of.map(frameNumber).filter((n): n is number => n !== null);
+    const inForm = frames.filter(submitted), others = mayPay ? frames.filter((f) => !inForm.includes(f) && f.checkVisibility()) : [];
+    const pays = fields.some((n) => submitted(n) || (mayPay && n.checkVisibility())) || inForm.some((f) => holding.has(f)) || others.some((f) => frameNumber(f) === null && f.contentDocument !== null && holdsField(f.contentDocument));
+    const beside = numbersOf(others);
+    return { ...(pays ? { pays: true } : {}), form: numbersOf(inForm), ...(beside.length > 0 ? { beside } : {}) };
   };
   const mark: PaymentMark = { of, payment: () => { const { fields, holding } = scan(); return fields.length > 0 || holding.size > 0; } };
   Reflect.set(globalThis, MARK, mark);
