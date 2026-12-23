@@ -1,16 +1,17 @@
 // One ACP connection for installed CLIs. The CLI owns its login; Briefy speaks only JSON-RPC and its own MCP.
 import { withCause, type Cause } from '../core/fault.js';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
 import { channel, type Channel } from '../core/channel.js';
 import { tryCatch } from '../core/result.js';
-import { lineSplitter } from '../core/rpc.js';
+import { within } from '../core/time.js';
 import { turnBridge } from '../core/runtime.js';
 import { inside } from '../core/files.js';
 import { makeHome, paths, writeOwnerOnly } from '../core/paths.js';
-import { acpOwn } from './acp-own.js';
+import { acpOwn, STOPPED } from './acp-own.js';
+import { AcpError, connect, type Wire } from './acp-wire.js';
 import { onPathAsync } from './cli-bins.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type CliTurnOptions, type Image, type OwnDoor, type Provider, type StreamEvent } from './types.js';
@@ -50,12 +51,9 @@ export const acpCandidates = (ctx: CandidateContext): Candidate[] => FRONTS.flat
 
 /** `alone`: asked with no tools of Briefy's and no turn behind it, as a pick's one-word check is (`answers.ts`). */
 type Options = CliTurnOptions & { readonly alone?: true; readonly bin: string; readonly args: readonly string[]; readonly cwd: string; readonly prefix: string; readonly own?: OwnDoor };
-/** An agent's own error answer, with its code: the protocol keeps one for an agent that must sign in first. */
-class AcpError extends Error { constructor(said: string, readonly code: number | undefined) { super(said); this.name = 'Error'; } }
 const AUTH_REQUIRED = -32000;
 const causeOf = (error: unknown): Cause | undefined => (error instanceof AcpError && error.code === AUTH_REQUIRED ? { kind: 'login' } : undefined);
 const object = z.record(z.string(), z.unknown());
-const message = z.object({ jsonrpc: z.literal('2.0'), id: z.union([z.number(), z.string()]).optional(), method: z.string().optional(), params: object.optional(), result: object.optional(), error: z.object({ code: z.number().optional(), message: z.string() }).optional() });
 const update = z.object({ sessionId: z.string(), update: object });
 const textContent = z.object({ type: z.literal('text'), text: z.string() });
 /** What the agent says it reads in a prompt (ACP `initialize`): images only where `promptCapabilities.image` is true,
@@ -65,82 +63,8 @@ const textContent = z.object({ type: z.literal('text'), text: z.string() });
 const reads = z.object({ agentCapabilities: z.object({ promptCapabilities: z.object({ image: z.boolean() }).partial() }).partial() }).partial();
 const VERSION = 1;
 const PRIVATE_DIR = 0o700;
-const STDERR_CHARS = 300;
-const NOT_FOUND = -32601;
-
-type Wire = {
-  readonly call: (method: string, params: unknown) => Promise<Record<string, unknown>>;
-  readonly send: (method: string, params: unknown) => void;
-  readonly alive: () => boolean;
-  readonly close: () => void;
-};
-
-/** ACP's line-delimited JSON-RPC, as shipped in the installed agent's ACP SDK. Every pending call fails on exit. */
-const connect = (child: ChildProcessWithoutNullStreams, hear: (method: string, params: Record<string, unknown>) => void, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): Wire => {
-  const pending = new Map<number, { readonly resolve: (value: Record<string, unknown>) => void; readonly reject: (why: Error) => void }>();
-  let next = 0;
-  let gone: Error | null = null;
-  let stopped = false;
-  let stderr = '';
-  const write = (value: unknown): void => { child.stdin.write(`${JSON.stringify(value)}\n`); };
-  const end = (why: Error): void => {
-    gone ??= why;
-    for (const p of pending.values()) p.reject(gone);
-    pending.clear();
-  };
-  const receive = (raw: string): void => {
-    const parsed = message.safeParse(JSON.parse(raw));
-    if (!parsed.success) throw new Error('invalid ACP message');
-    const m = parsed.data;
-    if (m.method !== undefined) {
-      if (m.id === undefined) hear(m.method, m.params ?? {});
-      else void ask(m.method, m.params ?? {}).then((result) => {
-        write({ jsonrpc: '2.0', id: m.id, ...(result === null ? { error: { code: NOT_FOUND, message: 'Not offered here: use your own tools for this' } } : { result }) });
-      }).catch((error: unknown) => { end(error instanceof Error ? error : new Error(String(error))); });
-      return;
-    }
-    const p = typeof m.id === 'number' ? pending.get(m.id) : undefined;
-    if (p === undefined) return;
-    pending.delete(Number(m.id));
-    if (m.error !== undefined) p.reject(new AcpError(m.error.message, m.error.code));
-    else p.resolve(m.result ?? {});
-  };
-  const split = lineSplitter();
-  child.stdout.setEncoding('utf8');
-  child.stdout.on('data', (chunk: string) => {
-    try {
-      const part = split(chunk);
-      if (part.overflowed) throw new Error('ACP message exceeds the wire limit');
-      for (const line of part.lines) receive(line);
-    } catch (error) { end(error instanceof Error ? error : new Error(String(error))); }
-  });
-  child.stderr.setEncoding('utf8');
-  child.stderr.on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-STDERR_CHARS); });
-  child.on('error', end);
-  child.stdin.on('error', end);
-  child.once('close', () => { end(new Error(`ACP process ended${stderr === '' ? '' : `: ${stderr.trim()}`}`)); });
-  return {
-    call: (method, params) => new Promise((resolve, reject) => {
-      if (gone !== null) { reject(gone); return; }
-      const id = ++next;
-      pending.set(id, { resolve, reject });
-      try { write({ jsonrpc: '2.0', id, method, params }); }
-      catch (error) { end(error instanceof Error ? error : new Error(String(error))); }
-    }),
-    send: (method, params) => { if (gone === null) write({ jsonrpc: '2.0', method, params }); },
-    alive: () => gone === null,
-    close: () => {
-      if (stopped) return;
-      stopped = true;
-      end(new Error('ACP session closed'));
-      // Its MCP bridge and every command it runs go with it.
-      const pid = child.pid;
-      if (pid !== undefined && pid > 0) {
-        try { process.kill(-pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
-      } else child.kill('SIGKILL');
-    },
-  };
-};
+/** How long a stopped agent has to answer the prompt it was on, as the protocol has it do, before its process is ended. */
+const STOP_MS = 3000;
 
 const refusal = (o: Options, req: ChatRequest, owner: string | undefined): string | null => {
   if (!isAbsolute(o.cwd) || !isAbsolute(o.bin)) return 'ACP needs an absolute folder and installed executable';
@@ -230,7 +154,8 @@ const opened = async (o: Options, owner: string, turn: Turn, need: { readonly im
     const now = (): { readonly turn: Turn; readonly session: string } | null => { const turn = at.live?.turn ?? null; return at.live === null || turn === null ? null : { turn, session: at.live.session }; };
     wire = connect(child, (method, params) => { const t = now(); if (t !== null) hear(t.turn, t.session, method, params); }, (method, params) => {
       const t = now();
-      return method !== 'session/request_permission' || t === null ? Promise.resolve(null) : t.turn.own.permit(t.session, params, t.turn.abort);
+      if (method !== 'session/request_permission') return Promise.resolve(null);
+      return t === null ? Promise.resolve(STOPPED) : t.turn.own.permit(t.session, params, t.turn.abort);
     });
     turn.abort.addEventListener('abort', wire.close, { once: true });
     const initialized = await wire.call('initialize', { protocolVersion: VERSION, clientInfo: { name: 'briefy', version: '0.1.0' }, clientCapabilities: {} });
@@ -248,12 +173,14 @@ const opened = async (o: Options, owner: string, turn: Turn, need: { readonly im
   }
 };
 
-/** The session is kept after a turn that ended by itself. One stopped or failed goes with its process, so nothing it
- *  started runs on, and the next turn opens a new one and is sent the chat so far. */
+/** The session is kept from turn to turn, past one that was stopped or failed. An agent that does not answer a stop goes
+ *  with its process, so nothing it started runs on, and the next turn opens a new one and is sent the chat so far. */
 export const acpProvider = (o: Options): Provider => {
   let active: Active | null = null;
   let live: Live | null = null;
   let closed = false;
+  /** A stopped turn's agent, until it has answered or its process is ended: the next turn waits for it. */
+  let settling: Promise<void> = Promise.resolve();
   const unavailable = (): string | null => closed ? 'ACP provider is closed' : active !== null ? 'ACP already has a turn in flight' : null;
   /** The session this turn is said in, and what it is sent there. */
   const sessionFor = async (req: ChatRequest, owner: string, turn: Turn): Promise<{ readonly at: Live; readonly prompt: readonly Record<string, string>[] }> => {
@@ -281,42 +208,54 @@ export const acpProvider = (o: Options): Provider => {
     active = { stop, finished: done.promise };
     const turn: Turn = { feed: channel<StreamEvent>(), own: acpOwn(o.own, o.cwd), abort };
     const { feed } = turn;
-    const ran = { whole: false };
+    /** Whether the session can go on after this prompt; null until it is sent. */
+    const ran: { prompt: Promise<boolean> | null; over: boolean } = { prompt: null, over: false };
     const cancel = (): void => {
-      if (live !== null) live.wire.send('session/cancel', { sessionId: live.session });
-      live?.wire.close();
+      if (live !== null && ran.prompt !== null) live.wire.send('session/cancel', { sessionId: live.session });
       feed.push({ type: 'error', message: 'ACP turn cancelled' });
       feed.close();
     };
     abort.addEventListener('abort', cancel, { once: true });
     try {
+      await settling;
       abort.throwIfAborted();
       const { at, prompt: said } = await sessionFor(req, owner ?? '', turn);
       abort.throwIfAborted();
-      void at.wire.call('session/prompt', { sessionId: at.session, prompt: said }).then((result) => {
-        ran.whole = true;
+      const first = at.heard.length === 0;
+      ran.prompt = at.wire.call('session/prompt', { sessionId: at.session, prompt: said }).then((result) => {
         at.heard = req.messages;
         feed.push({ type: 'done', usageKnown: false, usage: { ...EMPTY_USAGE, cacheKnown: false }, finish: result['stopReason'] === 'end_turn' ? 'stop' : 'unknown', providerTtftMs: null });
-      }).catch((error: unknown) => { feed.push({ type: 'error', message: String(error), ...withCause(causeOf(error)) }); }).finally(() => { feed.close(); });
+        return true;
+      }).catch((error: unknown) => {
+        // Counted as heard, never said again by itself: the agent may have acted on it before it failed.
+        at.heard = req.messages;
+        const cause = causeOf(error);
+        feed.push({ type: 'error', message: String(error), ...withCause(cause) });
+        return !first && cause === undefined;
+      }).finally(() => { ran.over = true; feed.close(); });
       yield* feed;
     } catch (error) {
       yield { type: 'error', message: `ACP: ${String(error)}`, ...withCause(causeOf(error)) };
     } finally {
       abort.removeEventListener('abort', cancel);
       turn.own.close();
-      await rested({ whole: ran.whole && !abort.aborted });
+      settling = rested(abort.aborted || ran.over ? ran.prompt : null);
+      if (!abort.aborted) await settling;
       active = null;
       done.resolve(undefined);
     }
   }
   /** Between turns the kept session serves nobody: its bridge finds no owner, and its calls no turn. */
-  const rested = async (o2: { readonly whole: boolean }): Promise<void> => {
-    if (live === null) return;
-    live.turn = null;
-    const kept = o2.whole && o.alone !== true && live.wire.alive() && (await tryCatch(() => writeOwnerOnly(ownerFile(live?.directory ?? ''), ''))).ok;
-    if (kept) return;
-    await ended(live);
+  const rested = async (prompt: Promise<boolean> | null): Promise<void> => {
+    const at = live;
+    if (at === null) return;
+    at.turn = null;
+    // Counted from the stop, and before the file is written.
+    const answered = prompt === null ? null : within(prompt, STOP_MS);
+    const unowned = o.alone !== true && (await tryCatch(() => writeOwnerOnly(ownerFile(at.directory), ''))).ok;
+    if (unowned && (await answered) === true && at.wire.alive()) return;
     live = null;
+    await ended(at);
   };
   return { id: 'acp', toolMode: 'managed', keepsHistory: false, stream, close: async () => {
     closed = true;
@@ -324,6 +263,7 @@ export const acpProvider = (o: Options): Provider => {
     turn?.stop.abort();
     await turn?.finished;
     await ended(live);
+    await settling;
     live = null;
   } };
 };

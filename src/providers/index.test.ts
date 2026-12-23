@@ -19,8 +19,8 @@ import { z } from 'zod';
 import { answers } from './answers.js';
 import { acpInstallation, acpProvider } from './acp.js';
 import * as bins from './cli-bins.js';
-import type { ChatRequest, StreamEvent } from './types.js';
-import { acpProcess } from './acp-fixture.js';
+import type { OwnDoor, ChatRequest, StreamEvent } from './types.js';
+import { acpAgent, acpProcess } from './acp-fixture.js';
 import { inside } from '../core/files.js';
 import { paths } from '../core/paths.js';
 import { jailFor } from '../workers/jail.js';
@@ -192,6 +192,8 @@ const acpRequest = (over: Partial<ChatRequest> = {}): ChatRequest => ({
   tools: [], maxOutputTokens: 100, effort: 'none', ...over,
 });
 const acpOptions = () => ({ bin: '/installed/agent', args: ['acp'], cwd: process.cwd(), prefix: 'front instructions', toolOwner: () => OWNER });
+/** An agent whose calls `permit` decides. */
+const asking = (permit: OwnDoor['permit']) => ({ cli: acpProcess(), provider: acpProvider({ ...acpOptions(), own: { permit, forbid: () => null, seen: () => undefined, said: () => undefined } }) });
 const collectAcp = async (events: AsyncIterable<StreamEvent>): Promise<StreamEvent[]> => {
   const out: StreamEvent[] = [];
   for await (const event of events) out.push(event);
@@ -274,11 +276,7 @@ describe('installed ACP chat', () => {
   // The owner, 2026-12-15: each line started Copilot again and sent the whole chat, at twice its own time.
   it('says a later line alone in the session it kept, and opens a new one with the whole chat where the history changed', async () => {
     const prompts: string[] = [];
-    const cli = acpProcess((m) => {
-      if (m.method === 'initialize') cli.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1 } });
-      if (m.method === 'session/new') cli.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1' } });
-      if (m.method === 'session/prompt') { prompts.push(JSON.stringify(m.params?.['prompt'])); cli.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }); }
-    });
+    const cli = acpAgent((m) => { prompts.push(JSON.stringify(m.params?.['prompt'])); cli.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } }); });
     const provider = acpProvider(acpOptions());
     const line = (content: string) => ({ role: 'user' as const, content }), answer = { role: 'assistant' as const, content: 'done', toolCalls: [] };
     const say = (messages: ChatRequest['messages']) => collectAcp(provider.stream(acpRequest({ messages })));
@@ -307,6 +305,110 @@ describe('installed ACP chat', () => {
     await provider.close();
     expect(await collectAcp(provider.stream(acpRequest()))).toEqual([{ type: 'error', message: 'ACP provider is closed' }]);
     expect(cli.spawn).toHaveBeenCalledTimes(1);
+  });
+
+  describe('after a turn that was stopped or failed', () => {
+    const line = (content: string) => ({ role: 'user' as const, content });
+    const cut = { role: 'assistant' as const, content: '(interrupted)', toolCalls: [] };
+    /** An agent whose prompts the test answers itself. */
+    const byHand = () => {
+      const prompts: { readonly id: unknown; readonly said: string }[] = [];
+      const cli = acpAgent((m) => { prompts.push({ id: m.id, said: JSON.stringify(m.params?.['prompt']) }); });
+      const provider = acpProvider(acpOptions());
+      const say = (messages: ChatRequest['messages'], signal?: AbortSignal) => collectAcp(provider.stream(acpRequest({ messages }), signal));
+      const prompted = (n: number) => vi.waitFor(() => { expect(prompts).toHaveLength(n); });
+      const answer = (n: number, body: object) => { cli.send({ jsonrpc: '2.0', id: prompts[n]?.id, ...body }); };
+      const sessions = () => cli.calls.filter((c) => c.method === 'session/new').length;
+      /** A first line, said and then stopped with its prompt unanswered. */
+      const stopped = async () => {
+        const stop = new AbortController(), first = say([line('one')], stop.signal);
+        await prompted(1);
+        return { stop: () => { stop.abort(); }, first };
+      };
+      return { cli, provider, prompts, say, prompted, answer, sessions, stopped };
+    };
+    const ENDED = { result: { stopReason: 'end_turn' } };
+
+    it('says a line typed right after a stop once, in the same session, when the agent has answered the stop', async () => {
+      const a = byHand(), { stop, first } = await a.stopped();
+      stop();
+      expect((await first).map((e) => e.type)).toEqual(['error']);
+      const second = a.say([line('one'), cut, line('two')]);
+      a.answer(0, { result: { stopReason: 'cancelled' } });
+      await a.prompted(2);
+      a.answer(1, ENDED);
+      expect((await second).map((e) => e.type)).toEqual(['done']);
+      expect(a.cli.calls.map((c) => c.method)).toEqual(['initialize', 'session/new', 'session/prompt', 'session/cancel', 'session/prompt']);
+      expect(JSON.parse(a.prompts[1]?.said ?? '')).toEqual([{ type: 'text', text: 'two' }]);
+      expect(a.cli.child.kill).not.toHaveBeenCalled();
+      await a.provider.close();
+    });
+
+    it('ends the process of an agent that does not answer the stop, and says the next line once in a new session', async () => {
+      const a = byHand(), { stop, first } = await a.stopped();
+      vi.useFakeTimers();
+      try {
+        stop();
+        await first;
+        await vi.advanceTimersByTimeAsync(2900);
+        expect(a.cli.child.kill).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(200);
+      } finally { vi.useRealTimers(); }
+      await vi.waitFor(() => { expect(a.cli.child.kill).toHaveBeenCalledOnce(); });
+      const second = a.say([line('one'), cut, line('two')]);
+      await a.prompted(2);
+      a.answer(1, ENDED);
+      expect((await second).at(-1)?.type).toBe('done');
+      expect([a.prompts.length, a.sessions()]).toEqual([2, 2]);
+      await a.provider.close();
+    });
+
+    it('answers an open permission as cancelled at the stop, and one asked after it, and keeps the session', async () => {
+      const card = Promise.withResolvers<string | null>(), permit = vi.fn(() => card.promise);
+      const { cli, provider } = asking(permit);
+      const stop = new AbortController(), result = collectAcp(provider.stream(acpRequest(), stop.signal));
+      const prompt = await cli.prompts;
+      const asks = (id: string) => cli.request(id, 'session/request_permission', { sessionId: 's1', toolCall: { toolCallId: id, title: 'run', kind: 'execute', rawInput: { command: 'pwd' } }, options: [{ kind: 'allow_once', optionId: 'once' }, { kind: 'reject_once', optionId: 'no' }] });
+      const open = asks('open');
+      await vi.waitFor(() => { expect(permit).toHaveBeenCalledOnce(); });
+      stop.abort();
+      expect((await open).result).toEqual({ outcome: { outcome: 'cancelled' } });
+      await result;
+      expect((await asks('late')).result).toEqual({ outcome: { outcome: 'cancelled' } });
+      expect(permit).toHaveBeenCalledOnce();
+      cli.send({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'cancelled' } });
+      card.resolve(null);
+      const next = collectAcp(provider.stream(acpRequest({ messages: [line('file a task'), cut, line('two')] })));
+      await vi.waitFor(() => { expect(cli.calls.filter((c) => c.method === 'session/prompt')).toHaveLength(2); });
+      expect(cli.child.kill).not.toHaveBeenCalled();
+      await provider.close();
+      await next;
+    });
+
+    it('keeps the session past a prompt that failed and never says its line again by itself; a first one that failed starts fresh', async () => {
+      const a = byHand(), FAILED = { error: { code: -32603, message: 'the model is overloaded' } };
+      const first = a.say([line('one')]);
+      await a.prompted(1);
+      a.answer(0, FAILED);
+      expect((await first).map((e) => e.type)).toEqual(['error']);
+      const again = a.say([line('one'), cut, line('two')]);
+      await a.prompted(2);
+      expect(a.sessions()).toBe(2);
+      a.answer(1, ENDED);
+      await again;
+      const history = [line('one'), cut, line('two'), { ...cut, content: 'done' }, line('three')];
+      const third = a.say(history);
+      await a.prompted(3);
+      a.answer(2, FAILED);
+      expect((await third).map((e) => e.type)).toEqual(['error']);
+      const fourth = a.say([...history, cut, line('four')]);
+      await a.prompted(4);
+      a.answer(3, ENDED);
+      await fourth;
+      expect(JSON.parse(a.prompts[3]?.said ?? '')).toEqual([{ type: 'text', text: 'four' }]);
+      expect([a.prompts.length, a.sessions()]).toEqual([4, 2]);
+      await a.provider.close();
+    });
   });
 
   it.each([
@@ -423,8 +525,7 @@ describe('installed ACP chat', () => {
 
   it('maps ACP kinds to existing call classes and refuses file operations whose paths are unknown', async () => {
     const permit = vi.fn(() => Promise.resolve(null));
-    const cli = acpProcess();
-    const provider = acpProvider({ ...acpOptions(), own: { permit, forbid: () => null, seen: () => undefined, said: () => undefined } });
+    const { cli, provider } = asking(permit);
     const result = collectAcp(provider.stream(acpRequest()));
     const prompt = await cli.prompts;
     const cases = [
