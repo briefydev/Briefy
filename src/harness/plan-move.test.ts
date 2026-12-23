@@ -27,7 +27,7 @@ describe('work moves off the worker you chose only on your word, asked once for 
   it('asks once, says what was lost and where it would run, and keeps the answer for this folder', async () => {
     const f = folder([MOVE_ON]);
     expect([await f.may(LOST), await f.may(LOST)]).toEqual([true, true]);
-    expect(f.ask.mock.calls.map(([text, options]) => [text.startsWith(`${LOST.why}.`) && text.includes(LOST.model), options])).toEqual([[true, [MOVE_ON, WAIT_FOR]]]);
+    expect(f.ask.mock.calls.map(([text, options]) => [text.startsWith(`${LOST.why}.`) && text.includes(LOST.model) && text.endsWith('/role worker clear chooses what is here.'), options])).toEqual([[true, [MOVE_ON, WAIT_FOR]]]);
     expect(f.kept()).toEqual({ [MOVE]: 'move' });
   });
 
@@ -58,7 +58,7 @@ describe('work moves off the worker you chose only on your word, asked once for 
     const h = bootHarness();
     const f = answerRunner(h, answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); }));
     const runner = createTaskRunner({ ...f.options, asker: { ...h.asker, ask: () => Promise.resolve(WAIT_FOR) }, assign: { ...f.options.assign, lost: () => LOST } });
-    expect(await runner.run('1', 'add auth', 'investigate')).toEqual(err(expect.stringContaining(`${LOST.why}; this folder waits for it — /role worker auto runs it on what is here`)));
+    expect(await runner.run('1', 'add auth', 'investigate')).toEqual(err(expect.stringContaining(`${LOST.why}; this folder waits for it — /role worker clear runs it on what is here`)));
     expect(f.acquire).not.toHaveBeenCalled();
     h.store.close();
   });
