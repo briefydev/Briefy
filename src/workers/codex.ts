@@ -25,6 +25,7 @@ import { codexBinary, type VersionRange } from '../providers/cli-bins.js';
 import { codexUsage } from '../providers/codex-thread.js';
 import { denialOf, TESTED_ON, type Capability, type PermissionRequest, type Worker, type WorkerAdapter, type WorkerEvent } from './adapter.js';
 import { codexOnToken } from './openai-plan.js';
+import { real } from './jail-paths.js';
 import { jailScript, sessionEnded } from './jail-prefix.js';
 import { codexRoom } from './codex-room.js';
 import { describeSession } from './describe.js';
@@ -314,7 +315,8 @@ const jailedCodexPath = (o: SpawnOptions, calls: Result<HeldCalls, string>): { r
     throw new Error(codex.error);
   }
   const args = [...(calls.ok ? calls.value.flags : []), '-c', untrustedLine(o.cwd)];
-  return { file: codex.value, script: jailScript(o.workerId, o.jail.wrapWorker(codex.value, args), '"$@"', { session: true }) };
+  // By where it really is: its installer's link on the PATH leads through your Codex home, which the jail closes.
+  return { file: codex.value, script: jailScript(o.workerId, o.jail.wrapWorker(real(codex.value), args), '"$@"', { session: true }) };
 };
 
 /** The same plan-compatible catalog as a room, written before the SDK starts any CLI process. */

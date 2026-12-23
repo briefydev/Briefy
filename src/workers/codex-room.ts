@@ -46,6 +46,7 @@ import type { Titles } from './room-signals.js';
 import { roomTerminal } from './room-terminal.js';
 import { codexMeter, newestRollout } from './codex-meter.js';
 import { lastOf } from './session-log.js';
+import { real } from './jail-paths.js';
 import { writtenText, writtenUnderSync } from './jail-written.js';
 import { heldFile, roomHome, writeInstructionsTo, writeMade } from './room-home.js';
 import { readRoomCatalog, roomCatalogFile } from './codex-room-catalog.js';
@@ -212,7 +213,7 @@ export const codexRoom = (capability: Capability): RoomDoor => ({
     // On Briefy's token (task row 106): the key you gave its agents, else Briefy's plan or your key — a placeholder here.
     const login = codexOnToken(o.workerId, r.token);
     const args = roomArgs({ projects: untrusted(o.cwd), trust, version: r.cli.version, session: r.session, resume: file !== undefined, approval: approvalFor(home), off: unrunnable(o.cwd), first: r.first, flags: configFlags({ ...login.config, model_catalog_json: roomCatalogFile(home) }), ...chosen });
-    const room = roomTerminal({ ...o, capability, told: r.told, file: r.cli.file, args, env: { ...spawnEnv(o), ...ROOM_TERMINAL, CODEX_HOME: home, ...login.env }, factsDir: facts, titles: ROOM_TITLES, floor: 'deny', opening: FOLDER_ACCESS, refusal: USAGE_LIMIT, signedOut: SIGNED_OUT, chosen: chosenIn(home), meter: codexMeter(home, { billing: r.token === null ? codexBilling : 'api' }), tells: true });
+    const room = roomTerminal({ ...o, capability, told: r.told, file: real(r.cli.file), args, env: { ...spawnEnv(o), ...ROOM_TERMINAL, CODEX_HOME: home, ...login.env }, factsDir: facts, titles: ROOM_TITLES, floor: 'deny', opening: FOLDER_ACCESS, refusal: USAGE_LIMIT, signedOut: SIGNED_OUT, chosen: chosenIn(home), meter: codexMeter(home, { billing: r.token === null ? codexBilling : 'api' }), tells: true });
     return {
       ...room,
       close: async () => {

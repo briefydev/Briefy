@@ -584,3 +584,14 @@ describe('a codex worker asks Briefy before every call', () => {
     expect(onPermission).not.toHaveBeenCalled();
   });
 });
+
+// Its installer links the PATH to a program in your own Codex home, by a link inside that home, which the jail closes.
+it('starts the program its installer linked by where it really is', async () => {
+  const own = realpathSync(await tempDir()), cwd = await tempDir(), release = join(own, 'releases', '1'), bin = join(own, 'codex');
+  mkdirSync(release, { recursive: true });
+  writeFileSync(join(release, 'codex'), '', { mode: 0o755 });
+  symlinkSync(release, join(own, 'current'));
+  symlinkSync(join(own, 'current', 'codex'), bin);
+  const worker = codexAdapterFor(null).spawn({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('allow') }), vendorHome: await tempDir(), bin });
+  try { expect([lastScript().includes(`'${join(release, 'codex')}'`), lastScript().includes(`'${bin}'`)]).toEqual([true, false]); } finally { await worker.close(); }
+});
