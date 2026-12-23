@@ -1020,7 +1020,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   may do, so its own process runs as you run it. Every command it starts is in the sandbox, and its file tools are
   held to the same lines by a hook.
 - **Spend ceilings are advisory, and controls differ by route.** No agent route enforces a maximum per action, so a
-  ceiling stops new work once reported usage reaches it and a running turn can pass it. No route can be steered
+  ceiling stops new work once reported usage reaches it and a running turn can pass it. Some routes cannot be steered
   mid-turn, and some cannot be stopped mid-turn. [The table](how-it-works.md#what-briefy-can-control-on-each-route)
   says which.
 - **Not every CLI can ask you.** Aider and Amp have no hooks Briefy can use, so the sandbox is their only wall. Some

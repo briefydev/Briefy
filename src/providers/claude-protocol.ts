@@ -1,7 +1,7 @@
 // The binary driver's single stdout owner. No SDK runtime or authentication boundary.
 import { commandsListed, type CliCommand } from '../core/cli-commands.js';
 import { z } from 'zod';
-import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { channel, type Channel } from '../core/channel.js';
 import { toError } from '../core/result.js';
 import { claudeHookReply, claudeMcpReply } from './claude-controls.js';
@@ -39,7 +39,7 @@ const envelope = z.object({ type: z.string() });
 const response = z.object({ response: z.object({ request_id: z.string(), subtype: z.enum(['success', 'error']), error: z.string().optional(), response: z.record(z.string(), z.unknown()).optional() }) });
 const request = z.object({ request_id: z.string(), request: z.object({ subtype: z.string() }).catchall(z.unknown()) });
 const cancel = z.object({ request_id: z.string() });
-const metadata = z.object({
+export const metadata = z.object({
   session_id: z.uuid().optional(), parent_tool_use_id: z.string().nullable().optional(),
   result_index: z.number().int().nonnegative().optional(),
   user_message_uuid: z.string().optional(), user_message_uuids: z.array(z.string()).optional(),
@@ -49,12 +49,12 @@ const metadata = z.object({
 type Pending = { readonly resolve: (value: JsonObject) => void; readonly reject: (cause: Error) => void };
 type Turn = { readonly messages: Channel<unknown>; readonly done: PromiseWithResolvers<undefined>; readonly uuid?: string; readonly delivery: 'turn' | 'observer'; failure: Error | null; complete: boolean; started?: true };
 // Lines that reach the CLI close together run as one turn named for the last of them; its result lists them all.
-const matchesTurn = (m: z.infer<typeof metadata>, uuid: string | undefined): boolean =>
+export const matchesTurn = (m: z.infer<typeof metadata>, uuid: string | undefined): boolean =>
   uuid === undefined || m.user_message_uuid === undefined || m.user_message_uuid === uuid || m.user_message_uuids?.includes(uuid) === true;
 /** What a steered line needs of the CLI (its `system/init` `capabilities`): a stop that cancels the lines no turn has
  *  begun (`cancel_queued`), and a `command_lifecycle` frame naming each one it cancels. */
-const STEERS = ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'];
-type Stop = { readonly cancelQueued?: boolean };
+export const STEERS = ['interrupt_cancel_queued_v1', 'msg_lifecycle_v1'];
+export type Stop = { readonly cancelQueued?: boolean };
 const interruptOf = (o: Stop = {}): JsonObject => ({ subtype: 'interrupt', ...(o.cancelQueued === true ? { cancel_queued: true } : {}) });
 const childStream = (m: z.infer<typeof metadata>, type: string): boolean =>
   type === 'stream_event' && typeof m.parent_tool_use_id === 'string';
@@ -273,13 +273,6 @@ export const lazyClaudeQuery = (open: () => Promise<ClaudeQuery>): ClaudeQuery =
     close: () => closing ??= ready.then((q) => q.close()),
   };
 };
-
-let sdk: Promise<typeof import('@anthropic-ai/claude-agent-sdk')> | undefined;
-export const loadClaudeSdk = (): NonNullable<typeof sdk> => sdk ??= import('@anthropic-ai/claude-agent-sdk');
-
-/** Only switch-off callers construct an SDK runtime; both readers keep their existing options. */
-export const sdkClaudeQuery = (prompt: Channel<SDKUserMessage>, options: (sdk: typeof import('@anthropic-ai/claude-agent-sdk')) => Options): ClaudeQuery =>
-  lazyClaudeQuery(() => loadClaudeSdk().then((sdk) => sdk.query({ prompt, options: options(sdk) })));
 
 /** Project one raw observer onto the existing worker reader, including frames received between sends. */
 export const claudeWorkerQuery = (inbox: Channel<SDKUserMessage>, open: (observer: BinaryObserver) => WorkerSource, options: Pick<BinaryObserver, 'foregroundOnly'> = {}): ClaudeQuery => {

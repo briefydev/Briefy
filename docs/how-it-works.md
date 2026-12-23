@@ -750,7 +750,7 @@ control a route lacks is stated here rather than silently doing nothing.
 | Codex worker | turn | none | at-spawn | after-turn | advisory |
 | Codex worker, native session | turn | none | at-spawn | after-turn | advisory |
 | The other vendor's CLI worker, on its plan | turn | mid-turn | none | after-turn | advisory |
-| The other vendor's CLI worker, on your key | turn | none | none | after-turn | advisory |
+| The other vendor's CLI worker, on your key | turn | mid-turn | none | after-turn | advisory |
 | Key and local model workers | none | none | per-call | during-turn | hard |
 | The fourteen CLIs that open only as yours | none | none | none | none | advisory |
 
