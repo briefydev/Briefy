@@ -80,7 +80,7 @@ const fixBrief = (pr: PrRow, fix: Fix, tails: ReadonlyMap<string, string>, previ
     ...(fix.checks.some(fromCi) ? ['For each failed CI check, find the command that reproduces it on this machine and put it in your lessons as `check <name>: <command>`.'] : []),
     ...(fix.said.length === 0 ? [] : ['If a comment teaches something to do every time, put it in your lessons as one sentence.']),
   ];
-  return briefLine({ task: lines.join('\n'), constraints: ['change only what these findings require'], doneWhen: ['the change is committed where HEAD is', 'existing tests still pass'], mode: 'implement' });
+  return briefLine({ task: lines.join('\n'), constraints: ['fix the cause of these findings, wherever in the code it is; change nothing they do not need'], doneWhen: ['the change is committed where HEAD is', 'existing tests still pass'], mode: 'implement' });
 };
 
 /** Why the fix was filed, in one line for the room: `test failed · 2 comments`. A red CI run is offered its rerun, for

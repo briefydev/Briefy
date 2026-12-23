@@ -91,7 +91,7 @@ export const fixLineOf = (reviewed: Pick<TaskRow, 'id' | 'brief'>, blockers: rea
   // This is the task's one fix round: each blocker's check is run after it, and what it leaves is a note.
   const framed: Intent = {
     task: [`Fix what the review of task #${reviewed.id} found. This is its one fix round. Blockers:`, ...fixableIn(blockers).map((f) => `- ${f.path}:${String(f.line)} ${f.claim}${checkLine(f.check)}`)].join('\n'),
-    constraints: ['change only what these findings require'],
+    constraints: ['fix the cause of these findings, wherever in the code it is; change nothing they do not need'],
     // The 17-job matrix, 2026-11-30: "existing tests still pass", added here, was no outcome the person asked for; a test
     // that failed before the work contradicted their "plain output unchanged", and the worker stopped on a card. The
     // findings and the person's own outcomes say what the fix must do.

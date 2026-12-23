@@ -59,7 +59,7 @@ const briefOf = async (gh: Gh, cwd: string, pr: Askable, ask: Ask): Promise<stri
   const kept = proof === '' ? [] : ['Each must-fix was written as a test and run on this code. Add every test below that failed, at its own path, as written, and make it pass:', proof];
   return briefLine({
     task: [`Fix PR #${String(pr.number)} (${pr.title}) on its own branch, as a teammate asked: "${ask.body.trim()}"`, 'The review on it said:', lines, ...kept].join('\n'),
-    constraints: ['change only what the review and the ask call for'],
+    constraints: ['fix the cause of what the review and the ask name, wherever in the code it is; change nothing they do not need'],
     doneWhen: ['the fix is committed', 'existing tests still pass', ...(proof === '' ? [] : ['every test the proof showed failing is added and passes'])],
     mode: 'implement',
   });
