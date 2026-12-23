@@ -470,8 +470,8 @@ restarts, and the picker's question, the judge's, and the one on your environmen
 too; the judge's and the names' clocks start once they are sent. Stopping or pausing a worker that waits for the model
 ends the wait at once, and nothing is sent. A message told to it, or a switch of its model, ends the wait too, and the next leg
 is sent with the brief the first was given. A model whose output limit Briefy's price table does not know may write in
-one answer what its request leaves of the window its server last said, Ollama or one added with `/model add`, else
-4,000 tokens until it has said one; an answer that stops at that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
+one answer what its request leaves of the window its server last said, Ollama or one added with `/model add`, asked as
+the chat opens, else 4,000 tokens until it has said one; an answer that stops at that cap is said, and the model is asked to go on from where it stopped. An answer that still runs past the window,
 where the server drops the start of the conversation to go on, is said as well, also where the request alone reached
 the window and the server reports only what it kept. A server that reports no token counts has its conversation measured
 by its length, so that it still restarts before the window is full. A request that leaves an answer no room in the
