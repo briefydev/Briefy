@@ -14,6 +14,19 @@ const ALONE = 'nobody is asked on a card here (full-auto). If this is about what
 export const askPerson = async (text: string, options: readonly string[], ctx: ToolContext): Promise<string> =>
   nobodyAskedFor(ctx.tasks.profile()) ? ALONE : ctx.ask(text, options, { kind: 'question' });
 
+const GO = 'go ahead';
+const KEEP = 'keep planning';
+/** **A plan the chat's own harness finished, on its card, whole**: null to go ahead. The dial at plan is the person's own
+ *  word that nothing is changed, so no card offers past it; where nobody is asked it goes ahead. */
+export const askPlan = async (plan: string, file: string, ctx: ToolContext): Promise<string | null> => {
+  const dial = ctx.tasks.profile();
+  if (dial === 'plan') return 'the dial is at plan, so nothing is changed: say your plan is ready, and the user moves the dial to have it done.';
+  if (nobodyAskedFor(dial)) return null;
+  const said = await ctx.ask(`Go ahead with this plan?\n\n${plan}${file === '' ? '' : `\n\nKept in ${file}`}`, [GO, KEEP], { kind: 'question' });
+  if (said === GO) return null;
+  return said === KEEP ? 'the user wants you to keep planning: ask in one short line what to change.' : `the user has not said yes to the plan. They said: ${said}`;
+};
+
 export const askUser = defineTool({
   name: 'ask_user',
   description: 'Ask the user one decision that only they can make, with the choices named as options — two or three, the ones a careful engineer would offer; a fourth only when the choice really has four. Never for open questions you could answer, never with no options, never as a second card in one turn. Blocks only this turn, never other workers. NOT for: a clear task (delegate it) · a question (answer it) · what the state or the repo already says (read it).',

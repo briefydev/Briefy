@@ -36,7 +36,10 @@ const DRAWN: Readonly<Record<string, (input: Input) => { readonly name: string; 
   Glob: (input) => ({ name: 'list_files', input: { dir: text(input['pattern']) } }),
   WebFetch: (input) => ({ name: 'web', input: { url: text(input['url']) } }),
   WebSearch: (input) => ({ name: 'web', input: { query: text(input['query']) } }),
+  // Each is its own card, and no row beside it.
   AskUserQuestion: (input) => ({ name: 'ask_user', input }),
+  ExitPlanMode: (input) => ({ name: 'ask_user', input }),
+  EnterPlanMode: () => ({ name: 'plan', input: {} }),
   Agent: (input) => ({ name: 'agent', input: { description: text(input['description']) } }),
 };
 
