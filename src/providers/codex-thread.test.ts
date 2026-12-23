@@ -340,8 +340,9 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
         expect(config.required).toBe(true);
         expect(config.default_tools_approval_mode).toBe('approve');
         expect.soft(params).toMatchObject({ config: { projects: { [ctx.cwd]: { trust_level: 'untrusted' } } } });
-        // Its own shell is on; its sleep and its question are not: nobody answers that question here.
-        expect.soft(params).toMatchObject({ config: { features: { sleep_tool: false }, tools: { experimental_request_user_input: { enabled: false } }, include_collaboration_mode_instructions: false } });
+        // Its own shell and its wait are on; its question is not: nobody answers that question here.
+        expect.soft(params).not.toMatchObject({ config: { features: { sleep_tool: false } } });
+        expect.soft(params).toMatchObject({ config: { features: { goals: false }, tools: { experimental_request_user_input: { enabled: false } }, include_collaboration_mode_instructions: false } });
         const instructions = z.object({ developerInstructions: z.string() }).parse(params).developerInstructions;
         expect.soft(instructions).toContain(`tools.mcp__${name}__<name>`);
         const file = config.env.BRIEFY_TOOL_OWNER_FILE;
