@@ -1508,6 +1508,18 @@ describe('the PR watch, on full-auto', () => {
     void s.watch.stop();
   });
 
+  it('a long comment reaches its fix whole, and one past the most says how to read the rest', async () => {
+    const briefOf = async (body: string): Promise<string> => {
+      const s = await commentedOnce(body), row = s.store.task(s.started[0] ?? '');
+      void s.watch.stop();
+      return row.ok ? row.value?.brief ?? '' : '';
+    };
+    const long = `${'The retry loop drops the last error. '.repeat(100)}Keep it, and rethrow it after the third try.`;
+    expect(await briefOf(long)).toContain(long);
+    const past = await briefOf('x'.repeat(7_000));
+    expect(past).toMatch(/\[\d+ of 7000 characters shown; the rest: gh pr view 12 --comments\]/u);
+  });
+
   it('keeps a standing PR lesson as owner authority only after an actual owner answer', async () => {
     const { s, id } = await lessonReady();
     const fix = s.store.task(id), pr = kept(s);
