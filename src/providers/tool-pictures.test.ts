@@ -29,10 +29,16 @@ const codex = async (door: OwnDoor, said: unknown): Promise<void> => {
 };
 const acp = (door: OwnDoor, said: unknown): void => { acpOwn(door, '/r').observe(said as Parameters<ReturnType<typeof acpOwn>['observe']>[0]); };
 
+const ACP = { sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'shot', kind: 'other', status: 'completed', rawInput: { a: 1 } };
+const held = (...blocks: readonly object[]) => blocks.map((content) => ({ type: 'content', content }));
+
 const ROUTES: readonly (readonly [string, (door: OwnDoor, said: unknown) => unknown, unknown])[] = [
   ['Claude', claude, { type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: [words('Took it'), CLAUDE] }] } }],
   ['Codex', codex, { status: 'completed', result: { content: [words('Took it'), MCP] } }],
-  ['ACP', acp, { sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'shot', kind: 'other', status: 'completed', rawInput: { a: 1 }, content: [words('Took it'), MCP].map((content) => ({ type: 'content', content })) }],
+  ['ACP', acp, { ...ACP, content: held(words('Took it'), MCP) }],
+  ['ACP with an empty raw answer', acp, { ...ACP, rawOutput: {}, content: held(words('Took it'), MCP) }],
+  ['ACP with a raw answer in words', acp, { ...ACP, rawOutput: { content: 'Took it' }, content: held(words('Took it'), MCP) }],
+  ['ACP with the picture in both', acp, { ...ACP, rawOutput: [words('Took it'), MCP], content: held(words('Took it'), MCP) }],
 ];
 
 describe('a picture a tool gave back', () => {
