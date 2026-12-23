@@ -91,22 +91,38 @@ const openModel = (s: Session, name: string): boolean => {
   readText(s, 'Role unavailable', NO_SUPERVISOR);
   return true;
 };
+/** A command's form with its first field chosen already, on the next one. */
+const openAt = (s: Session, spec: CommandSpec, changed: () => void, first: Readonly<Record<string, CommandChoice>>): CommandForm | null => {
+  open(s, spec, changed);
+  const f = s.state().ui.commandForm ?? null;
+  if (f === null) return null;
+  const at = { ...f, at: 1, values: Object.fromEntries(Object.entries(first).map(([key, c]) => [key, c.value])), known: Object.fromEntries(Object.entries(first).map(([key, c]) => [key, [c]])) };
+  s.patch({ commandForm: at });
+  return at;
+};
 const partialTask = (s: Session, name: string, changed: () => void): boolean => {
   const match = /^(\/(?:switch|rename|tell|into))\s+#?(\S+)$/u.exec(name);
   const spec = specFor(match?.[1] ?? '');
   if (spec === null) return false;
   const task = Object.values(s.state().tree.tasks).find((t) => t.taskId === match?.[2] || t.name === match?.[2]);
   if (task === undefined) return false;
-  open(s, spec, changed);
-  const f = s.state().ui.commandForm;
-  if (f !== undefined && f !== null) s.patch({ commandForm: { ...f, at: 1, values: { task: task.taskId }, known: { task: [{ value: task.taskId, label: `#${task.taskId} · ${task.name || task.brief}`, description: task.state }] } } });
+  openAt(s, spec, changed, { task: { value: task.taskId, label: `#${task.taskId} · ${task.name || task.brief}`, description: task.state } });
+  return true;
+};
+/** `/drive <cli> resume`: your conversations with that CLI, listed at once. */
+const chatsOf = (s: Session, name: string, changed: () => void): boolean => {
+  const cli = /^\/drive\s+(\S+)\s+resume$/u.exec(name)?.[1];
+  const spec = cli === undefined ? null : specFor('/drive resume');
+  if (cli === undefined || spec === null) return false;
+  const f = openAt(s, spec, changed, { cli: { value: cli, label: cli } });
+  if (f !== null) void editCommand(s, f, 1).catch((error: unknown) => { commandFailed(s, f, error); }).finally(changed);
   return true;
 };
 export const openCommandFlow = (s: Session, line: string, changed: () => void = () => undefined, run?: CommandDeps): boolean => {
   const name = line.trim().replace(/^\/room(?=\s|$)/u, '/drive');
   const setting = settingsTarget[name];
   if (setting !== undefined) { openSettings(s, setting); return true; }
-  if (openModel(s, name) || partialTask(s, name, changed)) return true;
+  if (openModel(s, name) || partialTask(s, name, changed) || chatsOf(s, name, changed)) return true;
   const spec = specFor(name);
   if (spec !== null) return openSpec(s, spec, changed, run);
   const operation = operationFor(name);

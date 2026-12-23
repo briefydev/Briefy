@@ -53,9 +53,15 @@ export const choicesForField = async (s: Session, field: CommandField, form: Com
   if (source === 'cli') return cliChoices(s);
   return remoteChoices(s, source, form);
 };
+/** What a list needs chosen before it can be read. */
+const asksFirst = (source: ChoiceSource, form: CommandForm): string | null => {
+  if ((source === 'turn' || source === 'finding') && !form.values['task']) return 'Choose the task first.';
+  return source === 'chat' && !form.values['cli'] ? 'Choose the CLI first.' : null;
+};
 const remoteChoices = async (s: Session, source: ChoiceSource, form: CommandForm): Promise<Listed> => {
-  if ((source === 'turn' || source === 'finding') && !form.values['task']) return err('Choose the task first.');
-  const result = await s.props.client.call('command.options', { source, taskId: form.values['task'] ?? '', url: form.values['url'] ?? '' });
+  const first = asksFirst(source, form);
+  if (first !== null) return err(first);
+  const result = await s.props.client.call('command.options', { source, cli: form.values['cli'] ?? '', taskId: form.values['task'] ?? '', url: form.values['url'] ?? '' });
   if (!result.ok) return result;
   const parsed = commandChoices.safeParse(result.value);
   return parsed.success ? ok(parsed.data) : err('The daemon returned an unreadable list of choices.');

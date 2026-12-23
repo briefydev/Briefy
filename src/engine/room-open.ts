@@ -71,7 +71,7 @@ const openBehind = (s: Session, d: RoomDeps, opened: { readonly taskId: string; 
 export const openRoomOn = (s: Session, d: RoomDeps, pick: RoomPick & { readonly cli: string }, o: Answered): void => {
   const seq = s.state().attached_seq;
   // A client with a terminal to hand says so: the daemon answers the login a room waits on, and the client runs it.
-  void s.props.client.call('task.room', d.login === undefined ? pick : { ...pick, hands: true }).then((r) => {
+  void s.props.client.call(pick.chat === undefined ? 'task.room' : 'room.bring', d.login === undefined ? pick : { ...pick, hands: true }).then((r) => {
     if (s.state().attached_seq !== seq) { o.moved?.(); return; }
     if (waitsIn(d, r, { s, cli: pick.cli, done: 'opened', o, again: (next) => { openRoomOn(s, d, pick, next); } })) return;
     const opened = r.ok ? roomOpened.safeParse(r.value) : null;

@@ -10,7 +10,7 @@ import { findingsOf } from './findings.js';
 import { LINEAR_DOOR } from './linear.js';
 import { whoIs } from '../clients/linear.js';
 import { taking, type Handler } from './taking.js';
-import { replayChoices } from '../browser/replay.js';
+import { replayChoices } from '../browser/replay.js'; import { chatChoices } from '../workers/own-chats.js';
 
 type Source = 'memory' | 'schedule' | 'team' | 'site' | 'server' | 'turn' | 'finding' | 'recording' | 'command';
 type Context = Pick<Booted, 'folder' | 'repo' | 'store' | 'tasks' | 'front'>;
@@ -43,6 +43,6 @@ export const commandOptions = async (b: Context, source: Source, taskId: string,
 };
 
 export const commandOptionHandlers = (b: Context): readonly (readonly [string, Handler])[] => [
-  ['command.options', taking(commandOptionsParams, 'command.options needs {source, taskId?, url?}', (p) => commandOptions(b, p.source, p.taskId, p.url))],
+  ['command.options', taking(commandOptionsParams, 'command.options needs {source, cli?, taskId?, url?}', (p) => p.source === 'chat' ? chatChoices(p.cli, b.repo) : commandOptions(b, p.source, p.taskId, p.url))],
   ['schedule.preview', taking(schedulePreviewParams, 'schedule.preview needs {when}', (p) => Promise.resolve(ok(schedulePreview(p.when))))],
 ];

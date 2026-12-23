@@ -8,7 +8,7 @@
 // your `^A a`, your words, or `/done`; a daemon restart keeps it closed (the owner, 2026-10-01).
 import { cleanupHold } from '../workers/cleanup.js'; import { randomUUID } from 'node:crypto'; import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
-import { asAdapterId, type AdapterId, type RoomCli, type RoomDoor, type RoomNews, type WorkerAdapter } from '../workers/adapter.js'; import { roomPermit } from './room-permit.js';
+import { asAdapterId, type AdapterId, type RoomCli, type RoomDoor, type RoomNews, type WorkerAdapter } from '../workers/adapter.js'; import { roomPermit } from './room-permit.js'; import { onceCopied, opensOn } from '../workers/own-chats.js'; import { homeOf } from './room-homes.js';
 import type { Leased, Pool } from '../workers/pool.js';
 import { followHead } from '../workers/head.js';
 import { readingLine, type RoomState } from '../workers/room-signals.js';
@@ -309,7 +309,8 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     void sweepLedgers(o.repo);
     const checked = await door.ready();
     ready?.set(cli, checked.ok);
-    if (!checked.ok) return checked;
+    const on = await opensOn(checked, { take: door.take, repo: o.repo, how });
+    if (!on.ok) return on;
     const carried = how?.of === undefined ? undefined : rowOf(how.of);
     const brief = titleOf(cli, carried);
     const filed = fileRoomTask(o, brief);
@@ -324,14 +325,14 @@ export const createRooms = (o: RoomsOptions): Rooms => {
     // row below, or that first turn edits without a snapshot. Other startup news still reaches the room immediately.
     const started = Promise.withResolvers<undefined>();
     try {
-      const got = await o.pool.acquire({ adapter: cli, taskId, mode: 'implement', ...roomCut(taskId, brief), brief, fresh: true, ...firstClaim(how), commit: { brief: id.brief, ...(await leasedCredit(o, taskId)) }, room: { door, spawn: { session, resume: false, cli: checked.value, told: (news) => news.kind === 'asked' ? started.promise.then(() => held.get(taskId) === h ? heard(taskId)(news) : undefined) : heard(taskId)(news), permit: roomPermit(o, taskId, () => h.lease?.worker.id ?? `#${taskId}`), token: tokenOf(cli), ...firstSpawn(how) } } });
+      const got = await onceCopied(on.value.chat, { home: homeOf(taskId), session }, async () => o.pool.acquire({ adapter: cli, taskId, mode: 'implement', ...roomCut(taskId, brief), brief, fresh: true, ...firstClaim(how), commit: { brief: id.brief, ...(await leasedCredit(o, taskId)) }, room: { door, spawn: { session, resume: false, cli: on.value.cli, told: (news) => news.kind === 'asked' ? started.promise.then(() => held.get(taskId) === h ? heard(taskId)(news) : undefined) : heard(taskId)(news), permit: roomPermit(o, taskId, () => h.lease?.worker.id ?? `#${taskId}`), token: tokenOf(cli), ...firstSpawn(how) } } }));
       if (!got.ok) {
         held.delete(taskId);
         const message = `${cli} did not open: ${got.error}`;
         return rowSaved(o.bus, taskId, moveTask(o, taskId, { state: 'failed', fromStates: ['queued'], summary: message }, { type: 'task.failed', message })) ? err(got.error) : err('could not save work state');
       }
       await leased(taskId, h, got.value);
-      await roomOpened(o, { taskId, lease: got.value, row: id, cli: checked.value });
+      await roomOpened(o, { taskId, lease: got.value, row: id, cli: on.value.cli });
       return ok(taskId);
     } finally {
       started.resolve(undefined);

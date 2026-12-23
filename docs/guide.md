@@ -445,6 +445,7 @@ Vibe is no longer offered pending Mistral's written authorization; saved choices
 
 ```
 /drive codex                          your own Codex in a tab, holding every key you type
+/drive <cli> resume                   the same, on a copy of a conversation you already had with it in this repo
 ^Q                                    the keys back to Briefy; Codex keeps running · ^A a goes back in
 /done                                 typed in Briefy after ^Q: what it committed, your checks, another model's review
 /turns · /undo · /again <cli>         every turn kept · put files back · try a turn again on another CLI
@@ -455,6 +456,12 @@ While a CLI's tab is in front, everything you type goes to that CLI, a line star
 first (or the chord `~/.briefy/keys.json` binds instead), then type Briefy's command. While a CLI, or a worker's
 terminal you opened with `^A a`, holds the keys, the bar under it says that key: `ctrl+q to Briefy`, spelled as
 `keys.json` binds it. A narrow window gives that hint up first and keeps its facts.
+
+`/drive <cli> resume` lists the conversations your own CLI kept for this repo; pick one and the agent opens on a copy of
+it. Yours is only read, never changed, and what the agent adds stays in the copy. The agent works in its own checkout, so
+edits you had not committed are not there, and long tool outputs saved beside the conversation are not copied. An old
+conversation can hold a secret, so commands the agent runs cannot read the copy's file. A CLI that
+cannot take one says so, and one is picked only on Briefy's own screen, never from a phone.
 
 The opening prompt is kept as turn 1 too: `/turns <task> 1` shows its file diff once it finishes.
 

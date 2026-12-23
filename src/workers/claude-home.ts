@@ -11,6 +11,7 @@ import { isObject } from '../core/schema.js';
 import type { SpawnOptions } from './adapter.js';
 import { FACTS_DIR } from './browser-asks.js';
 import type { Jail } from './jail.js';
+import type { ShutChats } from './jail-shut.js';
 import { foldersMade, keptIn, writeMade } from './room-home.js';
 import type { SessionLayout } from './session-carry.js';
 
@@ -123,11 +124,11 @@ export const SESSIONS: SessionLayout = { folder: 'projects', file: (session) => 
 /** The private home, seeded to open on no dialog — onboarding done and the worktree trusted — the folder in it the CLI's
  *  hooks and asks land in, and the jail the CLI's commands and file tools are held to (task row 106): the CLI outside it,
  *  they write nothing of its home but those two folders, since its settings could take a command out (`Jail.forCli`). */
-export const seededHome = (o: SpawnOptions): { readonly home: string; readonly facts: string; readonly jail: Jail } => {
+export const seededHome = (o: SpawnOptions, shut?: (home: string) => ShutChats | undefined): { readonly home: string; readonly facts: string; readonly jail: Jail } => {
   const home = homeFor(o);
   const facts = join(home, FACTS_DIR);
   const open = [facts, join(home, PLANS_DIR)];
   for (const dir of open) foldersMade(dir);
   seedInteractive(home, o.cwd);
-  return { home, facts, jail: o.jail.forCli(open) };
+  return { home, facts, jail: o.jail.forCli(open, shut?.(home)) };
 };

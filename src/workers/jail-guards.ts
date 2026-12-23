@@ -16,6 +16,7 @@ import { paths } from '../core/paths.js';
 import { attempt } from '../core/result.js';
 import { existing, foldersAbove, notLink, real, realBeside, selfMounts } from './jail-paths.js';
 import type { JailSpec } from './jail.js';
+import { shutMounts } from './jail-shut.js';
 import { sbString } from './jail-net.js';
 
 /** A read-only checkout even under scratch or an approved administration command's writable home.
@@ -104,7 +105,7 @@ export const homeMounts = (s: JailSpec): readonly string[] => {
   const lieIn = [...new Set([...homes, ...scratch].map((d) => dirname(d)).filter((d) => d.startsWith(`${briefy}${sep}`)))].flatMap((d) => ['--tmpfs', d]);
   const tmp = scratch.flatMap((d) => ['--bind', d, d]);
   if (s.cliOutside === undefined) return [...lieIn, ...homes.flatMap((d) => ['--bind', d, d]), ...tmp];
-  return [...lieIn, ...homes.flatMap((d) => ['--ro-bind', d, d]), ...existing(s.cliOutside.open).filter(notLink).map(realBeside).flatMap((d) => ['--bind', d, d]), ...tmp];
+  return [...lieIn, ...homes.flatMap((d) => ['--ro-bind', d, d]), ...shutMounts(s.cliOutside.shut), ...existing(s.cliOutside.open).filter(notLink).map(realBeside).flatMap((d) => ['--bind', d, d]), ...tmp];
 };
 
 /** The writable root a path lies under — the worktree, or a corner of its git store — as written. Never the process's

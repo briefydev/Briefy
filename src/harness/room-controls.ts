@@ -104,4 +104,4 @@ const roomsFirst = (rooms: Rooms, runner: TaskRunner): TaskRunner => ({
 
 /** The form's pick as a room's first launch: its prompt is the CLI's first, and a blank one opens it idle. */
 const openOf = (pick: RoomPick | undefined): RoomOpen | undefined =>
-  pick === undefined ? undefined : { ...(pick.prompt === undefined || pick.prompt.trim() === '' ? {} : { first: pick.prompt }), ...(pick.model === undefined ? {} : { model: pick.model }), ...(pick.effort === undefined ? {} : { effort: pick.effort }) };
+  pick === undefined ? undefined : { ...(pick.prompt === undefined || pick.prompt.trim() === '' ? {} : { first: pick.prompt }), ...(pick.model === undefined ? {} : { model: pick.model }), ...(pick.effort === undefined ? {} : { effort: pick.effort }), ...(pick.chat === undefined ? {} : { chat: pick.chat }) };

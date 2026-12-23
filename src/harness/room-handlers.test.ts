@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { SwitchTo } from '../core/rpc.js';
+import { RELAY_METHODS } from '../core/relay.js';
 import type { TaskControls } from '../tools/types.js';
 import { freshStore, noTasks } from './fixture.js';
 import type { RoomWay } from './room-login.js';
@@ -54,6 +55,18 @@ describe('task.switch, gated as an opening is (task row 113)', () => {
     const h = handlersOn(null);
     expect(await h.call('task.switch', { taskId: '3', adapter: 'codex', model: 'gpt-6-luna', hands: true })).toEqual(ok('#3 now on Codex · context kept'));
     expect(h.switched).toEqual([{ adapter: 'codex', model: 'gpt-6-luna' }]);
+  });
+});
+
+describe('room.bring, a conversation of yours picked at your own keyboard', () => {
+  it('opens the room on it, which task.room — a phone’s call too — cannot be asked to', async () => {
+    const picks: unknown[] = [];
+    const room: TaskControls['room'] = (_cli, pick) => { picks.push(pick?.chat); return Promise.resolve(ok('9')); };
+    const all = new Map(roomHandlers({ tasks: { ...noTasks, room }, store: freshStore(), bus: createBus() }));
+    for (const method of ['room.bring', 'task.room']) expect(await all.get(method)?.({ cli: 'codex', chat: 'c-1' })).toMatchObject({ ok: true, value: { taskId: '9' } });
+    expect(picks).toEqual(['c-1', undefined]);
+    expect((await all.get('room.bring')?.({ cli: 'codex' }))?.ok).toBe(false);
+    expect(['room.bring', 'command.options'].filter((m) => RELAY_METHODS.has(m))).toEqual([]);
   });
 });
 

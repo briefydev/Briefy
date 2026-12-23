@@ -587,6 +587,12 @@ export type RoomSpawn = { readonly session: string; readonly resume: boolean; re
 export type RoomPermit = (req: PermissionRequest, signal: AbortSignal) => Promise<'allow' | 'deny' | null>;
 export type RoomChat = readonly { readonly asked: string; readonly said: string }[];
 
+/** A conversation your own CLI kept, as `/drive <cli> resume` lists it (`own-chats.ts`). */
+export type OwnChat = { readonly id: string; readonly title: string; readonly at: number; readonly branch: string };
+/** One of them found for a room: what the room's first line says of it, and the copy into the room's home, made before its
+ *  CLI starts. */
+export type TakenChat = { readonly note: string; readonly copy: (home: string, session: string) => Promise<Result<void, string>> };
+
 /** A key or token you make for a CLI's agents (task row 106: an API key, a fine-grained token — never a copy of your own
  *  sign-in): the variable the CLI reads it from, what the card that asks for it says, and its shape. Kept sealed, and a
  *  room holds a placeholder for it (`login-mask.ts`). */
@@ -633,6 +639,8 @@ export type RoomDoor = {
    *  it to its model as history (task row 122, `room-chat.ts`): a switch to it carries the chat itself (`RoomSpawn`
    *  `chat`). Absent, or an older CLI: the hand-over goes in the room's word, unseen (`room-home.ts roomWord`). */
   readonly chat?: string;
+  /** A conversation of your own this CLI's room can open on a copy of (`own-chats.ts`). Absent: it takes none. */
+  readonly take?: (o: { readonly repo: string; readonly id: string }) => Promise<Result<TakenChat, string>>;
   /** False: the room's word is not the room's own — Amp and Cursor read it from a folder every room of the repo shares
    *  (`room-home.ts writeAboveWorktree`) — so a switch's hand-over is typed as its first words (task row 122). */
   readonly ownWord?: false;

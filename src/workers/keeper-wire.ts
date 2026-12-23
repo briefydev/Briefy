@@ -14,7 +14,7 @@ const jailShape = z.object({
   backend: z.enum(['seatbelt', 'bwrap', 'off']), worktree: z.string(), writable: paths,
   net: z.enum(['none', 'local', 'loopback', 'https', 'proxied']), home: z.string(), denied: paths, guarded: paths, vendor: paths,
   port: z.number().optional(), proxy: z.number().optional(), closed: optionalPaths,
-  shared: optionalPaths, programs: z.array(z.object({ real: z.string(), named: z.string() })).optional(), cliOutside: z.object({ open: paths }).optional(), answers: z.string().optional(),
+  shared: optionalPaths, programs: z.array(z.object({ real: z.string(), named: z.string() })).optional(), cliOutside: z.object({ open: paths, shut: z.object({ folder: z.string(), but: paths }).optional() }).optional(), answers: z.string().optional(),
   pinned: optionalPaths, blanks: optionalPaths, scratch: z.string().optional(), goalFiles: z.string().optional(), linked: optionalPaths,
   // Added in scale step 2, optional: a holder that reads none holds its room's jail open to the whole block, as before.
   doors: z.array(z.number()).optional(),

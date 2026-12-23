@@ -45,6 +45,8 @@ import { sharedMemoryOf } from './claude-memory.js';
 import { sharedLogin } from '../providers/login-homes.js';
 import { cliLogin } from '../providers/claude-status.js';
 import { outside } from './jail.js';
+import type { ShutChats } from './jail-shut.js';
+import { sessionLog, shutChats, takeChat } from './own-chats.js';
 import { jailedCommands } from './jail-prefix.js';
 import { seedOwnConfig } from './own-config.js';
 import { laySkills } from './skill-links.js';
@@ -114,9 +116,6 @@ export const roomArgs = (o: Chosen & { readonly facts: string; readonly cwd: str
   ];
 };
 
-/** Where the CLI keeps a room's session log: its home's `projects/`, under the folder the room names (`CLAUDE_CODE_PROJECT_DIR_NAME`). */
-const sessionLog = (home: string, workerId: string, session: string): string => join(home, 'projects', workerId, `${session}.jsonl`);
-
 /** The CLI a room would run: the one the model lists came from (`cli-bins.ts pickedBin`, task row 63) — yours on the
  *  PATH unless the one beside this copy is newer, so a room is offered only models its own CLI runs — before any
  *  refresh, yours on the PATH — a room is your CLI — else the one beside this copy. */
@@ -159,6 +158,7 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
   takesModel: true,
   // A switch to it is the same chat (task row 122): proven on 2.1.296, 2026-10-10 (`room-chat.ts`).
   chat: '2.1.296',
+  take: takeChat,
   memory: (checkout, cli) => (newer(MEMORY_FROM, cli.version) ? null : sharedMemoryOf(checkout)),
   prepare: async ({ home, reads }) => {
     const left = [...await laySkills(ownSkills(), join(home, 'skills'), { reads }), ...await syncedSaid(dirname(ownSkills()), 'plugins')];
@@ -168,7 +168,9 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
   open: (o, r) => {
     // Its commands and its file tools in the jail (task row 106) — the tools held by a wall the CLI itself asks over HTTP,
     // which nothing in the jail can answer for Briefy (`wall-hook.ts`).
-    const { home, facts, jail } = seededHome(o);
+    // Opened on a copy of a conversation of yours: its commands are kept out of it, and it is always taken up, never begun.
+    const brought: { shut?: ShutChats | undefined } = {};
+    const { home, facts, jail } = seededHome(o, (at) => (brought.shut = shutChats(at, o.workerId, r.session)));
     const wall = wallHook({ rules: jail.rules, cwd: o.cwd }), shell = jailedCommands(jail, o.workerId);
     // Your own config first: your own status line is read from it, to be handed the CLI's numbers too.
     const servers = mcpConfigFile(seedOwnConfig(home));
@@ -176,7 +178,8 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
     // up as its own.
     const log = sessionLog(home, o.workerId, r.session);
     if (r.chat !== undefined && !r.resume) claudeChat({ file: log, session: r.session, cwd: o.cwd, version: r.cli.version, chat: r.chat, at: Date.now() });
-    const resume = r.resume || r.chat !== undefined;
+    const kept = r.resume || brought.shut !== undefined;
+    const resume = kept || r.chat !== undefined;
     const room = roomTerminal({
       ...o,
       // The CLI outside the jail, so it reads your login itself (task row 106); every command it runs inside it.
@@ -186,7 +189,7 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
       ...(r.permit === undefined ? {} : { permit: r.permit }),
       capability,
       file: r.cli.file,
-      args: roomArgs({ facts, shell, cwd: o.cwd, session: r.session, resume, mcp: servers.path, plugins: pluginFlags(home), first: r.first, model: o.model, retune: r.retune, effort: (r.retune === true ? r.effort : undefined) ?? (r.resume ? lastEffort(log) : r.effort), version: r.cli.version, memory: r.memory, wall: wall.hooks, word: roomWord(home), asks: r.permit !== undefined, statusLine: meterStatusLine(facts, theirStatusLine(objectAt(join(home, 'settings.json'))?.['statusLine'])) }),
+      args: roomArgs({ facts, shell, cwd: o.cwd, session: r.session, resume, mcp: servers.path, plugins: pluginFlags(home), first: r.first, model: o.model, retune: r.retune, effort: (r.retune === true ? r.effort : undefined) ?? (kept ? lastEffort(log) : r.effort), version: r.cli.version, memory: r.memory, wall: wall.hooks, word: roomWord(home), asks: r.permit !== undefined, statusLine: meterStatusLine(facts, theirStatusLine(objectAt(join(home, 'settings.json'))?.['statusLine'])) }),
       env: { ...spawnEnv(o), ...INSTRUCTIONS_ONLY, ...QUIET_CLI, ...ROOM_TERMINAL, CLAUDE_CONFIG_DIR: home, ...sharedLogin(), ...shell, CLAUDE_CODE_DISABLE_AGENT_VIEW: '1', CLAUDE_CODE_PROJECT_DIR_NAME: o.workerId },
       factsDir: facts,
       titles: ROOM_TITLES,

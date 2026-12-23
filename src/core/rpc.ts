@@ -205,9 +205,12 @@ const SCREEN_TAIL_MAX = 400;
 export const screenParams = taskParams.extend({ tail: z.number().int().min(1).max(SCREEN_TAIL_MAX).optional() });
 /** `task.room` (rooms P1b): the CLI as you type its name at your own shell; empty is the first that can host a room. */
 export const roomParams = z.object({ cli: z.string().default(''), model: z.string().optional(), effort: z.string().optional(), prompt: z.string().optional(), key: z.string().optional(), hands: z.boolean().optional() });
+/** `room.bring`: a room opened on a copy of a conversation of yours (`workers/own-chats.ts`). A call of its own, so the
+ *  relay's list, which holds `task.room`, never lets a phone pick one. */
+export const bringParams = roomParams.extend({ chat: z.string().min(1) });
 /** The `+` form's pick for a room (2026-10-01): its first prompt, and the model and effort it starts at — absent is
  *  the CLI's own. */
-export type RoomPick = { readonly model?: string | undefined; readonly effort?: string | undefined; readonly prompt?: string | undefined; /** A key typed in the form's hidden field, kept for every room of the CLI (`/room login`'s store). */ readonly key?: string | undefined; /** The client can hand its terminal to a CLI's own login, and runs it itself (sign in on the fly); without it the daemon signs in from a card. */ readonly hands?: boolean | undefined };
+export type RoomPick = { /** The conversation of yours it opens on a copy of. */ readonly chat?: string | undefined; readonly model?: string | undefined; readonly effort?: string | undefined; readonly prompt?: string | undefined; /** A key typed in the form's hidden field, kept for every room of the CLI (`/room login`'s store). */ readonly key?: string | undefined; /** The client can hand its terminal to a CLI's own login, and runs it itself (sign in on the fly); without it the daemon signs in from a card. */ readonly hands?: boolean | undefined };
 /** A CLI's own login command (sign in on the fly, 2026-10-05): run as you, through the terminal handover; `headless` its
  *  arguments where no browser on that machine can take the sign-in's callback; `plan` where it is Briefy's OK on a plan of
  *  yours, not the CLI's own login (task row 111). */

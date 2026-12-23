@@ -7,9 +7,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { attempt, err, ok } from '../core/result.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { commitFiles, gitSync, headSha, screenText, tempRepo, until } from '../workers/fixture.js';
+import { commitFiles, gitSync, headSha, screenText, tempDir, tempRepo, until } from '../workers/fixture.js';
+import { capabilityNamed } from '../evals/kit.js';
+import type { RoomDoor, TakenChat } from '../workers/adapter.js';
 import * as roomFixture from '../workers/room-fixture.js';
-import { chosenFile, meterFile } from '../workers/room-fixture.js';
+import { chosenFile, meterFile, standInDoor } from '../workers/room-fixture.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { BACK, fileRoomTask, roomDone, TAKE } from './room-done.js';
 import { bootHarness, filedTask } from './fixture.js';
@@ -91,6 +93,35 @@ const completionKept = (h: Held, id: string): void => {
   if (event?.type !== 'task.done' || event.completion === undefined) throw new Error('room completion missing');
   expect(h.store.findReceipt(event.completion.receipt)).toMatchObject({ ok: true, value: { name: 'task-completion' } });
 };
+
+describe('a room opened on a conversation of yours', () => {
+  const taking = async (copy: TakenChat['copy']): Promise<Held> => {
+    const capability = capabilityNamed('raw-ollama', 'plan'), door = standInDoor(await tempDir(), capability);
+    const take: NonNullable<RoomDoor['take']> = ({ id }) => Promise.resolve(id === 'c-1' ? ok({ note: 'a copy of your conversation', copy }) : err('no conversation of yours by that id in this repo'));
+    return roomsOn('', { also: [{ capability, spawn: () => { throw new Error('a room spawns no worker'); }, room: { ...door, take } }] });
+  };
+
+  it('has the copy in its own home, under its own session, before its CLI starts, and says it is one', async () => {
+    const copied: string[][] = [];
+    const h = await taking((home, session) => { copied.push([home, session]); return Promise.resolve(ok(undefined)); });
+    const heard: string[] = [];
+    h.bus.subscribe((e) => { heard.push(JSON.stringify(e)); });
+    const id = await h.rooms.open('raw-ollama', { chat: 'c-1' });
+    if (!id.ok) throw new Error(id.error);
+    expect(copied).toEqual([[homeOf(id.value), h.row(id.value).room]]);
+    expect(heard.filter((e) => e.includes('a copy of your conversation')).length).toBeGreaterThan(0);
+    await h.close();
+  });
+
+  it('files nothing for one that is not there, and starts no CLI where the copy failed', async () => {
+    const h = await taking(() => Promise.resolve(err('your conversation could not be copied: disk full')));
+    expect([await h.rooms.open('raw-ollama', { chat: 'c-9' }), await h.rooms.open(CLI, { chat: 'c-1' })]).toEqual([err('no conversation of yours by that id in this repo'), err('this CLI cannot open on a conversation of yours yet')]);
+    expect(h.store.tasks()).toEqual(ok([]));
+    expect(await h.rooms.open('raw-ollama', { chat: 'c-1' })).toEqual(err('your conversation could not be copied: disk full'));
+    expect(h.store.tasks()).toMatchObject({ ok: true, value: [{ state: 'failed', worktree: null }] });
+    await h.close();
+  });
+});
 
 describe('a room', () => {
   it('files no room or created event when its repo stamp cannot commit', () => {
