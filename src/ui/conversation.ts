@@ -49,7 +49,7 @@ import type { Chip } from './offer.js';
 import { olderRows, quietRoom, stepRows, welcomeRows, type Welcome } from './screens/welcome.js';
 import { cardFactRows, cardFoldId, cardPlan, cardStateOf, factText, failedState, framedCard, landedIn, peekRows, readyTasks, waitingIn, waitsFact, type Card, type Peek } from './screens/task-card.js';
 import { FRAME_COLUMNS, framed } from './screens/card-frame.js';
-import { compiledFacts, compiledLead, saidByCard } from './screens/card-said.js';
+import { compiledFacts, compiledLead, saidByBlock, saidByCard } from './screens/card-said.js';
 import { newsPlan, noticeRows } from './screens/news-said.js';
 import { offerRows } from './screens/offer-card.js';
 
@@ -152,11 +152,11 @@ type Compiled = Extract<Keyed, { kind: 'compiled' }>;
 /** ` ╰  #12 started` — the spine closes on the fact that the work began; bare while the row still waits. */
 const closeRow = (l: Compiled): Row => row('base', [p(' '), c('t4', GLYPHS.turnClose), ...(l.started ? [p('  '), c('t2', `#${l.taskId}`), p(' '), c('t3', 'started')] : [])]);
 
-/** The S1 block, from the daemon's own event. The task as compiled is shown only when the router rewrote the
- *  line — otherwise it is the words on the spine above it, already read. */
+/** The S1 block, from the daemon's own event. The task as filed is shown only when it is not the line as typed —
+ *  otherwise it is the words on the spine above it, already read. */
 const compiledBlock = (l: Compiled, prev: Keyed | undefined, width: number): Row[] => {
   const rewritten = prev?.kind === 'you' && prev.text.trim() !== l.task.trim();
-  const block = compiledRows({ tasks: 1, constraints: l.constraints.map((text) => ({ name: '', text, how: ['pinned'] })), doneWhen: [...l.doneWhen], ...(rewritten ? { task: l.task } : {}) }, width);
+  const block = compiledRows({ id: l.taskId, mode: l.mode, limits: l.constraints, doneWhen: l.doneWhen, ...(rewritten ? { task: l.task } : {}) }, width);
   return [...block, closeRow(l)];
 };
 
@@ -456,7 +456,7 @@ const continues = (l: Keyed, prev: Keyed | undefined): boolean => prev !== undef
 export type TranscriptOptions = { readonly look: Look; /** How this terminal draws pictures; none, their size is said. */ readonly images?: PictureDrawing['images']; /** What each piece of work is called (`work-title.ts titleOf`); none, the id as said. */ readonly titled?: (id: string) => string; readonly verbose?: boolean; /** The streaming reply's flow (task row 81); absent, every reply draws whole. */ readonly flow?: Flow | null; /** Every card open (task row 62): the transcript and the reader, which have no fold to press. */ readonly open?: boolean; /** A finished task's first changed lines (task row 62); absent, no card peeks. */ readonly peeks?: Readonly<Record<string, Peek>>; readonly reveal?: number; /** What each live row's task is doing now; absent, every live row draws as settled. */ readonly live?: Live; /** The folder a `path:line` in a reply links into (T18 row 7). */ readonly repoPath?: string; /** The chips under the latest reply (T19 row 2, `offer.ts`); absent, none. */ readonly offer?: readonly Chip[]; /** The decision's option `→` stands on; absent, the first. */ readonly offerOn?: number | null; /** The offer's letters run now (`offer.ts offerLettersOf`); absent, once stepped on. */ readonly offerLetters?: boolean; /** The folds a press set (T19 row 6): `ui.callFolds`; absent, every `why` is shut. */ readonly folds?: Readonly<Record<string, boolean>>; /** The clock a call out ticks by (task row 100); absent, a call out is its row alone. */ readonly now?: number; /** Motion is on: live rows move between frames; absent, they stand still. */ readonly alive?: boolean; /** A task that, finished, waits on no merge of its own (`board-waits.ts landsElsewhere`: a plan, a review, a goal's task); absent, none. */ readonly elsewhere?: (taskId: string) => boolean; /** A finished task whose review is still out (`board-waits.ts reviewOut`); absent, none. */ readonly reviewing?: (taskId: string) => boolean; /** The rows of conversation the dock shows at rest; absent, the dock as it opens (`TALK_AT_REST`). */ readonly room?: number };
 
 /** The options as one drawing: every default in one place, so the block walk below stays a walk. */
-const drawOf = (width: number, o: TranscriptOptions, screen: ConversationInput['screen']): Draw => ({ titled: o.titled ?? ((): string => ''), width, look: o.look, verbose: o.verbose === true, reveal: o.reveal ?? REVEAL_DONE, flow: o.flow ?? null, live: o.live ?? ((): null => null), peeks: (id) => o.peeks?.[id] ?? null, open: o.open === true || o.verbose === true, repoPath: o.repoPath, offer: o.offer ?? [], offerOn: o.offerOn ?? null, offerLetters: o.offerLetters, folds: o.folds ?? {}, ...pictureDrawing(screen, o.images), calls: callPlan(screen), now: o.now ?? null, lines: screen.lines, inFrame: false, alive: o.alive === true, elsewhere: o.elsewhere, reviewing: o.reviewing, room: o.room });
+const drawOf = (width: number, o: TranscriptOptions, screen: ConversationInput['screen']): Draw => ({ titled: o.titled ?? ((): string => ''), width, look: o.look, verbose: o.verbose === true, reveal: o.reveal ?? REVEAL_DONE, flow: o.flow ?? null, live: o.live ?? ((): null => null), peeks: (id) => o.peeks?.[id] ?? null, open: o.open === true || o.verbose === true, repoPath: o.repoPath, offer: o.offer ?? [], offerOn: o.offerOn ?? null, offerLetters: o.offerLetters, folds: o.folds ?? {}, ...pictureDrawing(screen, o.images), calls: saidByBlock(callPlan(screen), screen.lines), now: o.now ?? null, lines: screen.lines, inFrame: false, alive: o.alive === true, elsewhere: o.elsewhere, reviewing: o.reviewing, room: o.room });
 
 export const transcriptBlocks = (screen: ConversationInput['screen'], width: number, welcome: readonly Welcome[], o: TranscriptOptions): readonly (readonly Row[])[] => {
   const d = drawOf(width, o, screen);

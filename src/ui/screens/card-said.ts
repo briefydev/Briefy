@@ -26,6 +26,16 @@ export const saidByCard = (l: Call, calls: CallPlan, carded: ReadonlySet<string>
   return task !== null && carded.has(task);
 };
 
+/** The calls with the answer of one that filed a task cut to `→ implement #12` where that task's block stands in the
+ *  conversation: the block says the rest. An answer with no block keeps every word. */
+export const saidByBlock = (calls: CallPlan, lines: readonly Keyed[]): CallPlan => {
+  const heads = lines.flatMap((l) => (l.kind === 'compiled' ? [`→ ${l.mode} #${l.taskId}`] : []));
+  if (heads.length === 0) return calls;
+  const headOf = (fact: string): string | undefined => heads.find((head) => fact.startsWith(`${head}:`) || fact.startsWith(`${head} `));
+  const answers = [...calls.answers].map(([seq, answer]) => [seq, { ...answer, fact: headOf(answer.fact) ?? answer.fact }] as const);
+  return { ...calls, answers: new Map(answers) };
+};
+
 /** A card with no state row yet leads with what it is: its number and the task as it compiled (`task-card.ts NO_HEAD`). */
 export const compiledLead = (card: { readonly task: string }, compiled: Keyed | undefined, width: number): readonly Row[] =>
   compiled?.kind === 'compiled' ? toolRows({ ink: 't3', verb: `#${card.task}`, subject: [c('t2', compiled.task)], fact: [], to: width }) : [];
@@ -33,5 +43,5 @@ export const compiledLead = (card: { readonly task: string }, compiled: Keyed | 
 /** The compiled block's facts, as the card's oldest: what done means, each outcome, and each limit. */
 export const compiledFacts = (l: Compiled): readonly { readonly text: string; readonly ink: string }[] => [
   ...l.doneWhen.map((text) => ({ text: `done when · ${text}`, ink: 't3' })),
-  ...l.constraints.map((text) => ({ text: `limit · ${text}`, ink: 't3' })),
+  ...l.constraints.map((text) => ({ text: `held to · ${text}`, ink: 't3' })),
 ];
