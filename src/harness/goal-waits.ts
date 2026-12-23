@@ -10,7 +10,6 @@ import { goalIn, taskIn, type GoalRow, type Store, type TaskRow } from '../memor
 import { GOAL_FILES, goalFilesOf } from '../workers/scratch.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { unstamped } from './diff-base.js';
-import { clip } from './landing.js';
 import { waiting, type TaskRunnerOptions } from './legs.js';
 import type { TaskRunner } from './tasks.js';
 import { moveTask, rowSaved, type TaskMoves } from './task-row.js';
@@ -23,7 +22,7 @@ const GOAL_FILES_LINE = `Goal files: what a later task of this goal needs from y
 
 /** One finished predecessor as a dependent reads it: its summary and the decisions its report made (actions carry
  *  implicit decisions, and a summary cut at 400 lost them), then references, not prose: its branch, the commit it
- *  landed in and the paths it changed, for the worker to read itself. Bounded by `PLAN.handoffChars` and `handoffFiles`. */
+ *  landed in and the paths it changed, for the worker to read itself: `PLAN.handoffFiles` of them, and how many more. */
 const SHA_CHARS = 12;
 const filesOf = (paths: readonly string[]): string => {
   if (paths.length === 0) return '';
@@ -38,7 +37,7 @@ const whereOf = (d: TaskRow): string => {
 const handoffOf = (d: TaskRow): string => {
   const report = reportIn(d.report);
   const decisions = (report?.decisions ?? []).filter((x) => x.trim() !== '');
-  const said = clip([d.summary, ...decisions.map((x) => `  decided: ${x}`)].join('\n'), PLAN.handoffChars);
+  const said = [d.summary, ...decisions.map((x) => `  decided: ${x}`)].join('\n');
   return `- task #${d.id}: ${said}${filesOf([...new Set((report?.changes ?? []).map((c) => c.path))])}${whereOf(d)}`;
 };
 
@@ -46,7 +45,7 @@ const handoffOf = (d: TaskRow): string => {
  *  hold work): a predecessor that failed on its own, or never landed, holds no dependent. It starts from the goal branch
  *  as it stands, told what is missing and where that work is, and decides itself what to do about it. */
 const MISSED = 'Planned before this task, but not on the goal branch: it did not finish, or never landed. Where your task needs its work, do that part too, or say plainly what is missing:';
-const missedOf = (d: TaskRow): string => `- task #${d.id}: ${clip(d.summary, PLAN.handoffChars)}${whereOf(d)}`;
+const missedOf = (d: TaskRow): string => `- task #${d.id}: ${d.summary}${whereOf(d)}`;
 /** The note on the row of a dependent started without `missed`. */
 export const startsWithout = (missed: readonly TaskRow[]): string => `starts without ${missed.map((d) => `#${d.id}`).join(', ')}, which did not reach the goal branch — its brief says what is missing`;
 
