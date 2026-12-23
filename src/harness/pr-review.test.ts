@@ -9,7 +9,7 @@ import type { StartTask } from '../tools/types.js';
 import { answering, bootHarness, recordedHarness } from './fixture.js';
 import { bareOrigin } from './task-fixture.js';
 import { commitFiles, fixtureRepo, gitSync, headSha } from '../workers/fixture.js';
-import { batches, createPrReviews, filesIn, reviewPr, type Foreign } from './pr-review.js';
+import { batches, createPrReviews, filesIn, githubReview, reviewPr, type Foreign } from './pr-review.js';
 import { answeringReviews, assertReviewRoute, reviewerHarness } from './review-fixture.js';
 import { taskIn } from '../memory/store.js';
 import { fakeDone } from './completion-fixture.js';
@@ -26,12 +26,23 @@ const posting = z.object({ commit_id: z.string(), event: z.string(), body: z.str
 
 const PR: Foreign = { number: 7, title: 'divide things', body: 'it divides', author: 'someone', head: 'abc123' };
 
+/** A PR as `gh` shows it: a bot's author is its app's name under `is_bot`, with no `[bot]` in it. */
+const shown = (p: Foreign) => ({ number: p.number, title: p.title, body: p.body, author: p.bot === true ? { is_bot: true, login: p.author } : { id: 'U_1', is_bot: false, login: p.author, name: '' }, headRefOid: p.head, isDraft: false, state: 'OPEN' });
+const viewed = (p: Foreign | undefined): Result<string, string> => (p === undefined ? err('GraphQL: Could not resolve to a PullRequest') : ok(JSON.stringify(shown(p))));
+
+const READS: Readonly<Record<string, (open: readonly Foreign[], args: readonly string[]) => Result<string, string>>> = {
+  'pr list': (open, args) => ok(JSON.stringify(open.slice(0, Number(args[args.indexOf('--limit') + 1])).map(shown))),
+  'repo view': (open) => ok(JSON.stringify({ pullRequests: { totalCount: open.length } })),
+  'pr view': (open, args) => viewed(open.find((p) => String(p.number) === args[2])),
+};
+
 /** A `gh` that answers the files and the list, and keeps the review it was asked to post. */
 const fakeGh = (open: readonly Foreign[] = [PR]): { readonly gh: Gh; readonly posted: unknown[] } => {
   const posted: unknown[] = [];
   const gh: Gh = (_cwd, args): Promise<Result<string, string>> => {
     if (listing(args)) return Promise.resolve(ok(JSON.stringify([FILES])));
-    if (args[0] === 'pr' && args[1] === 'list') return Promise.resolve(ok(JSON.stringify(open.map((p) => ({ number: p.number, title: p.title, body: p.body, author: { login: p.author }, headRefOid: p.head, isDraft: false })))));
+    const read = READS[args.slice(0, 2).join(' ')];
+    if (read !== undefined) return Promise.resolve(read(open, args));
     if (args[0] === 'api' && args.includes('--input')) posted.push(JSON.parse(readFileSync(args[args.indexOf('--input') + 1] ?? '', 'utf8')));
     return Promise.resolve(ok(args[0] === 'api' && !args.includes('--input') ? '[]' : ''));
   };
@@ -218,25 +229,40 @@ describe('a PR Briefy did not open', () => {
     expect(h.seen.flatMap((e) => (e.type === 'pr.reviewed' ? [e.number] : []))).toEqual([7]);
   });
 
-  it('is reviewed however many newer ones are open, and says once that the older ones’ comments are not read', async () => {
+  it('is watched among the newest 30, and the chat says once how many are open and how an older one is reviewed', async () => {
     const h = recordedHarness();
     const open = Array.from({ length: 40 }, (_, i) => ({ ...PR, number: 40 - i, head: `head${String(40 - i)}` }));
-    for (const p of open.slice(0, -1)) h.bus.forRepo('/r').emit({ type: 'pr.reviewed', number: p.number, head: p.head, said: 'reviewed' });
-    const { gh: answers, posted } = fakeGh(open);
-    const read = new Set<string>();
-    const gh: Gh = (cwd, args) => { if (args[1]?.includes('/issues/') === true) read.add(args[1]); return answers(cwd, args); };
+    // The newest 30 are reviewed already: an older one is not started on by itself.
+    for (const p of open.slice(0, 30)) h.bus.forRepo('/r').emit({ type: 'pr.reviewed', number: p.number, head: p.head, said: 'reviewed' });
+    const { gh, posted } = fakeGh(open);
     (await lookedTwice({ gh, cwd: '/r', h, start: () => undefined })).stop();
+    expect([posted, alertsOf(h)]).toEqual([[], ['only the newest 30 of 40 open pull requests here are watched for a review or an @briefy fix: /review pr <n> reviews an older one']]);
+    const r = reviewerHarness({ answer: PR_ANSWER });
+    expect(await githubReview({ ...r.job.session, gh, cwd: '/r', repo: '/r' }, ['pr', '1'])).toContain('reviewed PR #1');
     expect(posted.map((p) => posting.parse(p).commit_id)).toEqual(['head1']);
-    expect(read.size).toBe(30);
-    expect(alertsOf(h).filter((a) => a.startsWith('comments are read'))).toEqual(['comments are read on the newest 30 of 40 open pull requests here: @briefy fix or a reply on an older one is not seen']);
   });
 
-  it('says once when the list is longer than one read takes, or cannot be read', async () => {
-    const h = bootHarness(), down = bootHarness();
-    (await lookedTwice({ gh: fakeGh(Array.from({ length: 1000 }, (_, i) => ({ ...PR, number: 1000 - i }))).gh, cwd: '/r', h, start: () => undefined })).stop();
-    expect(alertsOf(h)).toContain('only the newest 1000 open pull requests here are reviewed: any older are not');
-    (await lookedTwice({ gh: () => Promise.resolve(err('error connecting to api.github.com')), cwd: '/r', h: down, start: () => undefined })).stop();
-    expect(alertsOf(down)).toEqual(['no pull request here is being reviewed: error connecting to api.github.com']);
+  it('says nothing of older ones where the newest 30 are all there are', async () => {
+    const h = recordedHarness();
+    const open = Array.from({ length: 30 }, (_, i) => ({ ...PR, number: 30 - i, bot: true }));
+    (await lookedTwice({ gh: fakeGh(open).gh, cwd: '/r', h, start: () => undefined })).stop();
+    expect(alertsOf(h)).toEqual([]);
+  });
+
+  it('is left alone when a bot opened it, until a person asks for its review', async () => {
+    const h = bootHarness(), { gh, posted } = fakeGh([{ ...PR, author: 'app/dependabot', bot: true }]);
+    (await lookedTwice({ gh, cwd: '/r', h, start: () => undefined })).stop();
+    expect(posted).toEqual([]);
+    const r = reviewerHarness({ answer: PR_ANSWER });
+    expect(await githubReview({ ...r.job.session, gh, cwd: '/r', repo: '/r' }, ['pr', '7'])).toContain('reviewed PR #7');
+    expect(posted).toHaveLength(1);
+  });
+
+  it('says once that the list cannot be read, and to whoever asked for one why it cannot', async () => {
+    const h = bootHarness(), gh: Gh = () => Promise.resolve(err('error connecting to api.github.com'));
+    (await lookedTwice({ gh, cwd: '/r', h, start: () => undefined })).stop();
+    expect(alertsOf(h)).toEqual(['no pull request here is being reviewed: error connecting to api.github.com']);
+    expect(await githubReview({ ...reviewerHarness({ answer: PR_ANSWER }).job.session, gh, cwd: '/r', repo: '/r' }, ['pr', '7'])).toBe('PR #7 could not be read: error connecting to api.github.com');
   });
 });
 
@@ -244,7 +270,9 @@ type Comment = { readonly id: number; readonly body: string; readonly assoc: str
 
 /** PR #9 on `head`, carrying these comments — the words alone where that is all that is asked — and keeping what Briefy said. */
 const askedOn = (head: string, comments: readonly Comment[], said: string[]): Gh => (_cwd, args) => {
-  if (args[1] === 'list') return Promise.resolve(ok(JSON.stringify([{ number: 9, title: 'x', body: '', author: { login: 'them' }, headRefOid: head, headRefName: 'teammate/x', isCrossRepository: false, isDraft: false }])));
+  const pr = { number: 9, title: 'x', body: '', author: { login: 'them' }, headRefOid: head, headRefName: 'teammate/x', isCrossRepository: false, isDraft: false };
+  const read = new Map<string | undefined, unknown>([['list', [pr]], ['view', pr]]).get(args[1]);
+  if (read !== undefined) return Promise.resolve(ok(JSON.stringify(read)));
   if (args[0] === 'api' && (args[1] ?? '').includes('/issues/9/comments')) return Promise.resolve(ok(JSON.stringify([comments.slice(0, 30), comments.slice(30)].map((page) => page.map((c) => ({ ...c, author_association: c.assoc, user: { login: 'them' } }))))));
   if (args[0] === 'pr' && args[1] === 'comment') said.push(args[args.indexOf('--body') + 1] ?? '');
   return Promise.resolve(ok(listing(args) ? JSON.stringify([FILES]) : ''));

@@ -1,6 +1,6 @@
 // **Briefy reviews anyone's pull request** — a person's too — and answers on GitHub: what the PR does, file by file, and
 // each defect on its own line with the code that fixes it, on the models the owner already signs in with:
-//   · every open PR Briefy did not open, once per head it is pushed to (`/review prs on`), or one (`/review pr 12`);
+//   · each of the newest open PRs Briefy did not open, once per head (`/review prs on`), or any one (`/review pr 12`);
 //   · a diff too big for one call is read whole, in parallel calls a batch of files each — never cut and called clean;
 //   · each finding on a line the diff shows is a line comment, with a ```suggestion block GitHub applies in one click;
 //     one on a line the diff does not show is listed in the summary, never dropped;
@@ -33,22 +33,37 @@ import { reviewerAsk, reviewerOutput, reviewerResult, type ReviewerJob } from '.
 import { namedJob } from './review-name.js';
 
 /** An open PR, as the review reads it. */
-export type Foreign = { readonly number: number; readonly title: string; readonly body: string; readonly author: string; readonly head: string; readonly branch?: string; readonly base?: string; readonly fork?: boolean };
+export type Foreign = { readonly number: number; readonly title: string; readonly body: string; readonly author: string; readonly head: string; readonly branch?: string; readonly base?: string; readonly fork?: boolean; readonly bot?: boolean };
 
-/** The newest open PRs one read takes, each with its words: a very large repo's whole list is more than `gh` may answer. */
-const LIST_MOST = 1000;
-const LIST = ['pr', 'list', '--state', 'open', '--limit', String(LIST_MOST), '--json', 'number,title,body,author,headRefOid,headRefName,baseRefName,isCrossRepository,isDraft'];
-const listed = z.array(z.object({ number: z.number(), title: z.string().default(''), body: z.string().default(''), author: z.object({ login: z.string().default('') }).default({ login: '' }), headRefOid: z.string(), headRefName: z.string().default(''), baseRefName: z.string().default('main'), isCrossRepository: z.boolean().default(false), isDraft: z.boolean().default(false) }));
+/** The newest open PRs a look watches: each is two calls on the owner's hourly allowance at GitHub, and a paid review. */
+const WATCHED = 30;
+const FIELDS = 'number,title,body,author,headRefOid,headRefName,baseRefName,isCrossRepository,isDraft,state';
+const pull = z.object({ number: z.number(), title: z.string().default(''), body: z.string().default(''), author: z.object({ login: z.string().default(''), is_bot: z.boolean().default(false) }).default({ login: '', is_bot: false }), headRefOid: z.string(), headRefName: z.string().default(''), baseRefName: z.string().default('main'), isCrossRepository: z.boolean().default(false), isDraft: z.boolean().default(false), state: z.string().default('OPEN') });
+const foreignOf = (p: z.infer<typeof pull>): Foreign => ({ number: p.number, title: p.title, body: p.body, author: p.author.login, head: p.headRefOid, branch: p.headRefName, base: p.baseRefName, fork: p.isCrossRepository, bot: p.author.is_bot });
 
-/** Every open PR that is not a draft and not a bot's; `full` where GitHub may hold older ones this read did not take. */
-const openPrs = async (gh: Gh, cwd: string): Promise<Result<{ readonly prs: readonly Foreign[]; readonly full: boolean }, string>> => {
-  const said = await gh(cwd, LIST);
+/** What `gh` answered, read as `shape`; `what` names it where it cannot be. */
+const readAs = async <T extends z.ZodType>(asked: ReturnType<Gh>, shape: T, what: string): Promise<Result<z.infer<T>, string>> => {
+  const said = await asked;
   if (!said.ok) return said;
   const json = attempt((): unknown => JSON.parse(said.value));
-  const read = listed.safeParse(json.ok ? json.value : null);
-  if (!read.success) return err('GitHub’s list of them could not be read');
-  const prs = read.data.filter((p) => !p.isDraft && !p.author.login.endsWith('[bot]')).map((p) => ({ number: p.number, title: p.title, body: p.body, author: p.author.login, head: p.headRefOid, branch: p.headRefName, base: p.baseRefName, fork: p.isCrossRepository }));
-  return ok({ prs, full: read.data.length >= LIST_MOST });
+  const read = shape.safeParse(json.ok ? json.value : null);
+  return read.success ? ok(read.data) : err(`GitHub's ${what} could not be read`);
+};
+
+/** The newest open PRs that are no draft, and how many are open in all: null where GitHub did not say. */
+const newestPrs = async (gh: Gh, cwd: string): Promise<Result<{ readonly prs: readonly Foreign[]; readonly of: number | null }, string>> => {
+  const read = await readAs(gh(cwd, ['pr', 'list', '--state', 'open', '--limit', String(WATCHED), '--json', FIELDS]), z.array(pull), 'list of open pull requests');
+  if (!read.ok) return read;
+  const prs = read.value.filter((p) => !p.isDraft).map(foreignOf);
+  if (read.value.length < WATCHED) return ok({ prs, of: read.value.length });
+  const all = await readAs(gh(cwd, ['repo', 'view', '--json', 'pullRequests']), z.object({ pullRequests: z.object({ totalCount: z.number() }) }), 'count of open pull requests');
+  return ok({ prs, of: all.ok ? all.value.pullRequests.totalCount : null });
+};
+
+const openPr = async (gh: Gh, cwd: string, n: number): Promise<Result<Foreign, string>> => {
+  const read = await readAs(gh(cwd, ['pr', 'view', String(n), '--json', FIELDS]), pull, `answer about PR #${String(n)}`);
+  if (!read.ok) return err(`PR #${String(n)} could not be read: ${read.error}`);
+  return read.value.state === 'OPEN' && !read.value.isDraft ? ok(foreignOf(read.value)) : err(`PR #${String(n)} is not open for review here: it is ${read.value.isDraft ? 'a draft' : read.value.state.toLowerCase()}`);
 };
 
 const askable = (p: Foreign): Askable => ({ number: p.number, title: p.title, head: p.head, branch: p.branch ?? '', fork: p.fork ?? false });
@@ -178,12 +193,9 @@ const bodyOf = (parts: readonly Part[], o: { readonly by: string; readonly inlin
 /** One review, posted on the PR's head. */
 export const reviewPr = async (d: { readonly gh: Gh; readonly cwd: string; readonly notes?: readonly string[]; readonly job?: ReviewerJob }, pr: Foreign): Promise<Result<string, string>> => {
   if (d.job === undefined) return err('no model is signed in to review with');
-  const said = await d.gh(d.cwd, ['api', `repos/{owner}/{repo}/pulls/${String(pr.number)}/files`, '--paginate', '--slurp']);
-  if (!said.ok) return said;
-  const json = attempt((): unknown => JSON.parse(said.value));
-  const pages = listedFiles.safeParse(json.ok ? json.value : null);
-  if (!pages.success) return err(`GitHub's list of the files of PR #${String(pr.number)} could not be read`);
-  const listing = pages.data.flat(), files = filesIn(listing);
+  const pages = await readAs(d.gh(d.cwd, ['api', `repos/{owner}/{repo}/pulls/${String(pr.number)}/files`, '--paginate', '--slurp']), listedFiles, `list of the files of PR #${String(pr.number)}`);
+  if (!pages.ok) return pages;
+  const listing = pages.value.flat(), files = filesIn(listing);
   const read = await partsFor(d, pr, files);
   if (!read.ok) return read;
   const parts = read.value;
@@ -220,7 +232,7 @@ const proved = async (d: { readonly gh: Gh; readonly cwd: string; readonly job?:
 const setReviews = async (folder: string, o: { readonly on: boolean }): Promise<Result<string, string>> => {
   const now = (await readConfig(paths.config)).prReviews.filter((f) => f !== folder);
   const saved = await writeConfig(paths.config, { prReviews: o.on ? [...now, folder] : now });
-  return saved.ok ? ok(o.on ? 'Briefy now reviews every PR here that it did not open — on GitHub, once per push' : 'Briefy reviews PRs here only when asked: /review pr <n>') : saved;
+  return saved.ok ? ok(o.on ? `Briefy now reviews the newest ${String(WATCHED)} open PRs here, but its own and a bot's — on GitHub, once per push` : 'Briefy reviews PRs here only when asked: /review pr <n>') : saved;
 };
 
 /** **Already reviewed is on GitHub itself**: a Briefy review at this head, whichever daemon or store posted it — so a
@@ -234,14 +246,12 @@ const onGitHub = async (gh: Gh, cwd: string, pr: Foreign): Promise<boolean> => {
 const EVERY_MS = 120_000;
 /** A look reviews at most this many heads: a burst of PRs is read over several looks, not all at once. */
 const AT_A_LOOK = 2;
-/** …and reads the comments of this many: each PR is two calls on the owner's hourly allowance at GitHub. */
-const TALKED_AT_A_LOOK = 30;
 
 export type PrReviews = { readonly tick: () => Promise<void>; readonly stop: () => void };
 
 /** **Every PR, once per head** — where the owner turned it on. PRs Briefy opened are its own watch's (`pr-watch.ts`). */
 export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly folder: string; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly start: StartTask; readonly everyMs?: number; readonly on?: () => Promise<boolean>; readonly config?: () => Config; readonly worker?: () => string }): PrReviews => {
-  const fixes = reviewFixes({ ...d, open: async (n) => { const open = await openPrs(d.gh, d.cwd); return (open.ok ? open.value.prs : []).filter((p) => p.number === n).map(askable)[0] ?? null; } });
+  const fixes = reviewFixes({ ...d, open: async (n) => { const pr = await openPr(d.gh, d.cwd, n); return pr.ok ? askable(pr.value) : null; } });
   const job: ReviewerJob = { session: d };
   const talk = reviewTalk({ ...d, job, curator: createCurator(d.store, d.bus, d.repo) });
   const on = async (): Promise<boolean> => {
@@ -270,35 +280,27 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
     if (!said.ok) d.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail: `PR #${String(pr.number)} review failed: ${said.error} — a new commit on it is reviewed, and /review pr ${String(pr.number)} tries this one again` });
     d.bus.emit({ type: 'pr.reviewed', number: pr.number, head: pr.head, said: said.ok ? said.value : said.error, ...(said.ok ? {} : { failed: true as const }) });
   };
-  /** The next heads nobody reviewed, newest first. */
-  const reviewSome = async (away: Away, open: readonly Foreign[]): Promise<void> => {
-    let took = 0;
-    for (const pr of open) {
-      const key = `${String(pr.number)}:${pr.head}`;
-      if (took === AT_A_LOOK) return;
-      if (reviewed.has(key)) continue;
-      if (!seen(pr)) {
-        took += 1;
-        if (!(await away(onGitHub(d.gh, d.cwd, pr)))) tried(pr, await away(reviewPr({ ...d, job, notes: reviewNotes(d.store, d.repo) }, pr)));
-      }
-      reviewed.add(key);
-    }
-  };
   const look = async (away: Away): Promise<void> => {
     if (!(await away(on()))) return;
-    const mine = ours(), read = await away(openPrs(d.gh, d.cwd));
+    const mine = ours(), read = await away(newestPrs(d.gh, d.cwd));
     leftOut('list', read.ok ? null : `no pull request here is being reviewed: ${read.error}`);
     if (!read.ok) return;
+    if (read.value.of !== null) leftOut('past the newest', read.value.of <= WATCHED ? null : `only the newest ${String(WATCHED)} of ${String(read.value.of)} open pull requests here are watched for a review or an @briefy fix: /review pr <n> reviews an older one`);
     const open = read.value.prs.filter((p) => !mine.has(p.number));
-    leftOut('past the list', read.value.full ? `only the newest ${String(LIST_MOST)} open pull requests here are reviewed: any older are not` : null);
-    leftOut('past the comments', open.length <= TALKED_AT_A_LOOK ? null : `comments are read on the newest ${String(TALKED_AT_A_LOOK)} of ${String(open.length)} open pull requests here: @briefy fix or a reply on an older one is not seen`);
     // A teammate's `@briefy fix` on any of them (`pr-review-fix.ts`).
-    for (const pr of open.slice(0, TALKED_AT_A_LOOK)) {
+    for (const pr of open) {
       await away(fixes.look(askable(pr)));
       const talked = await reviewerResult(away(talk.look(pr)), { strict: true });
       if (!talked.ok) noteOnce(d, `${d.folder} PR #${String(pr.number)} threads`, pr.head, `PR #${String(pr.number)} thread reply failed: ${talked.error}`);
     }
-    await reviewSome(away, open);
+    // A bot's PR is reviewed only when a person asks (`/review pr`); a person's words on it are read all the same.
+    const due = open.filter((p) => p.bot !== true && !reviewed.has(`${String(p.number)}:${p.head}`) && !seen(p)).slice(0, AT_A_LOOK);
+    for (const pr of due) {
+      const key = `${String(pr.number)}:${pr.head}`;
+      if (await away(onGitHub(d.gh, d.cwd, pr))) { reviewed.add(key); continue; }
+      tried(pr, await away(reviewPr({ ...d, job, notes: reviewNotes(d.store, d.repo) }, pr)));
+      reviewed.add(key);
+    }
   };
   const looks = everyLook(look, d.everyMs ?? EVERY_MS, 'pr-review');
   return {
@@ -312,27 +314,22 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
 
 const USAGE = 'usage: /review pr <number> · /review prs on|off';
 
-const openPr = async (cwd: string, n: number): Promise<Result<Foreign, string>> => {
-  const open = await openPrs(realGh, cwd);
-  if (!open.ok) return err(`the open pull requests here could not be read: ${open.error}`);
-  const pr = open.value.prs.find((p) => p.number === n);
-  return pr === undefined ? err(`PR #${String(n)} is not ${open.value.full ? `among the newest ${String(LIST_MOST)} open PRs` : 'an open PR'} here`) : ok(pr);
+type Asked = { readonly gh?: Gh; readonly cwd: string; readonly bus: EventBus; readonly repo: string; readonly store: Store; readonly start: StartTask };
+const reviewOne = async (d: Asked, n: number): Promise<Result<string, string>> => {
+  const gh = d.gh ?? realGh, pr = await openPr(gh, d.cwd, n);
+  if (!pr.ok) return pr;
+  const reviewed = await reviewPr({ gh, cwd: d.cwd, job: { session: d }, notes: reviewNotes(d.store, d.repo) }, pr.value);
+  // Kept as the watch keeps its own, so every-PR review never reads this head twice.
+  if (reviewed.ok) d.bus.emit({ type: 'pr.reviewed', number: n, head: pr.value.head, said: reviewed.value });
+  return reviewed;
 };
 
 /** `/review pr 12` and `/review prs on|off`: the typed line is the owner's word for what is posted on GitHub. */
-export const githubReview = async (d: { readonly cwd: string; readonly bus: EventBus; readonly repo: string; readonly store: Store; readonly start: StartTask }, rest: readonly string[]): Promise<string> => {
+export const githubReview = async (d: Asked, rest: readonly string[]): Promise<string> => {
   const [what = '', arg = ''] = rest;
   if (what === 'prs') return arg === 'on' || arg === 'off' ? said(await setReviews(repoKey(d.cwd), { on: arg === 'on' })) : USAGE;
   const n = Number(arg.replace(/^#/u, ''));
-  if (!Number.isInteger(n) || n <= 0) return USAGE;
-  const found = await openPr(d.cwd, n);
-  if (!found.ok) return found.error;
-  const pr = found.value;
-  const job: ReviewerJob = { session: d };
-  const reviewed = await reviewPr({ gh: realGh, cwd: d.cwd, job, notes: reviewNotes(d.store, d.repo) }, pr);
-  // Kept as the watch keeps its own, so every-PR review never reads this head twice.
-  if (reviewed.ok) d.bus.emit({ type: 'pr.reviewed', number: pr.number, head: pr.head, said: reviewed.value });
-  return said(reviewed);
+  return Number.isInteger(n) && n > 0 ? said(await reviewOne(d, n)) : USAGE;
 };
 
 const said = (r: Result<string, string>): string => (r.ok ? r.value : r.error);

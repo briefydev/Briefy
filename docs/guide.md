@@ -621,13 +621,13 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   that same act (the same control on the same page, with the same text) until the page is read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
   (AES-256-GCM), under a key the relay never sees. `briefy relay` runs the relay on your own network instead.
-- **What a pull request review did not read.** With `/review prs on`, every open pull request Briefy did not open is
-  reviewed, the newest first, a few at a time. The posted review names, in one line, the files GitHub sent no text diff of
-  (a binary file, or a diff too large), and says when a pull request has more files than the 3,000 GitHub lists. The chat
-  says once when more than 1,000 pull requests are open, as only the newest 1,000 are reviewed, and when more than 30
-  are, as comments are read on the newest 30 alone.
-- **A fix asked for on GitHub.** With `/review prs on`, Briefy reviews every pull request it did not open, and a comment
-  "@briefy fix" on one, from its repo's owner, a member or a collaborator, asks for the fix. It spends and it publishes,
+- **Reviews of pull requests.** With `/review prs on`, Briefy watches the newest 30 open pull requests and reviews each
+  one it did not open, once per push. A draft waits until it is ready, and a bot's is reviewed only when you ask. Where
+  more than 30 are open, the chat says so once, with the count; `/review pr <n>` reviews any open one, an older one or a
+  bot's too. The posted review names, in one line, the files GitHub sent no text diff of (a binary file, or a diff too
+  large), and says when a pull request has more files than the 3,000 GitHub lists.
+- **A fix asked for on GitHub.** With `/review prs on`, a comment "@briefy fix" on a watched pull request Briefy did
+  not open, from its repo's owner, a member or a collaborator, asks for the fix. It spends and it publishes,
   so one card asks you first on every setting, full-auto included, and no setting or budget answers it for you: who
   asked, on which pull request, the model the task starts on and the branch it pushes to. `start` covers both the task and
   the push of its fix; with the sandbox off, the push is still held. `leave it` starts and posts nothing, and that comment
