@@ -3,7 +3,8 @@
 // this file compiles; and a key it does not publish is not known to be safe, so it stays out and is said.
 //
 // A setting comes along where no value of it can start a program outside the jail, hold a key, answer a permission, turn
-// Briefy's hooks or jail off, or send the session elsewhere. One that only narrows what the CLI may do comes along too.
+// Briefy's hooks or jail off, send the session elsewhere, or change the model and effort Briefy started it on. A switch
+// comes at the value that turns something off alone (`SWITCHES`), and a few are Briefy's to set whatever yours say (`FORCED`).
 import type { Settings } from '@anthropic-ai/claude-agent-sdk';
 import { isObject } from '../core/schema.js';
 
@@ -18,6 +19,10 @@ const ANSWERS = 'it can answer a permission for you';
 const GUARDS = 'it can turn off the hooks or the sandbox Briefy holds a worker by';
 const SENDS = 'it opens the session to, or sends it to, somewhere else';
 const FETCHES = 'it names places to fetch plugins from; the ones you enabled come as they are installed';
+const FEEDS = 'it can bring in skills, plugins or commands that Briefy has not checked';
+const CHOSEN = 'Briefy chooses each worker’s model and effort';
+const HEARS = 'it starts a recorder and sends what it hears elsewhere';
+const TURNS_ON = 'at this value it turns something on; only the value that turns it off comes';
 const BRIEFY = 'Briefy sets this for its workers';
 const ADMIN = 'the CLI takes it from an administrator alone';
 
@@ -31,7 +36,8 @@ const RULED: Readonly<Record<Published, string>> = {
   env: HOLDS, pluginConfigs: HOLDS, forceLoginMethod: HOLDS, forceLoginGatewayUrl: HOLDS,
   sandbox: ANSWERS, autoMode: ANSWERS, useAutoModeDuringPlan: ANSWERS, skipDangerousModePermissionPrompt: ANSWERS,
   skipAutoPermissionPrompt: ANSWERS, skipWebFetchPreflight: ANSWERS, askUserQuestionTimeout: ANSWERS,
-  disableAllHooks: GUARDS, allowedHttpHookUrls: GUARDS, httpHookAllowedEnvVars: GUARDS, disableSkillShellExecution: GUARDS,
+  disableAllHooks: GUARDS, allowedHttpHookUrls: GUARDS, httpHookAllowedEnvVars: GUARDS, disableSkillShellExecution: FEEDS,
+  syncClaudeAiSkills: FEEDS, syncClaudeAiPlugins: FEEDS, disableCommandPluginSources: FEEDS,
   remote: SENDS, remoteControlAtStartup: SENDS, crossSessionInbound: SENDS, autoUploadSessions: SENDS,
   inputNeededNotifEnabled: SENDS, agentPushNotifEnabled: SENDS,
   extraKnownMarketplaces: FETCHES, additionalMarketplaces: FETCHES,
@@ -51,16 +57,20 @@ const RULED: Readonly<Record<Published, string>> = {
   gatewayInternalNetworks: ADMIN, parentSettingsBehavior: ADMIN, managedSourcesBehavior: ADMIN, allowedProviders: ADMIN,
   forceRemoteSettingsRefresh: ADMIN, requiredMinimumVersion: ADMIN, requiredMaximumVersion: ADMIN, channelsEnabled: ADMIN,
   allowedChannelPlugins: ADMIN, claudeMd: ADMIN, disableWindowsBashCommandSplit: ADMIN,
+  pluginSuggestionMarketplaces: ADMIN, disableReplyCheck: ADMIN,
 
-  model: COMES, fallbackModel: COMES, availableModels: COMES, enforceAvailableModels: COMES, availableModelsMatch: COMES,
-  deniedModels: COMES, modelOverrides: COMES, modelPicker: COMES, modelSettings: COMES, advisorModel: COMES,
-  effortLevel: COMES, maxEffortLevel: COMES, alwaysThinkingEnabled: COMES, showThinkingSummaries: COMES, switchModelsOnFlag: COMES,
+  fallbackModel: CHOSEN, availableModels: CHOSEN, enforceAvailableModels: CHOSEN, availableModelsMatch: CHOSEN, deniedModels: CHOSEN,
+  modelOverrides: CHOSEN, modelPicker: CHOSEN, modelSettings: CHOSEN, advisorModel: CHOSEN, maxEffortLevel: CHOSEN,
+  alwaysThinkingEnabled: CHOSEN, switchModelsOnFlag: CHOSEN,
+  voice: HEARS, voiceEnabled: HEARS,
+
+  // Your default model and effort, which the ones Briefy starts a worker on outrank.
+  model: COMES, effortLevel: COMES, showThinkingSummaries: COMES,
   outputStyle: COMES, language: COMES, attribution: COMES, attributionProject: COMES, includeCoAuthoredBy: COMES,
   includeGitInstructions: COMES, claudeMdExcludes: COMES, respectGitignore: COMES,
   skillListingMaxDescChars: COMES, skillListingBudgetFraction: COMES, skillOverrides: COMES, disableBundledSkills: COMES,
-  syncClaudeAiSkills: COMES, syncClaudeAiPlugins: COMES, disableCommandPluginSources: COMES, pluginSuggestionMarketplaces: COMES,
   allowedMcpServers: COMES, deniedMcpServers: COMES, disableClaudeAiConnectors: COMES,
-  disableReplyCheck: COMES, disableAgentView: COMES, disableRemoteControl: COMES, disableWorkflows: COMES, disableArtifact: COMES,
+  disableAgentView: COMES, disableRemoteControl: COMES, disableWorkflows: COMES, disableArtifact: COMES,
   enableArtifact: COMES, disableAutoMode: COMES, disableDeepLinkRegistration: COMES, isolatePeerMachines: COMES, dialogExpiry: COMES,
   bashEditDiffEnabled: COMES, bashOutputMaxChars: COMES, taskOutputMaxChars: COMES, respondToBashCommands: COMES,
   autoCompactEnabled: COMES, autoCompactWindow: COMES, precomputeCompactionEnabled: COMES, idleCompaction: COMES,
@@ -68,28 +78,45 @@ const RULED: Readonly<Record<Published, string>> = {
   theme: COMES, editorMode: COMES, keybindingFlavor: COMES, vimInsertModeRemaps: COMES, tui: COMES, viewMode: COMES, verbose: COMES,
   prUrlTemplate: COMES, footerLinksRegexes: COMES, companyAnnouncements: COMES, feedbackSurveyRate: COMES, feedbackDrafts: COMES,
   spinnerTipsEnabled: COMES, spinnerVerbs: COMES, spinnerTipsOverride: COMES, syntaxHighlightingDisabled: COMES, maxProseWidth: COMES,
-  terminalTitleFromRename: COMES, emojiCompletionEnabled: COMES, voice: COMES, voiceEnabled: COMES, prefersReducedMotion: COMES,
+  terminalTitleFromRename: COMES, emojiCompletionEnabled: COMES, prefersReducedMotion: COMES,
   timeFormat: COMES, timeZone: COMES, preferredNotifChannel: COMES, autoScrollEnabled: COMES, wheelScrollAccelerationEnabled: COMES,
   showTurnDuration: COMES, showMessageTimestamps: COMES, terminalProgressBarEnabled: COMES,
 };
+/** The switches that come at one value alone: the one that turns the thing off, or asks before it. */
+const SWITCHES: ReadonlyMap<string, unknown> = new Map<Published, unknown>([
+  ['disableAgentView', true], ['disableRemoteControl', true], ['disableWorkflows', true], ['disableArtifact', true],
+  ['disableClaudeAiConnectors', true], ['disableBundledSkills', true], ['isolatePeerMachines', true],
+  ['disableAutoMode', 'disable'], ['disableDeepLinkRegistration', 'disable'],
+  ['enableArtifact', false], ['bashEditDiffEnabled', false], ['precomputeCompactionEnabled', false],
+]);
+/** What Briefy sets whatever yours say: no command in a skill's text runs past Briefy's gate, and the CLI brings in
+ *  nothing of its own beside what was checked here. */
+const FORCED: Readonly<Record<string, unknown>> = {
+  disableSkillShellExecution: true, syncClaudeAiSkills: false, syncClaudeAiPlugins: false, disableCommandPluginSources: true,
+} satisfies Partial<Record<Published, unknown>>;
+/** A job answered from its own text reads none of your settings, so its flag settings say this. */
+export const NO_SYNC = { syncClaudeAiSkills: false, syncClaudeAiPlugins: false } as const;
 const rulings: ReadonlyMap<string, string> = new Map(Object.entries(RULED));
 const UNKNOWN = 'Briefy does not know what it does';
-const rulingOn = (key: string): string => rulings.get(key) ?? UNKNOWN;
+const rulingOn = (key: string, value: unknown): string => {
+  if (key in FORCED && value === FORCED[key]) return APART;
+  return SWITCHES.has(key) && value !== SWITCHES.get(key) ? TURNS_ON : rulings.get(key) ?? UNKNOWN;
+};
 
 /** The rules of yours that only narrow what a worker may do. */
 const NARROWS: ReadonlySet<string> = new Set(['deny', 'ask']);
 
 /** Your settings as a worker reads them, less your hooks (`own-programs.ts`): the ones that come, your deny and ask rules,
- *  and no command a skill's text would run past Briefy's gate. */
+ *  and what Briefy sets itself. */
 export const settingsCarried = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => ({
-  ...Object.fromEntries(Object.entries(own).filter(([key]) => rulingOn(key) === COMES)),
-  disableSkillShellExecution: true,
+  ...Object.fromEntries(Object.entries(own).filter(([key, value]) => rulingOn(key, value) === COMES)),
+  ...FORCED,
   permissions: isObject(own['permissions']) ? Object.fromEntries(Object.entries(own['permissions']).filter(([key]) => NARROWS.has(key))) : {},
 });
 
 /** A line for each reason a setting of yours stays out, naming every one it holds back. */
 export const settingsLeftOut = (own: Readonly<Record<string, unknown>>): readonly string[] => {
   const permissions = isObject(own['permissions']) ? Object.keys(own['permissions']).filter((key) => !NARROWS.has(key)).map((key) => [`permissions.${key}`, ANSWERS] as const) : [];
-  const out = [...Object.keys(own).map((key) => [key, rulingOn(key)] as const).filter(([, why]) => why !== COMES && why !== APART), ...permissions];
+  const out = [...Object.entries(own).map(([key, value]) => [key, rulingOn(key, value)] as const).filter(([, why]) => why !== COMES && why !== APART), ...permissions];
   return [...new Set(out.map(([, why]) => why))].map((why) => `your settings ${out.filter(([, w]) => w === why).map(([key]) => key).join(', ')} left out: ${why}`);
 };

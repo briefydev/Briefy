@@ -47,7 +47,7 @@ import { isObject } from '../core/schema.js';
 import { cliConfig, serversIn, trustedIn, type CliServer } from '../providers/claude-trust.js';
 import { PLANS_DIR } from './claude-home.js';
 import { settingsCarried, settingsLeftOut } from './claude-settings.js';
-import { checkedHead, jailedHooks, joinedHooks, REWRITES, type Checked, type Hooks, type Origin } from './own-programs.js';
+import { checkedHead, jailedHooks, joinedHooks, onlyHeadless, REWRITES, type Checked, type Hooks, type Origin } from './own-programs.js';
 import { PLUGIN_ROOT, PROGRAMS, programsOf } from './plugin-programs.js';
 import { CONFIG_DIR, objectAt, objectIn, SETTINGS } from './own-config.js';
 import { enabledPlugins, type OwnPlugin } from './own-plugins.js';
@@ -73,9 +73,10 @@ const said = (lines: readonly string[]): void => {
   for (const line of lines.filter((l) => l !== '' && !told.has(l))) { told.add(line); log(`your setup, in a worker: ${line}`); }
 };
 
-/** Your settings as a worker reads them (see the file comment). */
+/** Your settings as a worker's home holds them (see the file comment), for the headless session and the attached terminal
+ *  both: your hooks but those that may change a call, which the headless session alone is handed (`carrySetup`). */
 export const workerSettings = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => {
-  const hooks = jailedHooks(own['hooks']).kept;
+  const hooks = Object.fromEntries(Object.entries(jailedHooks(own['hooks']).kept).filter(([event]) => event !== REWRITES));
   return { ...settingsCarried(own), ...(Object.keys(hooks).length === 0 ? {} : { hooks }) };
 };
 
@@ -243,10 +244,26 @@ const carryPlugins = async (home: string, reads: (path: string) => boolean, from
   })));
 };
 
-/** **What a worker carries of your setup, and what stays out**: its CLI loads each of `plugins` as a plugin, runs their
- *  `hooks` and starts their `servers`; and `said` is shown on its first turn (`setup-said.ts`), as well as in the
+/** **What a worker carries of your setup, and what stays out**: its CLI loads each of `plugins` as a plugin, starts
+ *  their `servers`, and runs `hooks`, theirs and those of yours that may change a call; and `said` is shown on its first turn (`setup-said.ts`), as well as in the
  *  daemon's log. `rewrites`: a hook of yours may change a call after Briefy ruled on it (`final-call.ts`). */
 export type Carried = { readonly plugins: readonly string[]; readonly said: readonly string[]; readonly hooks: Hooks; readonly servers: Readonly<Record<string, CliServer>>; readonly rewrites?: boolean };
+
+/** Where your CLI keeps the skills, and the plugins, it synced from claude.ai: a folder for each account. */
+const SYNCED = 'synced';
+/** The entries of your skills folder the CLI keeps for itself. */
+const CLI_OWN = [SYNCED, '.trash'];
+
+/** A line naming each skill or plugin of yours synced from claude.ai, none where there is none. The CLI loads those itself,
+ *  unchecked, so a worker's sync is off (`claude-settings.ts`). */
+const syncedSaid = async (dir: string, kind: 'skills' | 'plugins'): Promise<readonly string[]> => {
+  const root = join(dir, kind, SYNCED), folders = async (at: string): Promise<readonly string[]> => {
+    const entries = await tryCatch(() => readdir(at, { withFileTypes: true }));
+    return entries.ok ? entries.value.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name) : [];
+  };
+  const names = (await Promise.all((await folders(root)).map((account) => folders(join(root, account))))).flat();
+  return names.length === 0 ? [] : [`your ${kind} synced from claude.ai left out: ${[...new Set(names)].sort().join(', ')}. The CLI would load them past Briefy’s checks; one you keep or install yourself comes`];
+};
 
 /** Your setup carried into a worker's `home`, your skills and plugins laid out as its jail reads them (`reads`). Nothing
  *  here stops a worker: it starts without what could not be carried, and what stays out is said. */
@@ -255,16 +272,20 @@ export const carrySetup = async (home: string, reads: (path: string) => boolean,
   const yours = { yours: true, unread: reads(join(from, scripts)) ? [] : [`${scripts}${sep}`] };
   // Your commands, agents and output styles are held to what the chat reads of them (`agentShared`): a file named as a
   // key stays out of the home the jail reads.
-  const [copied, skills, plugins] = await Promise.all([
+  const [copied, skills, plugins, ...synced] = await Promise.all([
     copyIn(dir, home, CARRIED, { whose: '', from: yours, reads: (path) => agentShared(path, from) }),
-    laySkills(ownSkills(from), join(home, SKILLS), { reads, vet: (text) => checkedHead(text, { ...yours, agent: false }), unlinked: [PLUGIN] }),
-    carryPlugins(home, reads, from),
+    laySkills(ownSkills(from), join(home, SKILLS), { reads, vet: (text) => checkedHead(text, { ...yours, agent: false }), unlinked: [PLUGIN], apart: CLI_OWN }),
+    carryPlugins(home, reads, from), syncedSaid(dir, SKILLS), syncedSaid(dir, 'plugins'),
   ]);
-  const hooks = jailedHooks(own['hooks']);
+  const hooks = jailedHooks(own['hooks']), changing = REWRITES in hooks.kept ? { [REWRITES]: hooks.kept[REWRITES] ?? [] } : {};
   const settings = await tryCatch(() => writeFile(join(home, SETTINGS), JSON.stringify(workerSettings(own)), { mode: OWNER_ONLY }));
-  const lines = [...copied, ...skills, ...hooks.out, ...settingsLeftOut(own), ...plugins.said, ...(settings.ok ? [] : [settings.error.message])].filter((line) => line !== '');
+  const lines = [
+    ...copied, ...skills, ...synced.flat(), ...hooks.out, ...(REWRITES in changing ? [onlyHeadless('your')] : []),
+    ...settingsLeftOut(own), ...plugins.said, ...(settings.ok ? [] : [settings.error.message]),
+  ].filter((line) => line !== '');
   said(lines);
-  return { ...plugins, said: lines, rewrites: REWRITES in hooks.kept || REWRITES in plugins.hooks };
+  const handed = joinedHooks([changing, plugins.hooks]);
+  return { ...plugins, hooks: handed, said: lines, rewrites: REWRITES in handed };
 };
 
 /** The repo's skills, commands and agents copied into a worker's `home`: the plugin its CLI loads in place of the repo's

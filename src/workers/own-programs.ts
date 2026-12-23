@@ -4,8 +4,9 @@
 // declares it, and so does a stdio MCP server; a server's `headersHelper` does not.
 //
 // **A hook may not answer for you**: a permission is yours or Briefy's to give, so no hook of an event that answers one
-// comes. A `PreToolUse` hook may change a call after it was ruled on, so what will run is ruled on again
-// (`final-call.ts`); a skill, command or agent, which the attached terminal reads too, may not declare one.
+// comes. A `PreToolUse` hook may change a call after it was ruled on, so in the headless session what will run is ruled
+// on again (`final-call.ts`). The attached terminal cannot do that, so none runs there: yours and a plugin's go to the
+// headless session alone, and a skill, command or agent, which both sessions read, may not declare one.
 import type { HookEvent } from '@anthropic-ai/claude-agent-sdk';
 import { isObject } from '../core/schema.js';
 import { headFields, headOf, withoutHead } from './front-matter.js';
@@ -15,6 +16,8 @@ export type Hooks = Readonly<Record<string, readonly unknown[]>>;
 
 /** The event of a hook that may rewrite a call. */
 export const REWRITES = 'PreToolUse' satisfies HookEvent;
+/** What is said where `whose` hooks of that event run in the headless session alone. */
+export const onlyHeadless = (whose: string): string => `${whose} ${REWRITES} hooks run in the worker alone, not in its attached terminal: there Briefy could not rule again on a call they changed`;
 /** The events whose hook gives a person's answer. */
 const ANSWERING: ReadonlySet<string> = new Set<HookEvent>(['PermissionRequest', 'Elicitation', 'ElicitationResult']);
 
@@ -80,7 +83,7 @@ const barsHeadHooks = (hooks: unknown, unread: readonly string[]): string | null
   if (out.length > 0 || Object.keys(kept).length === 0) return STARTS;
   const closed = bars(JSON.stringify(hooks));
   if (closed !== null) return closed;
-  return REWRITES in kept ? `its ${REWRITES} hook could change a call after Briefy ruled on it, in the attached terminal` : null;
+  return REWRITES in kept ? `its ${REWRITES} hook may change a call, which Briefy could not rule on again in the attached terminal` : null;
 };
 
 /** An agent's servers named alone are ones the session already has: only one it describes is its own. */

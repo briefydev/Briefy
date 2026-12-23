@@ -15,7 +15,7 @@ import { serversIn, type CliServer } from '../providers/claude-trust.js';
 import { isSecret } from './env.js';
 import { objectIn } from './own-config.js';
 import type { OwnPlugin } from './own-plugins.js';
-import { barsUnread, commandOf, jailedHooks, REWRITES, type Hooks } from './own-programs.js';
+import { barsUnread, commandOf, jailedHooks, onlyHeadless, REWRITES, type Hooks } from './own-programs.js';
 
 /** The CLI's names for the folder a plugin is installed in, and for the one it may write. */
 const ROOT = 'CLAUDE_PLUGIN_ROOT', DATA = 'CLAUDE_PLUGIN_DATA';
@@ -70,7 +70,7 @@ const hooksOf = async (p: Declares, whose: string): Promise<Pick<Programs, 'hook
   return {
     hooks: Object.fromEntries(Object.entries(kept).map(([event, groups]) => [event, groups.map(ready)])),
     out: [...out, ...unread.map((file) => `${whose} hooks in ${file} left out: it holds none that could be read`),
-      ...(REWRITES in kept ? [`${whose} ${REWRITES} hooks run in the worker alone: in the attached terminal they could change a call after Briefy ruled on it`] : [])],
+      ...(REWRITES in kept ? [onlyHeadless(whose)] : [])],
   };
 };
 

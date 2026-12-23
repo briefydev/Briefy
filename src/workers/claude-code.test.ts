@@ -492,7 +492,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     });
     opened.length = 0;
     await (await sdkWorker({ textOnly: true })).close();
-    expect(opened[0]).toMatchObject({ tools: [], settingSources: [] });
+    expect(opened[0]).toMatchObject({ tools: [], settingSources: [], settings: { syncClaudeAiSkills: false, syncClaudeAiPlugins: false } });
     expect(String(opened[0]?.['systemPrompt'])).toContain('You have no tools');
     // Your settings are not read, so the model picked there is named, unless the role names one.
     expect([textOnlyReach(undefined, 'opus').model, textOnlyReach('sonnet', 'opus').model, textOnlyReach(undefined, null).model]).toEqual(['opus', undefined, undefined]);

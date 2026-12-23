@@ -8,6 +8,7 @@
 // its facts directory, its status line — because a developer typing in it is still inside Briefy's boundary.
 import { contextForClaude, OWN_SERVER, workerMcpBridge } from './context-servers.js';
 import { NO_SETUP, pluginDirs, settingsWith, workerArguments, type Setup } from './claude-arguments.js';
+import { NO_SYNC } from './claude-settings.js';
 import { textOnlyReach } from './claude-reach.js';
 import type { PermissionMode, Query, SDKUserMessage, SpawnedProcess, Options as SdkOptions, SpawnOptions as SdkSpawn } from '@anthropic-ai/claude-agent-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -222,7 +223,7 @@ async function* stoppedBy(turn: AsyncGenerator<WorkerEvent>, signal: AbortSignal
  *  session to resume. Never a fresh conversation — a terminal that opens on a blank session is not this
  *  worker's terminal, it is a second worker loose in its worktree. */
 export const attachArgs = (o: SpawnOptions, facts: string, at: { readonly session: string; readonly mcp: string | null; readonly wall?: readonly Readonly<Record<string, unknown>>[]; readonly plugins?: readonly string[]; readonly hooks?: Hooks }): readonly string[] => [
-  // Your plugins' hooks beside Briefy's, but those that may change a call: here nothing rules on it again (`final-call.ts`).
+  // The hooks handed on beside Briefy's, but those that may change a call: here nothing rules on it again (`final-call.ts`).
   '--settings', hookSettings(facts, { disableRemoteControl: true, statusLine: statusLine(facts) }, at.wall, Object.fromEntries(Object.entries(at.hooks ?? {}).filter(([event]) => event !== REWRITES))),
   '--permission-mode', PERMISSION_MODE[o.profile],
   // The developer's own settings, as the private home holds them (`worker-setup.ts`) — never the repo's project or
@@ -297,7 +298,7 @@ const workerFeatures = (o: SpawnOptions, { binary }: { readonly binary: boolean 
   ...(binary ? { allowedTools: contextForClaude(o.context ?? []).allowedTools } : {}),
   ...(o.model === undefined ? {} : { model: o.model }),
   ...(o.resume === undefined ? {} : { resume: o.resume }),
-  ...(o.fast === true ? { settings: { fastMode: true } } : {}),
+  ...(o.fast === true || o.textOnly === true ? { settings: { ...(o.fast === true ? { fastMode: true } : {}), ...(o.textOnly === true ? NO_SYNC : {}) } } : {}),
 });
 
 const binaryQuery = (o: SpawnOptions, options: SdkOptions, inbox: Channel<SDKUserMessage>, setup: Setup): ReturnType<typeof claudeWorkerQuery> => {

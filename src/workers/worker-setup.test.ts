@@ -12,10 +12,13 @@ import { tempDir } from './fixture.js';
 
 const hook = [{ hooks: [{ type: 'command', command: 'true' }] }];
 
+/** What a worker's settings say whatever theirs do. */
+const SET = { disableSkillShellExecution: true, syncClaudeAiSkills: false, syncClaudeAiPlugins: false, disableCommandPluginSources: true };
+
 describe('the developer’s settings, as a headless worker reads them', () => {
   it('keeps how their agent works, with their deny and ask rules', () => {
     expect(workerSettings({ model: 'opus', outputStyle: 'Plain', permissions: { deny: ['Read(./.env)'], ask: ['Bash(gh *)'] } }))
-      .toEqual({ model: 'opus', outputStyle: 'Plain', disableSkillShellExecution: true, permissions: { deny: ['Read(./.env)'], ask: ['Bash(gh *)'] } });
+      .toEqual({ model: 'opus', outputStyle: 'Plain', ...SET, permissions: { deny: ['Read(./.env)'], ask: ['Bash(gh *)'] } });
   });
 
   it('leaves out a helper to run, a key, an answer to a permission, and whatever turns Briefy’s hooks or jail off', () => {
@@ -23,13 +26,13 @@ describe('the developer’s settings, as a headless worker reads them', () => {
       env: { MY_TOKEN: 't', CLAUDE_CODE_SHELL_PREFIX: '' }, apiKeyHelper: 'key.sh', otelHeadersHelper: 'otel.sh', statusLine: { command: 'line.sh' }, disableAllHooks: true, sandbox: { enabled: true },
       permissions: { allow: ['Bash(git push *)'], defaultMode: 'bypassPermissions', additionalDirectories: ['/'] }, hooks: { PreToolUse: hook, Stop: hook },
     });
-    expect(settings).toEqual({ hooks: { PreToolUse: hook, Stop: hook }, disableSkillShellExecution: true, permissions: {} });
+    expect(settings).toEqual({ hooks: { Stop: hook }, ...SET, permissions: {} });
   });
 
   it('takes every other setting the CLI publishes, and says each it leaves out, one it does not know among them', () => {
-    const comes = { effortLevel: 'high', alwaysThinkingEnabled: false, autoCompactEnabled: false, skillOverrides: { deploy: 'off' }, claudeMdExcludes: ['**/old/CLAUDE.md'] };
+    const comes = { effortLevel: 'high', autoCompactEnabled: false, skillOverrides: { deploy: 'off' }, claudeMdExcludes: ['**/old/CLAUDE.md'] };
     const own = { ...comes, $schema: 's', env: { MY_TOKEN: 't' }, apiKeyHelper: 'key.sh', awsAuthRefresh: 'aws.sh', enabledPlugins: { 'kit@m': true }, hooks: {}, madeUpLater: true, permissions: { deny: ['Read(./.env)'], allow: ['Bash'], defaultMode: 'auto' } };
-    expect(workerSettings(own)).toEqual({ ...comes, disableSkillShellExecution: true, permissions: { deny: ['Read(./.env)'] } });
+    expect(workerSettings(own)).toEqual({ ...comes, ...SET, permissions: { deny: ['Read(./.env)'] } });
     expect(settingsLeftOut(own)).toEqual([
       'your settings env left out: it can hold a key, or send the session’s sign-in elsewhere',
       'your settings apiKeyHelper, awsAuthRefresh left out: it can name a program the CLI starts outside the sandbox',
@@ -37,6 +40,45 @@ describe('the developer’s settings, as a headless worker reads them', () => {
       'your settings permissions.allow, permissions.defaultMode left out: it can answer a permission for you',
     ]);
     expect(settingsLeftOut(comes)).toEqual([]);
+  });
+
+  it('takes a switch only at the value that turns something off, and sets itself what would bring in what it has not checked', () => {
+    const off = { disableWorkflows: true, enableArtifact: false, isolatePeerMachines: true, disableAutoMode: 'disable' };
+    expect(workerSettings({ ...off, ...SET })).toEqual({ ...off, ...SET, permissions: {} });
+    expect(settingsLeftOut({ ...off, ...SET })).toEqual([]);
+    const on = { disableWorkflows: false, enableArtifact: true, isolatePeerMachines: false, syncClaudeAiPlugins: true, disableCommandPluginSources: false };
+    expect(workerSettings(on)).toEqual({ ...SET, permissions: {} });
+    expect(settingsLeftOut(on)).toEqual([
+      'your settings disableWorkflows, enableArtifact, isolatePeerMachines left out: at this value it turns something on; only the value that turns it off comes',
+      'your settings syncClaudeAiPlugins, disableCommandPluginSources left out: it can bring in skills, plugins or commands that Briefy has not checked',
+    ]);
+  });
+
+  it('takes nothing that changes the model or the effort Briefy starts a worker on', () => {
+    const own = { fallbackModel: ['haiku'], availableModels: ['haiku'], enforceAvailableModels: true, deniedModels: ['opus'], modelOverrides: { a: 'b' }, modelSettings: { a: { maxEffortLevel: 'low' } }, maxEffortLevel: 'low', advisorModel: 'opus' };
+    expect(workerSettings(own)).toEqual({ ...SET, permissions: {} });
+    expect(settingsLeftOut(own)).toEqual([`your settings ${Object.keys(own).join(', ')} left out: Briefy chooses each worker’s model and effort`]);
+  });
+
+  it('hands their hooks that may change a call to the headless session alone, out of the settings its attached terminal reads too', async () => {
+    const [from, home] = [await tempDir(), await tempDir()];
+    mkdirSync(join(from, '.claude'));
+    writeFileSync(join(from, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: hook, Stop: hook } }));
+    const carried = await carrySetup(home, () => true, from);
+    expect([carried.hooks, carried.rewrites]).toEqual([{ PreToolUse: hook }, true]);
+    expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'))).toEqual({ hooks: { Stop: hook }, ...SET, permissions: {} });
+    expect(carried.said).toEqual([expect.stringMatching(/^your PreToolUse hooks run in the worker alone, not in its attached terminal/u)]);
+  });
+
+  it('leaves out what the CLI synced from claude.ai, its folder never in a worker’s home, and names each', async () => {
+    const [from, home] = [await tempDir(), await tempDir()], own = join(from, '.claude');
+    for (const dir of ['skills/deploy', 'skills/synced/account/docs', 'skills/synced/account/.staging', 'plugins/synced/account/kit']) mkdirSync(join(own, dir), { recursive: true });
+    writeFileSync(join(own, 'skills', 'deploy', 'SKILL.md'), '# deploy');
+    writeFileSync(join(own, 'skills', 'synced', 'account', 'docs', 'SKILL.md'), '# docs');
+    const { said } = await carrySetup(home, () => true, from);
+    expect(readdirSync(join(home, 'skills'))).toEqual(['deploy']);
+    expect(said).toEqual([expect.stringMatching(/^your skills synced from claude\.ai left out: docs\. /u), expect.stringMatching(/^your plugins synced from claude\.ai left out: kit\. /u)]);
+    expect(existsSync(join(own, 'skills', 'synced', 'account', 'docs', 'SKILL.md'))).toBe(true);
   });
 });
 
@@ -77,8 +119,8 @@ describe('the developer’s hooks, as a headless worker runs them', () => {
   });
 
   it('writes only those into the worker’s settings, and none where none is left', () => {
-    expect(workerSettings({ hooks: { PreToolUse: [{ hooks: [shell, exec] }] } })).toEqual({ hooks: { PreToolUse: [{ hooks: [shell] }] }, disableSkillShellExecution: true, permissions: {} });
-    expect(workerSettings({ hooks: { Stop: [{ hooks: [http] }] } })).toEqual({ disableSkillShellExecution: true, permissions: {} });
+    expect(workerSettings({ hooks: { SessionEnd: [{ hooks: [shell, exec] }], PreToolUse: [{ hooks: [shell] }] } })).toEqual({ hooks: { SessionEnd: [{ hooks: [shell] }] }, ...SET, permissions: {} });
+    expect(workerSettings({ hooks: { Stop: [{ hooks: [http] }] } })).toEqual({ ...SET, permissions: {} });
     expect(jailedHooks('not hooks')).toEqual({ kept: {}, out: [] });
   });
 
@@ -297,7 +339,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
   it('starts a worker whose developer has no setup at all', async () => {
     const home = await tempDir();
     await carrySetup(home, READS, await tempDir());
-    expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'))).toEqual({ disableSkillShellExecution: true, permissions: {} });
+    expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'))).toEqual({ ...SET, permissions: {} });
   });
 });
 
@@ -369,7 +411,7 @@ describe('the developer’s plugins, in a worker', () => {
     expect(said).toEqual(expect.arrayContaining([
       'your plugin kit@m’s Stop hook "https://hooks.example" left out: a hook of type "http" runs from the CLI itself, outside the jail',
       'your plugin kit@m’s PermissionRequest hook "true" left out: it would answer in your place',
-      'your plugin kit@m’s PreToolUse hooks run in the worker alone: in the attached terminal they could change a call after Briefy ruled on it',
+      'your plugin kit@m’s PreToolUse hooks run in the worker alone, not in its attached terminal: there Briefy could not rule again on a call they changed',
       'your plugin kit@m’s MCP server web left out: the CLI itself would reach its site, past the sandbox’s proxy',
       'your plugin kit@m’s MCP server asks left out: it takes MY_TOKEN from your own setup, which a worker does not hold',
       'your plugin kit@m’s MCP server holds left out: it holds API_KEY, which anything in the sandbox could then read',

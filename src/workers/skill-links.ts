@@ -47,6 +47,7 @@ export const skillShares = async (roots: readonly string[]): Promise<readonly st
 export type Laying = {
   readonly reads: (path: string) => boolean; readonly vet?: (text: string) => Checked; readonly unlinked?: readonly string[];
   readonly rewrite?: (text: string) => string;
+  /** Entries of the folder of skills that are the CLI's own, and no skill: never laid out. */ readonly apart?: readonly string[];
   /** Whose a skill is, as its lines name it: `your skill` where absent. */ readonly whose?: string;
 };
 
@@ -98,7 +99,7 @@ const layOut = async ({ name, real }: Found, to: string, o: Laying): Promise<rea
 export const laySkills = async (root: string, to: string, o: Laying): Promise<readonly string[]> => {
   const gone = await tryCatch(() => rm(to, { recursive: true, force: true }));
   if (!gone.ok) return [`your skills left out: ${gone.error.message}`];
-  const listed = await skillsIn([root]);
+  const all = await skillsIn([root]), listed = { ...all, found: all.found.filter((f) => !(o.apart ?? []).includes(f.name)) };
   if (listed.found.length === 0) return listed.out;
   const made = await tryCatch(() => mkdir(to, { recursive: true }));
   if (!made.ok) return [`your skills left out: ${made.error.message}`];
@@ -106,6 +107,7 @@ export const laySkills = async (root: string, to: string, o: Laying): Promise<re
     const laid = await tryCatch(() => layOut(found, to, o));
     return laid.ok ? laid.value : [`${o.whose ?? 'your skill'} ${found.name} left out: ${laid.error.message}`];
   }));
+  await heldOut(to, o.apart ?? []);
   return [...listed.out, ...lines.flat(), ...(await rootHeld(to, o))];
 };
 
