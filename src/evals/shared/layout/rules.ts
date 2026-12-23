@@ -17,7 +17,7 @@ import { LIP } from '../../../ui/screens/sidebar-lift.js';
 import type { Container } from './containers.js';
 import type { Grid } from '../screens/capture.js';
 import { TALL } from './containers.js';
-import { FOOT, LEFT, RIGHT, RIM } from '../../../ui/screens/glass.js';
+import { FOOT, LINE_SIDE, RIM } from '../../../ui/screens/glass.js';
 
 export type Failure = { readonly row: number; readonly col: number; readonly rule: string };
 
@@ -36,7 +36,7 @@ const glyph = (grid: Grid, y: number, x: number): string => grid[y]?.[x]?.ch ?? 
  *  border with a handle on it, not text against the container. */
 /** The glass's own edges (`screens/glass.ts`) are a border too: the composer stands its line on glass whose half-cell
  *  sides take the dock's air columns (the glass chat, 2026-10-14) — structure, never text against the edge. */
-const GLASS_GLYPHS = [...RIM, ...FOOT, LEFT, RIGHT].join('');
+const GLASS_GLYPHS = [...RIM, ...FOOT, LINE_SIDE].join('');
 const BORDER_GLYPHS = `│┌┐└┘╭╮╰╯─├┤┬┴┼▏▕┃━${GLASS_GLYPHS}`;
 const border = (grid: Grid, y: number, x: number): boolean => BORDER_GLYPHS.includes(glyph(grid, y, x));
 

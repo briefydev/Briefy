@@ -13,9 +13,10 @@
 // What each part of a row stands for is said by the builder (`zones`, `capsule-modal.ts`) and read back by the pointer
 // off the very rows drawn here (M1).
 import type { Cell } from '../paint/model.js';
-import { wipe, type Canvas } from './canvas.js';
+import type { Canvas } from './canvas.js';
 import type { Modal } from './cockpit.js';
 import { within, type Where } from './cockpit-dialog.js';
+import { clearGlass } from './glass.js';
 import type { ModalHit } from './dialog-rows.js';
 import type { Rect } from './layout.js';
 import { windowOf } from './scroll.js';
@@ -64,7 +65,7 @@ export const drawCapsule = (canvas: Canvas, m: Modal, cap: Capsule, where: Where
   const { x, y, w, h } = glass;
   if (w <= 0 || h <= 0) return glass;
   const last = x + w - 1;
-  wipe(canvas, glass);
+  clearGlass(canvas, glass);
   canvas.put(x, y, [{ ink: 'sheen', text: `╭${'─'.repeat(w - SIDES)}╮` }], w);
   canvas.put(x, y + h - 1, [{ ink: 'track', text: `╰${'─'.repeat(w - SIDES)}╯` }], w);
   visible(m, cap, h - EDGES).forEach((index, i) => {
@@ -73,7 +74,7 @@ export const drawCapsule = (canvas: Canvas, m: Modal, cap: Capsule, where: Where
     canvas.put(x + INSET, y + 1 + i, m.cells[index] ?? [], w - INSET * SIDES);
   });
   // The footer owns the glass's width: clear it before writing so conversation text cannot read as part of its status.
-  wipe(canvas, under);
+  clearGlass(canvas, under);
   cap.under.slice(0, under.h).forEach((cells, i) => {
     canvas.put(x + INSET, under.y + i, cells, w - INSET);
   });
