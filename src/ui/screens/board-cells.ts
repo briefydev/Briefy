@@ -15,15 +15,16 @@ const progress = (plan: RowPlan | undefined): string | null => {
   const fraction = plan === undefined || plan.total === 0 ? 0 : plan.done / plan.total;
   return fraction >= THREE_QUARTERS ? '◕' : fraction >= HALF ? '◑' : fraction > 0 ? '◔' : null;
 };
-const workingMark = (plan: RowPlan | undefined, at: Moment): Cell => {
+/** Steady, as the bar's is: dimmed, the working ink turns grey, and a grey mark says nothing runs. */
+const workingMark = (plan: RowPlan | undefined): Cell => {
   const mark = markOf('working');
-  return movingGlyph(mark.ink, progress(plan) ?? mark.text, at);
+  return bold(c(mark.ink, progress(plan) ?? mark.text));
 };
 const ASKS: ReadonlySet<BoardKind> = new Set(['answer', 'asks', 'card', 'turn']);
 const WORKS: ReadonlySet<BoardKind> = new Set(['working', 'starting', 'planning']);
 export const boardMark = (kind: BoardKind, plan: RowPlan | undefined, at: Moment, fallback: Cell): Cell => {
   if (ASKS.has(kind)) return bold(c('warn', '◆'));
-  if (WORKS.has(kind)) return workingMark(plan, at);
+  if (WORKS.has(kind)) return workingMark(plan);
   if (kind === 'merge' || kind === 'ready') return bold(c('ok', '✓'));
   if (kind === 'failed') return bold(c('fail', '✗'));
   if (kind === 'landing') return movingGlyph('meter', '↑', at);

@@ -741,14 +741,14 @@ exports[`the board, drawn > omits absent inspector parts with their blank at 65 
 exports[`the drawn board tabs > breathes cached real clay glyphs with still minute labels at both widths and all colour tiers > 120x40 16 1`] = `
 [
   {
-    "after": "e5874428048f324c29e191132db49034ba4e5f7110a37a90a74060660c9e0afa",
-    "moving": "da063cd7628b59834a90b5bb1d420e5d23c1ff5709eb70125998a2472276ab0f",
+    "after": "2aca1ecc84401f65a798c777879fb6af65b2c53a5b3c8434beece67a35583141",
+    "moving": "2aca1ecc84401f65a798c777879fb6af65b2c53a5b3c8434beece67a35583141",
     "state": "working",
     "still": "2aca1ecc84401f65a798c777879fb6af65b2c53a5b3c8434beece67a35583141",
   },
   {
-    "after": "63181689a67231f5bc1503bbdd380a0c8ef37943b2d759c2aabc200be145808a",
-    "moving": "e58fda2809174a4587e97be8e86be756bd86f607e758a518a30b6055945ddb6a",
+    "after": "6e9b9e0073809324828ef3dbb16256ac088258cd5db19ffd7aaecede28f2dd4f",
+    "moving": "b85a14d83f790569a0c78bd6f31dba20bb310d684c4f9c99e4aece384e7574d6",
     "state": "landing",
     "still": "4b76ba96c6196d74d7b7edbf1bd345a071f476eb32249d910db092959d5fff9e",
   },
@@ -758,14 +758,14 @@ exports[`the drawn board tabs > breathes cached real clay glyphs with still minu
 exports[`the drawn board tabs > breathes cached real clay glyphs with still minute labels at both widths and all colour tiers > 120x40 256 1`] = `
 [
   {
-    "after": "24ea5551b9e98054f8df78e9de8c81d2d51f31f1ea7d242a5a65a7b0cd94b8e2",
-    "moving": "2207a412d1c10e085b2dac633c7b31d08fadf5b8b173e5b1713c3f6a79a5fbef",
+    "after": "15b9925dcb3c7a88fe0bd597f1a133db175ead7f262a418bab3fe7b24921f143",
+    "moving": "15b9925dcb3c7a88fe0bd597f1a133db175ead7f262a418bab3fe7b24921f143",
     "state": "working",
     "still": "15b9925dcb3c7a88fe0bd597f1a133db175ead7f262a418bab3fe7b24921f143",
   },
   {
-    "after": "c3eedfd32241eeec0dc6177dfbc34706f1b88c19412e1d92aa8cf5f5cc1effc5",
-    "moving": "5cb39711372a80bf691fca094e6800dd5acd5bd472112eb9a00a4b5887804ea7",
+    "after": "a4c7d58b82c5cd7fbe466445af6a68d624e5f97cdcb1da65ce0dc41d3c9fffc4",
+    "moving": "2ee3befe63f615d6f452664cc735b1923055c031ea2eaabec6de09567a94fa81",
     "state": "landing",
     "still": "c1df354fc3d4ab6f51fb49427480cad9fa9ee05f6021ab4566fddaf36a21170d",
   },
@@ -775,14 +775,14 @@ exports[`the drawn board tabs > breathes cached real clay glyphs with still minu
 exports[`the drawn board tabs > breathes cached real clay glyphs with still minute labels at both widths and all colour tiers > 120x40 truecolor 1`] = `
 [
   {
-    "after": "eeb650f81c9588f43003381fea0ea78d73248cbea594869c9c1d38e2da2149b1",
-    "moving": "a52105c3e16b038bf4ae10e512bd3360f46c26723f360e154eae7a0a6684224b",
+    "after": "a8d8e3a276b77b30a4b71eeca526d40d7ccba417c3574ecd7ee9092daeb83659",
+    "moving": "a8d8e3a276b77b30a4b71eeca526d40d7ccba417c3574ecd7ee9092daeb83659",
     "state": "working",
     "still": "a8d8e3a276b77b30a4b71eeca526d40d7ccba417c3574ecd7ee9092daeb83659",
   },
   {
-    "after": "101f2c93ff74cae09f15b04157373f6bdea00ecb741154feab77f599595d9613",
-    "moving": "ac4af7dc5173b604106628181e1610282dea20583bb83ee533112709ca843de0",
+    "after": "c5838ce377848e8698690f57297dda928a010715dc0ae58fcf2c3d03806a8160",
+    "moving": "d75a7039ce618b21bbc95e1ce321a1969023568c339a4ea53723b186dfdb8ff6",
     "state": "landing",
     "still": "e994034a16209d2c1d71be046359819130ffa47cbfefb83c82fb5b9dbeb388cc",
   },
@@ -792,14 +792,14 @@ exports[`the drawn board tabs > breathes cached real clay glyphs with still minu
 exports[`the drawn board tabs > breathes cached real clay glyphs with still minute labels at both widths and all colour tiers > 200x50 16 1`] = `
 [
   {
-    "after": "044b3855a42fa384c7b9c3ebff6e4743c6ccb0e493fbbf880fa52a98138386ad",
-    "moving": "b88a827908236a2c08f40181185038ba0f4dff7a6b2302e5e008dccad412af74",
+    "after": "7ce8416f3337678838b70a9409dc70c891f9c60309909d3048df08844f703586",
+    "moving": "7ce8416f3337678838b70a9409dc70c891f9c60309909d3048df08844f703586",
     "state": "working",
     "still": "7ce8416f3337678838b70a9409dc70c891f9c60309909d3048df08844f703586",
   },
   {
-    "after": "22d2cae1032513566ebe5343298ad52b3377e35ff061a8a13a78430e70856f2f",
-    "moving": "c73898430426b875f313ef3c03356803221407a6a5e4595708e92b8889ba5e14",
+    "after": "1d35c547c0cf5a9d4f3f047b76947b42997b7ed83ee04811c9b6efce466c5a9c",
+    "moving": "a0be9a1f9a2a65d0e1d9188afaccea1c90df7d2eabb3dee79ed32c2f4ae26099",
     "state": "landing",
     "still": "c2b91c2320de88d3c4618c28499f9731ecc12e4bf27a6626924431bdb2a38561",
   },
@@ -809,14 +809,14 @@ exports[`the drawn board tabs > breathes cached real clay glyphs with still minu
 exports[`the drawn board tabs > breathes cached real clay glyphs with still minute labels at both widths and all colour tiers > 200x50 256 1`] = `
 [
   {
-    "after": "6166f1b61e7e296d66dd95b2c3376ff2e14fd18b2e083eb4d8fdcb3bd8a72cd6",
-    "moving": "4f9fb14f38ddd3799f8ab2ff479929da2bef321823a368c76822f8233a1c7c70",
+    "after": "8e46ae2b957146f44f8df32a4cca0b77b2d5762d5ecf08959b7da52a4ba6c37a",
+    "moving": "8e46ae2b957146f44f8df32a4cca0b77b2d5762d5ecf08959b7da52a4ba6c37a",
     "state": "working",
     "still": "8e46ae2b957146f44f8df32a4cca0b77b2d5762d5ecf08959b7da52a4ba6c37a",
   },
   {
-    "after": "1e293bc23040fe9888320bfa4867bfb9d31b51fa29cd7acc766049fdc8e076d4",
-    "moving": "881a84479eb49cef507919fcf151f28044c86c01021e0a6cb0b650eab603dbf8",
+    "after": "097a36359255497040c33409a4da10053d1b3b6c72ea1dd0e990558a8b69010b",
+    "moving": "61ae16b36e4052c706bc779fddd90ca06b3bfa9f058f70aa3ac6636f1f52dc97",
     "state": "landing",
     "still": "aa826517b911f6c661b19412f379e1b62acd9747d49cb7ec8803a6305db182af",
   },
@@ -826,14 +826,14 @@ exports[`the drawn board tabs > breathes cached real clay glyphs with still minu
 exports[`the drawn board tabs > breathes cached real clay glyphs with still minute labels at both widths and all colour tiers > 200x50 truecolor 1`] = `
 [
   {
-    "after": "211d9757fdabb41b7e4cc79a1f0d4ab4239a2aafa290e52c82a34e67121f26af",
-    "moving": "f0d195365ca1d858e1431f0744a04f3d2f1fa0c8ff2a8a84b0574cc68a66f414",
+    "after": "062ee0227b81dc96ddb5e8b5c608fa5f2b07114c1689ae0bfd45a0dc3765ec6a",
+    "moving": "062ee0227b81dc96ddb5e8b5c608fa5f2b07114c1689ae0bfd45a0dc3765ec6a",
     "state": "working",
     "still": "062ee0227b81dc96ddb5e8b5c608fa5f2b07114c1689ae0bfd45a0dc3765ec6a",
   },
   {
-    "after": "56211b65800dc2e28e6365862bc72c1284f2598ebc94abfa87b03f0793e266cf",
-    "moving": "ba9dd55323d0d62431a7034f369b1601c72b816eb3c309ca72f3356a9521c440",
+    "after": "c43cd47cdb7e1e45106ce0686318b7bb52f91756ffb8e376141206e4fc528fb2",
+    "moving": "b3b54125181bf8e21be781f307bf3322f04d4d63b1eb7b97527b2f7ef50a7a1f",
     "state": "landing",
     "still": "7316122f5910c00ee6ddc28ccc3c349db7ca0af20a41953c9b704006ac968265",
   },
@@ -843,14 +843,14 @@ exports[`the drawn board tabs > breathes cached real clay glyphs with still minu
 exports[`the drawn board tabs > breathes cached real paper glyphs with still minute labels at both widths and all colour tiers > 120x40 16 1`] = `
 [
   {
-    "after": "4ef93d9083f1e38896db4655183bc1e7d2a144d7e76e8df4e14bdbbfc5bfc33e",
-    "moving": "e3962d92f533496f90cb7e4cb406b76e9381be057c8fec18b4858dd6f3f8b0f6",
+    "after": "64fe6d82ee26de3500a489558bd7f3055d8218e485259bc8d365e27fb424c758",
+    "moving": "64fe6d82ee26de3500a489558bd7f3055d8218e485259bc8d365e27fb424c758",
     "state": "working",
     "still": "64fe6d82ee26de3500a489558bd7f3055d8218e485259bc8d365e27fb424c758",
   },
   {
-    "after": "e131b419c0afb55cfd04745cef05f5cde12e34026055be1a1dc207970a629526",
-    "moving": "35167f0032b577a885f808c4432d49e1ffc196e4156cf2132b41fcd206f35172",
+    "after": "626839ae0052c7abf211395876ab78038f19783b4a0dd071446a653c865badf6",
+    "moving": "8e43404ab3065dafb693002168fb089449fe2a5eceea1020a556de36ce80b8f9",
     "state": "landing",
     "still": "44c79404127ea583030c73a125c6073ecb6d28aa833af67519739c069276637d",
   },
@@ -860,14 +860,14 @@ exports[`the drawn board tabs > breathes cached real paper glyphs with still min
 exports[`the drawn board tabs > breathes cached real paper glyphs with still minute labels at both widths and all colour tiers > 120x40 256 1`] = `
 [
   {
-    "after": "8f02d7262736b97b21ca153a0abf56a8d4f0234049ffe459d9c9ef2f6feb7692",
-    "moving": "f6a65aa431ebfbae7b98acdb7c930accdb287a31e757c18c804dda133847a577",
+    "after": "08a61cbbb0afb8dbf8a42ca638bec9c29a1c26145fc51073a5e574a00aae3a81",
+    "moving": "08a61cbbb0afb8dbf8a42ca638bec9c29a1c26145fc51073a5e574a00aae3a81",
     "state": "working",
     "still": "08a61cbbb0afb8dbf8a42ca638bec9c29a1c26145fc51073a5e574a00aae3a81",
   },
   {
-    "after": "31a185d68e71ee5d00da4f53b618972d6e03813779bf6ad73bdfb0fdc8c8503d",
-    "moving": "35073378f0374c171c9985cdcc4e277891a76692b00c0b27aab1202a8aeee790",
+    "after": "4de65864f497d769096ed6f74fe70d0b62958d6e1a51a15313d005db9711af4e",
+    "moving": "c348f1f9b8cc58193ad822f855241feccc9afcf1ce3451166b1d3fb1064dd08a",
     "state": "landing",
     "still": "c83f8875927160c085158475c5638bc6b700ffcf4bd3bea3f3ef53ca34d7eb98",
   },
@@ -877,14 +877,14 @@ exports[`the drawn board tabs > breathes cached real paper glyphs with still min
 exports[`the drawn board tabs > breathes cached real paper glyphs with still minute labels at both widths and all colour tiers > 120x40 truecolor 1`] = `
 [
   {
-    "after": "78ef9f5c41e24e54537aa930fd7dcdb3414b63f668a471899fdd2d0632b6bbd1",
-    "moving": "60d7258fdcc4a54c2e43f4ae4427fc85c8c45432ef8ea06406f8fb1e4f2f4662",
+    "after": "230582bcb8bb4c8a6280fce58b389e9825fcca7a8b600ec88601783faa84f583",
+    "moving": "230582bcb8bb4c8a6280fce58b389e9825fcca7a8b600ec88601783faa84f583",
     "state": "working",
     "still": "230582bcb8bb4c8a6280fce58b389e9825fcca7a8b600ec88601783faa84f583",
   },
   {
-    "after": "e27ee7fb6fbc0a77ce0fa4a2c09c279d759ed70b75ce174543fce15ce6553b77",
-    "moving": "30e5d95cf78445d905bbc7ec9c3370706ee84ac35a00eeb1e64941ba3839c4cb",
+    "after": "00ac8ac925423dca5c15983e75d9334aac23f0a78d5f37136652962d5b549285",
+    "moving": "f6e53c5c64d4315fe94e3ee17eaf765f2a000b99f1613c122cb925871855f881",
     "state": "landing",
     "still": "3a43e5c6c4952a7aa9e1b83fb999b296ae62bb18f9c5bc22499575d5f128fabf",
   },
@@ -894,14 +894,14 @@ exports[`the drawn board tabs > breathes cached real paper glyphs with still min
 exports[`the drawn board tabs > breathes cached real paper glyphs with still minute labels at both widths and all colour tiers > 200x50 16 1`] = `
 [
   {
-    "after": "fd35372e756ba2a5d4b7d64e5e9373033ebdf21767d7101855d29b7ddb30ee3e",
-    "moving": "f5600b83928d279b17d30774f7f0dbfffae1a24dcf5befea1b5c394c8c77051d",
+    "after": "fb946b370317180f56fae039d2c593cfe725bf4d75fe4a2a789339c3047fd78d",
+    "moving": "fb946b370317180f56fae039d2c593cfe725bf4d75fe4a2a789339c3047fd78d",
     "state": "working",
     "still": "fb946b370317180f56fae039d2c593cfe725bf4d75fe4a2a789339c3047fd78d",
   },
   {
-    "after": "c22303976e363f0d343e609315e4c9c5e50c6120cc3cbd7daffe83120194f0c0",
-    "moving": "137de7385fc0a514c5adb0796bfc4d9a05e0f7b5990bd4f29366b337be0bf2e6",
+    "after": "602a673458b3cfa05fe951007b2eb9d9b62f44d44804eb37983622638cf8c8e8",
+    "moving": "f9fc5b2bc11aaa005717b3cc40ad01bfce11a3440bd8701140ee588bd1556598",
     "state": "landing",
     "still": "73611cdeb77716d514f911528e4cb4b94fa066384577ac6fa3a253138c6f9824",
   },
@@ -911,14 +911,14 @@ exports[`the drawn board tabs > breathes cached real paper glyphs with still min
 exports[`the drawn board tabs > breathes cached real paper glyphs with still minute labels at both widths and all colour tiers > 200x50 256 1`] = `
 [
   {
-    "after": "078c96271b17d53d7b19989a865646186a6a695121c0cf54dba38313e3c0b1c8",
-    "moving": "bf8fa7cfb13ebda54f74a2071fa2fe826edc5dbaf7df97e8e1713bad7aa4b636",
+    "after": "759bb01d2077d04bb04d73d65b6d37153bcb5565243ceeeb77d904b64f598a07",
+    "moving": "759bb01d2077d04bb04d73d65b6d37153bcb5565243ceeeb77d904b64f598a07",
     "state": "working",
     "still": "759bb01d2077d04bb04d73d65b6d37153bcb5565243ceeeb77d904b64f598a07",
   },
   {
-    "after": "51bfd226c40c664adb29eb246de4e2718720c05cf43157e9d44f9aecbf63b906",
-    "moving": "f8b756a0fe36020e5ff724e54e38f71cb12afe3e410f8f1e813b8edbf47be517",
+    "after": "e3d79d38e9c6332f0be2609ab18ad673ee77df058fe324eaafc3c261f5be4af5",
+    "moving": "195bdfea0f333b0f30dcf3d109a82985d8a6aaed7cf8882e7bc85e16341c1eba",
     "state": "landing",
     "still": "3978ab8d9f542ed41f57b48994c38dca1f97231bdac45a7816ae06f0239ab56a",
   },
@@ -928,14 +928,14 @@ exports[`the drawn board tabs > breathes cached real paper glyphs with still min
 exports[`the drawn board tabs > breathes cached real paper glyphs with still minute labels at both widths and all colour tiers > 200x50 truecolor 1`] = `
 [
   {
-    "after": "c3346780673fb071564104680102a433e321c2acbc7471f896dd0f8ec7b11670",
-    "moving": "0e0b33f91e5332bb253fb1479bf2dc81ecfc6ee118b35e2ca454d122e0dd6cd0",
+    "after": "00bb5f1ed703ff2670e097e8426d47f10b1fa686165f181ed82c78a20a7f337a",
+    "moving": "00bb5f1ed703ff2670e097e8426d47f10b1fa686165f181ed82c78a20a7f337a",
     "state": "working",
     "still": "00bb5f1ed703ff2670e097e8426d47f10b1fa686165f181ed82c78a20a7f337a",
   },
   {
-    "after": "fa065ec1754d7b5b604363edfebad260b20e8a03a7a9958a01cff24650aad6ae",
-    "moving": "ac5eb1b6b07e370bd8a2fa63c626fab8b4237b57278dbd27a75016735b0d7ab1",
+    "after": "32f530763e23b753a59e1b7248e2c7ff5d09ece238450f22181ee3cd37147411",
+    "moving": "042d869b759a78e4c2044139f89d9a5ae119bbb356c30085250fd308bc56c642",
     "state": "landing",
     "still": "3d8a55d07bde6db92bd88bb83a0a84e24700d1d112765cfd2de071766d22b156",
   },

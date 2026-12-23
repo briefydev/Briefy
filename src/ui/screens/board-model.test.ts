@@ -270,7 +270,7 @@ it.each([2_000, 20_000])('keeps compact inputs and builds only the viewport, two
   } finally { built.mockRestore(); widths.mockRestore(); ranked.mockRestore(); body.mockRestore(); offered.mockRestore(); }
 });
 
-it('breathes cached working and landing glyphs, keeps minute clocks still, and rejects unusable widths', () => {
+it('breathes a cached landing glyph, holds the working mark and minute clocks still, and rejects unusable widths', () => {
   const base = frameOf();
   const landing = base.live.tree.tasks['83'];
   if (landing === undefined) throw new Error('missing done task');
@@ -283,7 +283,10 @@ it('breathes cached working and landing glyphs, keeps minute clocks still, and r
   const grid = compose(plan, { cols: 70, rows: 50, ground: '' });
   const marks = grid.cells.filter((cell) => cell.live?.moving.kind === 'breath');
   const clocks = grid.cells.filter((cell) => cell.live?.moving.kind === 'clock');
-  expect(marks.length).toBeGreaterThanOrEqual(2);
+  expect(marks.map((cell) => cell.ch)).toEqual(['↑']);
+  const working = pane.lines.slice(0, pane.lines.length).flat().filter((cell) => cell.text === '●' && cell.ink === 'busy');
+  expect(working.length).toBeGreaterThan(0);
+  expect(working.filter((cell) => cell.live !== undefined)).toEqual([]);
   expect(clocks).toEqual([]);
   expect(marks.some((cell) => movedCell(cell, f.live.now + 700).dim !== cell.dim)).toBe(true);
   // A cached glyph must move from every clock phase, including the middle of its dim and bright rests.
@@ -292,7 +295,6 @@ it('breathes cached working and landing glyphs, keeps minute clocks still, and r
     expect(marks.every((cell) => [100, 300, 500, 700, 900].some((step) =>
       movedCell(cell, from + step).dim !== movedCell(cell, from).dim)), `glyphs stalled at phase ${String(phase)}`).toBe(true);
   }
-  expect(marks.map((cell) => cell.ch)).toEqual(expect.arrayContaining(['●', '↑']));
   expect(b.rows.find((r) => r.key === '83')?.time?.text).toBe('0m');
   expect(b.rows.find((r) => r.key === '84')?.time?.text).toBe('0m');
   const view = b.rows.find((r) => r.key === '84');
