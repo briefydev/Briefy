@@ -270,11 +270,13 @@ it.each([
   };
   /** Once the review has spoken, the checkout is not held for it any more (`reclaim.ts awaitsFeedback`, #257, decision
    *  22): the review loop gives it back after a clean verdict or word that none comes, the next give-back after a delivery
-   *  that failed. The row keeps its branch, brief and finished state — merged where the round's note let the work go on. */
+   *  that failed. The row keeps its branch, brief and finished state — merged where the round's note let the work go on, a moment
+   *  after the note, so that state is waited for. */
   const released = async (original: CompletedFeedback, state: 'done' | 'merged' = 'done'): Promise<void> => {
     expect(await until(() => reviewSettled(original.id), 10_000)).toBe(true);
     await givenBack(b.store, cwd, { recycle }, original.id);
     expect(await until(() => (board(b.store, original.id)?.worktree ?? '') === '', 10_000)).toBe(true);
+    expect(await until(() => board(b.store, original.id)?.state === state, 10_000)).toBe(true);
     expect(plainRow(board(b.store, original.id))).toMatchObject({ id: original.id, branch: original.branch, brief: original.brief, state });
   };
   /** Nothing to read: no reviewer is bought, the ending is said, and the checkout goes back with it. The review says
@@ -306,7 +308,7 @@ it.each([
     expect(inputs.map(({ session }) => session)).toEqual(['original-session']);
     expect(completed).toHaveLength(1);
     expect(row?.reopen).toBe(original.reopen);
-    await released(original);
+    await released(original, 'merged');
   };
   const recovered = (original: CompletedFeedback, tip: string): void => {
     if (delivery !== 'reopen-failed') return;
