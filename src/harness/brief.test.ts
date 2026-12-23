@@ -1,7 +1,9 @@
 import { describe, expect, it, vi, type MockInstance } from 'vitest';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BRIEF, CACHE } from '../core/budgets.js';
-import { rewind, seedStore } from '../memory/fixture.js';
+import { compileMemory } from '../memory/compile.js';
+import { rewind, seedStore, typedRule } from '../memory/fixture.js';
 import { openDb } from '../memory/db.js';
 import { forRepo } from '../memory/store-repo.js';
 import { handoff } from '../workers/handoff.js';
@@ -607,6 +609,38 @@ describe('buildBrief', () => {
     });
   });
 
+  // A rule memory's own cap left out was never said to the worker, and a cut hand-over was counted, not kept.
+  it('keeps every line it has no room for in one file of the worker’s own, and says which parts and where', async () => {
+    const scratch = await tempDir(), h = bootHarness('/r');
+    const rules = Array.from({ length: 200 }, (_, i) => `rule ${String(i)} ${'x'.repeat(80)}`), handed = Array.from({ length: 400 }, (_, i) => `handed ${String(i)} ${'y'.repeat(40)}`);
+    for (const rule of rules) typedRule(h.store, rule);
+    const held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); });
+    const told = async (jail: typeof held.jail, handoffText: string): Promise<string> => {
+      const lease = { ...held, mode: 'implement' as const, jail };
+      return briefFor(answerRunner(h, lease).options, { ...legProgress('1', lease), line: 'add a route', handoffText });
+    };
+    await withLegReads(h, async () => {
+      const brief = await told({ ...held.jail, scratch }, handed.join('\n'));
+      const file = join(scratch, 'brief-left-out.md'), rest = await readFile(file, 'utf8');
+      expect(brief).toMatch(/Cut for size, left out of this brief: rules \(\d+\), handoff \(\d+\)\. All of it is in /u);
+      expect(brief).toContain(file);
+      for (const line of handed) expect(brief.includes(line) || rest.includes(line)).toBe(true);
+      // What memory's cap left out of the rules file the worker reads is here, whole.
+      const kept = compileMemory(h.store, '/r').rules;
+      for (const rule of rules) expect(kept.includes(rule) || rest.includes(rule)).toBe(true);
+      expect(await told(held.jail, handed.join('\n'))).toContain('It could not be kept in a file.');
+    });
+  });
+
+  it('says nothing of a cut where the brief holds everything', async () => {
+    const h = bootHarness('/r'), held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); }), scratch = await tempDir();
+    const lease = { ...held, mode: 'implement' as const, jail: { ...held.jail, scratch } };
+    await withLegReads(h, async () => {
+      expect(await briefFor(answerRunner(h, lease).options, { ...legProgress('1', lease), line: 'add a route' })).not.toContain('Cut for size');
+      expect(await readdir(scratch)).toEqual([]);
+    });
+  });
+
   it('tells a browse task, and no other, that its page closes with it and to report the address instead', () => {
     const store = seedStore([]);
     const told = (mode: 'browse' | 'implement' | 'investigate' | 'review' | 'run'): boolean => buildBrief(store, { line: 'find the article and leave it open', mode }).text.includes('Never report a page as left open; give its final address in your report instead.');
@@ -651,7 +685,7 @@ describe('buildBrief', () => {
     const found = Array.from({ length: 8 }, (_, i) => ({ path: `src/f${String(i)}.ts`, line: i + 1, claim: `the cap is read here ${'y'.repeat(60)}` }));
     const cp = emptyCheckpoint({ goal: 'migrate the store', remaining: many(5, 'still to do', 40), found, done: many(30, 'already done', 180), decisions: many(20, 'decided', 180) });
     const brief = buildBrief(seedStore([]), { line: 'migrate the store', handoff: handoff(cp, null).text });
-    const segment = brief.text.slice(brief.text.indexOf('## handoff'), brief.text.indexOf('\n\nCut for size'));
+    const segment = brief.text.slice(brief.text.indexOf('## handoff'));
     expect(segment).toContain('goal: migrate the store');
     for (const f of found) expect(segment).toContain(`- ${f.path}:${String(f.line)} — ${f.claim}`);
     const dropped = brief.droppedItems['handoff'] ?? [];
@@ -790,8 +824,7 @@ describe('the owner’s word above the brief', () => {
     const brief = buildBrief(store, { line: `Follow the goal\n${SPEC_HEAD}\n${accepts}`, repo: '/r', handoff: Array.from({ length: 2000 }, (_, i) => `handed ${String(i)}`).join('\n') });
     expect(brief.text).toContain('WHEN line 399 is read');
     expect(brief.droppedItems['spec']).toEqual([]);
-    expect(brief.text).toContain('Cut for size, left out of this brief:');
-    expect(brief.text).toContain('handoff (');
+    expect(brief.left.find(([part]) => part === 'handoff')?.[1].length).toBeGreaterThan(0);
   });
 
   // A pasted log past the hard limit would fail on the vendor's "prompt too long", read as the worker's fault.
