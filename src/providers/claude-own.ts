@@ -22,15 +22,16 @@ import type { Names } from '../workers/env.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
+import { answered, QUESTION_TOOL } from './claude-question.js';
 import { OWN_SHELLS, whereCommandsRun, type OwnCall, type OwnDoor } from './types.js';
 
 /** **The chat holds the tools the CLI gives by default**, as the plain CLI on this machine does, a newer one's included.
  *  Its `Bash` runs each command in Briefy's sandbox (`sandboxed`); Briefy's shell is not given beside it, and Briefy's
  *  git is, for what the sandbox refuses: a push, a private fetch (`OWN_SHELLS`). */
 const OWN_TOOLS = { type: 'preset', preset: 'claude_code' } as const;
-/** Kept off, for Briefy has its own and each needs wiring to it: the question card (`ask_user`), plan mode (the dial), and
- *  the folder the chat works in, which `^Z` and its rows read. */
-const HELD_OFF: readonly string[] = ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree'];
+/** Kept off, for Briefy has its own and each needs wiring to it: plan mode (the dial), and the
+ *  folder the chat works in, which `^Z` and its rows read. */
+const HELD_OFF: readonly string[] = ['EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree'];
 
 /** The CLI's tools that only look (the web as `browser` reads it, a skill, a deferred tool's schema, its own
  *  background command): allowed without a card, as Briefy's own reads are. A phone turn's refusal still holds on the hook. Any other tool of
@@ -46,6 +47,8 @@ const HARNESS = [
   'memory, the user’s browser, GitHub and phone.',
   // The CLI's own memory beside Briefy's (step 4): said, or a rule for the workers is kept where no worker reads it.
   'Your workers never read your memory folder: anything a worker must follow goes through your remember tool too.',
+  // Briefy's own question tool is not given beside the CLI's; some of its tools' words name it.
+  `Where a tool of yours says ask_user, use ${QUESTION_TOOL}.`,
 ].join(' ');
 
 /** **Every command the CLI starts, in Briefy's sandbox** (`workers/jail-prefix.ts`): its Bash and Monitor, its hooks, the
@@ -81,7 +84,7 @@ const SERVER_TOOL = 'mcp__';
 /** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is. */
 const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
   const call = ownCallOf(tool, input);
-  if (call.kind === 'other' && !LOOKS.has(tool) && !tool.startsWith(SERVER_TOOL)) return { ...call, unknown: true };
+  if (call.kind === 'other' && tool !== QUESTION_TOOL && !LOOKS.has(tool) && !tool.startsWith(SERVER_TOOL)) return { ...call, unknown: true };
   return call.kind === 'shell' && state.jailed ? { ...call, jailed: true } : call;
 };
 
@@ -94,6 +97,7 @@ type CallOf = ReturnType<typeof callIn>;
 const gate =
   (own: OwnDoor, callOf: CallOf): CanUseTool =>
   async (tool, input, { signal, mcpServer, toolUseID }) => {
+    if (tool === QUESTION_TOOL) return answered(own, input);
     const call = callOf(tool, input);
     if (ours(mcpServer) || (LOOKS.has(tool) && (await own.asks?.(tool, input, call)) !== true)) return { behavior: 'allow', updatedInput: input };
     const refused = await own.permit(call, signal, toolUseID);
@@ -227,7 +231,7 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
     },
     heard: heardFrom(own, calls, callOf),
-    hosts: (tool) => !OWN_SHELLS.has(tool),
+    hosts: (tool) => !OWN_SHELLS.has(tool) && tool !== 'ask_user',
     shell: sandboxed(own, state),
     done: () => { state.done(); },
   };

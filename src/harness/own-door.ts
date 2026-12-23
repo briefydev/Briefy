@@ -12,6 +12,7 @@ import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { putEach } from '../core/undo.js';
 import type { OwnCall, OwnDoor } from '../providers/types.js';
 import { inFolder, inScratch, ownRefusal, ownTool, type OwnDecided } from '../tools/own.js';
+import { askPerson } from '../tools/ask_user.js';
 import { saidAsYou } from '../tools/as-you.js';
 import { nativeCommand } from '../tools/own-shell.js';
 import { asksFirst, skipped, skippedRead, type Snap } from '../tools/weighed.js';
@@ -62,15 +63,13 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
     keptIn.clear();
     keptIn.set(turnId, turn);
     if (turn.has(path)) return null;
-    const copy = keepNow(path);
-    if (copy === undefined) return null;
-    turn.add(path);
+    const copy = keepNow(path) ?? null;
+    if (copy !== null) turn.add(path);
     return copy;
   };
   /** The edits whose answers have not been measured yet: the file, and whether the edit made it. */
   const edits = new Map<string, { readonly path: string; readonly made: boolean; readonly turnId: string }>();
-  /** **Each edit's measured line, kept for its row**, not for the model alone. The CLI's hook measures before the answer
-   *  comes back, so the answer carries it. */
+  /** Each edit's measured line, kept for its row: the CLI's hook measures before the answer comes back. */
   const lines = new Map<string, string>();
   /** The project kept before a command that may lose a file, until its answer comes back (`tools/own-shell.ts`). */
   const snaps = new Map<string, { readonly snap: Snap; readonly command: string }>();
@@ -103,6 +102,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       return call.kind === 'edit' ? edited(call, ctx) : (call.kind === 'read' ? skippedRead(call.path, ctx) : null) ?? dialled(await ownTool(call, ctx.cwd), ctx);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
+    question: (text, options) => askPerson(text, options, o.context()),
     sandbox: (also) => sessionSandbox(o.context, also),
     forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, onTurn(o.context()))),
     seen: (id, call, shown) => {

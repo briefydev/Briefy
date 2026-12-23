@@ -1164,7 +1164,7 @@ describe('the installed-binary front (no plan login is exercised)', () => {
     } });
     expect(run.args[run.args.indexOf('--setting-sources') + 1]).toBe('user');
     expect(run.args[run.args.indexOf('--tools') + 1]).toBe('default');
-    expect(run.args[run.args.indexOf('--disallowedTools') + 1]).toBe('AskUserQuestion,EnterPlanMode,ExitPlanMode,EnterWorktree,ExitWorktree');
+    expect(run.args[run.args.indexOf('--disallowedTools') + 1]).toBe('EnterPlanMode,ExitPlanMode,EnterWorktree,ExitWorktree');
     expect(run.args[run.args.indexOf('--append-system-prompt') + 1]).toMatch(/\n\np$/u);
     expect(run.args).not.toContain('--settings');
     expect(run.args).toContain('--prompt-suggestions');

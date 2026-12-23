@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Profile } from '../core/profile.js';
 import { err, ok } from '../core/result.js';
 import { askingPermits, type Permits } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
@@ -41,13 +42,13 @@ describe('wholeHarness', () => {
     expect(options.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' });
     expect(JSON.stringify(options.systemPrompt)).toContain('BRIEFY PREFIX');
     expect(options.tools).toEqual({ type: 'preset', preset: 'claude_code' });
-    expect(options.disallowedTools).toEqual(['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree']);
+    expect(options.disallowedTools).toEqual(['EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree']);
     expect(options.settingSources).toEqual(['user']);
     expect(options.settings).toBeUndefined();
     // Told which memory its workers read: a rule kept in the CLI's own folder alone reaches no worker.
     expect(JSON.stringify(options.systemPrompt)).toContain('anything a worker must follow goes through your remember tool too');
     // Briefy's git beside its Bash, for what the sandbox refuses: a push, a private fetch, as the person on a card.
-    expect([hosts('read_file'), hosts('search'), hosts('list_files'), hosts('edit_file'), hosts('shell'), hosts('git'), hosts('board')]).toEqual([false, false, false, false, false, true, true]);
+    expect([hosts('read_file'), hosts('search'), hosts('list_files'), hosts('edit_file'), hosts('shell'), hosts('ask_user'), hosts('git'), hosts('board')]).toEqual([false, false, false, false, false, false, true, true]);
   });
 
   it('lets looks and Briefy’s own tools through, and puts every other call to the dial', async () => {
@@ -101,6 +102,36 @@ describe('wholeHarness', () => {
     expect(h.permitted).toHaveLength(0);
     await options.canUseTool?.('WebFetch', { url: 'https://public.example' }, ask);
     expect(h.permitted).toHaveLength(1);
+  });
+
+  describe('the CLI’s own question tool', () => {
+    const which = { question: 'Which store?', header: 'Store', multiSelect: false, options: [{ label: 'sqlite', description: 'one file' }, { label: 'postgres', description: 'a server', preview: 'docker run postgres' }] };
+    const checks = { question: 'Which checks?', header: 'Checks', multiSelect: true, options: [{ label: 'lint', description: '' }, { label: 'types', description: '' }] };
+    const put = async (profile: Profile, input: Record<string, unknown>) => {
+      const { ctx, dir } = watchedCtx('own-question');
+      const cards: { readonly text: string; readonly options: readonly string[] }[] = [];
+      const door = createOwnDoor({ permits: () => Promise.reject(new Error('a question is no permission')), context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => profile }, ask: (text, options) => { cards.push({ text, options }); return Promise.resolve(options[0] ?? ''); } }) });
+      return { cards, said: await wholeHarness(door, '', dir).options.canUseTool?.('AskUserQuestion', input, ask) };
+    };
+
+    it('puts each on a card with all it carries, and hands every answer back, saying where one choice was taken of several', async () => {
+      const { cards, said } = await put('auto-edits', { questions: [which, checks] });
+      expect(cards).toEqual([
+        { text: 'Store: Which store?\nsqlite: one file\npostgres: a server\npostgres looks like:\ndocker run postgres', options: ['sqlite', 'postgres'] },
+        { text: 'Checks: Which checks?', options: ['lint', 'types'] },
+      ]);
+      expect(said).toEqual({ behavior: 'allow', updatedInput: { questions: [which, checks], answers: { 'Which store?': 'sqlite', 'Which checks?': 'lint (the card takes one choice, so this is the only one they could pick; others may hold too)' } } });
+    });
+
+    it('asks nobody on full-auto, in the words Briefy’s own question tool says it', async () => {
+      const { cards, said } = await put('full-auto', { questions: [which] });
+      expect(cards).toEqual([]);
+      expect(JSON.stringify(said)).toContain('nobody is asked on a card here (full-auto)');
+    });
+
+    it('says so where a question cannot be read, and never answers it empty', async () => {
+      expect((await put('auto-edits', { questions: 'which?' })).said).toMatchObject({ behavior: 'deny' });
+    });
   });
 
   // What the CLI runs unasked reaches no gate; what it asks leave for does, and the dial answers it there.
