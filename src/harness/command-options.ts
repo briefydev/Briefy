@@ -12,8 +12,8 @@ import { whoIs } from '../clients/linear.js';
 import { taking, type Handler } from './taking.js';
 import { replayChoices } from '../browser/replay.js';
 
-type Source = 'memory' | 'schedule' | 'team' | 'site' | 'server' | 'turn' | 'finding' | 'recording';
-type Context = Pick<Booted, 'folder' | 'repo' | 'store' | 'tasks'>;
+type Source = 'memory' | 'schedule' | 'team' | 'site' | 'server' | 'turn' | 'finding' | 'recording' | 'command';
+type Context = Pick<Booted, 'folder' | 'repo' | 'store' | 'tasks' | 'front'>;
 
 const teams = async (b: Context): Promise<Result<readonly CommandChoice[], string>> => {
   const key = b.store.doorOf(LINEAR_DOOR);
@@ -31,6 +31,7 @@ const localOptions = (b: Context, source: Source, taskId: string): readonly Comm
 
 export const commandOptions = async (b: Context, source: Source, taskId: string, url = ''): Promise<Result<readonly CommandChoice[], string>> => {
   if (source === 'recording') return replayChoices(b.repo, url);
+  if (source === 'command') return ok(await b.front.cliMenu());
   if (source === 'team') return teams(b);
   if (source === 'turn') return b.tasks.turnChoices?.(taskId) ?? err('Turn choices are not available in this daemon.');
   const local = localOptions(b, source, taskId);

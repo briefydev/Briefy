@@ -9,6 +9,32 @@ import { askedFor, mount, sent, type Stand } from './drive-fixture.js';
 
 const ROOM = '110';
 
+describe('the commands of the chat’s own CLI in the `/` menu', () => {
+  it('are asked for as the line starts with `/`, drawn, and sent as typed, a `?` in them too', async () => {
+    const m = mount({ answer: (method) => method === 'command.options' ? [{ value: '/hello', label: '/hello <name>', description: '(Your CLI) say hello to somebody by a name that is far longer than a row — once' }] : null });
+    onTestFinished(() => { m.app.quit(); });
+    m.term.feed('hi');
+    m.term.feed('\u0015/');
+    m.term.feed('hell');
+    await until(() => m.frame().join('\n').includes('(Your CLI) say hello to'));
+    expect(m.frame().join('\n')).toContain('/hello <name>');
+    expect(askedFor(m, 'command.options')).toEqual([{ source: 'command' }]);
+    m.term.feed('\r');
+    m.term.feed('sam?');
+    m.term.feed('\r');
+    await until(() => askedFor(m, 'turn.run').length > 0);
+    expect(askedFor(m, 'turn.run')).toEqual([{ input: '/hello sam?' }]);
+  });
+
+  it('leave the menu as it was where the daemon has no list', async () => {
+    const m = mount({ answer: () => null });
+    onTestFinished(() => { m.app.quit(); });
+    m.term.feed('/diff');
+    await until(() => askedFor(m, 'command.options').length > 0);
+    expect(m.frame().join('\n')).toContain('Show what a task changed');
+  });
+});
+
 describe('reading a saved review from the composer', () => {
   const stand = (answer: NonNullable<Stand['answer']> = (method) => method === 'task.hunks' ? { checkout: '/w/7', hunks: [{ index: 0, file: 'result.txt', added: 1, removed: 0, at: 1, lines: ['+saved review content'] }], findings: [], reviewer: 'fixture-reviewer' } : { text: 'fresh review queued' }) => {
     const m = mount({ answer });

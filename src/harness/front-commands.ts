@@ -11,7 +11,7 @@ import { taskWord as stateWord } from '../core/words.js';
 import { notFromAPhone, RELAY_COMMANDS } from '../core/relay.js';
 import { whyOf, whyText } from './why.js';
 import { dismissSaid } from './dismiss.js';
-import { commandNamed, endpointOf, formOf, helpText, noSuchCommand, requiredArgs, usageOf, type Command as Spec, type Form, type Known } from '../core/commands.js';
+import { commandNamed, endpointOf, formOf, noSuchCommand, requiredArgs, usageOf, type Command as Spec, type Form, type Known } from '../core/commands.js';
 import { namedTask } from '../core/task-name.js';
 import { renameSaid } from './rename.js';
 import { err, orError, type Result } from '../core/result.js';
@@ -373,8 +373,7 @@ export const command = (o: FrontOptions, front: Front, input: string): Promise<A
   const own = REPO_COMMANDS[name];
   // The repo group takes `front` only to file work (`/checks ci`), so it is adapted here.
   const handler = own === undefined ? COMMANDS[name] : (opts: FrontOptions, f: Front, args: readonly string[]) => own(opts, args, f);
-  // `/help` is the one name with no handler of its own: its answer is this list. Any other unknown name is told so.
-  if (handler === undefined) return name !== '/help' ? noSuchCommand(said) : rest.join(' ') === 'all' ? front.cliHelp().then((own) => [helpText('all'), ...(own === '' ? [] : ['', own])].join('\n')) : helpText(rest.join(' '));
+  if (handler === undefined) return name === '/help' ? front.help(rest.join(' ')) : noSuchCommand(said);
   const spec = commandNamed(name), given = rest.filter((r) => r !== '');
   if (spec !== null && shortLine(spec, given)) return usage(o, spec);
   const args = wordsOf(o, spec, rest);

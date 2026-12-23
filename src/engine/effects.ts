@@ -2,6 +2,7 @@
 // Each effect remembers what it last asked for and asks again only when the thing it depends on moved — the
 // checkout on attachment, completed turns and merges, the file under the cursor, every repo when that screen opens, a
 // task's stored events when you replay it, the whole transcript when `^O` opens. Pure bookkeeping around calls.
+import { menuCommands } from './menu-commands.js';
 import { z } from 'zod';
 import { type Stamped, readStamped } from '../core/events.js';
 import { foldersResult, keysCall, previewResult, reposResult } from '../core/rpc.js';
@@ -283,7 +284,6 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
   const diff = boardEffect(s, { client: hunks('pane'), changed: o.changed, asked });
   const prs = prsEffect({ client, state: s.state, setExtra: s.setExtra, changed: o.changed, asked });
   const settings = settingsEffect({ client, state: s.state, setExtra: s.setExtra, patch: s.patch, changed: o.changed, asked });
-  const day = dayEffect({ client, state: s.state, setExtra: s.setExtra, changed: o.changed, asked });
   const timeline = timelineEffect({ client, state: s.state, setTree: (tree) => { s.set({ tree }); }, setWatched: (watched) => { s.set({ watched }); }, say: o.say, changed: o.changed, patch: s.patch, rooms: (watched) => (watched === s.state().watched ? s.rooms() : paneRoomsOf({ ...s.frame(), watched })) });
   const checks = checksEffect({ client, state: s.state, setWatched: (watched) => { s.set({ watched }); }, changed: o.changed, wanted: diff.wanted });
   const [ahead, boardBoot, boardAhead] = boardReadAhead(s, { tabs: (taskId) => { diff.ahead(taskId); checks(); }, timeline: timeline.ahead });
@@ -408,7 +408,7 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
    *  read rather than a shape you have to scan. */
   // Focus reports go before the screen fetch lets a detached pane's screen go: the program hears it lost the keys.
   const focus = focusReports({ state: s.state, send: (keys) => void client.call('task.keys', keysCall(keys.taskId, keys.bytes)) });
-  const EVERY: readonly (() => void)[] = [repoState, preview, repos, prs, settings, day, folders, replay, transcript, files, addressed, select, focus, screen, timeline.run, checks, ahead, boardBoot, boardAhead, peeks, diff, surface, resize, remember, ...cardEffects(s, o), pointer, picker, tabMarks(s)];
+  const EVERY: readonly (() => void)[] = [repoState, preview, repos, prs, settings, dayEffect({ client, state: s.state, setExtra: s.setExtra, changed: o.changed, asked }), folders, replay, transcript, files, menuCommands(s, { asked, changed: o.changed }), addressed, select, focus, screen, timeline.run, checks, ahead, boardBoot, boardAhead, peeks, diff, surface, resize, remember, ...cardEffects(s, o), pointer, picker, tabMarks(s)];
   return {
     reposChanged: () => { reposFor = null; },
     run: () => {

@@ -196,7 +196,7 @@ export const endpointOf = (words: readonly string[]): { readonly name: string; r
 export const usageOf = (c: Command): string => `usage: ${c.name}${c.args === '' ? '' : ` ${c.args}`} — ${c.help}`;
 
 /** Text clients get a short starting point; the complete reference stays available on request. */
-export const helpText = (topic = ''): string => {
+const helpOn = (topic: string): string | null => {
   if (topic === '') return [
     'Tell Briefy what to build, or use a command:',
     '/status — Show work, model, mode and cost',
@@ -210,8 +210,10 @@ export const helpText = (topic = ''): string => {
   const group = COMMANDS.filter((c) => c.group === topic);
   if (group.length > 0) return group.map(usageOf).join('\n');
   const command = commandNamed(topic.startsWith('/') ? topic : `/${topic}`);
-  return command === null ? `No help topic named ${topic}. /help shows the common commands, and /help all every one.` : [usageOf(command), ...(command.more === undefined ? [] : [command.more])].join('\n');
+  return command === null ? null : [usageOf(command), ...(command.more === undefined ? [] : [command.more])].join('\n');
 };
+export const helpText = (topic = ''): string => helpOn(topic) ?? `No help topic named ${topic}. /help shows the common commands, and /help all every one.`;
+export const isHelpTopic = (topic: string): boolean => helpOn(topic) !== null;
 
 /** A CLI's own commands for its sign-in and for what guards its calls: the chat's are Briefy's, so a line never passes one
  *  on, a CLI that lists it included (`cli-commands.ts`). */

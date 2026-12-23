@@ -1,5 +1,6 @@
 // Where a live event goes (R16): the screen, the tree and the worker timelines all reduce the same stream, and two
 // fields of local state ride along with it. One place, so the component only wires the socket to this.
+import type { CommandChoice } from '../core/command-options.js';
 import { basename } from 'node:path';
 import type { Stamped, WaitingLine } from '../core/events.js';
 import type { Fault } from '../core/fault.js';
@@ -41,6 +42,8 @@ export type Extra = {
   readonly turnStartedAt: number | null;
   readonly pool: Readonly<Record<string, string>>;
   readonly files: readonly string[];
+  /** What the chat's CLI lists as its own slash commands, for the `/` menu. */
+  readonly commands: readonly CommandChoice[];
   /** The 13.8 screens' fetched state: the file under the cursor, every repo, a task's stored events. */
   readonly preview: PreviewResult | null;
   /** Why the file under the cursor has no preview: the sentence `repo.read` answered, kept against the path it is
@@ -102,7 +105,7 @@ export const FAILED = { note: 'fail' } as const;
 /** One answer held: the `question.answer` params it went with, and what the corner says once it lands. */
 type HeldAnswer = { readonly params: unknown; readonly said?: string };
 
-export const emptyExtra: Extra = { queue: [], waiting: [], sent: [], held: [], turnStartedAt: null, pool: {}, files: [], preview: null, previewFailed: null, repos: [], prs: [], folders: [], replay: null, fronts: null, screens: {}, screenTicks: {}, diff: null, peeks: {}, outcomes: [], recent: {}, gone: false, stopped: false, daemonBusy: false, settings: null };
+export const emptyExtra: Extra = { queue: [], waiting: [], sent: [], held: [], turnStartedAt: null, pool: {}, files: [], commands: [], preview: null, previewFailed: null, repos: [], prs: [], folders: [], replay: null, fronts: null, screens: {}, screenTicks: {}, diff: null, peeks: {}, outcomes: [], recent: {}, gone: false, stopped: false, daemonBusy: false, settings: null };
 
 export type LiveInput = {
   /** The three reducers, in the order the frame reads them. */

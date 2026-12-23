@@ -893,6 +893,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(last()).toBe('state bytes\n\n/hello sam');
     expect(vi.mocked(state.stateNow).mock.calls.map((c) => c[2])).toEqual([['#7 landed'], []]);
     expect(turnText(await front.run('/help all'))).toContain('/hello — say hello');
+    expect(await front.cliMenu()).toEqual([{ value: '/hello', label: '/hello', description: '(test-model) say hello' }]);
   });
 
   it('tells it again where the turn that carried it failed', async () => {

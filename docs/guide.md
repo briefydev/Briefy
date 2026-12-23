@@ -936,7 +936,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   next line you type carries what you ran and what it printed, so you can ask about it. Keys Briefy knows are hidden in
   it, and very long output keeps its start and end.
 - **Your CLI's own slash commands and skills run in the chat.** Where the chat's CLI lists its commands, type
-  `/your-command` as you would there; `/help all` shows them after Briefy's. Where both have a name, such as `/model` or `/review`, it is
+  `/your-command` as you would there. The `/` menu lists them after Briefy's own, each with the CLI's name in front of what
+  it does, and so does `/help all`. Where both have a name, such as `/model` or `/review`, it is
   Briefy's. This is for a line typed at your own keyboard: one sent from a phone or a script reaches the chat as words.
   `/logout`, `/permissions`, `/hooks`, `/sandbox` and `/add-dir` are never passed on: they change your CLI's sign-in or
   what guards the chat, so Briefy tells you to run them in the CLI itself.

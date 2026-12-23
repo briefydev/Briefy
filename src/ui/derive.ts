@@ -9,6 +9,7 @@ import type { Stamped } from '../core/events.js';
 import type { Profile } from '../harness/modes.js';
 import type { Editor } from './editor.js';
 import type { Focus, Ui } from './keymap.js';
+import type { CommandChoice } from '../core/command-options.js';
 import { historyItems, mentionAt, slashItems, type MenuItem, type Popup } from './menu.js';
 import { rankFiles, rankMenu, type Complete } from './complete.js';
 import { boardLocalTo, DIFF_PANE, focusPane, openingCockpit, selectBoardTab, selectedIn, type Cockpit, type DiffPin } from './cockpit-tree.js';
@@ -90,6 +91,8 @@ export type PopupInput = {
   readonly editor: Editor;
   readonly menuIndex: number;
   readonly files: readonly string[];
+  /** The commands of the chat's own CLI, after Briefy's in the `/` menu. */
+  readonly commands: readonly CommandChoice[];
   readonly deck: Omit<DeckInput, 'files' | 'limit'> & { readonly open: boolean };
   readonly folders: readonly FolderWire[];
   readonly search: Ui['search'];
@@ -130,7 +133,7 @@ const foldersPopup = (editor: Editor, menuIndex: number, folders: readonly Folde
 const deckQuery = (text: string, input: DeckInput): readonly DeckItem[] => text.startsWith('/') && /\s/u.test(text)
   ? argumentItems(text, input) : deckItems(text.replace(/^\//u, ''), input);
 
-export const popupOf = ({ focus, editor, menuIndex, files, deck, folders, search, complete }: PopupInput): Popup => {
+export const popupOf = ({ focus, editor, menuIndex, files, commands, deck, folders, search, complete }: PopupInput): Popup => {
   if (focus !== 'input' && focus !== 'pty') return null;
   // `^R`: the history, searched backwards as you type; the index wraps so `^R` again keeps cycling.
   if (search !== null) {
@@ -146,12 +149,12 @@ export const popupOf = ({ focus, editor, menuIndex, files, deck, folders, search
   }
   const folder = foldersPopup(editor, menuIndex, folders);
   if (folder !== null) return folder;
-  return menuPopup(editor, menuIndex, complete) ?? filesPopup(editor, menuIndex, files, complete) ?? sigilPopup(editor, menuIndex);
+  return menuPopup({ editor, menuIndex, commands, complete }) ?? filesPopup(editor, menuIndex, files, complete) ?? sigilPopup(editor, menuIndex);
 };
 
 /** The `/` menu: the names ranked and previewed (T19 row 3); a command's own arguments keep the registry's order. */
-const menuPopup = (editor: Editor, menuIndex: number, complete: Complete): Popup => {
-  const listed = slashItems(editor.text);
+const menuPopup = ({ editor, menuIndex, commands, complete }: Pick<PopupInput, 'editor' | 'menuIndex' | 'commands' | 'complete'>): Popup => {
+  const listed = slashItems(editor.text, commands);
   const items = editor.text.includes(' ') ? listed : rankMenu(listed, complete);
   return items.length > 0 ? { kind: 'menu', items, index: Math.min(menuIndex, items.length - 1) } : null;
 };

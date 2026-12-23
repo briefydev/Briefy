@@ -1,5 +1,5 @@
 // The front session: one prefix, one chosen provider, a rolling window, one turn at a time (§3).
-import { cliCommands } from '../core/cli-commands.js';
+import { cliCommands, type CliCommands } from '../core/cli-commands.js';
 import { frontInput, type ModelInput } from './front-input.js';
 import { cliLoginStatuses, type CliLogin } from '../providers/keys.js';
 import { randomUUID } from 'node:crypto';
@@ -64,7 +64,7 @@ type FrontOption = { readonly id: string; readonly model: string; readonly mark:
 
 export type Front = FrontTools & Pick<Taken, 'again'> & {
   readonly candidate: string;
-  readonly prefixHash: string; /** The commands of the chat's own CLI, under its name; '' where it has none. */ readonly cliHelp: () => Promise<string>;
+  readonly prefixHash: string; readonly help: CliCommands['help']; readonly cliMenu: CliCommands['menu'];
   /** `as: 'task'` files the line as a task with no model on the path, as the `+` dialog does whatever its words. It
    *  never overrides a slash command (`forcedKind`). Everything else that is not a command is the model's. */
   /** `context` (T10): "this tab" from the side panel, put in this turn's state and nowhere else. */
@@ -221,7 +221,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const hears = (thread: Provider, told: Digest, by?: Turn): void => {
     if (by?.bare !== true) heard.set(thread, [...(heard.get(thread) ?? []), ...told].filter((line) => news.includes(line)));
   };
-  const slashes = cliCommands(() => session.provider.commands);
+  const slashes = cliCommands(() => ({ cli: calledOf(session.candidate), commands: session.provider.commands }));
   const onModel = async (kind: Turn['kind'], input: string, context: ModelInput = {}): Promise<Result<TurnResult, string>> => {
     inFlight = new AbortController();
     const stop = toolStop = new AbortController(), asking = asker = o.asker;
@@ -328,7 +328,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, ...(how?.news === undefined ? {} : { news: how.news }), answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(); if (!r.ok) throw new Error(r.error); });
     },
     asked: questions.ask,
-    cliHelp: () => slashes.help(calledOf(session.candidate)),
+    help: slashes.help, cliMenu: slashes.menu,
     file: (line, said) => delegated(growingDoor(() => ({ ...o }), o.growth), line, said), again: taken.again,
     chooseRole: async (role, model) => {
       await o.chooseRole(role, model);

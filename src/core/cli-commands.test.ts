@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cliCommands, commandsListed } from './cli-commands.js';
+import { helpText } from './commands.js';
 
 const LISTED = { commands: [
   { name: 'hello', description: 'say hello', argumentHint: '<name>' },
@@ -9,7 +10,7 @@ const LISTED = { commands: [
   { name: '__plumbing', description: 'not for people', argumentHint: '' },
 ] };
 const HERE = { kind: 'chat', door: 'here' };
-const slashes = cliCommands(() => () => Promise.resolve(commandsListed(LISTED)));
+const slashes = cliCommands(() => ({ cli: 'Your CLI', commands: () => Promise.resolve(commandsListed(LISTED)) }));
 
 describe('a command of the chat’s own CLI', () => {
   it.each([
@@ -24,11 +25,20 @@ describe('a command of the chat’s own CLI', () => {
   });
 
   it('is listed under the CLI’s name, without Briefy’s names and the CLI’s plumbing', async () => {
-    expect(await slashes.help('Your CLI')).toBe(`Commands of Your CLI, which the chat passes to it as you type them (long descriptions are cut at …):\n/hello <name> — say hello\n/code-review — read the diff ${'and more '.repeat(8)}and…`);
+    expect((await slashes.help('all')).split('\n\n').at(-1)).toBe(`Commands of Your CLI, which the chat passes to it as you type them (long descriptions are cut at …):\n/hello <name> — say hello\n/code-review — read the diff ${'and more '.repeat(8)}and…`);
+  });
+
+  it('has a row each in the menu, and its whole description by its name', async () => {
+    expect((await slashes.menu())[0]).toEqual({ value: '/hello', label: '/hello <name>', description: '(Your CLI) say hello' });
+    expect((await slashes.menu()).map((c) => c.value)).toEqual(['/hello', '/code-review']);
+    expect(await slashes.help('/code-review')).toContain('and more '.repeat(20));
+    expect(await slashes.help('/review')).toBe(helpText('/review'));
+    expect(await slashes.help('nothing')).toBe(helpText('nothing'));
   });
 
   it('is none where the CLI lists none, says it another way or does not start', async () => {
-    const other = [undefined, () => Promise.resolve(commandsListed({ commands: 'hello' })), () => Promise.reject(new Error('no start'))].map((read) => cliCommands(() => read));
-    expect(await Promise.all(other.flatMap((o) => [o.runs('/hello', HERE), o.help('x')]))).toEqual([false, '', false, '', false, '']);
+    const other = [undefined, () => Promise.resolve(commandsListed({ commands: 'hello' })), () => Promise.reject(new Error('no start'))].map((commands) => cliCommands(() => ({ cli: 'Your CLI', commands })));
+    expect(await Promise.all(other.flatMap((o) => [o.runs('/hello', HERE), o.menu()]))).toEqual([false, [], false, [], false, []]);
+    expect(await other[0]?.help('all')).toBe(helpText('all'));
   });
 });

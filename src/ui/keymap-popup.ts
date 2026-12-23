@@ -12,7 +12,8 @@ export const popupKey = (c: KeyContext): Command[] | null => {
   return [patch({ menuIndex: Math.max(0, Math.min(c.popup.items.length - 1, c.popup.index + (c.key.upArrow ? -1 : 1))) })];
 };
 const popupHelp = (c: KeyContext): Command[] | null => {
-  if (c.input !== '?' || c.popup?.kind !== 'menu' || c.key.ctrl || c.key.meta) return null;
+  // Past the name, `?` is part of what is being said to the command.
+  if (c.input !== '?' || c.popup?.kind !== 'menu' || c.editor.text.includes(' ') || c.key.ctrl || c.key.meta) return null;
   const item = c.popup.items[c.popup.index];
   return typeof item === 'object' ? [{ type: 'edit', action: { type: 'clear' } }, { type: 'line', text: `/help ${item.label}` }] : [];
 };
