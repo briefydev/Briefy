@@ -85,6 +85,12 @@ describe('the review pane', () => {
     expect(calls('task.reject')).toBe(1);
   });
 
+  it('keeps the lines of a finding, as what its check printed', () => {
+    const finding = { path: 'src/a.ts', line: 1, severity: 'must-fix' as const, claim: 'one line is missing\nIts check printed:\nexpected 2' };
+    const rows = reviewScreen(liveReview({ review: startReview('7', { checkout: '', hunks: HUNKS, findings: [finding] }), brief: 'add a' })).rows.map((row) => text(row.cells).trim());
+    expect(rows).toEqual(expect.arrayContaining(['one line is missing', 'Its check printed:', 'expected 2']));
+  });
+
   it('says Esc on its footer, and names the reviewer that ran — or that none has', () => {
     const r = { ...startReview('7', { checkout: '', hunks: HUNKS, findings: [] }), reviewer: 'the-reviewer' };
     const rows = reviewScreen(liveReview({ review: r, brief: 'add a' })).rows.map((row) => text(row.cells));
