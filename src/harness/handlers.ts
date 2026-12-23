@@ -65,7 +65,7 @@ import { filesOff, forgetRepo, stateOff } from '../workers/diff-hub.js';
 import { paneHandler } from './diff-pane.js';
 import { warmTape } from './jobs.js';
 import { frontToolsHandler } from './front-tools.js';
-import { BOOT_AT } from './up-marks.js';
+import { BOOT_AT } from '../core/boot.js';
 
 export type { Handler } from './taking.js';
 

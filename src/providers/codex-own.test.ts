@@ -1,8 +1,10 @@
 // Codex's own harness behind Briefy's dial (task row 99), as codex 0.160 asks: every command with its own reading of it,
 // and every file change after its item has started with its paths. A command made only of reads runs silently, every
 // other call is put to the dial, and a file is shown and kept before its change is let through.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pngOf } from '../evals/png-fixture.js';
 import type { Notice } from './codex-app.js';
 import { codexHarness } from './codex-own.js';
 import { checkoutDoor, heardDoor } from './own-fixture.js';
@@ -31,6 +33,18 @@ describe('codexHarness', () => {
     expect(await answer('item/fileChange/requestApproval', { itemId: 'f2' })).toEqual({ decision: 'accept' });
     expect(await answer('item/commandExecution/requestApproval', command([{ type: 'unknown', command: 'git commit -am one' }]))).toEqual({ decision: 'accept' });
     expect(await answer('item/commandExecution/requestApproval', command([{ type: 'read', path: join(dir, 'a.ts'), command: 'cat a.ts' }]))).toEqual({ decision: 'accept' });
+  });
+
+  it('hands on the picture its model looked at, read from where the CLI says it is', async () => {
+    const { dir, door, events } = checkoutDoor();
+    const data = pngOf(6, 4, () => [0, 128, 255]).toString('base64');
+    writeFileSync(join(dir, 'shot.png'), Buffer.from(data, 'base64'));
+    const { observe } = codexHarness(door, dir);
+    for (const method of ['item/started', 'item/completed']) observe(notice(method, { type: 'imageView', id: 'v1', path: join(dir, 'shot.png') }));
+    await vi.waitFor(() => { expect(events.at(-1)).toMatchObject({ type: 'turn.picture', callId: 'v1', png: data }); });
+    expect(events.flatMap((e) => (e.type === 'tool.called' ? [e.input] : e.type === 'tool.result' ? [e.output] : []))).toEqual([{ path: 'shot.png' }, '[image · 6×4]']);
+    observe(notice('item/completed', { type: 'imageView', id: 'v2', path: join(dir, 'gone.png') }));
+    await vi.waitFor(() => { expect(events.at(-1)).toMatchObject({ type: 'tool.result', callId: 'v2', output: 'a picture Briefy could not read' }); });
   });
 
   it('runs a command made only of reads silently, and puts any other to the dial', async () => {

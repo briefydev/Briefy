@@ -1,14 +1,19 @@
 // The front's own tools behind the dial (tasks 2026-09-17 row 1): a read runs, an act your line named runs, a
 // write is a card unless nobody is asked, and an act that leaves the machine is a card on every dial.
 // …and on a turn nobody typed, nothing that changes anything runs without a card (2026-12-16).
-import { describe, expect, it } from 'vitest';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { toolCtx } from '../tools/fixture.js';
+import { toolCtx, watchedCtx } from '../tools/fixture.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from '../tools/types.js';
 import type { ShadowStatus } from './shadow.js';
 import { askingPermits, createDispatcher, forCall, PLANNED, type UndoableEdit } from './dispatch.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { createRegistry } from '../tools/registry.js';
+import { readFileTool } from '../tools/read_file.js';
+import { picturesOpened } from '../providers/picture.js';
+import { pngOf } from '../evals/png-fixture.js';
 import { act } from '../tools/act.js';
 import { git } from '../tools/git.js';
 import { cancellationSignal } from '../core/abort.js';
@@ -17,7 +22,7 @@ import { createAsker } from './ask.js';
 import { managedDoor } from './front-session.js';
 import type { Gh } from './gh.js';
 import { publishRepo } from './publish-repo.js';
-import { tempRepo } from '../workers/fixture.js';
+import { tempDir, tempRepo } from '../workers/fixture.js';
 import { useKeptOut } from '../core/secrets.js';
 import { learnKeptOut } from '../workers/kept-out.js';
 
@@ -44,6 +49,20 @@ describe('what the chat reads back', () => {
       ok({ text: 'pass=[secret hidden]', rows: ['[secret hidden]', 'kept'], n: 2 }), err('refused with [secret hidden]'),
     ]);
     useKeptOut([]);
+    base.store.close();
+  });
+});
+
+describe('a picture one of Briefy’s tools opens', () => {
+  it('is drawn under its call, and still reaches the model whole', async () => {
+    const { ctx: base, events } = watchedCtx('opened-picture'), shot = join(await tempDir(), 'shot.png'), data = pngOf(6, 4, () => [0, 128, 255]).toString('base64');
+    await writeFile(shot, Buffer.from(data, 'base64'));
+    const dispatcher = createDispatcher({ registry: createRegistry([readFileTool]), bus: base.bus, context: () => base, permits: askingPermits });
+    const answer = await dispatcher.call('c1', 'read_file', { path: shot });
+    expect(answer).toEqual(ok({ path: shot, picture: shot }));
+    expect(await picturesOpened([answer.ok ? answer.value : null])).toMatchObject([{ images: [{ mediaType: 'image/png', data }] }]);
+    await vi.waitFor(() => { expect(events.at(-1)).toMatchObject({ type: 'turn.picture', turnId: base.turnId, callId: 'c1', png: data, width: 6, height: 4 }); });
+    expect(JSON.stringify(events.filter((e) => e.type === 'tool.result'))).not.toContain(data);
     base.store.close();
   });
 });

@@ -6,6 +6,7 @@ import { GRANT } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { knownHidden, knownSaidHidden } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
+import { drawOpened } from '../providers/tool-pictures.js';
 import type { Registry } from '../tools/registry.js';
 import { calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
 import { nobodyAskedFor } from './never.js';
@@ -201,6 +202,7 @@ export const createDispatcher = (opts: DispatchOptions): Dispatcher => {
       inflight.set(key, once);
       const { result, refused } = await once;
       opts.bus.emit({ type: 'tool.result', turnId: ctx.turnId, callId, name, output: result.ok ? result.value : { error: result.error, ...(refused ? { refused } : {}) }, ms: performance.now() - started });
+      drawOpened({ bus: opts.bus, turnId: ctx.turnId, callId }, result);
       return result;
     },
   };

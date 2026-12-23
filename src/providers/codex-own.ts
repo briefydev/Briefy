@@ -17,12 +17,14 @@
 // own browser, computer use and pictures, its goals (one left open starts turn after turn that nobody asked for), its
 // auto-reviewer (it would answer asks in Briefy's place), its hooks, and anything a newer CLI adds until it is read here
 // (R23). Its sub-agents are no feature: the model's catalog hands them out, and `codex-agents.ts` counts and stops them.
+import { resolve } from 'node:path';
 import { z } from 'zod';
 import { isObject } from '../core/schema.js';
 import type { Answerer, AppServer, Notice } from './codex-app.js';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { toolAskOf, type ToolAsk } from './codex-tool-asks.js';
 import { actionsOf, commandOf, deltaOf, list, onlyReads, pathOfAction, pathsOf } from './command-actions.js';
+import { pictureAt } from './picture.js';
 import { shownPath, type OwnCall, type OwnDoor, type StreamEvent } from './types.js';
 import { CODEX_SPEAKER, plainly, typeIn } from '../workers/plainly.js';
 
@@ -93,6 +95,13 @@ const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly do
     const id = text(item['id']), seconds = Number(item['durationMs']) / MS_PER_SECOND;
     if (done) own.said(id, '', false);
     else own.seen(id, { kind: 'other', name: 'wait', input: { seconds } }, { name: 'wait', input: { seconds } });
+  },
+  // The CLI says only which file its model looked at: read here, it is said as any other tool's picture.
+  imageView: (own, item, { done, cwd }) => {
+    const id = text(item['id']), path = resolve(cwd, text(item['path']));
+    if (!done) return;
+    own.seen(id, { kind: 'read', path }, { name: 'read_file', input: { path: shownPath(cwd, path) } });
+    void tryCatch(() => pictureAt(path)).then((r) => { own.said(id, r.ok && r.value !== null ? [{ type: 'image', mimeType: r.value.mediaType, data: r.value.data }] : 'a picture Briefy could not read', false); });
   },
   // Its query is known only once it is done.
   webSearch: (own, item, { done }) => {

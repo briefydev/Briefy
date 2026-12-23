@@ -137,9 +137,9 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('turn.doing'), turnId: z.string(), text: z.string() }),
   /** The front's, a plain row of the conversation. */
   z.object({ type: z.literal('turn.unmodeled'), turnId: z.string(), ...plain }),
-  /** A picture sent with a chat line, as a PNG; without `png`, `undrawn` says why a terminal is not given it. Turn ids
+  /** A picture sent with a chat line, or given back by the call `callId`, as a PNG; without `png`, `undrawn` says why a terminal is not given it. Turn ids
    *  start again with the daemon, so `since` says which life of it (`daemon.up`) the turn is of. Live only. */
-  z.object({ type: z.literal('turn.picture'), turnId: z.string(), since: z.number(), id: z.string(), png: z.string().optional(), width: z.number().optional(), height: z.number().optional(), undrawn: z.string().optional() }),
+  z.object({ type: z.literal('turn.picture'), turnId: z.string(), callId: z.string().optional(), since: z.number(), id: z.string(), png: z.string().optional(), width: z.number().optional(), height: z.number().optional(), undrawn: z.string().optional() }),
   /** The front's model thinking, where its vendor says so (task row 98): a stretch opening, its running token estimate,
    *  its end. The status row's, live only, like `turn.doing`. */
   z.object({ type: z.literal('turn.thinking'), turnId: z.string(), tokens: z.number(), ended: z.boolean() }),

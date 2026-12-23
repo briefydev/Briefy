@@ -5,11 +5,9 @@
 // daemon was not known up: between a life's last mark and the next life's start (down — a stop is not marked, so it is
 // read at the last beat, at most one beat early), a life whose beat went quiet (the machine asleep, the loop stalled),
 // and before the first mark. A reader says that time as unavailable, never as idle or busy (`slot-idle.ts`).
+import { BOOT_AT } from '../core/boot.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { placesNow, type Semaphore } from '../core/semaphore.js';
-
-/** When this process started: what `status.bootAt` and the settings' about say, and each mark's `since`. */
-export const BOOT_AT = Math.round(performance.timeOrigin);
 
 const MINUTE_MS = 60_000;
 const BEAT_MIN = 10;
