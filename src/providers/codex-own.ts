@@ -14,8 +14,9 @@
 // reaches the server. An older Codex asks the same as a question of the item; both are read by `codex-tool-asks.ts`.
 //
 // What stays off: what acts where no ask reaches (apps and plugins, whose tools ask nothing of the client), the CLI's
-// own agents, browser, computer use, pictures and goals, its auto-reviewer (it would answer asks in Briefy's place), its
-// hooks, and anything a newer CLI adds until it is read here (R23).
+// own browser, computer use and pictures, its goals (one left open starts turn after turn that nobody asked for), its
+// auto-reviewer (it would answer asks in Briefy's place), its hooks, and anything a newer CLI adds until it is read here
+// (R23). Its sub-agents are no feature: the model's catalog hands them out, and `codex-agents.ts` counts and stops them.
 import { z } from 'zod';
 import { isObject } from '../core/schema.js';
 import type { Answerer, AppServer, Notice } from './codex-app.js';
@@ -25,12 +26,14 @@ import { actionsOf, commandOf, deltaOf, list, onlyReads, pathOfAction, pathsOf }
 import { shownPath, type OwnCall, type OwnDoor, type StreamEvent } from './types.js';
 import { CODEX_SPEAKER, plainly, typeIn } from '../workers/plainly.js';
 
-/** The features the chat's thread keeps on: its own tools, and the host its code mode runs them in. */
-export const KEPT_ON: ReadonlySet<string> = new Set(['code_mode_host', 'shell_tool', 'unified_exec', 'unified_exec_tty', 'shell_snapshot', 'skill_search', 'view_image']);
+/** The features the chat's thread keeps on: its own tools, its wait (`clock.sleep`, which reaches nothing), and the host
+ *  its code mode runs them in. */
+export const KEPT_ON: ReadonlySet<string> = new Set(['code_mode_host', 'shell_tool', 'unified_exec', 'unified_exec_tty', 'shell_snapshot', 'skill_search', 'sleep_tool', 'view_image']);
 
 /** What the thread is told of the harness it runs in, beside Briefy's own tools. */
 export const HARNESS_SAID = 'You run inside Codex and use its tools.';
 
+const MS_PER_SECOND = 1000;
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** The calls a command is decided as: each read the CLI found in it where that is all it does, else the command —
@@ -85,6 +88,11 @@ const SHOWN: Readonly<Record<string, (own: OwnDoor, item: Item, o: { readonly do
     if (!done) { calls.started.set(id, item); return; }
     calls.started.delete(id);
     if (calls.drawn.delete(id)) own.said(id, refused || outcomeOf(item), failedOf(item));
+  },
+  sleep: (own, item, { done }) => {
+    const id = text(item['id']), seconds = Number(item['durationMs']) / MS_PER_SECOND;
+    if (done) own.said(id, '', false);
+    else own.seen(id, { kind: 'other', name: 'wait', input: { seconds } }, { name: 'wait', input: { seconds } });
   },
   // Its query is known only once it is done.
   webSearch: (own, item, { done }) => {

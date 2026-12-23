@@ -92,15 +92,17 @@ describe('codexHarness', () => {
     expect(marks).toEqual([true, false]);
   });
 
-  it('shows a command as the person typed it and a failed one as failed, and a web search once it is done', () => {
+  it('shows a command as the person typed it and a failed one as failed, a wait from its start, and a web search once it is done', () => {
     const { h, door } = heardDoor();
     const { observe } = codexHarness(door, '/r');
     const run = { type: 'commandExecution', id: 'c1', command: "/bin/zsh -lc 'npm test'", commandActions: [{ type: 'unknown', command: 'npm test' }], status: 'inProgress' };
     observe(notice('item/started', run));
     observe(notice('item/completed', { ...run, status: 'completed', exitCode: 1, aggregatedOutput: '1 failed' }));
+    observe(notice('item/started', { type: 'sleep', id: 's1', durationMs: 2000 }));
+    observe(notice('item/completed', { type: 'sleep', id: 's1', durationMs: 2000 }));
     observe(notice('item/started', { type: 'webSearch', id: 'w1', query: '' }));
     observe(notice('item/completed', { type: 'webSearch', id: 'w1', query: 'bun test runner' }));
-    expect(h.seen).toEqual(['c1 shell shell {"command":"npm test"}', 'w1 other web {"query":"bun test runner"}']);
-    expect(h.said).toEqual(['c1 "1 failed" true', 'w1 "bun test runner" false']);
+    expect(h.seen).toEqual(['c1 shell shell {"command":"npm test"}', 's1 other wait {"seconds":2}', 'w1 other web {"query":"bun test runner"}']);
+    expect(h.said).toEqual(['c1 "1 failed" true', 's1 "" false', 'w1 "bun test runner" false']);
   });
 });

@@ -77,6 +77,7 @@ const SAYS: Readonly<Record<string, (i: Readonly<Record<string, unknown>>) => st
   edit_file: (i) => `changing ${or(fileOf(text(i['path'])), 'a file')}`,
   web: (i) => (text(i['url']) !== '' ? `reading ${hostOf(text(i['url']))}` : `searching the web${text(i['query']) === '' ? '' : ` for ${text(i['query'])}`}`),
   skill: (i) => (text(i['skill']) === '' ? 'using a skill' : `using your ${text(i['skill'])} skill`),
+  wait: (i) => `waiting ${String(i['seconds'])} seconds`,
   agent: (i) => `asking a helper${text(i['description']) === '' ? '' : `: ${text(i['description'])}`}`,
   // The program a person would name, as a worker's pane names it (`commandSubject`): `running caffeinate`, `running
   // tests · a.test.ts` — never the line's every flag, which waits behind the call's row (`call-rows.ts givenOf`).
