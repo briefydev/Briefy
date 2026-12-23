@@ -68,7 +68,7 @@ const nextSite = (d: LearnDeps): string | null => {
   if (!sites.ok) return null;
   const searched = (origin: string): boolean => {
     const rows = d.store.flowsOf('browser', origin);
-    return rows.ok && rows.value.some((r) => r.goal.startsWith('search '));
+    return rows.ok && rows.value.some((r) => r.pays !== null && r.goal.startsWith('search '));
   };
   return sites.value.find((o) => !tried.has(o) && !isLoopbackUrl(o) && !searched(o)) ?? null;
 };

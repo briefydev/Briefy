@@ -27,6 +27,13 @@ describe('flows on disk (T8)', () => {
     expect(s.flowRan(1, 2000).ok).toBe(true);
     expect(s.setFlowModule(1, 'app.example.ts').ok).toBe(true);
     expect(live(s)).toEqual(expect.objectContaining({ okRuns: 2, lastOk: 2000, module: 'app.example.ts' }));
+    // A row that never said whether its goal pays reads as unknown, apart from a no.
+    const said = [live(s)?.pays];
+    for (const pays of [false, true]) {
+      s.keepFlow({ ...flow('Add milk'), pays }, 3000);
+      said.push(live(s)?.pays);
+    }
+    expect(said).toEqual([null, false, true]);
     s.close();
   });
 

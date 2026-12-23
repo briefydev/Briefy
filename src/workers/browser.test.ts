@@ -387,7 +387,10 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
     const looseFrame = await servePage(`<div><iframe src="${elsewhere(provider.url)}"></iframe></div><div role="button" tabindex="0">Pay by frame</div>`);
     const looseShadow = await servePage(`<x-card></x-card><button>Pay by component</button>
       <script>customElements.define('x-card', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<input autocomplete="cc-number">'; } });</script>`);
-    const owned = await servePage('<form id="kept"></form><input form="kept" autocomplete="cc-number"><form><input autocomplete="cc-exp"></form><button>Help</button>');
+    const owned = await servePage('<form id="kept"><button>Pay by card</button></form><input form="kept" autocomplete="cc-number"><form><input autocomplete="cc-exp"><button>Renew</button></form><button>Help</button>');
+    const outside = await servePage('<form><input autocomplete="cc-number"><button hidden>Send</button></form><form><input autocomplete="email"><button>Subscribe</button></form><button>Pay outside</button>');
+    const hiddenForm = await servePage('<form hidden><input autocomplete="cc-number"><button>Send</button></form><button>Menu</button>');
+    const loosePlain = await servePage(`<div><iframe src="${elsewhere(plain.url)}"></iframe></div><button>Leave it</button>`);
     const session = await sessionOf({ allow: () => false, lift: () => '', shots });
     try {
       await session.open(shop.url);
@@ -419,9 +422,19 @@ describe.skipIf(!(await browserInstalled()).ok)('the real headless shell, on a p
       // Card fields a form owns, by `form=` or by standing in it, go with that form, never with a press in no form.
       await session.open(owned.url);
       expect(await read('Help')).toMatchObject(ok({ line: 'button "Help"', pays: false }));
+      // A card form that shows no submit control is sent by a press outside every form, never by another form's own.
+      await session.open(outside.url);
+      expect(await read('Pay outside')).toMatchObject(ok({ line: 'button "Pay outside"', pays: true }));
+      expect(await read('Subscribe')).toMatchObject(ok({ line: 'button "Subscribe"', pays: false }));
+      // One that is all hidden keeps its own submit.
+      await session.open(hiddenForm.url);
+      expect(await read('Menu')).toMatchObject(ok({ line: 'button "Menu"', pays: false }));
+      // A frame that reads as holding no card field leaves a press beside it alone.
+      await session.open(loosePlain.url);
+      expect(await read('Leave it')).toMatchObject(ok({ line: 'button "Leave it"', pays: false }));
     } finally {
       await session.close();
-      for (const page of [shop, provider, plain, loose, looseFrame, looseShadow, owned]) page.server.close();
+      for (const page of [shop, provider, plain, loose, looseFrame, looseShadow, owned, outside, hiddenForm, loosePlain]) page.server.close();
     }
   });
 

@@ -1704,6 +1704,21 @@ describe('driveGoal', () => {
     else expect(r.runs.length).toBeGreaterThan(0);
   });
 
+  it('a goal that pays keeps that with its flow: run again, or filled for a goal of its kind, it is the money card before any step', async () => {
+    const flows = createFlows(), goal = 'order 2 boxes';
+    const steps = [{ step: 'type', ref: 'e1', text: '2 boxes' }, { step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }];
+    const first = rig({ page: page(), plans: [{ steps, pays: true }], flows, card: () => true });
+    expect((await outcomeOf(first, ask({ goal }))).done).toBe(true);
+    expect(flows.get({ hands: 'browser', origin: 'https://app.example', goal })?.pays).toBe(true);
+    for (const again of [goal, 'order 3 boxes please']) {
+      if (again !== goal) flows.put({ hands: 'browser', origin: 'https://app.example', goal: 'order 2 boxes please' }, { start: 'https://app.example/list', steps: [{ step: 'type', role: 'textbox', name: 'New item', text: '2' }, { step: 'wait', signal: 'idle' }], prints: [null, null], requests: [], pays: true });
+      const r = rig({ page: page(), plans: [], flows, card: () => false });
+      const got = await outcomeOf(r, ask({ goal: again }));
+      expect([got.done, got.why, r.runs, r.prompts]).toEqual([false, `not started: ${again} — its plan says this goal pays, and nothing here prices that`, [], []]);
+      expect(r.cards.map((c) => c.blastRadius)).toEqual([paymentReach('https://app.example')]);
+    }
+  });
+
   it('a file goes into a page only when the person\'s words name it or this goal downloaded it: a card where the dial asks, refused on full-auto', async () => {
     const cv = await aCv();
     const plans = [{ steps: [{ step: 'upload', ref: 'e1', files: [cv] }, { step: 'wait', signal: 'idle' }] }];
