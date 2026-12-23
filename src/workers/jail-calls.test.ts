@@ -113,7 +113,10 @@ describe('a tool call held to those lines', () => {
     expect(walledCall(r, worktree, 'Read', { file_path: join(home, '.claude', '.credentials.json') })).toContain("Briefy's jail keeps");
     expect(walledCall(r, worktree, 'Write', { file_path: join(home, '.ssh', 'authorized_keys') })).toContain("Briefy's jail keeps");
     expect(walledCall(jailRules({ ...spec, home: '/nonexistent-home-row106' }), worktree, 'NotebookEdit', { notebook_path: '/nonexistent-home-row106/code/n.ipynb' })).toContain("Briefy's jail keeps");
-    expect(walledCall(r, worktree, 'Grep', { pattern: 'token', path: home })).toContain("Briefy's jail keeps");
+    // Refused whole for what is closed below it, and told the way that works; a closed folder is only said to be closed.
+    expect(walledCall(r, worktree, 'Grep', { pattern: 'token', path: join(home, '..') })).toMatch(/holds something Briefy's jail keeps.+ shell command instead/u);
+    expect(walledCall(r, worktree, 'Grep', { pattern: 'token', path: join(home, '.ssh') })).toMatch(/^Briefy's jail keeps/u);
+    expect(walledCall(r, worktree, 'Grep', { pattern: 'token', path: home })).toMatch(/^Briefy's jail keeps/u);
     expect(walledCall(r, worktree, 'Glob', { pattern: `${home}/.codex/*.json` })).toContain("Briefy's jail keeps");
     expect(walledCall(r, worktree, 'Grep', { pattern: 'TODO' })).toBeNull();
     expect(walledCall(r, worktree, 'Bash', { command: 'cat ~/.ssh/id_ed25519' })).toBeNull();
