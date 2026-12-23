@@ -361,7 +361,7 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
 - **Landing:** `merge.conflicted` (a merge into your branch refused on a conflict: the work, the branch, every path that
   conflicts — what files the one fix that brings your branch into the work).
 - **Workers:** `worker.text`, `worker.unmodeled` (worker output Briefy does not read, shown in the pane as it came: its
-  `kind` and `text`), `worker.delta` (the words a worker is writing that no `worker.text` has said yet, all of
+  `kind` and `text`; `known` marks the CLI's own bookkeeping, which the pane leaves out), `worker.delta` (the words a worker is writing that no `worker.text` has said yet, all of
   them each time), `worker.thinking` (a stretch of thought opening, what it is about, the vendor's running estimate of
   its tokens, 0 where it gives none, its end; live only), `worker.calling` (the call the model is writing, from its first byte: its tool, its
   input as far as it is whole, the lines of a change so far; live only), `worker.progress` (a running call's latest

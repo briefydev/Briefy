@@ -153,6 +153,18 @@ describe('a headless turn, off the vendor’s own stream', () => {
     expect(fromMessage(notification('toolu_bg'), marks)).toEqual([]);
   });
 
+  it('marks the CLI’s bookkeeping as known and still yields each message, so the silence clocks hear it', () => {
+    const marks: Marks = { costSoFar: 0, sessionId: '', context: null };
+    const known = (m: Record<string, unknown>): unknown => fromMessage(claudeSdkMessage({ uuid: '00000000-0000-0000-0000-000000000003', session_id: SESSION_ID, ...m }), marks).map((e) => [e.type, e.type === 'unmodeled' && e.known === true]);
+    const status = { type: 'system', subtype: 'status' };
+    for (const m of [{ type: 'command_lifecycle', command_uuid: 'c', state: 'queued' }, { type: 'system', subtype: 'background_tasks_changed', tasks: [] }, { ...status, status: 'requesting' }, { ...status, status: null, permissionMode: 'plan' }]) {
+      expect(known(m)).toEqual([['unmodeled', true]]);
+    }
+    for (const m of [{ ...status, status: 'compacting' }, { ...status, status: 'resting' }, { ...status, status: null, permissionMode: 'plan', compact_result: 'failed' }, { type: 'brand_new' }]) {
+      expect(known(m)).toEqual([['unmodeled', false]]);
+    }
+  });
+
   it("tells the pool when a sub-agent has ended, by the call's own tool-use id, and yields nothing for it (R20 pass 8)", () => {
     const ended: string[] = [];
     const marks: Marks = { costSoFar: 0, sessionId: '', context: null, ended: (id) => ended.push(id) };

@@ -270,7 +270,13 @@ export const fromMessage = (m: SDKMessage, s: Marks, report?: ReportContext): re
 };
 
 /** A message none of the above read: nothing where its kind is one Briefy reads for its marks, else said plainly. */
-const leftOver = (m: SDKMessage, s: Marks): WorkerEvent[] => [...unreadKind(m, READ, s)];
+const leftOver = (m: SDKMessage, s: Marks): WorkerEvent[] => unreadKind(m, READ, s).map((said) => (bookkeeping(m, said.kind) ? { ...said, known: true } : said));
+
+/** The CLI's own bookkeeping, by its kinds and a status's fields: a line's progress, a sub-agent's, the list of them, a
+ *  tool's heartbeat, a model request going out, the mode it is in. Yielded all the same: the silence clocks hear it. */
+const BOOKKEEPING: ReadonlySet<string> = new Set(['command_lifecycle', 'tool_progress', 'system/task_progress', 'system/background_tasks_changed']);
+const bookkeeping = (m: SDKMessage, kind: string): boolean =>
+  BOOKKEEPING.has(kind) || (m.type === 'system' && m.subtype === 'status' && (m.status === 'requesting' || (m.status === null && m.permissionMode !== undefined && m.compact_result === undefined)));
 
 /** The messages a worker reads by their kind, all but these said plainly; and the content blocks it shows. */
 const READ: ReadonlySet<string> = new Set<Kind>(['stream_event', 'rate_limit_event', 'system/init', 'system/task_started', 'system/task_updated', 'system/task_notification', 'system/thinking_tokens']);

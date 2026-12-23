@@ -343,6 +343,7 @@ const folded = (w: Watched, e: Stamped): Watched => {
 
 const shown = (w: Watched, e: Stamped): Watched | null => (e.type === 'worker.image' ? pictured(w, e) : e.type === 'worker.unmodeled' ? plain(w, e) : null);
 const plain = (w: Watched, e: Extract<Stamped, { type: 'worker.unmodeled' }>): Watched => {
+  if (e.known === true) return w;
   const { row, again } = plainRow(w.calls[e.taskId] ?? [], e);
   return again === null ? push(w, e.taskId, row) : { ...w, calls: { ...w.calls, [e.taskId]: again } };
 };
