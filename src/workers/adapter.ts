@@ -414,8 +414,9 @@ export type WorkerEvent =
   /** A picture a call gave back (T18 row 9): the PNG, base64, with its size — drawn under the call in the pane. */
   | { readonly type: 'image'; readonly id: string; readonly png: string; readonly width: number; readonly height: number }
   /** Vendor output Briefy does not model (`plainly.ts`), or what the worker's setup left out (`setup-said.ts`): its kind
-   *  and what it carried, shown as a plain row. */
-  | { readonly type: 'unmodeled'; readonly kind: string; readonly text: string }
+   *  and what it carried, shown as a plain row. `known`: Briefy knows it and it says nothing to a reader, so the pane
+   *  leaves it out; it is still an event, a sign the worker is alive. */
+  | { readonly type: 'unmodeled'; readonly kind: string; readonly text: string; readonly known?: true }
   /** contextTokens: the last request's context, when the path exposes it; null means unknown. */
   /** model: what the vendor says actually served the turn — null when it does not say (E13 compares it). */
   | { readonly type: 'usage'; readonly usage: Usage; readonly contextTokens: number | null; readonly costUsd: number; readonly window: number | null; readonly model: string | null; /** What the session was set to run on, where its vendor names no served model. */ readonly asked?: string; /** Durable producer identity for a completed headless result. */ readonly sourceKey?: string; readonly settlement?: import('../core/worker-usage.js').WorkerUsageSettlement; readonly invocationMetered?: string; readonly nativeMetered?: import('../core/native-usage.js').NativeUsageIdentity }

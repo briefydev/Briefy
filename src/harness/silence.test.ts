@@ -114,6 +114,21 @@ describe('the inactivity clock', () => {
   });
 
   // The session card is raised before any event: an allow late in the five minutes was lost with the worker it was for.
+  it('ends the first-event clock on the CLI’s bookkeeping, and puts it on the bus marked as known', async () => {
+    const store = filedStore(), bus = createBus(), over = vi.fn(), marks: unknown[] = [];
+    bus.subscribe((e) => { if (e.type === 'worker.unmodeled') marks.push([e.kind, e.known]); });
+    const worker: Worker = {
+      id: 'starting', capability: SCRIPTED, close: () => Promise.resolve(), interrupt: () => Promise.resolve(),
+      send: async function* (_input, signal) { yield { type: 'unmodeled', kind: 'command_lifecycle', text: '{}', known: true }; yield* untilInterrupted(signal); },
+    };
+    void leg({ store, bus, asker: createAsker(bus), turnMs: LONG_TOOL_MS * 10 }, progressFor(worker), { input: 'start', onAlert: vi.fn() }).then(over);
+    await vi.advanceTimersByTimeAsync(BUDGET_MS * 2);
+    expect(marks).toEqual([['command_lifecycle', true]]);
+    expect(over).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(LONG_TOOL_MS * 10);
+    expect(over).toHaveBeenCalledTimes(1);
+  });
+
   it('starts the first-event clock afresh once a card is answered, and still cuts a silent worker after it', async () => {
     await whileStarting(async (t) => {
       const card = t.ask('7');

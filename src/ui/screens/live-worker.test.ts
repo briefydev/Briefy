@@ -44,6 +44,11 @@ describe("the worker screen's timeline (S7, the owner's screenshots 2026-09-02)"
     expect(counted?.fact).toEqual({ kind: 'note', text: '×2' });
   });
 
+  it('draws no row for the CLI’s bookkeeping, and still draws the unknown row beside it', () => {
+    const said = (kind: string, seq: number, known?: true): Stamped => ({ type: 'worker.unmodeled', taskId: TASK, workerId: WORKER, kind, text: '{}', ...(known === undefined ? {} : { known }), seq, at: at + seq, repo: '' });
+    expect(rowsOf(started(), [said('command_lifecycle', 3, true), said('brand_new', 4), said('system/status', 5, true)])).toEqual(['brand_new {}']);
+  });
+
   it('draws a write by the path the worker means, not the home-long worktree prefix', () => {
     const file = `${paths.worktrees}/triage-4bc874/slot-1/src/palindrome.js`;
     const rows = rowsOf(started(), [{ type: 'worker.tool', id: '', taskId: TASK, workerId: WORKER, name: 'Write', input: { file_path: file }, parent: null, seq: 3, at: at + 2, repo: '' }]);
