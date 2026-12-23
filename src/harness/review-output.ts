@@ -53,11 +53,11 @@ export type ReviewAnswer = Result<{ readonly text: string; readonly by: string }
 export const reportOf = (row: TaskRow): Report | null => reportIn(row.report);
 
 const legacyFindings = z.object({ findings: z.array(z.preprocess(placeRead, findingSchema)) });
-/** **A list that lost an item is no verdict, and its words say what it did hold.** The row read "left no valid findings
- *  answer" over a re-check that had placed a must-fix: untrue, and the one finding it could have shown went unseen.
- *  The list still clears nothing and files nothing. `unranked`: what the items with no severity the list knows said, where that is known. */
+const heldIn = (findings: readonly Finding[]): readonly string[] => findings.map((f) => `${f.severity} ${placeOf(f)} — ${f.claim}`);
+/** **A list that lost an item is no verdict, and its words say what it did hold.** The list
+ *  clears nothing and files nothing. `unranked`: what its items with no severity it knows said, where that is known. */
 export const lostItemWhy = (whose: string, kept: readonly Finding[], unranked: readonly string[] = []): string => {
-  const held = [...unranked.map((said) => `unranked ${said}`), ...kept.map((f) => `${f.severity} ${placeOf(f)} — ${f.claim}`)];
+  const held = [...unranked.map((said) => `unranked ${said}`), ...heldIn(kept)];
   return `${whose} list is no verdict: a finding in it had no claim or no known severity${held.length === 0 ? '' : ` — it held: ${held.join(' · ')}`}`;
 };
 /** A list that lost an item (`report.ts withFindings`) is no answer in every review: the rest is never filed as the
@@ -79,20 +79,13 @@ export const notesOf = (store: Store, row: TaskRow, answer: 'notes' | 'findings'
   }
   const text = attempt(() => reviewAnswerText(store, row, report));
   if (!text.ok) return err(text.error.message);
-  return text.value.trim() !== ''
-    ? ok(text.value)
-    : err('the reviewer left no JSON answer in report.notes');
+  return text.value.trim() !== '' ? ok(text.value) : err('the reviewer left no JSON answer in report.notes');
 };
 /** Preserve each direct caller's permissive empty result; worker failures and invalid payloads are visible. */
 export const reviewerOutput = <T>(said: ReviewAnswer, schema: z.ZodType<T>, o: { readonly strict: boolean; readonly invalid: string; readonly failedPrefix?: string }): T | null => {
-  if (!said.ok) {
-    if (o.strict) throw new Error(`${o.failedPrefix ?? ''}${said.error}`);
-    return null;
-  }
-  const read = reviewJson(said.value.text, schema);
-  if (read !== null) return read;
-  if (o.strict) throw new Error(o.invalid);
-  return null;
+  const read = said.ok ? reviewJson(said.value.text, schema) : null;
+  if (read === null && o.strict) throw new Error(said.ok ? o.invalid : `${o.failedPrefix ?? ''}${said.error}`);
+  return read;
 };
 
 /** New worker failures become caller-visible results; off retains the original rejected promise. */
@@ -103,4 +96,8 @@ export const reviewerResult = async <T>(work: Promise<T>, o: { readonly strict: 
     return err(error instanceof Error ? error.message : String(error));
   }
 };
-
+/** What a reviewer on the writer's model, or one that cannot be named, said: never a verdict, and never thrown away. */
+export const dependentWhy = (row: TaskRow, said = reportOf(row)): string => {
+  const read = said === null ? null : reviewFindings(said), held = heldIn(read?.ok === true ? read.value : said?.findings ?? []).join(' · ');
+  return `the reviewer did not run on an independent model, so what it said is a note and no verdict: ${held || (said?.summary ?? 'it left no report')} (/report ${row.id})`;
+};

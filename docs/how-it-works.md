@@ -732,6 +732,9 @@ A finding is its severity and its claim. One that names no file or line, such as
 like any other and is shown as being about the whole change. A list with an item that has no claim or no known severity
 is no verdict: the row says what it held.
 
+Where a quick review had to run on the model that wrote the change, what it found is no verdict. The task says it as a
+note, with the `/report` that holds it whole, and a reviewer session reads the branch.
+
 ## What Briefy can control on each route
 
 Each way Briefy runs or opens an agent declares, in its own code, what Briefy can do to its work while it runs. A
