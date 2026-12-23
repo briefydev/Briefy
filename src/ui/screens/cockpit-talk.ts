@@ -11,7 +11,7 @@ import type { FrameInput } from './frame.js';
 import { composerBox, dockField, DOCK_ID, talkAside, talkCols, type Dock } from './cockpit-dock.js';
 import { INLINE_ITEMS, trayUp } from '../modal-stack.js';
 import { barAlone, holdingKeys, keysAt, lineRises } from '../breakpoint.js';
-import { actionBar } from './cockpit-bar.js';
+import { actionBar, type ActionBar } from './cockpit-bar.js';
 import { workersOf } from './live-sidebar.js';
 import { countsOf } from './sidebar-crew.js';
 import { dockFills, type CockpitTab } from '../cockpit-tree.js';
@@ -126,7 +126,8 @@ const underCard = (f: FrameInput, rect: Rect): Pick<Dock, 'box' | 'kept'> =>
  *  same focused pane the composer's placeholder reads (`engine/session.ts`), so what the row says and what
  *  `ctrl+a a` would attach to are one fact — and the diff pane, which is not a leaf of the tab's tree, leaves
  *  it naming nothing rather than naming a worker it is not showing. */
-const stripWith = (f: FrameInput, width: number, composer: Composer): Strip => ({ composer, bar: actionBar({ ...f.status, crew: crewOf(f) }, width) });
+const stripWith = (f: FrameInput, width: number, composer: Composer): Strip => ({ composer, bar: barOf(f, width) });
+export const barOf = (f: FrameInput, width: number): ActionBar => actionBar({ ...f.status, crew: crewOf(f) }, width);
 
 /** The crew's counts the bar says (the design, 2026-10-22): the sidebar header's own, off the same rows (R7). */
 const crewOf = (f: FrameInput): NonNullable<FrameInput['status']['crew']> => {

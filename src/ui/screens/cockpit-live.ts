@@ -4,7 +4,7 @@
 // other.
 //
 // The vocabulary is the brief's: herdr's space is our repo, its agent our worker, its tab our task.
-import { toastsOf } from './cockpit-notices.js';
+import { clearOfNotice, toastsOf } from './cockpit-notices.js';
 import { fieldCols } from './card-answers.js';
 import { UI } from '../../core/budgets.js';
 import { commandReadRows } from './command-read.js';
@@ -384,7 +384,7 @@ const viewOf = (f: FrameInput): View => {
   const foot = footFits(r.sidebar.w);
   // The regions just scrolled (`scroll.ts GLOW`): each one's mark is lit for the frames its flash has left.
   const lit = glowsIn(f.live.flashes);
-  return {
+  return clearOfNotice(f, r, {
     id: 'K1',
     name: 'briefy — the cockpit',
     sidebar: foot ? { ...sidebarOf(f), ...lit, foot: gearOf(f) } : { ...sidebarOf(f), ...lit },
@@ -404,7 +404,7 @@ const viewOf = (f: FrameInput): View => {
     ...(boardMenu === undefined ? {} : { boardMenu }),
     header: headerOf(f),
     handles: { over: f.ui.grip, held: f.ui.dragging === null || typeof f.ui.dragging === 'string' ? null : f.ui.dragging.edge },
-  };
+  });
 };
 
 const retiredOf = (f: FrameInput, subject: string | null): number => subject === null ? 0 : f.watched.pages?.[subject]?.retired ?? f.watched.retired[subject] ?? 0;

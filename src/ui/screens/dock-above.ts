@@ -61,6 +61,13 @@ const quietToasts = (toasts: readonly Toast[], room: number): readonly (readonly
   toasts.filter((t) => !t.text.endsWith(' talks to Briefy, it keeps running · /done checks it'))
     .map((t) => [c('t3', clipWords([t.text, t.body, (t.times ?? 1) > 1 ? `×${String(t.times)}` : ''].filter(Boolean).join(' ').replace(/\s+/gu, ' '), room))]);
 
+/** The columns the newest notice takes on the status bar's row, with the gap before it; none where nothing is said. */
+export const quietCols = (toasts: readonly Toast[], room: number): number => {
+  const said = quietToasts(toasts, room).at(-1);
+  return said === undefined ? 0 : said.reduce((n, cell) => n + widthOf(cell.text), BAR_GAP);
+};
+const BAR_GAP = 2;
+
 /** A row's words with its runs of space folded to one: wrapped and indented rows compare as the line they came from. */
 const words = (text: string): string => text.split(' ').filter((w) => w !== '').join(' ');
 
