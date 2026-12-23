@@ -44,9 +44,10 @@ const quoted = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`;
 
 /** The objects the store in `$1` holds itself, one line each in `git show-index`'s shape, the name second: each loose
  *  object, named by its two-character folder and its file, and every entry of a pack's index. A file not named as an
- *  object is git's own (`tmp_obj_…`) and left out; an index git cannot read fails the listing. */
+ *  object is git's own (`tmp_obj_…`) and left out; an index git cannot read fails the listing. So does a folder its jail
+ *  shows empty or does not show: the store holds something (`stampOf`), and unread is never "nothing to take in". */
 const OWN_OBJECTS = [
-  'cd "$1" || exit 1',
+  'cd "$1" 2>/dev/null && [ -n "$(ls -A 2>/dev/null)" ] || { echo "the sandbox may not read $1" >&2; exit 1; }',
   'for d in [0-9a-f][0-9a-f]; do [ -d "$d" ] || continue; for f in "$d"/*; do n="${f#*/}"; case "$n" in *[!0-9a-f]*|"") ;; *) echo "- $d$n" ;; esac; done; done',
   'for i in pack/*.idx; do [ -f "$i" ] || continue; git show-index < "$i" || exit 1; done',
 ].join('\n');

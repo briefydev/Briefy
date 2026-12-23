@@ -2,7 +2,7 @@
 // a real branch and worktree, the real sandbox, the repo's own check, a review and a merge — on a throwaway repo,
 // with a scripted worker in place of the model so it costs nothing. Each stage says one line as it happens
 // (`tour.step`), read off the real event, never on a timer: what the caption says is what just happened.
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Stamped } from '../core/events.js';
 import { briefLine } from '../core/intent.js'; import { placeOf } from '../core/hunks.js';
@@ -24,7 +24,7 @@ const STAGES = 6;
 const READY_AT = 4;
 
 export type DryRunDeps = {
-  /** Where Briefy keeps its own things: the demo repo lives under it, never beside the person's code. */
+  /** Where Briefy keeps its own things: the demo repo is made in a folder beside it. */
   readonly home: string;
   /** The daemon's own attach, which hands this folder the boot `bootFor` names. */
   readonly attach: (cwd: string) => Promise<Result<Booted, string>>;
@@ -32,8 +32,7 @@ export type DryRunDeps = {
   readonly release: (folder: string) => Promise<void>;
   /** Its row out of the sidebar, the way `/repo archive` takes one. */
   readonly archive: (repo: string) => Promise<void>;
-  /** The rows it ran, forgotten as it is put away (task row 107): a demo is no history of yours, and kept, its two ids
-   *  made the first task you filed #3. */
+  /** The rows it ran, forgotten as it is put away: a demo is no history of yours. */
   readonly store: Pick<Store, 'tasks' | 'forgetTasks'>;
   /** The dry run was watched to its end: the welcome card is never offered again. */
   readonly watched: () => Promise<void>;
@@ -48,8 +47,8 @@ export type DryRun = {
   readonly bootFor: (cwd: string) => Partial<BootOptions>;
   /** Leave it: the attachment stops, its checkouts are given back, its rows forgotten and the repo is deleted. */
   readonly end: () => Promise<void>;
-  /** At boot: a dry run a stopped daemon left behind is put away the same way — any known repo under the home's
-   *  `dry-runs`, archived and deleted. **The archived ones too**: `putAway` archives the row first, so a daemon that
+  /** At boot: a dry run a stopped daemon left behind is put away the same way — any known repo of the runs',
+   *  archived and deleted. **The archived ones too**: `putAway` archives the row first, so a daemon that
    *  stopped part way through left a row only that list still names. */
   readonly sweep: (known: { readonly repos: readonly string[]; readonly archived: readonly string[] }) => Promise<void>;
   /** Whether a repo is one of the dry run's — what the one-time tips stay out of. */
@@ -119,9 +118,10 @@ const makeRepo = async (folder: string): Promise<Result<string, string>> => {
 };
 
 export const createDryRun = (d: DryRunDeps): DryRun => {
-  // One folder per run, so a run's rows never meet the last one's; the name the sidebar shows is `dry-run`.
-  const runs = join(d.home, 'dry-runs');
-  const owns = (repo: string): boolean => insidePath(repo, runs);
+  // One folder per run, so a run's rows never meet the last one's; the name the sidebar shows is `dry-run`. Beside
+  // Briefy's home and not in it, where `old` ones were: every sandbox closes that home, a repo's git store there too.
+  const runs = `${d.home}-dry-runs`, old = join(d.home, 'dry-runs');
+  const owns = (repo: string): boolean => insidePath(repo, runs) || insidePath(repo, old);
   let folder = '';
   let told: (p: Probed) => void = () => undefined;
   let unsubscribe: () => void = () => undefined;
@@ -150,16 +150,16 @@ export const createDryRun = (d: DryRunDeps): DryRun => {
     });
   };
 
-  /** One repo put away: its row, its attachment, its checkouts and its folder. **The row goes first** (walk 6,
-   *  2026-11-29): a listed row that is not attached is one a phone's call attaches (`phone-attach.ts`), and the row stayed
-   *  listed from the release until the folder was deleted. The archive is a config write alone (`repo-rows.ts`), which
-   *  the attachment never hears. */
+  /** One repo put away: its row, its attachment, its checkouts and its folder. **The row goes first**: a listed row that
+   *  is not attached is one a phone's call attaches (`phone-attach.ts`). The archive is a config write alone
+   *  (`repo-rows.ts`), which the attachment never hears. */
   const putAway = async (repo: string): Promise<void> => {
     await d.archive(repo);
     await d.release(repo);
     await releaseHoldings(await holdingsOf(repo), toLog);
     d.store.forgetTasks(taskRows(d.store).filter((r) => r.repo !== null && sameKey(r.repo, repo)).map((r) => r.id));
     await rm(dirname(repo), { recursive: true, force: true });
+    await rmdir(runs).catch(() => undefined); // it stays while another run is in it
   };
 
   const end = async (): Promise<void> => {
@@ -170,9 +170,8 @@ export const createDryRun = (d: DryRunDeps): DryRun => {
     await putAway(was);
   };
 
-  /** The live run's folder gets the scripted worker, on a dial that waits for the `m` its fifth caption asks for: on the
-   *  default, full-auto, the task merged itself a second after the review and emptied the diff `d` had opened (E163, 2026-12-09).
-   *  **Any other folder of the runs' boots signed out, with no worker** (walk 6, 2026-11-29): an ended run's repo that came back up booted on the real login and looked up models and quota for six minutes. Nothing booted there can spend. */
+  /** The live run's folder gets the scripted worker, on a dial that waits for the `m` its fifth caption asks for. **Any
+   *  other folder of the runs' boots signed out, with no worker**, so nothing booted there can spend. */
   const bootFor = (cwd: string): Partial<BootOptions> => {
     if (folder !== '' && sameKey(cwd, folder)) return { adapters: [dryRunAdapter((p) => {
       told(p);
@@ -185,6 +184,7 @@ export const createDryRun = (d: DryRunDeps): DryRun => {
     end,
     sweep: async (known) => {
       for (const repo of new Set([...known.repos, ...known.archived].filter(owns))) await putAway(repo);
+      await rm(old, { recursive: true, force: true });
     },
     owns,
     start: async () => {
