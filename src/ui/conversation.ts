@@ -152,11 +152,11 @@ type Compiled = Extract<Keyed, { kind: 'compiled' }>;
 /** ` ╰  #12 started` — the spine closes on the fact that the work began; bare while the row still waits. */
 const closeRow = (l: Compiled): Row => row('base', [p(' '), c('t4', GLYPHS.turnClose), ...(l.started ? [p('  '), c('t2', `#${l.taskId}`), p(' '), c('t3', 'started')] : [])]);
 
-/** The S1 block, from the daemon's own event. The task as compiled is shown only when the router rewrote the
- *  line — otherwise it is the words on the spine above it, already read. */
+/** The S1 block, from the daemon's own event. The task as filed is shown only when it is not the line as typed —
+ *  otherwise it is the words on the spine above it, already read. */
 const compiledBlock = (l: Compiled, prev: Keyed | undefined, width: number): Row[] => {
   const rewritten = prev?.kind === 'you' && prev.text.trim() !== l.task.trim();
-  const block = compiledRows({ tasks: 1, constraints: l.constraints.map((text) => ({ name: '', text, how: ['pinned'] })), doneWhen: [...l.doneWhen], ...(rewritten ? { task: l.task } : {}) }, width);
+  const block = compiledRows({ id: l.taskId, mode: l.mode, limits: l.constraints, doneWhen: l.doneWhen, ...(rewritten ? { task: l.task } : {}) }, width);
   return [...block, closeRow(l)];
 };
 

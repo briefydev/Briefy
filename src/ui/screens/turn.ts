@@ -1,29 +1,26 @@
-// S1 — the default screen: a line becomes a task (§4a). The spine ties one turn together, and the compiled block
-// is the product made visible — which standing constraints apply here, and how each one will be enforced.
+// S1 — the default screen: a line becomes a task (§4a). The spine ties one turn together, and the block under your line
+// says which task it was filed as, what that task is held to and what says it is done.
 import type { Fill } from '../usage.js';
-import { build, cellsWide, widest } from '../paint/lay.js';
+import { build, type Builder } from '../paint/lay.js';
 import { levels } from '../paint/meters.js';
 import { c, p, row, type Cell, type Row, type Screen } from '../paint/model.js';
 import { ADAPTER } from './adapter.js';
-import { composer, GLYPHS, hints, instruments, rightAt, RIGHT, spine, turnOpen, type Hint } from './parts.js';
+import { composer, GLYPHS, hints, instruments, rightAt, RIGHT, spine, toolRows, turnOpen, type Hint } from './parts.js';
 import { taskRow, type Task } from './tasks.js';
 import { wrapRuns } from './wrap.js';
 
-/** Where a constraint's name, its text and its enforcement sit inside the compiled block. */
-const NAME_AT = 6;
-const TEXT_AT = 18;
-const DONE_AT = 18;
+/** Where a row's label sits inside the block, and the words it labels. */
+const LABEL_AT = 6;
+const WORDS_AT = 18;
+/** Below this many columns for the words, the label takes a row of its own. */
+const WORDS_LEAST = 16;
 const GAP = 3;
-/** Margin, spine and padding are retained on each wrapped row. */
-const SPINE_CELLS = 3;
 
 /** What the task's own row shows of its spend: the numbers, without the columns they sit in. */
 type Gauges = { readonly context: Fill; readonly burn: readonly number[]; readonly tokens: string; readonly spend: string };
 
-type Constraint = { readonly name: string; readonly text: string; readonly how: readonly string[] };
-
-/** `task` is the line as the router compiled it, shown only when that differs from what was typed. */
-export type Compiled = { readonly tasks: number; readonly constraints: readonly Constraint[]; readonly doneWhen: readonly string[]; readonly task?: string };
+/** `task` is the line as it was filed, given only when that differs from what was typed; `mode` is '' where none is known. */
+export type Compiled = { readonly id: string; readonly mode: string; readonly limits: readonly string[]; readonly doneWhen: readonly string[]; readonly task?: string };
 
 export type Turn = {
   readonly repo: string;
@@ -46,52 +43,25 @@ const banner = (v: Turn): Row =>
     'raise',
   );
 
-/** How each constraint will be enforced sits in its own column, measured off the widest constraint in the
- *  block — three enforcement labels that do not line up are three facts you have to read one at a time. */
-const constraintRow = (k: Constraint, o: { readonly textAt: number; readonly how: number }): Row =>
-  (k.name === '' ? build('base').put('plain', ' ').put('t4', GLYPHS.turnMid) : build('base').put('plain', ' ').put('t4', GLYPHS.turnMid).at(NAME_AT).put('plan', k.name))
-    .at(o.textAt)
-    .put('t2', k.text)
-    .at(o.how)
-    .put('t4', '·')
-    .put('plain', ' ')
-    .put('ok', k.how.join(' '))
-    .row();
+/** The block under a line that was filed: the task's number and mode, then a row for each thing there is to say of it. */
+export const compiledRows = (v: Compiled, width: number = RIGHT): readonly Row[] => [
+  ...toolRows({ ink: 'accent', verb: '', subject: [c('t1', `Filed as #${v.id}`)], fact: v.mode === '' ? [] : [c('t3', v.mode)], gutter: [p(' '), c('t4', GLYPHS.turnTee), p('  ')], to: width }),
+  ...labelled('task', v.task === undefined ? [] : [v.task], width),
+  ...labelled('held to', v.limits, width),
+  ...labelled('done when', v.doneWhen, width),
+];
 
-/** The block a line compiled to. The two spine rows are *separators*, so a task with no standing constraints
- *  drew two of them in a row with nothing between — a blank fringe the drawn spec never shows, because the
- *  spec's own fixture always has constraints (found by E66, which watches a real stream instead). One separator
- *  when there is nothing to separate. */
-export const compiledRows = (v: Compiled, width?: number): readonly Row[] => {
-  // The daemon's own event names no constraint, so the text takes the name's column rather than a blank one.
-  const textAt = v.constraints.every((k) => k.name === '') ? NAME_AT : TEXT_AT;
-  const how = textAt + widest(v.constraints.map((x) => x.text)) + GAP;
-  const rows = [
-    row('base', [p(' '), c('t4', GLYPHS.turnTee), p('  '), ...tee(v, width)]),
-    spine(GLYPHS.turnMid, []),
-    ...(v.task === undefined ? [] : [labelled('task', v.task), spine(GLYPHS.turnMid, [])]),
-    ...(v.constraints.length === 0 ? [] : [...v.constraints.map((k) => constraintRow(k, { textAt, how })), spine(GLYPHS.turnMid, [])]),
-    labelled('done-when', v.doneWhen.join('      ')),
+/** ` │    done when   npm test → 0` — the label once, and every row of its words in one column. */
+const labelled = (label: string, texts: readonly string[], width: number): readonly Row[] => {
+  const beside = width - WORDS_AT >= WORDS_LEAST;
+  const at = beside ? WORDS_AT : LABEL_AT;
+  const lead = (name: string): Builder => build('base').put('plain', ' ').put('t4', GLYPHS.turnMid).at(LABEL_AT).put('t3', name);
+  const words = texts.flatMap((text) => wrapRuns([c('t2', text)], Math.max(1, width - at)));
+  return [
+    ...(beside || words.length === 0 ? [] : [lead(label).row()]),
+    ...words.map((part, i) => lead(beside && i === 0 ? label : '').at(at).putAll(part).row()),
   ];
-  return width === undefined ? rows : rows.flatMap((r) => {
-    const lead = r.cells.slice(0, SPINE_CELLS);
-    return wrapRuns(r.cells.slice(lead.length), Math.max(1, width - cellsWide(lead))).map((part, i) => row('base', [...lead.map((cell) => i > 0 && cell.text === GLYPHS.turnTee ? c('t4', GLYPHS.turnMid) : cell), ...part]));
-  });
 };
-
-/** ` │    done-when   npm test → 0` — a label in the name column, its value in the text column. */
-const labelled = (label: string, text: string): Row => build('base').put('plain', ' ').put('t4', GLYPHS.turnMid).at(NAME_AT).put('t3', label).at(DONE_AT).put('t2', text).row();
-
-/** `⏺ compiled                       1 task · 3 constraints` — what the line turned into, before anything runs. */
-const tee = (v: Compiled, to: number = RIGHT): readonly Cell[] => {
-  const right = `${String(v.tasks)} task · ${String(v.constraints.length)} constraints`;
-  const b = build('base').put('accent', GLYPHS.tool).put('plain', ' ').put('t1', 'compiled');
-  const lead = ' '.repeat(Math.max(1, to - b.width() - right.length - GLYPH_LEAD));
-  return [...b.row().cells, p(lead), c('t3', right)];
-};
-
-/** The left margin, spine and two spaces before the tee's own cells. */
-const GLYPH_LEAD = 4;
 
 export const turnScreen = (v: Turn): Screen => ({
   id: 'S1',
@@ -131,12 +101,9 @@ export const TURN_DEMO: Turn = {
   spend: '$0.42',
   you: { text: 'add rate limiting to the upload endpoint', at: '14:02' },
   compiled: {
-    tasks: 1,
-    constraints: [
-      { name: 'auth-types', text: 'never widen an existing public type', how: ['pinned', 'check'] },
-      { name: 'test-shape', text: 'every handler needs a table-driven test', how: ['pinned', 'check'] },
-      { name: 'deps', text: 'no new deps without a note in deps.md', how: ['pinned', 'hook'] },
-    ],
+    id: '12',
+    mode: 'implement',
+    limits: ['never widen an existing public type', 'every handler needs a table-driven test', 'no new deps without a note in deps.md'],
     doneWhen: ['npm test → 0', 'package.json unchanged'],
   },
   task: {

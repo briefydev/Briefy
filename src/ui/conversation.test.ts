@@ -119,7 +119,7 @@ describe('chat reflow on resize', () => {
         expect(talk.find((r) => r.hit?.kind === 'copy')?.hit).toEqual({ kind: 'copy', text: 'const result = true;' });
         break;
       case 'compiled':
-        expect(o.words.slice(o.words.findIndex((s) => s.includes('done-when')), -1).every((s) => s.startsWith('│'))).toBe(true);
+        expect(o.words.slice(o.words.findIndex((s) => s.includes('done when')), -1).every((s) => s.startsWith('│'))).toBe(true);
         break;
       case 'titled-reply':
         expect(talk.find((r) => r.cells.some((cell) => cell.text.includes('#2085')))?.hit).toMatchObject({ kind: 'task', id: '2085' });
@@ -431,13 +431,13 @@ describe('chat reflow on resize', () => {
                                ││                                                                                           │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
-                               ││  ├  ⏺ compiled                                                    1 task · 1 constraints  │ 
-                               ││  │                                                                                        │ 
-                               ││  │    Research and design only; attend to the complete retry and recovery behavior in     │ 
-                               ││  │    every client   · pinned                                                             │ 
-                               ││  │                                                                                        │ 
-                               ││  │    done-when   Research and design only; attend to the complete retry and recovery     │ 
-                               ││  │    behavior in every client                                                            │ 
+                               ││                                                                                           │ 
+                               ││                                                                                           │ 
+                               ││  ├  ⏺ Filed as #2085                                                           implement  │ 
+                               ││  │    held to     Research and design only; attend to the complete retry and recovery     │ 
+                               ││  │                behavior in every client                                                │ 
+                               ││  │    done when   Research and design only; attend to the complete retry and recovery     │ 
+                               ││  │                behavior in every client                                                │ 
                                ││  ╰                                                                                        │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
@@ -471,13 +471,13 @@ describe('chat reflow on resize', () => {
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
-                               ││  ├  ⏺ compiled                                                                  1 task · 1 constraints  ││                                                                 │
-                               ││  │                                                                                                      ││                                                                 │
-                               ││  │    Research and design only; attend to the complete retry and recovery behavior in every client   ·  ││                                                                 │
-                               ││  │    pinned                                                                                            ││                                                                 │
-                               ││  │                                                                                                      ││                                                                 │
-                               ││  │    done-when   Research and design only; attend to the complete retry and recovery behavior in       ││                                                                 │
-                               ││  │    every client                                                                                      ││                                                                 │
+                               ││                                                                                                         ││                                                                 │
+                               ││                                                                                                         ││                                                                 │
+                               ││  ├  ⏺ Filed as #2085                                                                         implement  ││                                                                 │
+                               ││  │    held to     Research and design only; attend to the complete retry and recovery behavior in       ││                                                                 │
+                               ││  │                every client                                                                          ││                                                                 │
+                               ││  │    done when   Research and design only; attend to the complete retry and recovery behavior in       ││                                                                 │
+                               ││  │                every client                                                                          ││                                                                 │
                                ││  ╰                                                                                                      ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
@@ -509,15 +509,15 @@ describe('chat reflow on resize', () => {
       ─────────────────────────┃│                                                   │ 
        workers           All ▾ ││                                                   │ 
                                ││                                                   │ 
-                               ││  ├  ⏺ compiled            1 task · 1 constraints  │ 
-                               ││  │                                                │ 
-                               ││  │    Research and design only; attend to the     │ 
-                               ││  │    complete retry and recovery behavior in     │ 
-                               ││  │    every client   · pinned                     │ 
-                               ││  │                                                │ 
-                               ││  │    done-when   Research and design only;       │ 
-                               ││  │    attend to the complete retry and recovery   │ 
-                               ││  │    behavior in every client                    │ 
+                               ││  ├  ⏺ Filed as #2085                   implement  │ 
+                               ││  │    held to     Research and design only;       │ 
+                               ││  │                attend to the complete retry    │ 
+                               ││  │                and recovery behavior in every  │ 
+                               ││  │                client                          │ 
+                               ││  │    done when   Research and design only;       │ 
+                               ││  │                attend to the complete retry    │ 
+                               ││  │                and recovery behavior in every  │ 
+                               ││  │                client                          │ 
                                ││  ╰                                                │ 
                                ││                                                   │ 
                                ││                                                   │ 
@@ -555,7 +555,7 @@ describe('chat reflow on resize', () => {
                                ││ │ ⏺ #2085 Research and design only; attend to the complete retry and recovery behavior │  │ 
                                ││ │         in every client                                                              │  │ 
                                ││ │      +1 earlier ▸                                                                    │  │ 
-                               ││ │      limit · Research and design only; attend to the complete retry and recovery     │  │ 
+                               ││ │      held to · Research and design only; attend to the complete retry and recovery   │  │ 
                                ││ │      behavior in every client                                                        │  │ 
                                ││ │      filed                                                                           │  │ 
                                ││ ╰──────────────────────────────────────────────────────────────────────────────────────╯  │ 
@@ -595,8 +595,8 @@ describe('chat reflow on resize', () => {
                                ││ │ ⏺ #2085 Research and design only; attend to the complete retry and recovery behavior in every      │  ││                                                                 │
                                ││ │         client                                                                                     │  ││                                                                 │
                                ││ │      +1 earlier ▸                                                                                  │  ││                                                                 │
-                               ││ │      limit · Research and design only; attend to the complete retry and recovery behavior in every │  ││                                                                 │
-                               ││ │      client                                                                                        │  ││                                                                 │
+                               ││ │      held to · Research and design only; attend to the complete retry and recovery behavior in     │  ││                                                                 │
+                               ││ │      every client                                                                                  │  ││                                                                 │
                                ││ │      filed                                                                                         │  ││                                                                 │
                                ││ ╰────────────────────────────────────────────────────────────────────────────────────────────────────╯  ││                                                                 │
                                ││                                                                                                         ││                                                                 │
@@ -634,7 +634,7 @@ describe('chat reflow on resize', () => {
                                ││ │         the complete retry and recovery      │  │ 
                                ││ │         behavior in every client             │  │ 
                                ││ │      +1 earlier ▸                            │  │ 
-                               ││ │      limit · Research and design only;       │  │ 
+                               ││ │      held to · Research and design only;     │  │ 
                                ││ │      attend to the complete retry and        │  │ 
                                ││ │      recovery behavior in every client       │  │ 
                                ││ │      filed                                   │  │ 
@@ -1945,10 +1945,9 @@ describe('the flow map (UITodo C)', () => {
     const before = drawn(s);
     // The block hangs off the line it compiled from: no blank row between the two, where every other block has one.
     expect(before[0]).toBe('❯ add a health endpoint');
-    expect(before[1]).toMatch(/^ ├  ⏺ compiled\s+1 task · 1 constraints$/u);
+    expect(before[1]).toMatch(/^ ├  ⏺ Filed as #1\s+run$/u);
     expect(before.at(-1)).toBe(' ╰');
-    // The nameless constraint starts where its name would, not after a blank name column.
-    expect(before.find((r) => r.includes('keep the routes'))).toMatch(/^ │    keep the routes\s+· pinned$/u);
+    expect(before.slice(2, -1)).toEqual([' │    held to     keep the routes', ' │    done when   GET /health → 200']);
     s = reduce(s, started('1', 3));
     const rows = drawn(s);
     // Started, the task is one card (the glass chat, 2026-10-14): a block of its own after your line, its state on the
@@ -1956,9 +1955,16 @@ describe('the flow map (UITodo C)', () => {
     expect(rows.slice(0, 2)).toEqual(['❯ add a health endpoint', '']);
     expect(rows[2]).toMatch(/^╭─+ starting ─╮$/u);
     expect(rows[3]).toMatch(/^│ ⏺ #1 +add a health endpoint +│$/u);
-    expect(rows.slice(4, -1)).toEqual([expect.stringMatching(/^│ {6}done when · GET \/health → 200 +│$/u), expect.stringMatching(/^│ {6}limit · keep the routes +│$/u)]);
+    expect(rows.slice(4, -1)).toEqual([expect.stringMatching(/^│ {6}done when · GET \/health → 200 +│$/u), expect.stringMatching(/^│ {6}held to · keep the routes +│$/u)]);
     expect(rows.at(-1)).toMatch(/^╰━+─+╯$/u);
     expect(rows.join('\n')).not.toContain('#1 started');
+  });
+
+  it('says only what there is to say of a filed task: the line as filed where it was rewritten, no empty rows', () => {
+    const filedAs = (task: string, doneWhen: string[]): string[] => drawn(reduce(reduce(initial('x'), turn('add a health endpoint')), { type: 'task.created', taskId: '12', brief: task, compiled: { task, constraints: [], doneWhen, mode: 'implement' }, seq: 2, at, repo: '' })).slice(1);
+    const head: unknown = expect.stringMatching(/^ ├  ⏺ Filed as #12\s+implement$/u);
+    expect(filedAs('add a health endpoint', [])).toEqual([head, ' ╰']);
+    expect(filedAs('Add GET /health to the server', ['npm test passes', 'the route answers 200'])).toEqual([head, ' │    task        Add GET /health to the server', ' │    done when   npm test passes', ' │                the route answers 200', ' ╰']);
   });
 
   // Design task #286, slice 3 (the owner, 2026-10-15): a failed task was one clipped pair, `#7 failed · The checks

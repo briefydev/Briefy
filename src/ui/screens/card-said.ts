@@ -33,5 +33,5 @@ export const compiledLead = (card: { readonly task: string }, compiled: Keyed | 
 /** The compiled block's facts, as the card's oldest: what done means, each outcome, and each limit. */
 export const compiledFacts = (l: Compiled): readonly { readonly text: string; readonly ink: string }[] => [
   ...l.doneWhen.map((text) => ({ text: `done when · ${text}`, ink: 't3' })),
-  ...l.constraints.map((text) => ({ text: `limit · ${text}`, ink: 't3' })),
+  ...l.constraints.map((text) => ({ text: `held to · ${text}`, ink: 't3' })),
 ];
