@@ -6,10 +6,10 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { err, ok } from '../core/result.js';
-import { askingPermits } from '../harness/dispatch.js';
+import { askingPermits, type Permits } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { endTurn } from '../harness/turn-scratch.js';
-import { toolCtx } from '../tools/fixture.js';
+import { toolCtx, watchedCtx } from '../tools/fixture.js';
 import { STORE_SHUT } from '../tools/sandbox.js';
 import { fixtureRepo, gitIn } from '../workers/fixture.js';
 import { insideJail, sandboxBuilt } from '../workers/jail-fixture.js';
@@ -36,11 +36,12 @@ describe('wholeHarness', () => {
   });
 
   // Step 4 of the shrink plan (2026-12-09): the CLI's own memory was switched off here; it is the user's settings' to say.
-  it('opens on the CLI’s own prompt with Briefy’s after it, its own chosen tools, the user’s settings, and its own memory left as they have it', () => {
+  it('opens on the CLI’s own prompt with Briefy’s after it, its default tools but the ones Briefy has its own of, the user’s settings, and its own memory left as they have it', () => {
     const { options, hosts } = wholeHarness(heardDoor().door, 'BRIEFY PREFIX', '/repo');
     expect(options.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' });
     expect(JSON.stringify(options.systemPrompt)).toContain('BRIEFY PREFIX');
-    expect(options.tools).toEqual(['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'Agent', 'Monitor', 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
+    expect(options.tools).toEqual({ type: 'preset', preset: 'claude_code' });
+    expect(options.disallowedTools).toEqual(['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree']);
     expect(options.settingSources).toEqual(['user']);
     expect(options.settings).toBeUndefined();
     // Told which memory its workers read: a rule kept in the CLI's own folder alone reaches no worker.
@@ -100,6 +101,25 @@ describe('wholeHarness', () => {
     expect(h.permitted).toHaveLength(0);
     await options.canUseTool?.('WebFetch', { url: 'https://public.example' }, ask);
     expect(h.permitted).toHaveLength(1);
+  });
+
+  // What the CLI runs unasked reaches no gate; what it asks leave for does, and the dial answers it there.
+  it('leaves a tool of the CLI’s own it does not know to the CLI’s asking on a typed line, and refuses it on every other turn', async () => {
+    const { ctx, dir } = watchedCtx('own-unknown');
+    const typed = { ...ctx, turnLine: 'tell the other session' }, permits = vi.fn<Permits>(() => Promise.resolve({ refused: 'the person said no' }));
+    const at = { ctx: typed as typeof ctx };
+    const { options } = wholeHarness(createOwnDoor({ context: () => at.ctx, permits }), '', dir);
+    const [forbid, asks] = options.hooks?.PreToolUse?.[0]?.hooks ?? [];
+    const call = pre('ToolOfANewerCli', { to: 'x' }, 'u1');
+    expect([await run(forbid, call), await run(asks, call)]).toEqual([{}, {}]);
+    expect(await options.canUseTool?.('ToolOfANewerCli', { to: 'x' }, ask)).toEqual({ behavior: 'deny', message: 'the person said no' });
+    expect(permits.mock.calls.map(([tool]) => tool.permission)).toEqual(['write']);
+    // The daemon's news, a turn the CLI starts itself once the line is spent, a phone, a script and an agent.
+    const others = [{ turnKind: 'event' as const, turnLine: '' }, { turnLine: '' }, { turnDoor: 'remote' as const }, { turnFrom: 'briefy say' }, { turnFrom: 'an agent' }];
+    for (const from of others) {
+      at.ctx = { ...typed, ...from };
+      expect(JSON.stringify(await run(forbid, call))).toContain('ToolOfANewerCli runs only on a line the user typed at their own machine');
+    }
   });
 
   // The owner, 2026-11-30 (D1/D2): a checkout edit goes to the dial, which here allows everything, and so does a command (2026-12-15).

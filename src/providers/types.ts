@@ -33,7 +33,7 @@ export type OwnCall =
   | { readonly kind: 'read'; readonly path: string }
   | { readonly kind: 'edit'; readonly path: string; /** The harness's own call as it made it — the old text and the new, or the whole file — for the card that asks leave for it to show. Absent where a maker's call has no such shape. */ readonly change?: unknown }
   | { readonly kind: 'shell'; readonly command: string; /** Left running past its answer. */ readonly background?: true; /** Run in Briefy's sandbox (`tools/sandbox.ts`), whose code-host door refuses a publish at the request. */ readonly jailed?: true }
-  | { readonly kind: 'other'; readonly name: string; readonly input: unknown };
+  | { readonly kind: 'other'; readonly name: string; readonly input: unknown; /** A tool of the harness's own that Briefy does not know as a look: the dial decides it where the harness asks leave for it, and it runs on a line the person typed alone. */ readonly unknown?: true };
 
 /** **A path as the chat pane shows it** (task row 99): from the folder where it is inside it, as Briefy's own tools
  *  name a file; whole where it is not. A harness names every file absolutely. */

@@ -24,16 +24,18 @@ import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import { OWN_SHELLS, whereCommandsRun, type OwnCall, type OwnDoor } from './types.js';
 
-/** The CLI's own tools the chat holds, by name, never its preset: a tool a newer CLI adds is not the chat's until it
- *  is read here (R23). Its helper agents and its watches are the chat's: each call of theirs passes the same door, and
- *  what they end with is said (`claude-unasked.ts`). Left out, for Briefy has its own: its question card (`ask_user`),
- *  plan mode (the dial), worktrees, schedules, workflows and messages to other sessions. Its `Bash` runs each command in
- *  Briefy's sandbox (`sandboxed`); Briefy's shell is not given beside it, and Briefy's git is, for what the sandbox
- *  refuses: a push, a private fetch (`OWN_SHELLS`). */
-const OWN_TOOLS: readonly string[] = ['Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'NotebookEdit', 'LSP', 'WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'Agent', 'Monitor', 'ListMcpResourcesTool', 'ReadMcpResourceTool'];
+/** **The chat holds the tools the CLI gives by default**, as the plain CLI on this machine does, a newer one's included.
+ *  Its `Bash` runs each command in Briefy's sandbox (`sandboxed`); Briefy's shell is not given beside it, and Briefy's
+ *  git is, for what the sandbox refuses: a push, a private fetch (`OWN_SHELLS`). */
+const OWN_TOOLS = { type: 'preset', preset: 'claude_code' } as const;
+/** Kept off, for Briefy has its own and each needs wiring to it: the question card (`ask_user`), plan mode (the dial), and
+ *  the folder the chat works in, which `^Z` and its rows read. */
+const HELD_OFF: readonly string[] = ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'EnterWorktree', 'ExitWorktree'];
 
 /** The CLI's tools that only look (the web as `browser` reads it, a skill, a deferred tool's schema, its own
- *  background command): allowed without a card, as Briefy's own reads are. A phone turn's refusal still holds on the hook. */
+ *  background command): allowed without a card, as Briefy's own reads are. A phone turn's refusal still holds on the hook. Any other tool of
+ *  its own that is no read, edit or command (`OwnCall.unknown`) runs or asks as the CLI itself has it, and the dial
+ *  answers where it asks. */
 const LOOKS: ReadonlySet<string> = new Set(['WebFetch', 'WebSearch', 'Skill', 'ToolSearch', 'TaskStop', 'LSP', 'Agent', 'ListMcpResourcesTool', 'ReadMcpResourceTool']);
 
 /** What the chat is told of the harness it runs in, ahead of Briefy's own prompt. **It is Briefy here, not a chat of
@@ -74,9 +76,12 @@ const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> =
   // The CLI runs on the daemon's whole environment and its settings'; its commands get a worker's, the proxy over it.
   return { env: jailedCommands(box.value.jail, `chat-${randomUUID()}`, { env: box.value.env, keep: CLI_OWN }), said };
 };
+/** How the CLI names a server's tool: the user's own, asked about as their CLI's settings say. */
+const SERVER_TOOL = 'mcp__';
 /** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is. */
 const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
   const call = ownCallOf(tool, input);
+  if (call.kind === 'other' && !LOOKS.has(tool) && !tool.startsWith(SERVER_TOOL)) return { ...call, unknown: true };
   return call.kind === 'shell' && state.jailed ? { ...call, jailed: true } : call;
 };
 
@@ -213,12 +218,13 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
   return {
     options: {
       systemPrompt: { type: 'preset', preset: 'claude_code', append: `${HARNESS}\n\n${prefix}` },
-      tools: [...OWN_TOOLS],
+      tools: OWN_TOOLS,
+      disallowedTools: [...HELD_OFF],
       // The developer's own settings, skills, plugins and servers — never the repo's project or local ones.
       settingSources: ['user'],
       strictMcpConfig: false,
       canUseTool: gate(own, callOf),
-      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, ownCallOf(tool, isObject(input) ? input : {})) }), asksHook(own, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
+      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
     },
     heard: heardFrom(own, calls, callOf),
     hosts: (tool) => !OWN_SHELLS.has(tool),
