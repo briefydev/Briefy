@@ -48,7 +48,7 @@ const seedInteractive = (home: string, cwd: string): void => {
  *  repo's choosing, past the scrub in `env.ts`. No source at all loses the rules file (the SDK: "must include
  *  'project' to load CLAUDE.md files"), so the worktree is named again as an added directory whose instruction
  *  files the CLI is told to read: CLAUDE.md, `.claude/CLAUDE.md` and `.claude/rules` load, the settings do not.
- *  Left behind: a nested CLAUDE.md read on the way into a subfolder, and the repo's own skills. */
+ *  A nested CLAUDE.md is handed over on the way into its folder (`nested-notes.ts`). Left behind: the repo's own skills. */
 export const INSTRUCTIONS_ONLY = { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' } as const;
 
 /** **The CLI stays quiet inside Briefy**: it never updates itself (2026-09-30, the owner's word). On its own terminal it tries

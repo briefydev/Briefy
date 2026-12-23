@@ -260,6 +260,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
     does not parse as written, so `description: Fix issue: run tests` reads). Where it still does not read as one YAML
     mapping, a skill or a command comes without it, as in your own CLI, and an agent is left out. One the repo links in
     from outside its checkout is left out too. Your instructions come whatever their file opens with.
+  - The repo's own instruction files come as well. The one at its top is read from the start, and a sub-folder's
+    once the worker reads or changes a file there. The attached terminal reads only the top one.
   - **Each plugin you enabled comes** as its skills, commands, agents and output styles under its own name, with its hooks and the MCP
     servers it starts, each inside the sandbox. Where they name the plugin's own folder, they name the one it is
     installed in, read where it is; the data folder your CLI gives it is an empty one of the sandbox's own. A server

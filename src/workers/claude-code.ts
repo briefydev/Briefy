@@ -38,6 +38,7 @@ import { mcpConfigFile } from './own-config.js';
 import { ruledAgain } from './final-call.js';
 import { REWRITES, type Hooks } from './own-programs.js';
 import { carryRepo, carrySetup, projectSetup, stillAsks, workerShares, type ProjectSetup } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
+import { nestedNotes } from './nested-notes.js';
 import { claudeRoom } from './claude-room.js';
 import { cacheLife, CLIENT_APP, HEADLESS_SHELL, INSTRUCTIONS_ONLY, NO_MARKETPLACE, NO_MEMORY, QUIET_CLI, seededHome, SESSIONS, WORKER_TOOLS_OFF } from './claude-home.js';
 import { takenUp } from './session-carry.js';
@@ -375,7 +376,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
         // hook or on the announced-call stream, never here.
         permissionMode: sdkMode(o.profile),
         canUseTool: ruledAgain(gate, { refuse: refusalOf(forbids), rewrites: () => rewrites, allowed: allowedTools }),
-        hooks: { PreToolUse: [{ hooks: [forbidHook(forbids), stillAsks(home, () => rewrites)] }] },
+        hooks: { PreToolUse: [{ hooks: [forbidHook(forbids), stillAsks(home, () => rewrites)] }], ...nestedNotes(o.cwd) },
         spawnClaudeCodeProcess: ownSpawn(o, (started) => { child = started; }, (ending) => { cleanup = Promise.all([cleanup, tryCatch(() => ending)]).then(([, killed]) => { if (!killed.ok) cleanupError ??= killed.error; }); }),
         // The role table is the only thing that names a model for a spawn (16.5b): absent means absent, and the
         // row says the table named nothing rather than a tier silently becoming the strongest one.
