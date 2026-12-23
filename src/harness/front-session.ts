@@ -241,7 +241,7 @@ const loginFailed = (r: Result<TurnResult, string>): boolean => causeIn(r)?.kind
 const family = (id: string): string => id.split(':')[0] ?? id;
 
 /** The effort a request is sent at. A session that holds its effort itself takes the dial through `tune` (`tuned`). */
-const effortOf = (s: Session): Effort => dialed(s) ?? s.candidate.effort;
+const effortOf = (s: Session): Effort => dialed(s) ?? (s.provider.ownEffort === true ? 'none' : s.candidate.effort);
 
 /** What every turn on the session sends, whichever thread it runs on. */
 const shared = (s: Session, { turnId, kind, input, from, content, images, signal, parentRequest }: Turn): Omit<TurnOptions, 'provider' | 'history'> => ({

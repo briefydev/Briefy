@@ -7,7 +7,8 @@ import { deltaIn, linesIn } from './calling.js';
 
 type Item = Readonly<Record<string, unknown>>;
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
-const named = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+/** A name the CLI gave, or null where it gave none. */
+export const named = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 /** The objects of a list the CLI sent, and nothing else in it. */
 export const list = (v: unknown): readonly Item[] => (Array.isArray(v) ? v.filter(isObject) : []);
 

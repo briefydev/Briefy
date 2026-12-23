@@ -1,15 +1,11 @@
 // One ACP connection for installed CLIs. The CLI owns its login; Briefy speaks only JSON-RPC and its own MCP.
 import { withCause, type Cause } from '../core/fault.js';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { channel, type Channel } from '../core/channel.js';
-import { tryCatch } from '../core/result.js';
 import { within } from '../core/time.js';
 import { turnBridge } from '../core/runtime.js';
-import { inside } from '../core/files.js';
-import { makeHome, paths, writeOwnerOnly } from '../core/paths.js';
 import { modelsOf, onModel } from './acp-models.js';
 import { acpOwn, STOPPED } from './acp-own.js';
 import { plainOf, speakerOf } from './acp-said.js';
@@ -17,6 +13,7 @@ import { AcpError, connect, type Wire } from './acp-wire.js';
 import { onPathAsync } from './cli-bins.js';
 import { heartbeat, type Heartbeat } from './heartbeat.js';
 import { pdfsWithin } from './pdf.js';
+import { toolOwner, type ToolOwner } from './tool-owner.js';
 import type { Candidate, CandidateContext } from './index.js';
 import { EMPTY_USAGE, fixedToolsRefusal, lastUserContent, lastUserImages, type ChatMessage, type ChatRequest, type CliTurnOptions, type Image, type OwnDoor, type Provider, type StreamEvent } from './types.js';
 
@@ -71,7 +68,6 @@ const textContent = z.object({ type: z.literal('text'), text: z.string() });
  *  prompt `{type:'image', data, mimeType}` block into its own `selectedImages` (`Buffer.from(e.data,"base64")`). */
 const reads = z.object({ agentCapabilities: z.object({ promptCapabilities: z.object({ image: z.boolean() }).partial() }).partial() }).partial();
 const VERSION = 1;
-const PRIVATE_DIR = 0o700;
 /** How long a stopped agent has to answer the prompt it was on, as the protocol has it do, before its process is ended. */
 const STOP_MS = 3000;
 
@@ -117,20 +113,12 @@ const blocks = (req: ChatRequest, more: readonly ChatMessage[] | null): readonly
   return [{ type: 'text', text }, ...p.images.map((i) => ({ type: 'image', mimeType: i.mediaType, data: i.data }))];
 };
 
-const privateDirectory = async (cwd: string): Promise<string> => {
-  await makeHome();
-  await mkdir(paths.toolOwners, { recursive: true, mode: PRIVATE_DIR });
-  if (inside(await realpath(cwd), await realpath(paths.toolOwners)).ok) throw new Error('ACP tool-owner files must be outside the project');
-  return mkdtemp(join(paths.toolOwners, 'turn-'));
-};
-
 type Turn = { readonly feed: Channel<StreamEvent>; readonly own: ReturnType<typeof acpOwn>; readonly beat: Heartbeat; readonly abort: AbortSignal };
 /** **One CLI process and its session, kept from turn to turn** (the owner, 2026-12-15: each line started a new process
  *  and sent the whole chat again, and Copilot took twice its own time). `heard`: the messages it has been sent. */
-type Live = { readonly wire: Wire; readonly directory: string; readonly session: string; readonly initialized: Record<string, unknown>; heard: readonly ChatMessage[]; turn: Turn | null };
+type Live = { readonly wire: Wire; readonly owned: ToolOwner; readonly session: string; readonly initialized: Record<string, unknown>; heard: readonly ChatMessage[]; turn: Turn | null };
 type Active = { readonly stop: AbortController; readonly finished: Promise<void> };
 
-const ownerFile = (directory: string): string => join(directory, 'owner');
 /** The message as it was sent, or as the chat keeps it: a typed line went with Briefy's state in front of it and is kept
  *  bare (`turn.ts asKept`). Read as another message, it ended the session, and every line started a new process. */
 const sameAs = (sent: ChatMessage, kept: ChatMessage | undefined): boolean => {
@@ -147,16 +135,16 @@ const unheard = (live: Live, messages: readonly ChatMessage[]): readonly ChatMes
 };
 const ended = async (live: Live | null): Promise<void> => {
   live?.wire.close();
-  if (live !== null) await rm(live.directory, { recursive: true, force: true });
+  await live?.owned.close();
 };
 
 /** A new process and session. Its bridge is told the turn it serves by the owner file, read at each call
  *  (`clients/mcp.ts`), so one bridge serves every turn and holds none between them. */
 const opened = async (o: Options, owner: string, turn: Turn, need: { readonly images: boolean }): Promise<Live> => {
-  const directory = await privateDirectory(o.cwd);
+  const owned = await toolOwner('acp', o.cwd);
   let wire: Wire | null = null;
   try {
-    await writeOwnerOnly(ownerFile(directory), owner);
+    await owned.give(owner);
     turn.abort.throwIfAborted();
     const at: { live: Live | null } = { live: null };
     const child = spawn(o.bin, [...o.args], { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -170,15 +158,15 @@ const opened = async (o: Options, owner: string, turn: Turn, need: { readonly im
     const initialized = await wire.call('initialize', { protocolVersion: VERSION, clientInfo: { name: 'briefy', version: '0.1.0' }, clientCapabilities: {} });
     agree(initialized, need);
     // The bridge's launch is every bridge's (`core/runtime.ts turnBridge`): it names the home with the owner file.
-    const launch = turnBridge(ownerFile(directory), { ownTools: true });
+    const launch = turnBridge(owned.file, { ownTools: true });
     const made = await wire.call('session/new', { cwd: o.cwd, mcpServers: o.alone === true ? [] : [{ name: 'briefy', command: launch.command, args: launch.args, env: Object.entries(launch.env).map(([name, value]) => ({ name, value })) }] });
     await onModel(wire, made, o);
     turn.abort.removeEventListener('abort', wire.close);
-    at.live = { wire, directory, session: z.string().min(1).parse(made['sessionId']), initialized, heard: [], turn };
+    at.live = { wire, owned, session: z.string().min(1).parse(made['sessionId']), initialized, heard: [], turn };
     return at.live;
   } catch (error) {
     wire?.close();
-    await rm(directory, { recursive: true, force: true });
+    await owned.close();
     throw error;
   }
 };
@@ -199,7 +187,7 @@ export const acpProvider = (o: Options): Provider => {
     const images = prompted.length > 1;
     if (live !== null && more !== null) {
       agree(live.initialized, { images });
-      await writeOwnerOnly(ownerFile(live.directory), owner);
+      await live.owned.give(owner);
       live.turn = turn;
       return { at: live, prompt: prompted };
     }
@@ -263,7 +251,7 @@ export const acpProvider = (o: Options): Provider => {
     at.turn = null;
     // Counted from the stop, and before the file is written.
     const answered = prompt === null ? null : within(prompt, STOP_MS);
-    const unowned = o.alone !== true && (await tryCatch(() => writeOwnerOnly(ownerFile(at.directory), ''))).ok;
+    const unowned = o.alone !== true && await at.owned.rest();
     if (unowned && (await answered) === true && at.wire.alive()) return;
     live = null;
     await ended(at);

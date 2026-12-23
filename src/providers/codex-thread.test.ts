@@ -12,6 +12,7 @@ import { isObject, typeSaid } from '../core/schema.js';
 import { EMPTY_CATALOG, setCatalog } from './catalog.js';
 import type { Answerer, AppServer, Confined, Notice } from './codex-app.js';
 import { unjailed } from '../workers/jail.js';
+import { archiveLeftOpen } from './codex-installed.js';
 import { codexThreadProvider, zeroReasoning } from './codex-thread.js';
 import { planOut, plansBack, SPENT_PLAN, SPENT_SPEC } from './openai-fixture.js';
 import { spentSaid } from './keys.js';
@@ -127,10 +128,15 @@ vi.mock('./codex-sealed.js', async (load) => ({
   frontFeaturesOff: () => Promise.resolve({ shell_tool: false, in_app_local_automation: false }),
 }));
 
+/** A door that lets every call through. */
+const OPEN_DOOR: OwnDoor = { permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined };
+/** What puts a chat's thread on the CLI you installed. */
+const onInstalled = () => ({ toolOwner: () => 'this-turn-has-a-private-owner-capability', native: { mcp: true, connect: () => Promise.resolve(ok(server)), before: () => Promise.resolve(ok(undefined)) } }) as const;
+
 const TOOL: ToolSpec = { name: 'read_file', description: 'reads anything', inputSchema: { type: 'object' } };
 const request = (content: string, over: Partial<ChatRequest> = {}): ChatRequest => ({ model: 'm', prefix: 'p', messages: [{ role: 'user', content }], tools: [], toolChoice: 'auto', maxOutputTokens: 8, effort: 'none', ...over });
-const installedProvider = (cwd = process.cwd(), connect = () => Promise.resolve(ok(server))) => codexThreadProvider({
-  model: null, cwd, prefix: 'p', toolOwner: () => 'this-turn-has-a-private-owner-capability',
+const installedProvider = (cwd = process.cwd(), connect = () => Promise.resolve(ok(server)), toolOwner = () => 'this-turn-has-a-private-owner-capability') => codexThreadProvider({
+  model: null, cwd, prefix: 'p', toolOwner,
   native: { mcp: true, connect, before: () => Promise.resolve(ok(undefined)) },
 });
 const configReads = (next: () => Result<Readonly<Record<string, unknown>>, string> | null) => {
@@ -257,7 +263,7 @@ describe('a codex front holds the front\'s tools (2026-09-24)', () => {
 });
 
 describe('the installed own-login chat uses the shared Briefy MCP bridge', () => {
-  it('files through briefy mcp with fresh ownership and archived history, recovering a failed resume', async () => {
+  it('files through briefy mcp with fresh ownership, its thread kept until a server of yours changes, recovering a failed resume', async () => {
     fresh();
     answerers.clear();
     vi.mocked(releaseServer).mockClear();
@@ -389,6 +395,9 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
       expect(ctx.store.task('1')).toMatchObject({ ok: true, value: { brief: 'Add the empty state', mode: 'implement' } });
       // B2 gives raw arguments to the dispatcher: invalid input reaches its permission/validation path too.
       expect(permits).toHaveBeenCalledTimes(3);
+      // Between turns the thread stays open and its bridge serves nobody.
+      expect(sent('thread/archive')).toEqual([]);
+      expect(await Promise.all(files.map((file) => readFile(file, 'utf8')))).toEqual(['']);
       owner = 'this-is-the-second-turn-owner-capability';
       const stale = services[0];
       if (stale === undefined) throw new Error('missing first bridge');
@@ -409,7 +418,7 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
       expect(sent('thread/resume')[0]).not.toHaveProperty('environments');
       expect(sent('thread/resume').map((p) => p['config'])).toMatchObject(Array.from({ length: 3 }, () => ({ mcp_servers: { 'added.on.resume': { enabled: false } } })));
       expect(bridge).not.toHaveBeenCalled();
-      expect(new Set(files).size).toBe(4);
+      expect([files.length, new Set(files).size]).toEqual([4, 1]);
       expect(new Set(namespaces).size).toBe(1);
       for (const file of files) await expect(access(file)).rejects.toThrow('ENOENT');
       expect(ctx.store.tasks()).toMatchObject({ ok: true, value: [{ id: '1' }, { id: '2' }, { id: '3' }, { id: '4' }, { id: '5' }, { id: '6' }] });
@@ -430,13 +439,14 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
       alive = true;
     }
     expect(releaseServer).toHaveBeenCalledExactlyOnceWith(logins[0]?.owner);
-    expect(sent('thread/archive')).toEqual(Array.from({ length: 4 }, () => ({ threadId: 'th1' })));
-    expect(sent('thread/unarchive')).toEqual(Array.from({ length: 3 }, () => ({ threadId: 'th1' })));
+    // For the changed server, after the failed resume, and at the end.
+    expect(sent('thread/archive')).toEqual(Array.from({ length: 3 }, () => ({ threadId: 'th1' })));
+    expect(sent('thread/unarchive')).toEqual(Array.from({ length: 2 }, () => ({ threadId: 'th1' })));
     expect(sent('thread/unsubscribe')).toEqual([]);
     expect(sent('config/read')).toEqual(Array.from({ length: 4 }, () => ({ cwd: ctx.cwd, includeLayers: true })));
   });
 
-  it.each(['effective', 'layer'])('retains a random bridge per thread and refuses a later %s namespace collision', async (where) => {
+  it.each(['effective', 'layer'])('keeps a random bridge per open thread and refuses a later %s namespace collision, unloading it', async (where) => {
     fresh();
     let occupied: string | undefined;
     const wire = configReads(() => {
@@ -451,10 +461,10 @@ describe('the installed own-login chat uses the shared Briefy MCP bridge', () =>
       const names = sent('thread/start').map((params) => bridgeOf(params).name);
       expect(new Set(names).size).toBe(2);
       expect(await collectText(first, request('resumed'), AbortSignal.timeout(2000))).toMatchObject({ ok: true, value: { text: 'reply to resumed' } });
-      expect(sent('thread/resume').map((params) => bridgeOf(params).name)).toEqual([names[0]]);
+      expect([sent('thread/start').length, sent('thread/archive'), sent('thread/resume')]).toEqual([2, [], []]);
       occupied = names[0];
       expect(await collectText(first, request('collision'), AbortSignal.timeout(2000))).toEqual(err('codex-thread: owned MCP bridge name is already configured'));
-      expect(sent('thread/resume')).toHaveLength(1);
+      expect([sent('thread/archive').length, sent('thread/resume')]).toEqual([1, []]);
       expect(sent('turn/start')).toHaveLength(3);
     } finally {
       await first.close();
@@ -551,9 +561,12 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
     let file = '';
     let fail = true;
     const original = server.call;
-    const connect = vi.fn(() => { alive = true; return Promise.resolve(ok(server)); });
+    // A process started again is another one, and the one before it stays dead.
+    let died = false;
+    const connect = vi.fn(() => { const again = died; alive = true; return Promise.resolve(ok({ ...server, alive: () => again || !died })); });
     const archiveState = async (method: string, params: unknown) => {
       if (!alive) return err('app-server exited');
+      if (method === 'turn/start' && liveFailure) return err('no turn was started');
       if (method === 'thread/unarchive') {
         if (!archived) return err('thread is not archived');
         archived = false;
@@ -571,11 +584,11 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
         file = bridgeOf(params).config.env.BRIEFY_TOOL_OWNER_FILE;
         expect(await readFile(file, 'utf8')).toBe(owner);
       }
-      if (method === 'turn/start' && fail && !liveFailure) {
+      if (method === 'turn/start' && fail) {
         fail = false;
         asked.push({ method, params: isObject(params) ? params : {} });
         listeners.get('th1')?.({ method: 'thread/tokenUsage/updated', params: { tokenUsage: { total: usage(100, 10), last: usage(100, 10) } } });
-        alive = false;
+        [alive, died] = [false, true];
         listeners.get('th1')?.({ method: GONE, params: { reason: 'app-server exited mid-turn' } });
         return ok({ turn: { id: 'tu1' } });
       }
@@ -598,13 +611,51 @@ await serveStdio({ name: 'briefy', eras: 'both', tools: [{ name: 'bridge_ready',
         expect(sent('thread/start')).toHaveLength(1);
         expect(sent('thread/resume')).toEqual([expect.objectContaining({ threadId: 'th1', excludeTurns: true })]);
         expect(sent('thread/unarchive')).toEqual([]);
-        await expect(access(file)).rejects.toThrow('ENOENT');
+        expect(await readFile(file, 'utf8')).toBe('');
       }
     } finally {
       await p.close();
       wire.mockRestore();
       alive = true;
     }
+    await expect(access(file)).rejects.toThrow('ENOENT');
+  });
+
+  it('keeps one thread from line to line, each its own turn’s, archived with its folder gone at the close', async () => {
+    fresh();
+    const owners: string[] = [];
+    let line = 0, file = '';
+    const original = server.call;
+    const wire = vi.spyOn(server, 'call').mockImplementation(async (method, params) => {
+      if (method === 'thread/start') file = bridgeOf(params).config.env.BRIEFY_TOOL_OWNER_FILE;
+      if (method === 'turn/start') owners.push(await readFile(file, 'utf8'));
+      return original(method, params);
+    });
+    const p = installedProvider(undefined, undefined, () => `the-owner-capability-of-this-turn-is-${String(line)}`);
+    try {
+      for (line = 1; line <= 3; line += 1) {
+        expect(await collectText(p, request(`line ${String(line)}`), AbortSignal.timeout(2000))).toMatchObject({ ok: true, value: { text: `reply to line ${String(line)}` } });
+        expect(await readFile(file, 'utf8')).toBe('');
+      }
+      expect(owners).toEqual([1, 2, 3].map((n) => `the-owner-capability-of-this-turn-is-${String(n)}`));
+      expect([sent('thread/start').length, sent('thread/resume'), sent('thread/archive')]).toEqual([1, [], []]);
+    } finally { await p.close(); wire.mockRestore(); }
+    expect(sent('thread/archive')).toEqual([{ threadId: 'th1' }]);
+    await expect(access(dirname(file))).rejects.toThrow('ENOENT');
+  });
+
+  it('archives a thread that a killed Briefy left open, starting Codex only where one was left', async () => {
+    fresh();
+    const started = processes.length, left = join(paths.toolOwners, 'codex-1-killed'), cli = { binary: () => '/installed/codex', ready: () => Promise.resolve() };
+    await archiveLeftOpen(cli);
+    expect(processes.length - started).toBe(0);
+    await mkdir(left, { recursive: true });
+    await writeFile(join(left, 'thread'), 'left-open');
+    await archiveLeftOpen({ ...cli, binary: () => null });
+    await access(left);
+    await archiveLeftOpen(cli);
+    expect([processes.length - started, sent('thread/archive')]).toEqual([1, [{ threadId: 'left-open' }]]);
+    await expect(access(left)).rejects.toThrow('ENOENT');
   });
 
   it('requires an owner, cleans up failed setup and cancellation, and refuses concurrent or closed turns', async () => {
@@ -759,10 +810,9 @@ describe('a codex chat in its own harness (task row 99)', () => {
   it('on the CLI you installed too: its own shell in its own environment, and the bridge serves none of its twins', async () => {
     fresh();
     answerers.clear();
-    const own: OwnDoor = { permit: () => Promise.resolve(null), forbid: () => null, seen: () => undefined, said: () => undefined };
     const p = codexThreadProvider({
-      model: null, prefix: 'p', cwd: process.cwd(), tools: [tool('board'), tool('shell'), tool('git')], dispatch: () => Promise.resolve(ok(null)), own,
-      toolOwner: () => 'this-turn-has-a-private-owner-capability', native: { mcp: true, connect: () => Promise.resolve(ok(server)), before: () => Promise.resolve(ok(undefined)) },
+      model: null, prefix: 'p', cwd: process.cwd(), tools: [tool('board'), tool('shell'), tool('git')], dispatch: () => Promise.resolve(ok(null)), own: OPEN_DOOR,
+      ...onInstalled(),
     });
     const start = await started(p);
     expect(start).not.toHaveProperty('environments');
@@ -1081,6 +1131,24 @@ describe('a chat turn asks for the level its request carries', () => {
     expect(turns[1]).not.toHaveProperty('effort');
     expect(turns[2]).toMatchObject({ effort: 'xhigh' });
     expect(turns[3]).toMatchObject({ effort: 'max' });
+  });
+
+  it.each(['plan', 'installed'] as const)('in its own harness opens at your own level, and a turn with none chosen goes back to it (%s)', async (row) => {
+    fresh();
+    const call = server.call;
+    let level: unknown = 'high';
+    const wire = vi.spyOn(server, 'call').mockImplementation(async (method, params) => {
+      const r = await call(method, params);
+      if (method === 'turn/start' && isObject(params)) level = params['effort'];
+      return r.ok && (method === 'thread/start' || method === 'thread/resume') ? ok({ ...r.value, reasoningEffort: level }) : r;
+    });
+    const p = codexThreadProvider({ model: null, prefix: 'p', cwd: process.cwd(), own: OPEN_DOOR, ...(row === 'plan' ? {} : onInstalled()) });
+    try {
+      for (const effort of ['none', 'low', 'none'] as const) await collectText(p, request('hi', { effort }), AbortSignal.timeout(1000));
+      expect(p.ownEffort).toBe(true);
+      expect(sent('thread/start')[0]?.['config']).not.toHaveProperty('model_reasoning_effort');
+      expect(sent('turn/start').map((t) => t['effort'])).toEqual(['high', 'low', 'high']);
+    } finally { await p.close(); wire.mockRestore(); }
   });
 
   it('reads no AGENTS.md of its own: the prefix carries the repo’s notes on every path', async () => {
