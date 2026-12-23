@@ -1,6 +1,7 @@
 // The board's keys (the Briefy tab, 2026-09-24): it has them only once Tab or a click gave them to it; the arrows walk
 // it, ⏎ opens the lit row on a worker tab, a chip's letter runs the chip's line like the reply's own chip, and any
 // other letter goes back to the composer and is typed there — the board never swallows typing.
+import { yourDraft } from '../engine/card-line.js';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { keyContext } from '../evals/kit.js';
@@ -140,7 +141,7 @@ it('answers and opens words for the selected pending plan beyond the hidden olde
   expect(words.ui.answering).toBe(selected.questionId);
   expect(words.ui.cardHidden).toBeNull();
   expect(tabOf(words.ui.cockpit).focused).toBe(DOCK_PANE);
-  expect(words.editor.text).toBe('keep this draft');
+  expect([yourDraft(session.state()).text, words.editor.text]).toEqual(['keep this draft', '']);
 });
 
 it('routes Changes arrows and Enter locally, then Esc returns to Board with its row intact', () => {

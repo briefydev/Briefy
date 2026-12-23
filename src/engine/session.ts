@@ -11,7 +11,7 @@ import { asksOf, checkoutNews, completeOf, estimateOf, keptDeckRows, keptRows, l
 import { asProfile } from '../harness/modes.js';
 import { daySaid, type Attachment, type Place } from './attach.js';
 import { movesOf } from './move.js';
-import { keyApart } from './secret-line.js';
+import { besideLine, lineApart, rowOf, type Aside } from './card-line.js';
 import type { Stamped } from '../core/events.js';
 import type { Caps, Look } from '../ui/caps.js';
 import type { Client, connect, There, ReadClipboard } from '../ui/client.js';
@@ -35,7 +35,7 @@ import type { Popup } from '../ui/menu.js';
 import { mouseEnabled } from '../ui/mouse.js';
 import { askingWhy, type Review } from '../ui/review.js';
 import { planFrame, type FrameInput, type Painted } from '../ui/screens/frame.js';
-import { boardRegionOf, composerField, dialogColsAt, dockFieldOf, dockRowsIn, dockRowsOf, paneRoomsOf } from '../ui/screens/cockpit-live.js';
+import { boardRegionOf, composerField, wordField, dialogColsAt, dockFieldOf, dockRowsIn, dockRowsOf, paneRoomsOf } from '../ui/screens/cockpit-live.js';
 import { talkCols, talkRowsAt } from '../ui/screens/cockpit-dock.js';
 import { titleOf } from '../ui/work-title.js';
 import { filesView } from '../ui/screens/live-extra.js';
@@ -98,7 +98,7 @@ export type State = {
   readonly screen: Screen;
   readonly tree: Tree;
   readonly watched: Watched;
-  readonly editor: Editor; /** The secret card that has the line, and your draft beside it until that card goes (`secret-line.ts`). */ readonly aside: { readonly id: string; readonly draft: Editor } | null;
+  readonly editor: Editor; readonly aside: Aside | null; /** What you left typed in the rows of the cards still up (`card-line.ts`). */ readonly cardWords?: Readonly<Record<string, Editor>>;
   readonly transcript: TranscriptState;
   readonly ui: Ui;
   readonly extra: Extra;
@@ -278,7 +278,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     const focus = focusOf(st.ui, { question, login: st.screen.login }, st.editor);
     const rows = taskRows(st.tree);
     // The deck's rows are built only while it is open: nothing else reads them.
-    const popup = popupOf({ focus, editor: st.editor, menuIndex: st.ui.menuIndex, files: st.extra.files, commands: st.extra.commands, deck: { open: st.ui.deck, rows: st.ui.deck ? deckRows(st.tree, st.screen.questions, st.screen.names) : [], repos: st.extra.repos, fronts: st.extra.fronts }, folders: st.extra.folders, search: st.ui.search, complete: completeOf(st, rows) });
+    const popup = popupOf({ focus, editor: st.editor, menuIndex: st.ui.menuIndex, files: st.extra.files, commands: st.extra.commands, deck: { open: st.ui.deck, rows: st.ui.deck ? deckRows(st.tree, st.screen.questions, st.screen.names) : [], repos: st.extra.repos, fronts: st.extra.fronts }, folders: st.extra.folders, inCard: st.aside !== null, search: st.ui.search, complete: completeOf(st, rows) });
     const view = st.ui.files === null ? null : filesView({ repo: '', files: st.extra.files, state: st.ui.files, preview: null, failed: null, size: { rows: st.size.rows, columns: planCols() } });
     return {
       question,
@@ -352,7 +352,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
       wrapped: d.wrapped,
       talk: paneLines(welcomeNow(d), d),
       ui: st.ui,
-      editor: st.editor,
+      editor: st.editor, ...besideLine(st),
       placeholder: placeholderOf(st.ui, { busy: st.screen.busy || st.extra.gone, focus: d.focus, asking: askingWhy(st.review), card: d.question }),
       guess: guess(),
       status: statusLine(tick),
@@ -370,14 +370,14 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     };
   };
 
-  const set = boardSetter({ state: () => st, write: (next) => { st = keyApart(next); }, frame, subject: () => { const row = litRow(board()); return row === undefined ? undefined : JSON.stringify([row.key, row.opens]); } });
+  const set = boardSetter({ state: () => st, write: (next) => { st = lineApart(next); }, frame, subject: () => { const row = litRow(board()); return row === undefined ? undefined : JSON.stringify([row.key, row.opens]); } });
 
   /** The dock unfolded, where this answers a line you typed and it was folded (`unfold.ts`). */
   const unfolded = unfolding(() => st);
 
   /** A move lands a room whole (`move.ts`), and both panes' wrapped conversation goes with the room it was. */
   const moved = (next: State): void => {
-    st = keyApart(next);
+    st = lineApart(next);
     wrappedFor = null;
     paneFor = null;
   };
@@ -407,7 +407,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     // whole idle spell long — and `^C ^C` asked again where it should quit. Every double and chord reads `now` from here.
     keyContext: (input, key, named) => {
       const d = derived();
-      return { input, key, get usageSwitch() { return usageSwitchAllowed(frame()); }, named: named ?? '', ui: st.ui, focus: d.focus, editor: st.editor, popup: d.popup, question: d.question, questions: st.screen.questions, asks: asksOf(st), login: st.screen.login, busy: st.screen.busy, turn: st.screen.turn, rows: d.rows, adapters: st.attached.adapters, now: nowOf(props), searching: st.transcript.searching, queued: st.extra.queue.length, fronts: st.extra.fronts, files: d.files, attachedScreen: attachedScreen(), attachedKeys: st.ui.attached === null ? 0 : (st.extra.screens[st.ui.attached]?.keys.flags ?? 0), terminals: st.attached.terminals, cards: st.screen.questions.length, columns: drawCols(), get dialogCols() { return dialogColsAt(frame()); }, screenRows: st.size.rows, dock: dockRows(), get panes() { return rooms(); }, watched: st.watched, chips: offers(), guess: guess(), get board() { return board().rows; }, get boardAll() { return board().all; }, get boardPane() { return boardRegionOf(frame()); }, settings: { view: st.extra.settings, theme: st.theme, ui: st.ui, fronts: st.extra.fronts, browser: st.screen.browser, relay: st.screen.relay, folder: st.attached.folder, now: st.now } };
+      return { input, key, get usageSwitch() { return usageSwitchAllowed(frame()); }, named: named ?? '', ui: st.ui, focus: d.focus, editor: st.editor, popup: d.popup, question: d.question, questions: st.screen.questions, asks: asksOf(st), login: st.screen.login, busy: st.screen.busy, turn: st.screen.turn, rows: d.rows, adapters: st.attached.adapters, now: nowOf(props), searching: st.transcript.searching, queued: st.extra.queue.length, fronts: st.extra.fronts, files: d.files, attachedScreen: attachedScreen(), attachedKeys: st.ui.attached === null ? 0 : (st.extra.screens[st.ui.attached]?.keys.flags ?? 0), terminals: st.attached.terminals, cards: st.screen.questions.length, columns: drawCols(), get dialogCols() { return dialogColsAt(frame()); }, get wordCols() { return wordField(frame()); }, screenRows: st.size.rows, dock: dockRows(), get panes() { return rooms(); }, watched: st.watched, chips: offers(), guess: guess(), get board() { return board().rows; }, get boardAll() { return board().all; }, get boardPane() { return boardRegionOf(frame()); }, settings: { view: st.extra.settings, theme: st.theme, ui: st.ui, fronts: st.extra.fronts, browser: st.screen.browser, relay: st.screen.relay, folder: st.attached.folder, now: st.now } };
     },
     event: (e, o = {}) => {
       // An event from another repo (17.1) reaches only what it is for: a card or a login to the room, the shared
@@ -445,9 +445,9 @@ export const createSession = (props: ClientProps, size: Size): Session => {
       set({ editor: f(st.editor) });
       // A line begun in an empty composer — typed, pasted or put there by a menu (task row 128): the daemon warms an agent
       // for the task it may file; warming one already up does nothing there.
-      if (was.trim() === '' && st.editor.text.trim() !== '') void props.client.call('draft.begun');
+      if (st.aside === null && was.trim() === '' && st.editor.text.trim() !== '') void props.client.call('draft.begun');
     },
-    draftCols: () => composerField({ columns: drawCols(), rows: st.size.rows, ui: st.ui }),
+    draftCols: () => (rowOf(st.aside) !== null ? wordField(frame()) : composerField({ columns: drawCols(), rows: st.size.rows, ui: st.ui })),
     setExtra: (f) => { set({ extra: f(st.extra) }); },
   };
 };

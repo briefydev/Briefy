@@ -3,15 +3,14 @@
 // 74): the keys open it where its lit row is drawn, which is where a right click there would have opened it.
 import { layout, type Rect, type Rects } from '../ui/screens/layout.js';
 import { paneRects } from '../ui/screens/cockpit-panes.js';
-import { BOARD_PANE, DIFF_PANE, DOCK_PANE, sizedOf } from '../ui/cockpit-tree.js';
-import { dockRowsIn, riseIn } from '../ui/screens/cockpit-live.js';
+import { BOARD_PANE, DIFF_PANE, DOCK_PANE } from '../ui/cockpit-tree.js';
+import { cockpitFrom } from '../ui/screens/cockpit-live.js';
 import type { Session } from './session.js';
 
 /** The rectangles this frame was laid into, from the one `layout()` every reading shares (R7). */
 export const rectsOf = (s: Session): Rects => {
-  const st = s.state();
-  const { cols, rows } = st.size;
-  return layout(cols, rows, { ...sizedOf(st.ui, cols), dock: dockRowsIn(s.frame()), rise: riseIn(s.frame()) });
+  const { cols, rows } = s.state().size;
+  return layout(cols, rows, cockpitFrom(s.frame()).geometry);
 };
 
 /** The rectangle a pane was drawn in: the dock's, the diff's — which the board stands in on the Briefy tab — or one

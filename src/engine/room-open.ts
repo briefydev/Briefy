@@ -19,7 +19,7 @@ import { firstWho, nameOf, TASK, whySigning, type NewPick, type OpenAgent } from
 import { keyLanded, startOn } from '../ui/capsule.js';
 import type { FrontListResult } from '../core/rpc.js';
 import { remembered } from '../ui/editor.js';
-import { updateDraft } from './secret-line.js';
+import { updateDraft } from './card-line.js';
 import type { Session } from './session.js';
 import type { Stamped } from '../core/events.js';
 import { openReading } from './command-read.js';

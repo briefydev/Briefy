@@ -81,7 +81,8 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     // The block is the tool and its argument, which is what a card is about.
     expect(said(m).some((line) => line.includes('argument-0'))).toBe(true);
     // One legend, primary first and the rarest last (`dialog.ts`): Enter and Esc are keys of it, not actions.
-    expect(m?.keys?.map((k) => k.key)).toEqual(['↵', '↑↓', 'esc', 'space', 'y', 'a', 'n', 'e']);
+    // An answer's own key stands on its row.
+    expect(m?.keys?.map((k) => k.key)).toEqual(['↵', '↑↓', 'esc', 'e']);
     // A permission is the reference's **card**: the accent rule, the risk row bold in the warn ink under the title.
     expect(m?.kind).toBe('card');
   });
@@ -151,30 +152,36 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     expect(said).toContain('Yes, and remember this: this repo, this exact line, for 7 days');
   });
 
+  it('reads out no letter while letters go to a line you had begun', () => {
+    const f = asked();
+    const said = planFrame({ ...f, ui: { ...f.ui, draftHeld: true }, glyphs: { ascii: false, reader: true } }).map((r) => r.line.map((span) => span.text).join('')).join(' ').replace(/\s+/gu, ' ');
+    expect(said).toContain('1. Yes, once, 2. Yes, and remember this, 3. No, nothing runs, 4. No, and tell it what to do differently.');
+    expect(said).not.toContain('space, then');
+  });
+
   // The owner, 2026-10-14 (replacing 2026-09-25's "the modal should be always centered of the briefy PTY screen"):
-  // every card grows up out of the composer, as wide as it, the composer's glass its foot — and the line you answer it
-  // on stays under it, never covered.
-  it('stands in the tray on the composer, as wide as it, never over the line you answer on', () => {
-    const trayIn = (f: FrameInput): { readonly rim: number; readonly x: number; readonly w: number; readonly line: number; readonly foot: number } => {
+  // every card grows up out of the composer, as wide as it, a block of its own.
+  it('stands where the composer stood: its columns, its foot, and the bar right under it', () => {
+    const trayIn = (f: FrameInput): { readonly rim: number; readonly x: number; readonly w: number; readonly foot: number } => {
       const rows = rowTexts(cockpitScreen(cockpitFrom(f)));
       const rim = rows.findIndex((line) => /╭─{8,}╮/u.test(line));
       const x = rows[rim]?.indexOf('╭') ?? -1;
       const foot = rows.findIndex((r, i) => i > rim && r[x] === '╰');
-      // The composer's own line, on the row over the foot: `❯` and what it says under a card.
-      const line = rows[foot - 1]?.slice(x, x + 3) === '│❯ ' ? foot - 1 : -1;
-      return { rim, x, w: (rows[rim]?.indexOf('╮') ?? 0) - x + 1, line, foot };
+      return { rim, x, w: (rows[rim]?.indexOf('╮') ?? 0) - x + 1, foot };
     };
     const small = asked();
     const fits = trayIn({ ...small, question: { ...ASKING, text: 'run npm test?', detail: { who: 'w58', run: 'npm test', reach: 'shell reaching OUTSIDE the worktree', reversible: false } } });
     const rows = rowTexts(cockpitScreen(cockpitFrom(small)));
     expect(fits.rim).toBeGreaterThan(0);
-    // One glass: the rim, the card, the composer's line, its foot — and the bar under the foot.
-    expect(fits.line).toBeGreaterThan(fits.rim);
-    expect(fits.foot).toBe(fits.line + 1);
+    // The composer's own box, with no card up: the same columns and the same foot.
+    const line = trayIn({ ...small, question: null });
+    expect([fits.x, fits.w, fits.foot]).toEqual([line.x, line.w, line.foot]);
+    expect(fits.foot - fits.rim).toBeGreaterThan(line.foot - line.rim);
     const tall = trayIn(small);
     expect(tall.w).toBe(fits.w);
     expect(tall.rim).toBeLessThan(fits.rim);
-    expect(tall.line).toBe(fits.line);
+    expect(tall.foot).toBe(fits.foot);
+    expect(rows.some((r) => r.includes('│❯ ') && !/❯ \d/u.test(r))).toBe(false);
     expect(rows.some((r) => r.includes('#58 is asking'))).toBe(true);
   });
 
@@ -185,15 +192,15 @@ describe('a card is the dialog, and the diff pane is the change', () => {
   it('draws every row you can press at 80x24', () => {
     const rows = drawnShort();
     // The tray is as wide as the composer: beside the sidebar and the diff that is a narrow pane, so a long answer wraps.
-    shows(rows, ['❯ 1. Yes, once', '2. Yes, and remember this', '3. No, nothing runs', '4. No, and tell it what to', 'do differently', '↵ take it', '#58 is asking']);
+    shows(rows, ['❯ 1. Yes, once', '2. Yes, and remember', '3. No, nothing runs', '4. No, and tell it', 'do differently', '↵ take', '#58 is asking']);
   });
 
-  // The plan dialog at 80x24, the next thing E90 met: the answers and the estimate and the tasks took the dock
-  // down to its bottom border, and the composer — the one row that says `Answer the card, or type` — was under
-  // the box. What is asked scrolls; the line you answer on is never covered.
-  it('leaves the composer under it: the line you answer on is never covered', () => {
+  it('leaves the bar under it, and no line that takes nothing', () => {
     const tall: Question = { questionId: 'q1', taskId: '58', options: ['allow', 'always', 'deny'], kind: 'permission', text: Array.from({ length: 12 }, (_, i) => `step-${String(i)}`).join('\n') };
-    shows(drawnShort({ question: tall, placeholder: 'Answer the card, or type' }), ['❯ Answer the card, or type', 'No, nothing runs']);
+    const rows = drawnShort({ question: tall, placeholder: 'Answer the card, or type' });
+    shows(rows, ['No, nothing runs']);
+    expect(rows.join('\n')).not.toContain('Answer the card, or type');
+    expect(rows[rows.findLastIndex((r) => r.includes('╰──')) - 1]).not.toMatch(/[╰╯]/u);
   });
 });
 
@@ -308,15 +315,15 @@ describe('the verifier’s card (fix 5)', () => {
   const VERIFY: Question = { questionId: 'verify-58-0', taskId: '58', text: 'the verifier refused the report — `test` failed\ntest:\n> vitest run\n✗ sum.test.ts > adds\nexpected 3, got 2', options: ['retry', 'accept', 'kill'], kind: 'question', consequences: { retry: 'sends it back with what failed', accept: 'takes the work as done', kill: 'stops it and keeps the branch' } };
   const frame = (over: Partial<FrameInput['ui']> = {}): FrameInput => ({ ...asked(over), question: VERIFY });
 
-  it('shows the check and its tail, the three rows with what the chosen one does, and `r a k` on the legend', () => {
+  it('shows the check and its tail, the three rows with what the chosen one does, and `r a k` on their rows', () => {
     const m = top(frame());
     expect(m?.title).toBe('#58 asks');
     const rows = said(m);
     expect(rows.some((r) => r.includes('the verifier refused the report'))).toBe(true);
     expect(rows.some((r) => r.includes('✗ sum.test.ts > adds'))).toBe(true);
-    expect(rows.filter((r) => /^\s*(❯ )?\d\. /u.test(r)).map((r) => r.trim())).toEqual(['❯ 1. retry', '2. accept', '3. kill', '4. Tell it what to do instead']);
+    expect(rows.filter((r) => /^\s*(❯ )?\d\. /u.test(r)).map((r) => r.trim().split(/ {2,}/u))).toEqual([['❯ 1. retry', 'r'], ['2. accept', 'a'], ['3. kill', 'k'], ['4. Tell it what to do instead', 'space']]);
     expect(rows.some((r) => r.trim() === 'sends it back with what failed')).toBe(true);
-    expect(m?.keys?.map((k) => `${k.key} ${k.word}`)).toEqual(['↵ take it', '↑↓ select', 'esc hide', 'space answer in words', 'r retry', 'a accept', 'k kill']);
+    expect(m?.keys?.map((k) => `${k.key} ${k.word}`)).toEqual(['↵ take', '↑↓ select', 'esc hide']);
   });
 
   it('answers on its own letters', () => {
@@ -376,11 +383,29 @@ describe('the queue of cards', () => {
     expect(widthAt(0)).toBe(widthAt(40));
   });
 
-  it('keeps the composer\'s caret, which the box never covers: a card is answered in words there', () => {
-    const f = asked({ answering: 'q1', choice: 3 });
-    expect(cockpitScreen(cockpitFrom(f)).caret).toBeDefined();
+  it('puts the caret in the row that takes words, and nowhere on any other', () => {
+    const caretRow = (f: FrameInput): string => {
+      const screen = cockpitScreen(cockpitFrom(f));
+      return rowTexts(screen)[screen.caret?.row ?? -1] ?? '';
+    };
+    expect(caretRow(asked({ answering: 'q1', choice: 3 }))).toContain('❯ 4. No, and tell it what to');
+    expect(cockpitScreen(cockpitFrom(asked())).caret).toBeUndefined();
     // Any other dialog has the keys itself, and takes the caret.
     const picker = { ...wideFrame(), ui: { ...wideFrame().ui, dial: true } };
     expect(cockpitScreen(cockpitFrom(picker)).caret).toBeUndefined();
+  });
+
+  it('goes down with nothing flaring in it and no caret on it, then gives the line its caret back', () => {
+    const base = wideFrame();
+    const up = { ...base, question: { ...ASKING, detail: { who: '#58', run: 'npm install', reach: 'shell', reversible: false } } };
+    const card = top(up);
+    const going = (grow: number): FrameInput => ({ ...base, motion: { ...base.motion, tray: { open: false, grow, at: 0, rows: 18, card } } });
+    const screen = cockpitScreen(cockpitFrom(going(0.2)));
+    expect(rowTexts(screen).join('\n')).toContain('#58 is asking');
+    expect(screen.caret).toBeUndefined();
+    const keyInk = (s: ReturnType<typeof cockpitScreen>): string | undefined => s.rows[rowTexts(s).findIndex((r) => r.includes('1. Yes, once'))]?.cells.find((cell) => /^ *y *$/u.test(cell.text))?.ink;
+    expect(keyInk(screen)).toBe(keyInk(cockpitScreen(cockpitFrom(up))));
+    expect(keyInk(screen)).toBeDefined();
+    expect(cockpitScreen(cockpitFrom(going(1))).caret).toBeDefined();
   });
 });

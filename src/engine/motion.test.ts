@@ -2,7 +2,7 @@
 // switch that leaves every frame settled.
 import { describe, expect, it } from 'vitest';
 import { advance, closed, FLASH_FRAMES, flashed, inFlight, motionAllowed, moved, paneKey, PULSE_FRAMES, REVEAL_FRAMES, revealed, SETTLED, targetsOf, trayRows, turned } from './motion.js';
-import { extent } from '../ui/screens/glass.js';
+import { between } from '../ui/screens/glass.js';
 import { asStamped } from '../core/events.js';
 import { restoreTree } from '../ui/tree.js';
 import { boardRow, observedWorkers } from '../evals/board-fixture.js';
@@ -143,21 +143,26 @@ describe('motion', () => {
     expect(m.tray).toEqual({ open: true, grow: 0, at: 1000, rows: 12 });
     m = advance(m, up, 1100);
     expect(m.tray.grow).toBeCloseTo(0.5);
-    expect(extent(m.tray, { open: true })).toBeCloseTo(0.75);
     m = advance(m, up, 1200);
     expect(m.tray.grow).toBe(1);
     expect(inFlight(m, up)).toBe(false);
-    // Answered: it shrinks from the twelve rows it stood at, back to none, and rests.
+    // Answered: it sinks from the twelve rows it stood at, and rests.
     const down = { ...still, tray: false };
     m = turned(m, down, 2000);
-    expect(m.tray).toEqual({ open: false, grow: 0, at: 2000, rows: 12 });
-    expect(Math.round(m.tray.rows * extent(m.tray, { open: false }))).toBe(12);
+    expect(m.tray).toEqual({ open: false, grow: 0, at: 2000, rows: 12, part: 1 });
     m = advance(m, down, 2200);
-    expect(extent(m.tray, { open: false })).toBe(0);
+    expect(m.tray.grow).toBe(1);
     expect(inFlight(m, down)).toBe(false);
-    // Answered half-way up, it shrinks from where it had reached, never from its whole height.
+    // Answered half-way up, it sinks from where it had reached, never from its whole height.
     const half = advance(trayRows(turned(SETTLED, up, 0), 12), up, 100);
-    expect(turned(half, down, 100).tray.rows).toBe(9);
+    expect(turned(half, down, 100).tray.part).toBeCloseTo(0.5);
+  });
+
+  it('moves a card in even steps between the composer’s box and its own height, both ways', () => {
+    const steps = (from: number, to: number): readonly number[] => Array.from({ length: 7 }, (_, i) => between(from, to, { open: true, grow: i / 6, at: 0 }));
+    expect(steps(3, 13)).toEqual([3, 5, 7, 9, 11, 12, 13]);
+    expect(steps(13, 3)).toEqual([13, 11, 9, 7, 5, 4, 3]);
+    expect(steps(8, 5)).toEqual([8, 7, 6, 5, 5, 5, 5]);
   });
 
   it('is killed by reduced motion, the screen reader and an ASCII locale — and by `BRIEFY_MOTION=off` (T18)', () => {

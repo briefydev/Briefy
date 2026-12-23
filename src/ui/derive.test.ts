@@ -105,22 +105,10 @@ describe('the quiet line on an empty composer', () => {
     open: placeholderOf({ ...ui, answering: 'p-9', choice: ON_FIELD }, { busy: false, focus: 'card', card: question }),
   } as const;
 
-  it('says the card is open once ⏎ opened it, or the key reads as having done nothing (#62, the owner)', () => {
-    expect(states.open).toBe('Type your answer, then Enter');
-    // The card you opened outranks a worker you attached to earlier, exactly as `routeLine` sends the line.
-    expect(placeholderOf({ ...ui, answering: 'p-9', choice: ON_FIELD, attached: '60' }, { busy: false, focus: 'card', card: question })).toBe(states.open);
-    // An opening left over from a card answered elsewhere is not this card's: its keys are still answers, so
-    // saying "type your answer" over it would let the first `y` of a sentence allow a permission (R20 review).
-    expect(placeholderOf({ ...ui, answering: 'q62' }, { busy: false, focus: 'card', card: question })).toBe(states.card);
-  });
-
-  it('says "type your answer" over a words-only card from the start, never "answer the card, or type" (D2, the owner, 2026-09-16)', () => {
-    // The bar is on the field before any key is pressed, and typing there can mean nothing but the answer — so
-    // the line has to say so before the first letter, not after a ⏎ nothing on screen asked for. "Answer the
-    // card, or type" over that card is what sent the owner's answer off as task #2.
-    expect(placeholderOf(ui, { busy: false, focus: 'card', card: WORDS })).toBe(states.open);
-    // A mixed card with its bar on a choice keeps the other line: there `y` allows and a sentence is new work.
-    expect(placeholderOf(ui, { busy: false, focus: 'card', card: question })).toBe(states.card);
+  it('says one thing over a card, whichever answer the bar is on, and how to bring back one put away', () => {
+    // The card stands in the line's place and says where to type itself: only a screen reader's line says this.
+    expect(states.open).toBe(states.card);
+    expect(placeholderOf(ui, { busy: false, focus: 'card', card: WORDS })).toBe(states.card);
     // Put away with Esc it is not listening, whatever the bar or the address says; the one way back is the line.
     expect(placeholderOf({ ...ui, cardHidden: 'q62' }, { busy: false, focus: 'card', card: WORDS })).toBe('A card is waiting — Enter brings it back');
     expect(placeholderOf({ ...ui, answering: 'p-9', choice: ON_FIELD, cardHidden: 'p-9' }, { busy: false, focus: 'card', card: question })).toBe('A card is waiting — Enter brings it back');

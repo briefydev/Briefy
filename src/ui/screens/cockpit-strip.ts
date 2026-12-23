@@ -59,6 +59,8 @@ export type Composer = {
    *  stop` while Briefy works, `@ files · / commands` on an empty line at rest. Dim, on the line's first row, and only where
    *  it fits beside what is typed — a hint is never drawn over a word. */
   readonly hint?: string;
+  /** A card stands in the line's place (`glass-box.ts`): one row is kept for it and nothing is drawn there. */
+  readonly gone?: true;
 };
 
 export type Strip = { readonly composer: Composer; readonly bar?: ActionBar };
@@ -206,10 +208,17 @@ export const composerShape = (s: Strip, rect: Rect, o: Fit = {}): { readonly ove
 export const drawComposer = (canvas: Canvas, s: Strip, rect: Rect, o: Fit = {}): { readonly caret: Caret | null; readonly row: number } => {
   const shape = composerShape(s, rect, o);
   const { draft, bar } = shape;
+  // A card has the line's place: only the bar under it is the composer's to draw.
+  if (s.composer.gone === true) return { caret: barOf(canvas, s, { draft, bar }), row: draft.y };
   edges(canvas, { shell: s.composer.shell === true, rect, shape, glass: o.glass === true });
   const caret = typedRows(canvas, s.composer, draft);
-  if (s.bar !== undefined) canvas.put(draft.x, bar, (bar === canvas.rows - 1 ? edgeBar(s.bar) : s.bar).cells, draft.w);
+  barOf(canvas, s, { draft, bar });
   return { caret, row: draft.y };
+};
+
+const barOf = (canvas: Canvas, s: Strip, at: { readonly draft: Rect; readonly bar: number }): null => {
+  if (s.bar !== undefined) canvas.put(at.draft.x, at.bar, (at.bar === canvas.rows - 1 ? edgeBar(s.bar) : s.bar).cells, at.draft.w);
+  return null;
 };
 
 /** The draft itself: `› ` on its first row, the rest under it at the same column, and the caret where the

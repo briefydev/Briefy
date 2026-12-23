@@ -5,6 +5,7 @@
 // mounted twice, one driven by the keyboard and one by the pointer, and the two frames — or the two calls the
 // daemon received — have to be identical. That is what "the same thing shall happen as pressing that key"
 // means, and it is a claim a weaker test would let through.
+import { yourDraft } from './card-line.js';
 import { describe, expect, it } from 'vitest';
 import type { FrontListResult } from '../core/rpc.js';
 import { agreed, askedFor, click, clickOn, findText as find, mount, settle, type Mounted } from './drive-fixture.js';
@@ -91,14 +92,15 @@ describe('the permission card', () => {
   describe('over a line you have begun', () => {
     const drafted = (card: object): Mounted => {
       const m = mount();
-      m.fake.emit({ ...CARD, ...card });
-      m.app.flush();
       m.term.feed('fix the login');
       m.app.flush();
+      m.fake.emit({ ...CARD, ...card });
+      m.app.flush();
+      expect(m.frame().join('\n')).toContain('draft kept');
       return m;
     };
     const kept = (m: Mounted): void => {
-      expect(m.app.state().editor.text).toBe('fix the login');
+      expect(yourDraft(m.app.state()).text).toBe('fix the login');
       expect(askedFor(m, 'turn.run')).toEqual([]);
     };
 
@@ -112,10 +114,10 @@ describe('the permission card', () => {
       kept(m);
     });
 
-    it('takes a key pressed in the legend as the card\'s, never as a letter of the line', () => {
+    it('takes a key pressed on the card as the card\'s, never as a letter of the line', () => {
       const m = drafted({});
-      clickOn(m, 'n no');
-      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'deny' }]);
+      clickOn(m, '↵ take');
+      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'allow' }]);
       kept(m);
     });
 
@@ -128,20 +130,24 @@ describe('the permission card', () => {
       kept(m);
     });
 
-    it('does not write the call over the line', () => {
+    it('writes the call in the card’s own row, never over the line', () => {
       const m = drafted({ input: { command: 'rm -rf dist' } });
       clickOn(m, 'e edit');
-      expect(m.frame().join('\n')).toContain('send or clear your line first');
+      expect(m.frame().find((r) => r.includes('❯ 4.'))).toContain('edit:{"command":"rm -rf dist"}');
       kept(m);
     });
 
-    it('gives the line to the card once you press the row that takes words', () => {
+    it('takes your answer in the row that takes words, and leaves the line as it was', () => {
       const m = drafted({});
       clickOn(m, 'tell it what to do');
-      kept(m);
+      m.term.feed('use trash instead');
+      m.app.flush();
+      expect(m.frame().find((r) => r.includes('❯ 4.'))).toContain('❯ 4. use trash instead');
+      expect(m.frame().some((r) => r.includes('fix the login'))).toBe(false);
       m.term.feed('\r');
       m.app.flush();
-      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'fix the login' }]);
+      expect(askedFor(m, 'question.answer')).toEqual([{ questionId: 'q1', answer: 'use trash instead' }]);
+      kept(m);
     });
   });
 

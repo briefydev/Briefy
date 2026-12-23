@@ -1,3 +1,5 @@
+import { inRow } from '../ui/card-keys.js';
+import { addressedCard, cardHolds, takesWords } from '../ui/card-model.js';
 import type { CommandForm } from '../ui/command-form.js';
 // What a worker's own terminal hears besides its keys (rooms P1a, task row 2): a paste, and whether its pane holds
 // the keys. Both stopped at Briefy. A paste while the keys were the worker's landed in Briefy's own composer, and
@@ -85,10 +87,20 @@ export const paste = (s: Pick<Session, 'state' | 'updateEditor' | 'frame' | 'pat
   if (pasteExisting(s, text) || overTerminal(f)) return;
   const to = pasted(s.state(), text);
   if (to !== null) { o.call('task.keys', keysCall(to.taskId, to.bytes)); return; }
+  if (!wordsRow(s)) return;
   if (!o.insertDrop(text)) s.updateEditor((e) => reduceEditor(e, { type: 'insert', text }));
   // The text is in the box, so the keys are too, as a letter typed on the board gives them back (`keymap.ts
   // boardOrInput`): left with the board, the next Enter opened its lit row while the paste waited in the box.
   s.patch({ menuIndex: 0, ...(boardHasKeys(f) ? toChat(f).patch : {}) });
+};
+
+/** Where words may land now. With a card up that is its own row, which they open; false on a card that takes none. */
+const wordsRow = (s: PasteSession): boolean => {
+  const { ui, question } = s.frame();
+  if (!cardHolds(ui, question)) return true;
+  const row = takesWords(question) ? inRow(question) : null;
+  if (row !== null && !addressedCard(ui, question)) s.patch(row);
+  return row !== null;
 };
 
 type Told = { readonly taskId: string; readonly focused: boolean };

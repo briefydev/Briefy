@@ -1,8 +1,9 @@
 // The keys that answer a card (§4a S5): arrows walk the choices, Enter takes the one you are on, the letters
 // and digits answer directly, and what you type instead becomes the answer in your own words. The login card's
 // keys live here too, because the two cards stand in the same place.
-import { addressedCard, answerable, barAt, blankDraft, choicesFor, walkable, type CardChoice } from './card-model.js';
+import { addressedCard, answerable, barAt, blankDraft, cardHolds, choicesFor, walkable, type CardChoice } from './card-model.js';
 import { takesWords } from './derive.js';
+import { NO_WRAP, placeOf, wrapDraft } from './draft.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
 import { OPTION_DIGITS } from './keys.js';
 import { MASKED } from '../core/events.js';
@@ -69,9 +70,39 @@ const moved = (c: KeyContext, o: { readonly walk: readonly CardChoice[]; readonl
   return [p({ choice, answering: o.walk[choice]?.words === true ? o.id : null })];
 };
 
+/** Off the own-words row to a neighbour, its words kept (`engine/card-line.ts`). Null where the row is the card's only
+ *  one, or no card has the line: there is nowhere to go. */
+export const leaveRow = (c: KeyContext, step: number = BACK): Command[] | null => {
+  const q = c.question;
+  if (!addressedCard(c.ui, q) || q.secret === true) return null;
+  const walk = walkable(q);
+  return walk.length <= 1 ? null : [p({ choice: (barAt(q, c.ui.choice) + step + walk.length) % walk.length, answering: null })];
+};
+
+/** A bare ↑ on the first line of what is typed, or ↓ on the last: there is no line further that way. */
+const atEdge = (c: KeyContext): boolean => {
+  const { key, editor } = c;
+  if (key.shift || key.meta || key.ctrl || (!key.upArrow && !key.downArrow)) return false;
+  const rows = wrapDraft(editor.text, c.wordCols ?? NO_WRAP);
+  return placeOf(rows, editor.cursor).row === (key.upArrow ? 0 : rows.length - 1);
+};
+
+/** The arrows in a row with words in it: they move the caret as in the composer, and at its first or last line they
+ *  leave the row. Tab leaves it from anywhere. */
+export const ownRowKey = (c: KeyContext): Command[] | null => {
+  if (c.popup !== null || !addressedCard(c.ui, c.question)) return null;
+  if (c.key.tab) return leaveRow(c, stepOf(c));
+  return atEdge(c) ? leaveRow(c, stepOf(c)) : null;
+};
+
+/** ⇧↑ and ⇧↓ move what is asked a row, where it is longer than the card shows: the bare arrows walk the answers. */
+const scrolled = (c: KeyContext): Command[] | null => {
+  const by = c.key.upArrow ? BACK : c.key.downArrow ? FORTH : STILL;
+  return c.question !== null && c.key.shift && by !== STILL ? [{ type: 'scroll-modal', by, unit: 'rows' }] : null;
+};
+
 /** ↑↓ ←→ and Tab walk the choices you can land on; Enter takes the one the bar is on. Taking the `words` row
- *  answers nothing — it addresses the card, so the composer takes the caret back and your next line is the
- *  answer. Null: not a movement key. */
+ *  answers nothing — it puts the caret in the row, and the line typed there is the answer. Null: not a movement key. */
 const cardNav = (c: KeyContext): Command[] | null => {
   const q = c.question;
   if (!q) return null;
@@ -85,8 +116,7 @@ const cardNav = (c: KeyContext): Command[] | null => {
     // only row is never landed on, so Enter was the one way in and it did nothing (#62). Once open, Enter on the
     // empty field does nothing: it is already waiting to be typed into.
     if (chosen.words === true) return c.ui.answering === q.questionId ? null : [p({ answering: q.questionId, choice: at })];
-    // The blanks the answer stood over go with it: left behind, they hid the composer's own words (`blankDraft`).
-    return [...answerWith(q, chosen.answer), ...(c.editor.text === '' ? [] : [{ type: 'edit', action: { type: 'clear' } } as const])];
+    return answerWith(q, chosen.answer);
   }
   return moved(c, { walk, at, id: q.questionId });
 };
@@ -102,8 +132,38 @@ export const addressCard = (c: KeyContext): Command[] | null => {
   const q = c.question;
   if (q === null || !opensWords(q, c.input)) return null;
   // The key does what the arrows do: it lands on the field, so the caret is visibly in it.
+  return [p(inRow(q))];
+};
+
+/** The keys in a card's own-words row. */
+export const inRow = (q: Question): Partial<Ui> => {
   const at = walkable(q).findIndex((ch) => ch.words === true);
-  return [p({ answering: q.questionId, ...(at < 0 ? {} : { choice: at }) })];
+  return { answering: q.questionId, ...(at < 0 ? {} : { choice: at }) };
+};
+
+/** What writes in a line, or reads one to write in. */
+const WRITES: ReadonlySet<Command['type']> = new Set(['edit', 'edit-draft', 'paste-picture', 'unqueue', 'complete', 'submit']);
+const opens = (cmd: Command, id: string): boolean => cmd.type === 'patch' && cmd.patch.answering === id;
+const writes = (cmd: Command): boolean => WRITES.has(cmd.type) || (cmd.type === 'patch' && (cmd.patch.search ?? null) !== null);
+
+/** Keys closer together than this are one word. */
+const WORD_MS = 500;
+const typed = ({ key, input }: KeyContext): boolean => key.return || (input !== '' && !key.ctrl && !key.meta);
+/** The rest of a word whose first letter went nowhere, and the Enter after it: `hold on` and Enter is never a yes. */
+const inWord = (c: KeyContext): boolean => typed(c) && c.now - (c.ui.strayAt ?? -Infinity) < WORD_MS;
+
+/** **With a card up there is no line but its own row.** A key that would write in one goes nowhere while the bar is on a
+ *  set answer: it never begins a line you cannot see. A picture has only one place to go, so it opens the row. */
+export const onCard = (c: KeyContext, commands: Command[]): Command[] => {
+  const q = c.question;
+  if (!cardHolds(c.ui, q)) return commands;
+  const row = takesWords(q) ? inRow(q) : null;
+  const { questionId } = q;
+  if (addressedCard(c.ui, q)) return commands;
+  if (inWord(c)) return [p({ strayAt: c.now })];
+  if (commands.some((cmd) => opens(cmd, questionId))) return commands;
+  const picture = commands.filter((cmd) => cmd.type === 'paste-picture');
+  return picture.length > 0 && row !== null ? [p(row), ...picture] : [...commands.filter((cmd) => !writes(cmd)), ...(typed(c) && commands.some(writes) ? [p({ strayAt: c.now })] : [])];
 };
 
 /** A card put away with Esc is **hidden, not answered** (§6): it is still pending, its row is still blocked, and
@@ -140,13 +200,16 @@ const queued = (c: KeyContext): Command[] | null => {
   return [{ type: 'defer-card', ...(c.key.leftArrow ? { back: true as const } : {}) }, p({ choice: 0, answering: null, modalScroll: 0 })];
 };
 
+/** What is asked scrolled, the queue, then the answers walked. */
+const walked = (c: KeyContext): Command[] | null => scrolled(c) ?? queued(c) ?? cardNav(c);
+
 /** Every key an open card takes, in order: bringing a hidden one back, the queue, movement, the address, then a
  *  letter or digit that answers, then the composer. The page keys never reach here — they read the dialog itself, and
  *  `scrollKey` answers them before anything else does (§1). */
 export const cardFocusKey = (c: KeyContext): Command[] | null => {
   const first = hidden(c);
   if (first !== null) return first.length > 0 ? first : null;
-  const nav = queued(c) ?? cardNav(c);
+  const nav = walked(c);
   if (nav !== null) return nav;
   // Once the card is addressed every letter is a letter of your answer — `y` is not "yes" in the middle of a
   // word, and `s` is not "say" when you are already saying something. The editor takes them. Addressed is read
@@ -170,7 +233,7 @@ const cardKey = (c: KeyContext, input: string): Command[] | null => {
   // generic `e` does for every other card's input, would be editing a copy nothing reads (§1).
   if (input === 'e' && q.kind === 'plan') return [{ type: 'edit-plan' }];
   // A question that only shows its change (the chat's own edit) has nothing to rewrite: `e` is a permission's.
-  if (input === 'e' && q.kind === 'permission' && q.input !== undefined) return [{ type: 'edit', action: { type: 'set', text: `edit:${JSON.stringify(q.input)}` } }, p({ focus: 'input' })];
+  if (input === 'e' && q.kind === 'permission' && q.input !== undefined) return [p(inRow(q)), { type: 'edit', action: { type: 'set', text: `edit:${JSON.stringify(q.input)}` } }];
   const chosen = answerFor(q, input);
   return chosen === null ? null : answerWith(q, chosen);
 };

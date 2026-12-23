@@ -80,7 +80,7 @@ export const cornerSaid = (s: Session, e: Stamped, o: { readonly say: Say; reado
  *  whole: the failure's glass card reads it into what, why and what to do, and keeps itself short (task row 117,
  *  `fault-card.ts`); a message cut at sixty characters was one no reading could make sense of. Null for every
  *  other event. */
-export const attentionLine = (e: Stamped): { readonly text: string; readonly note: 'fail' | 'info'; readonly fault?: Fault | undefined; readonly card?: string } | null => {
+export const attentionLine = (e: Stamped): { readonly text: string; readonly note: 'fail' | 'info'; readonly fault?: Fault | undefined; /** The card it names. */ readonly card?: string } | null => {
   if (e.type === 'question.asked' && e.taskId !== undefined) return { text: `#${e.taskId} asks a question`, note: 'info', card: e.questionId };
   if (e.type === 'permission.request') return { text: `#${e.taskId} asks for permission`, note: 'info', card: e.requestId };
   // A stop you made is no failure (T66 row 2): what you did answers in its own words, and the row says `stopped` — a red

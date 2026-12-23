@@ -11,7 +11,7 @@
 // It is named rather than found, exactly like the diff pane, and `layout()` subtracts its rows from the work
 // area — one owner of that number, because the panes, the worker's own `stty`, the hit test and the drag all
 // have to agree about where the panes stop (R7).
-import { COMPOSER_COLLAPSED, COMPOSER_HELD, COMPOSER_LEAST, composerInner, composerRows, drawComposer, INSET, SIDES, type Fit, type Strip } from './cockpit-strip.js';
+import { COMPOSER_COLLAPSED, COMPOSER_HELD, COMPOSER_LEAST, composerInner, composerRows, composerShape, drawComposer, INSET, SIDES, type Fit, type Strip } from './cockpit-strip.js';
 import { asideAt, contentIndexAt, drawPane, windowInto, type Pane } from './cockpit-panes.js';
 import { newBelow } from './pane-new.js';
 import { wipe, type Canvas } from './canvas.js';
@@ -22,6 +22,7 @@ import { widthOf, type Cell, type Placement, type RowHit } from '../paint/model.
 import { clamp, gripOffset, type Rect } from './layout.js';
 import { ageDue } from '../paint/living.js';
 import type { FrameInput } from './frame.js';
+import type { Modal } from './cockpit.js';
 
 /** The dock, as a frame draws it: the conversation, the composer, and the status line under it. */
 export type Dock = {
@@ -57,9 +58,15 @@ export type Dock = {
    *  for the card tray to grow out of. Read with `held`: a card summoned over a terminal (`card-home.ts summon`), or one
    *  on a worker tab whose dock is its bar alone. */
   readonly line?: true;
-  /** How many rows the card tray stands over this frame, the composer's own first row included (`glass-box.ts`): the
-   *  conversation gives up the rest, so the chat moves up as the card rises. Absent: no tray. */
+  /** How many rows of the card show this frame, in the composer's place (`glass-box.ts`): the conversation gives up those
+   *  over the composer's own, so the chat moves up as the card rises. Absent: no card. */
   readonly tray?: number;
+  /** The rows the composer's box takes with your line in it, which a card rises from. */
+  readonly box?: number;
+  /** A line you had begun waits for the card to go. */
+  readonly kept?: true;
+  /** The card a shrinking tray still shows. */
+  readonly leaving?: Modal;
   /** Why the dock stands taller than you left it, in the longest words that fit after its title (`talkAside`). */
   readonly aside?: readonly string[];
 };
@@ -148,6 +155,18 @@ const PANE_KEEP = 3;
  *  the `/` menu and the toasts are laid out to. The conversation is laid one column short of it (`talkCols`). */
 export const dockField = (rect: Rect): number => Math.max(1, rect.w - BORDERS - INSET * SIDES);
 
+/** A folded composer has no box, only its rule, a column of air in from each side: a card in its place keeps to it. */
+const flatIn = (d: Pick<Dock, 'collapsed' | 'held'>): number => (d.collapsed === true && d.held !== true ? INSET : 0);
+/** The columns a card's own rows are laid out to in a dock of this field, inside its rim. */
+export const cardField = (d: Pick<Dock, 'collapsed' | 'held'>, field: number): number => Math.max(1, field - flatIn(d) * SIDES);
+/** Where a card's foot stands: the composer's own columns, on the row its foot was on. */
+export const cardFoot = (d: Dock, rect: Rect): Rect => {
+  const at = composerRect(d, rect);
+  return { x: at.x + flatIn(d), y: at.y + composerBox(d, rect) - 1, w: Math.max(0, at.w - flatIn(d) * SIDES), h: 1 };
+};
+/** The rows a dock under other panes grows by to hold its card whole inside its box, so no border runs through one. */
+export const cardRise = (d: Dock, rect: Rect): number => (d.tray === undefined || d.held === true ? 0 : Math.max(0, d.tray + BORDERS + COMPOSER_HELD - rect.h));
+
 /** The column the scrollbar takes at the right of a pane's rows (`cockpit-panes.ts lines`). */
 const BAR = 1;
 
@@ -167,6 +186,12 @@ export const composerRect = (d: Dock, rect: Rect): Rect => {
   if (d.held === true) return { x: rect.x + BORDER, y: rect.y, w, h: Math.min(rect.h, composerRows(d.strip, { ...composerFit(d, rect), w: composerInner(w) })) };
   const rows = Math.min(Math.max(0, rect.h - BORDERS), composerRows(d.strip, { ...composerFit(d, rect), w: composerInner(w) }));
   return { x: rect.x + BORDER, y: rect.y + rect.h - BORDER - rows, w, h: rows };
+};
+
+/** The rows of the composer's box: all it takes but the bar. */
+export const composerBox = (d: Dock, rect: Rect): number => {
+  const at = composerRect(d, rect);
+  return Math.max(0, composerShape(d.strip, at, composerFit(d, rect)).bar - at.y);
 };
 
 /** The dock as a pane: the box, the title, the scrollbar and the reply rows are `cockpit-panes.ts`'s — there is
@@ -223,7 +248,7 @@ export const choiceRect = (d: Dock, rect: Rect, above: Above = NOTHING_ABOVE): R
  *  card tray's as it grows: the conversation gives them up, its last words on the row over them. Notices float. */
 const footOf = (d: Dock, rect: Rect, risen: ReturnType<typeof aboveIn>): number => {
   const line = composerRect(d, rect).h;
-  const tray = trayLift(d);
+  const tray = trayLift(d, rect);
   const taken = risen.inside ? risen.at.h : 0;
   return line + (tray === 0 ? taken : Math.min(Math.max(0, rect.h - BORDERS - AIR - line), tray + taken));
 };
@@ -248,13 +273,13 @@ const aboveIn = (d: Dock, rect: Rect, given: Above): { readonly at: Rect; readon
   const above = given;
   const h = aboveHeight(above);
   // Over a card's tray, never under it: a failure said while a card is up is a failure you still see (2026-10-14).
-  const lift = trayLift(d);
+  const lift = trayLift(d, rect);
   if (h + lift <= talkRoom(d, rect)) return { at: { x: rect.x + BORDER + INSET, y: composerRect(d, rect).y - lift - h, w, h }, inside: true, above };
   return { at: { x: rect.x, y: (lift === 0 ? rect.y : Math.min(rect.y, composerRect(d, rect).y - lift)) - h, w: rect.w, h }, inside: false, above };
 };
 
-/** The rows the card tray stands over above the composer's own first row, which it shares (`glass-box.ts`). */
-const trayLift = (d: Dock): number => Math.max(0, (d.tray ?? 0) - 1);
+/** The rows a card stands over above the composer's own (`glass-box.ts`). */
+export const trayLift = (d: Dock, rect: Rect): number => (d.tray === undefined ? 0 : Math.max(0, d.tray - composerBox(d, rect)));
 
 export const aboveRect = (d: Dock, rect: Rect, above: Above): Rect => aboveIn(d, rect, above).at;
 
@@ -290,7 +315,8 @@ export const drawDock = (canvas: Canvas, d: Dock, rect: Rect, above: Above = NOT
   if (rect.w <= 0 || rect.h <= 0) return { caret: null, row: null };
   // The box is cleared to the ground under it first: a folded dock risen over the panes (`layout.ts rise`) is
   // drawn on rows a pane already drew, and the pane's last row and its bottom border showed through its air.
-  wipe(canvas, rect, groundOf('sidebarBg'));
+  // Under a card the program's last rows stay until the card is over them.
+  wipe(canvas, d.line === true ? { ...rect, y: rect.y + composerBox(d, rect), h: Math.max(0, rect.h - composerBox(d, rect)) } : rect, groundOf('sidebarBg'));
   if (d.held !== true) {
     drawPane(canvas, dockPane(d, rect, above), rect);
     drawAbove(canvas, d, rect, above);
@@ -320,8 +346,9 @@ export const talkingRows = (given: number, work: number): number => Math.max(giv
  *  the composer, the dock opens to half the work area — in the reference CLIs the conversation is the screen — and stays
  *  so while its answer is read (`TALK_LINGER_MS`), then goes back to the size you gave it. The daemon's own news turns
  *  never move it: their opening line is the news, not yours. A dock you collapsed stays collapsed. */
+const yourText = (f: FrameInput): string => (f.draft ?? f.editor).text.trim();
 export const talking = (f: FrameInput): boolean => {
-  if (f.editor.text.trim() !== '') return true;
+  if (yourText(f) !== '') return true;
   const s = f.conversation.screen;
   const opened = s.lines.findLastIndex((l) => l.kind === 'you' || (l.kind === 'note' && l.news !== undefined));
   if (s.lines[opened]?.kind !== 'you') return false;
@@ -353,7 +380,7 @@ const lingerLeft = (lines: FrameInput['conversation']['screen']['lines'], now: n
 export const talkAside = (f: FrameInput, h: number): readonly string[] => {
   if (!talking(f) || h <= f.ui.cockpitAt.dock) return [];
   const s = f.conversation.screen;
-  const left = s.busy || f.editor.text.trim() !== '' ? null : lingerLeft(s.lines, f.conversation.now);
+  const left = s.busy || yourText(f) !== '' ? null : lingerLeft(s.lines, f.conversation.now);
   if (left === null || left <= 0) return ['· open to half the screen while you talk', '· half the screen while you talk'];
   // Never more than the linger itself: a still frame reads the clock to its wall second, a moment before the answer.
   const secs = Math.min(TALK_LINGER_MS / SECOND_MS, Math.ceil(left / SECOND_MS));

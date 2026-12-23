@@ -56,6 +56,22 @@ describe('ctrl+v in the composer', () => {
     m.app.quit();
   });
 
+  it('puts the picture in the row of a card for your own words, from any of its answers, and leaves your line as it was', async () => {
+    const { m, answer, draft } = standing();
+    m.term.feed('look');
+    emitted(m, { type: 'question.asked', questionId: 'q1', text: 'Which one?', options: ['red', 'blue'], kind: 'question', seq: 1, at: Date.now(), repo: '/r/triage' });
+    await settle();
+    m.term.feed(CTRL_V);
+    await answer(PICTURE);
+    expect(m.app.state().aside).toMatchObject({ row: true, draft: { text: 'look' } });
+    expect(draft()).toContain('.png');
+    m.term.feed('\r');
+    await settle();
+    expect(m.fake.asked.filter((a) => a.method === 'question.answer')).toHaveLength(1);
+    expect(draft()).toBe('look');
+    m.app.quit();
+  });
+
   const secret = (m: Mounted): void => { emitted(m, { type: 'question.asked', questionId: 'q1', text: 'Paste the key', options: [], secret: true, seq: 1, at: Date.now(), repo: '/r/triage' }); };
   it.each([
     { where: 'there is none', meanwhile: () => undefined, got: { kind: 'none', why: 'no picture on the clipboard' }, left: 'look', why: 'no picture on the clipboard' },

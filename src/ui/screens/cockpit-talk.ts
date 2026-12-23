@@ -2,13 +2,13 @@
 // that moves — the one composer with the popup that may stand in its place, and the bar under it. Split from `cockpit-live.ts` at the 300-line cap (R6): that
 // file maps the client's state onto the cockpit's regions, and this one maps it onto the dock alone.
 import { UI } from '../../core/budgets.js';
-import { addressedCard, typingShell } from '../card-model.js';
-import { IN_THE_CARD, inviting } from '../derive.js';
-import { rangeOf } from '../editor.js';
+import { blankDraft, typingShell } from '../card-model.js';
+import { inviting } from '../derive.js';
+import { rangeOf, type Editor } from '../editor.js';
 import { c, partOf, row, type Cell, type Row, type RowHit } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import type { FrameInput } from './frame.js';
-import { dockField, DOCK_ID, talkAside, talkCols, type Dock } from './cockpit-dock.js';
+import { composerBox, dockField, DOCK_ID, talkAside, talkCols, type Dock } from './cockpit-dock.js';
 import { INLINE_ITEMS, trayUp } from '../modal-stack.js';
 import { barAlone, holdingKeys, keysAt, lineRises } from '../breakpoint.js';
 import { actionBar } from './cockpit-bar.js';
@@ -27,13 +27,15 @@ import type { Rect } from './layout.js';
 const labelsOf = (popup: NonNullable<FrameInput['popup']>): readonly string[] =>
   popup.items.map((item) => (typeof item === 'string' ? item : item.label));
 
-/** Whether a secret card has the line: its own field draws it (task row 125, `secret-card.ts`), so the composer shows none
- *  of it and no caret of its own. */
-const toSecret = (f: FrameInput): boolean => f.question?.secret === true && addressedCard(f.ui, f.question);
+/** Whether a card has the keys (`engine/card-line.ts`): your own line is put aside until it goes. */
+const inCard = (f: FrameInput): boolean => f.draft !== undefined;
+
+/** Your own line, whoever has the keys. */
+const yours = (f: FrameInput): Editor => f.draft ?? f.editor;
 
 /** The dock is its bar alone (`breakpoint.ts barAlone`): no line drawn, and so no caret — it would sit on the bar. One
  *  reading for the dock's rows, its drawing and the pointer (R7). */
-export const alone = (f: FrameInput): boolean => barAlone(f.ui, { quiet: f.editor.text === '' && inviting(f.placeholder), tasks: f.live.tree.tasks }) || risen(f);
+export const alone = (f: FrameInput): boolean => barAlone(f.ui, { quiet: yours(f).text === '' && inviting(f.placeholder), tasks: f.live.tree.tasks }) || risen(f);
 
 /** The dock is its bar alone (`held`), and its line risen over the pane for a card (`line`). */
 const heldOf = (f: FrameInput): Pick<Dock, 'held' | 'line'> => (alone(f) ? { held: true, ...(risen(f) ? { line: true } : {}) } : {});
@@ -43,11 +45,11 @@ const heldOf = (f: FrameInput): Pick<Dock, 'held' | 'line'> => (alone(f) ? { hel
 const risen = (f: FrameInput): boolean => lineRises(f.ui, f.live.tree.tasks) && trayUp(f);
 
 /** The line the composer draws, what it says while empty, and its caret — the caret the composer's whenever it has the
- *  keys, and the worker's while you are attached. A secret card's line is none of it: the card draws it. The editor's
+ *  keys, and the worker's while you are attached. Put aside for a card it has none. The editor's
  *  own **index**, not a count of cells: the composer resolves a press to an index and draws the caret from one, and a
  *  draft holding a wide glyph makes those two different numbers (1.37). */
 const lineOf = (f: FrameInput): { readonly text: string; readonly placeholder: string; readonly cursor?: number } =>
-  toSecret(f) ? { text: '', placeholder: IN_THE_CARD } : { text: f.editor.text, placeholder: f.placeholder, ...(!alone(f) || risen(f) ? { cursor: f.editor.cursor } : {}) };
+  ({ text: yours(f).text, placeholder: f.placeholder, ...(inCard(f) || alone(f) ? {} : { cursor: f.editor.cursor }) });
 
 /** The guess at your next line, where the frame has one (task row 96): the composer draws it in the placeholder's place. */
 const guessPart = (f: FrameInput): { readonly guess?: string } => (typeof f.guess === 'string' ? { guess: f.guess } : {});
@@ -59,20 +61,29 @@ const STOP_HINT = 'ctrl+c to stop';
 const WAYS_IN = '@ files · / commands';
 const hintPart = (f: FrameInput): { readonly hint?: string } => {
   if (f.conversation.screen.busy) return { hint: STOP_HINT };
-  return f.editor.text === '' && inviting(f.placeholder) ? { hint: WAYS_IN } : {};
+  if (inCard(f)) return {};
+  return yours(f).text === '' && inviting(f.placeholder) ? { hint: WAYS_IN } : {};
 };
 
-const composerOf = (f: FrameInput): Composer => {
+const pickedIn = (f: FrameInput): Pick<Composer, 'selection'> => {
+  const range = holdingKeys(f.ui) ? null : rangeOf(f.editor);
+  return range === null ? {} : { selection: range };
+};
+
+/** The line, or the place a card has taken. */
+const composerOf = (f: FrameInput): Composer => (trayUp(f) ? { text: '', gone: true } : ownLine(f));
+
+const ownLine = (f: FrameInput): Composer => {
   // The `/` menu is a dialog whatever its size (§4.10), so the composer keeps the line you are typing on and
   // the list opens above it — you can still see what you typed while you choose.
-  const popup = f.popup?.kind === 'menu' ? null : f.popup;
+  const own = !inCard(f);
+  const popup = f.popup?.kind === 'menu' || !own ? null : f.popup;
   // The range the pointer made, derived from the editor's two ends rather than stored beside them, and only
   // while the composer has the keys: a highlight in a box whose caret belongs to a worker says nothing (1.38).
-  const range = !holdingKeys(f.ui) ? rangeOf(f.editor) : null;
-  const picked = range === null ? {} : { selection: range };
+  const picked = own ? pickedIn(f) : {};
   const line = lineOf(f);
   // Shell mode holds through a picker: `!c` lists your past `!` lines on these rows, and the rules stay its colour.
-  const shell = typingShell(f.editor.text, f.ui, f.question) ? { shell: true } : {};
+  const shell = typingShell(yours(f).text, f.ui, null) ? { shell: true } : {};
   const guess = guessPart(f);
   if (popup === null) return { ...line, ...guess, ...picked, ...shell, ...hintPart(f) };
   const labels = labelsOf(popup);
@@ -88,7 +99,7 @@ const composerOf = (f: FrameInput): Composer => {
 };
 
 /** Folded on a worker tab only: on the Briefy tab the conversation is the tab, and is never folded away. */
-const folded = (f: FrameInput): boolean => f.ui.cockpit.dockCollapsed && !f.ui.cockpit.front;
+export const folded = (f: FrameInput): boolean => f.ui.cockpit.dockCollapsed && !f.ui.cockpit.front;
 
 /** The rows a folded dock rises over the panes to show its whole draft, up to the composer's six
  *  (`layout.ts Cockpit.rise`) — or, for a card in the tray over a terminal, the line's glass whole (`risen`). `width` is
@@ -98,11 +109,24 @@ export const riseOf = (f: FrameInput, width: number): number => {
   return folded(f) && !holdingKeys(f.ui) ? composerRise(composerOf(f), width) : 0;
 };
 
+/** The rows your line's box takes with no card up, which the card in its place rises from: none where the dock is its bar
+ *  alone, the whole draft where a fold rises to show it. */
+const boxOf = (f: FrameInput, rect: Rect): number => {
+  if (barAlone(f.ui, { quiet: yours(f).text === '', tasks: f.live.tree.tasks })) return 0;
+  const composer = ownLine(f);
+  const rise = folded(f) ? composerRise(composer, dockField(rect)) : 0;
+  return composerBox({ title: '', lines: [], strip: stripWith(f, dockField(rect), composer), ...(folded(f) ? { collapsed: true } : {}) }, { ...rect, h: rect.h + rise });
+};
+
+/** What the dock knows of the line a card has taken the place of. */
+const underCard = (f: FrameInput, rect: Rect): Pick<Dock, 'box' | 'kept'> =>
+  (trayUp(f) ? { box: boxOf(f, rect), ...(!blankDraft(yours(f).text) ? { kept: true } : {}) } : {});
+
 /** The one composer and the status line, inside the dock (P6). The line the bar says is derived once, off the
  *  same focused pane the composer's placeholder reads (`engine/session.ts`), so what the row says and what
  *  `ctrl+a a` would attach to are one fact — and the diff pane, which is not a leaf of the tab's tree, leaves
  *  it naming nothing rather than naming a worker it is not showing. */
-const stripOf = (f: FrameInput, width: number): Strip => ({ composer: composerOf(f), bar: actionBar({ ...f.status, crew: crewOf(f) }, width) });
+const stripWith = (f: FrameInput, width: number, composer: Composer): Strip => ({ composer, bar: actionBar({ ...f.status, crew: crewOf(f) }, width) });
 
 /** The crew's counts the bar says (the design, 2026-10-22): the sidebar header's own, off the same rows (R7). */
 const crewOf = (f: FrameInput): NonNullable<FrameInput['status']['crew']> => {
@@ -154,7 +178,7 @@ export const dockOf = (f: FrameInput, tab: CockpitTab, rect: Rect): Dock => {
     hits: hitsOf(rows),
     pictures: rows.map((r) => r.picture ?? null),
     choices: rows.flatMap((r, i) => (r.choice === true ? [i] : [])),
-    strip: stripOf(f, dockField(rect)),
+    strip: stripWith(f, dockField(rect), composerOf(f)),
     back: tab.panes[DOCK_ID]?.back ?? 0,
     ...(tab.panes[DOCK_ID]?.unseen === undefined ? {} : { unseen: tab.panes[DOCK_ID].unseen }),
     ...(keysAt(f.ui) === DOCK_ID ? { focused: true } : {}),
@@ -163,6 +187,7 @@ export const dockOf = (f: FrameInput, tab: CockpitTab, rect: Rect): Dock => {
     // nothing: its edge promised "back to your size in 20s" for a change that never came (the first-time walk, 2026-11-28).
     aside: dockFills(f.ui.cockpit, f.ui.cockpitAt.dock) ? [] : talkAside(f, rect.h),
     ...heldOf(f),
+    ...underCard(f, rect),
     // The row under the pointer lifts here as in a pane (T18 row 4): the hover names the dock, and the pane
     // shape the dock draws through reads the row off its own window.
     ...(h?.pane === DOCK_ID ? { hover: { row: h.row, column: h.column } } : {}),

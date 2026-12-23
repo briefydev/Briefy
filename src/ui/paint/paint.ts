@@ -49,8 +49,6 @@ const MONO: Inks = {
   track: { color: '', dim: true },
   blushed: { color: '', dim: true },
   glint: { color: '', dim: true },
-  planRim: { color: '', dim: true },
-  askRim: { color: '', dim: true },
   onaccent: { color: '', bold: true },
   vaccent: { color: '' },
   vdim: { color: '', dim: true },

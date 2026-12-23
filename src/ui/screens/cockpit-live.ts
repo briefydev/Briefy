@@ -4,19 +4,20 @@
 // other.
 //
 // The vocabulary is the brief's: herdr's space is our repo, its agent our worker, its tab our task.
+import { toastsOf } from './cockpit-notices.js';
+import { fieldCols } from './card-answers.js';
 import { UI } from '../../core/budgets.js';
 import { commandReadRows } from './command-read.js';
-import { clockDue } from '../paint/living.js';
 import type { Caret } from '../paint/model.js';
 import type { FrameInput } from './frame.js';
 import { BOARD_PANE, DIFF_PANE, boardTabOf, dockFills, drawnTree, panesIn, sizedOf, tabOf, type CockpitTab, type PaneRoom, type PaneRows } from '../cockpit-tree.js';
 import { boardOf, boardSubject, needsYou, type Board } from './board-model.js';
 import { boardRoom } from './cockpit-board.js';
-import { dockField, DOCK_ID, dockPane, dockRows, talking, talkingRows } from './cockpit-dock.js';
-import { alone, riseOf, talkOf } from './cockpit-talk.js';
+import { cardField, cardRise, type Dock, dockField, DOCK_ID, dockPane, dockRows, talking, talkingRows } from './cockpit-dock.js';
+import { alone, folded, riseOf, talkOf } from './cockpit-talk.js';
 import { countsOf, FILTER_OPTIONS } from './sidebar-crew.js';
 import { rowMenuFits, rowMenuLabels } from './row-menu.js';
-import { aboveOf, counted } from './dock-above.js';
+import { aboveOf } from './dock-above.js';
 import { paneField, paneInner, paneRects, paneRoom, pictureFit, type Pane } from './cockpit-panes.js';
 import { splitOf, type Edge } from '../edges.js';
 
@@ -35,7 +36,6 @@ import { layout, type Rect } from './layout.js';
 import { type Header, type Menu, type View } from './cockpit.js';
 import { dockAndModals } from './dock-modals.js';
 import { dialogColsOf } from './cockpit-dialog.js';
-import type { Toast } from './dialog.js';
 import { barRows, keysAt } from '../breakpoint.js';
 import { endedOf, plannedOf } from './diff-held.js';
 import type { Start } from './start-watch.js';
@@ -85,41 +85,6 @@ const caretOf = (f: FrameInput, subject: string | null): Caret | null => {
   const shown = Math.min(screen.rows.length, UI.streamLines);
   const row = shown - screen.size.rows + screen.cursor.row;
   return row < 0 ? null : { row, col: screen.cursor.col };
-};
-
-/** What just happened, over content in its corner (§0's toast, `dock-above.ts`).
- *  `extra.outcomes` has carried this since the floor — it was the dock's chip — and the cockpit drew nothing at
- *  all for it: every `say` went into the transcript and scrolled away, so an action taken from a dialog or the
- *  pointer had no acknowledgement. It was herdr's card in the corner until row 10 (the owner, 2026-09-16).
- *
- *  The dot's colour is the news, and so is the word in the message: a refusal wears `✕` whatever your
- *  terminal can show (`dialog.ts toastRows`). **Each toast keeps its own clock** (§B7): two things a second apart are two rows, the
- *  first goes when its own `UI.toastMs` is up and the second stays, and the stack never grows past three —
- *  a wall of them is a log, not feedback. */
-const TOAST_MAX = 3;
-
-const toastOf = (out: { readonly text: string; readonly undo: string; readonly note?: Toast['note']; readonly fault?: Toast['fault'] }): Toast => {
-  const note: Toast['note'] = out.note ?? (out.text.startsWith('rejected:') ? 'fail' : out.undo === '' ? 'info' : 'ok');
-  // A failure keeps every line: its card reads why out of all of them (a vendor's reason is on its last, row 117).
-  if (note === 'fail') return { text: out.text, note, ...(out.fault === undefined ? {} : { fault: out.fault }) };
-  const [head = '', ...rest] = out.text.split('\n');
-  const body = out.undo === '' ? rest.join(' ') : `${rest.join(' ')}${rest.length === 0 ? '' : ' · '}^Z undoes ${out.undo}`;
-  return { text: head, note, ...(body === '' ? {} : { body }) };
-};
-
-// The same words said again while they stand are one toast, counted (`dock-above.ts counted`).
-const toastsOf = (f: FrameInput): readonly Toast[] => {
-  const standing = f.extra.outcomes.filter((out) => f.live.now - out.at < UI.toastMs);
-  // Each one standing says when it goes (`living.ts clockDue`): an idle frame is kept only until then (S167).
-  for (const out of standing) clockDue(out.at + UI.toastMs);
-  return [...awayOf(f), ...counted(standing).slice(-TOAST_MAX).map((out) => ({ ...toastOf(out), ...(out.times === undefined ? {} : { times: out.times }) }))];
-};
-
-/** What the room whose keys you hold did while you were away (rooms task row 6): its three lines, above the composer
- *  and never over its screen, until your first key there. */
-const awayOf = (f: FrameInput): readonly Toast[] => {
-  const away = f.ui.away ?? null;
-  return away === null || f.ui.focus !== 'pty' || away.taskId !== f.ui.attached ? [] : away.lines.map((text) => ({ text, note: 'info' }));
 };
 
 /** The two rows the narrow shape shows instead of a sidebar: where you are and its tab, then what the crew is
@@ -213,6 +178,8 @@ export const dockFieldOf = (o: DockAsk): number => dockField(layout(o.columns, o
  *  spends. `↑` and `↓` walk the rows the draft wraps to (1.37), so the reducer has to be told the width the
  *  frame drew at — and be told it from the one place that decides it (R7), never measured a second time. */
 export const composerField = (o: DockAsk): number => composerCols(dockFieldOf(o));
+/** The same for the words typed in a card's own row. */
+export const wordField = (f: FrameInput): number => fieldCols(cardField({ collapsed: folded(f), held: alone(f) }, dockFieldOf({ columns: f.size.columns, rows: f.size.rows, ui: f.ui })));
 
 /** How many rows the dock takes off the work area, from the one function that decides it (R7). Asked against
  *  the work area **without** a dock, which is what `layout()` is given before it subtracts one. */
@@ -296,9 +263,14 @@ const rectsOf = (f: FrameInput): ReturnType<typeof layout> => layout(f.size.colu
  *  come to disagree about where the panes stop (R7). */
 const geometryOf = (f: FrameInput): NonNullable<View['geometry']> => ({ ...sizedOf(f.ui, f.size.columns), dock: dockRowsIn(f), rise: riseIn(f) });
 
-/** The rows the folded dock's draft rises over the panes, off the dock's own columns (`riseOf`). Exported for the
- *  pointer's rectangles, which must hold the dock where the frame drew it (R7). */
-export const riseIn = (f: FrameInput): number => riseOf(f, dockFieldOf({ columns: f.size.columns, rows: f.size.rows, ui: f.ui }));
+/** The dock's box taller by what its card needs, over the panes above it. */
+const grown = (g: NonNullable<View['geometry']>, dock: Dock, r: ReturnType<typeof layout>): NonNullable<View['geometry']> => {
+  const more = r.work.h <= 0 ? 0 : cardRise(dock, r.dock);
+  return more === 0 ? g : { ...g, rise: r.dock.h - (g.dock ?? 0) + more, keep: 0 };
+};
+
+/** The rows the folded dock's draft rises over the panes, off the dock's own columns (`riseOf`). */
+const riseIn = (f: FrameInput): number => riseOf(f, dockFieldOf({ columns: f.size.columns, rows: f.size.rows, ui: f.ui }));
 
 /** What each region on screen holds and how much of it is shown: what **every write** to a pane's `back` is
  *  clamped against (§8). One owner, and it reads the rectangles and the `paneRoom` the frame itself draws with,
@@ -381,7 +353,8 @@ const dockRoom = (f: FrameInput, tab: CockpitTab, r: ReturnType<typeof layout>):
   const toasts = toastsOf(f);
   const { dock, modals } = dockAndModals(f, tab, r);
   const above = aboveOf({ modals, toasts });
-  return { total: dock.lines.length, shown: paneRoom(dockPane(dock, r.dock, above), r.dock) };
+  const rect = layout(f.size.columns, f.size.rows, grown(geometryOf(f), dock, r)).dock;
+  return { total: dock.lines.length, shown: paneRoom(dockPane(dock, rect, above), rect) };
 };
 
 /** One view per frame input (task row 71). A frame input is the state's own (`session.ts perState`) and the view is
@@ -419,7 +392,7 @@ const viewOf = (f: FrameInput): View => {
     tabs: tabsOf(f, board, { foot }),
     panes,
     tree,
-    geometry: geometryOf(f),
+    geometry: grown(geometryOf(f), dock, r),
     cols: f.size.columns,
     rows: f.size.rows,
     ...(sizedOf(f.ui, f.size.columns).diff ? { board: boardRegionOf(f), boardOwner: f.ui.cockpit.front ? BOARD_PANE : DIFF_PANE } : {}),

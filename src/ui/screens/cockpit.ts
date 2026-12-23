@@ -16,9 +16,9 @@ import { canvasOf, type Canvas } from './canvas.js';
 import { diffDoc, emptyChange, type DiffDoc, type DiffFolds } from './diff.js';
 import { drawSlide, slideIn, type Slide } from './diff-slide.js';
 import { drawPanes, paneField, paneInner, paneRects, paneRoom, VENDOR_CHROME, type Node, type Pane } from './cockpit-panes.js';
-import { aboveRect, choiceRect, composerFit, composerRect, DOCK_ID, dockPane, drawDock, type Dock } from './cockpit-dock.js';
+import { aboveRect, choiceRect, composerFit, composerRect, DOCK_ID, dockPane, drawDock, trayLift, type Dock } from './cockpit-dock.js';
 import { composerShape } from './cockpit-strip.js';
-import { drawMenu, drawModal, menuRect, whereOf, within, type Where } from './cockpit-dialog.js';
+import { trayCaretIn, drawMenu, drawModal, menuRect, whereOf, within, type Where } from './cockpit-dialog.js';
 import { drawTray } from './glass-box.js';
 import { aboveOf, drawToasts, unsaid } from './dock-above.js';
 import { topOf } from './scroll.js';
@@ -92,7 +92,7 @@ export type Modal = {
    *  and chrome to the window, which is sized around them. */
   readonly pinned?: readonly (readonly Cell[])[];
   /** The pick Enter takes among the pinned rows: the answer a card too tall for its room keeps drawn (`card-fit.ts`). */
-  readonly waits?: string; /** What a card says while its keys are still your line's (`card-fit.ts waiting`). */
+  readonly field?: { readonly row: number; readonly column: number; readonly cols: number; readonly caret: { readonly row: number; readonly column: number } }; /** The own-words row being typed in: its first content row, the column its words start at, what they wrap to, and its caret. */
   readonly bar?: number;
   /** How far down its own content this dialog is scrolled (§1, §6). Present means **it scrolls**: the window is
    *  held to the room, a bar appears in the last column the moment it overflows, and the wheel, `↑↓` and the
@@ -113,16 +113,14 @@ export type Modal = {
   /** Drawn as glass over the bar's gauge it opened from, not centred in a box (task row 115, `glass-box.ts`): the card of
    *  what an agent has left, which belongs to the word you pressed. Its rows come laid out whole, title and legend in. */
   readonly glass?: true;
-  /** **A card, in the tray** (the owner, 2026-10-14): it grows up out of the composer — the composer's glass is its foot —
-   *  as wide as the composer, tinted by what it asks: `plan` lilac, `ask` amber (`glass-box.ts drawTray`). Its rows are
+  /** **A card, in the tray** (the owner, 2026-10-14): it takes the composer's place, grown out of its box,
+   *  as wide as the composer, its title in the state's colour (`glass-box.ts drawTray`). Its rows are
    *  the dialog's own, unchanged. */
-  readonly tray?: Tint;
+  readonly tray?: true; /** The ink of the mark before a card's title; absent, the one of a card that asks leave. */ readonly mark?: Ink; /** What `risk` says cannot be undone: the one line of a card in the warn ink. */ readonly risky?: true;
   /** Drawn as `+`'s glass capsule (`capsule-box.ts`): a bar over the middle of the screen whose panel grows out of it,
    *  its status line under the glass, and what each part of a row stands for. */
   readonly capsule?: Capsule;
 };
-/** The tray's tint: lilac for a plan, amber for anything else that asks. */
-export type Tint = 'plan' | 'ask';
 /** The menu a right-click opens on the row under the pointer: a box where the pointer was, and nothing else on
  *  screen changes. herdr draws one and the brief names none; the capture is the territory. */
 export type Menu = { readonly at: { readonly x: number; readonly y: number }; readonly items: readonly string[]; readonly width?: number; /** The row the pointer opened on, filled with the accent. */ readonly highlighted?: number };
@@ -436,15 +434,14 @@ const drawSurface = (canvas: Canvas, v: View, rects: Rects): { readonly caret: C
   drawDiff(canvas, v, rects.diff);
   // The `/` menu is laid out above the composer; notices are drawn over content after the surface.
   const dock = v.dock === undefined || rects.dock.h <= 0 ? null : drawDock(canvas, lit(v, DOCK_ID, v.dock), rects.dock, aboveOf(v));
-  // The worker's cursor first where there is one — it is the one that says where the next key goes.
-  return { caret: drawn.caret ?? dock?.caret ?? null, composerRow: dock?.row ?? null };
+  // A card's own row first, then a worker's cursor: whichever says where the next key goes.
+  return { caret: trayCaretIn(v, { cols: canvas.cols, rows: canvas.rows }) ?? drawn.caret ?? dock?.caret ?? null, composerRow: dock?.row ?? null };
 };
 
 /** Everything that floats: the top dialog and the context menu. Says whether the caret is taken — the caret the
  *  surface drew would blink through them. The `/` menu on top of the stack floats nowhere — the dock drew it
- *  above the composer — so it takes nothing. **A card keeps the caret it does not cover**: it is answered in
- *  words on the composer's line (`addressedCard`), and its tray stands on that line, never over it (`glass-box.ts`),
- *  so the line you type your answer on keeps its cursor. Any other dialog has the keys itself, and takes it. A tray
+ *  above the composer — so it takes nothing. **A card has the caret only in its
+ *  own-words row** (`addressedCard`), where you type. Any other dialog has the keys itself, and takes it. A tray
  *  whose card has gone is drawn shrinking until its glass is back in the composer. */
 const drawOverlays = (canvas: Canvas, v: View, rects: Rects, caret: Caret | null): boolean => {
   const top = v.modals?.at(-1);
@@ -482,7 +479,7 @@ const noticeRect = (v: View, rects: Rects): Rect & { readonly quiet?: boolean } 
   const d = v.dock;
   const work = paneRects(v.tree, rects.work).at(-1)?.rect ?? rects.work;
   const at = work.h > BORDERS ? work : rects.dock;
-  const bottom = at === work || d === undefined ? at.y + at.h - BORDER : composerRect(d, at).y - Math.max(0, (d.tray ?? 0) - BORDER);
+  const bottom = at === work || d === undefined ? at.y + at.h - BORDER : composerRect(d, at).y - trayLift(d, at);
   return { x: at.x + BORDER, y: at.y + BORDER, w: Math.max(0, at.w - BORDERS), h: Math.max(0, bottom - at.y - BORDER) };
 };
 
@@ -503,12 +500,13 @@ const floatsIn = (canvas: Canvas, v: View, rects: Rects): Where | null =>
  *  still to shrink back into the composer (`engine/motion.ts`). Says where the dialog is, for the caret. */
 const drawFloating = (canvas: Canvas, top: Modal | undefined, where: Where | null): Rect | null => {
   if (where === null) return null;
-  if (top?.tray === undefined && where.tray !== undefined && where.tray.shown > 0) drawTray(canvas, null, where.tray);
-  return top === undefined || top.kind === 'menu' ? null : drawModal(canvas, top, where);
+  // The composer's caret waits under a card still going down.
+  const going = top?.tray === undefined && where.tray !== undefined && where.tray.shown > 0 ? drawTray(canvas, null, where.tray) : null;
+  return top === undefined || top.kind === 'menu' ? going : drawModal(canvas, top, where);
 };
 
-/** A card keeps the caret its box or its tray leaves uncovered: the line you answer it on. */
-const keepsCaret = (top: Modal | undefined, box: Rect, caret: Caret | null): boolean => (top?.id === 'card' || top?.tray !== undefined) && caret !== null && !within(box, caret);
+/** A card keeps the caret its tray leaves uncovered — your line's — and the one in its own row. */
+const keepsCaret = (top: Modal | undefined, box: Rect, caret: Caret | null): boolean => (top?.id === 'card' || top?.tray !== undefined) && caret !== null && (top.field !== undefined || !within(box, caret));
 
 const AT_REST: Handling = { over: null, held: null };
 

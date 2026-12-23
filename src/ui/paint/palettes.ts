@@ -37,16 +37,11 @@ const glassOf = (blush: string, glint: string) => ({ blushed: { color: blush }, 
 const CLAY_BLUSH = '#251a24';
 const PAPER_BLUSH = '#f8e3e0';
 
-/** **The card tray's lit edge** (the owner, 2026-10-14): the plan's lilac, or the amber of a card that asks, at about 60%
- *  over the ground (on paper, half way to white) — the state's colour lives on the rim, and the body stays neutral so the
- *  words keep crisp. */
-const trayRims = (plan: string, ask: string) => ({ planRim: { color: plan }, askRim: { color: ask } }) as const;
-
 /** The card's glass (task row 115), the same at truecolor and at 256: the `raise` ground as an ink for the half-cell
  *  edges that round it, its lit top edge, and a bar's empty track. */
-const CLAY_GLASS = { raised: { color: '#1f1e2e' }, sheen: { color: '#3a3a57' }, track: { color: '#33334c' }, ...glassOf(CLAY_BLUSH, '#5c3340'), ...trayRims('#726aa5', '#a3833f') } as const;
+const CLAY_GLASS = { raised: { color: '#1f1e2e' }, sheen: { color: '#3a3a57' }, track: { color: '#33334c' }, ...glassOf(CLAY_BLUSH, '#5c3340') } as const;
 /** The same on paper: the page's raised ground, a white lit edge, a track a step under the glass. */
-const PAPER_GLASS = { raised: { color: '#fbf8f2' }, sheen: { color: '#ffffff' }, track: { color: '#e8e1d5' }, ...glassOf(PAPER_BLUSH, '#fff8f7'), ...trayRims('#b4a7e0', '#d2b685') } as const;
+const PAPER_GLASS = { raised: { color: '#fbf8f2' }, sheen: { color: '#ffffff' }, track: { color: '#e8e1d5' }, ...glassOf(PAPER_BLUSH, '#fff8f7') } as const;
 
 /** Sixteen names every terminal since the eighties agrees on; both themes share the state names and differ only
  *  in the neutrals and the bar — a dark room writes in white, a light page in black. */
@@ -79,9 +74,6 @@ const SIXTEEN_STATES = {
   // No ground at sixteen names: the failure's glass is its red hairline.
   blushed: { color: 'red', dim: true },
   glint: { color: 'red', dim: true },
-  // No ground at sixteen names: the tray's rim is its state's name, dimmed.
-  planRim: { color: 'magenta', dim: true },
-  askRim: { color: 'yellow', dim: true },
   vaccent: { color: 'magenta' },
   vdim: { color: 'gray' },
   // The six identity hues at sixteen names (T18 row 8): six names, so six adjacent workers never share one.

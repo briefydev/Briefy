@@ -28,6 +28,9 @@ describe('the corner names a card and a failure', () => {
   it('says which worker asks, without the card’s words, and which failed, with its message', () => {
     const m = mount();
     emitted(m, { type: 'question.asked', questionId: 'q1', text: 'may I run rm -rf dist?', options: ['y', 'n'], taskId: '12', kind: 'permission', ...stamp });
+    // On the screen the card says it itself; put away, the corner names it.
+    expect(m.frame().join('\n')).not.toContain('#12 asks a question');
+    m.term.feed('\u001b[27u');
     const asked = m.frame().join('\n');
     expect(asked).toContain('#12 asks a question');
     emitted(m, { type: 'task.failed', taskId: '13', message: 'boom: the tests failed', seq: 2, at: 2, repo: '' });
@@ -44,8 +47,12 @@ describe('the corner names a card and a failure', () => {
     const permission = (requestId: string, taskId: string): Stamped => ({ type: 'permission.request', requestId, taskId, workerId: `w-${taskId}`, tool: 'Write', what: 'Write a.txt', blastRadius: '', reversible: true, input: {}, ...stamp });
     emitted(m, permission('p1', '12'));
     emitted(m, permission('p2', '13'));
+    // On the screen the card says it itself; put away, the corner names it.
+    expect(m.frame().join('\n')).not.toContain('#12 asks for permission');
+    m.term.feed('\u001b[27u');
     expect(m.frame().join('\n')).toContain('#12 asks for permission');
     emitted(m, { type: 'question.answered', questionId: 'p1', answer: 'allow', by: 'owner', ...stamp });
+    m.term.feed('\u001b[27u');
     const after = m.frame().join('\n');
     expect(after).not.toContain('#12 asks for permission');
     expect(after).toContain('#13 asks for permission');
@@ -192,14 +199,13 @@ describe('the merge card', () => {
     expect(bothWays('3', 'cancel')).toEqual([{ questionId: 'q7', answer: 'cancel' }]);
   });
 
-  it('does not eat the line you type: it has three answers and words are not one of them', () => {
+  it('answers nothing for a line typed at it, its Enter included: words are not one of its three answers', () => {
     const m = raise(mount());
     type(m, 'not this one');
-    // A card with no `kind` takes no words (`card-model.ts takesWords`), so the line is ordinary work and the
-    // card is still up waiting to be answered. A card that quietly ate a brief is how three task lines became
-    // one worker (the owner, 2026-09-03).
+    // A card with no `kind` takes no words (`card-model.ts takesWords`), and stands where the line was: the words go
+    // nowhere, and the card is still up waiting to be answered.
     expect(askedFor(m, 'question.answer')).toEqual([]);
-    expect(m.fake.calls).toContain('turn.run');
+    expect(m.fake.calls).not.toContain('turn.run');
   });
 });
 

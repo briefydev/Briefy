@@ -17,7 +17,7 @@ import type { Reviewer } from '../ui/review-actions.js';
 import type { Role } from '../core/roles.js';
 import { handedThere, type Handed, type Program } from '../ui/handover.js';
 import type { Session } from './session.js';
-import { updateDraft } from './secret-line.js';
+import { updateLine } from './card-line.js';
 import { pressHovered } from './presses.js';
 import { copyText, jumpTurn, selectedText } from './select.js';
 import { openSwitch } from './switch-form.js';
@@ -124,8 +124,9 @@ export const viewActions = (d: ViewDeps): ApplyInput['view'] => {
     },
     // `^E` (T19 row 3): the draft in your editor, and back into the composer as you saved it.
     editDraft: () => {
+      const { aside } = s.state();
       void editDraft({ io: d.io, say: d.say, env: process.env }, expandPastes(s.state().editor)).then((saved) => {
-        if (saved !== null) updateDraft(s, (e) => reduceEditor(e, { type: 'set', text: saved }));
+        if (saved !== null) updateLine(s, aside, (e) => reduceEditor(e, { type: 'set', text: saved }));
       });
     },
     // `^A o` (plan step 2b): the worker's checkout in the editor you are in.

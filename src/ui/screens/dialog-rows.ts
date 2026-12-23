@@ -5,13 +5,15 @@
 // M1). Split from `cockpit-dialog.ts` at the 300-line cap (R6): that file says where a dialog lands, and this one
 // what its rows are.
 import { clipMiddle } from '../paint/lay.js';
+import { wrapPlain } from '../markdown.js';
 import { fieldText, type FieldText } from './field-text.js';
 import { inkOf } from '../theme.js';
 import { BLANK, chipAt, chipsRow, INDENT, legend, legendAt, quiet, riskRow, titleRows } from './dialog.js';
+import { cardLegend, GUTTER, inGutter } from './card-gutter.js';
 import { boxWidth, EDGE_ROWS, titleInEdge } from './dialog-box.js';
 import { topOf, windowOf, type View as Region } from './scroll.js';
 import type { Rect } from './layout.js';
-import { c, widthOf, type Cell } from '../paint/model.js';
+import { bold, c, widthOf, type Cell } from '../paint/model.js';
 import type { Modal } from './cockpit.js';
 
 const SIDES = 2;
@@ -53,24 +55,29 @@ const chrome = (rows: readonly (readonly Cell[])[]): readonly ModalRow[] => rows
  *  once for the window, off the same rows (R7). */
 export const headRowsOf = (m: Modal, room: number): readonly ModalRow[] => [
   ...chrome(m.tray !== undefined ? trayTitle(m, room) : titleInEdge(m.title, boxWidth(room)) ? [] : titleRows(m.title, { kind: m.kind, room })),
-  ...chrome(m.risk === undefined ? [] : riskRow(m.risk, room)),
+  ...chrome(m.risk === undefined || m.tray !== undefined ? [] : riskRow(m.risk, room)),
   ...chrome(m.description === undefined ? [] : quiet(m.description, { room, kind: m.kind })),
   ...(m.sections === undefined ? [] : [plain('sections', chipsRow(m.sections, m.section ?? 0))]),
   plain('chrome', BLANK),
   ...(m.input === undefined ? [] : inputRows(m, room).map((cells) => plain('input', cells))),
 ];
 
-/** **The tray's title row** (`glass-box.ts drawTray`): its glass edge holds no words, so the note the box's edge carried —
- *  the plan's file — stands at the right of the title, quiet, cut in the middle first so a path keeps its name. */
+/** **The tray's title** (`glass-box.ts drawTray`): its mark in the gutter, its name in the main ink, and at the right what
+ *  it can reach, in the warn ink only where that cannot be undone — or the plan's file, cut in the middle first so a path
+ *  keeps its name. What it can reach is never cut: it goes under the title where it does not fit beside it. */
 const trayTitle = (m: Modal, room: number): readonly (readonly Cell[])[] => {
-  const rows = titleRows(m.title, { kind: m.kind, room });
-  const first = rows[0];
-  const used = INDENT + widthOf(m.title);
-  const spare = room - used - NOTE_GAP;
-  if (m.note === undefined || m.note === '' || rows.length > 1 || first === undefined || spare < NOTE_LEAST) return rows;
-  const note = clipMiddle(m.note, spare);
-  return [[...first, c('plain', ' '.repeat(room - used - widthOf(note))), c(inkOf('overlay1'), note)]];
+  const cols = Math.max(1, room - TITLE_AT);
+  const lines = wrapPlain(m.title, cols);
+  const rows = lines.map((line, i): readonly Cell[] => [i === 0 ? bold(c(m.mark ?? 'warn', `${' '.repeat(INDENT)}${TITLE_MARK} `)) : c('plain', ' '.repeat(TITLE_AT)), bold(c(inkOf('text'), line))]);
+  const spare = cols - widthOf(m.title) - NOTE_GAP - 1;
+  const ink = m.risky === true ? 'warn' : inkOf('overlay1');
+  const beside = (text: string): readonly (readonly Cell[])[] => [[...(rows[0] ?? []), c('plain', ' '.repeat(spare + NOTE_GAP - widthOf(text))), c(ink, text)]];
+  if (m.risk !== undefined) return lines.length === 1 && widthOf(m.risk) <= spare ? beside(m.risk) : [...rows, ...wrapPlain(m.risk, cols).map((line): readonly Cell[] => [c('plain', ' '.repeat(TITLE_AT)), c(ink, line)])];
+  return m.note === undefined || m.note === '' || lines.length > 1 || spare < NOTE_LEAST ? rows : beside(clipMiddle(m.note, spare));
 };
+const TITLE_MARK = '◆';
+/** The column a card's words start at. */
+const TITLE_AT = INDENT + GUTTER;
 /** The air between the title and its note, and the fewest cells a note is worth drawing in. */
 const NOTE_GAP = 2;
 const NOTE_LEAST = 10;
@@ -81,7 +88,7 @@ const NOTE_LEAST = 10;
  *  the dock the shared test home had been left at, 2026-09-16). */
 export const footRowsOf = (m: Modal, room: number, total: number): readonly ModalRow[] => [
   ...(m.pinned ?? []).map((cells, i): ModalRow => ({ cells, at: { kind: 'content', index: total + i } })),
-  ...(m.keys === undefined ? [] : [plain('chrome', BLANK), ...legend(m.keys, room).map((cells, line): ModalRow => ({ cells, at: { kind: 'keys', line } }))]),
+  ...(m.keys === undefined ? [] : [plain('chrome', BLANK), ...(m.tray === undefined ? legend(m.keys, room) : inGutter(legend(m.keys, cardLegend(room)))).map((cells, line): ModalRow => ({ cells, at: { kind: 'keys', line } }))]),
 ];
 
 /** The rows of a dialog as windowed to `fit.m`, the content numbered from `fit.from` and the pinned rows from
@@ -151,6 +158,9 @@ export type ModalHit =
   | { readonly kind: 'chrome' }
   | { readonly kind: 'away' };
 
+const keyAt = (m: Modal, line: number, column: number, room: number): string | undefined =>
+  (m.tray === undefined ? legendAt(m.keys ?? [], room, { line, column }) : legendAt(m.keys ?? [], cardLegend(room), { line, column: column - GUTTER }))?.key;
+
 export const onRow = (m: Modal, at: RowKind, column: number, room: number): ModalHit => {
   if (at.kind === 'content') return { kind: 'row', index: at.index, column };
   if (at.kind === 'sections') {
@@ -158,7 +168,7 @@ export const onRow = (m: Modal, at: RowKind, column: number, room: number): Moda
     return i === null ? { kind: 'chrome' } : { kind: 'section', index: i };
   }
   if (at.kind === 'keys') {
-    const key = legendAt(m.keys ?? [], room, { line: at.line, column })?.key;
+    const key = keyAt(m, at.line, column, room);
     return key === undefined ? { kind: 'chrome' } : { kind: 'key', key };
   }
   return at.kind === 'input' ? { kind: 'input', column } : { kind: 'chrome' };

@@ -6,13 +6,14 @@
 import { trayFullIn } from '../ui/screens/cockpit-dialog.js';
 import { cockpitFrom } from '../ui/screens/cockpit-live.js';
 import { advance, closed, inFlight, trayRows, turned } from './motion.js';
+import type { Modal } from '../ui/screens/cockpit.js';
 import type { Session } from './session.js';
 import { release } from './wheel.js';
 
 export const turnsAt = (s: Pick<Session, 'alive' | 'state' | 'set' | 'frame' | 'targets'>, now: number): void => {
   if (!s.alive) return;
   if (!s.targets().overlay && s.state().motion.overlay > 0) s.set({ motion: closed(s.state().motion) });
-  s.set({ motion: turned(s.state().motion, s.targets(), now) });
+  s.set({ motion: turned(s.state().motion, s.targets(), now, s.targets().tray ? undefined : lastCard.get(s)) });
   trayHeld(s);
 };
 
@@ -30,10 +31,16 @@ export const atRest = (s: Session, now: number): void => {
   for (let i = 0; i < SETTLE_FRAMES && s.alive && inFlight(s.state().motion, s.targets()); i += 1) s.set({ motion: advance(s.state().motion, s.targets()) });
 };
 
+/** The card each client's tray last showed: it is gone from the state by the time the tray sinks with its words. */
+const lastCard = new WeakMap<object, Modal>();
+
 /** Read only while a card is in the tray, and set only when it moved, so a settled frame is never built twice. */
 const trayHeld = (s: Pick<Session, 'state' | 'set' | 'frame'>): void => {
   const m = s.state().motion;
   if (!m.tray.open) return;
-  const next = trayRows(m, trayFullIn(cockpitFrom(s.frame()), { cols: s.state().size.cols, rows: s.state().size.rows }));
+  const view = cockpitFrom(s.frame());
+  const card = view.modals?.at(-1);
+  if (card?.tray === true) lastCard.set(s, card);
+  const next = trayRows(m, trayFullIn(view, { cols: s.state().size.cols, rows: s.state().size.rows }));
   if (next !== m) s.set({ motion: next });
 };

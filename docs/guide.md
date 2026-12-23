@@ -981,8 +981,13 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   exact text or its key (`y`, `a`, `n` on a permission card, or a row's number). Any other words are your words: on a
   permission card they refuse the call and the worker reads them, and typed to the chat or to a task they are a message,
   never a yes or a no.
-- **A key typed before a card appeared stays with the composer.** A card that comes up while you type says so and takes
-  your keys once you pause; a line you had begun still goes to Briefy. A click on the card gives it your keys at once.
+- **A card takes the composer's place, and gives it back.** It rises from the composer's own box and sinks into it once you
+  answer it or put it away with Esc. One that comes while you type waits until you pause for half a second; the bar counts
+  it meanwhile. A line you had begun is kept (the card says `draft kept`) and comes back with its caret. While it
+  is kept, letters and pastes go to that line and the card waits for your next pause; a number, an arrow, Enter, Esc or a
+  click still works on the card, and its rows show no letters. Your own answer is typed in the card's last
+  row: `/` and `!` are plain letters there, and Esc leaves the row with its words kept. A word typed on any other answer
+  goes nowhere, and neither does its Enter.
 - **A long conversation stays small.** On an API key, at 60% of the model's window, or at 120,000 tokens where the
   window is not known, the chat stops sending its oldest tool results while it answers; one still that big at the end of
   an answer starts again from its own summary and the newest turns.

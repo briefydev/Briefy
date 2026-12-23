@@ -4,22 +4,19 @@
 // pressed, never over the line you type on. Below 256 colours no ground is painted and the edges degrade to the
 // hairline, as the board's lips do.
 //
-// **The card tray** is the same glass grown up out of the composer (the owner, 2026-10-14, the approved Liquid Glass
-// design): every card — a plan, a permission, a question, the git card, a key — stands here, one home always. The
-// composer's glass is its foot, so the card and the line you answer it on are one shape, never glass on glass:
+// **The card tray** is the composer's own box, grown: every card (a plan, a permission, a question, the git card, a
+// key) stands here, one home always. While it is up the composer is not drawn, so there is one box and never two:
 //
-//     ╭───────────────────────────────╮   its top line, lit in the card's tint: lilac for a plan, amber for one that asks
+//     ╭───────────────────────────────╮   its top line, the same thin rim as its sides and foot
 //     │#58 is asking                  │   the dialog's own rows, unchanged: the title, what is asked (it scrolls), the
 //     │ Do you want to proceed?       │   sentence, the numbered options under `❯`, the legend
 //     │ ❯ 1. start                    │
-//     │                               │   the composer's own top row, turned into the tray's body
-//     │❯ Answer the card, or type     │   the line you type on, where it always is
-//     ╰───────────────────────────────╯   the composer's foot, then the bar
+//     ╰───────────────── draft kept ──╯   on the row the composer's foot was on, then the bar
 //
 // Its edges are the frosted glass's thin rounded line (`glass.ts RIM`), as the composer's are (the owner,
 // 2026-10-14: the half-cell edges read as two thick bands).
 //
-// As wide as the composer, from its own first row up as far as the card needs and the screen has: what is asked scrolls
+// As wide as the composer, from its foot up as far as the card needs and the screen has: what is asked scrolls
 // and the answers stay pinned at its foot. In the chat the conversation gives up the rows it stands over; over a
 // terminal it stands over the program's last rows, which are never resized (`cockpit-dock.ts`). It grows and shrinks on
 // the motion clock (`engine/motion.ts`), and a frame draws it as tall as it has grown.
@@ -27,9 +24,10 @@ import { legend, legendAt, type Key } from './dialog.js';
 import { wipe, type Canvas } from './canvas.js';
 import { modalScrolls, within } from './cockpit-dialog.js';
 import { edgeAt, FOOT, GLASS_SIDE, LEFT, LINE_SIDE, RIGHT, RIM } from './glass.js';
-import type { Cell, Ink } from '../paint/model.js';
+import { c, widthOf, type Caret, type Cell, type Ink } from '../paint/model.js';
+import { inkOf } from '../theme.js';
 import { cellsWide } from '../paint/lay.js';
-import type { Modal, Tint } from './cockpit.js';
+import type { Modal } from './cockpit.js';
 import { EDGE_ROWS } from './dialog-box.js';
 import { cardFit, type CardFit } from './card-fit.js';
 import { onRow, type ModalHit } from './dialog-rows.js';
@@ -116,13 +114,12 @@ export const glassHit = (m: Modal, g: GlassRoom, at: { readonly x: number; reado
   return key === null ? { kind: 'chrome' } : { kind: 'key', key: key.key };
 };
 
-/** **Where the tray stands** (`cockpit-dialog.ts`): `line` is the composer's first row — its lit edge, or a fold's air —
- *  which the tray turns into its own body, and its columns are the composer's glass; `top` the highest row it may rise
- *  to; `shown` how many rows of it this frame draws, that row included. `stands`: there is no line under it — the keys
- *  went back to a terminal, and its glass shrinks onto the bar — so its last row is its foot. */
-export type TrayRoom = { readonly line: Rect; readonly top: number; readonly shown: number; readonly stands?: boolean };
+/** **Where the tray stands** (`cockpit-dialog.ts`): `line` is the row the composer's foot was on, which the tray's
+ *  foot is drawn on, and its columns are the composer's; `top` the highest row it may rise to; `shown` how many rows of it this frame
+ *  draws. */
+export type TrayRoom = { readonly line: Rect; readonly top: number; /** The row of its pane's top border. */ readonly pane: number; readonly shown: number; /** A line you had begun waits for it to go. */ readonly kept: boolean; /** Its card is answered or put away, and it goes with its words. */ readonly leaving?: Modal };
 
-/** The rows the tray may take: from its top down to the composer's row, which it shares. */
+/** The rows the tray may take: from its top down to its foot. */
 const trayHeld = (t: TrayRoom): Rect => ({ x: t.line.x, y: t.top, w: t.line.w, h: Math.max(0, t.line.y + 1 - t.top) });
 
 /** The columns its rows are laid out to: the composer's glass less its two sides (`cockpit-modals.ts`, the dock's field). */
@@ -133,7 +130,7 @@ const trayRoom = (t: TrayRoom): number => Math.max(1, t.line.w - SIDES);
 const tray = (m: Modal, t: TrayRoom): CardFit & { readonly rect: Rect; readonly room: number; readonly thumbs: readonly boolean[] } => {
   const room = trayRoom(t);
   const height = Math.max(1, trayHeld(t).h - EDGE_ROWS);
-  const under = cardFit(m, { room, height: height - 1 });
+  const under = cardFit(m, { room, height: Math.max(1, height - (t.pane + 1 - t.top)) });
   const fit = under.whole ? under : cardFit(m, { room, height });
   const h = Math.min(trayHeld(t).h, fit.rows.length + EDGE_ROWS);
   return { ...fit, rect: { x: t.line.x, y: t.line.y + 1 - h, w: t.line.w, h }, room, thumbs: modalScrolls(m) ? thumbsOf(fit.region) : [] };
@@ -145,8 +142,13 @@ export const trayRows = (m: Modal, t: TrayRoom): number => tray(m, t).rect.h;
 /** What it holds and shows: the window the engine clamps a card's scroll to (§8). */
 export const trayRegion = (m: Modal, t: TrayRoom): Room => tray(m, t).region;
 
-/** The rim's light: the card's tint, or the plain glass for one already gone. */
-const RIM_INK: Readonly<Record<Tint, Ink>> = { plan: 'planRim', ask: 'askRim' };
+/** The caret of the row being typed in, on the row it is drawn on. */
+export const trayCaret = (m: Modal, t: TrayRoom): Caret | null => {
+  const laid = tray(m, t);
+  const at = laid.rows.findIndex((row) => row.at.kind === 'content' && row.at.index === m.field?.caret.row);
+  const y = shownOf(t, laid.rect.h).y + 1 + at;
+  return at < 0 || y >= t.line.y ? null : { row: y, col: t.line.x + (m.field?.caret.column ?? 0) };
+};
 
 /** The part of the tray drawn this frame: as tall as it has grown, its rim on the top row. */
 const shownOf = (t: TrayRoom, full: number): Rect => {
@@ -155,43 +157,61 @@ const shownOf = (t: TrayRoom, full: number): Rect => {
 };
 
 /** The tray, drawn as tall as it has grown: its rim, its body down to the composer's row, the card's rows where the glass
- *  has reached them. `m` null is a tray whose card has gone, shrinking empty. Says where, for the caret. */
+ *  has reached them. `m` null is a tray whose card has gone, sinking
+ *  with the words it had. Says where, for the caret. */
 export const drawTray = (canvas: Canvas, m: Modal | null, t: TrayRoom): Rect => {
-  const laid = m === null ? null : tray(m, t);
+  const card = m ?? t.leaving;
+  const laid = card === undefined ? null : tray(card, t);
   const at = shownOf(t, laid?.rect.h ?? t.shown);
   if (at.h < EDGE_ROWS) return { ...at, h: 0 };
-  drawSheet(canvas, at, { rim: m?.tray === undefined ? 'sheen' : RIM_INK[m.tray], foot: t.stands === true });
-  if (laid !== null) drawRows(canvas, laid, { from: at.y + 1, to: t.line.y, x: at.x, last: at.x + at.w - 1 });
+  drawSheet(canvas, at, t.kept);
+  if (laid !== null) drawRows(canvas, laid, { from: at.y + 1, to: t.line.y, x: at.x, last: at.x + at.w - 1, ink: m === null ? sinking(at.h / laid.rect.h) : rising(t.line.y, laid.rect.h - at.h) });
   return at;
 };
 
-/** The tray's glass: its rim lit in its tint, its body and sides down to its last row — which is its foot where it
- *  stands on the bar alone, and the composer's own row where it grows out of the line. Its body keeps the dock's own
- *  ground, the composer's: a body of its own (`raise`, until 2026-12-11) stopped half a cell inside every edge line and
- *  a row above the line you answer on — a seam on all four sides, and a card that was not one shape with its line. */
-const drawSheet = (canvas: Canvas, at: Rect, o: { readonly rim: Ink; readonly foot: boolean }): void => {
+/** Said on the card's foot, where it takes no row of its own: the line you had begun is back with the composer. */
+const KEPT = ' draft kept ';
+const KEPT_END = 1;
+
+/** The ink of a row on its way, by where it is on the screen; null, its own. */
+type RowInk = (y: number) => Ink | null;
+/** From quiet to nearly full. */
+const STEPS = ['overlay0', 'overlay1', 'subtext0'] as const;
+const step = (i: number): Ink | null => { const ink = STEPS[i]; return ink === undefined ? null : inkOf(ink); };
+/** What rests quieter than the step keeps its own ink: nothing flares on its way. */
+const quieter = (own: Ink, ink: Ink): Ink => (STEPS.some((s) => inkOf(s) === own) && STEPS.findIndex((s) => inkOf(s) === own) < STEPS.findIndex((s) => inkOf(s) === ink) ? own : ink);
+/** A row comes up quiet and brightens a step for each row that comes up under it; the last ones settle as it lands. */
+const rising = (foot: number, left: number): RowInk => (y) => (left <= 0 ? null : step(foot - 1 - y + Math.max(0, STEPS.length - left)));
+/** The words go quiet together as the card sinks. */
+const sinking = (share: number): RowInk => () => step(Math.min(STEPS.length - 1, Math.floor(share * STEPS.length)));
+
+/** The tray's glass: one thin rim on all four sides, on the dock's own ground. */
+const drawSheet = (canvas: Canvas, at: Rect, kept = false): void => {
   const { x, y, w, h } = at;
-  const foot = o.foot ? 1 : 0;
-  for (let i = 0; i < w; i += 1) canvas.glyph(x + i, y, { ink: o.rim, text: edgeAt(RIM, i, w) });
-  wipe(canvas, { x: x + 1, y: y + 1, w: w - SIDES, h: h - 1 - foot });
-  for (let row = y + 1; row < y + h - foot; row += 1) {
+  for (let i = 0; i < w; i += 1) {
+    canvas.glyph(x + i, y, { ink: 'track', text: edgeAt(RIM, i, w) });
+    canvas.glyph(x + i, y + h - 1, { ink: 'track', text: edgeAt(FOOT, i, w) });
+  }
+  if (kept) canvas.put(x + w - 1 - KEPT_END - widthOf(KEPT), y + h - 1, [c(inkOf('overlay1'), KEPT)], widthOf(KEPT));
+  wipe(canvas, { x: x + 1, y: y + 1, w: w - SIDES, h: h - EDGES });
+  for (let row = y + 1; row < y + h - 1; row += 1) {
     canvas.glyph(x, row, { ink: 'track', text: LINE_SIDE });
     canvas.glyph(x + w - 1, row, { ink: 'track', text: LINE_SIDE });
   }
-  if (o.foot) for (let i = 0; i < w; i += 1) canvas.glyph(x + i, y + h - 1, { ink: 'track', text: edgeAt(FOOT, i, w) });
 };
 
 /** The card's rows from its title down, as many as the glass is tall: it slides up out of the composer whole, never
  *  uncovered from its foot, which read as a card with its top cut off. The first cell is the row's own
- *  indent, which the glass's side takes, so the options' `❯` stands over the composer's. A thumb on the right side where
+ *  indent, which the glass's side takes, so the options' `❯` stands in the composer's column. A thumb on the right side where
  *  what is asked scrolls. */
-const drawRows = (canvas: Canvas, laid: ReturnType<typeof tray>, o: { readonly from: number; readonly to: number; readonly x: number; readonly last: number }): void => {
+const drawRows = (canvas: Canvas, laid: ReturnType<typeof tray>, o: { readonly from: number; readonly to: number; readonly x: number; readonly last: number; readonly ink: RowInk }): void => {
   laid.rows.forEach((row, i) => {
     const y = o.from + i;
     if (y >= o.to) return;
-    canvas.put(o.x, y, row.cells, laid.room);
+    const ink = o.ink(y);
+    canvas.put(o.x, y, ink === null ? row.cells : row.cells.map((cell) => c(quieter(cell.ink, ink), cell.text)), laid.room);
     canvas.glyph(o.x, y, { ink: 'track', text: LINE_SIDE });
-    if (laid.thumbs[i - laid.head] === true) canvas.glyph(o.last, y, { ink: 'track', text: rightGlyph({ frosted: true, thumb: true }) });
+    if (laid.thumbs[i - laid.head] === true) canvas.glyph(o.last, y, { ink: inkOf('overlay1'), text: rightGlyph({ frosted: true, thumb: true }) });
   });
 };
 
@@ -199,7 +219,7 @@ const drawRows = (canvas: Canvas, laid: ReturnType<typeof tray>, o: { readonly f
  *  card answers as Esc. The composer's row and the rows under it, in its columns, are the composer's and the bar's own:
  *  null, so a press there places the caret or runs the bar's word as it always did. */
 export const trayHit = (m: Modal, t: TrayRoom, at: { readonly x: number; readonly y: number }): ModalHit | null => {
-  if (at.y >= t.line.y && at.x >= t.line.x && at.x < t.line.x + t.line.w) return null;
+  if (at.y > t.line.y && at.x >= t.line.x && at.x < t.line.x + t.line.w) return null;
   const laid = tray(m, t);
   const shown = shownOf(t, laid.rect.h);
   if (!within(shown, { col: at.x, row: at.y })) return { kind: 'away' };

@@ -65,6 +65,9 @@ export type FrameInput = {
   readonly talk: readonly Row[];
   readonly ui: Ui;
   readonly editor: Editor;
+  /** Your own draft while a card has the line (`engine/card-line.ts`), and what you left typed in cards' rows. */
+  readonly draft?: Editor;
+  readonly cardWords?: Readonly<Record<string, Editor>>;
   readonly placeholder: string;
   /** The guess at your next line (task row 96), drawn dim in its place on an empty composer; null or absent, none. */
   readonly guess?: string | null;

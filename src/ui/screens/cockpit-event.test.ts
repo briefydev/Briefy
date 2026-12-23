@@ -130,7 +130,7 @@ describe('a plan opens as a dialog on the cockpit, never as a screen over it', (
     const rows = pinnedOf(planned());
     // A blank, the sentence, then the numbered answers — the grammar's pinned block at the one indent every
     // dialog has (`dialog.ts`).
-    expect(rows).toEqual(['', ' Do you want to proceed?', ' ❯ 1. Yes, and use auto mode', '   2. Yes, manually approve edits', '   3. No, drop this plan', '   4. Say what to change — it plans again']);
+    expect(rows).toEqual(['', '   Do you want to proceed?', ' ❯ 1. Yes, and use auto mode', '   2. Yes, manually approve edits', '   3. No, drop this plan', expect.stringMatching(/^ {3}4\. Say what to change — it plans again {2,}space$/u)]);
     // What each row stands for is the row's to say (M1): the answers count from zero, and nothing above them —
     // the plan, the blank, the sentence — is anybody's.
     expect(picks.slice(-PLAN_ROWS)).toEqual([0, 1, 2, 3]);
@@ -146,8 +146,8 @@ describe('a plan opens as a dialog on the cockpit, never as a screen over it', (
 
   it('says on its legend the same words its rows say, and offers what a card offers', () => {
     const m = cockpitFrom(planned()).modals?.at(-1);
-    // The digits are on the rows themselves now (`1. Yes, and use auto mode`), so the legend does not say them twice.
-    expect(m?.keys?.map((k) => `${k.key} ${k.word}`)).toEqual(['↵ take it', '↑↓ select', 'esc hide', 'space say what to change', 'e edit']);
+    // The digits are on the rows themselves now (`1. Yes, and use auto mode`), and so is every other key that takes one, so the legend does not say them twice.
+    expect(m?.keys?.map((k) => `${k.key} ${k.word}`)).toEqual(['↵ take', '↑↓ select', 'esc hide', 'e edit']);
     // A dialog you opened: its box wears the accent, not the warn ink a card waits in.
     expect(m?.kind).toBe('opened');
     // A press on one of its rows is a press on a card's row (`pointer-dialog.ts` reads the dialog by this name).

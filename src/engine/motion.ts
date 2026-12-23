@@ -12,7 +12,8 @@ import type { Tree } from '../ui/tree.js';
 import { workerFill } from '../ui/usage.js';
 import { flowStep } from '../ui/screens/streamed.js';
 import { FRAME_MS } from '../ui/coalesce.js';
-import { extent, type Way } from '../ui/screens/glass.js';
+import type { Modal } from '../ui/screens/cockpit.js';
+import { type Way } from '../ui/screens/glass.js';
 import { sameFields } from '../core/json.js';
 import { workingWorkers } from '../ui/screens/crew.js';
 
@@ -45,7 +46,7 @@ export type Motion = {
   readonly capsule: Way;
   /** **The card tray** (the owner, 2026-10-14): a card grows up out of the composer and back into it (`glass-box.ts`).
    *  `rows`: how tall the tray last stood open, which its glass shrinks from once the card is gone. */
-  readonly tray: Way & { readonly rows: number };
+  readonly tray: Way & { readonly rows: number; /** How far it had grown when it turned to sink. */ readonly part?: number; /** The card it sinks with, its words still on it. */ readonly card?: Modal | undefined };
 };
 
 
@@ -162,13 +163,13 @@ const grown = <W extends Way>(c: W, now: number | undefined, ms: number): W => {
 
 /** The tray turned: open, it grows from naught; shut, it shrinks from **as tall as it stood** — a card answered while it
  *  was still growing shrinks from there, never from its whole height. */
-const trayTurned = (t: Motion['tray'], to: { readonly open: boolean; readonly now: number }): Motion['tray'] => ({ open: to.open, grow: 0, at: to.now, rows: to.open ? t.rows : Math.round(t.rows * extent(t, { open: true })) });
+const trayTurned = (t: Motion['tray'], to: { readonly open: boolean; readonly now: number; readonly card?: Modal | undefined }): Motion['tray'] => ({ card: to.card, open: to.open, grow: 0, at: to.now, rows: t.rows, ...(to.open ? {} : { part: t.grow }) });
 
 /** `+`'s panel or the tray turned the other way: its way starts from naught, at the key that turned it — not at the
  *  clock's next tick, which on a busy machine is a frame or more later. */
-export const turned = (m: Motion, to: Targets, now: number): Motion => {
+export const turned = (m: Motion, to: Targets, now: number, card?: Modal): Motion => {
   if (m.capsule.open === to.panel && m.tray.open === to.tray) return m;
-  return { ...m, capsule: m.capsule.open === to.panel ? m.capsule : { open: to.panel, grow: 0, at: now }, tray: m.tray.open === to.tray ? m.tray : trayTurned(m.tray, { open: to.tray, now }) };
+  return { ...m, capsule: m.capsule.open === to.panel ? m.capsule : { open: to.panel, grow: 0, at: now }, tray: m.tray.open === to.tray ? m.tray : trayTurned(m.tray, { open: to.tray, now, card }) };
 };
 
 /** The tray's height as it stands open now (`cockpit-live.ts`): what its glass shrinks from once the card goes. */

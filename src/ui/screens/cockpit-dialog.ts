@@ -4,9 +4,9 @@
 // are, and this one where one dialog is.
 //
 // **Every card lands in one place: the tray** (the owner, 2026-10-14, replacing 2026-09-25's "the modal should be always
-// centered of the briefy PTY screen"). A card — a plan, a permission, a question, the git card, a key — grows up out of
-// the composer, as wide as it, the composer's glass its foot (`glass-box.ts drawTray`): the line you answer it on is
-// under it, in the same glass. A card used to have three homes — the dock's rows above the composer where they had room
+// centered of the briefy PTY screen"). A card — a plan, a permission, a question, the git card, a key — takes
+// the composer's place, as wide as it and with its foot on the same row (`glass-box.ts drawTray`): there is one box, and
+// your own words are typed in the card's row. A card used to have three homes — the dock's rows above the composer where they had room
 // (T19 row 5), floating over the panes where they did not, and the plan's own dialog — and which one you got depended on
 // how many rows the conversation had free that moment. The tray is one home whatever the rows: what is asked scrolls,
 // the answers stay pinned at its foot. Only the place and the glass changed; the rows are the reference CLI's own.
@@ -24,19 +24,19 @@
 // **The window is `scroll.ts`'s, not a second one.** A dialog is a *document* — it opens at its top and is read
 // downwards — so its `scroll` is the same `back` a pane keeps under the `top` anchor, and the same `topOf`,
 // `windowOf` and `thumbsOf` answer it.
-import { aboveRect, composerRect, DOCK_FOOT, type Dock } from './cockpit-dock.js';
+import { aboveRect, cardFoot, composerRect, DOCK_FOOT, type Dock } from './cockpit-dock.js';
 import { boxWidth, drawBox, EDGE_ROWS, INSET } from './dialog-box.js';
 import { aboveOf } from './dock-above.js';
 import { thumbsOf } from './scroll.js';
-import { besideOpen, layout, RAIL_WIDTH, type Rect, type Rects } from './layout.js';
+import { besideOpen, layout, RAIL_WIDTH, RISE_KEEP, type Rect, type Rects } from './layout.js';
 import { fitDialog, headRowsOf, modalRows, onRow, regionOf, roomFor, usedRoom, windowed, type ModalHit, type ModalRow } from './dialog-rows.js';
 import { box, wipe, type Canvas } from './canvas.js';
-import { drawGlass, drawTray, glassHit, glassRegion, trayHit, trayRegion, trayRows as trayRowsOf, type GlassRoom, type TrayRoom } from './glass-box.js';
+import { trayCaret, drawGlass, drawTray, glassHit, glassRegion, trayHit, trayRegion, trayRows as trayRowsOf, type GlassRoom, type TrayRoom } from './glass-box.js';
 import { capsuleHit, drawCapsule } from './capsule-box.js';
 import type { Menu, Modal, ModalId, View } from './cockpit.js';
 import { padEnd, takeCells } from '../paint/lay.js';
 import { groundOf, inkOf } from '../theme.js';
-import { bold, c, unbold } from '../paint/model.js';
+import { type Caret, bold, c, unbold } from '../paint/model.js';
 
 const SIDES = 2;
 const BORDER = 1;
@@ -78,20 +78,28 @@ export const whereOf = (rects: Rects, size: Size, dock: Dock | null): Where => {
   const foot = rects.dock.h <= 0 ? size.rows : dock === null ? rects.dock.y + rects.dock.h - DOCK_FOOT : composerRect(dock, rects.dock).y;
   const top = Math.min(STRIP, Math.max(0, foot - 1));
   const pane = sidePane(rects);
-  return { held: { x: 0, y: top, w: size.cols, h: Math.max(0, foot - top) }, size, ...(pane === undefined ? {} : { pane }), ...(rects.dock.h <= 0 ? {} : { dock: rects.dock }), ...(dock === null || rects.dock.h <= 0 ? {} : { tray: trayOn(dock, rects.dock, top) }) };
+  return { held: { x: 0, y: top, w: size.cols, h: Math.max(0, foot - top) }, size, ...(pane === undefined ? {} : { pane }), ...(rects.dock.h <= 0 ? {} : { dock: rects.dock }), ...(dock === null || rects.dock.h <= 0 ? {} : { tray: trayOn(dock, rects.dock, trayTop(dock, rects, top)) }) };
 };
 
-/** The tray's room on this dock: the composer's first row and its glass's columns — or, where the dock is the bar alone
- *  with no line on it, the row over the bar, which a shrinking tray stands on (`TrayRoom.stands`). */
-const trayOn = (dock: Dock, rect: Rect, top: number): TrayRoom => {
-  const at = composerRect(dock, rect);
-  const stands = dock.held === true && dock.line !== true;
-  return { line: { x: at.x, y: stands ? at.y - 1 : at.y, w: at.w, h: 1 }, top, shown: dock.tray ?? 0, ...(stands ? { stands } : {}) };
-};
+/** How high a card may rise. Under other panes it stays inside its dock's box, which rises with it (`cardRise`), and leaves
+ *  the pane its title where it can; with no row to spare it takes the box's top line too, as on the Briefy tab. */
+const trayTop = (dock: Dock, rects: Rects, top: number): Pick<TrayRoom, 'top' | 'pane'> =>
+  (dock.held === true || rects.work.h <= 0 ? { top, pane: Math.max(top, rects.work.y) } : { top: Math.max(top, rects.work.y), pane: Math.max(top, rects.work.y + RISE_KEEP) });
+
+/** The tray's room on this dock: the composer's columns, and its foot on the row the composer's is on, over the bar. */
+const trayOn = (dock: Dock, rect: Rect, up: Pick<TrayRoom, 'top' | 'pane'>): TrayRoom =>
+  ({ line: cardFoot(dock, rect), ...up, shown: dock.tray ?? 0, kept: dock.kept === true, ...(dock.leaving === undefined ? {} : { leaving: dock.leaving }) });
 
 /** The tray grown whole for the card on top, in rows, or none: what the tray's glass shrinks from once its card is gone
  *  (`engine/motion.ts trayRows`). */
 export const trayFull = (m: Modal | undefined, where: Where): number => (m?.tray === undefined || where.tray === undefined ? 0 : trayRowsOf(m, where.tray));
+/** Where the caret of a card's own row is on the screen, or null while none is typed in or its row has not risen yet. */
+export const trayCaretIn = (v: View, size: Size): Caret | null => {
+  const top = v.modals?.at(-1);
+  if (top?.field === undefined) return null;
+  const { tray } = whereIn(v, size);
+  return tray === undefined ? null : trayCaret(top, tray);
+};
 export const trayFullIn = (v: View, size: Size): number => trayFull(v.modals?.at(-1), whereIn(v, size));
 
 /** How wide a dialog's rows are laid out: a hundred columns, and never wider than the screen less its box and a

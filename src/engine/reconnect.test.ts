@@ -2,7 +2,7 @@
 // word while the daemon is gone, the draft and the queue kept across the outage, and the screen rebuilt from
 // what the daemon that came back answered — never from the ghost's.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OLDER, reloadState, restoreClient, takeUpdate, type ReloadState } from './reload.js';
+import { OLDER, OLDER_BY_NUMBER, reloadState, restoreClient, takeUpdate, type ReloadState } from './reload.js';
 import { BACK, createReconnect, holderOf } from './reconnect.js';
 import { everyFrame, mount, settle } from './drive-fixture.js';
 import { transcriptSinceParams, type BoardRow } from '../core/rpc.js';
@@ -300,6 +300,9 @@ describe('createReconnect', () => {
     expect(s.state().screen.questions.map((q) => q.questionId)).toEqual(['q9']);
     expect(s.state().tree.order).toEqual(['7']);
     expect(s.state().extra.queue).toEqual(['typed while away']);
+    // Its card is up, so the draft waits under it; put away, the draft is in the line.
+    expect(s.state().aside?.draft.text).toBe('open linkedin.com');
+    s.patch({ cardHidden: 'q9' });
     expect(s.state().editor.text).toBe('open linkedin.com');
     expect(second.calls).toContain('repo.attach');
     stop();
@@ -474,6 +477,9 @@ describe('createReconnect', () => {
       await r.check();
       expect(s.state().screen.questions.map((q) => [q.text, q.options])).toEqual([[OLDER, ['R']]]);
       expect(first.calls.filter((m) => m !== 'draft.begun' && m !== 'hello')).toEqual(['status']);
+      // The card is up, so the draft waits under it; put away, the draft is in the line.
+      expect(s.state().aside?.draft.text).toBe('unsent draft');
+      s.patch({ cardHidden: s.state().screen.questions[0]?.questionId ?? null });
       expect(s.state().editor.text).toBe('unsent draft');
       expect(said).toEqual([]);
       expect(written()).toHaveLength(1);
@@ -487,7 +493,7 @@ describe('createReconnect', () => {
       const m = mount({ board, again: () => Promise.resolve(err('offline')), reload: (state) => { kept = state; reloads += 1; }, answer: (method) => method === 'status' ? { candidate: 'fake:a', prefixHash: '', busy: false, pending: [], adapters: [], build: String(Number(buildStamp()) + 1_000) } : null });
       m.term.feed('unsent draft');
       m.term.feed('\u001b[I');
-      await until(() => m.frame().join('\n').includes(OLDER));
+      await until(() => m.frame().join('\n').includes(OLDER_BY_NUMBER));
       m.term.feed('R');
       expect(reloads).toBe(0); // The composer owns letters while it has a draft.
       m.term.feed('\u0013'); // The existing stash gesture leaves the update card focused.

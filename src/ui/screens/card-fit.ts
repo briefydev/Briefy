@@ -1,7 +1,7 @@
 // A card's rows in the height it has: never cut. The question scrolls and the answers stay under it; where the answers
 // alone outgrow the room they become a window of their own that follows the one Enter takes, so the wheel can never
 // put it out of sight. What is not drawn is counted on a row of the card.
-import { clipWords } from '../paint/lay.js';
+import { cellsWide, clipWords } from '../paint/lay.js';
 import { c, widthOf } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import type { Modal } from './cockpit.js';
@@ -41,12 +41,13 @@ const said = (words: string, room: number): ModalRow => ({ cells: [c('plain', ' 
 const viewOf = (m: Modal, asked: Rows, shown: number): View => ({ total: asked.length, shown: Math.min(asked.length, Math.max(0, shown)), back: m.scroll ?? 0, anchor: 'top' });
 const seen = (rows: Rows, v: View): Rows => windowOf(rows, { shown: v.shown, back: v.back, anchor: 'top' });
 
-/** Every answer under the question's window; the blank row between them counts what is out of it. */
+/** Every answer under the question's window; a row between them counts what is out of it, with air under it where the
+ *  card has the height. */
 const stacked = (m: Modal, p: Parts, o: { readonly room: number; readonly shown: number; readonly whole: boolean }): CardFit => {
   const region = viewOf(m, p.asked, o.shown);
   const words = hidden(region);
   const gap = words === '' ? -1 : p.pinned.findIndex(blank);
-  const pinned = p.pinned.map((row, i) => (i === gap ? said(words, o.room) : row));
+  const pinned = p.pinned.flatMap((row, i) => (i === gap ? [said(words, o.room), ...(o.whole ? [row] : [])] : [row]));
   return { rows: [...p.head, ...seen(p.asked, region), ...pinned, ...p.keys], region, head: p.head.length, whole: o.whole };
 };
 
@@ -78,13 +79,17 @@ const answersSaid = (s: Split, from: number, shown: number): string => {
   return `${first === last ? `answer ${String(first + 1)}` : `answers ${String(first + 1)}–${String(last + 1)}`} of ${String(at(s.answers.length - 1) + 1)}`;
 };
 
+/** The count beside the title. */
+const counted = ([title, ...rest]: Rows, count: string, room: number): Rows => (title === undefined ? [] : [count === '' ? title : beside(title, count, room), ...rest]);
+
 /** Two windows, and one row that says what is out of each. */
 const squeezed = (m: Modal, p: Around, s: Split, o: { readonly room: number; readonly height: number }): CardFit => {
   const space = Math.max(1, o.height - p.head.length - p.keys.length);
   const fits = s.asked.length + s.answers.length <= space;
-  const mark = !fits && space > 1 ? 1 : 0;
-  const body = space - mark;
   const least = Math.min(s.asked.length, ASKED_LEAST);
+  // The count takes a row of its own unless the answer Enter takes needs it: then it stands beside the title.
+  const mark = !fits && space - 1 - Math.min(1, least) >= s.rows ? 1 : 0;
+  const body = space - mark;
   const kept = Math.max(1, Math.min(s.answers.length, Math.max(s.rows, body - least), Math.max(1, body - Math.min(1, least))));
   const region = viewOf(m, s.asked, body - kept);
   const shown = Math.min(s.answers.length, body - region.shown);
@@ -92,7 +97,9 @@ const squeezed = (m: Modal, p: Around, s: Split, o: { readonly room: number; rea
   const drawn = s.answers.slice(from, from + shown);
   const out = hidden(region);
   const words = [...(out === '' ? [] : [`question ${out}`]), ...(m.bar === undefined || drawn.length === s.answers.length ? [] : [answersSaid(s, from, shown)])];
-  return { rows: [...p.head, ...seen(s.asked, region), ...drawn, ...(mark === 0 || words.length === 0 ? [] : [said(words.join(' · '), o.room)]), ...p.keys], region, head: p.head.length, whole: false };
+  const count = words.join(' · ');
+  const head = mark === 0 ? counted(p.head, count, o.room) : p.head;
+  return { rows: [...head, ...seen(s.asked, region), ...drawn, ...(mark === 0 || count === '' ? [] : [said(count, o.room)]), ...p.keys], region, head: p.head.length, whole: false };
 };
 
 /** The card laid out to `height` rows of `room` columns. It gives up its blank rows first, then the legend's further
@@ -102,21 +109,28 @@ export const cardFit = (m: Modal, o: { readonly room: number; readonly height: n
   const lean = { ...p, head: inked(p.head), keys: inked(p.keys) };
   const short = { ...lean, keys: lean.keys.slice(0, 1) };
   const left = (q: Parts): number => o.height - q.head.length - q.keys.length - q.pinned.length;
-  if (left(p) >= Math.min(p.asked.length, ASKED_LEAST)) return stacked(m, p, { room: o.room, shown: left(p), whole: true });
+  if (left(p) >= p.asked.length) return stacked(m, p, { room: o.room, shown: left(p), whole: true });
+  if (left(p) > ASKED_LEAST) return stacked(m, p, { room: o.room, shown: left(p) - 1, whole: true });
   const next = [lean, short].find((q) => left(q) >= Math.min(p.asked.length, 1));
   if (next !== undefined) return stacked(m, next, { room: o.room, shown: left(next), whole: false });
   const s = splitOf(m, p);
   const title = short.head.slice(0, 1);
   const bare = { head: title, keys: [] };
   const around = [short, { head: short.head, keys: [] }, { head: title, keys: short.keys }].find((a) => o.height >= a.head.length + a.keys.length + s.rows + SPARE);
-  return squeezed(m, waiting(m, around ?? bare, o.room), s, o);
+  return squeezed(m, around ?? bare, s, o);
 };
-/** A card with no room for its legend says beside its title that it does not take your keys yet: the title is always drawn. */
-const waiting = (m: Modal, a: Around, room: number): Around => {
-  const [title, ...rest] = a.head;
-  if (m.waits === undefined || a.keys.length > 0 || title === undefined) return a;
-  const spare = Math.max(0, room - widthOf(title.cells.map((cell) => cell.text).join('')));
-  return { ...a, head: [{ ...title, cells: [...title.cells, c(inkOf('overlay1'), clipWords(` · ${m.waits}`, spare))] }, ...rest] };
+/** Where a title's row keeps the air before what stands at its right end: the cell before the last. */
+const PAD = -2;
+/** Words quiet beside the title, in the air before what stands at the row's right end, or in what is left of the row. */
+const beside = (title: ModalRow, words: string, room: number): ModalRow => {
+  const { cells } = title;
+  const [pad] = cells.slice(PAD);
+  const gap = pad !== undefined && cells.length > 1 - PAD && pad.text.trim() === '' ? cells.length + PAD : -1;
+  const air = gap < 0 ? Math.max(0, room - cellsWide(cells)) : Math.max(0, widthOf(cells[gap]?.text ?? '') - 1);
+  const text = clipWords(` · ${words}`, air);
+  const lead = gap < 0 ? cells : cells.slice(0, gap);
+  const end = gap < 0 ? [] : [c('plain', ' '.repeat(air + 1 - widthOf(text))), ...cells.slice(gap + 1)];
+  return { ...title, cells: [...lead, c(inkOf('overlay1'), text), ...end] };
 };
 /** A row of the question and the row that counts, beside the answer Enter takes. */
 const SPARE = 2;

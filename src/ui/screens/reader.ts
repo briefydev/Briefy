@@ -5,7 +5,7 @@ import { DIAL_SAID, PROFILES } from '../../harness/modes.js';
 import { wrapPlain, type Line } from '../markdown.js';
 import { textOf, type Row } from '../paint/model.js';
 import type { FrameInput, Painted } from './frame.js';
-import { secretTakes, typedHint, walkable } from '../card-model.js';
+import { asRead, secretTakes, typedHint, walkable } from '../card-model.js';
 import { OPTION_DIGITS } from '../keys.js';
 import { taskModelPicker } from '../task-setup.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js'; import { spawns } from '../../harness/roles.js';
@@ -78,11 +78,12 @@ const listLines = (title: string, items: readonly { readonly label: string; read
 /** A card in one sentence: who asks, what, and every way to answer it. The answers are read as the dialog
  *  draws them (`asking.ts`, E62): numbered in the order the arrows walk them, the words row among them, with
  *  the letter that also answers in brackets — `1. Yes, once (y)` — so a reader hears the same keys a sighted
- *  reader sees. */
-const cardLine = (q: Question): string => {
+ *  reader sees. While letters are a held line's, none is read out, and Space is one of them. */
+const cardLine = (ui: FrameInput['ui'], given: Question): string => {
+  const q = asRead(ui, given), lettersOff = ui.draftHeld === true;
   const walk = walkable(q);
-  const answers = walk.map((x, i) => `${String(i + 1)}. ${x.label}${x.answer !== '' && x.key !== '' && !OPTION_DIGITS.includes(x.key) ? ` (${x.key})` : ''}`).join(', ');
-  const typed = typedHint(q);
+  const answers = walk.map((x, i) => `${String(i + 1)}. ${x.label}${!lettersOff && x.answer !== '' && x.key !== '' && !OPTION_DIGITS.includes(x.key) ? ` (${x.key})` : ''}`).join(', ');
+  const typed = lettersOff ? '' : typedHint(q);
   // What each answer costs, spoken with it: on screen it is a line under the row you are on, and a reader that
   // dropped it would ask for an irreversible yes while saying least about it of any surface (R29, E62).
   const costs = walk.filter((x) => x.cost !== undefined && x.cost !== '').map((x) => `${x.label}: ${String(x.cost)}`);
@@ -105,7 +106,7 @@ const pickerLines = (f: FrameInput, fronts: FrontListResult): readonly string[] 
 };
 
 const overlayLines = (f: FrameInput): readonly string[] => {
-  if (f.question !== null) return [cardLine(f.question)];
+  if (f.question !== null) return [cardLine(f.ui, f.question)];
   if (f.ui.settings !== null) return settingsLines(f, f.ui.settings);
   if (f.ui.dial) return [`mode: ${String(PROFILES.indexOf(f.ui.profile) + 1)} of ${String(PROFILES.length)}. Shift-Tab moves, Enter or Esc closes.`, ...PROFILES.map((m, i) => `${String(i + 1)}. ${m} — ${DIAL_SAID[m]}${m === f.ui.profile ? ' (current)' : ''}`)];
   if (f.ui.picking && f.fronts !== null) return pickerLines(f, f.fronts);

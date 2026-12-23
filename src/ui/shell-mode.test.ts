@@ -56,9 +56,8 @@ describe('the composer in shell mode', () => {
     expect(composerInks(typed('caffeinate the session for an hour'))).toEqual(OWN);
   });
 
-  it('says nothing of a secret that starts with `!`: the composer keeps its own inks and draws none of it (task row 125)', () => {
-    // The key card stands in the tray on the composer, so the row over the line is the tray's body, not the lit edge
-    // (2026-10-14); the foot keeps its own ink, never the shell's.
-    expect(composerInks(typed('!pa55', SECRET))).toEqual({ ...OWN, rules: [undefined, 'track'], typed: undefined });
+  it('says nothing of a secret that starts with `!`: its card has the line’s place, in no shell ink', () => {
+    const { rules, typed: line } = composerInks(typed('!pa55', SECRET));
+    expect([...rules, line]).not.toContain(inkOf('shell'));
   });
 });

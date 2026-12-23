@@ -221,7 +221,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   // A region scrolled back stays on its row while rows arrive, in every frame that is painted (`anchor.ts`).
   const anchor = createAnchor(s);
   const painter = createPainter(s, term, bell, { before: anchor, painted: (f) => { watch.painted(f); trace?.painted(f); ready.painted(); }, answered: () => { watch.answered(); ready.painted(); } });
-  const ready = createCardReady(s, { write: term.write, changed: painter.schedule });
+  const ready = createCardReady(s, { write: term.write, changed: () => { alone(settle); } });
   const finish = (): void => { painter.stop(); term.close(); finished(); };
   // `say` is the actions' own, bound late: the effects are built first because the actions need them back.
   const effects = createEffects(s, { bell, changed: painter.schedule, setMouse: term.setMouse, copy: (text) => { sendCopy(text, term.write); }, say: (text) => { actions.say(text); }, fronts: () => { void actions.frontsChanged(); } });
@@ -321,7 +321,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
       if (i.input.length > 1 && actions.insertDrop(i.input)) return;
       ready.key(i);
       actions.apply(i.input, i);
-    } else if (i.kind === 'paste') paste(s, i.text, actions);
+    } else if (i.kind === 'paste') { ready.pasted(); paste(s, i.text, actions); }
     else if (i.kind === 'mouse') actions.onMouse(i.report);
     else if (i.kind === 'focus') focusChanged({ focused: i.focused });
     else { painter.reply(i.text); ready.reply(i.text); trace?.reply(i.text); }
@@ -372,9 +372,9 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     flush: () => {
       batch.stop();
       settle();
-      atRest(s, nowOf(s.props));
-      painter.paintNow();
       ready.rest();
+      settle();
+      atRest(s, nowOf(s.props));
       painter.paintNow();
     },
     quit: finish,
