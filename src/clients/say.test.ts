@@ -17,6 +17,7 @@ import { boardRow } from '../evals/board-fixture.js';
 import { fakeClient } from '../evals/frame-fixture.js';
 import { fakeTermIo, until, type FakeIo } from '../engine/loop-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
+import { settled } from '../harness/fixture.js';
 
 type Card = { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly taskId: string; readonly kind: 'permission' | 'question'; readonly secret?: true; readonly repo?: string };
 const PUSH: Card = { questionId: 'q1', text: 'git push origin HEAD?', options: ['allow', 'deny', 'always'], taskId: '7', kind: 'permission', repo: '/r' };
@@ -335,6 +336,17 @@ describe('briefy say (T26)', () => {
       return method === 'action.get' && o.row !== undefined ? Promise.resolve(ok(o.row(params))) : d.client.call(method, params);
     } };
   };
+
+  // The turn still waits in the daemon as the say lets go of its socket, and reads that as a socket that died.
+  it('a say ended by a card opens no socket again, so its process ends', async () => {
+    const d = daemonOf('never'), gone = Promise.withResolvers<Result<unknown, string>>();
+    let opened = 0;
+    const client: Client = { ...cardOpen(d, { run: () => gone.promise, row: (params) => takenRow(params, []) }), close: () => { gone.resolve(err(`${DISCONNECTED}: closed`)); } };
+    const r = await ended(said(d, 'never touch the legacy folder', { json: true, requestId: 'r-held', connect: () => { opened += 1; return Promise.resolve(ok(client)); } }));
+    await gone.promise;
+    await settled();
+    expect([r.code, opened]).toEqual([1, 1]);
+  });
 
   it('a card already open here, which the line waits behind, ends the say the same way — naming the line the daemon took', async () => {
     const d = daemonOf('never');
