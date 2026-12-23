@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import type { EventBus, TurnKind } from '../core/events.js';
 import { isGoalId } from '../core/goal.js';
-import { PHONE_FROM, type Door } from '../core/relay.js';
+import { PHONE_FROM, VIA_FROM, type Door, type Via } from '../core/relay.js';
 import { route } from '../core/router.js';
 import { sameKey } from '../core/same-path.js';
 import { TAKEN } from '../core/words.js';
@@ -37,15 +37,13 @@ export const isAction = (kind: TurnKind, input: string, here: string | null): bo
 
 /** **Who sent a line, when it is not the person at their own composer**: the label rides the line's `turn.started`, so a
  *  screen that replays the conversation draws it the same way; the composer's own lines carry none and stay `you`. */
-const SAY_FROM = 'briefy say';
-const AGENT_FROM = 'an agent';
-export const lineFrom = (p: { readonly door?: Door | undefined; readonly via?: 'say' | 'mcp' | 'slack' | 'telegram' | undefined }): { readonly from?: string } => {
-  const from = p.door === 'remote' ? PHONE_FROM : p.via === 'say' ? SAY_FROM : p.via === 'mcp' ? AGENT_FROM : undefined;
+export const lineFrom = (p: { readonly door?: Door | undefined; readonly via?: Via | undefined }): { readonly from?: string } => {
+  const from = p.door === 'remote' ? PHONE_FROM : p.via === undefined ? undefined : VIA_FROM[p.via];
   return from === undefined ? {} : { from };
 };
 
 /** Whether a line's sender is a script or an agent rather than a person — at their composer or on their phone. */
-export const byMachine = (from: string | undefined): boolean => from === SAY_FROM || from === AGENT_FROM;
+export const byMachine = (from: string | undefined): boolean => from === VIA_FROM.say || from === VIA_FROM.mcp;
 
 const CHECKOUT = 'checkout';
 /** Commands known never to write the owner's checkout: each holds its task alone, or nothing. Every other command holds

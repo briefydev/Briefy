@@ -101,10 +101,17 @@ export type Door = 'here' | 'remote';
 export const RELAY_COMMANDS: ReadonlySet<string> = new Set(['/help', '/status', '/settings', '/effort', '/mode', '/report', '/diff', '/trace', '/why', '/decisions', '/memory', '/models', '/tell', '/pause', '/kill', '/resume', '/merge', '/done', '/turns', '/study']);
 /** Who sent a line that came by the relay, as the conversation draws it (`harness/front-actions.ts lineFrom`). */
 export const PHONE_FROM = 'your phone';
+/** **Every client that names itself on a line** (`rpc.ts turnParams`), and what the line's sender is then called: one
+ *  added without a name does not compile. Slack and Telegram are read on a phone, and stand where it does. */
+export const VIA_FROM = { say: 'briefy say', mcp: 'an agent', slack: PHONE_FROM, telegram: PHONE_FROM } as const;
+export type Via = keyof typeof VIA_FROM;
 /** A sender as a person reads it: a shell's lines carry the command's own name, which is no place. */
-export const senderWords = (from: string): string => (from === 'briefy say' ? 'the command line' : from);
+export const senderWords = (from: string): string => (from === VIA_FROM.say ? 'the command line' : from);
 
 export const notFromAPhone = (what: string): string => `${what} is not something a phone may do — it stays at the terminal; from a phone, say it in words or use ${[...RELAY_COMMANDS].join(' ')}`;
+/** What a `!` line that was not typed at Briefy's own terminal is answered; `from`: who sent it, a phone where unsaid. */
+export const notTypedHere = (from: string | undefined): string =>
+  from === undefined || from === PHONE_FROM ? notFromAPhone('the `!` shell') : `the \`!\` shell runs a line typed at Briefy's own terminal; this one came from ${senderWords(from)}, so run the command there, or ask for it in words`;
 
 export const RELAY = {
   answerMs: 10_000, // how long a phone's call waits for the daemon (E7r: ≤ 10 s)

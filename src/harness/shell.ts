@@ -10,7 +10,7 @@ import { paths } from '../core/paths.js';
 import { z } from 'zod';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { EventBus, Stamped } from '../core/events.js';
-import { notFromAPhone, type Door } from '../core/relay.js';
+import { notTypedHere, type Door } from '../core/relay.js';
 import type { Store } from '../memory/store.js';
 import { workerEnv } from '../workers/env.js';
 import { gitVerbAt } from '../core/shell-line.js'; import { headOf, segmentsOf, wordsOf } from './shell-line.js';
@@ -69,7 +69,7 @@ export const createShellTurns = (o: { readonly cwd: string; readonly bus: EventB
       // Called after lane admission: a line queued before shutdown never starts after it, and the transcript says so.
       if (stop.signal.aborted) return local(o, turnId, { kind: 'command', input, ...from, answer: () => err(`Stopped at daemon shutdown: ${input}`) }).then(() => err('Chat stopped'));
       running = local(o, turnId, { kind: 'command', input, ...from, answer: async () => {
-        if (door === 'remote') return notFromAPhone('the `!` shell');
+        if (door === 'remote' || from.from !== undefined) return notTypedHere(from.from);
         const command = input.slice(1).trim();
         if (command === '') return err('`!` needs a command after it — `!ls` runs ls here, as you');
         // Called before it runs: a daemon that dies under the line leaves this call without a result for the next boot.

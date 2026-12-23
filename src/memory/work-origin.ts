@@ -5,7 +5,7 @@
 //
 // Made beside the schema, as `store-issues.ts` is, not by a version step: an older Briefy still opens this store. What it
 // files there has no origin, and reads as unknown here, as every row filed before this table does.
-import type { Door } from '../core/relay.js';
+import type { Door, Via } from '../core/relay.js';
 import { z } from 'zod';
 import { attempt, type Result } from '../core/result.js';
 import { schemaChange, type Db } from './db.js';
@@ -34,7 +34,7 @@ export type PlanFrom = { readonly origin: Origin; readonly parent?: RequestIdent
 
 /** The door a line came through, by what its client said of itself (`core/rpc.ts turnParams`): the relay's is the phone's
  *  unless the client there named itself; a line with neither is the composer's. */
-export const lineSender = (p: { readonly door?: Door | undefined; readonly via?: 'say' | 'mcp' | 'slack' | 'telegram' | undefined }): OriginKind =>
+export const lineSender = (p: { readonly door?: Door | undefined; readonly via?: Via | undefined }): OriginKind =>
   p.door === 'remote' ? (p.via === 'slack' || p.via === 'telegram' ? p.via : 'phone') : p.via === 'say' || p.via === 'mcp' ? p.via : 'typed';
 
 /** Whether a row was filed through one of these doors; a row with no origin kept came through none that is known. */
