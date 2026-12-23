@@ -180,7 +180,7 @@ export const modelForRole = (i: RoleInput, o: { readonly role: Role; readonly ad
 
 /** The half of a row's `why` that says whether it is on the model answering you. */
 const onWhy = (i: RoleInput, id: string): string =>
-  onAdapter(i, id).followed ? 'on the model answering you' : `on the model its CLI is set to${answering(i) === '' ? '' : ' — the model answering you does not run here'}`;
+  onAdapter(i, id).followed ? 'on the model answering you' : `on the model its CLI is set to${workerOfCliRow(i.front, '') === id ? '' : ' — the model answering you does not run here'}`;
 
 /** Why a worker row names nothing on a machine whose every worker bills an API key. */
 const KEY_ONLY = 'none chosen, and an API key runs only a worker you choose — /role worker <model> chooses one';

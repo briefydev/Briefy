@@ -3,6 +3,7 @@
 // from the live list, with made-up models.
 import { describe, expect, it } from 'vitest';
 import { ADAPTER_IDS, familyOfAdapter, identityOf } from '../workers/adapter.js';
+import { KEYS } from '../providers/keys.js';
 import { collapseWarning, collapses, modelForRole, roleRows, roleRunsSaid, tableRows, unnamedWriter, workerModelOn, type RoleInput, type RoleRow } from './roles.js';
 
 const [ONE = 'codex', TWO = 'raw-openai'] = ADAPTER_IDS;
@@ -42,6 +43,17 @@ describe('a model per role — everything follows the model you chose', () => {
     // The row names the model, never the bare vendor: the front is on `one-small` and so is the worker.
     expect(model(machine, 'worker')).toBe(identityOf(ONE, 'one-small'));
     expect(by(machine, 'worker')).toBe('follows the model you chose');
+  });
+
+  it('says the model answering you does not run on a worker, but for the CLI whose own row answers', () => {
+    const plan = KEYS[0]?.plan;
+    if (plan === undefined) throw new Error('an installed CLI answers the chat');
+    const why = (over: Partial<RoleInput>): string | undefined =>
+      roleRows({ ...machine, adapters: [{ id: plan.adapter, models: [] }, { id: TWO, models: [] }], front: `${plan.installed.family}:cli`, ...over }).find((r) => r.role === 'worker')?.why;
+    const own = 'on the model its CLI is set to', other = `${own} — the model answering you does not run here`;
+    expect(why({})).toBe(`the family answering you, ${own}`);
+    expect(why({ repoPin: TWO })).toBe(`the repo pin speaks for every worker — ${other}`);
+    for (const front of ['acp:an-agent', 'openai-compat:mine:a-model', 'codex-native-thread:cli']) expect(why({ front })).toBe(`it finishes the most of what it is given here — ${other}`);
   });
 
   it('the supervisor is the front itself until chosen', () => {
