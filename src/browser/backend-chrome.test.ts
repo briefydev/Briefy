@@ -9,6 +9,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { chromeStarted } from '../evals/chrome-start.js';
+import { write } from '../evals/kit.js';
 import { onHost } from '../workers/jail-fixture.js';
 
 /** The installer's build before a browser of the person's: the test never starts their everyday browser's binary. */
@@ -40,7 +42,7 @@ describe.skipIf(binary === '')('a tab of our own Chrome', () => {
     const dir = await mkdtemp(join(tmpdir(), 'own-close-'));
     const own = createOwnChrome({ binary: () => Promise.resolve(binary), profile: join(dir, 'chrome'), log: () => undefined });
     try {
-      expect(await own.up({ headless: true })).toEqual({ ok: true, value: undefined });
+      expect(await chromeStarted(() => own.up({ headless: true }), write)).toEqual({ ok: true, value: undefined });
       for (const caller of CALLERS) {
         expect((await own.ask({ type: 'navigate', url: `${origin}/${caller}`, caller })).ok).toBe(true);
         expect(await own.ask({ type: 'close', caller })).toMatchObject({ ok: true, value: { of: 'closed' } });

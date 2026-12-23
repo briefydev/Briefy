@@ -17,6 +17,7 @@ import { createBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
 import type { Chrome } from './browser-fixture.js';
 import type { Cases, Eyes } from './browser-stand.js';
+import { chromeStarted } from './chrome-start.js';
 import { caseGroup, write, type Checks } from './kit.js';
 import type { Group } from './runner.js';
 
@@ -62,7 +63,7 @@ const ownChromeUp = async (o: OwnOptions): Promise<{ readonly chrome: Chrome; re
   await startBrowserLink({ config: () => cfg, save, bus: createBus(), log, own: own.tabs, waiting: waitingNow });
   const backends = startBackends({ extension: browserLink, own, door: null, config: () => cfg, save });
   const eyes = backends.for({ choose: null, profile: () => 'full-auto' });
-  const up = await own.up({ headless: true, ...(o.args === undefined ? {} : { args: o.args }) });
+  const up = await chromeStarted(() => own.up({ headless: true, ...(o.args === undefined ? {} : { args: o.args }) }), write);
   if (!up.ok) throw new Error(up.error);
   write(`  browser: own Chrome · ${binary} · no extension`);
   const chrome = await eyeOn(own, binary);

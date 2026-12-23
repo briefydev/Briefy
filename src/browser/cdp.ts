@@ -190,10 +190,13 @@ export type Launched = { readonly cdp: Cdp; readonly child: ChildProcess | null 
 /** The arguments every launch shares: the profile, the debugging pipe, no first-run chrome, no GPU. */
 const baseArgs = (profile: string, o: { readonly headless: boolean }): readonly string[] => [...(o.headless ? ['--headless=new'] : []), `--user-data-dir=${profile}`, '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble', '--disable-gpu'];
 
+/** Why a launch failed when the wait alone ran out: the browser may only have been slow. */
+export const NO_ANSWER = `no answer on its pipe within ${String(UP_WAIT_MS)} ms`;
+
 /** '' once the browser answers on its wire; else why not — it exited, its pipe closed, or the wait ran out. */
 const answering = (cdp: Cdp, child: ChildProcess): Promise<string> =>
   new Promise((resolve) => {
-    const late = setTimeout(() => { resolve(`no answer on its pipe within ${String(UP_WAIT_MS)} ms`); }, UP_WAIT_MS);
+    const late = setTimeout(() => { resolve(NO_ANSWER); }, UP_WAIT_MS);
     const done = (why: string): void => {
       clearTimeout(late);
       resolve(why);
