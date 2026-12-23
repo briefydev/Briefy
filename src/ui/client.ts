@@ -30,6 +30,10 @@ export type Client = {
   readonly close: () => void;
 };
 
+/** The picture on this machine's clipboard, or why there is none (`clipboard.ts`). */
+export type Clipped = { readonly kind: 'picture'; readonly png: Buffer } | { readonly kind: 'none'; readonly why: string };
+export type ReadClipboard = () => Promise<Clipped>;
+
 /** **The daemon on another machine** (`briefy --host`, `host.ts`): this socket is an ssh link to it. A path the daemon
  *  names is a path *there*, so a program that opens one runs there too, on this terminal, over the same link — and
  *  what is only this machine's (a dropped file, the folder picker, a window editor) says so instead of acting here. */

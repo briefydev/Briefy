@@ -12,9 +12,8 @@ import { burst } from '../ui/chords.js';
 import { createApply, createSubmit } from '../ui/commands.js';
 import { commandAction } from './command-flow.js';
 import { closesCards, keepsRefusedCards, sendsHeldAnswers } from './card-close.js';
-import { dropElsewhere, dropFrom, dropInserter, keepDropped, keepLarge } from '../ui/drop.js';
+import { draftFiles } from './draft-files.js';
 import { paths } from '../core/paths.js';
-import { startsProject } from '../core/refuse-init.js';
 import { createLive } from '../ui/live.js';
 import { notify } from '../ui/notify.js';
 import { NO_KEYS, routeKey } from '../ui/keymap.js';
@@ -32,8 +31,6 @@ import { createPicks } from './picks.js';
 import { backToTask, taskModelPicker } from '../ui/task-setup.js';
 import { createReviewer } from '../ui/review-actions.js';
 import { closesScreen, screenFromEvent } from '../ui/screens/from-events.js';
-import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { repoEvents } from './repo-events.js';
 import type { Stamped } from '../core/events.js';
 import { createLines } from './lines.js';
@@ -139,10 +136,7 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
   });
   const openReview = (id: string): void => { void reviewer.open(id).finally(painter.schedule); };
   const { runLine, openRoom, switchTask } = createLines(s, { call, quit, answerCard, switchRepo, takes: tour.takes, say, echo: (text) => { s.dispatch({ type: 'local.echo', text }); }, changed: painter.schedule, sent: tasks.sent, dismiss: (why) => void reviewer.dismiss(why), review: openReview, addRepo: () => { adds.current(); }, io, ...(there === undefined ? {} : { there }) });
-  // Built per drop, so a path is resolved against the repo this session is in *now* (17.1), not the one it opened in.
-  // With the daemon on another machine a dropped file is said, never mentioned: the file is here (`briefy --host`).
-  // A folder where work starts a project spells every drop from home (`dropFrom`), so its files are found to copy in.
-  const insertDrop = (text: string): boolean => (there === undefined ? dropInserter({ update: s.updateEditor, repo: dropFrom(s.state().attached, (folder) => startsProject(folder, homedir())), exists: existsSync, keep: keepDropped(paths.home), large: keepLarge(paths.home) })(text) : dropElsewhere(text, { exists: existsSync, say, target: there.target }));
+  const { insertDrop, pastePicture } = draftFiles(s, { say, changed: painter.schedule, ...(there === undefined ? {} : { there }) });
   const { addRepo, browsed, holds } = createAddRepo(s, painter, { runLine });
   adds.current = addRepo;
 
@@ -166,7 +160,7 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
       session: { patch: s.patch, say, call, quit, defer: (back) => { s.dispatch({ type: 'local.card.defer', ...(back ? { back: true } : {}) }); } },
       editor: { update: editor.update, submit, cols: s.draftCols },
       ...(s.props.caps.reader ? { announce: (text: string) => { if (!secretTakes(s.state().ui, s.derived().question)) say(text); } } : {}),
-      view: viewActions({ session: s, client, io, write: term.write, say, pick, reviewer, update: editor.update, switchRepo, rowMenu: menus.run, boardMenu: openLit, menuAct: menus.act, browse: browsed, fileTask: tasks.file, openRoom, switchTask, attach: () => { attachWord(); }, changed: painter.schedule, scrollModal: modal.scroll, runLine, tour: (action) => void tour.act(action), ...(there === undefined ? {} : { there }) }),
+      view: viewActions({ session: s, pastePicture, client, io, write: term.write, say, pick, reviewer, update: editor.update, switchRepo, rowMenu: menus.run, boardMenu: openLit, menuAct: menus.act, browse: browsed, fileTask: tasks.file, openRoom, switchTask, attach: () => { attachWord(); }, changed: painter.schedule, scrollModal: modal.scroll, runLine, tour: (action) => void tour.act(action), ...(there === undefined ? {} : { there }) }),
     });
   };
   /** The action bar's attach word, clicked (§1): the detach ^Q does while a worker holds the keys, and `^A a`'s

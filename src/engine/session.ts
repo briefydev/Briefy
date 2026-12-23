@@ -14,7 +14,7 @@ import { movesOf } from './move.js';
 import { keyApart } from './secret-line.js';
 import type { Stamped } from '../core/events.js';
 import type { Caps, Look } from '../ui/caps.js';
-import type { Client, connect, There } from '../ui/client.js';
+import type { Client, connect, There, ReadClipboard } from '../ui/client.js';
 import { elsewhereOf, isYouLine, liveKeyOf, liveRowsOf, reviewingOf, transcriptLines, transcriptRows } from '../ui/conversation.js';
 import { welcomeShown } from '../ui/screens/welcome.js';
 import { outKeyOf } from '../ui/screens/call-rows.js';
@@ -68,8 +68,9 @@ export type ClientProps = Attachment & Pick<Ui, 'leave'> & ReloadHooks & {
   readonly welcome?: Ui['welcome'];
   /** How to open the daemon's socket again once it is gone (T36): the launcher's own `connect`; absent on a stand.
    *  `there`: the daemon's machine where it is another (`briefy --host`) — a path the daemon names is a path there, so
-   *  nothing on this machine is opened, linked or picked for it (`ui/handover.ts`). */
-  readonly again?: (o?: Wake) => ReturnType<typeof connect>; readonly there?: There;
+   *  nothing on this machine is opened, linked or picked for it (`ui/handover.ts`). `clipboard`: the picture on this
+   *  machine's clipboard, when `^V` asks; absent on a stand, so only a person's own client reads what they copied. */
+  readonly again?: (o?: Wake) => ReturnType<typeof connect>; readonly there?: There; readonly clipboard?: ReadClipboard;
   /** The clock every `now` the frame reads comes from — a running call's clock, a task's span, a toast's age. The
    *  wall's by default; injected so a stand can plan the same frame on the same clock (E52 S8: a call stamped at 0
    *  ran `497807h57m` against `Date.now()` where the plan, at 0, said `0s`). */

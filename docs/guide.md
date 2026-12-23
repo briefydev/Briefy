@@ -453,6 +453,10 @@ terminals and screen-reader mode keep readable text. Icons that do not fully fit
 The images follow the same resize and placement handling as other pictures. Agent panes keep the CLI's
 own artwork. A running client must be reopened from the updated installation to load rendering fixes.
 
+`ctrl+v` in the chat's line adds the picture on your clipboard, as if you had dropped its file there. A terminal's own
+paste (`cmd+v`) carries words alone. macOS needs nothing for it; Linux uses `wl-paste` or `xclip` where one is there. With
+the daemon on another machine a line says to copy the file there instead.
+
 A picture is drawn in the conversation where the terminal supports one of those three: under the line you dropped it
 on in the chat, and under the call that returned it, in the chat and in a worker's pane. A click makes it as big as the pane allows, and
 a second click makes it small again. Under a grown picture, `open outside` opens it in your image viewer; a picture that
