@@ -1,7 +1,5 @@
-// **Briefy reviews anyone's pull request** (the owner, 2026-09-26: "i want briefy ahead of anyone … like superset,
-// agent orchestrator, code rabbit"). Briefy's reviewer only ever read its own workers' work. A code-review product reads
-// every PR in the repo — a person's too — and answers on GitHub: what the PR does, file by file, and each defect on its
-// own line with the code that fixes it. This is that, on the models the owner already signs in with:
+// **Briefy reviews anyone's pull request** — a person's too — and answers on GitHub: what the PR does, file by file, and
+// each defect on its own line with the code that fixes it, on the models the owner already signs in with:
 //   · every open PR Briefy did not open, once per head it is pushed to — `/review prs on` for the repo — or one PR on
 //     demand, `/review pr 12`;
 //   · a diff too big for one call is read whole, in parallel calls a batch of files each — never cut and called clean;
@@ -15,14 +13,14 @@ import { z } from 'zod';
 import { REVIEW } from '../core/budgets.js';
 import { fitted, packed } from '../core/fit.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
-import { readConfig, writeConfig, type Config, type PublishingDoor } from '../core/config.js';
+import { readConfig, writeConfig, type Config } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { paths } from '../core/paths.js';
 import type { Store } from '../memory/store.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { repoKey } from '../core/same-path.js';
 import type { StartTask } from '../tools/types.js';
-import { reviewFixes } from './pr-review-fix.js';
+import { reviewFixes, type Askable } from './pr-review-fix.js';
 import { noteOnce } from '../memory/store-notices.js';
 import { OWN_MARK } from './pr-read.js';
 import { git } from './results.js';
@@ -48,6 +46,8 @@ const openPrs = async (gh: Gh, cwd: string): Promise<readonly Foreign[]> => {
   if (read?.success !== true) return [];
   return read.data.filter((p) => !p.isDraft && !p.author.login.endsWith('[bot]')).map((p) => ({ number: p.number, title: p.title, body: p.body, author: p.author.login, head: p.headRefOid, branch: p.headRefName, base: p.baseRefName, fork: p.isCrossRepository }));
 };
+
+const askable = (p: Foreign): Askable => ({ number: p.number, title: p.title, head: p.head, branch: p.branch ?? '', fork: p.fork ?? false });
 
 /** One file of a pull request: its diff as text, and the new-side lines the diff shows — the lines a comment may sit on. */
 export type FileDiff = { readonly path: string; readonly text: string; readonly lines: ReadonlySet<number> };
@@ -222,8 +222,8 @@ const AT_A_LOOK = 2;
 export type PrReviews = { readonly tick: () => Promise<void>; readonly stop: () => void };
 
 /** **Every PR, once per head** — where the owner turned it on. PRs Briefy opened are its own watch's (`pr-watch.ts`). */
-export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly folder: string; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly start: StartTask; readonly everyMs?: number; readonly on?: () => Promise<boolean>; readonly config?: () => Config; readonly publishing?: PublishingDoor }): PrReviews => {
-  const fixes = reviewFixes(d);
+export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: string; readonly folder: string; readonly store: Store; readonly bus: EventBus; readonly repo: string; readonly start: StartTask; readonly everyMs?: number; readonly on?: () => Promise<boolean>; readonly config?: () => Config; readonly worker?: () => string }): PrReviews => {
+  const fixes = reviewFixes({ ...d, open: async (n) => (await openPrs(d.gh, d.cwd)).filter((p) => p.number === n).map(askable)[0] ?? null });
   const job: ReviewerJob = { session: d };
   const talk = reviewTalk({ ...d, job, curator: createCurator(d.store, d.bus, d.repo) });
   const on = async (): Promise<boolean> => {
@@ -254,7 +254,7 @@ export const createPrReviews = (d: KeepDeps & { readonly gh: Gh; readonly cwd: s
     const open = (await away(openPrs(d.gh, d.cwd))).filter((p) => !mine.has(p.number));
     // A teammate's `@briefy fix` on any of them (`pr-review-fix.ts`).
     for (const pr of open) {
-      await away(fixes.look({ number: pr.number, title: pr.title, head: pr.head, branch: pr.branch ?? '', fork: pr.fork ?? false }));
+      await away(fixes.look(askable(pr)));
       const talked = await reviewerResult(away(talk.look(pr)), { strict: true });
       if (!talked.ok) noteOnce(d, `${d.folder} PR #${String(pr.number)} threads`, pr.head, `PR #${String(pr.number)} thread reply failed: ${talked.error}`);
     }

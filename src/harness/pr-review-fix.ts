@@ -1,20 +1,21 @@
 // **`@briefy fix` on anyone's PR**. Briefy's review of a PR it did not open ends "Reply `@briefy fix`". A comment saying
-// so, from someone with a say in the repo, files one fix task on that PR's own head, told the review's line comments and
-// the words of the ask; when it lands and the push is allowed, its commits are pushed to the PR's branch — Briefy opens
-// nothing of its own — and the ask is answered with what changed. A PR from a fork is not Briefy's to push to.
+// so, from someone with a say in the repo, raises one card: the fix spends and publishes, and a comment consents to
+// neither. Yes files one fix task on that PR's own head, told the review's line comments and the words of the ask; when it
+// lands, its commits are pushed to the PR's branch — Briefy opens nothing of its own — and the ask is answered with what
+// changed. A PR from a fork is not Briefy's to push to.
 //
 // The task answers to the PR (`reviewOf: pr:<n>`), not to a task of the board, so Briefy's own review, disposition,
 // re-check and stall watch all leave it alone: its ending is this module's.
 import { z } from 'zod';
-import type { PublishingDoor } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
 import { briefLine } from '../core/intent.js';
 import { fitted } from '../core/fit.js';
 import { err, ok, type Result } from '../core/result.js';
-import { taskIn, type Store, type TaskRow } from '../memory/store.js';
-import { filedAs } from '../memory/work-origin.js';
+import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { filedAs, isFrom } from '../memory/work-origin.js';
 import type { StartTask } from '../tools/types.js';
-import type { Asker } from './ask.js';
+import { ownAnswer, type Asker } from './ask.js';
+import { fixOpen } from './merge-wait.js';
 import type { Gh } from './gh.js';
 import { OWN_MARK } from './pr-read.js';
 import { PROOF_HEADING } from './prove.js';
@@ -27,21 +28,22 @@ import { sayPr } from './pr-open.js';
 const MENTION = /@briefy\s+fix\b/iu;
 const TRUSTED: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const SHORT = 8;
-const COMMENTS_CHARS = 6000;
+const COMMENTS_CHARS = 6000, ASK_CHARS = 600;
+const START = 'start', LEAVE = 'leave it';
 
 /** An open PR a teammate may ask a fix on. */
-type Askable = { readonly number: number; readonly title: string; readonly head: string; readonly branch: string; readonly fork: boolean };
-type Ask = { readonly id: number; readonly body: string };
+export type Askable = { readonly number: number; readonly title: string; readonly head: string; readonly branch: string; readonly fork: boolean };
+type Ask = { readonly id: number; readonly body: string; readonly by: string };
 
-/** The newest `@briefy fix` from someone with a say in the repo, not yet answered. */
-const askOn = async (gh: Gh, cwd: string, pr: Askable, done: ReadonlySet<string>): Promise<Ask | null> => {
-  const said = await everyPage(gh, cwd, `repos/{owner}/{repo}/issues/${String(pr.number)}/comments?per_page=100`, z.object({ id: z.number(), body: z.string().default(''), author_association: z.string().default('') }));
+/** The newest `@briefy fix` from someone with a say in the repo, where Briefy has not answered since. */
+const askOn = async (gh: Gh, cwd: string, pr: Askable): Promise<Ask | null> => {
+  const said = await everyPage(gh, cwd, `repos/{owner}/{repo}/issues/${String(pr.number)}/comments?per_page=100`, z.object({ id: z.number(), body: z.string().default(''), author_association: z.string().default(''), user: z.object({ login: z.string() }).nullish() }));
   if (!said.ok) return null;
   const all = said.value;
   // Answered is on GitHub itself — Briefy's own reply after the ask — so a restart never answers an ask twice.
   const answered = Math.max(0, ...all.filter((c) => c.body.includes(OWN_MARK)).map((c) => c.id));
-  const asks = all.filter((c) => c.id > answered && TRUSTED.has(c.author_association) && MENTION.test(c.body) && !c.body.includes(OWN_MARK) && !c.body.startsWith(PROOF_HEADING));
-  return asks.filter((a) => !done.has(`${String(pr.number)}:${String(a.id)}`)).at(-1) ?? null;
+  const ask = all.findLast((c) => c.id > answered && TRUSTED.has(c.author_association) && MENTION.test(c.body) && !c.body.includes(OWN_MARK) && !c.body.startsWith(PROOF_HEADING));
+  return ask === undefined ? null : { id: ask.id, body: ask.body, by: ask.user?.login ?? 'ghost' };
 };
 
 /** The proof of this head's review (`prove.ts`), if one was posted: its tests, which the fix adds and makes pass. */
@@ -72,59 +74,91 @@ const headline = (summary: string): string => {
 
 export type ReviewFixes = { readonly look: (pr: Askable) => Promise<void>; readonly stop: () => void };
 
-/** Asks read on each look; each fix, when it lands, pushed to its PR and answered. */
-export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly store: Store; readonly bus: EventBus; readonly start: StartTask; readonly asker: Pick<Asker, 'ask'>; readonly auto: () => boolean; readonly publishing?: PublishingDoor }): ReviewFixes => {
-  const done = new Set<string>();
-  const fixing = new Map<string, { readonly pr: Askable }>();
-  const answer = async (pr: Askable, text: string): Promise<void> => {
-    await d.gh(d.cwd, ['pr', 'comment', String(pr.number), '--body', `${text} ${OWN_MARK}`]);
+/** Asks read on each look, each put to the owner; each fix they start, when it lands, pushed to its PR and answered. */
+export const reviewFixes = (d: { readonly gh: Gh; readonly cwd: string; readonly repo: string; readonly store: Store; readonly bus: EventBus; readonly start: StartTask; readonly asker: Pick<Asker, 'ask'>; /** The PR as it stands now, null where it is not open: a card may wait long past the look that raised it. */ readonly open: (number: number) => Promise<Askable | null>; /** The model a fix starts on; '' where none is known yet. */ readonly worker?: () => string }): ReviewFixes => {
+  // A fix is filed only on a yes, so one still open from before a restart keeps it; its PR's branch is read as it lands.
+  const filed = taskRows(d.store).filter((r) => isFrom(r, 'pr-review') && r.origin?.ref.includes('#') === true);
+  const taken = new Set(filed.map((r) => r.origin?.ref)), fixing = new Map(filed.filter(fixOpen).map((r) => [r.id, '']));
+  const cards = new Map<number, { readonly ref: string; readonly stop: AbortController }>();
+  const refOf = (pr: Askable, ask: Ask): string => `pr:${String(pr.number)}#issuecomment-${String(ask.id)}`;
+  const cardOf = (ref: string): string => `fix-ask:${encodeURIComponent(d.repo)}:${ref}`;
+  const answer = async (number: number, text: string): Promise<void> => {
+    await d.gh(d.cwd, ['pr', 'comment', String(number), '--body', `${text} ${OWN_MARK}`]);
   };
-  const look = async (pr: Askable): Promise<void> => {
-    const ask = await askOn(d.gh, d.cwd, pr, done);
-    if (ask === null) return;
-    done.add(`${String(pr.number)}:${String(ask.id)}`);
-    if (pr.fork) {
-      await answer(pr, `This PR comes from a fork, which Briefy cannot push to — the review's suggestions apply in one click each.`);
-      return;
-    }
+  const say = (detail: string): void => { d.bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); };
+  /** The owner's word on an ask, kept under its card's own name: a restart asks only what nobody answered. */
+  const wordOn = (ref: string): string | undefined => {
+    const said = d.store.recent(['question.answered'], Number.MAX_SAFE_INTEGER);
+    if (!said.ok) throw said.error;
+    return said.value.flatMap((e) => (e.type === 'question.answered' && e.questionId === cardOf(ref) && ownAnswer(e.answer) ? [e.answer] : [])).at(-1);
+  };
+  const file = async (pr: Askable, ask: Ask): Promise<void> => {
+    const ref = refOf(pr, ask);
+    if (taken.has(ref)) return;
+    taken.add(ref);
     await git(d.cwd, ['fetch', '--quiet', 'origin', pr.branch]);
     const brief = await briefOf(d.gh, d.cwd, pr, ask);
-    const filed = d.store.addTaskFrom({ kind: 'pr-review', ref: `pr:${String(pr.number)}` }, brief, 'implement');
-    if (!filed.ok) return;
-    d.store.updateTask(filed.value, { reviewOf: `pr:${String(pr.number)}` });
-    fixing.set(filed.value, { pr });
-    d.bus.emit({ type: 'task.created', taskId: filed.value, brief, compiled: null, ...filedAs(taskIn(d.store, filed.value)) });
-    d.start(filed.value, brief, 'implement', { from: pr.head });
-    await answer(pr, `On it — fixing this on \`${pr.branch}\` as task #${filed.value}.`);
+    const made = d.store.addTaskFrom({ kind: 'pr-review', ref }, brief, 'implement');
+    if (!made.ok) { say(`PR #${String(pr.number)}: the fix @${ask.by} asked for could not be filed — ${made.error.message}`); return; }
+    d.store.updateTask(made.value, { reviewOf: `pr:${String(pr.number)}` });
+    fixing.set(made.value, pr.branch);
+    d.bus.emit({ type: 'task.created', taskId: made.value, brief, compiled: null, ...filedAs(taskIn(d.store, made.value)) });
+    d.start(made.value, brief, 'implement', { from: pr.head });
+    await answer(pr.number, `On it — fixing this on \`${pr.branch}\` as task #${made.value}.`);
   };
-  /** Null where the push may go: on full-auto with a `/github` word that pushes, or on the person's yes on a card. */
-  const heldBack = async (row: TaskRow, pr: Askable): Promise<string | null> => {
-    if (d.auto() && ((await d.publishing?.now()) ?? 'local') !== 'local') return null;
-    const said = await d.asker.ask(`Push fix #${row.id} to ${pr.branch} on origin, as a teammate asked on PR #${String(pr.number)}?`, ['allow', 'deny'], { taskId: row.id, kind: 'permission' });
-    return said === 'allow' ? null : 'you kept it here';
+  /** One card for a comment, on every dial: a comment on GitHub never spends or publishes on its own word. */
+  const raise = async (pr: Askable, ask: Ask): Promise<void> => {
+    const ref = refOf(pr, ask), stop = new AbortController(), model = d.worker?.() ?? '';
+    cards.get(pr.number)?.stop.abort();
+    cards.set(pr.number, { ref, stop });
+    const words = fitted(ask.body.trim(), ASK_CHARS, () => `the rest: gh pr view ${String(pr.number)} --comments`);
+    const said = await d.asker.ask(`@${ask.by} asks for a fix on PR #${String(pr.number)} (${pr.title}):\n${words}\nStart a task on ${model === '' ? 'your worker model' : model}, then push its commits to ${pr.branch} on origin?`, [START, LEAVE], {
+      id: cardOf(ref), kind: 'question', kept: true, signal: stop.signal,
+      consequences: { [START]: `spends on one task now, and pushes its fix to ${pr.branch} with no second card`, [LEAVE]: 'starts and posts nothing; this comment is not asked about again' },
+    });
+    if (cards.get(pr.number)?.ref === ref) cards.delete(pr.number);
+    if (!ownAnswer(said)) return;
+    if (said !== START) { say(`PR #${String(pr.number)}: the fix @${ask.by} asked for — left for you, nothing started`); return; }
+    const now = await d.open(pr.number);
+    if (now === null) say(`PR #${String(pr.number)}: the fix @${ask.by} asked for has not started — the PR could not be read as open; it starts once it is`);
+    else await file(now, ask);
   };
-  const landed = async (row: TaskRow, pr: Askable): Promise<void> => {
-    // A teammate's comment is no permission: the push meets the jail's word, then asks on a card. A refusal is said on the task; the PR is told only that the fix is held.
-    const allowed = mayBriefy({ unattended: true }, 'push');
-    const held = allowed.ok ? await heldBack(row, pr) : allowed.error;
-    if (held !== null) {
-      sayPr(d, row.id, `PR #${String(pr.number)}: fix #${row.id} did not push — ${held} · stopped here, it is yours`);
-      await answer(pr, `The fix (task #${row.id}) is ready and was not pushed to \`${pr.branch}\`: the repo's owner holds it.`);
+  const look = async (pr: Askable): Promise<void> => {
+    const ask = await askOn(d.gh, d.cwd, pr);
+    if (ask === null) return;
+    const ref = refOf(pr, ask);
+    if (taken.has(ref) || cards.get(pr.number)?.ref === ref) return;
+    if (pr.fork) {
+      taken.add(ref);
+      await answer(pr.number, `This PR comes from a fork, which Briefy cannot push to — the review's suggestions apply in one click each.`);
       return;
     }
-    const pushed = await pushTo(d.cwd, row, pr.branch);
-    await answer(pr, pushed.ok ? `Fixed in ${pushed.value.slice(0, SHORT)}${headline(row.summary)}` : `The fix did not reach \`${pr.branch}\`: ${pushed.error}`);
+    const word = wordOn(ref);
+    if (word === START) await file(pr, ask);
+    else if (word === undefined) void raise(pr, ask);
+  };
+  const landed = async (row: TaskRow, number: number, known: string): Promise<void> => {
+    const branch = known === '' ? (await d.open(number))?.branch ?? '' : known;
+    // The yes on the ask covers this push; the jail's word still stands. A refusal is said on the task; the PR is told only that the fix is held.
+    const allowed = branch === '' ? err('the PR could not be read as open') : mayBriefy({ unattended: true }, 'push');
+    if (!allowed.ok) {
+      sayPr(d, row.id, `PR #${String(number)}: fix #${row.id} did not push — ${allowed.error} · stopped here, it is yours`);
+      await answer(number, `The fix (task #${row.id}) is ready and was not pushed${branch === '' ? '' : ` to \`${branch}\``}: the repo's owner holds it.`);
+      return;
+    }
+    const pushed = await pushTo(d.cwd, row, branch);
+    await answer(number, pushed.ok ? `Fixed in ${pushed.value.slice(0, SHORT)}${headline(row.summary)}` : `The fix did not reach \`${branch}\`: ${pushed.error}`);
   };
   const off = d.bus.subscribe((e) => {
-    const id = e.type === 'task.done' || e.type === 'task.failed' ? e.taskId : '';
-    const asked = fixing.get(id);
-    if (asked === undefined) return;
-    fixing.delete(id);
-    const row = taskIn(d.store, id);
-    if (e.type === 'task.done' && row !== undefined) void landed(row, asked.pr);
-    else void answer(asked.pr, `The fix (task #${id}) could not finish${e.type === 'task.failed' ? `: ${e.message}` : ''}`);
+    if (e.type !== 'task.done' && e.type !== 'task.failed') return;
+    const known = fixing.get(e.taskId), row = taskIn(d.store, e.taskId);
+    if (known === undefined || row === undefined) return;
+    fixing.delete(row.id);
+    const number = Number(row.reviewOf?.slice('pr:'.length));
+    if (e.type === 'task.done') void landed(row, number, known);
+    else void answer(number, `The fix (task #${row.id}) could not finish: ${e.message}`);
   });
-  return { look, stop: off };
+  return { look, stop: () => { off(); for (const c of cards.values()) c.stop.abort(); } };
 };
 
 /** The fix's commits onto the PR's own branch, fast-forward only: a teammate who pushed meanwhile is never overwritten. */
