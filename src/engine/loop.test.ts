@@ -56,10 +56,10 @@ describe('the client on the engine', () => {
       send(term, 'why is it red');
       expect(frame()).toContain('Getting your line ready…');
       fake.emit({ type: 'front.waiting', lines: [{ input: 'why is it red', since: 0 }], seq: 1, at: 0 });
-      expect(frame()).toContain('Your line waits: the chat is finishing something');
+      expect(frame()).toContain('Waiting: the chat is busy…');
       fake.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'why is it red', seq: 2, at: 0 });
       expect(frame()).toContain('Thinking…');
-      expect(frame()).not.toContain('Your line waits');
+      expect(frame()).not.toContain('Waiting: the chat is busy');
     } finally { app.quit(); }
     // Answered with no turn begun, as a refusal is.
     const late = Promise.withResolvers<unknown>();

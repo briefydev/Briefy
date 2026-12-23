@@ -22,14 +22,18 @@ const started = (): Screen => reduce(initial('x'), ev({ type: 'turn.started', tu
 
 describe('the status row before a turn', () => {
   const sent = [{ text: 'is anything failing?', at: 1000 }];
-  const row = (o: Partial<Parameters<typeof tailLines>[0]> = {}): string => (tailLines({ screen: initial('x'), width: 80, now: 3000, turnStartedAt: 0, queue: [], welcome: [], look: LOOK, sent, ...o })[1] ?? []).map((span) => span.text).join('').trimEnd();
+  const rows = (o: Partial<Parameters<typeof tailLines>[0]> = {}): readonly string[] => tailLines({ screen: initial('x'), width: 80, now: 3000, turnStartedAt: 0, queue: [], welcome: [], look: LOOK, sent, ...o }).map((spans) => spans.map((span) => span.text).join('').trimEnd()).filter((text) => text !== '');
   it('says the line is being worked on from when it was sent, and that it waits where the daemon says so', () => {
-    expect(row({ sent: [] })).toBe('');
-    expect(row()).toBe('✳ Getting your line ready… (2s)');
-    expect(row({ waiting: [{ input: 'is anything failing?', from: 'briefy say', since: 0 }] })).toBe('✳ Getting your line ready… (2s)');
-    expect(row({ waiting: [{ input: 'is anything failing?', since: 0 }] })).toBe('✳ Your line waits: the chat is finishing something first… (2s)');
-    expect(row({ width: 30 })).toBe('✳ Getting your line… (2s)');
-    expect(row({ screen: started() })).toBe('✳ Thinking… (3s)');
+    expect(rows({ sent: [] })).toEqual([]);
+    expect(rows()).toEqual(['✳ Getting your line ready… (2s)']);
+    // Another sender's line of the same words waits in the follow-ups box, and says nothing of this one.
+    expect(rows({ waiting: [{ input: 'is anything failing?', from: 'briefy say', since: 0 }] })).toEqual([' ┌ follow-ups', ' ○ the command line › is anything failing?', '✳ Getting your line ready… (2s)']);
+    // This one waiting is said once, on the row alone, and whole in a narrow pane however long it waits.
+    const waiting = [{ input: 'is anything failing?', since: 0 }];
+    expect(rows({ waiting })).toEqual(['✳ Waiting: the chat is busy… (2s)']);
+    expect(rows({ waiting, width: 40, now: 73_000 })).toEqual(['✳ Waiting: the chat is busy… (1m12s)']);
+    expect(rows({ width: 30 })).toEqual(['✳ Getting your line… (2s)']);
+    expect(rows({ screen: started() })).toEqual(['✳ Thinking… (3s)']);
   });
 });
 

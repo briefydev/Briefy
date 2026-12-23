@@ -148,8 +148,8 @@ export const verbOf = (name: string): string => VERBS[name] ?? name;
 
 /** A line sent whose turn has not started, on the status row and in `briefy say`'s progress. */
 export const LINE_SENT = 'getting your line ready';
-/** …and one the daemon lists as waiting (`front.waiting`). */
-export const LINE_WAITS = 'your line waits: the chat is finishing something first';
+/** …and one the daemon lists as waiting (`front.waiting`): short, so a narrow pane keeps the reason beside a long clock. */
+export const LINE_WAITS = 'waiting: the chat is busy';
 
 /** The status row's sentence while a call runs; an unknown tool says its own name. */
 export const callDoing = (name: string, input: unknown): string => (SAYS[name] ?? (() => `running ${name}`))(isObject(input) ? input : {});

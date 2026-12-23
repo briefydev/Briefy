@@ -143,8 +143,8 @@ did not list before; the same pill counts them. `/update agents` runs each one�
 Text clients get a short `/help`; use `/help status` for one command, `/help task` for a group, or `/help all`
 for the complete reference. Questions about the current mode show the current choice and any permission warning.
 
-The working line appears as soon as you send a line: `Getting your line ready…` until its turn starts, or that your line
-waits while the chat finishes something first. `briefy say` at a terminal says the same.
+The working line appears as soon as you send a line: `Getting your line ready…` until its turn starts, or
+`Waiting: the chat is busy…` while the chat finishes something first. `briefy say` at a terminal says the same.
 
 Chat replies, task titles, notices, retry reasons and decision cards reflow to the pane's current width as you resize
 it. Wrapped task titles stay clickable. Tables wrap within their columns, then stack as labelled fields when the
