@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { FRONT } from '../core/budgets.js';
 import { attempt, err, tryCatch } from '../core/result.js';
 import { pngSizeOf } from '../ui/paint/png.js';
+import { pdfMessage } from './pdf.js';
 import type { ChatMessage, Dispatch, Image, Provider } from './types.js';
 
 /** Past this a picture is made smaller before it is sent: the vendors refuse one of five megabytes. */
@@ -97,30 +98,46 @@ export const isPicture = (path: string): boolean => /\.(?:png|jpe?g)$/iu.test(pa
 /** What `read_file` answers of one: where it is. Its pixels follow the call's answers, as a message of their own. */
 const opened = z.object({ picture: z.string() });
 export const openedIn = (answer: unknown): string | undefined => opened.safeParse(answer).data?.picture;
+const openedPdf = z.object({ pdf: z.string() });
 
+/** The characters of pictures and PDFs a conversation holds. */
+const weight = (messages: readonly ChatMessage[]): number => messages.reduce((n, m) => n + (m.role === 'user' ? (m.images ?? []).reduce((k, i) => k + i.data.length, m.pdf?.data.length ?? 0) : 0), 0);
 const picturesIn = (messages: readonly ChatMessage[]): readonly Image[] => messages.flatMap((m) => (m.role === 'user' ? m.images ?? [] : []));
 /** Whether a thread has no room left for the pictures one more line may bring, by count or by weight. */
 export const picturesFull = (messages: readonly ChatMessage[]): boolean => {
-  const held = picturesIn(messages);
-  return held.length > FRONT.picturesMost - FRONT.picturesLine || held.reduce((n, i) => n + i.data.length, 0) >= FRONT.threadPictures;
+  return picturesIn(messages).length > FRONT.picturesMost - FRONT.picturesLine || weight(messages) >= FRONT.threadPictures;
 };
 
-/** **The pictures these answers opened**, shown as an agent's own reader shows them (2026-12-15): the chat on a key was told
+/** The PDFs these answers opened, one after another, so each is weighed with those before it. */
+const pdfsOpened = async (answers: readonly unknown[], before: readonly ChatMessage[]): Promise<readonly ChatMessage[]> => {
+  const shown: ChatMessage[] = [];
+  for (const a of answers) {
+    const p = openedPdf.safeParse(a);
+    if (p.success) shown.push(await pdfMessage(p.data.pdf, weight([...before, ...shown])));
+  }
+  return shown;
+};
+
+/** **The pictures and PDFs these answers opened**, shown as an agent's own reader shows them (2026-12-15): the chat on a key was told
  *  it "cannot describe binary content", where its CLI looks at the file. */
 export const picturesOpened = async (answers: readonly unknown[], before: readonly ChatMessage[] = []): Promise<readonly ChatMessage[]> => {
   const room = FRONT.picturesMost - picturesIn(before).length;
   const shown = await Promise.all(answers.flatMap((a) => openedIn(a) ?? []).map(async (path, i) => ({ path, late: i >= room, image: i >= room ? null : await pictureAt(path).catch(() => null) })));
-  return shown.map(({ path, late, image }) => ({ role: 'user', content: image === null ? `[${path} ${late ? `is not shown: ${String(FRONT.picturesMost)} pictures at most in one conversation` : 'could not be read as a picture'}]` : `[image: ${basename(path)}]`, ...(image === null ? {} : { images: [image] }) }));
+  const pictures = shown.map(({ path, late, image }): ChatMessage => ({ role: 'user', content: image === null ? `[${path} ${late ? `is not shown: ${String(FRONT.picturesMost)} pictures at most in one conversation` : 'could not be read as a picture'}]` : `[image: ${basename(path)}]`, ...(image === null ? {} : { images: [image] }) }));
+  return [...pictures, ...(await pdfsOpened(answers, [...before, ...pictures]))];
 };
 
+const unseen = (path: string): string => `${basename(path)} could not be shown here, so nothing of it was seen: open it with your own file reader`;
 /** **A tool door that shows the pictures its calls open**, on a path that runs the tools itself: such a path hands its model
  *  a call's words alone — a Codex chat told only where the file is answered a PIN it had not seen (2026-12-15). Where the
  *  path cannot show one, the call says so, so nothing is made up. */
 export const showing = (dispatch: Dispatch, to: () => Pick<Provider, 'show'>): Dispatch => async (name, input, signal) => {
   const r = await dispatch(name, input, signal);
+  const pdf = r.ok ? openedPdf.safeParse(r.value).data?.pdf : undefined;
+  if (pdf !== undefined) return err(unseen(pdf));
   const path = r.ok ? openedIn(r.value) : undefined;
   if (path === undefined) return r;
   const image = await pictureAt(path).catch(() => null);
   const shown = image !== null && (await to().show?.([image])) === true;
-  return shown ? r : err(`${basename(path)} could not be shown here, so nothing of it was seen: open it with your own file reader`);
+  return shown ? r : err(unseen(path));
 };

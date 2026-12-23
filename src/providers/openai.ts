@@ -2,9 +2,10 @@
 import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './fetch-observation.js';
 import type OpenAI from 'openai';
 import { ownNaming, SAID_EVERY_MS, writing, wrote, type Writing, type Wrote } from './calling.js';
+import { pdfsWithin } from './pdf.js';
 import { once, streamOn, type Step } from './stream.js';
 import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
-import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
+import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Pdf, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
 import { approxTokens } from '../core/tokens.js';
 import { windowOr, type ModelServer, type ServedWindow } from './local-window.js';
 import { withCause, type Fault } from '../core/fault.js';
@@ -143,10 +144,14 @@ const step = (ev: Event, s: State): Step<State> => {
 const userContent = (text: string, images: readonly Image[]): string | OpenAI.Responses.ResponseInputMessageContentList =>
   images.length === 0 ? text : [...images.map((i): OpenAI.Responses.ResponseInputImage => ({ type: 'input_image', image_url: `data:${i.mediaType};base64,${i.data}`, detail: 'auto' })), { type: 'input_text', text }];
 
+/** A PDF whole, before its words. The vendor names a size a request may hold, and no count of pages. */
+const withPdf = (pdf: Pdf, text: string): OpenAI.Responses.ResponseInputMessageContentList =>
+  [{ type: 'input_file', filename: pdf.name, file_data: `data:application/pdf;base64,${pdf.data}` }, { type: 'input_text', text }];
+
 const toInput = (m: ChatMessage, model: string): OpenAI.Responses.ResponseInputItem[] => {
   switch (m.role) {
     case 'user':
-      return [{ role: 'user', content: userContent(m.content, m.images ?? []) }];
+      return [{ role: 'user', content: m.pdf === undefined ? userContent(m.content, m.images ?? []) : withPdf(m.pdf, m.content) }];
     case 'assistant':
       return [
         ...reasoningFor(m.replay ?? [], model),
@@ -288,7 +293,9 @@ export const openaiProvider = (apiKey: string, baseURL: string, server?: ModelSe
     outputCap: cap,
     ...(server === undefined ? {} : { windowSaid: (model: string) => server.said(model).window }),
     ...(server?.local === undefined ? {} : { local: { ...server.local, server: baseURL } }),
-    stream: (req, signal) => {
+    stream: (asked, signal) => {
+      // A model server is not known to take a PDF: it is told so in the file's place.
+      const req = server === undefined ? asked : { ...asked, messages: pdfsWithin(asked.messages, 0) };
       const sent = sendable(req, server, (room) => streamOpenai(client, room, req, signal));
       return server === undefined ? sent : windowed(measured(sent, req), server.windowOf, req);
     },

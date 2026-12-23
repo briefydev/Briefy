@@ -191,6 +191,11 @@ Drop files on the terminal, or send pictures from the phone, and say what to do.
 your line; a path you type in prose, or one only the chat writes, is a reference and is never copied. Only your own
 lines copy files or start a project: an issue, a schedule or the supervisor filing work does neither.
 
+A chat on your own API key can open a PDF itself: name one, and the model is sent it whole, up to 4.3 MB. It counts as
+ordinary tokens on your key, and stays in the conversation. One that is too big, has more pages than the model takes in a
+request, or meets a local model or another compatible server is not sent: the model is told so, and to read its text with
+the shell.
+
 Where the open folder is no project (home, Downloads, Desktop, Documents, Movies, a whole disk, or a folder Briefy keeps
 projects in), work asked for makes its project with no card, on every dial: Briefy makes the folder, never over one that
 is there (`Spring Sale 2`), copies the files in, sets up its safety net with the same first commit as any folder, and

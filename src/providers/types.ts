@@ -99,6 +99,9 @@ export type ToolCall = { readonly id: string; readonly name: string; readonly in
  *  shape; a path with no place for one says so. */
 export type Image = { readonly mediaType: 'image/jpeg' | 'image/png'; readonly data: string };
 
+/** A PDF in a user message: its file's name, base64, and its pages where they could be counted (`pdf.ts`). */
+export type Pdf = { readonly name: string; readonly data: string; readonly pages: number | null };
+
 /** One block of an answer as its vendor returned it (task row 52), in the Messages API's own shapes: the reasoning
  *  sealed by its signature, in its place among the words and the calls. Sent back unchanged on every later request —
  *  the vendor checks each seal against everything before it, refuses a block edited or with no seal, and the model
@@ -113,7 +116,7 @@ export type ReplayBlock =
   | { readonly type: 'tool_use'; readonly id: string; readonly name: string; readonly input: unknown };
 
 export type ChatMessage =
-  | { readonly role: 'user'; readonly content: string; readonly images?: readonly Image[] }
+  | { readonly role: 'user'; readonly content: string; readonly images?: readonly Image[]; readonly pdf?: Pdf }
   /** `replay`: the same answer as its vendor returned it, where the path keeps one — what that path sends back. */
   | { readonly role: 'assistant'; readonly content: string; readonly toolCalls: readonly ToolCall[]; readonly replay?: readonly ReplayBlock[] }
   | { readonly role: 'tool'; readonly callId: string; readonly name: string; readonly output: string; readonly isError: boolean };

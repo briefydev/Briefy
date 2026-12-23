@@ -5,6 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eventStream, standIn, type Heard, type StreamedEvent } from '../workers/fixture.js';
 import { anthropicProvider } from './anthropic.js';
+import { NO_PRICES, setPrices } from './prices.js';
 import type { ChatRequest, ReplayBlock, StreamEvent } from './types.js';
 
 type Counts = Readonly<Record<string, number | null>>;
@@ -54,6 +55,20 @@ describe('the cache count on the Messages API', () => {
   it('is the server’s own where it sent one, at the start or in the closing delta', async () => {
     expect(await usageWith({ cache_read_input_tokens: 7, cache_creation_input_tokens: 2 })).toEqual({ input: 9, output: 2, cacheRead: 7, cacheWrite: 2 });
     expect(await usageWith({}, { cache_read_input_tokens: 5 })).toEqual({ input: 9, output: 2, cacheRead: 5, cacheWrite: 0 });
+  });
+});
+
+describe('a PDF on the Messages API', () => {
+  const pdf = (pages: number): ChatRequest['messages'][number] => ({ role: 'user', content: '[PDF: a.pdf]', pdf: { name: 'a.pdf', data: 'aGk=', pages } });
+  const document = { role: 'user', content: [{ type: 'document', title: 'a.pdf', source: { type: 'base64', media_type: 'application/pdf', data: 'aGk=' } }, { type: 'text', text: '[PDF: a.pdf]' }] };
+  const notShown = (most: number): unknown => ({ role: 'user', content: expect.stringContaining(`this model takes ${String(most)} in one request`) as unknown });
+  const sent = async (pages: readonly number[]): Promise<unknown> => (await streamedOn(answer({}, {}), pages.map(pdf))).heard[0]?.body['messages'];
+
+  it('goes whole as a document before its words, and past the pages the model takes as a line that says so', async () => {
+    setPrices(NO_PRICES);
+    expect(await sent([100, 1])).toEqual([document, notShown(100)]);
+    setPrices({ ...NO_PRICES, models: { 'claude-opus-5-5': { provider: 'anthropic', usdPerMTok: { input: 1, cachedInput: 1, output: 1 }, maxOutput: null, context: 1_000_000 } } });
+    try { expect(await sent([600, 1])).toEqual([document, notShown(600)]); } finally { setPrices(NO_PRICES); }
   });
 });
 

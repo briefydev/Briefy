@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { underHome } from '../core/repo.js';
 import { ok } from '../core/result.js';
+import { PDF_BYTES } from '../providers/pdf.js';
 import { picturesFull, picturesOpened, showing } from '../providers/picture.js';
 import { readFileTool } from './read_file.js';
 import { toolCtx as ctx } from './fixture.js';
@@ -70,6 +71,15 @@ describe('read_file', () => {
     const r = await readFileTool.invoke({ path: dropped }, ctx(repo));
     expect(r.ok).toBe(true);
     expect(r.ok && typeof r.value === 'object' && r.value !== null && 'text' in r.value ? r.value.text : null).toContain('hello from outside');
+  });
+
+  it('answers a PDF with where it is, by how it begins and never by its name, and refuses one too big with a way on', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'briefy-repo-'));
+    await Promise.all([writeFile(join(repo, 'report'), '%PDF-1.7 words'), writeFile(join(repo, 'notes.pdf'), 'only words'), writeFile(join(repo, 'big.pdf'), Buffer.concat([Buffer.from('%PDF-1.7'), Buffer.alloc(PDF_BYTES)]))]);
+    expect(await readFileTool.invoke({ path: 'report' }, ctx(repo))).toEqual({ ok: true, value: { path: 'report', pdf: join(repo, 'report') } });
+    expect(JSON.stringify(await readFileTool.invoke({ path: 'notes.pdf' }, ctx(repo)))).toContain('only words');
+    const big = await readFileTool.invoke({ path: 'big.pdf' }, ctx(repo));
+    expect(!big.ok && big.error).toContain('Read its text, or take out the pages you need, with the shell');
   });
 
   it('answers a picture with where it is, for its pixels to follow, and refuses any other binary file with a plain reason', async () => {

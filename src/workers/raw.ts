@@ -81,8 +81,9 @@ export const capSent = (request: ChatRequest, path: Pick<Provider, 'outputCap'>)
  *  screen, never by its bytes: it counts as `PICTURE` tokens (2026-12-13: one screenshot was held as 600,000). */
 const PICTURE = 16_000;
 export const mostOf = (request: ChatRequest, path: Pick<Provider, 'outputCap'>): number => {
-  const pictures = request.messages.flatMap((m) => ('images' in m ? m.images ?? [] : []));
-  return Buffer.byteLength(JSON.stringify(request), 'utf8') - pictures.reduce((all, p) => all + Math.max(0, p.data.length - PICTURE), 0) + capSent(request, path);
+  // A PDF is billed by its pages, each its words and a picture of it; one whose pages could not be counted, by its bytes.
+  const files = request.messages.flatMap((m) => (m.role !== 'user' ? [] : [...(m.images ?? []).map((i) => ({ bytes: i.data.length, most: PICTURE })), ...(m.pdf === undefined ? [] : [{ bytes: m.pdf.data.length, most: (m.pdf.pages ?? Infinity) * PICTURE }])]));
+  return Buffer.byteLength(JSON.stringify(request), 'utf8') - files.reduce((all, f) => all + Math.max(0, f.bytes - f.most), 0) + capSent(request, path);
 };
 
 /** The levels a leg may be asked at; any other word leaves the model its own. */
