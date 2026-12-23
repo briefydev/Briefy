@@ -16,11 +16,11 @@ import { canvasOf, type Canvas } from './canvas.js';
 import { diffDoc, emptyChange, type DiffDoc, type DiffFolds } from './diff.js';
 import { drawSlide, slideIn, type Slide } from './diff-slide.js';
 import { drawPanes, paneField, paneInner, paneRects, paneRoom, VENDOR_CHROME, type Node, type Pane } from './cockpit-panes.js';
-import { aboveRect, choiceRect, composerFit, composerRect, DOCK_ID, dockPane, drawDock, trayLift, type Dock } from './cockpit-dock.js';
-import { composerShape } from './cockpit-strip.js';
+import { aboveRect, DOCK_ID, drawDock, type Dock } from './cockpit-dock.js';
 import { trayCaretIn, drawMenu, drawModal, menuRect, whereOf, within, type Where } from './cockpit-dialog.js';
 import { drawTray } from './glass-box.js';
-import { aboveOf, drawToasts, unsaid } from './dock-above.js';
+import { aboveOf } from './dock-above.js';
+import { drawNotices } from './cockpit-notices.js';
 import { topOf } from './scroll.js';
 import { besideOpen, layout, type Cockpit as Geometry, type Rect, type Rects } from './layout.js';
 import { RIGHT_FOLD_GLYPHS, markOf, sidebarRows, type Sidebar, type State } from './cockpit-sidebar.js';
@@ -457,38 +457,6 @@ const drawContextMenus = (canvas: Canvas, v: View, rects: Rects): boolean => {
   if (v.menu !== undefined) drawMenu(canvas, v.menu);
   if (v.boardMenu !== undefined) drawRowMenu(canvas, paneInner(rects.diff, { bleed: true }), v.boardMenu.sheet, v.boardMenu.look);
   return v.menu !== undefined || v.boardMenu !== undefined;
-};
-
-/** Notices stay on the existing status bar while a terminal is displayed. */
-const drawNotices = (canvas: Canvas, v: View, rects: Rects, blocked: readonly Rect[]): void => {
-  const offer = v.dock === undefined || v.dock.collapsed === true ? null : choiceRect(v.dock, rects.dock, aboveOf(v));
-  drawToasts(canvas, unsaidToasts(v, rects.dock), noticeRect(v, rects), offer === null ? blocked : [...blocked, offer]);
-};
-
-const unsaidToasts = (v: View, rect: Rect): readonly Toast[] => {
-  const d = v.dock;
-  if (d === undefined || d.collapsed === true || d.held === true) return v.toasts ?? [];
-  const room = paneRoom(dockPane(d, rect, aboveOf(v)), rect);
-  const end = Math.max(0, d.lines.length - (d.back ?? 0));
-  const shown = room === 0 ? [] : d.lines.slice(Math.max(0, end - room), end);
-  return unsaid(v.toasts ?? [], shown, { atEnd: (d.back ?? 0) === 0 });
-};
-
-const noticeRect = (v: View, rects: Rects): Rect & { readonly quiet?: boolean } => {
-  if (v.dock?.held === true || v.panes.some((p) => p.vendor === true)) return statusNoticeRect(v.dock, rects.dock);
-  const d = v.dock;
-  const work = paneRects(v.tree, rects.work).at(-1)?.rect ?? rects.work;
-  const at = work.h > BORDERS ? work : rects.dock;
-  const bottom = at === work || d === undefined ? at.y + at.h - BORDER : composerRect(d, at).y - trayLift(d, at);
-  return { x: at.x + BORDER, y: at.y + BORDER, w: Math.max(0, at.w - BORDERS), h: Math.max(0, bottom - at.y - BORDER) };
-};
-
-/** Read the bar's actual row, including a folded or risen composer, without changing any geometry. */
-const statusNoticeRect = (d: Dock | undefined, rect: Rect): Rect & { readonly quiet: true } => {
-  if (d === undefined) return { ...rect, h: 0, quiet: true };
-  const at = composerRect(d, rect);
-  const { draft, bar } = composerShape(d.strip, at, composerFit(d, rect));
-  return { x: draft.x, y: bar, w: draft.w, h: Math.min(1, at.h), quiet: true };
 };
 
 /** Where what floats is laid out — asked only where something does, a dialog or a tray still shrinking: a frame at rest

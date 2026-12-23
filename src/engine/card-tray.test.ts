@@ -58,18 +58,19 @@ describe('a card over an agent’s terminal', () => {
   });
 });
 
+/** The strip under the room, folded to its line, with the keys in it. */
+const inStrip = async (cols: number, rows: number): Promise<Mounted> => {
+  const m = await opened(() => cliScreen({ cols: 60, rows: 30 }, WELCOME));
+  m.term.resize({ cols, rows });
+  for (const key of ['\u0011', '\u0001', 'c']) { m.term.feed(key); await settle(); }
+  clickOn(m, 'triage · 110');
+  await settle();
+  m.term.feed('\u0011');
+  await settle();
+  return m;
+};
+
 describe('a card in the chat strip under a room', () => {
-  /** The strip under the room, folded to its line, with the keys in it. */
-  const inStrip = async (cols: number, rows: number): Promise<Mounted> => {
-    const m = await opened(() => cliScreen({ cols: 60, rows: 30 }, WELCOME));
-    m.term.resize({ cols, rows });
-    for (const key of ['\u0011', '\u0001', 'c']) { m.term.feed(key); await settle(); }
-    clickOn(m, 'triage · 110');
-    await settle();
-    m.term.feed('\u0011');
-    await settle();
-    return m;
-  };
   const RULE = /│ (─{8,}) │/u;
   const span = (row = '', left = '╰', right = '╯'): readonly number[] => [row.indexOf(left), row.lastIndexOf(right)];
 
@@ -138,5 +139,40 @@ describe('a card rising out of the composer', () => {
     const frames: (readonly string[])[] = [];
     await rising('1', (_, f) => { frames.push(f); }, () => { expect(frames.some((f) => has(f, 'briefy asks'))).toBe(true); });
     expect(frames.find((f) => has(f, 'briefy asks'))?.join('\n')).toContain('↵ take');
+  });
+});
+
+describe('a notice on the bar', () => {
+  const WHOLE = ['▸ auto-edits · shift+tab', '▸ auto-edits', '▸', '#110 waiting on you', '◉1 needs you', 'ctx'];
+  it('takes its room from whole items and cuts none of them', async () => {
+    const m = await inStrip(150, 24);
+    // Nothing is measured yet, so the gauge is its word alone: whole, not cut.
+    expect(m.frame().some((r) => / · ctx *│/u.test(r))).toBe(true);
+    emitted(m, PERMISSION);
+    await settle();
+    m.term.feed('1');
+    await settle();
+    for (const cols of [150, 80, 60]) {
+      m.term.resize({ cols, rows: 24 });
+      await settle();
+      const row = m.frame().find((r) => r.includes('#110 · allowed once')) ?? '';
+      const bar = row.split('│').find((part) => part.includes('allowed once')) ?? '';
+      const items = bar.trim().split(/ {2,}/u);
+      expect(items.at(-1), `${String(cols)} columns: ${bar}`).toBe('#110 · allowed once');
+      for (const item of items.slice(0, -1)) expect(WHOLE, `${String(cols)} columns: ${bar}`).toContain(item);
+      expect(items.length).toBeGreaterThan(1);
+    }
+    m.app.quit();
+  });
+
+  it('leaves no stump of the way out while the agent has the keys', async () => {
+    const m = await inRoom();
+    m.term.resize({ cols: 80, rows: 24 });
+    await settle();
+    emitted(m, PERMISSION);
+    await settle();
+    const row = m.frame().find((r) => r.includes('#110 asks for permission')) ?? '';
+    expect(row).toMatch(/«│ +#110 asks for permission/u);
+    m.app.quit();
   });
 });

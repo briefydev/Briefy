@@ -3,9 +3,16 @@
 import { UI } from '../../core/budgets.js';
 import { trayUp } from '../modal-stack.js';
 import { clockDue } from '../paint/living.js';
+import type { Canvas } from './canvas.js';
+import type { View } from './cockpit.js';
+import { choiceRect, composerFit, composerRect, dockField, dockPane, trayLift, type Dock } from './cockpit-dock.js';
+import { paneRects, paneRoom } from './cockpit-panes.js';
+import { composerShape } from './cockpit-strip.js';
+import { barOf } from './cockpit-talk.js';
 import type { Toast } from './dialog.js';
-import { counted } from './dock-above.js';
+import { aboveOf, counted, drawToasts, quietCols, unsaid } from './dock-above.js';
 import type { FrameInput } from './frame.js';
+import type { Rect, Rects } from './layout.js';
 
 /** What just happened, over content in its corner (§0's toast, `dock-above.ts`).
  *  `extra.outcomes` has carried this since the floor — it was the dock's chip — and the cockpit drew nothing at
@@ -17,6 +24,8 @@ import type { FrameInput } from './frame.js';
  *  first goes when its own `UI.toastMs` is up and the second stays, and the stack never grows past three —
  *  a wall of them is a log, not feedback. */
 const TOAST_MAX = 3;
+const BORDER = 1;
+const BORDERS = BORDER + BORDER;
 
 const toastOf = (out: { readonly text: string; readonly undo: string; readonly note?: Toast['note']; readonly fault?: Toast['fault'] }): Toast => {
   const note: Toast['note'] = out.note ?? (out.text.startsWith('rejected:') ? 'fail' : out.undo === '' ? 'info' : 'ok');
@@ -42,4 +51,48 @@ export const toastsOf = (f: FrameInput): readonly Toast[] => {
 const awayOf = (f: FrameInput): readonly Toast[] => {
   const away = f.ui.away ?? null;
   return away === null || f.ui.focus !== 'pty' || away.taskId !== f.ui.attached ? [] : away.lines.map((text) => ({ text, note: 'info' }));
+};
+
+/** Notices stay on the existing status bar while a terminal is displayed. */
+export const drawNotices = (canvas: Canvas, v: View, rects: Rects, blocked: readonly Rect[]): void => {
+  const offer = v.dock === undefined || v.dock.collapsed === true ? null : choiceRect(v.dock, rects.dock, aboveOf(v));
+  drawToasts(canvas, unsaidToasts(v, rects.dock), noticeRect(v, rects), offer === null ? blocked : [...blocked, offer]);
+};
+
+const unsaidToasts = (v: View, rect: Rect): readonly Toast[] => {
+  const d = v.dock;
+  if (d === undefined || d.collapsed === true || d.held === true) return v.toasts ?? [];
+  const room = paneRoom(dockPane(d, rect, aboveOf(v)), rect);
+  const end = Math.max(0, d.lines.length - (d.back ?? 0));
+  const shown = room === 0 ? [] : d.lines.slice(Math.max(0, end - room), end);
+  return unsaid(v.toasts ?? [], shown, { atEnd: (d.back ?? 0) === 0 });
+};
+
+/** Whether a notice is one quiet line on the status bar: a terminal is displayed, and nothing is drawn over its rows. */
+const onBar = (v: View): boolean => v.dock?.held === true || v.panes.some((p) => p.vendor === true);
+
+/** The columns the status bar gives up to the notice on its row, so it drops whole items instead of having one cut. */
+const barGives = (v: View, rects: Rects): number => (onBar(v) ? quietCols(unsaidToasts(v, rects.dock), dockField(rects.dock)) : 0);
+
+const noticeRect = (v: View, rects: Rects): Rect & { readonly quiet?: boolean } => {
+  if (onBar(v)) return statusNoticeRect(v.dock, rects.dock);
+  const d = v.dock;
+  const work = paneRects(v.tree, rects.work).at(-1)?.rect ?? rects.work;
+  const at = work.h > BORDERS ? work : rects.dock;
+  const bottom = at === work || d === undefined ? at.y + at.h - BORDER : composerRect(d, at).y - trayLift(d, at);
+  return { x: at.x + BORDER, y: at.y + BORDER, w: Math.max(0, at.w - BORDERS), h: Math.max(0, bottom - at.y - BORDER) };
+};
+
+/** Read the bar's actual row, including a folded or risen composer, without changing any geometry. */
+const statusNoticeRect = (d: Dock | undefined, rect: Rect): Rect & { readonly quiet: true } => {
+  if (d === undefined) return { ...rect, h: 0, quiet: true };
+  const at = composerRect(d, rect);
+  const { draft, bar } = composerShape(d.strip, at, composerFit(d, rect));
+  return { x: draft.x, y: bar, w: draft.w, h: Math.min(1, at.h), quiet: true };
+};
+
+/** The status bar laid out in what a notice on its row leaves, for the frame and the pointer alike (R7). */
+export const clearOfNotice = (f: FrameInput, r: Rects, v: View): View => {
+  const taken = barGives(v, r);
+  return v.dock === undefined || taken === 0 ? v : { ...v, dock: { ...v.dock, strip: { ...v.dock.strip, bar: barOf(f, dockField(r.dock) - taken) } } };
 };

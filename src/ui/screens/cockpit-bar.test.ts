@@ -420,6 +420,11 @@ describe('a hint that waits for you, on a bar too narrow for it', () => {
     expect(actionBar(HELD, 16).spans.map((s) => s.item)).toEqual(['leave']);
   });
 
+  it('says nothing where not even its key fits, never a stump of it', () => {
+    const way: StatusLine = { ...HELD, hint: { item: 'leave', text: 'ctrl+q to Briefy', short: 'ctrl+q', last: true } };
+    expect([at(way, 6).trim(), at(way, 5).trim(), at(way, 3).trim()]).toEqual(['ctrl+q', '', '']);
+  });
+
   it('leaves a standing hint as it was: given up first, whole', () => {
     expect(at(PLAIN, 29)).not.toContain('shortcuts');
   });
