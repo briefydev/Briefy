@@ -293,7 +293,8 @@ export const SHELL_LINE = {
 
 export const RAW = {
   toolOutputChars: 6000, // a tool result longer than this keeps its head and tail (pain 4)
-  toolTimeoutMs: 120_000, // one shell command
+  toolTimeoutMs: 120_000, // one shell command that asks for no other limit
+  toolTimeoutMostMs: 600_000, // the longest a command may ask for: a whole test suite or build
   outsideMs: 600_000, // one command a worker runs outside the sandbox: a whole SwiftPM or Bazel build (`workers/outside.ts`)
   maxOutputTokens: 4000, // one model round, on a model whose max output the provider table does not name (`outputRoom`)
   // Tool outputs a round is shown whole; older ones are masked in steps of this (`workers/mask.ts`). The Complexity
