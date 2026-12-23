@@ -651,6 +651,14 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
       expect(wrapped.args).toContainEqual(expect.stringContaining(`n.connect(${JSON.stringify(way.socket)})`));
       expect(wrapped.args).toContainEqual(expect.stringContaining(`.listen(47124,'127.0.0.1'`));
     }
+    // The doors it is told of, a login forwarder's among them, come in the same way, each on its own port.
+    const door = egressBridgeFor(47125);
+    mkdirSync(door.dir, { recursive: true });
+    const doored = jailFor(spec({ backend: 'bwrap', worktree: wt, writable: [wt], net: 'proxied', proxy: 47124, doors: [47124, 47125] })).wrapWorker('node', ['cli.js']).args;
+    for (const b of [way, door]) {
+      expect(doored.join(' ')).toContain(`--ro-bind ${realpathSync(b.dir)} ${realpathSync(b.dir)}`);
+      expect(doored.filter((a) => a.includes(`n.connect(${JSON.stringify(b.socket)})`) && a.includes(`.listen(${String(b.port)},'127.0.0.1'`))).toHaveLength(1);
+    }
     // Its checks have a network of their own with nothing carried in: on Linux there is no door of Briefy's to reach.
     const checks = bw.forChecks().wrap('/bin/sh', ['-c', 'npm test']).args;
     expect([checks.includes('--unshare-net'), checks.join(' ').includes(realpathSync(way.dir))]).toEqual([true, false]);

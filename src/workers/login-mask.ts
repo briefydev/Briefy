@@ -23,6 +23,7 @@ import { createServer as tcpServer } from 'node:net';
 import { PTY } from '../core/budgets.js';
 import { log } from '../core/log.js';
 import { doorAgain } from './env.js';
+import { egressOutside } from './forward.js';
 import { closedOn, h2Lane, refusalBody, refusesLogin, turnedAway, vetted, type Found, type Lookup, type Said, type Witness } from './login-mask-h2.js';
 import { tlsDoor, type Door, type Entry } from './login-mask-tls.js';
 import { wsLane } from './login-mask-ws.js';
@@ -358,6 +359,8 @@ export const localLoginMask = (profile: Profile, used?: Used): LoginMask => {
       const door = doorAgain(server, LOOPBACK, at);
       bound = door.bound.then((given) => {
         port = given;
+        // A jail on Linux has a loopback of its own: the port is carried into it, as the proxy's is.
+        if (port > 0 && process.platform === 'linux') egressOutside(port);
         listening = Promise.resolve();
         return given;
       });

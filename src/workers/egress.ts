@@ -66,8 +66,8 @@ export type Egress = {
   readonly release?: (owner: string) => void;
   /** The port a worker is told: its own where it has one, else the proxy's. */
   readonly portFor?: (workerId: string) => number;
-  /** The ports of Briefy's doors (`env.ts DOORS`) a worker's jail leaves open to it — null where the jail is not held
-   *  to them (`scale.pinLocal` off, or Linux, whose jail has a loopback of its own). */
+  /** The ports of Briefy's doors (`env.ts DOORS`) a worker's jail leaves open to it, or on Linux, whose jail has a
+   *  loopback of its own, has carried into it — null where the jail is not held to them (`scale.pinLocal` off). */
   readonly doors?: (workerId: string) => readonly number[] | null;
   /** Whether jails are held to Briefy's doors at all. */
   readonly pins?: () => boolean;
