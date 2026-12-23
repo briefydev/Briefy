@@ -1,5 +1,6 @@
 // Race a promise against an AbortSignal so a stalled session turn cannot hang a caller forever.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { WORKER } from './budgets.js';
 
 type Cancellation = { readonly signal: AbortSignal; readonly pending: Set<Promise<unknown>> };
 const current = new AsyncLocalStorage<Cancellation>();
@@ -58,6 +59,14 @@ export const onAbort = (signal: AbortSignal | undefined, stop: () => void): (() 
   if (signal?.aborted === true) stop();
   else signal?.addEventListener('abort', stop, { once: true });
   return () => { signal?.removeEventListener('abort', stop); };
+};
+
+/** **A chat card stands as long as its turn, where a person typed the turn at this machine**; on any other (the
+ *  daemon's news, a script, a phone) it comes down when a worker's card would, so a card nobody sees holds no turn. */
+export const cardStop = (by: { readonly kind: string; readonly door: string; readonly from: string | undefined }, stopping: { readonly signal?: AbortSignal }): { readonly signal?: AbortSignal } => {
+  if (by.kind !== 'event' && by.door !== 'remote' && by.from === undefined) return stopping;
+  const clock = AbortSignal.timeout(WORKER.askTimeoutMs);
+  return { signal: stopping.signal === undefined ? clock : AbortSignal.any([stopping.signal, clock]) };
 };
 
 export const withAbort = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> => {
