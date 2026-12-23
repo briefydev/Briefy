@@ -3,6 +3,7 @@ import { observeFetch, SDK_RETRIES, withCoverage, type FetchTransport } from './
 import type OpenAI from 'openai';
 import { ownNaming, SAID_EVERY_MS, writing, wrote, type Writing, type Wrote } from './calling.js';
 import { pdfsWithin } from './pdf.js';
+import { NO_SEARCH } from './search.js';
 import { once, streamOn, type Step } from './stream.js';
 import { bareModel, capabilityOf, roomToReason, windowIn } from './models.js';
 import { EMPTY_USAGE, parseToolInput, type ReplayBlock, type ChatMessage, type ChatRequest, type Finish, type Image, type Pdf, type Provider, type StreamEvent, type ToolSpec, type Usage } from './types.js';
@@ -200,7 +201,7 @@ async function* streamOpenai(client: () => Promise<Client>, cap: number, req: Ch
       c.responses.create(
         {
           model: req.model,
-          instructions: req.prefix,
+          instructions: req.search === undefined ? req.prefix : `${req.prefix}\n\n${NO_SEARCH}`,
           input: req.messages.flatMap((m) => toInput(m, req.model)),
           tools: req.tools.map(toTool),
           tool_choice: req.toolChoice === 'none' ? 'none' : 'auto',

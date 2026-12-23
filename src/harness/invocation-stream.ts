@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { ok, toError, type Result } from '../core/result.js';
 import type { InvocationStart, InvocationObservation, InvocationStore } from '../memory/invocation-usage.js';
 import type { ChatRequest, Provider, StreamEvent, Usage } from '../providers/types.js';
-import { capSent, mostOf } from '../workers/raw.js';
+import { searchesLeft } from '../providers/search.js'; import { capSent, mostOf } from '../workers/raw.js';
 
 /** What a call made for a request and no leg reserves on its own row, of its most tokens: what its day counts for it until
  *  its usage is in (`spend-reservations.ts callsToday`). */
@@ -53,24 +53,23 @@ const markProblem = (options: Options, event: StreamEvent, state: Observed): Res
   const reason = event.usageObservation?.incompleteReason ?? (event.type === 'retry' ? 'provider retry has no proven aggregate usage coverage' : undefined);
   return reason === undefined ? ok(undefined) : options.store.markInvocationIncomplete(options.start.id, reason);
 };
-/** The most dollars a call's reservation may cost (`mostOf`): its output cap, and its input sent or written to the cache,
- *  whichever is dearer. Zero where its route bills none; null where nobody said how it is priced. */
-const mostUsd = (options: Options, provider: Provider, request: ChatRequest, output = capSent(request, provider)): number | null => {
+/** The most dollars a call's reservation may cost (`mostOf`): its output cap, the searches left to its turn, and its input
+ *  sent or written to the cache, whichever is dearer. Zero where its route bills none; null where nobody said how it is priced. */
+const mostUsd = (options: Options, provider: Provider, request: ChatRequest, { output, searches } = { output: capSent(request, provider), searches: searchesLeft(request.search) }): number | null => {
   if (options.cost === undefined) return null;
-  const input = mostOf(request, provider) - capSent(request, provider), none = { input: 0, output, cacheRead: 0, cacheWrite: 0 };
+  const input = mostOf(request, provider) - capSent(request, provider), none = { input: 0, output, cacheRead: 0, cacheWrite: 0, searches };
   return Math.max(options.cost({ ...none, input }) ?? 0, options.cost({ ...none, cacheWrite: input }) ?? 0);
 };
 /** The most tokens of the answer an event tells of: a byte each of what was written, and the vendor's own count of thought. */
 const heardIn = (event: StreamEvent): number =>
   event.type === 'thinking' ? event.tokens : event.type === 'delta' ? Buffer.byteLength(event.text) : event.type === 'calling' || event.type === 'tool_call' ? Buffer.byteLength(JSON.stringify(event)) : 0;
-/** **What a call that ended here, with no whole count, may have spent** (the owner's store, 2026-12-13: three stopped
- *  answers and one refused key held $17.84 of the day, nearly all of it output nobody wrote, and the day's other work
- *  stopped): its input, the answer heard and the thought nobody counted, by its time — nothing where the vendor refused it before
- *  any. A crash never comes here. */
+/** **What a call that ended here, with no whole count, may have spent**: its input, the answer heard, the searches it made
+ *  and the thought nobody counted, by its time — never output nobody wrote, which would hold the day's other work — and
+ *  nothing where the vendor refused it before any. A crash never comes here. */
 const mostSpent = (options: Options, { provider, request }: { readonly provider: Provider; readonly request: ChatRequest }, state: Observed): { readonly tokens: number; readonly usd: number | null } => {
   timed(state);
   const cap = capSent(request, provider), output = Math.min(cap, state.heard + Math.ceil((state.hidden.ms / MS_PER_S) * THOUGHT_PER_S));
-  return state.failed && state.silent && options.signal?.aborted !== true ? { tokens: 0, usd: 0 } : { tokens: mostOf(request, provider) - cap + output, usd: mostUsd(options, provider, request, output) };
+  return state.failed && state.silent && options.signal?.aborted !== true ? { tokens: 0, usd: 0 } : { tokens: mostOf(request, provider) - cap + output, usd: mostUsd(options, provider, request, { output, searches: request.search?.made ?? 0 }) };
 };
 const recordEvent = (options: Options, event: StreamEvent, state: Observed): void => {
   if (event.type === 'error') state.failed = true; else if (event.type !== 'retry') state.silent = false;

@@ -1,5 +1,6 @@
 // One Provider contract for every model path (R13): raw APIs and plan-login sessions are peers.
 import type { CliCommand } from '../core/cli-commands.js';
+import type { SearchAllowance } from './search.js';
 import { relative } from 'node:path';
 import type { z } from 'zod';
 import { inside } from '../core/files.js';
@@ -113,7 +114,10 @@ export type ReplayBlock =
   | { readonly type: 'reasoning'; readonly id: string; readonly encrypted: string; readonly summary: readonly string[]; readonly model: string }
   | { readonly type: 'thinking'; readonly thinking: string; readonly signature: string }
   | { readonly type: 'redacted_thinking'; readonly data: string }
-  | { readonly type: 'text'; readonly text: string }
+  | { readonly type: 'text'; readonly text: string; readonly citations?: readonly unknown[] }
+  /** A search the vendor ran, and what it found: the vendor's own blocks, sent back as they came (`search.ts`). */
+  | { readonly type: 'server_tool_use'; readonly id: string; readonly name: string; readonly input: unknown; readonly caller?: unknown }
+  | { readonly type: 'web_search_tool_result'; readonly tool_use_id: string; readonly content: unknown; readonly caller?: unknown }
   | { readonly type: 'tool_use'; readonly id: string; readonly name: string; readonly input: unknown };
 
 export type ChatMessage =
@@ -137,6 +141,8 @@ export type ChatRequest = {
   /** How many of the oldest tool outputs the model is shown cleared (`workers/mask.ts` counts them, in steps so the
    *  cache holds). Read only by a path that `clearsOutputs`; every other is sent them masked already. */
   readonly clearOutputs?: number;
+  /** The web searches the turn may make, on a path that bills each (`search.ts`); absent where none is asked for. */
+  readonly search?: SearchAllowance;
 };
 
 export type Usage = {
@@ -144,13 +150,16 @@ export type Usage = {
   readonly output: number;
   readonly cacheRead: number;
   readonly cacheWrite: number;
+  /** Web searches the vendor ran and bills beside the tokens. */
+  readonly searches?: number;
   /** false: the vendor sent no cache count at all, so `cacheRead` and `cacheWrite` are 0 by default and say nothing
    *  — never a 0% hit that reads as a miss. Absent where it sent one. */
   readonly cacheKnown?: false;
 };
 
-/** stop: the model finished · length: cut by max tokens · tool: stopped to call tools · unknown: the path does not say. */
-export type Finish = 'stop' | 'length' | 'tool' | 'unknown';
+/** stop: the model finished · length: cut by max tokens · tool: stopped to call tools · paused: its vendor stopped a long
+ *  search midway, and goes on from the same answer sent back · unknown: the path does not say. */
+export type Finish = 'stop' | 'length' | 'tool' | 'paused' | 'unknown';
 
 /** What the vendor itself said of the turn's **last** request, where it says it: the context that request held with
  *  its answer, the model's window, and the model that served it — null where the vendor does not say. A `done`'s
@@ -207,6 +216,8 @@ export type Provider = {
   /** The vendor clears old tool outputs itself, on a request's `clearOutputs` (task row 52): the history is sent
    *  whole, because one edited on our side voids the reasoning the model sealed after the edit. */
   readonly clearsOutputs?: true;
+  /** The path runs its vendor's own web search where a request allows some (`ChatRequest.search`). */
+  readonly searches?: true;
   /** What a thread the path keeps holds after a turn that used this much — each vendor counts its cache in its
    *  own way. A turn of several requests is summed by the vendor, so this reads high, never low: the front's
    *  thread restarts early rather than late (T67 row 3). Only on a path that keeps history. */
@@ -319,7 +330,13 @@ export const addUsage = (a: Usage, b: Usage): Usage => ({
   cacheRead: a.cacheRead + b.cacheRead,
   cacheWrite: a.cacheWrite + b.cacheWrite,
   ...(a.cacheKnown === false || b.cacheKnown === false ? { cacheKnown: false as const } : {}),
+  ...((a.searches ?? 0) + (b.searches ?? 0) === 0 ? {} : { searches: (a.searches ?? 0) + (b.searches ?? 0) }),
 });
+
+/** A round's answer as the next request holds it: as its vendor returned it too, where the path keeps that, so its sealed
+ *  reasoning goes back with its calls. */
+export const answered = (r: { readonly text: string; readonly calls: readonly ToolCall[]; readonly replay?: readonly ReplayBlock[] | undefined }): ChatMessage =>
+  ({ role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) });
 
 /** Tool arguments arrive as JSON text from every vendor; a bad payload is the model's error, not a crash. */
 export const parseToolInput = (json: string): unknown => {

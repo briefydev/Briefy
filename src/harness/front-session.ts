@@ -5,7 +5,7 @@ import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
 import { carriedTurn } from './front-input.js';
 import { FRONT } from '../core/budgets.js';
-import { roundRoom } from '../providers/models.js';
+import { roundRoom } from '../providers/models.js'; import { sameAgain, searchOf, searchOpens, toldFirst, type SearchAllowance } from '../providers/search.js'; import { spentToday } from './spend.js';
 import { givenBack, modelTurn as takeModel } from '../providers/model-turns.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
 import type { Stamped, TurnKind } from '../core/events.js';
@@ -87,6 +87,8 @@ export type Session = {
   accounting?: boolean;
   /** Lines said to the running turn on a path Briefy runs the tools for (`turn.ts saidSince`): emptied as it takes them. */
   readonly inbox: string[];
+  /** The searches the newest turn could make (`providers/search.ts`). */
+  search?: SearchAllowance;
   /** The newest turn run on this thread: what a guess its path makes after the turn is a guess about. */
   last?: string;
 };
@@ -112,7 +114,7 @@ export const open = (s: Session, candidate: Candidate, reason: string, blank = f
   s.specs = s.provider.toolMode === 'dispatch' ? managed(s.o.registry) : [];
   s.history = [];
   s.hidden = { count: 0 };
-  delete s.tunedTo;
+  delete s.tunedTo; delete s.search;
 };
 
 /** **The same model opened again**, the old one closed first: on what its CLI saved, unless `blank`; else on nothing. */
@@ -178,7 +180,7 @@ const ACCOUNT_MS = 60_000;
 /** The old thread's account of itself, asked on that thread before it closes (`spend` closes it), or nothing where it
  *  gave none in time: the turns are carried either way. */
 const accountOf = async (s: Session, parent: RequestIdentity): Promise<string> => {
-  const request = { model: s.candidate.model, prefix: s.prefix, ...shownLess(s.provider, [...s.history, { role: 'user', content: ACCOUNT_ASK }], s.hidden.count), tools: s.specs, maxOutputTokens: ACCOUNT_TOKENS, effort: s.candidate.effort };
+  const request = { model: s.candidate.model, prefix: s.prefix, ...shownLess(s.provider, [...s.history, { role: 'user', content: ACCOUNT_ASK }], s.hidden.count), tools: s.specs, maxOutputTokens: ACCOUNT_TOKENS, effort: s.candidate.effort, ...searchOf(sameAgain(s.search)) };
   const said = await spend(metered(s, parent), request, AbortSignal.timeout(ACCOUNT_MS));
   if (!said.ok) return '';
   return said.value.text.trim();
@@ -243,14 +245,17 @@ const family = (id: string): string => id.split(':')[0] ?? id;
 /** The effort a request is sent at. A session that holds its effort itself takes the dial through `tune` (`tuned`). */
 const effortOf = (s: Session): Effort => dialed(s) ?? (s.provider.ownEffort === true ? 'none' : s.candidate.effort);
 
+/** The day's dollars not yet spent: what a turn's searches are paid from. */
+const dayLeft = (s: Session): number => (s.o.fleet?.().view.limits.dayUsd ?? 0) - spentToday(s.o.store, Date.now());
+
 /** What every turn on the session sends, whichever thread it runs on. */
-const shared = (s: Session, { turnId, kind, input, from, content, images, signal, parentRequest }: Turn): Omit<TurnOptions, 'provider' | 'history'> => ({
+const shared = (s: Session, { turnId, kind, input, from, content, images, signal, parentRequest }: Turn, noSearch = searchOpens(s, dayLeft(s))): Omit<TurnOptions, 'provider' | 'history'> => ({
   turnId,
   kind,
   input,
   ...(parentRequest === undefined ? {} : { parentRequest }),
   ...(from === undefined ? {} : { from }),
-  ...(content === undefined ? {} : { content }),
+  ...toldFirst(noSearch, { content, input }),
   ...(images === undefined ? {} : { images }),
   signal,
   request: {
@@ -260,6 +265,7 @@ const shared = (s: Session, { turnId, kind, input, from, content, images, signal
     // The model's own output room, as a plain agent has it, or what its server says one answer may hold.
     maxOutputTokens: roundRoom(s.candidate.model, s.provider),
     effort: effortOf(s),
+    ...searchOf(s.search),
   },
   dispatcher: s.dispatcher,
   bus: s.o.bus,

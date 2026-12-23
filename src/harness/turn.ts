@@ -10,7 +10,7 @@ import { faulted, tryAgain, withCause, type Cause, type Fault } from '../core/fa
 import type { ChatMessage, ChatRequest, Finish, Image, Provider, Reading, ReplayBlock, StreamEvent, ToolCall, Usage } from '../providers/types.js';
 import { bareModel, CAPPED, shortOf } from '../providers/models.js';
 import { untilFirstWord, WAITS_FOR_MODEL, type ModelTurn } from '../providers/model-turns.js';
-import { addUsage, EMPTY_USAGE } from '../providers/types.js';
+import { addUsage, answered, EMPTY_USAGE } from '../providers/types.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
 import { turnEnd, type TurnEnd } from '../providers/turn-check.js';
 import { receiptOf } from './turn-checked.js';
@@ -247,8 +247,7 @@ const keepCut = (t: TurnOptions, at: Cut, why: string): void => {
   if (sent.length > at.asked) t.cut?.(asKept(t, [...sent, { role: 'assistant', content: `${at.text}\n\n(${why})`.trim(), toolCalls: [] }], at.asked));
 };
 
-/** A turn that ended on an error, said on the bus. One the person stopped says so: the vendor's "The operation
- *  was aborted." read as a failure (2026-09-23). */
+/** A turn that ended on an error, said on the bus. One the person stopped says so, never the vendor's words for it. */
 const failed = (t: TurnOptions, { error, fault, cause }: { readonly error: string; readonly fault?: Fault | undefined; readonly cause?: Cause | undefined }, so: SoFar, at: Cut): Result<TurnResult, string> => {
   // A stop with a reason of its own says it; Esc's has none, and is the owner's. A line gone on elsewhere (a folder
   // born mid-turn, `repos.ts`) is `moved`: not a failure, and not drawn as one.
@@ -313,10 +312,9 @@ const closing = (t: TurnOptions, said: string, at: Ending): { readonly text: str
 
 /** Every call the turn runs, by name, on any path: the dispatcher says each on the bus — ours between rounds, and a
  *  vendor loop's that runs them itself (managed). `open`: Briefy's own calls that came to nothing — no result yet, or
- *  the stop's own answer (`dispatch.ts CANCELLED`): a call waiting on a card when the turn is stopped ran nothing (the
- *  third walk, 2026-11-28: "Ran: search, list_files, delegate" over a delegate the stop had cut, and the chat then told
- *  the owner the task was already filed). Only Briefy's own, by the ids its dispatcher ran: a CLI's calls end where it
- *  says, a sub-agent's results are never heard here, and its Grep and Read go by Briefy's names for them. */
+ *  the stop's own answer (`dispatch.ts CANCELLED`): a call waiting on a card when the turn is stopped ran nothing. Only
+ *  Briefy's own, by the ids its dispatcher ran: a CLI's calls end where it says, a sub-agent's results are never heard
+ *  here, and its Grep and Read go by Briefy's names for them. */
 const cancelled = (output: unknown): boolean => typeof output === 'object' && output !== null && 'error' in output && output.error === CANCELLED;
 const ranOf = (t: TurnOptions): { readonly ran: readonly string[]; readonly open: () => readonly string[]; readonly off: () => void } => {
   const ran: string[] = [];
@@ -336,8 +334,7 @@ const ranOf = (t: TurnOptions): { readonly ran: readonly string[]; readonly open
 export const startedOf = (t: Pick<TurnOptions, 'turnId' | 'kind' | 'input' | 'from'>): Extract<Parameters<EventBus['emit']>[0], { type: 'turn.started' }> => ({ type: 'turn.started', turnId: t.turnId, kind: t.kind, input: t.input, ...(t.from === undefined ? {} : { from: t.from }) });
 
 /** **What was said to the turn since its last round**, each line part of it from here (`turn.steered`): the work goes on
- *  with the line in front of it, never stopped for it (the owner, 2026-12-13). A turn being stopped takes none: the line
- *  waits for the next. */
+ *  with the line in front of it. A turn being stopped takes none: the line waits for the next. */
 const saidSince = (t: TurnOptions): readonly ChatMessage[] => (t.signal?.aborted === true ? [] : t.inbox?.() ?? []).map((content) => {
   t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: content });
   return { role: 'user', content };
@@ -351,18 +348,17 @@ const goingOn = (r: Round, messages: readonly ChatMessage[], lines: readonly Cha
  *  card is waited for here, where nothing else is left to do. */
 const another = async (t: TurnOptions, r: Round, messages: readonly ChatMessage[], cards: HeldByCards): Promise<ChatMessage[] | null> => {
   if (t.provider.toolMode !== 'dispatch') return null;
+  if (r.finish === 'paused') return [...messages, answered(r)];
   await cards.next();
   const lines = [...cards.since().map((content) => ({ role: 'user' as const, content })), ...saidSince(t), ...goesOn(t, r, messages)];
   return goingOn(r, messages, lines) ?? (r.text.trim() === '' && t.kind === 'chat' && !messages.slice(t.history.length).includes(NO_WORDS) ? [...messages, NO_WORDS] : null);
 };
 
-/** **A thread that is full lets go of its oldest tool outputs while its answer runs** (2026-12-16): its size was read only
- *  once the answer ended, so a long one only ever grew. */
+/** **A thread that is full lets go of its oldest tool outputs while its answer runs**, so a long one does not only grow. */
 const lighten = (t: TurnOptions, r: Reading | null, messages: readonly ChatMessage[]): void => {
   if (t.hidden !== undefined && r !== null && r.context >= threadLimit(r.window ?? undefined)) t.hidden.count = fuller(messages, RAW.keepOutputs, t.hidden.count);
 };
-/** Why the turn ends at this round, or null. A key's stream that is stopped just ends, with no error and no finish of its
- *  own: half an answer was then kept as a whole one. */
+/** Why the turn ends at this round, or null. A key's stream that is stopped just ends, with no error and no finish. */
 const brokeOff = (t: TurnOptions, r: Round): string | null => r.error ?? (t.signal?.aborted === true && r.calls.length === 0 && (r.finish === 'unknown' || r.text.trim() === '') ? STOPPED : null);
 const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readonly string[], end: TurnEnd): Promise<Result<TurnResult, string>> => {
   const started = performance.now();
@@ -395,8 +391,7 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
       ({ text, replay } = r);
       break;
     }
-    // The round's answer as its vendor returned it: its sealed reasoning goes back with the calls.
-    messages = [...messages, { role: 'assistant', content: r.text, toolCalls: r.calls, ...(r.replay === undefined ? {} : { replay: r.replay }) }, ...(await toolResults(cards, r.calls, messages)), ...heardSince(t, cards)];
+    messages = [...messages, answered(r), ...(await toolResults(cards, r.calls, messages)), ...heardSince(t, cards)];
     lighten(t, r.reading, messages);
   }
   ({ text, messages } = closing(t, text, { messages, asked, ran, replay }));

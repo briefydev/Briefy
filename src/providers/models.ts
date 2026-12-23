@@ -1,6 +1,7 @@
 // R23: vendor facts are dated options. Code reads this table; evals assert it; nobody hard-codes it.
 import { summarize } from '../core/stats.js';
 import { priceOf, type Vendor } from './prices.js';
+import { searchUsd } from './search.js';
 import type { Effort, Provider } from './types.js';
 import { RAW } from '../core/budgets.js';
 export type ModelCapability = {
@@ -213,11 +214,14 @@ const fullPriced = (m: Known, u: { readonly input: number; readonly cacheRead: n
  *  row 79) — else the vendor's rule: a Messages API write at 1.25× input, a Responses API write before GPT-5.6 at input. */
 const writePrice = (m: Known): number => m.usdPerMTok.cacheWrite ?? (m.provider === 'openai' ? m.usdPerMTok.input : m.usdPerMTok.input * CACHE_WRITE_RATIO);
 
+/** A search has its price whatever the model: what a call on one nobody prices is known to have cost, or null. */
+export const searchesOnly = (u: { readonly searches?: number }): number | null => ((u.searches ?? 0) === 0 ? null : searchUsd(u.searches));
+
 /** USD for one call on a model the table or the fetched list prices, and **null** for one neither does (D18): a model
  *  served from an endpoint of the developer's own has a price nobody here knows — and it used to come back as 0, which
  *  read as free. A plan path costs 0 and never reaches here. */
-export const costUsd = (model: string, u: { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite?: number }): number | null => {
+export const costUsd = (model: string, u: { readonly input: number; readonly output: number; readonly cacheRead: number; readonly cacheWrite?: number; readonly searches?: number }): number | null => {
   const m = capabilityOf(model);
-  if (m === null) return null;
-  return (fullPriced(m, u) * m.usdPerMTok.input + u.cacheRead * m.usdPerMTok.cachedInput + (u.cacheWrite ?? 0) * writePrice(m) + u.output * m.usdPerMTok.output) / PER_MILLION;
+  if (m === null) return searchesOnly(u);
+  return searchUsd(u.searches) + (fullPriced(m, u) * m.usdPerMTok.input + u.cacheRead * m.usdPerMTok.cachedInput + (u.cacheWrite ?? 0) * writePrice(m) + u.output * m.usdPerMTok.output) / PER_MILLION;
 };
