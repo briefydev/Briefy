@@ -77,12 +77,28 @@ it('keeps authenticated legacy launch identity explicitly unknown without replac
   expect(spawn).not.toHaveBeenCalled();
 });
 
-it('lets a refusal’s reason through to the thread, and still no change of the login', async () => {
+it('lets a refusal’s reason through to the thread, and nothing else by that call, nor a change of the login', async () => {
   const wire = transport();
   freeToLaunch();
   const owner = await nativeOwner({ profile: '/fixture/told-owner', bin: '/pinned/codex', generation: 'pinned', config: {} });
   if (!owner.ok) throw new Error(owner.error);
   await tellRefused(owner.value, { threadId: 'thread-1' }, 'the rule');
   expect(wire.call).toHaveBeenLastCalledWith('thread/inject_items', { threadId: 'thread-1', items: [expect.objectContaining({ role: 'developer' })] });
-  expect((await owner.value.call('account/logout', {})).ok).toBe(false);
+  const note = { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'why' }] };
+  const others: readonly (readonly [string, readonly unknown[]])[] = [
+    ['function_call', [{ type: 'function_call', name: 'shell', arguments: '{}', call_id: 'c1' }]],
+    ['function_call_output', [{ type: 'function_call_output', call_id: 'c1', output: 'done' }]],
+    ['additional_tools', [{ type: 'additional_tools', role: 'developer', tools: [] }]],
+    ['configuration_update', [{ type: 'configuration_update', reasoning: {} }]],
+    ['a second item', [note, note]],
+    ['no item', []],
+    ['another role', [{ ...note, role: 'user' }]],
+    ['a part that is not text', [{ ...note, content: [...note.content, { type: 'input_image', image_url: 'data:,' }] }]],
+    ['a field beside them', [{ ...note, phase: 'commentary' }]],
+  ];
+  wire.call.mockClear();
+  const refused = (method: string) => ({ ok: false, error: `Briefy does not expose native Codex ${method}; no login or account setting was changed.` });
+  for (const [what, items] of others) expect(await owner.value.call('thread/inject_items', { threadId: 'thread-1', items }), what).toEqual(refused('thread/inject_items'));
+  expect(await owner.value.call('account/logout', {})).toEqual(refused('account/logout'));
+  expect(wire.call).not.toHaveBeenCalled();
 });

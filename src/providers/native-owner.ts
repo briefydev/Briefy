@@ -30,7 +30,12 @@ const HELLO_MS = 10000;
 const WAIT_MS = 20000;
 const POLL_MS = 100;
 const CONTROL_BYTES = 32;
-const CONTROL = new Set(['thread/start', 'thread/resume', 'thread/read', 'thread/unsubscribe', 'thread/inject_items', 'turn/start', 'turn/steer', 'turn/interrupt', 'environment/add', 'environment/status', 'environment/info', 'model/list', 'config/read', 'configRequirements/read', 'account/read', 'account/rateLimits/read']);
+const CONTROL = new Set(['thread/start', 'thread/resume', 'thread/read', 'thread/unsubscribe', 'turn/start', 'turn/steer', 'turn/interrupt', 'environment/add', 'environment/status', 'environment/info', 'model/list', 'config/read', 'configRequirements/read', 'account/read', 'account/rateLimits/read']);
+/** The one note a thread is given: why a call was refused, in words (`codex-refused.ts`). Nothing else goes in by that call. */
+const NOTE = z.strictObject({ threadId: z.string(), items: z.tuple([z.strictObject({
+  type: z.literal('message'), role: z.literal('developer'), content: z.array(z.strictObject({ type: z.literal('input_text'), text: z.string() })).min(1),
+})]) });
+const exposed = (method: string, params: unknown): boolean => CONTROL.has(method) || (method === 'thread/inject_items' && NOTE.safeParse(params).success);
 const run = promisify(execFile);
 
 const privateReceipt = async (file: string): Promise<Receipt | null> => {
@@ -71,7 +76,7 @@ const attached = async (old: Receipt): Promise<Result<AppServer, string>> => {
   if (!hello.ok) { close(); return hello; }
   connected.value.initialized();
   const restricted: AppServer = { ...server, call: (method, params) => {
-    if (!CONTROL.has(method)) return Promise.resolve(err(`Briefy does not expose native Codex ${method}; no login or account setting was changed.`));
+    if (!exposed(method, params)) return Promise.resolve(err(`Briefy does not expose native Codex ${method}; no login or account setting was changed.`));
     return server.call(method, params);
   } };
   identities.set(restricted, { launchId: old.launchId ?? null, pid: old.pid, origin: old.owner, generation: old.generation });
