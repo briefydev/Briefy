@@ -5,10 +5,11 @@ import { plainly, type Speaker } from '../workers/plainly.js';
 import type { StreamEvent } from './types.js';
 
 /** The session at work while it says nothing to draw: a tool's heartbeat, a background task starting, moving and ending,
- *  a tool's result, a sub-agent's whole message. Unheard, the round's clock would end a long tool run as silent. */
+ *  a tool's result, a sub-agent's whole message, a model request going out. Unheard, the round's clock would end a long tool run as silent. */
 const WORK: ReadonlySet<string> = new Set(['task_started', 'task_progress', 'task_notification']);
+const requesting = (m: SDKMessage): boolean => m.type === 'system' && m.subtype === 'status' && m.status === 'requesting';
 export const working = (m: SDKMessage): boolean =>
-  m.type === 'tool_progress' || m.type === 'user' || (m.type === 'system' && WORK.has(m.subtype)) || (m.type === 'assistant' && typeof m.parent_tool_use_id === 'string');
+  requesting(m) || m.type === 'tool_progress' || m.type === 'user' || (m.type === 'system' && WORK.has(m.subtype)) || (m.type === 'assistant' && typeof m.parent_tool_use_id === 'string');
 
 export type Kind = Exclude<SDKMessage['type'], 'system'> | `system/${Extract<SDKMessage, { type: 'system' }>['subtype']}`;
 const SDK_READ: readonly Kind[] = ['stream_event', 'assistant', 'user', 'result', 'rate_limit_event', 'tool_progress', 'prompt_suggestion', 'system/init', 'system/api_retry', 'system/thinking_tokens'];
@@ -29,6 +30,8 @@ export const unreadKind = (m: SDKMessage, read: ReadonlySet<string>, said: Said)
 };
 
 export const plainIn = (m: SDKMessage, said: Said): readonly StreamEvent[] => {
+  // One status is known, by its value: any other is still said as it came.
+  if (requesting(m)) return [];
   const unread = unreadKind(m, READ, said);
   if (unread.length > 0 || m.type !== 'assistant' || typeof m.parent_tool_use_id === 'string') return unread;
   return m.message.content.flatMap((b) => (SAID_BLOCKS.has(b.type) ? [] : [plainly(claudeSpeaker(said), `assistant/${b.type}`, b)]));
