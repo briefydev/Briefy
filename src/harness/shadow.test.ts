@@ -105,7 +105,7 @@ describe('shadow asks nobody, so nothing is compared', () => {
   it('answers a worker’s question in shadow and writes the decision, never a comparison', async () => {
     const h = bootHarness();
     const answerer = createAnswerer({ store: h.store, asker: h.asker, bus: h.bus, repo: REPO, dial: () => 'full-auto', supervisor: () => Promise.resolve({ text: FIRST, reason: 'the API is rate limited' }) });
-    expect(await answerer.ask({ taskId: '7', workerId: 'w' }, 'should the retry back off exponentially?', [FIRST, SECOND])).toContain('briefy answered this for you');
+    expect(await answerer.ask({ taskId: '7', workerId: 'w' }, 'should the retry back off exponentially?', [FIRST, SECOND])).toHaveProperty('answer', expect.stringContaining('Nobody answered; briefy decided for you'));
     expect(h.seen.filter((e) => e.type === 'question.asked' || e.type === 'shadow.compared')).toEqual([]);
     expect(h.seen.filter((e) => e.type === 'decision.made')).toHaveLength(1);
     expect(agreementLine(agreementIn(h.store, REPO))).toBe(NOT_ON);

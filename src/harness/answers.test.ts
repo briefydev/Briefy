@@ -8,13 +8,14 @@ import { seedStore } from '../memory/fixture.js';
 import { forRepo } from '../memory/store-repo.js';
 import { err, ok, type Result } from '../core/result.js';
 import { bootHarness, filedTask, workerStarted } from './fixture.js';
+import type { AskSaid } from '../workers/adapter.js';
 import type { Profile } from './modes.js';
 
 const QUESTION = 'should the endpoint be versioned?';
 /** What a task's worker hears the moment it asks: it carries on while the owner reads the card. */
 const OWNER_ASKED = /^The owner is being asked/u;
 /** The rule's default, said when a card's clock ran out with nobody's answer on it. */
-const CLOCK_DEFAULT = `briefy answered this for you: ${SUPERVISED.text} (nobody answered in ${String(WORKER.askTimeoutMs / 60_000)} min)`;
+const CLOCK_DEFAULT = `Nobody answered; briefy decided for you: ${SUPERVISED.text} (nobody answered in ${String(WORKER.askTimeoutMs / 60_000)} min)`;
 
 /** A harness with the tell a task's worker hears its answers on (`answerer.ts tellAnswers`), and what it heard. */
 const boot = (repo?: string): ReturnType<typeof bootHarness> & { readonly told: string[]; readonly tell: (taskId: string, text: string) => Result<string, string> } => {
@@ -44,7 +45,7 @@ type Extra = Partial<Pick<Parameters<typeof createAnswerer>[0], 'dial' | 'superv
 
 /** Task 3 asking a question mid-turn, the way a worker does, and what it is handed. `vendor`: the call's own cancel, as
  *  the worker's stream hands it over. */
-const midTurn = (b: ReturnType<typeof boot>, extra: Extra = {}, vendor?: AbortSignal): { readonly answerer: ReturnType<typeof createAnswerer>; readonly said: Promise<string> } => {
+const midTurn = (b: ReturnType<typeof boot>, extra: Extra = {}, vendor?: AbortSignal): { readonly answerer: ReturnType<typeof createAnswerer>; readonly said: Promise<AskSaid> } => {
   const answerer = createAnswerer({ ...b, ...extra });
   return { answerer, said: answerer.ask(by('3'), QUESTION, ['/v1', '/v2'], vendor) };
 };
@@ -60,7 +61,7 @@ const midTurnUp = async (b: ReturnType<typeof boot>, extra: Extra = {}, vendor?:
 };
 
 /** Task 3's worker asked mid-turn and its card's clock ran out, and its checkpoint now carries the same words. */
-const checkpointAfterClock = async (b: ReturnType<typeof boot>, extra: Extra = {}): Promise<{ readonly said: string; readonly checkpoint: Promise<string> }> => {
+const checkpointAfterClock = async (b: ReturnType<typeof boot>, extra: Extra = {}): Promise<{ readonly said: AskSaid; readonly checkpoint: Promise<string> }> => {
   const { answerer, said } = midTurn(b, extra);
   await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
   const checkpoint = answerer.answer('3', [QUESTION]);
@@ -147,7 +148,7 @@ describe('worker questions', () => {
       for (const taskId of tasks) {
         supervisor.mockClear();
         const answer = await answerer.ask(by(taskId), 'which command runs the database migrations?', []);
-        expect(answer, taskId).toContain('briefy answered this for you: consult the runbook');
+        expect(answer, taskId).toHaveProperty('answer', expect.stringContaining('Nobody answered; briefy decided for you: consult the runbook'));
         expect(supervisor, taskId).toHaveBeenCalledTimes(1);
       }
     } finally { b.store.close(); }
@@ -201,7 +202,7 @@ describe('worker questions', () => {
     const { b, answerer } = await ownerAsked();
     await answersV2(b, b.asker.pending()[0]?.questionId ?? '');
     expect(b.seen.some((e) => e.type === 'task.answered' && e.from === 'user')).toBe(true);
-    expect(await answerer.ask(by('3'), QUESTION, [])).toBe('yes, /v2');
+    expect(await answerer.ask(by('3'), QUESTION, [])).toEqual({ answer: 'yes, /v2' });
     // Let go with its asker: the task ended and run again, the same words are a card again.
     b.bus.emit({ type: 'task.failed', taskId: '3', message: 'the check is red' });
     b.bus.emit({ type: 'task.started', taskId: '3', workerId: 'w', adapter: 'a', cwd: '/r', rulesHash: '', cardHash: '', reason: '', light: false });
@@ -214,18 +215,18 @@ describe('worker questions', () => {
   it('from a worker with no task are that worker’s own: its answer reaches no other worker, and goes when the worker does', async () => {
     const b = boot();
     const answerer = createAnswerer(b);
-    const ask = (workerId: string): Promise<string> => answerer.ask({ taskId: null, workerId }, 'may I push this branch?', ['yes', 'no']);
+    const ask = (workerId: string): Promise<AskSaid> => answerer.ask({ taskId: null, workerId }, 'may I push this branch?', ['yes', 'no']);
     const first = ask('headless-1');
     await tick();
     b.asker.answer(b.asker.pending()[0]?.questionId ?? '', 'yes');
-    expect(await first).toBe('yes');
+    expect(await first).toEqual({ answer: 'yes' });
     const second = ask('headless-2');
     await tick();
     expect(b.asker.pending()).toHaveLength(1);
     b.asker.answer(b.asker.pending()[0]?.questionId ?? '', 'no');
-    expect(await second).toBe('no');
+    expect(await second).toEqual({ answer: 'no' });
     // The same worker asking again reads its own answer; gone, it is asked afresh, and a card it left up comes down.
-    expect(await ask('headless-1')).toBe('yes');
+    expect(await ask('headless-1')).toEqual({ answer: 'yes' });
     void answerer.ask({ taskId: null, workerId: 'headless-1' }, 'which port?', []);
     await tick();
     answerer.gone('headless-1');
@@ -266,7 +267,7 @@ describe('a question whose task was stopped under its card', () => {
     const b = boot();
     const asked: unknown[] = [];
     const { said } = midTurn(b, { dial: () => dial, askChat: (q) => { asked.push(q); return Promise.resolve('/v2, the request says so'); } });
-    expect(await said).toBe('the chat that filed this task answered: /v2, the request says so');
+    expect(await said).toEqual({ answer: 'Briefy’s chat answered for the owner: /v2, the request says so' });
     expect([asked, raised(b), sources(b), b.seen.some((e) => e.type === 'decision.made')]).toEqual([[{ taskId: '3', question: QUESTION, options: ['/v1', '/v2'] }], 0, ['chat'], false]);
   });
 
@@ -301,7 +302,7 @@ describe('a question whose task was stopped under its card', () => {
   it('is never a card at all on the full-auto dial: the supervisor answers it, and says the dial is why', async () => {
     const b = boot();
     const { said } = midTurn(b, { dial: () => 'full-auto', supervisor: () => Promise.resolve({ text: '/v2', reason: 'the routes are public' }) });
-    expect(await said).toBe('briefy answered this for you: /v2 (the routes are public)');
+    expect(await said).toEqual({ answer: 'Nobody answered; briefy decided for you: /v2 (the routes are public)' });
     expect([raised(b), sources(b)]).toEqual([0, ['supervisor']]);
     expect(b.seen.find((e) => e.type === 'decision.made')).toMatchObject({ answer: '/v2', reason: 'the routes are public' });
   });
@@ -348,7 +349,7 @@ describe('a question whose card the dial took on its way to full-auto', () => {
     expect(await said).toMatch(OWNER_ASKED);
     expect(b.asker.unask()).toBe(1);
     await tick();
-    expect(b.told).toEqual([toldTo('3', 'briefy answered this for you: /v2 (answered by the supervisor when you moved to full-auto: the routes are public)')]);
+    expect(b.told).toEqual([toldTo('3', 'Nobody answered; briefy decided for you: /v2 (answered by the supervisor when you moved to full-auto: the routes are public)')]);
     expect([raised(b), sources(b), b.asker.pending()]).toEqual([1, ['supervisor'], []]);
     // The dial is named as why, and the card came down on every client.
     expect(b.seen.find((e) => e.type === 'decision.made')).toMatchObject({ answer: '/v2', reason: 'answered by the supervisor when you moved to full-auto: the routes are public' });
@@ -361,7 +362,7 @@ describe('a question whose card the dial took on its way to full-auto', () => {
     b.asker.unask();
     await tick();
     // With no model the safe line stands, and it is a decision, not a late answer of the owner's.
-    expect(b.told).toEqual([expect.stringContaining(`briefy answered this for you: ${SUPERVISED.text}`)]);
+    expect(b.told).toEqual([expect.stringContaining(`Nobody answered; briefy decided for you: ${SUPERVISED.text}`)]);
     await cardUp(b, answerer);
     expect(sources(b)).toEqual(['supervisor']);
   });
@@ -536,7 +537,7 @@ describe('a question nobody answered in time', () => {
     b.asker.answer(b.asker.pending().find((q) => q.taskId === '4')?.questionId ?? '', 'yes, /v2');
     await vi.advanceTimersByTimeAsync(0);
     expect(b.told).toContain(toldTo('4', 'yes, /v2'));
-    expect(await answerer.ask(by('3'), QUESTION, [])).toBe(CLOCK_DEFAULT);
+    expect(await answerer.ask(by('3'), QUESTION, [])).toEqual({ answer: CLOCK_DEFAULT });
     expect(asked(b)).toEqual([QUESTION, 'which port?']);
   });
 
@@ -575,7 +576,7 @@ describe('a question nobody answered in time', () => {
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
     expect(await said).toMatch(OWNER_ASKED);
     dial = 'full-auto';
-    expect(await answerer.answer('3', [QUESTION])).toContain('A: briefy answered this for you');
+    expect(await answerer.answer('3', [QUESTION])).toContain('A: Nobody answered; briefy decided for you');
     expect(b.asker.pending()).toEqual([]);
     expect(sources(b)).toEqual(['supervisor', 'supervisor']);
   });

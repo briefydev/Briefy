@@ -9,7 +9,7 @@ import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { appLaunched } from './app-launched.js';
 import { hostsIn, isLoopback } from '../core/hosts.js';
-import { denialOf, type SpawnOptions } from './adapter.js';
+import { denialOf, wordsOf, type SpawnOptions } from './adapter.js';
 import { browserInstalled, openBrowserSession, type BrowserSession } from './browser.js';
 import { BROWSER_STOPPED, type BrowserAccess, type Gate } from './browser-tool.js';
 import { workerDrive, type WorkerDrive } from '../drive/worker.js';
@@ -50,7 +50,7 @@ export type BrowsersOptions = {
 type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
 /** The one place the two answers a goal needs are made from a worker's channels: a card allowed is one the gate
  *  did not refuse; a question answered with nothing is no answer. */
-const answersOn = (channels: Channels, signal?: AbortSignal): Pick<GoalDeps, 'card' | 'question'> & Required<Pick<GoalDeps, 'choose'>> => ({ card: async (req) => denialOf(await channels.onPermission(req, signal)) === null, question: (what) => channels.onAsk(what, [], signal, 'owner'), choose: (what, options) => channels.onAsk(what, options, signal) });
+const answersOn = (channels: Channels, signal?: AbortSignal): Pick<GoalDeps, 'card' | 'question'> & Required<Pick<GoalDeps, 'choose'>> => ({ card: async (req) => denialOf(await channels.onPermission(req, signal)) === null, question: async (what) => wordsOf(await channels.onAsk(what, [], signal, 'owner')), choose: async (what, options) => wordsOf(await channels.onAsk(what, options, signal)) });
 /** The goal's model doors, on the task's own worker: a cancelled goal cannot submit another decision into a newer drive
  *  while its old work unwinds. */
 const driveSeed = (worker: WorkerDrive, signal?: AbortSignal): Pick<GoalDeps, 'signal' | 'once' | 'cheap' | 'zoom'> => {

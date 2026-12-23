@@ -22,7 +22,7 @@ import { writingStep, type Writing } from '../providers/calling.js';
 import { cliNaming } from '../providers/claude-calls.js';
 import { lifecycleLine } from '../providers/claude-steered.js';
 import { fetchRefusal } from './fetch-site.js';
-import { denialOf, rateLimited, type SpawnOptions, type SteeredLine, type WorkerEvent } from './adapter.js';
+import { denialOf, rateLimited, wordsOf, type AskSaid, type SpawnOptions, type SteeredLine, type WorkerEvent } from './adapter.js';
 import { walledCall } from './jail-calls.js';
 import { describePermission, inBackground } from './describe.js';
 import { fields } from '../core/json.js';
@@ -400,22 +400,24 @@ export const questionsIn = (input: unknown): readonly { readonly question: strin
 
 /** Each question's answer; none where the call cannot be read. `signal`: the call's cancel, where the vendor hands one over
  *  (`onAsk`). */
-const answered = (o: Pick<SpawnOptions, 'onAsk'>, input: unknown, signal?: AbortSignal): Promise<readonly { readonly question: string; readonly answer: string }[]> =>
-  Promise.all(questionsIn(input).map(async (q) => ({ question: q.question, answer: await o.onAsk(q.question, q.options, signal) })));
+const answered = (o: Pick<SpawnOptions, 'onAsk'>, input: unknown, signal?: AbortSignal): Promise<readonly { readonly question: string; readonly said: AskSaid }[]> =>
+  Promise.all(questionsIn(input).map(async (q) => ({ question: q.question, said: await o.onAsk(q.question, q.options, signal) })));
 
 const NOBODY = 'nobody is at this terminal to answer: put the question in your report’s needs_answer, take the safer option and carry on';
 
+const asReason = (answers: Awaited<ReturnType<typeof answered>>): string =>
+  answers.length === 0 ? NOBODY : `do not ask again — carry on with what came back:\n${answers.map((a) => `- Q: ${a.question}\n  A: ${wordsOf(a.said)}`).join('\n')}`;
+
 /** **What a question is answered with in a worker's own terminal**: the tool would draw its dialog there, so the answer
  *  arrives as the reason its `PreToolUse` hook refused the call. */
-export const answersFor = async (o: Pick<SpawnOptions, 'onAsk'>, input: unknown): Promise<string> => {
-  const answers = await answered(o, input);
-  return answers.length === 0 ? NOBODY : `answered for you, do not ask again — carry on with these answers:\n${answers.map((a) => `- Q: ${a.question}\n  A: ${a.answer}`).join('\n')}`;
-};
+export const answersFor = async (o: Pick<SpawnOptions, 'onAsk'>, input: unknown): Promise<string> => asReason(await answered(o, input));
 
-/** A worker with no terminal has its answers in the tool's own `answers`: the CLI draws nothing and says them as answers. */
+/** A worker with no terminal has its answers in the tool's own `answers`. The CLI heads those "The user answered", so a call
+ *  with a question still open is answered as a terminal's is. */
 const answerQuestions = async (o: Pick<SpawnOptions, 'onAsk'>, input: Record<string, unknown>, signal: AbortSignal): Promise<PermissionResult> => {
   const answers = await answered(o, input, signal);
-  return answers.length === 0 ? { behavior: 'deny', message: NOBODY } : { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(answers.map((a) => [a.question, a.answer])) } };
+  const given = answers.flatMap(({ question, said }) => (typeof said === 'string' ? [] : [[question, said.answer] as const]));
+  return given.length === 0 || given.length < answers.length ? { behavior: 'deny', message: asReason(answers) } : { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(given) } };
 };
 
 /** What the gate knows about this vendor beside the call itself: the tools that only report, the tools whose

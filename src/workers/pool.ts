@@ -9,7 +9,7 @@ import type { Ground } from '../core/vt-talk.js';
 import type { Profile } from '../core/profile.js';
 import type { Compiled } from '../memory/compile.js';
 import type { Mode } from '../core/intent.js';
-import { listOf, type AdapterId, type AdapterList, type Decision, type KeptSession, type PermissionRequest, type SessionInfo, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerRef } from './adapter.js';
+import { listOf, type AskSaid, type AdapterId, type AdapterList, type Decision, type KeptSession, type PermissionRequest, type SessionInfo, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerRef } from './adapter.js';
 import { assignmentHome, binsOf, briefedAt, briefedThen, hostPolicyOf, bornOn, sessionAuthorityOf, nativeOwner, endNativeLeg, type NativeOwner, type Leg, closeLeg, keptOf, rotationModel, egressFor, endAtClose, executorRef, forbidOf, taskReaderOf, heldOf, legMark, memoryOf, namedOf, proxyOf, shellsOf, spareServes, spawnedAs, netOf, workerIdOf, type RoomClaim } from './pool-room.js';
 import type { Egress } from './egress.js';
 import { createHolds, type Parked } from './holds.js';
@@ -53,7 +53,7 @@ export type PoolOptions = Pick<SpawnOptions, 'forbid'> & {
   readonly onPermission: (ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>;
   /** A question a worker raised, with the options it offered (P1): answered from memory, by a card, or parked.
    *  Every adapter gets the same channel, because a question is the developer's whichever vendor asked it. */
-  readonly onAsk: (ref: WorkerRef & { readonly whose?: 'owner' | undefined }, question: string, options: readonly string[], signal?: AbortSignal) => Promise<string>;
+  readonly onAsk: (ref: WorkerRef & { readonly whose?: 'owner' | undefined }, question: string, options: readonly string[], signal?: AbortSignal) => Promise<AskSaid>;
   /** A worker id the pool has let go of: whoever kept something by it lets go too. */
   readonly onGone?: (workerId: string) => void;
   /** Re-read explicit standing restrictions for the worker’s current task before a native turn. */
