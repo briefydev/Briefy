@@ -89,7 +89,7 @@ describe('the dock in the reference CLI’s grammar', () => {
     // Facts (slice 6a): the dial, where you are, the gauge and the model — and the dial's key beside its word (the design,
     // 2026-10-22, as the reference CLIs' footers say it).
     expect(bar.startsWith('▸ auto-edits · shift+tab  p-map  ')).toBe(true);
-    expect(bar.endsWith('ctx ━━━━━━ 2% 24k/1M · front')).toBe(true);
+    expect(bar.endsWith('  front · ctx ━━━━━━ 2%')).toBe(true);
     expect(bar).toHaveLength(90);
   });
 

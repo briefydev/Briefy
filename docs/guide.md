@@ -126,7 +126,9 @@ role model pickers and repositories alongside commands, tasks and files. Browse 
 keys or mouse wheel, or type to narrow it. <kbd>Enter</kbd>, <kbd>Tab</kbd> or a click takes an action; command
 and file entries keep their usual completion behavior. A search with no results says **No matches**.
 
-Click the context indicator in the bottom bar to open the usage card. It is about the model you are on and nothing
+The right of the bottom bar says the model, how full its context is, what was billed in the last 24 hours against your
+daily ceiling, and the fullest limit of the plan it runs on, with the time it resets once three quarters is used. A
+narrow window shows fewer of them. Click any of them to open the usage card. It is about the model you are on and nothing
 else, one bar a row: how full its context is, each limit of its plan with the time it resets, and what was billed in
 the last 24 hours against your daily ceiling. The last row says how many workers run. The plan's limits are what the
 CLI itself last said while it worked; a reading half an hour old or more says when it was taken. On an API key or a

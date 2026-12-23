@@ -5,7 +5,18 @@ import { onKey } from '../core/on-key.js';
 import type { FrontListResult } from '../core/rpc.js';
 import type { Tree, WorkerNode } from './tree.js';
 import { ageDue } from './paint/living.js';
+import { isUnknown } from '../core/schema.js';
 import { lengthSince, limitName } from './usage.js';
+
+export type Payment = 'api' | 'local' | 'unknown' | 'plan';
+/** Billing is explicit when known. Unknown CLI billing is never assumed to be a subscription. */
+export const workerPayment = (w: WorkerNode): Payment => {
+  if (w.meter?.billing !== undefined) return isUnknown(w.meter.billing) ? 'unknown' : w.meter.billing;
+  if (onKey(w.adapter)) return 'api';
+  return w.adapter === 'raw-ollama' ? 'local' : 'unknown';
+};
+/** A key and a local model have no plan. */
+export const hasPlan = (payment: Payment): boolean => payment !== 'api' && payment !== 'local';
 
 export type Reading = { readonly worker: WorkerNode; readonly meter: Meter };
 const MINUTE = 60_000;

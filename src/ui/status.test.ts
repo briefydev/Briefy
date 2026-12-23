@@ -400,27 +400,41 @@ describe('what the agent has left, on the bar (task row 115)', () => {
   const meterAt = (used: number, resetsAt = resets): NonNullable<WorkerNode['meter']> => ({ context: { used: 50_000, window: WINDOW }, limits: [{ used, resets: resetsAt, minutes: 300 }, { used: 20, resets: resetsAt + 6 * 24 * 60 * MINUTE, minutes: 10_080 }] });
   const lineWith = (meter: WorkerNode['meter']) => statusOf(inputOf({ live: liveOf(treeOf({ meter, ...(meter?.context === undefined ? {} : { contextTokens: meter.context.used ?? 0, window: meter.context.window }) })) }));
 
-  it('below three quarters: no word, the gauge alone, and a card to open', () => {
+  it('below three quarters: the window and its share alone, and a card to open', () => {
     const s = lineWith(meterAt(40));
-    expect(s.limit).toBeUndefined();
+    expect(s.limit).toEqual({ text: '5-hour 40%', level: 'ok' });
     expect([s.usage, s.ctx.share]).toEqual([true, 0.25]);
   });
 
   it('from three quarters: the window by its name, its share and when it resets, yellow then red', () => {
-    expect(lineWith(meterAt(82)).limit?.text).toMatch(/^5-hour limit 82% used · resets \d{1,2}:\d\d [ap]m$/u);
+    expect(lineWith(meterAt(82)).limit?.text).toMatch(/^5-hour 82% · resets \d{1,2}:\d\d [ap]m$/u);
     expect(lineWith(meterAt(82)).limit?.level).toBe('warn');
     expect(lineWith(meterAt(95)).limit?.level).toBe('fail');
     expect(lineWith(meterAt(100)).limit?.text).toMatch(/^5-hour limit reached · resets /u);
   });
 
-  it('a window past its reset says nothing until the CLI speaks again', () => {
-    expect(lineWith(meterAt(100, NOW - 1)).limit).toBeUndefined();
+  it('a window past its reset says nothing until the CLI speaks again: the next fullest is said', () => {
+    expect(lineWith(meterAt(100, NOW - 1)).limit).toEqual({ text: 'Weekly 20%', level: 'ok' });
+  });
+
+  it('has no plan window on a key or a local model, whatever an older log still holds', () => {
+    for (const billing of ['api', 'local'] as const) expect(lineWith({ ...meterAt(95), billing }).limit).toBeUndefined();
+  });
+
+  it('says the last 24 hours’ money on the chat’s bar once it is known, and never a nought for unknown', () => {
+    const day = (d: Parameters<typeof statusOf>[0]['day'], subject: string | null = null) => statusOf(inputOf({ subject, day: d })).day;
+    expect(day({ spentUsd: 2.52, ceilingUsd: 20 })).toEqual({ text: '24h $2.52/$20', level: 'ok' });
+    expect(day({ spentUsd: 7, ceilingUsd: 7.5 })).toEqual({ text: '24h $7.00/$7.50', level: 'fail' });
+    expect(day({ spentUsd: 0, ceilingUsd: 20 })?.text).toBe('24h $0.00/$20');
+    expect([day({ spentUsd: null, ceilingUsd: 20 }), day(null), day(undefined)]).toEqual([undefined, undefined, undefined]);
+    expect(day({ spentUsd: 2.52, ceilingUsd: 20 }, '61')).toBeUndefined();
+    expect(statusSaid(statusOf(inputOf({ subject: null, day: { spentUsd: 2.52, ceilingUsd: 20 } })))).toContain('$2.52/$20 in 24 hours');
   });
 
   it('every worker has its card — one whose CLI says nothing has it say so; the chat only where its gauge has a count', () => {
     expect(statusOf(inputOf({ live: liveOf(treeOf({ contextTokens: 0, window: 0 })) })).usage).toBe(true);
     expect(statusOf(inputOf({ subject: null })).usage).toBe(false);
-    expect(statusSaid(lineWith(meterAt(82)))).toContain('5-hour limit 82% used');
+    expect(statusSaid(lineWith(meterAt(82)))).toContain('5-hour 82%');
   });
 
   it('does not keep a stale context gauge after compaction, or turn unknown context into zero', () => {
@@ -429,7 +443,7 @@ describe('what the agent has left, on the bar (task row 115)', () => {
   });
 
   it('keeps a near-limit reading below reached when rounding would produce 100', () => {
-    expect(lineWith(meterAt(99.6)).limit?.text).toContain('>99% used');
+    expect(lineWith(meterAt(99.6)).limit?.text).toContain('>99%');
     expect(lineWith(meterAt(99.6)).limit?.text).not.toContain('reached');
   });
 
@@ -439,11 +453,11 @@ describe('what the agent has left, on the bar (task row 115)', () => {
     const base = inputOf();
     const fronts = { chosen: true, fronts: [{ id: base.screen.candidate, model: 'front-model', mark: '', short: '', quota: 'plan' as const, selected: true, priced: true, allowanceAdapter: 'agent-x' }], roles: [] };
     const s = statusOf(inputOf({ subject: null, fronts, live: liveOf(tree), screen: { ...base.screen, held: 19000, window: 1000000 } }));
-    expect(s.limit?.text).toContain('99% used');
+    expect(s.limit?.text).toContain('99%');
     expect(s.ctx.share).toBe(0.019);
     const fresh = statusOf(inputOf({ subject: null, fronts, live: liveOf(tree), screen: { ...base.screen, held: null, window: null } }));
     expect(fresh.usage).toBe(true);
-    expect(fresh.limit?.text).toContain('99% used');
+    expect(fresh.limit?.text).toContain('99%');
   });
 });
 
@@ -460,9 +474,9 @@ describe('account scope in the bottom bar', () => {
 
   it('shows the native account warning only for its worker or current chat', () => {
     const native = statusOf(inputOf({ fronts, live: liveOf(treeOf({ adapter: 'codex-native' })) }));
-    expect(native.limit?.text).toContain('Weekly limit 92% used');
+    expect(native.limit?.text).toContain('Weekly 92%');
     const chat = statusOf(inputOf({ fronts, subject: null, screen: initial('codex-native-thread:model') }));
-    expect(chat.limit?.text).toContain('Weekly limit 92% used');
+    expect(chat.limit?.text).toContain('Weekly 92%');
     expect(chat.spend).toBe('');
     const otherChat = statusOf(inputOf({ fronts, subject: null }));
     expect(otherChat.limit).toBeUndefined();

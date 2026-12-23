@@ -41,19 +41,20 @@ export type BarItem = 'dial' | 'usage' | 'update' | HintItem;
 export type ActionBar = { readonly cells: readonly Cell[]; readonly spans: readonly { readonly item: BarItem; readonly from: number; readonly to: number }[] };
 
 /** **What the row gives up as it narrows, first to go first.** The four the brief names come first, in its own
- *  order: the hint, the token counts, the model, the state's duration. After them the row keeps shedding — the fact
- *  after the state, the spend, the gauge, the plan's word (a warning outlasts the gauge it sits beside), the state
+ *  order: the hint, the model, the state's duration. After them the row keeps shedding — the fact
+ *  after the state, the spend, the crew's counts, the gauge, a plan limit near its end, the state
  *  itself — and **the dial
  *  word is last**, because "what may this worker do without asking" is the one thing you must never guess.
  *  Past that only the dial's mark is left, and then the field itself is the limit. */
+/** `calm`: a plan window with room left goes before the gauge; one near its end outlasts it. */
 /** The dial's key (`shift+tab`, the design of 2026-10-22) is prose about a key, and goes first of all; the crew's counts
- *  are facts you glance down for, and outlast the gauge. */
-type Shed = 'keys' | 'hint' | 'tokens' | 'billed' | 'model' | 'duration' | 'next' | 'spend' | 'update' | 'gauge' | 'crew' | 'limit' | 'state' | 'word';
-const LADDER: readonly Shed[] = ['keys', 'hint', 'tokens', 'billed', 'model', 'duration', 'next', 'spend', 'update', 'gauge', 'crew', 'limit', 'state', 'word'];
+ *  go before the gauge, which opens the usage card and which the sidebar does not say. */
+type Shed = 'keys' | 'hint' | 'day' | 'calm' | 'billed' | 'model' | 'duration' | 'next' | 'spend' | 'update' | 'gauge' | 'crew' | 'limit' | 'state' | 'word';
+const LADDER: readonly Shed[] = ['keys', 'hint', 'billed', 'model', 'duration', 'next', 'day', 'spend', 'update', 'calm', 'crew', 'gauge', 'limit', 'state', 'word'];
 /** News that waits for you — the cards behind a terminal whose keys you hold (`ui/breakpoint.ts`) — and the way out of
  *  that terminal are not standing hints: they go after everything but the dial's word, the state included, so the
  *  one key that matters there is the last a short bar gives up (2026-10-01). */
-const WAITING_LADDER: readonly Shed[] = ['keys', 'tokens', 'billed', 'model', 'duration', 'next', 'spend', 'update', 'gauge', 'crew', 'limit', 'state', 'hint', 'word'];
+const WAITING_LADDER: readonly Shed[] = ['keys', 'billed', 'model', 'duration', 'next', 'day', 'spend', 'update', 'calm', 'crew', 'gauge', 'limit', 'state', 'hint', 'word'];
 /** **Prose goes before facts; a mode does not** (the owner, 2026-10-16). A hint that says what Enter does right now is a
  *  mode, like the dial's word — the shell's `! shell` (Enter runs a command on this machine) and a rule's (Enter saves a
  *  rule), marked `last` in `status.ts` — so it is kept after the facts, with news that waits for you and the way out of
@@ -129,10 +130,11 @@ const crewOf = (s: StatusLine, gone: ReadonlySet<Shed>): readonly Part[] => {
 
 /** `ctx ━━━━━━ 34%`: the tree's own share, lit off the meter every other gauge counts its cells with (R7), in the warm
  *  hue — yellow from three quarters and red from nine tenths, the card's own steps (`usage.ts levelOf`, task row 115). A
- *  window the vendor never named has no share, and the count stands alone: `ctx 24k`. The word stays short: spelled out,
+ *  window the vendor never named has no share, and the count stands alone: `ctx 24k`. With no count yet, as after a
+ *  switch, the word alone stands, so the card always has something to open it by. The word stays short: spelled out,
  *  its four columns took the hint off a 120-column window, and the card it opens says `Context` in full. */
 const gaugeOf = (s: StatusLine): readonly Cell[] => {
-  if (s.ctx.share === null) return [quiet(`ctx ${s.ctx.used}`)];
+  if (s.ctx.share === null) return [quiet(['ctx', s.ctx.used].filter((t) => t !== '').join(' '))];
   const { lit, rest } = gaugeLine(s.ctx.share, GAUGE_CELLS);
   return [quiet('ctx '), LEVEL_INK[levelOf(s.ctx.share * WHOLE)](lit), faint(rest), quiet(` ${contextPercent(s.ctx.share)}`)].filter((cell) => cell.text !== '');
 };
@@ -146,13 +148,12 @@ const modelWord = (s: StatusLine, gone: ReadonlySet<Shed>): string => {
   return billed === '' ? s.model : `${s.model} · ${billed}`;
 };
 
-/** The right group: `5-hour limit 82% used · resets 3:40 pm · ctx ━━━━━━ 34% 68k/200k · ✳ haiku-4-5 · $0.12` —
- *  each only where the vendor said it. The plan's word, the gauge and the model open the card (task row 115). */
+/** The right group: `opus-5.5 · ctx ━━━━━━ 46% · 24h $2.52/$20 · 5-hour 62%` — each only where it is known. All but the
+ *  task's money open the card. */
 const rightOf = (s: StatusLine, gone: ReadonlySet<Shed>): readonly Part[] => [
   ...crewOf(s, gone),
-  ...usageParts(s, gone),
   ...(gone.has('model') || s.model === '' ? [] : [word(modelWord(s, gone), DOT, usageItem(s), warm)]),
-  ...(gone.has('spend') || s.spend === '' ? [] : [word(s.spend, DOT)]),
+  ...usageParts(s, gone),
   ...(gone.has('update') || s.update === undefined ? [] : [{ item: 'update' as const, cells: [pillOf(s.update)], sep: GAP }]),
 ];
 
@@ -184,13 +185,18 @@ const bare = (cell: Cell): Cell => {
 };
 export const edgeBar = (bar: ActionBar): ActionBar => ({ ...bar, cells: bar.cells.map(bare) });
 
-/** The plan's word, the gauge and its counts: each opens the card of what the agent has left (task row 115). */
+/** A reading's ink: quiet while there is room, then the warn and fail inks. */
+const readingInk = (level: Level): ((text: string) => Cell) => (level === 'ok' ? quiet : LEVEL_INK[level]);
+
+/** The gauge, the money and the plan's fullest window: each opens the usage card but a task's own money. */
 const usageParts = (s: StatusLine, gone: ReadonlySet<Shed>): readonly Part[] => {
   const item = usageItem(s);
+  const reading = (r: StatusLine['limit']): readonly Part[] => (r === undefined ? [] : [word(r.text, DOT, item, readingInk(r.level))]);
   return [
-    ...(gone.has('limit') || s.limit === undefined ? [] : [{ item, cells: [LEVEL_INK[s.limit.level](s.limit.text)], sep: DOT }]),
-    ...(gone.has('gauge') || s.ctx.used === '' ? [] : [{ item, cells: gaugeOf(s), sep: DOT }]),
-    ...(gone.has('tokens') || s.ctx.share === null ? [] : [word(`${s.ctx.used}/${s.ctx.window}`, ' ', item)]),
+    ...(gone.has('gauge') || (s.ctx.used === '' && item === null) ? [] : [{ item, cells: gaugeOf(s), sep: DOT }]),
+    ...(gone.has('spend') || s.spend === '' ? [] : [word(s.spend, DOT)]),
+    ...reading(gone.has('day') ? undefined : s.day),
+    ...reading(gone.has(s.limit?.level === 'ok' ? 'calm' : 'limit') ? undefined : s.limit),
   ];
 };
 

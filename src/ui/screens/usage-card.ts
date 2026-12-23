@@ -1,7 +1,6 @@
 // The usage card: a few rows of what is used now (`usage-now.ts`), and the diagnostics on a page of their own.
 import { openLimits, WHOLE, type HeardLimit, type Limit, type Meter } from '../../core/meter.js';
-import { onKey } from '../../core/on-key.js';
-import { allowanceFor, chatHeard, latestReadings, limitsDue, nativeConnection, sourceWords, withHeard } from '../usage-readings.js';
+import { allowanceFor, chatHeard, hasPlan, latestReadings, limitsDue, nativeConnection, sourceWords, withHeard, workerPayment, type Payment } from '../usage-readings.js';
 import { kOf, usd } from '../paint/units.js';
 import { bold, c, p, type Cell } from '../paint/model.js';
 import { clipWords, cellsWide } from '../paint/lay.js';
@@ -16,7 +15,6 @@ import { GLASS_SIDE } from './glass.js';
 import { telemetryRows } from './usage-facts.js';
 import { contextReading, dayReading, nowRows, planReadings, type Reading, type Title } from './usage-now.js';
 import { wrapRuns } from './wrap.js';
-import { isUnknown } from '../../core/schema.js';
 
 const SIDES = 2;
 /** The widest the card's words run, and the fewest: the drawn card is this and its glass. */
@@ -154,20 +152,10 @@ const usedUp = (meter: Meter | undefined, now: number): boolean => {
   return openLimits(meter, now).some((l) => l.used >= WHOLE);
 };
 
-/** Billing is explicit when known. Unknown CLI billing is never assumed to be a subscription. */
-const paymentOf = (f: FrameInput, a: About): 'api' | 'local' | 'unknown' | 'plan' => {
+const paymentOf = (f: FrameInput, a: About): Payment => {
   if (a.taskId === null) return chatFront(f)?.quota ?? 'unknown';
   return a.w === null ? 'unknown' : workerPayment(a.w);
 };
-
-const workerPayment = (w: WorkerNode): ReturnType<typeof paymentOf> => {
-  if (w.meter?.billing !== undefined) return isUnknown(w.meter.billing) ? 'unknown' : w.meter.billing;
-  if (onKey(w.adapter)) return 'api';
-  return w.adapter === 'raw-ollama' ? 'local' : 'unknown';
-};
-
-/** A key and a local model have no plan. */
-const hasPlan = (f: FrameInput, a: About): boolean => !['api', 'local'].includes(paymentOf(f, a));
 
 const allowanceOf = (f: FrameInput, a: About): Meter | undefined => {
   const front = chatFront(f);
@@ -198,7 +186,7 @@ const nativeWeeklyRows = (f: FrameInput, about: About, width: number): Rows => {
 /** Why a plan has no reading to show: not asked yet, never said, or its reset has passed. */
 const missingRows = (f: FrameInput, a: About): Rows => {
   const meter = allowanceOf(f, a);
-  return hasPlan(f, a) && openLimits(meter ?? NO_LIMITS, f.live.now).length === 0 ? [[c('t3', missingUsage(meter, f.live.now))]] : [];
+  return hasPlan(paymentOf(f, a)) && openLimits(meter ?? NO_LIMITS, f.live.now).length === 0 ? [[c('t3', missingUsage(meter, f.live.now))]] : [];
 };
 
 const detailsRows = (f: FrameInput, about: About, width: number): Rows => {
@@ -230,7 +218,7 @@ const titleOf = (f: FrameInput, a: About): Title => {
 /** What is used now: only the model you are on and the plan it runs on. */
 const readingsOf = (f: FrameInput, a: About): readonly Reading[] => {
   const gone = a.taskId !== null && a.w === null, now = f.live.now;
-  const plan = gone || !hasPlan(f, a) ? [] : planReadings(allowanceOf(f, a), heardOf(f, a), now);
+  const plan = gone || !hasPlan(paymentOf(f, a)) ? [] : planReadings(allowanceOf(f, a), heardOf(f, a), now);
   return [...(gone ? [] : [contextReading(a.w === null ? f.status.ctx : workerFill(a.w))]), ...plan, dayReading(f.extra.day)];
 };
 

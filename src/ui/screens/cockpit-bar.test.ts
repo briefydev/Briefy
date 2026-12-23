@@ -34,7 +34,7 @@ const inkAt = (s: StatusLine, word: string): string | undefined => actionBar(s, 
 const lit = (s: StatusLine, ink: Ink = inkOf('accent')): number => actionBar(s, WIDE).cells.filter((cell) => cell.ink === ink && cell.text.includes('━')).reduce((n, cell) => n + cell.text.length, 0);
 
 // The design, 2026-10-22: the dial's key beside its word, `▸ auto-edits · shift+tab`, and the crew at a glance on the
-// right, `●2 working  ◉1 needs you` — the key the first thing a narrow bar gives up, the counts outlasting the gauge.
+// right, `●2 working  ◉1 needs you` — the key the first thing a narrow bar gives up, the gauge outlasting the counts.
 // The frame as drawn, at every width the bar narrows through (2026-10-28): the key goes first and the task outlasts it,
 // as on the live dial; `full-auto · not switched on` took the task off a 40-column bar, so the word is short.
 it('draws full-auto not on beside the mark that says you merge, the task kept as the bar narrows', () => {
@@ -57,13 +57,14 @@ describe('the dial’s key and the crew’s counts', () => {
     expect(inkAt(CREW, '◉1')).toBe(inkOf('red'));
     expect(actionBar(CREW, WIDE).spans.filter((sp) => sp.item === 'dial')).toHaveLength(2);
   });
-  it('gives the key up first, and keeps the counts past the gauge', () => {
+  it('gives the key up first, and keeps the gauge past the counts', () => {
     // One column short of the whole line: the key goes, and every fact stays.
     const [left = '', right = ''] = at(CREW, WIDE).split(/ {3,}/u);
     const tight = at(CREW, left.length + 2 + right.length - 1);
     expect(tight).not.toContain('shift+tab');
     expect(tight).toContain('#61 working 2m10s · 5.4k tokens');
-    expect(at(CREW, 60)).toContain('◉1 needs you');
+    expect(at(CREW, 60)).toContain('ctx ━━━━━━ 34%');
+    expect(at(CREW, 60)).not.toMatch(/●\d|◉\d/u);
     expect(at({ ...CREW, crew: { working: 0, asking: 0 } }, WIDE)).not.toMatch(/●\d|◉\d/u);
   });
 });
@@ -133,14 +134,14 @@ describe('what the bar says', () => {
     // It starts where `❯` does (the owner, 2026-10-01: "it should start from left"); the dial's key is `?`'s (slice 6a).
     expect(row.startsWith(`${DIAL_MARK.manual} manual  #61`)).toBe(true);
     expect(row).toContain('#61 working 2m10s · 5.4k tokens');
-    expect(row.trimEnd().endsWith('· haiku-4-5 · $0.12')).toBe(true);
+    expect(row.trimEnd().endsWith('  haiku-4-5 · ctx ━━━━━━ 34% · $0.12')).toBe(true);
     expect(row).toHaveLength(WIDE);
   });
 
   it('the gauge fills with the share, and the percentage is the reference’s shape', () => {
     // Floored, never rounded up: a window at 34.9% is 34% used, and 100% is every cell of the gauge lit.
-    expect(at({ ...RUNNING, ctx: { ...RUNNING.ctx, share: 0 } }, WIDE)).toContain('ctx ━━━━━━ 0% 68k/200k');
-    expect(at(RUNNING, WIDE)).toContain('ctx ━━━━━━ 34% 68k/200k');
+    expect(at({ ...RUNNING, ctx: { ...RUNNING.ctx, share: 0 } }, WIDE)).toContain('ctx ━━━━━━ 0% · ');
+    expect(at(RUNNING, WIDE)).toContain('ctx ━━━━━━ 34% · ');
     expect(lit({ ...RUNNING, ctx: { ...RUNNING.ctx, share: 0 } })).toBe(0);
     expect(lit(RUNNING)).toBe(2);
     // Task row 115: the card's own steps — yellow from three quarters, red from nine tenths.
@@ -157,7 +158,7 @@ describe('what the bar says', () => {
   });
 
   it('shows only what the vendor said: a count alone with no window, nothing with neither', () => {
-    expect(at({ ...RUNNING, ctx: { share: null, used: '24k', window: '' } }, WIDE)).toContain('ctx 24k · haiku-4-5');
+    expect(at({ ...RUNNING, ctx: { share: null, used: '24k', window: '' } }, WIDE)).toContain('haiku-4-5 · ctx 24k');
     expect(at({ ...RUNNING, ctx: { share: null, used: '', window: '' } }, WIDE)).not.toContain('ctx');
     expect(at({ ...RUNNING, ctx: { share: null, used: '', window: '' } }, WIDE).trimEnd().endsWith('haiku-4-5 · $0.12')).toBe(true);
   });
@@ -189,15 +190,14 @@ describe('what the bar says', () => {
 });
 
 describe('what it gives up as the work area narrows', () => {
-  // The order the brief fixes: the hint, the tokens, the model, the state's duration. The dial word is last.
-  it('drops the hint, then the tokens, then the model, then the duration', () => {
+  // The order the brief fixes: the hint, the model, the state's duration. The dial word is last.
+  it('drops the hint, then the model, then the duration', () => {
     const dropped = (room: number): readonly string[] =>
-      ['ctrl+q ↩ ✳ #57', '68k/200k', 'haiku-4-5', '2m10s'].filter((part) => !at(PLAIN, room).includes(part));
+      ['ctrl+q ↩ ✳ #57', 'haiku-4-5', '2m10s'].filter((part) => !at(PLAIN, room).includes(part));
     expect(dropped(WIDE)).toEqual([]);
-    expect(dropped(100)).toEqual(['ctrl+q ↩ ✳ #57']);
-    expect(dropped(85)).toEqual(['ctrl+q ↩ ✳ #57', '68k/200k']);
-    expect(dropped(75)).toEqual(['ctrl+q ↩ ✳ #57', '68k/200k', 'haiku-4-5']);
-    expect(dropped(58)).toEqual(['ctrl+q ↩ ✳ #57', '68k/200k', 'haiku-4-5', '2m10s']);
+    expect(dropped(90)).toEqual(['ctrl+q ↩ ✳ #57']);
+    expect(dropped(75)).toEqual(['ctrl+q ↩ ✳ #57', 'haiku-4-5']);
+    expect(dropped(58)).toEqual(['ctrl+q ↩ ✳ #57', 'haiku-4-5', '2m10s']);
   });
 
   // The owner, 2026-10-16: a hint that is not a mode — not what Enter does right now — is prose, and goes before any fact.
@@ -208,7 +208,7 @@ describe('what it gives up as the work area narrows', () => {
     expect(at(prose, 90)).toContain('$0.12');
     expect(at(prose, 90)).toBe(at(RUNNING, 90));
     expect(at(RUNNING, 90)).toContain('5.4k tokens');
-    expect(at(RUNNING, 90)).toContain('68k/200k · haiku-4-5');
+    expect(at(RUNNING, 90)).toContain('haiku-4-5 · ctx ');
   });
 
   it('the bar at 60 and at 40 columns, and the dial word last of all', () => {
@@ -223,6 +223,14 @@ describe('what it gives up as the work area narrows', () => {
     expect(at(PLAIN, 2).trim()).toBe('⏸');
   });
 
+  it('gives up a calm plan window before the gauge, and keeps one near its end past it', () => {
+    const chat = (level: 'ok' | 'warn'): StatusLine => ({ ...RUNNING, spend: '', day: { text: '24h $2.52/$20', level: 'ok' }, limit: { text: '5-hour 62%', level } });
+    expect(at(chat('ok'), WIDE).trimEnd().endsWith('  haiku-4-5 · ctx ━━━━━━ 34% · 24h $2.52/$20 · 5-hour 62%')).toBe(true);
+    expect(at(chat('ok'), 52).trimEnd()).toBe('⏸ manual  #61 working    ctx ━━━━━━ 34% · 5-hour 62%');
+    expect(at(chat('ok'), 38).trim()).toBe('⏸ manual  #61 working   ctx ━━━━━━ 34%');
+    expect(at(chat('warn'), 38).trim()).toBe('⏸ manual  #61 working       5-hour 62%');
+  });
+
   it('never wraps and never overruns the field it was given', () => {
     for (const room of [WIDE, 60, 40, 24, 12, 4, 1, 0]) expect(at(RUNNING, room).length).toBeLessThanOrEqual(room);
   });
@@ -231,7 +239,7 @@ describe('what it gives up as the work area narrows', () => {
     const front: StatusLine = { ...RUNNING, subject: { head: 'p-map', branch: 'main', duration: '', next: '' }, spend: '', hint: { item: null, text: '' } };
     const row = at(front, WIDE);
     expect(row).toContain('p-map · main');
-    expect(row.trimEnd().endsWith('· haiku-4-5')).toBe(true);
+    expect(row.trimEnd().endsWith('  haiku-4-5 · ctx ━━━━━━ 34%')).toBe(true);
   });
 });
 
@@ -382,12 +390,12 @@ describe('where the bar is drawn, and where the pointer finds it', () => {
   // Task row 115: the plan's word, the gauge and its counts, and the model, open the card of what the agent has left — each a
   // word to click in the columns it was drawn in, and nothing to click where there is no card.
   it('the gauge, the plan’s word and the model are the card’s to open, where there is a card', () => {
-    const s: StatusLine = { ...RUNNING, usage: true, limit: { text: '5-hour limit 82% used · resets 3:40 pm', level: 'warn' } };
+    const s: StatusLine = { ...RUNNING, usage: true, day: { text: '24h $2.52/$20', level: 'ok' }, limit: { text: '5-hour 82% · resets 3:40 pm', level: 'warn' } };
     const { wide, hit, room } = barAt(s, dock);
     const text = wide.cells.map((cell) => cell.text).join('');
     const usage = wide.spans.filter((span) => span.item === 'usage');
     // With no key prose on the row (slice 6a), a wide bar has room for the plan's word and the counts beside the gauge.
-    expect(usage.map((span) => text.slice(span.from, span.to))).toEqual(['5-hour limit 82% used · resets 3:40 pm', 'ctx ━━━━━━ 34%', '68k/200k', 'haiku-4-5']);
+    expect(usage.map((span) => text.slice(span.from, span.to))).toEqual(['haiku-4-5', 'ctx ━━━━━━ 34%', '24h $2.52/$20', '5-hour 82% · resets 3:40 pm']);
     for (const span of usage) expect(hit(span.from)).toEqual({ kind: 'bar', item: 'usage' });
     expect(wide.cells.find((cell) => cell.text.startsWith('5-hour'))?.ink).toBe('warn');
     expect(actionBar({ ...s, usage: false }, room).spans.some((span) => span.item === 'usage')).toBe(false);
