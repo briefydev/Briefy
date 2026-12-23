@@ -4,13 +4,13 @@ import { DISCONNECTED, type Client } from '../ui/client.js';
 import { keepSeat, type Seat } from './seat.js';
 
 /** A daemon by script: up or down, what it answers a line, and every connection and wait there was. */
-const rig = (answer: Result<unknown, string> = ok({})): { readonly seat: Seat; readonly now: { up: boolean }; readonly heard: string[]; readonly waits: number[]; readonly drop: () => void; readonly wake: () => Promise<void> } => {
+const rig = (answer: Result<unknown, string> = ok({})): { readonly seat: Seat; readonly now: { up: boolean }; readonly heard: string[]; readonly sent: unknown[]; readonly waits: number[]; readonly drop: () => void; readonly wake: () => Promise<void> } => {
   const now = { up: true };
-  const heard: string[] = [], waits: number[] = [];
+  const heard: string[] = [], sent: unknown[] = [], waits: number[] = [];
   let drop = (): void => undefined;
   let rest = (): void => undefined;
   const client = (): Client => ({
-    call: (method) => { heard.push(method); return Promise.resolve(answer); },
+    call: (method, params) => { heard.push(method); sent.push(params); return Promise.resolve(answer); },
     attach: () => undefined,
     onEvent: () => () => undefined,
     onClose: (l) => { drop = (): void => { l(DISCONNECTED); }; return () => undefined; },
@@ -23,7 +23,7 @@ const rig = (answer: Result<unknown, string> = ok({})): { readonly seat: Seat; r
     sleep: (ms) => { waits.push(ms); return new Promise((done) => { rest = done; }); },
   });
   const settle = (): Promise<void> => new Promise((done) => { setImmediate(done); });
-  return { seat, now, heard, waits, drop: () => { drop(); }, wake: async () => { rest(); await settle(); } };
+  return { seat, now, heard, sent, waits, drop: () => { drop(); }, wake: async () => { rest(); await settle(); } };
 };
 
 describe('a chat door’s seat on the daemon', () => {
@@ -47,6 +47,13 @@ describe('a chat door’s seat on the daemon', () => {
     expect(await down.seat.line('hi', 'slack')).toBe('Briefy did not get that: no daemon');
     expect(await rig(err(DISCONNECTED)).seat.line('hi', 'slack')).toBe('Briefy stopped before it finished that. Send it again if no answer comes.');
     expect(await rig(err('no model')).seat.line('hi', 'slack')).toBeNull();
+  });
+
+  it('sends a line’s pictures with it, and names none where there are none', async () => {
+    const r = rig(), picture = { mediaType: 'image/png', data: 'iVBORw==' } as const;
+    await r.seat.line('look', 'telegram', [picture]);
+    await r.seat.line('hi', 'telegram');
+    expect(r.sent).toEqual([{ input: 'look', door: 'remote', via: 'telegram', images: [picture] }, { input: 'hi', door: 'remote', via: 'telegram' }]);
   });
 
   it('is not taken again once closed', async () => {
