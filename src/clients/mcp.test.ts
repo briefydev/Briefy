@@ -1,6 +1,7 @@
 // `briefy mcp` (plan step 2b): both eras of the protocol on stdio, and the three tools over a daemon by script.
 import { HOST } from '../core/budgets.js';
 import { describe, expect, it, vi } from 'vitest';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -333,6 +334,27 @@ const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: C
     close: async () => { if (running !== null) await finish(); await front.close(); h.store.close(); models.delete(cwd); },
   };
 };
+
+describe('a `!` line', () => {
+  it.each([
+    ['the terminal', {}, 1],
+    ['the command line', { via: 'say' }, 0],
+    ['an agent', { via: 'mcp' }, 0],
+    ['your phone', { via: 'slack' }, 0],
+    ['your phone', { via: 'telegram', door: 'remote' }, 0],
+    ['your phone', { door: 'remote' }, 0],
+  ] as const)('from %s runs only where it was typed at the terminal, and is answered in words anywhere else', async (sender, how, runs) => {
+    const room = chatRoom('/typed-line'), seen: string[] = [];
+    room.bus.subscribe((e) => { seen.push(e.type); });
+    vi.mocked(spawn).mockClear();
+    try {
+      const answer = await room.rpc('turn.run', { input: '!echo hello', ...how });
+      const count = (type: string): number => seen.filter((t) => t === type).length;
+      expect([vi.mocked(spawn).mock.calls.length, count('tool.called'), count('question.asked')]).toEqual([runs, runs, 0]);
+      if (runs === 0) expect(JSON.stringify(answer)).toContain(sender === 'your phone' ? 'the `!` shell is not something a phone may do' : `this one came from ${sender}`);
+    } finally { await room.close(); }
+  });
+});
 
 /** The actual daemon handler, with the socket stood in; each MCP call gets its own attachment and close. */
 const connected = (...rooms: readonly ReturnType<typeof chatRoom>[]) => {

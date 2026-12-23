@@ -105,6 +105,9 @@ export const PHONE_FROM = 'your phone';
 export const senderWords = (from: string): string => (from === 'briefy say' ? 'the command line' : from);
 
 export const notFromAPhone = (what: string): string => `${what} is not something a phone may do — it stays at the terminal; from a phone, say it in words or use ${[...RELAY_COMMANDS].join(' ')}`;
+/** What a `!` line that was not typed at Briefy's own terminal is answered; `from`: who sent it, a phone where unsaid. */
+export const notTypedHere = (from: string | undefined): string =>
+  from === undefined || from === PHONE_FROM ? notFromAPhone('the `!` shell') : `the \`!\` shell runs a line typed at Briefy's own terminal; this one came from ${senderWords(from)}, so run the command there, or ask for it in words`;
 
 export const RELAY = {
   answerMs: 10_000, // how long a phone's call waits for the daemon (E7r: ≤ 10 s)
