@@ -127,6 +127,11 @@ export const takeBack = (diff: string, want: WantedHunk): Taken | null => {
 /** A must-fix's own check, as its reviewer wrote it: a NEW test file, its source, and the command that runs only it. */
 export type FindingCheck = { readonly file: string; readonly content: string; readonly run: string };
 
+/** Where a finding is, as every list says it: its file and line, the file alone, or, with neither, the whole change. */
+export const placeOf = (f: { readonly path: string; readonly line: number }): string => (f.path === '' ? 'the whole change' : f.line > 0 ? `${f.path}:${String(f.line)}` : f.path);
+/** A finding on one line of a brief or a card: its place, then its claim. */
+export const claimAt = (f: { readonly path: string; readonly line: number; readonly claim: string }): string => `${placeOf(f)}${f.path === '' ? ':' : ''} ${f.claim}`;
+
 /** `superseded`: the owner overruled it, and why (S146) — kept on the record, never blocking, never raised again.
  *  `fix`: the fix task the verdict filed for it (S215) — once that fix is in the branch being merged, it is settled.
  *  `check`: the test that fails while the defect is there (`round-check.ts`); a must-fix without one is a note. */

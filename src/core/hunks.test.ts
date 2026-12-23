@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hunksOf, reversePatch, startsAt, takeBack } from './hunks.js';
+import { hunksOf, placeOf, reversePatch, startsAt, takeBack } from './hunks.js';
 
 const diff = [
   'diff --git a/src/auth.ts b/src/auth.ts',
@@ -84,5 +84,11 @@ describe('hunks', () => {
     // The same lines in another file, or one line short, are not that hunk.
     expect(takeBack(diff, { file: 'README.md', lines: second.lines })).toBeNull();
     expect(takeBack(diff, { file: second.file, lines: second.lines.slice(1) })).toBeNull();
+  });
+});
+
+describe('where a finding is', () => {
+  it('is said as its line, its file alone, or the whole change', () => {
+    expect([{ path: 'src/a.ts', line: 12 }, { path: 'src/a.ts', line: 0 }, { path: '', line: 0 }].map(placeOf)).toEqual(['src/a.ts:12', 'src/a.ts', 'the whole change']);
   });
 });

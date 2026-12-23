@@ -301,6 +301,15 @@ describe('the Review tab inside its supplied interior', () => {
     expect(lines(screen).at(-1)).toBe(' ↑↓ finding  [ ] tabs  esc back');
   });
 
+  it('says a finding with no file or line is about the whole change', () => {
+    const review = { ...REVIEW, hunks: [], findings: [{ path: '', line: 0, severity: 'must-fix', claim: 'It misses the ask.' }] };
+    const screen = pane(60, { review, height: 22 });
+    expect(screen.rows.filter((r) => r.surface === 'pick').map(textOf).join('')).toMatch(/It misses the ask\. +the whole change/u);
+    const detail = screen.rows.filter((r) => r.surface === 'inspect').map(textOf).join(' ');
+    expect(detail).toContain('the whole change');
+    expect(detail).not.toContain('Code not in this diff');
+  });
+
   it('bounds long prose, marks truncation and says when the selected code is not held', () => {
     const review = { ...REVIEW, hunks: [], findings: [{ path: 'redirect.ts', line: 58, severity: 'must-fix', claim: `Validate the redirect.\n${'Only trusted hosts should receive the request. '.repeat(40)}` }] };
     const screen = pane(34, { review, height: 22 });

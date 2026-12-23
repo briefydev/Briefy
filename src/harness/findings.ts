@@ -11,7 +11,7 @@
 // and no command took it: `/review 6` filed a *second paid review* ($0.80) over three `must-fix` already in the
 // store, and pointed at a `/report 6` that drew none of them. `reviewOnRecord` is what a door answers with
 // before it spends, and it is the same list `/report` and the review pane draw.
-import type { Finding } from '../core/hunks.js';
+import { placeOf, type Finding } from '../core/hunks.js';
 import { parsed } from '../core/json.js';
 import { asMode } from '../core/intent.js';
 import { ok, type Result } from '../core/result.js';
@@ -64,7 +64,7 @@ export const findingsOf = (store: Store, id: string): readonly Finding[] => pane
 /** `blocker src/a.ts:12 — what is wrong`, the one way a finding is written into a printed report — and one the owner
  *  overruled says so after it. */
 export const foundLines = (findings: readonly Finding[]): readonly string[] =>
-  findings.map((f) => `${f.severity} ${f.path}:${String(f.line)} — ${f.claim}${f.superseded === undefined ? '' : ` (superseded — the owner: ${f.superseded})`}`);
+  findings.map((f) => `${f.severity} ${placeOf(f)} — ${f.claim}${f.superseded === undefined ? '' : ` (superseded — the owner: ${f.superseded})`}`);
 
 /** The same finding said again: its file and its claim, whatever line it has moved to. */
 const restates = (a: Finding, b: Finding): boolean => a.path === b.path && a.claim.trim() === b.claim.trim();

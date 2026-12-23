@@ -6,7 +6,7 @@
 //
 // It is raised only where a person asked. A disposition merge runs unattended (M16 16.4) and there is nobody at
 // the keyboard to answer a card, so that path keeps a refusal that names this card.
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
 import { plural } from '../core/words.js';
 import { WORKER } from '../core/budgets.js';
 import { NO_CLIENT, WITHDRAWN, type Asker } from './ask.js';
@@ -125,7 +125,7 @@ const LEAVE = 'leave it';
 const SAFE_FIRST = [LEAVE, LAND] as const;
 
 /** `src/slug.js:12, README.md:1 and 2 more` — where they are, in the order the review reported them. */
-export const places = (findings: readonly { readonly path: string; readonly line: number }[]): string => shortList(findings.map((f) => `${f.path}:${String(f.line)}`));
+export const places = (findings: readonly { readonly path: string; readonly line: number }[]): string => shortList(findings.map(placeOf));
 
 /** The existing hook-card deadline, shared by both merge decisions; timeout always leaves the branch ready. */
 const askBefore = async (asker: Asker, text: string, options: readonly string[], extra: NonNullable<Parameters<Asker['ask']>[2]> & { readonly id: string }): Promise<string> => {

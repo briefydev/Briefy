@@ -1,6 +1,6 @@
 import { commandOptionsParams, schedulePreviewParams, type CommandChoice } from '../core/command-options.js';
 import { readConfig } from '../core/config.js';
-import { paths } from '../core/paths.js';
+import { paths } from '../core/paths.js'; import { placeOf } from '../core/hunks.js';
 import { err, ok, type Result } from '../core/result.js';
 import { listMemories } from '../memory/view.js';
 import { memoryRef } from '../memory/rules.js';
@@ -25,7 +25,7 @@ const teams = async (b: Context): Promise<Result<readonly CommandChoice[], strin
 const localOptions = (b: Context, source: Source, taskId: string): readonly CommandChoice[] | null => {
   if (source === 'site') return (b.store.loginOrigins().map((value) => ({ value, label: value })));
   if (source === 'memory') return (listMemories(b.store, { repo: b.repo }).map((m) => ({ value: memoryRef(m.id), label: `${memoryRef(m.id)} · ${m.text}`, description: `${m.kind} · ${m.source} · ${(m.repo ?? '') || 'every repo'}` })));
-  if (source === 'finding') return (findingsOf(b.store, taskId).map((f, i) => ({ value: String(i + 1), label: f.claim, description: `${f.severity} · ${f.path}:${String(f.line)}${f.superseded === undefined ? '' : ' · already overruled'}` })));
+  if (source === 'finding') return (findingsOf(b.store, taskId).map((f, i) => ({ value: String(i + 1), label: f.claim, description: `${f.severity} · ${placeOf(f)}${f.superseded === undefined ? '' : ' · already overruled'}` })));
   return null;
 };
 

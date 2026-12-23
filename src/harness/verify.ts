@@ -70,7 +70,7 @@ const WARNING = 'warning: ';
 const warned = (name: string, fault: string | null, fine: string): Check => (fault === null ? { name, ok: true, evidence: fine } : { name, ok: true, warning: true, evidence: `${WARNING}${fault}` });
 
 /** **Briefy's own checks send work back once, and never end it** (owner, 2026-12-15): a test file that lost cases, a
- *  file left uncommitted beside the commits, a finding with no line. Each ended a task whose
+ *  file left uncommitted beside the commits. Each ended a task whose
  *  project checks were all green. The worker hears the reason once; after that what they find is said on the verdict. */
 const onceOnly = (c: Check, { sentBack }: Pick<VerifyInput, 'sentBack'>): Check => (c.ok || sentBack?.(c.name) !== true ? c : warned(c.name, c.evidence, ''));
 
@@ -337,8 +337,7 @@ const committedSince = async (o: { readonly cwd: string; readonly base: string }
  *  nothing left in it. */
 const treeAndLog = (name: string, tree: Check, commits: Said): Check => ({ name, ok: tree.ok && commits.ok, evidence: tree.ok ? commits.evidence : tree.evidence, ...(tree.ok && commits.empty === true ? { empty: true as const } : {}) });
 
-/** A review is verified too, by its own contract (A3): it read the change, it changed nothing, and every finding
- *  says where it is — a blocker without a file and a line is not something a fix task can act on.
+/** A review is verified too, by its own contract (A3): it read the change, and it changed nothing.
  *
  *  **`read the change` is the whole gate on a review** (2026-09-22 drive, row 4). Every other mode is held to the
  *  repo, and what a report says about itself is only a warning there, because the checks are the truth. A review
@@ -348,13 +347,11 @@ const treeAndLog = (name: string, tree: Check, commits: Said): Check => ({ name,
 const reviewed = async ({ cwd, base, report, repo, sentBack }: Pick<VerifyInput, 'cwd' | 'base' | 'report' | 'sentBack'> & { readonly repo: string | undefined }): Promise<Verification> => {
   // Committing is changing: a reviewer that commits its edits would otherwise pass the gate meant to stop it.
   const commits = await committedSince({ cwd, base, wants: 'no commit' });
-  const placed = report.findings.filter((f) => f.path !== '' && f.line > 0).length;
   const ran = reviewRan(report);
   const found = `${String(report.findings.length)} finding${report.findings.length === 1 ? '' : 's'} at confidence ${confidenceOf(report.confidence)}`;
   const checks = [
     { name: 'read the change', ok: ran, evidence: ran ? `the reviewer stands behind its reading — ${found}` : notRead(report) },
     onceOnly(treeAndLog('changed nothing', await clean(cwd, repo), commits), { sentBack }),
-    onceOnly({ name: 'findings placed', ok: placed === report.findings.length, evidence: `${String(placed)} of ${String(report.findings.length)} findings name a file and a line` }, { sentBack }),
   ];
   return { passed: checks.every((c) => c.ok), checks };
 };

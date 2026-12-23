@@ -11,7 +11,7 @@ import { lstat, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path';
 import { z } from 'zod';
 import { numberedCheckSchema } from '../workers/review-check.js';
-import type { FindingCheck } from '../core/hunks.js';
+import { placeOf, type FindingCheck } from '../core/hunks.js';
 import { loadedRunOf, printedCases, ranNoTest, stopReason, testRunOf, UNLOADED } from './check-words.js';
 import { declaredChecks } from './checks.js';
 import { runnerIn } from './merge-after.js';
@@ -74,7 +74,7 @@ const shown = async (cwd: string, head: string, path: string): Promise<string> =
  *  a file of that path the round itself added — it is the reviewer's check that is run, as written. */
 type Written = { readonly by: string; readonly tests: readonly Test[]; readonly not: ReadonlyMap<number, string>; readonly positive?: true; readonly replace?: true };
 /** The numbered findings, as a prover is shown them and its answer names them. */
-const listed = (claims: readonly Claim[]): readonly string[] => ['Findings:', ...claims.map((c, i) => `${String(i + 1)}. ${c.path}:${String(c.line)} — ${c.claim}`)];
+const listed = (claims: readonly Claim[]): readonly string[] => ['Findings:', ...claims.map((c, i) => `${String(i + 1)}. ${placeOf(c)} — ${c.claim}`)];
 
 const manifestSchema = z.object({ type: z.string().optional(), scripts: z.record(z.string(), z.string()).optional() });
 /** Runner facts the reviewer is shown, so each must-fix's check is written for the repo's own runner. Of the manifest, what
@@ -88,7 +88,7 @@ export const reviewCheckContext = async (cwd: string, head: string): Promise<str
 
 /** One call: the must-fix, the files they name, and what the repo runs its tests with. */
 const written = async (cwd: string, o: { readonly head: string; readonly claims: readonly Claim[] }, job?: ReviewerJob): Promise<Written> => {
-  const files = await Promise.all([...new Set(o.claims.map((c) => c.path))].map((p) => shown(cwd, o.head, p)));
+  const files = await Promise.all([...new Set(o.claims.flatMap((c) => c.path || []))].map((p) => shown(cwd, o.head, p)));
   const request = job === undefined ? undefined : { ...job, proof: true as const, inputState: { ...job.inputState, head: o.head } };
   const said = await reviewerAsk(request,
     [ASK, ...listed(o.claims), await reviewCheckContext(cwd, o.head), `Files in the repo: ${await filesAt(cwd, o.head)}`, ...files].join('\n\n'),
@@ -145,7 +145,7 @@ const applied = async (dir: string, claims: readonly Claim[]): Promise<void> => 
     if (at === null || !existsSync(at)) continue;
     const lines = String(await wholeWritten(at)).split('\n');
     // A model's trailing line breaks go from the first of them: tried from each, a run of them cost its square (row 41).
-    for (const c of claims.filter((x) => x.path === path).sort((a, b) => b.line - a.line)) lines.splice(c.line - 1, 1, ...c.suggestion.replace(/(?<!\n)\n+$/u, '').split('\n'));
+    for (const c of claims.filter((x) => x.path === path && x.line > 0).sort((a, b) => b.line - a.line)) lines.splice(c.line - 1, 1, ...c.suggestion.replace(/(?<!\n)\n+$/u, '').split('\n'));
     await writeFile(at, lines.join('\n'));
   }
 };
@@ -258,7 +258,7 @@ export const proofBody = (head: string, proofs: readonly Proof[]): string =>
   [
     `${PROOF_HEADING} · ${String(proofs.filter((p) => failing(p.verdict)).length)} of ${String(proofs.length)} must-fix shown failing on \`${head.slice(0, SHORT)}\``,
     "Each must-fix of the review was written as a test and run on this PR's code, jailed.",
-    proofs.map((p) => `- \`${p.claim.path}:${String(p.claim.line)}\` ${SAYS[p.verdict]}`).join('\n'),
+    proofs.map((p) => `- \`${placeOf(p.claim)}\` ${SAYS[p.verdict]}`).join('\n'),
     ...proofs.flatMap((p) => (p.test === null ? [] : [[`<details><summary><code>${p.test.file}</code> · ${p.verdict}</summary>`, '', `Run: \`${p.test.run}\``, '', '```', p.test.content.replace(/(?<!\n)\n+$/u, ''), '```', ...(failing(p.verdict) ? ['', 'It failed with:', '```', p.evidence.trim(), '```'] : []), '</details>'].join('\n')])),
   ].join('\n\n');
 

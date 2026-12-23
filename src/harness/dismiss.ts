@@ -15,7 +15,7 @@ import type { Curator } from '../memory/curator.js';
 import { DISMISS } from '../memory/kinds.js';
 import type { RowReview } from '../core/board-row.js';
 import { taskIn, type Store } from '../memory/store.js';
-import { err, ok, orError, type Result } from '../core/result.js';
+import { err, ok, orError, type Result } from '../core/result.js'; import { placeOf } from '../core/hunks.js';
 import { findingsOf } from './findings.js';
 import { reviewFact, reviewFailed } from './severity.js';
 
@@ -37,7 +37,7 @@ const dismissal =(d: DismissDeps, id: string, at: number, why: string): Result<s
   const had = taskIn(d.store, id)?.review;
   d.store.updateTask(id, { reviewFindings: JSON.stringify(next), review: afterDismissal(next, had) });
   // For this repo alone: it names the repo's own file and code, and every project's briefs read it (2026-11-24).
-  const kept = d.curator.propose({ text: `Reviewing ${finding.path}: "${finding.claim}" was dismissed — ${why}`, kind: 'feedback', tags: [], source: `${DISMISS}${id}`, here: true });
+  const kept = d.curator.propose({ text: `Reviewing ${placeOf({ ...finding, line: 0 })}: "${finding.claim}" was dismissed — ${why}`, kind: 'feedback', tags: [], source: `${DISMISS}${id}`, here: true });
   return kept.ok ? ok(`dismissed: ${finding.claim} — kept as feedback so it stops coming back`) : err(kept.error);
 };
 

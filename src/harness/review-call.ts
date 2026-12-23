@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { REVIEW } from '../core/budgets.js';
 import { collide, sameModel, splitIdentity } from '../workers/adapter.js';
 import { err, ok, type Result } from '../core/result.js';
-import { FINDING_PLACED, findingSchema, type Finding } from '../workers/report.js';
+import { FINDING_PLACED, findingSchema, placeRead, type Finding } from '../workers/report.js';
 import { isBlocking, SEVERITIES } from './severity.js';
 import { reviewerAsk, type ReviewerJob } from './review-session.js';
 import { lineOf } from '../providers/models.js';
@@ -31,10 +31,10 @@ const SHAPE = `Answer: {"findings":[{"path":"src/x.ts","line":12,"severity":"${S
  *  severity, and `asSaid` below reads only whether an input was named. */
 const CONFIRM = 'Before you call a finding blocker or must-fix, confirm it against the code shown: trace one concrete input through the changed lines to the wrong result, and put that input and result in "input". Then say in "reach" how often real use of this change meets that input: "common" for an ordinary call, value or command that real use makes; "rare" for an edge — numbers past 2^53, characters outside the Basic Multilingual Plane, unusual flags, aliases or wrappers, recursive or self-referencing corners, combinations nobody wrote a test for. List the common failure before the rare. A rare edge, a path you could not trace to a wrong result, a guess about code you were not shown, a style choice or a scope worry is a nit, never a blocker. An ask of the request the change leaves undone is no scope worry: it is a must-fix, with the ask quoted in "input".';
 
-/** Every item a finding, or the answer is not one: an item with no path or line was dropped here and the rest filed
- *  as the whole review, so the one thing the reviewer could not place was the one thing nobody saw. An answer that
+/** Every item a finding, or the answer is not one: an item with no claim or no severity is never dropped and the rest
+ *  filed as the whole review. An answer that
  *  loses an item is the caller's cue for a session, like any answer that is not findings. */
-const answerSchema = z.object({ session: z.boolean().optional(), findings: z.array(findingSchema.extend({ input: z.string().optional(), reach: z.string().optional(), check: z.unknown().optional().transform((c) => (c === undefined ? undefined : findingCheckSchema.safeParse(c).data ?? null)) })) });
+const answerSchema = z.object({ session: z.boolean().optional(), findings: z.array(z.preprocess(placeRead, findingSchema.extend({ input: z.string().optional(), reach: z.string().optional(), check: z.unknown().optional().transform((c) => (c === undefined ? undefined : findingCheckSchema.safeParse(c).data ?? null)) }))) });
 type Answered = z.infer<typeof answerSchema>['findings'][number];
 
 /** How a blocker that answered the confirmation with no failing input begins: said first, where no row clips it. */
@@ -52,12 +52,12 @@ const saidIn = (item: unknown, key: string): string | null => (isObject(item) &&
 const notFindings = (by: string, text: string): string => {
   const loose = reviewJson(text, looseSchema);
   if (loose === null) return `${by} answered something other than findings`;
-  const kept = loose.findings.flatMap((item) => findingSchema.safeParse(item).data ?? []);
-  const unplaced = loose.findings.flatMap((item) => {
+  const items = loose.findings.map(placeRead), kept = items.flatMap((item) => findingSchema.safeParse(item).data ?? []);
+  const unranked = items.flatMap((item) => {
     const claim = findingSchema.safeParse(item).success ? null : saidIn(item, 'claim');
     return claim === null ? [] : [`${saidIn(item, 'severity') ?? 'finding'} — ${claim}`];
   });
-  return lostItemWhy(`${by}'s`, kept, unplaced);
+  return lostItemWhy(`${by}'s`, kept, unranked);
 };
 
 /** The diff, never past the budget: what a cut loses is the tail of the patch, and the answer says so. */

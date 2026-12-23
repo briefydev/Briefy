@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { parsed } from '../core/json.js';
+import { parsed } from '../core/json.js'; import { placeOf } from '../core/hunks.js';
 import type { Store, TaskRow } from '../memory/store.js';
-import { findingSchema, reportIn, type Finding, type Report } from '../workers/report.js';
+import { findingSchema, placeRead, reportIn, type Finding, type Report } from '../workers/report.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { notRead, reviewRan } from './reviewed.js';
 
@@ -52,13 +52,13 @@ const reviewAnswerText = (store: Store, row: TaskRow, report: Report): string =>
 export type ReviewAnswer = Result<{ readonly text: string; readonly by: string }, string>;
 export const reportOf = (row: TaskRow): Report | null => reportIn(row.report);
 
-const legacyFindings = z.object({ findings: z.array(findingSchema) });
+const legacyFindings = z.object({ findings: z.array(z.preprocess(placeRead, findingSchema)) });
 /** **A list that lost an item is no verdict, and its words say what it did hold.** The row read "left no valid findings
  *  answer" over a re-check that had placed a must-fix: untrue, and the one finding it could have shown went unseen.
- *  The list still clears nothing and files nothing. `unplaced`: what the items with no place said, where that is known. */
-export const lostItemWhy = (whose: string, kept: readonly Finding[], unplaced: readonly string[] = []): string => {
-  const held = [...unplaced.map((said) => `unplaced ${said}`), ...kept.map((f) => `${f.severity} ${f.path}:${String(f.line)} — ${f.claim}`)];
-  return `${whose} list is no verdict: a finding in it had no path, line or known severity${held.length === 0 ? '' : ` — it held: ${held.join(' · ')}`}`;
+ *  The list still clears nothing and files nothing. `unranked`: what the items with no severity the list knows said, where that is known. */
+export const lostItemWhy = (whose: string, kept: readonly Finding[], unranked: readonly string[] = []): string => {
+  const held = [...unranked.map((said) => `unranked ${said}`), ...kept.map((f) => `${f.severity} ${placeOf(f)} — ${f.claim}`)];
+  return `${whose} list is no verdict: a finding in it had no claim or no known severity${held.length === 0 ? '' : ` — it held: ${held.join(' · ')}`}`;
 };
 /** A list that lost an item (`report.ts withFindings`) is no answer in every review: the rest is never filed as the
  *  verdict, and the row says what it held. Each must-fix carries its own check (`findingSchema`). */

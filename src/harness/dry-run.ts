@@ -5,7 +5,7 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Stamped } from '../core/events.js';
-import { briefLine } from '../core/intent.js';
+import { briefLine } from '../core/intent.js'; import { placeOf } from '../core/hunks.js';
 import { err, ok, type Result } from '../core/result.js';
 import { insidePath, sameKey } from '../core/same-path.js';
 import { taskRows, type Store } from '../memory/store.js';
@@ -73,7 +73,7 @@ const stageOf = (e: Stamped, taskId: string): Stage | null => ('taskId' in e && 
 
 const reviewSaid = (findings: readonly { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string }[]): string => {
   const first = findings[0];
-  return first === undefined ? 'no findings' : `${String(findings.length)} ${first.severity} at ${first.path}:${String(first.line)} — ${first.claim}${first.severity === 'nit' ? ' (a nit: it does not stop the merge)' : ''}`;
+  return first === undefined ? 'no findings' : `${String(findings.length)} ${first.severity} at ${placeOf(first)} — ${first.claim}${first.severity === 'nit' ? ' (a nit: it does not stop the merge)' : ''}`;
 };
 
 /** The sandbox's own last words — `Operation not permitted` — without the shell's prefix and the path it already named. */

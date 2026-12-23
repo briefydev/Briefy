@@ -67,7 +67,7 @@ export const shownSince = (read: Result<DiffRead, string>, previous: { readonly 
   const standing = blockingIn(previous?.findings ?? []);
   if (standing.length > 0 && read.value.files.length === 0 && read.value.shown === 0) return err('no change is shown since the commit its must-fixes were found on');
   const unshown = standing.find((f) => !read.value.files.some((changed) => changed.file === f.path));
-  return unshown === undefined ? read : err(`a must-fix stands on ${unshown.path}, which nothing changed since the commit it was found on`);
+  return unshown === undefined ? read : err(unshown.path === '' ? 'a must-fix stands on the whole change' : `a must-fix stands on ${unshown.path}, which nothing changed since the commit it was found on`);
 };
 
 /** What a finished leg that left its reviewed commit as it was says of the must-fix still on it. */

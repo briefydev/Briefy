@@ -13,7 +13,7 @@ import { blockingIn } from './severity.js';
 import { tellSession, type SessionTeller } from './tell-card.js';
 import { feedbackOwed, REVIEW_FEEDBACK } from './kept-session.js';
 import { rootOf } from '../core/fixes.js';
-import type { FindingCheck } from '../core/hunks.js';
+import { claimAt, type FindingCheck } from '../core/hunks.js';
 export { REVIEW_FEEDBACK } from './kept-session.js';
 
 type Finding = { readonly path: string; readonly line: number; readonly severity: string; readonly claim: string; readonly check?: FindingCheck | null | undefined };
@@ -90,7 +90,7 @@ export const fixLineOf = (reviewed: Pick<TaskRow, 'id' | 'brief'>, blockers: rea
   // nowhere the worker could read. The task segment is never dropped from a brief, so what is written here arrives.
   // This is the task's one fix round: each blocker's check is run after it, and what it leaves is a note.
   const framed: Intent = {
-    task: [`Fix what the review of task #${reviewed.id} found. This is its one fix round. Blockers:`, ...fixableIn(blockers).map((f) => `- ${f.path}:${String(f.line)} ${f.claim}${checkLine(f.check)}`)].join('\n'),
+    task: [`Fix what the review of task #${reviewed.id} found. This is its one fix round. Blockers:`, ...fixableIn(blockers).map((f) => `- ${claimAt(f)}${checkLine(f.check)}`)].join('\n'),
     constraints: ['fix the cause of these findings, wherever in the code it is; change nothing they do not need'],
     // The 17-job matrix, 2026-11-30: "existing tests still pass", added here, was no outcome the person asked for; a test
     // that failed before the work contradicted their "plain output unchanged", and the worker stopped on a card. The

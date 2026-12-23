@@ -728,6 +728,10 @@ request. A race still costs every attempt's usage.
 
 Every blocking review finding either names its automatic fix task or gets a one-line task notice explaining why no fix was filed, including host-only findings that require a host run.
 
+A finding is its severity and its claim. One that names no file or line, such as "it does not do what was asked", counts
+like any other and is shown as being about the whole change. A list with an item that has no claim or no known severity
+is no verdict: the row says what it held.
+
 ## What Briefy can control on each route
 
 Each way Briefy runs or opens an agent declares, in its own code, what Briefy can do to its work while it runs. A
@@ -1399,9 +1403,8 @@ When you open a CLI yourself, more of it is yours:
   checks, not code defects, while an owner-requested recheck still spends retry allowance. A failed pre-dispatch marker
   starts no worker turn. The one review follow-up a request has stays spent.
 - **Briefy's own checks send work back once.** A file left uncommitted
-  beside the commits and a finding with no line each go back to the worker with the
-  reason. A test file of the base that the work deleted, moved or modified at all is a note at once, with git's own
-  line counts (`a.test.ts -270 +270`: lines out, lines in); Briefy does not read what the lines say. Found again, each is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
+  beside the commits goes back to the worker with the reason. A test file of the base that the work deleted, moved or modified at all is a note at once, with git's own
+  line counts (`a.test.ts -270 +270`: lines out, lines in); Briefy does not read what the lines say. Found again, it is a note on the verdict, for you and the reviewer. Only the project's checks, or a branch
   with no work on it, can end a task at its verdict.
 - **Only money stops a task's work.** How many tokens or legs a task uses, a failure it repeats, the words its worker
   uses and a session that keeps going silent (replaced each time from its checkout) never stop it. The limits are

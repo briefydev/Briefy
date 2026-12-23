@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { REVIEW } from '../core/budgets.js';
-import { fitted, packed } from '../core/fit.js';
+import { fitted, packed } from '../core/fit.js'; import { placeOf } from '../core/hunks.js'; import { placeRead } from '../workers/report.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { readConfig, writeConfig, type Config } from '../core/config.js';
 import type { EventBus } from '../core/events.js';
@@ -142,7 +142,7 @@ const piecesOf = (f: FileDiff, max: number): readonly FileDiff[] => {
 /** Files packed into calls of at most `max` characters; a file past it is read in pieces across calls. */
 export const batches = (files: readonly FileDiff[], max: number): readonly (readonly FileDiff[])[] => packed(files.flatMap((file) => piecesOf(file, max)), max, (f) => f.text.length);
 
-const finding = z.object({ path: z.string(), line: z.number().int(), severity: z.string().default('should-fix'), claim: z.string(), suggestion: z.string().default('') });
+const finding = z.preprocess(placeRead, z.object({ path: z.string(), line: z.number().int(), severity: z.string().default('should-fix'), claim: z.string(), suggestion: z.string().default('') }));
 const answer = z.object({ summary: z.string().default(''), files: z.array(z.object({ path: z.string(), change: z.string() })).default([]), findings: z.array(z.unknown()).default([]) });
 type Finding = z.infer<typeof finding>;
 type Part = { readonly summary: string; readonly files: readonly { readonly path: string; readonly change: string }[]; readonly findings: readonly Finding[]; readonly by?: string };
@@ -187,7 +187,7 @@ const bodyOf = (parts: readonly Part[], o: { readonly by: string; readonly inlin
     // One block: a blank line inside a table ends it, and GitHub drew the rows as loose text.
     ['| File | What changed |', '|---|---|', ...parts.flatMap((p) => p.files).map((f) => `| \`${f.path}\` | ${f.change.replace(/\|/gu, '/')} |`)].join('\n'),
     `**${String(o.inline + o.outside.length)} finding${o.inline + o.outside.length === 1 ? '' : 's'}** — ${String(o.inline)} on the lines below${o.outside.length === 0 ? '' : ':'}`,
-    ...o.outside.map((f) => `- **${f.severity}** \`${f.path}:${String(f.line)}\` — ${f.claim}`),
+    ...o.outside.map((f) => `- **${f.severity}** \`${placeOf(f)}\` — ${f.claim}`),
     '<sub>Reply `@briefy fix` and Briefy fixes these on this branch.</sub>',
   ].join('\n\n');
 

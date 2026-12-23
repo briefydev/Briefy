@@ -9,7 +9,7 @@ import type { Arbiter } from './arbiter.js';
 import { bootHarness, filedTask, judgeSaying, recordedHarness, reportJson, settled } from './fixture.js';
 import { fakeDone } from './completion-fixture.js';
 import { dismissFinding } from './dismiss.js';
-import { findingsOf, reviewOnRecord, reviewRead } from './findings.js';
+import { findingsOf, foundLines, reviewOnRecord, reviewRead } from './findings.js';
 import { FOR_AN_UPDATE } from '../core/words.js';
 import type { Finding } from '../core/hunks.js';
 import type { RowReview } from '../core/board-row.js';
@@ -1194,6 +1194,14 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect([r.tip, r.row?.review?.upTo, r.row?.review?.blocking]).toEqual([r.fixTip, r.fixTip, 0]);
   });
 
+  it('a must-fix about the whole change gets its round, and its check decides like any other', async () => {
+    const check = executedReviewCheck(ROUND_1);
+    const r = await roundOf(JSON.stringify({ findings: [{ severity: 'must-fix', claim: 'it does not do what was asked', check: check.check }] }));
+    expect(r.started[0]).toMatch(/- the whole change: it does not do what was asked\n.*Briefy runs this check once this round ends/u);
+    expect(r.noted).toEqual([`one fix round done: 1 of 1 must-fix now pass their check · what stands is a note, and the work goes on — /review ${r.id} reads them`]);
+    expect(foundLines(r.findings)).toEqual(['nit the whole change — not a blocker, as its check passes after the one fix round — it does not do what was asked']);
+  });
+
   it('a must-fix with no check gets the one fix task, whose work is taken, and no second', async () => {
     const r = await roundOf(misspelled());
     expect([r.asked.length, r.verdicts.length, r.started.length, r.tip]).toEqual([1, 1, 1, r.fixTip]);
@@ -1288,10 +1296,10 @@ describe('one call with the diff on the other model (fix 4)', () => {
   });
 
   it('hands that session what the quick reviewer had already found, to check against the branch', async () => {
-    const { started, review } = await reviewedWith({ answer: replying('{"findings":[{"path":"README.md","line":3,"severity":"must-fix","claim":"the total loses a saved item"}],"session":true}') });
+    const { started, review } = await reviewedWith({ answer: replying('{"findings":[{"path":"README.md","line":3,"severity":"must-fix","claim":"the total loses a saved item"},{"severity":"must-fix","claim":"it does not do what was asked"}],"session":true}') });
     review.stop();
     expect(started).toHaveLength(1);
-    expect(started[0]).toContain('Check each one against the code, and report it if it holds:\n- must-fix README.md:3 — the total loses a saved item');
+    expect(started[0]).toContain('Check each one against the code, and report it if it holds:\n- must-fix README.md:3 — the total loses a saved item\n- must-fix the whole change — it does not do what was asked');
   });
 
   it('falls back when the call cannot be made, but refuses a session without a findings verdict', async () => {
@@ -1364,8 +1372,8 @@ describe('a review that could not read the change (row 4)', () => {
     done_when: [{ criterion: 'Read the diff and all touched files', met: false, evidence: 'sandbox_apply: Operation not permitted' }],
     findings: [],
   });
-  /** A review that read the change, whose list lost the must-fix it could not place: never filed as the rest. */
-  const LOST = JSON.stringify({ kind: 'report', changes: [], decisions: [], open_questions: [], lessons: [], summary: 'read it', confidence: 1, done_when: [], findings: [{ path: 'src/a.cjs', line: 1, severity: 'must-fix', claim: 'wrong' }, { severity: 'must-fix', claim: 'unplaced' }] });
+  /** A review that read the change, whose list lost a finding with no severity: never filed as the rest. */
+  const LOST = JSON.stringify({ kind: 'report', changes: [], decisions: [], open_questions: [], lessons: [], summary: 'read it', confidence: 1, done_when: [], findings: [{ path: 'src/a.cjs', line: 1, severity: 'must-fix', claim: 'wrong' }, { claim: 'unranked' }] });
   type Ended = { readonly started: readonly string[]; readonly unread: number; readonly id: string; readonly reviewId: string; readonly verdict: Extract<Stamped, { type: 'task.reviewed' }> | undefined; readonly said: string; readonly action: string; readonly filed: string; readonly reviews: readonly (RowReview | undefined)[]; readonly onRecord: string | null; readonly report: string; readonly pr: string; readonly head: string };
   /** The summary from storage, a fresh listing and the one event emitted for the verdict's write. */
   const summaries = async (h: ReturnType<typeof bootHarness>, id: string): Promise<readonly (RowReview | undefined)[]> => {
@@ -1412,7 +1420,7 @@ describe('a review that could not read the change (row 4)', () => {
     { reason: 'a refused report', report: BLOCKED, why: 'sandbox_apply: Operation not permitted' },
     { reason: 'a missing report', report: null, why: 'the review left no readable report' },
     { reason: 'an unreadable report', report: 'unreadable report', why: 'the review left no readable report' },
-    { reason: 'a list that lost an item', report: LOST, why: "the reviewer's list is no verdict: a finding in it had no path, line or known severity — it held: must-fix src/a.cjs:1 — wrong" },
+    { reason: 'a list that lost an item', report: LOST, why: "the reviewer's list is no verdict: a finding in it had no claim or no known severity — it held: must-fix src/a.cjs:1 — wrong" },
   ])('files no verdict for $reason, and says on the reviewed task that nobody read it', async ({ report, why }) => {
     const e = await ended(report, done);
     // The verdict is what every screen and `disposition.ts` read: none is filed, and none is invented.
