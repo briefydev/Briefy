@@ -3,7 +3,7 @@ import { toolText } from '../core/tool-text.js';
 import { picturesOpened } from '../providers/picture.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { z } from 'zod';
-import { FRONT, LATENCY, RAW } from '../core/budgets.js';
+import { LATENCY, RAW } from '../core/budgets.js'; import { letsGoAt, restartsAt } from '../providers/thread-carry.js';
 import type { EventBus, Stamped, TurnKind } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { faulted, tryAgain, withCause, type Cause, type Fault } from '../core/fault.js';
@@ -71,8 +71,8 @@ export type TurnResult = {
   /** What the thread holds after this turn, as `turn.done` says it (`heldOf`): the last request's own size where the
    *  vendor measured one. Absent where neither the vendor nor the path says. */
   readonly held?: number;
-  /** The size at which its thread restarts, by the window its model said (`threadLimit`). */
-  readonly limit?: number;
+  /** The window its model said. */
+  readonly window?: number;
 };
 
 type Round = { readonly text: string; readonly calls: readonly ToolCall[]; readonly usage: Usage; readonly finish: Finish; readonly error: string | null; /** The error's fault, while the error is its maker's words. */ readonly fault?: Fault | undefined; /** What ended it, where its vendor said so as data. */ readonly cause?: Cause | undefined; readonly dropped?: boolean; readonly reading: Reading | null; readonly replay: readonly ReplayBlock[] | undefined; readonly requests: number | null };
@@ -270,12 +270,10 @@ const heldOf = (t: TurnOptions, usage: Usage, r: Reading | null): { readonly hel
   return { held: r.context, ...(r.window === null ? {} : { window: r.window }), ...named };
 };
 
-/** Where a thread restarts: at a share of its model's own window, and at the old fixed size where nothing says one. */
-const threadLimit = (window: number | undefined): number => window === undefined ? FRONT.threadTokens : Math.round(window * FRONT.threadShare);
-/** The thread's size and where it restarts, for the session (`front-session.ts modelTurn`). */
-const sizeOf = (h: { readonly held?: number; readonly window?: number }): Pick<TurnResult, 'held' | 'limit'> => (h.held === undefined ? {} : { held: h.held, limit: threadLimit(h.window) });
+/** The thread's size and its model's window, for the session (`front-session.ts eased`). */
+const sizeOf = (h: { readonly held?: number; readonly window?: number }): Pick<TurnResult, 'held' | 'window'> => (h.held === undefined ? {} : { held: h.held, ...(h.window === undefined ? {} : { window: h.window }) });
 
-const policyOf = (t: TurnOptions, window: number | undefined): Pick<Extract<Stamped, { type: 'turn.done' }>, 'contextPolicy'> => t.kind === 'chat' ? { contextPolicy: { kind: 'checkpoint', limit: threadLimit(window) } } : {};
+const policyOf = (t: TurnOptions, window: number | undefined): Pick<Extract<Stamped, { type: 'turn.done' }>, 'contextPolicy'> => t.kind === 'chat' ? { contextPolicy: { kind: 'checkpoint', limit: restartsAt(window) } } : {};
 
 /** `open`: the calls still running when the turn ended — said apart, never as run (`turn-ending.ts cut`). */
 const soFar = (ran: readonly string[], open: readonly string[], started: number, words: readonly string[]): SoFar => {
@@ -356,7 +354,7 @@ const another = async (t: TurnOptions, r: Round, messages: readonly ChatMessage[
 
 /** **A thread that is full lets go of its oldest tool outputs while its answer runs**, so a long one does not only grow. */
 const lighten = (t: TurnOptions, r: Reading | null, messages: readonly ChatMessage[]): void => {
-  if (t.hidden !== undefined && r !== null && r.context >= threadLimit(r.window ?? undefined)) t.hidden.count = fuller(messages, RAW.keepOutputs, t.hidden.count);
+  if (t.hidden !== undefined && r !== null && r.context >= letsGoAt(r.window ?? undefined)) t.hidden.count = fuller(messages, RAW.keepOutputs, t.hidden.count);
 };
 /** Why the turn ends at this round, or null. A key's stream that is stopped just ends, with no error and no finish. */
 const brokeOff = (t: TurnOptions, r: Round): string | null => r.error ?? (t.signal?.aborted === true && r.calls.length === 0 && (r.finish === 'unknown' || r.text.trim() === '') ? STOPPED : null);
