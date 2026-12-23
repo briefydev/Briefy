@@ -85,7 +85,8 @@ it('lets a refusal’s reason through to the thread, and nothing else by that ca
   await tellRefused(owner.value, { threadId: 'thread-1' }, 'the rule');
   expect(wire.call).toHaveBeenLastCalledWith('thread/inject_items', { threadId: 'thread-1', items: [expect.objectContaining({ role: 'developer' })] });
   const note = { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'why' }] };
-  const others: readonly (readonly [string, readonly unknown[]])[] = [
+  const [part] = note.content;
+  const others: readonly (readonly [string, readonly unknown[], Readonly<Record<string, unknown>>?])[] = [
     ['function_call', [{ type: 'function_call', name: 'shell', arguments: '{}', call_id: 'c1' }]],
     ['function_call_output', [{ type: 'function_call_output', call_id: 'c1', output: 'done' }]],
     ['additional_tools', [{ type: 'additional_tools', role: 'developer', tools: [] }]],
@@ -94,11 +95,16 @@ it('lets a refusal’s reason through to the thread, and nothing else by that ca
     ['no item', []],
     ['another role', [{ ...note, role: 'user' }]],
     ['a part that is not text', [{ ...note, content: [...note.content, { type: 'input_image', image_url: 'data:,' }] }]],
-    ['a field beside them', [{ ...note, phase: 'commentary' }]],
+    ['a role in another case', [{ ...note, role: 'Developer' }]],
+    ['no part', [{ ...note, content: [] }]],
+    ['words for the parts', [{ ...note, content: 'why' }]],
+    ['a field beside the item’s', [{ ...note, phase: 'commentary' }]],
+    ['a field beside a part’s', [{ ...note, content: [{ ...part, annotations: [] }] }]],
+    ['a field beside the call’s', [note], { turnId: 'turn-1' }],
   ];
   wire.call.mockClear();
   const refused = (method: string) => ({ ok: false, error: `Briefy does not expose native Codex ${method}; no login or account setting was changed.` });
-  for (const [what, items] of others) expect(await owner.value.call('thread/inject_items', { threadId: 'thread-1', items }), what).toEqual(refused('thread/inject_items'));
+  for (const [what, items, more] of others) expect(await owner.value.call('thread/inject_items', { threadId: 'thread-1', items, ...more }), what).toEqual(refused('thread/inject_items'));
   expect(await owner.value.call('account/logout', {})).toEqual(refused('account/logout'));
   expect(wire.call).not.toHaveBeenCalled();
 });

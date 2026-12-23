@@ -169,13 +169,13 @@ describe('a native lease', () => {
   });
 
   /** A lease as the pool opens one, on a server a test drives; `turn` runs one turn of it through `items` and gives back its results. */
-  const leased = async () => {
+  const leased = async (owner: Forbid = () => null) => {
     const closed = vi.fn(() => Promise.resolve());
     vi.spyOn(slots, 'nativeSlot').mockResolvedValue(ok({ url: '', token: '', alive: () => true, gone: new Promise<never>(() => undefined), close: closed, environment: { environmentId: 'briefy-slot-0', cwd: ROOT } }));
     const c = channels();
     const replies: Readonly<Record<string, Params>> = { 'thread/start': { thread: { id: THREAD } }, 'turn/start': { turn: { id: 'turn-1' } } };
     c.call.mockImplementation((method) => Promise.resolve(ok(replies[method] ?? { status: 'notLoaded' })));
-    const spawned = rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow'), forbid: keepingHead(ROOT, () => null) });
+    const spawned = rawSpawn({ cwd: ROOT, onPermission: () => Promise.resolve('allow'), forbid: keepingHead(ROOT, owner) });
     const lease = await openNativeLease({ ...spawned, context: [{ name: 'probe', command: ['node', 'probe.mjs'], url: '' }] }, null, { server: c.server, bin: '', profile: '' });
     if (!lease.ok) throw new Error(lease.error);
     const turn = async (items: readonly Params[]) => {
@@ -192,22 +192,19 @@ describe('a native lease', () => {
   };
   const ended = (id: string, status: string, output: string | null = null): Params => ({ type: 'commandExecution', id, command: 'git switch main', aggregatedOutput: output, exitCode: output === null ? null : 1, status });
 
-  /** The row of a command Briefy refused, or a part of it, once Codex ends it so. */
-  const refusedRow = async (status: string, output: string | null = null) => {
-    const t = await leased();
-    await t.ask(COMMAND, command('call_1', 'git switch main'));
-    return (await t.turn([ended('call_1', status, output)]))[0];
-  };
-
-  it('says on a refused command’s row why, where Codex ends it with no words', async () => {
-    const row = await refusedRow('declined');
-    expect([row?.id, row?.ok, row?.tail.includes('HEAD is detached on purpose')]).toEqual(['call_1', false, true]);
-  });
-
-  it('keeps what a failed call printed, with the reason after it, where only a part of it was refused', async () => {
-    const row = await refusedRow('failed', 'built\n2 errors');
-    expect(row?.lines.slice(0, 2)).toEqual(['built', '2 errors']);
-    expect([row?.ok, row?.tail.includes('HEAD is detached'), row?.lines.slice(2).join(' ').includes('HEAD is detached on purpose')]).toEqual([false, false, true]);
+  const TOOL = { type: 'mcpToolCall', id: 'call_1', server: 'probe', tool: 'deploy', arguments: {} };
+  it.each([
+    { kind: 'command', method: COMMAND, ask: command('call_1', 'npm publish'), item: ended('call_1', 'declined'), kept: [] },
+    { kind: 'command that ran on past its refused part', method: COMMAND, ask: command('call_1', 'npm publish'), item: ended('call_1', 'failed', 'built\n2 errors'), kept: ['built', '2 errors'] },
+    { kind: 'file change', method: CHANGE, ask: { itemId: 'call_1' }, item: { ...change('call_1', 'src/a.ts'), status: 'declined' }, kept: [] },
+    { kind: 'context tool', method: QUESTION, ask: toolAsk('call_1'), item: { ...TOOL, status: 'failed', error: { message: 'user rejected MCP tool call' } }, kept: ['user rejected MCP tool call'] },
+  ])('says why on the row of a refused $kind, after what the call itself gave back', async ({ method, ask, item, kept }) => {
+    const t = await leased(() => 'never do this here');
+    t.held.heard?.({ method: 'item/started', params: { threadId: THREAD, item: { ...item, status: 'inProgress' } } });
+    await t.ask(method, ask);
+    const [row] = await t.turn([item]);
+    expect([row?.ok, row?.tail.includes('never do this here')]).toEqual([false, true]);
+    expect(row?.lines).toEqual([...kept, expect.stringContaining('never do this here')]);
   });
 
   it('forgets a reason once its call ends, however it ends, and every one when the lease retires', async () => {
