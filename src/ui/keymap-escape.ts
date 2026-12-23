@@ -48,7 +48,7 @@ const shutOf = (ui: KeyContext['ui']): Partial<KeyContext['ui']> | null => {
 /** Esc closes whatever is open over the room, or steps back one screen; null when nothing is open. */
 const closeOpen = (c: KeyContext): Command[] | null => {
   // Out of the own-words row first, with its words kept; the next Esc puts the card away.
-  const card = leaveRow(c) ?? hideCard(c);
+  const card = leaveRow(c, 0) ?? hideCard(c);
   if (card !== null) return card;
   if (c.ui.picking) return pickerEscape(c);
   const shut = shutOf(c.ui);

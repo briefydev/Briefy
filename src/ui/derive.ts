@@ -251,6 +251,7 @@ export type LineContext = ScreenContext & {
   readonly choice: number;
   readonly cardHidden: string | null;
   readonly cardKeys?: Ui['cardKeys'];
+  readonly rowLeft?: Ui['rowLeft'];
 };
 /** `said`: the sentence a `say` route puts in the dock — a line the client answers in words, sending nothing. */
 export type LineRoute = { readonly go: 'quit' | 'clear' | 'menu' | 'open' | 'tell' | 'told' | 'answer' | 'queue' | 'turn' | 'repo' | 'say'; readonly id: string; readonly opens?: Partial<Ui>; readonly said?: string };

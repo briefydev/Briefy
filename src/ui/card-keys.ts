@@ -70,13 +70,14 @@ const moved = (c: KeyContext, o: { readonly walk: readonly CardChoice[]; readonl
   return [p({ choice, answering: o.walk[choice]?.words === true ? o.id : null })];
 };
 
-/** Off the own-words row to a neighbour, its words kept (`engine/card-line.ts`). Null where the row is the card's only
+/** Out of the own-words row, its words kept (`engine/card-line.ts`): to a neighbour, or with no step (Esc) onto the row
+ *  itself, so the bar is never on an answer you did not go to. Null where the row is the card's only
  *  one, or no card has the line: there is nowhere to go. */
-export const leaveRow = (c: KeyContext, step: number = BACK): Command[] | null => {
+export const leaveRow = (c: KeyContext, step: number): Command[] | null => {
   const q = c.question;
   if (!addressedCard(c.ui, q) || q.secret === true) return null;
   const walk = walkable(q);
-  return walk.length <= 1 ? null : [p({ choice: (barAt(q, c.ui.choice) + step + walk.length) % walk.length, answering: null })];
+  return walk.length <= 1 ? null : [p({ choice: (barAt(q, c.ui.choice) + step + walk.length) % walk.length, answering: null, ...(step === STILL ? { rowLeft: q.questionId } : {}) })];
 };
 
 /** A bare ↑ on the first line of what is typed, or ↓ on the last: there is no line further that way. */
