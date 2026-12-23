@@ -135,16 +135,16 @@ describe('motion', () => {
     expect(Object.keys(moved(SETTLED, asStamped({ type: 'task.done', taskId: '12', summary: '', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: null }, stamp)).flashes)).toEqual(['12']);
   });
 
-  // The owner, 2026-10-14: a card grows up out of the composer and back into it in about 450 ms, on the 30 fps clock,
+  // The owner, 2026-10-14: a card grows up out of the composer and back into it in about 200 ms, on the 30 fps clock,
   // and nothing moves at rest.
-  it('grows the card tray in 450 ms by the clock, shrinks it from as tall as it stood, and then rests', () => {
+  it('grows the card tray in 200 ms by the clock, shrinks it from as tall as it stood, and then rests', () => {
     const up = { ...still, tray: true };
     let m = trayRows(turned(SETTLED, up, 1000), 12);
     expect(m.tray).toEqual({ open: true, grow: 0, at: 1000, rows: 12 });
-    m = advance(m, up, 1225);
+    m = advance(m, up, 1100);
     expect(m.tray.grow).toBeCloseTo(0.5);
     expect(extent(m.tray, { open: true })).toBeCloseTo(0.75);
-    m = advance(m, up, 1450);
+    m = advance(m, up, 1200);
     expect(m.tray.grow).toBe(1);
     expect(inFlight(m, up)).toBe(false);
     // Answered: it shrinks from the twelve rows it stood at, back to none, and rests.
@@ -152,12 +152,12 @@ describe('motion', () => {
     m = turned(m, down, 2000);
     expect(m.tray).toEqual({ open: false, grow: 0, at: 2000, rows: 12 });
     expect(Math.round(m.tray.rows * extent(m.tray, { open: false }))).toBe(12);
-    m = advance(m, down, 2450);
+    m = advance(m, down, 2200);
     expect(extent(m.tray, { open: false })).toBe(0);
     expect(inFlight(m, down)).toBe(false);
     // Answered half-way up, it shrinks from where it had reached, never from its whole height.
-    const half = advance(trayRows(turned(SETTLED, up, 0), 12), up, 225);
-    expect(turned(half, down, 225).tray.rows).toBe(9);
+    const half = advance(trayRows(turned(SETTLED, up, 0), 12), up, 100);
+    expect(turned(half, down, 100).tray.rows).toBe(9);
   });
 
   it('is killed by reduced motion, the screen reader and an ASCII locale — and by `BRIEFY_MOTION=off` (T18)', () => {

@@ -74,9 +74,8 @@ const OVERLAY_FRAMES = 2;
  *  load a frame of the owner's client took 50–200 ms, and seven frames stretched the way past a second. A late frame
  *  now skips ahead, and the glass lands on time. */
 const GROW_MS = 150;
-/** The card tray grows out of the composer, and back into it, in 450 ms (the owner, 2026-10-14) — fifteen frames, a row
- *  or so a frame for a card of a dozen rows. */
-const TRAY_MS = 450;
+/** The card tray slides up out of the composer, and back into it: long enough to be seen moving, short enough to be read at once. */
+const TRAY_MS = 200;
 /** A gauge closes a fifth of the remaining distance a frame: near at once, exact within a dozen. */
 const EASE = 0.2;
 /** Closer than this is there. */

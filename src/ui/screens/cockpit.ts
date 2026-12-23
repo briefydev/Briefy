@@ -89,6 +89,8 @@ export type Modal = {
    *  (2026-09-16). They are content rows to the pointer — their `picks` follow the content's, index by index —
    *  and chrome to the window, which is sized around them. */
   readonly pinned?: readonly (readonly Cell[])[];
+  /** The pick Enter takes among the pinned rows: the answer a card too tall for its room keeps drawn (`card-fit.ts`). */
+  readonly bar?: number;
   /** How far down its own content this dialog is scrolled (§1, §6). Present means **it scrolls**: the window is
    *  held to the room, a bar appears in the last column the moment it overflows, and the wheel, `↑↓` and the
    *  page keys move it. Absent means the dialog is as tall as its content and always was. */

@@ -36,9 +36,9 @@ const linked = (rows: readonly (readonly Cell[])[], text: string): readonly (rea
 
 /** The card: the first line of the question bold, the rest quiet under it, then the field. `typed` is the line the card
  *  holds now — empty until it is the card's. Nothing in it is a choice, so no row is a pick. */
-export const secretCard = (q: Question, o: { readonly typed: string; readonly title: string; readonly room: number }): Modal => {
+export const secretCard = (q: Question, o: { readonly typed: string; readonly title: string; readonly room: number; readonly scroll?: number }): Modal => {
   const [ask = '', ...where] = q.text.split('\n');
   const said = linked([...sentence(ask, { room: o.room, kind: 'question' }), ...(where.length === 0 ? [] : quiet(where.join(' '), { room: o.room, kind: 'question' }))], q.text);
   const field = [BLANK, ...fieldRows({ text: SECRET_DOT.repeat(o.typed.length), placeholder: PASTE_HERE, room: o.room })];
-  return { id: 'card', kind: 'question', title: o.title, cells: said, pinned: [...field, BLANK, chipsRow(['Save', 'Back'], 0)], picks: [...[...said, ...field, BLANK].map(() => null), 0], keys: KEYS };
+  return { id: 'card', kind: 'question', title: o.title, cells: said, pinned: [...field, BLANK, chipsRow(['Save', 'Back'], 0)], picks: [...[...said, ...field, BLANK].map(() => null), 0], keys: KEYS, ...(o.scroll === undefined ? {} : { scroll: o.scroll }) };
 };

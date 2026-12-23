@@ -31,7 +31,8 @@ import type { Cell, Ink } from '../paint/model.js';
 import { cellsWide } from '../paint/lay.js';
 import type { Modal, Tint } from './cockpit.js';
 import { EDGE_ROWS } from './dialog-box.js';
-import { modalRows, onRow, regionOf, roomFor, windowed, type ModalHit, type ModalRow } from './dialog-rows.js';
+import { cardFit, type CardFit } from './card-fit.js';
+import { onRow, type ModalHit } from './dialog-rows.js';
 import type { Rect } from './layout.js';
 import { thumbsOf, windowOf, type Room } from './scroll.js';
 
@@ -127,35 +128,22 @@ const trayHeld = (t: TrayRoom): Rect => ({ x: t.line.x, y: t.top, w: t.line.w, h
 /** The columns its rows are laid out to: the composer's glass less its two sides (`cockpit-modals.ts`, the dock's field). */
 const trayRoom = (t: TrayRoom): number => Math.max(1, t.line.w - SIDES);
 
-/** The tray grown whole, and its rows. One owner, because the pointer reads the very rows drawn (M1). What is asked is
- *  windowed to the rows left over. **Short, its blank rows go first** — the glass sheet's own rule (`fitted`) — so what
- *  is asked keeps a few rows; and a tray taller than its room still loses its top, never its foot: the answers and the
- *  legend stand on the composer whatever the screen (E90's card at 80x24). */
-const tray = (m: Modal, t: TrayRoom): { readonly rect: Rect; readonly rows: readonly ModalRow[]; readonly room: number; readonly shown: number; readonly thumbs: readonly boolean[]; readonly head: number } => {
+/** The tray grown whole, and its rows (`card-fit.ts`). One owner, because the pointer reads the very rows drawn (M1). It
+ *  stops under the top border of the pane it stands over where the card has the row to spare. */
+const tray = (m: Modal, t: TrayRoom): CardFit & { readonly rect: Rect; readonly room: number; readonly thumbs: readonly boolean[] } => {
   const room = trayRoom(t);
-  const held = trayHeld(t);
-  const spare = modalRows(m, room, { m: { ...m, cells: [] }, from: 0 }).filter(blankRow).length;
-  const left = roomFor(m, held, room);
-  const tight = left < Math.min(m.cells.length, ASKED_LEAST);
-  const shown = Math.max(0, tight ? left + spare : left);
-  const laid = modalRows(m, room, shown > 0 ? windowed(m, shown) : { m: { ...m, cells: [] }, from: 0 });
-  const kept = tight ? laid.filter((row) => !blankRow(row)) : laid;
-  const h = Math.min(held.h, kept.length + EDGE_ROWS);
-  const rows = kept.slice(kept.length + EDGE_ROWS - h);
-  const head = rows.findIndex((row) => row.at.kind === 'content');
-  return { rect: { x: t.line.x, y: t.line.y + 1 - h, w: t.line.w, h }, rows, room, shown, thumbs: modalScrolls(m) ? thumbsOf(regionOf(m, shown)) : [], head: head < 0 ? rows.length : head };
+  const height = Math.max(1, trayHeld(t).h - EDGE_ROWS);
+  const under = cardFit(m, { room, height: height - 1 });
+  const fit = under.whole ? under : cardFit(m, { room, height });
+  const h = Math.min(trayHeld(t).h, fit.rows.length + EDGE_ROWS);
+  return { ...fit, rect: { x: t.line.x, y: t.line.y + 1 - h, w: t.line.w, h }, room, thumbs: modalScrolls(m) ? thumbsOf(fit.region) : [] };
 };
-
-/** The rows of what is asked a tight tray keeps before it gives up its blank rows. */
-const ASKED_LEAST = 3;
-/** A blank row of the dialog's own, between its blocks — never one of what is asked. */
-const blankRow = (row: ModalRow): boolean => row.at.kind === 'chrome' && row.cells.length === 0;
 
 /** How many rows the tray takes grown whole, its rim and the composer's row included: what it grows to (`cockpit-live.ts`). */
 export const trayRows = (m: Modal, t: TrayRoom): number => tray(m, t).rect.h;
 
 /** What it holds and shows: the window the engine clamps a card's scroll to (§8). */
-export const trayRegion = (m: Modal, t: TrayRoom): Room => ({ total: m.cells.length, shown: tray(m, t).shown });
+export const trayRegion = (m: Modal, t: TrayRoom): Room => tray(m, t).region;
 
 /** The rim's light: the card's tint, or the plain glass for one already gone. */
 const RIM_INK: Readonly<Record<Tint, Ink>> = { plan: 'planRim', ask: 'askRim' };
@@ -193,13 +181,14 @@ const drawSheet = (canvas: Canvas, at: Rect, o: { readonly rim: Ink; readonly fo
   if (o.foot) for (let i = 0; i < w; i += 1) canvas.glyph(x + i, y + h - 1, { ink: 'track', text: edgeAt(FOOT, i, w) });
 };
 
-/** The card's rows at the rows they stand at grown whole, those the glass has reached: the first cell is the row's own
+/** The card's rows from its title down, as many as the glass is tall: it slides up out of the composer whole, never
+ *  uncovered from its foot, which read as a card with its top cut off. The first cell is the row's own
  *  indent, which the glass's side takes, so the options' `❯` stands over the composer's. A thumb on the right side where
  *  what is asked scrolls. */
 const drawRows = (canvas: Canvas, laid: ReturnType<typeof tray>, o: { readonly from: number; readonly to: number; readonly x: number; readonly last: number }): void => {
   laid.rows.forEach((row, i) => {
-    const y = laid.rect.y + 1 + i;
-    if (y < o.from || y >= o.to) return;
+    const y = o.from + i;
+    if (y >= o.to) return;
     canvas.put(o.x, y, row.cells, laid.room);
     canvas.glyph(o.x, y, { ink: 'track', text: LINE_SIDE });
     if (laid.thumbs[i - laid.head] === true) canvas.glyph(o.last, y, { ink: 'track', text: rightGlyph({ frosted: true, thumb: true }) });
@@ -214,7 +203,7 @@ export const trayHit = (m: Modal, t: TrayRoom, at: { readonly x: number; readonl
   const laid = tray(m, t);
   const shown = shownOf(t, laid.rect.h);
   if (!within(shown, { col: at.x, row: at.y })) return { kind: 'away' };
-  const row = at.y === shown.y ? undefined : laid.rows[at.y - laid.rect.y - 1];
+  const row = at.y === shown.y ? undefined : laid.rows[at.y - shown.y - 1];
   const column = at.x - t.line.x;
   return row === undefined || column <= 0 || column >= laid.room ? { kind: 'chrome' } : onRow(m, row.at, column, laid.room);
 };
