@@ -27,7 +27,7 @@ import { denialOf, TESTED_ON, type Capability, type PermissionRequest, type Work
 import { codexOnToken } from './openai-plan.js';
 import { real } from './jail-paths.js';
 import { jailScript, sessionEnded } from './jail-prefix.js';
-import { helperExplained } from './codex-program.js';
+import { codexHelpers, helperExplained } from './codex-program.js';
 import { codexRoom } from './codex-room.js';
 import { describeSession } from './describe.js';
 import { NO_REPORT_ERROR, parseWorkerOutput, workerOutputStrictSchema, type ReportContext } from './report.js';
@@ -352,8 +352,8 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
   room: codexRoom(CAPABILITY),
   // The worker's call hook, in its home as the room's is: read-only to its jail, so no call of its can rewrite the hook.
   held: heldFile(hooksFileIn),
-  // Your own Codex skills, read where they live.
-  shares: codexShares,
+  // Your own Codex skills, read where they live, and the helper program its commands run through.
+  shares: async (home) => [...await codexShares(home), ...await codexHelpers([{}, unattendedPick({ unattended: true })])],
   spawn: (given) => {
     const { o, carried } = takenUp(given, { folder: 'sessions', file: (id) => `${id}.jsonl`, nested: true });
     /** The turn running now, cut by `interrupt` (row 50): a thread aborted mid-turn resumes whole, measured on 0.157.1. */

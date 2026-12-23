@@ -951,6 +951,8 @@ CLIs.
   is left out, and so are the repo's own hooks; the log and `briefy doctor` name each one. The native Codex session
   has hooks switched off. The Codex worker runs only Briefy's own check before each call, from a hook written into
   its private home; your hook files are not copied there.
+- **Codex's helper program**: a Codex worker's sandbox reads the one helper file that lies beside the Codex program, since
+  newer versions run no command without it. Nothing else in that folder is opened.
 - **Sub-agents**: the other vendor's CLI worker starts its own when its work asks for them; each runs inside the worker,
   in its jail, and every call it makes meets the same rules. `fanOut` in your limits sets a lower count, 0 for none. The
   Codex worker starts its own the same way; what each spends is read from its own session log and booked to the task,
