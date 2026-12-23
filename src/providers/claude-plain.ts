@@ -2,6 +2,7 @@
 // the session's steps reads, and a block of the model's answer that is neither its words, its thought nor a call.
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { plainly, type Speaker } from '../workers/plainly.js';
+import { compactingSaid } from './claude-compacted.js';
 import type { StreamEvent } from './types.js';
 
 /** The session at work while it says nothing to draw: a tool's heartbeat, a background task starting, moving and ending,
@@ -30,8 +31,10 @@ export const unreadKind = (m: SDKMessage, read: ReadonlySet<string>, said: Said)
 };
 
 export const plainIn = (m: SDKMessage, said: Said): readonly StreamEvent[] => {
-  // One status is known, by its value: any other is still said as it came.
+  // These statuses are known, by their values: any other is still said as it came.
   if (requesting(m)) return [];
+  const compacting = compactingSaid(m);
+  if (compacting !== null) return compacting;
   const unread = unreadKind(m, READ, said);
   if (unread.length > 0 || m.type !== 'assistant' || typeof m.parent_tool_use_id === 'string') return unread;
   return m.message.content.flatMap((b) => (SAID_BLOCKS.has(b.type) ? [] : [plainly(claudeSpeaker(said), `assistant/${b.type}`, b)]));

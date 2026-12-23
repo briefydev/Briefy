@@ -193,6 +193,7 @@ describe('a name that is not a command', () => {
     expect(noSuchCommand('/mrege 3')).toBe('no such command: /mrege — /help all lists every command');
     expect(noSuchCommand('/boadr')).toBe('no such command: /boadr — /help all lists every command');
     expect(noSuchCommand('/board')).toBe('no such command: /board — the sidebar is the board; /status says what is running');
+    for (const name of ['/logout', '/permissions', '/hooks', '/sandbox', '/add-dir']) expect([route(name).kind, noSuchCommand(name)]).toEqual(['command', `no such command: ${name} — it changes your CLI’s own sign-in or guards: run your CLI in a terminal of its own and type it there`]);
     expect(noSuchCommand('/usage')).toBe('no such command: /usage — /help all lists every command');
   });
 });

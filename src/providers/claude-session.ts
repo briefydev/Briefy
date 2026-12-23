@@ -23,6 +23,7 @@ import { claudeRetry } from './retry.js';
 import { failedEvent } from './stream.js';
 import { planHeard, planLimitOf, planWindowsOf } from './plan-limits.js';
 import { plainIn, working } from './claude-plain.js';
+import { askedCompact, lastOf, type Last } from './claude-compacted.js';
 import { failedUsage, fixedToolsRefusal, lastUserContent, lastUserImages, modelUsageDelta, vendorUsage, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type OpenedOn, type Provider, type StreamEvent, type Usage } from './types.js';
 
 export type SessionOptions = {
@@ -81,7 +82,6 @@ const mcpTools = (opts: SessionOptions, { createSdkMcpServer, tool }: typeof imp
 };
 
 /** The last request the front itself made: its context and the model that served it (`Reading`). */
-type Last = { readonly context: number; readonly model: string };
 /** The thinking block open now, by its place in the message, and the CLI's estimate of it so far. */
 export type Thought = { readonly index: number; readonly tokens: number };
 type Seen = { readonly heard: ClaudeHeard; readonly sawDelta: boolean; readonly last: Last | null; readonly thought: Thought | null; /** The call the model is writing (task row 100). */ readonly writing: Writing | null; /** A text block opened after words were said: its first word starts a paragraph. */ readonly apart?: boolean };
@@ -96,9 +96,6 @@ const spaced = (seen: Seen, out: StreamEvent): StreamEvent =>
 /** What is seen after this message's words: said, and apart only until a word is. */
 const saidAfter = (seen: Seen, out: StreamEvent): Seen => (out.type === 'delta' ? { ...seen, sawDelta: true, apart: seen.apart === true && out.text === '' } : seen);
 
-/** A request's context: everything sent, cached or not. The worker's gauge reads the same (`workers/claude-stream.ts`). */
-export const contextOf = (u: { readonly input_tokens: number; readonly cache_read_input_tokens?: number | null; readonly cache_creation_input_tokens?: number | null }): number => u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-
 /** The model's real window as the CLI reports it (R23): 1M on current models, not a static 200k. Null where it says none. */
 export const windowOf = (m: { readonly modelUsage: Readonly<Record<string, { readonly contextWindow: number }>> }, model: string): number | null => {
   const exact = m.modelUsage[model]?.contextWindow;
@@ -106,10 +103,6 @@ export const windowOf = (m: { readonly modelUsage: Readonly<Record<string, { rea
   const window = exact ?? (windows.length === 1 ? windows[0]?.contextWindow : undefined);
   return window !== undefined && window > 0 ? window : null;
 };
-
-/** Each of the front's own messages carries its request's usage; a sub-agent's is a context of its own. */
-const lastOf = (m: SDKMessage, last: Last | null): Last | null =>
-  m.type === 'assistant' && m.parent_tool_use_id === null ? { context: contextOf(m.message.usage) + m.message.usage.output_tokens, model: m.message.model } : last;
 
 const usageOf = (m: Extract<SDKMessage, { type: 'result' }>, totals?: ModelTotals): Usage => vendorUsage(totals === undefined ? m.usage : modelUsageDelta(m.modelUsage, totals)).usage;
 const fromResult = (m: Extract<SDKMessage, { type: 'result' }>, { last, heard }: Pick<Seen, 'last' | 'heard'>, totals?: ModelTotals): StreamEvent => {
@@ -166,7 +159,7 @@ const fromMessage = (m: SDKMessage, seen: Seen, { totals, resumed }: Pick<Turn, 
   const text = textDelta(m);
   if (text !== null) return [{ type: 'delta', text }];
   if (m.type === 'system' && m.subtype === 'api_retry') return [claudeRetry(m)];
-  if (m.type !== 'result') return [];
+  if (m.type !== 'result') return askedCompact(m);
   const done = fromResult(m, seen, resumed === true ? undefined : totals);
   const fallback = resultText(m, totals);
   return !seen.sawDelta && fallback !== '' ? [{ type: 'delta', text: fallback }, done] : [done];
@@ -175,6 +168,7 @@ const fromMessage = (m: SDKMessage, seen: Seen, { totals, resumed }: Pick<Turn, 
 type Turn = {
   /** The plan's window as it was last heard shut: the CLI says it on a change, not on every turn. */
   window?: ClaudeHeard['shut'];
+  model?: string; // that answered last: a turn that only compacts names none
   /** The CLI's version, as its first message says it: what its plain output is counted under. */
   version?: string;
   readonly session: ClaudeQuery;
@@ -328,7 +322,7 @@ const noted = (t: Turn, requests: Set<string>, m: SDKMessage): void => {
   t.heard(m);
   if (t.named !== null && 'session_id' in m && typeof m.session_id === 'string') { t.named(m.session_id); t.named = null; }
   if (m.type === 'rate_limit_event') planHeard({ adapter: 'claude-code', ...planLimitOf(m), ...planWindowsOf(m.rate_limit_info), chat: true });
-  if (m.type === 'assistant' && m.parent_tool_use_id === null) requests.add(m.message.id);
+  if (m.type === 'assistant' && m.parent_tool_use_id === null) { requests.add(m.message.id); t.model = m.message.model; }
 };
 /** None seen is unknown, never zero: every answer is at least one request, and a stream without whole messages names none. */
 const counted = (out: StreamEvent, requests: ReadonlySet<string>): StreamEvent => (out.type === 'done' && requests.size > 0 ? { ...out, requests: requests.size } : out);
@@ -345,7 +339,7 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
     const { message, error } = await pullOne(t, signal);
     if (message === null) { yield error ?? { type: 'error', message: 'claude-session: no message' }; return; }
     noted(t, requests, message);
-    const news = newsIn(message, { ...seen, last: lastOf(message, seen.last) }, t.cwd);
+    const news = newsIn(message, { ...seen, last: lastOf(message, seen.last, t.model) }, t.cwd);
     const heard = claudeHeard(message, seen.heard);
     t.window = heard.shut;
     seen = { ...news.seen, heard, ...(opensText(message) ? { apart: news.seen.sawDelta } : {}) };
@@ -397,6 +391,7 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     heldTokens: (u) => u.input + u.cacheRead + u.cacheWrite + u.output,
     stream: (req, signal) => turn(t, req, signal),
     ...steersInto(t, session),
+    ...(session.commands === undefined ? {} : { commands: session.commands }),
     hears: (listener) => { t.hear = listener; },
     ...(opts.on === undefined ? {} : { saved: { named: (listener: (id: string) => void) => { t.named = listener; } } }),
     speaks: (listener) => { session.between?.((m) => { t.heard(m); const words = spokenWords(m); if (words !== null) listener(words); }); },

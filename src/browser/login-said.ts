@@ -17,7 +17,7 @@ export type LoginDeps = {
 };
 
 const FORGET = 'forget';
-const USAGE = 'login: /login <site> asks the username and the password for it, once — kept sealed, filled in by Briefy, never shown to a model; /login forget <site> drops it; /login alone lists the sites';
+const USAGE = 'login: /login <site> asks the username and the password for it, once — kept sealed, filled in by Briefy, never shown to a model; /login forget <site> drops it; /login alone lists the sites. Your CLI’s own sign-in is changed in your CLI, in a terminal of its own';
 
 /** The site's origin, from a URL or a bare host. */
 const originOf = (site: string): string | null => {

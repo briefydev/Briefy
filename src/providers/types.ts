@@ -1,4 +1,5 @@
 // One Provider contract for every model path (R13): raw APIs and plan-login sessions are peers.
+import type { CliCommand } from '../core/cli-commands.js';
 import { relative } from 'node:path';
 import type { z } from 'zod';
 import { inside } from '../core/files.js';
@@ -223,6 +224,8 @@ export type Provider = {
   stream(req: ChatRequest, signal?: AbortSignal): AsyncIterable<StreamEvent>;
   /** Set where the model thinks at a level its own CLI holds: with none chosen here, it is told none. */
   readonly ownEffort?: true;
+  /** **The slash commands its CLI runs itself**, as the CLI lists them: a line sent whole and alone runs one. Waits for its start. */
+  readonly commands?: () => Promise<readonly CliCommand[]>;
   /** **The effort dial reaches the chat** (2026-09-25): a path whose session is fixed at creation takes a new level
    *  mid-session here. A path that is sent the effort on every request needs none of this and leaves it out. */
   readonly tune?: (effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max') => Promise<void>;
