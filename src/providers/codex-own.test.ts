@@ -4,8 +4,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ok } from '../core/result.js';
 import { pngOf } from '../evals/png-fixture.js';
-import type { Notice } from './codex-app.js';
+import { scriptedNativeServer } from '../workers/native-fixture.js';
+import type { AppServer, Notice } from './codex-app.js';
 import { codexHarness } from './codex-own.js';
 import { checkoutDoor, heardDoor } from './own-fixture.js';
 
@@ -51,7 +53,10 @@ describe('codexHarness', () => {
     const { h, door } = heardDoor();
     const { answer, observe } = codexHarness(door, '/r'), ask = 'item/commandExecution/requestApproval';
     expect(await answer(ask, command([{ type: 'read', command: 'cat README.md', name: 'README.md', path: '/r/README.md' }, { type: 'listFiles', command: 'ls', path: null }]))).toEqual({ decision: 'accept' });
-    expect(await answer(ask, command([{ type: 'unknown', command: 'touch made.txt' }]))).toEqual({ decision: 'decline' });
+    const call = vi.fn<AppServer['call']>(() => Promise.resolve(ok({}))), server = scriptedNativeServer({ call });
+    expect(await answer(ask, command([{ type: 'unknown', command: 'touch made.txt' }]), server)).toEqual({ decision: 'decline' });
+    expect(call).toHaveBeenCalledOnce();
+    expect(JSON.stringify(call.mock.calls)).toMatch(/^\[\["thread\/inject_items",\{"threadId":"t".+touch made\.txt.+ did not run: ./u);
     // Its row says why: the CLI's own notice of a refused command carries no words.
     observe(notice('item/completed', { type: 'commandExecution', id: 'c', command: 'touch made.txt', aggregatedOutput: null, exitCode: null, status: 'declined' }));
     expect(h.said).toEqual([expect.stringMatching(/^c ".+" true$/u)]);

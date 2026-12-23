@@ -18,7 +18,7 @@ import { LISTS_OURS, OWN_TOOLS_OFF } from './codex-alone.js';
 import { factsOf } from './catalog.js';
 import { codexBinary } from './cli-bins.js';
 import { capabilityOf } from './models.js';
-import type { AppServer, Notice } from './codex-app.js';
+import type { Answerer, AppServer, Notice } from './codex-app.js';
 import type { Jailing } from './codex-jail.js';
 import { hostingFor, jailingOf, servedOf, toolsOf, type Hosting } from './codex-hosting.js';
 import { ABANDONED, NO_TOKENS, type Breakdown } from './codex-heard.js';
@@ -252,8 +252,8 @@ const threadOf = (server: AppServer, answer: Settings, o: { readonly kept: boole
   return id === '' ? err('codex app-server opened no thread') : ok({ server, id, model: named(answer['model']), level: openedAt(answer, o), before: o.kept ? o.gone?.before ?? null : NO_TOKENS, settings: o.base, native: 'dynamicTools' in o.base || 'environments' in o.base, bridge: o.bridge, agents: new Map(o.kept ? o.gone?.agents : undefined) });
 };
 
-const answererFor = (opts: CodexOptions, hosting: Hosting | null, harness: CodexHarness | null) =>
-  dynamicNative(opts) && hosting !== null ? codexDynamicAnswer(hosting.tools, hosting.dispatch) : harness?.answer ?? null;
+const answererFor = (opts: CodexOptions, hosting: Hosting | null, harness: CodexHarness | null, server: AppServer): Answerer | null =>
+  dynamicNative(opts) && hosting !== null ? codexDynamicAnswer(hosting.tools, hosting.dispatch) : harness === null ? null : (method, params) => harness.answer(method, params, server);
 
 type Given = { readonly base: Settings; readonly bridge: string };
 /** What an installed chat's thread opens on for `req`: your servers and settings as they are now, and its bridge under a
@@ -273,7 +273,7 @@ const openThread = async (opts: CodexOptions, hosting: Hosting | null, o: Openin
   const settings = await baseFor(opts, hosting, launch.value, { ...o, connection: server, said }); if (!settings.ok) return settings;
   const base = settings.value, { r, kept } = await begun(server, opts, { base, gone: o.gone });
   const thread = r.ok ? threadOf(server, r.value, { kept, base, bridge: o.given?.bridge ?? '', gone: installedMcp(opts) ? o.gone : null, was: o.gone }) : r;
-  const answerer = answererFor(opts, hosting, o.harness);
+  const answerer = answererFor(opts, hosting, o.harness, server);
   if (thread.ok && answerer !== null) thread.value.unasked = server.asks(thread.value.id, answerer);
   return thread;
 };

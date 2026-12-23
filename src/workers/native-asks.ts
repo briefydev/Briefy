@@ -9,7 +9,7 @@
 // started its item, with absolute paths, before it asked, and a declined one was not written; a context server's tool
 // asked as a question `mcp_tool_call_approval_<call>` once its server's mode was `prompt`, after its item started, and
 // refused, the server was never called — in `approve`, the mode every other route gives it, it ran unasked. A declined
-// call reaches the model as "rejected by user"; the turn goes on. A newer Codex asks the same approval as the server's
+// call reaches the model as "rejected by user", with Briefy's reason after it (`providers/codex-refused.ts`); the turn goes on. A newer Codex asks the same approval as the server's
 // elicitation; both shapes are read by `providers/codex-tool-asks.ts`.
 //
 // What asks nothing here, by the owner policy: sub-agents are off (`multi_agent`, and the catalog's
@@ -22,6 +22,7 @@ import { isObject } from '../core/schema.js';
 import { log } from '../core/log.js';
 import type { Answerer, AppServer, Notice } from '../providers/codex-app.js';
 import { commandOf, list, pathsOf } from '../providers/command-actions.js';
+import { tellRefused } from '../providers/codex-refused.js';
 import { toolAskOf } from '../providers/codex-tool-asks.js';
 import { heldRefusal, type CallHolder, type HeldCall } from './codex-hooks.js';
 import type { NativeBrowser } from './native-browser.js';
@@ -77,10 +78,13 @@ const verdictOf = (a: Asked, method: string): { readonly why: string | null; rea
   return { why, reply: { decision: why === null ? 'accept' : 'decline' } };
 };
 
-/** The answer to one ask; a refusal is logged with its reason, which the model is not told. */
-const answerOf = (a: Asked, method: string): Reply => {
+/** The answer to one ask; a refusal is logged with its reason, and the model told it first. */
+const answerOf = async (server: AppServer, a: Asked, method: string): Promise<Reply> => {
   const { why, reply } = verdictOf(a, method);
-  if (why !== null) log(`native ask refused ${JSON.stringify({ method, threadId: text(a.p['threadId']), itemId: text(a.p['itemId']), why })}`);
+  if (why !== null) {
+    log(`native ask refused ${JSON.stringify({ method, threadId: text(a.p['threadId']), itemId: text(a.p['itemId']), why })}`);
+    await tellRefused(server, a.p, why);
+  }
   return reply;
 };
 
@@ -97,7 +101,7 @@ export const nativeAsks = (server: AppServer, threadId: string, o: CallHolder, b
   const started = new Map<string, Params>();
   const unlisten = server.listen(threadId, tracking(started));
   const answer: Answerer = (method, p) => method === 'item/tool/call' && browser !== undefined && p['threadId'] === threadId
-    ? browser.call(p) : Promise.resolve(answerOf({ o, started, p }, method));
+    ? browser.call(p) : answerOf(server, { o, started, p }, method);
   const unasked = server.asks(threadId, answer);
   return () => { unasked(); unlisten(); started.clear(); };
 };

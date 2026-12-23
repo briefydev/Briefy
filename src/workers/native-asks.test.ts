@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { err, ok } from '../core/result.js';
-import type { Answerer, Notice } from '../providers/codex-app.js';
+import type { Answerer, AppServer, Notice } from '../providers/codex-app.js';
 import type { Forbid } from './adapter.js';
 import { rawSpawn } from './fixture.js';
 import { keepingHead } from './head-guard.js';
@@ -25,11 +25,13 @@ type Params = Readonly<Record<string, unknown>>;
 /** The server's two channels for one thread, held where a test can drive them. */
 const channels = () => {
   const held: { heard: ((n: Notice) => void) | null; answer: Answerer | null } = { heard: null, answer: null };
+  const call = vi.fn<AppServer['call']>(() => Promise.resolve(ok({})));
   const server = scriptedNativeServer({
+    call,
     listen: (_id, on) => { held.heard = on; return () => { held.heard = null; }; },
     asks: (_id, on) => { held.answer = on; return () => { held.answer = null; }; },
   });
-  return { server, held, ask: (method: string, p: Params) => held.answer?.(method, { threadId: THREAD, ...p }) ?? Promise.resolve('unanswered') };
+  return { server, held, call, ask: (method: string, p: Params) => held.answer?.(method, { threadId: THREAD, ...p }) ?? Promise.resolve('unanswered') };
 };
 
 /** A worker's `forbid` as the pool composes it: the owner's rules (`owner`), the guarded file, the HEAD guard. */
@@ -62,7 +64,15 @@ describe('the native thread’s asks', () => {
 
   it('declines a command an owner rule refuses', async () => {
     const t = thread((tool, input) => (tool === 'Bash' && JSON.stringify(input).includes('npm publish') ? 'never run npm publish' : null));
-    expect(await t.ask(COMMAND, command('call_1', 'npm publish'))).toEqual({ decision: 'decline' });
+    let told = false;
+    t.call.mockImplementationOnce(async () => { await Promise.resolve(); told = true; return err('the thread is gone'); });
+    // Told before the answer, and refused all the same where the thread cannot be told.
+    expect(await t.ask(COMMAND, command('call_1', 'npm publish')).then((reply) => [reply, told])).toEqual([{ decision: 'decline' }, true]);
+    const [method, params] = t.call.mock.calls[0] ?? [];
+    expect([method, params]).toEqual(['thread/inject_items', { threadId: THREAD, items: [expect.objectContaining({ type: 'message', role: 'developer' })] }]);
+    expect(JSON.stringify(params)).toMatch(/npm publish.+ did not run: .*never run npm publish/u);
+    expect(await t.ask(COMMAND, command('call_2', 'ls'))).toEqual({ decision: 'accept' });
+    expect(t.call).toHaveBeenCalledOnce();
   });
 
   it('declines a change to the guarded file, a move onto it too, and accepts another, by the paths its item started with', async () => {
