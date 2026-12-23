@@ -50,6 +50,9 @@
 // while new builds ran, and a build waited behind reviews in turn. So a review counts only against the review places,
 // as many as the daemon's count of workers, and never against a repo's own count, which is its workers' alone. The
 // machine is still one: its bytes, its cores and a login's sessions are shared by both, so neither lane can overrun it.
+// Cores are held to two limits: builds between them to the cores less one, and builds and reviews together to all of
+// them. So builds that fill their share leave a review a core, and a freed core is one either lane could take: a build
+// that reviews pass for it still ages.
 // It is still one queue: where both lanes wait on the machine, the better rank goes first and the one passed over ages.
 // A start leaves the bytes and cores of every better-standing waiter that has its own places, so a lighter build never
 // takes what a waiting review needs: it goes past one only where both fit beside what runs (backfill). The waiter that
@@ -97,8 +100,10 @@ export type SlotCaps = {
    *  memory is read, and bytes then hold nothing back — and what a start placed as `start`
    *  books for its worker. Running checks reserve bytes in this same semaphore without taking worker slots. */
   readonly memory?: { readonly budget: () => number | null; readonly cost: (start?: Start) => number };
-  /** Measured worker CPU shares the load-adjusted core budget. Unmeasured kinds meet the count alone. */
-  readonly cpu?: { readonly budget: () => number | null; readonly cost: (start?: Start) => number | undefined };
+  /** The machine's cores. `budget` is how many a start placed as `start` may bring the booked ones to: those of the
+   *  builds alone for `work`, and of both lanes together for `review` — null where cores do not hold it back. `cost` is
+   *  what a start books: its kind's measured CPU, else a default. */
+  readonly cpu?: { readonly budget: (start: Start | undefined, lane: Lane) => number | null; readonly cost: (start?: Start) => number };
 };
 
 /** What a new build start refused by the queue's bound says, handed on the same way. */
@@ -244,14 +249,14 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
     rank === undefined || (id !== undefined && reserving()?.id === id) ? [] : queue.filter((q) => q.id !== id && standing(q) < rank && hasPlace(q));
   /** Re-read running placements so a first CPU measurement also charges workers that started before it. Checks
    *  remain in their own lane. One worker can always make progress, even if it alone exceeds the core budget. */
-  const cpuFits = (start: Start | undefined, id?: string, rank?: number): boolean => {
-    const cores = caps.cpu?.cost(start);
-    const b = caps.cpu?.budget() ?? null;
-    if (cores === undefined || b === null) return true;
-    const left = ahead(id, rank).reduce((sum, q) => sum + (caps.cpu?.cost(placing(q.start).start) ?? 0), 0);
-    if (takenAll() === 0 && left === 0) return true;
-    const used = booked.filter((r) => r.group !== null).reduce((sum, r) => sum + (caps.cpu?.cost(r.start) ?? 1), 0);
-    return used + cores + left <= b;
+  const cpuFits = (start: Start | undefined, lane: Lane, id?: string, rank?: number): boolean => {
+    const { cpu } = caps;
+    if (cpu === undefined) return true;
+    const both = [...booked.filter((r) => r.lane !== null), ...ahead(id, rank).map((q) => ({ start: placing(q.start).start, lane: q.lane }))];
+    const used = (bound: Lane): number => both.filter((r) => bound === 'review' || r.lane === 'work').reduce((sum, r) => sum + cpu.cost(r.start), 0);
+    if (takenAll() === 0 && used('review') === 0) return true;
+    const within = (bound: Lane): boolean => used(bound) + cpu.cost(start) <= (cpu.budget(start, bound) ?? Number.POSITIVE_INFINITY);
+    return within('review') && (lane === 'review' || within('work'));
   };
   const budget = (): number | null => caps.memory?.budget() ?? null;
   /** These bytes fit beside every start booked — always, on a machine where nothing runs or no memory is read — and,
@@ -296,7 +301,7 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
   /** Held back by its bytes alone: a slot and its repo have room. One heavier than the machine's share starts alone. */
   const bytesOnly = (q: Waiter): boolean => {
     const { bytes } = placing(q.start);
-    return !held.has(q.id) && placeIn(q.lane, q.start) && roomIn(q.group, q.lane) && loginFits(placing(q.start).start) && !fits(bytes, q.id) && cpuFits(placing(q.start).start);
+    return !held.has(q.id) && placeIn(q.lane, q.start) && roomIn(q.group, q.lane) && loginFits(placing(q.start).start) && !fits(bytes, q.id) && cpuFits(placing(q.start).start, q.lane);
   };
   const grant = (group: string, id: string, start: Placing | undefined, lane: Lane): void => {
     for (const q of queue) if (q.id !== id && bytesOnly(q)) q.skipped += 1;
@@ -312,7 +317,7 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
   /** Room for this start now: its lane's count, its repo's, its login's, and the machine's bytes and cores — those left to
    *  the waiters standing better than `rank` too, where it is given. */
   const roomFor = (q: Asking, rank?: number): boolean =>
-    placeIn(q.lane, q.start) && roomIn(q.group, q.lane) && loginFits(placing(q.start).start) && fits(placing(q.start).bytes, q.id, rank) && cpuFits(placing(q.start).start, q.id, rank);
+    placeIn(q.lane, q.start) && roomIn(q.group, q.lane) && loginFits(placing(q.start).start) && fits(placing(q.start).bytes, q.id, rank) && cpuFits(placing(q.start).start, q.lane, q.id, rank);
   /** `take` for a new start, and for one that had its place (`rejoin`), which the queue's bound never refuses. */
   const enter = (bound: 'new' | 'kept', lane: Lane) => (id = '', group = '', rank: Rank = 'build', start?: Placing): Promise<void> => {
     if (!held.has(id) && roomFor({ id, group, start, lane }, rankAt(rank))) {
@@ -439,7 +444,7 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
       // A parent not known here — no id, or a slot not taken through `take` — meets the cap of unknown placement.
       const { start: at, lane } = placed.get(parent ?? '') ?? { start: undefined, lane: 'work' };
       const bytes = caps.memory?.cost(at) ?? 0;
-      if (taken[lane] >= caps.all(at) || !roomIn(group, lane) || !fits(bytes) || !cpuFits(at)) return null;
+      if (taken[lane] >= caps.all(at) || !roomIn(group, lane) || !fits(bytes) || !cpuFits(at, lane)) return null;
       return lend({ id: '', group, lane, bytes, start: at, unit: true });
     },
     release: once((group = '', id?: string) => {
@@ -492,7 +497,7 @@ export const createSemaphore = (caps: SlotCaps, now: () => number = Date.now): S
       if (!placeIn(q.lane, q.start)) return 'count';
       if (!loginFits(placing(q.start).start)) return 'login';
       if (!fits(placing(q.start).bytes, q.id, standing(q))) return 'memory';
-      return cpuFits(placing(q.start).start, q.id, standing(q)) ? '' : 'cpu';
+      return cpuFits(placing(q.start).start, q.lane, q.id, standing(q)) ? '' : 'cpu';
     }),
     reserve: (bytes) => {
       const booking: Booking = { id: null, group: null, lane: null, bytes, start: undefined };

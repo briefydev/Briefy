@@ -25,12 +25,12 @@ describe('the docs say what goal g196 added to worker CPU limiting', () => {
     expect(underTheHood()).toMatch(/slowed: CPU [\d.]+ cores a worker/u);
   });
 
-  it('says an adapter Briefy has not measured yet still meets the existing load cap, instead of leaving that case unsaid', () => {
-    // src/core/pressure.ts admission() only skips loadShare for a start whose adapter has a measured `cores`
-    // value; an unmeasured adapter keeps meeting loadShare exactly as before (the commit's "existing load cap").
+  it('says what an adapter Briefy has not measured yet books, instead of leaving that case unsaid', () => {
+    // src/harness/limits.ts books START_CORES for it against the machine's cores less one (cpu-budget.test.ts).
     const block = underTheHood();
     expect(block).toMatch(/measured/iu);
     expect(block).toMatch(/unmeasured|not measured|no measurement|not yet measured/iu);
+    expect(block).toMatch(/books one core/u);
   });
 
   it("says a measured adapter's own CPU, not the whole machine's load, now decides whether its workers keep their slots", () => {

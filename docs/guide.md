@@ -322,9 +322,10 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   If the list of **Improve uploads** (g1) could not be filed before any task existed, `/resume g1` puts its card up
   again from the saved list.
 - **Reviews go first.** Reviews run in places of their own, as many as your worker count, so a review never waits for
-  a worker's place and a repo's own worker limit counts only its workers. Where the machine's memory or cores are short,
-  a review takes them before any new build. When a worker's slot frees, a review's fix runs before new build work,
-  unless you have put a task ahead with `/first`.
+  a worker's place and a repo's own worker limit counts only its workers. Builds leave one of the
+  machine's cores free, so a review starts beside them. Together, builds and reviews share all its cores and its memory:
+  where those are short, a review takes them before any new build. When a worker's slot frees, a review's fix runs
+  before new build work, unless you have put a task ahead with `/first`.
 - **Done needs a change or your checks' word, and a review needs a change.** A task whose branch changes no file has
   nothing to merge. Where its report lists changed files, it goes back at once. Where it lists none, your declared
   checks run on the tree as it stands, and the task ends `nothing to do here` only where they all pass. A check red
