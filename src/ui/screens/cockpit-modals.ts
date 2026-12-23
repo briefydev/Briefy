@@ -22,7 +22,7 @@ import { MENU_COMMANDS } from '../../core/commands.js';
 import { c, widthOf, type Cell } from '../paint/model.js';
 import { ROLE_LABEL, SHOWN_ROLES, type Role } from '../../core/roles.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js';
-import { addressedCard } from '../card-model.js';
+import { addressedCard, asRead } from '../card-model.js';
 import { secretCard } from './secret-card.js';
 import type { MenuItem } from '../menu.js';
 import type { FrontListResult } from '../../core/rpc.js';
@@ -188,7 +188,8 @@ const cardModal = (f: FrameInput, o: Widths): Modal | null => {
 };
 
 /** The card for this question, laid out to `room` columns: the composer's own, which the tray is as wide as. */
-const cardAt = (f: FrameInput, q: Question, room: number): Modal => {
+const cardAt = (f: FrameInput, given: Question, room: number): Modal => {
+  const q = asRead(f.ui, given);
   const { kind, mark, asks } = lookOf(q);
   const who = q.taskId === undefined ? 'briefy' : workLabel(q.taskId);
   if (q.secret === true) return secretCard(q, { typed: addressedCard(f.ui, q) ? f.editor.text : '', title: `${who} asks${fromElsewhere(f, q)}${moreOf(f)}`, room, scroll: f.ui.modalScroll });

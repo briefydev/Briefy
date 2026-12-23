@@ -66,6 +66,8 @@ export type Keyed = Line & { readonly seq: number };
 export type Question = {
   readonly questionId: string;
   readonly text: string;
+  /** The same said without a letter to press, for while letters are a held line's (`CardHeld.draftHeld`). */
+  readonly unlettered?: string;
   readonly options: readonly string[];
   readonly input?: unknown;
   /** `goalId`: the goal a plan card is of — its row and dialog show that goal's kept words (`live-worker.ts owners`). */
