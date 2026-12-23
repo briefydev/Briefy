@@ -55,11 +55,12 @@ export const compiledRows = (v: Compiled, width: number = RIGHT): readonly Row[]
 const labelled = (label: string, texts: readonly string[], width: number): readonly Row[] => {
   const beside = width - WORDS_AT >= WORDS_LEAST;
   const at = beside ? WORDS_AT : LABEL_AT;
-  const lead = (name: string): Builder => build('base').put('plain', ' ').put('t4', GLYPHS.turnMid).at(LABEL_AT).put('t3', name);
+  const edge = (): Builder => build('base').put('plain', ' ').put('t4', GLYPHS.turnMid);
+  const lead = (): Builder => edge().at(LABEL_AT).put('t3', label);
   const words = texts.flatMap((text) => wrapRuns([c('t2', text)], Math.max(1, width - at)));
   return [
-    ...(beside || words.length === 0 ? [] : [lead(label).row()]),
-    ...words.map((part, i) => lead(beside && i === 0 ? label : '').at(at).putAll(part).row()),
+    ...(beside || words.length === 0 ? [] : [lead().row()]),
+    ...words.map((part, i) => (beside && i === 0 ? lead() : edge()).at(at).putAll(part).row()),
   ];
 };
 
