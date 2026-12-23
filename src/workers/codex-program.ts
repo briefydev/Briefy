@@ -3,6 +3,7 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tryCatch } from '../core/result.js';
+import { codexBinary } from '../providers/cli-bins.js';
 import type { WorkerEvent } from './adapter.js';
 import type { JailRules } from './jail.js';
 
@@ -12,6 +13,12 @@ const HELPER = 'codex-code-mode-host';
 export const helperOf = async (program: string): Promise<string | null> => {
   const found = await tryCatch(async () => { const at = join(dirname(await realpath(program)), HELPER); return (await lstat(at)).isFile() ? at : null; });
   return found.ok ? found.value : null;
+};
+
+/** The helper of each Codex a worker may be started on, for its jail to read: that file alone, nothing beside it. */
+export const codexHelpers = async (picks: readonly Parameters<typeof codexBinary>[0][]): Promise<readonly string[]> => {
+  const found = await Promise.all(picks.map(async (pick) => { const bin = codexBinary(pick); return bin.ok ? await helperOf(bin.value) : null; }));
+  return [...new Set(found.filter((helper) => helper !== null))];
 };
 
 /** Puts why, and what to do, on Codex's own error where it names a helper that is there and that `rules` close. */
