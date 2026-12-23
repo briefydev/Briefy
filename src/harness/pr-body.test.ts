@@ -185,7 +185,7 @@ describe('a PR body a reviewer reads', () => {
     expect(prTitle('Build on main', detailed, 'Keep review results visible')).toBe('Keep review results visible');
     expect(prTitle('Build on main', detailed)).toBe('Keep every review result visible after publishing changes…');
     expect(prTitle('Build on main', '', detailed)).toBe('Keep every review result visible after publishing changes…');
-    expect(prTitle('Build on main', 'x'.repeat(61))).toBe(`${'x'.repeat(59)}…`);
+    expect(prTitle('Build on main', 'x'.repeat(61))).toBe(`X${'x'.repeat(58)}…`);
     // A subject Briefy cut itself says so in the title made of it.
     expect(prTitle('Build on main', '', 'Skip the migration step in CI unless the…')).toBe('Skip the migration step in CI unless…');
     const exact = 'Keep every review result visible after publishing the change';

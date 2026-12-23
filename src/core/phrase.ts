@@ -17,17 +17,25 @@ const outsideCode = (text: string): boolean => (text.match(/`/gu)?.length ?? 0) 
 
 /** An aside in brackets. A call's own brackets (`list(tag)`) are not one. */
 const ASIDE = / \([^()]*\)/gu;
-/** `text` with `…` where each bracketed aside stood: the first thing to go from a line too long, so what follows it is
- *  still said. Only those wholly outside code: a bracket inside backticks is code. */
+/** `text` without its bracketed asides, the first thing to go from a line too long. Only those wholly outside code: a
+ *  bracket inside backticks is code. */
 export const withoutAsides = (text: string): string =>
-  text.replace(ASIDE, (aside: string, at: number) => (outsideCode(text.slice(0, at)) && outsideCode(aside) ? CUT : aside));
+  text.replace(ASIDE, (aside: string, at: number) => (outsideCode(text.slice(0, at)) && outsideCode(aside) ? '' : aside));
+
+/** Marks that say nothing before a `…`. */
+const OPEN_MARKS = ` .,;:—–-(/&+${CUT}`;
+const untrailed = (cut: string): string => {
+  let end = cut.length;
+  while (end > 0 && OPEN_MARKS.includes(cut.charAt(end - 1))) end -= 1;
+  return cut.slice(0, end);
+};
 
 /** The words of `text` that fit in `cols`, whole; '' where not even the first does. */
 const wordsIn = (text: string, cols: number, width: Width): string => {
   let cut = '';
   for (const word of text.split(' ')) {
     const next = cut === '' ? word : `${cut} ${word}`;
-    if (width(next) > cols) break;
+    if (width(untrailed(next)) > cols) break;
     cut = next;
   }
   return cut;
@@ -41,22 +49,14 @@ const charsIn = (text: string, cols: number, width: Width): string => {
   }
   return cut;
 };
-/** Marks that say nothing before a `…`. */
-const OPEN_MARKS = ` ,;:—–-(/&+${CUT}`;
-const untrailed = (cut: string): string => {
-  let end = cut.length;
-  while (end > 0 && OPEN_MARKS.includes(cut.charAt(end - 1))) end -= 1;
-  return cut.slice(0, end);
-};
-
-/** **`text` in at most `cols`, never read as the whole where it is not**: all of it where it fits; else with its asides
- *  out; else as many whole words as fit, never ending inside code — each cut marked `…`. As many as fit, not as many as
- *  make a phrase: "Skip the migration step in CI" reads complete, "…in CI unless the schema…" does not. The caller keeps
- *  the whole line within reach, a commit's in its body. */
+/** **`text` on one line in at most `cols`, never read as the whole where it is not**: all of it where it fits; else without
+ *  its asides, or as many whole words of that as fit, never ending inside code — and one `…` at the end, whatever was left
+ *  out. As many as fit, not as many as make a phrase: "Skip the migration step in CI" reads complete, "…in CI unless the
+ *  schema…" does not. The caller keeps the whole line within reach, a commit's in its body. */
 export const shortened = (text: string, cols: number, width: Width = chars): string => {
-  if (width(text) <= cols) return text;
-  const bare = withoutAsides(text);
-  if (width(bare) <= cols) return bare;
+  const line = text.replace(/\s+/gu, ' ').trim();
+  if (width(line) <= cols) return line;
+  const bare = withoutAsides(line);
   const room = cols - width(CUT);
   const words = wordsIn(bare, room, width);
   const closed = outsideCode(words) ? words : words.slice(0, words.lastIndexOf('`'));

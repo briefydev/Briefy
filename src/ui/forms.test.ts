@@ -331,7 +331,8 @@ describe('a plan approved', () => {
 describe('a cut title before other words', () => {
   it('ends in its mark on a finished task’s head, so the headline after it is not read as its end', () => {
     const rows = drawn([ev({ type: 'task.done', taskId: '7', summary: 'add search command: case-insensitive match.', confidence: 1, workerId: 'w7', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-7', firstDone: false, reviewOf: null })], labels({ '7': SEARCH }));
-    expect(rows.filter((r) => r.includes('⏺ Add a search command that finds links whose title or URL contains all… add search command: case-insensitive match.'))).toHaveLength(1);
+    // The whole card, inside its frame: said once, on the two rows a pane of 100 columns takes.
+    expect(rows.slice(1, -1).map((r) => r.replaceAll('│', '').trim())).toEqual(['⏺ Add a search command that finds links whose title or URL contains all… add search command:', 'case-insensitive match.']);
   });
 });
 

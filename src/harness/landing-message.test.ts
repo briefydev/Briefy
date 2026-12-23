@@ -46,7 +46,7 @@ describe('landingMessage', () => {
 // Cut where a phrase ended and said with no mark, a subject read as the whole change and could say its opposite.
 describe('a subject too long says that it was cut', () => {
   it.each([
-    ['g1', 'add a search command (find links by text in the title or url) and an export command (write all links as JSON or CSV)', 'add a search command… and an export command…'],
+    ['g1', 'add a search command (find links by text in the title or url) and an export command (write all links as JSON or CSV)', 'add a search command and an export command…'],
     ['8', 'Skip the database migration step in CI unless the schema files changed', 'Skip the database migration step in CI unless the schema…'],
     ['7', "add CLI test for search; review failure was the proof test's bogus call", 'add CLI test for search; review failure was the proof…'],
     ['20', 'add `import <file>` command that merges links from an exported JSON file', 'add `import <file>` command that merges links from an…'],
@@ -175,7 +175,7 @@ describe('a goal’s merge body lists what it landed, a line a task', () => {
     const log = ['add search command matching title or url\t7', 'add export command writing links as JSON or CSV\t8', 'Merge: add a search command that finds links by text\t7', 'Update from main\t', 'README documents the new search and export commands\t13'].join('\n');
     const goal = { id: 'g1', brief: 'add a search command (find links by text in the title or url) and an export command (write all links as JSON or CSV)', base: null, branch: 'goal/g1' };
     const message = await messageFor(gitSaying(`${log}\n`, asked), goal, 'main');
-    expect(message).toBe(`add a search command and an export command\n\n${goal.brief}\n\n- add a search command that finds links by text\n- add export command writing links as JSON or CSV\n- README documents the new search and export commands\n\nBriefy-Task: g1`);
+    expect(message).toBe(`add a search command and an export command…\n\n${goal.brief}\n\n- add a search command that finds links by text\n- add export command writing links as JSON or CSV\n- README documents the new search and export commands\n\nBriefy-Task: g1`);
     expect(asked[0]?.slice(0, 3)).toEqual(['log', '--first-parent', '--reverse']);
     expect(asked[0]?.at(-1)).toBe('main..goal/g1');
   });

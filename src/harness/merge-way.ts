@@ -181,14 +181,16 @@ const wholeForms = async (git: Git, repo: string, o: { readonly message: string;
  *  every task commit had passed): the subject cut to git's 50, the task numbers the message names, and the IDs the
  *  branch's own commits cite (`citedBy`) — and, last, each line of the message that says a trailer of `keep`
  *  (`sameTrailer`): Briefy's co-author line, where the credit put it in (`credit.ts creditOf`). `dropped`: each line of
- *  the first message that the short form does not keep as it was. `subject` replaces the title on the final attempt. */
+ *  the first message that the short form does not keep as it was, a cut subject said by its whole line alone. `subject`
+ *  replaces the title on the final attempt. */
 export const fallbackOf = (message: string, commits: string, keep: readonly string[] = [], subject?: string): { readonly message: string; readonly dropped: readonly string[] } => {
   const lines = message.split('\n').map((l) => l.trim()).filter((l) => l !== '');
   const tasks = [...new Set(message.match(TASK_NO) ?? [])];
   const trailers = lines.slice(1).filter((l) => tracedId(l) !== undefined || keep.some((k) => sameTrailer(l, k))).join('\n');
   const kept = [subject ?? shortened(lines[0] ?? '', SHORT_COLS, hookWidth), tasks.length === 0 ? '' : `${tasks.length === 1 ? 'Task' : 'Tasks'} ${tasks.join(', ')}.`, citedBy(commits), trailers].filter((part) => part !== '');
   const said = kept.flatMap((part) => part.split('\n'));
-  return { message: kept.join('\n\n'), dropped: lines.filter((l) => !said.includes(l)) };
+  const cutOf = (whole: string, cut: string): boolean => whole !== cut && [true, false].some((merging) => subjectLine(whole, { merging }).said === cut);
+  return { message: kept.join('\n\n'), dropped: lines.filter((l) => !said.includes(l) && !lines.some((whole) => cutOf(whole, l))) };
 };
 
 /** Keep the existing short forms first; only after both are refused, try what the landing does alone, in words. */

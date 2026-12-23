@@ -37,8 +37,8 @@ describe('what a piece of work is called', () => {
     expect([titleOf('1', long), titleOf('g1', long), titleOf('2', long), titleOf('3', long)]).toEqual([label, label, `Review · ${label}`, name]);
     expect(titledCells([c('accent', '#1'), c('t2', ' was stopped by you')], (id) => titleOf(id, long)).cells.map((cell) => cell.text).join('')).toBe(`${label} was stopped by you`);
   });
-  // Cut where a phrase ended, a title read as the whole ask and could say its opposite: every cut is marked, an aside's
-  // too, and the words run as far as the room does.
+  // Cut where a phrase ended, a title read as the whole ask and could say its opposite: every cut is marked once,
+  // at the end, an aside's too, and the words run as far as the room does.
   it.each([
     ['Make tag filtering in `list --tag` ignore case, as the README says, so a link tagged `Reading` is found by `list --tag reading`. The tag comparison is exact.', 'Make tag filtering in `list --tag` ignore case, as the README says, so…'],
     ['Skeleton: route a `search <words...>` command and an `export` command in the CLI and its usage line to two new stub modules', 'Skeleton: route a `search <words...>` command and an `export` command…'],
@@ -48,7 +48,7 @@ describe('what a piece of work is called', () => {
     ['Skip the database migration step in CI unless the schema files changed since the last release', 'Skip the database migration step in CI unless the schema files changed…'],
     ['Print every stored link, newest first, when the reader types `list --json --newest first`', 'Print every stored link, newest first, when the reader types…'],
     // Its asides go first, so both commands are said.
-    ['add a search command (find links by text in the title or url) and an export command (write all links as JSON or CSV)', 'add a search command… and an export command…'],
+    ['add a search command (find links by text in the title or url) and an export command (write all links as JSON or CSV)', 'add a search command and an export command…'],
     ['Add a `search` command that finds links whose title or URL contains all the given words, ignoring case.', 'Add a `search` command that finds links whose title or URL contains all…'],
     // A bracket inside code is code, not an aside, and stays as it was written.
     ['Guard `if (row === undefined)` in board.ts before reading row.id so the board never crashes on an empty list', 'Guard `if (row === undefined)` in board.ts before reading row.id so the…'],
@@ -67,7 +67,7 @@ describe('what a piece of work is called', () => {
   // rewrites them into other words. Only the cut to a label applies.
   it('titles a goal by its ask as written, ids and branches too', () => {
     const carried = { ...AT, goals: { g227: "Starting from branch carry/g224 (this goal's work so far, carried from the private history on 2026-10-30), finish this goal: Make every common action one key or one click. The owner asked." } };
-    expect(titleOf('g227', carried)).toBe('Starting from branch carry/g224…, finish this goal: Make every common…');
+    expect(titleOf('g227', carried)).toBe('Starting from branch carry/g224, finish this goal: Make every common…');
     expect(titleOf('g12', { ...AT, goals: { g12: 'Review g12 against its Done when' } })).toBe('Review g12 against its Done when');
   });
 
@@ -88,7 +88,7 @@ describe('what a piece of work is called', () => {
       '2683': task('Fix what the review of task #2651 found. Blockers:\n- one', { door: 'typed' }),
       '2684': task('Read the code and plan goal g187', { goal: 'g187' }),
     } };
-    expect(['2680', '2681', '2682', '2683', '2684'].map((id) => titleOf(id, typed))).toEqual([`${LAND_WORDS}: \`git merge main\` into its branch`, `${FIX_WORDS}: a.ts conflicts`, 'Fix PR #125 so it can merge', 'Fix what the review of task #2651 found', 'Read the code and plan goal g187']);
+    expect(['2680', '2681', '2682', '2683', '2684'].map((id) => titleOf(id, typed))).toEqual([`${LAND_WORDS}: \`git merge main\` into its branch…`, `${FIX_WORDS}: a.ts conflicts`, 'Fix PR #125 so it can merge', 'Fix what the review of task #2651 found', 'Read the code and plan goal g187']);
   });
 
   // Briefy's own review rows carry a name it wrote (`harness/review-name.ts`, g214): an id in it, so it is titled here.
@@ -184,7 +184,7 @@ describe('what a piece of work is called', () => {
     // 2026-11-29: unmarked, "…links whose title add search command: …" read as one sentence).
     expect(said('count added with one test')).toBe('Add an exported count(items) function to cart.js that returns the total… count added with one test');
     // The fifth walk, 2026-11-29: a label drops an ask's asides first, and the ask is still said once.
-    expect([titled('8'), said(aside, '#8')]).toEqual(['Add a search command… and an export command…', aside]);
+    expect([titled('8'), said(aside, '#8')]).toEqual(['Add a search command and an export command…', aside]);
   });
   it('titles prose while preserving executable references, code and link destinations', () => {
     const titled = (id: string): string => titleOf(id, AT);
@@ -221,7 +221,7 @@ describe('what a piece of work is called', () => {
     try {
       // Longer than a listing keeps of a line (200 characters): its title is the same label read either way.
       const long = `Make the retry window ${'wider and '.repeat(30)}calmer`;
-      const asked = 'Make the retry window wider and wider and wider and wider and wider…';
+      const asked = 'Make the retry window wider and wider and wider and wider and wider and…';
       const goal = store.addGoal('Ship retries. More detail.');
       if (!goal.ok) throw goal.error;
       const file = (id: string, brief: string, patch: Parameters<Store['updateTask']>[1] = {}, origin?: Origin): void => {

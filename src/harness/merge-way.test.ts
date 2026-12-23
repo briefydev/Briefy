@@ -214,7 +214,7 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
     // Refused for its words (R18), the message whole with its IDs is refused too, and it lands in short.
     const { repo, landed } = await citedUnderOwnHook('goal', message);
     expect(landed.why).toBe('blocked (R18): commit message mentions the vendor tool');
-    expect(lastMessage(repo)).toBe('Hold every landing to the hook of the repo\n\nR6, R9. M11.\n\nBriefy-Task: g1');
+    expect(lastMessage(repo)).toBe('Hold every landing to the hook of the repo it…\n\nR6, R9. M11.\n\nBriefy-Task: g1');
     expect(git(repo, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ')).toHaveLength(3);
   });
 
@@ -241,8 +241,11 @@ describe('a landing message the repo’s commit-msg hook refuses', () => {
   it('the short form is the subject cut to 50, the task numbers, and the IDs the branch’s commits cite: every other line is dropped', () => {
     const subject = 'Merge task #7: Fix the parser and the lexer that it reads from';
     const message = `${subject}\n\nQuote #203 and R1.\n\ndid it`;
-    expect(fallbackOf(message, 'work\n\nR6, R9. M11.\nmore\n\nR9, UNLOCK.')).toEqual({ message: 'Merge task #7: Fix the parser and the lexer\n\nTasks #7, #203.\n\nR6, R9. M11, UNLOCK.', dropped: [subject, 'Quote #203 and R1.', 'did it'] });
-    expect(fallbackOf(message, 'work').message).toBe('Merge task #7: Fix the parser and the lexer\n\nTasks #7, #203.');
+    expect(fallbackOf(message, 'work\n\nR6, R9. M11.\nmore\n\nR9, UNLOCK.')).toEqual({ message: 'Merge task #7: Fix the parser and the lexer…\n\nTasks #7, #203.\n\nR6, R9. M11, UNLOCK.', dropped: [subject, 'Quote #203 and R1.', 'did it'] });
+    // A subject already cut, its whole line under it: the line that fell out is said once, whole.
+    const whole = 'Fix the parser that the lexer reads from, where it quotes the SDK path';
+    for (const merging of [false, true]) expect(fallbackOf(landingMessage('7', 'x', whole, merging), '').dropped).toEqual([whole]);
+    expect(fallbackOf(message, 'work').message).toBe('Merge task #7: Fix the parser and the lexer…\n\nTasks #7, #203.');
   });
 
   // A branch that loosens the declaration lands with yours put back (`keep`): a squash then commits after `putBack`, and a
@@ -326,9 +329,9 @@ describe('a landing subject keeps the words as written', () => {
   it('says the work in the words its first sentence uses, ids and branches too, the whole sentence still in the body', () => {
     const [id, line] = LINES[5];
     const message = landingMessage(id, line, '');
-    expect(subjectOf(message)).toBe("Root fix, narrow…: a worker's evidence files never…");
+    expect(subjectOf(message)).toBe("Root fix, narrow: a worker's evidence files never reach…");
     expect(message).toContain('(replaces g233, which the owner stopped as too big on 2026-10-30)');
-    expect(subjectOf(landingMessage(LINES[0][0], LINES[0][1], ''))).toBe('Starting from branch carry/g165…, finish this goal…');
+    expect(subjectOf(landingMessage(LINES[0][0], LINES[0][1], ''))).toBe('Starting from branch carry/g165, finish this goal: Start…');
     expect(subjectOf(landingMessage(LINES[4][0], LINES[4][1], ''))).toBe('Root fix: a goal\'s "Review gN against its Done when"…');
   });
 });
