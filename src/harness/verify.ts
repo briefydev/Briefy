@@ -69,21 +69,17 @@ const WARNING = 'warning: ';
  *  the report got wrong, or null, and `fine` what it got right. */
 const warned = (name: string, fault: string | null, fine: string): Check => (fault === null ? { name, ok: true, evidence: fine } : { name, ok: true, warning: true, evidence: `${WARNING}${fault}` });
 
-/** **Briefy's own checks send work back once, and never end it** (owner, 2026-12-15): a test file that lost cases, a
- *  file left uncommitted beside the commits. Each ended a task whose
- *  project checks were all green. The worker hears the reason once; after that what they find is said on the verdict. */
+/** **Briefy's own checks send work back once, and never end it**: a test file that lost cases, a file left uncommitted
+ *  beside the commits. The worker hears the reason once; after that what they find is said on the verdict. */
 const onceOnly = (c: Check, { sentBack }: Pick<VerifyInput, 'sentBack'>): Check => (c.ok || sentBack?.(c.name) !== true ? c : warned(c.name, c.evidence, ''));
 
 const EVIDENCE_CHARS = 600;
 /** What a check that never had a lane of the machine's queue says before the queue's error (`command`). */
 const NO_LANE = 'did not run: no lane in the machine’s check queue — ';
 
-/** The last `EVIDENCE_CHARS` of what a check printed, in whole lines **measured with their numbers masked**. A cut
- *  that began mid-line began mid-number — `099709ms)` one round, `.46575ms)` the next — and the two rounds of one
- *  failure keyed as two (`arbiter.ts failureKey`), so the same check ran a third time (2026-09-18). A cut counted
- *  in raw characters still moved a whole line in or out when a duration grew a digit — `✖ sum (#ms)` kept one
- *  round, dropped the next (`light.test.ts`, red 1 run in 8 alone, 2026-09-26). The last line, when it alone is
- *  over the budget, is cut to it. */
+/** The last `EVIDENCE_CHARS` of what a check printed, in whole lines **measured with their numbers masked**: a cut inside a
+ *  duration, or one a longer duration moved, keyed two rounds of one failure as two (`arbiter.ts failureKey`), and the same
+ *  check ran a third time. The last line, when it alone is over the budget, is cut to it. */
 const tail = (text: string): string => {
   const lines = text.trim().split('\n');
   let from = lines.length - 1;
@@ -238,15 +234,16 @@ const summarised = (changed: readonly string[], report: Report): Check => {
 const NAME_CHARS = 90;
 const clip = (text: string): string => (text.length <= NAME_CHARS ? text : `${text.slice(0, NAME_CHARS)}…`);
 
-/** **Code that no declared check ran on** goes back once with the ask and the shape a declared check takes, then on as
- *  `ungated` with this note (`onceOnly`): Briefy never guesses a project's tests, the worker who ran them declares them.
+/** **Code that no declared check ran on** goes back once, then on as `ungated` with this note (`onceOnly`): Briefy never
+ *  guesses a project's tests, the worker who ran them declares them. The ask, and the shape a check takes, is its worker's alone.
  *  Where the branch added a check of its own already, there is nothing left to ask: it is a note at once. A declaration
  *  that does not read refuses by itself, and nothing is asked beside it. */
-export const UNPROVEN = `no check ${DECLARATION} declares where this lands ran on this change, so nothing Briefy runs proves it: add the check that does to its "checks" as {"name","run"}, in a form that never changes files, or say in your report why none can`;
+export const PROVEN = 'proven', UNPROVEN = `no check ${DECLARATION} declares where this lands ran on this change, so nothing Briefy runs proves it`;
+export const DECLARE_ONE = `Add the check that proves it to ${DECLARATION}, to its "checks" as {"name","run"}, in a form that never changes files, or say in your report why none can.`;
 const UNPROVEN_OWN = `no check ${DECLARATION} declares where this lands ran on this change: only checks this branch added did, and they vouch for nothing until they land — read them before you merge`;
 /** What ran for real on the work: the project's declared checks, only the task's own, or nothing. */
 type ProvedBy = 'project' | 'own' | 'none';
-const unprovenBy: Readonly<Record<ProvedBy, readonly Check[]>> = { project: [], own: [warned('proven', UNPROVEN_OWN, '')], none: [{ name: 'proven', ok: false, evidence: UNPROVEN }] };
+const unprovenBy: Readonly<Record<ProvedBy, readonly Check[]>> = { project: [], own: [warned(PROVEN, UNPROVEN_OWN, '')], none: [{ name: PROVEN, ok: false, evidence: UNPROVEN, log: DECLARE_ONE }] };
 
 /** What the branch changed, judged: the summary check first — it is the one the caller places among the others —
  *  then what the change did to the base's test files, and code no check ran on. A diff that could not be read is one check. */

@@ -1,12 +1,12 @@
-// The first time each of three moments happens for real (task row 54), one line says what it is and which key
-// answers it — then never again, on any repo: a worker asking before it acts, a check coming back red, and a task
-// ready to take. The dry run shows all three on a repo of its own; these are for the day it happens to yours.
+// The first time each of four moments happens for real, one line says what it is and what answers it, then never again on
+// any repo: a worker asking before it acts, a check coming back red, work no check proves, and a task ready to take.
 import type { Config } from '../core/config.js';
 import { taskOfEvent, type EventBus, type Stamped } from '../core/events.js';
 import type { ConfigPatch } from './choices.js';
 import { checksLine } from './merge-after.js';
+import { PROVEN } from './verify.js';
 
-type Tip = { readonly name: string; readonly when: (e: Stamped, d: Pick<TipsDeps, 'own'>) => boolean; readonly text: (e: Stamped) => string; /** The task the tip is about, which its line goes with (`news-said.ts`). */ readonly task?: (e: Stamped) => string };
+type Tip = { readonly name: string; readonly when: (e: Stamped, d: Pick<TipsDeps, 'own'>) => boolean; readonly text: (e: Stamped) => string; /** Said once its task's next step shows the verdict stood. */ readonly settles?: true; /** The task the tip is about, which its line goes with (`news-said.ts`). */ readonly task?: (e: Stamped) => string };
 
 /** The endings a review leaves a task's own merge offer at (`ui/offer.ts`): a verdict that blocks nothing and files no
  *  fix, or no review to come — waived, off, only files no review reads. */
@@ -16,22 +16,28 @@ const offered = (e: Stamped): string | null => {
   return e.type === 'task.unreviewed' && UNREAD_OFFERED.has(e.why) ? e.taskId : null;
 };
 
-/** **Said when the offer is there, one row, and gone once it is used** (walk 3, 2026-11-28: the tip was printed at
- *  `task.done` while the review still ran and `m` was not offered yet, three rows long, and stayed after the merge).
+/** **Said when the offer is there, one row, and gone once it is used**: never at `task.done`, while the review still runs.
  *  A task of planned work has no offer of its own — its goal's offer comes later. */
 const READY = 'ready to take: ↓ onto its offer · d shows the diff · m merges it';
 
-/** **A red tip names its check and what it said** (the first-time walk, 2026-11-28: "a check came back red, so the task is
- *  not done" — which check, and why, was said nowhere near it). The verdict's own words for its red checks
- *  (`merge-after.ts checksLine`), as a goal's wait names them (`goal-block.ts refusedBy`). */
+type Row = Extract<Stamped, { type: 'task.verified' }>['checks'][number];
+/** Briefy's own row for work no declared check ran on (`verify.ts UNPROVEN`), which goes back once and then on. */
+const unproven = (c: Row): boolean => c.name === PROVEN && c.declared !== true;
+const redIn = (e: Stamped): readonly Row[] => (e.type === 'task.verified' && !e.passed ? e.checks.filter((c) => !c.ok && c.warning !== true) : []);
+const onlyUnproven = (e: Stamped): boolean => { const red = redIn(e); return red.length > 0 && red.every(unproven); };
+const unprovenText = (e: Stamped): string => `no declared check of this repo ran on what task #${taskOfEvent(e)} changed, so nothing proves it. It goes back to its worker once, then goes on with a note saying so — that alone does not stop it landing. /checks ci has your agent declare the checks`;
+
+/** **A red tip names its check and what it said**, in the verdict's own words for its red checks (`merge-after.ts
+ *  checksLine`), as a goal's wait names them (`goal-block.ts refusedBy`). */
 const redText = (e: Stamped): string => {
-  const red = e.type === 'task.verified' ? checksLine(e.checks.filter((c) => !c.ok && c.warning !== true).map((c) => ({ name: c.name, ok: c.ok, evidence: c.evidence }))) : '';
-  return `${red === '' ? 'a check came back red' : red}, so task #${e.type === 'task.verified' ? e.taskId : ''} is not done — nothing reaches your branch until your own checks pass`;
+  const red = checksLine(redIn(e).filter((c) => !unproven(c)).map((c) => ({ name: c.name, ok: c.ok, evidence: c.evidence })));
+  return `${red === '' ? 'a check came back red' : red}, so task #${taskOfEvent(e)} is not done — nothing reaches your branch until your own checks pass`;
 };
 
 const TIPS: readonly Tip[] = [
   { name: 'card', when: (e) => e.type === 'question.asked' && e.kind === 'permission', text: () => 'a worker asks before it acts outside its rules: y once · a always (kept as a rule) · n no — Esc puts the card away for later' },
-  { name: 'red', when: (e) => e.type === 'task.verified' && !e.passed, text: redText },
+  { name: 'red', when: (e) => e.type === 'task.verified' && !e.passed && !onlyUnproven(e), text: redText, settles: true },
+  { name: 'unproven', when: onlyUnproven, text: unprovenText, settles: true },
   { name: 'ready', when: (e, d) => { const id = offered(e); return id !== null && (d.own?.(id) ?? true); }, text: () => READY, task: (e) => offered(e) ?? '' },
 ];
 
@@ -45,10 +51,8 @@ export type TipsDeps = {
   readonly own?: (taskId: string) => boolean;
 };
 
-/** Listen for the three moments; each is said once, in the repo it happened in, and remembered in the config. */
-/** **A red verdict is said once its refusal stands** (the third 17-job matrix, 2026-11-30): the starting commit is asked
- *  after the verdict, and where every red was already red on the base the work is taken, said still red as before
- *  (`recourse.ts answered`). It waits for the task's own next step: done, or the take that the red was the base's
+/** **A red verdict is said once its refusal stands**: the starting commit is asked after the verdict, and where every red
+ *  was already red on the base the work is taken, said still red as before (`recourse.ts answered`). It waits for the task's own next step: done, or the take that the red was the base's
  *  (`onBase`), drops it; failing, pausing or going round again says it. Any other event waits. */
 const STANDS: ReadonlySet<string> = new Set(['task.failed', 'task.paused', 'task.verifying', 'task.verified', 'task.told', 'task.resumed', 'task.started']);
 const settling = (e: Stamped): 'wait' | 'drop' | 'say' =>
@@ -57,8 +61,8 @@ const settling = (e: Stamped): 'wait' | 'drop' | 'say' =>
 export const startTips = (d: TipsDeps): (() => void) => {
   // The config learns a tip only once its write lands: two events in that window would each say it (review finding).
   const said = new Set<string>();
-  /** Each task's red verdict not said yet, while its refusal is settled. */
-  const reds = new Map<string, Stamped>();
+  /** Each task's red verdict not said yet, and its tip, while its refusal is settled. */
+  const reds = new Map<string, { readonly e: Stamped; readonly tip: Tip }>();
   const sayTip = (tip: Tip, e: Stamped): void => {
     said.add(tip.name);
     // Built from the durable config inside the save queue, so a second tip in flight cannot overwrite the first.
@@ -67,14 +71,13 @@ export const startTips = (d: TipsDeps): (() => void) => {
     const task = tip.task?.(e) ?? '';
     d.bus.forRepo(e.repo ?? '').emit({ type: 'tour.step', n: 0, of: 0, text: tip.text(e), fail: false, ...(task === '' ? {} : { taskId: task }) });
   };
-  const RED = TIPS.find((t) => t.name === 'red');
   /** A task's red verdict waiting on its probe, said or dropped once the refusal settles. */
   const settle = (e: Stamped): void => {
     const red = reds.get(taskOfEvent(e));
     if (red === undefined) return;
     const next = settling(e);
     if (next !== 'wait') reds.delete(taskOfEvent(e));
-    if (next === 'say' && RED !== undefined && !said.has(RED.name) && !d.config().onboarding.tips.includes(RED.name)) sayTip(RED, red);
+    if (next === 'say' && !said.has(red.tip.name) && !d.config().onboarding.tips.includes(red.tip.name)) sayTip(red.tip, red.e);
   };
   return d.bus.subscribe((e) => {
     if (d.skip(e.repo ?? '')) return;
@@ -82,7 +85,7 @@ export const startTips = (d: TipsDeps): (() => void) => {
     const seen = d.config().onboarding.tips;
     const tip = TIPS.find((t) => !said.has(t.name) && !seen.includes(t.name) && t.when(e, d));
     if (tip === undefined) return;
-    if (tip === RED) { reds.set(taskOfEvent(e), e); return; }
+    if (tip.settles === true) { reds.set(taskOfEvent(e), { e, tip }); return; }
     sayTip(tip, e);
   });
 };

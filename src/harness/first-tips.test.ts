@@ -3,6 +3,11 @@ import { startTips } from './first-tips.js';
 import { briefLines } from './doctor.js';
 import { createBus, type Stamped } from '../core/events.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
+import { UNPROVEN, verifyWorktree } from './verify.js';
+import { verifiedRows } from './verified-check.js';
+import { emptyReport } from '../workers/report.js';
+import { commitFiles, fixtureRepo, headSha } from '../workers/fixture.js';
+import { unjailed } from '../workers/jail.js';
 
 const verified = (o: { readonly passed: boolean }) => ({ type: 'task.verified' as const, taskId: '1', passed: o.passed, checks: [] });
 type Tip = Extract<Stamped, { type: 'tour.step' }>;
@@ -52,6 +57,30 @@ describe('one-time tips (task row 54)', () => {
     bus.forRepo('/app').emit({ type: 'task.verified', taskId: '16', passed: false, ungated: false, checks: [{ name: 'test', ok: true, evidence: 'pass 5', rule: '' }, { name: 'typecheck', ok: false, evidence: 'sh: tsc: command not found', rule: '' }] });
     bus.forRepo('/app').emit({ type: 'task.failed', taskId: '16', message: 'verifier: typecheck failed' });
     expect(tips[0]?.text).toBe('typecheck ✗ (sh: tsc: command not found), so task #16 is not done — nothing reaches your branch until your own checks pass');
+  });
+
+  // A new person's first task: a repo that declares no check, and work that lands. The verdicts are the verifier's own.
+  it('says of work no declared check proves that it goes on, never that nothing lands, and keeps the red tip for a red check', async () => {
+    const dir = await fixtureRepo({ 'README.md': 'shop\n' }, 'base'), base = headSha(dir), { bus, tips } = tipping(), app = bus.forRepo('/app');
+    await commitFiles(dir, { 'multiply.js': 'export const multiply = (a, b) => a * b;\n' }, 'add multiply');
+    const judge = (sentBack: (check: string) => boolean) => verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: emptyReport({ summary: 'add multiply', changes: [{ path: 'multiply.js', kind: 'added', note: '' }] }), sentBack });
+    const [first, again] = [await judge(() => false), await judge(() => true)];
+    expect([first.passed, again.passed]).toEqual([false, true]);
+    app.emit({ type: 'task.verified', taskId: '1', passed: first.passed, ungated: true, ...verifiedRows(first) });
+    app.emit({ type: 'task.verified', taskId: '1', passed: again.passed, ungated: true, ...verifiedRows(again) });
+    const text = 'no declared check of this repo ran on what task #1 changed, so nothing proves it. It goes back to its worker once, then goes on with a note saying so — that alone does not stop it landing. /checks ci has your agent declare the checks';
+    expect(tips.map((t) => t.text)).toEqual([text]);
+    const red = { name: 'test', ok: false, evidence: 'ℹ pass 5\nℹ fail 1', rule: '', declared: true as const };
+    app.emit({ type: 'task.verified', taskId: '2', passed: false, ungated: false, checks: [red] });
+    app.emit({ type: 'task.failed', taskId: '2', message: 'verifier: test failed' });
+    expect(tips.map((t) => t.text)).toEqual([text, 'test ✗ (tests: 1 failed, 5 passed), so task #2 is not done — nothing reaches your branch until your own checks pass']);
+  });
+
+  it('names only what is red where work no check proves is refused for something else too', () => {
+    const { bus, tips } = tipping(), app = bus.forRepo('/app');
+    app.emit({ type: 'task.verified', taskId: '3', passed: false, ungated: true, checks: [{ name: 'committed', ok: false, evidence: 'uncommitted: ?? c.txt', rule: '' }, { name: 'proven', ok: false, evidence: UNPROVEN, rule: '' }] });
+    app.emit({ type: 'task.failed', taskId: '3', message: 'verifier: committed failed' });
+    expect(tips.map((t) => t.text)).toEqual(['committed ✗ (uncommitted: ?? c.txt), so task #3 is not done — nothing reaches your branch until your own checks pass']);
   });
 
   // The third 17-job matrix, 2026-11-30: the tip said "not done" at the verdict, and the throw-probe then found the only red
