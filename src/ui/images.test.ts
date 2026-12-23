@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { pngOf } from '../evals/png-fixture.js';
 import { ASK_IMAGES, boxOf, clearPictures, fallbackLine, imagesReply, kittyFrame, kittyIdsOf, pictureBytes } from './images.js';
 import { createTerminal } from '../core/vt.js';
+import { decodePng } from './paint/png.js';
+import { partOf } from './paint/model.js';
+import { pictureRows } from './screens/picture-rows.js';
 
 const ESC = String.fromCharCode(27);
 const WIDE = 1456;
@@ -77,6 +80,34 @@ describe('the bytes each protocol takes', () => {
     expect(pictureBytes('sixel', large, { ...at, cell: null })).toBe('');
     const tall = { png: pngOf(40, 400, () => [255, 0, 0]).toString('base64'), cols: 4, rows: 1 };
     expect(pictureBytes('sixel', tall, { ...at, column: 1, cell: { width: 10, height: 20 } })).toContain(`${ESC}Pq"1;1;1;18`);
+  });
+
+  it('draws the rows of a cut picture at the size they had, on every protocol, and squeezes none', () => {
+    // Four bands of colour, one cell row each: the two rows in the middle are the second band and the third.
+    const bands = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]] as const;
+    const tall = { png: pngOf(8, 64, (_, y) => bands[Math.floor(y / 16)] ?? bands[0]).toString('base64'), cols: 1, rows: 4, height: 64 };
+    const middle = partOf(tall, 1, 2);
+    if (middle === null) throw new Error('nothing of the picture was left');
+    expect(middle).toMatchObject({ rows: 2, cut: { y: 16, h: 32 } });
+    const at = { row: 1, column: 1, screen: { cols: 10, rows: 8 }, cell: { width: 8, height: 16 } };
+    expect(pictureBytes('kitty', middle, at)).toContain('y=16,h=32,c=1,r=2,');
+    const file = /1337;File=[^:]*:([^\u0007]*)/u.exec(pictureBytes('iterm2', middle, at))?.[1] ?? '';
+    const shown = decodePng(Buffer.from(file, 'base64'));
+    if (!shown.ok) throw new Error(shown.error);
+    expect({ height: shown.value.height, first: [...shown.value.rgba.subarray(0, 3)], last: [...shown.value.rgba.subarray(-4, -1)] }).toEqual({ height: 32, first: [0, 255, 0], last: [0, 0, 255] });
+    // Only the two bands in view are among the sixel's colours.
+    const colours = [...pictureBytes('sixel', middle, at).matchAll(/#\d+;2;(\d+;\d+;\d+)/gu)].map((m) => m[1]);
+    expect(new Set(colours)).toEqual(new Set(['0;100;0', '0;0;100']));
+  });
+
+  it('never leaves blank rows for a picture it cannot decode: iTerm2 gets it whole, sixel its size in words', () => {
+    const huge = { png: pngOf(2560, 1600, () => [0, 0, 0]).toString('base64'), width: 2560, height: 1600 };
+    const cut = partOf({ png: huge.png, cols: 38, rows: 12, height: huge.height }, 4, 8);
+    if (cut === null) throw new Error('nothing of the picture was left');
+    expect(pictureBytes('iterm2', cut)).toContain(`height=8;preserveAspectRatio=1:${huge.png}`);
+    const rows = pictureRows(huge, { to: 80, images: 'sixel', fold: { id: 'x', open: false } });
+    expect(rows.map((r) => r.cells.map((cell) => cell.text).join('').trim())).toEqual([expect.stringContaining('image · 2560×1600')]);
+    expect(pictureRows({ ...shot, width: 40, height: 40 }, { to: 80, images: 'sixel', fold: { id: 'x', open: false } })[0]?.picture).toBeDefined();
   });
 
   it('clears every placement for kitty alone: the other two go with the text', () => {

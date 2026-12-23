@@ -35,7 +35,7 @@ export const vendorView = (screen: ScreenView, images: ImageProtocol): VendorVie
     const i = gridAt - (screen.retired - pic.at) - first;
     const line = lines[i];
     if (line === undefined) continue;
-    if (pic.png !== undefined && images !== 'none') pictures[i] = { png: pic.png, cols: pic.cols, rows: pic.rows, column: pic.col };
+    if (pic.png !== undefined && images !== 'none') pictures[i] = { png: pic.png, cols: pic.cols, rows: pic.rows, column: pic.col, height: pic.height };
     else lines[i] = overlaid(line, pic.col, wordsOf(pic));
   }
   const view = { lines, pictures };

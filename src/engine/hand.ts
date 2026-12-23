@@ -30,7 +30,7 @@ type Cell = { readonly row: number; readonly column: number };
 /** The rows a press acts on, by where they are drawn: the diff folds a file or reaches its edit, the conversation
  *  folds a call, copies a block or opens a task (`presses.ts`), a worker's pane folds a call or opens a file. */
 const DIFF_ACTS: ReadonlySet<RowHit['kind']> = new Set(['fold', 'file']);
-const DOCK_ACTS: ReadonlySet<RowHit['kind']> = new Set(['call', 'copy', 'task']);
+const DOCK_ACTS: ReadonlySet<RowHit['kind']> = new Set(['call', 'copy', 'task', 'picture']);
 const WORK_ACTS: ReadonlySet<RowHit['kind']> = new Set(['call', 'file', 'picture']);
 const BOARD_ACTS: ReadonlySet<RowHit['kind']> = new Set(['board', 'board-details']);
 
@@ -39,8 +39,8 @@ type PaneRow = Extract<Target, { kind: 'paneRow' }>;
 /** What a press on a row of a pane's own content does — the gate `pointing.ts rowPressed` runs and the pointer
  *  reads (R7): `focus` where the pane has not the keys, `act`, or nothing. The first press on a pane without the
  *  keys only gives it them (zellij's rule; lazygit staged files by accident for years). A board row, a picture and a
- *  row of the diff act at once: lighting a board row acts on nothing, a picture opens in the system's viewer and
- *  changes nothing here, and the diff never takes the keys from a click. */
+ *  row of the diff act at once: lighting a board row acts on nothing, a picture grows, shrinks or opens in the
+ *  system's viewer, and the diff never takes the keys from a click. */
 export const rowPress = (t: PaneRow, c: Cockpit): 'act' | 'focus' | null => {
   const atOnce = BOARD_ACTS.has(t.hit.kind) || t.hit.kind === 'board-lane' || t.hit.kind === 'picture' || t.pane === DIFF_PANE;
   if (!atOnce && tabOf(c).focused !== t.pane) return 'focus';

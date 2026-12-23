@@ -457,6 +457,8 @@ export type WorkerInput = {
   readonly askedOn?: boolean;
   /** How this terminal draws a picture (row 9): a call's picture takes its box, or one line saying its size. */
   readonly images?: ImageProtocol;
+  /** The rows the pane shows, which a grown picture may fill. */
+  readonly room?: number | undefined;
   /** Every call's lines open (`ctrl+o`, `/details`): the pane's one detail switch. */
   readonly details?: boolean;
 };
@@ -500,7 +502,7 @@ export const liveStream = (i: WorkerInput): Stream => {
     brief: task?.brief.split('\n')[0] ?? '',
     where: whereOf(w),
     elapsed: elapsedOf(task, i.now),
-    calls: callsOf(reportedCalls(i), i.folds ?? {}, { taskId: i.taskId, running: task === undefined || task.state === 'running', waiting: i.askedOn === true, pictures: i.watched.images[i.taskId] ?? {}, images: i.images ?? 'none', now: i.now, details: i.details === true, legOf: (id) => legOf(task, id), ended: endedOf(task, i.now) }),
+    calls: callsOf(reportedCalls(i), i.folds ?? {}, { taskId: i.taskId, running: task === undefined || task.state === 'running', waiting: i.askedOn === true, pictures: i.watched.images[i.taskId] ?? {}, images: i.images ?? 'none', room: i.room, now: i.now, details: i.details === true, legOf: (id) => legOf(task, id), ended: endedOf(task, i.now) }),
     inForce: held,
     holding: `${String(held.length)} held · ${String(i.watched.tripped[i.taskId] ?? 0)} tripped`,
     instruments: instrumentsOf(taskSpend(i.tree, i.taskId), w, i.windowTokens),

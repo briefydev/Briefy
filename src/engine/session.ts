@@ -15,7 +15,8 @@ import { keyApart } from './secret-line.js';
 import type { Stamped } from '../core/events.js';
 import type { Caps, Look } from '../ui/caps.js';
 import type { Client, connect, There } from '../ui/client.js';
-import { elsewhereOf, isYouLine, liveKeyOf, liveRowsOf, reviewingOf, transcriptLines, transcriptRows, welcomeShown } from '../ui/conversation.js';
+import { elsewhereOf, isYouLine, liveKeyOf, liveRowsOf, reviewingOf, transcriptLines, transcriptRows } from '../ui/conversation.js';
+import { welcomeShown } from '../ui/screens/welcome.js';
 import { outKeyOf } from '../ui/screens/call-rows.js';
 import { uiMoved, focusOf, idleOf, initialUi, placeholderOf, popupOf, waitingTasks } from '../ui/derive.js';
 import { usageSwitchAllowed } from '../ui/screens/usage-card.js';
@@ -224,7 +225,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
 
   /** The conversation wrapped to the floor's live pane, memoised the same way the room's rows are: it is the
    *  same four hundred lines, and re-wrapping them inside every frame is what E36 measures. */
-  let paneFor: { readonly screen: Screen; readonly width: number; readonly reveal: number; readonly flow: Motion['flow'] | null; readonly theme: Theme; readonly alive: boolean; readonly room: number; readonly live: string; readonly folds: Ui['callFolds']; readonly peeks: Extra['peeks'] } | null = null;
+  let paneFor: { readonly screen: Screen; readonly width: number; readonly reveal: number; readonly flow: Motion['flow'] | null; readonly theme: Theme; readonly alive: boolean; readonly room: number; readonly live: string; readonly folds: Ui['callFolds']; readonly peeks: Extra['peeks']; readonly images: State['images'] } | null = null;
   let paneTalk: { readonly value: readonly Row[]; readonly asked: number } = { value: [], asked: Infinity };
   /** The dock's own field less the scrollbar's column (`talkCols`, task row 62): what the conversation is wrapped
    *  to (P6). It was the worker pane's width while the supervisor was a leaf of the tree, and that is a different
@@ -238,10 +239,10 @@ export const createSession = (props: ClientProps, size: Size): Session => {
     const offer = st.ui.dial || (st.ui.picking && st.extra.fronts !== null) ? [] : offers();
     const shown = offerShown({ ui: st.ui, focus: d.focus, busy: st.screen.busy, popup: d.popup, chips: offer });
     // The chips are part of the key (T19 row 2): a task landing changes what the latest reply offers.
-    const next = { screen: st.screen, width: talkCols(dockFieldOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), reveal: st.motion.reveal, flow: flowOf(), theme: st.theme, alive: alive(), room: talkRowsAt(dockRowsOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), live: `${liveKeyOf({ lines: st.screen.lines, now: st.now, watched: st.watched, tree: st.tree })}|${outKeyOf(st.screen, st.now)}|${offer.map((chip) => chip.key + chip.line).join('|')}|${String(shown.on)}|${String(shown.letters)}|${welcome.key}`, folds: st.ui.callFolds, peeks: st.extra.peeks };
+    const next = { screen: st.screen, width: talkCols(dockFieldOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), reveal: st.motion.reveal, flow: flowOf(), theme: st.theme, alive: alive(), room: talkRowsAt(dockRowsOf({ columns: drawCols(), rows: st.size.rows, ui: st.ui })), live: `${liveKeyOf({ lines: st.screen.lines, now: st.now, watched: st.watched, tree: st.tree })}|${outKeyOf(st.screen, st.now)}|${offer.map((chip) => chip.key + chip.line).join('|')}|${String(shown.on)}|${String(shown.letters)}|${welcome.key}`, folds: st.ui.callFolds, peeks: st.extra.peeks, images: st.images };
     if (!sameFields(paneFor, next)) {
       // A `path:line` links to the file only where the file is on this machine (`briefy --host`: it is not).
-      paneTalk = withDue(() => transcriptRows(st.screen, Math.max(1, next.width), welcome.lines, { look: look(), titled: (id) => titleOf(id, { tasks: st.tree.tasks, goals: st.screen.names }), reveal: st.motion.reveal, flow: next.flow, live: liveRowsOf({ ...st, questions: st.screen.questions }), ...(props.there === undefined ? { repoPath: st.attached.folder } : {}), offer, offerOn: shown.on, offerLetters: shown.letters, folds: st.ui.callFolds, peeks: st.extra.peeks, now: st.now, alive: next.alive, elsewhere: elsewhereOf(st.tree), reviewing: reviewingOf(st.tree), room: next.room }));
+      paneTalk = withDue(() => transcriptRows(st.screen, Math.max(1, next.width), welcome.lines, { look: look(), images: next.images, titled: (id) => titleOf(id, { tasks: st.tree.tasks, goals: st.screen.names }), reveal: st.motion.reveal, flow: next.flow, live: liveRowsOf({ ...st, questions: st.screen.questions }), ...(props.there === undefined ? { repoPath: st.attached.folder } : {}), offer, offerOn: shown.on, offerLetters: shown.letters, folds: st.ui.callFolds, peeks: st.extra.peeks, now: st.now, alive: next.alive, elsewhere: elsewhereOf(st.tree), reviewing: reviewingOf(st.tree), room: next.room }));
       paneFor = next;
     } else clockDue(paneTalk.asked);
     return paneTalk.value;

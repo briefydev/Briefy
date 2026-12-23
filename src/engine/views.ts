@@ -6,7 +6,8 @@
 // and passed whole, so `loop.ts` stays the loop and this stays the wiring.
 import { expandPastes, reduceEditor, submitEditor, type Editor } from '../ui/editor.js';
 import { editDraft } from '../ui/draft-edit.js';
-import { openCheckout } from './open-in.js';
+import { openCheckout, openPicture } from './open-in.js';
+import { paths } from '../core/paths.js';
 import { openPlan } from '../ui/plan-open.js';
 import { signIn } from '../ui/sign-in.js';
 import { reduceTranscript } from '../ui/transcript.js';
@@ -96,7 +97,7 @@ export const viewActions = (d: ViewDeps): ApplyInput['view'] => {
       });
     },
     pressHovered: () => {
-      pressHovered(s, { copy: (text) => { copyText(text, { write: d.write, platform: process.platform }); }, attach: d.attach, run: d.runLine });
+      pressHovered(s, { copy: (text) => { copyText(text, { write: d.write, platform: process.platform }); }, attach: d.attach, run: d.runLine, picture: (png) => { openPicture(png, { home: paths.home, say: d.say, platform: process.platform, env: process.env }); } });
     },
     jumpTurn: (taskId, turn) => {
       jumpTurn(s, taskId, turn);

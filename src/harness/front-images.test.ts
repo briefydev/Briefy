@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { underHome } from '../core/repo.js';
 import { tempDir as aDir } from '../workers/fixture.js';
+import { drawnOf, type Drawn } from '../providers/picture.js';
+import { pngOf } from '../evals/png-fixture.js';
+import { decodePng } from '../ui/paint/png.js';
 import { pictured } from './front-images.js';
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
@@ -41,5 +46,47 @@ describe('pictured (2026-09-24)', () => {
     await writeFile(join(dir, 'notes.md'), '# hi');
     const line = 'see @5 and @notes.md and @gone.png, mail a@b.png';
     expect(await pictured(line, dir)).toEqual({ text: line, images: [] });
+  });
+});
+
+describe('drawnOf', () => {
+  const png = pngOf(6, 4, () => [0, 128, 255]);
+  const drawn = async (images: Parameters<typeof drawnOf>[0]): Promise<(Drawn & { readonly i: number })[]> => {
+    const out: (Drawn & { readonly i: number })[] = [];
+    await drawnOf(images, (picture, i) => { out.push({ ...picture, i }); });
+    return out;
+  };
+
+  it('hands a PNG over as it is with its size, says why one is not drawn, and outlives a reader that throws', async () => {
+    const data = png.toString('base64');
+    const bad = { mediaType: 'image/png', data: 'bm90IGEgcG5n' } as const;
+    const why = process.platform === 'darwin' ? 'it could not be read as a picture' : 'this kind of PNG is not drawn';
+    expect(await drawn([bad, { mediaType: 'image/png', data }])).toEqual([{ undrawn: why, i: 0 }, { png: data, width: 6, height: 4, i: 1 }]);
+    await expect(drawnOf([bad], () => { throw new Error('the bus is closed'); })).resolves.toBeUndefined();
+  });
+
+  it.runIf(process.platform !== 'darwin')('says a JPEG is not drawn off macOS', async () => {
+    expect(await drawn([{ mediaType: 'image/jpeg', data: '/9j/4AAQ' }])).toEqual([{ undrawn: 'a JPEG is drawn on macOS only', i: 0 }]);
+  });
+
+  it.runIf(process.platform === 'darwin')('makes a JPEG a PNG at its own size, and a heavy or huge picture small enough to send and decode', async () => {
+    const dir = await aDir();
+    const jpeg = async (name: string, bytes: Buffer): Promise<string> => {
+      await writeFile(join(dir, `${name}.png`), bytes);
+      await promisify(execFile)('sips', ['-s', 'format', 'jpeg', join(dir, `${name}.png`), '--out', join(dir, `${name}.jpg`)]);
+      return (await readFile(join(dir, `${name}.jpg`))).toString('base64');
+    };
+    // Noise does not compress: the heaviest a picture of its size can be.
+    let seed = 1;
+    const noise = (): number => { seed = (seed * 48_271) % 2_147_483_647; return seed % 256; };
+    const noisy = pngOf(1600, 1200, () => [noise(), noise(), noise()]);
+    const wide = pngOf(2560, 1600, () => [0, 128, 255]);
+    const made = await drawn([{ mediaType: 'image/jpeg', data: await jpeg('small', png) }, { mediaType: 'image/png', data: noisy.toString('base64') }, { mediaType: 'image/png', data: wide.toString('base64') }]);
+    expect(made.map(({ width, height }) => [width, height])).toEqual([[6, 4], [850, 637], [2000, 1250]]);
+    for (const one of made) {
+      if (!('png' in one)) throw new Error(one.undrawn);
+      const bytes = Buffer.from(one.png, 'base64');
+      expect([bytes.length <= 3_000_000, decodePng(bytes).ok]).toEqual([true, true]);
+    }
   });
 });

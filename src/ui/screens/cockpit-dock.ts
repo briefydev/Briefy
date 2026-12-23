@@ -18,7 +18,7 @@ import { wipe, type Canvas } from './canvas.js';
 import { groundOf } from '../theme.js';
 import { DIALOG_GROUND } from './dialog.js';
 import { aboveHeight, aboveRows, NOTHING_ABOVE, type Above } from './dock-above.js';
-import { widthOf, type Cell, type RowHit } from '../paint/model.js';
+import { widthOf, type Cell, type Placement, type RowHit } from '../paint/model.js';
 import { clamp, gripOffset, type Rect } from './layout.js';
 import { ageDue } from '../paint/living.js';
 import type { FrameInput } from './frame.js';
@@ -33,6 +33,8 @@ export type Dock = {
   readonly lines: readonly (readonly Cell[])[];
   /** What each of those rows stands for, where it does (T19 rows 6–7), one per line. */
   readonly hits?: readonly (RowHit | null)[];
+  /** The picture each of those rows starts, one per line. */
+  readonly pictures?: readonly (Placement | null)[];
   /** Which of those rows are an open offer's (`offer-card.ts`): what a toast must not be drawn over. */
   readonly choices?: readonly number[];
   /** The conversation range, drawn by the same pane selection as worker output. */
@@ -173,6 +175,18 @@ export const composerRect = (d: Dock, rect: Rect): Rect => {
  *  the conversation and the line you type on, so the conversation gives up exactly the rows they take. */
 const dockSelection = (d: Dock): Pick<Pane, 'selection'> => d.selection === undefined ? {} : { selection: d.selection };
 
+/** What stands beside each line, padded as the lines are, so a row and what it stands for stay one index (R7). */
+const besideLines = (d: Dock, room: number): Pick<Pane, 'hits' | 'pictures'> => ({
+  ...(d.hits === undefined ? {} : { hits: settled(d.hits, room, null) }),
+  ...(d.pictures === undefined ? {} : { pictures: settled(d.pictures, room, null) }),
+});
+
+/** The row the pointer lifts; never one of a picture, where the cells written again would erase an iTerm2 or sixel one. */
+const liftOf = (d: Dock, pane: Pane, rect: Rect): number | undefined => {
+  const lift = d.hover === undefined ? undefined : contentIndexAt(pane, rect, d.hover.column, d.hover.row)?.index;
+  return lift === undefined || pane.hits?.[lift]?.kind === 'picture' ? undefined : lift;
+};
+
 export const dockPane = (d: Dock, rect: Rect, above: Above = NOTHING_ABOVE): Pane => {
   const foot = footOf(d, rect, aboveIn(d, rect, above));
   const room = Math.max(0, rect.h - BORDERS - AIR - foot);
@@ -185,11 +199,10 @@ export const dockPane = (d: Dock, rect: Rect, above: Above = NOTHING_ABOVE): Pan
     ...(d.glow === undefined ? {} : { glow: d.glow }),
     ...dockSelection(d),
     lines: settled(d.lines, room, EMPTY_ROW),
-    // The hits padded as the lines are, so a row and what it stands for stay one index (R7).
-    ...(d.hits === undefined ? {} : { hits: settled(d.hits, room, null) }),
+    ...besideLines(d, room),
     foot,
   };
-  const lift = d.hover === undefined ? undefined : contentIndexAt(pane, rect, d.hover.column, d.hover.row)?.index;
+  const lift = liftOf(d, pane, rect);
   const told = { ...pane, ...asideOf(d, pane, rect) };
   return lift === undefined ? told : { ...told, lift };
 };

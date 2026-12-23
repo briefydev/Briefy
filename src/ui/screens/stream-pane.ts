@@ -39,6 +39,8 @@ export type StreamPane = StatusInput & {
   readonly details?: boolean;
   /** How this terminal draws a picture (row 9). */
   readonly images?: ImageProtocol;
+  /** The rows the pane shows, which a grown picture may fill. */
+  readonly room?: number | undefined;
 };
 
 const NOTHING = 'nothing yet';
@@ -103,7 +105,7 @@ const timelines = new WeakMap<Watched['calls'][string], Map<string, readonly Row
 const LAYOUTS_KEPT = 8;
 /** Everything the rows depend on beyond the calls themselves, as one string. */
 const keyOf = (i: StreamPane, o: { readonly running: boolean }): string =>
-  [String(i.to ?? RIGHT), String(o.running), String(i.waiting !== null), String(i.details === true), i.images ?? '', JSON.stringify(i.folds ?? {})].join(':');
+  [String(i.to ?? RIGHT), String(o.running), String(i.waiting !== null), String(i.details === true), i.images ?? '', String(i.room), JSON.stringify(i.folds ?? {})].join(':');
 
 const timelineOf = (i: StreamPane, seen: readonly Seen[], calls: Stream['calls'], o: { readonly running: boolean }): readonly Row[] => {
   const memo = timelines.get(seen) ?? new Map<string, readonly Row[]>();

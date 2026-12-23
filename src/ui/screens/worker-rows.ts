@@ -12,6 +12,7 @@ import { specSaid } from '../spec-said.js';
 import { lookedAt, workerCallPhrases } from '../doing-words.js';
 import { handoverWords } from './chat.js';
 import { counted } from './parts.js';
+import { pictureFold } from './picture-rows.js';
 import type { Seen } from './live-worker.js';
 import { runningClock, type ToolKind, type ToolRow, type ToolState } from './tool-rows.js';
 import type { Stream } from './worker.js';
@@ -121,7 +122,7 @@ const descriptionOf = (s: Seen, state: ToolState): Pick<ToolRow, 'said' | 'comma
 });
 
 /** The pane's reading of one call (T18 row 2). A note — the worker's own words — is not a tool and gets none. */
-const toolOf = (s: Seen, o: { readonly running: boolean; readonly waitingOn: boolean; readonly expanded: boolean; readonly commandOpen: boolean; readonly picture: Picture | undefined; readonly images: ImageProtocol; readonly now: number }): ToolRow | null => {
+const toolOf = (s: Seen, o: { readonly running: boolean; readonly waitingOn: boolean; readonly expanded: boolean; readonly commandOpen: boolean; readonly picture: Picture | undefined; readonly grown: boolean; readonly room: number | undefined; readonly images: ImageProtocol; readonly now: number }): ToolRow | null => {
   if (!isCall(s)) return null;
   const state = stateOf(s, o);
   return {
@@ -134,9 +135,13 @@ const toolOf = (s: Seen, o: { readonly running: boolean; readonly waitingOn: boo
     expanded: o.expanded,
     commandOpen: o.commandOpen,
     ...descriptionOf(s, state),
-    ...(o.picture === undefined ? {} : { picture: o.picture, images: o.images }),
+    ...(o.picture === undefined ? {} : { picture: o.picture, images: o.images, pictureFold: { id: pictureFold(s.id ?? ''), open: o.grown }, room: o.room }),
   };
 };
+
+/** The picture a call gave back, and whether a press left it grown. */
+const pictureOf = (id: string | undefined, folds: Readonly<Record<string, boolean>>, o: { readonly taskId: string; readonly pictures: Readonly<Record<string, Picture>> }): { readonly picture: Picture | undefined; readonly grown: boolean } =>
+  id === undefined ? { picture: undefined, grown: false } : { picture: o.pictures[id], grown: folds[`${o.taskId}:${pictureFold(id)}`] === true };
 
 /** **Changes come forward** (the design, 2026-10-22): every edit is open — its change drawn under it, twelve lines and
  *  the cut that names `ctrl+o` — where the pane once kept only the latest open (2026-09-15), because looking around now
@@ -144,11 +149,11 @@ const toolOf = (s: Seen, o: { readonly running: boolean; readonly waitingOn: boo
  *  call: open or shut, by the task and the call, and a shut call with only a result keeps its row alone; `details`
  *  (`ctrl+o`) opens every call's lines. One map, read here for every surface that draws the calls. Each call also
  *  carries the pane's reading of it (T18 row 2): its kind, its state, its duration, its lines. */
-export const callsOf = (seen: readonly Seen[], folds: Readonly<Record<string, boolean>>, o: { readonly taskId: string; readonly running: boolean; readonly waiting: boolean; readonly pictures: Readonly<Record<string, Picture>>; readonly images: ImageProtocol; readonly now: number; readonly details: boolean; readonly legOf: (id: string) => number; readonly ended: Ended }): Stream['calls'] => {
+export const callsOf = (seen: readonly Seen[], folds: Readonly<Record<string, boolean>>, o: { readonly taskId: string; readonly running: boolean; readonly waiting: boolean; readonly pictures: Readonly<Record<string, Picture>>; readonly images: ImageProtocol; readonly room?: number | undefined; readonly now: number; readonly details: boolean; readonly legOf: (id: string) => number; readonly ended: Ended }): Stream['calls'] => {
   const unanswered = seen.findLastIndex(waitedOn);
   return seen.map((s, i) => {
     const fold = s.id === undefined ? undefined : folds[`${o.taskId}:${s.id}`];
-    const tool = toolOf(s, { running: o.running, waitingOn: o.waiting && i === unanswered, expanded: fold ?? o.details, commandOpen: s.id !== undefined && folds[`${o.taskId}:${s.id}:command`] === true, picture: s.id === undefined ? undefined : o.pictures[s.id], images: o.images, now: o.now });
+    const tool = toolOf(s, { running: o.running, waitingOn: o.waiting && i === unanswered, expanded: fold ?? o.details, commandOpen: s.id !== undefined && folds[`${o.taskId}:${s.id}:command`] === true, ...pictureOf(s.id, folds, o), room: o.room, images: o.images, now: o.now });
     const decisions = s.id !== undefined && (folds[`${o.taskId}:${s.id}:decisions`] ?? o.details);
     return callOf(spoken(s), { open: fold ?? true, shut: fold === false, tool, leg: s.id === undefined ? 0 : o.legOf(s.id), ended: o.ended, decisions });
   });

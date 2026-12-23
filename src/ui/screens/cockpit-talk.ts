@@ -5,7 +5,7 @@ import { UI } from '../../core/budgets.js';
 import { addressedCard, typingShell } from '../card-model.js';
 import { IN_THE_CARD, inviting } from '../derive.js';
 import { rangeOf } from '../editor.js';
-import { c, row, type Cell, type Row, type RowHit } from '../paint/model.js';
+import { c, partOf, row, type Cell, type Row, type RowHit } from '../paint/model.js';
 import { inkOf } from '../theme.js';
 import type { FrameInput } from './frame.js';
 import { dockField, DOCK_ID, talkAside, talkCols, type Dock } from './cockpit-dock.js';
@@ -110,6 +110,16 @@ const crewOf = (f: FrameInput): NonNullable<FrameInput['status']['crew']> => {
   return { working: counts.working, asking: counts.asking };
 };
 
+/** The rows from `top` on, a picture that starts above it placed by the rows of it left. */
+export const cutTop = (rows: readonly Row[], top: number): readonly Row[] => {
+  const kept = rows.slice(top);
+  const at = rows.slice(0, top).findLastIndex((r) => r.picture !== undefined);
+  const picture = rows[at]?.picture;
+  const [first, ...rest] = kept;
+  const part = picture === undefined ? null : partOf(picture, top - at, picture.rows - (top - at));
+  return first === undefined || part === null ? kept : [{ ...first, picture: part }, ...rest];
+};
+
 /** The conversation as the dock draws it: the wrapped rows and, under them, **the tail that moves** — every
  *  running task's last calls and living row, the turn's own working row, the queue (`conversation.ts`) — ending
  *  on the last row that says something. A transcript keeps a blank row after a turn, and the dock sits its last
@@ -118,10 +128,11 @@ const crewOf = (f: FrameInput): NonNullable<FrameInput['status']['crew']> => {
  *  `width`: the dock's own, which the transcript is wrapped to — the tail was laid out to the whole screen's and
  *  cut by the dock, so a row that sets its end against the width lost it (the retry line's count, 2026-09-25). */
 const talkRowsOf = (f: FrameInput, width = f.conversation.width): readonly Row[] => {
-  const end = f.talk.map((r) => r.cells.map((cell) => cell.text).join('').trim()).findLastIndex((text) => text !== '') + 1;
+  // A picture's rows are blank cells under it, and say something.
+  const end = f.talk.findLastIndex((r) => r.hit?.kind === 'picture' || r.cells.some((cell) => cell.text.trim() !== '')) + 1;
   // The live edge keeps its rows whether or not anything is on them (A5): they are the dock's, not the transcript's.
   const rows = [...(end > 0 ? f.talk.slice(0, end) : [row('base', [c('t4', 'nothing yet')])]), ...tailRows({ ...f.conversation, width })];
-  return rows.slice(-UI.streamLines);
+  return cutTop(rows, Math.max(0, rows.length - UI.streamLines));
 };
 
 export const talkOf = (f: FrameInput): readonly (readonly Cell[])[] => talkRowsOf(f).map((r) => r.cells);
@@ -141,6 +152,7 @@ export const dockOf = (f: FrameInput, tab: CockpitTab, rect: Rect): Dock => {
     ...selectionIn(f, DOCK_ID),
     lines: rows.map((r) => r.cells),
     hits: hitsOf(rows),
+    pictures: rows.map((r) => r.picture ?? null),
     choices: rows.flatMap((r, i) => (r.choice === true ? [i] : [])),
     strip: stripOf(f, dockField(rect)),
     back: tab.panes[DOCK_ID]?.back ?? 0,

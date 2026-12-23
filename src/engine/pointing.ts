@@ -22,7 +22,7 @@ import { cockpitFrom } from '../ui/screens/cockpit-live.js';
 import { BOARD_PANE, BRIEFY_TAB, DIFF_PANE, DOCK_PANE, boardLocalTo, boardTabOf, closePane, panePlace, selectBoardTab, focusPane, foldDock, tabOf, type Cockpit } from '../ui/cockpit-tree.js';
 import type { View } from '../ui/screens/cockpit.js';
 import { filesOf, foldKey } from '../ui/screens/diff.js';
-import { dockRowPressed, foldCall } from './presses.js';
+import { dockRowPressed, foldCall, pressPicture } from './presses.js';
 import { FILTER_OPTIONS } from '../ui/screens/sidebar-crew.js';
 import { headerRowsAt } from '../ui/screens/cockpit-sidebar.js';
 import type { Painter } from './paint.js';
@@ -322,13 +322,13 @@ export const createPointing = (s: Session, painter: Painter, o: { readonly say: 
     if (boardPressed(s, t, o.attach, o.say)) return true;
     if (boardFile(t, c)) return true;
     if (wholeDiffRow(t, c)) return diffRowPressed(t.hit);
-    if (t.pane === DOCK_PANE) return dockRowPressed(s, t.hit, { copy, attach: o.attach, run: o.runLine });
+    if (t.pane === DOCK_PANE) return dockRowPressed(s, t.hit, { copy, attach: o.attach, run: o.runLine, picture: o.picture });
     return t.hit.kind === 'task' ? openTask(s, o.attach, t.hit.id) : workRowActed(t, c);
   };
-  /** A row of a worker's pane: a call folds, a file opens Changes at it, a picture opens in the system's viewer. */
+  /** A row of a worker's pane: a call folds, a file opens Changes at it, a picture grows, shrinks or opens outside. */
   const workRowActed = (t: Extract<Target, { kind: 'paneRow' }>, c: Cockpit): boolean => {
-    if (t.hit.kind === 'picture') { o.picture(t.hit.png); return true; }
     const subject = tabOf(c).panes[t.pane]?.subject ?? '';
+    if (t.hit.kind === 'picture') return pressPicture(s, subject, t.hit, o.picture);
     return t.hit.kind === 'call' ? folded(subject, t.hit) : t.hit.kind === 'file' && fileOpened(subject, t.hit.file);
   };
   const wholeDiffRow = (t: Extract<Target, { kind: 'paneRow' }>, c: Cockpit): boolean =>

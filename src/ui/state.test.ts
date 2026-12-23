@@ -14,7 +14,7 @@ describe('screen reducer', () => {
     s = reduce(s, { type: 'turn.done', turnId: 't1', usage: { input: 3, output: 2, cacheRead: 1, cacheWrite: 0 }, ttftMs: 12, totalMs: 40, seq: 4, at: 7, repo: '' });
     // …and the turn's own end is a line of its own, carrying the event's span, spend and clock (2026-09-16).
     expect(s.lines).toEqual([
-      { kind: 'you', text: 'hi', at: 0, seq: 0 },
+      { kind: 'you', text: 'hi', at: 0, turnId: 't1', seq: 0 },
       { kind: 'reply', turnId: 't1', text: 'hello', done: true, seq: 1 },
       { kind: 'ended', turnId: 't1', ms: 40, tokens: 5, at: 7, seq: 2 },
     ]);

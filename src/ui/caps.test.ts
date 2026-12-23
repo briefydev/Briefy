@@ -69,6 +69,8 @@ describe('caps', () => {
     expect(capsOf({ ...env, NO_COLOR: '1' }, tty).depth).toBe('mono');
     expect(capsOf({ ...env, NO_COLOR: '' }, tty).depth).toBe('truecolor');
     expect(capsOf({ ...env, TERM: 'dumb' }, tty).depth).toBe('mono');
+    // tmux passes neither protocol on, whatever terminal it runs in.
+    expect(capsOf({ ...env, TMUX: '/tmp/tmux-501/default,1,0' }, tty).images).toBe('none');
     expect(capsOf(env, { tty: false })).toMatchObject({ depth: 'mono', images: 'none' });
     expect(capsOf({ ...env, BRIEFY_CAPS: 'depth=256,images=none' }, tty)).toMatchObject({ depth: '256', images: 'none' });
   });

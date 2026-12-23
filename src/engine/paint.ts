@@ -5,6 +5,7 @@
 import type { Notifier } from '../ui/notify.js';
 import { surfaceBackground } from '../ui/paint/paint.js';
 import type { ImageProtocol } from '../ui/paint/image.js';
+import { erasing, sameShown, type Shown } from './shown-pictures.js';
 import { clearPictures, imagesReply, kittyFrame, kittyIdsOf, pictureBytes, type ImageCell, type KittySlot, type Placed } from '../ui/images.js';
 import { PREVIEW_AT, previewColumns } from '../ui/screens/files.js';
 import type { Painted } from '../ui/screens/frame.js';
@@ -76,12 +77,6 @@ export type PainterOptions = {
 };
 
 /** Where a composed frame's moving cells are (`ui/paint/moving.ts`): found once per plan. */
-/** What the pictures of a frame were drawn with and where: `sameShown` frames write no picture bytes (`pictures`). */
-type Shown = { readonly protocol: ImageProtocol; readonly cell: ImageCell | null; readonly size: { readonly cols: number; readonly rows: number }; readonly spots: readonly (Placed & { readonly y: number; readonly column: number; readonly backdrop?: string })[] };
-const sameSpot = (a: Shown['spots'][number], b: Shown['spots'][number] | undefined, protocol: ImageProtocol): boolean => b?.png === a.png && a.y === b.y && a.column === b.column && a.cols === b.cols && a.rows === b.rows && (protocol === 'kitty' || a.backdrop === b.backdrop);
-const sameShown = (a: Shown, b: Shown | null): boolean =>
-  b !== null && a.protocol === b.protocol && a.cell === b.cell && a.size.cols === b.size.cols && a.size.rows === b.size.rows && a.spots.length === b.spots.length && a.spots.every((spot, i) => sameSpot(spot, b.spots[i], a.protocol));
-
 const movingIn = (g: Grid): readonly number[] => g.cells.flatMap((cell, i) => (cell.live === undefined ? [] : [i]));
 
 /** The frame with its moving cells as they draw at `now`: the same grid where none moved. */
@@ -199,10 +194,12 @@ export const createPainter = (s: Session, term: Term, bell: Notifier, o: Painter
     kittyShown = frame.shown;
     return frame.bytes;
   };
-  const pictures = ({ whole }: { readonly whole: boolean }): void => {
-    const protocol = images();
+  const placedNow = (): Shown['spots'] => {
     const preview = picture();
-    const placed = [...iconSpots, ...plan.flatMap((r, y) => (r.picture === undefined ? [] : [{ y, ...r.picture }])), ...(preview === null ? [] : [preview])];
+    return [...iconSpots, ...plan.flatMap((r, y) => (r.picture === undefined ? [] : [{ y, ...r.picture }])), ...(preview === null ? [] : [preview])];
+  };
+  const pictures = (placed: Shown['spots'], { whole }: { readonly whole: boolean }): void => {
+    const protocol = images();
     if (protocol === 'none' || reader) return;
     const now: Shown = { protocol, cell: imageCell, size: s.state().size, spots: placed };
     if ((!whole && sameShown(now, shownPictures)) || (placed.length === 0 && (shownPictures?.spots.length ?? 0) === 0)) return;
@@ -314,7 +311,8 @@ export const createPainter = (s: Session, term: Term, bell: Notifier, o: Painter
     const composed = performance.now();
     const next = drawn({ same });
     const caret = caretOf(plan);
-    const bytes = emit({ prev, next, cursor: caret, was: shownCursor, sync, depth, links: s.props.caps.links });
+    const placed = placedNow();
+    const bytes = emit({ prev: prev === null ? null : erasing(prev, shownPictures, placed), next, cursor: caret, was: shownCursor, sync, depth, links: s.props.caps.links });
     const written = performance.now();
     // A terminal's stdout is written **synchronously** on every POSIX runtime, so a window slow to take a frame
     // holds the whole client for as long as it takes; that time is the third number, apart from the other two.
@@ -325,7 +323,7 @@ export const createPainter = (s: Session, term: Term, bell: Notifier, o: Painter
     // A frame that wrote nothing is the one already kept: sending the whole grid again each second was most of an idle
     // client's `stringify` (S167).
     if (s.props.rememberFrame === true && bytes !== '') rememberFrame();
-    pictures({ whole });
+    pictures(placed, { whole });
     o.painted?.({ plan: composed - began, paint: written - composed, write: performance.now() - written });
   };
 

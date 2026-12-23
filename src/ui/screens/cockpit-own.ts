@@ -21,10 +21,10 @@ const PAUSE_HINT = 'its row\'s menu pauses it';
 
 /** Briefy's rendering of a headless worker's stream, laid out to the pane's width, with its status row apart
  *  and one hit per row (slice #2). */
-export const ownPane = (f: FrameInput, subject: string, o: { readonly to: number; readonly focused: boolean; readonly pane?: string; /** The worker's hue (row 8). */ readonly hue?: Ink }): { readonly own: readonly (readonly Cell[])[]; readonly living: readonly Cell[]; readonly next?: readonly Cell[]; readonly hits: readonly (RowHit | null)[]; readonly pictures: readonly (Placement | null)[] } => {
+export const ownPane = (f: FrameInput, subject: string, o: { readonly to: number; readonly focused: boolean; readonly pane?: string; /** The worker's hue (row 8). */ readonly hue?: Ink; /** The rows the pane shows (`pictureRoom`). */ readonly room?: number | undefined }): { readonly own: readonly (readonly Cell[])[]; readonly living: readonly Cell[]; readonly next?: readonly Cell[]; readonly hits: readonly (RowHit | null)[]; readonly pictures: readonly (Placement | null)[] } => {
   const flashes = f.live.flashes;
   const hovered = hoveredCall(f, subject, o.pane);
-  const pane = streamPane({ tree: f.live.tree, taskId: subject, names: f.conversation.screen.names, watched: f.watched, now: f.live.now, windowTokens: f.live.windowTokens, waiting: waitingOn(f, subject), still: stillOf(f), to: o.to, folds: f.ui.callFolds, details: f.ui.details, hint: hintOf(f, subject, o), images: f.images, ...(flashes === undefined ? {} : { flashes }), ...(hovered === undefined ? {} : { hovered }) });
+  const pane = streamPane({ tree: f.live.tree, taskId: subject, names: f.conversation.screen.names, watched: f.watched, now: f.live.now, windowTokens: f.live.windowTokens, waiting: waitingOn(f, subject), still: stillOf(f), to: o.to, room: o.room, folds: f.ui.callFolds, details: f.ui.details, hint: hintOf(f, subject, o), images: f.images, ...(flashes === undefined ? {} : { flashes }), ...(hovered === undefined ? {} : { hovered }) });
   return { own: pane.rows, living: pane.living, ...(pane.next === undefined ? {} : { next: pane.next }), hits: pane.hits, pictures: pane.pictures };
 };
 

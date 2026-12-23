@@ -3,6 +3,7 @@
 //
 // The rule is the same both ways: pull out the one number or path that says what happened, and where there is
 // no such thing, say the shape rather than print it.
+import { pushedOnlyHeadline } from '../harness/pr-publication-remote.js';
 import { gitSaid, plainly } from '../core/sentences.js';
 import { plural } from '../core/words.js';
 import { hostOf } from './doing-words.js';
@@ -121,4 +122,10 @@ const factBefore = (value: unknown): string => {
 export const failureOf = (value: unknown, tool: string): string | null => {
   if (!isRecord(value) || typeof value['error'] !== 'string') return null;
   return gitSaid(plainly(value['error']), tool);
+};
+
+/** A pull request asked for where origin is no GitHub: the push alone, read off the whole answer before it is clipped. */
+export const didOf = (e: { readonly name: string; readonly output?: unknown }): { readonly did?: string } => {
+  const did = e.name === 'act' && typeof e.output === 'string' ? pushedOnlyHeadline(e.output) : null;
+  return did === null ? {} : { did };
 };

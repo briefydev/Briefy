@@ -16,6 +16,7 @@ import { between, cellsWide, clipWords, shortPaths } from '../paint/lay.js';
 import { wrapRuns } from './wrap.js';
 import { inkOf } from '../theme.js';
 import { awayOf, litOf, MARK, marksOf, thumbsOf, topOf, windowOf, type Anchor, type Lit, type View, type Windowed } from './scroll.js';
+import { panePicture, pictureAbove } from './pane-picture.js';
 import { c, widthOf, type Caret, type Cell, type Ink, type Placement, type RowHit } from '../paint/model.js';
 import { box, type Canvas } from './canvas.js';
 import { hoverKey } from './keys.js';
@@ -341,20 +342,13 @@ const liftedKey = (canvas: Canvas, p: Pane, index: number, margin: { readonly x:
   if (key !== null) canvas.glyph(margin.x, margin.y, { ink: inkOf('accent'), text: key });
 };
 
-/** A picture belongs to the visible part of its pane. A column outside the field has no box. */
-const panePicture = (canvas: Canvas, picture: Placement, field: Rect): void => {
-  if (picture.column < 0 || picture.column >= field.w) return;
-  const cols = Math.min(picture.cols, field.w - picture.column, canvas.cols - field.x - picture.column);
-  const rows = Math.min(picture.rows, field.h, canvas.rows - field.y);
-  if (cols > 0 && rows > 0) canvas.place(field.y, { ...picture, column: field.x + picture.column, cols, rows });
-};
-
 /** The rows themselves. Returns where the pane's own caret landed on screen, if it is in view at all. */
 const lines = (canvas: Canvas, p: Pane, inner: Rect, room: number): Caret | null => {
   const at = viewOf(p, room);
   const width = inner.w - marginOf(p, at);
   const shown = windowOf(p.lines, at);
   const top = topOf(at);
+  pictureAbove(canvas, p, top, { x: inner.x, y: inner.y, w: width, h: room });
   for (const [i, line] of shown.entries()) {
     // The row under the pointer lifts (T18 row 4): its ground steps up across the field, the cells stay theirs.
     if (p.lift !== undefined && top + i === p.lift) canvas.ground({ x: inner.x, y: inner.y + i, w: width, h: 1 }, 'raise');
