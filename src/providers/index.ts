@@ -2,6 +2,7 @@
 import { anthropicProvider } from './anthropic.js';
 import { acpCandidates } from './acp.js';
 import { cachedOllamaModels, endpointsNow, keysOf, ollamaV1, type AuthStatus, type Endpoint } from './auth.js';
+import type { ModelServer } from './local-window.js';
 import { endpointServer, ollamaServer } from './server-window.js';
 import { wholeHarness } from './claude-own.js';
 import { claudeBinaryCandidates, claudeChatProvider } from './claude-chat.js';
@@ -269,6 +270,11 @@ const ownCliCandidates = (ctx: CandidateContext): Candidate[] => {
  *  prices are the vendor's. A raw API holds nothing between calls, so the sealed session is the open one. */
 const unpriced = (id: string, model: string, mark: string, o: { readonly short: string; readonly quota: Billing; readonly open: () => Provider }): Candidate => ({ id, model, mark, short: o.short, effort: 'none', cacheMinTokens: null, quota: o.quota, priced: false, open: o.open, sealed: o.open });
 
+/** A chat on `model` of a model server, its window asked as the chat opens: the first answer has the room that leaves it,
+ *  and nobody waits on the asking, which loads no model. */
+const servedChat = (at: { readonly key: string; readonly url: string; readonly server: ModelServer }, model: string): Provider =>
+  ({ ...openaiProvider(at.key, at.url, at.server), warm: () => { void at.server.windowOf(model, true); } });
+
 /** Every tag Ollama has pulled, as detected — never a default the machine may not have (A7): `ollama:<tag>`, $0,
  *  on the same `/v1` root the local worker opens, the window on the bar the one Ollama says it runs the model at.
  *  The probe's live list first (A8: a model pulled while the daemon runs is a row on the next look), the boot's
@@ -276,7 +282,7 @@ const unpriced = (id: string, model: string, mark: string, o: { readonly short: 
  *  not an emptied machine. */
 const localCandidates = (auth: AuthStatus): Candidate[] => {
   const live = cachedOllamaModels();
-  return (live.length === 0 ? auth.ollamaModels : live).map((model) => unpriced(`ollama:${model}`, model, LOCAL_MARK, { short: model, quota: 'local', open: () => openaiProvider(NO_KEY, ollamaV1(), ollamaServer) }));
+  return (live.length === 0 ? auth.ollamaModels : live).map((model) => unpriced(`ollama:${model}`, model, LOCAL_MARK, { short: model, quota: 'local', open: () => servedChat({ key: NO_KEY, url: ollamaV1(), server: ollamaServer }, model) }));
 };
 
 /** Every model an endpoint of the developer's own last listed (`discover.ts`, through the catalog):
@@ -284,7 +290,7 @@ const localCandidates = (auth: AuthStatus): Candidate[] => {
  *  live rather than off `auth`: `/model add` names one while the daemon runs. The window is the one the server says
  *  (`server-window.ts`). */
 const endpointCandidates = (endpoints: readonly Endpoint[]): Candidate[] =>
-  endpoints.flatMap((e) => discovered(compatFamily(e.name)).map((model) => unpriced(`${COMPAT}:${e.name}:${model}`, model, COMPAT_MARK, { short: `${model} @ ${e.name}`, quota: 'api', open: () => openaiProvider(e.key, e.url, endpointServer(e)) })));
+  endpoints.flatMap((e) => discovered(compatFamily(e.name)).map((model) => unpriced(`${COMPAT}:${e.name}:${model}`, model, COMPAT_MARK, { short: `${model} @ ${e.name}`, quota: 'api', open: () => servedChat({ key: e.key, url: e.url, server: endpointServer(e) }, model) })));
 
 /** USD for one call on this candidate: 0 on a plan login and a local model, the dated table's price — or the fetched
  *  list's (task row 63) — on a priced API row, and null where nothing here can know it: an endpoint of the developer's
