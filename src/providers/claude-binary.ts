@@ -30,7 +30,7 @@ export const ON_THE_PLAN: Readonly<Record<string, string>> = { ANTHROPIC_API_KEY
 /** Why this version is not driven, or null: none read, not a stable release, or older than `OLDEST`. */
 const refusedVersion = (version: string | null): string | null =>
   version === null || !STABLE.test(version) ? `could not read a release version from the installed claude (${version ?? 'it said none'}) — run \`claude update\`` : tooOld('claude', version, OLDEST, 'claude update');
-const image = z.object({ mediaType: z.enum(['image/jpeg', 'image/png']), data: z.base64().min(1) });
+const image = z.object({ mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']), data: z.base64().min(1) });
 const driverInput = z.object({
   cwd: z.string().refine(isAbsolute, 'Installed CLI sessions need an absolute folder.'),
   resume: z.uuid({ error: 'Installed CLI resume needs a session UUID.' }).optional(),

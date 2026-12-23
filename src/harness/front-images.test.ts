@@ -33,6 +33,20 @@ describe('pictured (2026-09-24)', () => {
     expect(p.images.map((i) => i.mediaType)).toEqual(['image/png', 'image/jpeg']);
   });
 
+  it('sends a WebP as it is, and a GIF or an iPhone photo as a PNG where macOS can make one', async () => {
+    const dir = await aDir(), mac = process.platform === 'darwin', webp = Buffer.from('RIFF\u0004\0\0\0WEBPVP8 ', 'latin1');
+    await writeFile(join(dir, 'a.webp'), webp);
+    await writeFile(join(dir, 'b.gif'), Buffer.from('R0lGODlhAQABAIAAAP8AAP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64'));
+    if (mac) {
+      await writeFile(join(dir, 'c.png'), pngOf(6, 4, () => [0, 128, 255]));
+      await promisify(execFile)('sips', ['-s', 'format', 'heic', join(dir, 'c.png'), '--out', join(dir, 'c.heic')]);
+    }
+    const p = await pictured('@a.webp @b.gif @c.heic', dir);
+    expect(p.images[0]).toEqual({ mediaType: 'image/webp', data: webp.toString('base64') });
+    expect(p.images.slice(1).map((i) => [i.mediaType, decodePng(Buffer.from(i.data, 'base64')).ok])).toEqual(mac ? [['image/png', true], ['image/png', true]] : []);
+    expect(p.text).toBe(mac ? '[image: a.webp] [image: b.gif] [image: c.heic]' : '[image: a.webp] @b.gif @c.heic');
+  });
+
   // Track 1 step 6: a drop under home is mentioned from home (`ui/drop.ts`), and read back from there.
   it('reads a mention spelled from home', async () => {
     const dir = await aDir();

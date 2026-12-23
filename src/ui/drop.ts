@@ -5,6 +5,7 @@
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
+import { PICTURE_ENDS } from '../core/files.js';
 import { canonicalPath, underHome } from '../core/repo.js';
 import { reduceEditor, type Editor } from './editor.js';
 
@@ -66,7 +67,7 @@ export const dropFrom = (attached: { readonly repo: string; readonly folder: str
 /** A picture in a folder that empties itself: a screenshot's floating thumbnail dragged in is a file under the temp
  *  folder that macOS takes away seconds later — before the line is sent (the owner's, 2026-09-23 23:26). */
 const PASSING = /^\/(private\/)?(var\/folders|tmp)\//u;
-const PICTURE = /\.(png|jpe?g)$/iu;
+const PICTURE = new RegExp(`${PICTURE_ENDS}$`, 'iu');
 
 /** A passing picture copied under the home at the drop, and the copy's path; anything else, its own path. */
 export const keepDropped = (home: string) => (path: string): string => {

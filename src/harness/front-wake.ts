@@ -13,6 +13,7 @@
 import { NOT_STARTED } from '../core/board.js';
 import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
+import { PICTURE_ENDS } from '../core/files.js';
 import { goalDropState, goalTally, type EventBus, type NewsAbout, type Stamped } from '../core/events.js';
 import { STOPPED_BY_BRIEFY, FRONT_ONLY, liftSaid, OWN_SESSION, redAsBefore, pausedLine, plural, stoppedBy, stoppedByYou } from '../core/words.js';
 export { shownNews } from '../core/words.js';
@@ -41,7 +42,7 @@ type GoalOf = (taskId: string) => string | null;
 const NO_GOAL: GoalOf = () => null;
 /** **A picture the line carried is said as a picture** (the phone, 2026-11-25): a sent one is named by its Mac path
  *  (`sent-pictures.ts`), which the goal's news quoted as the user's words; a file of the repo, by its own path, stays. */
-const PICTURE_PATH = /(^|\s)@\/\S+\.(?:png|jpe?g)(?=\s|$)/giu;
+const PICTURE_PATH = new RegExp(String.raw`(^|\s)@\/\S+${PICTURE_ENDS}(?=\s|$)`, 'giu');
 const ownWords = (words: string): string => clip(oneLine(words).replace(PICTURE_PATH, '$1(a picture)'), WORDS_CHARS);
 /** A task's row as the wake reads it: its goal, its mode and what it last said; null where it has none. */
 type TaskOf = (taskId: string) => { readonly goalId: string | null; readonly mode: string; readonly lastAction?: string } | null;

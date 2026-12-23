@@ -97,7 +97,7 @@ export type ToolCall = { readonly id: string; readonly name: string; readonly in
 
 /** A picture in a user message (T6, the eye): base64 of a JPEG or PNG. Every path carries it in its own block
  *  shape; a path with no place for one says so. */
-export type Image = { readonly mediaType: 'image/jpeg' | 'image/png'; readonly data: string };
+export type Image = { readonly mediaType: 'image/jpeg' | 'image/png' | 'image/webp'; readonly data: string };
 
 /** A PDF in a user message: its file's name, base64, and its pages where they could be counted (`pdf.ts`). */
 export type Pdf = { readonly name: string; readonly data: string; readonly pages: number | null };

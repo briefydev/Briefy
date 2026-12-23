@@ -5,15 +5,14 @@ import { stat } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 import { FRONT } from '../core/budgets.js';
+import { PICTURE_ENDS } from '../core/files.js';
 import { fromHome } from '../core/repo.js';
 import type { Image } from '../providers/types.js';
 import { pictureAt } from '../providers/picture.js';
 
 /** An image's extension, at the end of a run of the line — before a space or the line's end. */
-const ENDS_IMAGE = /\.(png|jpe?g)(?=\s|$)/giu;
-/** At most this many lookups for one line: a mention read, and each run of it looked up on disk. A dropped picture
- *  takes two. A line of hundreds of `@…png` is a paste, not pictures: looked up whole, it cost the square of its
- *  mentions, and its turn never reached the model (2026-10-01). */
+const ENDS_IMAGE = new RegExp(String.raw`${PICTURE_ENDS}(?=\s|$)`, 'giu');
+/** Lookups on disk for one line, two for a dropped picture: a paste of hundreds of `@…png` cost the square of them. */
 const MAX_LOOKUPS = 16;
 
 /** One line's lookups, spent one at a time: false once none are left. */
