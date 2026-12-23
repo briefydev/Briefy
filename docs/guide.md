@@ -934,6 +934,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **Your CLI's own slash commands and skills run in the chat.** Where the chat's CLI lists its commands, type
   `/your-command` as you would there; `/help all` shows them after Briefy's. Where both have a name, such as `/model` or `/review`, it is
   Briefy's. This is for a line typed at your own keyboard: one sent from a phone or a script reaches the chat as words.
+  `/logout`, `/permissions`, `/hooks`, `/sandbox` and `/add-dir` are never passed on: they change your CLI's sign-in or
+  what guards the chat, so Briefy tells you to run them in the CLI itself.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Below

@@ -5,6 +5,7 @@ const LISTED = { commands: [
   { name: 'hello', description: 'say hello', argumentHint: '<name>' },
   { name: 'code-review', aliases: ['review'], description: `read the diff ${'and more '.repeat(20)}`, argumentHint: '', builtin: true },
   { name: 'clear', aliases: ['new', 'reset'], description: 'start again', argumentHint: '' },
+  { name: 'permissions', aliases: ['allowed-tools'], description: 'change what may run', argumentHint: '' }, { name: 'logout', description: 'sign out', argumentHint: '' },
   { name: '__plumbing', description: 'not for people', argumentHint: '' },
 ] };
 const HERE = { kind: 'chat', door: 'here' };
@@ -14,6 +15,7 @@ describe('a command of the chat’s own CLI', () => {
   it.each([
     ['one of yours', '/hello sam', true], ['one of the CLI’s', '/code-review', true],
     ['a name Briefy has', '/review', false], ['what empties the conversation', '/clear now', false], ['another name for that', '/new', false],
+    ['what changes the CLI’s guards', '/permissions', false], ['another name for that', '/allowed-tools', false], ['what changes its sign-in', '/logout', false],
     ['a name the CLI does not list', '/hell', false], ['a name inside the line', 'run /hello', false], ['a path', '/hello/sam', false],
   ])('is %s: %s is %s', async (_, line, runs) => { expect(await slashes.runs(line, HERE)).toBe(runs); });
 

@@ -213,6 +213,10 @@ export const helpText = (topic = ''): string => {
   return command === null ? `No help topic named ${topic}. /help shows the common commands, and /help all every one.` : [usageOf(command), ...(command.more === undefined ? [] : [command.more])].join('\n');
 };
 
+/** A CLI's own commands for its sign-in and for what guards its calls: the chat's are Briefy's, so a line never passes one
+ *  on, a CLI that lists it included (`cli-commands.ts`). */
+const IN_THE_CLI = 'it changes your CLI’s own sign-in or guards: run your CLI in a terminal of its own and type it there';
+
 /** **Where a command that was cut went.** This is the whole reason the twenty were *cut* rather than hidden: a
  *  person who types `/hunks` has to be told where hunks are now, not told nothing. Every one moved into a card,
  *  a pane, a key or an automatic step (`notes/sessions/2026-09-08-commands-audit.md`, and pass 4 §1's table) —
@@ -222,6 +226,7 @@ export const helpText = (topic = ''): string => {
  *  row here is the only record left that they were ever typed. It costs one line each and it is what stops the
  *  cut from being a hole. */
 const WENT: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(['/logout', '/permissions', '/hooks', '/sandbox', '/add-dir'].map((name) => [name, IN_THE_CLI])),
   '/commit': '/merge on a dirty checkout raises a card: commit, stash or cancel, and it carries the merge on',
   '/stash': '/merge on a dirty checkout raises a card: commit, stash or cancel, and it carries the merge on',
   '/hunks': 'the review pane walks the hunks — ^G on a worker',
