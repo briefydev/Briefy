@@ -161,7 +161,7 @@ export const cardHolds = (ui: Pick<Ui, 'cardKeys' | 'cardHidden' | 'focus' | 'at
 export const cardTakes = (ui: Pick<Ui, 'cardKeys' | 'cardHidden'>, card: OnScreen): boolean =>
   ui.cardKeys === undefined || (card.question?.secret === true && !cardWaits(ui, card.question)) || (card.question !== null && ui.cardHidden === card.question.questionId) || (ui.cardKeys.id === cardIdOf(card) && ui.cardKeys.drawn && !ui.cardKeys.held);
 
-type Addressed = Pick<Ui, 'answering' | 'choice' | 'cardHidden' | 'cardKeys'>;
+type Addressed = Pick<Ui, 'answering' | 'choice' | 'cardHidden' | 'cardKeys' | 'draftHeld'>;
 
 /** The card is **addressed**: the line typed next is its answer, and every letter is a letter of it. Two ways to
  *  be there, one reading, because the keys, the router and the composer's own line all have to agree on what
@@ -171,10 +171,11 @@ type Addressed = Pick<Ui, 'answering' | 'choice' | 'cardHidden' | 'cardKeys'>;
  *  was spawned for a sentence (D2, 2026-09-16). The 2026-09-03 rule holds untouched where the bar stands on a
  *  choice: there a typed line is new work and `y` still allows, because a card that quietly eats a brief is how
  *  three task lines became one worker. Never while the card is hidden: a card nobody can see takes nothing, and
- *  the composer says how to bring it back rather than that it is listening. */
+ *  the composer says how to bring it back rather than that it is listening. Over a line you had begun only the first way
+ *  counts: the next letter is more of that line until you go to the field yourself. */
 export const addressedCard = (ui: Addressed, q: Question | null): q is Question => {
   if (!takesWords(q) || ui.cardHidden === q.questionId || !cardTakes(ui, { question: q, login: null })) return false;
-  return ui.answering === q.questionId || walkable(q)[barAt(q, ui.choice)]?.words === true;
+  return ui.answering === q.questionId || (ui.draftHeld !== true && walkable(q)[barAt(q, ui.choice)]?.words === true);
 };
 
 /** **A secret card has the line** (task row 85): what you type is its answer whatever it starts with. A password that

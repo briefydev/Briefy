@@ -93,7 +93,7 @@ export type Question = {
 
 /** The card on screen and whether your keys are its yet (`engine/card-ready.ts`): `drawn` once the terminal has shown it,
  *  `held` while you are still typing the line it came up over. Absent where nothing paints: a card there has the keys. */
-export type CardHeld = { readonly cardKeys?: { readonly id: string; /** On the screen, and not yet given the keys. */ readonly seen?: boolean; readonly drawn: boolean; readonly held: boolean } | undefined; /** When a letter last went nowhere on a card (`card-keys.ts onCard`). */ readonly strayAt?: number };
+export type CardHeld = { readonly cardKeys?: { readonly id: string; /** On the screen, and not yet given the keys. */ readonly seen?: boolean; readonly drawn: boolean; readonly held: boolean } | undefined; /** When a letter last went nowhere on a card (`card-keys.ts onCard`). */ readonly strayAt?: number; /** A line you had begun waits under the card that is up (`engine/card-line.ts`): letters are that line's, never the card's. */ readonly draftHeld?: boolean };
 
 /** A login that lapsed and the ways out of it — drawn as a card until one is taken (S5). */
 export type Login = { readonly candidate: string; readonly model: string; readonly signIn: { readonly command: string; readonly args: readonly string[] } | null; readonly alternative: { readonly id: string; readonly model: string } | null; /** On your API key, refused: its name and the `/key` word. */ readonly key?: { readonly name: string; readonly word: string } | undefined };

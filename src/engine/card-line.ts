@@ -53,11 +53,21 @@ const plain = (st: State): boolean => st.aside === null && st.cardWords === unde
 const same = (was: Aside | null, now: { readonly taken: Question | null; readonly row: boolean }): boolean =>
   (was === null || now.taken === null ? was === now.taken : was.id === now.taken.questionId && was.row === now.row);
 
+/** Whether a line you had begun waits under this card. Never under a key's: what is typed there is the key. */
+const holdsDraft = (st: State, taken: Question | null): boolean => taken !== null && taken.secret !== true && !blankDraft(yourDraft(st).text);
+
+/** The state with that said where the keys and the card read it. */
+const marked = (st: State, taken: Question | null): State => {
+  const draftHeld = holdsDraft(st, taken);
+  return (st.ui.draftHeld ?? false) === draftHeld ? st : { ...st, ui: { ...st.ui, draftHeld } };
+};
+
 /** The state with the line where it belongs: every state a session holds is put through this. */
-export const lineApart = (st: State): State => {
-  if (plain(st)) return st;
-  const q = cardHere(st.screen.questions, st.ui);
-  const taken = cardHolds(st.ui, q) ? q : null;
+export const lineApart = (given: State): State => {
+  if (plain(given)) return marked(given, null);
+  const q = cardHere(given.screen.questions, given.ui);
+  const taken = cardHolds(given.ui, q) ? q : null;
+  const st = marked(given, taken);
   const row = addressedCard(st.ui, taken);
   if (same(st.aside, { taken, row })) return st;
   const cardWords = wordsLeft(st);

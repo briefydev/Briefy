@@ -983,8 +983,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   never a yes or a no.
 - **A card takes the composer's place, and gives it back.** It rises from the composer's own box and sinks into it once you
   answer it or put it away with Esc. One that comes while you type waits until you pause for half a second; the bar counts
-  it meanwhile. A line you had begun is kept (the card says `draft kept`) and comes back with its caret. If your next word
-  comes just as the card is up, it goes to your line and the card waits again. Your own answer is typed in the card's last
+  it meanwhile. A line you had begun is kept (the card says `draft kept`) and comes back with its caret. While it
+  is kept, letters and pastes go to that line and the card waits for your next pause; a number, an arrow, Enter, Esc or a
+  click still works on the card, and its rows show no letters. Your own answer is typed in the card's last
   row: `/` and `!` are plain letters there, and Esc leaves the row with its words kept. A word typed on any other answer
   goes nowhere, and neither does its Enter.
 - **A long conversation keeps going.** On an API key or a local model, at 60% of the model's window the chat stops

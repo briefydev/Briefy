@@ -6,7 +6,8 @@ import { BEGUN_MS, PAUSE_MS, TYPED_LATELY_MS } from './card-ready.js';
 import { askedFor, click, mount, type Mounted } from './drive-fixture.js';
 import { ASK_SYNC } from './terminal.js';
 
-const PERMISSION = asStamped({ type: 'permission.request', requestId: 'p1', taskId: '5', workerId: 'w110', tool: 'Bash', what: 'npm install dark-mode', blastRadius: 'this worktree', reversible: true, input: {} }, { seq: 30, at: 30, repo: '/r/triage' });
+const permission = (requestId: string) => asStamped({ type: 'permission.request', requestId, taskId: '5', workerId: 'w110', tool: 'Bash', what: 'npm install dark-mode', blastRadius: 'this worktree', reversible: true, input: {} }, { seq: 30, at: 30, repo: '/r/triage' });
+const PERMISSION = permission('p1');
 const asks = (questionId: string, options: string[]) => ({ type: 'question.asked' as const, questionId, text: 'Which one?', options, kind: 'question' as const, seq: 1, at: 1 });
 const WORDS = asks('q1', []);
 const ENTER = '\r';
@@ -94,9 +95,68 @@ describe('a card and the keys typed as it comes', () => {
     vi.advanceTimersByTime(PAUSE_MS + FRAME);
     expect(screen(m)).toContain(ASKS);
     vi.advanceTimersByTime(BEGUN_MS + FRAME);
-    m.term.feed('y');
+    m.term.feed('1');
     expect(answers(m)).toEqual(['allow']);
     expect(m.app.state().editor.text).toBe('fix the yard');
+  });
+
+  describe('over a line you had begun, however long ago', () => {
+    const LONG = 60_000;
+    const over = (card: Parameters<Mounted['fake']['emit']>[0], line = 'fix the'): void => {
+      keys(m, line);
+      comes(m, card);
+      vi.advanceTimersByTime(LONG);
+      expect(screen(m)).toContain('draft kept');
+    };
+    const up = (words = ASKS): void => { vi.advanceTimersByTime(PAUSE_MS + BEGUN_MS + FRAME * 2); expect(screen(m)).toContain(words); };
+
+    it.each(['y', 'a', 'n', 's', ' ', 'z'])('gives %j to the line, never to the card, and comes up again at the next pause', (letter) => {
+      over(PERMISSION);
+      m.term.feed(letter);
+      vi.advanceTimersByTime(FRAME);
+      expect(answers(m)).toEqual([]);
+      expect(m.app.state().editor.text).toBe(`fix the${letter}`);
+      expect(screen(m)).not.toContain(ASKS);
+      up();
+      expect(answers(m)).toEqual([]);
+    });
+
+    it('gives a paste to the line', () => {
+      over(PERMISSION);
+      m.term.feed('\u001b[200~ yard\u001b[201~');
+      vi.advanceTimersByTime(FRAME);
+      expect([answers(m), m.app.state().editor.text]).toEqual([[], 'fix the yard']);
+    });
+
+    it('sends no line you had begun as the answer of a card that only takes words, until you go to its row', () => {
+      over(WORDS);
+      keys(m, ' login');
+      expect(m.app.state().editor.text).toBe('fix the login');
+      up('Which one?');
+      m.term.feed(ENTER);
+      keys(m, `sqlite${ENTER}`);
+      expect(answers(m)).toEqual(['sqlite']);
+      expect(m.app.state().editor.text).toBe('fix the login');
+    });
+
+    it.each([['a digit', '3', 'deny'], ['Enter', ENTER, 'allow']])('still answers with %s', (_name, key, answer) => {
+      over(PERMISSION);
+      m.term.feed(key);
+      expect([answers(m), m.app.state().editor.text]).toEqual([[answer], 'fix the']);
+    });
+
+    it('offers no letter on its rows while they are the line’s, and offers them with no line begun', () => {
+      const first = (): string => m.app.frame()[rowOf(m, '1. Yes, once')] ?? '';
+      comes(m, PERMISSION);
+      expect(first()).toMatch(/Yes, once +y +│/u);
+      m.term.feed('\u001b');
+      vi.advanceTimersByTime(FRAME);
+      keys(m, 'fix the');
+      m.fake.emit(asStamped({ type: 'question.answered', questionId: 'p1', answer: 'deny' }, { seq: 31, at: 31, repo: '/r/triage' }));
+      comes(m, permission('p2'));
+      vi.advanceTimersByTime(LONG);
+      expect(first()).toMatch(/Yes, once +│/u);
+    });
   });
 
   it('lets you send the line you were on before it takes the next one', () => {

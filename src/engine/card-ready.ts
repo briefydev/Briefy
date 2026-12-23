@@ -1,9 +1,11 @@
 // When a card comes up, and when it may take your keys. It stands in the composer's place, so one that comes while you
 // type waits until you pause: the line stays under your hands, and the corner and the bar say the card is there. Once up
 // it takes no key before the screen has shown it, and over a line you had begun not for a moment more. A key you type
-// before then is your line's, and the card steps back until you pause again.
+// before then is your line's, and the card steps back until you pause again. Over a line you had begun that holds for
+// every letter, however late: only a digit, an arrow, Enter, Esc or a click is the card's.
 import { blankDraft, cardIdOf, cardTakes } from '../ui/card-model.js';
 import { holdingKeys } from '../ui/breakpoint.js';
+import { OPTION_DIGITS } from '../ui/keys.js';
 import { trayUp } from '../ui/modal-stack.js';
 import { yourDraft } from './card-line.js';
 import type { Input } from './input.js';
@@ -23,6 +25,8 @@ const ANSWER_WITHIN_MS = 1000;
 export type CardReady = {
   /** A key is about to be routed. */
   readonly key: (i: Extract<Input, { kind: 'key' }>) => void;
+  /** Text is about to be pasted. */
+  readonly pasted: () => void;
   /** The state changed: a card may have come or gone. */
   readonly settle: () => void;
   /** A frame went out. */
@@ -38,6 +42,9 @@ type CardKeys = NonNullable<ReturnType<Session['state']>['ui']['cardKeys']>;
 
 /** A key that writes in the line or sends it; a chord, an arrow or Esc is nobody typing. */
 const types = ({ input, key }: Extract<Input, { kind: 'key' }>): boolean => key.return || key.backspace || (input !== '' && !key.ctrl && !key.meta);
+
+/** A key that can only be more of a line: a digit or Enter is also the card's. */
+const letter = (i: Extract<Input, { kind: 'key' }>): boolean => types(i) && !i.key.return && !OPTION_DIGITS.includes(i.input);
 
 /** One wait on the clock at a time. */
 const createWait = (): { readonly start: (ms: number, then: () => void) => void; readonly stop: () => void } => {
@@ -108,19 +115,29 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
     s.patch({ cardKeys: { id, drawn: false, held: typing } });
   };
 
+  const onScreen = (): Parameters<typeof cardTakes>[1] => ({ question: s.derived().question, login: s.state().screen.login });
+  /** Text for the line you had begun, with the card's keys on: not where you went to the card's own row. */
+  const forDraft = (): boolean => {
+    const { ui } = s.state();
+    return ui.draftHeld === true && ui.focus === 'input' && ui.answering !== held().id;
+  };
+  /** The line has the keys, and the card waits for the next pause. */
+  const stepBack = (): void => {
+    typedAt = now();
+    if (held().id === '' || held().id !== cardIdOf(onScreen())) return;
+    interrupts = held().id;
+    forget();
+    put({ held: true, seen: false, drawn: false });
+    wait();
+  };
+
   return {
     key: (i) => {
-      const { question } = s.derived();
-      const card = { question, login: s.state().screen.login };
       const { ui } = s.state();
-      if (!types(i) || holdingKeys(ui) || (held().id !== '' && cardTakes(ui, card)) || (i.key.return && !begun())) return;
-      typedAt = now();
-      if (held().id === '' || held().id !== cardIdOf(card)) return;
-      interrupts = held().id;
-      forget();
-      put({ held: true, seen: false });
-      wait();
+      if (!types(i) || holdingKeys(ui) || (i.key.return && !begun())) return;
+      if (held().id === '' || !cardTakes(ui, onScreen()) || (letter(i) && forDraft())) stepBack();
     },
+    pasted: () => { if (forDraft()) stepBack(); },
     settle: () => {
       const id = here();
       if (held().id !== id) comes(id);

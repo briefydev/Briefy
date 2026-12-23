@@ -216,8 +216,8 @@ const reachOf = (q: Question): Pick<Modal, 'risk' | 'risky'> => {
 
 /** The words of the card's own row: the line while the card has it, else what you left there. */
 const ownOf = (f: FrameInput, q: Question): OwnWords => {
-  const left = f.cardWords?.[q.questionId] ?? null;
-  return addressedCard(f.ui, q) ? { editor: f.editor, typing: true, popup: f.popup } : { editor: left, typing: false, popup: null };
+  const left = f.cardWords?.[q.questionId] ?? null, lettersOff = f.ui.draftHeld === true;
+  return addressedCard(f.ui, q) ? { editor: f.editor, typing: true, popup: f.popup, lettersOff } : { editor: left, typing: false, popup: null, lettersOff };
 };
 
 /** What a card is about, and on a plan card the words kept on its own goal under it (`keptRows`). */

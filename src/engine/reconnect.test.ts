@@ -300,6 +300,9 @@ describe('createReconnect', () => {
     expect(s.state().screen.questions.map((q) => q.questionId)).toEqual(['q9']);
     expect(s.state().tree.order).toEqual(['7']);
     expect(s.state().extra.queue).toEqual(['typed while away']);
+    // Its card is up, so the draft waits under it; put away, the draft is in the line.
+    expect(s.state().aside?.draft.text).toBe('open linkedin.com');
+    s.patch({ cardHidden: 'q9' });
     expect(s.state().editor.text).toBe('open linkedin.com');
     expect(second.calls).toContain('repo.attach');
     stop();
@@ -474,6 +477,9 @@ describe('createReconnect', () => {
       await r.check();
       expect(s.state().screen.questions.map((q) => [q.text, q.options])).toEqual([[OLDER, ['R']]]);
       expect(first.calls.filter((m) => m !== 'draft.begun' && m !== 'hello')).toEqual(['status']);
+      // The card is up, so the draft waits under it; put away, the draft is in the line.
+      expect(s.state().aside?.draft.text).toBe('unsent draft');
+      s.patch({ cardHidden: s.state().screen.questions[0]?.questionId ?? null });
       expect(s.state().editor.text).toBe('unsent draft');
       expect(said).toEqual([]);
       expect(written()).toHaveLength(1);

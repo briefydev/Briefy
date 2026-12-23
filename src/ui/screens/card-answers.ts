@@ -22,7 +22,7 @@ import { GUTTER, inGutter } from './card-gutter.js';
 type Rows = readonly (readonly Cell[])[];
 
 /** The words of the own-words row: what is in it, and whether the keys are its. */
-export type OwnWords = { readonly editor: Editor | null; readonly typing: boolean; readonly popup: Popup };
+export type OwnWords = { readonly editor: Editor | null; readonly typing: boolean; readonly popup: Popup; /** Letters are off: they are a held line's (`state.ts CardHeld`), so no row offers one. */ readonly lettersOff: boolean };
 
 /** The caret's own cell after the last letter, and one of air. */
 const FIELD_AIR = 2;
@@ -64,7 +64,7 @@ const keyOf = (choice: CardChoice): Pick<Option, 'key'> =>
 const optionOf = (choice: CardChoice, own: OwnWords, room: number): Option => {
   const typed = choice.words === true ? ownRow(choice.label, own, fieldCols(room)) : undefined;
   if (typed !== undefined) return { label: choice.label, typed };
-  return { label: choice.label, ...keyOf(choice), ...(choice.words === true ? { words: true } : {}), ...(choice.cost === undefined ? {} : { cost: choice.cost }) };
+  return { label: choice.label, ...(own.lettersOff ? {} : keyOf(choice)), ...(choice.words === true ? { words: true } : {}), ...(choice.cost === undefined ? {} : { cost: choice.cost }) };
 };
 
 type Asked = {
@@ -94,7 +94,7 @@ export const answersUnder = (q: Question, o: Asked): Omit<Modal, 'title' | 'cell
   const walk = walkable(q);
   const rows = options(walk.map((choice) => optionOf(choice, o.own, o.room)), { bar, room: o.room, kind: o.kind });
   const lead = [...o.under, ...(o.above.length === 0 && o.under.length === 0 ? [] : [BLANK]), ...(o.sentence === null ? [] : inGutter(sentence(o.sentence, { room: o.room - GUTTER, kind: o.kind })))];
-  const keys = o.own.typing ? typingKeys(walk.length) : cardKeys(q, o.waiting);
+  const keys = o.own.typing ? typingKeys(walk.length) : cardKeys(q, o);
   const at = o.above.length + lead.length + rows.slice(0, bar).flat().length;
   return {
     id: 'card',
@@ -109,8 +109,8 @@ export const answersUnder = (q: Question, o: Asked): Omit<Modal, 'title' | 'cell
 
 /** The line of keys, read off the model that decides them (R7). A row says its own key, so what is left is taking one,
  *  walking them, the queue, putting the card away, and the pair that only shows something. */
-const cardKeys = (q: Question, waiting: number): readonly Key[] => {
-  const shows = choicesFor(q).filter((choice) => choice.quiet === true).map((choice) => ({ key: choice.key, word: choice.short }));
+const cardKeys = (q: Question, { waiting, own }: Pick<Asked, 'waiting' | 'own'>): readonly Key[] => {
+  const shows = choicesFor(q).filter((choice) => choice.quiet === true).map((choice) => ({ key: choice.key, word: choice.short, ...(own.lettersOff ? { off: true } : {}) }));
   // The arrows only walk where there is more than one row to walk.
   return [TAKE, ...(walkable(q).length > 1 ? [WALK] : []), ...(waiting > 1 ? [NEXT] : []), HIDE, ...shows];
 };

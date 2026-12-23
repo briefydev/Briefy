@@ -182,7 +182,7 @@ const labelRows = (item: Option, head: readonly Cell[], o: Lay & { readonly ink:
 const TICK = ' ✔';
 
 /** One key of the legend: the chord as it is spelled on every other surface, and the word it does. */
-export type Key = { readonly key: string; readonly word: string };
+export type Key = { readonly key: string; readonly word: string; /** The key itself does nothing now, a press on it still does: drawn a step quieter, after the others. */ readonly off?: boolean };
 /** A key as the legend says it: the key, then what it does — the key once where its word is the key itself or none,
  *  never `S S` (walk 2, 2026-11-28). */
 const keySaid = (k: Key): string => (k.word === '' || k.word === k.key ? k.key : `${k.key} ${k.word}`);
@@ -210,7 +210,11 @@ const legendSpans = (keys: readonly Key[], room: number): readonly Span[] => {
 export const legend = (keys: readonly Key[], room: number): readonly (readonly Cell[])[] => {
   const spans = legendSpans(keys, room);
   const lines = spans.length === 0 ? 0 : (spans.at(-1)?.line ?? 0) + 1;
-  return Array.from({ length: lines }, (_, n) => [c(inkOf('overlay1'), `${pad(INDENT)}${spans.filter((s) => s.line === n).map(({ key }) => keySaid(key)).join(JOIN)}`)]);
+  return Array.from({ length: lines }, (_, n) => {
+    const said = (off: Key['off']): string => spans.filter((s) => s.line === n && (s.key.off ?? false) === off).map(({ key }) => keySaid(key)).join(JOIN);
+    const [on, off] = [said(false), said(true)];
+    return [c(inkOf('overlay1'), `${pad(INDENT)}${on}${on === '' || off === '' ? '' : JOIN}`), ...(off === '' ? [] : [c(inkOf('overlay0'), off)])];
+  });
 };
 
 /** Which key of the legend a column of its `line` is on, or null between two or past the last. */
