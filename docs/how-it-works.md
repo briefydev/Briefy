@@ -122,7 +122,9 @@ knows by where it came from (a value of your environment that no worker is given
 JSON-escaped, unless the chat model, asked by the variable's name alone, or you in `envSecrets` called it a setting) or a credential in its vendor's published format, are left out unless you say otherwise: one card names
 them and why, and asks whether to commit them too. Each file is read a piece at a time, a link by its own text and
 never what it points at. Leaving them out is the answer when nobody answers, the card's clock runs
-out or the dial is at full-auto; a stop while the card is up commits nothing at all. One left out is named in the
+out or the dial is at full-auto; a stop while the card is up commits nothing at all. A file that has a key's name but
+holds only public content is treated as any other file: PEM public keys and certificates that parse, OpenSSH public key
+lines, and a `.key` that is a zip archive, as a Keynote document is. One left out is named in the
 commit's body and on the task, and the report is refused while one is staged, with the file named. A secret-named file
 that is gone from the worktree is no secret to commit, so its removal is kept without asking. A task whose worker died
 keeps its uncommitted work the same way, card included, and its end note names any such file left in its worktree,
