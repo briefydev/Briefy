@@ -12,6 +12,7 @@ import { inside } from '../core/files.js';
 import { makeHome, paths, writeOwnerOnly } from '../core/paths.js';
 import { modelsOf, onModel } from './acp-models.js';
 import { acpOwn, STOPPED } from './acp-own.js';
+import { plainOf, speakerOf } from './acp-said.js';
 import { AcpError, connect, type Wire } from './acp-wire.js';
 import { onPathAsync } from './cli-bins.js';
 import { heartbeat, type Heartbeat } from './heartbeat.js';
@@ -160,7 +161,7 @@ const opened = async (o: Options, owner: string, turn: Turn, need: { readonly im
     const at: { live: Live | null } = { live: null };
     const child = spawn(o.bin, [...o.args], { cwd: o.cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const now = (): { readonly turn: Turn; readonly session: string } | null => { const turn = at.live?.turn ?? null; return at.live === null || turn === null ? null : { turn, session: at.live.session }; };
-    wire = connect(child, (method, params) => { const t = now(); if (t !== null) hear(t.turn, t.session, method, params); }, (method, params) => {
+    wire = connect(child, (method, params) => { const t = now(); if (t !== null) hear(t.turn, { session: t.session, front: o.front, initialized: at.live?.initialized ?? {} }, method, params); }, (method, params) => {
       const t = now();
       if (method !== 'session/request_permission') return Promise.resolve(null);
       return Promise.resolve(t === null ? STOPPED : t.turn.own.permit(t.session, params, t.turn.abort));
@@ -278,14 +279,16 @@ export const acpProvider = (o: Options): Provider => {
   } };
 };
 
-const hear = ({ feed, own, beat }: Turn, session: string | null, method: string, params: Record<string, unknown>): void => {
+const hear = ({ feed, own, beat }: Turn, from: { readonly session: string; readonly front: string | undefined; readonly initialized: Readonly<Record<string, unknown>> }, method: string, params: Record<string, unknown>): void => {
   if (method !== 'session/update') return;
   const p = update.safeParse(params);
-  if (!p.success || p.data.sessionId !== session) return;
+  if (!p.success || p.data.sessionId !== from.session) return;
   beat.stirred();
   const u = p.data.update;
   own.observe(u);
   const content = textContent.safeParse(u['content']);
   if (u['sessionUpdate'] === 'agent_message_chunk' && content.success) feed.push({ type: 'delta', text: content.data.text });
   else if (u['sessionUpdate'] === 'agent_thought_chunk' && content.success) feed.push({ type: 'doing', text: content.data.text });
+  const plain = plainOf(speakerOf(from.front, from.initialized), u);
+  if (plain !== null) feed.push(plain);
 };

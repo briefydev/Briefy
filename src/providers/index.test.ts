@@ -544,6 +544,27 @@ describe('installed ACP chat', () => {
     expect(cli.calls.find((m) => m.method === 'session/new')?.params?.['mcpServers']).toEqual([]);
   });
 
+  it('shows its plan, a picture, a mode it moved to and a kind this build does not know, and nothing for the session’s bookkeeping', async () => {
+    const cli = acpProcess(), provider = acpProvider({ ...acpOptions(), front: 'cursor' });
+    const result = collectAcp(provider.stream(acpRequest())), prompt = await cli.prompts;
+    cli.tool({ sessionUpdate: 'available_commands_update', availableCommands: [] });
+    cli.tool({ sessionUpdate: 'usage_update', used: 10, size: 100 });
+    cli.tool({ sessionUpdate: 'plan', entries: [{ content: 'read it', status: 'completed', priority: 'low' }, { content: 'fix it', status: 'in_progress', priority: 'high' }, { content: 'test it', status: 'pending', priority: 'low' }] });
+    cli.tool({ sessionUpdate: 'agent_message_chunk', content: { type: 'image', mimeType: 'image/png', data: 'AAAA' } });
+    cli.tool({ sessionUpdate: 'current_mode_update', currentModeId: 'plan' });
+    cli.tool({ sessionUpdate: 'shiny_new', words: 'look' });
+    cli.chunk('done');
+    cli.send({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'end_turn' } });
+    expect((await result).slice(0, -1)).toEqual([
+      { type: 'unmodeled', kind: 'plan', text: '☑ read it\n▸ fix it\n☐ test it' },
+      { type: 'unmodeled', kind: 'image', text: '{"type":"image","mimeType":"image/png","bytes":3}' },
+      { type: 'unmodeled', kind: 'current_mode_update', text: '{"currentModeId":"plan"}' },
+      { type: 'unmodeled', kind: 'shiny_new', text: '{"words":"look"}' },
+      { type: 'delta', text: 'done' },
+    ]);
+    await provider.close();
+  });
+
   it('refuses alone a call it cannot read, says why, and lets the turn go on', async () => {
     const cli = acpProcess(), said = vi.fn(), permit = vi.fn(() => Promise.reject(new Error('the door broke')));
     const provider = acpProvider({ ...acpOptions(), own: { permit, forbid: () => null, seen: () => undefined, said } });
