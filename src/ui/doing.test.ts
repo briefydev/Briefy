@@ -137,6 +137,16 @@ describe('the thought, as it goes', () => {
     expect(row(s, 13_000, 48)).toBe('✳ Thinking… (13s · 1.4k tokens)');
   });
 
+  it('lets go of words said before the thought opened, and keeps what is said of it while it runs', () => {
+    const waiting = reduce(opened(), at(500, { type: 'turn.doing', turnId: 't1', text: 'qwen3: waiting for the model' }));
+    expect(row(waiting, 900)).toBe('✳ Qwen3: waiting for the model… (0s)');
+    const s = thinking(waiting, 1000, 0);
+    expect(row(s, 2000)).toBe('✳ Thinking… (2s)');
+    const about = thinking(reduce(s, at(2100, { type: 'turn.doing', turnId: 't1', text: 'Weighing the schedule' })), 3000, 0);
+    expect(row(about, 4000)).toBe('✳ Thinking · Weighing the schedule… (4s)');
+    expect(row(thinking(thinking(about, 5000, 0, true), 6000, 0), 7000)).toBe('✳ Thinking… (7s)');
+  });
+
   it('starts every turn with no thought, and takes none after the turn is over', () => {
     const done = reduce(thinking(opened(), 1000, 0), at(2000, { type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 2 }));
     expect(thinking(done, 3000, 50).thinking).toEqual(done.thinking);

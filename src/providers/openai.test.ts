@@ -2,8 +2,9 @@
 // Reasoning tokens count toward `max_output_tokens` (openai 7.5.0, responses.d.ts: "including visible output tokens
 // and reasoning tokens"), so a side call that reasons on a cap of a few tokens can end inside its reasoning.
 import { leftOut } from '../core/left-out.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { eventStream, standIn } from '../workers/fixture.js';
+import { SAID_EVERY_MS } from './calling.js';
 import { OLLAMA_WORDS } from './local-window.js';
 import { openaiProvider } from './openai.js';
 import { NO_PRICES, setPrices } from './prices.js';
@@ -216,6 +217,53 @@ const observedEvents = async (provider: ReturnType<typeof openaiProvider>) => {
   for await (const event of provider.stream(ACCOUNTED_REQUEST)) events.push(event);
   return events;
 };
+
+// Each server's own order of events: Ollama (openai/responses.go), llama.cpp (tools/server/server-task.cpp), which closes
+// every item only after the last word, and the vendor's, whose reasoning is silent unless a summary is asked for.
+describe('reasoning as it streams on the Responses API', () => {
+  type Sent = Parameters<typeof eventStream>[0][number];
+  const opens = (index: number, type: string): Sent => ({ type: 'response.output_item.added', output_index: index, item: { id: `i${String(index)}`, type, ...(type === 'reasoning' ? { summary: [] } : type === 'message' ? { role: 'assistant', content: [] } : { call_id: 'c1', name: 'read', arguments: '' }) } });
+  const reasoned = { id: 'i0', type: 'reasoning', summary: [{ type: 'summary_text', text: 'look first' }], encrypted_content: 'look first' };
+  const call = { id: 'i1', type: 'function_call', call_id: 'c1', name: 'read', arguments: '{}' };
+  const closes = (index: number, item: object): Sent => ({ type: 'response.output_item.done', output_index: index, item });
+  const summary = (delta: string): Sent => ({ type: 'response.reasoning_summary_text.delta', item_id: 'i0', output_index: 0, summary_index: 0, delta });
+  const text = (delta: string): Sent => ({ type: 'response.reasoning_text.delta', item_id: 'i0', output_index: 0, content_index: 0, delta });
+  const word = (delta: string): Sent => ({ type: 'response.output_text.delta', item_id: 'i1', output_index: 1, content_index: 0, delta });
+  const completed = (output: readonly object[]): Sent => ({ type: 'response.completed', response: { id: 'r1', model: 'qwen3:8b', output, usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } });
+  const streamed = async (events: readonly Sent[]): Promise<readonly StreamEvent[]> => {
+    const stand = await standIn(() => eventStream(events));
+    try { return await observedEvents(openaiProvider('test-key', `${stand.url}/v1`)); } finally { stand.close(); }
+  };
+  const said = (events: readonly StreamEvent[]): readonly string[] => events.map((e) => (e.type === 'thinking' ? `thinking ${String(e.tokens)}${e.ended ? ' ended' : ''}` : e.type === 'delta' ? e.text : e.type));
+
+  it('says a summary as thinking, once for pieces that come together, and never as the answer', async () => {
+    const events = await streamed([opens(0, 'reasoning'), summary('look '), summary('first'), closes(0, reasoned), opens(1, 'function_call'), closes(1, call), completed([reasoned, call])]);
+    expect(said(events)).toEqual(['thinking 0', 'thinking 0 ended', 'calling', 'tool_call', 'done']);
+    // What goes back to the model is what the finished answer holds, as before.
+    expect(events.at(-1)).toMatchObject({ replay: [{ type: 'reasoning', id: 'i0', encrypted: 'look first', summary: ['look first'], model: 'qwen3:8b' }] });
+  });
+
+  it('ends it as the answer begins on a server that closes the item only after the last word', async () => {
+    const events = [opens(0, 'reasoning'), text('look '), opens(1, 'message'), word('It is '), word('done.'), closes(0, { ...reasoned, encrypted_content: '' }), completed([])];
+    expect(said(await streamed(events))).toEqual(['thinking 0', 'thinking 0 ended', 'It is ', 'done.', 'done']);
+    const toCall = [opens(0, 'reasoning'), text('look '), opens(1, 'function_call'), closes(0, reasoned), closes(1, call), completed([])];
+    expect(said(await streamed(toCall))).toEqual(['thinking 0', 'thinking 0 ended', 'calling', 'tool_call', 'done']);
+  });
+
+  it('opens and ends it on the pieces alone where a server names no item, and on the item alone where it sends no text', async () => {
+    expect(said(await streamed([text('look '), word('Done.'), completed([])]))).toEqual(['thinking 0', 'thinking 0 ended', 'Done.', 'done']);
+    expect(said(await streamed([opens(0, 'reasoning'), closes(0, reasoned), word('Done.'), completed([])]))).toEqual(['thinking 0', 'thinking 0 ended', 'Done.', 'done']);
+  });
+
+  it('says it again as a second goes by, so a long thought is never read as silence', async () => {
+    const clock = vi.spyOn(Date, 'now');
+    let now = 0;
+    clock.mockImplementation(() => (now += SAID_EVERY_MS));
+    try {
+      expect(said(await streamed([opens(0, 'reasoning'), summary('a'), summary('b'), closes(0, reasoned), word('Done.'), completed([])]))).toEqual(['thinking 0', 'thinking 0', 'thinking 0', 'thinking 0 ended', 'Done.', 'done']);
+    } finally { clock.mockRestore(); }
+  });
+});
 
 describe('observed SDK fetch coverage', () => {
   it('marks a normal single SDK fetch without changing its request', async () => {

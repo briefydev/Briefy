@@ -12,7 +12,7 @@ import { afterDoing, callDoing, frontLook } from './doing-words.js';
 import { carriedLine } from './carried.js';
 import { shortOfIdentity } from '../providers/models.js';
 import { fixGuess, fixStands, lineAsked, taskGuess, type Guess } from './fix-guess.js';
-import { thought, type Thinking } from './thinking.js';
+import { open, thought, type Thinking } from './thinking.js';
 import { openedBy, type OpenTurns } from './open-turns.js';
 import { planningLast, replanned } from './planning-lines.js';
 import { blockNear, pastLine } from './ack-lines.js';
@@ -318,7 +318,8 @@ const heard = (s: Screen, e: News): Screen => {
     case 'turn.doing':
       return { ...s, doing: { turnId: e.turnId, text: e.text } };
     case 'turn.thinking':
-      return { ...s, retry: null, calling: null, thinking: thought(s.thinking, { key: e.turnId, at: e.at, tokens: e.tokens, ended: e.ended }) };
+      // Words from before a stretch opened are not what it is about: a wait for the model is over once the model thinks.
+      return { ...s, retry: null, calling: null, doing: e.ended || open(s.thinking) ? s.doing : null, thinking: thought(s.thinking, { key: e.turnId, at: e.at, tokens: e.tokens, ended: e.ended }) };
     case 'turn.calling':
       return { ...s, retry: null, calling: { turnId: e.turnId, callId: e.callId, name: e.name, input: e.input, lines: e.lines, since: s.calling?.callId === e.callId ? s.calling.since : e.at } };
   }
