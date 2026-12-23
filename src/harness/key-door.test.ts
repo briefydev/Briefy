@@ -24,7 +24,7 @@ const probes: Probes = {
   pick: () => Promise.resolve(null),
   session: () => Promise.resolve([]),
   codex: () => Promise.resolve(''),
-  messagesKey: (key) => (key === GOOD ? Promise.resolve(['model-a', 'model-b']) : Promise.reject(Object.assign(new Error('no'), { status: 401 }))),
+  messagesKey: (key) => (key === GOOD ? Promise.resolve([{ id: 'model-a', maxOutput: null }, { id: 'model-b', maxOutput: null }]) : Promise.reject(Object.assign(new Error('no'), { status: 401 }))),
   responsesKey: () => Promise.reject(new Error('Connection error.')),
 };
 
@@ -62,7 +62,7 @@ describe('a key pasted on the card', () => {
   it.each(['api03', 'usr'])('checks and stores only the normalized full %s key from a formatted paste', async (kind) => {
     process.env[FIRST.env] = '';
     const full = GOOD.replace('api03-', `${kind}-`) + 'aB_9-'.repeat(20);
-    const messagesKey = vi.fn(() => Promise.resolve(['model-a', 'model-b']));
+    const messagesKey = vi.fn(() => Promise.resolve([{ id: 'model-a', maxOutput: null }, { id: 'model-b', maxOutput: null }]));
     const m = made({ probes: { ...probes, messagesKey } });
     const pasted = `export ${FIRST.env}="${full.slice(0, 20)}\u200b\r\n${full.slice(20)}"`;
     const answer = await keySaid({ keys: m.door, asker: asking(pasted) }, [FIRST.vendor]);

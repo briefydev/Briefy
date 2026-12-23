@@ -37,15 +37,16 @@ const REPORT_RULE = 'When the task is done, or you have to stop before it is, ca
  *  leg, as none ends a plain agent's: each request is held to its task's money room before it is sent (`heldRound`). */
 const NUDGE = 'Continue with the tools, and call `report` when done.';
 /** After a round with no final output: whether the leg has now been told to carry on (`next`), or `end` on a second
- *  such round. One that stopped at its output cap is told so rather than nudged, and the stop is said (`notes`): a round
- *  is never cut silently. */
-const afterRound = (history: ChatMessage[], r: Pick<Round, 'calls' | 'finish' | 'cap'>, { nudged }: { readonly nudged: boolean }): { readonly notes: readonly WorkerEvent[]; readonly next: boolean | 'end' } => {
+ *  such round. One whose words stopped at its output cap was still writing: it is told so each time
+ *  and is no such round, and the stop is said (`notes`). Its words fill the window or the leg's money room at the last. */
+const afterRound = (history: ChatMessage[], r: Pick<Round, 'text' | 'calls' | 'finish' | 'cap'>, { nudged }: { readonly nudged: boolean }): { readonly notes: readonly WorkerEvent[]; readonly next: boolean | 'end' } => {
   if (r.calls.length > 0) return { notes: [], next: false };
   const cut = r.finish === 'length';
   const notes: readonly WorkerEvent[] = cut ? [{ type: 'unmodeled', kind: 'output cap', text: CAPPED.said(r.cap) }] : [];
-  if (nudged) return { notes, next: 'end' };
+  const wrote = cut && r.text.trim() !== '';
+  if (nudged && !wrote) return { notes, next: 'end' };
   history.push({ role: 'user', content: cut ? CAPPED.told : NUDGE });
-  return { notes, next: true };
+  return { notes, next: !wrote };
 };
 /** How a leg ends on its second round in a row with no output: what it said before and after the nudge. */
 const unreportedEnd = (said: readonly string[]): WorkerEvent => {

@@ -169,13 +169,18 @@ export const cachedInputRatio = (model: string | null): number => {
  *  responses that large" (its cost guide, read 2026-10-03). Every path here streams. */
 const AGENTIC_OUTPUT = 64_000;
 
+/** The most one answer of a model may write, as its vendor's own list says it (`catalog.ts`), by bare name: for a model no
+ *  price list describes yet. */
+let outputsSaid: Readonly<Record<string, number>> = {};
+export const setOutputsSaid = (outputs: Readonly<Record<string, number>>): void => { outputsSaid = outputs; };
+
 /** **The room one request is given** (task row 53): the vendor's agentic cap, never past the model's own max — and
- *  null for a model the table names no max for, since an older model refuses a cap past its own and nobody here can
+ *  null for a model neither the table nor its vendor's list names a max for, since an older model refuses a cap past its own and nobody here can
  *  say where that is. The model never sees the cap and is billed only for what it writes, and the cap costs no rate
  *  limit: "The `max_tokens` parameter does not factor into OTPM rate limit calculations" (rate limits, read the same
  *  day). The served id may carry a date or a window the table does not. */
 export const outputRoom = (model: string): number | null => {
-  const max = capabilityOf(model)?.maxOutput ?? null;
+  const max = capabilityOf(model)?.maxOutput ?? outputsSaid[bareModel(model)] ?? null;
   return max === null ? null : Math.min(AGENTIC_OUTPUT, max);
 };
 

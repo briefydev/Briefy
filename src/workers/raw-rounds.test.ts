@@ -22,13 +22,15 @@ const workerOn = async (provider: Provider, o: { readonly id?: AdapterId; readon
   rawAdapter({ id: o.id ?? 'raw-ollama', model: o.model ?? 'stand-in', window: 100_000, quota: o.quota ?? 'plan', open: () => provider })
     .spawn(rawSpawn({ cwd: o.cwd ?? await tempDir(), onPermission: () => Promise.resolve('allow') }));
 
+/** Words the round's output cap cut. */
+type Cut = { readonly cut: string };
 /** A leg of a model whose round `n` (from 1) does `said(n)`: what the leg ended on, and every request it was sent. */
-const legOf = async (said: (n: number) => ToolCall | string, tree?: { readonly path: string; readonly base: string }): Promise<{ readonly end: WorkerEvent | undefined; readonly sent: readonly ChatRequest[] }> => {
+const legOf = async (said: (n: number) => ToolCall | string | Cut, tree?: { readonly path: string; readonly base: string }): Promise<{ readonly end: WorkerEvent | undefined; readonly sent: readonly ChatRequest[] }> => {
   const sent: ChatRequest[] = [];
   const provider = standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
-    const now = said(sent.push(request));
-    yield await Promise.resolve<StreamEvent>(typeof now === 'string' ? { type: 'delta', text: now } : { type: 'tool_call', call: now });
-    yield { type: 'done', usage: USAGE, finish: typeof now === 'string' ? 'stop' : 'tool', providerTtftMs: null };
+    const now = said(sent.push(request)), words = typeof now === 'string' ? now : 'cut' in now ? now.cut : null;
+    yield await Promise.resolve<StreamEvent>(typeof now === 'string' || 'cut' in now ? { type: 'delta', text: words ?? '' } : { type: 'tool_call', call: now });
+    yield { type: 'done', usage: USAGE, finish: typeof now === 'string' ? 'stop' : 'cut' in now ? 'length' : 'tool', providerTtftMs: null };
   });
   const worker = await workerOn(provider, { cwd: tree?.path });
   let end: WorkerEvent | undefined;
@@ -66,6 +68,16 @@ it('is told once to carry on when a round hands back nothing, and a second such 
   const silent = await legOf(() => '');
   expect([leg.sent.length, silent.sent.length, silent.end]).toEqual([4, 2, NO_REPORT_ERROR]);
   expect(leg.end).toMatchObject({ type: 'output', source: 'prose', output: { kind: 'report', summary: 'I will look at the files.' } });
+});
+
+// A long answer cut twice in a row ended the leg halfway, its half taken as the report.
+it('lets a model go on past every answer its output cap cut, and ends on two in a row that say nothing', async () => {
+  const long = await legOf((n) => (n < 6 ? { cut: `part ${String(n)} ` } : { id: 'c2', name: 'report', input: emptyReport({ summary: 'wrote all six' }) }));
+  expect([long.sent.length, long.sent.at(-1)?.messages.filter((m) => m.role === 'user' && m.content === CAPPED.told).length]).toEqual([6, 5]);
+  expect(long.end).toMatchObject({ type: 'output', output: { summary: 'wrote all six' } });
+  // After a cut answer the nudge is still there to give, once.
+  expect((await legOf((n) => (n === 1 ? { cut: 'part 1' } : 'and so on'))).sent).toHaveLength(3);
+  expect((await legOf(() => ({ cut: '' }))).sent).toHaveLength(2);
 });
 
 // A local model finished in prose, never in the schema, and its work was judged as unreported, its words lost.

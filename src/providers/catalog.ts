@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { readChecked } from '../core/json-file.js';
 import { log } from '../core/log.js';
 import { tryCatch } from '../core/result.js';
-import { bareModel, lineOf } from './models.js';
+import { bareModel, lineOf, setOutputsSaid } from './models.js';
 import { writeOwnerOnly } from '../core/paths.js';
 
 /** The front families a sign-in feeds — the candidate id's part before the colon (`index.ts`). */
@@ -49,6 +49,9 @@ export type Catalog = {
   readonly families: Readonly<Partial<Record<Family, readonly string[]>>>;
   /** By bare model name, what its provider said it can do. Absent in a file written before facts were kept. */
   readonly facts?: Readonly<Record<string, ModelFacts>>;
+  /** By bare model name, the most one answer may write where a key's own list says it (`max_tokens`). Beside the facts and
+   *  not among them: a key's list says nothing of effort, and a fact with none says the model takes none. */
+  readonly outputs?: Readonly<Record<string, number>>;
   /** The binary each CLI's list came from, which every spawn after runs (task row 63): kept with the list, so a daemon's
    *  first worker — a spare warmed at boot — runs what the last refresh picked, before this one has asked. And the
    *  binary picked for a CLI only a key speaks for, which has no list of its own (`discover.ts spokenFor`). */
@@ -66,7 +69,7 @@ export const EMPTY_CATALOG: Catalog = { at: '', families: {} };
 
 const factsFile = z.object({ efforts: z.array(z.string()).default([]), fast: z.boolean().default(false), retires: z.object({ at: z.string(), to: z.string(), by: z.string() }).optional().catch(undefined) });
 const perCliFile = z.object({ claude: z.string().optional(), codex: z.string().optional() }).optional();
-const catalogFile = z.object({ at: z.string(), families: z.record(z.string(), z.array(z.string())), facts: z.record(z.string(), factsFile).optional(), bins: perCliFile, stamps: perCliFile, refused: z.array(z.string()).optional() });
+const catalogFile = z.object({ at: z.string(), families: z.record(z.string(), z.array(z.string())), facts: z.record(z.string(), factsFile).optional(), outputs: z.record(z.string(), z.number().int().positive()).optional().catch(undefined), bins: perCliFile, stamps: perCliFile, refused: z.array(z.string()).optional() });
 
 /** A family a vendor's sign-in feeds — a key or a plan login — as against an endpoint of the developer's own. */
 export type SignIn = (typeof FAMILIES)[number];
@@ -86,6 +89,7 @@ export const factsOf = (model: string): ModelFacts | null => current.facts?.[bar
 /** The catalog every candidate list reads from now on — what a refresh landing sets, and a test's seam. */
 export const setCatalog = (c: Catalog): void => {
   current = c;
+  setOutputsSaid(c.outputs ?? {});
 };
 
 export const catalog = (): Catalog => current;
@@ -114,7 +118,7 @@ const keptFacts = (raw: Readonly<Record<string, z.infer<typeof factsFile>>>): Re
 const fromFile = (data: z.infer<typeof catalogFile>): Catalog => {
   const families: Partial<Record<Family, readonly string[]>> = {};
   for (const [name, models] of Object.entries(data.families)) if (isFamily(name)) families[name] = models;
-  return { at: data.at, families, ...(data.facts === undefined ? {} : { facts: keptFacts(data.facts) }), ...binsAs(perCli(data.bins), perCli(data.stamps)), ...(data.refused === undefined ? {} : { refused: data.refused }) };
+  return { at: data.at, families, ...(data.facts === undefined ? {} : { facts: keptFacts(data.facts) }), ...(data.outputs === undefined ? {} : { outputs: data.outputs }), ...binsAs(perCli(data.bins), perCli(data.stamps)), ...(data.refused === undefined ? {} : { refused: data.refused }) };
 };
 
 /** The cached catalog under the daemon's home, if there is one that parses; an unreadable file is an empty
