@@ -1302,15 +1302,31 @@ describe('one call with the diff on the other model (fix 4)', () => {
     expect(started[0]).toContain('Check each one against the code, and report it if it holds:\n- must-fix README.md:3 — the total loses a saved item\n- must-fix the whole change — it does not do what was asked');
   });
 
+  /** A small change its writer finished on a branch, with its review on: one call by `r`'s reviewer. */
+  const smallReview = (r: ReturnType<typeof reviewerHarness>) => {
+    const git = stubFeedbackGit(), repo = '/repo';
+    const id = filedTask(r.h, withSpec('add a line to the README', { ...SPEC, size: 'small' }), { branch: 'work', base: reviewRef('first-base'), state: 'done', adapter: 'vendor-cli', model: 'model-a' });
+    return { h: r.h, git, repo, id, review: createReview({ ...r.job.session, repo, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b' }) };
+  };
+
+  it('says what a reviewer that fell back to the writer’s model found, as a note, and has another read the branch', async () => {
+    const r = reviewerHarness({ answer: JSON.stringify({ findings: [{ path: 'README.md', line: 3, severity: 'must-fix', claim: 'the total loses a saved item' }] }), model: 'model-a' });
+    const { h, id, git, review } = smallReview(r);
+    try {
+      reportDone(h, id);
+      expect(await until(() => r.starts.length === 2, WAIT_MS)).toBe(true);
+      const said = h.seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === id && e.detail.startsWith('review: one call') ? [e.detail] : []));
+      expect(said).toEqual([`review: one call could not be made — the reviewer did not run on an independent model, so what it said is a note and no verdict: must-fix README.md:3 — the total loses a saved item (/report ${r.starts[0]?.id ?? ''}) · a reviewer session reads it instead`]);
+      expect(h.seen.some((e) => e.type === 'task.reviewed' && e.reviewTaskId === '')).toBe(false);
+    } finally { closeGitReview(review, git, h); }
+  });
+
   it('falls back when the call cannot be made, but refuses a session without a findings verdict', async () => {
     const r = reviewerHarness({ answer: '{}' });
-    const { h } = r;
-    const repo = '/repo', git = stubFeedbackGit();
-    const id = filedTask(h, withSpec('add a line to the README', { ...SPEC, size: 'small' }), { branch: 'work', base: reviewRef('first-base'), state: 'done', adapter: 'vendor-cli', model: 'model-a' });
+    const { h, id, git, repo, review } = smallReview(r);
     // On the file the change since its review shows: a blocker on one it left alone is a session's from the start (`shownSince`).
     const found = [{ path: 'README.md', line: 3, severity: 'blocker', claim: 'the total loses a saved item' }];
     h.store.updateTask(id, { reviewFindings: JSON.stringify(found), review: { state: 'reviewed', blocking: 1, other: 0, confidence: 0.9, upTo: reviewRef('reviewed-tip') } });
-    const review = createReview({ ...r.job.session, repo, saved: 'on', save: () => Promise.resolve(), reviewerFor: () => 'review-cli:model-b' });
     try {
       reportDone(h, id);
       expect(await until(() => r.starts.length === 2 && !review.reviewing(id), WAIT_MS)).toBe(true);

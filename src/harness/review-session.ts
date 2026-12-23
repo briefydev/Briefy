@@ -25,7 +25,7 @@ import { FINDING_CHECK_ASK } from '../workers/review-check.js';
 import { ownsWork } from './work-owner.js';
 import { pausedBy } from './legs.js';
 import { fileChild } from './accounting-parent.js';
-import { notesOf, type ReviewAnswer } from './review-output.js';
+import { dependentWhy, notesOf, type ReviewAnswer } from './review-output.js';
 import { REQUESTED_GUARD_RULE } from './severity.js';
 import { moveTask } from './task-row.js';
 export { reportOf, reviewerOutput, reviewerResult, reviewFindings } from './review-output.js';
@@ -177,7 +177,7 @@ const answerOf = (store: Store, id: string, wrote: string, answer: 'notes' | 'fi
   const row = taskIn(store, id);
   if (row === undefined) return err('the reviewer task is missing');
   const by = row.adapter === null ? '' : identityOf(row.adapter, row.model);
-  if (wrote !== '' && (splitIdentity(by).model === '' || clashes(wrote, by))) return err('the reviewer did not run on an independent model');
+  if (wrote !== '' && (splitIdentity(by).model === '' || clashes(wrote, by))) return err(dependentWhy(row));
   const notes = notesOf(store, row, answer);
   return notes.ok ? ok({ text: notes.value, by }) : notes;
 };

@@ -371,7 +371,10 @@ describe('review jobs on the existing worker path', () => {
     const bad = run({ answer: '{}' });
     expect(await bad.result).toEqual(err('the reviewer left no valid findings answer'));
     const self = run({ answer: ANSWER, model: 'model-a' });
-    expect(await self.result).toEqual(err('the reviewer did not run on an independent model'));
+    const noVerdict = 'the reviewer did not run on an independent model, so what it said is a note and no verdict: ';
+    expect(await self.result).toEqual(err(`${noVerdict}must-fix src/a.ts:1 — still divides by zero (/report ${self.r.starts[0]?.id ?? ''})`));
+    const quiet = await run({ answer: '{"findings":[]}', model: 'model-a' }).result;
+    expect(quiet.ok ? '' : quiet.error).toContain(noVerdict);
     const failed = run({ answer: ANSWER, failure: 'review worker unavailable' });
     expect(await failed.result).toEqual(err('review worker unavailable'));
     // No other model (the owner's roles give the writer's own): a fresh session on it, without the writer exclusion,
