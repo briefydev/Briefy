@@ -49,3 +49,13 @@ export const acpProcess = (respond?: (m: AcpMessage) => void): {
   const tool = (update: Readonly<Record<string, unknown>>, sessionId = 's1'): void => { send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update } }); };
   return { spawn, child, calls, prompts: prompts.promise, send, chunk, request, tool };
 };
+
+/** An agent that opens its session by itself and leaves each prompt to the test. */
+export const acpAgent = (prompted: (m: AcpMessage) => void): ReturnType<typeof acpProcess> => {
+  const cli = acpProcess((m) => {
+    if (m.method === 'initialize') cli.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1 } });
+    if (m.method === 'session/new') cli.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1' } });
+    if (m.method === 'session/prompt') prompted(m);
+  });
+  return cli;
+};

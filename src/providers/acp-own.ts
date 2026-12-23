@@ -1,4 +1,6 @@
 // ACP's native calls use the same permission classes, trace and edit snapshots as the other managed providers.
+import { withAbort } from '../core/abort.js';
+import { tryCatch } from '../core/result.js';
 import { z } from 'zod';
 import { resolve } from 'node:path';
 import { isObject } from '../core/schema.js';
@@ -83,6 +85,8 @@ type AcpOwn = {
   readonly close: () => void;
 };
 
+/** What a permission request is answered once its turn is stopped, as the protocol has it. */
+export const STOPPED = { outcome: { outcome: 'cancelled' } } as const;
 /** One ledger per turn; never snapshot an edit first discovered after completion. */
 export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
   const tracked = new Map<string, Tracked>();
@@ -134,24 +138,27 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
       const refusal = await own.permit(call, signal, state.rows.get(keyOf(call)));
       if (refusal !== null) return refusal;
     }
-    signal.throwIfAborted();
     return null;
+  };
+  /** The door's word on a call, or the stop where that comes first: an agent waits for this answer before it ends. */
+  const settled = async (state: Tracked, o: { readonly options: z.infer<typeof permission>['options']; readonly once: string }, signal: AbortSignal): Promise<unknown> => {
+    const said = await tryCatch(() => withAbort(decide(state, signal), signal));
+    if (signal.aborted) return STOPPED;
+    if (!said.ok) throw said.error;
+    if (said.value === null) return { outcome: { outcome: 'selected', optionId: o.once } };
+    finish(state, said.value, { failed: true });
+    // This one call is refused, and the answer goes on: `cancelled` says the person stopped the whole turn.
+    return refusedBy(o.options);
   };
   return {
     permit: async (session, params, signal) => {
       const p = permission.safeParse(params);
-      if (!p.success || p.data.sessionId !== session || signal.aborted || own === undefined) return { outcome: { outcome: 'cancelled' } };
+      if (!p.success || p.data.sessionId !== session || signal.aborted || own === undefined) return STOPPED;
       const state = requested(p.data.toolCall);
       const calls = callsOf(state.call, cwd);
       const once = p.data.options.find((option) => option.kind === 'allow_once');
-      if (state.finished || ended(state.call) || calls.length === 0 || once === undefined) return { outcome: { outcome: 'cancelled' } };
-      const no = await decide(state, signal);
-      if (no !== null) {
-        finish(state, no, { failed: true });
-        // This one call is refused, and the answer goes on: `cancelled` says the person stopped the whole turn.
-        return refusedBy(p.data.options);
-      }
-      return { outcome: { outcome: 'selected', optionId: once.optionId } };
+      if (state.finished || ended(state.call) || calls.length === 0 || once === undefined) return STOPPED;
+      return settled(state, { options: p.data.options, once: once.optionId }, signal);
     },
     observe: (update) => {
       if (update['sessionUpdate'] !== 'tool_call' && update['sessionUpdate'] !== 'tool_call_update') return;
