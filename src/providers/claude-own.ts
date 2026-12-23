@@ -22,6 +22,7 @@ import type { Names } from '../workers/env.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
+import { elicited } from './claude-elicit.js';
 import { PLAN_DONE, PLAN_TOOLS, planned, STILL_PLANNING } from './claude-plan.js';
 import { answered, QUESTION_TOOL } from './claude-question.js';
 import { OWN_SHELLS, whereCommandsRun, type OwnCall, type OwnDoor } from './types.js';
@@ -232,6 +233,7 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       settingSources: ['user'],
       strictMcpConfig: false,
       canUseTool: gate(own, calls, callOf),
+      onElicitation: elicited(own),
       hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
     },
     heard: heardFrom(own, calls, callOf),

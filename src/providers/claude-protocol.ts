@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { channel, type Channel } from '../core/channel.js';
 import { toError } from '../core/result.js';
-import { claudeMcpReply } from './claude-controls.js';
+import { claudeHookReply, claudeMcpReply } from './claude-controls.js';
 import type { mcpManifest } from './mcp-rpc.js';
 import { claudeSdkMessage } from './claude-messages.js';
 import { forPerson, Whose } from './claude-unasked.js';
@@ -19,6 +19,7 @@ export type BinaryProcess = {
 type JsonObject = Readonly<Record<string, unknown>>;
 export type BinaryControls = {
   readonly canUseTool?: (request: JsonObject, signal: AbortSignal) => Promise<JsonObject>;
+  readonly elicit?: (request: JsonObject, signal: AbortSignal) => Promise<JsonObject>;
   readonly hooks?: Readonly<Record<string, readonly { readonly matcher?: string; readonly timeout?: number; readonly callbacks: Readonly<Record<string, (input: unknown, signal: AbortSignal) => Promise<JsonObject>>> }[]>>;
   readonly mcp?: Readonly<Record<string, {
     readonly manifest: ReturnType<typeof mcpManifest>;
@@ -173,15 +174,13 @@ export class ClaudeProtocol {
   }
   private async handle(r: { readonly subtype: string } & JsonObject, signal: AbortSignal): Promise<JsonObject> {
     if (r.subtype === 'mcp_message') return claudeMcpReply(this.controls.mcp ?? {}, r, signal);
+    if (r.subtype === 'elicitation') return await this.controls.elicit?.(r, signal) ?? { action: 'decline' };
     if (r.subtype === 'can_use_tool') {
       const checked = z.object({ tool_name: z.string(), input: z.record(z.string(), z.unknown()), tool_use_id: z.string() }).loose().parse(r);
       return await this.controls.canUseTool?.(checked, signal) ?? { behavior: 'deny', message: 'No tool permission handler is registered.' };
     }
     if (r.subtype !== 'hook_callback') throw new Error(`Unsupported installed CLI control: ${r.subtype}`);
-    const hook = z.object({ callback_id: z.string(), input: z.unknown() }).parse(r);
-    const callback = Object.values(this.controls.hooks ?? {}).flat().map((m) => m.callbacks[hook.callback_id]).find((f) => f !== undefined);
-    if (callback === undefined) throw new Error(`Unknown installed CLI hook: ${hook.callback_id}`);
-    return callback(hook.input, signal);
+    return claudeHookReply(this.controls.hooks, r, signal);
   }
   private foreground(m: z.infer<typeof metadata>, type: string): boolean {
     // Background/subagent answers never complete a foreground turn.

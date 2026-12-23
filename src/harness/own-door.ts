@@ -103,7 +103,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       return call.kind === 'edit' ? edited(call, ctx) : (call.kind === 'read' ? skippedRead(call.path, ctx) : null) ?? dialled(await ownTool(call, ctx.cwd), ctx);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
-    question: (text, options) => askPerson(text, options, o.context()),
+    question: (text, options, signal) => askPerson(text, options, { ctx: o.context(), signal }),
     plan: (plan, file) => askPlan(plan, file, o.context()),
     sandbox: (also) => sessionSandbox(o.context, also),
     forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, onTurn(o.context()))),

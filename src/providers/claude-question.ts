@@ -2,6 +2,7 @@
 // answer handed back in the tool's own `answers`, so the model reads them as the CLI's own dialog would give them.
 import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { wordsSaid } from '../tools/ask_user.js';
 import type { OwnDoor } from './types.js';
 
 export const QUESTION_TOOL = 'AskUserQuestion';
@@ -25,6 +26,6 @@ export const answered = async (own: OwnDoor, input: Record<string, unknown>): Pr
   const asked = given.safeParse(input);
   if (own.question === undefined || !asked.success) return { behavior: 'deny', message: 'this question could not be put on a card: ask it in your answer, in one short line' };
   const answers: Record<string, string> = {};
-  for (const q of asked.data.questions) answers[q.question] = answerTo(q, await own.question(wordsOf(q), q.options.map((o) => o.label)));
+  for (const q of asked.data.questions) answers[q.question] = answerTo(q, wordsSaid(await own.question(wordsOf(q), q.options.map((o) => o.label))));
   return { behavior: 'allow', updatedInput: { ...input, answers } };
 };
