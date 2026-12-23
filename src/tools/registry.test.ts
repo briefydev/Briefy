@@ -47,4 +47,12 @@ describe('registry', () => {
     expect(await reg.call('delegate', { task: 'pin node' }, c)).toEqual({ ok: true, value: '→ implement #1: pin node' });
     expect(await reg.call('ask_user', { text: 'merge?', options: ['yes', 'no'] }, c)).toEqual({ ok: true, value: { answer: 'yes' } });
   });
+
+  it('asks a question of any number of choices: a key for each of the first eight, and the rest named to type', async () => {
+    const asked: [string, readonly string[]][] = [];
+    const c = { ...ctx(), ask: (text: string, options: readonly string[]) => { asked.push([text, options]); return Promise.resolve('c'); } };
+    const choices = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+    for (const n of [5, 10]) expect(await tools().call('ask_user', { text: 'which?', options: choices.slice(0, n) }, c)).toEqual({ ok: true, value: { answer: 'c' } });
+    expect(asked).toEqual([['which?', choices.slice(0, 5)], ['which?\n\n2 more with no key here, to type instead:\n- i\n- j', choices.slice(0, 8)]]);
+  });
 });

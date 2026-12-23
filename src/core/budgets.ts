@@ -10,7 +10,7 @@ export const LATENCY = {
 
 export const FRONT = {
   ackMaxTokens: 60, // R14: a task acknowledgement is at most this long
-  askMaxOptions: 4, // R11: one key per option
+  askMaxOptions: 8, // one key per option, and the ninth for the row that takes your own words
   replyMaxTokens: 900, // R14: a chat reply is field-budgeted, never an essay — room for R24's twelve whole lines (task row 95)
   // A conversation Briefy keeps is restarted once it holds this share of the window its model says it has, or 120k where
   // none is said; past it a running answer lets go of its oldest tool outputs. A CLI's own thread compacts itself.
