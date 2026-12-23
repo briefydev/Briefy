@@ -225,6 +225,13 @@ describe('what the thread holds, as the vendor said it', () => {
     expect(done).not.toHaveProperty('model');
   });
 
+  it('nothing of the thread where no model was asked: no name, no size, no window', async () => {
+    const own: Provider = { ...fakeProvider(), async *stream() { await Promise.resolve(); yield { type: 'delta', text: 'Estimated cost: $0.35' }; yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 1, requests: 0 }; } };
+    const done = await run(own, () => 30);
+    expect(done).toMatchObject({ requests: 0 });
+    for (const field of ['held', 'window', 'model', 'asked', 'contextPolicy']) expect(done).not.toHaveProperty(field);
+  });
+
   it('a model its vendor never named is said as the one asked for, the thread’s own before the request’s', async () => {
     const sum = (u: Usage): number => u.input + u.output;
     const own = await run(measuring({ model: null, asked: 'thread-model' }), sum);

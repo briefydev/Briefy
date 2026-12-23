@@ -169,7 +169,7 @@ export type Reading = { /** As the vendor counted it, or Briefy's estimate where
 
 /** What a call used on one model beside its own: a sub-agent's, on the model its vendor names. */
 export type ModelShare = { readonly model: string; readonly usage: Usage };
-type UsageObservation = { /** Each a part of `usage`, never more of it. */ readonly others?: readonly ModelShare[]; readonly usage: Usage | null; readonly completeness: 'partial' | 'complete' | 'unknown'; readonly terminal?: boolean; readonly coverage?: 'single-observed-fetch'; readonly incompleteReason?: string; /** How often its SDK sent the request again, where every fetch was one try of it (`fetch-observation.ts`). */ readonly retries?: number };
+type UsageObservation = { /** The model `usage` is counted under, where the turn has no `reading` to name it. */ readonly model?: string; /** Each a part of `usage`, never more of it. */ readonly others?: readonly ModelShare[]; readonly usage: Usage | null; readonly completeness: 'partial' | 'complete' | 'unknown'; readonly terminal?: boolean; readonly coverage?: 'single-observed-fetch'; readonly incompleteReason?: string; /** How often its SDK sent the request again, where every fetch was one try of it (`fetch-observation.ts`). */ readonly retries?: number };
 export type StreamEvent = (
   | { readonly type: 'delta'; readonly text: string }
   | { readonly type: 'tool_call'; readonly call: ToolCall }

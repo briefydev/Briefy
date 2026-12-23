@@ -394,8 +394,9 @@ const turnOf = async (t: TurnOptions, ran: readonly string[], open: () => readon
   }
   ({ text, messages } = closing(t, text, { messages, asked, ran, replay }));
   const totalMs = performance.now() - started;
-  const held = heldOf(t, usage, reading);
-  t.bus.emit({ type: 'turn.done', turnId: t.turnId, usage, ttftMs, totalMs, ...held, ...policyOf(t, held.window), ...requestsField(asks), ...receiptOf(end.take()) });
+  // Answered with no request to a model: nothing ran on one, and the thread holds what it held.
+  const held = asks === 0 ? {} : heldOf(t, usage, reading);
+  t.bus.emit({ type: 'turn.done', turnId: t.turnId, usage, ttftMs, totalMs, ...held, ...(asks === 0 ? {} : policyOf(t, held.window)), ...requestsField(asks), ...receiptOf(end.take()) });
   return ok({ text, finish, usage, messages, ttftMs, totalMs, ...sizeOf(held) });
 };
 

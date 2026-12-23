@@ -27,6 +27,13 @@ describe('a chat’s calls by model', () => {
     expect(rows.map((r) => [r.model, r.calls, r.sent, r.untold, r.costUsd])).toEqual([['m', 2, 2200, 1, 0], ['helper', 1, 1100, 0, 0.1]]);
   });
 
+  it('has no row for an answer no model was asked for', () => {
+    const none = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, asked = { model: 'default', usage: none };
+    expect(chatByModel([call('claude-binary:cli', asked)])).toEqual([]);
+    // A count that leaves something unsaid is no zero.
+    expect(chatByModel([call('claude-binary:cli', { ...asked, whole: false }), call('acp:cli', { model: 'default', usage: { ...none, cacheKnown: false } })])).toHaveLength(2);
+  });
+
   it('names and prices what answered where the installed CLI chose the model itself', () => {
     const asked = { model: 'default', served: 'claude-opus-5-5' }, rows = chatByModel([call('claude-binary:cli', asked), call('claude-binary:cli', asked), call('acp:cli', { model: 'default' })]);
     expect(rows.map((r) => [r.path, r.model, r.calls])).toEqual([['claude-binary:cli', 'claude-opus-5-5', 2], ['acp:cli', 'default', 1]]);

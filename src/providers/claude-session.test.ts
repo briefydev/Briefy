@@ -583,6 +583,29 @@ describe('a conversation the CLI makes shorter', () => {
   });
 });
 
+describe('an answer the CLI writes itself, as its own /usage', () => {
+  const tokens = (n: number) => ({ inputTokens: n, outputTokens: n, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, contextWindow: 200_000 });
+  const total = (n: number) => ({ usage: { ...usageOf(0, 0, 0) }, modelUsage: { opus: tokens(n) } });
+  const said = (id: string, model: string, context: number) => ({ type: 'assistant', parent_tool_use_id: null, session_id: BINARY_SESSION, message: { id, model, usage: usageOf(context, 0, 0), content: [{ type: 'text', text: 'words' }] } });
+  it('names no model and no context, made no request, and leaves what the CLI used in between with the model that used it', async () => {
+    const { provider, events, run } = await openedBinaryTurn();
+    run.emit(said('m1', 'opus', 41_000));
+    run.emit({ ...binaryResult('Hello.'), ...total(10) });
+    expect((await events).at(-1)).toMatchObject({ requests: 1, reading: { context: 41_000, model: 'opus' } });
+    const own = binaryEvents(provider.stream(asked('auto', '/usage')));
+    run.emit(said('m2', '<synthetic>', 0));
+    run.emit({ ...binaryResult('Estimated cost: $0.35'), ...total(13) });
+    const heard = await own, used = { input: 3, output: 3, cacheRead: 0, cacheWrite: 0 };
+    expect(heard).toContainEqual({ type: 'delta', text: 'Estimated cost: $0.35' });
+    expect(heard.at(-1)).toEqual({ type: 'done', usage: used, finish: 'stop', providerTtftMs: 1, requests: 0, usageObservation: { usage: used, completeness: 'complete', terminal: true, model: 'opus' } });
+    const after = binaryEvents(provider.stream(asked('auto')));
+    run.emit(said('m3', 'opus', 42_000));
+    run.emit({ ...binaryResult('Back.'), ...total(14) });
+    expect((await after).at(-1)).toMatchObject({ requests: 1, reading: { context: 42_000, model: 'opus' } });
+    await provider.close();
+  });
+});
+
 describe('deferred query construction', () => {
   it('closes an opening query once and carries construction failures to its reader', async () => {
     const opening = Promise.withResolvers<ClaudeQuery>();
