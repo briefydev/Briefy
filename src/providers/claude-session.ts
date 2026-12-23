@@ -23,7 +23,7 @@ import { claudeRetry } from './retry.js';
 import { failedEvent } from './stream.js';
 import { planHeard, planLimitOf } from './plan-limits.js';
 import { plainIn, working } from './claude-plain.js';
-import { failedUsage, fixedToolsRefusal, lastUserContent, lastUserImages, modelUsageDelta, vendorUsage, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type Provider, type StreamEvent, type Usage } from './types.js';
+import { failedUsage, fixedToolsRefusal, lastUserContent, lastUserImages, modelUsageDelta, vendorUsage, type ModelTotals, type ChatRequest, type Dispatch, type Effort, type ManagedTool, type OpenedOn, type Provider, type StreamEvent, type Usage } from './types.js';
 
 export type SessionOptions = {
   readonly model: string;
@@ -41,6 +41,8 @@ export type SessionOptions = {
   /** **The CLI's whole harness** (task row 99, `claude-own.ts`): its own prompt with this one's appended, its own tools
    *  behind Briefy's dial, the developer's settings. Absent: none of it — an aside's session, which holds nothing. */
   readonly harness?: Harness;
+  /** The chat's own conversation, which the CLI saves as it does its own. Absent: nothing is saved. */
+  readonly on?: OpenedOn;
 };
 
 const DRAIN_MS = 10_000;
@@ -160,12 +162,12 @@ const newsIn = (m: SDKMessage, seen: Seen, cwd: string): { readonly seen: Seen; 
 /** Without partial messages the text arrives only in the result: it is surfaced as a delta before `done`. */
 const resultText = (m: Extract<SDKMessage, { type: 'result' }>, totals?: ModelTotals): string =>
   m.subtype === 'success' && !m.is_error ? m.result || (totals === undefined ? '' : 'The installed CLI returned no text.') : '';
-const fromMessage = (m: SDKMessage, seen: Seen, totals?: ModelTotals): StreamEvent[] => {
+const fromMessage = (m: SDKMessage, seen: Seen, { totals, resumed }: Pick<Turn, 'totals' | 'resumed'>): StreamEvent[] => {
   const text = textDelta(m);
   if (text !== null) return [{ type: 'delta', text }];
   if (m.type === 'system' && m.subtype === 'api_retry') return [claudeRetry(m)];
   if (m.type !== 'result') return [];
-  const done = fromResult(m, seen, totals);
+  const done = fromResult(m, seen, resumed === true ? undefined : totals);
   const fallback = resultText(m, totals);
   return !seen.sawDelta && fallback !== '' ? [{ type: 'delta', text: fallback }, done] : [done];
 };
@@ -202,6 +204,9 @@ type Turn = {
   readonly cwd: string;
   /** Opt-in for the binary's cumulative model counters; the SDK branch retains its original result bytes. */
   totals?: ModelTotals;
+  /** Until its first result: a conversation taken up counts on from the total it was saved with, booked before. */
+  resumed?: true;
+  named: ((id: string) => void) | null; // hears the id the CLI saves the conversation under, once
 };
 
 /** **One turn at a time on one session** (R20 pass 6, B8). The session has one inbox and one stream of replies,
@@ -305,10 +310,7 @@ const listenAfter = (t: Turn): void => {
       const next = await tryCatch(() => withAbort(pull(t), deadline));
       if (!next.ok || next.value.done || t.turns !== turn) return;
       const m = next.value.value;
-      if (m.type === 'prompt_suggestion') {
-        t.hear?.(m.suggestion);
-        return;
-      }
+      if (m.type === 'prompt_suggestion') { t.hear?.(m.suggestion); return; }
     }
   };
   if (t.hear !== null) void listen();
@@ -317,13 +319,14 @@ const listenAfter = (t: Turn): void => {
 /** Emitted known usage advances the cumulative baseline; unknown errors and drained results remain in the next delta. */
 const accounted = (t: Turn, message: SDKMessage, out: StreamEvent): StreamEvent => {
   const measured = out.type === 'done' || (out.usageObservation?.completeness === 'partial' && out.usageObservation.usage !== null);
-  if (measured && t.totals !== undefined && message.type === 'result') t.totals = message.modelUsage;
+  if (measured && t.totals !== undefined && message.type === 'result') { t.totals = message.modelUsage; delete t.resumed; }
   return out;
 };
 
 /** What a message tells beside its words: the harness's calls, the request it came in, and the plan's limit. */
 const noted = (t: Turn, requests: Set<string>, m: SDKMessage): void => {
   t.heard(m);
+  if (t.named !== null && 'session_id' in m && typeof m.session_id === 'string') { t.named(m.session_id); t.named = null; }
   if (m.type === 'rate_limit_event') planHeard({ adapter: 'claude-code', ...planLimitOf(m) });
   if (m.type === 'assistant' && m.parent_tool_use_id === null) requests.add(m.message.id);
 };
@@ -351,7 +354,7 @@ async function* replies(t: Turn, req: ChatRequest, signal?: AbortSignal): AsyncG
     yield* steeredIn(t.steered, message);
     // A line that came as the last words were written is answered next, in this turn: its result is the turn's, and counts both.
     if (moreToCome(t.steered, message)) { t.ended = true; continue; }
-    for (const out of fromMessage(message, seen, t.totals)) {
+    for (const out of fromMessage(message, seen, t)) {
       const said = spaced(seen, out);
       seen = saidAfter(seen, out);
       yield accounted(t, message, counted(said, requests));
@@ -379,14 +382,13 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
       ...(opts.harness?.options ?? { systemPrompt: opts.prefix, tools: [], settingSources: [], strictMcpConfig: true }),
       persistSession: false,
       permissionMode: 'default',
-      // The front's own conversation guesses your next line after each turn (task row 96); an aside's session has
-      // no tools and no conversation of yours, so it makes none.
+      // The chat guesses your next line after each turn; an aside has no conversation of yours to guess from.
       promptSuggestions: opts.tools.length > 0,
   }));
   const shut = new AbortController();
   /** The CLI's id for this session, once a message said it: its temp folders go when it closes (`cli-temp.ts`). */
   const named: { id?: string } = {};
-  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, cwd: opts.cwd, ...(binary === undefined ? {} : { totals: {} }) };
+  const t: Turn = { session, inbox, prefix: opts.prefix, tooled: opts.tools.length > 0 || opts.harness !== undefined, poisoned: false, ended: false, inflight: null, idle: Promise.resolve(), shut: shut.signal, turns: 0, steered: new Map(), hear: null, named: null, ...(typeof opts.on?.resume === 'string' ? { resumed: true } : {}), heard: (m) => { if ('session_id' in m && typeof m.session_id === 'string') named.id = m.session_id; opts.harness?.heard(m); }, cwd: opts.cwd, ...(binary === undefined ? {} : { totals: {} }) };
   return {
     id: 'claude-session',
     toolMode: 'managed',
@@ -396,12 +398,10 @@ export const claudeSessionProvider = (opts: SessionOptions, binary?: (inbox: Cha
     stream: (req, signal) => turn(t, req, signal),
     ...steersInto(t, session),
     hears: (listener) => { t.hear = listener; },
+    ...(opts.on === undefined ? {} : { saved: { named: (listener: (id: string) => void) => { t.named = listener; } } }),
     speaks: (listener) => { session.between?.((m) => { t.heard(m); const words = spokenWords(m); if (words !== null) listener(words); }); },
-    // The dial's level on the live session: a flag setting the CLI applies from the next turn, thinking left as it
-    // opened (the CLI's own on the chat's session, `thinks`). The cache survives it on Opus 5.5.
-    tune: async (effort) => {
-      await tryCatch(() => session.applyFlagSettings({ effortLevel: effort }));
-    },
+    // The dial's level on the live session: a flag setting the CLI applies from the next turn, thinking left as it opened.
+    tune: async (effort) => { await tryCatch(() => session.applyFlagSettings({ effortLevel: effort })); },
     close: async () => {
       shut.abort();
       inbox.close();

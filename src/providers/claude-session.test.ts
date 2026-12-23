@@ -14,6 +14,7 @@ import type { ChatRequest, ManagedTool, StreamEvent } from './types.js';
 import { channel } from '../core/channel.js';
 import { claudeBinaryDriver } from './claude-binary.js';
 import { claudeChatProvider } from './claude-chat.js';
+import { watchedStart } from './claude-start.js';
 import { overAt, type Steered } from './claude-steered.js';
 import { wholeHarness } from './claude-own.js';
 import { heardDoor } from './own-fixture.js';
@@ -633,6 +634,68 @@ const spawnedCli = (reply: string) => vi.spyOn(childProcess, 'spawn').mockImplem
     if (frame.type === 'user') stdout.write(`${JSON.stringify(binaryResult(reply))}\n`);
   });
   return Object.assign(events, { stdin, stdout, stderr: new PassThrough(), kill: () => { stdout.end(); events.emit('exit', 0, null); return true; } }) as unknown as childProcess.ChildProcessWithoutNullStreams;
+});
+
+describe('a start watched for its reason', () => {
+  it('hands every line on as it came, one that is no JSON too, and still reads the reason after it', async () => {
+    const lines = ['A new version is out', JSON.stringify({ type: 'result', is_error: true, startup_failure_reason: 'resume_target_not_found' })];
+    const from = channel<string>();
+    lines.forEach((line) => { from.push(line); });
+    from.close();
+    const watched = watchedStart({ lines: from, ended: Promise.resolve({ code: 1, error: '' }), send: () => undefined, stop: () => undefined });
+    const read: string[] = [];
+    for await (const line of watched.process.lines) read.push(line);
+    expect(read).toEqual(lines);
+    expect(watched.because(new Error('ended'))).toMatchObject({ message: 'ended', reason: 'resume_target_not_found' });
+  });
+});
+
+describe('a chat its CLI saves', () => {
+  it('is saved only for the chat, taken up by its id, and named once by the turn that says it', async () => {
+    const aside = await openedBinaryTurn(), fresh = await openedBinaryTurn({ on: { resume: null } }), again = await openedBinaryTurn({ on: { resume: BINARY_SESSION } });
+    const heard: string[] = [];
+    fresh.provider.saved?.named((id) => heard.push(id));
+    for (const at of [aside, fresh, again]) { at.run.emit(binaryResult()); await at.events; }
+    expect(aside.run.args).toContain('--no-session-persistence');
+    expect(aside.provider.saved).toBeUndefined();
+    expect(fresh.run.args).not.toContain('--no-session-persistence');
+    expect(fresh.run.args).not.toContain('--resume');
+    expect(fresh.provider.saved?.kept).toBeUndefined();
+    expect(heard).toEqual([BINARY_SESSION]);
+    expect(again.run.args.slice(again.run.args.indexOf('--resume')).slice(0, 2)).toEqual(['--resume', BINARY_SESSION]);
+    expect(await again.provider.saved?.kept?.()).toBe('held');
+    await Promise.all([aside, fresh, again].map((at) => at.provider.close()));
+  });
+
+  // Measured on 2.1.357: told to take up an id it has not, the CLI ends with 1 before it answers `initialize`, its result
+  // naming the reason. A bad flag or setting ends with 1 there too, and sends no result.
+  const refusal = (reason?: string): Record<string, unknown> => ({ ...binaryResult(), subtype: 'error_during_execution', is_error: true, num_turns: 0, session_id: BINARY_SESSION, errors: ['said'], ...(reason === undefined ? {} : { startup_failure_reason: reason }) });
+  it.each([
+    { why: 'names the conversation as not found', frame: refusal('resume_target_not_found'), kept: 'gone' },
+    { why: 'refuses it and names no reason, as an older one does', frame: refusal(), kept: 'gone' },
+    { why: 'names another reason', frame: refusal('config_file_invalid'), kept: 'failed' },
+    { why: 'ends with no result', frame: null, kept: 'failed' },
+    { why: 'opens on a line that is no JSON', frame: 'A new version is out', kept: 'failed' },
+  ])('reads the conversation as $kept where its CLI $why', async ({ frame, kept }) => {
+    const fixture = binaryFixture(['initialize']);
+    const provider = claudeChatProvider({ ...BINARY_OPTIONS, on: { resume: BINARY_SESSION } }, fixture.transport);
+    const run = await fixture.spawned();
+    if (frame !== null) run.emit(frame);
+    run.finish({ code: 1, error: 'said' });
+    expect(await provider.saved?.kept?.()).toBe(kept);
+    await provider.close().catch(() => undefined);
+  });
+
+  // Measured on 2.1.357: its running total starts from the one saved, so the turns before were booked again.
+  it('books a taken-up conversation’s first turn as its own, and each later one as the difference', async () => {
+    const { provider, events, run } = await openedBinaryTurn({ on: { resume: BINARY_SESSION } });
+    run.emit(binaryResult('one', 31));
+    expect((await events).at(-1)).toEqual({ ...BINARY_DONE, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } });
+    const second = binaryEvents(provider.stream(asked('auto')));
+    run.emit(binaryResult('two', 35));
+    expect((await second).at(-1)).toEqual({ ...BINARY_DONE, usage: { input: 4, output: 4, cacheRead: 0, cacheWrite: 0 } });
+    await provider.close();
+  });
 });
 
 describe('the installed-binary front (no plan login is exercised)', () => {

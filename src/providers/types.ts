@@ -229,12 +229,19 @@ export type Provider = {
   readonly hears?: (listener: (line: string) => void) => void;
   /** **What the model says when no line asked** — a command it left running has ended: the words of that turn, whole. */
   readonly speaks?: (listener: (words: string) => void) => void;
+  /** **The conversation its CLI saved**, on a path opened to save one (`OpenedOn`): `named` hears its id as a turn first
+   *  says it; `kept` is what became of the one it was opened on, absent where it was opened on none: `gone` only where the
+   *  CLI itself says it has it no longer, `failed` where the CLI did not start for any other reason. */
+  readonly saved?: { readonly named: (listener: (id: string) => void) => void; readonly kept?: () => Promise<'held' | 'gone' | 'failed'> };
   close(): Promise<void>;
 };
 
 /** A model server on this machine: the name it lists a model by, so two names it reads as one model are one; and where it
  *  can say, whether it holds the model in memory now — null where it did not say. */
 export type LocalServer = { readonly named: (model: string) => string; readonly loaded?: (model: string) => Promise<boolean | null> };
+
+/** What the chat opens a path that saves its conversation on: the id its CLI saved it under, null for a new one. */
+export type OpenedOn = { readonly resume: string | null };
 
 /** **Why a path whose tools are fixed when it opens cannot take this request as asked**, or null when it can
  *  (R20 pass 6, B7; 27.1 row 1.50). A session or a thread takes its tools at creation, so a request can neither

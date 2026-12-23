@@ -519,6 +519,11 @@ update, existing rooms move to the updated background process when idle; busy tu
 
 If `/model add` cannot save an endpoint, it reports the write error and leaves the previous configuration in place.
 
+A chat on the installed CLI marked ✳ is saved by that CLI, as your own sessions are: Briefy's chats now show in its
+`--resume` list for the folder. The chat goes on with the whole conversation after Briefy restarts, or when you pick
+another model of that CLI. `/clear` starts a new one. Where the CLI no longer has the conversation, the chat says so and
+starts from its newest turns.
+
 Integrated plan chat applies to a chat kept with `/settings chat keep` and is off by default; enable it in Settings → Models or with `/settings plan-chat on`. Earlier saved plan-chat choices remain enabled. An installed CLI's own chat row needs no switch. Workers and CLI rooms keep their own login behavior.
 
 The model picker keeps named native Codex models available when installed CLI chat is selected.

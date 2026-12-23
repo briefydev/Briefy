@@ -11,6 +11,7 @@ import { CLIENT_APP } from '../workers/claude-home.js';
 import { tooOld } from '../workers/room-cli.js';
 import { cliVersion, onPathAsync } from './cli-bins.js';
 import { ClaudeProtocol, type BinaryControls, type BinaryExit, type BinaryObserver, type BinaryProcess, type ProtocolCounts } from './claude-protocol.js';
+import { watchedStart } from './claude-start.js';
 import { lastUserContent, lastUserImages, type ChatRequest } from './types.js';
 
 const DIAGNOSTIC_CHARS = 4096;
@@ -126,11 +127,11 @@ export const claudeBinaryDriver = (
     const bin = await withAbort(installedBinary(o, transport), signal);
     signal.throwIfAborted();
     if (o.persist === false) session = null;
-    const process = transport.start(bin, args(session), o.cwd, shut.signal);
+    const begun = watchedStart(transport.start(bin, args(session), o.cwd, shut.signal));
     counts.spawns += 1;
-    live = new ClaudeProtocol(process, o.controls ?? {}, counts, { session: (id) => { session = id; }, ...(o.observer === undefined ? {} : { observer: o.observer }) });
-    try { await withAbort(live.initialize(), signal); return live; }
-    catch (cause) { await live.close(); throw cause; }
+    live = new ClaudeProtocol(begun.process, o.controls ?? {}, counts, { session: (id) => { session = id; }, ...(o.observer === undefined ? {} : { observer: o.observer }) });
+    try { await withAbort(live.initialize(), signal); begun.started(); return live; }
+    catch (cause) { await live.close(); throw begun.because(cause); }
   };
   return {
     open: (args, signal) => {
