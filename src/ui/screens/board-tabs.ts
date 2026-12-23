@@ -4,6 +4,7 @@ import { bold, c, p, widthOf, type Cell } from '../paint/model.js';
 import type { BoardRow } from './board-model.js';
 import { paneSubject, type Board } from './board-types.js';
 import type { Pane } from './cockpit-panes.js';
+import { markOf } from './cockpit-sidebar.js';
 import type { Rect } from './layout.js';
 import { retainedTabs } from '../../engine/attached-reads.js';
 import type { HeldTab } from '../../engine/attach.js';
@@ -20,7 +21,7 @@ const CYCLE = '[ ]';
 const labels = new WeakMap<BoardRow, Map<string, Title>>();
 const emptyLabels = new Map<string, Title>();
 const number = new Intl.NumberFormat('en-US');
-const CHECKS: Readonly<Record<NonNullable<BoardRow['check']>, string>> = { passed: '✓', running: '◑', failed: '✗' };
+const CHECKS: Readonly<Record<NonNullable<BoardRow['check']>, string>> = { passed: '✓', running: markOf('working').text, failed: '✗' };
 
 const changeCount = (change: BoardRow['change']): string => {
   const { added = 0, removed = 0 } = change ?? {};

@@ -66,7 +66,7 @@ describe('a task on its way to its worker (row 59)', () => {
     const rows = boardOf(f, { focused: false }).rows;
     const row = rows.find((r) => r.key === '131');
     expect(row?.section).toBe('running');
-    expect(row?.mark).toEqual({ ink: 'teal', text: '○', paint: { bold: true } });
+    expect(row?.mark).toEqual({ ink: 'busy', text: '●', paint: { bold: true } });
     expect(row?.word.text).toBe('starting');
     expect(row?.time?.text).toBe(time);
     expect(row?.head.map((c) => c.text).join('')).toBe(`#131 · ${time}`);

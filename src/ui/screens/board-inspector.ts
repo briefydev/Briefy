@@ -15,6 +15,7 @@ import { wrapRuns } from './wrap.js';
 import { evidenceCells, evidenceSplit } from '../verification.js';
 import { modelName } from './model-words.js';
 import { boardAgentDisplay } from './board-cells.js';
+import { markOf } from './cockpit-sidebar.js';
 import { detailFacts, discloseDetails, inspectorHeading } from './board-details.js';
 import { sectionsOf } from './board-lanes.js';
 
@@ -116,12 +117,9 @@ const answerLines = (answers: readonly string[], w: number): readonly Line[] => 
   if (w < WIDE) return groups.flatMap(({ key, text }) => wrapRuns([bold(c('t1', key)), p(' '), c('t2', text)], Math.max(1, w - PAD)));
   return packed(groups.map(({ key, text }) => [{ ...bold(c('t1', ` ${key} `)), surface: 'chip' }, p(' '), c('t2', text)]), w - PAD, PAD);
 };
-const STEP_MARKS: Readonly<Record<PlanItem['state'], { readonly glyph: string; readonly ink: Cell['ink'] }>> = {
-  done: { glyph: '✓', ink: 'ok' }, doing: { glyph: '◑', ink: 'teal' }, todo: { glyph: '○', ink: 't4' },
-};
+const STEP_MARKS: Readonly<Record<PlanItem['state'], Cell>> = { done: c('ok', '✓'), doing: markOf('working'), todo: c('t4', '○') };
 const stepLines = (steps: readonly PlanItem[], w: number): readonly Line[] => packed(steps.map((step) => {
-  const mark = STEP_MARKS[step.state];
-  return [c(mark.ink, mark.glyph), p(' '), c(step.state === 'todo' ? 't4' : 't2', step.text)];
+  return [STEP_MARKS[step.state], p(' '), c(step.state === 'todo' ? 't4' : 't2', step.text)];
 }), w - PAD, PAD);
 
 const KEY_WORDS: Readonly<Record<string, string>> = { m: 'merge', d: 'changes', r: 'try again', p: 'pause' };
