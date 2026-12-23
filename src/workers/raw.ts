@@ -233,8 +233,8 @@ export const rawAdapter = (spec: RawSpec): WorkerAdapter => {
     // The daemon runs every tool call itself, past the rule and the card (`raw-tools.ts callRawTool`), and books each
     // model request as it returns. `interrupt` below ends only a leg's wait for its turn on a local model, before
     // anything is sent — only a leg's own signal ends a round — and nothing steers a turn. Its cap is hard: each call is asked of its request before it is sent, at its most input and output
-    // (`mostOf`, `SendOptions.callRoom`), and one that cannot fit is not sent. Its shell runs in the jail with no network
-    // past loopback (`raw-tools.ts runCommand`, `jail.ts netFor`); the loop, its file tools and the model calls are the daemon's.
+    // (`mostOf`, `SendOptions.callRoom`), and one that cannot fit is not sent. Its shell runs in the jail, its one way out
+    // the egress proxy every worker has (`pool-room.ts netOf`); the loop, its file tools and the model calls are the daemon's.
     controls: { stop: 'none', steer: 'none', permissions: 'per-call', usage: 'during-turn', spendCap: 'hard', confinement: 'commands', egress: 'commands' },
     id: spec.id, window: spec.window, toolReliability: 'medium', structuredOutput: true, cacheSemantics: 'automatic', rulesFile: 'AGENTS.md', quota: spec.quota, bootMs: 0, network: 'daemon', screen: 'stream', attach: false, render: asLines,
     get models(): readonly string[] {

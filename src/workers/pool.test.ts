@@ -23,8 +23,12 @@ import { adapterOf, capabilityNamed } from '../evals/kit.js';
 import type { AdapterId, SpawnOptions, WorkerEvent, WorkerAdapter } from './adapter.js';
 import { HEAD_REFUSAL } from './head-guard.js';
 import type { Worktree } from './worktree.js';
+import type { Asker } from '../harness/ask.js';
+import { egressPolicy } from '../harness/egress-policy.js';
 import type { Profile } from '../harness/modes.js';
-import { ended, onHost, signalPid } from './jail-fixture.js';
+import { seedStore } from '../memory/fixture.js';
+import { runCommand } from './raw-tools.js';
+import { ended, hostBackend, onHost, signalPid } from './jail-fixture.js';
 import { pinnedDirs } from './daemon-git.js';
 import { jailSpecOf, real, type JailBackend } from './jail.js';
 import { paths, socketTooLong } from '../core/paths.js';
@@ -1082,6 +1086,52 @@ describe('a pool stand', () => {
   // Last in the file: every stand any test above started, by this run's mark, is gone once its test has ended.
   onHost('leaves no process carrying this run’s mark once every test above has ended', () => {
     expect(execFileSync('ps', ['-A', '-o', 'command='], { encoding: 'utf8' }).split('\n').filter((line) => line.includes(RUN))).toEqual([]);
+  });
+});
+
+describe('a worker whose model calls the daemon makes', () => {
+  /** A command in the jail the pool gave a lease, with the environment its worker's commands run in. */
+  const inLease = async (o: { readonly egress?: ReturnType<typeof createEgress> }) => {
+    const stand = await poolOn({ spareModel: () => null, jail: hostBackend(), ...o });
+    const got = await stand.pool.acquire({ adapter: 'codex', taskId: '1', mode: 'implement', model: MODEL, branch: 'feat/way-out' });
+    if (!got.ok) throw new Error(got.error);
+    const { worktree, jail } = got.value, env = stand.spawned.at(-1)?.env ?? {};
+    return { net: jail.net, close: () => stand.pool.close(), curl: (args: string) => runCommand(worktree.path, `/usr/bin/curl -sS -m 10 ${args}`, jail, { env }) };
+  };
+
+  // Its commands had no network at all, so it could install nothing, while every other worker could.
+  onHost('sends its commands out through the proxy alone: a listed site answers, one nobody allowed is a card, and nothing goes round it', async () => {
+    const store = seedStore([]), ask = vi.fn<Asker['ask']>(() => Promise.resolve('no'));
+    const policy = egressPolicy({ store, asker: { ask, withdraw: () => 0 }, bus: createBus(), repo: '/repo' });
+    const proxy = createEgress(policy, (host) => host === 'registry.npmjs.org' ? (socket) => { socket.once('data', () => { socket.end('HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello'); }); } : null);
+    await proxy.listening?.();
+    const lease = await inLease({ egress: proxy });
+    try {
+      expect(lease.net).toBe('proxied');
+      expect(await lease.curl('--proxytunnel http://registry.npmjs.org:443/')).toEqual({ ok: true, value: 'hello' });
+      expect(ask).not.toHaveBeenCalled();
+      const unknown = await lease.curl('--proxytunnel http://nobody-allowed.test:443/');
+      expect(unknown.ok ? '' : unknown.error).toContain('403');
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(ask.mock.calls[0]?.[0]).toContain('nobody-allowed.test');
+      // Past the proxy, to an address kept for documentation: refused (curl's 7), where one let out would time out (28).
+      const round = await lease.curl("--noproxy '*' http://192.0.2.1/");
+      expect(round.ok ? '' : round.error).toContain('exit 7');
+    } finally { await lease.close(); proxy.close?.(); store.close(); }
+  });
+
+  onHost('stays closed where no proxy runs, its own machine included', async () => {
+    // Something that listens on this machine: a proxy the pool was not handed.
+    const other = createEgress(() => Promise.resolve(false)), port = await other.listening?.() ?? 0;
+    const lease = await inLease({});
+    try {
+      expect(lease.net).toBe('none');
+      expect(port).toBeGreaterThan(0);
+      for (const url of [`http://127.0.0.1:${String(port)}/`, 'http://192.0.2.1/']) {
+        const tried = await lease.curl(url);
+        expect(tried.ok ? '' : tried.error).toContain('exit 7');
+      }
+    } finally { await lease.close(); other.close?.(); }
   });
 });
 

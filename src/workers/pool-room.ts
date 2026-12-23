@@ -9,8 +9,8 @@ import { basename, join } from 'node:path';
 import type { Mode } from '../core/intent.js';
 import type { Forbid, RepoSay, RoomDoor, RoomSpawn, SpawnOptions, Worker, WorkerAdapter, WorkerRef } from './adapter.js';
 import type { Egress } from './egress.js';
-import type { Jail, JailSpec, Net } from './jail.js';
-import { jailSpecOf } from './jail.js';
+import type { Jail, JailSpec, Net, WorkerNetwork } from './jail.js';
+import { jailSpecOf, netFor } from './jail.js';
 import { log } from '../core/log.js';
 import { endLeg, endLegConfirmed, type Sweeper } from './owned.js';
 
@@ -144,6 +144,11 @@ export const endNativeLeg = async (leg: string, workerId: string, close?: () => 
 export const rotationModel = (l: { readonly adapter: string; readonly model: string | null }, to: string | null, named: string | null | undefined): string | null => named === undefined ? (to === null || to === l.adapter ? l.model : null) : named;
 
 export const endAtClose = (l: Leg, keep: 'rooms' | 'nothing'): Promise<void> => (keep === 'rooms' && l.worker.release !== undefined ? l.worker.release() : closeLeg(l));
+
+/** A worker's network. Where the pool has a proxy every worker's way out is that one, whoever makes its model calls: its
+ *  commands install and fetch alike, and a site nobody allowed is one card. Without one only a CLI that calls its own
+ *  vendor goes out directly; a worker whose calls the daemon makes stays closed (`jail.ts netFor`). */
+export const netOf = (egress: Egress | undefined, network: WorkerNetwork, mode: string): Net => throughEgress(egress, egress === undefined ? netFor(network, mode) : 'https');
 
 /** A worker's https, through the egress proxy where the pool has one (`egress.ts`): the jail then lets it reach only
  *  loopback, where the proxy is. A worker that reaches nothing, or only its own loopback, is left as it was. */

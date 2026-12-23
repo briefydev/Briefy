@@ -33,7 +33,7 @@ export type JailBackend = 'seatbelt' | 'bwrap' | 'off';
  *  Private vendor state and scratch stay outside these read-only roots. */
 export const guardedForReview = ({ review, worktree }: { readonly review: boolean; readonly worktree: string }): readonly string[] => (review ? [worktree, ...Object.values(pinnedDirs(worktree) ?? {})] : []);
 
-/** Who makes the model calls: the daemon (a raw worker's process needs no network) or the worker process itself
+/** Who makes the model calls: the daemon (a raw worker's commands go out through the proxy alone, `pool-room.ts netOf`) or the worker process itself
  *  (a vendor CLI carries its own API client, so port 443 has to stay open — and only that port). */
 export type WorkerNetwork = 'daemon' | 'self';
 
@@ -228,7 +228,8 @@ const TMP = '/tmp', TMP_DIRS: readonly string[] = [TMP, '/private/tmp', '/privat
  *  in `/tmp` is never "OUTSIDE" what the jail itself keeps writable. */
 export const scratchDirs = (): readonly string[] => [...existing(TMP_DIRS), tmpdir()];
 
-/** What a worker may reach on the network, from who makes its model calls and what the task is for. */
+/** What a worker may reach where no proxy carries its traffic (`pool-room.ts netOf`), from who makes its model calls and
+ *  what the task is for. */
 export const netFor = (network: WorkerNetwork, mode: string): Net => (network === 'self' ? 'https' : mode === 'run' ? 'loopback' : 'none');
 
 /** Whether the jail keeps a path from every worker — `keptSecret`, and each entry of the home its line closes: `~/Documents`
