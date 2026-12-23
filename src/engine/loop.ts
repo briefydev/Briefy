@@ -41,7 +41,7 @@ import { createFileTask, tellsSent, type FileTask } from './file-task.js';
 import { landFronts, agentLeft, newTask } from './room-open.js';
 import { createExit } from './exit.js';
 import { createTour } from './tour.js';
-import { cornerNamed, cornerSaid, createCall, createSay, type Say } from './say.js';
+import { cornerAnswered, cornerNamed, cornerSaid, createCall, createSay, type Say } from './say.js';
 import { modalScroller } from './modal.js';
 import { decodeStream } from './decode-stream.js'; import type { Input } from './input.js';
 import { paste } from './pty-input.js';
@@ -263,6 +263,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     live(e);
     repoEvent(e);
     cornerNamed(e, actions.say);
+    cornerAnswered(s, e);
     // A row removed from the crew lets the selection, the keys and its tabs go with it (`room-open.ts agentLeft`).
     // An agent of yours that was stopped, or never opened, has no terminal left to show: its tab goes the same way.
     agentLeft(s, e);
