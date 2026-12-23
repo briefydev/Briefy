@@ -1369,6 +1369,8 @@ describe('the installed-binary front (no plan login is exercised)', () => {
   it.each([
     { activity: 'tool heartbeat', packet: { type: 'tool_progress', tool_use_id: 'u1', tool_name: 'Bash', parent_tool_use_id: null, elapsed_time_seconds: 30, heartbeat: true } },
     { activity: 'task start', packet: { type: 'system', subtype: 'task_started', task_id: 'task' } },
+    { activity: 'task update', packet: { type: 'system', subtype: 'task_updated', task_id: 'task', patch: { status: 'completed' } } },
+    { activity: 'task list', packet: { type: 'system', subtype: 'background_tasks_changed', tasks: [] } },
     { activity: 'task progress', packet: { type: 'system', subtype: 'task_progress' } },
     { activity: 'task completion', packet: { type: 'system', subtype: 'task_notification', task_id: 'task', summary: 'done', status: 'completed' } },
     { activity: 'tool reply', packet: { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'done' }] } } },
