@@ -12,7 +12,7 @@ const call = (path: string, o: Partial<ChatCall> = {}): ChatCall => ({ id: `c${S
 describe('a chat’s calls by model', () => {
   it.each([
     ['openai-api:m', 400], ['codex-thread:m', 400], ['codex-app:m', 400], ['compat:box:m', 400],
-    ['anthropic-api:m', 1100], ['claude-session:m', 1100],
+    ['anthropic-api:m', 1100], ['claude-session:m', 1100], ['claude-binary:m', 1100],
   ])('means the same by sent and cached on %s', (path, sent) => {
     expect(chatByModel([call(path)])).toMatchObject([{ sent, cached: 600, output: 50 }]);
   });
@@ -25,6 +25,12 @@ describe('a chat’s calls by model', () => {
   it('gives each model of one call its own tokens, and counts what the call left untold once', () => {
     const one = { id: 'one', whole: false }, rows = chatByModel([call('claude-session:m', { ...one, served: 'm' }), call('claude-session:m', { ...one, served: 'helper', costUsd: 0.1 }), call('claude-session:m', { served: 'm-dated' })]);
     expect(rows.map((r) => [r.model, r.calls, r.sent, r.untold, r.costUsd])).toEqual([['m', 2, 2200, 1, 0], ['helper', 1, 1100, 0, 0.1]]);
+  });
+
+  it('names and prices what answered where the installed CLI chose the model itself', () => {
+    const asked = { model: 'default', served: 'claude-opus-5-5' }, rows = chatByModel([call('claude-binary:cli', asked), call('claude-binary:cli', asked), call('acp:cli', { model: 'default' })]);
+    expect(rows.map((r) => [r.path, r.model, r.calls])).toEqual([['claude-binary:cli', 'claude-opus-5-5', 2], ['acp:cli', 'default', 1]]);
+    expect(rows[0]?.listUsd).toBeCloseTo(2 * (costUsd('claude-opus-5-5', USAGE) ?? 0));
   });
 
   it('prices a call’s exact tokens at its model’s own price, by each vendor’s count, beside what was billed', () => {
