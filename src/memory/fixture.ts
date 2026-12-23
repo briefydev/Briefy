@@ -95,6 +95,8 @@ export const rewind = (db: Db, version: number): void => {
   db.exec('DROP TABLE IF EXISTS env_names');
   // …and the models calls were asked for (`usage-asked.ts`), made the same way.
   db.exec('DROP TABLE IF EXISTS usage_asked');
+  // …and what each model of a call used, with the trigger that forgets it (`usage-models.ts`), made the same way.
+  db.exec('DROP TRIGGER IF EXISTS usage_models_gone; DROP TABLE IF EXISTS usage_models');
   // And the repo index (`store-events.ts EVENTS_BY_REPO`, 2026-10-23): made beside the schema too, at every writer's open.
   db.exec('DROP INDEX IF EXISTS events_repo_type');
   // …and the index of the receipts events refer to (`store-receipts.ts EVENTS_BY_RECEIPT`), made the same way.
