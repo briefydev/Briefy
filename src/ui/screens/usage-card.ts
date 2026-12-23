@@ -12,23 +12,21 @@ import type { Modal } from './cockpit.js';
 import type { Key } from './dialog.js';
 import { GLASS_SIDE } from './glass.js';
 import { telemetryRows } from './usage-facts.js';
-import { contextReading, dayReading, nowRows, planReadings, workerName, type Reading, type Title } from './usage-now.js';
+import { contextReading, dayReading, NOT_REPORTED, nowRows, planReadings, titleRow, workerName, type Reading, type Title } from './usage-now.js';
 import { chatRows } from './usage-chat.js';
 import { workersRows } from './usage-workers.js';
 import { wrapRuns } from './wrap.js';
 
 const SIDES = 2;
 /** The widest the card's words run, and the fewest: the drawn card is this and its glass. */
-const WIDEST = 50;
+const WIDEST = 62;
 const NARROWEST = 28;
-const NOW_WIDEST = 62;
 /** Where a fact's value starts on the rows under the hairline: `Cache      warm …`. */
 const FACT_COLUMN = 11;
 const TRACE_CELLS = 24;
 const SMALL_COUNT = 1000;
 
 type Rows = readonly (readonly Cell[])[];
-const BLANK: readonly Cell[] = [];
 
 /** A row with its label at the left and its value flush right, `width` wide. */
 const spread = (label: readonly Cell[], value: readonly Cell[], width: number): readonly Cell[] => [...label, p(' '.repeat(Math.max(1, width - cellsWide(label) - cellsWide(value)))), ...value];
@@ -58,7 +56,7 @@ const limitRows = (l: Limit, now: number, width: number, readingAt: number | und
   ...(l.at !== undefined && reportedAt(l.at, now) !== reportedAt(readingAt, now) ? [[c('t3', reportedAt(l.at, now))]] : []),
 ];
 
-const heading = (text: string): readonly Cell[] => [bold(c('accent', text))];
+const heading = (text: string): readonly Cell[] => [bold(c('t1', text))];
 
 /** A fact under the hairline: its name quiet, its value from one column. */
 const fact = (name: string, value: readonly Cell[]): readonly Cell[] => [c('t3', name.padEnd(FACT_COLUMN)), ...value];
@@ -72,15 +70,10 @@ const missingUsage = (meter: Meter | undefined, now: number): string => {
   return meter?.allowanceState === 'awaiting' ? 'Waiting for the first usage report' : 'Unknown: this connection has not reported usage';
 };
 
-/** Absence remains visible, including the interval after a reported reset. */
-const planRows = (meter: Meter | undefined, now: number, width: number): Rows => {
-  if (meter !== undefined) limitsDue(meter, now);
-  const open = meter === undefined ? [] : openLimits(meter, now);
-  const rows = open.length === 0
-    ? [[c('t2', missingUsage(meter, now))]]
-    : open.flatMap((l) => limitRows(l, now, width, meter?.limitsAt));
-  const expired = meter?.limits.some((l) => l.resets <= now) === true;
-  return [...rows, ...(open.length > 0 && expired ? [[c('t3', 'Some limits are waiting for a new report')]] : []), ...(open.length === 0 ? [] : [[c('t3', reportedAt(meter?.limitsAt, now))]])];
+/** A connection's reported windows, and when they were read. */
+const planRows = (meter: Meter, now: number, width: number): Rows => {
+  const waits = meter.limits.some((l) => l.resets <= now);
+  return [...openLimits(meter, now).flatMap((l) => limitRows(l, now, width, meter.limitsAt)), ...(waits ? [[c('t3', 'Some limits are waiting for a new report')]] : []), [c('t3', reportedAt(meter.limitsAt, now))]];
 };
 
 /** How long it has run and what it changed, off the task's clock and the diff its pane already holds. */
@@ -107,38 +100,36 @@ const chatFront = (f: FrameInput): FrontListResult['fronts'][number] | undefined
   return rows.find((x) => x.id === f.conversation.screen.candidate) ?? rows.find((x) => x.selected);
 };
 
-/** The chat's model and what pays for it (task row 125): `✳ Opus 5.5 · API key`. */
-const chatTitle = (f: FrameInput): string => {
-  const paid = chatFront(f)?.paid ?? '';
-  return paid === '' ? f.status.model : `${f.status.model} · ${paid}`;
+/** Why another connection has no window to show, in the words the card's own rows use. */
+const unread = (meter: Meter, now: number): string => {
+  if (meter.limits.some((limit) => limit.resets <= now)) return 'reset passed';
+  return meter.allowanceState === 'awaiting' ? 'no report yet' : NOT_REPORTED;
 };
 
-/** Latest provider observations, with the task they came from. These are never added together. */
-const plansSeen = (f: FrameInput, width: number): Rows => {
-  const seen = latestReadings(f.live.tree);
+/** Latest provider observations, with the task they came from. These are never added together. A connection with none is
+ *  one row, once, however many workers run on it, and none where the chat has said it of its own. */
+const plansSeen = (f: FrameInput, about: About, width: number): Rows => {
+  const seen = latestReadings(f.live.tree), now = f.live.now;
   if (seen.length === 0) return [[c('t3', 'No reports from workers yet')]];
+  const own = missingRows(f, about).length > 0 ? chatFront(f)?.allowanceAdapter : undefined, said = new Set<string>();
   return seen.flatMap(({ worker, meter }): Rows => {
+    limitsDue(meter, now);
     const face = f.fronts?.workers?.find((x) => x.id === worker.adapter);
     const name = face === undefined ? worker.adapter : `${face.mark} ${face.name}${face.paid === '' ? '' : ` · ${face.paid}`}`;
-    return [[c('t2', clipWords(name, width))], [c('t4', `Reported by task #${worker.taskId}`)], ...planRows(meter, f.live.now, width), BLANK];
+    if (openLimits(meter, now).length > 0) return [[c('t2', clipWords(name, width))], [c('t3', `Reported by task #${worker.taskId}`)], ...planRows(meter, now, width)];
+    if (said.has(name) || worker.adapter === own) return [];
+    said.add(name);
+    return [spread([c('t2', clipWords(name, width))], [c('t3', unread(meter, now))], width)];
   });
 };
 const keysBilled = (f: FrameInput, width: number): Rows =>
   (f.fronts?.keys ?? []).filter((k) => k.state !== 'none').flatMap((k) => paired(k.name, k.state === 'off' ? 'off' : k.spentUsd === undefined ? 'Spend not reported' : `≈${usd(k.spentUsd)} this month in Briefy`, width));
 
-/** The details' title. */
-const titleRow = (f: FrameInput, a: About, width: number): readonly Cell[] => {
-  const w = a.w;
-  // A task removed while its card was open is named by its number, never by the chat's model.
-  const model = w !== null ? workerName(w) : a.taskId === null ? chatTitle(f) : `#${a.taskId}`;
-  return [bold(c('t1', clipWords(model, width)))];
-};
-
 /** The session identity stays visible even when two workers run the same model. */
-const identityRow = (f: FrameInput, a: About): readonly Cell[] => {
-  if (a.taskId === null) return [c('accent', 'Briefy'), c('t3', ' · conversation')];
+const identityRows = (f: FrameInput, a: About): Rows => {
+  if (a.taskId === null) return [];
   const face = f.fronts?.workers?.find((x) => x.id === a.w?.adapter);
-  return [c('accent', `Task #${a.taskId}`), c('t3', ` · ${face?.name ?? a.w?.adapter ?? 'session unavailable'}${a.w?.effort ? ` · ${a.w.effort} effort` : ''}`)];
+  return [[c('t3', `Task #${a.taskId} · ${face?.name ?? a.w?.adapter ?? 'session unavailable'}${a.w?.effort ? ` · ${a.w.effort} effort` : ''}`)]];
 };
 
 /** The button a used-up window offers, filled with the accent across whole cells: the switch; another agent may still share this account limit. */
@@ -163,9 +154,6 @@ const allowanceOf = (f: FrameInput, a: About): Meter | undefined => {
 /** What the chat's CLI said of its plan: the chat's card alone shows it. */
 const heardOf = (f: FrameInput, a: About): readonly HeardLimit[] => (a.taskId === null ? chatHeard(f.fronts, f.conversation.screen.candidate) : []);
 
-/** The card's rows, the last blank trimmed. */
-const trimmed = (rows: Rows): Rows => (rows.at(-1)?.length === 0 ? trimmed(rows.slice(0, -1)) : rows);
-
 const nativeSelected = (f: FrameInput, about: About): boolean =>
   (about.taskId === null || about.w !== null) && nativeConnection(about.w, f.conversation.screen.candidate);
 
@@ -178,7 +166,7 @@ const nativeWeeklyRows = (f: FrameInput, about: About, width: number): Rows => {
   return [heading('Recorded in Briefy · Codex'), [c('t3', use.weekReset === null ? 'Last 7 days' : 'Current account week')],
     ...paired('Input', `${count(use.input)} tokens`, width), ...paired('Output', `${count(use.output)} tokens`, width),
     ...(use.stopAt === null ? [] : paired('Stop new turns at', `${String(use.stopAt)}% weekly usage`, width)),
-    [c('t3', 'These totals do not show how much of your plan is left.')], BLANK];
+    [c('t3', 'These totals do not show how much of your plan is left.')]];
 };
 
 /** Why a plan has no reading to show: not asked yet, never said, or its reset has passed. */
@@ -189,11 +177,10 @@ const missingRows = (f: FrameInput, a: About): Rows => {
 
 const detailsRows = (f: FrameInput, about: About, width: number): Rows => {
   const facts = [...telemetryRows(f, about), ...factRows(f, about)];
-  const accounts = about.taskId === null ? [heading('Account reports in Briefy'), ...plansSeen(f, width), ...keysBilled(f, width), BLANK] : [];
-  return [heading('Details'), ...(facts.length === 0 ? [[c('t3', 'No detailed readings yet')]] : facts), BLANK,
+  const accounts = about.taskId === null ? [heading('Account reports in Briefy'), ...plansSeen(f, about, width), ...keysBilled(f, width)] : [];
+  return [...(facts.length === 0 ? [[c('t3', 'No detailed readings yet')]] : facts),
+    ...missingRows(f, about), [c('t3', sourceWords(allowanceOf(f, about), f.live.now))],
     ...nativeWeeklyRows(f, about, width), ...accounts,
-    ...missingRows(f, about),
-    [c('t3', sourceWords(allowanceOf(f, about), f.live.now))],
     [c('t3', 'Older messages may be summarised as the chat grows.')],
     [c('t3', 'Cost estimates are not subscription charges.')]];
 };
@@ -223,20 +210,20 @@ const readingsOf = (f: FrameInput, a: About): readonly Reading[] => {
 const SWITCH_KEY: Key = { key: '↵', word: 'choose agent' };
 const NOW_KEYS: readonly Key[] = [{ key: 'w', word: 'workers' }, { key: 'm', word: 'models' }, { key: 'd', word: 'details' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }];
 const nowModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
-  const width = Math.max(NARROWEST, Math.min(NOW_WIDEST, room)), button = usageSwitchAllowed(f);
+  const width = Math.max(NARROWEST, Math.min(WIDEST, room)), button = usageSwitchAllowed(f);
   const rows = nowRows(f, { title: titleOf(f, a), readings: readingsOf(f, a), width }).flatMap((row) => (cellsWide(row) <= width ? [row] : wrapRuns(row, width)));
   const cells = button ? [...rows, ...wrapRuns([c('t3', 'Other agents may share this account limit.')], width), moveButton] : rows;
   return { cells, keys: [...(button ? [SWITCH_KEY] : []), ...NOW_KEYS], picks: cells.map((_, i) => (button && i === cells.length - 1 ? 0 : null)), tight: true };
 };
 
-const detailsModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks'> => {
+const detailsModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
   const width = Math.max(NARROWEST, Math.min(WIDEST, room));
-  const cells = trimmed([heading('Usage & context'), BLANK, titleRow(f, a, width), identityRow(f, a), BLANK, ...detailsRows(f, a, width)]).flatMap((row) => wrapRuns(row, width));
-  return { cells, keys: [...(usageSwitchAllowed(f) ? [SWITCH_KEY] : []), { key: 'd', word: 'overview' }, { key: 's', word: 'full status' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }], picks: cells.map(() => null) };
+  const cells = [titleRow(titleOf(f, a), width), ...identityRows(f, a), ...detailsRows(f, a, width)].flatMap((row) => wrapRuns(row, width));
+  return { cells, keys: [...(usageSwitchAllowed(f) ? [SWITCH_KEY] : []), { key: 'd', word: 'overview' }, { key: 's', word: 'full status' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }], picks: cells.map(() => null), tight: true };
 };
 
 const pageOf = (rows: (f: FrameInput, width: number) => Rows) => (f: FrameInput, _a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
-  const cells = rows(f, Math.max(NARROWEST, Math.min(NOW_WIDEST, room)));
+  const cells = rows(f, Math.max(NARROWEST, Math.min(WIDEST, room)));
   return { cells, keys: [{ key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'back' }], picks: cells.map(() => null), tight: true };
 };
 
