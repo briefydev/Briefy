@@ -20,11 +20,11 @@ import { mergeTask } from './results.js';
 import { legProgress } from './task-fixture.js';
 
 /** A real detached task checkout and leg, with only the worker's stream scripted. No helper commits its report. */
-const reportedTask = async (o: { readonly mode?: Mode; readonly answer?: true; readonly attribution?: string; readonly subject?: string; readonly files?: Readonly<Record<string, string>>; readonly capability?: Capability } = {}) => {
+const reportedTask = async (o: { readonly mode?: Mode; readonly answer?: true; readonly attribution?: string; readonly subject?: string; readonly branch?: string; readonly files?: Readonly<Record<string, string>>; readonly capability?: Capability } = {}) => {
   const repo = await fixtureRepo({ ...o.files, 'a.txt': 'before\n', 'gone.txt': 'remove\n', 'from.txt': 'rename\n', 'AGENTS.md': 'Keep the public API.\n', '.briefy.json': JSON.stringify({ checks: [], attribution: o.attribution ?? 'none', identity: 'Project Helper <helper@example.test>' }) }, o.subject ?? 'Keep the base');
   gitIn(repo, ['config', 'user.name', 'Project Owner']);
   gitIn(repo, ['config', 'user.email', 'owner@example.test']);
-  const { w } = await workedCheckout('fix/report-save', { repo });
+  const { w } = await workedCheckout(o.branch ?? 'fix/report-save', { repo });
   const h = bootHarness(repo), mode = o.mode ?? 'implement';
   onTestFinished(() => { h.store.close(); });
   h.store.ensureTask('7', 'Update a.txt', mode);
@@ -68,6 +68,33 @@ it('saves before normalizing the report, keeps file notes, follows HEAD and runs
   expect(gitIn(t.repo, ['rev-parse', t.w.branch])).toBe(headSha(t.w.path));
   expect(gitIn(t.repo, ['rev-parse', 'main'])).toBe(t.w.base);
 });
+
+it('names as unheld only a path no commit touched, never one a later commit or merge put back', async () => {
+  const t = await reportedTask({ files: { 'kept/b.txt': 'before\n' } });
+  const commit = (files: Readonly<Record<string, string>>, subject: string): void => {
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(t.w.path, file), text);
+    gitIn(t.w.path, ['add', '-A']);
+    gitIn(t.w.path, ['commit', '-qm', subject]);
+  };
+  const report = emptyReport({ summary: 'Keep the update', changes: ['a.txt', 'kept/b.txt', 'kept/', 'side.txt', 'gone.txt'].map((path) => ({ path, kind: 'modified' as const, note: '' })) });
+  const unheld = async (): Promise<readonly string[] | undefined> => {
+    const { output } = await t.send(report);
+    return output?.kind === 'report' ? output.unheld : ['no report'];
+  };
+  commit({ 'kept/b.txt': 'after\n' }, 'Edit b');
+  commit({ 'kept/b.txt': 'before\n' }, 'Put b back');
+  // Commits that come to no change leave every named file claimed, which is what sends the report back.
+  expect(await unheld()).toEqual(['a.txt', 'kept/b.txt', 'kept/', 'side.txt', 'gone.txt']);
+  commit({ 'a.txt': 'after\n' }, 'Edit a');
+  expect(await unheld()).toEqual(['side.txt', 'gone.txt']);
+  gitIn(t.w.path, ['checkout', '-q', '-b', 'side', t.w.base]);
+  commit({ 'side.txt': 'side\n' }, 'Add side');
+  gitIn(t.w.path, ['checkout', '-q', '-']);
+  gitIn(t.w.path, ['merge', '-q', '--no-ff', '--no-commit', 'side']);
+  gitIn(t.w.path, ['rm', '-qf', 'side.txt']);
+  commit({}, 'Merge side without its file');
+  expect(await unheld()).toEqual(['gone.txt']);
+}, 30_000);
 
 // The third walk, 2026-11-28: the user's history read `add single HTML page and tested page-logic module for the we…` —
 // a report's headline cut mid-word, the rest of it nowhere. A subject is cut between words and says so, the whole
@@ -126,6 +153,11 @@ it('takes a subject only as the repo’s history writes them: a plain one never 
   const t = await reportedTask({ subject: 'chore: keep the base' });
   expect(await committedAs(t, 'Update the note\n\nRefs: SHOP-41')).toBe('fix: Keep the update');
   expect(await committedAs(t, 'fix(notes): update the note\n\nRefs: SHOP-41')).toBe('fix(notes): update the note\n\nRefs: SHOP-41');
+});
+
+it('words the headline with no type where nobody said the kind of change', async () => {
+  const t = await reportedTask({ subject: 'chore: keep the base', branch: 'feat/report-save' });
+  expect(await committedAs(t, 'Update the note')).toBe('Keep the update');
 });
 
 it('accepts worker-created commits and repeated reports without adding empty commits', async () => {

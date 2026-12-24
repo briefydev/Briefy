@@ -6,7 +6,7 @@
 // checkout may be the only copy of its work.
 //
 // So the boot names them. Where the folder is gone **by your own word** (`gone.ts`: you left it, and it is deleted),
-// on the keep/delete card finished work's checkouts already get (`reclaim.ts`): `keep` stays in the answered cards and
+// on the keep/delete card ended work's checkouts already get (`reclaim.ts`): `keep` stays in the answered cards and
 // is never asked again, `delete` removes exactly the folders the card named — each read again just before it goes, each
 // strictly inside the root of Briefy's it belongs to. **A folder is the path the disk resolves**, on the card, in the
 // compare with every other row's checkout and in the removal: a middle folder swapped for a link resolved into another

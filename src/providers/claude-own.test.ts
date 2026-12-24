@@ -16,12 +16,14 @@ import { toolCtx, watchedCtx } from '../tools/fixture.js';
 import { STORE_SHUT } from '../tools/sandbox.js';
 import { fixtureRepo, gitIn, tempDir } from '../workers/fixture.js';
 import { insideJail, sandboxBuilt } from '../workers/jail-fixture.js';
+import { answeringOn, dialling } from '../workers/jail-net-fixture.js';
+import { paths } from '../core/paths.js';
 import { detectJailBackend } from '../workers/jail.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import { wholeHarness } from './claude-own.js';
 import { checkoutDoor, heardDoor } from './own-fixture.js';
 import { claudeControls } from './claude-controls.js';
-import type { OwnSandbox } from './types.js';
+import type { AsYou, OwnSandbox } from './types.js';
 
 const ask: Parameters<CanUseTool>[2] = { signal: new AbortController().signal, toolUseID: 'u0' } as Parameters<CanUseTool>[2];
 const pre = (tool: string, input: Record<string, unknown>, id: string): HookInput => ({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, tool_use_id: id, session_id: 's', transcript_path: '', cwd: '/repo' });
@@ -88,6 +90,10 @@ describe('wholeHarness', () => {
     };
     expect(await read(files.output)).toBe('read');
     for (const file of [files.link, files.key, files.other, files.log, files.login, join(homedir(), '.ssh', 'id_rsa')]) expect(await read(file), file).toContain('holds secrets, and on full-auto nobody is asked');
+    // Where the chat runs as the person, the same output is no question, and a secret is one.
+    const first = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir, 'yours').options.hooks?.PreToolUse?.[0]?.hooks[1];
+    const asks = async (path: string): Promise<boolean> => JSON.stringify(await run(first, { ...pre('Read', { file_path: path }, 'r2'), transcript_path: files.log })).includes('"ask"');
+    expect([await asks(files.output), await asks(files.login)]).toEqual([false, true]);
   });
 
   it('carries CLI ownership into the existing gate and rejects malformed provenance', async () => {
@@ -159,7 +165,30 @@ describe('wholeHarness', () => {
     refused('u1', 'Permission denied.', '\u001b[1mIt deletes a branch.\u001b[0m');
     refused('u2', 'Permission denied. Reason: It deletes a branch.', 'It deletes a branch.');
     refused('u3', 'Permission denied.');
-    expect(h.said).toEqual(['u1 "Permission denied.\\nIt deletes a branch." true', 'u2 "Permission denied. Reason: It deletes a branch." true', 'u3 "Permission denied." true']);
+    // One Briefy said no to comes with no notice, only the decision stamped beside its result; a run that failed has neither.
+    const stamped = (id: string, decision: string): void => {
+      heard(Object.assign({ type: 'user' as const, parent_tool_use_id: null, message: { role: 'user' as const, content: [{ type: 'tool_result' as const, tool_use_id: id, content: 'no', is_error: true }] } }, { tool_result_meta: [{ id, permission_decision: { decision } }] }));
+    };
+    stamped('u4', 'reject');
+    stamped('u5', 'accept');
+    expect(h.said).toEqual(['u1 "Permission denied.\\nIt deletes a branch." true refused', 'u2 "Permission denied. Reason: It deletes a branch." true refused', 'u3 "Permission denied." true refused', 'u4 "no" true refused', 'u5 "no" true']);
+  });
+
+  // The answers' shapes are Claude Code 2.1.358's own.
+  it('hears a command the CLI moved to the background as still running, before its answer, and no other', () => {
+    const { h, door } = heardDoor(), { heard } = wholeHarness({ ...door, left: (id) => { h.said.push(`${id} left`); } }, '', '/repo');
+    const answers = (id: string, result: object): void => { heard({ type: 'user', parent_tool_use_id: null, tool_use_result: { stdout: '', stderr: '', interrupted: false, isImage: false, noOutputExpected: false, ...result }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'out', is_error: false }] } } as unknown as Parameters<typeof heard>[0]); };
+    answers('u1', { backgroundTaskId: 'b078cbj1u', timedOutAfterMs: 3000 });
+    answers('u2', {});
+    expect(h.said).toEqual(['u1 left', 'u1 "out" false', 'u2 "out" false']);
+  });
+
+  it('hears a command left running end, by the call that started it', () => {
+    const { door } = heardDoor(), over: string[] = [], { heard } = wholeHarness({ ...door, over: (id) => { over.push(id); } }, '', '/repo');
+    const ends = (call: object): void => { heard({ type: 'system', subtype: 'task_notification', task_id: 't', status: 'completed', output_file: '', summary: '', ...call } as unknown as Parameters<typeof heard>[0]); };
+    ends({ tool_use_id: 'u1' });
+    ends({});
+    expect(over).toEqual(['u1']);
   });
 
   it('binds the never-rules on every call before it runs, and shows each in Briefy’s words but Briefy’s own', async () => {
@@ -190,10 +219,10 @@ describe('wholeHarness', () => {
   describe('the CLI’s own question tool', () => {
     const which = { question: 'Which store?', header: 'Store', multiSelect: false, options: [{ label: 'sqlite', description: 'one file' }, { label: 'postgres', description: 'a server', preview: 'docker run postgres' }] };
     const checks = { question: 'Which checks?', header: 'Checks', multiSelect: true, options: [{ label: 'lint', description: '' }, { label: 'types', description: '' }] };
-    const put = async (profile: Profile, input: Record<string, unknown>) => {
+    const put = async (profile: Profile, input: Record<string, unknown>, answers: readonly string[] = []) => {
       const { ctx, dir } = watchedCtx('own-question');
       const cards: { readonly text: string; readonly options: readonly string[] }[] = [];
-      const door = createOwnDoor({ permits: () => Promise.reject(new Error('a question is no permission')), context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => profile }, ask: (text, options) => { cards.push({ text, options }); return Promise.resolve(options[0] ?? ''); } }) });
+      const door = createOwnDoor({ permits: () => Promise.reject(new Error('a question is no permission')), context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => profile }, ask: (text, options) => { cards.push({ text, options }); return Promise.resolve(answers[cards.length - 1] ?? options[0] ?? ''); } }) });
       return { cards, said: await wholeHarness(door, '', dir).options.canUseTool?.('AskUserQuestion', input, ask) };
     };
 
@@ -206,10 +235,17 @@ describe('wholeHarness', () => {
       expect(said).toEqual({ behavior: 'allow', updatedInput: { questions: [which, checks], answers: { 'Which store?': 'sqlite', 'Which checks?': 'lint (the card takes one choice, so this is the only one they could pick; others may hold too)' } } });
     });
 
-    it('asks nobody on full-auto, in the words Briefy’s own question tool says it', async () => {
-      const { cards, said } = await put('full-auto', { questions: [which] });
+    // The CLI words whatever is in `answers` as the user's own, so what nobody said goes back as a refusal's message.
+    it('asks nobody on full-auto, and says once that Briefy’s setting decided it, never the user', async () => {
+      const { cards, said } = await put('full-auto', { questions: [which, checks] });
       expect(cards).toEqual([]);
-      expect(JSON.stringify(said)).toContain('nobody is asked on a card here (full-auto)');
+      expect(said).toEqual({ behavior: 'deny', message: expect.stringMatching(/^"Which store\?", "Which checks\?": Briefy did not put this question to the user, so this is not their answer: Briefy is set to full-auto.*Otherwise decide yourself/u) as unknown });
+    });
+
+    it.each([['the last client went', NO_CLIENT], ['the turn was stopped', WITHDRAWN], ['the dial reached full-auto', UNASKED]])('hands back only the answer the person gave where %s before the next', async (_why, closed) => {
+      const { cards, said } = await put('auto-edits', { questions: [which, checks] }, ['postgres', closed]);
+      expect(cards).toHaveLength(2);
+      expect(said).toEqual({ behavior: 'deny', message: expect.stringMatching(/^The user answered "Which store\?" with "postgres"\.\n"Which checks\?": the user has not answered: /u) as unknown });
     });
 
     it('says so where a question cannot be read, and never answers it empty', async () => {
@@ -273,6 +309,10 @@ describe('wholeHarness', () => {
       expect(await at('auto-edits', 'keep planning').done()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('keep planning') as unknown });
       expect(await at('manual', 'use sqlite').done()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('They said: use sqlite') as unknown });
       expect(await yes.done({})).toMatchObject({ behavior: 'deny' });
+    });
+
+    it.each([NO_CLIENT, WITHDRAWN, UNASKED])('holds a plan whose card closed with “%s”, and never as the user’s words', async (closed) => {
+      expect(await at('auto-edits', closed).done()).toEqual({ behavior: 'deny', message: expect.stringMatching(/^the user has not answered: (?!.*They said)/u) as unknown });
     });
 
     it('offers no way past the dial at plan, and asks nobody on full-auto', async () => {
@@ -502,7 +542,8 @@ describe('the chat’s own commands', () => {
     const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => toolCtx(dir) }), '', dir);
     const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
     vi.unstubAllEnvs();
-    const run = (line: string): Promise<string> => new Promise((resolve) => { execFile(prefix, [line], { cwd: dir, encoding: 'utf8' }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); }); });
+    // Its input is no socket: bash reads the home's `.bashrc` where it is one, and says so where that is closed.
+    const run = (line: string): Promise<string> => new Promise((resolve) => { execFile('/bin/sh', ['-c', 'exec "$0" "$1" </dev/null', prefix, line], { cwd: dir, encoding: 'utf8' }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); }); });
     try {
       expect([await run(`PATH="${guard}:$PATH" && rm gone.txt`), existsSync(join(dir, 'gone.txt'))]).toEqual(['guarded\n', false]);
       expect(await run('nice -n 5 echo ran')).toBe('ran\n');
@@ -511,6 +552,17 @@ describe('the chat’s own commands', () => {
       await run(`echo x >> "${join(guard, 'rm')}"; echo x > "${join(guard, 'new')}"`);
       expect([readFileSync(join(guard, 'rm'), 'utf8').endsWith('"$@"\n'), existsSync(join(guard, 'new'))]).toEqual([true, false]);
     } finally { harness.done?.(); await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  inSandbox('are kept from the daemon’s own socket, where it answers, by the launch the chat really gets', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.txt': 'one\n' }, 'base')), harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', ctx.cwd);
+    const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '', line = dialling(paths.socket).map((word) => `'${word}'`).join(' ');
+    try {
+      await answeringOn(paths.socket, async () => {
+        const said = await new Promise((resolve) => { execFile(prefix, [line], { cwd: ctx.cwd, encoding: 'utf8' }, (_error, stdout) => { resolve(stdout); }); });
+        expect(said).toBe('refused\n');
+      });
+    } finally { harness.done?.(); await endTurn(ctx.cwd, 't1'); }
   }, 60_000);
 
   // A call its own CLI refuses early never reaches a hook, and is shown from its answer: it is marked too.
@@ -532,5 +584,42 @@ describe('the chat’s own commands', () => {
     expect(await harness.shell?.()).toEqual({ env: {}, said: 'Your Bash commands run as the user, outside any sandbox: no jail here.' });
     await harness.options.canUseTool?.('Bash', { command: 'git push' }, ask);
     expect(h.permitted).toEqual([{ kind: 'shell', command: 'git push' }]);
+  });
+});
+
+// The person's own line: the CLI's permission mode decides what runs unasked, so whatever it asks about is theirs.
+describe('the launch the person’s own line gets', () => {
+  const asYou = (over: Partial<AsYou> = {}): AsYou => ({ start: () => Promise.resolve({ env: { MARK: '1' }, done: () => undefined }), dial: () => 'full-auto', turn: () => 't1', first: () => Promise.resolve(false), ...over });
+  const harnessOf = (over: Partial<AsYou> = {}) => { const { h, door } = heardDoor(); return { h, harness: wholeHarness({ ...door, asYou: asYou(over) }, '', '/repo', 'yours') }; };
+
+  it('is told where its commands run, never of a sandbox, and carries the CLI’s mode for the dial', async () => {
+    const shell = await harnessOf().harness.shell?.();
+    expect([shell?.env, shell?.mode, shell?.said.includes('outside any sandbox'), shell?.said.includes('run in Briefy’s sandbox')]).toEqual([{ MARK: '1' }, 'auto', true, false]);
+  });
+
+  it('is refused by a door that has none, never opened in its place', () => {
+    expect(() => wholeHarness(heardDoor().door, '', '/repo', 'yours')).toThrow('no launch outside the sandbox');
+  });
+
+  it.each(['full-auto', 'auto-edits', 'manual'] as const)('puts each call the CLI’s check asks about on a card, on %s, and never answers it itself', async (dial) => {
+    const { dir, ctx } = watchedCtx('as-you'), cards: string[] = [];
+    const turn = { ...ctx, tasks: { ...ctx.tasks, profile: (): Profile => dial }, ask: (text: string) => { cards.push(text); return Promise.resolve('n'); } };
+    const { options } = wholeHarness({ ...createOwnDoor({ permits: askingPermits, context: () => turn }), asYou: asYou() }, '', dir, 'yours');
+    for (const [tool, input] of [['Bash', { command: 'npm test' }], ['Edit', { file_path: join(dir, 'a.txt'), old_string: '', new_string: 'x' }], ['SomeNewTool', {}]] as const)
+      expect(await options.canUseTool?.(tool, input, ask), tool).toMatchObject({ behavior: 'deny' });
+    expect(cards).toHaveLength(3);
+    expect(await options.canUseTool?.('mcp__briefy__board', {}, { ...ask, mcpServer: { name: 'briefy', source: 'sdk' } })).toMatchObject({ behavior: 'allow' });
+  });
+
+  it('asks first where Briefy must, where it could not weigh the call, and where the CLI is in another mode than the dial’s', async () => {
+    const drifts: boolean[] = [];
+    const says = async (over: Partial<AsYou>, input: Readonly<Record<string, unknown>> = {}, tool = 'Bash'): Promise<unknown> => run(harnessOf(over).harness.options.hooks?.PreToolUse?.[0]?.hooks[1], { ...pre(tool, { command: 'ls' }, 'u1'), permission_mode: 'auto', ...input });
+    const asks = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } };
+    expect([await says({}), await says({ first: () => Promise.resolve(true) }), await says({ first: () => Promise.reject(new Error('unread')) })]).toEqual([{}, asks, asks]);
+    // A call that names no mode is not known to be in the dial's.
+    for (const permission_mode of ['auto', 'default', 'plan', undefined]) await says({ first: (_id, _call, drifted) => { drifts.push(drifted); return Promise.resolve(false); } }, { permission_mode });
+    expect(drifts).toEqual([false, true, false, true]);
+    // Briefy's own tools ask by themselves.
+    expect(await says({ first: () => Promise.resolve(true) }, {}, 'mcp__briefy__git')).toEqual({});
   });
 });

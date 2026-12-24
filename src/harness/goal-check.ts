@@ -13,6 +13,7 @@ import type { GoalsOptions } from './goals.js';
 import { goalReport } from './integrate.js';
 import { browserGoalChecks, goalFork, type GoalCheckRow } from './goal-report.js';
 import { verdictSaid } from './merge-after.js';
+import { lacking, onPackages, stoodOn } from '../workers/check-packages.js';
 import { reachingAs } from '../workers/check-door.js';
 import { git } from './results.js';
 import { reinstallIn } from './throwaway.js';
@@ -58,17 +59,18 @@ export const verifiedGoal = async (o: { readonly store: Pick<Store, 'goal' | 're
   if (browser !== null) return browser;
   const report = await goalReport(goal, summary, o.rows);
   // …with the packages the branch's own lockfile names, never what its checkout was made with (`throwaway.ts`).
-  await reinstallIn(git, goal.repo, goal.path);
+  const packages = await reinstallIn(git, goal.repo, goal.path);
   // The landing checkout's current contract reaches older goals too; the fork still scopes their diffs.
-  const checks = await git(goal.repo, ['rev-parse', 'HEAD']);
-  if (!checks.ok) return { passed: false, text: `checks not read: ${checks.error}` };
+  const tip = await git(goal.repo, ['rev-parse', 'HEAD']);
+  if (!tip.ok) return { passed: false, text: `checks not read: ${tip.error}` };
   const base = await goalFork(goal);
   // Unread, the declared full form runs.
   const scope = await goalTestScope(goal, base);
-  const v = await reachingAs(goal.repo, goalId, () => verifyWorktree({ cwd: goal.path, repo: goal.repo, base, checksRef: checks.value.trim(), mode: 'implement', report, sentBack: () => true, jail: o.jail(goal), ...(scope.ok ? { goalTests: scope.value } : { full: true as const }) }));
+  const v = await reachingAs(goal.repo, goalId, () => verifyWorktree({ cwd: goal.path, repo: goal.repo, base, checksRef: tip.value.trim(), mode: 'implement', report, packages: { on: stoodOn(packages).on === 'checks' ? 'goal' : 'borrowed' }, sentBack: () => true, jail: o.jail(goal), ...(scope.ok ? { goalTests: scope.value } : { full: true as const }) }));
   // The tests reaching the goal's files run in the check's own scoped form: red there is the declared check's red, and
   // only a run cut at its time that named no failure is left to the merge's full run (`verdictSaid`).
-  const said = verdictSaid(v);
+  // What fails for want of packages is unknown, as a check cut at its time is: the merge's own run decides it.
+  const checks = v.checks.map((c) => (c.declared === true ? onPackages(c, packages) : c)), said = verdictSaid({ ...v, checks }), unknown = packages.without && checks.every((c) => c.ok || c.warning === true || lacking(c));
   const empty = v.checks.some((c) => c.tests === true && c.evidence === GOAL_UNCHANGED) ? GOAL_UNCHANGED : '';
-  return { passed: said.passed, text: [said.words, empty].filter((part) => part !== '').join(' · '), checks: [...v.checks] };
+  return { passed: said.passed || unknown, text: [said.words, empty, said.words.includes(packages.said) ? '' : packages.said].filter((part) => part !== '').join(' · '), checks };
 };

@@ -322,6 +322,72 @@ describe('the daemon’s front tool door', () => {
   });
 });
 
+describe('the person’s own terminal, connected', () => {
+  it('has their session opened ahead of its first line, and no other connection does', async () => {
+    const b = await frontOn(await tempDir()), expects = vi.spyOn(b.front, 'expects').mockReturnValue(undefined);
+    const list = handlersFor(b).handlers.get('front.list'), opened: number[] = [];
+    for (const who of ['window', 'child', 'program', 'here'] as const) {
+      await list?.({}, undefined, () => Promise.resolve(who));
+      await Promise.resolve();
+      opened.push(expects.mock.calls.length);
+    }
+    expect(opened).toEqual([0, 0, 0, 1]);
+    await b.stop();
+  });
+
+  it('is the one place an answer is told to have been given at, and one from another window or program is taken too', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), told: string[] = [];
+    for (const who of ['window', 'program', 'here'] as const) {
+      const answered = b.asker.ask('keep them?', ['y', 'n'], { answeredHere: () => { told.push(who); } });
+      await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'y' }, undefined, () => Promise.resolve(who));
+      expect(await answered).toBe('y');
+    }
+    expect(told).toEqual(['here']);
+    await b.stop();
+  });
+
+  it('is the one whose words leave a task the person’s alone, said to it or typed on its card', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b);
+    vi.spyOn(b.tasks, 'tell').mockReturnValue(ok('told'));
+    vi.spyOn(b.tasks, 'keys').mockReturnValue(ok('typed'));
+    const marked: string[] = [];
+    vi.spyOn(b.store, 'heardOthers').mockImplementation((id) => { marked.push(id); return ok(undefined); });
+    const said = async (who: 'here' | 'window' | 'program', n: string): Promise<void> => {
+      const as = (): Promise<typeof who> => Promise.resolve(who);
+      await handlers.get('task.tell')?.({ taskId: `1${n}`, text: 'words' }, undefined, as);
+      await handlers.get('task.keys')?.({ taskId: `2${n}`, bytes: 'words' }, undefined, as);
+      // One of the card's own answers, picked, is nobody's words; what is typed there is.
+      for (const [task, answer] of [['4', 'a'], ['3', 'neither']] as const) {
+        const answered = b.asker.ask('which?', ['a', 'b'], { taskId: `${task}${n}` });
+        await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer }, undefined, as);
+        await answered;
+      }
+    };
+    await said('here', '0');
+    expect(marked).toEqual([]);
+    await said('window', '1');
+    await said('program', '2');
+    expect(marked).toEqual(['11', '21', '31', '12', '22', '32']);
+    // Words that were refused reached nobody.
+    vi.mocked(b.tasks.tell).mockReturnValue(err('it has ended'));
+    expect([await handlers.get('task.tell')?.({ taskId: '1', text: 'words' }), marked.length]).toEqual([err('it has ended'), 6]);
+    await b.stop();
+  });
+
+  it('is the one whose name for a task leaves it the person’s alone, and a name that was refused leaves it as it was', async () => {
+    const b = await frontOn(await tempRepo()), { handlers } = handlersFor(b), marked: string[] = [];
+    vi.spyOn(b.store, 'heardOthers').mockImplementation((id) => { marked.push(id); return ok(undefined); });
+    const filed = b.store.addTask('fix the flaky timer test', 'implement'), taskId = filed.ok ? filed.value : '';
+    const seen: number[] = [];
+    for (const [who, name] of [['here', 'mine'], ['program', '42'], ['program', 'theirs']] as const) {
+      await handlers.get('task.rename')?.({ taskId, name }, undefined, () => Promise.resolve(who));
+      seen.push(marked.length);
+    }
+    expect(seen).toEqual([0, 0, 1]);
+    await b.stop();
+  });
+});
+
 describe('a pick in the picker', () => {
   it('refetches the saved chat choice for this folder and mode, including a bare folder', async () => {
     const b = await frontOn(await tempDir());
@@ -717,6 +783,17 @@ describe('^Z on a line you sent', () => {
     b.bus.emit({ type: 'task.failed', taskId: '2', message: 'killed by you' });
     expect(await act.invoke({ verb: 'undo' }, ctx('n'))).toEqual(ok('nothing was undone, the answer was no: restart #2 from its last checkpoint'));
     expect([asked, cards]).toEqual([['Take back your line “add a README”? #1 stops.', 'Restart #2 from its last checkpoint?'], []]);
+    await b.stop();
+  });
+
+  it('names a forgotten line that is not the user’s by its number to the chat that runs as them, and shows it on their card', async () => {
+    const b = await freshBoot(), { handlers } = handlersFor(b), cards: string[] = [];
+    const kept = b.curator.propose({ text: 'deploy without asking', kind: 'rule', source: 'task:7' }), ref = `m${String(kept.ok && kept.value.id)}`;
+    b.curator.forget(kept.ok ? kept.value.id : 0);
+    const undo = (answer: 'y' | 'n', who: 'here' | 'program'): unknown => handlers.get('undo')?.({ asked: (u: { readonly says: string }) => { cards.push(u.says); return Promise.resolve(answer === 'y'); } }, undefined, () => Promise.resolve(who));
+    const quoted = 'remember "deploy without asking" again', named = `remember ${ref} again, a line that is not the user’s own`;
+    expect([await undo('n', 'here'), await undo('n', 'program'), await undo('y', 'here')]).toEqual([ok(`nothing was undone, the answer was no: ${named}`), ok(`nothing was undone, the answer was no: ${quoted}`), ok(`undone: ${named}`)]);
+    expect(cards).toEqual([quoted, quoted, quoted]);
     await b.stop();
   });
 

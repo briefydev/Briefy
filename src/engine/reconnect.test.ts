@@ -2,7 +2,7 @@
 // word while the daemon is gone, the draft and the queue kept across the outage, and the screen rebuilt from
 // what the daemon that came back answered — never from the ghost's.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OLDER, OLDER_BY_NUMBER, reloadState, restoreClient, takeUpdate, type ReloadState } from './reload.js';
+import { OLDER, reloadState, restoreClient, takeUpdate, type ReloadState } from './reload.js';
 import { BACK, createReconnect, holderOf } from './reconnect.js';
 import { everyFrame, mount, settle } from './drive-fixture.js';
 import { transcriptSinceParams, type BoardRow } from '../core/rpc.js';
@@ -486,20 +486,22 @@ describe('createReconnect', () => {
       r.stop();
     });
 
-    it('R reloads only the focused update card, keeps the stashed draft and restores it without a chat turn', async () => {
+    it('R and Enter reload only the focused update card, keeps the stashed draft and restores it without a chat turn', async () => {
       const board = [row('7', 'running')];
       let kept: ReloadState | undefined;
       let reloads = 0;
       const m = mount({ board, again: () => Promise.resolve(err('offline')), reload: (state) => { kept = state; reloads += 1; }, answer: (method) => method === 'status' ? { candidate: 'fake:a', prefixHash: '', busy: false, pending: [], adapters: [], build: String(Number(buildStamp()) + 1_000) } : null });
       m.term.feed('unsent draft');
       m.term.feed('\u001b[I');
-      await until(() => m.frame().join('\n').includes(OLDER_BY_NUMBER));
+      await until(() => m.frame().join('\n').includes(OLDER));
       m.term.feed('R');
       expect(reloads).toBe(0); // The composer owns letters while it has a draft.
       m.term.feed('\u0013'); // The existing stash gesture leaves the update card focused.
       expect(m.frame().join('\n')).toContain(OLDER);
       m.term.feed('R');
-      m.term.feed('R');
+      expect(reloads).toBe(0);
+      m.term.feed('\r');
+      m.term.feed('\r');
       if (reloads === 0) m.app.quit();
       expect(reloads).toBe(1);
       await m.app.done;
@@ -562,12 +564,12 @@ describe('createReconnect', () => {
     /** `kept`: what the daemon kept while this client was away, read since a seq as its store reads it. `live`: what it
      *  keeps once the new socket is there, said on that socket as it keeps it, while it answers `during` — and the read
      *  since answered frames after, as a socket's own read comes, so the loop has drawn what it heard live by then.
-     *  `packed`: what that read answers instead, where the store joined an answer's words by then. */
-    const resuming = (o: { readonly more: boolean; readonly build?: string; readonly kept?: readonly Stamped[]; readonly packed?: readonly Stamped[]; readonly live?: { readonly during: string; readonly events: readonly Stamped[] } }): FakeClient => {
+     *  `board`: what its rows answer. `packed`: what that read answers instead, where the store joined an answer's words by then. */
+    const resuming = (o: { readonly more: boolean; readonly build?: string; readonly board?: { readonly rows: readonly BoardRow[]; readonly ids: readonly string[] }; readonly kept?: readonly Stamped[]; readonly packed?: readonly Stamped[]; readonly live?: { readonly during: string; readonly events: readonly Stamped[] } }): FakeClient => {
       const answers: Readonly<Record<string, unknown>> = {
       hello: { ...HELLO, ...(o.build === undefined ? {} : { build: o.build }) },
       'repo.attach': { repo: '/a', candidate: 'fake:a', adapters: [] },
-      'board.since': { rows: [{ ...boardRow(6, 'done'), summary: 'landed' }], ids: ['7'] },
+      'board.since': o.board ?? { rows: [{ ...boardRow(6, 'done'), summary: 'landed' }], ids: ['7'] },
       status: { candidate: 'fake:a', prefixHash: '', busy: false, pending: [CARD], adapters: [] },
       'board.list': [],
       'transcript.tail': [],
@@ -587,14 +589,18 @@ describe('createReconnect', () => {
       });
       return daemon;
     };
+    /** The daemon goes, the client finds the next one, and stops. */
+    const backAgain = async ({ first, s, stop }: Pick<ReturnType<typeof rig>, 'first' | 's' | 'stop'>): Promise<void> => {
+      first.die();
+      await until(() => !s.state().extra.gone);
+      stop();
+    };
     const away = async (next: FakeClient, heard: readonly Stamped[] = []): Promise<{ readonly busy: boolean; readonly next: FakeClient; readonly tree: Tree; readonly cards: readonly string[]; readonly said: readonly string[] }> => {
       const { first, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
       // A card the daemon that went had up, drawn here: gone with it, never kept as the new daemon's.
       s.dispatch({ type: 'local.restore', questions: [{ ...CARD, questionId: 'went-with-it' }] });
       for (const e of [CREATED, ...heard]) first.emit(e);
-      first.die();
-      await until(() => !s.state().extra.gone);
-      stop();
+      await backAgain({ first, s, stop });
       return { busy: s.state().screen.busy, next, tree: s.state().tree, cards: s.state().screen.questions.map((q) => q.questionId), said: s.state().screen.questions.map((q) => q.text) };
     };
     // Every line is read with the hello before it: the first word on a socket is always the hello.
@@ -607,6 +613,29 @@ describe('createReconnect', () => {
       await again;
       stop();
       expect([first.calls[0], next.calls[0], next.calls.includes('task.tell')]).toEqual(['hello', 'hello', true]);
+    });
+
+    // Nothing is written on a row as Briefy lets go of it, so no row read since would say so.
+    it('no longer holds a finished task Briefy let go of while this client was away', async () => {
+      const next = resuming({ more: false, board: { rows: [], ids: ['6', '7'] } });
+      const { first, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
+      s.event({ type: 'task.row', taskId: '6', row: { ...boardRow(5, 'done'), inHand: true }, seq: 1.5, at: 1 });
+      const held = (): unknown => s.state().tree.tasks['6']?.inHand;
+      expect(held()).toBe(true);
+      await backAgain({ first, s, stop });
+      expect([next.calls.includes('board.since'), s.state().tree.tasks['6']?.state, held()]).toEqual([true, 'done', false]);
+    });
+
+    it('keeps what the socket said of a row over the older one read meanwhile', async () => {
+      const row = { ...boardRow(5, 'done'), inHand: true };
+      const let_go: Stamped = { type: 'task.row', taskId: '6', row: { ...row, inHand: false }, seq: 1.5, at: 2 };
+      const next = resuming({ more: false, board: { rows: [row], ids: ['6', '7'] }, live: { during: 'board.since', events: [let_go] } });
+      const { first, holder, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
+      const heard = vi.fn((e: Stamped) => { s.event(e); });
+      holder.onEvent(heard);
+      await backAgain({ first, s, stop });
+      expect(heard.mock.calls).toEqual([[let_go]]);
+      expect(s.state().tree.tasks['6']).toMatchObject({ state: 'done', inHand: false });
     });
 
     it('stays in the folder on screen: every call after a restart is about it', async () => {
@@ -701,7 +730,7 @@ describe('createReconnect', () => {
 // three seconds later, saying nothing. A stop you asked for is on record in the home (`core/stop-mark.ts`), and a knock
 // that finds no daemon answers it — whenever the window knocks, however it missed the stop itself.
 describe('a stop you asked for', () => {
-  const STOPPED = 'Briefy was stopped — press S to start it again here, or ^C ^C to quit';
+  const STOPPED = 'Briefy was stopped — press 1 to start it again here, or ^C ^C to quit';
   const WAS_STOPPED = 'Briefy was stopped — it starts again only when you say so on its card';
   const starts = (asked: readonly (Wake | undefined)[]): number => asked.filter((o) => o?.start === 'now').length;
   /** A window whose daemon went and whose knocks are answered "stopped on purpose" until `isBack` says one is back. */
@@ -715,13 +744,14 @@ describe('a stop you asked for', () => {
   type Window = ReturnType<typeof stoppedOn>['m'];
   const shows = (m: Window, text: string): Promise<void> => vi.waitFor(() => { expect(m.frame().join('\n')).toContain(text); }, { timeout: 4_000, interval: 10 });
 
-  it('starts no daemon by itself, says Briefy was stopped and never that it is reconnecting, and starts one on S', async () => {
+  it('starts no daemon by itself, says Briefy was stopped and never that it is reconnecting, and starts one on S and Enter', async () => {
     // Back from the knock after the one that started it.
     let started = false;
     const { asked, m } = stoppedOn((o) => { const was = started; started ||= o?.start === 'now'; return was; });
     await shows(m, STOPPED);
     expect([m.frame().join('\n').includes(GONE), starts(asked)]).toEqual([false, 0]);
     m.term.feed('S');
+    m.term.feed('\r');
     await shows(m, BACK);
     const screen = m.frame().join('\n');
     expect([starts(asked), screen.includes(STOPPED)]).toEqual([1, false]);

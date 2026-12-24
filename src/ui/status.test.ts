@@ -1,6 +1,7 @@
 // The status line's parts (P2): what the bar says in each state, and where every number on it comes from. The
 // row it feeds was a key table — `^A ? keys  ^A a attach #60` — which said three chords and nothing about the
 // work; these are the facts that replaced them.
+import { asYouWord } from '../providers/two-sessions.js';
 import { describe, expect, it } from 'vitest';
 import { BUSY, GONE, statusOf, statusSaid, type StatusInput, type StatusLine } from './status.js';
 import { emptyTree, reduceTree, type Tree, type WorkerNode } from './tree.js';
@@ -46,7 +47,7 @@ const treeOf = (over: Partial<WorkerNode> = {}, task: Partial<Tree['tasks'][stri
   return {
     ...base,
     order: ['61'],
-    tasks: { 61: { taskId: '61', brief: 'a task', state: 'running', workers: ['w1'], summary: '', startedAt: MINUTE, endedAt: null, loaded: '', goal: '', lastAction: '', branch: '', reviewOf: null, mode: '', paused: { open: 0, since: null, ms: 0 }, dismissed: false, stage: 'worker', checks: [], costUsd: 0.12, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, ...task } },
+    tasks: { 61: { taskId: '61', brief: 'a task', state: 'running', workers: ['w1'], summary: '', startedAt: MINUTE, endedAt: null, loaded: '', goal: '', lastAction: '', branch: '', reviewOf: null, mode: '', paused: { open: 0, since: null, ms: 0 }, dismissed: false, stage: 'worker', checks: [], costUsd: 0.12, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, inHand: false, ...task } },
     workers: { w1: worker(over) },
   };
 };
@@ -83,6 +84,13 @@ describe('the dial', () => {
     // is the one that says you merge, and the word says full-auto is not on.
     expect(statusOf(inputOf({ profile: 'full-auto', shadowed: true })).dial).toEqual({ mark: '▸', word: 'full-auto · not on', key: 'shift+tab' });
     expect(statusOf(inputOf({ profile: 'auto-edits', shadowed: true })).dial?.word).toBe('auto-edits');
+  });
+
+  it('says on every dial where the chat’s newest turn ran as you: the CLI checks on full-auto, never where that is not on', () => {
+    const word = (launch: 'yours' | 'sandbox', over: Parameters<typeof inputOf>[0]): string | undefined => { const input = inputOf(over); return statusOf({ ...input, screen: { ...input.screen, launch } }).dial?.word; };
+    expect([word('yours', { profile: 'full-auto' }), word('sandbox', { profile: 'full-auto' }), word('yours', { profile: 'full-auto', shadowed: true })])
+      .toEqual([asYouWord('full-auto'), 'full-auto', 'full-auto · not on']);
+    expect((['manual', 'auto-edits'] as const).flatMap((profile) => [word('yours', { profile }), word('sandbox', { profile })])).toEqual(['manual · runs as you', 'manual', 'auto-edits · runs as you', 'auto-edits']);
   });
 
   it('is not on the bar while you hold a terminal\'s keys: its CLI has its own modes, and shift+tab is its key (2026-10-01)', () => {
