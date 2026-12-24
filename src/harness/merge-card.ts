@@ -114,7 +114,7 @@ export type Standing = {
   /** How to read them: `/review 4 reads them`. */
   readonly reads: string;
   readonly findings: readonly { readonly severity: string; readonly path: string; readonly line: number }[];
-  readonly unread?: boolean;
+  readonly unread?: boolean; /** Why it is unread, naming what (`reviewed.ts unreadSaid`). */ readonly why?: string | null;
 };
 
 const LAND = 'merge anyway';
@@ -135,11 +135,12 @@ const askBefore = async (asker: Asker, text: string, options: readonly string[],
   finally { clearTimeout(clock); }
 };
 
+const unreadLine = (s: Standing): string => s.unread === true ? `${s.label} is ${s.why ?? REVIEW_UNREAD}` : '';
 export const clearFindings = async (s: Standing): Promise<Result<string, string>> => {
   const found = blockingIn(s.findings);
   if (found.length === 0 && s.unread !== true) return ok('');
   const blocking = found.length === 0 ? '' : `${mustFixLine(found.length)} from the review of ${s.label} ${found.length === 1 ? 'is' : 'are'} still standing — ${places(found)}`;
-  const line = [s.unread === true ? `${s.label} is ${REVIEW_UNREAD}` : '', blocking].filter((l) => l !== '').join(' · ');
+  const line = [unreadLine(s), blocking].filter((l) => l !== '').join(' · ');
   if (s.asker === undefined) return err(`${line}; ${s.reads}, and \`/merge\` typed yourself offers to land it anyway`);
   const answer = await askBefore(s.asker, `${line}. Merge ${s.label} anyway?`, SAFE_FIRST, {
     id: `findings-${s.label}`,

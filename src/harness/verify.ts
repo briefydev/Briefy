@@ -25,7 +25,7 @@ import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
 import { daemonGit, LISTING_BYTES } from '../workers/daemon-git.js';
 import { countedOutput, executionOf, failedBy, failingOf, vitestStartupError } from './check-words.js';
 import { CHECKS_REFUSED, RAN_NOTHING, UNGATED, UNGATED_OWN } from '../core/words.js';
-import { notRead, reviewRan } from './reviewed.js';
+import { notRead, reviewRan, unreadIn } from './reviewed.js';
 import { saidNo, testsTouched, TEST_FILES } from './test-files.js';
 import { inSeries } from '../core/series.js';
 import { ranOf, runCheck, runFacts, type CheckRun, type Jailed, type RunLoad } from './check-lane.js';
@@ -336,21 +336,17 @@ const treeAndLog = (name: string, tree: Check, commits: Said): Check => ({ name,
 
 /** A review is verified too, by its own contract (A3): it read the change, and it changed nothing.
  *
- *  **`read the change` is the whole gate on a review** (2026-09-22 drive, row 4). Every other mode is held to the
- *  repo, and what a report says about itself is only a warning there, because the checks are the truth. A review
- *  commits nothing for a check to run on — so the two checks below passed a review the sandbox had refused every
- *  read to: zero commits and zero findings, both trivially true. `done` is what a blocked review has been stored
- *  as five times across this machine's homes. The report's own crosses are read instead (`reviewed.ts`). */
+ *  **`read the change` is the whole gate on a review.** Every other mode is held to the repo; a review commits nothing for
+ *  a check to run on, so the checks below pass one that was refused every read. Its own crosses are read instead. */
 const reviewed = async ({ cwd, base, report, repo, sentBack }: Pick<VerifyInput, 'cwd' | 'base' | 'report' | 'sentBack'> & { readonly repo: string | undefined }): Promise<Verification> => {
   // Committing is changing: a reviewer that commits its edits would otherwise pass the gate meant to stop it.
   const commits = await committedSince({ cwd, base, wants: 'no commit' });
-  const ran = reviewRan(report);
+  const ran = reviewRan(report), unread = unreadIn(report) !== '';
   const found = `${String(report.findings.length)} finding${report.findings.length === 1 ? '' : 's'} at confidence ${confidenceOf(report.confidence)}`;
-  const checks = [
-    { name: 'read the change', ok: ran, evidence: ran ? `the reviewer stands behind its reading — ${found}` : notRead(report) },
-    onceOnly(treeAndLog('changed nothing', await clean(cwd, repo), commits), { sentBack }),
-  ];
-  return { passed: checks.every((c) => c.ok), checks };
+  const read = { name: 'read the change', ok: ran, evidence: ran ? `the reviewer stands behind its reading — ${found}` : notRead(report), ...(unread ? { warning: true as const } : {}) };
+  const kept = onceOnly(treeAndLog('changed nothing', await clean(cwd, repo), commits), { sentBack });
+  // One that names what it could not read has answered: the review loop retries it and says it (`review.ts conclude`).
+  return { passed: (ran || unread) && kept.ok, checks: [read, kept] };
 };
 
 /** The gate: the checks the base declares (`checks.ts declaredChecks`, the one answer to which are declared), and the

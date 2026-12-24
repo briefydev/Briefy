@@ -426,7 +426,7 @@ describe('a pick in the picker', () => {
       expect(sent.map((r) => [r.role, r.said])).toEqual(rows.map((r) => [r.role, reasonOf(r, rows)]));
       for (const r of rows.filter((row) => row.model !== '' && reasonOf(row, rows) !== '')) expect(roleRunsSaid(r, rows)).toContain(` — ${reasonOf(r, rows)}`);
       const reviewer = sent.find((r) => r.role === 'reviewer')?.said ?? '';
-      expect(reviewer).toBe(models.length === 1 ? 'this CLI has one model, so it reviews itself — /role reviewer <model> names another' : 'never the writer\'s model');
+      expect(reviewer).toBe(models.length === 1 ? 'the same model as the worker, so it reviews itself — /role reviewer <model> names another' : 'never the writer\'s model');
     } finally {
       read.mockRestore();
       await b.stop();

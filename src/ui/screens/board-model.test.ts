@@ -601,6 +601,18 @@ describe('the board’s rows', () => {
     expect(keys(frameOf())).toEqual(['needs you:81', 'needs you:83', 'needs you:77', 'needs you:60', 'running:84', 'running:50', 'done today:40']);
   });
 
+  it('shows a finished task as reviewing, not as waiting on you, until its verdict; one nobody could read says so', () => {
+    const base = frameOf(), board = (events: readonly Stamped[]) => boardOf({ ...base, live: { ...base.live, tree: events.reduce(reduceTree, base.live.tree) } }, { focused: false });
+    const row = (b: ReturnType<typeof board>) => b.rows.find((r) => r.key === '83');
+    const before = needsYou(board([]));
+    const priced = ev({ type: 'review.priced', taskId: '83', reviewTaskId: '90', ms: 0, costUsd: 0, tokens: 0 });
+    const out = board([priced]);
+    expect([row(out)?.section, row(out)?.word.text, needsYou(out)]).toEqual(['running', 'reviewing', before - 1]);
+    const back = board([priced, ev({ type: 'task.reviewed', taskId: '83', reviewTaskId: '90', adapter: 'x', blockers: 0, blocking: 0, fixTaskId: '', findings: [], unread: 'book.xlsx' })]);
+    expect([row(back)?.section, needsYou(back)]).toEqual(['needs you', before]);
+    expect(row(back)?.body).toContain('not reviewed: the reviewer could not read book.xlsx');
+  });
+
   // 2026-11-26: the owner's board said "Needs you 187"; 60 of those rows were fixes of work that had merged days before.
   // 2026-12-16: 13 under needs you, most of them repairs of problems long gone — a merged goal PR's among them, whose work
   // (`reviewOf: 'g3'`) is no task the board holds, so the old walk to a merged task never let it go.
