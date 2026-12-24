@@ -410,10 +410,8 @@ export const createPool = (o: PoolOptions): Pool => {
     const adapter = ready.value, named = { ...namedOf(model, room), ...answerSession(asked) };
     const rules = commitRules({ taskId, branch, model: model ?? adapter.capability.id, commit, ...(room === undefined ? {} : { driven: true }) });
     const kept = checkoutFor(taskId);
-    // A park whose card nobody answered comes back as itself, its cards raised again, in the checkout it kept (S57):
-    // leased first, so the card names its task, and held before any await, so the repo never rests in between.
-    // Else a worker of its own there — on the session the task left, where that ran in this very checkout (5a).
-    if (kept) return briefedThen(kept.path, brief, async () => ok(await holds.again({ taskId, path: kept.path, adapter: id }, { claim: (l) => lease(l, taskId, mode), fresh: async () => lease(spawn({ adapter, worktree: kept, prepared: await preparedFor(scratch.for(kept.path), adapter), taskId, mode, port: await freePort(), ...named, ...(left?.cwd === kept.path ? { kept: left } : {}) }), taskId, mode) })));
+    // A worker of its own there — on the session the task left, where that ran in this very checkout (5a).
+    if (kept) return briefedThen(kept.path, brief, async () => ok(lease(spawn({ adapter, worktree: kept, prepared: await preparedFor(scratch.for(kept.path), adapter), taskId, mode, port: await freePort(), ...named, ...(left?.cwd === kept.path ? { kept: left } : {}) }), taskId, mode)));
     // A session taken up again is never a spare's: it reopens in the checkout it ran in or not at all — nor is a room.
     const spare = spareServes({ resume: left?.session, room }) ? spares.get(id)?.shift() : undefined;
     // A task that already has a branch is taking its own up again; anything else must get a name nobody has.

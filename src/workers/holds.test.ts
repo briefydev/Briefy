@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { createBus } from '../core/events.js';
 import { ok } from '../core/result.js';
 import { UNANSWERED_ASK, UNANSWERED_CALL, type Decision, type PermissionRequest } from './adapter.js';
-import { callKey } from './waits.js';
 import { SCRIPTED } from '../evals/scripted.js';
 import type { Leased } from './pool.js';
 import { createHolds, type Parked } from './holds.js';
@@ -166,91 +165,17 @@ describe('a refusal the resumed worker was told about, made again in the same le
   });
 });
 
-/** The checkout `leaseOf` is in, on its adapter: where its task's `/resume` claims it again. */
-const HERE = { taskId: '1', path: '/nowhere', adapter: 'codex' } as const;
-/** The worker a claim would start where nothing was shelved for it. */
-const OTHER_LEASE = leaseOf({ open: false }, { n: 0 });
-
-/** A park whose card nobody answered, put on the shelf. */
-const shelved = async (): Promise<ReturnType<typeof standing>> => {
-  const s = standing();
-  const parked = await s.held(CALL, { refused: UNANSWERED_CALL });
-  expect(await parked.shelve()).toBe(true);
-  return s;
-};
-
-/** The shelf claimed again by its task's `/resume`, after the pool forgot the worker: the park it is held on anew. */
-const claimedBack = async (s: ReturnType<typeof standing>): Promise<Parked> => {
-  s.holds.forget('w-1');
-  expect(await s.holds.again(HERE, { claim: (l) => l, fresh: () => Promise.reject(new Error('a fresh worker')) })).toBe(s.lease);
-  const back = s.holds.parked(s.lease);
-  if (back === null) throw new Error('not held again');
-  return back;
-};
-
-/** A park that went on no shelf: a claim finds nothing kept and starts a fresh worker, and the park resumes as before. */
-const resumedAsBefore = async (s: ReturnType<typeof standing>, parked: Parked): ReturnType<Parked['resume']> => {
-  expect(await parked.shelve()).toBe(false);
-  expect(await s.holds.again(HERE, { claim: () => s.lease, fresh: () => Promise.resolve(OTHER_LEASE) })).toBe(OTHER_LEASE);
-  return parked.resume();
-};
-
-describe('a park whose card nobody answered (S57)', () => {
-  it('goes on the shelf, and the claim that takes it off raises the same card and reopens the session on its answer', async () => {
-    const s = await shelved();
-    // The task pauses and the pool parks its lease, which forgets the worker — the shelf outlives that.
-    const back = await claimedBack(s);
-    expect(s.decided).toEqual([]);
-    expect(s.cards).toEqual([CALL.what, CALL.what]);
-    await s.answered(back);
-    const resumed = await back.resume();
-    expect(resumed.ok ? resumed.value.said : '').toContain('`run: true` is allowed');
-    expect([...(s.decided.at(-1)?.keys() ?? [])]).toEqual([callKey(CALL)]);
-  });
-
-  it('is resumed as before when the developer answered it, or a stop took it down', async () => {
-    for (const decision of ['deny', { refused: 'the task was stopped before anyone answered the card, so this was not run' }] as const) {
-      const s = standing();
-      expect((await resumedAsBefore(s, await s.held(CALL, decision))).ok).toBe(true);
-    }
-  });
-
-  it('is taken off the shelf once, and never into another checkout', async () => {
-    const s = await shelved();
-    const fresh = { claim: () => s.lease, fresh: () => Promise.resolve(OTHER_LEASE) };
-    expect(await s.holds.again({ ...HERE, path: '/elsewhere' }, fresh)).toBe(OTHER_LEASE);
-    expect(await s.holds.again(HERE, fresh)).toBe(OTHER_LEASE);
-    expect(s.cards).toEqual([CALL.what]);
-  });
-});
-
 const QUESTION = 'Which branch do the fixes land on?';
 const OPTIONS = ['main', 'the goal branch'] as const;
 /** What a question card is closed with when it came down under a stop or a nudge (`answers.ts`). */
 const TAKEN_DOWN = 'no answer yet — its card came down: take the safer option, keep the question in needs_answer, continue';
 
-describe('a park whose mid-turn question nobody answered (S57, review of #591)', () => {
-  it('goes on the shelf, and the claim that takes it off asks the same question again and reopens the session on its answer', async () => {
+describe('a park whose mid-turn question got no person’s answer', () => {
+  it.each([UNANSWERED_ASK, TAKEN_DOWN])('is resumed on its session, told so, and the question asked once: %s', async (said) => {
     const s = standing();
-    const parked = await s.asked(QUESTION, OPTIONS, UNANSWERED_ASK);
-    expect(await parked.shelve()).toBe(true);
-    const back = await claimedBack(s);
-    expect(s.questions).toEqual([
-      { question: QUESTION, options: OPTIONS },
-      { question: QUESTION, options: OPTIONS },
-    ]);
-    await s.replied(back, 'the goal branch');
-    const resumed = await back.resume();
-    expect(resumed.ok ? resumed.value.said : '').toContain(`- Q: ${QUESTION}\n  A: the goal branch`);
-    expect(resumed.ok ? resumed.value.said : '').not.toContain('no answer yet');
-  });
-
-  it('is resumed as before when the developer answered it, or its card came down', async () => {
-    for (const said of ['main', TAKEN_DOWN]) {
-      const s = standing();
-      const resumed = await resumedAsBefore(s, await s.asked(QUESTION, OPTIONS, said));
-      expect(resumed.ok ? resumed.value.said : '').toContain(`A: ${said}`);
-    }
+    const resumed = await (await s.asked(QUESTION, OPTIONS, said)).resume();
+    expect(resumed.ok ? resumed.value.said : '').toContain(`nobody answered this. It is not a refusal:\n- Q: ${QUESTION}\n  A: ${said}`);
+    expect(s.questions).toHaveLength(1);
   });
 });
 

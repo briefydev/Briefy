@@ -282,12 +282,10 @@ export type Forbid = (tool: string, input: unknown, id?: string) => string | nul
 export const PARKED_CALL = 'this call is waiting for the developer: this session is being parked and will be resumed with their answer — stop here and do nothing else';
 
 /** A call whose card timed out, or whose last client went: nobody refused it (`permissions.ts`), and the worker chooses
- *  whether to ask again, go another way or report it. A park that settled on
- *  it is kept to ask again on `/resume` rather than resumed into it (S57, `waits.ts unanswered`). */
+ *  whether to ask again, go another way or report it. */
 export const UNANSWERED_CALL = 'nobody answered the card, so this was not run. It is not a refusal: you may make the call again when you need this step';
 
-/** A question raised mid-turn whose card timed out, or whose last client went: the answer nobody gave (`answers.ts`).
- *  A park that settled on it is kept to ask again on `/resume`, the same as a call's card (S57, `waits.ts unanswered`). */
+/** A question raised mid-turn whose card timed out, or whose last client went: the answer nobody gave (`answers.ts`). */
 /** What a worker's question got: an answer, which says who gave it where that is not the owner, or a bare line while there is none. */
 export type AskSaid = string | { readonly answer: string };
 export const wordsOf = (said: AskSaid): string => (typeof said === 'string' ? said : said.answer);
