@@ -672,7 +672,7 @@ describe('a board row’s menu, and the box before what cannot be undone', () =>
     clickOn(m, 'stop');
     let f = text(m);
     expect(f).toContain('Stop #2');
-    expect(f).toContain('work since the last checkpoint is lost');
+    expect(f).toContain('stops mid-step · files stay · /resume goes on');
     expect(f).toContain('❯ 1. No, keep it');
     expect(f).toContain('2. Yes, stop it');
     expect(askedFor(m, 'task.kill')).toEqual([]);

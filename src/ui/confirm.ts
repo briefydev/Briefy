@@ -3,7 +3,7 @@
 // menu resolved, the task it names and the dial in → what the box says out.
 //
 // Only what cannot be taken back asks (`row-menu.ts AskKind`): a merge lands on your branch, a pull request pushes, a
-// stop loses the work since the last checkpoint, a removal does not come back. Everything a click only shows, or that
+// stop cuts a step short, a removal does not come back. Everything a click only shows, or that
 // a second click undoes — a diff, a pause, a try again — runs at once, or the box would be a nag nobody reads.
 //
 // **The modes** (the owner: "remember we follow modes, because full auto auto merges"): on full-auto a finished task
@@ -50,12 +50,12 @@ const merged = (f: Facts): Words => {
 };
 
 /** A stop says what it costs this row: a task still in the queue only leaves it, a room's CLI closes for good, a paused
- *  task closes where it stands, and a running one loses what it did since its last checkpoint (`tasks.ts kill`). */
+ *  task closes where it stands, and a running one is cut mid-step with its files kept, where a resume goes on (`tasks.ts kill`). */
 const stopped = (f: Facts): Words => {
   const state = f.task?.state ?? '';
   if (state === 'queued') return { title: `Cancel #${f.id}`, risk: 'leaves the queue before it starts', question: 'Cancel it?', no: 'No, keep it', yes: 'Yes, cancel it' };
   if (f.task?.room === true) return { title: `Stop #${f.id} for good`, risk: 'CLI closes for good · checkout and branch stay', question: 'Stop it for good?', no: 'No, keep it', yes: 'Yes, stop it for good' };
-  const risk = state === 'paused' ? 'closes where it stands · worktree stays' : 'work since the last checkpoint is lost · worktree stays';
+  const risk = state === 'paused' ? 'closes where it stands · worktree stays' : 'stops mid-step · files stay · /resume goes on';
   return { title: `Stop #${f.id}`, risk, question: 'Stop it now?', no: 'No, keep it', yes: 'Yes, stop it' };
 };
 

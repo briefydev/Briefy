@@ -13,7 +13,7 @@ import { isControl } from '../../core/width.js';
 
 /** What cannot be undone, so a box asks before it runs (task row 74, the owner: "if the action is not revertable we
  *  double verify it from user through a modal because someone may have clicked it accidentally"). A merge lands on
- *  your branch, a pull request pushes, a stop loses the work since the last checkpoint, a removal does not come back. */
+ *  your branch, a pull request pushes, a stop cuts a step short, a removal does not come back. */
 export type AskKind = 'merge' | 'pr' | 'stop' | 'remove';
 
 /** The forms a row opens in the client's own box: the switch picker, your name for the task, words to tell it, and the

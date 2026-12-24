@@ -222,7 +222,7 @@ describe('what cannot be undone asks first, in words that fit the row and the di
 
   it('a pull request says it pushes; a stop says what it costs this row', () => {
     expect(box(act('merge', 'open a pull request'), task({ state: 'done' }))?.risk).toBe('pushes its branch to GitHub · cannot be taken back');
-    expect(box(act('working', 'stop'), task())).toMatchObject({ title: 'Stop #141', risk: 'work since the last checkpoint is lost · worktree stays', yes: 'Yes, stop it' });
+    expect(box(act('working', 'stop'), task())).toMatchObject({ title: 'Stop #141', risk: 'stops mid-step · files stay · /resume goes on', yes: 'Yes, stop it' });
     expect(box(act('resume', 'stop'), task({ state: 'paused' }))?.risk).toBe('closes where it stands · worktree stays');
     expect(box(act('queued', 'cancel it'), task({ state: 'queued' }))).toMatchObject({ title: 'Cancel #141', risk: 'leaves the queue before it starts', yes: 'Yes, cancel it' });
     expect(box(act('working', 'stop'), task({ room: true }))).toMatchObject({ title: 'Stop #141 for good', risk: 'CLI closes for good · checkout and branch stay' });
