@@ -36,7 +36,7 @@ import type { TaskControls } from '../tools/types.js'; import { pausedByOwner, p
 import { backToGoal, goalShut, goalStarts, says, startsWithout, withPredecessors } from './goal-waits.js';
 import { planParentGoal, discardGoalPlan, filePlanTasks } from './goal-planning.js';
 import { goalInputs, planWithInputs } from './goal-external-files.js';
-import type { WorkerAnswer } from './worker-answer.js';
+import type { WorkerAnswer } from './worker-answer.js'; import { joinedBy, type MoveOpen } from '../workers/sandbox-move.js';
 
 export type GoalsOptions = {
   readonly store: Store;
@@ -61,7 +61,7 @@ export type GoalsOptions = {
   readonly reviewing?: (taskId: string) => boolean;
   /** Runner ownership before a worker is visible, and completion after it releases a resumed task. */
   readonly running?: (taskId: string) => boolean; readonly whenIdle?: (taskId: string) => Promise<void>;
-  readonly worker?: WorkerAnswer;
+  readonly worker?: WorkerAnswer; /** Moves the workers open on a goal that a task not the user's own joined. */ readonly moves?: MoveOpen;
 };
 
 /** The goal's id and the line the developer sees until its card goes up. */
@@ -116,8 +116,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const conflicts: GoalConflicts = createGoalConflicts({ ...o, beside: (goalId) => rest.held(goalId), moving: (goalId) => rest.moving(goalId) });
 
   // A goal's own rows, and its row, read by their keys: its listener runs on every event of each of its tasks.
-  const rowsOf = (goalId: string): readonly TaskRow[] => { const rows = o.store.goalTasks(goalId);
-    return rows.ok ? rows.value : []; };
+  const rowsOf = (goalId: string): readonly TaskRow[] => { const rows = o.store.goalTasks(goalId); return rows.ok ? rows.value : []; };
   const goalRow = (goalId: string): GoalRow | null => goalIn(o.store, goalId) ?? null;
   /** The goal's checkout, when it has one; a goal outside a git repo (tests, evals) runs without integration. */
   const checkoutOf = (goalId: string): Worktree | null => goalCheckout(goalRow(goalId), o.repo);
@@ -126,7 +125,10 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   // A dropped goal files nothing more (`goalShut`): its landing's merge fixes and a join both come through here.
   const fileTask = (goalId: string, brief: string, mode: Mode, after: JoinAfter): Result<string, string> => {
     const meta = joinOptions(after), shut = goalShut(goalRow(goalId));
-    return shut === null ? fileGoalTask(o, goalId, brief, { mode, ...meta }) : err(shut);
+    if (shut !== null) return err(shut);
+    const filed = fileGoalTask(o, goalId, brief, { mode, ...meta });
+    if (filed.ok) o.moves?.(goalId, joinedBy(goalId, filed.value));
+    return filed;
   };
 
   const block = (row: TaskRow, on: readonly TaskRow[], why: string): void => { started.add(row.id); blockBehind({ store: o.store, bus: o.bus }, row, on, why); };
@@ -134,7 +136,6 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const landing = createLanding({ bus: o.bus, rowsOf, stateOf, fileTask: (goalId, brief, mode, { of, files }) => fileTask(goalId, brief, mode, { dependsOn: [of], origin: { kind: 'merge-fix', ref: of, facts: { files } } }), alone: () => nobodyAskedFor(o.profile()), titleOf: (row) => landingTitleOf(row.id, o.store), credit: (message) => creditedWhereTaken({ git, store: o.store, repo: o.repo, inShort: true }, message), worded: (message, at) => worded(git, o.repo, { message, ...at }), landsOn: () => landingNow(o.repo) });
 
   type Ready = { readonly rows: readonly TaskRow[]; readonly from: string | null; readonly landed: ReadonlySet<string> };
-  
 
   /** A dependent starts once its predecessors are *on the goal branch*: "inherits their commits" has to be true, not
    *  nearly true. Work stuck behind a conflict waits for its fix task. Only money or your own stop holds it (`heldBy`):
@@ -162,8 +163,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
     o.start(row.id, brief, asMode(row.mode), startsFrom(ready.rows, row, ready.from, ready.landed));
   };
 
-  // A task whose review is still out is not settled: a fix that review files would come after the goal had reported. A
-  // row the day's ceiling holds is at rest until a `/resume`, and `waitedOn` waits on it.
+  // Not settled while a review is out, whose fix would come after the report. A row the day's ceiling holds rests until a `/resume` (`waitedOn`).
   const settled = (goalId: string): boolean => rowsOf(goalId).every((r) => (TERMINAL.has(stateOf(r)) || heldToday(r, stateOf)) && o.reviewing?.(r.id) !== true);
   /** Nothing of it moves by itself, and it is not settled: it waits on what is paused (`goal-rest.ts`), judged by nobody. */
   const rest = createGoalRest({ ...o, rowOf: goalRow, rowsOf, stateOf, started, conflicts, fixes: landing.openFixes });

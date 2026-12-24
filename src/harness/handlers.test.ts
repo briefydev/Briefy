@@ -374,6 +374,20 @@ describe('the person’s own terminal, connected', () => {
     await b.stop();
   });
 
+  it('is the one whose taken back answer or hunk leaves a task the person’s alone, and a resume with no words leaves it so for anybody', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b), coming: string[] = [];
+    vi.spyOn(b.store, 'othersComing').mockImplementation((id) => { coming.push(id); return ok(undefined); });
+    vi.spyOn(b.tasks, 'resume').mockResolvedValue(ok('resumed'));
+    for (const who of ['here', 'program'] as const) {
+      const as = (): Promise<typeof who> => Promise.resolve(who);
+      await handlers.get('decision.reverse')?.({ taskId: '1' }, undefined, as);
+      await handlers.get('task.reject')?.({ taskId: '2', file: 'a.ts', lines: ['+a'] }, undefined, as);
+      await handlers.get('task.resume')?.({ taskId: '3' }, undefined, as);
+    }
+    expect(coming).toEqual(['1', '2']);
+    await b.stop();
+  });
+
   it('is the one whose name for a task leaves it the person’s alone, and a name that was refused leaves it as it was', async () => {
     const b = await frontOn(await tempRepo()), { handlers } = handlersFor(b), marked: string[] = [];
     vi.spyOn(b.store, 'heardOthers').mockImplementation((id) => { marked.push(id); return ok(undefined); });

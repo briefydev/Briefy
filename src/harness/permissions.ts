@@ -127,7 +127,7 @@ const sayTaken = (deps: Deps, o: { readonly taskId: string; readonly now: number
  *
  *  On full-auto only a run outside the sandbox raises one. One already up when the dial gets there comes down where full-auto would have
  *  allowed the call (`dialTakes`), and is allowed and listed. */
-const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes>; readonly target: string; readonly signal: AbortSignal | undefined; readonly silent: Set<string> }, req: PermissionRequest): Promise<Decision> => {
+const askTheUser = async (deps: Deps, o: { readonly workerId: string; readonly taskId: string; readonly requestId: string; readonly now: number; readonly takes: ReturnType<typeof dialTakes> & { readonly here?: true }; readonly target: string; readonly signal: AbortSignal | undefined; readonly silent: Set<string> }, req: PermissionRequest): Promise<Decision> => {
   const options = optionsFor(req), stands = o.silent.has(o.workerId);
   deps.bus.emit({ type: 'permission.request', requestId: o.requestId, taskId: o.taskId, workerId: o.workerId, tool: req.tool, what: req.what, blastRadius: req.blastRadius, reversible: req.reversible, input: req.input });
   // One card, one id: the request the clients render and the question that answers it are the same thing.
@@ -281,7 +281,7 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
       // person — a grant, the dial's allowance, full-auto's park — decides as it always has.
       if (req.present === true) return Promise.resolve('ask');
       if (ref.taskId !== null && silentBefore(deps.store, ref.taskId, start)) silent.add(ref.workerId);
-      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(deps, ref, req), target: targetOf(deps, ref, req), signal, silent }, req);
+      return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: { ...dialTakes(deps, ref, req), ...(ref.open === true ? { here: true as const } : {}) }, target: targetOf(deps, ref, req), signal, silent }, req);
     };
     // At full-auto nobody is asked: what would raise a card parks or is allowed and listed instead.
     const at: At = { ref, id: ref.taskId ?? '', req, now, nobody: nobodyHere(deps), card, signal };

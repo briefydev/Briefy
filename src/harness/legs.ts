@@ -56,7 +56,7 @@ import { nativeUsageFor } from './native-usage.js';
 import { cleanupOf } from '../workers/cleanup.js';
 import { declaredChecks, taskDiffBase } from './checks.js';
 import type { DeclaredCheck } from '../core/prefer.js';
-import type { ConfigPatch } from './choices.js';
+import type { ConfigPatch } from './choices.js'; import { hasLeft, orLeaves, unlessLeft } from '../workers/sandbox-move.js';
 
 /** `holds`, `slowed` and `doors` are the gate's, which the runner is handed whole (`gate.ts`): what a queued row names
  *  when the machine, the plan's pace or the machine's load, or the door block is what holds it (P14). */
@@ -133,18 +133,20 @@ const failedLeg = (error: string): Leg => ({ output: null, error, contextTokens:
  *  the task is the watch's `model-mismatch`, said on the row. */
 const addSpent = (a: Spent, b: Spent): Spent => ({ raw: a.raw + b.raw, weighted: a.weighted + b.weighted, cacheRatio: b.cacheRatio });
 
-/** What a leg's output *means*, for the runner that sequences them. These live beside `Leg` rather than in the
- *  runner because that is what they are about — and because `tasks.ts` sits at its 300-line cap (R6), so the
- *  room a new responsibility needs is paid for by putting an old one where it belonged (the same trade
- *  `gate.ts` made). Nothing about any of them changed in the move. */
+/** What a leg's output *means*, for the runner that sequences them. */
 export type Paused = { readonly cp: Checkpoint; readonly contextTokens: number | null; readonly window: number | null; /** A silent session is replaced from its checkout, without a checkpoint ask (`tasks.ts`). */ readonly fresh?: true; /** …and the worker that replaces it takes up its conversation, where it can. */ readonly keep?: true; /** The runner cut the turn short to ask for this checkpoint (`parking.ts checkpoint`). */ readonly asked?: true };
 
 /** Git is durable even when the vendor cannot answer a checkpoint request. */
 export const fromCheckout = (p: Progress, r: Leg): { readonly p: Progress; readonly paused: Paused; readonly leg: Leg } => {
   const remaining = (p.prev?.remaining ?? [splitSpec(p.line).line]).filter((line) => line !== CHECKOUT_RECOVERY);
   const cp = { ...(p.prev ?? emptyCheckpoint({ goal: splitSpec(p.line).line })), needs_answer: [], open_questions: [], remaining: [CHECKOUT_RECOVERY, ...remaining] };
-  return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true, ...(p.retaken === true ? {} : { keep: true }) }, leg: { ...r, output: cp, error: null, cause: undefined, touched: true } };
+  return { p, paused: { cp, contextTokens: r.contextTokens, window: r.window, fresh: true, ...(p.retaken === true && !hasLeft(p.lease) ? {} : { keep: true }) }, leg: { ...r, output: cp, error: null, cause: undefined, touched: true } };
 };
+/** What a leg says that ended because its worker left for the sandbox: no failure, and gone on from as a silent one's is. */
+const LEFT = 'its worker was closed: the task goes on in the sandbox';
+/** An output given before the worker left stands: nobody else had spoken yet. */
+const leftSaid = (p: Progress): string | null => (hasLeft(p.lease) ? LEFT : null);
+const silent = (quiet: ReturnType<typeof legWatch>, turnMs: number): string | null => quiet.startupError() ?? (quiet.fired() ? ranLong(turnMs) : null);
 /** A silent leg's spend is counted as an ask's, never as a leg. */
 export const charged = (p: Progress, r: Leg): void => { if (r.timedOut === true) p.watch.ask(r.spent); else p.watch.leg(r.spent); };
 
@@ -317,14 +319,15 @@ const firstAnswer = (reply: LegOptions['reply'], delivered?: () => void): LegOpt
 export const leg = async (o: LegEnv, p: Progress, options: LegOptions): Promise<Leg & { readonly on: Progress }> => {
   // Reopened conversations and checkpoint-fresh sessions may remember an earlier brief. The identity used
   // by the report boundary must reach the model on every leg, including verifier feedback and recovery.
-  const turn = (on: Progress, input: string, delivered?: () => void): Promise<Leg> => { const request = turnRequest(o.store, on, input, options.checkpoint); return request.ok ? oneLeg(o, on, { ...options, input: request.value.input, reply: firstAnswer(options.reply, delivered) }, request.value) : Promise.resolve(failedLeg(request.error.message)); };
+  const turn = (on: Progress, input: string, delivered?: () => void): Promise<Leg> => { const request = turnRequest(o.store, on, input, options.checkpoint); return request.ok ? tunedLeg(o, on, { ...options, input: request.value.input, reply: firstAnswer(options.reply, delivered) }, request.value) : Promise.resolve(failedLeg(request.error.message)); };
   const ran = o.recover === undefined ? { p, leg: await turn(p, options.input) } : await o.recover(p, options.input, turn);
   return { ...await salvageLeg(o, ran.p, ran.leg, options), on: { ...progressAfterTurn(ran.p, ran.leg), ...(ran.leg.touched ? { retaken: false } : {}) } };
 };
 
+/** A turn at the task's effort: none on a worker that left, whose input goes to the next. */
+const tunedLeg: typeof oneLeg = async (o, p, options, request) => { await unlessLeft(p.lease, () => tuned(o, p)); return hasLeft(p.lease) ? { ...failedLeg(LEFT), timedOut: true } : oneLeg(o, p, options, request); };
 /** One worker turn: relay every event to the bus, the ledger and the board; keep the last output or error. */
 const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => undefined, checkpoint }: LegOptions, request: { readonly request: string; readonly brief: string; readonly told: number }): Promise<Leg> => {
-  await tuned(o, p);
   const dispatch = workerDispatch(p, paidRequest(o.store, p.taskId, request.request, checkpointFollows(p.lease.worker.capability.id, checkpoint)));
   const stopped = workerDispatchHold(o, p, dispatch), room = callRoom(o, p, dispatch);
   if (stopped !== '') return { ...failedLeg(stopped), admission: stopped };
@@ -332,12 +335,12 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
   let error: string | null = null, fault: Fault | undefined, cause: Cause | undefined;
   let contextTokens: number | null = null, window: number | null = null;
   let touched = false, received = false;
-  let spent = NOTHING_SPENT;
+  let spent = NOTHING_SPENT; const answered = (): boolean => output !== null;
   const turnMs = o.turnMs ?? WORKER.turnTimeoutMs;
   const quiet = legWatch(p.lease.worker, { limitMs: turnMs, bus: o.bus }, () => (o.asker?.waitedOn(p.taskId).length ?? 0) > 0 || p.lease.worker.waitsTurn?.() === true, (model, reason) => { waiting(o, p.taskId, vendorLine(p.lease.model ?? model, reason), { wait: waitFor.vendor(p.lease.model ?? model) }); o.unreachable?.(p, reason); });
   const said = speech(o.bus, { taskId: p.taskId, workerId: p.lease.worker.id });
   const ran = await tryCatch(async () => {
-    for await (const ev of reportingEvents(p.lease.worker, input, { signal: quiet.signal, tree: p.lease.worktree, forkedAt: async () => { const base = await taskDiffBase(p.lease, taskIn(o.store, p.taskId)); return base.ok ? base.value : ''; }, answersOnly: answersOnly({ mode: p.mode, answer: p.lease.answer }), beforeReport: async (report) => { const saved = await keepReported(o, p, report, quiet.signal); if (saved.ok) kept = saved.value; return saved; }, salvage: salvageOn(p, { checkpoint }), nativeUsage: nativeUsageFor(o, p), invocation: workerInvocation(o, p, dispatch), ...(p.lease.worker.capability.controls.spendCap === 'hard' ? { callRoom: room.check } : {}), nativeRequest: nativeRequestAuthority(o.store, p.taskId, request.request) })) {
+    for await (const ev of reportingEvents(p.lease.worker, input, { signal: orLeaves(p.lease, quiet.signal), tree: p.lease.worktree, forkedAt: async () => { const base = await taskDiffBase(p.lease, taskIn(o.store, p.taskId)); return base.ok ? base.value : ''; }, answersOnly: answersOnly({ mode: p.mode, answer: p.lease.answer }), beforeReport: async (report) => { const saved = await keepReported(o, p, report, quiet.signal); if (saved.ok) kept = saved.value; return saved; }, salvage: salvageOn(p, { checkpoint }), nativeUsage: nativeUsageFor(o, p), invocation: workerInvocation(o, p, dispatch), ...(p.lease.worker.capability.controls.spendCap === 'hard' ? { callRoom: room.check } : {}), nativeRequest: nativeRequestAuthority(o.store, p.taskId, request.request) })) {
       quiet.seen(ev);
       received = inputResponded(ev) || received; reply(ev, request, p.lease);
       touched = hasWorked(ev) || touched;
@@ -360,11 +363,10 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
   });
   said.end();
   quiet.stop(); dispatchEnded(o, p, dispatch);
-  const timedOut = quiet.fired() || quiet.startupError() !== null;
-  if (timedOut) [error, fault, cause] = [ranLong(turnMs), undefined, undefined];
+  const cut = answered() ? silent(quiet, turnMs) : leftSaid(p) ?? silent(quiet, turnMs);
+  if (cut !== null) [error, fault, cause] = [cut, undefined, undefined];
   else if (!ran.ok) [error, fault, cause] = [`worker threw: ${ran.error.message}`, tryAgain('The agent’s program stopped', `It quit in the middle of the task (${ran.error.message}).`), undefined];
-  error = quiet.startupError() ?? error;
-  return { ...cleanupOf(ran), requestDelivered: received, request: request.request, requestBrief: request.brief, requestTold: request.told, kept, output, error, contextTokens, window, touched, spent, ...(timedOut ? { timedOut } : {}), ...withFault(fault), ...withCause(cause), ...room.refused() };
+  return { ...cleanupOf(ran), requestDelivered: received, request: request.request, requestBrief: request.brief, requestTold: request.told, kept, output, error, contextTokens, window, touched, spent, ...(cut === null ? {} : { timedOut: true }), ...withFault(fault), ...withCause(cause), ...room.refused() };
 };
 
 /** Said only where the person set a lower limit than Briefy's own. */

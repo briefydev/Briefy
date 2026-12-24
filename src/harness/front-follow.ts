@@ -93,11 +93,12 @@ export const chatAnswers = (o: { readonly store: Pick<Store, 'task' | 'goal'>; r
   const open = new Map<string, (answer: string | null) => void>();
   const ask: AskChat = async (q, signal) => {
     if (!rowsNamed(o.store, q.taskId).some((row) => isFrom(row, 'delegated'))) return undefined;
-    const { promise, resolve } = Promise.withResolvers<string | null>(), nothing = (): void => { resolve(null); };
+    const { promise, resolve } = Promise.withResolvers<string | null>();
+    /** The question waits no longer, so what the chat tells the task from here on is a message to its worker. */
+    const nothing = (): void => { if (open.get(q.taskId) === resolve) open.delete(q.taskId); resolve(null); };
     const over = AbortSignal.any([AbortSignal.timeout(FRONT.answerMs), ...(signal === undefined ? [] : [signal])]), detach = onAbort(over, nothing);
     void o.turn(asked(q), () => { if (!over.aborted) open.set(q.taskId, resolve); return !over.aborted; }, q.taskId).then(nothing, nothing);
-    try { return await promise; }
-    finally { detach(); if (open.get(q.taskId) === resolve) open.delete(q.taskId); }
+    try { return await promise; } finally { detach(); nothing(); }
   };
   return {
     ask, waits: (taskId) => open.has(taskId),

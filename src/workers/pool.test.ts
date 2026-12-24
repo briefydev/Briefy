@@ -23,6 +23,7 @@ import { createWarmth, type Warmth } from './warmth.js';
 import { adapterOf, capabilityNamed } from '../evals/kit.js';
 import type { AdapterId, SpawnOptions, WorkerEvent, WorkerAdapter, WorkerRef } from './adapter.js';
 import { holdSettings } from '../core/setting.js';
+import { MOVED_CALL, moveAll, type Mover } from './sandbox-move.js';
 import { ownWorkIn } from '../memory/store-goals.js';
 import { OWNER } from './owner-mark.js';
 import { HEAD_REFUSAL } from './head-guard.js';
@@ -99,7 +100,7 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Who eac
 
 /** What P15 adds to a stand: the daemon's warmth shared with other pools, how a spare is weighed, and a real
  *  process per worker running in its checkout, the way every adapter's client does. */
-type Daemonish = { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced'> & Pick<WorkerAdapter['capability'], 'mayOpen'>;
+type Daemonish = { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers'> & Pick<WorkerAdapter['capability'], 'mayOpen'>;
 
 // **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
 // stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
@@ -122,8 +123,10 @@ afterEach(async () => {
   stands.clear();
 });
 
-const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced'> => ({
+const fenceOf = (o: Daemonish): Pick<PoolOptions, 'fence' | 'onExecutorExit' | 'onGone' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'restsOn' | 'movers'> => ({
+  ...(o.movers === undefined ? {} : { movers: o.movers }),
   ...(o.traced === undefined ? {} : { traced: o.traced }),
+  ...(o.restsOn === undefined ? {} : { restsOn: o.restsOn }),
   ...(o.onGone === undefined ? {} : { onGone: o.onGone }),
   ...(o.egress === undefined ? {} : { egress: o.egress }),
   ...(o.fence === undefined ? {} : { fence: o.fence }),
@@ -838,6 +841,25 @@ describe('whose work a worker runs', () => {
       const next = await pool.rotate(first, null);
       expect([kind(first), next.ok && kind(next.value)]).toEqual([['off', true], ['seatbelt', false]]);
     } finally { await pool.close(); }
+  });
+
+  onHost('closes the open workers of work that is no longer the user’s own, refuses what they ask after it, and runs its checks in the sandbox', async () => {
+    const own = new Set([OWN, '3']), movers = new Set<Mover>(), { pool, spawned, closed, events, askedBy, alive } = await ownOn({ process: 'real', size: () => 0, movers, traced: (id) => own.has(id), restsOn: (id, on) => id === on });
+    try {
+      const [gone, other, kept] = [await start(pool, OWN), await start(pool, '2'), await start(pool, '3')], asks = (l: Leased): Spawned | undefined => spawned.find((s) => s.id === l.worker.id);
+      const checks = gone.jail.forChecks(), before = checks.backend;
+      expect(alive()).toBe(3);
+      own.delete(OWN);
+      expect(moveAll(movers)(OWN, (id) => `#${id} moved`)).toEqual([OWN]);
+      expect([asks(gone), asks(other), asks(kept)].map((s) => s?.forbid('Bash', { command: 'ls' }))).toEqual([MOVED_CALL, null, null]);
+      expect([await asks(gone)?.asks(LOOK), askedBy]).toEqual([{ refused: MOVED_CALL }, []]);
+      expect([before, checks.backend, kept.jail.forChecks().backend]).toEqual(['off', 'seatbelt', 'off']);
+      expect(await until(() => alive() === 2, 10_000)).toBe(true);
+      const next = await pool.rotate(gone, null);
+      expect([next.ok && kind(next.value), closed]).toEqual([['seatbelt', false], [gone.worker.id]]);
+      expect(events.flatMap((e) => (e.type === 'task.alert' ? [[e.taskId, e.detail]] : []))).toEqual([[OWN, `#${OWN} moved`]]);
+    } finally { await pool.close(); }
+    expect(movers.size).toBe(0);
   });
 
   it('is not open for any of it where BRIEFY_JAIL=off runs every worker unconfined', async () => {

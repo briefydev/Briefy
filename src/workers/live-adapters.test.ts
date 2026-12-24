@@ -3,10 +3,17 @@
 // whole harness runs on your Claude key too, beside Briefy's own light worker (task row 126).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
+import { holdSettings } from '../core/setting.js';
+import { openPool } from '../harness/rooms-fixture.js';
 import { NOTHING_SIGNED_IN, type AuthStatus } from '../providers/auth.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { useKeyRing, type KeyVendor } from '../providers/keys.js';
+import type { AdapterId, SpawnOptions, WorkerAdapter } from './adapter.js';
+import { forbidHook } from './claude-stream.js';
+import { heldRefusal } from './codex-hooks.js';
 import { adaptersFor, signedOutWorkers } from './index.js';
+import { callRawTool } from './raw-tools.js';
+import { MOVED_CALL } from './sandbox-move.js';
 
 const CLAUDE_KEY = 'sk-ant-api03-kept-in-briefy-0123456789';
 const LIVE: AuthStatus = { ...NOTHING_SIGNED_IN, live: true };
@@ -17,6 +24,29 @@ const ringOn = (): void => {
   useKeyRing({ sealed: (door) => sealed.get(door) ?? null, off: (vendor) => off.includes(vendor), plan: () => false });
 };
 const ids = (auth: AuthStatus): readonly string[] => adaptersFor(auth).map((a) => a.capability.id);
+/** Every worker adapter there is, each signed in. */
+const everyWorker = (): readonly WorkerAdapter[] => adaptersFor({ ...NOTHING_SIGNED_IN, messagesKey: CLAUDE_KEY, responsesKey: 'sk-kept-in-briefy', codexLogin: true, ollama: true, ollamaModels: ['local'], nativeCodex: ok({ command: '/installed/codex', args: [] }) }, { planInstalled: true });
+
+/** The options of a worker a pool started open and then moved to the sandbox: what each call it still makes is held to. */
+const onMoved = async (body: (o: SpawnOptions) => Promise<void>): Promise<void> => {
+  const p = await openPool();
+  try {
+    await p.start('1');
+    p.own.clear();
+    p.move();
+    expect(p.spawned).toHaveLength(1);
+    for (const o of p.spawned) await body(o);
+  } finally { await p.pool.close(); holdSettings({}); }
+};
+
+const NO_SUCH_CALL = 'its CLI has no such call';
+/** What a session of the adapter's own, on these options, is told of one call. */
+type Told = (adapter: WorkerAdapter, o: SpawnOptions) => Promise<string>;
+type EveryCall = Readonly<Record<'shell' | 'fileEdit' | 'fetch' | 'mcpTool' | 'subAgent' | 'question' | 'briefyTool' | 'outsideCommand', Told | typeof NO_SUCH_CALL>>;
+/** An adapter that declares `mayOpen` shows here that each kind of call its CLI makes is refused after a move:
+ *  its tools and commands, its permission prompts and its questions. */
+const AFTER_MOVE: Partial<Readonly<Record<AdapterId, EveryCall>>> = {};
+const LS = { command: 'ls' };
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -39,10 +69,26 @@ describe('the worker on your API key', () => {
     expect([said({ codexLogin: false }), said({ codexLogin: true })]).toEqual([[false, ['codex']], [true, []]]);
   });
   it('lets no worker start open yet', () => {
-    const all = adaptersFor({ ...NOTHING_SIGNED_IN, messagesKey: CLAUDE_KEY, responsesKey: 'sk-kept-in-briefy', codexLogin: true, ollama: true, ollamaModels: ['local'], nativeCodex: ok({ command: '/installed/codex', args: [] }) }, { planInstalled: true });
+    const all = everyWorker();
     expect(all.map((a) => a.capability.id)).toEqual(expect.arrayContaining(['claude-code', 'claude-code-key', 'codex', 'codex-native', 'raw-ollama', 'raw-openai', 'raw-anthropic']));
     expect(all.filter((a) => a.capability.mayOpen !== undefined).map((a) => a.capability.id)).toEqual([]);
   });
+  it('lets only a worker open whose every call after the move to the sandbox is refused', () => onMoved(async (o) => {
+    for (const adapter of everyWorker().filter((a) => a.capability.mayOpen === true)) {
+      const made = Object.entries(AFTER_MOVE[adapter.capability.id] ?? {}).flatMap(([kind, told]) => (told === NO_SUCH_CALL ? [] : [{ kind, told }]));
+      expect([adapter.capability.id, made.length > 0]).toEqual([adapter.capability.id, true]);
+      for (const { kind, told } of made) expect([kind, await told(adapter, o)]).toEqual([kind, expect.stringContaining(MOVED_CALL)]);
+    }
+  }));
+  it.each<readonly [string, (o: SpawnOptions) => Promise<unknown>]>([
+    ['Claude Code’s hook', (o) => forbidHook(o)({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: LS, tool_use_id: 'c1', session_id: 's', transcript_path: '', cwd: o.cwd }, 'c1', { signal: new AbortController().signal })],
+    ['Codex’s hook and approvals', (o) => Promise.resolve(heldRefusal(o, [['Bash', LS]]))],
+    ['Briefy’s own tools', (o) => callRawTool(o, 'bash', LS)],
+    ['the permission prompt', (o) => o.onPermission({ tool: 'Bash', input: LS, what: 'run: ls', blastRadius: 'the worktree', reversible: true })],
+    ['a question', (o) => o.onAsk('which name?', ['old', 'new'])],
+  ])('refuses a call made after the move to the sandbox at %s', (_gate, call) => onMoved(async (o) => {
+    expect(JSON.stringify(await call(o))).toContain(MOVED_CALL);
+  }));
   it('comes with a key kept while the daemon runs, and goes when it is switched off', () => {
     ringOn();
     expect(ids(LIVE)).toEqual([]);

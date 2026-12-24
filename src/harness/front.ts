@@ -75,7 +75,7 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   /** A worker's question, answered in a turn of the chat's own (`front-follow.ts chatAnswers`). */
   readonly asked: AskChat;
   /** What anybody but the person here says to a task or a goal goes through, by who said it (`memory/work-origin.ts`). */
-  readonly heard: (from: Speaker) => Heard; /** Whether a task or a goal is the user's own work. */ readonly traced: (id: string) => boolean;
+  readonly heard: (from: Speaker) => Heard; /** Whether a task or a goal is the user's own work. */ readonly traced: (id: string) => boolean; /** Whether that is read off this other work. */ readonly restsOn: (id: string, on: string) => boolean;
   /** A task filed with its fields as fields — the delegate tool's door, opened to the daemon itself (T8: the
    *  sites repo's module tasks). No model on the path; the ack line back. */
   readonly file: (line: string, said: Said) => Promise<string>;
@@ -143,7 +143,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   let turnFrom: { readonly from?: string } = {}, turnHere = false, turnWhy: string | undefined; // …which of the chat's two sessions it is on, `seat` asks of the one that knows (`providers/two-sessions.ts`).
   const seat = (): Launch | undefined => session.provider.seat?.(), typedBy = (sender?: Speaker): boolean => sender !== 'delegated' || turnKind !== 'event', hereCard = (): { readonly here?: true } => (seat() === 'yours' ? { here: true } : {});
   // The work that leads back to a turn that ran as the person: all that a turn the chat takes by itself as them is shown.
-  const mine = ownWorkIn(() => o.store, (taskId, detail) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }); }), only = (): ((id: string) => boolean) | undefined => (turnKind === 'event' && turnHere ? mine.traced : undefined);
+  const mine = ownWorkIn(() => o.store, (taskId, detail) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }, { onPersistError: 'deliver' }); }, o.moves), only = (): ((id: string) => boolean) | undefined => (turnKind === 'event' && turnHere ? mine.traced : undefined);
   // …and on its own session, of what is remembered, only what the person kept.
   const ownWork = (via: FrontOptions): FrontOptions => aboutOnly(via, only()), seen = (via: FrontOptions): FrontOptions => ownWork(seat() === 'yours' ? { ...via, store: keptHere(via.store), segments: opened.of('yours').segments } : via);
   // The model's `delegate`, `act` and `git` go through the same doors as the composer's `+` and slash commands.
@@ -329,7 +329,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       for (const { line, about } of how?.each ?? [{ line: input.slice(EVENT_PREFIX.length), about: undefined }]) news.lands({ lines: line.split('\n'), routine: how?.routine === true, about });
       return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, ...(how?.news === undefined ? {} : { news: how.news }), answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(); if (!r.ok) throw new Error(r.error); });
     },
-    asked: questions.ask, heard: mine.heard, traced: mine.traced,
+    asked: questions.ask, heard: mine.heard, traced: mine.traced, restsOn: mine.restsOn,
     help: slashes.help, cliMenu: slashes.menu,
     file: (line, said) => delegated(growingDoor(() => ({ ...o }), o.growth), line, said), again: taken.again,
     chooseRole: async (role, model) => {

@@ -1073,7 +1073,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     the same, and a line says they do not count as yours yet. A review finding you dismiss quotes the reviewer, so what is
     kept of it does not count. What was kept before this version counts as yours.
   - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
-    and the card goes on waiting.
+    and the card goes on waiting. So is a permission prompt of a worker that runs your own work without Briefy's sandbox.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
     conversation. A line from elsewhere never stops a command your line left running. At your next line, your session is
     told in short what the other was asked, by whom, and what it answered. A turn it takes by itself is told only of

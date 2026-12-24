@@ -28,6 +28,11 @@ export const notHeard = (owed: Owed, taskId: string): readonly string[] => { una
 /** How a leg is handed what it was told — `## from the user`, a line each in the order said — or '' for nothing. */
 export const fromTheUser = (told: readonly string[]): string => (told.length === 0 ? '' : `\n## from the user\n${told.map((t) => `- ${t}`).join('\n')}`);
 
+/** An input that reached no worker, without the words it carried, which are owed again: `input` for a worker that takes up the
+ *  conversation it was for, `after` for one whose own brief comes first. A `Turn`'s `after` is what followed its brief. */
+export type Turn = { readonly input: string; readonly after?: string };
+export const unsent = (owed: Owed, taskId: string, { input, after }: Turn): Required<Turn> => { const bare = input.replace(fromTheUser(owed.unheard.get(taskId) ?? []), ''); return { input: bare, after: after ?? `\n${bare}` }; };
+
 /** What an ask means for a leg that made no call: the task paused, or the same worker's next input — or null, for
  *  a leg that did work, which a checkpoint answers as it always has. `touched` is called where the pause stands:
  *  the worker was there, so the outcome is said, and no next model is tried. */

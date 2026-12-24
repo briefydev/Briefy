@@ -51,7 +51,7 @@ import { closeInOrder, fromWorkers, type BootOptions, type Booted, type Growth, 
 import type { Handler } from './taking.js';
 import type { UndoAsk, UndoBy } from '../tools/types.js';
 import { bootBody, type Body, type Shell } from './attach-body.js';
-import type { Dial } from './task-controls.js';
+import type { Dial } from './task-controls.js'; import { moveAll, type Mover } from '../workers/sandbox-move.js';
 
 export type { BootOptions, Booted } from './booted.js';
 
@@ -82,7 +82,7 @@ export type Shared = {
   /** Each attached repo's own asker, so a card is answered from any repo's client in the repo it lives in (`ask.ts alsoAnswers`). */
   readonly askers: Set<Answers>;
   /** Each attached repo's `/tell`, by repo, so one typed in any project reaches its task (`tell-anywhere.ts`). */
-  readonly tellers: Tellers;
+  readonly tellers: Tellers; /** Each pool's move of its open workers, for work another repo's front hears words for. */ readonly movers: Set<Mover>;
   /** The offer to make a folder a repo (§27.1 row 1.33). It lives here, not on an attachment: the folder it is
    *  about does not have an attachment yet, and every client of this daemon answers the same card. */
   readonly offer: SharedOffer;
@@ -152,7 +152,7 @@ export const bootShared = async (o: BootOptions): Promise<Result<Shared, string>
     slots, checks: checkQueue(() => (o.load?.() ?? CALM_LOAD).cores), hold: pressure.hold,
     limits,
     warmth: createWarmth({ idleMs: WORKER.idleSpareMs }),
-    asker, askers: new Set(), tellers: new Map(),
+    asker, askers: new Set(), tellers: new Map(), movers: new Set(),
     // A project made for a line keeps the settings of the folder it was typed in; a later call of the line finds it by its key.
     offer: createOffer({ asker, bus, home: homedir(), stateOf: folderState, carry: (from, to, by) => save(carriedFrom(from, to, by)).catch((e: unknown) => { process.stderr.write(`could not keep the settings of ${from} for ${to}: ${toError(e).message}\n`); }), lineMade: (line) => lineMade(store.value, line), undoneIn: (folder) => netUndone(store.value, folder), disk: o.disk }),
     prepare: createPrepare({ asker, bus, home: homedir(), stateOf: folderState }),
@@ -228,7 +228,7 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   const front = createFront({
     answers: (c, late) => answers(c, undefined, { late }), auth, cwd: o.cwd, bus, registry: toolsFor(o.registry), preferred, chat: chatChoice(shared), remember: (id) => save({ front: id }), roles, chooseRole, theme, chooseTheme: (t) => shared.save({ theme: t }).then(() => regroundAll(groundOf(t))), context: { servers: () => shared.config().context, keep: (context) => shared.save({ context }) }, elsewhere, addEndpoint: keepEndpoint(shared, { bus: shared.bus, file: catalogPath(), log: () => undefined }), keys,
     fleet: () => ({ wip: shared.slots.state(), reviews: shared.slots.reviews(), view: shared.limits.view(body.repo), quota: body.workers === null ? '' : body.workers.quota.backoff(body.workers.ids()).line, slowed: shared.limits.slowed() }),
-    growth: { now: () => growth.now, grow: () => grow({ again: true }) }, undo, fileIn: (at, line, said) => shared.fileIn?.current(at, line, said) ?? Promise.resolve(NO_DOOR),
+    growth: { now: () => growth.now, grow: () => grow({ again: true }) }, moves: moveAll(shared.movers), undo, fileIn: (at, line, said) => shared.fileIn?.current(at, line, said) ?? Promise.resolve(NO_DOOR),
     // Read through to the body the folder has now, never copied: the front outlives a bare folder's body (`grow`).
     get repo() { return body.repo; }, get store() { return body.store; }, get curator() { return body.curator; }, get asker() { return body.asker; },
     get offer() { return body.offer; }, get tasks() { return body.tasks; }, get segments() { return body.segments; }, get chatDrive() { return body.chatDrive; },

@@ -83,6 +83,8 @@ type OwnWork = {
   readonly asPerson: AsPerson;
   /** Whether a task or a goal leads back to a turn that ran as the person, door by door. */
   readonly traced: (id: string) => boolean;
+  /** Whether `traced` of a task reads this other work: where it does not, nothing said to that work bears on the task. */
+  readonly restsOn: (id: string, on: string) => boolean;
   /** **Words for a task or a goal from anybody but the person here**: once they were taken, and not where they were refused, it
    *  is no longer theirs alone, which is kept with it and said once. */
   readonly heard: (from: Speaker) => Heard;
@@ -93,8 +95,9 @@ type OwnWork = {
  *  another's — is not the person's, and neither is work whose origin is not known, work another sender said something to
  *  (`others`), or any part of a goal that holds such work. `tasks`: a goal's, null where they cannot be read. `keep`:
  *  whether that somebody else spoke to it is kept with the row. `coming`, `refused`: such words are on their way to it, and it took none of
- *  them, kept too, so a daemon that stops in between leaves it nobody's. `say`: hears it once, as the person reads it. */
-export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void }): OwnWork => {
+ *  them, kept too, so a daemon that stops in between leaves it nobody's. `say`: hears it once, as the person reads it. `moves`:
+ *  puts running work that is no longer theirs in the sandbox, answering what it moved of the work the words were for; each row is told by it (`workers/sandbox-move.ts`). */
+export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void; readonly moves?: ((on: string, why: (taskId: string) => string) => readonly string[]) | undefined }): OwnWork => {
   const whys = new Map<string, string>();
   /** Work words are on their way to, or that could not be kept as another's: nobody's until it is known. */
   const unsure: string[] = [];
@@ -117,12 +120,26 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
     const origin = o.row(id)?.origin;
     return root(id, new Set()) && beside(id)?.every((each) => root(each, new Set())) === true && (origin === undefined || !FOR_WORK.has(origin.kind) || traced(origin.ref));
   };
-  const taken = (from: Speaker, id: string): void => {
-    const theirs = traced(id), goal = isGoalId(id) ? '' : o.row(id)?.goalId ?? '', why = `took words from ${SPOKE[from] ?? 'somebody but you'}`;
+  /** A piece of work, then what each was filed for, as far back as the rows say. */
+  const chain = (id: string, seen: readonly string[] = []): readonly string[] => {
+    if (id === '' || seen.includes(id)) return seen;
+    const origin = o.row(id)?.origin, read = [...seen, id];
+    return origin !== undefined && FOR_WORK.has(origin.kind) ? chain(origin.ref, read) : read;
+  };
+  const restsOn = (id: string, on: string): boolean => chain(id).some((each) => [each, ...(beside(each) ?? [])].some((one) => chain(one).includes(on)));
+  const goalOf = (id: string): string => (isGoalId(id) ? '' : o.row(id)?.goalId ?? '');
+  const sender = (from: Speaker): string => SPOKE[from] ?? 'somebody but you';
+  /** What a task whose worker is moved is told: the one spoken to, and one beside it. */
+  const movedBy = (from: Speaker, id: string) => (taskId: string): string => {
+    const goal = goalOf(id);
+    return taskId === id ? `words came from ${sender(from)}, so it goes on in the sandbox${goal === '' ? '' : `, and so does the rest of ${goal}`}` : `words for ${workLabel(id)} came from ${sender(from)}, so this goes on in the sandbox too`;
+  };
+  const taken = (from: Speaker, id: string, moved: readonly string[]): void => {
+    const theirs = traced(id), goal = goalOf(id), why = `took words from ${sender(from)}`;
     if (!o.keep(id)) unsure.push(id);
     if (!theirs) return;
     whys.set(id, `${workLabel(id)} ${why}`);
-    o.say(id, `${why}, so what comes of it${goal === '' ? '' : ` and of ${goal}`} runs in the sandbox`);
+    if (!moved.includes(id)) o.say(id, `${why}, so what comes of it${goal === '' ? '' : ` and of ${goal}`} runs in the sandbox`);
   };
   const heard = (from: Speaker): Heard => (named, then) => {
     const id = named.replace(/^#/u, '');
@@ -132,13 +149,16 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
       marked.add(id);
     }
     unsure.push(id);
-    const over = (said: Said): void => { unsure.splice(unsure.indexOf(id), 1); if (said.ok) taken(from, id); else if (!unsure.includes(id) && marked.delete(id)) o.refused(id); };
+    // Before the words are passed on, so no worker open on this work, or on work beside it, is there to read them.
+    // Once a worker moved, words the work then refused count as taken: the move is what refuses an answer to its prompt.
+    const moved = o.moves?.(id, movedBy(from, id)) ?? [];
+    const over = (said: Said): void => { unsure.splice(unsure.indexOf(id), 1); if (said.ok || moved.length > 0) taken(from, id, moved); else if (!unsure.includes(id) && marked.delete(id)) o.refused(id); };
     const said = then();
     // One that throws may have reached the work, so that stays nobody's.
     if (said instanceof Promise) void said.then(over, () => undefined); else over(said);
     return said;
   };
-  return { asPerson: (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } }), traced, heard, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
+  return { asPerson: (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } }), traced, restsOn, heard, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
 };
 
 /** Each door in words, and whose words the done-when and limits of a brief filed there are: a line somebody sent is
