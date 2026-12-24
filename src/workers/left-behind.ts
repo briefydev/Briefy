@@ -1,6 +1,6 @@
 // Folders of Briefy's own put out of the way of the work, and what the daemon's start clears of the ones an earlier life
 // left (`harness/earlier-life.ts`): never through a link where one of its folders stood.
-import { lstat, mkdir, readdir, rename } from 'node:fs/promises';
+import { mkdir, readdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { removeTree } from '../core/files.js';
 import { log } from '../core/log.js';
@@ -31,9 +31,6 @@ export const outOfTheWay = async (dir: string, label: string): Promise<boolean> 
   return gone.ok;
 };
 
-/** The folder of what checkouts held before an install, by its end: one a stopped daemon left is cleared at the next start. */
-export const ASIDE = '.aside';
-
 /** Every entry of `dir` that `spent` names, removed; the names removed. A folder that cannot be read has none. */
 export const removeWhere = async (dir: string, spent: (name: string) => Promise<boolean> | boolean): Promise<readonly string[]> => {
   if (!notLink(dir)) return [];
@@ -45,10 +42,6 @@ export const removeWhere = async (dir: string, spent: (name: string) => Promise<
   return gone;
 };
 
-/** What Briefy set aside and could not remove, or was stopped before it did: its trash, and what checkouts held before their
- *  installs. Only what was set aside before `since`, by its own name: this life may still put one of its own back. */
-export const setAsideBefore = async (home: string, since: number): Promise<readonly string[]> => {
-  const installs = join(home, 'installs'), found = await tryCatch(async () => ((await lstat(installs)).isDirectory() ? readdir(installs) : []));
-  const dirs = [trashOf(home), ...(found.ok ? found.value.filter((name) => name.endsWith(ASIDE)).map((name) => join(installs, name)) : [])];
-  return (await Promise.all(dirs.map((dir) => removeWhere(dir, (name) => setAsideAt(name) < since)))).flat();
-};
+/** What Briefy was done with and could not remove, or was stopped before it did: its trash, set aside before `since` by its
+ *  own name. What a checkout held before an install (`kept-install.ts asideOf`) is not: it may be the only copy left. */
+export const setAsideBefore = (home: string, since: number): Promise<readonly string[]> => removeWhere(trashOf(home), (name) => setAsideAt(name) < since);

@@ -22,7 +22,7 @@ import { log } from '../core/log.js';
 import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { cloned, installedIn, keyOf, MADE_FROM, madeFor, madeFrom, sharedRule, siblingOr, SPREAD, type Git, type Ignored, type Installed, type Lock } from './deps.js';
-import { ASIDE, asideName, outOfTheWay, removeBehind } from './left-behind.js';
+import { asideName, outOfTheWay } from './left-behind.js';
 import { resealed, RULES_FILES, writeOwnFile } from './rules-files.js';
 import { jailWritten, wholeWritten } from './jail-written.js';
 
@@ -112,7 +112,7 @@ const failedLately = (id: string): boolean => (failedAt.get(id) ?? Number.NEGATI
 const asideOf = async (at: At): Promise<string | null | false> => {
   const spread = join(at.worktree, SPREAD);
   if (!(await there(spread))) return null;
-  const to = join(`${at.kept}${ASIDE}`, asideName(basename(at.worktree)));
+  const to = join(`${at.kept}.aside`, asideName(basename(at.worktree)));
   const moved = await tryCatch(async () => {
     await mkdir(dirname(to), { recursive: true });
     await rename(spread, to);
@@ -133,14 +133,14 @@ const placedRight = async (at: At, key: string, o: { readonly have: boolean }): 
   if (was === false) return 'stuck';
   const placed = o.have && (await cloned(join(at.kept, key), spread)) ? 'kept' : (await fresh(at.kept, key, at.worktree)) ? 'fresh' : 'failed';
   if (placed !== 'failed') {
-    if (was !== null) removeBehind(was);
+    if (was !== null) await outOfTheWay(was, `${basename(at.worktree)}-${SPREAD}`);
     return placed;
   }
   failedAt.set(`${at.kept}:${key}`, Date.now());
   if (was === null) return 'without';
   const back = await tryCatch(() => rename(was, spread));
   if (back.ok) return 'failed';
-  log(`could not put back the packages ${at.worktree} had, which are at ${was} until Briefy next starts: ${back.error.message}`);
+  log(`could not put back the packages ${at.worktree} had, which are kept at ${was}: ${back.error.message}`);
   return 'without';
 };
 

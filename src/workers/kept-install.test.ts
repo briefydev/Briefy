@@ -255,6 +255,7 @@ describe('the packages a task’s own checks run on', () => {
       // An install that then finishes is what the rules name.
       installsWith(installing().run);
       expect((await freshen(c)).said).toContain('installed afresh');
+      expect(await readdir(aside[0] ?? '')).toHaveLength(1);
       const after = await readFile(join(c.worktree, 'AGENTS.md'), 'utf8');
       expect([after.includes('is not installed here'), after.includes("this checkout's own copy"), await rulesEditedIn(c.worktree)]).toEqual([false, true, []]);
     } finally { await chmod(aside[0] ?? '', 0o755); }
