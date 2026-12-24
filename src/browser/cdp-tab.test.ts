@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { listeners } from '../core/listeners.js';
 import { attachTab, type CdpTab } from './cdp-tab.js';
 import { isRecord, type Cdp, type Params } from './cdp.js';
 import { WORLD } from './page-scripts.js';
@@ -12,8 +11,9 @@ const SECOND: Step = { step: 'click', ref: 'r2' };
 const PROGRAM: readonly Step[] = [FIRST, { step: 'dialog', answer: 'dismiss' }, SECOND];
 
 /** The real tab forwarder with an in-memory CDP wire; no browser or page scripts are launched. */
-const attached = async (failed?: RunAnswer): Promise<{ readonly tab: CdpTab; readonly messages: Params[] }> => {
-  const contextReady = listeners();
+const attached = async (failed?: RunAnswer, navigated: () => Params = () => ({})): Promise<{ readonly tab: CdpTab; readonly messages: Params[]; /** An event of the tab's. */ readonly say: (method: string, params: Params) => void }> => {
+  const hearing = new Set<Parameters<Cdp['on']>[0]>();
+  const say = (method: string, params: Params): void => { for (const hear of hearing) hear(method, params, 'session'); };
   const messages: Params[] = [];
   const evaluated = (params: Params): Params => {
     const expression = params['expression'];
@@ -29,16 +29,20 @@ const attached = async (failed?: RunAnswer): Promise<{ readonly tab: CdpTab; rea
     call: (method, params = {}) => {
       if (method === 'Target.attachToTarget') return Promise.resolve({ sessionId: 'session' });
       if (method === 'Page.getFrameTree') return Promise.resolve({ frameTree: { frame: { id: 'main', url: 'https://example.test/' } } });
+      if (method === 'Page.navigate') return Promise.resolve(navigated());
       return Promise.resolve(method === 'Runtime.evaluate' ? evaluated(params) : {});
     },
-    on: (listener) => contextReady.changed(() => { listener('Runtime.executionContextCreated', { context: { id: 1, name: WORLD, auxData: { frameId: 'main' } } }, 'session'); }),
+    on: (listener) => {
+      hearing.add(listener);
+      return () => { hearing.delete(listener); };
+    },
     onClose: () => undefined,
     close: () => undefined,
   };
   const made = await attachTab({ cdp, scripts: { world: '', main: '' }, tabId: 1, targetId: 'target', pushed: () => undefined });
   if (!made.ok) throw new Error(made.error);
-  contextReady.moved();
-  return { tab: made.value, messages };
+  say('Runtime.executionContextCreated', { context: { id: 1, name: WORLD, auxData: { frameId: 'main' } } });
+  return { tab: made.value, messages, say };
 };
 
 describe('CDP observation forwarding', () => {
@@ -71,5 +75,34 @@ describe('CDP observation forwarding', () => {
     const observations = { r1: 'original-one', r2: 'original-two' };
     expect(await tab.run(PROGRAM, undefined, observations)).toEqual(failed);
     expect(messages).toEqual([{ type: 'run', steps: [FIRST], observations }]);
+  });
+});
+
+describe('a tab sent to an address', () => {
+  const TO = 'https://example.test/next', THERE: Answer = { of: 'navigate', tabId: 1, url: TO };
+  const page = (loaderId: string): Params => ({ frame: { id: 'main', url: TO, loaderId } });
+
+  it('answers once that page is there, not while the one before it is still coming in', async () => {
+    const answers: Answer[] = [];
+    const { tab, say } = await attached(undefined, () => {
+      say('Page.frameNavigated', page('before'));
+      return { frameId: 'main', loaderId: 'next' };
+    });
+    const sent = tab.navigate(TO).then((answer) => answers.push(answer));
+    // Every step that waits on nothing outside is done by then.
+    await new Promise((resolve) => { setImmediate(resolve); });
+    expect(answers).toEqual([]);
+    say('Page.frameNavigated', page('next'));
+    await sent;
+    expect(answers).toEqual([THERE]);
+  });
+
+  it.each([
+    ['a file to save', { loaderId: 'next', errorText: 'net::ERR_ABORTED', isDownload: true }],
+    ['an address that cannot be reached', { loaderId: 'next', errorText: 'net::ERR_CONNECTION_REFUSED' }],
+    ['a place on the page it is on', {}],
+  ])('waits for no page where none comes: %s', async (_, answer) => {
+    const { tab } = await attached(undefined, () => ({ frameId: 'main', ...answer }));
+    expect(await tab.navigate(TO)).toEqual(THERE);
   });
 });

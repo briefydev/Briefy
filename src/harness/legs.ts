@@ -46,7 +46,7 @@ import { hasWorked, legWatch, vendorLine } from './silence.js';
 import type { ProgressWatch } from './progress.js';
 import type { Alert, Spent, TaskWatch } from './watch.js';
 import type { Check } from './verify.js';
-import { speech, relaySpeech } from './worker-speech.js';
+import { speech, relaySpeech, type Speech } from './worker-speech.js';
 import type { DriveTurn } from '../drive/worker.js';
 import { waitFor } from '../core/wait.js';
 import { CHECKOUT_RECOVERY } from '../core/worker-instructions.js';
@@ -262,9 +262,9 @@ const retrying = (o: LegEnv, p: Progress, ev: Extract<WorkerEvent, { type: 'retr
   if (ev.cause?.kind === 'capacity') o.crowded?.(p, ev.reason);
   waiting(o, p.taskId, `${p.lease.model ?? 'selected model'}: ${ev.reason}`, { dropped: vendorClosed(ev.reason) ? p.lease.adapter : undefined });
 };
-const relay = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'text' }>): void => { if (ev.type === 'error' && ev.diagnostic !== undefined) o.bus.emit({ type: 'task.worker-outcome', taskId: p.taskId, workerId: p.lease.worker.id, outcome: 'no-report', diagnostic: ev.diagnostic }); if (ev.type === 'retry') retrying(o, p, ev); else if (ev.type === 'unmodeled') o.bus.emit({ type: 'worker.unmodeled', taskId: p.taskId, workerId: p.lease.worker.id, kind: ev.kind, text: ev.text, ...(ev.known === true ? { known: true } : {}) }); else relayWork(o, p, ev); };
+const relay = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'text' }>, said: Speech): void => { if (ev.type === 'error' && ev.diagnostic !== undefined) o.bus.emit({ type: 'task.worker-outcome', taskId: p.taskId, workerId: p.lease.worker.id, outcome: 'no-report', diagnostic: ev.diagnostic }); if (ev.type === 'retry') retrying(o, p, ev); else if (ev.type === 'unmodeled') o.bus.emit({ type: 'worker.unmodeled', taskId: p.taskId, workerId: p.lease.worker.id, kind: ev.kind, text: ev.text, ...(ev.known === true ? { known: true } : {}) }); else relayWork(o, p, ev, said); };
 
-const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'text' | 'retry' | 'unmodeled' }>): void => {
+const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'text' | 'retry' | 'unmodeled' }>, said: Speech): void => {
   const { taskId } = p;
   const workerId = p.lease.worker.id;
   if (isStreamed(ev)) {
@@ -273,7 +273,7 @@ const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'tex
   }
   switch (ev.type) {
     case 'tool':
-      o.bus.emit({ type: 'worker.tool', taskId, workerId, name: ev.name, input: ev.input, parent: ev.parent, id: ev.id });
+      o.bus.emit({ type: 'worker.tool', taskId, workerId, name: ev.name, input: ev.input, parent: ev.parent, id: ev.id, ...said.after() });
       countTool(p);
       board(o, taskId, { lastAction: ev.name });
       return;
@@ -289,7 +289,7 @@ const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'tex
       relayUsage(o, p, ev);
       return;
     case 'quota':
-      o.bus.emit({ type: 'worker.quota', adapter: workerId.replace(/-\d+$/u, ''), status: ev.status, utilization: ev.utilization, resetsAt: ev.resetsAt, window: ev.window });
+      o.bus.emit({ ...ev, type: 'worker.quota', adapter: workerId.replace(/-\d+$/u, '') });
       return;
     case 'output': case 'error': return;
   }
@@ -354,7 +354,7 @@ const oneLeg = async (o: LegEnv, p: Progress, { input, onAlert, reply = () => un
       }
       // Words are said whole sentences at a time — never a stored delta on the bus — and a thought between the pieces
       // of a sentence does not end it.
-      relaySpeech(said, ev, (event) => { relay(o, p, event); });
+      relaySpeech(said, ev, (event) => { relay(o, p, event, said); });
       watched(p, ev, onAlert);
     }
   });

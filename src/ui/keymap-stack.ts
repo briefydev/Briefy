@@ -56,7 +56,8 @@ const DIALOG_KEYS: Readonly<Record<ModalId, (c: KeyContext) => Command[] | null>
     const usage = c.ui.usage ?? null;
     if (usage === null) return null;
     const input = plainInput(c);
-    if (input === 's') return [patch({ usage: null }), { type: 'line', text: '/status details' }];
+    if (input === 's') return [patch({ usage: { ...usage, status: true } })];
+    if (c.key.return && usage.status === true) return [patch({ usage: null }), { type: 'line', text: '/status details' }];
     const page = usagePage(usage, input);
     if (page !== null) return page;
     return c.key.return && usage.taskId !== null && c.usageSwitch === true ? [patch({ usage: null }), { type: 'open-switch', taskId: usage.taskId }] : usageScroll(c);
@@ -138,6 +139,9 @@ const lineBegun = (c: KeyContext, top: ModalId): readonly Command[] | null => {
   // A worker you speak to keeps the line it is addressed by.
   return action === null ? null : [patch({ ...shut, ...(c.focus === 'pty' ? {} : { focus: 'input' as const }) }), { type: 'edit', action }];
 };
+
+/** Whether a dialog with no box to type in is on top. */
+export const unboxed = (top: ModalId | null): boolean => top !== null && UNBOXED[top] !== undefined;
 
 const beforeComposer = (c: KeyContext, top: ModalId | null): readonly Command[] | null => {
   if (top === null) return lineKeys(c);

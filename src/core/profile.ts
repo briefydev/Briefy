@@ -1,4 +1,12 @@
 /** The developer's dial for new tasks; plan starts nothing. */
 export type Profile = 'manual' | 'auto-edits' | 'full-auto' | 'plan';
+/** **The dial as work with no sandbox reads it.** Only the user at this machine decides that it goes on unasked: a position
+ *  set anywhere else is `manual` for it, and `plan`, which lets nothing change, stays. */
+export const ownDial = (dial: Profile, { here }: { readonly here: boolean }): Profile => (here || dial === 'plan' ? dial : 'manual');
+/** What a prompt says where the dial would have settled it. */
+export const NOT_DIALLED_HERE = 'asked because the dial was not last set at this machine: set it with /mode in Briefy’s own terminal here';
+/** Whether the position `now` of a folder is the one the user last set at this machine, by what the config keeps: a folder
+ *  nobody moved has none in `dials`. */
+export const dialledHere = ({ dials, dialsHere }: Readonly<Record<'dials' | 'dialsHere', Readonly<Record<string, string>>>>, folder: string, now: Profile): boolean => dialsHere[folder] === now && (dials[folder] ?? now) === now;
 /** The same marks on the action bar and the worker's own status line. */
 export const DIAL_MARK: Readonly<Record<Profile, string>> = { manual: '⏸', 'auto-edits': '▸', 'full-auto': '▸▸', plan: '◇' };

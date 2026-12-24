@@ -329,6 +329,10 @@ const sameSession = (m: Measured): void => {
   expect(m.s.v.transcripts.get(m.lives[0]?.session ?? '')).toHaveLength(2);
 };
 
+/** How many slots were taken over the run, each count once as it changed. */
+const slotsTaken = (m: Measured): readonly number[] =>
+  m.s.seen.flatMap((e) => (e.type === 'wip.changed' ? [e.taken] : [])).filter((n, i, all) => n !== all[i - 1]);
+
 const cardsRaised = (m: Measured): number => m.s.seen.filter((e) => e.type === 'question.asked').length;
 
 /** Stopped by you, on its one life, with its outcome as the last word on its row — and its card taken down, closed
@@ -365,6 +369,8 @@ describe('a worker waiting on a card', () => {
     parkedAndResumed(m);
     allowedOnce(m);
     expect(cardsRaised(m)).toBe(1);
+    // Its slot went with its process, and was taken again for the resumed one.
+    expect(slotsTaken(m)).toEqual([1, 0, 1, 0]);
     // No terminal on a parked session: it would write the transcript beside the resumed worker (R20 review, B1).
     expect(m.attach).toContain('parked on your answer');
     expect(m.s.v.attaches).toBe(0);
@@ -395,6 +401,7 @@ describe('a worker waiting on a card', () => {
     const m = await play({ script: 'card', answer: '', kill: true });
     killedOnce(m);
     expect(m.alive).toEqual([1, 0, 0]);
+    expect(slotsTaken(m)).toEqual([1, 0]);
   });
 
   // No `worker.parked` for a task that is over, and no parked row written over its outcome (R20 review) — in either

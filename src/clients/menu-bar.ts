@@ -1,23 +1,13 @@
-// **Briefy in the Mac's menu bar** (the owner, 2026-12-04: "show briefy daemon somewhere … in mac bar so that if someone
-// wants to complete close briefy he doesnt need to struggle"). A daemon runs with no window of its own, so a person who
-// closed every Briefy window had no way to see it was still up, or to stop it, short of a terminal and `briefy stop`.
+// **Briefy in the Mac's menu bar**: a daemon has no window of its own, so this is how a person sees that it runs, and
+// stops it, without a terminal. The menu offers no "hide", so the icon stays while Briefy runs; `briefy menu off` hides it.
 //
-// No app, no build step, no signing: the item is a JavaScript for Automation script the daemon starts with `osascript`,
-// on the Cocoa bridge every Mac ships. It shows Briefy's mark — the phone app's own b and pink cursor (`briefy-ios`
-// `Icon/Briefy.svg`), a dark b on a light menu bar and a white one on a dark bar — what the daemon is doing, and
-// "Stop Briefy". There is no "hide" in the menu (the owner, 2026-12-04: "dont give hide option"): the icon is how a
-// person finds and stops Briefy, so it stays while Briefy runs.
+// The item is a JavaScript for Automation script run by `osascript`, which every Mac ships: no app to build or sign. It
+// reads a file the daemon writes, not the socket, so a tick starts no program.
 //
-// **It dies with the daemon**, two ways, as the keep-awake child does (`awake.ts`): the daemon kills it on stop, and
-// the script checks every few seconds that its parent is still the daemon that started it, and quits when it is not —
-// so a daemon killed with -9 leaves no icon behind saying Briefy runs.
+// It ends with the daemon: the daemon kills it on stop, and the script quits once its parent is no longer that daemon,
+// so a killed daemon leaves no icon behind saying that Briefy runs.
 //
-// **What it reads is a file, not the socket**: every few seconds the daemon writes what it is doing to `menu-bar.json`
-// in its home, only when that changed, and the script reads it — a file read, not a program started, each tick.
-//
-// **Only the person's own daemon shows one**: on macOS, on the home in `~/.briefy`. A test run, an eval or a second
-// daemon on a home of its own sets BRIEFY_HOME, and shows nothing. `briefy menu off` (a terminal switch, not in the menu)
-// leaves `menu-bar.off` in the home and the item goes; `briefy menu on` takes that file away and it is back within seconds.
+// Only the daemon on the person's own home shows one: a test, an eval or a second daemon shows nothing.
 import { spawn } from 'node:child_process';
 import type { Stamped } from '../core/events.js';
 import { access, rm, writeFile } from 'node:fs/promises';
@@ -35,9 +25,8 @@ const MAX_STARTS = 3;
 export const MENU_FILE = 'menu-bar.json';
 export const MENU_OFF = 'menu-bar.off';
 
-/** What the item says the daemon is doing. */
-/** `chatting`: the chat answering in how many repos — work too, though no worker holds it (owner's walk, 2026-12-04:
- *  the menu said "nothing working" through a three-minute chat build). */
+/** What the item says the daemon is doing. `chatting`: in how many repos the chat is answering, which is work too,
+ *  though no worker holds it. */
 export type MenuState = { readonly working: number; readonly waiting: number; readonly chatting?: number };
 
 /** The status line at the top of the menu. */

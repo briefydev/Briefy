@@ -14,6 +14,8 @@ const fields = {
   here: z.number().int().min(1),
   goalUsd: z.number().positive(),
   dayUsd: z.number().positive(),
+  /** Whether the user's own work runs in the sandbox, as all other work does. Not in the patch below: no client sets it. */
+  ownWork: z.enum(['sandbox', 'open']),
 };
 const settingSchema = z.object(fields).partial();
 export const settingsSchema = z.record(z.string(), settingSchema);

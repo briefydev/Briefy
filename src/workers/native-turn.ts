@@ -30,12 +30,12 @@ const failedStart = async (lease: TurnLease, started: Result<Record<string, unkn
   return startFailure(message, await lease.slot.gone);
 };
 /** A refused call's row says why, whatever kind of call it was. What the call itself printed stays before it: one part of
- *  a command may be refused and the rest run. */
+ *  a command may be refused and the rest run, so a command is marked refused only where the CLI ended it as declined. */
 const withWhy = (event: WorkerEvent, takeRefusal: NativeLease['takeRefusal'] | undefined): WorkerEvent => {
-  const why = event.type === 'result' ? takeRefusal?.(event.id) : undefined;
-  if (event.type !== 'result' || event.ok || why === undefined) return event;
-  const said = answerOf(why, { ok: false });
-  return { ...said, ...event, tail: said.tail, lines: [...event.lines, ...said.lines] };
+  const refusal = event.type === 'result' ? takeRefusal?.(event.id) : undefined;
+  if (event.type !== 'result' || event.ok || refusal === undefined) return event;
+  const said = answerOf(refusal.why, { ok: false });
+  return { ...said, ...event, tail: said.tail, lines: [...event.lines, ...said.lines], ...(refusal.whole ? { refused: true } : {}) };
 };
 async function* accountedEvents(inbox: AsyncIterable<Notice>, lease: TurnLease, turnId: string, options: Options): AsyncGenerator<WorkerEvent> {
   for await (const event of nativeWorkerEvents(inbox, { ...options, turnId, asked: options.model ?? null }, options.saved)) {

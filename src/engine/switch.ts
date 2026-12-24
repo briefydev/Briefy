@@ -88,7 +88,7 @@ const readKept = (s: Session, before: ReturnType<Session['state']>): void => {
     const held = now.attached_seq === before.attached_seq ? before.watched : {
       ...before.watched,
       verification: Object.fromEntries(Object.entries(before.watched.verification ?? {}).map(([id, value]) => [
-        id, { verdict: value.verdict, seqs: value.seqs, ...(value.error === undefined ? {} : { error: value.error }) },
+        id, { verdict: value.verdict, seqs: value.seqs, ...(value.merge === undefined ? {} : { merge: value.merge }), ...(value.error === undefined ? {} : { error: value.error }) },
       ])),
       checksPending: {},
     };

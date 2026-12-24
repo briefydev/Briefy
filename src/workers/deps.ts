@@ -25,18 +25,17 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, statSync, type Dirent } from 'node:fs';
-import { lstat, mkdir, readdir, readFile, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, readlink, stat, symlink, writeFile } from 'node:fs/promises';
 import { platform } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { LOCK_FILES } from '../core/changes.js';
-import { removeBehind } from '../core/files.js';
-import { paths } from '../core/paths.js';
 import { reached } from './git-pins.js';
 import { real } from './jail-paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
-import { shortWritten } from './jail-written.js';
+import { shortWritten, wholeWritten } from './jail-written.js';
+import { outOfTheWay } from './left-behind.js';
 
 const run = promisify(execFile);
 
@@ -90,7 +89,7 @@ const holdsPackages = async (repo: string, name: string): Promise<boolean> => {
   return entries.ok && entries.value.some(aPackage);
 };
 
-const within = (dir: string, at: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
+export const within = (dir: string, at: string): boolean => at === dir || at.startsWith(`${dir}${sep}`);
 
 /** **A link of the install points where it points from the checkout**: what it names in the repo's tree is the
  *  checkout's own. A workspace package (`node_modules/@app/ui -> ../../packages/ui`) is the checkout's `packages/ui`,
@@ -251,11 +250,14 @@ export const withShared = (c: Compiled, installed: Installed): Compiled => {
 };
 
 /** The folder cloned, copy-on-write, or false where this disk (or this platform's `cp`) cannot: nothing half made
- *  is left behind for a link to trip over. A link given is followed (`-H`): a copy of the link is the owner's folder. */
-export const cloned = async (from: string, to: string): Promise<boolean> => {
-  const args = platform() === 'darwin' ? ['-c', '-H', '-R', from, to] : ['-H', '-R', '--reflink=always', from, to];
-  if ((await tryCatch(() => run('cp', args))).ok) return true;
-  await rm(to, { recursive: true, force: true });
+ *  is left behind for a link to trip over. A link given is followed (`-H`): a copy of the link is the owner's folder.
+ *  `full`: copied whole where it cannot be cloned, as macOS's `cp` does anyway, and a folder alone, never a link. */
+export const cloned = async (from: string, to: string, o: { readonly full?: true } = {}): Promise<boolean> => {
+  const full = o.full === true, follow = full ? [] : ['-H'];
+  const args = platform() === 'darwin' ? ['-c', ...follow, '-R', from, to] : [...follow, '-R', `--reflink=${full ? 'auto' : 'always'}`, from, to];
+  const made = await tryCatch(async () => { await run('cp', args); return !full || (await lstat(to)).isDirectory(); });
+  if (made.ok && made.value) return true;
+  await outOfTheWay(to, basename(to));
   return false;
 };
 
@@ -289,19 +291,6 @@ const finishedAt = async (dir: string, name: string): Promise<number> => {
     return read.ok ? read.value.mtimeMs : 0;
   }));
   return Math.max(0, ...at);
-};
-
-/** A folder out of the checkout at once — renamed into Briefy's own trash, same disk — and removed behind it, off
- *  the claim's path; where the rename cannot be made, removed where it stands. */
-export const outOfTheWay = async (dir: string, label: string): Promise<void> => {
-  const trash = join(paths.home, 'trash');
-  await mkdir(trash, { recursive: true });
-  const moved = join(trash, `${label}-${String(Date.now())}`);
-  if (!(await tryCatch(() => rename(dir, moved))).ok) {
-    await rm(dir, { recursive: true, force: true });
-    return;
-  }
-  removeBehind(moved);
 };
 
 /** **A finished task's installed folders, out of its checkout** before it is made a slot (`slots.ts slotFrom`): its
@@ -339,7 +328,7 @@ export const markOf = (dir: string, name: string): number | null => {
 };
 
 /** **The installs a clean install makes again from a lockfile in the same folder**, and those lockfiles: npm's, pnpm's,
- *  yarn's and bun's into `node_modules` (`harness/throwaway.ts FRESH` runs each); uv's into the `.venv` beside it, and
+ *  yarn's and bun's into `node_modules` (`kept-install.ts FRESH` names each); uv's into the `.venv` beside it, and
  *  poetry's where it keeps the environment in the project, which it names `.venv` too. No other installed folder has
  *  one lockfile that makes it again. */
 export const INSTALLED_FROM: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([[SPREAD, LOCK_FILES], ['.venv', ['uv.lock', 'poetry.lock']]]);
@@ -347,9 +336,9 @@ export const LOCKS: readonly string[] = [...INSTALLED_FROM.values()].flat();
 
 /** A checkout's lockfile: where it is, and its text. Two installs from the same bytes are the same install. */
 export type Lock = { readonly file: string; readonly text: string };
-/** The lockfile a checkout holds; null where it holds none. */
-const lockOf = (dir: string): Lock | null => {
-  const file = LOCKS.map((l) => join(dir, l)).find((p) => existsSync(p));
+/** The lockfile a checkout holds, the first of `names`; null where it holds none. */
+export const lockOf = (dir: string, names: readonly string[] = LOCKS): Lock | null => {
+  const file = names.map((l) => join(dir, l)).find((p) => existsSync(p));
   if (file === undefined) return null;
   const text = shortWritten(file);
   return text === null ? null : { file, text: String(text) };
@@ -359,12 +348,18 @@ const lockOf = (dir: string): Lock | null => {
  *  without a guess — a clone keeps the time its install first finished, older than the lockfile of the checkout it is in. */
 export const MADE_FROM = '.briefy-lock';
 const KEY_CHARS = 16;
+/** The most a mark is read: a key, and room for a line's end. */
+const MARK_BYTES = 64;
 /** A lockfile as the name its install is kept under: which manager's, and its bytes. */
 export const keyOf = (lock: Lock): string => createHash('sha256').update(`${basename(lock.file)}\n${lock.text}`).digest('hex').slice(0, KEY_CHARS);
-/** The key Briefy marked the install in `dir/name` with; '' where it placed none there. */
-export const madeFrom = async (dir: string, name: string): Promise<string> => {
-  const read = await tryCatch(() => readFile(join(dir, name, MADE_FROM), 'utf8'));
-  return read.ok ? read.value.trim() : '';
+/** The key Briefy marked the install in `dir/name` with; '' where nothing stands in the mark's place. Null where what stands
+ *  there is not a short plain file with a key in it, or cannot be looked at: no lockfile is taken to name that install. */
+export const madeFrom = async (dir: string, name: string): Promise<string | null> => {
+  const mark = join(dir, name, MADE_FROM);
+  const there = await tryCatch(() => lstat(mark));
+  if (!there.ok) return 'code' in there.error && there.error.code === 'ENOENT' ? '' : null;
+  const read = await tryCatch(async () => String(await wholeWritten(mark, MARK_BYTES)).trim());
+  return read.ok && read.value !== '' ? read.value : null;
 };
 
 /** **Whether the install in `dir/name` is the one `lock` names**: Briefy's own placing for it, else one beside the same
@@ -376,7 +371,7 @@ export const madeFrom = async (dir: string, name: string): Promise<string> => {
 export const madeFor = async (dir: string, name: string, lock: Lock): Promise<boolean> => {
   const from = await madeFrom(dir, name);
   if (from !== '') return from === keyOf(lock);
-  const theirs = lockOf(dir);
+  const theirs = lockOf(dir, INSTALLED_FROM.get(name));
   if (theirs?.text !== lock.text) return false;
   const mark = markOf(dir, name);
   const written = await tryCatch(() => stat(theirs.file));
@@ -425,7 +420,7 @@ const fromSibling = async (git: Git, repo: string, worktree: string): Promise<bo
   if (exact === null) return false;
   const before = markOf(exact, PACKAGES);
   if ((await cloned(join(exact, PACKAGES), join(worktree, PACKAGES))) && before !== null && markOf(exact, PACKAGES) === before) return true;
-  await rm(join(worktree, PACKAGES), { recursive: true, force: true });
+  await outOfTheWay(join(worktree, PACKAGES), `${basename(worktree)}-${PACKAGES}`);
   return false;
 };
 
