@@ -152,8 +152,12 @@ const editTool = async ({ path, change }: Extract<OwnCall, { readonly kind: 'edi
 };
 
 /** A read that holds a secret: a login or a key under the home, but for an agent CLI's skills and the like, and a
- *  project's own (`.env`, a key), as a command that reads one is. Briefy's own records are no secret to read. */
-export const secretRead = (path: string): boolean => (secretPlace(path) && !agentShared(path)) || riskOf(path) === 'secret';
+ *  project's own (`.env`, a key), as a command that reads one is. Briefy's own records are no secret to read, nor is a
+ *  long output of this session's own calls, by where the disk has it: a link there to a login is the login. */
+export const secretRead = (cwd: string, { path: named, saved }: Extract<OwnCall, { readonly kind: 'read' }>): boolean => {
+  const path = resolve(cwd, named), given = saved !== undefined && within(onDiskSoFar(saved), onDiskSoFar(path));
+  return (secretPlace(path) && !given && !agentShared(path)) || riskOf(path) === 'secret';
+};
 
 /** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. A
  *  command is decided by what it does (`own-shell.ts`). */
@@ -162,7 +166,7 @@ export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>
     case 'edit':
       return editTool(call, cwd, o);
     case 'read':
-      return secretRead(resolve(cwd, call.path)) ? { tool: readSecret, input: { path: resolve(cwd, call.path) } } : { tool: read, input: { path: call.path } };
+      return secretRead(cwd, call) ? { tool: readSecret, input: { path: resolve(cwd, call.path) } } : { tool: read, input: { path: call.path } };
     case 'other':
       return { tool: call.unknown === true ? otherOwn : other, input: { name: call.name, input: call.input } };
   }

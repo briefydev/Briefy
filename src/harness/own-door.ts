@@ -93,7 +93,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       const ctx = callId === undefined ? o.context() : forCall(o.context(), callId);
       if (call.kind === 'shell') return ownRefusal(call, onTurn(ctx)) ?? commands.permit(call, ctx, { callId, asked });
       if (call.kind === 'edit') return edited(call, ctx, asked);
-      return (call.kind === 'read' && !asked.person ? skippedRead(call.path, ctx) : null) ?? dialled(await ownTool(call, ctx.cwd), ctx, asked);
+      return (call.kind === 'read' && !asked.person ? skippedRead(call, ctx) : null) ?? dialled(await ownTool(call, ctx.cwd), ctx, asked);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
     question: (text, options, signal) => askPerson(text, options, { ctx: o.context(), signal }),
