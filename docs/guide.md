@@ -117,7 +117,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    no review, and the line under that turn says `not reviewed`. Below
    full-auto, a card asks before most risky steps. A card opens only in a window on the repo it is for, or in the chat
    that raised it; a window on another repo names that repo under **Needs you** and in the sidebar, and Enter on its
-   board row goes there.
+   board row goes there. The chat, too, is told of the cards its own windows open,
+   and only how many wait in other repos.
 5. **Land it.** For **Add rate limiting to the upload route** (#3), use `/diff 3` to read it, `/merge 3` to merge it,
    or `/pr 3` for a pull request (needs `gh`).
 
@@ -340,7 +341,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   Briefy waits and sends it when GitHub answers.
 - **One loop.** The lean loop was removed. A `.briefy.json` that still says `"loop": "lean"` reads as before: the
   key is ignored, the default path runs, and `briefy doctor` says so in one line.
-- **Bigger work becomes linked tasks.** The chat lists its pieces; Briefy files them as tasks on one goal, run at once
+- **Bigger work becomes linked tasks.** The chat lists its pieces, each with a short title its board row shows (or the
+  task's number, where it has none); Briefy files them as tasks on one goal, run at once
   where they don't depend on each other, and lands them on one branch. Briefy plans nothing itself and no model judges
   the goal: it finishes on its tasks' declared checks and its branch's. Where its branch's checks are red, it files one
   task to close that gap, and if they are still red it ends with the gap said in its summary. A request of one piece
@@ -1121,7 +1123,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
   card has no "always": each run is its own card, so the worker is told to give the steps of one build as one command.
   A card nobody answers for 10 minutes is told to the worker as unanswered, not as a no: it goes on, and may ask again.
-  If its last card met no answer, its next one stays up with no time limit, and the task waits there until you answer.
+  If its last card met no answer, its next one stays up with no time limit, after a restart of Briefy too, and the
+  task waits there until you answer.
   As the card comes up, Briefy copies the task's whole folder into its own home, where no worker reads or writes
   (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in the copy, so the files in the copy
   are the folder as it was when you were asked, scripts and the files they load by a path inside it included (a

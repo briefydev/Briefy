@@ -21,12 +21,13 @@ const HEAD = 'True now:';
 /** What a wake line looks like when the daemon speaks: the model reads it as news, never as an instruction. */
 export const EVENT_PREFIX = 'event: ';
 
-/** Every card up right now, one line each: what nobody is answering is a fact the front must be able to say. That none
- *  is, only while a task is in play (S62: an older line of its thread said one still waited). */
+/** This folder's cards up right now, one line each: what nobody is answering is a fact the front must be able to say. That none
+ *  is, only while a task is in play (S62: an older line of its thread said one still waited). Other repositories' are counted. */
 const cards = (o: Pick<FrontOptions, 'asker' | 'store'>): readonly string[] => {
-  const pending = o.asker.pending();
-  if (pending.length === 0) return liveText(o.store) === '' ? [] : ['cards waiting on the user: none'];
-  return [`cards waiting on the user: ${String(pending.length)}`, ...pending.map((q) => `  ${q.taskId === undefined ? '' : `#${q.taskId}: `}${clip(q.text.split('\n')[0] ?? '', CARD_CHARS)}`)];
+  const pending = o.asker.here(), others = o.asker.pending().length - pending.length;
+  const elsewhere = others === 0 ? [] : [`cards waiting on the user in other repositories: ${String(others)}`];
+  if (pending.length === 0) return [...(liveText(o.store) === '' ? [] : ['cards waiting on the user: none']), ...elsewhere];
+  return [`cards waiting on the user: ${String(pending.length)}`, ...pending.map((q) => `  ${q.taskId === undefined ? '' : `#${q.taskId}: `}${clip(q.text.split('\n')[0] ?? '', CARD_CHARS)}`), ...elsewhere];
 };
 
 /** How much of a selection the state carries: a paragraph, not a page — the page itself is the browser tool's to read. */

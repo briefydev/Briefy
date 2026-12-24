@@ -195,6 +195,14 @@ describe('the pieces the chat lists go out as one goal', () => {
     expect(file.mock.calls[1]?.[1]?.plan).toBeUndefined();
   });
 
+  it('keeps the title the chat gives a piece apart from its brief, and none where it gives none', async () => {
+    const ctx = toolCtx();
+    const file = vi.fn(ctx.file);
+    const line = 'port the lexer and the parser';
+    await delegate.invoke({ task: line, tasks: [{ task: 'port the lexer', title: 'Lexer' }, { task: 'port the parser' }] }, { ...ctx, file, turnLine: line });
+    expect(file.mock.calls[0]?.[1]?.plan?.tasks.map((t) => [t.line, t.title])).toEqual([['port the lexer', 'Lexer'], ['port the parser', undefined]]);
+  });
+
   it('runs a one-task request as a plain task: no goal row and no plan card', async () => {
     const h = bootHarness();
     const { file, restore } = parkedFiling(h);

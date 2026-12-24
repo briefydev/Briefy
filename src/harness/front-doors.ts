@@ -7,11 +7,13 @@ import type { ToolContext, UndoBy } from '../tools/types.js';
 import type { FrontOptions } from './front-options.js';
 
 const elsewhere = (what: string): string => `no ${what} in the work this turn is about`;
+type Card = ReturnType<FrontOptions['asker']['here']>[number];
+const shownOf = (of: (id: string) => boolean) => (q: Card): Card => (of(q.taskId ?? '') ? q : { questionId: q.questionId, text: 'a card about other work', options: [] });
 /** The same doors on the work `of` says yes to: other work is not read, joined or shown, and its cards are only counted. */
 export const aboutOnly = (via: FrontOptions, of: ((id: string) => boolean) | undefined): FrontOptions => (of === undefined ? via : {
   ...via, store: onlyWork(via.store, of),
   tasks: { ...via.tasks, join: (goalId, ...rest) => (of(goalId) ? via.tasks.join(goalId, ...rest) : err(elsewhere(goalId))), review: (id, again) => (of(id.replace(/^#/u, '')) ? via.tasks.review(id, again) : Promise.resolve(err(elsewhere(`task ${id}`)))) },
-  asker: { ...via.asker, pending: () => via.asker.pending().map((q) => (of(q.taskId ?? '') ? q : { questionId: q.questionId, text: 'a card about other work', options: [] })) },
+  asker: { ...via.asker, pending: () => via.asker.pending().map(shownOf(of)), here: () => via.asker.here().map(shownOf(of)) },
 });
 
 /** **Only the person switches full-auto on**: a line typed at their own composer, with no sender mark. The chat's own act,

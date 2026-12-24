@@ -230,7 +230,8 @@ export const askCarried = async (reviews: readonly CarriedReview[], asker: Stand
 const blockingNow = (rows: readonly CarriedReview[]): ReadonlySet<string> =>
   new Set(rows.flatMap((r) => blockingIn(r.findings).map((f) => `${r.id} ${JSON.stringify(f)}`)));
 
-const unreadNow = (rows: readonly CarriedReview[]): readonly string[] => rows.filter((r) => r.unread).map((r) => r.id);
+/** Each row not reviewed now that was not among `was`, with why. */
+const newlyUnread = (rows: readonly CarriedReview[], was: ReadonlySet<string>): readonly string[] => rows.filter((r) => r.unread && !was.has(r.id)).map((r) => `task #${r.id} is ${r.why ?? 'not reviewed'}`);
 
 /** **The work this merge checked is still the work there is** (front-door D30/D20): resumed, stopped or dropped while its
  *  gate ran, the row says what holds now — a merge of the generation it replaced would land stale work. */
@@ -269,14 +270,13 @@ type Reads = Pick<MergeBy, 'dial' | 'auto'> & { readonly before: readonly Carrie
  *  `made` is the commit the merge is about to move the branch to, where it has one. */
 export const stillClear = (store: Pick<Store, 'tasks' | 'task'>, row: { readonly id: string; readonly label: string }, reads: Reads, reviewing?: (taskId: string) => boolean): ((made?: string) => Promise<string | null>) => {
   const before = blockingNow(reads.before);
-  const unread = new Set(unreadNow(reads.before));
+  const unread = new Set(reads.before.filter((r) => r.unread).map((r) => r.id));
   const began = taskIn(store, row.id)?.state;
   return async (made) => {
     const moved = reads.dial?.() ?? movedOn(store, row, began);
     if (moved !== null) return moved;
-    const now = await reads.now();
-    const failed = unreadNow(now).find((id) => !unread.has(id));
-    if (failed !== undefined) return `task #${failed} is not reviewed — its review did not read the change while the merge was checked; /merge ${row.id} asks again`;
+    const now = await reads.now(), [failed] = newlyUnread(now, unread);
+    if (failed !== undefined) return `${failed}; that came while the merge was checked, and /merge ${row.id} asks again`;
     const on = [...blockingNow(now)].find((f) => !before.has(f))?.split(' ')[0];
     const whose = on === row.id ? 'it' : `task #${on ?? ''}, which it carries,`;
     return blockerOf(store, row, { reviewing, owner: reads.auto !== true }) ?? (on === undefined ? await tipMoved(row, reads.tip, made) : `a review of ${whose} found a must-fix while it was checked — /review ${on} reads it, and /merge ${row.id} asks again`);

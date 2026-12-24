@@ -26,11 +26,11 @@ export type OriginKind = (typeof ORIGIN_KINDS)[number];
 export type Origin = { readonly kind: OriginKind; readonly ref: string; readonly facts?: OriginFacts };
 
 /** What the door knew as it filed the row and its readers ask again: the tip of the branch a land fix brings in, the
- *  paths a merge conflicted in, how many attempts a race has and which worker runs this one. `turn`: the
- *  person's own turn a race was started on, whose `ref` is the race. `carries`: the task whose rest
+ *  paths a merge conflicted in, how many attempts a race has and which worker runs this one. `title`: the few words a
+ *  goal's plan calls it by. `turn`: the person's own turn a race was started on, whose `ref` is the race. `carries`: the task whose rest
  *  this one is, on rows an earlier version filed. `others`: somebody but the person at this machine said something to it
  *  since, which nothing takes back. */
-const factsSchema = z.object({ carries: z.string(), others: z.boolean(), tip: z.string(), files: z.array(z.string()).readonly(), attempts: z.number().int().positive(), by: z.string(), turn: z.string() }).partial();
+const factsSchema = z.object({ title: z.string(), carries: z.string(), others: z.boolean(), tip: z.string(), files: z.array(z.string()).readonly(), attempts: z.number().int().positive(), by: z.string(), turn: z.string() }).partial();
 type OriginFacts = Readonly<z.infer<typeof factsSchema>>;
 
 /** Who files a goal: the door and its turn, and the request it spends. */
@@ -45,9 +45,9 @@ export const lineSender = (p: { readonly door?: Door | undefined; readonly via?:
 /** Whether a row was filed through one of these doors; a row with no origin kept came through none that is known. */
 export const isFrom = (row: { readonly origin?: Origin | undefined }, ...kinds: readonly OriginKind[]): boolean => row.origin !== undefined && kinds.includes(row.origin.kind);
 
-/** What a filed row is, as its `task.created` says it: its door, what for, and its mode. */
-export const filedAs = (row: { readonly origin?: Origin | undefined; readonly mode: string } | undefined): { readonly origin?: Pick<Origin, 'kind' | 'ref'>; readonly mode?: string } =>
-  row?.origin === undefined ? {} : { origin: { kind: row.origin.kind, ref: row.origin.ref }, mode: row.mode };
+/** What a filed row is, as its `task.created` says it: its door, what for, the title its goal's plan gave it, and its mode. */
+export const filedAs = (row: { readonly origin?: Origin | undefined; readonly mode: string } | undefined): { readonly origin?: Pick<Origin, 'kind' | 'ref' | 'facts'>; readonly mode?: string } =>
+  row?.origin === undefined ? {} : { origin: { kind: row.origin.kind, ref: row.origin.ref, ...(row.origin.facts?.title === undefined ? {} : { facts: { title: row.origin.facts.title } }) }, mode: row.mode };
 
 /** The doors a line comes through: their `ref` is the id of that line's turn. */
 const LINE_KINDS: readonly OriginKind[] = ['typed', 'say', 'mcp', 'phone', 'slack', 'telegram', 'program', 'delegated'];
