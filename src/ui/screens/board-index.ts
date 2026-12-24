@@ -109,6 +109,14 @@ export const boardIndex = (rows: readonly BoardRow[]): RowIndex => {
   return value;
 };
 
+/** The kinds that stand in the Working lane with nothing running: one waits for its start, one for a press. */
+const AT_REST = ['queued', 'closed'] as const;
+export type Resting = { readonly kind: (typeof AT_REST)[number]; readonly count: number };
+export const restingIn = ({ kinds }: RowIndex): readonly Resting[] =>
+  AT_REST.flatMap((kind) => { const count = kinds.get(kind) ?? 0; return count === 0 ? [] : [{ kind, count }]; });
+/** How many rows of the Working lane are at work: what its heading and the calm line both say. */
+export const workingIn = (index: RowIndex): number => index.sections.running.length - restingIn(index).reduce((n, r) => n + r.count, 0);
+
 /** Work on its goal's branch is said apart: it is in, and not yet where the goal lands. */
 export const landedWords = ({ sections, onGoal }: RowIndex): string => {
   const merged = sections['done today'].length - onGoal;

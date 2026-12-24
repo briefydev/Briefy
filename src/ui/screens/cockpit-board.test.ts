@@ -247,6 +247,17 @@ describe('the board, drawn', () => {
     expect(lines(board({ rows: [] })).filter((l) => HEAD_WORDS.test(l)).map((l) => l.replace(/\s+/gu, ' ').trim())).toEqual(['Needs you 0', 'Working 0']);
   });
 
+  it('counts in the Working heading what the line below counts, and says the rows at rest beside it', () => {
+    const running = (kind: BoardRow['kind'], n: number): BoardRow[] => Array.from({ length: n }, (_, i) => row({ key: `${kind}${String(i)}`, section: 'running', kind }));
+    const said = (rows: readonly BoardRow[], w: number): string => lines(board({ rows }), { ...RECT, w }).find((l) => l.includes('Working'))?.trim() ?? '';
+    const mixed = [...running('working', 2), ...running('queued', 3)];
+    for (const w of [60, 40]) expect(said(mixed, w)).toBe('▼ Working  2 · 3 queued');
+    expect(said(mixed, 21)).toBe('▼ Working  2 · 3 ○');
+    expect(said([...mixed, ...running('closed', 1)], 60)).toBe('▼ Working  2 · 3 queued · 1 closed');
+    expect(said(running('queued', 3), 60)).toBe('▼ Working  0 · 3 queued');
+    expect(said([...running('working', 1), ...running('starting', 1), ...running('stopping', 1), ...running('planning', 1)], 60)).toBe('▼ Working  4');
+  });
+
   it('resolves no folded rows and reveals just the lane an explicit selection enters', () => {
     const pr = row({ key: '#9', section: 'pull requests', kind: 'pr' });
     const landed = row({ key: '90', section: 'done today', kind: 'merge' });
