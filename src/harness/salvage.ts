@@ -3,7 +3,6 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
-import { refRootOf } from '../core/branch.js';
 import { hookWidth, shortened } from '../core/phrase.js';
 import { secretFiles, type SecretFile } from '../core/secrets.js';
 import { keysHeld, secretsHidden, secretsKnown } from '../providers/keys.js';
@@ -13,7 +12,7 @@ import { askedKept } from '../workers/secret-yes.js';
 import { emptyReport, NO_REPORT, type Report } from '../workers/report.js';
 import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedFiles } from '../workers/worktree.js';
 import { keepRulesOut, leftAlone } from '../workers/rules-files.js';
-import { cased, recentSubjects, styleOf, subjectFits, SUBJECT_MAX, type SubjectStyle } from '../workers/subject-style.js';
+import { cased, recentSubjects, styleOf, subjectFits, SUBJECT_MAX, typedAs, type SubjectStyle } from '../workers/subject-style.js';
 import { commitOnly, ON_STDIN, taskChecks, taskDiffBase } from './checks.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { Leg, Progress, TaskRunnerOptions } from './legs.js';
@@ -131,9 +130,8 @@ const reportCommit = async (cwd: string, paths: readonly string[], reported: { r
 /** A report's commit message: its headline as the repo writes subjects, shortened (`core/phrase.ts`), and the whole headline as its body where it was cut. */
 const reportSubject = (p: Pick<Progress, 'lease'>, report: Report, style: SubjectStyle): string => {
   const headline = report.summary.replace(/\s+/gu, ' ').trim().replace(/\.$/u, '') || 'Keep reported task work';
-  const conventional = style.kind !== 'plain';
-  const line = conventional ? `${refRootOf(p.lease.worktree.branch)}: ${headline}` : cased(headline, style);
-  const whole = !conventional && style.stop ? `${line}.` : line;
+  const line = style.kind === 'plain' ? cased(headline, style) : typedAs(headline, style, p.lease.worktree);
+  const whole = style.kind === 'plain' && style.stop ? `${line}.` : line;
   const subject = shortened(whole, SUBJECT_MAX, hookWidth);
   return subject === whole ? subject : `${subject}\n\n${headline}`;
 };

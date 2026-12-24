@@ -24,14 +24,15 @@ describe('the commit subject style a repo keeps', () => {
     }
   });
 
-  it('types a title as its branch is named, only where the repo types its subjects and the title has none', () => {
-    const typed = styleOf(['feat: add a route', 'fix: keep the order']);
-    expect(typedAs('Keep the login redirect', 'fix/login-redirect', typed)).toBe('fix: Keep the login redirect');
-    expect(typedAs('docs: name the flag', 'feat/name-the-flag', typed)).toBe('docs: name the flag');
-    // A branch somebody else named says no type.
-    for (const branch of ['someone/login', 'login', 'constructor/x']) expect(typedAs('Keep the login redirect', branch, typed)).toBe('Keep the login redirect');
-    for (const none of [['Add the parser', 'Keep the order'], []]) expect(typedAs('Keep the login redirect', 'fix/login-redirect', styleOf(none))).toBe('Keep the login redirect');
-    expect(typedAs('', 'fix/login-redirect', typed)).toBe('');
+  it('types a title by what its branch states, else by what all its commits say, only where the repo types its subjects', () => {
+    const typed = styleOf(['feat: add a route', 'fix: keep the order']), title = 'Keep the login redirect';
+    expect(typedAs(title, typed, { branch: 'fix/login-redirect' })).toBe(`fix: ${title}`);
+    expect(typedAs(title, typed, { branch: 'feat/login-redirect', commits: ['fix: keep it', 'fix(login)!: cover it'] })).toBe(`fix: ${title}`);
+    expect(typedAs('docs: name the flag', typed, { branch: 'fix/name-the-flag' })).toBe('docs: name the flag');
+    // Nobody said the kind of change, and the commits do not agree on one: no type is made up.
+    for (const commits of [[], ['fix: keep it', 'test: cover it'], ['fix: keep it', 'cover it'], ['keep it', 'cover it']]) expect(typedAs(title, typed, { branch: 'feat/login-redirect', commits })).toBe(title);
+    for (const none of [['Add the parser', 'Keep the order'], []]) expect(typedAs(title, styleOf(none), { branch: 'fix/login-redirect' })).toBe(title);
+    expect(typedAs('', typed, { branch: 'fix/login-redirect' })).toBe('');
   });
 
   it('knows nothing from no subjects, blank ones or only git’s own', () => {

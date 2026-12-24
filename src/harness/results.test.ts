@@ -137,13 +137,17 @@ describe('a merge keeps as final what its checks kept, in the project’s Export
 
 describe('the title a task of several commits is squashed under', () => {
   it.each([
-    ['typed as its branch is, where the repo types its subjects', ['feat: add a list', 'fix: keep the order'], 'feat: add a file'],
-    ['the task’s own words, where the repo does not', ['Add a list', 'Keep the order'], 'add a file'],
-  ] as const)('%s', async (_, history, title) => {
-    const r = await readyTask({ before: (repo) => { history.forEach((subject) => git(repo, ['commit', '-q', '--allow-empty', '-m', subject])); } });
+    ['typed as all its commits are, where the repo types its subjects', ['feat: add a list', 'fix: keep the order'], 'fix: work', 'fix: add a file'],
+    ['the task’s own words, where its commits name no one type', ['feat: add a list', 'fix: keep the order'], 'work', 'add a file'],
+    ['the task’s own words, where the repo types none', ['Add a list', 'Keep the order'], 'fix: work', 'add a file'],
+  ] as const)('%s', async (_, history, subject, title) => {
+    const r = await readyTask({ before: (repo) => { history.forEach((s) => git(repo, ['commit', '-q', '--allow-empty', '-m', s])); } }), more = subject.replace('work', 'more');
     commitMore(r.path);
+    git(r.path, ['reset', '-q', '--soft', 'HEAD~2']);
+    git(r.path, ['commit', '-q', '-m', subject, '--', 'WORK.md']);
+    git(r.path, ['commit', '-q', '-m', more, '--', 'MORE.md']);
     const merged = await mergeTask({ store: r.store, bus: recording().bus }, r.repo, r.id);
     expect(merged.ok, merged.ok ? '' : merged.error).toBe(true);
-    expect(git(r.repo, ['log', '-1', '--format=%B']).trim().split('\n\n').slice(0, 2)).toEqual([title, '- work\n- more']);
+    expect(git(r.repo, ['log', '-1', '--format=%B']).trim().split('\n\n').slice(0, 2)).toEqual([title, `- ${subject}\n- ${more}`]);
   });
 });

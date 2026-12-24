@@ -132,7 +132,7 @@ export const createLanding = (o: LandingOptions): Landing => {
   const landOne = async (goalId: string, goal: Worktree, row: TaskRow & { readonly branch: string }): Promise<void> => {
     attempted.add(row.id);
     behindFix.delete(row.id);
-    const credited = await said(goalId, await messageFor((args) => daemonGit(goal.path, args), row, goal.branch, { beyond: await o.landsOn?.(), merging: true, title: o.titleOf(row) }));
+    const credited = await said(goalId, await messageFor((args) => daemonGit(goal.path, args), row, goal.branch, { beyond: await o.landsOn?.(), merging: true, title: () => o.titleOf(row) }));
     const asked = await o.worded(credited.message, { from: goal.branch, branch: row.branch });
     const landed = asked.ok ? await landBranch(goal, row.branch, asked.value.message) : err(asked.error.said);
     if (!landed.ok) {

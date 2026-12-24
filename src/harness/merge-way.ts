@@ -74,13 +74,14 @@ type Read = (args: readonly string[]) => Promise<{ readonly ok: true; readonly v
  *  Its own: on its branch and on none of `past` (the branch it lands on, and where that lands) nor its base, so neither
  *  work it was cut from nor what a merge brought in titles it. Where that leaves none, an update's branch, what it
  *  brings past `past`; '' where it brings none, so the landing says what the task was asked (`landingMessage`). */
-const workSubject = async (read: Read, row: { readonly base?: string | null; readonly branch: string }, past: readonly string[], title: string): Promise<string> => {
+const workSubject = async (read: Read, row: { readonly base?: string | null; readonly branch: string }, past: readonly string[], titled: (commits: readonly string[]) => string): Promise<string> => {
   const subjects = async (left: readonly string[]): Promise<readonly string[]> => {
     const own = await read(['log', '--no-merges', '--reverse', '--format=%s', row.branch, ...left.filter((ref) => ref !== '').map((ref) => `^${ref}`), '--']);
     return own.ok ? own.value.split('\n').map((s) => s.trim()).filter((s) => s !== '') : [];
   };
   const own = await subjects([row.base ?? '', ...past]), brought = own.length > 0 ? own : await subjects(past);
-  return brought.length > 1 && title !== '' ? [title, ...brought.map((s) => `- ${s}`)].join('\n') : brought[0] ?? '';
+  const title = brought.length > 1 ? titled(brought) : '';
+  return title === '' ? brought[0] ?? '' : [title, ...brought.map((s) => `- ${s}`)].join('\n');
 };
 
 /** **What a goal landed, a line a task** (the third walk: a goal's merge body listed its reviews' verdicts — "…no defect is
@@ -102,8 +103,8 @@ const landedList = async (read: Read, from: string, branch: string): Promise<str
 /** A landing's message, its words read from git: a goal's ask over what it landed (`landedList`), a task's own work
  *  (`workSubject`, its `title`), else its ask. `onto`: the branch it lands on; `beyond`: the branch that one lands on, where
  *  it is a goal's — its commits are no task's own work either; `merging`: a task's `--no-ff` merge onto its goal's branch. */
-export const messageFor = async (read: Read, row: { readonly id: string; readonly brief: string; readonly base?: string | null; readonly branch: string }, onto: string, at: { readonly beyond?: string | undefined; readonly merging?: boolean; readonly title?: string } = {}): Promise<string> =>
-  landingMessage(row.id, row.brief, isGoalId(row.id) ? await landedList(read, onto, row.branch) : await workSubject(read, row, [onto, at.beyond ?? ''], at.title ?? ''), at.merging);
+export const messageFor = async (read: Read, row: { readonly id: string; readonly brief: string; readonly base?: string | null; readonly branch: string }, onto: string, at: { readonly beyond?: string | undefined; readonly merging?: boolean; readonly title?: (commits: readonly string[]) => string } = {}): Promise<string> =>
+  landingMessage(row.id, row.brief, isGoalId(row.id) ? await landedList(read, onto, row.branch) : await workSubject(read, row, [onto, at.beyond ?? ''], at.title ?? (() => '')), at.merging);
 
 /** The task a landing on a goal's branch landed: the one its trace names (`landingMessage`; `traced`, the trace's values),
  *  or, from before 2026-10-29, the one its subject named (`Land task #7 on goal/x: …`). */

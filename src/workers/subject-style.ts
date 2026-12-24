@@ -1,6 +1,6 @@
 // How this repo writes its commit subjects, read off its own history rather than assumed (`rules-files.ts committing`):
 // a worker told "Conventional Commits" in a repo whose log is plain sentences wrote the one subject that stood out.
-import { branchTypeOf } from '../core/branch.js';
+import { statedType } from '../core/branch.js';
 import { daemonGit } from './daemon-git.js';
 
 /** The longest subject Briefy writes itself (`harness/salvage.ts reportSubject`): past it a one-line log wraps on a
@@ -10,7 +10,7 @@ export const SUBJECT_MAX = 60;
 const READ = 30;
 /** Most of them: a style the repo keeps at least half the time is the one it chose. */
 const MOST = 0.5;
-const CONVENTIONAL = /^[a-z]+(\([^)]*\))?!?: \S/u;
+const CONVENTIONAL = /^([a-z]+)(\([^)]*\))?!?: \S/u;
 /** What git writes itself, not a person: neither is a style anybody chose. */
 const GENERATED = /^(Merge|Revert) /u;
 const CAPITAL = /^\p{Lu}/u;
@@ -33,9 +33,15 @@ export const styleOf = (subjects: readonly string[]): SubjectStyle => {
  *  repo keeps it (`rules-files.ts subjectSaid`); any other history, or none, takes any. */
 export const subjectFits = (subject: string, style: SubjectStyle): boolean => style.kind !== 'conventional' || CONVENTIONAL.test(subject);
 
-/** `title` as the style asks: where the repo types its subjects and the title has no type, the one `branch` is named by. */
-export const typedAs = (title: string, branch: string, style: SubjectStyle): string => {
-  const type = branchTypeOf(branch);
+/** The type every one of `subjects` has; '' where they differ, or one has none. */
+const agreedOn = (subjects: readonly string[]): string => {
+  const types = new Set(subjects.map((s) => CONVENTIONAL.exec(s)?.[1] ?? ''));
+  return types.size === 1 ? [...types].join('') : '';
+};
+/** **`title` as the style asks**: where the repo types its subjects and the title has no type, the one its branch states,
+ *  else the one all of its commits have. Where neither says, it stays untyped: a release can be cut from a type. */
+export const typedAs = (title: string, style: SubjectStyle, of: { readonly branch: string; readonly commits?: readonly string[] }): string => {
+  const type = statedType(of.branch) || agreedOn(of.commits ?? []);
   return title === '' || type === '' || subjectFits(title, style) ? title : `${type}: ${title}`;
 };
 

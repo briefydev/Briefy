@@ -11,7 +11,7 @@ import { NO_RULES, commitAll, gitSync, tempDir, tempRepo } from '../workers/fixt
 import { createWorktree, type Worktree } from '../workers/worktree.js';
 import { bootHarness, filedTask, freshStore, goalRunnerOn, recordedHarness, recording, type GoalSession } from './fixture.js';
 import { isLanded, openGoal } from './integrate.js';
-import { isFrom } from '../memory/work-origin.js';
+import { isFrom, type Origin } from '../memory/work-origin.js';
 import { createLanding } from './landing.js';
 import { pausedOutcome } from './legs.js';
 import { worded } from './merge-way.js';
@@ -49,7 +49,7 @@ const landingOf = (repo: string, store: ReturnType<typeof freshStore>, fixes: st
     fixes.push(id);
     return ok(id);
   };
-  return { seen, landing: createLanding({ ...(alone === undefined ? {} : { alone }), bus, rowsOf: () => taskRows(store).filter((r) => r.goalId === 'g1'), stateOf: (r) => r.state, fileTask, titleOf: (row) => landingTitleOf(row, store), credit: (message) => Promise.resolve({ message, omitted: '' }), worded: (message, at) => worded(git, repo, { message, ...at }), ...(landsOn === undefined ? {} : { landsOn }) }) };
+  return { seen, landing: createLanding({ ...(alone === undefined ? {} : { alone }), bus, rowsOf: () => taskRows(store).filter((r) => r.goalId === 'g1'), stateOf: (r) => r.state, fileTask, titleOf: (row) => landingTitleOf(row.id, store), credit: (message) => Promise.resolve({ message, omitted: '' }), worded: (message, at) => worded(git, repo, { message, ...at }), ...(landsOn === undefined ? {} : { landsOn }) }) };
 };
 /** Completed fixture work reopens before it can be parked or blocked, as the persisted lifecycle requires. */
 const interrupt = (store: ReturnType<typeof freshStore>, id: string, state: string): void => {
@@ -73,7 +73,7 @@ const interruptedRows = (store: ReturnType<typeof freshStore>, state: string): v
 };
 
 /** Goal g1 open in a repo, and a task of it in `state` whose branch holds two commits past the goal's tip. */
-const twoCommits = async (state: 'done' | 'failed') => {
+const twoCommits = async (state: 'done' | 'failed', origin?: Origin) => {
   const repo = await tempRepo(), store = freshStore();
   const goal = await openGoal(repo, 'migrate the server', NO_RULES);
   if (!goal.ok) throw goal.error;
@@ -83,7 +83,7 @@ const twoCommits = async (state: 'done' | 'failed') => {
     writeFileSync(join(at, file), `export const said = '${subject}';\n`);
     commitAll(at, subject);
   }
-  const id = filedTask({ store }, 'Migrate the HTTP layer to Fastify. Keep the API.', { state, branch: 'feat/migrate', goalId: 'g1' });
+  const id = filedTask({ store }, 'Migrate the HTTP layer to Fastify. Keep the API.', { state, branch: 'feat/migrate', goalId: 'g1' }, origin);
   /** What the goal's branch was last landed with, once every finished task is on it. */
   const landed = async (): Promise<readonly string[]> => {
     await landingOf(repo, store).landing.land('g1', goal.value);
@@ -96,6 +96,12 @@ describe('a task of several commits landing on its goal’s branch', () => {
   it('is titled by the task, its commits listed under it', async () => {
     const t = await twoCommits('done');
     expect(await t.landed()).toEqual(['Merge: Migrate the HTTP layer to Fastify', '- pin the HTTP API\n- replace the router', `Briefy-Task: ${t.id}`]);
+    t.store.close();
+  });
+
+  it('that Briefy filed for its own reason is titled by its first commit, never by that reason', async () => {
+    const t = await twoCommits('done', { kind: 'goal-gap', ref: 'g1' });
+    expect(await t.landed()).toEqual(['Merge: pin the HTTP API', `Briefy-Task: ${t.id}`]);
     t.store.close();
   });
 
