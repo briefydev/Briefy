@@ -13,6 +13,20 @@ export const within = async <T>(p: Promise<T>, ms: number): Promise<T | null> =>
   return Promise.race([p, expired]).finally(() => { clearTimeout(timer); });
 };
 
+/** `within` for a slow read of something named: whoever asks while one is under way shares it, `slow` hears it is still
+ *  awaited after `saidMs`, and null is the answer once `moreMs` have passed too. */
+export const sharedWithin = <T>(read: (name: string) => Promise<T>, o: { readonly saidMs: number; readonly moreMs: number }): ((name: string, slow: () => void) => Promise<T | null>) => {
+  const going = new Map<string, Promise<T>>();
+  return async (name, slow) => {
+    const asked = going.get(name) ?? read(name).finally(() => { going.delete(name); });
+    going.set(name, asked);
+    const soon = await within(asked, o.saidMs);
+    if (soon !== null) return soon;
+    slow();
+    return within(asked, o.moreMs);
+  };
+};
+
 // The wall clock, **in the viewer's own zone** — and one owner of it (R7). Five surfaces each sliced
 // `toISOString()`, which is UTC whatever the terminal's zone is: the owner read a screenshot taken at 04:39 IST
 // with worker lines stamped 23:08, five and a half hours behind (2026-09-14). `Date`'s own local getters read

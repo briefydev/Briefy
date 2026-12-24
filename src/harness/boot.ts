@@ -6,7 +6,7 @@ import { closeLeftCards } from './cards-left.js';
 import { rowFacts, rowNews } from './row-news.js';
 import { themeOf, type Theme } from '../core/theme.js';
 import { groundOf } from '../ui/paint/paint.js';
-import { rolesIn, type Config } from '../core/config.js';
+import { rolesIn, type Config } from '../core/config.js'; import { dialledHere } from '../core/profile.js';
 import { homedir } from 'node:os';
 import { createBus, type EventBus, type RootBus } from '../core/events.js';
 import { recordRequestLog } from './request-diagnostics.js';
@@ -16,7 +16,7 @@ import { checkpointsOff } from './checkpoints.js';
 import { asLimitPatch } from '../core/limits.js';
 import { createFleet, type Fleet } from './limits.js';
 import { CALM_LOAD, createPressure, type Pressure } from './pressure.js';
-import { err, ok, toError, type Result } from '../core/result.js'; import { paths } from '../core/paths.js';
+import { err, mapOk, ok, toError, type Result } from '../core/result.js'; import { paths } from '../core/paths.js';
 import { withoutCancellation } from '../core/abort.js'; import { log } from '../core/log.js';
 import { openStore, type Store } from '../memory/store.js';
 import { folderState } from '../core/repo.js';
@@ -49,7 +49,7 @@ import { DEFAULT_PROFILE, shadowState, switchedOn, type ShadowState } from './sh
 import type { Tellers } from './tell-anywhere.js';
 import { closeInOrder, fromWorkers, type BootOptions, type Booted, type Growth, type RoleDeps } from './booted.js';
 import type { Handler } from './taking.js';
-import type { UndoAsk } from '../tools/types.js';
+import type { UndoAsk, UndoBy } from '../tools/types.js';
 import { bootBody, type Body, type Shell } from './attach-body.js';
 import type { Dial } from './task-controls.js';
 
@@ -154,7 +154,7 @@ export const bootShared = async (o: BootOptions): Promise<Result<Shared, string>
     warmth: createWarmth({ idleMs: WORKER.idleSpareMs }),
     asker, askers: new Set(), tellers: new Map(),
     // A project made for a line keeps the settings of the folder it was typed in; a later call of the line finds it by its key.
-    offer: createOffer({ asker, bus, home: homedir(), stateOf: folderState, carry: (from, to) => save(carriedFrom(from, to)).catch((e: unknown) => { process.stderr.write(`could not keep the settings of ${from} for ${to}: ${toError(e).message}\n`); }), lineMade: (line) => lineMade(store.value, line), undoneIn: (folder) => netUndone(store.value, folder), disk: o.disk }),
+    offer: createOffer({ asker, bus, home: homedir(), stateOf: folderState, carry: (from, to, by) => save(carriedFrom(from, to, by)).catch((e: unknown) => { process.stderr.write(`could not keep the settings of ${from} for ${to}: ${toError(e).message}\n`); }), lineMade: (line) => lineMade(store.value, line), undoneIn: (folder) => netUndone(store.value, folder), disk: o.disk }),
     prepare: createPrepare({ asker, bus, home: homedir(), stateOf: folderState }),
     // The daemon's own logins read the key ring where they are used (task row 109): a key given while it runs needs no restart.
     auth: o.auth ?? (await detectAuth(config().endpoints, { plan: holdsPlan(store.value), live: ownRing(o, store.value, config, save), nativeCodex: config().nativeCodex.enabled })),
@@ -188,7 +188,7 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   const bus = shared.bus.forRepo(folder);
   const { config, save } = shared;
   const auth = authOf(shared, o);
-  const dial: Dial = { profile: dialOf(shared.config(), folder, o.dial), effort: effortOf(shared.config(), folder), goals: null, review: null, disposition: null, loop: null };
+  const profile = dialOf(shared.config(), folder, o.dial), dial: Dial = { profile, here: dialledHere(shared.config(), folder, profile), moves: 0, effort: effortOf(shared.config(), folder), goals: null, review: null, disposition: null, loop: null };
   // The front is not built until below (it needs `tasks`, which needs the workers the body is booting) — read
   // through a box filled in once it exists, the same way `dial` already stands in for a not-yet-final review (R27).
   const frontRef: { current: Front | null } = { current: null };
@@ -223,10 +223,8 @@ export const attachRepo = async (shared: Shared, o: BootOptions): Promise<Result
   const growth: { now: Promise<Result<Growth, string>> | null; heard: boolean; failed: { readonly at: number; readonly result: Result<Growth, string> } | null } = { now: null, heard: false, failed: null };
   // The chat's `^Z` is the table's own (`handlers.ts` puts it here): built after the front, so read when it is asked.
   const undoTo: { current: Handler | null } = { current: null };
-  const undo = async (asked: UndoAsk): Promise<Result<string, string>> => {
-    const r = await (undoTo.current ?? (() => Promise.resolve(err('^Z is not served here'))))({ asked });
-    return r.ok ? ok(String(r.value)) : r;
-  };
+  const undo = async (asked: UndoAsk, by?: UndoBy): Promise<Result<string, string>> =>
+    mapOk(await (undoTo.current ?? (() => Promise.resolve(err('^Z is not served here'))))({ asked, own: by?.own }, undefined, by?.here === true ? () => Promise.resolve('here') : undefined), String);
   const front = createFront({
     answers: (c, late) => answers(c, undefined, { late }), auth, cwd: o.cwd, bus, registry: toolsFor(o.registry), preferred, chat: chatChoice(shared), remember: (id) => save({ front: id }), roles, chooseRole, theme, chooseTheme: (t) => shared.save({ theme: t }).then(() => regroundAll(groundOf(t))), context: { servers: () => shared.config().context, keep: (context) => shared.save({ context }) }, elsewhere, addEndpoint: keepEndpoint(shared, { bus: shared.bus, file: catalogPath(), log: () => undefined }), keys,
     fleet: () => ({ wip: shared.slots.state(), reviews: shared.slots.reviews(), view: shared.limits.view(body.repo), quota: body.workers === null ? '' : body.workers.quota.backoff(body.workers.ids()).line, slowed: shared.limits.slowed() }),

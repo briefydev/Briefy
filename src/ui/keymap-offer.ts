@@ -1,9 +1,7 @@
 // The offer under the latest reply, from the keys (T19 row 2; the decision card of 2026-10-22, `screens/offer-card.ts`):
 // its `↓` to step on, its letters, its numbers, its ↑/↓, its Enter and its Esc, all on the one reading of when the offer has the keys (R7). Split from
 // `keymap-cockpit.ts` at the 300-line cap.
-import { commandNamed } from '../core/commands.js';
-import { route } from '../core/router.js';
-import { offerLettersOf, offerOnOf } from './offer.js';
+import { offerLettersOf, offerOnOf, weighty } from './offer.js';
 import { decisionOf } from './screens/offer-card.js';
 import type { Command, KeyContext } from './keymap.js';
 import { patch } from './keymap-cmd.js';
@@ -24,9 +22,9 @@ const stoodOn = (c: OfferContext): number | null => (offerKeys(c) ? offerOnOf(c.
  *  (`offer.ts offerLettersOf`). One reading for `chipKey` and for the card, which draws a letter only then
  *  (`engine/session.ts`; walk 6: `m` drawn beside `Merge into main` was typed into the box). */
 const lettersRun = (c: OfferContext): boolean => offerKeys(c) && offerLettersOf(c.ui, c.chips);
-/** **The offer as the card draws it**: the `→` where you stand on it and its letters where they run — both on the reading
- *  the keys take, so mid-turn neither is drawn (`engine/session.ts`). */
-export const offerShown = (c: OfferContext): { readonly on: number | null; readonly letters: boolean } => ({ on: stoodOn(c), letters: lettersRun(c) });
+/** **The offer as the card draws it**: the `→` where you stand on it, its letters where they run and its line of keys
+ *  where the numbers do — all on the reading the keys take, so mid-turn none is drawn (`engine/session.ts`). */
+export const offerShown = (c: OfferContext & Pick<KeyContext, 'editor'>): { readonly on: number | null; readonly letters: boolean; readonly numbers: boolean } => ({ on: stoodOn(c), letters: lettersRun(c), numbers: offerKeys(c) && c.editor.text === '' });
 
 /** A chip's key (T19 row 2): the letter under the latest reply, where its letters run (`lettersRun`), runs the line the
  *  chip stands for, as if typed (`line`, pass 4 §2). Any other letter is typed, as it always was. */
@@ -50,11 +48,7 @@ const numberOf = (input: string, d: NonNullable<ReturnType<typeof decisionOf>>):
   return n >= 1 && n <= d.options.length + 1 ? n - 1 : null;
 };
 
-/** Whether an offered line starts something no key takes back: a command the table declares as spending, publishing
- *  or deleting, or words for the model, which start paid work. */
-const weighty = (line: string): boolean => route(line).kind !== 'command' || commandNamed(line.trim().split(/\s+/u)[0] ?? '')?.weighs !== undefined;
-
-/** Such a line is never one key: its number steps onto it, and the same number or Enter takes it. */
+/** A weighty line is never one key: its number steps onto it, and the same number or Enter takes it. */
 const numbered = (d: NonNullable<ReturnType<typeof decisionOf>>, o: { readonly at: number; readonly number: number; readonly on: number | null }): Command[] | null => {
   const option = d.options[o.number];
   return option !== undefined && weighty(option.line) && o.on !== o.number ? [patch({ offerOn: { at: o.at, index: o.number } })] : taken(d, o.number, o.at);

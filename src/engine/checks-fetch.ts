@@ -2,7 +2,7 @@
 import { TASK_EVENT_LIMIT, taskEventsParams } from '../core/rpc.js';
 import { tabOf, type Cockpit } from '../ui/cockpit-tree.js';
 import type { Client } from '../ui/client.js';
-import { verificationPage, verificationRead, type Verification, type Verified } from '../ui/verification.js';
+import { CHECK_EVENTS, verificationPage, verificationRead, type CheckEvent, type Verification } from '../ui/verification.js';
 import type { Watched } from '../ui/screens/live-worker.js';
 import { err, ok, type Result } from '../core/result.js';
 import { oncePerAttachment } from './attached-reads.js';
@@ -28,7 +28,7 @@ type Asked = { readonly taskId: string; readonly seq: number };
 // A restored folder's metadata lands under the same sequence; its pending read still belongs here.
 const isHere = (d: Deps, from: Asked): boolean => d.state().attached_seq === from.seq;
 const failedRead = (was: Verification | undefined, error: string): Verification => ({
-  verdict: was?.verdict ?? null, seqs: was?.seqs ?? [], error,
+  verdict: was?.verdict ?? null, seqs: was?.seqs ?? [], ...(was?.merge === undefined ? {} : { merge: was.merge }), error,
 });
 
 const land = (d: Deps, from: Asked, answer: Result<unknown, string>): void => {
@@ -43,11 +43,11 @@ const land = (d: Deps, from: Asked, answer: Result<unknown, string>): void => {
 };
 
 /** Only verifier milestones cross this read, never the worker's potentially long stream or its sealed tape. */
-const history = async (d: Deps, from: Asked): Promise<Result<readonly Verified[], string>> => {
-  const events: Verified[] = [];
+const history = async (d: Deps, from: Asked): Promise<Result<readonly CheckEvent[], string>> => {
+  const events: CheckEvent[] = [];
   let before: number | undefined;
   while (isHere(d, from)) {
-    const params = taskEventsParams.safeParse({ taskId: from.taskId, types: ['task.verified'], ...(before === undefined ? {} : { before }) });
+    const params = taskEventsParams.safeParse({ taskId: from.taskId, types: [...CHECK_EVENTS], ...(before === undefined ? {} : { before }) });
     if (!params.success) return err('invalid checks history request');
     const answer = await d.client.call('task.events', params.data);
     if (!answer.ok) return answer;

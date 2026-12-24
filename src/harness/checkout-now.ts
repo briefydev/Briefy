@@ -6,6 +6,7 @@
 // merge in progress. Through the daemon's own door (`daemonGit`), so no program the checkout's config names runs.
 import { plural } from '../core/words.js';
 import { daemonGit } from '../workers/daemon-git.js';
+import { remotesOf } from '../workers/repo-origin.js';
 import { plantedConfig, SHUT_PAST_CLOSED, UNREAD_STORE } from './git-shut.js';
 import { programsOf } from './git-programs.js';
 
@@ -52,10 +53,6 @@ const whereSaid = (c: CheckoutNow): string => {
   if (c.head === '(initial)') return `${c.branch}, no commit yet`;
   return c.branch === '(detached)' ? `detached HEAD at ${c.head.slice(0, SHORT)}` : `${c.branch} at ${c.head.slice(0, SHORT)}`;
 };
-
-/** The names of this repo's remotes, none where git would not say: what a push or a pull request can go to at all. */
-export const remotesOf = async (repo: string): Promise<readonly string[]> =>
-  daemonGit(repo, ['remote']).then((read) => (read.ok ? read.value.split('\n').filter((name) => name !== '') : []));
 
 /** The upstream is said as last fetched: this read asks no remote, so it says what the checkout knows of it. */
 const upstreamSaid = (c: CheckoutNow, remotes: readonly string[]): string => {

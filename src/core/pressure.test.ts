@@ -161,6 +161,15 @@ describe('where a start is placed (S213)', () => {
     expect(admission(CAP, { ...inputs, quota: [plan, other] }, { adapter: 'codex' })).toEqual({ cap: 1, why: 'plan 90% used' });
   });
 
+  it('never slows what the user asked for in the chat by a plan’s pace, and still by its login’s drops and low memory', () => {
+    const asked = { adapter: 'plan-cli', asked: true } as const;
+    const quota = [fiveHour(0.9, 4 * HOUR)], drops = ['1', '2'].map((taskId) => ({ adapter: 'plan-cli', taskId, heardAt: NOW }));
+    expect(admission(CAP, { quota, now: NOW }, { adapter: 'plan-cli' })).toEqual({ cap: 1, why: 'plan 90% used' });
+    expect(admission(CAP, { quota, now: NOW }, asked)).toEqual({ cap: CAP, why: '' });
+    expect(admission(CAP, { quota, now: NOW, memory: 0.2 }, asked)).toEqual({ cap: CAP, why: 'memory 20% free' });
+    expect(admission(CAP, { quota, now: NOW, drops }, asked)).toEqual({ cap: CAP / 2, why: 'plan-cli closed 2 sessions at once' });
+  });
+
   it('still names low free memory on a billed start', () => {
     const key = { adapter: 'raw-openai', billed: true } as const;
     expect(admission(CAP, { ...inputs, memory: 0.15 }, key)).toEqual({ cap: CAP, why: 'memory 15% free' });

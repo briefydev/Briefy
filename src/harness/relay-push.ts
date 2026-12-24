@@ -5,7 +5,7 @@
 // phone opens the box and shows the card with its answers.
 import { writeConfig, type Config } from '../core/config.js';
 import type { EventBus, Stamped } from '../core/events.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { attempt, err, mapOk, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { fromBase64Url, seal, sealContext } from '../core/seal.js';
 import type { Route } from './serve.js';
@@ -125,8 +125,7 @@ export const withTicket = (kept: readonly string[], ticket: string): string[] =>
 const register = async (path: string, params: unknown): Promise<Result<unknown, string>> => {
   const ticket = isObject(params) && typeof params['ticket'] === 'string' ? params['ticket'] : '';
   if (ticket === '') return err('push.register needs {ticket}');
-  const written = await changeRelay(path, (relay) => ({ pushTickets: withTicket(relay.pushTickets, ticket) }));
-  return written.ok ? ok(true) : written;
+  return mapOk(await changeRelay(path, (relay) => ({ pushTickets: withTicket(relay.pushTickets, ticket) })), () => true);
 };
 
 /** A spent ticket, out of the config: the phone registers again for a new one. */

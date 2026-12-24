@@ -14,6 +14,7 @@ import { nearestExisting } from '../core/paths.js';
 import { refusedPlace } from '../core/refuse-init.js';
 import { repoRoot, underHome } from '../core/repo.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { taking, type Handler } from './taking.js';
 import { projectCreateParams, type ProjectCreate, type ProjectCreated, type ProjectRootWire } from '../core/rpc.js';
 import { repoKey } from '../core/same-path.js';
 import { initRepo } from './init-repo.js';
@@ -144,13 +145,8 @@ export const createProject = async (d: ProjectDeps, p: ProjectCreate): Promise<R
   return adopted.ok ? ok({ repo: adopted.value.repo, name: p.name }) : err(`${p.name} was made in ${root.label}, but this Mac could not open it — open it at the Mac`);
 };
 
-type Answer = (params: unknown) => Promise<Result<unknown, string>>;
-
 /** The two calls, for the daemon's own table (`daemon.ts`): they are about no one repo, so no attachment answers them. */
-export const projectRoutes = (d: ProjectDeps): readonly (readonly [string, Answer])[] => [
+export const projectRoutes = (d: ProjectDeps): readonly (readonly [string, Handler])[] => [
   ['project.roots', async () => ok((await projectRoots({ known: d.known(), home: d.home ?? homedir() })).map(({ id, label, files }) => ({ id, label, files })))],
-  ['project.create', (params) => {
-    const p = projectCreateParams.safeParse(params);
-    return p.success ? createProject(d, p.data) : Promise.resolve(err('project.create needs {name, root, files?: [{path, text}]}'));
-  }],
+  ['project.create', taking(projectCreateParams, 'project.create needs {name, root, files?: [{path, text}]}', (p) => createProject(d, p))],
 ];

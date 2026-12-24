@@ -50,8 +50,8 @@ export const local = async (o: { readonly bus: EventBus }, turnId: string, l: Lo
 
 /** A line answered without a model: one that is a waiting card's own answer — the cards', never a turn (row 41,
  *  `tell-card.ts cardsWaitLine`). Null for every other: its words are the model's, which holds the same state. */
-export const answeredHere = (o: { readonly asker: Pick<FrontOptions['asker'], 'pending'> }, input: string): string | null => {
-  const waiting = o.asker.pending();
+export const answeredHere = (o: { readonly asker: Pick<FrontOptions['asker'], 'here'> }, input: string): string | null => {
+  const waiting = o.asker.here();
   return waiting.some((card) => answersCard(card, input)) ? cardsWaitLine(waiting) : null;
 };
 

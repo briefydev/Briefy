@@ -99,7 +99,8 @@ const freshGitDir = async (path: string, from: string): Promise<Result<unknown, 
   if (basename(dirname(at)) !== 'worktrees') return err(new Error(`its git dir is not a worktree’s: ${at}`));
   const names = await tryCatch(() => readdir(at));
   if (!names.ok) return names;
-  await Promise.all(names.value.filter((n) => !FRESH_GITDIR.has(n)).map((n) => rm(join(at, n), { recursive: true, force: true })));
+  const emptied = await tryCatch(() => Promise.all(names.value.filter((n) => !FRESH_GITDIR.has(n)).map((n) => rm(join(at, n), { recursive: true, force: true }))));
+  if (!emptied.ok) return emptied;
   const pin = slotPin(path);
   const laid = pin === undefined ? ok(undefined) : await layOut(pin);
   return laid.ok ? daemonGit(path, ['reset', '-q', from]) : laid;

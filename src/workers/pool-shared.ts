@@ -1,11 +1,20 @@
 // What a worker's jail is handed to read though it lies in a hidden folder (`jail.ts shared`), kept beside the pool that
 // asks for it (`pool.ts spawn`).
+import { log } from '../core/log.js';
+import type { Compiled } from '../memory/compile.js';
 import type { SpawnOptions, WorkerAdapter } from './adapter.js';
 import { seePrograms } from './agent-homes.js';
 import { seeInstalled } from './jail-home.js';
 import { seeNamed } from './named-folders.js';
 import { prepareWorkerShells } from './env.js';
 import { jailSpecOf, type Jail, type JailSpec } from './jail.js';
+import type { CommitRules } from './rules-files.js';
+import { rulesBehind } from './unfaithful.js';
+import { writeRulesIn, type Worktree } from './worktree.js';
+
+/** A structured answer uses the review write boundary while retaining its assigned role. */
+export type AnswerSession = { readonly answer?: true } & Pick<SpawnOptions, 'textOnly'>;
+export const answerSession = ({ answer, textOnly }: { readonly [K in keyof AnswerSession]: AnswerSession[K] | undefined }): AnswerSession => ({ ...(answer === undefined ? {} : { answer }), ...(textOnly === undefined ? {} : { textOnly }) });
 
 /** The repo's packs at this spawn, as folders (`workers/packs.ts`): none where the pool was given no reader of them. */
 export const packsAt = (packs: (() => readonly string[]) | undefined, { textOnly }: Pick<SpawnOptions, 'textOnly'> = {}): readonly string[] => (textOnly === true ? [] : (packs?.() ?? []));
@@ -40,6 +49,14 @@ export const seeYours = async (): Promise<void> => { await Promise.all([seeProgr
 export const preparedFor = async (scratch: string, adapter: Pick<WorkerAdapter, 'shares'>): Promise<Prepared> => {
   const [shells, yours] = await Promise.all([prepareWorkerShells(scratch), yoursOf(adapter), seeYours(), seeNamed()]);
   return { ...shells, ...yours };
+};
+
+/** **The same in a new or claimed checkout**, whose rules were written before the looks: written again where a look found
+ *  otherwise than they say. Never in a kept checkout, whose files the task may have edited. */
+export const preparedIn = async (w: Worktree, adapter: Pick<WorkerAdapter, 'shares'>, o: { readonly scratch: string; readonly rules: Compiled; readonly commit?: CommitRules | null | undefined }): Promise<Prepared> => {
+  const prepared = await preparedFor(o.scratch, adapter), written = rulesBehind(w.path) ? await writeRulesIn(w, o.rules, o.commit) : null;
+  if (written?.ok === false) log(`the rules in ${w.path} were not brought up to date: ${written.error.message}`);
+  return prepared;
 };
 
 /** What a respawn on `jail` is prepared with: its shells, and the folders of yours it was handed. */

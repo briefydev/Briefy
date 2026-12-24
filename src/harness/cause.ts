@@ -11,6 +11,7 @@ import { requestReliabilityText } from './request-reliability.js';
 import type { Stamped } from '../core/events.js';
 import { ok, type Result } from '../core/result.js';
 import { CONFLICT_WORD, FOR_AN_UPDATE } from '../core/words.js';
+import { everyEvent } from '../memory/every-event.js';
 import type { GoalRow, Store, TaskRow } from '../memory/store.js';
 import { DEPENDABILITY_EVENTS, dependabilityLine, dependabilityOf, dependabilityTarget, type Dependability } from './dependability.js';
 import { blockingOf } from './severity.js';
@@ -71,8 +72,6 @@ export const failuresText = (rows: readonly TaskRow[], repo: string): string => 
 // so it is read from what the harness wrote and never from a model's reading of it. A day is the day the work was filed.
 const DAYS = 7;
 const PERCENT = 100;
-/** Enough rows for a busy week of these kinds (about 1,850 a day on 2026-10-20..22, 1,600 of them alerts). */
-const DAY_READ = 20_000;
 const DAY_EVENTS: readonly string[] = [...new Set([
   'task.reviewed', 'task.failed', 'task.paused', 'task.told', 'task.alert', 'task.merged', 'goal.merged',
   'turn.started', 'turn.steered', ...DEPENDABILITY_EVENTS,
@@ -207,16 +206,8 @@ export const daysText = (days: readonly Day[]): string =>
 
 /** Read every page: a busy store must not turn missing events into a zero. */
 const eventsIn = (store: Pick<Store, 'recent'>, types: readonly string[], repo: string | undefined, window: { readonly at?: number; readonly until: number }): Result<readonly Stamped[], Error> => {
-  const events: Stamped[] = [];
-  let seq = 0;
-  for (;;) {
-    const read = store.recent(types, DAY_READ, repo, { ...window, seq, order: 'oldest' });
-    if (!read.ok) return read;
-    events.push(...read.value);
-    const last = read.value.at(-1);
-    if (read.value.length < DAY_READ || last === undefined) return ok(events);
-    seq = last.seq + 1;
-  }
+  const events: Stamped[] = [], read = everyEvent(store, types, { repo, from: window }, (e) => { events.push(e); });
+  return read.ok ? ok(events) : read;
 };
 
 export const failuresByDay = (store: Store, repo: string, now: number): string => {

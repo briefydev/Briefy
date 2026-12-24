@@ -22,6 +22,8 @@ const DOWN = `${ESC}[B`;
 const UP = `${ESC}[A`;
 const ENTER = '\r';
 const PREFIX = '\u0001';
+/** What a task's checks are read from: its own runs, and each merge, which runs them again. */
+const CHECKS = ['task.verified', 'merge.red', 'task.merged'];
 /** One finished row, one running, one finished: tasks 1, 2 and 3 — and a pull request task 2 opened. */
 const CREW = [boardRow(0, 'done'), boardRow(1, 'running'), boardRow(2, 'done')];
 const PR = { workId: '2', number: 7, url: 'https://github.com/o/r/pull/7', base: 'main', branch: 'feat/two', state: 'open', fixing: '' };
@@ -223,7 +225,7 @@ describe('the board, driven through the real client', () => {
       chooseBoardTab(m, 'Checks');
       await vi.advanceTimersByTimeAsync(20);
       expect(m.app.frame().join('\n')).toContain('reading checks…');
-      expect(askedFor(m, 'task.events')).toEqual([{ taskId: '1', types: ['task.verified'] }]);
+      expect(askedFor(m, 'task.events')).toEqual([{ taskId: '1', types: CHECKS }]);
       firstEvents.resolve(events);
       await vi.advanceTimersByTimeAsync(20);
       expect(text(m)).toContain(shown);
@@ -264,7 +266,7 @@ describe('the board, driven through the real client', () => {
       expect(next.asked.filter((call) => call.method === 'task.hunks' || call.method === 'task.events')).toEqual([]);
       await vi.advanceTimersByTimeAsync(150);
       expect(next.asked.filter((call) => call.method === 'task.hunks' || call.method === 'task.events').map((call) => [call.method, call.params]))
-        .toEqual([['task.hunks', { taskId: '1' }], ['task.events', { taskId: '1', types: ['task.verified'] }]]);
+        .toEqual([['task.hunks', { taskId: '1' }], ['task.events', { taskId: '1', types: CHECKS }]]);
       chooseBoardTab(m, 'Checks');
       await vi.advanceTimersByTimeAsync(20);
       expect(text(m)).toContain('reading checks…');
@@ -302,7 +304,7 @@ describe('the board, driven through the real client', () => {
       expect(m.fake.asked.slice(before).filter((a) => a.method === 'task.hunks' || a.method === 'task.events'))
         .toEqual([
           expect.objectContaining({ method: 'task.hunks', params: { taskId: '3' } }),
-          expect.objectContaining({ method: 'task.events', params: { taskId: '3', types: ['task.verified'] } }),
+          expect.objectContaining({ method: 'task.events', params: { taskId: '3', types: CHECKS } }),
         ]);
     } finally { m.app.quit(); vi.useRealTimers(); }
   });
@@ -316,7 +318,7 @@ describe('the board, driven through the real client', () => {
       press(m, TAB, DOWN);
       expect(text(m)).toContain('#2 ·');
       await vi.advanceTimersByTimeAsync(150);
-      expect(reads()).toEqual([['task.hunks', { taskId: '2' }], ['task.events', { taskId: '2', types: ['task.verified'] }]]);
+      expect(reads()).toEqual([['task.hunks', { taskId: '2' }], ['task.events', { taskId: '2', types: CHECKS }]]);
 
       const beforeB = m.fake.asked.length;
       press(m, DOWN);
@@ -332,7 +334,7 @@ describe('the board, driven through the real client', () => {
       await vi.advanceTimersByTimeAsync(150);
       expect(reads()).toEqual([
         ['task.hunks', { taskId: '2' }],
-        ['task.events', { taskId: '2', types: ['task.verified'] }],
+        ['task.events', { taskId: '2', types: CHECKS }],
         ['task.hunks', { taskId: '2' }],
       ]);
     } finally { m.app.quit(); vi.useRealTimers(); }
@@ -398,7 +400,7 @@ describe('the board, driven through the real client', () => {
       // Selection starts the retained reads before any inner tab opens, even with a 1.5 s wire.
       await vi.advanceTimersByTimeAsync(200);
       expect(askedFor(m, 'task.hunks')).toEqual([{ taskId: '1' }]);
-      expect(askedFor(m, 'task.events')).toContainEqual({ taskId: '1', types: ['task.verified'] });
+      expect(askedFor(m, 'task.events')).toContainEqual({ taskId: '1', types: CHECKS });
       if (worker) press(m, ENTER);
       chooseBoardTab(m, 'Board');
       await pendingTabs(m);

@@ -14,8 +14,9 @@ const SAID: readonly string[] = ['turn.started', 'turn.steered', 'turn.delta'];
 
 /** One thing said, word for word: when, in which turn (the seq its `turn.started` was given, as the ledger names a
  *  turn — a turn id restarts with every session; null when the log holds no start for it), its own seq (where the
- *  next read goes on from: rows said in one millisecond share a date, never a seq), and whose words they are. */
-type Said = { readonly date: string; readonly turn: number | null; readonly seq: number; readonly who: 'you' | 'briefy'; readonly words: string };
+ *  next read goes on from: rows said in one millisecond share a date, never a seq), and whose words they are: yours, Briefy's, or the
+ *  sender's the line came with. */
+type Said = { readonly date: string; readonly turn: number | null; readonly seq: number; readonly who: string; readonly words: string };
 
 /** Rows one read takes while news lines and acks are passed over: a busy day is a few reads, not one per row. */
 const PAGE = 200;
@@ -37,11 +38,18 @@ const momentOf = (text: string, o: { readonly end: boolean }): number | null => 
   return Number.isNaN(at) ? null : at + (o.end ? 1 : 0);
 };
 
-/** The row as said, or null for one nobody said in the chat: a daemon's news line, a `→` ack. */
-const saidOf = (e: Stamped): Omit<Said, 'turn' | 'seq'> | null => {
+/** A line whose row does not say who sent it: one kept before rows said so, or one that joined a turn anybody's could. */
+const NOT_KNOWN = 'not known';
+const senderOf = (e: Extract<Stamped, { type: 'turn.started' }>): string => e.from ?? (e.typed === undefined ? NOT_KNOWN : 'you');
+/** Only the person's own lines join a turn of their checked terminal (`harness/front-steer.ts`). */
+const steererOf = (start: Stamped | undefined): string => (start?.type === 'turn.started' && start.typed === 'here' ? 'you' : NOT_KNOWN);
+
+/** The row as said, or null for one nobody said in the chat: a daemon's news line, a `→` ack.
+ *  `start`: the row its turn started with. */
+const saidOf = (e: Stamped, start?: Stamped): Omit<Said, 'turn' | 'seq'> | null => {
   const date = new Date(e.at).toISOString();
-  if (e.type === 'turn.started') return e.kind === 'event' ? null : { date, who: 'you', words: e.input };
-  if (e.type === 'turn.steered') return { date, who: 'you', words: e.input };
+  if (e.type === 'turn.started') return e.kind === 'event' ? null : { date, who: senderOf(e), words: e.input };
+  if (e.type === 'turn.steered') return { date, who: steererOf(start), words: e.input };
   if (e.type === 'turn.delta' && !e.text.startsWith(ACK)) return { date, who: 'briefy', words: e.text };
   return null;
 };
@@ -73,17 +81,17 @@ const saidRows = (ctx: ToolContext, limit: number, range: Range): Result<readonl
   return ok(found.slice(0, limit));
 };
 
-/** The turn of each row, in one read: a line's own seq, or for a steer or an answer the newest `turn.started` of its
+/** The row each row's turn started with, in one read: a line's own, or for a steer or an answer the newest `turn.started` of its
  *  turn id before it — however many turns started in between (a queued or a steered turn, a late answer). */
-const turnsOf = (ctx: ToolContext, rows: readonly Stamped[]): Result<(e: Stamped) => number | null, string> => {
+const startsOf = (ctx: ToolContext, rows: readonly Stamped[]): Result<(e: Stamped) => Stamped | undefined, string> => {
   const ids = [...new Set(rows.flatMap((e) => (e.type !== 'turn.started' && 'turnId' in e ? [e.turnId] : [])))];
-  if (ids.length === 0) return ok((e) => e.seq);
+  if (ids.length === 0) return ok((e) => e);
   const read = ctx.store.recent(['turn.started'], Number.MAX_SAFE_INTEGER, ctx.repo, { turns: ids });
   if (!read.ok) return err(read.error.message);
   const starts = read.value;
   return ok((e) => {
-    if (e.type === 'turn.started' || !('turnId' in e)) return e.seq;
-    return starts.findLast((s) => 'turnId' in s && s.turnId === e.turnId && s.seq < e.seq)?.seq ?? null;
+    if (e.type === 'turn.started' || !('turnId' in e)) return e;
+    return starts.findLast((s) => 'turnId' in s && s.turnId === e.turnId && s.seq < e.seq);
   });
 };
 
@@ -105,18 +113,18 @@ const conversation = (input: Asked, ctx: ToolContext): Result<readonly Said[], s
   const named = range.value.words.length > 0 || input.from !== undefined || input.to !== undefined || input.after !== undefined;
   const rows = named ? saidRows(ctx, input.limit, range.value) : lastRows(ctx, input.limit);
   if (!rows.ok) return rows;
-  const turn = turnsOf(ctx, rows.value);
-  if (!turn.ok) return turn;
+  const starts = startsOf(ctx, rows.value);
+  if (!starts.ok) return starts;
   return ok(rows.value.flatMap((e) => {
-    const said = saidOf(e);
-    return said === null ? [] : [{ ...said, words: cut(said.words), turn: turn.value(e), seq: e.seq }];
+    const start = starts.value(e), said = saidOf(e, start);
+    return said === null ? [] : [{ ...said, words: cut(said.words), turn: start?.seq ?? null, seq: e.seq }];
   }));
 };
 
 export const recall = defineTool({
   name: 'recall',
   description:
-    'Search stored memories by words; returns the best matches first. With in: "conversation", search everything said in this repo\'s chat since its first turn instead — by words (each must appear), by dates (from/to: a day YYYY-MM-DD or a moment), or both, or with neither for the last things said — and get the exact words back with their date, turn, seq and who said them, oldest first, the first `limit` of them; for the ones after, ask again the same way with after: the last seq you got. Quote them as they are.',
+    'Search stored memories by words, best matches first. With in: "conversation", search everything said in this repo\'s chat since its first turn instead — by words (each must appear), by dates (from/to: a day YYYY-MM-DD or a moment), or both, or neither for the last things said — and get the exact words with their date, turn, seq and who said them (only `you` is the user), oldest first, the first `limit`; for more, ask the same way with after: the last seq. Quote them as they are.',
   schema: z.object({
     query: z.string().default(''),
     limit: z.number().int().positive().default(DEFAULT_LIMIT),

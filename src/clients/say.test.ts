@@ -687,7 +687,10 @@ describe('briefy say --wait and a card (row 41, the shell half)', () => {
         if (method === 'turn.run') {
           d.bus.emit({ type: 'front.waiting', lines: [{ input: 'how is it', since: 0 }] });
           d.bus.emit({ type: 'front.waiting', lines: [{ input: 'how is it', from: 'briefy say', since: 0 }] });
+          d.bus.emit({ type: 'turn.doing', turnId: 'other', text: 'waiting for git', before: true });
           d.bus.emit({ type: 'turn.started', turnId: 'other', kind: 'chat', input: 'another line' });
+          d.bus.emit({ type: 'front.waiting', lines: [] });
+          d.bus.emit({ type: 'turn.doing', turnId: 't1', text: 'waiting for git here', before: true });
           d.bus.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'how is it' });
           d.bus.emit({ type: 'turn.doing', turnId: 'other', text: 'elsewhere' });
           d.bus.emit({ type: 'turn.doing', turnId: 't1', text: 'I’ll check the board' });
@@ -699,7 +702,7 @@ describe('briefy say --wait and a card (row 41, the shell half)', () => {
       };
       return (await said(d, 'how is it', { ...o, connect: () => Promise.resolve(ok({ ...d.client, call })) })).out;
     };
-    expect(await heard({ tty: tty() })).toEqual([`! … ${LINE_SENT}`, `! … ${LINE_WAITS}`, '! … Briefy has your line and is on it', '! … I’ll check the board', '! … thinking', 'you said how is it']);
+    expect(await heard({ tty: tty() })).toEqual([`! … ${LINE_SENT}`, `! … ${LINE_WAITS}`, '! … waiting for git here', '! … Briefy has your line and is on it', '! … I’ll check the board', '! … thinking', 'you said how is it']);
     expect(await heard({})).toEqual(['you said how is it']);
   });
 

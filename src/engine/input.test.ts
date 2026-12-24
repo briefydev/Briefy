@@ -53,6 +53,7 @@ describe('the input decoder', () => {
     // A release is not a keypress.
     expect(keyOf(`${ESC}[97;1:3u`)).toEqual(key(''));
     expect(keyOf(`${ESC}[97;1:1u`)).toEqual(key('a'));
+    expect(keyOf(`${ESC}[97;1:2u`)).toEqual({ ...key('a'), repeat: true });
   });
 
   it('splits a chunk into its keys, keeps a paste whole, and tells a mouse report, a focus change and a reply from a key', () => {

@@ -26,15 +26,17 @@ export const motionPace = (s: Pick<Session, 'alive' | 'state' | 'targets'>): num
   return inFlight(motion, s.targets()) ? FRAME_MS : null;
 };
 
+const TICKS_A_FRAME = Math.round(FRAME_MS / WHEEL_MS);
+
 /** One tick of the clock: the wheel's debt a frame's worth paid (`wheel.ts`), and every other moving value on its way.
- *  Those count frames, and the clock runs twice as fast while the wheel owes rows (`WHEEL_MS`), so then they move on
- *  every other tick and take as long as ever. */
+ *  Those count frames of `FRAME_MS`, and the clock runs faster while the wheel owes rows (`WHEEL_MS`), so then they
+ *  move once in `TICKS_A_FRAME` ticks and take as long as ever. */
 export const createStepper = (s: Session): ((now: number) => void) => {
-  let between = false;
+  let ticks = 0;
   return (now) => {
     const { motion } = s.state();
-    between = wheelOwes(motion) && !between;
-    s.set({ now, motion: s.alive && !between ? advance(motion, s.targets(), now) : motion });
+    ticks = wheelOwes(motion) ? (ticks + 1) % TICKS_A_FRAME : 0;
+    s.set({ now, motion: s.alive && ticks === 0 ? advance(motion, s.targets(), now) : motion });
     release(s, now);
   };
 };

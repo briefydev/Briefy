@@ -1,11 +1,12 @@
 // `/import` (task row 52): what you taught your own CLIs, shown on a card before a word of it is kept, then kept
 // through the curator — the one writer — and said back as kept, already known and not kept.
+import type { Asker } from './ask.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { BRIEF } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
-import { createCurator, type Curator } from '../memory/curator.js';
+import { createCurator, forOwner, type Curator } from '../memory/curator.js';
 import type { Store } from '../memory/store.js';
 import { listMemories } from '../memory/view.js';
 import { tempDir } from '../workers/fixture.js';
@@ -33,15 +34,16 @@ const FOUND: TaughtHere = {
 type Card = { readonly text: string; readonly options: readonly string[] };
 
 /** A harness whose curator writes for this repo, and a card that answers `answer` and keeps what it was shown. */
-const standing = (answer: string): { readonly curator: Curator; readonly store: Store; readonly cards: Card[]; readonly ask: (text: string, options: readonly string[]) => Promise<string> } => {
+const standing = (answer: string, here?: true): { readonly curator: Curator; readonly store: Store; readonly cards: Card[]; readonly ask: Asker['ask'] } => {
   const h = bootHarness();
   const cards: Card[] = [];
   return {
     curator: createCurator(h.store, h.bus, REPO),
     store: h.store,
     cards,
-    ask: (text, options) => {
+    ask: (text, options, extra) => {
       cards.push({ text, options });
+      if (here === true) extra?.answeredHere?.();
       return Promise.resolve(answer);
     },
   };
@@ -115,6 +117,15 @@ describe('/import', () => {
     expect(said).toContain('kept m2 for app: Tests need the database running first — every worker and the chat are told it');
     expect(said).toContain('already known (m1): Answers stay short.');
     expect(said).toContain('not kept: !!! ??? — no letters or digits in that');
+  });
+
+  it('keeps the lines as the person’s own on a yes at their terminal here, and on one from elsewhere keeps them all the same and says they are not', async () => {
+    for (const [here, owner] of [[true, true], [undefined, undefined]] as const) {
+      const s = standing('import', here);
+      const said = await importSaid({ repo: REPO, store: s.store, curator: forOwner(s.curator, s.store), asker: { ask: s.ask }, taught: () => FOUND });
+      expect(listMemories(s.store).map((m) => m.owner)).toEqual([owner, owner, owner, owner, owner]);
+      expect(said.split('\n').filter((l) => l.startsWith('These lines count as yours only once'))).toHaveLength(here === true ? 0 : 1);
+    }
   });
 
   it('forgets a line its file no longer says, on the card first, and no line of another file or of yours', async () => {

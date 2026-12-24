@@ -29,7 +29,10 @@ export const FRONT = {
   recapTurns: 6, // carried into a restarted thread in words, newest, where they do not go whole
   // The most those words may be: six answers of a full field budget and their lines are about half of it.
   carryTokens: 8_000,
-  newsLines: 6, // of the daemon's news the state carries, newest: an event turn is not in the thread (T67 row 2)
+  newsLines: 6, // of the daemon's news the state carries, newest, a line for the front alone counted with the one it is under: an event turn is not in the thread (T67 row 2)
+  // A turn's read of where the checkout stands waits behind every other git command on the repository: said on the row
+  // after the first, and the turn goes on without it once the second has passed too.
+  checkout: { saidMs: 1_000, moreMs: 9_000 },
   answerMs: 120_000, // a worker's question waits this long on the chat before it goes to the person (`front-follow.ts chatAnswers`)
   reviewHoldMs: 600_000, // a task's done news waits this long for its review to land with it (`front-wake.ts reviewing`)
   // A line sent while another turn answers waits its turn, first come first served (row 41: ten `briefy say` at
@@ -189,6 +192,8 @@ export const INSTALLED_PROGRAMS = { depth: 3, entries: 5_000, programs: 200 } as
 /** What a worker, and the daemon's start, wait for one look at folders of yours (`workers/bounded-look.ts`): one that has
  *  not answered by then is a stuck mount, and they go on without it. */
 export const YOUR_FOLDERS_MS = 1_500;
+/** The looks at one home's folders left going at most: the newest, and one that outlived the limit and may never end. */
+export const YOUR_FOLDERS_LOOKS = 2;
 
 /** How hard the plan's pace, the machine's load and its free memory slow new worker starts, never a running one
  *  (`core/pressure.ts`): the load a core carries before measured workers' cores shrink, a bare plan warning's share, the
@@ -317,8 +322,8 @@ export const SITE_CARD_MS = 180_000;
 export const RAW = {
   toolOutputChars: 6000, // a tool result longer than this keeps its head and tail (pain 4)
   toolTimeoutMs: 120_000, // one shell command that asks for no other limit
-  toolTimeoutMostMs: 600_000, // the longest a command may ask for: a whole test suite or build
-  outsideMs: 600_000, // one command a worker runs outside the sandbox: a whole SwiftPM or Bazel build (`workers/outside.ts`)
+  toolTimeoutMostMs: 86_400_000, // the longest a command may ask for, a day: a compiler's build and suite run for hours
+  outsideMs: 86_400_000, // one command a worker runs outside the sandbox, a day, said on its card: a whole Xcode or Bazel build (`workers/outside.ts`)
   maxOutputTokens: 4000, // one model round, on a model whose max output the provider table does not name (`outputRoom`)
   // Tool outputs a round is still shown whole once its window is filling; older ones are masked in steps of this
   // (`workers/mask.ts`). The Complexity Trap's tuned M on SWE-bench Verified (2025): a dated option (R23), never a law.

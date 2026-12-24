@@ -4,7 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, readlink, symlink, utimes, writeFile }
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { diskClones } from './fixture.js';
-import { freshenInstalled, installedDirs, installedIn, installInto, linkedOf, linkInstalled, sharedRule, vacateInstalled, withShared } from './deps.js';
+import { cloned, freshenInstalled, installedDirs, installedIn, installInto, linkedOf, linkInstalled, sharedRule, vacateInstalled, withShared } from './deps.js';
 import { readOnlyInside } from './unremovable-fixture.js';
 
 /** `node_modules` is given a package: a folder holding none is not an install (`deps.ts holdsPackages`). */
@@ -221,4 +221,13 @@ describe('a spare’s own copy of what the repo installed', () => {
     expect(await installedIn(worktree)).toEqual({ linked: ['node_modules'], cloned: [] });
     expect(await readlink(join(worktree, 'node_modules', 'left-pad'))).toBe(join(repo, 'node_modules', 'left-pad'));
   });
+});
+
+it('copies a folder for a check, and never what a link in its place leads to', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'briefy-clone-')), from = join(root, 'from'), link = join(root, 'link'), to = join(root, 'to');
+  await mkdir(from);
+  await writeFile(join(from, 'kept'), 'kept');
+  await symlink(from, link);
+  expect([await cloned(link, to, { full: true }), existsSync(to)]).toEqual([false, false]);
+  expect([await cloned(from, to, { full: true }), await readFile(join(to, 'kept'), 'utf8')]).toEqual([true, 'kept']);
 });

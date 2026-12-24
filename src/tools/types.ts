@@ -31,6 +31,7 @@ import type { Size } from '../core/cell.js';
 import type { FrameSince, FrameWire, ScreenView } from '../core/rpc.js';
 import { toJsonSchema, type JsonSchema } from '../core/schema.js';
 import type { Curator } from '../memory/curator.js';
+import type { SitesAsked } from '../memory/grants.js';
 import type { Store } from '../memory/store.js';
 
 /** read: runs silently · yours: the act your own line named, so no second card · write: behind the dial — a card,
@@ -113,6 +114,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   /** Stop after the next checkpoint, resumable by id. `why` is who asked, said in the row it leaves behind:
    *  the developer by default, or the goal or update that paused it. */
   readonly pause: (taskId: string, why?: string) => Result<string, string>;
+  /** Whether a pause was asked of its worker and has not landed: its row says `running` until the checkpoint. */
+  readonly pausing?: (taskId: string) => boolean;
   /** `door` is the command the kill came through (`/kill`), named in the row's reason; none is the board. */
   readonly kill: (taskId: string, door?: string) => Result<string, string>;
   /** The owner's override (S58, `/first`): a queued task goes ahead of every rank and starts when the next slot frees;
@@ -174,13 +177,18 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
   readonly setSuggestMode: (m: SuggestMode) => Promise<void>;
   /** The Shift+Tab dial for new tasks. */
   readonly profile: () => Profile;
-  readonly setProfile: (p: Profile) => void;
+  /** Whether the user last set it at this machine's own terminal, and no other client moved it since. */
+  readonly dialledHere: () => boolean;
+  /** Moves of the dial so far: the same count across a wait says nobody moved it meanwhile. */
+  readonly dialMoves: () => number;
+  /** `here`: the user sets it at this machine's own terminal. */
+  readonly setProfile: (p: Profile, by?: { readonly here: boolean }) => void;
   /** Where this repo stands with full-auto, and the one sentence about it every surface prints (part E item 3,
    *  split 3). `full-auto` asked for on a repo that has not confirmed it is **shadow**: nobody is asked, as in live
    *  (the owner, 2026-09-14), but a worker acts under the position below and nothing merges on its own. */
   readonly shadow: () => ShadowStatus;
   /** The owner takes the switch, with the rate on screen. Refuses before twenty answers. */
-  readonly confirmFullAuto: () => Promise<Result<string, string>>;
+  readonly confirmFullAuto: (by?: { readonly here: boolean }) => Promise<Result<string, string>>;
   /** What a task filed here can hold (tasks 2026-09-17 row 2): a browser, when the daemon has one and a worker can
    *  host it. Filing reads it before it promises a page; nothing is promised and failed eleven minutes later. */
   readonly capabilities: () => Promise<{ readonly browser: boolean }>;
@@ -191,6 +199,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
 
 /** The chat's one confirm on an undo (`act undo`): what it takes back, and the key's own confirm words or ''. */
 export type UndoAsk = (undo: { readonly says: string; readonly confirm: string }) => Promise<boolean>;
+/** Who asks it: `here`, the person's own session; `own`, whether a task is the person's own work. */
+export type UndoBy = { readonly here?: true; readonly own?: (id: string) => boolean };
 
 export type ToolContext = {
   /** The repo the front serves. `list_files` and `search` never leave it; `read_file` may — a person dropping
@@ -200,6 +210,9 @@ export type ToolContext = {
   readonly repo: string;
   readonly bus: EventBus;
   readonly store: Store;
+  /** What a browser or app goal reads, planned by a worker in the sandbox: every memory, where `store` shows the chat only
+   *  the person's own. Absent, `store` is the whole of it. */
+  readonly goalStore?: Store;
   readonly curator: Curator;
   /** Fire-and-forget: the brief travels to a warm worker while the front is still streaming (§3). */
   readonly tasks: TaskControls;
@@ -222,9 +235,13 @@ export type ToolContext = {
   readonly turnFrom?: string;
   /** The line came from a terminal client the daemon checked is at this machine (`core/hello.ts whoOf`). */
   readonly turnHere?: true;
+  /** The turn runs in the person's own session, outside the sandbox (`providers/two-sessions.ts`). */
+  readonly asYou?: true | undefined;
+  /** The dial's position where this turn runs on a stricter one, as it was not set at this machine (`own.ts onOwnDial`). */
+  readonly dialElsewhere?: (() => Profile | undefined) | undefined;
   /** Route a question to the user through the TUI; resolves with the chosen answer. */
   /** `kind: 'question'` draws the card as words to answer (S5); without it the card is a permission to run something. */
-  readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown; /** Whoever asked stopped waiting: only this card comes down. */ readonly signal?: AbortSignal }) => Promise<string>;
+  readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown; /** Only the terminal at this machine answers it (`harness/ask.ts`). */ readonly here?: true; /** Whoever asked stopped waiting: only this card comes down. */ readonly signal?: AbortSignal; /** The sites the card asks about. */ readonly sites?: SitesAsked }) => Promise<string>;
   /** **A long call's own step, said under its row as it goes** (task row 100): what a browser goal is doing now. Set by
    *  the dispatcher for the call in hand; absent outside one. */
   readonly progress?: (text: string) => void;

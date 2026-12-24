@@ -22,7 +22,7 @@ import { changedIn, clean, command, gateOf, touchedIn, wholeRun, type Check, typ
 
 /** What the gate reads: the checkout and where its work starts, never the report. `signal`: the watch's life — a run
  *  it started stops with it, in a worktree about to be removed (`progress.ts stop`). */
-type GateInput =Pick<VerifyInput, 'cwd' | 'base' | 'jail'> & { readonly [K in 'repo' | 'full' | 'goalTests' | 'checksRef' | 'mustPass']?: VerifyInput[K] | undefined } & { readonly signal?: AbortSignal };
+type GateInput =Pick<VerifyInput, 'cwd' | 'base' | 'jail'> & { readonly [K in 'repo' | 'full' | 'goalTests' | 'checksRef' | 'mustPass' | 'packages']?: VerifyInput[K] | undefined } & { readonly signal?: AbortSignal };
 
 /** What the gate ran, and what the verifier reads beside it. `ran`: the project's checks and the rules'; `own`: the
  *  checks the task's own `.briefy.json` added, apart (`verify.ts Verification.own`). */
@@ -32,10 +32,10 @@ type GateRun = {
 
 /** The checks of a task's gate on its tree, each through its receipt, and what the verifier reads beside them: the
  *  contract, and the gate's recorder, made before any check runs (`receipts.ts gateRecorder`). */
-export const gateChecks = async ({ cwd, base, jail, repo, full, goalTests, checksRef, mustPass, signal }: GateInput): Promise<GateRun> => {
+export const gateChecks = async ({ cwd, base, jail, repo, full, goalTests, checksRef, mustPass, signal, packages }: GateInput): Promise<GateRun> => {
   const { contract, gate, declared, added } = await gateOf(cwd, base, checksRef);
   // The verifier's own boundary: the worker's, with the loopback a test suite serves itself on (`forChecks`).
-  const gated = jail.forChecks(); const keep = await gateRecorder({ cwd, boundary: gated, tidy: () => clean(cwd, repo), checks: declared, kind: 'checked' });
+  const gated = jail.forChecks(); const keep = await gateRecorder({ cwd, boundary: gated, tidy: () => clean(cwd, repo), checks: declared, kind: 'checked', packages });
   const stop = signal === undefined ? {} : { signal };
   const run = (c: DeclaredCheck, line = c.run, ms = checkLimitMs(c), timed?: true): Promise<Check> => command(cwd, c.name, gated.wrap('/bin/sh', ['-c', line]), { ms, ...stop, ...(timed === true ? { timed: (stdout: string) => { keepDurations(stdout); } } : {}) });
   // What the work's own commits changed, for each check's receipt.
@@ -46,7 +46,7 @@ export const gateChecks = async ({ cwd, base, jail, repo, full, goalTests, check
   // and every check but the tests of a task that changed nothing, is not run (`checks.ts covered`).
   const [scope, touched] = [await scopeOf({ cwd, base, full }, changedIn), await touchedOf({ cwd, base, full }, touchedIn)];
   const selecting = (c: DeclaredCheck) => (line: string): Promise<Check> => command(cwd, c.name, gated.wrap('/bin/sh', ['-c', line]), { ms: checkLimitMs(c), whole: true, ...stop }),
-    receipt = receiptsFor({ cwd, boundary: gated, tidy: () => clean(cwd, repo) });
+    receipt = receiptsFor({ cwd, boundary: gated, tidy: () => clean(cwd, repo), packages });
   // A check that already passed this exact request on this exact committed tree is not run again (`receipts.ts`): nor
   // is its `select`, whose line the declared check in the key already holds.
   const scoped = (c: DeclaredCheck): Promise<Check> => {

@@ -16,8 +16,8 @@
 import type { EventBus } from '../core/events.js';
 import { openPage } from '../core/open-page.js';
 import { localHour } from '../core/time.js';
-import { onPlanLimit, planTry, USAGE_LIMIT } from '../providers/plan-limits.js';
-import { API_USAGE_LIMIT } from '../providers/key-limits.js';
+import { onPlanLimit, planTold, planTry, USAGE_LIMIT } from '../providers/plan-limits.js';
+import { API_USAGE_LIMIT } from '../core/meter.js';
 import { apiLimits, workersOn, KEYS, onKeysChanged, planNameOf, spentSaid, type KeySpec } from '../providers/keys.js';
 import { NO_CLIENT, UNASKED, WITHDRAWN, type Asker } from './ask.js';
 import type { KeyDoor } from './key-door.js';
@@ -211,7 +211,7 @@ export const spill = (d: SpillDeps): { readonly stop: () => void } => {
     d.bus.emit({ type: 'worker.quota', ...l });
   });
   const unsubscribed = d.bus.subscribe((e) => {
-    if (e.type === 'worker.quota') heard(e);
+    if (e.type === 'worker.quota') { planTold(e, e.at); heard(e); }
     if (e.type === 'turn.error' || e.type === 'task.failed') failed(e.message);
   });
   for (const spec of KEYS) {
