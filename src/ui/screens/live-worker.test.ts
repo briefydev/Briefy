@@ -59,6 +59,20 @@ describe("the worker screen's timeline (S7, the owner's screenshots 2026-09-02)"
     expect(rows.join(' ').replace(/\s+/gu, ' ').split(why)).toHaveLength(3);
   });
 
+  it.each([120, 80, 50])('says a Codex command and change refused, with the whole reason under each and no change drawn, at %i columns', (to) => {
+    const why = 'refused by Briefy: src/a.ts is disallowed by the task’s Constraint: leave it as it is';
+    const call = (id: string, name: string, input: unknown, seq: number): Stamped => ({ type: 'worker.tool', taskId: TASK, workerId: WORKER, id, name, input, parent: null, seq, at: at + seq, repo: '' });
+    const back = (id: string, seq: number): Stamped => ({ type: 'worker.result', taskId: TASK, workerId: WORKER, id, tail: why, ok: false, lines: [why], refused: true, seq, at: at + seq, repo: '' });
+    const command = { command: "/bin/zsh -lc 'touch a'", commandActions: [{ type: 'unknown', command: 'touch a' }] };
+    const change = { changes: [{ path: 'src/a.ts', kind: 'update', added: 2, removed: 1 }] };
+    const watched = watchedOf([call('a', 'command', command, 3), back('a', 4), call('b', 'file_change', change, 5), back('b', 6)]);
+    const rows = streamPane({ tree: started(), watched, taskId: TASK, now: at + 10, waiting: null, still: true, to }).rows.map((row) => row.map((cell) => cell.text).join('').trim());
+    expect(rows.filter((row) => row.startsWith('⏺')).map((row) => row.replace(/ {2,}.*$/u, '').replace(/ ▸$/u, ''))).toEqual(['⏺ Refused: run touch', '⏺ Refused: edit a.ts']);
+    const drawn = rows.join(' ').replace(/\s+/gu, ' ');
+    expect(drawn.split(why)).toHaveLength(3);
+    expect(drawn).not.toContain('+2');
+  });
+
   it('draws a write by the path the worker means, not the home-long worktree prefix', () => {
     const file = `${paths.worktrees}/triage-4bc874/slot-1/src/palindrome.js`;
     const rows = rowsOf(started(), [{ type: 'worker.tool', id: '', taskId: TASK, workerId: WORKER, name: 'Write', input: { file_path: file }, parent: null, seq: 3, at: at + 2, repo: '' }]);
