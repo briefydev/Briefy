@@ -9,7 +9,7 @@ import { createBrowsers } from '../workers/browsers.js';
 import { startBackends } from './backend.js';
 import { answeredOrClosed, createOwnChrome, type OwnChrome } from './backend-chrome.js';
 import { ownChrome, playwrightBuilds, systemChromes } from './chrome-find.js';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -32,6 +32,51 @@ describe('a call on a tab of our own Chrome', () => {
 
   it('answers that the tab closed when it closed under the call, and throws nothing', async () => {
     expect(await answeredOrClosed(() => Promise.reject(new Error('tab 2 closed')))).toEqual({ of: 'error', code: 'tab closed', text: 'tab 2 closed' });
+  });
+});
+
+describe('the downloads of our own Chrome', () => {
+  /** A stand-in on the debugging pipe that takes every call, and the downloads one only where `takes` holds: the calls it
+   *  took, in order, and what was logged, once a page was opened in it. */
+  const opened = async (takes: string): Promise<{ readonly took: readonly string[]; readonly said: readonly string[] }> => {
+    const dir = await mkdtemp(join(tmpdir(), 'own-downloads-')), program = join(dir, 'browser'), calls = join(dir, 'calls'), said: string[] = [];
+    await writeFile(program, `#!/usr/bin/env node
+const { appendFileSync, writeSync } = require('node:fs');
+const from = new (require('node:net').Socket)({ fd: 3 });
+const answers = { 'Target.createTarget': { targetId: 't' }, 'Target.attachToTarget': { sessionId: 's' } };
+let page = false, held = '';
+from.on('data', (chunk) => {
+  const parts = (held + chunk).split('\\0');
+  held = parts.pop();
+  for (const { id, method } of parts.map((m) => JSON.parse(m))) {
+    if (method === 'Target.createTarget') page = true;
+    const taken = method !== 'Browser.setDownloadBehavior' || (${takes});
+    if (taken) appendFileSync(${JSON.stringify(calls)}, method + '\\n');
+    writeSync(4, JSON.stringify(taken ? { id, result: answers[method] ?? {} } : { id, error: { message: 'not supported' } }) + '\\0');
+  }
+});
+from.on('end', () => process.exit(0));
+`, { mode: 0o755 });
+    const own = createOwnChrome({ binary: () => Promise.resolve(program), profile: join(dir, 'chrome'), log: (line) => said.push(line) });
+    try {
+      expect(await own.ask({ type: 'navigate', url: 'https://x', caller: 'a' })).toMatchObject({ ok: true, value: { of: 'navigate' } });
+      return { took: (await readFile(calls, 'utf8')).split('\n').filter((m) => ['Target.createTarget', 'Browser.setDownloadBehavior', 'Page.navigate'].includes(m)), said };
+    } finally {
+      await own.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('are asked for once a page is open, before it goes anywhere: a browser still loading its profile refuses them', async () => {
+    const { took, said } = await opened('page');
+    expect(took).toEqual(['Target.createTarget', 'Browser.setDownloadBehavior', 'Page.navigate']);
+    expect(said.filter((line) => line.includes('will not save'))).toEqual([]);
+  });
+
+  it('are said to be off where the browser refuses them, and its pages still open', async () => {
+    const { took, said } = await opened('false');
+    expect(took).toEqual(['Target.createTarget', 'Page.navigate']);
+    expect(said.filter((line) => line.includes('will not save or report downloads — not supported'))).toHaveLength(1);
   });
 });
 
