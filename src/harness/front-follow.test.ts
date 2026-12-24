@@ -106,6 +106,38 @@ describe('the work a turn handed out', () => {
     expect(followedAfter(events)).toBe(follows);
   });
 
+  /** Paused work the chat told of, then what came after, and whether a Briefy started then follows it and tells it. */
+  const pausedThen = (after: (store: Store, bus: ReturnType<typeof createBus>, id: string) => void): readonly [boolean, boolean] => {
+    const { store } = followed(), bus = createBus((e) => store.nextSeq(e));
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const task = store.addTaskFrom({ kind: 'delegated', ref: 'r1:t1' }, 'work', 'implement');
+    if (!task.ok || !store.updateTask(task.value, { state: 'paused' }).ok) throw new Error('not filed');
+    vi.advanceTimersByTime(5);
+    bus.emit({ type: 'chat.followed', work: [{ id: task.value, state: 'paused' }] });
+    vi.advanceTimersByTime(5);
+    after(store, bus, task.value);
+    const next = handedOut({ store });
+    return [next.any(), next.rested({ news: true }) !== null];
+  };
+
+  it.each([
+    ['nothing', () => undefined, [true, false]],
+    ['a write that moved nothing', (store, _bus, id) => { expect(store.updateTask(id, { name: 'Search' }).ok).toBe(true); }, [true, false]],
+    ['its resume, another pause and an answer to a worker’s question', (_store, bus, id) => {
+      bus.emit({ type: 'task.resumed', taskId: id });
+      bus.emit({ type: 'turn.started', turnId: 't9', kind: 'event', input: '' });
+      bus.emit({ type: 'turn.done', turnId: 't9', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: null, totalMs: 1 });
+    }, [true, true]],
+    ['its dismissal', (store, _bus, id) => { expect(store.updateTask(id, { dismissedAt: Date.now() }).ok).toBe(true); }, [false, false]],
+    ['a clear, then more turns than one read holds', (_store, bus) => {
+      bus.emit({ type: 'chat.cleared' });
+      for (let i = 0; i < 2001; i += 1) bus.emit({ type: 'turn.error', turnId: `t${String(i)}`, message: 'the vendor is down' });
+    }, [false, false]],
+  ] satisfies readonly (readonly [string, Parameters<typeof pausedThen>[0], readonly [boolean, boolean]])[])('told as paused, is followed and told again by the next Briefy as it should be after %s', (_what, after, expected) => {
+    expect(pausedThen(after)).toEqual(expected);
+  });
+
   it('says what of a goal is done and what waits, each state once', () => {
     const { store, handed, goal } = withGoal();
     const ids = ['one', 'two', 'three'].map((brief) => {

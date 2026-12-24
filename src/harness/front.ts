@@ -274,16 +274,16 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const awake = (): boolean => !closed && !held() && session.provider.toolMode !== 'none';
   const alone = (): boolean => awake() && fullAutoOn(o.tasks);
   /** A turn of the chat's own, on what `says` gives by the time the lane reaches it, unless that is null. */
-  const ownTurn = (says: () => string | null): Promise<unknown> => withoutCancellation(() => answered(undefined, undefined, () => {
+  const ownTurn = (says: () => string | null, said?: () => void): Promise<unknown> => withoutCancellation(() => answered(undefined, undefined, () => {
     const line = says();
     if (line === null) return Promise.resolve(err('nothing to go on with'));
     begin('event', '', 'here');
-    return onModel('event', line);
+    return onModel('event', line).then((r) => { if (r.ok) said?.(); return r; });
   })).catch((e: unknown) => { log(`the chat could not go on by itself: ${e instanceof Error ? e.message : String(e)}`); });
   // A worker waits on this one, on every dial: it goes ahead of the work coming to rest.
   const questions = chatAnswers({ store: { task: (id) => o.store.task(id), goal: (id) => o.store.goal(id) }, turn: (line, begun) => ownTurn(() => (awake() && begun() ? line : null)) });
   const follow = (): void => {
-    if (handed.any() && alone()) void ownTurn(() => (alone() ? handed.rested({ news: unheard(session.provider).length > 0 }) : null));
+    if (handed.any() && alone()) void ownTurn(() => (alone() ? handed.rested({ news: unheard(session.provider).length > 0 }) : null), () => { o.bus.emit({ type: 'chat.followed', work: [...handed.told()] }); });
   };
   const requests = keptLines({ get store() { return o.store; }, get repo() { return o.repo; } }, frontRequestAnswer, frontRequestValue);
   const proved = async (c: Candidate): Promise<void> => {

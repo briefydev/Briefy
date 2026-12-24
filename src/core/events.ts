@@ -186,6 +186,9 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('chat.cleared') }),
   /** …and back to `from` (`^Z` after leaving): the conversation reads from that seq again — 0 is its first line. */
   z.object({ type: z.literal('chat.restored'), from: z.number() }),
+  /** How the work the chat handed out stood when a closing turn of its own had answered on it, so the next Briefy tells
+   *  none of it twice. */
+  z.object({ type: z.literal('chat.followed'), work: z.array(z.object({ id: z.string(), state: z.string() })) }),
   /** **The chat's old ledger** (2026-10-17 to 2026-12-13): one item a turn kept — a decision, a promise or a fact — and
    *  below, its settling. Nothing writes or reads either now: the conversation is the CLI's own, and a standing rule is
    *  kept with `remember`. Both stay in the schema so the rows a store already holds still parse. */
