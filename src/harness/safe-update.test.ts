@@ -348,7 +348,7 @@ describe('an update that cuts no agent (task row 128)', () => {
     const tasks = { pause: (taskId: string) => { paused.push(taskId); return ok('pauses at its next checkpoint'); } };
     const bus = createBus();
     const asker = createAsker(bus);
-    void asker.ask('1 checkout from finished work held uncommitted files', ['keep', 'delete'], { kept: true });
+    void asker.ask('Uncommitted files in 1 checkout', ['keep', 'delete'], { kept: true });
     void asker.ask('May it run git push?', ['allow', 'deny'], { taskId: running, kind: 'permission' });
     const card = asker.ask('Merge g176 into main?\nIts checks are green.', ['Merge', 'Not now']);
     const update = safeUpdate({ all: () => [{ folder: '/repo', store, bus, asker, tasks }], chatting: () => false, stop: () => (stopped += 1), everyMs: EVERY_MS });

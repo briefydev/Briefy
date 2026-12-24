@@ -4,9 +4,9 @@
 import type { TabContext } from '../browser/protocol.js';
 import { FRONT } from '../core/budgets.js';
 import { sharedWithin } from '../core/time.js';
-import { CHECKOUT_UNREAD, taskWord } from '../core/words.js';
-import { taskRows, type Store, type TaskRow } from '../memory/store.js';
-import { liveText } from '../tools/board.js';
+import { CHECKOUT_UNREAD } from '../core/words.js';
+import { taskRows, type TaskRow } from '../memory/store.js';
+import { liveText, stateSaid, type Runs } from '../tools/board.js';
 import type { FrontOptions } from './front.js';
 import { clip } from './landing.js';
 import { notesChanged, rulesChanged } from './prefix-segments.js';
@@ -41,26 +41,26 @@ export const tabText = (c: TabContext | null | undefined): readonly string[] => 
 };
 
 /** The daemon's newest news, as it landed: an event turn runs off the thread, so the next line learns of it here. */
-const newsText = (news: readonly string[], store: Pick<Store, 'tasks'>): readonly string[] => {
+const newsText = (news: readonly string[], { store, tasks = {} }: Pick<Facts, 'store' | 'tasks'>): readonly string[] => {
   if (news.length === 0) return [];
   const rows = new Map(taskRows(store).map((r) => [r.id, r]));
-  return ['news, newest last:', ...news.map((n) => `  ${n}${rowNow(n, rows)}`)];
+  return ['news, newest last:', ...news.map((n) => `  ${n}${rowNow(n, { rows, runs: tasks })}`)];
 };
 
 /** What each task a news line names is now: the line is never corrected, so every id it names gets its row's state as the
  *  board words it, never matched against the line's words. An id with no row is left as the line said it. */
-const rowNow = (line: string, rows: ReadonlyMap<string, TaskRow>): string => {
+const rowNow = (line: string, { rows, runs }: { readonly rows: ReadonlyMap<string, TaskRow>; readonly runs: Runs }): string => {
   const ids = [...new Set([...line.matchAll(/#(\d+)/gu)].map((m) => m[1] ?? ''))];
   const known = ids.flatMap((id) => {
     const row = rows.get(id);
-    return row === undefined ? [] : [{ id, word: taskWord(row) }];
+    return row === undefined ? [] : [{ id, word: stateSaid(row, runs) }];
   });
   if (known.length === 0) return '';
   return ` · row now: ${ids.length === 1 ? known.map((k) => k.word).join('') : known.map((k) => `#${k.id} ${k.word}`).join(', ')}`;
 };
 
 /** What the state reads of the front: the rows, the cards, and the prefix with the folder it was built for. */
-type Facts = Pick<FrontOptions, 'store' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly checkout?: string };
+type Facts = Pick<FrontOptions, 'store' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly tasks?: Runs; readonly checkout?: string };
 
 /** Where the checkout stands, read at this turn: the thread's own git lines go stale. Nothing where no repo was read. */
 const checkoutText = (o: Facts): readonly string[] => {
@@ -89,15 +89,15 @@ const rulesText = (o: Facts): readonly string[] => {
 
 /** The tasks and goals in play. Nothing where none is: the newest finished ones, the spend, the limits, the model and the
  *  dial are the board tool's to say when they are asked about. */
-const boardNow = (store: Store): readonly string[] => {
-  const live = liveText(store);
+const boardNow = ({ store, tasks }: Pick<Facts, 'store' | 'tasks'>): readonly string[] => {
+  const live = liveText(store, tasks);
   return live === '' ? [] : ['in play:', live];
 };
 
 /** **What changed, and what waits: no more** (2026-12-16). Some 2,200 characters rode on every line the user typed, "hi"
  *  included, and stayed in the agent's thread: the fleet, the limits, the spend, finished tasks, a file listing. */
 export const stateText = (o: Facts, context?: TabContext | null, news: readonly string[] = []): string =>
-  [HEAD, ...tabText(context), ...boardNow(o.store), ...cards(o), ...rulesText(o), ...notesText(o), ...(o.repo === undefined || o.repo === '' ? foldersText(o) : []), ...checkoutText(o), nowText(), ...newsText(news, o.store)].join('\n');
+  [HEAD, ...tabText(context), ...boardNow(o), ...cards(o), ...rulesText(o), ...notesText(o), ...(o.repo === undefined || o.repo === '' ? foldersText(o) : []), ...checkoutText(o), nowText(), ...newsText(news, o)].join('\n');
 
 /** **The news the next typed turn reads** (front-door E3): the newest `FRONT.newsLines`, each with whether it was routine.
  *  It kept the newest lines whatever they said, so a burst of routine news — 129 lines in a day on 2026-10-27 — pushed

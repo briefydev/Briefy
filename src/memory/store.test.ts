@@ -76,30 +76,52 @@ describe('store', () => {
     store.close();
   });
 
-  it('says when a finished task landed on its goal’s branch, off the landing it recorded, live and after a reopen', async () => {
+  /** Finished tasks of one goal, each filed to resolve the conflict of the one `fixes` names for it, and what `1`'s row told. */
+  const goalParts = async (ids: readonly string[], fixes: Readonly<Record<string, string>> = {}) => {
     const path = join(await tempDir(), 'goal-landing.sqlite');
     const store = seedStore([], path);
-    const landing = (taskId: string, outcome: 'landed' | 'conflict', at: number) => store.nextSeq({ type: 'goal.landed', goalId: 'g1', taskId, outcome, detail: '', fixTaskId: '', at });
-    const landedAt = (s: typeof store) => { const rows = s.tasks(); return rows.ok ? rows.value.map((r) => r.goalLandedAt) : rows.error; };
-    for (const id of ['1', '2', '3', '4']) {
-      store.ensureTask(id, `part ${id}`, 'implement');
+    for (const id of ids) {
+      const ref = fixes[id];
+      store.ensureTask(id, `part ${id}`, 'implement', ref === undefined ? undefined : { kind: 'merge-fix', ref });
       fakeDone(store, id, { goalId: 'g1' });
     }
     const told: (number | undefined)[] = [];
     store.onRow((id, row) => { if (id === '1') told.push(row?.goalLandedAt); });
+    const landedAt = (s = store) => { const rows = s.tasks(); return rows.ok ? rows.value.map((r) => r.goalLandedAt) : rows.error; };
+    return {
+      store, told, landedAt,
+      landing: (taskId: string, outcome: 'landed' | 'conflict', at: number, fixTaskId = '') => store.nextSeq({ type: 'goal.landed', goalId: 'g1', taskId, outcome, detail: '', fixTaskId, at }),
+      reopened: () => { store.close(); const again = seedStore([], path), read = landedAt(again); again.close(); return read; },
+    };
+  };
+
+  it('says when a finished task landed on its goal’s branch, off the landing it recorded, live and after a reopen', async () => {
+    const { store, told, landing, landedAt, reopened } = await goalParts(['1', '2', '3', '4']);
     landing('1', 'landed', 1_000);
     landing('1', 'landed', 2_000);
     landing('2', 'conflict', 1_500);
     landing('3', 'landed', 1_600);
     expect(told).toEqual([1_000, 2_000]);
-    expect(landedAt(store)).toEqual([2_000, undefined, 1_600, undefined]);
+    expect(landedAt()).toEqual([2_000, undefined, 1_600, undefined]);
     // Its goal's merge takes it to the target branch: from then on it is merged.
     store.updateTask('3', { state: 'merged' });
-    expect(landedAt(store)).toEqual([2_000, undefined, undefined, undefined]);
-    store.close();
-    const again = seedStore([], path);
-    expect(landedAt(again)).toEqual([2_000, undefined, undefined, undefined]);
-    again.close();
+    expect(landedAt()).toEqual([2_000, undefined, undefined, undefined]);
+    expect(reopened()).toEqual([2_000, undefined, undefined, undefined]);
+  });
+
+  it('counts a task whose conflict another task resolved as landed when that one lands, live and after a reopen', async () => {
+    const { told, landing, landedAt, reopened } = await goalParts(['1', '2', '3'], { 2: '1', 3: '2' });
+    landing('1', 'conflict', 1_000, '2');
+    // The fix conflicted in turn and has its one retry: nothing of the three is in yet.
+    landing('2', 'conflict', 2_000, '3');
+    expect(landedAt()).toEqual([undefined, undefined, undefined]);
+    landing('3', 'landed', 3_000);
+    expect(landedAt()).toEqual([3_000, 3_000, 3_000]);
+    expect(told).toEqual([undefined, undefined, 3_000]);
+    // Commits made after the fix are tried on their own: a conflict in them is not the fix's to carry.
+    landing('1', 'conflict', 4_000);
+    expect(landedAt()).toEqual([undefined, 3_000, 3_000]);
+    expect(reopened()).toEqual([undefined, 3_000, 3_000]);
   });
 
   it('keeps the merge time through later writes, reconnects and old-store migration', async () => {
