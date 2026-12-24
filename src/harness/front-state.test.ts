@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { offlineFront } from './fixture.js';
 import { typedRule } from '../memory/fixture.js';
 import { FRONT } from '../core/budgets.js';
-import { digested, nowText, stateText, tabText, withState } from './front-state.js';
+import { FRONT_ONLY } from '../core/words.js';
+import { digested, type Digest, nowText, stateText, tabText, withState } from './front-state.js';
 import { segments } from './prefix-segments.js';
 
 describe('tabText', () => {
@@ -109,6 +110,12 @@ describe('the news a turn carries', () => {
     // …and judgment lines alone are bounded too, oldest first.
     const holds = Array.from({ length: FRONT.newsLines + 2 }, (_, k) => `#${String(k)} held`);
     expect(digested([], { lines: holds, routine: false }).map((n) => n.line)).toEqual(holds.slice(2));
+  });
+
+  it('counts a stop once with the line under it that is for the chat alone, so as many stops as it holds all stay', () => {
+    const stops = Array.from({ length: FRONT.newsLines }, (_, k) => [`task #${String(k)} stopped by you`, `${FRONT_ONLY}/resume ${String(k)} goes on`]);
+    const news = stops.reduce<Digest>((was, lines) => digested(was, { lines, routine: false }), []);
+    expect(news.map((n) => n.line)).toEqual(stops.map((lines) => lines.join('\n')));
   });
 });
 
