@@ -251,7 +251,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/resume': async (o, _front, rest) => o.tasks.resume(rest[0] ?? '', rest.slice(1).join(' ')),
   '/tell': (o, _front, rest) => o.tasks.tell(rest[0] ?? '', rest.slice(1).join(' ')),
   '/why': (o, _front, rest) => {
-    const query = rest.join(' '), task = taskWhy(o.store, query, o.repo), record = whyOf(o.store, query, o.repo);
+    const query = rest.join(' '), task = taskWhy(o.store, query, o.repo), record = task === null ? whyOf(o.store, query, o.repo) : null;
     // Nothing found opens no screen, so it is a refusal, which every client says.
     if (task !== null || record === null) return task ?? err(whyText(o.store, query, o.repo));
     const { repo: scope, ...kept } = record;

@@ -146,8 +146,10 @@ describe('a short status with details on request', () => {
       expect(text(await b.front.run(`/why ${task.value}`))).toBe(`#${task.value} done: csv export added`);
       b.bus.emit({ type: 'merge.red', taskId: task.value, into: 'main', checks: ['test'] });
       expect(text(await b.front.run(`/why #${task.value}`))).toBe(`#${task.value} done: csv export added\nchecks: test red on the merge into main`);
-      // Nothing opens a screen for these, so each is a refusal: it reaches the conversation as `turn.error`.
-      for (const query of [elsewhere.value, '999', 'zebra']) expect(await b.front.run(`/why ${query}`), query).toMatchObject({ ok: false });
+      // Nothing opens a screen for these, so each is a refusal. A task's or a goal's number is never searched for as words.
+      keepLine(b.curator, { text: 'answer on port 999 for g7', kind: 'rule', source: 'tool:t1' });
+      for (const query of [elsewhere.value, '999', '#999', 'g7']) expect(await b.front.run(`/why ${query}`)).toEqual({ ok: false, error: `no task ${query} here` });
+      expect(await b.front.run('/why zebra')).toMatchObject({ ok: false });
     } finally { await b.stop(); }
   });
 
