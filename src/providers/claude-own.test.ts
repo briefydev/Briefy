@@ -1,9 +1,10 @@
 // The chat in the CLI's whole harness (task row 99): its own tools behind Briefy's dial, its calls drawn in Briefy's
 // words, the never-rules on every call, and Briefy's own tools left to Briefy's dispatcher.
 import type { CanUseTool, HookCallback, HookInput } from '@anthropic-ai/claude-agent-sdk';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Profile } from '../core/profile.js';
 import { err, ok } from '../core/result.js';
@@ -65,6 +66,28 @@ describe('wholeHarness', () => {
     expect(await gate?.('Edit', { file_path: '/repo/README.md', old_string: 'a', new_string: 'b' }, ask)).toMatchObject({ behavior: 'allow' });
     expect(await gate?.('Read', { file_path: '/etc/hosts' }, ask)).toMatchObject({ behavior: 'allow' });
     expect(h.permitted).toEqual([...Array.from({ length: 3 }, () => ({ kind: 'other', name: 'mcp__briefy__board', input: {} })), { kind: 'shell', command: 'touch made.txt' }, { kind: 'edit', path: '/repo/README.md', change: { file_path: '/repo/README.md', old_string: 'a', new_string: 'b' } }, { kind: 'read', path: '/etc/hosts' }]);
+  });
+
+  // The CLI saves a long output beside the session's log, in its own home, and tells the model to read it there.
+  it('reads a long output of its own session back on full-auto, and still answers at once for a secret', async () => {
+    const { dir, ctx } = watchedCtx('own-saved');
+    const cli = join(dir, 'cli'), session = join(cli, 'projects', 'p', 's1'), saved = join(session, 'tool-results'), other = join(cli, 'projects', 'p', 's2', 'tool-results');
+    vi.stubEnv('CLAUDE_CONFIG_DIR', cli);
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    for (const folder of [saved, other]) mkdirSync(folder, { recursive: true });
+    const files = { output: join(saved, 'b1.txt'), link: join(saved, 'link.txt'), key: join(saved, 'server.pem'), other: join(other, 'b2.txt'), log: `${session}.jsonl`, login: join(cli, '.credentials.json') };
+    for (const [name, file] of Object.entries(files)) { if (name !== 'link') writeFileSync(file, 'x'); }
+    symlinkSync(files.login, files.link);
+    const door = createOwnDoor({ permits: askingPermits, context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => 'full-auto' } }) });
+    const { options } = wholeHarness(door, '', dir);
+    const read = async (path: string): Promise<string> => {
+      const input = { file_path: path };
+      for (const hook of options.hooks?.PreToolUse?.[0]?.hooks ?? []) await run(hook, { ...pre('Read', input, 'r1'), transcript_path: files.log });
+      const said = await options.canUseTool?.('Read', input, ask);
+      return said?.behavior === 'deny' ? said.message : 'read';
+    };
+    expect(await read(files.output)).toBe('read');
+    for (const file of [files.link, files.key, files.other, files.log, files.login, join(homedir(), '.ssh', 'id_rsa')]) expect(await read(file), file).toContain('holds secrets, and on full-auto nobody is asked');
   });
 
   it('carries CLI ownership into the existing gate and rejects malformed provenance', async () => {

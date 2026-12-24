@@ -22,6 +22,7 @@ import { taken } from '../core/taken.js';
 import { forbidHook } from '../workers/claude-stream.js';
 import type { Names } from '../workers/env.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
+import { savedOutputs } from '../workers/own-chats.js';
 import { deltaIn, linesIn } from './calling.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import type { CliAsk } from './claude-controls.js';
@@ -60,7 +61,7 @@ const HARNESS = [
  *  Measured on 2.1.355 against a stand-in API: a Bash and a Monitor call, a SessionStart and a PreToolUse hook and a
  *  stdio server each ran through the prefix. The CLI itself runs as the person, on their login. A call of its shell is
  *  then `jailed`, so the door reads no publish off its words: the code-host door refuses one at the request. */
-type Sandboxed = { jailed: boolean; done: () => void };
+type Sandboxed = { jailed: boolean; done: () => void; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string };
 /** **What the CLI sets on the commands it starts, past a worker's names**, as its own code sets them on its Bash, its
  *  hooks and its servers: git's editor, so a commit or a merge never waits on one; its session, effort and agent marks;
  *  zsh's temp prefix; Bun's options and the name its line reads them back from, without which that line refuses to run;
@@ -85,10 +86,12 @@ const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> =
 };
 /** How the CLI names a server's tool: the user's own, asked about as their CLI's settings say. */
 const SERVER_TOOL = 'mcp__';
-/** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is. */
+/** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is, and a read with the
+ *  folder of the session's own saved outputs. */
 const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
   const call = ownCallOf(tool, input);
   if (call.kind === 'other' && tool !== QUESTION_TOOL && !PLAN_TOOLS.has(tool) && !LOOKS.has(tool) && !tool.startsWith(SERVER_TOOL)) return { ...call, unknown: true };
+  if (call.kind === 'read' && state.saved !== undefined) return { ...call, saved: state.saved };
   return call.kind === 'shell' && state.jailed ? { ...call, jailed: true } : call;
 };
 
@@ -128,9 +131,10 @@ type Calls = { readonly written: Map<string, { readonly tool: string; readonly i
 /** **A call Briefy decides goes to `gate` whatever the CLI's settings say**: an allow list lets a call run with no
  *  question, and `gate` never hears of it; this answer sends it there. */
 const asksHook =
-  (own: OwnDoor, callOf: CallOf): HookCallback =>
+  (own: OwnDoor, state: Sandboxed, callOf: CallOf): HookCallback =>
   async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
+    if (input.transcript_path !== '') state.saved = savedOutputs(input.transcript_path);
     const args = isObject(input.tool_input) ? input.tool_input : {};
     const asks = await own.asks?.(input.tool_name, args, callOf(input.tool_name, args));
     return asks === true ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {};
@@ -254,7 +258,7 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       strictMcpConfig: false,
       canUseTool: gate(own, calls, callOf),
       onElicitation: elicited(own),
-      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
+      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, state, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
     },
     heard: heardFrom(own, calls, callOf),
     hosts: (tool) => !OWN_SHELLS.has(tool) && tool !== 'ask_user',

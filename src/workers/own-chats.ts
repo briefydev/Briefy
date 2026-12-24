@@ -27,6 +27,8 @@ const WORD = 'This conversation is a copy of one the person had in their own ter
 
 /** Where the CLI keeps a room's session log: its home's `projects/`, under the folder the room names (`CLAUDE_CODE_PROJECT_DIR_NAME`). */
 export const sessionLog = (home: string, workerId: string, session: string): string => join(home, 'projects', workerId, `${session}.jsonl`);
+/** Where the CLI keeps the long tool outputs of the session whose log this is. */
+export const savedOutputs = (log: string): string => join(dirname(log), basename(log, '.jsonl'), 'tool-results');
 
 const WHEN = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -99,7 +101,7 @@ export const onceCopied = async <T>(chat: TakenChat, at: { readonly home: string
 export const shutChats = (home: string, workerId: string, session: string): ShutChats | undefined => {
   if (regularText(join(home, BROUGHT)) === null) return undefined;
   const folder = join(home, 'projects', workerId);
-  const but = [join(folder, session, 'tool-results'), join(folder, 'memory')];
+  const but = [savedOutputs(sessionLog(home, workerId, session)), join(folder, 'memory')];
   for (const dir of but) foldersMade(dir);
   return { folder, but };
 };
