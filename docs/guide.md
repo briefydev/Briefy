@@ -101,7 +101,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    task; for several, the chat lists them as linked tasks on one goal and shows the list before anything runs. Chat runs in a coding
    CLI installed and signed in on its own login, or on your own API key: a folder with no chat
    model yet opens the picker as you enter it, by starting Briefy there or by moving to it, and a line you type
-   there is sent once you pick. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
+   there is sent once you pick. <kbd>Esc</kbd> closes the picker and chooses nothing; your first line then asks which
+   one answers, and is sent once you say, unless you kept your earlier chat with `/settings chat keep`. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
    and no CLI, the picker lists its models. With neither, the welcome card,
    your first line and `briefy doctor` say so and give the ways on: install a CLI and sign in with it, add a key with
    `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your
@@ -398,6 +399,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   settings give it, a worker on an API key or a local model keeps the model's own, and `/effort own` goes back to that. `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
+  It stays on the task's own CLI where that offers the model. Where several others do and one runs on a key of yours, or
+  Briefy cannot tell what it bills, it moves nothing and lists each with what pays for it, and `/switch 3 <cli>:<model>`
+  picks one. The answer says so when the task lands on a key.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
   keeps its full original brief and your steering. A message counts as taken only once a worker answers the input
   that carried it. Until then it is saved: a leg whose worker never answered hands it to the next leg or the next
