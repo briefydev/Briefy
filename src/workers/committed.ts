@@ -2,8 +2,8 @@
 // that ended on a structured report wrote its own file list, kinds and `+a −d`, and on 11 recorded agent legs 5 spent
 // a whole turn reading their own commit back to fill those numbers in; only a lean final message had its list read
 // from git. Now every report's list is read from `base..HEAD` here, and the worker's few words ride along by path.
-// A path the worker named that the commits do not hold is kept apart as `unheld`: the verifier says so, and counts it
-// as claimed where the branch is empty (`harness/verify.ts`).
+// A path the worker named that no commit touched is kept apart as `unheld`: the verifier says so. Where the commits come
+// to no change at all, every path it named is, and the verifier counts it as claimed (`harness/verify.ts`).
 import { numstatOf } from '../core/changes.js';
 import { err, ok, type Result } from '../core/result.js';
 import { daemonGit } from './daemon-git.js';
@@ -50,6 +50,13 @@ const changesOf = (stats: string, names: string, notes: readonly Change[]): Resu
   return ok({ changes: changes.sort((a, b) => rank(a) - rank(b)), unheld: notes.map((n) => n.path).filter((path) => !files.some(({ file }) => covers(path, file))) });
 };
 
+/** Every file the range's commits touched, one they put back included. A merge counts only for the files it holds as
+ *  neither parent does, so what it brought in is not taken for its own edit. */
+const touchedBy = async (path: string, range: string): Promise<Result<readonly string[], string>> => {
+  const listed = await daemonGit(path, ['log', '--no-show-signature', '--format=', '--name-only', '--no-renames', '-c', '-z', range], { raw: true });
+  return listed.ok ? ok(listed.value.split('\0').filter((file) => file !== '')) : err(`cannot read report commits: ${listed.error.message}`);
+};
+
 const committedChanges = async (tree: Tree, notes: readonly Change[]): Promise<Result<Committed, string>> => {
   const head = await daemonGit(tree.path, ['rev-parse', '--verify', 'HEAD']);
   if (!head.ok) return err(`cannot read report commits: ${head.error.message}`);
@@ -60,11 +67,15 @@ const committedChanges = async (tree: Tree, notes: readonly Change[]): Promise<R
   ]);
   if (!stats.ok) return err(`cannot read report commits: ${stats.error.message}`);
   if (!names.ok) return err(`cannot read report commits: ${names.error.message}`);
-  return changesOf(stats.value, names.value, notes);
+  const net = changesOf(stats.value, names.value, notes);
+  // A branch that comes to no change is refused while its report still names files, so those stay named there.
+  if (!net.ok || net.value.unheld.length === 0 || net.value.changes.length === 0) return net;
+  const touched = await touchedBy(tree.path, range);
+  return touched.ok ? ok({ ...net.value, unheld: net.value.unheld.filter((path) => !touched.value.some((file) => covers(path, file))) }) : touched;
 };
 
-/** A report with its changes as its commits hold them, the worker's words kept by path and what it named that they do
- *  not hold in `unheld`. A commit read that fails is said, never taken for an empty change. */
+/** A report with its changes as its commits hold them, the worker's words kept by path and what it named that they did
+ *  not touch in `unheld`. A commit read that fails is said, never taken for an empty change. */
 const withCommits = async (report: Report, tree: Tree): Promise<Result<Report, string>> => {
   const read = await committedChanges(tree, report.changes);
   if (!read.ok) return read;

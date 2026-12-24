@@ -144,12 +144,12 @@ const LOCK_FILE = 'SingletonLock';
 /** Chrome's exit when another Chrome already runs on the profile: it hands its command line over and leaves. */
 const HANDED_OVER = 21;
 
-/** Until `read` gives something, or `ms` pass. */
+/** Until `read` gives something, or `ms` pass: none is one reading. */
 export const until = async <T>(read: () => T | null, ms: number): Promise<T | null> => {
   const end = Date.now() + ms;
   for (;;) {
     const got = read();
-    if (got !== null || Date.now() > end) return got;
+    if (got !== null || Date.now() >= end) return got;
     await sleep(POLL_MS);
   }
 };

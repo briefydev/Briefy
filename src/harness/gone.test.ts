@@ -430,7 +430,7 @@ describe('what a folder that is gone left under Briefy’s home', () => {
     const first = await k.boot([]);
     expect(first.swept.left).toEqual([{ repo: GONE, sure: false, items: [{ key: `task:${k.task}`, kind: 'task', id: k.task, path: realpathSync(k.at('x')) }, { key: `files:${k.goal}`, kind: 'files', id: k.goal, path: realpathSync(k.files) }] }]);
     expect(first.logged).toEqual([
-      'gone is no longer on this machine (/repos/gone), and Briefy still keeps 1 checkout and 1 goal folder of its finished work under its own home, untouched: they may be the only copy. If the folder only moved, open briefy in it where it is now. If you deleted it on purpose, /repo archive gone — the next start of Briefy then asks whether to keep or delete them',
+      'gone is no longer on this machine (/repos/gone), and Briefy still keeps 1 checkout and 1 goal folder of its work under its own home, untouched: they may be the only copy. If the folder only moved, open briefy in it where it is now. If you deleted it on purpose, /repo archive gone — the next start of Briefy then asks whether to keep or delete them',
     ]);
     expect(k.alerts('declared')).toEqual(first.logged);
     // Nobody is asked: asking about what it found settles at once, where a card would wait on an answer.
