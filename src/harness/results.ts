@@ -357,7 +357,8 @@ const undone = async (deps: { readonly store: Store; readonly bus: EventBus }, r
   // The commit is off the row with the merge: a `done` row that still names one waits in the merge queue (`row-wait.ts`).
   const saved = restoreTaskCompletion(deps, row.id, repo); if (!rowSaved(deps.bus, row.id, saved)) return err(`the revert commit was made, but could not save the undone state of ${label(row)}: ${saved.error.message}`);
   if (row.named !== undefined) await putBack(git, repo, { id: row.id, branch: row.named });
-  const branch = row.named ?? row.branch, back = await workBack({ path: row.worktree ?? '', branch, repo }, was);
+  const branch = row.named ?? row.branch;
+  const back = await workBack({ path: row.worktree ?? '', branch, repo }, was);
   const taken = creditUndone(deps.store, deps.bus, row.id, { repo, now: Date.now() });
   return ok(`undid the merge of ${label(row)} with a revert commit${tookBack(taken)}${back.ok ? '' : ` — ${branch} could not take the work back, so a merge of it would land nothing: ${back.error.message.trim()}`}`);
 };
@@ -384,8 +385,14 @@ export const revertMerge = (deps: { readonly store: Store; readonly bus: EventBu
     if (!allowed.ok) return err(allowed.error.message);
     const clean = await checkout(repo, { to: 'undo', needs: 'clean' });
     if (!clean.ok) return clean;
-    // **The row's own sha first**: the search by label finds the newest commit that says those words, which may be another,
-    // and is only for a row that names no commit. The parents say whether it is a merge, the one `-m 1` fits.
+    // Whatever landed it, merge commit or not: a squash lands one ordinary commit, so `--merges` found nothing and
+    // `^Z` answered "no merge commit … any more" for every task merged the way a task is now merged by default
+    // (§5). The parents say which it was, and `-m 1` is only meaningful for the one that has two.
+    //
+    // **The row's own sha first** (T72). The search below finds the *newest* commit whose message contains
+    // `Merge task #4`, which is the right commit only until something else on this branch says those words —
+    // a second merge of the same label, an amend, a developer's own message. The merge wrote down which commit
+    // it made; a row merged before the column existed still falls back to the search rather than losing its undo.
     const merge = row.landed === null || row.landed === '' ? await git(repo, ['log', '-1', '--format=%H %P', `--grep=Merge ${label(row)}`]) : await git(repo, ['log', '-1', '--format=%H %P', row.landed]);
     if (!merge.ok || merge.value.trim() === '') return err(`nothing that landed ${label(row)} is on this branch any more`);
     const [landed = '', ...parents] = merge.value.trim().split(/\s+/u);
