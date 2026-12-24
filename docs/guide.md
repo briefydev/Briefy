@@ -638,7 +638,10 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
 ## Beyond the terminal
 
 - **Your browser, signed in as you.** Ask, *"check that the pricing page lists three plans"*, and Briefy
-  works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). It goes on
+  works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). That own
+  browser closes once no page is open in it: a task's page closes with the task, and the chat's page stays open. You
+  stay signed in where you were until Briefy stops. One you opened with `/browser open` stays until `/browser close`.
+  A goal goes on
   while the page keeps moving: a goal stops after 25 steps or 90 seconds with nothing changed, or after 250 steps or
   10 minutes in all, and says which. A goal runs on a worker, so it can wait for a worker's place: its row says what
   holds it, as a queued task's does, and its 10 minutes start once it has one. A plan used up faster than its time slows
