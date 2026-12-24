@@ -82,7 +82,7 @@ const taskInverse = (e: Stamped, lines: Lines): Undo | null => {
       method: 'task.revert',
       params: { taskId: e.taskId },
       says: `undo the merge of #${e.taskId}`,
-      confirm: `Undo the merge of #${e.taskId}? A revert commit is added to ${e.into ?? 'your branch'}; nothing is rewritten.`,
+      confirm: `Undo the merge of #${e.taskId}? What it landed is reverted on top of ${e.into ?? 'your branch'}; nothing is rewritten.`,
     };
   }
   if (e.type === 'task.failed' && e.message.startsWith('killed')) return killedInverse(e, lines);
