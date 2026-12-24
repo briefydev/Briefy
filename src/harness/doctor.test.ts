@@ -3,7 +3,8 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, repositoryChecks, storeCheck } from './doctor.js';
+import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, prCheck, repositoryChecks, storeCheck, worktreesCheck } from './doctor.js';
+import { variablesCheck } from '../workers/variables-check.js';
 import { HOST } from '../core/budgets.js';
 import { socketTooLong } from '../core/paths.js';
 import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
@@ -14,7 +15,8 @@ import { DEFAULT_CONFIG } from '../core/config.js';
 import * as config from '../core/config.js';
 import * as auth from '../providers/auth.js';
 import { nativeSignIn } from '../providers/native-chat.js';
-import { tempDir, tempRepo } from '../workers/fixture.js';
+import { gitIn, tempDir, tempRepo } from '../workers/fixture.js';
+import type { Gh } from './gh.js';
 import type { Held } from '../workers/owned.js';
 import * as fs from 'node:fs';
 import * as stores from '../memory/store.js';
@@ -298,6 +300,53 @@ describe('the store line', () => {
     const check = storeCheck({ home: dir, db: broken });
     expect(check.ok).toBe(false);
     expect(doctorLines([check])).toEqual([`✗ store      ${failure.error.message}`]);
+  });
+});
+
+describe('the gh row', () => {
+  it('says whose host a repo’s issues are not read from, and the sign-in for it, and nothing of a repo on GitHub', async () => {
+    const repo = await tempRepo(), signed: string[] = [];
+    const gh: Gh = (_cwd, args) => Promise.resolve(ok(args[0] === '--version' ? 'gh version 2.96.0' : JSON.stringify({ hosts: Object.fromEntries(signed.map((host) => [host, []])) })));
+    const plain = { name: 'gh', ok: true, detail: 'gh version 2.96.0' };
+    expect(await prCheck(repo, gh)).toEqual(plain);
+    gitIn(repo, ['remote', 'add', 'origin', 'https://code.example.com/o/r.git']);
+    expect(await prCheck(repo, gh)).toEqual({ ...plain, more: ['no GitHub issues are read for this repo: its remote is on code.example.com, and gh is not signed in there', 'if that is GitHub Enterprise: gh auth login --hostname code.example.com'] });
+    signed.push('code.example.com');
+    expect(await prCheck(repo, gh)).toEqual(plain);
+  });
+});
+
+describe('the variables row', () => {
+  it('names each variable the chat model called a setting, and the line that overrules it; your own word is not listed', async () => {
+    const dir = await tempDir(), where = { db: join(dir, 'store.db'), config: join(dir, 'config.json') };
+    expect(await variablesCheck(where)).toEqual([]);
+    const store = openStore(where.db);
+    if (!store.ok) throw store.error;
+    store.value.judgeEnvName('DEPLOY_TOKEN', true);
+    store.value.close();
+    expect(await variablesCheck(where)).toEqual([]);
+    const again = openStore(where.db);
+    if (!again.ok) throw again.error;
+    for (const name of ['NODE_ENV', 'GOPROXY', 'APP_MODE']) again.value.judgeEnvName(name, false);
+    again.value.close();
+    await writeFile(where.config, JSON.stringify({ envSecrets: { APP_MODE: false } }));
+    expect(doctorLines(await variablesCheck(where))).toEqual([
+      '✓ variables  the chat model called these settings, not secrets: GOPROXY, NODE_ENV',
+      '             their values are no longer hidden, except a key Briefy holds or a credential in its vendor’s format',
+      `             to make one a secret, put "GOPROXY": true inside "envSecrets" in ${where.config} (add an "envSecrets": {} where there is none)`,
+    ]);
+  });
+});
+
+describe('the worktrees row', () => {
+  it('says none yet where the folder is missing, and that it could not be read where it is there and cannot be', async () => {
+    const dir = await tempDir(), file = join(dir, 'worktrees');
+    expect(await worktreesCheck(file)).toEqual({ name: 'worktrees', ok: true, detail: 'none yet' });
+    await writeFile(file, 'not a folder');
+    const unread = await worktreesCheck(file);
+    expect([unread.ok, unread.detail.startsWith(`${file} could not be read: `)]).toEqual([false, true]);
+    await mkdir(join(dir, 'held', 'shop'), { recursive: true });
+    expect(await worktreesCheck(join(dir, 'held'))).toMatchObject({ ok: true, detail: `1 repo under ${join(dir, 'held')}` });
   });
 });
 

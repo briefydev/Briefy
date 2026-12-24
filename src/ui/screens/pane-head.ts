@@ -6,7 +6,7 @@ import { wrapPlain } from '../markdown.js';
 import { build, cellsWide, clipWords } from '../paint/lay.js';
 import { bold, c, owned, p, row, widthOf, type Cell, type Row } from '../paint/model.js';
 import { GLYPHS, result } from './parts.js';
-import { nextOf, type Plan, type PlanItem } from '../../core/worker-plan.js';
+import { nextOf, planCounts, type Plan, type PlanItem } from '../../core/worker-plan.js';
 
 /** The brief's lines the band shows shut: its first line, wrapped to two rows at most. */
 const BRIEF_ROWS = 2;
@@ -55,7 +55,7 @@ export const planRow = (plan: Plan | undefined, to: number): Row | null => {
   if (items.length === 0) return null;
   const all = joinedSteps(items.map((item) => stepCells(item, item.state === 'doing' ? DOING_WORDS : STEP_WORDS)));
   if (cellsWide(all) <= to) return row('base', all);
-  const done = items.filter((item) => item.state === 'done').length;
+  const { done } = planCounts(items);
   const doing = items.filter((item) => item.state === 'doing');
   const todo = items.filter((item) => item.state === 'todo');
   const doneCells = done === 0 ? [] : [[c('ok', '✔ '), c('t4', `${String(done)} done`)]];

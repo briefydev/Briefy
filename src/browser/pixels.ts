@@ -2,7 +2,7 @@
 // took after the same step — put to `odiff` when the machine has it on its PATH (never installed, D18), and the
 // share of pixels that differ read off its answer. Without `odiff` the replay diffs the DOM alone and says so.
 // The pictures and the diff image land under Briefy's own home, where a report can name them. A picture a goal took
-// of its page is kept in the folder of whoever asked for it (`workers/scratch.ts`).
+// of its page, or of a phone's screen, is kept in the folder of whoever asked for it (`workers/scratch.ts`).
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -30,14 +30,22 @@ const DATA_URL = /^data:image\/\w+;base64,/u;
 /** Where `odiff` is on this machine, or null: looked for on the PATH once per call, so a later install counts. */
 export const odiffOn = (env: NodeJS.ProcessEnv = process.env): string | null => (env['PATH'] ?? '').split(delimiter).map((dir) => join(dir, ODIFF)).find((p) => existsSync(p)) ?? null;
 
-/** A picture of a page written in its asker's folder, for this account alone: its path. */
-export const keepPicture = async (image: Image, dir: string): Promise<Result<string, string>> => {
+/** A picture of a screen written in its asker's folder, for this account alone: its path. */
+const keepPicture = async (image: Image, dir: string): Promise<Result<string, string>> => {
   const kept = join(dir, `${String(Date.now())}-page-${randomUUID()}.${image.mediaType === 'image/jpeg' ? 'jpg' : 'png'}`);
   const wrote = await tryCatch(async () => {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFile(kept, Buffer.from(image.data, 'base64'), { mode: 0o600, flag: 'wx' });
   });
   return wrote.ok ? ok(kept) : err(`the picture could not be kept: ${wrote.error.message}`);
+};
+
+/** The screen's picture taken now and kept in `dir`: its path. A screen may miss one capture as it draws, so it is
+ *  asked once more, then its own word stands. */
+export const pictureInto = async (dir: string | undefined, take: () => Promise<Result<Image, string>>): Promise<Result<string, string>> => {
+  if (dir === undefined) return err('this caller has no folder for a picture');
+  const first = await take(), shot = first.ok ? first : await take();
+  return shot.ok ? keepPicture(shot.value, dir) : shot;
 };
 
 /** What a comparison came to: the share of pixels that differ, and where the diff image is — or a word for a

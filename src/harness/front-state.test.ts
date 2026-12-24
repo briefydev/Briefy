@@ -1,9 +1,26 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { offlineFront } from './fixture.js';
+import { tempDir, tempRepo } from '../workers/fixture.js';
+import { NO_AUTH } from '../evals/scripted.js';
+import { attachRepo, bootShared } from './boot.js';
+import { answeredHere } from './front-local.js';
+import type { Asked } from './offer-init.js';
+import { repoKey } from '../core/same-path.js';
 import { typedRule } from '../memory/fixture.js';
 import { FRONT } from '../core/budgets.js';
-import { digested, nowText, stateText, tabText, withState } from './front-state.js';
+import { createBus } from '../core/events.js';
+import { CHECKOUT_UNREAD, FRONT_ONLY, WAITS_FOR_GIT } from '../core/words.js';
+import { inGitTurn } from '../workers/worktree.js';
+import { frontInput } from './front-input.js';
+import { digested, type Digest, nowText, stateText, tabText, withState } from './front-state.js';
+import { checkoutLine } from './checkout-now.js';
 import { segments } from './prefix-segments.js';
+
+// The real read, counted.
+vi.mock('./checkout-now.js', async (real) => {
+  const actual = await real<typeof import('./checkout-now.js')>();
+  return { ...actual, checkoutLine: vi.fn(actual.checkoutLine) };
+});
 
 describe('tabText', () => {
   it('says nothing when no tab was named', () => {
@@ -25,6 +42,42 @@ describe('tabText', () => {
   });
   it('the state goes before the line, a blank line between', () => {
     expect(withState('state', 'line')).toBe('state\n\nline');
+  });
+});
+
+describe('a line whose repository is busy with another git command', () => {
+  it('says so before its turn, goes on with the checkout said as unread, and shares the read still waiting', async () => {
+    const b = await offlineFront();
+    const repo = await tempRepo();
+    const other = Promise.withResolvers<undefined>();
+    const held = inGitTurn(repo, () => other.promise);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(async () => { vi.useRealTimers(); other.resolve(undefined); await held; await b.stop(); });
+    const bus = createBus();
+    const said: unknown[] = [];
+    bus.subscribe((e) => { if (e.type === 'turn.doing') said.push([e.turnId, e.text, e.before]); });
+    const typed = (turnId: string, input: string): ReturnType<typeof frontInput> => frontInput({ options: { store: b.store, asker: b.asker, cwd: repo, repo, bus }, news: [] }, { turnId, kind: 'chat', input, signal: new AbortController().signal }, {});
+    vi.mocked(checkoutLine).mockClear();
+    const input = typed('t1', 'why does 4 need me?');
+    await vi.advanceTimersByTimeAsync(FRONT.checkout.saidMs - 1);
+    expect(said).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(said).toEqual([['t1', WAITS_FOR_GIT, true]]);
+    await vi.advanceTimersByTimeAsync(FRONT.checkout.moreMs);
+    const { content } = await input;
+    expect(content).toContain(`your checkout, ${CHECKOUT_UNREAD}`);
+    expect(content?.endsWith('\n\nwhy does 4 need me?')).toBe(true);
+    // The words are taken back before the turn, whatever becomes of it.
+    expect(said).toEqual([['t1', WAITS_FOR_GIT, true], ['t1', '', true]]);
+    const second = typed('t2', 'and 5?');
+    await vi.advanceTimersByTimeAsync(FRONT.checkout.saidMs);
+    expect(checkoutLine).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+    other.resolve(undefined);
+    // Git answers the read both lines asked for; the next line reads for itself.
+    expect((await second).content).toContain('read at this turn: main at');
+    expect((await typed('t3', 'and 6?')).content).toContain('read at this turn: main at');
+    expect(checkoutLine).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -110,6 +163,12 @@ describe('the news a turn carries', () => {
     const holds = Array.from({ length: FRONT.newsLines + 2 }, (_, k) => `#${String(k)} held`);
     expect(digested([], { lines: holds, routine: false }).map((n) => n.line)).toEqual(holds.slice(2));
   });
+
+  it('counts a stop once with the line under it that is for the chat alone, so as many stops as it holds all stay', () => {
+    const stops = Array.from({ length: FRONT.newsLines }, (_, k) => [`task #${String(k)} stopped by you`, `${FRONT_ONLY}/resume ${String(k)} goes on`]);
+    const news = stops.reduce<Digest>((was, lines) => digested(was, { lines, routine: false }), []);
+    expect(news.map((n) => n.line)).toEqual(stops.map((lines) => lines.join('\n')));
+  });
 });
 
 describe('the news at a turn', () => {
@@ -150,5 +209,36 @@ describe('the news at a turn', () => {
     b.asker.answer('c194', 'y');
     expect(cardsOf()).toEqual(['cards waiting on the user: none']);
     await b.stop();
+  });
+});
+
+describe('one daemon with chats in two repos', () => {
+  it('tells a chat of its own repo\'s cards, and of none another repo raised', async () => {
+    const o = { db: ':memory:', auth: NO_AUTH, workers: 'none' as const, preferred: null, dial: 'manual' as const }, folders = [await tempRepo(), await tempRepo()], project = await tempDir();
+    const shared = await bootShared({ ...o, cwd: folders[0] ?? '' });
+    if (!shared.ok) throw new Error(shared.error);
+    // `/init` asks about another folder here, as a project a chat is making is.
+    const offer = Object.assign((_at: string, by?: Asked) => shared.value.offer(project, by), { making: shared.value.offer.making });
+    const [here, there] = await Promise.all(folders.map(async (cwd) => { const b = await attachRepo({ ...shared.value, offer }, { ...o, cwd }); if (!b.ok) throw new Error(b.error); return b.value; }));
+    if (here === undefined || there === undefined) throw new Error('two repos attach');
+    const told = async (b: typeof here): Promise<readonly unknown[]> => {
+      const status = await b.front.run('/status');
+      const lines = [...stateText({ store: b.store, asker: b.asker }).split('\n'), ...(status.ok ? status.value.text.split('\n') : [])];
+      return [lines.filter((l) => l.includes('docs.example.org')).length, answeredHere(b, 'y') === null];
+    };
+    try {
+      void there.asker.ask('reach docs.example.org?', ['y', 'n']);
+      expect([await told(here), await told(there)]).toEqual([[0, true], [2, false]]);
+      const counted = (b: typeof here): readonly string[] => stateText({ store: b.store, asker: b.asker }).split('\n').filter((l) => l.includes('in other repositories'));
+      expect([counted(here), counted(there)]).toEqual([['cards waiting on the user in other repositories: 1'], []]);
+      // Both windows still list it: each sorts it by its repo.
+      expect(here.asker.pending()).toHaveLength(1);
+      // A project this chat is making has no window yet: its card is this chat's.
+      const made = here.front.run('/init');
+      await vi.waitFor(() => { expect(here.asker.pending()).toHaveLength(2); });
+      expect([here, there].map((b) => b.asker.here().map((q) => q.repo))).toEqual([[repoKey(project)], [repoKey(folders[1] ?? '')]]);
+      here.asker.answer(here.asker.here()[0]?.questionId ?? '', 'not now');
+      await made;
+    } finally { await here.stop(); await there.stop(); await shared.value.close(); }
   });
 });

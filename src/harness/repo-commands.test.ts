@@ -55,21 +55,26 @@ const options = (cwd: string, s: Store, config: Config, more: { readonly worktre
   return { ask: { cwd, elsewhere, asker: createAsker(bus), bus, home: HOME, ...(worktrees === undefined ? {} : { worktrees }) }, held: () => now, said };
 };
 
-/** The card the daemon raised, once it is up: `remove` reads a directory before it asks anything, so the card
- *  arrives a few turns of the loop after the command was called, not on the next microtask. */
-const raised = async (o: Options): Promise<{ readonly questionId: string; readonly text: string; readonly options: readonly string[] }> => {
-  for (let i = 0; i < CARD_TRIES; i += 1) {
-    const card = o.ask.asker.pending()[0];
-    if (card !== undefined) return card;
-    await new Promise((r) => setTimeout(r, 1));
-  }
-  throw new Error('no card was raised');
+type Card = ReturnType<Asker['pending']>[number];
+
+/** The card `run` raises, heard as a client hears it: `remove` reads the disk before it asks, for as long as that takes.
+ *  A command that ends with no card says so with its own answer. */
+const raised = async (o: Options, run: Promise<string>): Promise<Card> => {
+  const up = o.ask.asker.pending()[0];
+  if (up !== undefined) return up;
+  const asked = Promise.withResolvers<Card>();
+  const stop = o.ask.bus.subscribe((e) => {
+    const card = e.type === 'question.asked' ? o.ask.asker.pending()[0] : undefined;
+    if (card !== undefined) asked.resolve(card);
+  });
+  try {
+    return await Promise.race([asked.promise, run.then((said) => { throw new Error(`no card was raised: ${said}`); })]);
+  } finally { stop(); }
 };
-const CARD_TRIES = 200;
 
 /** …answered the way a client answers it, while the command is still in flight. */
 const answering = async (o: Options, answer: string, run: Promise<string>): Promise<string> => {
-  o.ask.asker.answer((await raised(o)).questionId, answer);
+  o.ask.asker.answer((await raised(o, run)).questionId, answer);
   return run;
 };
 
@@ -180,7 +185,7 @@ describe('/repo remove', () => {
     const o = holding('briefy-wt-');
     const here = o.here;
     const run = repoCommand(o.ask, ['remove', here]);
-    const card = await raised(o);
+    const card = await raised(o, run);
     expect(card.text).toContain(`remove ${basename(here)} from briefy?`);
     expect(card.text).toContain('goes: 1 working copy · 1.0 MB under ');
     expect(card.text).toContain(`kept: your folder at ${here} — not one file of it is touched, .git included`);
@@ -212,7 +217,7 @@ describe('/repo remove', () => {
     const bare = mkdtempSync(join(tmpdir(), 'briefy-bare-rm-'));
     const o = options(bare, store([]), DEFAULT_CONFIG, { attached: [bare] });
     const run = repoCommand(o.ask, ['remove', bare]);
-    const card = await raised(o);
+    const card = await raised(o, run);
     expect(card.text).toContain(`kept: your folder at ${bare} — not one file of it is touched`);
     expect(card.text).not.toContain('.git');
     expect(card.text).not.toContain('branch');
@@ -252,7 +257,7 @@ describe('/repo remove', () => {
     const tips = (): string => execFileSync('git', ['-C', here, 'for-each-ref', 'refs/heads'], { encoding: 'utf8' });
     const before = tips();
     const removing = repoCommand(o.ask, ['remove', here]);
-    const card = await raised(o);
+    const card = await raised(o, removing);
     expect(card.text).toContain('goes too: work in Recover the last commit · planned work that no branch holds');
     expect(card.text).not.toContain('Saved checkout');
     expect(card.text).not.toMatch(/#\d+|\bg\d+\b/u);

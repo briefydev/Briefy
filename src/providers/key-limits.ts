@@ -1,8 +1,8 @@
 // A vendor's refused API spend limit, shared by every role on that key. Only reset times are kept, never errors or keys.
 import type { KeySpec } from './keys.js';
+import { API_USAGE_LIMIT } from '../core/meter.js';
 import { planHeard } from './plan-limits.js';
 
-export const API_USAGE_LIMIT = 'api usage limit';
 type Saved = Readonly<Record<string, number | null>>;
 type Hit = { readonly spec: KeySpec; readonly resetsAt: number | null };
 type KeyLimits = {

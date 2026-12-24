@@ -30,7 +30,7 @@ import type { Picture } from '../images.js';
 import type { ImageProtocol } from '../paint/image.js';
 import type { Report } from '../../workers/report.js';
 import { deliveryNote, reportChunk, reportSeen, withDelivery } from './worker-report.js';
-import { rethought, thoughtAfter, type Thoughts } from './worker-thinking.js';
+import { rethought, thoughtAfter, unkept, type Thoughts } from './worker-thinking.js';
 import { callsOf, legOf, type Ended } from './worker-rows.js';
 import { planned, type PlanItem, type Plans } from '../../core/worker-plan.js';
 import { verificationAfter, type Verifications } from '../verification.js';
@@ -351,6 +351,7 @@ const plain = (w: Watched, e: Extract<Stamped, { type: 'worker.unmodeled' }>): W
 /** What a task holds to, and how often a check tripped on it: null where the event is about something else. */
 const ruled = (w: Watched, e: Stamped): Watched | null => {
   if (e.type === 'task.created') return e.compiled === null ? w : { ...w, constraints: { ...w.constraints, [e.taskId]: e.compiled.constraints.map(nameOf) } };
+  if (e.type === 'merge.red' || e.type === 'task.merged') return { ...w, verification: verificationAfter(w.verification ?? {}, e) };
   if (e.type === 'task.verified') return { ...w, verification: verificationAfter(w.verification ?? {}, e), ...(tripped(e) ? { tripped: { ...w.tripped, [e.taskId]: (w.tripped[e.taskId] ?? 0) + 1 } } : {}) };
   return null;
 };
@@ -413,8 +414,9 @@ export const withHistory = (w: Watched, taskId: string, events: readonly Stamped
   const last = mine.at(-1);
   if (last === undefined) return w;
   const read = mine.reduce(reduceWatched, cleared(w, taskId, mine));
-  const back = rethought(w.calls[taskId] ?? [], read.calls[taskId] ?? []);
-  return { ...(back === null ? read : heldTo(read, taskId, back)), through: { ...read.through, [taskId]: last.seq } };
+  const had = w.calls[taskId] ?? [], rows = read.calls[taskId] ?? [];
+  const back = unkept(rethought(had, rows) ?? rows, mine, had);
+  return { ...(back === rows ? read : heldTo(read, taskId, back)), through: { ...read.through, [taskId]: last.seq } };
 };
 
 /** The pane paged to the stretch of `whole` that starts `from`, with `retired` rows read as gone above it. */
@@ -437,7 +439,7 @@ const timelineOf = (events: readonly Stamped[], taskId: string): readonly Stampe
 /** A task's whole timeline out of `events`, uncut: what a window paged back is a stretch of (`timeline-pages.ts`). */
 export const foldOf = (events: readonly Stamped[], taskId: string): readonly Seen[] => {
   const mine = timelineOf(events, taskId);
-  return mine.reduce(reduceWatched, { ...cleared(emptyWatched, taskId, mine), whole: { [taskId]: true } }).calls[taskId] ?? [];
+  return unkept(mine.reduce(reduceWatched, { ...cleared(emptyWatched, taskId, mine), whole: { [taskId]: true } }).calls[taskId] ?? [], mine);
 };
 
 /** `w` with a task's timeline emptied for a read-back to fold into. */

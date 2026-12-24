@@ -210,6 +210,9 @@ export type Capability = {
    *  workers read AGENTS.md in their first call though the CLI had loaded it as CLAUDE.md. Absent: the brief names it. */
   readonly rulesLoaded?: true;
   readonly quota: 'plan' | 'api';
+  /** Its workers may run with no sandbox (`sandbox-for.ts`): nothing a command of theirs can reach is a credential Briefy
+   *  must keep from it, so it is no worse off than the vendor's plain CLI in the user's terminal. Absent, always sandboxed. */
+  readonly mayOpen?: true;
   /** Measured boot, so the pool knows how far ahead to warm. */
   readonly bootMs: number;
   /** Who makes the model calls — the daemon, or the worker process itself (a vendor CLI): decides its network (jail). */
@@ -381,7 +384,8 @@ export type SessionInfo = { readonly id: string; readonly summary: string; reado
  *  code from a checkpoint: 1.7B of 2.66B tokens in two days went to resumed tasks. */
 export type KeptSession = { readonly home: string; readonly cwd: string; readonly session: string };
 
-export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode };
+/** `open`: this worker runs with no sandbox, as the user's own work does by their setting (`sandbox-for.ts`). */
+export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode; readonly open?: true };
 
 /** The status an API answers with when it takes no more requests for now, and the window a route it shut is named by. */
 const TOO_MANY_REQUESTS = 429;
@@ -427,7 +431,7 @@ export type WorkerEvent =
    *  `estimateUsd`: the turn so far at list price, where the path prices its requests as they go (a key worker,
    *  `claude-stream.ts`) — what the row says `≈` until the turn's `usage` gives the vendor's own figure. */
   | { readonly type: 'context'; readonly contextTokens: number; readonly model: string | null; readonly estimateUsd?: number }
-  | { readonly type: 'quota'; readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string }
+  | { readonly type: 'quota'; readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string; /** Every window the CLI listed beside it, for the usage card alone. */ readonly windows?: import('../core/meter.js').HeardWindow[] }
   | { readonly type: 'output'; readonly output: WorkerOutput; /** `final-message`: a terminal/raw final message, as opposed to SDK or report-tool output, which nothing reads. `prose`: a report written from a worker's words (`report.ts proseReport`), taken on work left to judge, or where the answer is the leg's product (`report.ts answersOnly`). */ readonly source?: 'final-message' | 'prose' }
   | { readonly type: 'error'; readonly message: string; /** Bounded protocol metadata only; never agent text. */ readonly diagnostic?: string; /** What failed, why and what to do now, where the worker knows (`core/fault.ts`). */ readonly fault?: Fault; /** What ended the turn, where its vendor said it as data. */ readonly cause?: Cause };
 

@@ -121,10 +121,11 @@ const elapsedOf = (i: ConversationInput): string => shortClock(i.turnStartedAt =
 const clockOf = (i: ConversationInput, o: { readonly moving: boolean }): Cell | null => (i.turnStartedAt === null ? null : movingClock('t4', { from: i.turnStartedAt, short: true }, { now: i.now, alive: o.moving }));
 
 /** **A line sent whose turn has not started**, said from the moment it leaves: the daemon may be starting, reading the
- *  folder or finishing what the chat was on. Only the last is known here, off the daemon's own list of waiting lines. */
+ *  folder or finishing what the chat was on. The last is known off the daemon's own list of waiting lines, and what else
+ *  holds it once the daemon says so (`turn.doing` said before the turn). */
 const sentOf = (i: ConversationInput, line: SentLine): { readonly d: Doing; readonly since: number } => {
   const waits = (i.waiting ?? []).some((w) => w.from === undefined && w.input === line.text);
-  return { d: { kind: 'running', verb: waits ? LINE_WAITS : LINE_SENT, command: '', elapsed: elapsedOf(i), spend: [] }, since: line.at };
+  return { d: { kind: 'running', verb: waits ? LINE_WAITS : (i.screen.doing?.text ?? LINE_SENT), command: '', elapsed: elapsedOf(i), spend: [] }, since: line.at };
 };
 
 /** What the front is doing, in words, and since when: what it says it does, or — before any of that, and whenever its

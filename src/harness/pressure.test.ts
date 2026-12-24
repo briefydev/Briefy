@@ -240,6 +240,31 @@ describe('pressure on a running daemon', () => {
   });
 });
 
+describe('a waiting row whose limit changes while no slot moves', () => {
+  it('names the limit that holds it now, writes nothing while that stands, and stops listening once nothing waits', async () => {
+    const d = daemon();
+    const { ask, rows } = gateOver(d, () => ON_A_PLAN);
+    for (let i = 1; i <= CAP; i += 1) await d.slots.take(`r${String(i)}`);
+    const slot = ask('t1');
+    const full = `queued · build · next for a slot · ${String(CAP)} of ${String(CAP)} running`;
+    const slowed = 'queued · build · next for a slot · slowed: plan 88% used';
+    d.bus.emit(quota('allowed', 0.875));
+    expect(rows('t1')).toEqual([full, slowed]);
+    d.slots.admit();
+    // The same limit, a little fuller: the reading moved and the hold did not, so no row is written for it.
+    d.bus.emit(quota('allowed', 0.9));
+    expect(d.fleet.slowed(ON_A_PLAN[0])).toBe('plan 90% used');
+    expect(rows('t1')).toEqual([full, slowed]);
+    d.bus.emit(quota('allowed', 0.125));
+    expect(rows('t1')).toEqual([full, slowed, full]);
+    d.slots.release('', 'r1');
+    await slot;
+    d.bus.emit(quota('allowed', 0.875));
+    expect(rows('t1')).toEqual([full, slowed, full, 'starting']);
+    d.stop();
+  });
+});
+
 /** 2026-10-28: one ChatGPT login ran every Codex worker, up to nine at once, and its streams dropped several at the same
  *  second (19:40:17, four tasks), every ten minutes; each task's next try met the same login as loaded as before. */
 describe('streams the vendor closed together on one login', () => {

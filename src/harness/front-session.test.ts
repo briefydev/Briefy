@@ -485,6 +485,12 @@ describe('the front\'s thread', () => {
 
   // An API key's chat forgot all but its last twelve lines, and its answers were capped at 900 tokens (the owner,
   // 2026-12-13). A conversation kept here is sent whole, as a plain agent's is, until its measured size restarts it.
+  it('is kept beside it for another session to be told, no more of it than that session is', async () => {
+    const { s } = session(candidate('plan-a:model-a', () => threaded('noted')));
+    for (let n = 0; n < FRONT.recapTurns + 2; n += 1) await modelTurn(s, typed(String(n)));
+    expect([s.recent.length, s.recent.at(-1)?.asked]).toEqual([FRONT.recapTurns, String(FRONT.recapTurns + 1)]);
+  });
+
   it('kept here, sends every turn past twelve at the model’s own output room, until its measured size restarts it', async () => {
     const asked: ChatRequest[] = [];
     let context = 1_000;

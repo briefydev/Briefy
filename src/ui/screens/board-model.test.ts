@@ -426,6 +426,47 @@ it('keeps check news on cheap row entries and refreshes the selected row’s tab
   expect(title(renewed)).toBe('Board   Changes   Review   Checks ✓');
 });
 
+// A merge runs the checks again on the merged tree, so its result is newer than the one the branch passed on.
+it('shows the merge a check held back over the branch’s own pass, until a later run or a landing', () => {
+  const base = frameOf();
+  const advance = (f: FrameInput, e: Stamped): FrameInput => ({ ...f, watched: reduceWatched(f.watched, e), live: { ...f.live, tree: reduceTree(f.live.tree, e) } });
+  const passed = (): Stamped => ev({ type: 'task.verified', taskId: '84', passed: true, checks: [{ name: 'test', ok: true, rule: '', evidence: 'ℹ pass 2\nℹ fail 0' }] });
+  const held = (): Stamped => ev({ type: 'merge.red', taskId: '84', into: 'main', checks: ['test'] });
+  const boardAt = (f: FrameInput) => boardOf({ ...f, ui: { ...f.ui, boardAt: '84' } }, { focused: true });
+  const rowOf = (f: FrameInput): BoardRow => {
+    const found = boardAt(f).rows.find((r) => r.key === '84');
+    if (found === undefined) throw new Error('no row 84');
+    return found;
+  };
+  const drawn = (f: FrameInput, w: number, tab: 'board' | 'checks' = 'board'): string => {
+    const { lines } = boardPane({ ...boardAt(f), subject: rowOf(f), tab, task: '84', verification: f.watched.verification?.['84'] }, { x: 0, y: 0, w, h: 40 });
+    return lines.slice(0, lines.length).map((line) => line.map((cell) => cell.text).join('')).join(' ').replace(/\s+/gu, ' ');
+  };
+  const done = [passed(), ev({ type: 'task.done', taskId: '84', summary: 'it works', confidence: 1, workerId: 'w84' })].reduce(advance, base);
+  expect([rowOf(done).word.text, rowOf(done).mark.text, rowOf(done).check, rowOf(done).body]).toEqual(['ready', '✓', 'passed', 'it works\nchecks  ✓ test 2 passed']);
+  const red = [held(), held(), held()].reduce(advance, done);
+  expect([rowOf(red).word.text, rowOf(red).mark.text, rowOf(red).check, rowOf(red).body]).toEqual(['merge red', '✗', 'failed', 'it works\nchecks  ✗ test red on the merge into main\non its branch  ✓ test 2 passed']);
+  for (const w of [70, 42, 30]) {
+    expect(drawn(red, w)).toContain('checks ✗ test red on the merge into main on its branch ✓ test 2 passed');
+    expect(drawn(red, w)).toContain('m merge again');
+    expect(drawn(done, w)).not.toContain('merge again');
+    expect(drawn(red, w, 'checks')).toContain('test red on the merge into main · passed on its branch');
+  }
+  // A row in review, or in the merge queue again, says what it is doing now.
+  const task = red.live.tree.tasks['84'];
+  if (task === undefined) throw new Error('no task 84');
+  const now = (patch: Partial<typeof task>): FrameInput => ({ ...red, live: { ...red.live, tree: { ...red.live.tree, tasks: { ...red.live.tree.tasks, '84': { ...task, ...patch } } } } });
+  const [reviewing, queued] = [now({ stage: 'review' }), now({ inQueue: AT })];
+  expect([rowOf(reviewing).kind, rowOf(queued).kind]).toEqual(['working', 'landing']);
+  for (const busy of [reviewing, queued]) {
+    expect(rowOf(busy).word.text).not.toBe('merge red');
+    expect(rowOf(busy).mark.text).not.toBe('✗');
+  }
+  for (const over of [passed(), ev({ type: 'task.merged', taskId: '84', branch: 'fix/x', files: [], auto: false })]) {
+    expect(rowOf(advance(red, over)).body).toBe('it works\nchecks  ✓ test 2 passed');
+  }
+});
+
 // F-e15 ledger — E15/R11/S4, f0d48d7c0 (2026-09-13), original "render-100".
 // "E15 render-100 keeps every fixture id, bounded rows and task hit ownership"
 // keeps all 100 original ids, all five events per task and the 120-column /
@@ -595,11 +636,21 @@ describe('the board’s rows', () => {
     const drawn = pane.lines.slice(0, pane.lines.length).map((cells) => cells.map((cell) => cell.text).join('')).join('\n');
     expect(drawn).toContain('Keep the retry limit');
     expect(board.rows.find((r) => r.key === '1')).toMatchObject({
-      section: 'running', title: 'Keep the retry limit', word: { text: 'queued' }, time: { text: '0m' },
+      section: 'running', title: '1 Keep the retry limit', word: { text: 'queued' }, time: { text: '0m' },
     });
     expect(tree.tasks['1']?.brief).toBe('Keep the retry limit');
     const known = reduceTree(tree, created('1', 'Keep the retry limit\nDone when: retries stop at the limit'));
     expect(reduceTree(known, row).tasks['1']?.brief).toBe('Keep the retry limit\nDone when: retries stop at the limit');
+  });
+
+  it('draws a goal’s task by its plan’s title from its live row, and by its number where the plan gave none', () => {
+    const base = frameInput();
+    const wire = { ...boardRow(0, 'running'), state: 'queued', workerId: null, brief: 'Port the next module: the lexer', goalId: 'g7', at: AT };
+    const rows = [{ ...wire, origin: { kind: 'goal', ref: 'g7', facts: { title: 'Port the lexer' } } }, { ...wire, id: '2', brief: 'Port the next module: the parser', origin: { kind: 'goal', ref: 'g7' } }];
+    const approved = reduceTree(base.live.tree, ev({ type: 'goal.approved', goalId: 'g7', taskIds: ['1', '2'] }));
+    const tree = rows.reduce((t, row, i) => reduceTree(t, ev({ type: 'task.row', taskId: String(i + 1), row })), approved);
+    const board = boardOf({ ...base, live: { ...base.live, tree, now: AT + SECOND, alive: true } }, { focused: true });
+    expect(['1', '2'].map((key) => board.rows.find((r) => r.key === key)?.title)).toEqual(['Port the lexer', '2 Port the next module: the parser']);
   });
 
   it('stands every row in its lane, ranked by what it costs you, retaining work landed today', () => {
@@ -616,6 +667,23 @@ describe('the board’s rows', () => {
     const back = board([priced, ev({ type: 'task.reviewed', taskId: '83', reviewTaskId: '90', adapter: 'x', blockers: 0, blocking: 0, fixTaskId: '', findings: [], unread: 'book.xlsx' })]);
     expect([row(back)?.section, needsYou(back)]).toEqual(['needs you', before]);
     expect(row(back)?.body).toContain('not reviewed: the reviewer could not read book.xlsx');
+  });
+
+  it.each([24, 40, 70])('draws a finished task Briefy still has in hand under Working, %i columns wide, live and restored alike', (width) => {
+    const base = frameOf(), wire = { ...boardRow(82, 'done'), brief: 'build a react app with vite', summary: 'the app runs', inHand: true };
+    const said = (by: { readonly inHand: boolean }): Stamped => ev({ type: 'task.row', taskId: '83', row: { ...wire, ...by } });
+    const drawn = (tree: FrameInput['live']['tree']) => {
+      const board = boardOf({ ...base, question: null, live: { ...base.live, waiting: new Set(), tree } }, { focused: false });
+      return { board, text: boardPane(board, { x: 0, y: 0, w: width, h: 14 }).lines.slice(0, 14).map((cells) => cells.map((cell) => cell.text).join('').trimEnd()) };
+    };
+    const finished = run('83', 'build a react app with vite').reduce(reduceTree, emptyTree());
+    for (const tree of [reduceTree(finished, said({ inHand: true })), restoreTree([wire])]) {
+      const { board, text } = drawn(tree), row = board.rows.find((r) => r.key === '83');
+      expect([row?.section, row?.word.text, row?.body, needsYou(board)]).toEqual(['running', 'finishing', 'the app runs', 0]);
+      expect(text.findIndex((l) => /Working\s+1/u.test(l))).toBeGreaterThan(text.findIndex((l) => /Needs you\s+0/u.test(l)));
+    }
+    const back = drawn(reduceTree(reduceTree(finished, said({ inHand: true })), said({ inHand: false })));
+    expect([back.board.rows.find((r) => r.key === '83')?.section, needsYou(back.board)]).toEqual(['needs you', 1]);
   });
 
   // 2026-11-26: the owner's board said "Needs you 187"; 60 of those rows were fixes of work that had merged days before.
@@ -667,6 +735,10 @@ describe('the board’s rows', () => {
     const f = { ...base, live: { ...base.live, tree } };
     expect(keys(f)).toEqual(['needs you:1']);
     expect(needsYou(boardOf(f, { focused: false }))).toBe(1);
+    // An investigation of its own that wrote files waits on the merge that lands them, and says so on its row.
+    const wrote = [...rows.slice(0, 2), { ...boardRow(2, 'done'), mode: 'investigate', change: { added: 9, removed: 0, files: 1 } }].reduce((t, row) => reduceTree(t, ev({ type: 'task.row', taskId: row.id, row })), filed);
+    const shown = boardOf({ ...f, live: { ...f.live, tree: wrote } }, { focused: false });
+    expect([needsYou(shown), shown.rows.find((r) => r.key === '3')?.chips.map((chip) => chip.line)]).toEqual([2, ['/merge 3', '/review 3']]);
     // Its goal's merge marks the plan merged with it: landed work it is not, so "Done today" does not count it.
     const merged = reduceTree(tree, ev({ type: 'task.row', taskId: '3', row: { ...rows[2], state: 'merged', mergedAt: AT } }));
     expect(keys({ ...f, live: { ...f.live, tree: merged, now: AT + SECOND } })).toEqual(['needs you:1']);
@@ -777,6 +849,15 @@ it('counts actual local-day merges, keeps dismissed landings, and expires them a
   expect(later.rows.map((row) => row.key)).toEqual(['5']);
 });
 
+it('counts a merged investigation that wrote files as landed, never one without, and marks neither’s checks as passed', () => {
+  const base = frameInput(), now = new Date(2026, 9, 24, 13).getTime();
+  const wire = (id: number, files: number) => ({ ...boardRow(id, 'done'), state: 'merged', mode: 'investigate', mergedAt: now - MINUTE, change: { added: files, removed: 0, files } });
+  const verdict = (taskId: string): Stamped => ev({ type: 'task.verified', taskId, passed: true, checks: [] });
+  const watched = ['1', '2'].map(verdict).reduce(reduceWatched, base.watched);
+  const { rows } = boardOf({ ...base, watched, live: { ...base.live, tree: restoreTree([wire(0, 1), wire(1, 0)]), now } }, { focused: true });
+  expect(rows.map((row) => [row.key, row.section, row.check])).toEqual([['1', 'done today', 'not run']]);
+});
+
 describe('work landed on its goal’s branch', () => {
   const now = new Date(2026, 9, 24, 13).getTime();
   const part = (id: number, o: Partial<ReturnType<typeof boardRow>> = {}) => ({ ...boardRow(id, 'done'), goalId: 'g1', goalLandedAt: now - (id + 4) * MINUTE, ...o });
@@ -805,7 +886,7 @@ describe('work landed on its goal’s branch', () => {
     const words = boardOf(mixed, { focused: false }).rows.map((r) => `${r.key} ${r.section} ${r.word.text}`);
     expect(words.slice(1)).toEqual(['21 done today landed', '1 done today on goal']);
     const open = { ...mixed, ui: { ...mixed.ui, cockpit: { ...mixed.ui.cockpit, boardView: { folded: { 'done today': false } } } } };
-    expect(drawn(open, 70).filter((line) => line.startsWith('✓ task'))).toEqual([expect.stringMatching(/^✓ task 21: .* landed /u), expect.stringMatching(/^✓ task 1: .* on goal /u)]);
+    expect(drawn(open, 70).filter((line) => /^✓ (?:1 )?task /u.test(line))).toEqual([expect.stringMatching(/^✓ task 21: .* landed /u), expect.stringMatching(/^✓ 1 task 1: .* on goal /u)]);
     const merged = part(0, { state: 'merged', mergedAt: now, goalLandedAt: undefined });
     const tree = reduceTree(mixed.live.tree, ev({ type: 'task.row', taskId: '1', row: merged }));
     expect(calm({ ...mixed, live: { ...mixed.live, tree } }, 70)).toBe('1 working · 2 landed today, the last one 0 min ago');

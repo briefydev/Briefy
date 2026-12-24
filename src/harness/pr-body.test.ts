@@ -106,7 +106,7 @@ describe('a PR body a reviewer reads', () => {
     expect([line(left), line(left, nit, left), line({ ...left, superseded: 'not now' })]).toEqual(['- review: 1 must-fix not shown fixed', '- review: 2 must-fix not shown fixed, 1 nit', '- review: 1 nit, none blocking']);
     const unread = withReport(0);
     unread.updateTask('4', { reviewFindings: JSON.stringify([left]), review: { state: 'failed', blocking: 0, other: 1, confidence: null, upTo: '' } });
-    expect(body(unread)).toContain('- review: not reviewed — the last review did not read the change · 1 must-fix not shown fixed\n');
+    expect(body(unread)).toContain('- review: not reviewed — the last review gave no verdict · 1 must-fix not shown fixed\n');
     expect([line(nit), line(fixed), line(must, nit)]).toEqual(['- review: 1 nit, none blocking', '- review: 1 nit, none blocking', '- review: 1 must-fix, 1 nit']);
   });
 

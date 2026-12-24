@@ -59,6 +59,12 @@ describe('the report', () => {
     expect(screen.some((l) => l.includes('Checks') && l.includes('─'))).toBe(true);
     expect(screen.some((l) => l.includes('Review') && l.includes('─'))).toBe(true);
     expect(screen.join('\n')).toContain('the test script names no pattern');
+    // A merge its checks held back is the newer result: said first, and the merge offered is one more try.
+    const red = { type: 'merge.red', taskId: '1', into: 'main', checks: ['test'], seq: 5, at: 5, repo: '' };
+    const held = (await reportRows(tracing({ 'task.verified': [verified], 'merge.red': [red] }, { 'board.list': [ROW], 'board.report': JSON.stringify(REPORT) }))).map((l) => l.trim());
+    const at = held.indexOf('✗ test red on the merge into main');
+    expect(held.slice(at, at + 2)).toEqual(['✗ test red on the merge into main', '✓ test 5 passed · ✓ 5 more in Checks']);
+    expect(held.join('\n')).toContain('merge it again');
     // No verdict and no checks on record: neither section is drawn.
     expect((await reportRows(answering({ 'board.list': [ROW], 'board.report': JSON.stringify(REPORT) }))).join('\n')).not.toMatch(/Checks|Review/u);
   });
