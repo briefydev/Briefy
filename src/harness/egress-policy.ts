@@ -303,6 +303,7 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
       if (onList(host, ask.port)) return through({ ...reach, why: LIST_WHY });
       return passes({ ...reach, taskId: null }) ?? (onceOfAll(rows).includes(siteTarget(site, port)) && through({ ...reach, why: ONCE_WHY }));
     },
+    refused: (host) => said.get(saidKey(workOf(work).at(-1)?.workerId ?? '', siteOf(host), HTTPS)) === false,
     answers: () => {
       const grants = d.store.grants(d.repo), now = Date.now();
       const always = grants.ok ? grants.value.filter((g) => g.tool === EGRESS_GRANT && g.revokedAt === null && g.expiresAt > now).map((g) => g.target) : [];
