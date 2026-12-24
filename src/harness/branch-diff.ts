@@ -10,19 +10,18 @@ import { err, ok, type Result } from '../core/result.js';
 import { startsAt, type Hunk, type Taken, type WantedHunk } from '../core/hunks.js';
 import { oneAtATime } from '../core/serialize.js';
 import type { Store } from '../memory/store.js';
-import { numstatOf, quietIn, quietSaid } from '../core/changes.js';
+import { leftSaid, numstatOf, quietIn, quietSaid } from '../core/changes.js';
 import { totalsOf } from '../ui/screens/diff.js';
 import { hunksOff, takeOff } from '../workers/diff-hub.js';
 import { advanceBranch } from '../workers/head.js';
 import { uncommittedWork } from '../workers/worktree.js';
 import { changedIn, pathsIn, pathsOf, within, type Changed } from './changes.js';
-import { baseOf, DIFF_MAX_CHARS, git, inCheckout, label, rangeOf, STAT_LINES, uncommittedNote, withBranch, withWork } from './results.js';
+import { baseOf, DIFF_MAX_CHARS, git, inCheckout, label, rangeOf, STAT_LINES, uncommittedIn, withBranch, withWork } from './results.js';
 import { liveTree } from './work-now.js';
 import { isFrom } from '../memory/work-origin.js';
 
 /** A task's change as text, and how much of it the text holds: every file git changed, and how many of them the
- *  text carries whole. The one-call review reads this, and hands a change it cannot hold to a reviewer that reads
- *  files itself (2026-09-24, #83: it said clean about a diff whose `src/` was cut away). */
+ *  text carries whole. The one-call review hands a change it cannot hold to a reviewer that reads files itself. */
 export type DiffRead = { readonly text: string; readonly files: readonly Changed[]; readonly shown: number; readonly head: string; readonly base: string };
 
 /** The body under the head: whole files up to the cut, one file past it on its own cut by characters and said
@@ -37,10 +36,8 @@ const bodyOf = (diff: Result<string, string>, id: string, at: { readonly increme
 
 type Branched = Parameters<Parameters<typeof withBranch>[2]>[0];
 
-/** The range a task's work is **shown** over (task row 112): the checkout as it stands while the work is still being
- *  made (`work-now.ts`) — a room commits nothing until its `/done`, and its pane said `no changes yet` over five new
- *  files — and the branch once it is finished, which is what a merge and a review read. Every reader you look through
- *  reads this one: the diff pane, a file opened in it, the review pane, a hunk taken back, `/diff`. */
+/** The range a task's work is **shown** over, by every reader you look through: the checkout as it stands while the work
+ *  is still being made (`work-now.ts`), and the branch once it is finished, which is what a merge and a review read. */
 const shownRange = async (repo: string, row: Branched): Promise<Ranged> => {
   const now = await liveTree(row);
   return now === null ? { range: await rangeOf(repo, row), live: false } : { range: `${await baseOf(repo, row)}..${now}`, live: true };
@@ -165,10 +162,15 @@ export const diffRead = (store: Store, repo: string, id: string, at: Read | { re
     const all = files.length;
     const told = shown < all ? [`(diff cut: ${String(shown)} of ${plural(all, 'file')} shown)`] : [];
     const quiet = await quietRead(repo, read, { command, range });
-    const head = [`${label(row)} · branch ${row.named ?? row.branch}${live ? AS_IT_STANDS : ''}`, ...stat.value.trim().split('\n').slice(-STAT_LINES), ...told, ...quietHead(quiet), ...(live ? [] : await uncommittedNote(row.worktree))];
+    const head = [`${label(row)} · branch ${row.named ?? row.branch}${live ? AS_IT_STANDS : ''}`, ...stat.value.trim().split('\n').slice(-STAT_LINES), ...told, ...quietHead(quiet), ...leftLine(leftSaid(await leftBeside(row, { live })), row)];
     return ok({ text: `${head.join('\n')}\n\n${bodyWith(body, quiet, () => emptyReview(row, read, files))}`, files, shown, base, head: tip });
   });
 };
+
+/** What the checkout holds past the branch being read: nothing where it is read as it stands. */
+const leftBeside = (row: Branched, o: { readonly live: boolean }): Promise<readonly string[]> => (o.live ? Promise.resolve([]) : uncommittedIn(row.worktree));
+/** …as `/diff` says it, and where; no line where it holds nothing. */
+const leftLine = (left: string, row: Branched): readonly string[] => (left === '' ? [] : [`${left} (${row.worktree ?? ''})`]);
 
 /** The diff of the task's work against the commit it started from, plus a stat header: its branch, or as it is shown. */
 export const diffOf = async (store: Store, repo: string, id: string, read: Read = 'branch'): Promise<Result<string, string>> => textOf(await diffRead(store, repo, id, read));
@@ -176,28 +178,31 @@ export const diffOf = async (store: Store, repo: string, id: string, read: Read 
 /** A read as the text it carries. */
 const textOf = (read: Result<DiffRead, string>): Result<string, string> => (read.ok ? ok(read.value.text) : read);
 
-type Pane = { readonly files?: readonly Changed[]; readonly hunks: readonly Hunk[]; /** The lock files it changed, left out of `files` (`changes.ts quietIn`). */ readonly quiet?: readonly Changed[] };
-/** The most files a pane's first answer reads the bodies of; any other comes when it is opened (`hunksFor`). One
- *  leading agent CLI keeps fifty and the other diffs only the file on screen (notes: *-speed.md, 2026-10-23). */
+type Pane = { readonly files?: readonly Changed[]; readonly hunks: readonly Hunk[]; /** The lock files it changed, left out of `files` (`changes.ts quietIn`). */ readonly quiet?: readonly Changed[]; /** What its checkout holds and its branch does not, where the branch is what is shown. */ readonly uncommitted?: readonly string[] };
+/** The most files a pane's first answer reads the bodies of; any other comes when it is opened (`hunksFor`). */
 const PANE_FILES = 50;
 
 /** What the diff pane opens on: every file git changed, and the hunks of as many whole files as fit the budget.
  *  A file past it is on the list with its counts and its body comes when it is opened (`hunksFor` with the file),
  *  so a workspace of 1,500 files costs the pane one list, never one 5 MB answer on every poll. */
 export const paneDiff = (store: Store, repo: string, id: string): Promise<Result<Pane, string>> =>
-  withListed<Pane>(store, repo, { id, read: 'shown' }, async (_row, { range, files }) => {
-    // The bodies of the first `PANE_FILES` alone where the change holds more: the budget is spent long before, and the
-    // whole diff was read to keep its first pages — #1218's 1,015 files, 982 ms a first read (2026-10-23).
+  withListed<Pane>(store, repo, { id, read: 'shown' }, async (row, { range, files, live }) => {
+    // The bodies of the first `PANE_FILES` alone where the change holds more: the budget is spent long before.
     const diff = await git(repo, ['diff', range, ...(files.length > PANE_FILES ? pathsIn(files.slice(0, PANE_FILES).map((f) => f.file)) : pathsOf())]);
     const quiet = await quietIn(git, repo, range);
-    if (!diff.ok) return ok({ files, hunks: [], quiet });
+    const uncommitted = await leftBeside(row, { live });
+    if (!diff.ok) return ok({ files, hunks: [], quiet, uncommitted });
     const hunks = await hunksOff(diff.value, DIFF_MAX_CHARS);
-    return hunks.ok ? ok({ files, hunks: hunks.value, quiet }) : hunks;
+    return hunks.ok ? ok({ files, hunks: hunks.value, quiet, uncommitted }) : hunks;
   });
 
-/** The lock files a task's change holds as it is shown, for the review pane's every-hunk answer (`hunksAnswer`). */
-const quietShown = (store: Store, repo: string, id: string): Promise<Result<readonly Changed[], string>> =>
-  withBranch<readonly Changed[]>(store, id, async (row) => ok(await quietIn(git, repo, (await shownRange(repo, row)).range)));
+/** The lock files a task's change holds as it is shown, and what its checkout holds past it, for the review pane's
+ *  every-hunk answer (`hunksAnswer`). */
+const besideShown = (store: Store, repo: string, id: string): Promise<Result<Pick<Pane, 'quiet' | 'uncommitted'>, string>> =>
+  withBranch<Pick<Pane, 'quiet' | 'uncommitted'>>(store, id, async (row) => {
+    const { range, live } = await shownRange(repo, row);
+    return ok({ quiet: await quietIn(git, repo, range), uncommitted: await leftBeside(row, { live }) });
+  });
 
 /** The hunk you want back in a task's diff as it is shown, found and its patch made off the daemon's loop: a diff of
  *  16 MB is read whole to find it (`diff-hub.ts`). */
@@ -209,35 +214,28 @@ const toTakeBack = async (repo: string, row: Branched, want: WantedHunk): Promis
   return taken.value === null ? err(`that hunk is not in ${label(row)}'s diff any more — the work has moved on`) : ok(taken.value);
 };
 
-/** Take one hunk back, as a commit of yours on the task's own branch: the worker's work is not rewritten, and
- *  what you disagreed with is on the record where the next brief can carry it (§12 phase 4, R26).
- *
- *  One at a time per task (R7): two answers for the same hunk — a double key press, two panes — are taken in the
- *  order they came, so the second finds the hunk gone rather than applying it twice. The row is read when its turn
- *  comes, not when it was asked: a task removed meanwhile is refused, and the checkout is that row's own. */
+/** Take one hunk back, as a commit of yours on the task's own branch: the worker's work is not rewritten, and what you
+ *  disagreed with is on the record where the next brief can carry it. One at a time per task, so the second of two
+ *  answers for one hunk finds it gone; the row is read when its turn comes, so a task removed meanwhile is refused. */
 export const rejectHunk = (deps: { readonly store: Store; readonly bus: EventBus }, repo: string, id: string, want: WantedHunk): Promise<Result<string, string>> =>
   oneAtATime(`hunk:${repo}:${id}`, () => withWork(deps.store, id, async (row) => {
     const worktree = row.worktree;
     if (typeof worktree !== 'string' || worktree === '') return err(`${label(row)} has no checkout any more — /diff still reads its branch, but there is nothing to edit`);
-    // Read before the hunk goes (task row 112): what is already uncommitted there is the worker's — a room's whole work
-    // until its `/done` — and `commit -a` would have carried it onto the branch under your words.
+    // Read before the hunk goes: what is already uncommitted there is the worker's, never committed under your words.
     const left = await uncommittedWork(worktree);
     const taken = await toTakeBack(repo, row, want);
     if (!taken.ok) return taken;
     const hunk = taken.value;
-    // Named by where it is in the file, not by where it sat in a list: a number that means something different
-    // after every reject is the same trap in the message that it was in the call (R20 review).
+    // Named by where it is in the file: its number in a list changes after every reject.
     const where = `${hunk.file}:${String(hunk.at)}`;
     const applied = await inCheckout(worktree, ['apply', '--recount', '-'], hunk.patch);
     if (!applied.ok) return err(`that hunk no longer applies — the work has moved on: ${applied.error}`);
     if (!left.ok || left.value !== '') return ok(`took back ${where} in the checkout — left uncommitted, as the work around it is`);
     const committed = await inCheckout(worktree, ['commit', '-am', `Take back one hunk in ${hunk.file}\n\nRejected by you while reviewing ${label(row)}.`]);
-    // That commit was made on the worktree's detached HEAD like any other (1.40): the branch is what the next
-    // reader of this task looks at, so it follows immediately rather than at the next leg.
+    // Made on the worktree's detached HEAD: the branch is what the next reader looks at, so it follows at once.
     await advanceBranch({ path: worktree, branch: row.branch, repo });
-    // The commit runs no hook the checkout names (§1.51), but git itself may still refuse it — a signing key it
-    // cannot reach. The reversal is applied either way, so say where it is rather than leaving it looking like
-    // nothing happened (R17).
+    // Git itself may still refuse the commit — a signing key it cannot reach. The reversal is applied either way, so
+    // say where it is.
     return committed.ok
       ? ok(`took back ${where} — it is a commit of yours on that branch`)
       : err(`took ${where} back, but this repo refused the commit (${committed.error.split('\n')[0] ?? ''}) — it is uncommitted in ${worktree}, commit it yourself`);
@@ -245,12 +243,12 @@ export const rejectHunk = (deps: { readonly store: Store; readonly bus: EventBus
 
 /** `task.hunks`: the pane's first answer (the list and the files that fit), one file's hunks when it is opened,
  *  or every hunk for the review pane, which steps through the whole change. */
-export const hunksAnswer = async (store: Store, repo: string, ask: { readonly taskId: string; readonly file?: string | undefined; readonly all?: boolean | undefined }): Promise<Result<{ readonly files?: readonly Changed[]; readonly quiet?: readonly Changed[]; readonly hunks: readonly WireHunk[] }, string>> => {
+export const hunksAnswer = async (store: Store, repo: string, ask: { readonly taskId: string; readonly file?: string | undefined; readonly all?: boolean | undefined }): Promise<Result<{ readonly files?: readonly Changed[]; readonly quiet?: readonly Changed[]; readonly uncommitted?: readonly string[]; readonly hunks: readonly WireHunk[] }, string>> => {
   const read = ask.file === undefined && ask.all !== true ? await paneDiff(store, repo, ask.taskId) : await hunksFor(store, repo, ask.taskId, ask.file);
   if (!read.ok) return read;
-  const quiet = ask.all === true ? await quietShown(store, repo, ask.taskId) : null;
-  const pane: Pane = 'hunks' in read.value ? read.value : { hunks: read.value, ...(quiet?.ok === true ? { quiet: quiet.value } : {}) };
-  return ok({ ...(pane.files === undefined ? {} : { files: pane.files }), ...(pane.quiet === undefined ? {} : { quiet: pane.quiet }), hunks: pane.hunks.map((h) => ({ index: h.index, file: h.file, added: h.added, removed: h.removed, at: startsAt(h), lines: [...h.lines] })) });
+  const beside = ask.all === true ? await besideShown(store, repo, ask.taskId) : null;
+  const pane: Pane = 'hunks' in read.value ? read.value : { hunks: read.value, ...(beside?.ok === true ? beside.value : {}) };
+  return ok({ ...pane, hunks: pane.hunks.map((h) => ({ index: h.index, file: h.file, added: h.added, removed: h.removed, at: startsAt(h), lines: [...h.lines] })) });
 };
 
 /** A hunk as the wire carries it: where it starts in the file, not its `@@` header. */

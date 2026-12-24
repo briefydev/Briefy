@@ -40,6 +40,12 @@ describe('an empty diff pane says what it is doing (task row 62)', () => {
     expect(drawn).not.toContain('watching');
   });
 
+  it('names the files its worktree holds uncommitted, so no changes is never read as no work', () => {
+    const drawn = diffText([FILED, STARTED, DONE], { taskId: TASK, hunks: [], uncommitted: ['notes.md'] });
+    expect(drawn).toContain('1 file uncommitted in its');
+    expect(drawn).toContain('notes.md');
+  });
+
   // The R20 review: a read that failed — a task with no branch, a branch gone — left `reading the diff…` for good.
   it('says why it has no diff where git could not be read, and `merged` before anything else', () => {
     const failed = diffText([FILED, STARTED, DONE], { taskId: TASK, hunks: [], unread: 'task #1 has no work yet' });

@@ -5,8 +5,7 @@
 import { WORKER } from '../core/budgets.js';
 import { goalWasDropped, type EventBus } from '../core/events.js';
 import { plural } from '../core/words.js';
-import { uncommittedWork } from '../workers/worktree.js';
-import { rulesEditedIn } from '../workers/rules-files.js';
+import { filesNamed } from '../core/changes.js'; import { heldFiles } from '../workers/worktree.js';
 import { ownAnswer, type Asker } from './ask.js';
 import { WORK_OVER, taskRows, type Store, type TaskRow, type GoalRow } from '../memory/store.js';
 import { git, reclaim, type Reclaimed } from './results.js';
@@ -239,7 +238,6 @@ export const saidDelete = (answer: string): boolean => {
   return true;
 };
 const NAMED_PATHS = 3;
-const NAME_AT = 3;
 const stillFinished = (row: TaskRow | GoalRow): boolean => 'room' in row
   ? unowned(row) && row.room === '' && FINISHED.has(row.state)
   : row.state === 'merged' || (row.state === 'dropped' && row.updatedAt <= Date.now() - WORKER.reclaimAfterDays * DAY_MS);
@@ -264,11 +262,9 @@ const currentCheckout = (store: Store, kept: KeptCheckout): { readonly id: strin
 const checkoutLine = async (store: Store, kept: KeptCheckout): Promise<string> => {
   const row = currentCheckout(store, kept);
   if (row === null) return '';
-  const status = await uncommittedWork(kept.path);
-  if (!status.ok) throw status.error;
-  const files = [...new Set([...status.value.split('\n').filter((l) => l !== '').map((l) => l.slice(NAME_AT).split(' -> ').at(-1) ?? l), ...await rulesEditedIn(kept.path)])];
-  const paths = files.slice(0, NAMED_PATHS).join(', ');
-  return `${kept.kind} ${kept.kind === 'task' ? '#' : ''}${kept.id}: ${row.line} — ${plural(files.length, 'file')} uncommitted: ${paths}${files.length > NAMED_PATHS ? ` and ${String(files.length - NAMED_PATHS)} more` : ''} (${kept.path})`;
+  const held = await heldFiles(kept.path);
+  if (!held.ok) throw held.error;
+  return `${kept.kind} ${kept.kind === 'task' ? '#' : ''}${kept.id}: ${row.line} — ${plural(held.value.length, 'file')} uncommitted: ${filesNamed(held.value, NAMED_PATHS)} (${kept.path})`;
 };
 
 export const reclaimOnMerge = (store: Store, bus: EventBus, repo: string, { asker, running }: { readonly asker?: Asker; readonly running?: Running } = {}): { readonly stop: () => void } => {

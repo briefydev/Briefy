@@ -12,7 +12,7 @@ import { mergeTask, revertMerge } from './results.js';
 import { dropTask } from './drop-work.js';
 import type { Gh } from './gh.js';
 import { prTask } from './pr-open.js';
-import { diffOf } from './branch-diff.js';
+import { diffOf, hunksAnswer } from './branch-diff.js';
 import { createGiveBacks, givenBack, landings, reclaimOnMerge, reclaimSpent } from './reclaim.js';
 // The repo, the store and the finished task are the product's own shape, so one fixture builds them and both
 // files that act on a finished task read it (R7, and jscpd is a gate).
@@ -1056,9 +1056,49 @@ describe('a checkout holding work nobody committed is never reclaimed (R20 pass 
     writeFileSync(join(path, UNCOMMITTED), 'not committed\n');
     const dropped = await dropTask({ store, bus: createBus() }, id);
     expect(dropped.ok).toBe(false);
-    expect(dropped.ok ? '' : dropped.error).toContain('uncommitted');
+    expect(dropped.ok ? '' : dropped.error).toContain(`uncommitted work: ${UNCOMMITTED}`);
     expect(existsSync(join(path, UNCOMMITTED))).toBe(true);
     expect(board(store, id)?.dismissedAt).toBe(0);
+  });
+
+  /** A finished task whose checkout holds a file no commit has, and `/drop` of it with its card answered by `answer`. */
+  const droppedHolding = async (answer: (path: string) => string) => {
+    const r = await readyTask(), cards: string[] = [];
+    writeFileSync(join(r.path, UNCOMMITTED), 'not committed\n');
+    const asker = { ask: (text: string) => { cards.push(text); return Promise.resolve(answer(r.path)); } };
+    return { ...r, cards, dropped: await dropTask({ store: r.store, bus: createBus(), asker }, r.id) };
+  };
+
+  it('asks before a /drop deletes files no commit has, naming them, and deletes them only on your word', async () => {
+    const kept = await droppedHolding(() => 'keep');
+    expect(kept.cards).toEqual([expect.stringContaining(`holds 1 file no commit has: ${UNCOMMITTED}`)]);
+    expect([kept.dropped.ok, existsSync(join(kept.path, UNCOMMITTED)), board(kept.store, kept.id)?.dismissedAt]).toEqual([false, true, 0]);
+    const gone = await droppedHolding(() => 'delete');
+    expect(gone.dropped.ok ? gone.dropped.value : gone.dropped.error).toContain('checkout removed');
+    expect([gone.cards.length, existsSync(gone.path), (board(gone.store, gone.id)?.dismissedAt ?? 0) > 0]).toEqual([1, false, true]);
+  });
+
+  it('keeps a checkout whose files changed while the card was up: the word was for the files it named', async () => {
+    const late = await droppedHolding((path) => { writeFileSync(join(path, 'later.md'), 'since the card\n'); return 'delete'; });
+    expect(late.dropped.ok ? '' : late.dropped.error).toContain('later.md');
+    expect([UNCOMMITTED, 'later.md'].map((file) => existsSync(join(late.path, file)))).toEqual([true, true]);
+  });
+
+  it('names what no commit has on /diff and on a /merge with nothing to land, and offers no /drop over it', async () => {
+    const { store, repo, path, id } = await readyTask();
+    // Its worker committed nothing: the branch is where it was cut.
+    git(path, ['reset', '-q', '--hard', 'HEAD~1']);
+    const clean = await mergeTask({ store, bus: createBus() }, repo, id);
+    expect(clean.ok ? '' : clean.error).toContain(`/drop ${id} throws it away`);
+    writeFileSync(join(path, UNCOMMITTED), 'not committed\n');
+    const left = `1 file uncommitted in its worktree, so a merge leaves it out: ${UNCOMMITTED}`;
+    const shown = await diffOf(store, repo, id);
+    expect(shown.ok ? shown.value : shown.error).toContain(`${left} (${path})`);
+    const pane = await hunksAnswer(store, repo, { taskId: id });
+    expect(pane.ok ? pane.value.uncommitted : pane.error).toEqual([UNCOMMITTED]);
+    const merged = await mergeTask({ store, bus: createBus() }, repo, id);
+    expect(merged.ok ? '' : merged.error).toContain(left);
+    expect(merged.ok ? '' : merged.error).not.toContain('/drop');
   });
 });
 

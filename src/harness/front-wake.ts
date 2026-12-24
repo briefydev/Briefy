@@ -71,7 +71,7 @@ const doneLine = (e: Of<'task.done'>, gates: Gates, goalOf: GoalOf): string | nu
   // the title, the result and the next command (walk 3, 2026-11-28: "show only whats needed"); the branch, and the goal it
   // lands with, go on the front's own line, never drawn (`words.ts FRONT_ONLY`).
   const goal = goalOf(e.taskId);
-  const lands = e.branch === '' || goal !== null ? '' : ` · /merge ${e.taskId} lands it, /drop ${e.taskId} discards it`;
+  const lands = e.branch === '' || goal !== null || e.changed === 0 ? '' : ` · /merge ${e.taskId} lands it, /drop ${e.taskId} discards it`;
   const known = e.branch === '' ? '' : `\n${FRONT_ONLY}its branch is ${e.branch}${goal === null ? '' : `; it lands with goal ${goal}`}`;
   return `task #${e.taskId} done — ${head(e.summary)}${gate}${lands} · /report ${e.taskId} has the details${known}`;
 };

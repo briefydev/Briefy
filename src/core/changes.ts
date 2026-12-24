@@ -8,6 +8,7 @@
 // file nobody reads is not in either: the owner, on the lock file — "remove package lock, no one cares".
 import { extname } from 'node:path';
 import { ok, type Result } from './result.js';
+import { plural } from './words.js';
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 
@@ -86,6 +87,13 @@ export const lockSaid = (files: readonly { readonly file: string }[]): string =>
   if (one === undefined) return '';
   return files.length === 1 ? `and ${one.file} — a lock file, not shown` : `and ${String(files.length)} lock files, not shown: ${files.map((f) => f.file).join(', ')}`;
 };
+
+const NAMED = 20;
+/** The first `most` files by name, the rest counted. */
+export const filesNamed = (files: readonly string[], most = NAMED): string => `${files.slice(0, most).join(', ')}${files.length > most ? ` and ${String(files.length - most)} more` : ''}`;
+/** **What a change's worktree holds that no commit has**, so no merge takes it: '' where nothing. */
+export const leftSaid = (files: readonly string[]): string =>
+  files.length === 0 ? '' : `${plural(files.length, 'file')} uncommitted in its worktree, so a merge leaves ${files.length === 1 ? 'it' : 'them'} out: ${filesNamed(files)}`;
 
 /** Those files as a judge of the change reads them: in the diff's own form, a header each, so every reader that lists
  *  a change by its `diff --git` lines (`within`, a review read in parts) names them — and one line where a body would be. */

@@ -227,7 +227,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   // was — and `builder $0.78 · fix $0.24` is what a developer deciding whether to keep going is reading, not
   // one worker's `$0.24` (row 6).
   for (const [name, read] of [['task.findings', findingsOf], ['task.cost', taskCost]] as const) byTask(name, (id) => ok(read(store, id)));
-  byTask('task.drop', (id) => dropTask({ store, bus: b.bus, tasks: b.tasks }, id));
+  byTask('task.drop', (id) => dropTask({ store, bus: b.bus, tasks: b.tasks, asker: b.asker }, id));
   // The row leaves the crew (row 20): the row menu's `remove from the crew`, `^A X` on the row. An agent's room is
   // closed for good first — its CLI stays open on the board until you say you are done with it (2026-10-05).
   byTask('task.remove', (id) => removeRow({ store, bus: b.bus, ...(b.tasks.roomClose === undefined ? {} : { close: b.tasks.roomClose }) }, id));

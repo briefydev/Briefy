@@ -15,7 +15,7 @@ import { landWhere, type Landed2 } from './merge-into.js';
 import { caughtUp, evidenceBriefOf, fromQueue, markQueued, queueFor, queueRef } from './merge-queue.js';
 import { landingOf, pastCheckout } from './lands-on.js';
 import { laterFork } from './diff-base.js';
-import { removeWorktree, uncommittedWork, type Worktree } from '../workers/worktree.js'; import { toTask, type Said } from '../workers/ignored-aside.js'; import type { Pool } from '../workers/pool.js';
+import { leftSaid } from '../core/changes.js'; import { removeWorktree, uncommittedFiles, uncommittedWork, type Worktree } from '../workers/worktree.js'; import { toTask, type Said } from '../workers/ignored-aside.js'; import type { Pool } from '../workers/pool.js';
 import { rulesEditedIn } from '../workers/rules-files.js';
 import { advanceBranch } from '../workers/head.js';
 import { daemonGit } from '../workers/daemon-git.js';
@@ -109,13 +109,10 @@ export const baseOf = async (repo: string, row: Work & { readonly branch: string
   return base.ok && base.value.trim() !== '' ? base.value.trim() : 'HEAD~1';
 };
 
-/** A checkout that still exists may hold work the branch does not: say so, once, and only while there is one to
- *  ask (a merged task's checkout has been reclaimed). */
-export const uncommittedNote = async (worktree: string | null): Promise<readonly string[]> => {
-  if (worktree === null || worktree === '') return [];
-  const dirty = await inCheckout(worktree, ['status', '--porcelain']);
-  return dirty.ok && dirty.value.trim() !== '' ? ['(uncommitted changes in the worktree are not shown)'] : [];
-};
+/** The files a checkout that still exists holds and its branch does not: none where there is no checkout to ask (a
+ *  merged task's has been reclaimed). */
+export const uncommittedIn = async (worktree: string | null): Promise<readonly string[]> =>
+  (worktree ?? '') === '' ? [] : uncommittedFiles(worktree ?? '').then((left) => (left.ok ? left.value : []));
 
 /** The range a task's change is read over, with its branch advanced to the worker's last commit first. */
 export const rangeOf = async (repo: string, row: Work & { readonly branch: string }): Promise<string> => {
@@ -192,7 +189,9 @@ const mergeTarget = async (repo: string, row: Work & { readonly branch: string }
   const onto = into === null ? await git(repo, ['symbolic-ref', '--quiet', '--short', 'HEAD']) : ok(into);
   if (!onto.ok) return err(`your checkout is on no branch — a merge here would land on nothing you can get back to; \`git switch <branch>\`, then /merge ${row.id}`);
   const already = await git(repo, ['merge-base', '--is-ancestor', row.branch, onto.value.trim()]);
-  if (already.ok) return err(`nothing to merge — ${row.branch} is already in ${onto.value.trim()}'s history, so this merge would land no change; /diff ${row.id} reads the branch, /drop ${row.id} throws it away`);
+  // Work no commit has is all there is of it: a drop is never the next step over it.
+  const left = already.ok ? leftSaid(await uncommittedIn(row.worktree)) : '';
+  if (already.ok) return err(`nothing to merge — ${row.branch} is already in ${onto.value.trim()}'s history, so this merge would land no change; ${left === '' ? `/diff ${row.id} reads the branch, /drop ${row.id} throws it away` : `${left} — kept in ${row.worktree ?? ''}; /diff ${row.id} names what is there`}`);
   // **Your Exports/ is never written by a merge** (`kept-saved.ts`): git replaces an ignored file there without a word.
   const exports = await exportsWritten(repo, { branch: row.branch, onto: onto.value.trim() });
   return exports === null ? ok(onto.value.trim()) : err(exports);

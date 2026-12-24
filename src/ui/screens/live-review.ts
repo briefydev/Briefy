@@ -1,7 +1,7 @@
 // S9 from the review the daemon sent (§4a): the files of the change with their deltas, the hunk you are on open
 // with a real gutter, and the reviewer's finding tinted onto that hunk. The client parses nothing — the hunks
 // arrive cut, the findings arrive placed (review-wire.ts); this only lays them out.
-import { lockSaid } from '../../core/changes.js';
+import { leftSaid, lockSaid } from '../../core/changes.js';
 import type { Finding } from '../../core/hunks.js';
 import type { RowReview } from '../../core/board-row.js';
 import { blockingIn, isBlocking } from '../../harness/severity.js';
@@ -57,7 +57,7 @@ export const NOT_REVIEWED = 'not reviewed yet';
 
 const hunkReview = ({ review, brief }: ReviewInput): ReviewView => {
   const blockers = blockingIn(review.findings).length;
-  const locks = lockSaid(review.quiet ?? []);
+  const locks = [lockSaid(review.quiet ?? []), leftSaid(review.uncommitted ?? [])].filter((said) => said !== '').join(' · ');
   return {
     ...(locks === '' ? {} : { locks }),
     of: `#${review.taskId} ${brief}`.trim(),
