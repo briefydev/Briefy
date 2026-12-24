@@ -108,6 +108,13 @@ describe('an outcome is a toast, and stays in the conversation', () => {
     expect(taken.frame().join('\n')).not.toContain('^Z undoes the merge');
   });
 
+  it('says the answer once to a screen reader', () => {
+    const m = mount({ caps: { reader: true } });
+    answered(m, { kind: 'command', input: '/pause 3', text: 'paused #3' });
+    m.frame();
+    expect(m.term.written.join('').split('paused #3').length - 1).toBe(1);
+  });
+
   it('says a refusal in the corner too, rather than nowhere at all', () => {
     const m = mount();
     type(m, '/kill 9');

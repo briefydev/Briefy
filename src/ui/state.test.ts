@@ -135,9 +135,9 @@ describe('screen reducer', () => {
     expect(done.quiet).toBeNull();
   });
 
-  it('keeps your line alone while its result is still to come', () => {
+  it('keeps the word that a merge was accepted, for as long as its result is still to come', () => {
     const taken = after(turn('command', '/merge 3', `/merge 3 ${TAKEN}`));
-    expect(taken.lines).toMatchObject([{ kind: 'you', text: '/merge 3' }]);
+    expect(taken.lines).toMatchObject([{ kind: 'you', text: '/merge 3' }, { kind: 'reply', text: `/merge 3 ${TAKEN}` }, { kind: 'ended' }]);
     expect([taken.busy, taken.quiet]).toEqual([false, null]);
   });
 
@@ -336,8 +336,8 @@ describe('screen reducer', () => {
     let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'hello', seq: 1, at: 0, repo: '' });
     s = reduce(s, { type: 'turn.delta', turnId: 't1', text: 'hi there', seq: 2, at: 0, repo: '' });
     s = reduce(s, { type: 'turn.done', turnId: 't1', usage: none, ttftMs: 1, totalMs: 1, seq: 3, at: 0, repo: '' });
-    s = reduce(s, { type: 'turn.started', turnId: 't1', kind: 'command', input: '/repo remove x', seq: 4, at: 0, repo: '' });
-    s = reduce(s, { type: 'turn.delta', turnId: 't1', text: 'x is out of briefy', seq: 5, at: 0, repo: '' });
+    s = reduce(s, { type: 'turn.started', turnId: 't1', kind: 'command', input: '/why m3', seq: 4, at: 0, repo: '' });
+    s = reduce(s, { type: 'turn.delta', turnId: 't1', text: 'm3 rule: never push', seq: 5, at: 0, repo: '' });
     s = reduce(s, { type: 'turn.done', turnId: 't1', usage: none, ttftMs: 1, totalMs: 2600, seq: 6, at: 0, repo: '' });
     expect(s.lines.flatMap((l) => (l.kind === 'ended' ? [l.ms] : []))).toEqual([1]);
   });

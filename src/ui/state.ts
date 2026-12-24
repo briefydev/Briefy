@@ -1,7 +1,6 @@
 // Pure reducer from daemon events to what the screen shows. No IO, fully testable.
 import { goalDropState, ACK, type NewsAbout, type Stamped, type Unknown } from '../core/events.js';
 import { PHONE_FROM } from '../core/relay.js';
-import { TAKEN } from '../core/words.js';
 import { withFault, type Fault } from '../core/fault.js';
 import type { BrowserState } from '../browser/protocol.js';
 import { picturesAfter, type ChatPicture } from './chat-pictures.js';
@@ -299,9 +298,8 @@ const surfaced = (e: Extract<TurnEvent, { type: 'turn.started' }>): Surface | nu
 
 /** The turn this event belongs to, where its answer has a surface of its own. */
 export const quietedTurn = (s: Screen, turnId: string): { readonly undo: string; readonly corner: boolean; readonly input: string } | null => (s.quiet?.turnId === turnId ? s.quiet : null);
-/** Whether these words of its answer stay out of the conversation: that surface holds them alone, or a command taken for
- *  later (`TAKEN`) has no result yet, which joins under the line you typed when it comes. */
-const quieted = (quiet: ReturnType<typeof quietedTurn>, words = ''): boolean => quiet !== null && (!quiet.corner || words.endsWith(TAKEN));
+/** Whether that surface holds the answer alone, so the conversation leaves it out. */
+const quieted = (s: Screen, turnId: string): boolean => quietedTurn(s, turnId)?.corner === false;
 
 /** The line you sent, said the moment you sent it (C2) — and reconciled with the daemon's own `turn.started`,
  *  which confirms the echo rather than doubling it. A command a pane, a modal or a card answers draws
@@ -344,7 +342,7 @@ const heard = (s: Screen, e: News): Screen => {
 };
 
 const reduceTurn = (s: Screen, e: TurnEvent): Screen => {
-  if (e.type === 'turn.unmodeled') return quieted(quietedTurn(s, e.turnId)) ? s : place(s, plainForm(s.lines, e));
+  if (e.type === 'turn.unmodeled') return quieted(s, e.turnId) ? s : place(s, plainForm(s.lines, e));
   if (isNews(e)) return s.busy ? heard(s, e) : s;
   // Your line taken into the answer in flight: it stands where it went in, and the answer goes on under it.
   if (e.type === 'turn.steered') return push({ ...s, doing: null, lines: settledOf(s.lines, e.turnId) }, { kind: 'you', text: e.input, at: e.at });
@@ -366,7 +364,7 @@ const turnMoved = (s: Screen, e: Exclude<TurnEvent, News | { type: 'turn.steered
       // a reply the old turn left open and held when its daemon died: those are settled, cut short, and done here.
       return begun(finishReply(s, e.turnId, { whole: false }), e);
     case 'turn.delta':
-      return quieted(quietedTurn(s, e.turnId), e.text) ? s : appendDelta(s, e.turnId, e.text);
+      return quieted(s, e.turnId) ? s : appendDelta(s, e.turnId, e.text);
     case 'turn.done': {
       const finished = finishReply(
         { ...s, busy: false, quiet: quietedTurn(s, e.turnId) === null ? s.quiet : null, lastTtftMs: e.ttftMs, tokens: { input: s.tokens.input + e.usage.input, output: s.tokens.output + e.usage.output, cacheRead: s.tokens.cacheRead + e.usage.cacheRead }, ...saidOf(s, e) },
