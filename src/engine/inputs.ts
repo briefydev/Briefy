@@ -1,14 +1,14 @@
-// What came from the terminal, handed to whatever it is for. **A letter a card reads is held until the next key could have
-// arrived**: alone it is the card's; with more of a word after it, it was typing, and the whole word is your line's. The
-// bar goes to the answer at once, so the press is seen; Enter sends it without the wait. A dialog's own letters are read
-// the same way (`ui/dialog-letters.ts`).
-import { letterHeld, rowOfAnswer } from '../ui/card-keys.js';
+// What came from the terminal, handed to whatever it is for. **A letter that is one of a card's keys only moves the bar to
+// its answer** (`card-keys.ts`), and Enter takes it. More of a word after it says it was typing: the bar goes back, and the
+// letter is the first of your line. A dialog with no box to type in uses its letters at once, and they are put in front of
+// the line the same way when more of one follows.
 import { cardIdOf } from '../ui/card-model.js';
-import { isWord, letterAtDialog } from '../ui/dialog-letters.js';
-import { NO_KEYS, type KeyContext } from '../ui/keymap.js';
+import { NO_KEYS, routeKey, type Command, type Ui } from '../ui/keymap.js';
 import { unboxed } from '../ui/keymap-stack.js';
+import { OPTION_DIGITS } from '../ui/keys.js';
 import { topModal } from '../ui/modal-stack.js';
-import { PAUSE_MS, type CardReady } from './card-ready.js';
+import { taskModelPicker } from '../ui/task-setup.js';
+import type { CardReady } from './card-ready.js';
 import type { Input } from './input.js';
 import { paste } from './pty-input.js';
 import type { Session } from './session.js';
@@ -19,119 +19,99 @@ type Deps = {
   readonly apply: (input: string, key: Key) => void;
   readonly insertDrop: (text: string) => boolean;
   readonly call: (method: string, params?: unknown) => void;
-  readonly onMouse: (report: string) => boolean;
-  /** Something was done on the clock, with no key to settle after it. */
-  readonly settle: () => void;
 };
-export type Inputs = {
-  readonly key: (i: Key) => void;
-  readonly pasted: (text: string) => void;
-  readonly mouse: (report: string) => void;
-  /** Whatever waits on the clock is over: a test's settled frame. */
-  readonly rest: () => void;
-  readonly stop: () => void;
-};
+type Inputs = { readonly key: (i: Key) => void; readonly pasted: (text: string) => void };
 
-type Held = { readonly i: Key; readonly text: string; readonly at: number; /** The card or dialog it was pressed at. */ readonly on: string; readonly choice: number; /** The dialog acted on it already: it is kept only for the line it may begin. */ readonly acted: boolean; readonly timer: ReturnType<typeof setTimeout> };
+/** The letter that moved the bar: the card it was pressed at, the row it went to, and what stood before it. */
+type Picked = { readonly text: string; readonly card: string; readonly choice: number; readonly was: Pick<Ui, 'choice' | 'cardHidden' | 'movedTo' | 'loginPick'> };
+/** Letters a dialog used, one after the other. */
+type Used = { readonly text: string; readonly on: string };
 
 const plain = ({ input, key }: Key): boolean => input !== '' && ![key.ctrl, key.meta, key.super, key.return, key.tab, key.escape, key.backspace, key.delete].some(Boolean);
-/** A key that takes the letter back: it answers nothing. */
+const word = (i: Key): boolean => plain(i) && !OPTION_DIGITS.includes(i.input);
+/** A key that takes the letter back. */
 const takesBack = ({ key }: Key): boolean => key.escape || key.backspace || key.delete;
 
+/** All the key does is move the bar to an answer. */
+const movesBar = (commands: readonly Command[]): boolean =>
+  commands.length > 0 && commands.every((c) => c.type === 'patch' && (c.patch.choice !== undefined || c.patch.loginPick !== undefined) && c.patch.answering === undefined);
+const inserts = (c: Command): boolean => c.type === 'edit' && c.action.type === 'insert';
+/** Different letters typed as one are a word, even where each is a key: the same one again is a page turned back. */
+const isWord = (text: string): boolean => new Set(text).size > 1;
+
 export const createInputs = (s: Session, d: Deps): Inputs => {
-  let held: Held | null = null;
+  let picked: Picked | null = null;
+  let used: Used | null = null;
   const card = (): string => cardIdOf({ question: s.derived().question, login: s.state().screen.login });
-  const on = (): string => {
-    const top = topModal(s.frame());
-    return top !== null && unboxed(top) ? top : card();
-  };
-  const context = (i: Key): KeyContext => s.keyContext(i.input, i.key, i.named);
-  const reads = (i: Key): boolean => (unboxed(topModal(s.frame())) ? letterAtDialog(context(i))?.waits === true : letterHeld(context(i)));
-  const run = (i: Key, at?: number): void => {
-    if (d.ready.tooSoon(i)) return;
+  const at = (i: Key): ReturnType<Session['keyContext']> => s.keyContext(i.input, i.key, i.named);
+  const run = (i: Key): void => {
     if (i.input.length > 1) {
       d.ready.burst(i.input);
       if (d.insertDrop(i.input)) return;
     }
-    d.ready.key(i, at);
+    d.ready.key(i);
     d.apply(i.input, i);
   };
-  const letGo = (): Held | null => {
-    const was = held;
-    clearTimeout(was?.timer);
-    held = null;
-    return was;
+  /** The letter, where the bar still stands on its answer; whatever comes next, it is asked once. */
+  const last = (): Picked | null => {
+    const was = picked;
+    picked = null;
+    return was !== null && was.card === card() && was.choice === s.state().ui.choice ? was : null;
   };
-  /** The letter was no answer: the bar is back where it stood. */
-  const taken = (): string => {
-    const was = letGo();
-    if (was === null) return '';
-    if (card() === was.on) s.patch({ choice: was.choice });
-    return was.text;
+  const takeBack = (p: Picked): string => {
+    s.patch(p.was);
+    return p.text;
   };
-  /** Nothing followed it, so it is the card's, if that card still reads it. */
-  const release = (): boolean => {
-    const was = letGo();
-    if (was === null || was.acted || was.on !== on() || !reads(was.i)) return false;
-    run(was.i, was.at);
-    return true;
-  };
-  const hold = (i: Key, more: Pick<Held, 'text' | 'choice' | 'acted'>): void => {
-    held = { i, ...more, at: performance.now(), on: on(), timer: setTimeout(() => { if (release()) d.settle(); }, PAUSE_MS) };
-  };
-  const asText = (i: Key, text: string): void => { run({ ...i, input: text, key: NO_KEYS, named: '' }); };
-  /** A letter, with those the dialog on top used just before it. */
-  const first = (i: Key, before = ''): void => {
-    const text = before + i.input;
-    const { choice } = s.state().ui;
-    const use = letterAtDialog(context(i));
-    if (use !== null) {
-      if (use.waits) s.patch(use.lit);
-      else run(i);
-      hold(i, { text, choice, acted: !use.waits });
-      return;
-    }
-    if (before !== '') { asText(i, text); return; }
-    if (!reads(i)) { run(i); return; }
-    const row = rowOfAnswer(s.derived().question, i.input);
-    if (row >= 0) s.patch({ choice: row });
-    hold(i, { text, choice, acted: false });
-  };
-  const alone = (i: Key): void => { if (plain(i)) first(i); else run(i); };
-  /** After letters a dialog acted on: more of a word, or any other key. */
-  const follows = (i: Key, was: Held): void => {
-    letGo();
-    if (was.on !== on()) alone(i);
-    else if (plain(i)) first(i, was.text);
-    else run(i);
-  };
-  const next = (i: Key, was: Held): void => {
-    // A word made of nothing but a dialog's keys is a word: it goes to your line, for you to send.
-    if (i.key.return && isWord(was.text)) { asText(i, taken()); return; }
-    if (was.acted) { follows(i, was); return; }
-    // The same key again is a key held down, or pressed twice: one answer, unless a word comes of it.
-    if (plain(i) && i.input === was.i.input) { letGo(); hold(i, { text: was.text + i.input, choice: was.choice, acted: false }); return; }
-    if (plain(i)) { asText(i, taken() + i.input); return; }
-    if (takesBack(i)) { taken(); if (i.key.escape) run(i); return; }
-    release();
+  const pick = (i: Key): void => {
+    const { choice, cardHidden, movedTo, loginPick } = s.state().ui;
+    const from = card();
     run(i);
+    picked = { text: i.input, card: from, choice: s.state().ui.choice, was: { choice, cardHidden, movedTo, loginPick } };
+  };
+  const picks = (i: Key): boolean => {
+    if (!word(i) || i.input.length > 1) return false;
+    const c = at(i);
+    return c.focus === 'card' && c.ui.draftHeld !== true && movesBar(routeKey(c));
+  };
+  /** A key held down answers nothing again, where the terminal says it is a repeat. */
+  const repeats = (i: Key): boolean => i.repeat === true && (plain(i) || i.key.return) && at(i).focus === 'card';
+  /** The dialog on top that a line may be begun at: one with no box, and no search open in it. */
+  const dialog = (): string | null => {
+    const top = topModal(s.frame());
+    const { ui } = s.state();
+    return unboxed(top) && !taskModelPicker(ui) && (ui.pickQuery ?? null) === null ? top : null;
+  };
+  /** A key the dialog has no use for, after letters it had: more of the line they began. Enter after a word made of
+   *  nothing but such letters puts the word in your line, unsent. */
+  const more = (i: Key, before: string): Key => {
+    if (i.key.return && isWord(before)) return { ...i, input: before, key: NO_KEYS, named: '' };
+    return before !== '' && plain(i) ? { ...i, input: before + i.input, named: '' } : i;
+  };
+  const atDialog = (i: Key, on: string): void => {
+    const before = used?.on === on ? used.text : '';
+    used = null;
+    const commands = routeKey(at(i));
+    if (commands.length === 0 || commands.some(inserts)) { run(more(i, before)); return; }
+    run(i);
+    if (word(i) && i.input !== '/') used = { text: before + i.input, on };
   };
   return {
     key: (i) => {
-      if (held === null) alone(i);
-      else next(i, held);
+      if (repeats(i)) return;
+      const p = last();
+      const on = dialog();
+      if (on !== null) { atDialog(i, on); return; }
+      if (p !== null && word(i)) run({ ...i, input: takeBack(p) + i.input, named: '' });
+      else if (p !== null && takesBack(i)) { takeBack(p); if (i.key.escape) run(i); }
+      else if (picks(i)) pick(i);
+      else run(i);
     },
     pasted: (text) => {
-      const whole = (held?.acted === true ? '' : taken()) + text;
-      letGo();
+      used = null;
+      const p = last();
+      const whole = (p === null ? '' : takeBack(p)) + text;
       d.ready.pasted(whole);
       paste(s, whole, d);
     },
-    mouse: (report) => { d.onMouse(report); },
-    rest: () => {
-      d.ready.rest();
-      if (release()) { d.settle(); d.ready.rest(); }
-    },
-    stop: () => { letGo(); d.ready.stop(); },
   };
 };

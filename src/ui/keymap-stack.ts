@@ -56,7 +56,8 @@ const DIALOG_KEYS: Readonly<Record<ModalId, (c: KeyContext) => Command[] | null>
     const usage = c.ui.usage ?? null;
     if (usage === null) return null;
     const input = plainInput(c);
-    if (input === 's') return [patch({ usage: null }), { type: 'line', text: '/status details' }];
+    if (input === 's') return [patch({ usage: { ...usage, status: true } })];
+    if (c.key.return && usage.status === true) return [patch({ usage: null }), { type: 'line', text: '/status details' }];
     const page = usagePage(usage, input);
     if (page !== null) return page;
     return c.key.return && usage.taskId !== null && c.usageSwitch === true ? [patch({ usage: null }), { type: 'open-switch', taskId: usage.taskId }] : usageScroll(c);

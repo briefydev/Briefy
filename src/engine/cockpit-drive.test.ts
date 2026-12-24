@@ -729,56 +729,44 @@ describe.each([{ cols: 60, rows: 24 }, { cols: 80, rows: 24 }, { cols: 140, rows
     } finally { m.app.quit(); }
   });
 
-  /** The keys of a line as fast as they are typed, with nothing on the clock brought to its end between them. */
-  const quick = (m: ReturnType<typeof stand>, line: string): void => { for (const ch of line) m.term.feed(ch); };
-  const composed = (m: ReturnType<typeof stand>): string => { m.app.flush(); return m.app.state().editor.text; };
-
-  it.each(['do it now', 'when it fails, retry', 'make it fast', 'mad idea', 'mist', 'so what is left', 'd w'])('keeps %j whole at the usage card, whose own keys are among its letters', async (line) => {
+  /** A line typed at the usage card; what is in the chat input then, and what was sent. */
+  const atUsage = async (line: string, then: (m: ReturnType<typeof stand>) => void): Promise<void> => {
     const m = await opened(usage, known);
-    try {
-      quick(m, line);
-      expect(composed(m)).toBe(line);
-      expect(m.app.state().ui.usage ?? null).toBeNull();
-      expect(askedFor(m, 'turn.run')).toEqual([]);
-    } finally { m.app.quit(); }
-  });
+    try { typed(m, line); then(m); } finally { m.app.quit(); }
+  };
+  const left = (m: ReturnType<typeof stand>): readonly unknown[] => [m.app.state().editor.text, askedFor(m, 'turn.run'), m.app.state().ui.usage ?? null];
 
-  it('puts a word made only of the usage card’s keys in the line on Enter, and sends it on the next', async () => {
-    const m = await opened(usage, known);
-    try {
-      quick(m, 'mad\r');
-      expect(composed(m)).toBe('mad');
-      expect(askedFor(m, 'turn.run')).toEqual([]);
+  it.each(['do it now', 'when it fails, retry', 'make it fast', 'mad idea', 'mist', 'so what is left', 'd w'])('keeps %j whole at the usage card, whose own keys are among its letters', (line) =>
+    atUsage(line, (m) => { expect(left(m)).toEqual([line, [], null]); }));
+
+  it('puts a word made only of the usage card’s keys in the line on Enter, and sends it on the next', () =>
+    atUsage('mad\r', (m) => {
+      expect(left(m)).toEqual(['mad', [], null]);
       m.term.feed('\r');
       expect(askedFor(m, 'turn.run')).toEqual([{ input: 'mad' }]);
-    } finally { m.app.quit(); }
-  });
+    }));
 
-  it.each(['2 tests fail', '2fix'])('picks no model for %j, and one for the number alone', async (line) => {
-    const m = await opened(picker);
-    const picks = (): number => askedFor(m, 'front.select').length + askedFor(m, 'role.set').length;
-    try {
-      quick(m, line);
-      expect(composed(m)).toBe(line);
-      expect([m.app.state().ui.picking, picks()]).toEqual([false, 0]);
-      m.term.feed('\u0015');
-      picker(m);
-      m.app.flush();
-      quick(m, '2');
-      expect(picks()).toBe(0);
-      m.app.flush();
-      expect(picks()).toBe(1);
-    } finally { m.app.quit(); }
-  });
+  it('asks for the full status on s and Enter, and says so between the two', () =>
+    atUsage('ds', (m) => {
+      expect(left(m)).toEqual(['', [], { taskId: null, page: 'details', status: true }]);
+      expect(m.frame().join('\n')).toContain('↵ full status');
+      expect(m.frame().every((r) => r.length <= size.cols)).toBe(true);
+      m.term.feed('\r');
+      expect(askedFor(m, 'turn.run')).toEqual([{ input: '/status details' }]);
+    }));
 
-  it('turns the usage card’s pages on one key, with nothing in the line', async () => {
-    const m = await opened(usage, known);
-    try {
-      typed(m, 'd');
-      expect(m.app.state().ui.usage).toEqual({ taskId: null, page: 'details' });
+  it('turns the usage card’s pages on one key, with nothing in the line', () =>
+    atUsage('d', (m) => {
+      expect(left(m)).toEqual(['', [], { taskId: null, page: 'details' }]);
       typed(m, 'w');
-      expect(m.app.state().ui.usage).toEqual({ taskId: null, page: 'workers' });
-      expect(m.app.state().editor.text).toBe('');
+      expect(left(m)).toEqual(['', [], { taskId: null, page: 'workers' }]);
+    }));
+
+  it('picks a model on its number at once', async () => {
+    const m = await opened(picker);
+    try {
+      typed(m, '2');
+      expect(askedFor(m, 'front.select').length + askedFor(m, 'role.set').length).toBe(1);
     } finally { m.app.quit(); }
   });
 

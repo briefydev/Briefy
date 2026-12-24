@@ -132,23 +132,26 @@ describe('the row of a card that takes your own words', () => {
     expect(m.app.state().editor.text).toBe('teal');
   });
 
+  /** The line you are given back when Esc puts the card away. */
+  const putAway = (): string => {
+    feed(ESC);
+    expect(m.frame().join('\n')).not.toContain('Which one?');
+    return m.app.state().editor.text;
+  };
+
   it('keeps what is typed on a set answer in your line, never in the row, and gives it back on Esc', () => {
     comes(CARDS['a question']);
     feed('z', 'q', '/', '!');
     expect([m.app.state().editor.text, m.app.state().aside?.draft.text, answers()]).toEqual(['', 'zq/!', []]);
     expect(m.frame().join('\n')).toContain('draft kept');
-    feed(ESC);
-    expect(m.frame().join('\n')).not.toContain('Which one?');
-    expect(m.app.state().editor.text).toBe('zq/!');
+    expect(putAway()).toBe('zq/!');
   });
 
   it('begins no line you cannot see with a chord on a set answer, and gives the composer back empty on Esc', () => {
     comes(CARDS['a question']);
     feed('\u0019', '\u0005');
     expect([m.app.state().editor.text, answers()]).toEqual(['', []]);
-    feed(ESC);
-    expect(m.frame().join('\n')).not.toContain('Which one?');
-    expect(m.app.state().editor.text).toBe('');
+    expect(putAway()).toBe('');
     feed(ENTER);
     expect(m.frame().join('\n')).toContain('Which one?');
   });

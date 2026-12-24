@@ -207,6 +207,7 @@ const readingsOf = (f: FrameInput, a: About): readonly Reading[] => {
   return [...(gone ? [] : [contextReading(a.w === null ? f.status.ctx : workerFill(a.w))]), ...plan, dayReading(f.extra.day)];
 };
 
+const STATUS: Key = { key: 's', word: 'full status' };
 const SWITCH_KEY: Key = { key: '↵', word: 'choose agent' };
 const NOW_KEYS: readonly Key[] = [{ key: 'w', word: 'workers' }, { key: 'm', word: 'models' }, { key: 'd', word: 'details' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }];
 const nowModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
@@ -219,7 +220,7 @@ const nowModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 
 const detailsModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
   const width = Math.max(NARROWEST, Math.min(WIDEST, room));
   const cells = [titleRow(titleOf(f, a), width), ...identityRows(f, a), ...detailsRows(f, a, width)].flatMap((row) => wrapRuns(row, width));
-  return { cells, keys: [...(usageSwitchAllowed(f) ? [SWITCH_KEY] : []), { key: 'd', word: 'overview' }, { key: 's', word: 'full status' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }], picks: cells.map(() => null), tight: true };
+  return { cells, keys: [...(usageSwitchAllowed(f) ? [SWITCH_KEY] : []), { key: 'd', word: 'overview' }, STATUS, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }], picks: cells.map(() => null), tight: true };
 };
 
 const pageOf = (rows: (f: FrameInput, width: number) => Rows) => (f: FrameInput, _a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
@@ -235,5 +236,7 @@ export const usageModal = (f: FrameInput, o: { readonly dock: number }): Modal |
   if (usage === null) return null;
   const about: About = { taskId: usage.taskId, w: usage.taskId === null ? null : lastWorkerOf(f.live.tree, usage.taskId) }, room = o.dock - SIDES * GLASS_SIDE;
   const page = PAGES[usage.page ?? 'card'](f, about, room);
-  return { id: 'usage', kind: 'opened', title: '', ...page, scroll: f.ui.modalScroll, glass: true };
+  // `s` was pressed: ↵ is the full status until another key is.
+  const status = usage.status === true ? { keys: [{ key: '↵', word: STATUS.word }, ...(page.keys ?? []).filter((k) => k.key !== '↵' && k.key !== STATUS.key)] } : {};
+  return { id: 'usage', kind: 'opened', title: '', ...page, ...status, scroll: f.ui.modalScroll, glass: true };
 };

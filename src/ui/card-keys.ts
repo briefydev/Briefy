@@ -1,5 +1,5 @@
-// The keys that answer a card (§4a S5): arrows walk the choices, Enter takes the one you are on, the letters
-// and digits answer directly, and what you type instead becomes the answer in your own words. The login card's
+// The keys that answer a card (§4a S5): arrows walk the choices, a letter goes to its own, Enter takes the one
+// you are on, a digit answers directly, and what you type instead becomes the answer in your own words. The login card's
 // keys live here too, because the two cards stand in the same place.
 import { addressedCard, answerable, barAt, blankDraft, cardHolds, choicesFor, enterOff, movedOver, walkable, type CardChoice } from './card-model.js';
 import { takesWords } from './derive.js';
@@ -7,7 +7,7 @@ import { NO_WRAP, placeOf, wrapDraft } from './draft.js';
 import type { Command, KeyContext, Ui } from './keymap.js';
 import { OPTION_DIGITS } from './keys.js';
 import { MASKED } from '../core/events.js';
-import type { Question } from './state.js';
+import type { Login, Question } from './state.js';
 
 const p = (patch: Partial<Ui>): Command => ({ type: 'patch', patch });
 const rpc = (method: string, params: unknown, said?: string): Command => ({ type: 'call', method, params, ...(said === undefined ? {} : { said }) });
@@ -110,7 +110,7 @@ const ENTER_OFF: Command = { type: 'say', text: 'Enter answers after ↑ or ↓ 
  *  answers nothing — it puts the caret in the row, and the line typed there is the answer. Null: not a movement key. */
 const cardNav = (c: KeyContext): Command[] | null => {
   const q = c.question;
-  if (!q) return null;
+  if (!q) return c.key.return ? loginKey(c, '') : null;
   const walk = walkable(q);
   if (walk.length === 0) return null;
   const at = barAt(q, c.ui.choice);
@@ -215,7 +215,7 @@ const queued = (c: KeyContext): Command[] | null => {
 const walked = (c: KeyContext): Command[] | null => scrolled(c) ?? queued(c) ?? cardNav(c);
 
 /** Every key an open card takes, in order: bringing a hidden one back, the queue, movement, the address, then a
- *  letter or digit that answers, then the composer. The page keys never reach here — they read the dialog itself, and
+ *  digit that answers or a letter that picks, then the composer. The page keys never reach here — they read the dialog itself, and
  *  `scrollKey` answers them before anything else does (§1). */
 export const cardFocusKey = (c: KeyContext): Command[] | null => {
   const first = hidden(c);
@@ -227,12 +227,18 @@ export const cardFocusKey = (c: KeyContext): Command[] | null => {
   // off the bar as much as off `answering` (`addressedCard`): a words-only card's only row is the field and the
   // bar stands on it from the start, so the first letter typed at it is the first letter of the answer — not a
   // brief for a second worker, which is what it became (D2, the owner, 2026-09-16). On a mixed card with the
-  // bar on `Yes, once` nothing here changes: `y` allows and any other letter is new work (2026-09-03).
+  // bar on `Yes, once` nothing here changes: `y` picks and any other letter is new work (2026-09-03).
   if (addressedCard(c.ui, c.question)) return spaceOnField(c, c.question);
   const addressed = addressCard(c);
   if (addressed !== null) return addressed;
   const plain = !c.key.ctrl && !c.key.meta && c.input !== '';
   return plain ? cardAnswer(c, c.input) : null;
+};
+
+/** **A letter picks, and Enter answers**: it may be the first of a word (`engine/inputs.ts`), so it sends nothing. */
+const picked = (c: KeyContext, q: Question, answer: string): Command[] | null => {
+  const choice = walkable(q).findIndex((ch) => ch.answer === answer);
+  return choice < 0 ? null : [p({ choice, ...movedOver(c.ui, q.questionId, choice) })];
 };
 
 const cardKey = (c: KeyContext, input: string): Command[] | null => {
@@ -245,36 +251,27 @@ const cardKey = (c: KeyContext, input: string): Command[] | null => {
   if (input === 'e' && q.kind === 'plan') return [{ type: 'edit-plan' }];
   if (input === 'e' && edits(q)) return [p(inRow(q)), { type: 'edit', action: { type: 'set', text: `edit:${JSON.stringify(q.input)}` } }];
   const chosen = answerFor(q, input);
-  return chosen === null ? null : answerWith(q, chosen);
+  if (chosen === null) return null;
+  return OPTION_DIGITS.includes(input) ? answerWith(q, chosen) : picked(c, q, chosen);
 };
 
 /** `l` signs in — or, for a key refused, runs `/key` for a new one — `u` switches to the login that still works, `n` puts the
  *  card away. */
-const loginKey = (c: KeyContext, input: string): Command[] | null => {
-  const l = c.login;
-  // A question and a lapsed login can be up together; the frame draws the question, so the keys are its.
-  if (!l || c.question) return null;
+const loginAct = (l: Login, input: string): Command[] | null => {
   if (input === 'l' && l.key !== undefined) return [{ type: 'dismiss-login' }, { type: 'edit', action: { type: 'set', text: `/key ${l.key.word}` } }, { type: 'submit' }];
   if (input === 'l') return l.signIn === null ? [{ type: 'say', text: `sign in with ${l.model}'s own CLI, then /use it again` }] : [{ type: 'sign-in', candidate: l.candidate, program: { command: l.signIn.command, args: l.signIn.args } }];
   if (input === 'u' && l.alternative !== null) return [{ type: 'dismiss-login' }, rpc('front.select', { id: l.alternative.id })];
   return input === 'n' ? [{ type: 'dismiss-login' }] : null;
 };
 
-/** The row a letter answers with, or -1. */
-export const rowOfAnswer = (q: Question | null, input: string): number => {
-  const answer = q === null ? null : answerFor(q, input);
-  return q === null || answer === null ? -1 : walkable(q).findIndex((ch) => ch.answer === answer);
-};
-
-/** **A letter that is a card's key may also begin a word**, so it waits for the next key (`engine/inputs.ts`): an answer,
- *  the row for your words, what a card only shows, or what brings a hidden one back. A digit or a blank never waits. */
-export const letterHeld = (c: KeyContext): boolean => c.focus === 'card' && c.input.length === 1 && c.input !== ' ' && !OPTION_DIGITS.includes(c.input) && !c.ui.prefix && c.ui.rowMenu === null && readsLetter(c);
-
-const readsLetter = (c: KeyContext): boolean => {
-  const q = c.question;
-  if (q === null) return loginKey(c, c.input) !== null;
-  if (c.ui.cardHidden === q.questionId) return (hidden(c)?.length ?? 0) > 0;
-  return c.ui.draftHeld !== true && !addressedCard(c.ui, q) && cardReads(q, c.input);
+/** The login card's keys: a letter lights its row, and Enter does what the lit one says. A question and a lapsed login
+ *  can be up together; the frame draws the question, so the keys are its. */
+const loginKey = (c: KeyContext, input: string): Command[] | null => {
+  const l = c.login;
+  if (!l || c.question) return null;
+  if (!c.key.return) return loginAct(l, input) === null ? null : [p({ loginPick: { id: l.candidate, key: input } })];
+  const act = c.ui.loginPick?.id === l.candidate ? loginAct(l, c.ui.loginPick.key) : null;
+  return act === null ? null : [p({ loginPick: undefined }), ...act];
 };
 
 const cardAnswer = (c: KeyContext, input: string): Command[] | null => loginKey(c, input) ?? cardKey(c, input);

@@ -221,7 +221,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   // A region scrolled back stays on its row while rows arrive, in every frame that is painted (`anchor.ts`).
   const anchor = createAnchor(s);
   const painter = createPainter(s, term, bell, { before: anchor, painted: (f) => { watch.painted(f); trace?.painted(f); ready.painted(); }, answered: () => { watch.answered(); ready.painted(); } });
-  const ready = createCardReady(s, { write: term.write, changed: () => { alone(settle); }, say: (text) => { actions.say(text, '', { note: 'hint' }); } });
+  const ready = createCardReady(s, { write: term.write, changed: () => { alone(settle); } });
   const finish = (): void => { painter.stop(); term.close(); finished(); };
   // `say` is the actions' own, bound late: the effects are built first because the actions need them back.
   const effects = createEffects(s, { bell, changed: painter.schedule, setMouse: term.setMouse, copy: (text) => { sendCopy(text, term.write); }, say: (text) => { actions.say(text); }, fronts: () => { void actions.frontsChanged(); } });
@@ -312,7 +312,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     const line = away.changed(focused);
     if (line !== null) actions.say(line);
   };
-  const inputs = createInputs(s, { ...actions, ready, settle: () => { alone(settle); } });
+  const inputs = createInputs(s, { ...actions, ready });
   const handle = (i: Input): void => {
     watch.input(inputWord(i));
     boardRestInput(s, i.kind);
@@ -320,7 +320,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     if (actions.pickerHolds(i)) return;
     if (i.kind === 'key') inputs.key(i);
     else if (i.kind === 'paste') inputs.pasted(i.text);
-    else if (i.kind === 'mouse') inputs.mouse(i.report);
+    else if (i.kind === 'mouse') actions.onMouse(i.report);
     else if (i.kind === 'focus') focusChanged({ focused: i.focused });
     else { painter.reply(i.text); ready.reply(i.text); trace?.reply(i.text); }
   };
@@ -361,7 +361,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     trace?.stop();
     stopClock();
     keys.stop();
-    inputs.stop();
+    ready.stop();
     for (const off of offs) off();
     batch.stop();
   });
@@ -371,7 +371,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     flush: () => {
       batch.stop();
       settle();
-      inputs.rest();
+      ready.rest();
       settle();
       atRest(s, nowOf(s.props));
       painter.paintNow();

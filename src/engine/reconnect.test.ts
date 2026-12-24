@@ -2,7 +2,7 @@
 // word while the daemon is gone, the draft and the queue kept across the outage, and the screen rebuilt from
 // what the daemon that came back answered — never from the ghost's.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OLDER, OLDER_BY_NUMBER, reloadState, restoreClient, takeUpdate, type ReloadState } from './reload.js';
+import { OLDER, reloadState, restoreClient, takeUpdate, type ReloadState } from './reload.js';
 import { BACK, createReconnect, holderOf } from './reconnect.js';
 import { everyFrame, mount, settle } from './drive-fixture.js';
 import { transcriptSinceParams, type BoardRow } from '../core/rpc.js';
@@ -486,21 +486,22 @@ describe('createReconnect', () => {
       r.stop();
     });
 
-    it('R reloads only the focused update card, keeps the stashed draft and restores it without a chat turn', async () => {
+    it('R and Enter reload only the focused update card, keeps the stashed draft and restores it without a chat turn', async () => {
       const board = [row('7', 'running')];
       let kept: ReloadState | undefined;
       let reloads = 0;
       const m = mount({ board, again: () => Promise.resolve(err('offline')), reload: (state) => { kept = state; reloads += 1; }, answer: (method) => method === 'status' ? { candidate: 'fake:a', prefixHash: '', busy: false, pending: [], adapters: [], build: String(Number(buildStamp()) + 1_000) } : null });
       m.term.feed('unsent draft');
       m.term.feed('\u001b[I');
-      await until(() => m.frame().join('\n').includes(OLDER_BY_NUMBER));
+      await until(() => m.frame().join('\n').includes(OLDER));
       m.term.feed('R');
       expect(reloads).toBe(0); // The composer owns letters while it has a draft.
       m.term.feed('\u0013'); // The existing stash gesture leaves the update card focused.
       expect(m.frame().join('\n')).toContain(OLDER);
       m.term.feed('R');
-      m.term.feed('R');
-      m.app.flush();
+      expect(reloads).toBe(0);
+      m.term.feed('\r');
+      m.term.feed('\r');
       if (reloads === 0) m.app.quit();
       expect(reloads).toBe(1);
       await m.app.done;
@@ -702,7 +703,7 @@ describe('createReconnect', () => {
 // three seconds later, saying nothing. A stop you asked for is on record in the home (`core/stop-mark.ts`), and a knock
 // that finds no daemon answers it — whenever the window knocks, however it missed the stop itself.
 describe('a stop you asked for', () => {
-  const STOPPED = 'Briefy was stopped — press S to start it again here, or ^C ^C to quit';
+  const STOPPED = 'Briefy was stopped — press 1 to start it again here, or ^C ^C to quit';
   const WAS_STOPPED = 'Briefy was stopped — it starts again only when you say so on its card';
   const starts = (asked: readonly (Wake | undefined)[]): number => asked.filter((o) => o?.start === 'now').length;
   /** A window whose daemon went and whose knocks are answered "stopped on purpose" until `isBack` says one is back. */
@@ -716,13 +717,14 @@ describe('a stop you asked for', () => {
   type Window = ReturnType<typeof stoppedOn>['m'];
   const shows = (m: Window, text: string): Promise<void> => vi.waitFor(() => { expect(m.frame().join('\n')).toContain(text); }, { timeout: 4_000, interval: 10 });
 
-  it('starts no daemon by itself, says Briefy was stopped and never that it is reconnecting, and starts one on S', async () => {
+  it('starts no daemon by itself, says Briefy was stopped and never that it is reconnecting, and starts one on S and Enter', async () => {
     // Back from the knock after the one that started it.
     let started = false;
     const { asked, m } = stoppedOn((o) => { const was = started; started ||= o?.start === 'now'; return was; });
     await shows(m, STOPPED);
     expect([m.frame().join('\n').includes(GONE), starts(asked)]).toEqual([false, 0]);
     m.term.feed('S');
+    m.term.feed('\r');
     await shows(m, BACK);
     const screen = m.frame().join('\n');
     expect([starts(asked), screen.includes(STOPPED)]).toEqual([1, false]);
