@@ -457,6 +457,7 @@ describe('the chat’s own commands', () => {
     try {
       expect(shell?.said).toContain('Your Bash commands run in Briefy’s sandbox');
       expect(shell?.said).toContain(REPOS_CLOSED);
+      expect(REPOS_CLOSED).toContain('refused, or what it made is moved aside after it');
       expect((await run('echo "${BRIEFY_PROBE_TOKEN:-unset}"')).stdout).toBe('unset\n');
       const pushed = await run('git push https://github.com/briefy-test/none.git HEAD:refs/heads/main');
       expect([pushed.failed, pushed.stderr.includes('Briefy refused a git push on github.com')]).toEqual([true, true]);

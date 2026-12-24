@@ -1470,8 +1470,8 @@ When you open a CLI yourself, more of it is yours:
   written in the work itself: the merge line and the news of the merge name each one and give the command that fills them,
   `git submodule update --init -- <paths>`. A task's checkout that holds submodules is kept, never forced away, because
   commits made in them may exist nowhere else; the task's row says where it is.
-- **The chat adds a submodule with its git tool.** A command the chat runs in the sandbox cannot make a git repository
-  below the project's root, a submodule's store among them. The chat is told so, with the way that works: its git tool
+- **The chat adds a submodule with its git tool.** A command the chat runs in the sandbox adds no git repository
+  below the project's root, a submodule among them: it is refused, or what it made is moved aside after it. The chat is told so, with the way that works: its git tool
   adds the submodule and pins it to a commit. That tool runs git in a submodule only where its store is one this repo
   made for it, and holds that submodule's settings to the same rules as the project's own.
 - **Files git ignores that a task made outlive its checkout.** Git deletes ignored files with a checkout without a

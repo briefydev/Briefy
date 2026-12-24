@@ -26,14 +26,14 @@ export const submoduleFolders = async (root: string): Promise<Result<readonly st
 };
 
 /** git's options of `add` and `update` whose value is the next word (`git submodule -h`). */
-const VALUES: ReadonlySet<string> = new Set(['-b', '--branch', '--name', '--reference', '--depth', '--filter', '-j', '--jobs']);
+const VALUES: ReadonlySet<string> = new Set(['-b', '--branch', '--name', '--reference', '--depth', '--filter', '--ref-format', '-j', '--jobs']);
 /** The subverb, and its words past the options and their values. */
 const submoduleLine = (rest: readonly string[]): { readonly sub: string; readonly words: readonly string[] } => {
   const [sub = '', ...words] = rest.filter((word, at) => !word.startsWith('-') && !VALUES.has(rest[at - 1] ?? ''));
   return { sub, words };
 };
-/** Whether the line fetches from an address, and checks out what came. */
-const submoduleReaches = (rest: readonly string[]): boolean => ['add', 'update'].includes(submoduleLine(rest).sub);
+/** Whether the line fetches from an address, or checks out what came. */
+const submoduleReaches = (rest: readonly string[]): boolean => ['add', 'update', 'clone'].includes(submoduleLine(rest).sub);
 
 /** The folder git makes for an address with none named: its last part, past `/` or a host's `:`, without `.git`. */
 const folderOf = (address: string): string => {
@@ -126,8 +126,8 @@ const submodulesShut = async (repo: string, rest: readonly string[]): Promise<Re
 
 /** What git runs for a line, and what its answer adds. */
 export type Shut = { readonly args: readonly string[]; readonly note: string };
-/** **A submodule line as the tool runs it.** One that only `reads` always answers: where git may not enter a submodule,
- *  from this repo alone, with the reason. */
+/** **A submodule line as the tool runs it.** Where git may not enter a submodule, one that only `reads` answers from this
+ *  repo alone, with the reason. */
 export const submoduleRun = async (repo: string, { args, rest, reads }: { readonly args: readonly string[]; readonly rest: readonly string[]; readonly reads: boolean }): Promise<Result<Shut, string>> => {
   const shut = await submodulesShut(repo, rest);
   if (shut.ok) return ok({ args: [...shut.value, ...args], note: '' });

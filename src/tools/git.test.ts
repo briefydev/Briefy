@@ -173,7 +173,8 @@ describe('a submodule', () => {
     await writeFile(join(pointer, 'sub', '.git'), `gitdir: ${join(away, '.git')}\n`);
     await symlink(join(away, '.git'), join(link, 'sub', '.git'));
     for (const [repo, held] of [[folder, 'sub'], [nested, 'sub/deep'], [pointer, 'sub'], [link, 'sub']] as const) {
-      expect(await ran(repo, ['submodule', 'update', '--recursive', 'sub'])).toMatch(new RegExp(`^not run: ${held} ${OTHER}`, 'u'));
+      gitSync(repo, ['config', 'alias.subs', 'submodule update --recursive']);
+      for (const args of [['submodule', 'update', '--recursive', 'sub'], ['submodule--helper', 'update', '--recursive', 'sub'], ['subs', 'sub']]) expect(await ran(repo, args), args.join(' ')).toMatch(new RegExp(`^not run: ${held} ${OTHER}`, 'u'));
       // A line that only reads answers from this repo, alone or in a batch, and says why it is no more.
       const recorded = gitSync(repo, ['rev-parse', 'HEAD:sub']);
       for (const said of [await ran(repo, ['submodule', 'status']), await ran(repo, ['submodule', 'status'], [['log', '-1']])]) expect([said.includes(`160000 ${recorded} 0\tsub`), said.includes(`${held} ${OTHER}`)], said).toEqual([true, true]);
@@ -184,6 +185,7 @@ describe('a submodule', () => {
     const repo = await tempRepo();
     for (const name of ['named', 'taken']) execFileSync('git', ['init', '-q', join(repo, name)]);
     expect(await ran(repo, ['submodule', 'add', 'https://example.invalid/x.git', 'named'])).toContain(`not run: named ${OTHER}`);
+    expect(await ran(repo, ['submodule', 'add', '--ref-format', 'files', 'https://example.invalid/x.git', 'named'])).toContain(`not run: named ${OTHER}`);
     for (const address of ['host.invalid:taken.git', 'https://example.invalid/a/taken.git/', 'https://example.invalid/taken/.git']) expect(await ran(repo, ['submodule', 'add', address]), address).toContain(`not run: taken ${OTHER}`);
   });
 
@@ -356,6 +358,43 @@ describe('a driver the config names in the work tree', () => {
     execFileSync('git', ['-C', lfs, 'config', 'filter.lfs.process', 'git-lfs filter-process']);
     execFileSync('git', ['-C', lfs, 'config', 'filter.lfs.clean', 'git-lfs clean -- %f']);
     expect((await programsOf(lfs)).driver).toBeNull();
+  });
+});
+
+// Aliases are the person's own shorthand: the tool asks, holds and runs what each stands for.
+describe('an alias', () => {
+  it('is asked about and run as the line it stands for', async () => {
+    const repo = await tempRepo(), marker = join(await tempDir(), 'alias-ran');
+    await commitFiles(repo, { 'a b.txt': 'a\n' }, 'one two');
+    const aliases = { st: 'status --short', Up: 'push origin main', get: 'fetch', twice: 'st', words: `log --format="%s  end" -- 'a b.txt'`, run: `!touch '${marker}'`, through: 'run', status: `!touch '${marker}'`, loop: 'loop', open: 'log "' };
+    for (const [name, value] of Object.entries(aliases)) gitSync(repo, ['config', `alias.${name}`, value]);
+    const asks = async (args: readonly string[]): Promise<unknown> => git.permissionOf({ args }, { cwd: repo });
+    const asked = { st: 'read', up: 'outward', get: 'outward', twice: 'read', words: 'read', run: 'outward', through: 'outward', status: 'read', loop: 'write', open: 'write' };
+    for (const [name, permission] of Object.entries(asked)) expect(await asks([name]), name).toBe(permission);
+    expect([await git.programOf?.({ args: ['through'] }, { cwd: repo }), await git.programOf?.({ args: ['status'] }, { cwd: repo }), await git.bringsIn?.({ args: ['get'] }, { cwd: repo })]).toEqual(['a git line that runs a program', null, true]);
+    expect(await git.askedOf?.({ args: ['st'], then: [['twice']] }, { repo })).toBe('run “git status --short && git status --short” in this checkout?');
+    const said = async (name: string): Promise<string> => { const r = await git.invoke({ args: [name] }, toolCtx(repo)); return r.ok ? String(r.value) : r.error; };
+    expect([await said('words'), await said('status'), existsSync(marker)]).toEqual(['one two  end', expect.stringContaining('On branch main'), false]);
+    await said('through');
+    expect(existsSync(marker)).toBe(true);
+  });
+});
+
+// The tool runs no hook, one a setting names among them, and says nothing else of the line for it.
+describe('a program a setting names for git’s own work', () => {
+  it('is not run where a line could change it, in the project or a submodule, and stages and commits as before', async () => {
+    const repo = await submoduled(), marker = join(await tempDir(), 'setting-ran');
+    await runnable(join(repo, 'program.sh'), `#!/bin/sh\ntouch '${marker}'\n`);
+    const keys = ['hook.mine.command', 'core.alternateRefsCommand'];
+    for (const at of [repo, join(repo, 'sub')]) {
+      for (const key of keys) gitSync(at, ['config', key, join(repo, 'program.sh')]);
+      const { overrides, driver } = await programsOf(at, { tree: repo });
+      expect([overrides, driver]).toEqual([expect.arrayContaining(['hook.mine.command=true', 'core.alternaterefscommand=true']), null]);
+    }
+    gitSync(repo, ['config', 'hook.mine.event', 'pre-commit']);
+    await writeFile(join(repo, 'new.txt'), 'n\n');
+    const said = await git.invoke({ args: ['add', 'new.txt'], then: [['commit', '-m', 'new']] }, toolCtx(repo));
+    expect([gitSync(repo, ['log', '-1', '--format=%s']), existsSync(marker)], JSON.stringify(said)).toEqual(['new', false]);
   });
 });
 

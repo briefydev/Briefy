@@ -44,14 +44,15 @@ const trusted = async (value: string, w: Where, o: { readonly bare: boolean }): 
   return true;
 };
 
-/** Drivers a file's attributes pick, and what each is overridden to: content passed through, a plain `diff -u` of the
- *  two sides git hands an external diff (`$2` and `$5`, `git help git` GIT_EXTERNAL_DIFF), no merge. */
-const DRIVER = /^(filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:textconv|command)|merge\..+\.driver|diff\.external)$/iu;
+/** Drivers a file's attributes pick, and what each is overridden to: content passed through, a plain `diff -u` of the two
+ *  sides git hands an external diff (`$2` and `$5`, GIT_EXTERNAL_DIFF), no merge; a hook or listing of git's own, nothing. */
+const DRIVER = /^(filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:textconv|command)|merge\..+\.driver|diff\.external)$|^(?:hook\..+\.command|core\.alternaterefscommand)$/iu;
 const DIFF_U = 'sh -c \'diff -u "$2" "$5" || true\' --';
 const overrideOf = (key: string): readonly string[] => {
   const filter = /^filter\.(.+)\.process$/iu.exec(key);
   if (filter !== null) return [`${key}=`, `filter.${filter[1] ?? ''}.required=false`, `filter.${filter[1] ?? ''}.clean=cat`, `filter.${filter[1] ?? ''}.smudge=cat`];
   if (/\.(?:clean|smudge|textconv)$/iu.test(key)) return [`${key}=cat`];
+  if (/^(?:hook|core)\./iu.test(key)) return [`${key}=true`];
   return /\.driver$/iu.test(key) ? [`${key}=false`] : [`${key}=${DIFF_U}`];
 };
 /** Programs a push or fetch runs: who you are to the remote, and how it is reached. */
@@ -87,7 +88,7 @@ const readOne = async (read: Read, w: Where, key: string, value: string): Promis
   if (value === '') return;
   if (DRIVER.test(key) && !(await trusted(value, w, { bare: false }))) {
     read.overrides.push(...overrideOf(key).flatMap((kv) => ['-c', kv]));
-    read.driver ??= said(key, value, 'stages nothing through it');
+    if (!/^(?:hook|core)\./iu.test(key)) read.driver ??= said(key, value, 'stages nothing through it');
   } else if (REACHER.test(key) && !(await trusted(helperValue(key, value), w, { bare: true }))) read.reacher ??= said(key, value, 'reaches no remote with it');
 };
 

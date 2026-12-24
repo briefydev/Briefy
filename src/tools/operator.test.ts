@@ -303,7 +303,7 @@ describe('the git tool (know and act)', () => {
       ['-c', 'core.fsmonitor=sh', 'status'], ['-c', 'alias.x=!sh', 'x'], ['--config-env=diff.external=EDITOR', 'diff'], ['--exec-path=/tmp', 'help', '-w', 'log'], ['-c', 'init.templateDir=/tmp/hooks', 'init'],
       ['config', 'core.fsmonitor', 'sh'], ['config', 'set', 'core.pager', 'sh'], ['config', '--global', 'diff.external', 'sh'], ['config', 'alias.st', '!sh'], ['config', '--comment', 'x', 'core.fsmonitor', 'sh'],
       ['config', '--file', '/Users/x/.bashrc', 'user.name', 'x'], ['config', '-e'], ['config', '--rename-section', 'user', 'alias'],
-      ['rebase', '-x', 'sh', 'HEAD~1'], ['rebase', '-ixsh', 'HEAD~1'], ['rebase', '--ex=sh', 'HEAD~1'], ['bisect', 'run', 'sh'], ['submodule', 'foreach', 'sh'], ['archive', '--remote=.', '--exec=sh', 'HEAD'],
+      ['rebase', '-x', 'sh', 'HEAD~1'], ['rebase', '-ixsh', 'HEAD~1'], ['rebase', '--ex=sh', 'HEAD~1'], ['bisect', 'run', 'sh'], ['submodule', 'foreach', 'sh'], ['submodule--helper', 'foreach', 'sh'], ['archive', '--remote=.', '--exec=sh', 'HEAD'],
       ['difftool', '-y', 'HEAD~1'], ['filter-branch', '--tree-filter', 'sh'], ['instaweb'], ['daemon'],
     ];
     for (const args of programs) expect(gitPermission(args), args.join(' ')).toBe('outward');
@@ -331,6 +331,8 @@ describe('the git tool (know and act)', () => {
     const marker = join(repo, 'from-the-phone');
     const ran = await gate.call('c1', 'git', { args: ['grep', `-Otouch ${marker};true`, '-e', 'checks'] });
     expect(ran).toEqual({ ok: false, error: notFromAPhone('a git line that runs a program') });
+    execFileSync('git', ['-C', repo, 'config', 'alias.mark', `!touch ${marker}`]);
+    expect(await gate.call('c3', 'git', { args: ['mark'] })).toEqual({ ok: false, error: notFromAPhone('a git line that runs a program') });
     expect(existsSync(marker)).toBe(false);
     expect(asked).toEqual([]);
     expect(await gate.call('c2', 'git', { args: ['status', '--short'] })).toEqual({ ok: true, value: 'ok (no output)' });

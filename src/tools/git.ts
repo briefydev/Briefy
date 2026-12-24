@@ -4,7 +4,7 @@
 import { access, constants } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { GIT_VALUES, gitReadActs, grepPager, spells } from '../harness/shell-line.js';
+import { gitReadActs, grepPager, spells } from '../harness/shell-line.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
@@ -16,6 +16,7 @@ import { gh, type Gh } from '../harness/gh.js';
 import { notOnGithub } from '../harness/pr-publication.js';
 import { pushedOnly } from '../harness/pr-publication-remote.js';
 import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
+import { asGitReads, verbAt } from './git-alias.js';
 import { gitPlaces } from './held-places.js';
 import { pushSaid } from './git-push-said.js';
 import { pushHeld } from './push-secrets.js';
@@ -64,11 +65,10 @@ const LOOKS: ReadonlySet<string> = new Set(['--no-pager', '-P', '--no-replace-ob
 
 type Line = { readonly verb: string; readonly lead: readonly string[]; readonly rest: readonly string[] };
 
-/** The verb, past git's own leading options and the values the closed set says they take: `-c k=v push` is a push. */
+/** The verb, past git's own leading options (`verbAt`): `-c k=v push` is a push, and the program behind `submodule` is it. */
 const verbOf = (args: readonly string[]): Line => {
-  let at = 0;
-  while (at < args.length && (args[at] ?? '').startsWith('-')) at += 1 + Number(GIT_VALUES.has(args[at] ?? ''));
-  return { verb: args[at] ?? '', lead: args.slice(0, at), rest: args.slice(at + 1) };
+  const at = verbAt(args), verb = args[at] ?? '';
+  return { verb: verb === 'submodule--helper' ? 'submodule' : verb, lead: args.slice(0, at), rest: args.slice(at + 1) };
 };
 
 /** What one git line needs of the dial. Unknown verbs are writes: a verb this table has not read is not proven to
@@ -254,6 +254,9 @@ const prTail = (input: Chain): string | null => {
 const RANK: readonly Permission[] = ['read', 'ask', 'write', 'outward'];
 const chainPermission = (input: Chain): Permission =>
   commandsIn(input).map(gitPermission).reduce((was, p) => (RANK.indexOf(p) > RANK.indexOf(was) ? p : was), 'read');
+/** What a call needs of the dial: one the tool refuses needs nothing. */
+const permitted = (input: Chain): Permission =>
+  commandsIn(input).some(elsewhere) ? 'read' : prTail(input) !== null ? gitPermission(commandsIn(input).at(-1) ?? []) : chainPermission(input);
 /** The line as git runs it, or why it must not run: a push of a secret (`push-secrets.ts`), or a
  *  submodule verb that would run what a shell line may have written (`submodule-held.ts`). */
 const heldLine = async (repo: string, args: readonly string[]): Promise<Result<Shut, string>> => {
@@ -394,18 +397,18 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
   // **A line this tool refuses never raises a card** (task row 102): `-C <path>` was asked of the owner, taken, and then
   // refused by the handler below — a yes for something that was never going to run. This tool's alone: `gitPermission`
   // also judges the lines a model's own harness runs unjailed (`own.ts gitRead`), where no handler refuses anything.
-  permissionOf: (input) => (commandsIn(input).some(elsewhere) ? 'read' : prTail(input) !== null ? gitPermission(commandsIn(input).at(-1) ?? []) : chainPermission(input)),
+  permissionOf: (input, place) => asGitReads(place?.cwd, input, permitted),
   // The line as it would be typed (task row 102): the card printed its JSON. A push says where it goes (`git-push-said.ts`).
-  asked: (input, place) => {
+  asked: (typed, place) => asGitReads(place?.repo, typed, (input) => {
     const line = `run “${typedAs(input)}” in this checkout?`;
     const push = commandsIn(input).map(verbOf).find((l) => l.verb === 'push' && l.lead.length === 0);
     const asked = input.pr === true && push !== undefined ? line.replace(/\?$/u, ', then open a pull request for it?') : line;
     return push === undefined || place === undefined ? asked : pushSaid(place.repo, push.rest).then((said) => `${asked}${said}`);
-  },
-  bringsIn: (input) => commandsIn(input).every((args) => bringsIn(verbOf(args))),
+  }),
+  bringsIn: (input, place) => asGitReads(place?.cwd, input, (read) => commandsIn(read).every((args) => bringsIn(verbOf(args)))),
   // A phone's turn hands git no program: its `!` line is refused, and this is the same one.
-  program: (input) => (commandsIn(input).some((args) => handsAProgram(verbOf(args))) ? 'a git line that runs a program' : null),
-  handler: async (input, ctx) => {
+  program: (input, place) => asGitReads(place?.cwd, input, (read) => (commandsIn(read).some((args) => handsAProgram(verbOf(args))) ? 'a git line that runs a program' : null)),
+  handler: async (typed, ctx) => asGitReads(ctx.repo, typed, async (input) => {
     const refused = refusedLine(input);
     if (refused !== null) return refused;
     if (chained(input)) return ctx.repo === '' ? toolOk(commandsIn(input).some((args) => verbOf(args).verb === 'init') ? INIT_ALONE : NO_REPO) : planted(ctx, commandsIn(input), async () => batchRan(ctx, input, g));
@@ -417,7 +420,7 @@ export const gitWith = (g: Gh): UndoableEdit => ({ ...defineTool({
     const branch = prPush(input.args);
     if (branch !== null && input.pr === true) return planted(ctx, [], () => pushedForPr(ctx, input.args, { branch, gh: g }));
     return planted(ctx, [input.args], () => ranSaid(ctx.repo, input.args, { from: input.from }));
-  },
+  }),
 }), undoable: (raw: unknown) => { const read = ARGS.safeParse(raw); return read.success && (chained(read.data) ? ownOrReads(read.data) : ownChange(read.data.args)); } });
 
 export const git = gitWith(gh);

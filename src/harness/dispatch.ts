@@ -52,8 +52,8 @@ export const PLANNED = 'the dial is at plan, so nothing is changed: say what you
 
 /** **A phone's turn runs no program here** (security pass 2026-09-25), and hears so before any card: a card answered
  *  on the phone could only have ended in this refusal (task row 84). */
-const fromAPhone = (tool: Tool, input: unknown, ctx: ToolContext): Decision | null => {
-  const program = ctx.turnDoor === 'remote' ? (tool.programOf?.(input) ?? null) : null;
+const fromAPhone = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision | null> => {
+  const program = ctx.turnDoor === 'remote' ? ((await tool.programOf?.(input, ctx)) ?? null) : null;
   return program === null ? null : { refused: notFromAPhone(program) };
 };
 
@@ -117,13 +117,10 @@ const dialed = async (tool: Tool, input: unknown, ctx: ToolContext, permission: 
 };
 
 /** **On full-auto a clone or a fetch runs unasked**: it only brings something in. Any other outward call is the card. */
-const broughtOrCarded = (tool: Tool, input: unknown, ctx: ToolContext): Decision | Promise<Decision> =>
-  fullAutoOn(ctx.tasks) && personTyped(ctx) && tool.bringsIn?.(input) === true ? 'allow' : carded(tool, input, ctx);
+const broughtOrCarded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> =>
+  fullAutoOn(ctx.tasks) && personTyped(ctx) && (await tool.bringsIn?.(input, ctx)) === true ? 'allow' : carded(tool, input, ctx);
 
-export const askingPermits: Permits = (tool, input, ctx) => {
-  const refused = fromAPhone(tool, input, ctx);
-  return refused === null ? dialPermits(tool, input, ctx) : Promise.resolve(refused);
-};
+export const askingPermits: Permits = async (tool, input, ctx) => (await fromAPhone(tool, input, ctx)) ?? dialPermits(tool, input, ctx);
 
 export type DispatchOptions = {
   readonly registry: Registry;
