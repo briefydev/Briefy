@@ -30,6 +30,7 @@ import { AS_YOU } from './as-you.js';
 import { askedOf, asksFirst } from './weighed.js';
 import { NO_CLIENT } from '../harness/ask.js';
 import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
+import * as downloads from '../workers/cache-logins.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { chatPictures } from '../workers/scratch.js';
 import { workerWritesFor } from '../workers/worker-places.js';
@@ -108,6 +109,15 @@ describe('the shell tool', () => {
     const failed = await shell.invoke({ command: 'echo nope >&2; exit 3' }, ctx);
     expect(failed.ok).toBe(false);
     expect(JSON.stringify(failed)).toContain('nope');
+  });
+
+  onHost('says on a line that failed what a folder that did not answer left closed', async () => {
+    const dir = await repo(), at = behindTheGate(dir, 'n', dialAt('auto-edits'));
+    vi.spyOn(downloads, 'cachesLate').mockReturnValue('your download folders are closed');
+    try {
+      const said = async (command: string): Promise<boolean> => JSON.stringify(await at.gate.call('c', 'shell', { command })).includes('your download folders are closed');
+      expect([await said('false'), await said('true')]).toEqual([true, false]);
+    } finally { vi.restoreAllMocks(); await endTurn(dir, 't1'); }
   });
 
   onHost('starts a command that keeps running, answers its pid at once, leaves it running, and stops it when asked', async () => {

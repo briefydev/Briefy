@@ -152,6 +152,10 @@ export const inScratch = (wrap: Jail['wrap'], s: Wrapped, o: { readonly kept: bo
  *  A worker's is its checkout's, kept and dropped with its scratch: a warm spare's jail is drawn before it has a task. */
 export const CHECKOUT_PICTURES = join('shots', 'pages');
 export const picturesOf = (checkout: string): string => join(paths.home, CHECKOUT_PICTURES, scratchKey(checkout));
+/** The certificates a sandboxed command is told to trust (`code-host-door.ts codeHostTrust`): in the daemon's temp folder, which
+ *  a lease's jail hides, so each jail opens this one file of it. Public, and named for this daemon. */
+export const trustBundle = (): string => join(tmpdir(), `briefy-code-hosts-${String(process.pid)}.pem`);
+
 /** …and the chat's. */
 export const CHAT_PICTURES = join('shots', 'chat');
 export const chatPictures = (): string => join(paths.home, CHAT_PICTURES);

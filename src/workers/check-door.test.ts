@@ -1,7 +1,10 @@
 // A check's own door: the run reaches what it reached without it, and each host it was refused is kept.
+import { writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { homedir, networkInterfaces } from 'node:os';
+import { homedir, networkInterfaces, tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runCheck } from '../harness/check-lane.js';
 import { freshStore } from '../harness/fixture.js';
 import { gateRecorder, greenGateAt, receipted, useReceipts } from '../harness/receipts.js';
 import { clean, command, type Check } from '../harness/verify.js';
@@ -70,6 +73,17 @@ describe('the door of one run of a check', () => {
       for (const done of off.splice(0)) done();
       expect((await both(run)).lines).toEqual(['403 ', '403 ']);
     } finally { server.close(); }
+  });
+
+  // A lease's jail hides the daemon's temp folder, and npm ends at once on a `cafile` it may not read.
+  onHost('gives a run in a lease’s sandbox the certificates it names, though they lie in a temp folder in the home', async () => {
+    policy(() => Promise.resolve(false));
+    const cwd = await tempDir(), beside = join(await tempDir(), 'beside');
+    writeFileSync(beside, 'held\n');
+    const jail = jailFor({ backend: hostBackend(), worktree: cwd, writable: [], guarded: [], vendor: [], net: 'local', doors: [], home: dirname(tmpdir()), denied: [], scratch: await tempDir() });
+    const read = jail.wrap('/bin/sh', ['-c', 'head -n 1 "$npm_config_cafile"; cat "$0"; true', beside]);
+    const ran = await reachingAs(REPO, '4', () => runCheck(cwd, read, { ms: 20_000 }));
+    expect(ran.stdout).toBe('-----BEGIN CERTIFICATE-----\n');
   });
 
   /** Whether a site is let through at the door of the run it is told about. */

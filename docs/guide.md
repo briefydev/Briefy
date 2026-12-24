@@ -140,11 +140,12 @@ and file entries keep their usual completion behavior. A search with no results 
 
 The right of the bottom bar says the model, how full its context is, what was billed in the last 24 hours against your
 daily ceiling, and the fullest limit of the plan it runs on, with the time it resets once three quarters is used. A
-narrow window shows fewer of them. Click any of them to open the usage card. It is about the model you are on and nothing
-else, one bar a row: how full its context is, each limit of its plan with the time it resets, and what was billed in
-the last 24 hours against your daily ceiling. The last row says how many workers run. The plan's limits are what the
-CLI itself last said while it worked; a reading half an hour old or more says when it was taken. On an API key or a
-local model there are no plan rows. What nobody reported says **not reported**.
+narrow window shows fewer of them. Click any of them to open the usage card. It is about the model you are on and
+nothing else, one bar a row: how full its context is, each limit of its plan with the time it resets, and what was
+billed in the last 24 hours against your daily ceiling. The last row says how many workers run. The plan's limits are
+what the CLI itself last said while it worked, in the chat or in a worker on the same plan; a limit on one model alone
+shows only while the chat is on that model. A reading half an hour old or more says when it was taken. On an API key
+or a local model there are no plan rows. What nobody reported says **not reported**.
 Context means the messages, files and instructions the AI is working with. Press <kbd>w</kbd> for the
 workers running now, each with its model, context and cost (plan work marked ≈, as below), and <kbd>Esc</kbd> to go back. Press <kbd>m</kbd> for
 this chat by model since it started or was last cleared: tokens sent new, read from the cache and written, and what
@@ -638,7 +639,10 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
 ## Beyond the terminal
 
 - **Your browser, signed in as you.** Ask, *"check that the pricing page lists three plans"*, and Briefy
-  works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). It goes on
+  works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). That own
+  browser closes once no page is open in it: a task's page closes with the task, and the chat's page stays open. You
+  stay signed in where you were until Briefy stops. One you opened with `/browser open` stays until `/browser close`.
+  A goal goes on
   while the page keeps moving: a goal stops after 25 steps or 90 seconds with nothing changed, or after 250 steps or
   10 minutes in all, and says which. A goal runs on a worker, so it can wait for a worker's place: its row says what
   holds it, as a queued task's does, and its 10 minutes start once it has one. A plan used up faster than its time slows
@@ -698,8 +702,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
   screen shows: done where it is met, else the line says what is still missing.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
-  A goal that asks for a picture of the page can bring it back as a file: the visible part of the page, drawn in the
-  chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
+  A goal that asks for a picture can bring it back as a file: the visible part of the page, or the phone's screen,
+  drawn in the chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
   agent can. A capture that fails twice stops the goal, which then is not done, and says why. The model that plans the
   goal decides whether to take a picture: a goal that ended with none names no file. A goal that took one is planned
   each time, and a flow saved before goals could take pictures is planned once more. An agent's pictures go with its
@@ -855,7 +859,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   `~/miniconda3`. A worker can also read and run programs your tools keep in your user data folder
   (`~/Library/Application Support` on macOS, `~/.local/share` or your `XDG_DATA_HOME` on Linux), up to three folders
   deep: only files marked executable for everyone, with the names of the files beside them. Files in the Linux trash
-  stay closed, and a program installed after a worker starts stays closed to that worker. Everything else there is
+  stay closed, and a program installed after a worker starts stays closed to that worker. A folder that does not answer in
+  1.5 seconds, such as one on a network disk that is away, does not hold a worker up: it starts with what was last found
+  there, its rules and the task's start line name the folder, and Briefy looks again before the next worker. Everything else there is
   closed too, so a tool that needs its own data files may still not work. To let workers read a whole folder, name it
   in `~/.briefy/config.json`: `"workerReads": ["~/sdks/kit"]`, read when the daemon starts. They can then read
   everything in it, never write it, and what they read goes to their model. A folder that is, holds or lies in a place
@@ -1012,7 +1018,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   model waits its turn. A chat model with no such door (an agent chat such as Cursor or Copilot, or integrated plan
   chat) is not asked: the values stay secrets, and the next chat model you pick is asked. Where the question fails
   (offline, signed out), it is asked again the next time you open `briefy`. Either is in the log, and in the chat only
-  once a variable nobody has answered for holds work: why it counts as a secret, with the `envSecrets` line to edit. A
+  once a variable nobody has answered for holds work: why it counts as a secret, with the `envSecrets` entry to add.
+  `briefy doctor` lists every variable the model called a setting, with the entry that makes one a secret. A
   setting's value is no longer hidden or held, and is still never given to a worker. Your word stands over the
   model's: `"envSecrets": { "GOPROXY": false, "DEPLOY_TOKEN": true }` in `~/.briefy/config.json`, read when the daemon
   starts and each time you open `briefy`. A key Briefy holds, and a credential in its vendor's format, stay secrets
@@ -1055,14 +1062,16 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is
-  paused or waits on you gets such a turn too, told so, and one more once it has gone on and ended. Below
+  paused or waits on you gets such a turn too, told so, and one more once it has gone on and ended. So does work
+  that was stopped or failed, once you resume it and it ends. Below
   full-auto the news is shown, and the chat reads it with your next line. `Esc` in that turn stops it.
 - **A card holds only the call that raised it.** On an API key, a card you have not answered in 20 seconds leaves the rest
   of the answer free to go on; what the call came to is told to the chat once you answer.
 - **A task's branch is named from its line.** It is `<type>/<the line's first words>`: `feat` for work that changes
   code, `fix` for a fix Briefy files against a task, `chore` for a review, a plan or a look. A line that opens with a
   conventional prefix (`fix:`, `docs:`, `refactor:`, `test:`, `chore:`) takes that type. The kind of change is never
-  guessed from the words of the task.
+  guessed from the words of the task. Where your repo types its commit subjects, a commit Briefy words has a type only
+  where one was said, or where all the commits it squashes have the same one: `feat` on the branch alone says none.
 - **A card is answered by its own answers.** A line you type is one of a card's answers only when it is that answer's
   exact text or its key (`y`, `a`, `n` on a permission card, or a row's number). Any other words are your words: on a
   permission card they refuse the call and the worker reads them, and typed to the chat or to a task they are a message,
