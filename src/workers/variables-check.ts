@@ -18,5 +18,5 @@ export const variablesCheck = async (where: Pick<typeof paths, 'db' | 'config'> 
   if (!judged.ok) return [row(`what the chat model called settings could not be read: ${judged.error.message}`)];
   const { envSecrets } = await readConfig(where.config);
   const names = [...judged.value].filter(([name, secret]) => !secret && envSecrets[name] === undefined).map(([name]) => name).sort();
-  return names.length === 0 ? [] : [{ ...row(`the chat model called these settings, not secrets, so their values are not hidden: ${names.join(', ')}`), more: [`to make one a secret, put it in ${where.config}: ${wordFor(names.slice(0, 1))}`] }];
+  return names.length === 0 ? [] : [{ ...row(`the chat model called these settings, not secrets: ${names.join(', ')}`), more: ['their values are no longer hidden, except a key Briefy holds or a credential in its vendor’s format', `to make one a secret, put ${wordFor(names.slice(0, 1), where.config)}`] }];
 };

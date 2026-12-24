@@ -101,14 +101,15 @@ const answersIn = (reply: string, names: readonly string[]): ReadonlyMap<string,
   return answers;
 };
 
-/** The line for `config.json` as it stands, each name a secret: pasted unread it gives nothing away. */
-export const wordFor = (names: readonly string[]): string => `"envSecrets": ${JSON.stringify(Object.fromEntries(names.map((n) => [n, true])))}`;
+/** What to add to `config.json`, each name a secret: pasted unread it gives nothing away. Entries and never the whole
+ *  `envSecrets`: a second one in the file would put out every word already in the first. */
+export const wordFor = (names: readonly string[], config = paths.config): string => `${names.map((n) => `${JSON.stringify(n)}: true`).join(', ')} inside "envSecrets" in ${config} (add an "envSecrets": {} where there is none)`;
 
 const settingsSaid = (names: readonly string[]): string =>
-  `the chat model judged that ${names.join(', ')} ${names.length === 1 ? 'holds a setting, not a secret: its value is' : 'hold settings, not secrets: their values are'} no longer hidden, and no work is held for ${names.length === 1 ? 'it' : 'them'}. Workers are still not given ${names.length === 1 ? 'it' : 'them'}. To make ${names.length === 1 ? 'it a secret' : 'them secrets'} again, put this in ${paths.config}: ${wordFor(names)}`;
+  `the chat model judged that ${names.join(', ')} ${names.length === 1 ? 'holds a setting, not a secret: its value is' : 'hold settings, not secrets: their values are'} no longer hidden, and no work is held for ${names.length === 1 ? 'it' : 'them'}. Workers are still not given ${names.length === 1 ? 'it' : 'them'}. To make ${names.length === 1 ? 'it a secret' : 'them secrets'} again, put ${wordFor(names)}`;
 
 const heldSaid = (name: string, why: string): string =>
-  `Work was held because ${name} may hold a secret, and ${why}. To settle it yourself, put this in ${paths.config}, with true made false if it is only a setting: ${wordFor([name])}. It is read each time briefy is opened.`;
+  `Work was held because ${name} may hold a secret, and ${why}. To settle it yourself, put ${wordFor([name])}, with true made false if it is only a setting. It is read each time briefy is opened.`;
 
 const namesOf = (known: readonly Known[]): readonly string[] => [...new Set(known.flatMap((k) => k.variable ?? []))];
 

@@ -242,11 +242,11 @@ export const repositoryChecks = async (cwd: string): Promise<readonly Check[]> =
   return git.ok ? [{ name: 'git', ok: true, detail: `${git.value.file} · ${git.value.version}`, ...unasked }, await repoCheck(cwd, git.value.file), ...await checksCheck(cwd), await publishCheck(cwd)] : [{ name: 'git', ok: false, detail: git.error }];
 };
 
-const worktreesCheck = async (): Promise<Check> => {
-  const dirs = await tryCatch(() => readdir(paths.worktrees));
-  if (!dirs.ok) return { name: 'worktrees', ok: true, detail: 'none yet' };
+export const worktreesCheck = async (at = paths.worktrees): Promise<Check> => {
+  const dirs = await tryCatch(() => readdir(at));
+  if (!dirs.ok) return { name: 'worktrees', ...('code' in dirs.error && dirs.error.code === 'ENOENT' ? { ok: true, detail: 'none yet' } : { ok: false, detail: `${at} could not be read: ${dirs.error.message}` }) };
   const count = dirs.value.length;
-  return { name: 'worktrees', ok: true, detail: `${String(count)} repo${count === 1 ? '' : 's'} under ${paths.worktrees}` };
+  return { name: 'worktrees', ok: true, detail: `${String(count)} repo${count === 1 ? '' : 's'} under ${at}` };
 };
 
 const prCheck = async (): Promise<Check> => {

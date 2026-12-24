@@ -3,7 +3,7 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, repositoryChecks, storeCheck } from './doctor.js';
+import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, repositoryChecks, storeCheck, worktreesCheck } from './doctor.js';
 import { variablesCheck } from '../workers/variables-check.js';
 import { HOST } from '../core/budgets.js';
 import { socketTooLong } from '../core/paths.js';
@@ -317,9 +317,22 @@ describe('the variables row', () => {
     again.value.close();
     await writeFile(where.config, JSON.stringify({ envSecrets: { APP_MODE: false } }));
     expect(doctorLines(await variablesCheck(where))).toEqual([
-      '✓ variables  the chat model called these settings, not secrets, so their values are not hidden: GOPROXY, NODE_ENV',
-      `             to make one a secret, put it in ${where.config}: "envSecrets": {"GOPROXY":true}`,
+      '✓ variables  the chat model called these settings, not secrets: GOPROXY, NODE_ENV',
+      '             their values are no longer hidden, except a key Briefy holds or a credential in its vendor’s format',
+      `             to make one a secret, put "GOPROXY": true inside "envSecrets" in ${where.config} (add an "envSecrets": {} where there is none)`,
     ]);
+  });
+});
+
+describe('the worktrees row', () => {
+  it('says none yet where the folder is missing, and that it could not be read where it is there and cannot be', async () => {
+    const dir = await tempDir(), file = join(dir, 'worktrees');
+    expect(await worktreesCheck(file)).toEqual({ name: 'worktrees', ok: true, detail: 'none yet' });
+    await writeFile(file, 'not a folder');
+    const unread = await worktreesCheck(file);
+    expect([unread.ok, unread.detail.startsWith(`${file} could not be read: `)]).toEqual([false, true]);
+    await mkdir(join(dir, 'held', 'shop'), { recursive: true });
+    expect(await worktreesCheck(join(dir, 'held'))).toMatchObject({ ok: true, detail: `1 repo under ${join(dir, 'held')}` });
   });
 });
 
