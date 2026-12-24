@@ -23,7 +23,7 @@ import { lastWorkerOf, type TaskNode, type WorkerNode } from '../tree.js';
 import type { FrameInput } from './frame.js';
 import { goalCardOnTop, goalRows } from './board-goals.js';
 import { taskChanges } from '../tree-board.js';
-import { boardFacts, boardDay, boardIndex, keepBoardIndex, landedToday, nextMerge } from './board-index.js';
+import { boardFacts, boardDay, boardIndex, hasLanded, keepBoardIndex, landedAt, landedToday, nextMerge } from './board-index.js';
 import { boardMark } from './board-cells.js';
 import { boardAgent, boardTime, inspectorFacts, inspectorHead, inspectorInput, type InspectorInput, type InspectorTask } from './board-inspector.js';
 import type { PlanItem } from '../../core/worker-plan.js';
@@ -31,7 +31,7 @@ import { boardView, inspectedIn } from './board-view.js';
 import { prRow } from './board-pr.js';
 import { rowTitle } from '../work-title.js';
 
-export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' | 'tokensSpent'> & {
+export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent'> & {
   /** A6's PR interface for the details band: the same typed snapshot the one-line row reads. */
   readonly pr?: PrWire;
   /** Known check news for the selected row's tabs; absent until a check speaks. Never resolves cells. */
@@ -149,7 +149,7 @@ const queuedWord = (t: TaskNode): string => {
 };
 
 const wordText = (t: TaskNode, kind: Kind, w: WorkerNode | undefined): string => {
-  if (t.state === 'merged') return 'landed';
+  if (hasLanded(t, kind)) return t.state === 'merged' ? 'landed' : 'on goal';
   if (kind === 'working') return t.stage === 'verify' ? 'testing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
   return kind === 'queued' ? queuedWord(t) : WORDS[kind];
 };
@@ -218,7 +218,7 @@ const taskRow = (input: RowInput, details: Pick<BoardRow, 'body' | 'chips'>): Bo
 };
 /** Landed work retains KINDS' completed state and uses the existing read-only landing menu. */
 const placement = (t: TaskNode, kind: Kind): Pick<BoardRow, 'section' | 'kind' | 'loud'> =>
-  t.state === 'merged' ? { section: 'done today', kind: 'landing', loud: false } : { section: KINDS[kind].section, kind, loud: KINDS[kind].loud };
+  hasLanded(t, kind) ? { section: 'done today', kind: 'landing', loud: false } : { section: KINDS[kind].section, kind, loud: KINDS[kind].loud };
 
 type Kept<T> = { readonly deps: readonly unknown[]; readonly at: number; readonly until: number; readonly value: T };
 const entries = new WeakMap<TaskNode, Kept<BoardRow> & { readonly key: InspectorTask }>();
@@ -281,7 +281,7 @@ const keptRow = (t: TaskNode, input: RowInput, deps: readonly unknown[]): BoardR
     get body() { return details.body; }, get chips() { return details.chips; }, get time() { return read().time; }, get agent() { return read().agent; },
     get numbers() { return inspectorFacts(input.inspector).numbers ?? []; }, get facts() { return inspectorFacts(input.inspector).facts ?? []; },
   };
-  entries.set(t, { key, deps, at: now, until: Math.min(measured.asked, t.state === 'merged' ? boardDay(now).end : Infinity), value });
+  entries.set(t, { key, deps, at: now, until: Math.min(measured.asked, input.placement.section === 'done today' ? boardDay(now).end : Infinity), value });
   return value;
 };
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => a === b || a.size === b.size && [...a].every((id) => b.has(id));
@@ -289,8 +289,8 @@ const sameIndex = (kept: TaskIndex, deps: readonly unknown[], f: FrameInput): bo
   fresh(kept, deps, f.live.now) && sameSet(kept.waiting, f.live.waiting) && sameSet(kept.stopping, f.live.stopping);
 const listedKind = (f: FrameInput, t: TaskNode | undefined): Kind | null => {
   // An ended fix follows its work (`board-waits.ts`) — unless a card on it asks you now.
-  if (t === undefined || t.dismissed && t.state !== 'merged' || !f.live.waiting.has(t.taskId) && followsItsWork(t)) return null;
-  return t.state === 'merged' ? landedToday(t, f.live.now) ? 'merge' : null : kindOf(f, t);
+  if (t === undefined || t.dismissed && t.state !== 'merged' && landedAt(t) === undefined || !f.live.waiting.has(t.taskId) && followsItsWork(t)) return null;
+  return (t.state === 'merged' ? null : kindOf(f, t)) ?? (landedToday(t, f.live.now) ? 'merge' : null);
 };
 const rowUntil = (t: TaskNode | undefined): number => t === undefined ? Infinity : entries.get(t)?.until ?? Infinity;
 type RowPatch = { readonly pos: number; readonly row: BoardRow; readonly until: number };
@@ -304,7 +304,7 @@ const patchedRow = (f: FrameInput, kept: TaskIndex, id: string): RowPatch | unde
   if (t === undefined || kind === null || pos === undefined) return null;
   const before = kept.tasks[id];
   if (before === undefined) return null;
-  if (!samePlacement(kept.value[pos], t, kind) || before.mergedAt !== t.mergedAt || waitedSince(before, kind) !== waitedSince(t, kind)) return null;
+  if (!samePlacement(kept.value[pos], t, kind) || landedAt(before) !== landedAt(t) || waitedSince(before, kind) !== waitedSince(t, kind)) return null;
   return { pos, row: lazyRow(f, t, kind, kept.workers.get(id)), until: rowUntil(t) };
 };
 
@@ -349,7 +349,7 @@ const taskRows = (f: FrameInput): readonly BoardRow[] => {
     const t = f.live.tree.tasks[id];
     mergeDue = Math.min(mergeDue, nextMerge(t, f.live.now));
     const kind = listedKind(f, t);
-    return t === undefined || kind === null ? [] : [{ row: lazyRow(f, t, kind, workers.get(id)), rank: t.state === 'merged' ? RANK.length : RANK.indexOf(kind), since: t.state === 'merged' ? -(t.mergedAt ?? 0) : waitedSince(t, kind) }];
+    return t === undefined || kind === null ? [] : [{ row: lazyRow(f, t, kind, workers.get(id)), rank: hasLanded(t, kind) ? RANK.length : RANK.indexOf(kind), since: hasLanded(t, kind) ? -(landedAt(t) ?? 0) : waitedSince(t, kind) }];
   });
   const value = ranked.sort((a, b) => a.rank - b.rank || a.since - b.since).map((r) => r.row);
   indexes.set(tree.order, { deps, at: f.live.now, until: value.reduce((due, row) => Math.min(due, rowUntil(tree.tasks[row.key])), mergeDue), mergeDue, value, tasks: tree.tasks, waiting: f.live.waiting, stopping: f.live.stopping, workers, positions: new Map(value.map((row, pos) => [row.key, pos])) });

@@ -19,11 +19,11 @@ export const rowPlan = z.object({ done: count, total: count });
 export type RowChange = z.infer<typeof rowChange>;
 export type RowReview = z.infer<typeof rowReview>;
 export type RowPlan = z.infer<typeof rowPlan>;
-type Facts = { readonly change?: RowChange; readonly review?: RowReview; readonly plan?: RowPlan; readonly mergedAt?: number; readonly tokensSpent?: number };
+type Facts = { readonly change?: RowChange; readonly review?: RowReview; readonly plan?: RowPlan; readonly mergedAt?: number; readonly goalLandedAt?: number; readonly tokensSpent?: number };
 /** A row's facts, each only where it has one: what the kept row holds and the board answers, one reading (R7). */
 export const factsOf = (row: { readonly [K in keyof Facts]?: Facts[K] | undefined }): Facts => ({
   ...(row.change === undefined ? {} : { change: row.change }), ...(row.review === undefined ? {} : { review: row.review }), ...(row.plan === undefined ? {} : { plan: row.plan }),
-  ...(row.mergedAt === undefined ? {} : { mergedAt: row.mergedAt }), ...(row.tokensSpent === undefined ? {} : { tokensSpent: row.tokensSpent }),
+  ...(row.mergedAt === undefined ? {} : { mergedAt: row.mergedAt }), ...(row.goalLandedAt === undefined ? {} : { goalLandedAt: row.goalLandedAt }), ...(row.tokensSpent === undefined ? {} : { tokensSpent: row.tokensSpent }),
 });
 
 export const boardRow = z.object({
@@ -76,6 +76,8 @@ export const boardRow = z.object({
   plan: rowPlan.optional(),
   /** The successful merge's time, independent of later row writes; absent where an older daemon never kept it. */
   mergedAt: z.number().nonnegative().optional(),
+  /** When finished work last landed on its goal's branch, while the goal itself is not merged; absent where it did not, and from an older daemon. */
+  goalLandedAt: z.number().nonnegative().optional(),
   /** The weighted tokens the task has spent over all its runs, as its watch counts them
    *  (`watch.ts Before.kept`): absent before its first leg spends, and from an older daemon — unknown, never a zero. */
   tokensSpent: count.optional(),
