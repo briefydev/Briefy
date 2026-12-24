@@ -83,7 +83,7 @@ export type Question = {
   /** What each answer makes true, said in the corner in place of the label once it is taken (drive row 18). */
   readonly outcomes?: Readonly<Record<string, string>>;
   /** A permission's own facts, so the card draws run/reach/who instead of one flattened sentence (§4a S5). */
-  readonly detail?: { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean };
+  readonly detail?: { readonly who: string; readonly run: string; readonly reach: string; readonly reversible: boolean; readonly why?: string | undefined };
   /** **What the supervisor would have answered** — present only while this repo is in shadow (part E item 3).
    *  The card is still the owner's and their answer is still what happens; this is the line they read before
    *  giving it, and the two are compared afterwards. */
@@ -428,10 +428,10 @@ const reducePermission = (s: Screen, e: PermissionEvent): Screen => {
         s,
         {
           questionId: e.requestId,
-          text: `${e.workerId}: ${e.what} · ${e.blastRadius}${e.reversible ? '' : ` · ${riskOf(e.blastRadius, { reversible: false })}`}`,
+          text: `${e.workerId}: ${e.what} · ${e.blastRadius}${e.reversible ? '' : ` · ${riskOf(e.blastRadius, { reversible: false })}`}${e.why === undefined ? '' : ` · ${e.why}`}`,
           options: ['allow', 'deny', 'always'],
           kind: 'permission',
-          detail: { who: e.workerId, run: e.what, reach: e.blastRadius, reversible: e.reversible },
+          detail: { who: e.workerId, run: e.what, reach: e.blastRadius, reversible: e.reversible, ...(e.why === undefined ? {} : { why: e.why }) },
           input: e.input,
           ...(e.taskId === '' ? {} : { taskId: e.taskId }),
           ...(e.repo === undefined ? {} : { repo: e.repo }),

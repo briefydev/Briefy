@@ -14,6 +14,7 @@ import { ownerSaid as ownersOnTask } from './goal-requirements.js';
 import type { RetryState } from '../memory/task-retries.js';
 import type { Report } from '../workers/report.js';
 import { arbiterOn, failureKey, type Recourse } from './arbiter.js';
+import { NOT_DIALLED_HERE } from '../core/profile.js';
 import { cardId, NO_CLIENT, UNASKED, WITHDRAWN } from './ask.js';
 import { pausedOutcome, type Progress, type TaskRunnerOptions } from './legs.js';
 import { baseRedOn, type BaseRed, type ReadBase } from './base-red.js';
@@ -22,7 +23,9 @@ import { inSeries } from '../core/series.js';
 /** What this reads of the runner and the task: named, so a test can hand it exactly that. `onBase`: a test seam — absent,
  *  the refused checks are run on the commit the task started from. */
 type Deps = Pick<TaskRunnerOptions, 'store' | 'bus' | 'asker' | 'repo' | 'judge' | 'nobodyAsked'> & { readonly onBase?: ReadBase; /** The owner's own word sent it back: its attempts start over. */ readonly renew?: () => void };
-type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'>;
+export type Task = Pick<Progress, 'taskId' | 'line' | 'request' | 'stopRevision'> & { readonly lease?: Pick<Progress['lease'], 'open'> | undefined };
+/** What a prompt adds where the dial would have settled it, and this worker's is not the dial's to settle. */
+const whyAsked = (o: Pick<Deps, 'nobodyAsked'>, p: Pick<Task, 'lease'>): string => (o.nobodyAsked?.() === true && !o.nobodyAsked(p.lease) ? `\n${NOT_DIALLED_HERE}` : '');
 import { claimedBy, refusedBy, verifierPrompt, withRefused, type Check, type Verification } from './verify.js';
 import { ACCEPTED_OVER, acceptedOverRed, CHECKS_HELD, OWNER_ACCEPTED, redAsBefore, SCOPED_PASSED } from '../core/words.js';
 
@@ -70,8 +73,8 @@ const lateOnly = (v: Verification): boolean => v.timedOut === true || (names(v).
 /** One card raised for a task, and what came back: a choice, the owner's own words, or why nobody answered. The wait
  *  is the one every card has (`WORKER.askTimeoutMs`); past it the card is withdrawn. Shared by the verifier's
  *  refusal (below) and a worker's reported conflict (`conflict.ts`). */
-export const cardSaid = async (o: Pick<Deps, 'asker'>, p: Pick<Task, 'taskId'>, c: { readonly id: string; readonly text: string; readonly choices: readonly string[]; readonly does: Readonly<Record<string, string>> }): Promise<string> => {
-  const card = o.asker.ask(c.text, [...c.choices], { id: c.id, taskId: p.taskId, kind: 'question', stopsWithTask: true, dialTakes: true, consequences: c.does });
+export const cardSaid = async (o: Pick<Deps, 'asker' | 'nobodyAsked'>, p: Pick<Task, 'taskId' | 'lease'>, c: { readonly here?: true | undefined; readonly toWorker?: true; readonly id: string; readonly text: string; readonly choices: readonly string[]; readonly does: Readonly<Record<string, string>> }): Promise<string> => {
+  const card = o.asker.ask(`${c.text}${whyAsked(o, p)}`, [...c.choices], { id: c.id, taskId: p.taskId, kind: 'question', stopsWithTask: true, dialTakes: p.lease?.open === true ? 'here' : true, ...(c.here === true ? { here: true } : {}), ...(c.toWorker === true ? { toWorker: true } : {}), consequences: c.does });
   const waited = new Promise<string>((resolve) => {
     setTimeout(() => {
       o.asker.answer(c.id, WITHDRAWN);
@@ -92,8 +95,7 @@ const asked = async (o: Deps, p: Task, v: Verification, round: number): Promise<
 /** The card raised, and its answer as it came back. */
 const cardOf = async (o: Deps, p: Task, { v, round }: { readonly v: Verification; readonly round: number }): Promise<string> => {
   const refused = v.checks.filter((c) => !c.ok);
-  // The check by name and the last lines it printed — the card is the gate's face (fix 5). No `Task #n:` — the
-  // dialog's chip says whose it is — and no sentence about the keys: each row says what it does under itself.
+  // No task number and no word about the keys: the dialog's chip and each of its rows say those.
   const text = [`the verifier refused the report — ${refused.map((c) => `\`${c.name}\``).join(', ')} failed`, ...refused.map((c) => `${c.name}:\n${tailOf(withRefused(c))}`)].join('\n');
   const answer = await cardSaid(o, p, { id: `verify-${p.taskId}-${String(round)}`, text, choices: CHOICES, does: DOES });
   if (wordOf(answer)?.kind === 'retry') o.renew?.();
@@ -108,8 +110,7 @@ const wordOf = (said: string): Recourse | null => {
   if (said === 'retry') return { kind: 'retry', note: 'the owner sent it back' };
   if (said === 'accept') return { kind: 'accept', why: OWNER_ACCEPTED };
   if (said === 'kill' || unanswered(said)) return { kind: 'kill', why: said === 'kill' ? 'the owner stopped it' : NOBODY_ANSWERED };
-  // A line typed at the card is the owner telling the worker what to do instead — the words row every question
-  // card offers — so it is the retry's note, never a kill in disguise.
+  // A line typed at the card tells the worker what to do instead: the retry's note, never a kill.
   return { kind: 'retry', note: said };
 };
 
@@ -166,7 +167,7 @@ const timedOut = async (o: Deps, p: Task, { v, report }: Refused): Promise<Next>
     o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `accepted with full checks timed out: ${late} — ${why}` });
     return { outcome: ok(report) };
   };
-  return o.nobodyAsked?.() ?? false ? unasked(v, taken) : ownerSaid(o, p, { kind: 'timed', text, retry: 'runs the checks again', held: `${late} timed out`, again }, taken);
+  return o.nobodyAsked?.(p.lease) ?? false ? unasked(v, taken) : ownerSaid(o, p, { kind: 'timed', text: `${text}${whyAsked(o, p)}`, retry: 'runs the checks again', held: `${late} timed out`, again }, taken);
 };
 
 /** **An honest empty branch**: the report claims no change, and all that refuses it is `committed`, saying the branch holds
@@ -204,7 +205,7 @@ export const afterRefusal = async (o: Deps, p: Task, refused: Refused, l: Refusa
   // killed at its cap is one too: `Verification.timedOut` leaves it out, as nothing then proved the work, so it is read here.
   const timeout = unprovedRefusal(on, p, refused); if (timeout !== undefined) return refusalDecision({ ...o, diagnosticCause: 'unknown' }, p, l, await timeout);
   const key = hashOf(failureKey(v.checks));
-  const at: Round = { repeated: key === l.refused, retries: l.retries, canAsk: !(o.nobodyAsked?.() ?? false) };
+  const at: Round = { repeated: key === l.refused, retries: l.retries, canAsk: !(o.nobodyAsked?.(p.lease) ?? false) };
   keepRefusals(o, p, l, { refused: key, status: 'failed', grant: '' });
   return refusalDecision({ ...o, diagnosticCause: correctionCause(v) }, p, l, await answered(on, p, refused, { at, l }));
 };

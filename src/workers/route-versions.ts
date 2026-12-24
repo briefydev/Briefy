@@ -34,7 +34,7 @@ const untestedSaid = async (route: AdapterId, version: string | null): Promise<s
 export type Untested = { readonly said: string; readonly unasked?: true; /** Why it does not start: its sandbox let a command out, and no card would ask. */ readonly held?: string };
 const TESTED: Untested = { said: '' };
 
-type Lease = { readonly adapter: AdapterId; readonly bin?: string | undefined; readonly passedOver?: string | undefined };
+type Lease = { readonly adapter: AdapterId; readonly open?: true; readonly bin?: string | undefined; readonly passedOver?: string | undefined };
 
 /** **Which binary ran, and why** (2026-11-17), where nobody is asked and attended work would have run another, outside
  *  the range (`pool-room.ts binsOf`): said once on the start line, so the version an unattended task ran on is never a
@@ -47,11 +47,11 @@ const ranInside = async (t: TestedOn, lease: Lease & { readonly bin: string }, v
 
 /** `lease.bin` is the binary its worker was spawned on (`Leased.bin`); '' or absent for a worker that runs no CLI of its
  *  own. `--version` is asked once per binary update (`cli-bins.ts`, kept per file stamp). */
-export const untestedOn = async (lease: Lease, commandsUnasked?: () => boolean): Promise<Untested> => {
+export const untestedOn = async (lease: Lease, commandsUnasked?: (by: Pick<Lease, 'open'>) => boolean): Promise<Untested> => {
   const tested = TESTED_ON[lease.adapter], { bin } = lease;
   if (tested === undefined || bin === undefined || bin === '') return TESTED;
   const said = await cliVersion(bin);
   const sentence = await untestedSaid(lease.adapter, said.ok ? said.value : null);
   if (sentence === '') return said.ok ? ranInside(tested, { ...lease, bin }, said.value) : TESTED;
-  return commandsUnasked?.() === true ? { said: ` · ${sentence}`, unasked: true } : { said: ` · ${sentence}` };
+  return commandsUnasked?.(lease) === true ? { said: ` · ${sentence}`, unasked: true } : { said: ` · ${sentence}` };
 };

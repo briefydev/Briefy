@@ -10,6 +10,7 @@ import { err, ok, type Result } from '../core/result.js';
 import { bootHarness, filedTask, workerStarted } from './fixture.js';
 import type { AskSaid } from '../workers/adapter.js';
 import type { Profile } from './modes.js';
+import { NOT_DIALLED_HERE } from '../core/profile.js';
 
 const QUESTION = 'should the endpoint be versioned?';
 /** What a task's worker hears the moment it asks: it carries on while the owner reads the card. */
@@ -41,7 +42,7 @@ const cardUp = async (b: ReturnType<typeof boot>, answerer = createAnswerer(b)):
 };
 
 /** What a case adds to the answerer: the dial, and the supervisor it runs. */
-type Extra = Partial<Pick<Parameters<typeof createAnswerer>[0], 'dial' | 'supervisor' | 'askChat'>>;
+type Extra = Partial<Pick<Parameters<typeof createAnswerer>[0], 'dial' | 'dialledHere' | 'supervisor' | 'askChat'>>;
 
 /** Task 3 asking a question mid-turn, the way a worker does, and what it is handed. `vendor`: the call's own cancel, as
  *  the worker's stream hands it over. */
@@ -340,6 +341,40 @@ describe('a question the worker stopped waiting on', () => {
 
 // The owner, 2026-09-16, row 11: a card up when the dial moved to full-auto stayed up — "it should adapt". The dial takes
 // it (`ask.ts unask`), and the supervisor answers as it would have had nobody been asked when the question came.
+describe('a question of a worker that runs open', () => {
+  const open = (b: ReturnType<typeof boot>, extra: Extra): ReturnType<typeof createAnswerer> => createAnswerer({ ...b, dial: () => 'full-auto', ...extra });
+  const asks = (answerer: ReturnType<typeof createAnswerer>): Promise<AskSaid> => answerer.ask({ ...by('3'), open: true }, QUESTION, ['/v1', '/v2']);
+
+  it('is a card that says why where the dial was not last set here, joined by the same question from the sandbox; set here, the dial answers', async () => {
+    const b = boot(), answerer = open(b, { dialledHere: () => false });
+    expect(await asks(answerer)).toMatch(OWNER_ASKED);
+    const [card] = b.asker.pending();
+    // An answer from another client is input to the task, so it is taken there too (`handlers.ts question.answer`).
+    expect(card?.here).toBeUndefined();
+    expect(card?.text).toContain(`${QUESTION}\n${NOT_DIALLED_HERE}`);
+    // Its checkpoint's own words wait on the same card, and another client's move to full-auto leaves it up.
+    await answerer.answer('3', [QUESTION], [], { open: true });
+    expect(await answerer.ask(by('3'), QUESTION, ['/v1', '/v2'])).toMatch(OWNER_ASKED);
+    expect([raised(b), b.asker.unask()]).toEqual([1, 0]);
+    expect(b.asker.unask({ here: true })).toBe(1);
+    await tick();
+    expect(sources(b)).toEqual(['supervisor']);
+    const set = boot();
+    expect(await asks(open(set, { dialledHere: () => true }))).toHaveProperty('answer', expect.stringContaining('Nobody answered'));
+    expect(raised(set)).toBe(0);
+  });
+
+  it('is not answered by what another client said to the same words from the sandbox', async () => {
+    const b = boot(), answerer = open(b, { dial: () => 'manual' });
+    expect(await answerer.ask(by('3'), QUESTION, ['/v1', '/v2'])).toMatch(OWNER_ASKED);
+    const [first] = b.asker.pending();
+    b.asker.answer(first?.questionId ?? '', '/v1', 'owner');
+    await tick();
+    expect(await asks(answerer)).toMatch(OWNER_ASKED);
+    expect(raised(b)).toBe(2);
+  });
+});
+
 describe('a question whose card the dial took on its way to full-auto', () => {
   const supervisor = (): Promise<{ text: string; reason: string }> => Promise.resolve({ text: '/v2', reason: 'the routes are public' });
 

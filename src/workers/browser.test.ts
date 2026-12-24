@@ -17,6 +17,10 @@ import { onHost } from './jail-fixture.js';
 import { DOORS, listenDoor, listenLocal } from './env.js';
 import { listenChannel } from '../browser/channel.js';
 import * as browserGoals from '../browser/goals.js';
+import * as deviceGoals from '../device/goals.js';
+import type { Profile } from '../core/profile.js';
+import { driveGoal, type DriveDeps } from '../drive/drive.js';
+import type { Hands } from '../drive/hands.js';
 import { GOAL_SPECS } from './goal-tools.js';
 import { runBrowserTool } from './browser-tool.js';
 import { NO_CLOCK } from '../drive/clock.js';
@@ -24,6 +28,7 @@ import { browseChecksOn, browsersOn } from '../harness/browsers.js';
 import { bootHarness } from '../harness/fixture.js';
 import * as browsing from '../harness/browse-run.js';
 import { answerAsk } from './browser-asks.js';
+import { BROWSER_WORDS } from '../browser/words.js';
 import { landed, screenshotOf } from '../browser/read.js';
 import { ORDINARY_PAGES } from '../browser/payment-fixture.js';
 
@@ -35,7 +40,7 @@ const installedBrowser = { shotsFor: () => '', installed: () => Promise.resolve(
 
 const ALLOWS = { onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve('') };
 /** The daemon's own browsers over a fresh harness. */
-const hosted = (h: ReturnType<typeof bootHarness>, own: readonly string[] = []): ReturnType<typeof browsersOn> => browsersOn({ ...h, ownContext: (id) => own.includes(id) }, () => 'auto-edits');
+const hosted = (h: ReturnType<typeof bootHarness>, own: readonly string[] = [], dial: { readonly at: Profile; readonly here: boolean } = { at: 'auto-edits', here: false }): ReturnType<typeof browsersOn> => browsersOn({ ...h, ownContext: (id) => own.includes(id), dialledHere: () => dial.here }, () => dial.at);
 
 it('tells a browser goal of the user’s own work only what they or the repo’s files say of the site, and any other every row', () => {
   const h = bootHarness('/r'), origin = 'https://app.example.com', told: (readonly string[])[] = [];
@@ -46,6 +51,31 @@ it('tells a browser goal of the user’s own work only what they or the repo’s
   const browsers = hosted(h, ['own']);
   for (const id of ['own', 'other']) browsers.accessFor(() => id, ALLOWS).goals();
   expect(told.map((lines) => [...lines].sort())).toEqual([['app.example.com: the user’s'], ['app.example.com: ANOTHER’S', 'app.example.com: the user’s']]);
+});
+
+/** A page that never changes, for a goal that only asks. */
+const stillPage = (): Hands => ({
+  where: () => 'https://app.example.com/', navigate: () => Promise.resolve(ok(true)), facts: () => [], close: () => undefined,
+  look: () => Promise.resolve(ok({ kept: { tabId: 1, route: 0, routes: {}, refs: [], lines: ['button "Save" [e1]'], fingerprint: 'f' }, diff: [], text: 'Save', title: 'App', where: 'https://app.example.com/' })),
+  run: (steps) => Promise.resolve(ok({ done: steps.length, error: '' })),
+});
+const ASKS = JSON.stringify({ steps: [{ step: 'ask', what: 'Which of the two entries?' }] });
+
+it.each([
+  { worker: 'with no sandbox, where full-auto was not set here', open: true, here: false, questions: 1 },
+  { worker: 'with no sandbox, where it was', open: true, here: true, questions: 0 },
+  { worker: 'in the sandbox, wherever it was set', open: undefined, here: false, questions: 0 },
+] as const)('puts what a page or phone goal asks on full-auto to the user for a worker $worker: $questions', async ({ open, here, questions }) => {
+  const h = bootHarness(), seeds: Omit<DriveDeps, 'open' | 'words' | 'replay' | 'sites'>[] = [], asked: string[] = [];
+  const page = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => (seeds.push(seed), browserGoals.goalsOn({ ...seed, link: () => null })));
+  const actualPhone = deviceGoals.deviceGoalsOn, phone = vi.spyOn(deviceGoals, 'deviceGoalsOn').mockImplementation((seed) => (seeds.push(seed), actualPhone(seed)));
+  onTestFinished(() => { page.mockRestore(); phone.mockRestore(); h.store.close(); });
+  h.store.ensureTask('7', 'Edit the entry at app.example.com', 'browse');
+  const access = hosted(h, [], { at: 'full-auto', here }).accessFor(() => '7', { ...ALLOWS, onAsk: (question) => { asked.push(question); return Promise.resolve(''); }, open });
+  access.goals();
+  access.device();
+  for (const seed of seeds) await driveGoal({ ...seed, open: () => Promise.resolve(ok(stillPage())), words: BROWSER_WORDS, replay: null, sites: null, once: () => Promise.resolve(ok(ASKS)) }, { goal: 'edit the entry', start: 'https://app.example.com/', kind: 'do', mode: 'browse' });
+  expect([seeds.length, asked.length]).toEqual([2, 2 * questions]);
 });
 
 // The mode is the filer's word: no words of the brief give a page or take one away.
@@ -180,7 +210,7 @@ describe('one browser per task, held by the pool', () => {
         return done?.ok === true ? [{ name: 'page', ok: done.value.done, evidence: done.value.line }] : [];
       });
       try {
-        const checks = browseChecksOn(browsers, () => ({ onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') }), '.');
+        const starts: unknown[] = [], checks = browseChecksOn(browsers, (ref) => { starts.push(ref.open); return { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') }; }, '.');
         const turn = vi.fn(async (input: string) => {
           expect(input).toContain('same session');
           const pending = await runBrowserTool(access, { action: 'pending' });
@@ -194,7 +224,9 @@ describe('one browser per task, held by the pool', () => {
         const request = { ...withoutTurn, drive: ok(turn) };
         expect(await checks(request)).toEqual([{ name: 'page', ok: true, evidence: 'checked by the leased worker' }]);
         expect(turn).toHaveBeenCalledTimes(1);
-        expect(await checks({ ...request, drive: err('this CLI cannot receive screenshots') })).toEqual([{ name: 'browser/device', ok: false, evidence: 'this CLI cannot receive screenshots; no drive ran' }]);
+        expect(await checks({ ...request, open: true, drive: err('this CLI cannot receive screenshots') })).toEqual([{ name: 'browser/device', ok: false, evidence: 'this CLI cannot receive screenshots; no drive ran' }]);
+        // What its page asks for is asked as the worker's own calls are.
+        expect(starts).toEqual([undefined, true]);
         expect(await checks(withoutTurn)).toEqual([{ name: 'browser/device', ok: false, evidence: 'this task has no worker turn for browser/device checking; no drive ran' }]);
         const withoutWorker = vi.spyOn(browsers, 'accessFor').mockReturnValue({ ...access, worker: () => null });
         try {

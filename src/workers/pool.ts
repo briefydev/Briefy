@@ -6,7 +6,7 @@ import { oneAtATime } from '../core/serialize.js';
 import { attempt, err, mapErr, ok, tryCatch, type Result } from '../core/result.js';
 import type { Semaphore } from '../core/semaphore.js';
 import type { Ground } from '../core/vt-talk.js';
-import type { Profile } from '../core/profile.js';
+import { dialOf, type Profile } from '../core/profile.js';
 import type { Compiled } from '../memory/compile.js';
 import type { Mode } from '../core/intent.js';
 import { listOf, type AskSaid, type AdapterId, type AdapterList, type Decision, type KeptSession, type PermissionRequest, type SessionInfo, type SpawnOptions, type Worker, type WorkerAdapter, type WorkerRef } from './adapter.js';
@@ -38,7 +38,7 @@ export type Leased = AnswerSession & { readonly admit?: (ref: WorkerRef) => void
 
 export type PoolOptions = Pick<SpawnOptions, 'forbid'> & {
   readonly repo: string;
-  /** Whether anyone can be asked about this repo's work: the runner's own (`never.ts nobodyAskedFor`). */ readonly nobodyAsked?: () => boolean;
+  /** Whether anyone can be asked about this repo's work: the runner's own (`never.ts nobodyAskedFor`). */ readonly nobodyAsked?: (by?: { readonly open?: boolean | undefined }) => boolean; /** Whether the user last set the dial at this machine: a worker with no sandbox reads it by that (`core/profile.ts ownDial`). */ readonly dialledHere?: () => boolean;
   /** Read again at every use on the daemon (task row 109): a key given while it runs is a worker for the next task. */
   readonly adapters: AdapterList;
   /** What the rules file of a task says; of a spare, which has none yet, for null. */
@@ -224,7 +224,8 @@ export const createPool = (o: PoolOptions): Pool => {
   const forget = (workerId: string, why?: string): void => { tools.revoke(workerId); holds.forget(workerId, why); subagents.gone(workerId); forwards.drop(workerId); o.egress?.release?.(workerId); o.onGone?.(workerId); };
 
   /** The dial, fast mode, the colours and the context servers, as they stand at this spawn (§4). */
-  const tuned = (taskId: string | null): Pick<SpawnOptions, 'profile' | 'fast' | 'ground' | 'context'> => ({ profile: o.profile(), ...(o.fast?.() === true ? { fast: true } : {}), ...(o.ground === undefined ? {} : { ground: o.ground() }), ...(o.context === undefined ? {} : { context: o.context(taskId) }) });
+  const dialFor = ({ open }: Pick<WorkerRef, 'open'>, dial: Profile): Profile => dialOf(dial, { open, here: o.dialledHere?.() === true });
+  const tuned = (taskId: string | null, run: Pick<WorkerRef, 'open'>): Pick<SpawnOptions, 'profile' | 'fast' | 'ground' | 'context'> => ({ profile: dialFor(run, o.profile()), ...(o.fast?.() === true ? { fast: true } : {}), ...(o.ground === undefined ? {} : { ground: o.ground() }), ...(o.context === undefined ? {} : { context: o.context(taskId) }) });
   type Spawn = AnswerSession & { readonly prepared: Prepared; readonly room?: RoomClaim; readonly adapter: WorkerAdapter; readonly worktree: Worktree; readonly taskId: string | null; readonly mode: Mode; readonly resume?: string; /** A session another worker of the task left, carried into this one's home by its adapter where it can be (5a). */ readonly kept?: KeptSession; readonly model?: string; /** A resume keeps the parked worker's id, and with it its private home and its session (P15). */ readonly id?: string; /** Each answered call's decision, spent the one time the resumed worker makes that call again. */ readonly decided?: ReadonlyMap<string, Decision>; /** The port the task already has — a rotation, a resume, a spare respawned — or one found free now (`freePort`). */ readonly port: number };
   // `carried`: the rest of the spawn — a kept session a claim hands on (5a), handed to the adapter as it came.
   // Prepare launchers before a new lease; rotation and reopen reuse its guarded directory without yielding.
@@ -246,9 +247,10 @@ export const createPool = (o: PoolOptions): Pool => {
     // `denied` is empty: before naming a path inside the checkout there, make `jailRules.searches` refuse a search above it.
     const jail = start.jail((backend) => jailFor({ backend, worktree: worktree.path, ...held, ...git, writable: [...git.writable, tmp], scratch: tmp, reads: [picturesOf(worktree.path)], ...shellsOf(prepared), ...goalFilesIn(o.goalFiles, taskId), pinned: [...held.pinned, tmp, ...factsHeld(vendor)], guarded: [...git.guarded, ...guardedForReview({ review: readsOnly({ mode, answer }), worktree: worktree.path }), ...held.guarded], vendor: vendor === null ? [] : [vendor], ...answersFor(vendor), net, home: homedir(), denied: [], port, ...proxyOf(o.egress, net, workerId), ...sharedWith(memory, packs, o.shown?.(taskId), prepared.yours) }));
     forwards.open(workerId, jail.bridge);
+    o.egress?.starts?.(workerId, start.run);
     // The browser is the task's, read at the call: a spare spawned warm is leased to its task later, and a rotation
     // keeps the page the last session opened (row 2).
-    const settings = tuned(taskId), spawnedOn = binsOf(adapter, o), taskOf = taskReaderOf(tasks, workerId), worker = bornOn(adapter, { packs, workerId, leg, bin: spawnedOn.bin, usageSeen: o.usageSeen, cwd: worktree.path, mode, bus: ownership.bus(o.bus), onExecutorExit: (exit) => { if (ownership.owns().ok) o.onExecutorExit?.(executorRef(refOf(workerId), parked), exit); }, ...hostPolicyOf(o.egress), ...channels, ...ownership.settings, forbid: start.forbid(keepingHead(worktree.path, forbidOf(room, o.forbid, () => constraints.holding(worktree.path, taskOf, subagents.forbidFor(workerId, o.forbid))))), ended: (id) => { subagents.ended(workerId, id); }, jail, vendorHome: vendor, port, ...egressFor(o.egress, jail.net, workerId), ...settings, ...reachFor(carried, { toolBridge: tools.forWorker(workerId), browser: { ...o.browsers.accessFor(() => tasks.get(workerId)?.taskId ?? null, channels, picturesOf(worktree.path)), calling, outside: calledIn(calling, outsideIn(worktree.path, channels, jail)) } }), ...(resume === undefined ? {} : { resume }), ...carried, ...(model === undefined ? {} : { model }) }, room, memory);
+    const settings = tuned(taskId, start.run), spawnedOn = binsOf(adapter, { nobodyAsked: o.nobodyAsked, ...start.run }), taskOf = taskReaderOf(tasks, workerId), worker = bornOn(adapter, { packs, workerId, leg, bin: spawnedOn.bin, usageSeen: o.usageSeen, cwd: worktree.path, mode, bus: ownership.bus(o.bus), onExecutorExit: (exit) => { if (ownership.owns().ok) o.onExecutorExit?.(executorRef(refOf(workerId), parked), exit); }, ...hostPolicyOf(o.egress), ...channels, ...ownership.settings, forbid: start.forbid(keepingHead(worktree.path, forbidOf(room, o.forbid, () => constraints.holding(worktree.path, taskOf, subagents.forbidFor(workerId, o.forbid))))), ended: (id) => { subagents.ended(workerId, id); }, jail, vendorHome: vendor, port, ...egressFor(o.egress, jail.net, workerId), ...settings, ...reachFor(carried, { toolBridge: tools.forWorker(workerId), browser: { ...o.browsers.accessFor(() => tasks.get(workerId)?.taskId ?? null, { ...channels, ...start.run }, picturesOf(worktree.path)), calling, outside: calledIn(calling, outsideIn(worktree.path, channels, jail)) } }), ...(resume === undefined ? {} : { resume }), ...carried, ...(model === undefined ? {} : { model }) }, room, memory);
     allocated = ownership.wrap(worker); return { admit: ownership.admit, ownerCheck: ownership.valid, retirementAuthority: ownership.owns, worker: allocated, worktree, adapter: adapter.capability.id, model: model ?? null, taskId, mode, ...answerSession({ answer, ...carried }), jail, ...start.run, ...start.leaves, port, leg, sweeper: o.sweeper, warm: false, context: JSON.stringify(settings.context ?? []), ...spawnedOn };
   };
 
@@ -344,7 +346,8 @@ export const createPool = (o: PoolOptions): Pool => {
     if (adapter === undefined || closed || l.taskId === null) return null;
     active.delete(l);
     seat.touch();
-    const next = attempt(() => spawn({ adapter, worktree: l.worktree, prepared: preparedOn(l.jail), taskId: l.taskId, mode: l.mode, ...answerSession(l), resume: session, id: l.worker.id, decided, port: l.port, ...(l.model === null ? {} : { model: l.model }) }));
+    // An answer given to a worker in the sandbox is no answer to one with none.
+    const answers = l.open !== true && opens({ adapter, taskId: l.taskId, mode: l.mode, answer: l.answer }) ? new Map<string, Decision>() : decided, next = attempt(() => spawn({ adapter, worktree: l.worktree, prepared: preparedOn(l.jail), taskId: l.taskId, mode: l.mode, ...answerSession(l), resume: session, id: l.worker.id, decided: answers, port: l.port, ...(l.model === null ? {} : { model: l.model }) }));
     return next.ok ? lease(next.value, l.taskId, l.mode) : null;
   };
   /** A spare is a checkout of HEAD: it is renamed onto the task, or moved onto the branch the task starts from.
@@ -374,11 +377,11 @@ export const createPool = (o: PoolOptions): Pool => {
    *  A repo with no commits has none, and the birth that gives it one takes the whole folder — the developer's
    *  own checkout, not a worker's copy — so it is asked on every path a task can start from, not only the tty
    *  offer (R11, R27: a `.env` and a private key went into "first commit" in silence, 2026-09-04). */
-  const readyFor = async (id: AdapterId, taskId: string, mode: Mode): Promise<Result<WorkerAdapter, string>> => {
+  const readyFor = async (id: AdapterId, { taskId, mode, answer, room }: Omit<Parameters<typeof opens>[0], 'adapter'> & { readonly taskId: string }): Promise<Result<WorkerAdapter, string>> => {
     const adapter = byId.get(id);
     if (!adapter) return err(`no adapter ${id}`);
     const unborn = !headOf(o.repo).born;
-    const born = await bornWithConsent(o.repo, (req) => o.onPermission({ workerId: 'briefy', taskId, mode }, req));
+    const born = await bornWithConsent(o.repo, (req) => o.onPermission({ workerId: 'briefy', taskId, mode, ...(opens({ adapter, taskId, mode, answer, room }) ? { open: true } : {}) }, req));
     if (born.ok && unborn) o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: `Briefy made the first commit in ${o.repo}: work branches from the last one` });
     return born.ok ? ok(adapter) : err(born.error.message);
   };
@@ -413,7 +416,7 @@ export const createPool = (o: PoolOptions): Pool => {
   };
 
   const claim = async ({ adapter: id, taskId, mode, kept: left, from, model, branch, brief, commit, fresh, room, dir, ...asked }: Acquire): Promise<Result<Leased, string>> => {
-    const ready = await readyFor(id, taskId, mode);
+    const ready = await readyFor(id, { taskId, mode, answer: asked.answer, room });
     if (!ready.ok) return ready;
     const adapter = ready.value, named = { ...namedOf(model, room), ...answerSession(asked) };
     const rules = commitRules({ taskId, branch, model: model ?? adapter.capability.id, commit, ...(room === undefined ? {} : { driven: true }) });
@@ -455,9 +458,7 @@ export const createPool = (o: PoolOptions): Pool => {
     spares: (id) => spares.get(id)?.length ?? 0,
     // Every worker this pool holds, spare or leased: a spare that starts before you move the dial and is claimed
     // after it would otherwise carry the old word for its whole life.
-    dial: (profile) => {
-      for (const held of [...[...spares.values()].flat(), ...active]) held.worker.dial?.(profile);
-    },
+    dial: (profile) => { for (const held of [...[...spares.values()].flat(), ...active]) held.worker.dial?.(dialFor(held, profile)); },
     // A task is the activity the daemon's warmth follows (P15): this repo is the warm one from here, and the idle
     // clock starts only once no worker of its is on a task — a failed start included.
     acquire: async (a) => {

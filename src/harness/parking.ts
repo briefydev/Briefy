@@ -114,7 +114,7 @@ export const createParking = (o: TaskRunnerOptions, stopped: (taskId: string) =>
     },
     answers: async (p, cp) => {
       for (const left of cp.open_questions) if (left.trim() !== '' && p.prev?.open_questions.includes(left) !== true) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: `left open, asked of nobody: ${left}` });
-      const said = await o.pool.waitOn(p.lease, o.answerer.answer(p.taskId, cp.needs_answer.filter((q) => q.trim() !== ''), cp.open_questions));
+      const said = await o.pool.waitOn(p.lease, o.answerer.answer(p.taskId, cp.needs_answer.filter((q) => q.trim() !== ''), cp.open_questions, p.lease));
       // A park still ending gives its slot back at its end: past it, so whichever worker goes on has one.
       if (killedBy(p.taskId) === null) await o.pool.parked(p.lease)?.answered;
       const killed = killedBy(p.taskId) ?? await placed(p.taskId);

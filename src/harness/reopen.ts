@@ -307,7 +307,7 @@ const unconfined = (): boolean => { const jail = detectJailBackend(); return jai
 /** So do files git could not write as the commit has them (`unfaithful.ts`), folders on other packages (`lacked-below.ts`), and a folder of yours that did not answer (`unreached.ts`). */
 export const startSaid = (r: Reopen, lease: Leased): string => {
   const held = [unfaithfulNotice(lease.worktree.path), lackedNotice(lease.worktree.path), ...lateLooks()].filter((said) => said !== '').map((said) => ` · ${said}`);
-  return `${sessionSaid(r, lease)}${unconfined() ? ` · ${UNCONFINED}` : lease.open === true ? ' · no sandbox: its work was typed at this machine' : ''}${held.join('')}`;
+  return `${sessionSaid(r, lease)}${unconfined() ? ` · ${UNCONFINED}` : lease.open === true ? ' · no sandbox: its work was typed at this machine, and the sites it reaches are not asked about' : ''}${held.join('')}`;
 };
 /** **A start held before its first turn** (`tasks.ts begin`): on a CLI its route was not tested on with nobody to ask
  *  (plan scenario 12, `route-versions.ts`), or on spend history lost after the gate admitted it (`spend.ts taskWatch`).

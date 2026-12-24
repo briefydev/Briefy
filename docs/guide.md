@@ -1080,7 +1080,15 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     tasks of others run beside it. The same holds for the servers of `/context`: that work uses the ones you added at a
     terminal on this machine, and `/import` lists the others beside those lines.
   - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
-    and the card goes on waiting. So is a permission prompt of a worker that runs your own work without Briefy's sandbox.
+    and the card goes on waiting. So is a permission prompt of a worker that runs your own work without Briefy's
+    sandbox. A question of such a worker may be answered from anywhere: an answer that did not come from you at this
+    machine moves the task to the sandbox, where the worker reads it. The chat that filed the task may answer the
+    question first. Where that turn of the chat is not your own session's, its answer moves the task the same way.
+    What such a worker asks on its own is settled by the dial only where you last set it at a terminal on this machine,
+    with `/mode`, on the dial or on a plan's card: once another client moves it, or where nobody has set it yet, the
+    worker asks you and the card says why. An `always` you gave another worker does not answer for it. The sites it
+    reaches are not asked about, as in a terminal; its start line says so. Plans, merges, pull requests and the spending
+    limit follow the folder's dial, for this work as for any other.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
     conversation. A line from elsewhere never stops a command your line left running. At your next line, your session is
     told in short what the other was asked, by whom, and what it answered. A turn it takes by itself is told only of

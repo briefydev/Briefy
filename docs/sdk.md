@@ -207,8 +207,8 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `front.select` | `id`, `fresh?` | picks the front model |
 | `role.set` | `role`, `id` | picks the model a role (worker, reviewer, supervisor) runs on |
 | `profile.get` | — | the dial: `manual`, `auto-edits`, `full-auto` or `plan` |
-| `profile.set` | `profile` | moves the dial; the chat's session with no sandbox reads a position not set in Briefy's own terminal on this machine as `manual` (`plan` stays `plan`) |
-| `profile.confirm` | — | switches full-auto on for the repo: the person's own act (↵ on full-auto in the dial), with no card; taken anywhere but in Briefy's own terminal on this machine, the chat's session with no sandbox reads the position as `manual` |
+| `profile.set` | `profile` | moves the dial; for the chat's session with no sandbox and a worker with none, a position not set in Briefy's own terminal on this machine counts as `manual` (`plan` stays `plan`) |
+| `profile.confirm` | — | switches full-auto on for the repo: the person's own act (↵ on full-auto in the dial), with no card; taken anywhere but in Briefy's own terminal on this machine, those two read the position as `manual` |
 | `daemon.held` | — | every task holding a worker or a program on this daemon now, in every repo: `[{id, repo, doing, since?}]` — what a stop would cut. `doing` is `running`, `running its checks`, `waiting on your answer` (parked on a card mid-step) or `agent tab, <state>`; an agent tab whose program is closed holds nothing. `since` is when its worker took it |
 | `daemon.stop` | optional `again: true` | stops the daemon, and says how many Briefy windows are open. Without `again` it first leaves a record in the home (`daemon.stopped`, taken away by the next daemon that listens), which every window reads when its knock finds no daemon: those windows stay stopped until you say so there, and a window over `--host` asks `briefy socket --knock`, which starts none while the record stands; `again` (a restart that starts the next daemon itself) leaves none, and the windows reconnect by themselves |
 

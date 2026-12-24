@@ -160,6 +160,11 @@ describe('a card is the dialog, and the diff pane is the change', () => {
     expect(said).not.toContain('space, then');
   });
 
+  it('says under the call why it is asked although the dial would allow it, and nothing where the dial has no say', () => {
+    const drawn = (why?: string): boolean => rowTexts(cockpitScreen(cockpitFrom({ ...asked(), question: { ...ASKING, text: 'run npm test?', detail: { who: 'w58', run: 'npm test', reach: 'shell in the worktree', reversible: false, ...(why === undefined ? {} : { why }) } } }))).some((row) => row.includes('asked because the dial'));
+    expect([drawn('asked because the dial was not last set at this machine'), drawn()]).toEqual([true, false]);
+  });
+
   // The owner, 2026-10-14 (replacing 2026-09-25's "the modal should be always centered of the briefy PTY screen"):
   // every card grows up out of the composer, as wide as it, a block of its own.
   it('stands where the composer stood: its columns, its foot, and the bar right under it', () => {

@@ -17,7 +17,7 @@ import { commitOnly, ON_STDIN, taskChecks, taskDiffBase } from './checks.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { Leg, Progress, TaskRunnerOptions } from './legs.js';
 import { cardId } from './ask.js';
-import { cardSaid } from './recourse.js';
+import { cardSaid, type Task } from './recourse.js';
 import { named } from './progress.js';
 import { pausedBy } from './legs.js';
 import { leasedCredit, withCredit, withParagraph, withTrailers } from './credit.js';
@@ -228,7 +228,7 @@ const savedReport = async (o: Saves, p: Saved, report: Report, signal: AbortSign
   const still = (): Result<null, string> => { const allowed = p.lease.ownerCheck?.() ?? ok(undefined); return !allowed.ok ? allowed : signal.aborted ? err('reported work stays in its worktree: the turn stopped') : ok(null); };
   const now = still();
   if (!now.ok) return now;
-  return keep(p.lease.worktree.path, p.taskId, { message, asked: askedToCommit(o, p.taskId), still, told: (left) => { if (left.length > 0) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: leftOut(left).trim() }); } });
+  return keep(p.lease.worktree.path, p.taskId, { message, asked: askedToCommit(o, p), still, told: (left) => { if (left.length > 0) o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'declared', detail: leftOut(left).trim() }); } });
 };
 
 /** How the work's session ended: stopped by a cap or the watch, or its worker died (an exit, a signal, a silence). */
@@ -249,10 +249,10 @@ const leftOut = (left: readonly SecretFile[]): string => (left.length === 0 ? ''
 
 /** **A secret's file is committed only on a yes**: one card names them, and every other ending — nobody there, its
  *  clock, a stop, full-auto — leaves them out. */
-const askedToCommit = (o: Asking, taskId: string): AskedToCommit => async (left) => {
-  if (left.length === 0 || o.asker === undefined || o.nobodyAsked?.() === true) return false;
+const askedToCommit = (o: Asking, { taskId, lease }: Pick<Task, 'taskId' | 'lease'>): AskedToCommit => async (left) => {
+  if (left.length === 0 || o.asker === undefined || o.nobodyAsked?.(lease) === true) return false;
   const them = left.length === 1 ? 'it' : 'them';
-  const said = await cardSaid({ asker: o.asker }, { taskId }, { id: cardId('secret-files', taskId), text: `This task’s commit leaves out ${saidLeft(left)}. Commit ${them} too?`, choices: [LEAVE_OUT, COMMIT], does: { [LEAVE_OUT]: 'stays uncommitted in the worktree', [COMMIT]: 'committed on the task’s branch, and lands with it' } });
+  const said = await cardSaid({ asker: o.asker, ...(o.nobodyAsked === undefined ? {} : { nobodyAsked: o.nobodyAsked }) }, { taskId, lease }, { here: lease?.open, id: cardId('secret-files', taskId), text: `This task’s commit leaves out ${saidLeft(left)}. Commit ${them} too?`, choices: [LEAVE_OUT, COMMIT], does: { [LEAVE_OUT]: 'stays uncommitted in the worktree', [COMMIT]: 'committed on the task’s branch, and lands with it' } });
   return said === COMMIT;
 };
 
@@ -328,13 +328,13 @@ export const diedBuilding = (p: Pick<Progress, 'mode' | 'lease'>, tried: { reado
 /** A build whose worker **died** keeps the work its worktree holds (`died`: it did something, then its session ended
  *  in a failure that is not a pause). A pause leaves it as it is, and so does a kill you asked for, which says what it
  *  left (`asLeft`), also one made while its card was up. */
-export const keptOn = async <T>(outcome: Result<T, string>, at: Asking & { readonly byYou: ReadonlyMap<string, string>; readonly taskId: string; readonly died?: boolean; readonly cwd: string; readonly reported?: string | null | undefined }): Promise<Result<T, string>> => {
+export const keptOn = async <T>(outcome: Result<T, string>, at: Asking & Pick<Task, 'taskId' | 'lease'> & { readonly byYou: ReadonlyMap<string, string>; readonly died?: boolean; readonly cwd: string; readonly reported?: string | null | undefined }): Promise<Result<T, string>> => {
   if (outcome.ok || pausedBy(outcome.error) !== null) return outcome;
   const byYou = (): boolean => at.byYou.has(at.taskId);
   if (byYou()) return asLeft(outcome, at.cwd);
   if (at.died !== true) return outcome;
   let left: readonly SecretFile[] = [];
-  const kept = await keep(at.cwd, at.taskId, { ended: 'died', asked: askedToCommit(at, at.taskId), told: (named) => { left = named; }, still: () => (byYou() ? err('stopped by you while its card was up') : ok(null)) });
+  const kept = await keep(at.cwd, at.taskId, { ended: 'died', asked: askedToCommit(at, at), told: (named) => { left = named; }, still: () => (byYou() ? err('stopped by you while its card was up') : ok(null)) });
   if (!kept.ok && byYou()) return asLeft(outcome, at.cwd);
   // A report may have saved the files before this leg's final usage crossed the cap. Keep that receipt in the failure.
   const saved = kept.ok && kept.value === null ? ok(at.reported ?? null) : kept;

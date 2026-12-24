@@ -263,7 +263,7 @@ export const createGoalConflicts = (o: Options): GoalConflicts => {
   const ask = async (goal: GoalRow, row: TaskRow, answer: Extract<Answer, { readonly kind: 'question' }>): Promise<void> => {
     wait(goal, row, answer.question);
     cards.set(row.id, goal.id);
-    const asked = await tryCatch(() => o.asker.ask(answer.question, answer.choices, { id: cardOf(goal, row), taskId: row.id, kind: 'question', stopsWithTask: true, kept: true }));
+    const asked = await tryCatch(() => o.asker.ask(answer.question, answer.choices, { id: cardOf(goal, row), taskId: row.id, kind: 'question', toWorker: true, stopsWithTask: true, kept: true }));
     cards.delete(row.id);
     if (!current(goal, row)) return;
     if (!asked.ok) { wait(goal, row, `conflict question failed: ${asked.error.message}`); return; }

@@ -143,6 +143,13 @@ const twentyOf = (verdict: 'agreed' | 'unclear', whileKept: 'nothing lands' | 'a
   return { dial, kept: () => kept };
 };
 
+it('tells the running workers the dial when its switch is taken, whether or not it could be saved', async () => {
+  const told: string[] = [];
+  const dial = dialledIn({ store: { recent: () => ok([]) }, bus: bootHarness().bus, repo: REPO, profile: () => 'full-auto', state: () => 'shadow', here: () => false, keep: () => Promise.reject(new Error('the disk is full')), pool: (p) => { told.push(p); } });
+  await expect(dial.confirm()).rejects.toThrow('the disk is full');
+  expect(told).toEqual([inForce('full-auto', 'shadow')]);
+});
+
 /** A run of the old shadow, n answers long and all of them agreed. */
 const after = (n: number): Agreement => ({ answered: n, agreed: n, differed: 0, unclear: 0, ruleSets: 1 });
 

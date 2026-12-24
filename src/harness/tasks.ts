@@ -147,7 +147,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
    *  going hands the task to the next one, and its failure would block the task's dependents on a verdict about to change. */
   const spent = (taskId: string, tried: Pick<Attempt, 'touched'>): void => { pauses.delete(taskId); holds.end(taskId); owe(kept, taskId, [...letGo({ bus: o.bus, heard: tells.heard }, taskId, tried), ...notHeard(tells, taskId), ...unsaid(o.store, taskId, drained(told, taskId))], true); switches.delete(taskId); active.delete(taskId); };
   const finish = async (p: Progress, tried: Attempt, l: Loop): Promise<Attempt | Next> => {
-    p.progress.stop(); let outcome = !tried.outcome.ok && cleanupHeld(tried.outcome.error) ? tried.outcome : await keptOn((tried.touched ? await refusals.check({ taskId: p.taskId, pick: workerRoute(p), mode: p.mode, last: tried.outcome, killed: userKills.has(p.taskId) }) : null) ?? tried.outcome, { byYou: userKills, cwd: p.lease.worktree.path, taskId: p.taskId, reported: tried.kept, died: diedBuilding(p, tried), asker: o.asker, nobodyAsked: o.nobodyAsked });
+    p.progress.stop(); let outcome = !tried.outcome.ok && cleanupHeld(tried.outcome.error) ? tried.outcome : await keptOn((tried.touched ? await refusals.check({ taskId: p.taskId, pick: workerRoute(p), mode: p.mode, last: tried.outcome, killed: userKills.has(p.taskId) }) : null) ?? tried.outcome, { byYou: userKills, cwd: p.lease.worktree.path, taskId: p.taskId, lease: p.lease, reported: tried.kept, died: diedBuilding(p, tried), asker: o.asker, nobodyAsked: o.nobodyAsked });
     // Stopping the follow is also its last word: whatever the worker left, the branch is on it before anything
     // reads the result (1.40).
     await p.head.stop();
