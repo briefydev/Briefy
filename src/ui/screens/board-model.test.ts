@@ -618,7 +618,7 @@ describe('the board’s rows', () => {
     const said = (by: { readonly inHand: boolean }): Stamped => ev({ type: 'task.row', taskId: '83', row: { ...wire, ...by } });
     const drawn = (tree: FrameInput['live']['tree']) => {
       const board = boardOf({ ...base, question: null, live: { ...base.live, waiting: new Set(), tree } }, { focused: false });
-      return { board, text: (boardPane(board, { x: 0, y: 0, w: width, h: 14 }).lines ?? []).map((cells) => cells.map((cell) => cell.text).join('').trimEnd()) };
+      return { board, text: boardPane(board, { x: 0, y: 0, w: width, h: 14 }).lines.slice(0, 14).map((cells) => cells.map((cell) => cell.text).join('').trimEnd()) };
     };
     const finished = run('83', 'build a react app with vite').reduce(reduceTree, emptyTree());
     for (const tree of [reduceTree(finished, said({ inHand: true })), restoreTree([wire])]) {
