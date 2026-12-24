@@ -22,6 +22,7 @@ import type { ReceiptStore } from '../memory/store-receipts.js';
 import { reachedUnder, reachNow, steadily } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { installStamp } from '../workers/deps.js';
+import type { Stood } from '../workers/check-packages.js';
 import { checkEnv } from '../workers/env.js';
 import type { Jail } from '../workers/jail.js';
 import type { DeclaredCheck } from './checks.js';
@@ -48,7 +49,7 @@ export type ReceiptRequest = {
 };
 type Boundary = Pick<Jail, 'backend' | 'net'>;
 /** `tidy`: the checkout's own clean-tree reading (`verify.ts clean`), handed in so this module needs none of verify's. */
-type Where = { readonly cwd: string; readonly boundary: Boundary; readonly tidy: () => Promise<Check>; /** The packages a check of Briefy's own stands on (`check-packages.ts stoodOn`): a pass on `checks` stands for such a check alone, and one on `borrowed` for none. Absent, a task's own. */ readonly packages?: 'checks' | 'borrowed' | undefined };
+type Where = { readonly cwd: string; readonly boundary: Boundary; readonly tidy: () => Promise<Check>; /** What a check of Briefy's own stands on, and so what its pass may stand for (`check-packages.ts stoodOn`). Absent, a task's own. */ readonly packages?: Stood | undefined };
 type Book = Pick<ReceiptStore, 'findReceipt' | 'keepReceipt'>;
 
 let book: Book | null = null;
@@ -98,8 +99,13 @@ const snapshot = async (cwd: string, tidy: Where['tidy']): Promise<Snapshot | nu
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
 const sorted = (o: object): readonly (readonly [string, unknown])[] => Object.entries(o).sort(([a], [b]) => a.localeCompare(b));
 
+/** The install a run stands on: by its name where Briefy gave it and nothing has written to it since. */
+const installOf = async ({ cwd, packages }: Pick<Where, 'cwd' | 'packages'>): Promise<readonly string[]> => {
+  const now = await installStamp(cwd);
+  return packages?.stamp !== undefined && JSON.stringify(now) === JSON.stringify(packages.laid) ? [packages.stamp] : now;
+};
 const keyOf = async ({ cwd, boundary, packages }: Pick<Where, 'cwd' | 'boundary' | 'packages'>, at: Snapshot, r: ReceiptRequest): Promise<string> =>
-  sha(JSON.stringify([RECEIPT_VERSION, at.common, at.tree, r.purpose, sorted(r.declared), r.lines, r.ms, r.changed, r.base, boundary.backend, boundary.net, reachNow(), sha(JSON.stringify(sorted(checkEnv()))), await installStamp(cwd), built.version ?? 'source', ...(packages === undefined ? [] : [packages])]));
+  sha(JSON.stringify([RECEIPT_VERSION, at.common, at.tree, r.purpose, sorted(r.declared), r.lines, r.ms, r.changed, r.base, boundary.backend, boundary.net, reachNow(), sha(JSON.stringify(sorted(checkEnv()))), await installOf({ cwd, packages }), built.version ?? 'source', ...(packages === undefined ? [] : [packages.on])]));
 
 const SHORT = 8;
 const reusedFrom = (b: z.infer<typeof passed>, tree: string, at: number): Check => ({
@@ -125,7 +131,7 @@ const hoursOf = (declared: ReceiptRequest['declared']): number | null => {
   const said = 'reuse' in declared ? declared.reuse : undefined;
   return said === false ? null : (said ?? DAY_HOURS);
 };
-const hoursIn = (o: Pick<Where, 'packages'>, declared: ReceiptRequest['declared']): number | null => (o.packages === 'borrowed' ? null : hoursOf(declared));
+const hoursIn = (o: Pick<Where, 'packages'>, declared: ReceiptRequest['declared']): number | null => (o.packages?.on === 'borrowed' ? null : hoursOf(declared));
 
 /** The receipt under `key`, read: a pass to stand for the run, or why there is none to say beside the run's own. */
 const lookUp = (b: Book, key: string, hours: number): { readonly hit: Check } | { readonly note: string } => {

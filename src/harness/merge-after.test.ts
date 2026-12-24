@@ -2,9 +2,9 @@
 // right to act on your code; it never bought the right to publish it (`modes.ts`), and full-auto merging on its
 // own makes that distinction matter more, not less — so the push is opt-in, in the owner's own grammar, and its
 // absence is silence rather than a refusal anybody has to read.
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,6 +19,7 @@ import { readyTask } from './task-fixture.js';
 import { transcriptLines } from '../ui/conversation.js';
 import { initial, reduce } from '../ui/state.js';
 import { repoChecks, type Check } from './verify.js';
+import * as verifier from './verify.js';
 import { insideJail, onHost } from '../workers/jail-fixture.js';
 import { osShuts } from '../workers/jail-net-fixture.js';
 import { unjailed } from '../workers/jail.js';
@@ -379,6 +380,55 @@ describe('a check run in a throwaway checkout', () => {
       vi.unstubAllEnvs();
     }
   }, 60_000);
+});
+
+describe('a merge check on packages Briefy gave it', () => {
+  /** A repo whose lockfile installs, by a stand-in, and a merge check of it that says how many times it ran and installed. */
+  const locked = async (o: { readonly run: string; readonly inMain: boolean }) => {
+    vi.stubEnv('BRIEFY_JAIL', 'off');
+    useReceipts(freshStore());
+    const repo = await tempRepo(), runs = join(await tempDir(), 'runs'), real = verifier.command;
+    const install = async (dir: string): Promise<void> => {
+      await mkdir(join(dir, 'node_modules', 'clean'), { recursive: true });
+      await mkdir(join(dir, 'node_modules', '.bin'));
+      await symlink('../clean', join(dir, 'node_modules', '.bin', 'clean'));
+      await writeFile(join(dir, 'node_modules', '.package-lock.json'), '{}');
+    };
+    let installs = 0;
+    const spied = vi.spyOn(verifier, 'command').mockImplementation(async (dir, name, jailed, how) => {
+      if (name !== 'install') return real(dir, name, jailed, how);
+      installs += 1;
+      await install(dir);
+      return { name, ok: true, evidence: 'a stand-in' };
+    });
+    onTestFinished(() => { spied.mockRestore(); useReceipts(); vi.unstubAllEnvs(); });
+    await writeFile(join(repo, '.gitignore'), 'node_modules\n');
+    await writeFile(join(repo, 'package-lock.json'), '{}');
+    commitAll(repo, 'a lockfile');
+    if (o.inMain) await install(repo);
+    const sha = gitIn(repo, ['rev-parse', 'HEAD']).trim(), checks = [{ name: 'test', run: `echo ran >> '${runs}'; ${o.run}` }];
+    const merged = async (): Promise<readonly unknown[]> => {
+      const [row] = await ranIn(git, repo, { sha, from: sha, checks });
+      return [row?.ok, row?.reused === true, readFileSync(runs, 'utf8').trim().split('\n').length, installs];
+    };
+    return { repo, merged };
+  };
+
+  it('is not run again on the same tree, whether its packages were copied or linked', async () => {
+    for (const inMain of [false, true]) {
+      const { merged } = await locked({ run: 'test -d node_modules/clean', inMain }), made = inMain ? 0 : 1;
+      expect([await merged(), await merged()], String(inMain)).toEqual([[true, false, 1, made], [true, true, 1, made]]);
+    }
+  });
+
+  it('is run again where the run wrote to its packages, or the main checkout’s changed', async () => {
+    const wrote = await locked({ run: 'mkdir node_modules/added', inMain: false });
+    expect([await wrote.merged(), await wrote.merged()]).toEqual([[true, false, 1, 1], [true, false, 2, 1]]);
+    const linked = await locked({ run: 'true', inMain: true }), later = new Date(Date.now() + 60_000);
+    await linked.merged();
+    await utimes(join(linked.repo, 'node_modules', 'clean'), later, later);
+    expect(await linked.merged()).toEqual([true, false, 2, 0]);
+  });
 });
 
 // A worker rewrote the script behind the typecheck to pass; the merge's gate runs the one the branch it lands on has.

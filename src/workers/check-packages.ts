@@ -16,7 +16,7 @@ import { paths } from '../core/paths.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
 import { LOCK_FILES } from '../core/changes.js';
-import { cloned, INSTALLED_FROM, installsFor, keyOf, linkInto, lockOf, madeFor, markOf, SPREAD, type Git, type Lock } from './deps.js';
+import { cloned, INSTALLED_FROM, installsFor, installStamp, keyOf, linkInto, lockOf, madeFor, markOf, SPREAD, type Git, type Lock } from './deps.js';
 import { real } from './jail.js';
 import { failedLately, failedNow, keep, lockIn, ownFolder, prune, there } from './kept-install.js';
 import { execOff } from './spawn-off.js';
@@ -35,9 +35,11 @@ const READ: readonly string[] = [
 
 /** What a checkout was given: `said` is what a reader of its checks is told of it, '' where its packages are the ones its
  *  lockfile names; `without` where it needs packages and has none, so a check that fails there says nothing of the project. */
-export type Packages = { readonly said: string; readonly without: boolean };
-/** What a pass on them may stand for (`harness/receipts.ts`): `checks`, Briefy's or the main checkout's own; `borrowed`, none. */
-export const stoodOn = (has: Packages): 'checks' | 'borrowed' => (has.said === '' ? 'checks' : 'borrowed');
+export type Packages = { readonly said: string; readonly without: boolean; /** What names them in every checkout given the same, and how they stood as they were given (`deps.ts installStamp`). */ readonly stamp?: string; readonly laid?: readonly string[] };
+/** What a pass on them may stand for (`harness/receipts.ts`): `checks`, a merge's or a pull request's; `goal`, that
+ *  goal's check alone; `borrowed`, none. */
+export type Stood = Pick<Packages, 'stamp' | 'laid'> & { readonly on: 'checks' | 'goal' | 'borrowed' };
+export const stoodOn = ({ said, stamp, laid }: Packages): Stood => (said !== '' ? { on: 'borrowed' } : { on: 'checks', ...(stamp === undefined || laid === undefined ? {} : { stamp, laid }) });
 /** A check that failed with no packages to run on: the one kind of not checked no repair can mend. */
 export const lacking = (c: { readonly notChecked?: true; readonly packages?: string }): boolean => c.notChecked === true && c.packages !== undefined;
 /** A check's row, with what its packages were. */
@@ -47,9 +49,12 @@ export const onPackages = <C extends { readonly ok: boolean; readonly evidence: 
   return { ...row, notChecked: true, packages: `could not be checked for want of packages: ${has.said}` };
 };
 
-/** One installed folder: what is said of it, and whether the checkout has it; null where nothing says it needs one. */
-type Given = { readonly said: string; readonly got: boolean | null };
-const RIGHT: Given = { said: '', got: true };
+/** One installed folder: what is said of it, whether the checkout has it, null where nothing says it needs one, and its
+ *  part of the stamp, absent where nothing names it. */
+type Given = { readonly said: string; readonly got: boolean | null; readonly stamp?: string };
+const right = (stamp: string): Given => ({ said: '', got: true, stamp });
+/** The main checkout's, by its install's mark and its packages as they stand there. */
+const rightOfMain = async (at: At, name: string): Promise<Given> => right(JSON.stringify([markOf(at.repo, name), await installStamp(at.repo)]));
 const OWN: Given = { said: 'checked with the packages this task installed; Briefy could not install them itself', got: true };
 
 type Cut = { readonly dir: string; readonly drop: () => Promise<void> };
@@ -201,13 +206,14 @@ const keyFor = async (at: At, lock: Lock): Promise<string> => {
 
 /** The packages `lock` names, into the checkout; what is said where they could not be had. */
 const named = async (at: At, lock: Lock): Promise<Given> => {
-  if ((await current(at, lock)) && (await mains(at, SPREAD))) return RIGHT;
+  if ((await current(at, lock)) && (await mains(at, SPREAD))) return rightOfMain(at, SPREAD);
   const spread = join(at.dir, SPREAD), stores = keptInstalls(at.repo), key = await keyFor(at, lock);
   // Half a folder a link left would be copied into, not over.
   await rm(spread, { recursive: true, force: true });
   const tried = join(`${stores}.tried`, key), entry = join(`${stores}.landed`, key);
-  if ((await landedAt(at, { entry, tried })) && (await cloned(entry, spread, { full: true }))) return RIGHT;
-  if (await triedFor(at, tried)) return RIGHT;
+  if ((await landedAt(at, { entry, tried })) && (await cloned(entry, spread, { full: true }))) return right(`landed ${key}`);
+  // One made for a tree is named by that tree too: another tree's install may have read other files.
+  if (await triedFor(at, tried)) return right(`tried ${key} ${await idOf(at, 'HEAD^{tree}') ?? at.dir}`);
   await rm(spread, { recursive: true, force: true });
   const why = `a clean install from ${basename(lock.file)} failed`;
   if (await mains(at, SPREAD)) return { said: `${why}: the checks ran on the main checkout's packages, which may not be the ones it names`, got: true };
@@ -226,13 +232,13 @@ const lost = async (at: At, name: string): Promise<boolean> => {
 const borrowed = async (at: At, name: string): Promise<Given> => {
   if (await mains(at, name)) {
     const lock = lockOf(at.dir, INSTALLED_FROM.get(name));
-    if (lock !== null && (await madeFor(at.repo, name, lock))) return RIGHT;
+    if (lock !== null && (await madeFor(at.repo, name, lock))) return rightOfMain(at, name);
     return { said: `the checks ran on the main checkout's ${name}, which may not be the one this work names`, got: true };
   }
   if (await works(at, name)) return OWN;
   // A project with none of it anywhere runs its checks as they are: nothing says they need any.
   const { any } = await installsFor(at.git, at.repo, { name, dir: at.dir });
-  if (any === null && !(await lost(at, name))) return { said: '', got: null };
+  if (any === null && !(await lost(at, name))) return { said: '', got: null, stamp: 'none' };
   return { said: `the checks ran without ${name}: the main checkout has none finished, and nor does this work`, got: false };
 };
 
@@ -240,12 +246,13 @@ const borrowed = async (at: At, name: string): Promise<Given> => {
 export const packagesFor = async (at: At): Promise<Packages> => {
   const lock = await lockIn(at.dir), each: Given[] = [];
   for (const name of INSTALLED) {
-    if (await there(join(at.dir, name))) each.push(RIGHT);
+    if (await there(join(at.dir, name))) each.push(right('the tree’s own'));
     else each.push(name === SPREAD && lock !== null ? await named(at, lock) : await borrowed(at, name));
   }
   const said = [...new Set(each.map((one) => one.said))].filter((one) => one !== '').join('; ');
   if (said !== '') log(`a check's checkout of ${at.repo}: ${said}`);
-  return { said, without: each.some((one) => one.got === false) && !each.some((one) => one.got === true) };
+  const without = each.some((one) => one.got === false) && !each.some((one) => one.got === true);
+  return said === '' ? { said, without, stamp: JSON.stringify(each.map((one) => one.stamp)), laid: await installStamp(at.dir) } : { said, without };
 };
 
 /** The same for a checkout that has some: what git does not track there is let go, a link never followed, and what an

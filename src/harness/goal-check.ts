@@ -66,7 +66,7 @@ export const verifiedGoal = async (o: { readonly store: Pick<Store, 'goal' | 're
   const base = await goalFork(goal);
   // Unread, the declared full form runs.
   const scope = await goalTestScope(goal, base);
-  const v = await reachingAs(goal.repo, goalId, () => verifyWorktree({ cwd: goal.path, repo: goal.repo, base, checksRef: tip.value.trim(), mode: 'implement', report, packages: stoodOn(packages), sentBack: () => true, jail: o.jail(goal), ...(scope.ok ? { goalTests: scope.value } : { full: true as const }) }));
+  const v = await reachingAs(goal.repo, goalId, () => verifyWorktree({ cwd: goal.path, repo: goal.repo, base, checksRef: tip.value.trim(), mode: 'implement', report, packages: { on: stoodOn(packages).on === 'checks' ? 'goal' : 'borrowed' }, sentBack: () => true, jail: o.jail(goal), ...(scope.ok ? { goalTests: scope.value } : { full: true as const }) }));
   // The tests reaching the goal's files run in the check's own scoped form: red there is the declared check's red, and
   // only a run cut at its time that named no failure is left to the merge's full run (`verdictSaid`).
   // What fails for want of packages is unknown, as a check cut at its time is: the merge's own run decides it.

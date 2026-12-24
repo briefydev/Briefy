@@ -26,7 +26,7 @@ import { gitWritableOf } from '../workers/checkout-common.js';
 import { checkoutAt } from './throwaway.js';
 import { clean, command, touchedIn, type Check } from './verify.js';
 import { ownChangedAt, pinnedCheck } from '../workers/check-files.js';
-import { lacking, onPackages, stoodOn, type Packages } from '../workers/check-packages.js';
+import { lacking, onPackages, stoodOn, type Packages, type Stood } from '../workers/check-packages.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 import { gateRecorder, receiptsFor, type GateProof } from './receipts.js';
@@ -147,7 +147,7 @@ export const checkJail = (dir: string): Result<Jail, string> => detectedJail({ w
 /** A check run in a throwaway checkout the way a task's gate runs it (`checkJail`). `whole`: each check's evidence is
  *  all it printed (`verify.ts command`). `receipted`: a check that passed this same request on this exact tree before is
  *  not run again (`receipts.ts`) — the merge's gate, where a red is run twice. */
-export const runnerIn = (dir: string, o: { readonly whole?: true; readonly receipted?: true; readonly packages?: 'checks' | 'borrowed'; readonly scope?: MergeScope | null; readonly timed?: Timed } = {}): Result<(c: DeclaredCheck) => Promise<Check>, string> => {
+export const runnerIn = (dir: string, o: { readonly whole?: true; readonly receipted?: true; readonly packages?: Stood; readonly scope?: MergeScope | null; readonly timed?: Timed } = {}): Result<(c: DeclaredCheck) => Promise<Check>, string> => {
   const held = checkJail(dir);
   if (!held.ok) return held;
   const one = (c: DeclaredCheck, line = c.run, whole = o.whole === true): Promise<Check> => command(dir, c.name, held.value.wrap('/bin/sh', ['-c', line]), { ms: checkLimitMs(c), timed: (_stdout, run) => o.timed?.(c.name, run), ...(whole ? { whole: true } : {}) });

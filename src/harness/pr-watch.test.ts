@@ -1967,19 +1967,28 @@ describe('the captured GitHub merge boundary', () => {
     } finally { answer.mockRestore(); await closeWatch(s.watch, s); }
   });
 
-  it('asks once about a merge its checks had no packages for, and again once the base moves', async () => {
+  it('asks once about a merge its checks had no packages for, and once more after the install’s retry time, a restart or a moved base', async () => {
     const s = await stand({ auto: false, answer: 'merge' });
     const gate = vi.spyOn(prGate, 'gateMerge').mockResolvedValue([{ name: 'test (merged with main)', state: 'pending', url: '', tail: 'no packages here' }]);
+    const real = Date.now.bind(Date), clock = vi.spyOn(Date, 'now'), counts = (): readonly number[] => [gate.mock.calls.length, s.cards.length];
+    let fresh: PrWatch | undefined;
     try {
       await watchTicks(s.watch, 3);
       expect([gate.mock.calls.length, s.cards.length, prState(s), s.started, mergeCommands(s)]).toEqual([1, 1, 'waiting', [], []]);
-      expect(s.said.filter((line) => line.includes('waits — test (merged with main): no packages here'))).toHaveLength(1);
+      expect(s.said.filter((line) => line.includes('waits — test (merged with main): no packages here. Install the project\'s packages in your main checkout'))).toHaveLength(1);
+      clock.mockImplementation(() => real() + 11 * 60_000);
+      await watchTicks(s.watch, 3);
+      expect(counts()).toEqual([2, 2]);
+      await s.watch.stop();
+      fresh = createPrWatch(s.deps);
+      await watchTicks(fresh, 3);
+      expect(counts()).toEqual([3, 3]);
       gate.mockResolvedValue([{ name: 'test (merged with main)', state: 'pass', url: '', tail: 'on the task’s packages' }]);
       git(s.repo, ['commit', '-q', '--allow-empty', '-m', 'the base moves']);
       git(s.repo, ['push', '-q', 'origin', 'main']);
-      await watchTicks(s.watch, 2);
-      expect([gate.mock.calls.length, prState(s), s.said.some((line) => line.includes('on the task’s packages'))]).toEqual([2, 'merged', true]);
-    } finally { gate.mockRestore(); await closeWatch(s.watch, s); }
+      await watchTicks(fresh, 2);
+      expect([gate.mock.calls.length, prState(s), s.said.some((line) => line.includes('on the task’s packages'))]).toEqual([4, 'merged', true]);
+    } finally { clock.mockRestore(); gate.mockRestore(); await fresh?.stop(); await closeWatch(s.watch, s); }
   });
 
   it('sends nothing where the work was stopped while the merged-tree checks ran', async () => {

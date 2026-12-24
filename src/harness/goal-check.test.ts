@@ -399,7 +399,7 @@ const checkingShowsWords = async ({ passed }: { readonly passed: boolean }): Pro
 };
 
 describe('a goal’s branch check', () => {
-  it('tells its gate what packages it stands on, so a pass on borrowed ones is kept for none', async () => {
+  it('tells its gate its pass is the goal’s own, never a merge’s, and one on borrowed packages none’s', async () => {
     const h = bootHarness(), filed = h.store.addGoal('Port it', OWNER), stood: unknown[] = [];
     if (!filed.ok) throw filed.error;
     const goal = standInBranch(), given = vi.spyOn(throwaway, 'reinstallIn');
@@ -408,7 +408,7 @@ describe('a goal’s branch check', () => {
       given.mockResolvedValue({ said, without: false });
       await verifiedGoal({ ...h, jail: unjailed }, filed.value, goal, 'done');
     }
-    expect(stood).toEqual(['checks', 'borrowed']);
+    expect(stood).toEqual([{ on: 'goal' }, { on: 'borrowed' }]);
   });
 
   it('runs as the goal’s, so what it reaches is the goal’s to say, and names what a red one was refused in its gap', async () => {

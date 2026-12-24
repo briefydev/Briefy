@@ -121,7 +121,7 @@ type At = { readonly repo: string; readonly worktree: string; /** Where this rep
 /** **A clean install that failed is not asked of the next checkout at once**: no jail on this machine, no package
  *  manager, no network — each checkout on that lockfile waited its whole time limit in turn for the same failure. */
 const failedAt = new Map<string, number>();
-const AGAIN_MS = 600_000;
+export const AGAIN_MS = 600_000;
 export const failedLately = (id: string): boolean => (failedAt.get(id) ?? Number.NEGATIVE_INFINITY) > Date.now() - AGAIN_MS;
 
 export const failedNow = (id: string): void => { failedAt.set(id, Date.now()); };
