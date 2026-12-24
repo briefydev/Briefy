@@ -5,7 +5,7 @@ import { SHUT } from '../harness/git-shut.js';
 import { GIT_VALUES } from '../harness/shell-line.js';
 
 /** git's own options that only change how it looks. Any other before the verb, but one that gives a plain setting
- *  (`git.ts PLAIN_KEY`), may hand git a program or a place to find one. */
+ *  (`git-config-line.ts PLAIN_KEY`), may hand git a program or a place to find one. */
 const LOOKS: ReadonlySet<string> = new Set(['--no-pager', '-P', '--no-replace-objects', '--no-optional-locks', '--no-lazy-fetch', '--no-advice', '--literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs']);
 
 export type Line = { readonly verb: string; readonly lead: readonly string[]; readonly rest: readonly string[] };
@@ -23,9 +23,8 @@ export const verbOf = (args: readonly string[]): Line => {
   return { verb: SAME.get(word) ?? word, lead: args.slice(0, at), rest: args.slice(at + 1) };
 };
 
-/** Plain by name, yet asked about when given for one command: the settings Briefy itself keeps closed (`git-shut.ts SHUT`),
- *  and one whose value git carries out. */
-const ASKED_HERE: ReadonlySet<string> = new Set([...SHUT.filter((a) => a !== '-c').map((kv) => (kv.split('=')[0] ?? '').toLowerCase()), 'rebase.instructionformat']);
+/** Plain by name, yet asked about when given for one command: the settings Briefy itself keeps closed (`git-shut.ts SHUT`). */
+const ASKED_HERE: ReadonlySet<string> = new Set([...SHUT.filter((a) => a !== '-c').map((kv) => (kv.split('=')[0] ?? '').toLowerCase())]);
 
 const optionOf = (word: string): string => (word.startsWith('-') ? word.split('=')[0] ?? word : word);
 /** The setting `-c key=value` or `--config-env=key=NAME` gives, '' for any other option. */

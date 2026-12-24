@@ -55,7 +55,7 @@ const writtenOut = async (cwd: string, args: Args, aliases: Aliases): Promise<Ar
   }
 };
 
-/** One line as git reads it now: one written out already is left as it is. */
+/** One line as git reads it now: `args` itself where it stands for nothing else. */
 export const asGitRuns = async (cwd: string, args: Args): Promise<Args> => writtenOut(cwd, args, await aliasesAt(cwd));
 
 type Lines = { readonly args: Args; readonly then?: readonly Args[] | undefined };

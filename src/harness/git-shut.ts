@@ -24,6 +24,7 @@ import { wholeWritten } from '../workers/jail-written.js';
 import { CLOSED } from '../workers/daemon-git.js';
 import { gitIn } from '../workers/worktree.js';
 import { programsOf, realOf, within, writableRemote, writablePlaces } from './git-programs.js';
+import { spells } from './shell-line.js';
 
 /** git's own options before every verb the git tool runs. `diff.ignoreSubmodules=dirty` keeps a submodule's moved commit
  *  in view and never looks into its work tree, which is what ran git there (measured: `status`, `status --porcelain=v2`
@@ -47,12 +48,6 @@ export const SHUT_PAST_CLOSED: readonly string[] = NESTED_SHUT;
 export const configEnv = (pairs: readonly (readonly [string, string])[], from = 0): Readonly<Record<string, string>> => Object.fromEntries([
   ['GIT_CONFIG_COUNT', String(from + pairs.length)], ...pairs.flatMap(([key, value], n): [string, string][] => [[`GIT_CONFIG_KEY_${String(from + n)}`, key], [`GIT_CONFIG_VALUE_${String(from + n)}`, value]])]);
 export const shutEnv = (): Readonly<Record<string, string>> => configEnv(SHUT.filter((a) => a !== '-c').map((kv) => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)] as const));
-
-/** A flag that would send git into a nested repo anyway: `--recurse-submodules`, a weaker `--ignore-submodules`, or a
- *  submodule's change shown inline (`--submodule=diff`, `=log`, bare `--submodule`): git diffs inside it, with the
- *  config a line put there (the review of #594: its `diff.external` ran). A `diff.submodule` handed in by `-c` too: the
- *  command line beats `SHUT`'s own `diff.submodule=short`. */
-export const NESTED = /^(?:--(?:recurse-submodules(?!=(?:no|false)$)|ignore-submodules=(?!(?:dirty|all)$)|submodule(?!=short$))|diff\.submodule\b)/iu;
 
 /** git with the closed options and nothing read past them: what this file's own reads of the repo use. */
 const closedGit = (repo: string, args: readonly string[]): ReturnType<typeof gitIn> => gitIn(repo, args, { closed: SHUT });
@@ -148,10 +143,11 @@ export const plantedConfig = async (repo: string, session: string = repo): Promi
 };
 
 /** The push flags whose value is the next word, so the remote and the refs are read past them. */
-const PUSH_VALUES: ReadonlySet<string> = new Set(['--repo', '--receive-pack', '--exec', '-o', '--push-option']);
+const PUSH_VALUES: readonly (readonly [string, string])[] = [['--repo', '--rep'], ['--receive-pack', '--rec'], ['--exec', '--e'], ['--push-option', '--pu']];
+const takesNext = (word: string): boolean => word === '-o' || (!word.includes('=') && PUSH_VALUES.some(([option, shortest]) => spells(word, option, shortest)));
 /** The remote and the local refs a `push` line names: `[-u] origin a +b:c` is origin, a and b. */
 const pushed = (rest: readonly string[]): readonly string[] =>
-  rest.filter((a, at) => !a.startsWith('-') && !PUSH_VALUES.has(rest[at - 1] ?? '')).map((a, at) => (at === 0 ? a : a.replace(/^\+/u, '').split(':')[0] ?? ''));
+  rest.filter((a, at) => !a.startsWith('-') && !takesNext(rest[at - 1] ?? '')).map((a, at) => (at === 0 ? a : a.replace(/^\+/u, '').split(':')[0] ?? ''));
 /** A repo that keeps files in Git LFS: a tracked `.gitattributes` names its filter. */
 const usesLfs = async (repo: string): Promise<boolean> => {
   const files = await closedGit(repo, ['ls-files', '-z', '--', ':(glob)**/.gitattributes']);

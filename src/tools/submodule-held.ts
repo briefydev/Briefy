@@ -9,6 +9,7 @@ import { configFiles, SHUT } from '../harness/git-shut.js';
 import { programsOf, realOf, within, writablePlaces } from '../harness/git-programs.js';
 import { coded } from '../workers/ignored-aside.js';
 import { gitIn } from '../workers/worktree.js';
+import { isOption, optionsFirst } from './git-options.js';
 import { gitPlaces } from './held-places.js';
 import { replacedSaid } from './hooks-passed.js';
 import { reposThere } from './repos-aside.js';
@@ -27,11 +28,15 @@ export const submoduleFolders = async (root: string): Promise<Result<readonly st
 };
 
 /** git's options of `add` and `update` whose value is the next word (`git submodule -h`). */
-const VALUES: ReadonlySet<string> = new Set(['-b', '--branch', '--name', '--reference', '--depth', '--filter', '--ref-format', '-j', '--jobs']);
+const VALUES: readonly string[] = ['--branch', '--name', '--reference', '--depth', '--filter', '--ref-format', '--jobs'];
+/** `-b` and `-j` end their word where their value is the next one. */
+const takesNext = (word: string): boolean => /^-[^-bj]*[bj]$/u.test(word) || (!word.includes('=') && isOption(word, VALUES));
 /** The subverb, and its words past the options and their values. */
 const submoduleLine = (rest: readonly string[]): { readonly sub: string; readonly words: readonly string[] } => {
-  const [sub = '', ...words] = rest.filter((word, at) => !word.startsWith('-') && !VALUES.has(rest[at - 1] ?? ''));
-  return { sub, words };
+  const words: string[] = [];
+  for (let left = optionsFirst(rest, takesNext).names; left.length > 0; left = optionsFirst(left.slice(1), takesNext).names) words.push(left[0] ?? '');
+  const [sub = '', ...others] = words;
+  return { sub, words: others };
 };
 /** Whether the line fetches from an address, or checks out what came. */
 const submoduleReaches = (rest: readonly string[]): boolean => ['add', 'update', 'clone'].includes(submoduleLine(rest).sub);
@@ -45,7 +50,8 @@ const folderOf = (address: string): string => {
 /** The folder an `add` fills, which may hold a repository already. */
 const addedAt = (root: string, rest: readonly string[]): readonly string[] => {
   const { sub, words: [address, path] } = submoduleLine(rest);
-  return sub !== 'add' || address === undefined ? [] : [resolve(root, path ?? folderOf(address))];
+  // git may take a word that looks like an option for the folder, past the address.
+  return sub !== 'add' || address === undefined ? [] : [path ?? folderOf(address), ...rest.filter((word) => word.startsWith('-'))].map((folder) => resolve(root, folder));
 };
 
 /** What stands at a `.git`: nothing, a file that names a store below one of `stores` (that store), or anything else. */

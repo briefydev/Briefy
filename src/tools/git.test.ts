@@ -130,6 +130,7 @@ describe('the git tool runs nothing a shell line planted', () => {
     expect(readFileSync(trace, 'utf8')).toContain("trace: built-in: git status");
     expect(readFileSync(trace, 'utf8')).not.toContain('cd sub');
     expect(await git.invoke({ args: ['status', '--ignore-submodules=none'] }, c)).toEqual({ ok: true, value: 'git runs in this repo only: -C, --git-dir, --work-tree and --recurse-submodules are not taken' });
+    for (const args of [['fetch', '--recurse-submod'], ['reset', '--rec', 'HEAD'], ['status', '--ignore-subm=none'], ['diff', '--submod=log']]) expect(await git.invoke({ args }, c), args.join(' ')).toEqual({ ok: true, value: 'git runs in this repo only: -C, --git-dir, --work-tree and --recurse-submodules are not taken' });
     expect(await git.invoke({ args: ['grep', '--recurse-submodules', 'x'] }, c)).toEqual({ ok: true, value: 'git runs in this repo only: -C, --git-dir, --work-tree and --recurse-submodules are not taken' });
     expect(existsSync(marker)).toBe(false);
   });
@@ -186,6 +187,7 @@ describe('a submodule', () => {
     for (const name of ['named', 'taken']) execFileSync('git', ['init', '-q', join(repo, name)]);
     expect(await ran(repo, ['submodule', 'add', 'https://example.invalid/x.git', 'named'])).toContain(`not run: named ${OTHER}`);
     expect(await ran(repo, ['submodule', 'add', '--ref-format', 'files', 'https://example.invalid/x.git', 'named'])).toContain(`not run: named ${OTHER}`);
+    for (const options of [['--refer', 'X'], ['--ref-f', 'files'], ['-qb', 'main'], ['--dep=1']]) expect(await ran(repo, ['submodule--helper', 'add', ...options, 'https://example.invalid/x.git', 'named']), options.join(' ')).toContain(`not run: named ${OTHER}`);
     for (const address of ['host.invalid:taken.git', 'https://example.invalid/a/taken.git/', 'https://example.invalid/taken/.git']) expect(await ran(repo, ['submodule', 'add', address]), address).toContain(`not run: taken ${OTHER}`);
   });
 
@@ -384,6 +386,31 @@ describe('an alias', () => {
     const repo = await replacedSub('');
     const said = await git.invoke({ args: ['config', 'alias.later', 'submodule update --recursive'], then: [['later', 'sub']] }, toolCtx(repo));
     expect(said.ok && String(said.value)).toContain('$ git submodule update --recursive sub\nnot run: sub holds a git repository');
+  });
+
+  it('that a batch makes more than what was asked about ends the batch there', async () => {
+    const marker = join(await tempDir(), 'later-ran'), user = join(homeFolder(), 'gitconfig');
+    execFileSync('git', ['config', '--file', user, 'alias.later', `!touch '${marker}'`]);
+    const renamed = (value: string): readonly (readonly string[])[] => [['config', 'column.later', value], ['config', '--rename-section', 'column', 'alias']];
+    const cases = [
+      { before: renamed(`!touch '${marker}'`), asks: 'outward' }, { before: renamed('push origin main'), asks: 'outward' }, { before: renamed('clean -fd'), asks: 'outward' },
+      { local: 'log "', before: [['config', '--unset', 'alias.later']], asks: 'write' },
+    ];
+    for (const { local, before: [first = [], ...more], asks } of cases) {
+      const repo = await tempRepo(), input = { args: [...first], then: [...more, ['later'], ['branch', 'after']].map((line) => [...line]) };
+      await writeFile(join(repo, 'new.txt'), 'mine\n');
+      if (local !== undefined) {
+        gitSync(repo, ['config', 'alias.later', local]);
+        vi.stubEnv('GIT_CONFIG_GLOBAL', user);
+      }
+      try {
+        expect(await git.permissionOf(input, { cwd: repo })).toBe(asks);
+        const ran = await git.invoke(input, toolCtx(repo)), said = ran.ok ? String(ran.value) : ran.error;
+        expect(said).toContain('not run: the lines before it changed what “git later” stands for, and nobody was asked about this. Send it in a call of its own\nstopped: the rest did not run');
+        // The lines before it stand, and nothing of it or after it ran.
+        expect([gitSync(repo, ['branch', '--list', 'after']), existsSync(marker), existsSync(join(repo, 'new.txt'))], said).toEqual(['', false, true]);
+      } finally { vi.unstubAllEnvs(); }
+    }
   });
 });
 

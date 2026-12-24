@@ -116,7 +116,7 @@ export const grepPager = (word: string): boolean => {
   const bare = unquoted(word);
   return /^-[a-zA-Z]*O/u.test(bare) || spells(bare, '--open-files-in-pager', '--op');
 };
-export const gitReadActs = (verb: string, word: string): boolean => unquoted(word).split('=')[0] === '--output' || (verb === 'grep' && grepPager(word));
+export const gitReadActs = (verb: string, word: string): boolean => spells(unquoted(word), '--output', '--ou') || (verb === 'grep' && grepPager(word));
 
 export const ENV_ASSIGN = /^[A-Za-z_]\w*=\S*$/u;
 
