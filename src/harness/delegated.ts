@@ -137,9 +137,6 @@ const contracted = async (o: Filing, taskId: string): Promise<Result<Fork['start
   return identity.ok ? ok({}) : err(`${IDENTITY_FAILED}: ${identity.error.message}`);
 };
 
-/** A folder git has never seen, and a line asking for work in it: a worker needs a branch, so nothing is filed on the
- *  bare folder. What comes back is the card's own outcome — or, the folder born, the line filed on the repo it became
- *  (`refiled`), or in a project made for it elsewhere. */
 /** The folder became a repo under this filing — the card answered yes, born unasked at full-auto, or found born (the
  *  offer's `''`, T32) — and what its birth said, which goes after the ack of the line filed again on it. */
 type Born = { readonly born: string };
@@ -161,8 +158,8 @@ const offerSettled = async (o: Filing, how: Parameters<Offer>[1]): Promise<Resul
   return raised.ok ? raised.value.settled : raised;
 };
 
-/** A folder that is a repo now files the line again on it (`refiled`): the birth's own sentence alone sent the model to
- *  file it a second time. A project made for the line is where it is filed (`filedThere`), and only a person's line asks
+/** Nothing is filed on a folder git has never seen, for a worker needs a branch. Once it is a repo the line is filed
+ *  again on it (`refiled`). A project made for the line is where it is filed (`filedThere`), and only a person's line asks
  *  for one: an issue or a schedule filing where no project lives is refused. */
 const needsRepo = async (o: Filing, input: string, said: Said): Promise<string | Born> => {
   const told: { at: MadeAt | null } = { at: null };
@@ -241,8 +238,7 @@ export type Said = {
 /** Whether the line names the folder it was typed in, as whole words: then `new` is not for it. Quotes and case aside —
  *  never a part of a word (the read of #546: a project called "app" was named by every "application"). */
 const namesHere = (line: string, folder: string): boolean => {
-  // Home is no project, and a dropped file's `@path` names its folders, not the work (the walk, 2026-11-30: "the line names
-  // vicky" from home, for a line naming no folder at all).
+  // Home is no project, and a dropped file's `@path` names its folders, not the work.
   if (repoKey(folder) === repoKey(homedir())) return false;
   const words = (text: string): readonly string[] => text.toLowerCase().replace(/[’']/gu, '').split(/[^\p{L}\p{N}]+/u).filter((w) => w !== '');
   const name = words(basename(folder)).join(' ');
@@ -335,6 +331,16 @@ const unknownChecks = async (o: Filing, said: Said, head: string): Promise<strin
   return unknown.length === 0 ? '' : `not filed: no declared check is named ${unknown.join(', ')} — ${names.length === 0 ? note : `the declared checks are ${names.join(', ')}`}`;
 };
 
+/** What is said beside the ack, or '': a page no worker can be granted, and to the chat, that no declared check will gate
+ *  the work. The row says that to the person, but only the ack reaches the chat, which tells them what the work lands on. */
+const noteOf = async (o: Filing, said: Said, head: string): Promise<string> => {
+  if (said.mode === 'browse') return (await o.tasks.capabilities()).browser ? '' : NO_BROWSER_HERE;
+  const modes = said.plan?.tasks.map((t) => t.mode) ?? [said.mode ?? 'implement'];
+  if (said.waits !== true || !modes.includes('implement')) return '';
+  const { source, checks, note } = await declaredChecks(o.repo, landsAt(o, said, head));
+  return source === 'malformed' || checks.length > 0 ? '' : note;
+};
+
 /** What has to hold before anything is planned or filed: a commit to fork from, a goal's branch as much as a task's, and
  *  check names the project declares. */
 const beforeFiling = async (o: Filing, input: string, said: Said): Promise<Result<Taken, string | Born>> => {
@@ -343,12 +349,13 @@ const beforeFiling = async (o: Filing, input: string, said: Said): Promise<Resul
   if (!first.ok) return err(await needsRepo(o, input, said));
   const unknown = await unknownChecks(o, said, first.value);
   if (unknown !== '') return err(unknown);
-  const note = said.mode === 'browse' && !(await o.tasks.capabilities()).browser ? { note: NO_BROWSER_HERE } : {};
   const taken = await copiedFor(o, input, said);
   if (!taken.ok) return taken;
   // Files named by their copies were committed just now, or before: HEAD read again is the task's base.
   const head = taken.value.input === input && taken.value.said === said ? first : await cards(taken.value, () => headOf(o.repo));
-  return head.ok ? ok({ base: head.value, ...taken.value, ...note }) : err(head.error.message);
+  if (!head.ok) return err(head.error.message);
+  const note = await noteOf(o, said, head.value);
+  return ok({ base: head.value, ...taken.value, ...(note === '' ? {} : { note }) });
 };
 
 /** **A task whose work lives on an unmerged goal joins it** (`goal-stack.ts`, play-test 2026-09-30): named by the
@@ -397,10 +404,8 @@ const written = (o: Filing, r: Read): string | (() => Promise<string>) => {
   return r.on === null ? fileAlone(o, { input, intent: r.intent, line, base: r.base, origin: said.origin, waits: said.waits === true, ...typedBy(input, said), ...(said.line === undefined ? {} : { sent: said.line }), ...keptWith(said) }) : onGoal(o, r.on, r.intent, said);
 };
 
-/** **File one line as a task and say what happened, in the ack's own words** — its reads beside every other filing's,
- *  its row written in the order the lines came (E171, 2026-10-28): 13 filings at once answered 60–100 ms apart, each
- *  waiting out the one before it for its HEAD, its sizing and its goal lookup, the 13th at 1.6 s. The place in line is
- *  taken as the line comes, before anything is awaited, so the board still holds them in the order they were sent. */
+/** **File one line as a task and say what happened, in the ack's own words** — its reads beside every other filing's.
+ *  Its place in line is taken as the line comes, before anything is awaited, so the board holds them in the order sent. */
 export const delegated = async (o: Filing, input: string, said: Said): Promise<string> => {
   // **A line taken back stays taken back** (the review of 2026-11-30): its undo spends the whole line (`core/undo.ts`), so a
   // task its turn filed after it could never be taken back by `^Z`. Nothing more is filed under it, and the chat is told.

@@ -244,8 +244,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `.briefy.json` has for it. For a check not named there, Briefy asks your chat's model once whether the task, with what
   you told it since, asked for it to pass. Either way, a red in that check goes back to the agent until it is green or
   the tries are spent.
-  A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json, so Briefy ran
-  none of this project’s tests`. Where the task changed code and none of the checks declared where it lands ran on
+  A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json, so Briefy runs
+  none of this project’s tests before work lands`. Where the task changed code and none of the checks declared where it lands ran on
   that change, the work goes back once, asking the agent to declare the check that proves it; the task then finishes
   `ungated` with that said, and a check its own branch added does not change that: the verdict says only the task's
   own checks ran. Nothing is written into your repo to hide that.

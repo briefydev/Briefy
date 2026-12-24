@@ -501,7 +501,7 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
     commitAll(dir, 'nothing declared');
     const v = await workOn(dir);
     expect([v.passed, v.ungated]).toEqual([true, true]);
-    expect(v.checks.find((c) => c.name === 'checks')?.evidence).toBe('ungated — no checks ran · no checks declared in .briefy.json, so Briefy ran none of this project’s tests and checked only the commit and its summary; /checks ci has your agent declare them');
+    expect(v.checks.find((c) => c.name === 'checks')?.evidence).toBe('ungated — no checks ran · no checks declared in .briefy.json, so Briefy runs none of this project’s tests before work lands and checks only the commit and its summary; /checks ci has your agent declare them');
   });
 
   it('takes pytest’s exit 5 — no tests collected — as nothing ran, never as the worker’s failure', async () => {
