@@ -89,4 +89,7 @@ export const boardRow = z.object({
   /** Its work is finished and Briefy's own review of it is still out (`harness/review-out.ts`): said by the whole board
    *  (`board.list` asked for no page), and absent on every other row, in a `task.row`, and from an older daemon. */
   reviewing: z.boolean().optional(),
+  /** Its work is finished and Briefy is deciding on it, reading it or merging it by itself (`harness/in-hand.ts`): said on
+   *  every read and in a `task.row`; absent on every other row, and from an older daemon. */
+  inHand: z.boolean().optional(),
 });

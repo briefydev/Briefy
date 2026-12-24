@@ -562,12 +562,12 @@ describe('createReconnect', () => {
     /** `kept`: what the daemon kept while this client was away, read since a seq as its store reads it. `live`: what it
      *  keeps once the new socket is there, said on that socket as it keeps it, while it answers `during` — and the read
      *  since answered frames after, as a socket's own read comes, so the loop has drawn what it heard live by then.
-     *  `packed`: what that read answers instead, where the store joined an answer's words by then. */
-    const resuming = (o: { readonly more: boolean; readonly build?: string; readonly kept?: readonly Stamped[]; readonly packed?: readonly Stamped[]; readonly live?: { readonly during: string; readonly events: readonly Stamped[] } }): FakeClient => {
+     *  `holds`: every task it has now. `packed`: what that read answers instead, where the store joined an answer's words by then. */
+    const resuming = (o: { readonly more: boolean; readonly build?: string; readonly holds?: readonly string[]; readonly kept?: readonly Stamped[]; readonly packed?: readonly Stamped[]; readonly live?: { readonly during: string; readonly events: readonly Stamped[] } }): FakeClient => {
       const answers: Readonly<Record<string, unknown>> = {
       hello: { ...HELLO, ...(o.build === undefined ? {} : { build: o.build }) },
       'repo.attach': { repo: '/a', candidate: 'fake:a', adapters: [] },
-      'board.since': { rows: [{ ...boardRow(6, 'done'), summary: 'landed' }], ids: ['7'] },
+      'board.since': { rows: [{ ...boardRow(6, 'done'), summary: 'landed' }], ids: o.holds ?? ['7'] },
       status: { candidate: 'fake:a', prefixHash: '', busy: false, pending: [CARD], adapters: [] },
       'board.list': [],
       'transcript.tail': [],
@@ -607,6 +607,19 @@ describe('createReconnect', () => {
       await again;
       stop();
       expect([first.calls[0], next.calls[0], next.calls.includes('task.tell')]).toEqual(['hello', 'hello', true]);
+    });
+
+    // Nothing is written on a row as Briefy lets go of it, so no row read since would say so.
+    it('no longer holds a finished task Briefy let go of while this client was away', async () => {
+      const next = resuming({ more: false, holds: ['6', '7'] });
+      const { first, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
+      s.event({ type: 'task.row', taskId: '6', row: { ...boardRow(5, 'done'), inHand: true }, seq: 1.5, at: 1 });
+      const held = (): unknown => s.state().tree.tasks['6']?.inHand;
+      expect(held()).toBe(true);
+      first.die();
+      await until(() => !s.state().extra.gone);
+      stop();
+      expect([next.calls.includes('board.since'), s.state().tree.tasks['6']?.state, held()]).toEqual([true, 'done', false]);
     });
 
     it('stays in the folder on screen: every call after a restart is about it', async () => {

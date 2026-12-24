@@ -151,7 +151,7 @@ const queuedWord = (t: TaskNode): string => {
 
 const wordText = (t: TaskNode, kind: Kind, w: WorkerNode | undefined): string => {
   if (hasLanded(t, kind)) return t.state === 'merged' ? 'landed' : 'on goal';
-  if (kind === 'working') return t.stage === 'verify' ? 'testing' : reviewOut(t) ? 'reviewing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
+  if (kind === 'working') return t.stage === 'verify' ? 'testing' : reviewOut(t) ? 'reviewing' : t.state === 'done' ? 'finishing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
   return kind === 'queued' ? queuedWord(t) : WORDS[kind];
 };
 const wordInk = (kind: Kind): Ink => kind === 'answer' || kind === 'asks' ? 'warn' : kind === 'merge' ? 'ok' : kind === 'failed' ? 'fail' : 't3';
@@ -170,7 +170,7 @@ const SEP = ' · ';
 /** Gate, card and settled reasons retain priority over the worker's latest words. */
 const currentWords = (input: RowInput): string => {
   const { task: t, kind } = input;
-  if (kind === 'working' && stageOf({ tasks: { [t.taskId]: t } }, t.taskId) === null) return lastVerbOf({ calls: { [t.taskId]: input.calls ?? [] } }, t.taskId, input.spoken) ?? t.lastAction;
+  if (kind === 'working' && stageOf({ tasks: { [t.taskId]: t } }, t.taskId) === null) return t.state === 'done' ? t.summary : lastVerbOf({ calls: { [t.taskId]: input.calls ?? [] } }, t.taskId, input.spoken) ?? t.lastAction;
   return SAYS_NOW.has(kind) ? t.lastAction : t.summary;
 };
 

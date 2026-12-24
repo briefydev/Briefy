@@ -7,7 +7,7 @@ import { clip } from './markdown.js';
 import { specSaid } from './spec-said.js';
 import type { Spend } from './paint/units.js';
 import type { BoardRow } from '../core/rpc.js';
-import { doneState, heldOf, livePatch, loadedOf, meterGauge, meterPatch, replaceTask, reviewPatch, slotsPatch, taskPatch, taskTable, toolOf, unreadPatch } from './tree-board.js';
+import { doneState, heldOf, livePatch, loadedOf, meterGauge, meterPatch, readerMoved, replaceTask, reviewPatch, slotsPatch, taskPatch, taskTable, toolOf, unreadPatch } from './tree-board.js';
 import { estimateAfter, tokensOf } from './tree-spend.js';
 import { usageModel, windowLeft, windowSaid } from './worker-model.js';
 
@@ -125,7 +125,7 @@ export type TaskNode = Readonly<Partial<Pick<BoardRow, 'report' | 'change' | 're
   readonly landsOn: string; readonly publishes?: 'pr' | 'push' | Unknown; /** The branch on origin that already holds its head, where origin is no GitHub (`lands-on.ts sayPublished`): no push is offered. */ readonly pushed?: string;
   /** **Since when its merge waits in the merge queue** (alert `queued`): Briefy's own work in progress, drawn live (the
    *  alive design, 2026-10-23) until it lands or is sent back; 0 while it waits on nothing there. */
-  readonly inQueue: number;
+  readonly inQueue: number; /** Finished, and Briefy is deciding on it, reading it or merging it by itself: only its row says so (`core/board-row.ts`). */ readonly inHand: boolean;
 };
 
 /** What `^A ,` fills a row's `/rename` line from (task row 66): your name for it, and what was asked of it. */
@@ -170,7 +170,7 @@ export type Tree = {
 export const emptyTree = (): Tree => ({ tasks: {}, order: [], workers: {}, spend: {}, wip: { taken: 0, waiting: 0, limit: KILL.wipLimit }, reviews: { taken: 0, waiting: 0, limit: KILL.wipLimit }, asking: {}, asked: {}, prNews: 0 });
 
 const taskNode = (existing: TaskNode | undefined, taskId: string, patch: Partial<TaskNode>): TaskNode =>
-  ({ taskId, brief: '', state: 'queued', workers: [], summary: '', startedAt: 0, endedAt: null, loaded: '', goal: '', lastAction: '', branch: '', reviewOf: null, mode: '', paused: UNPAUSED, dismissed: false, stage: '', checks: [], costUsd: 0, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, ...existing, ...patch });
+  ({ taskId, brief: '', state: 'queued', workers: [], summary: '', startedAt: 0, endedAt: null, loaded: '', goal: '', lastAction: '', branch: '', reviewOf: null, mode: '', paused: UNPAUSED, dismissed: false, stage: '', checks: [], costUsd: 0, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, inHand: false, ...existing, ...patch });
 
 /** **Only the daemon makes a row** (one owner of the board, 2026-12-09): its filing (`task.created`) and its own row
  *  (`task.row`, the board on attach) come through here. Every other event moves a row the tree holds (`withTask`). */
@@ -501,6 +501,7 @@ const rowed = (t: Tree, { taskId, row }: Extract<Stamped, { type: 'task.row' }>)
   if (was === undefined) return row === null ? t : restoreRow(t, row);
   return withTask(t, taskId, row === null ? { dismissed: true } : livePatch(was, row));
 };
+
 const reduceRest = (t: Tree, e: Stamped): Tree => (e.type === 'task.row' ? rowed(t, e) : isHeldEvent(e) ? reduceHeld(t, e) : t);
 
 const reduced = (t: Tree, e: Stamped): Tree => {
@@ -514,7 +515,7 @@ const reduced = (t: Tree, e: Stamped): Tree => {
   return isAskEvent(e) ? reduceAsk(t, e) : reduceRest(t, e);
 };
 
-export const reduceTree = (t: Tree, e: Stamped): Tree => born(t, reduced(t, e));
+export const reduceTree = (t: Tree, e: Stamped): Tree => born(t, readerMoved(reduced(t, e), e));
 
 /** The board as persisted by the daemon: what a client shows the moment it connects, before any event arrives — in
  *  one pass. A row at a time through `withTask` copied every task before it: a switch to a 2,000-task project held

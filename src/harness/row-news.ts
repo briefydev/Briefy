@@ -18,6 +18,7 @@ import { handedPlan, planned, type PlanItem, type Plans } from '../core/worker-p
 import { taskIn, type Store } from '../memory/store.js';
 import type { TaskPatch, TaskRow } from '../memory/store-tasks.js';
 import { boardRowOf } from './board-list.js';
+import { hold, type Hold } from './in-hand.js';
 import { changeOf } from './branch-diff.js';
 import { parseCheckpoint, type TaskRunnerOptions } from './legs.js';
 import type { WorkerRef } from '../workers/adapter.js';
@@ -68,6 +69,16 @@ const rowTold = (bus: EventBus, row: TaskRow): void => {
 export const rowAgain = (store: Store, bus: EventBus, taskId: string): void => {
   const row = taskIn(store, taskId);
   if (row !== undefined) rowTold(bus, row);
+};
+
+/** Takes these finished tasks into Briefy's hands under `key`, or lets go of them (`in-hand.ts`), and says each row that changed. */
+export const handled = (o: { readonly store: Store; readonly bus: EventBus }, ids: readonly string[], by: Hold): void => {
+  for (const id of ids) if (hold(id, by)) rowAgain(o.store, o.bus, id);
+};
+/** The same for as long as `work` runs, however it ends. */
+export const holding = async <T>(o: { readonly store: Store; readonly bus: EventBus }, ids: readonly string[], work: () => Promise<T>, key: unknown = {}): Promise<T> => {
+  handled(o, ids, { key, on: true });
+  try { return await work(); } finally { handled(o, ids, { key, on: false }); }
 };
 
 /** Says each changed row once per turn of the loop while `on` holds; returns the store listener's removal. */

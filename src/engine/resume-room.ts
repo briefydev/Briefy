@@ -11,6 +11,7 @@ import { boardSince, statusResult, transcriptSince, type BoardRow, type StatusRe
 import { endings, questionOf } from './attach.js';
 import type { Holder } from './reconnect.js';
 import type { Session } from './session.js';
+import { handsAsked } from '../ui/tree-board.js';
 
 /** How far before the newest event heard the rows are read from: a row written in the same moment as its event, or
  *  just before it, is read again rather than missed — a row read twice is drawn the same. */
@@ -73,6 +74,7 @@ export const resumeRoom = async (holder: Holder, s: Session, m: Marks): Promise<
   const seqs = new Set(drawn.map((e) => e.seq));
   holder.release((e) => seqs.has(e.seq) || (e.type === 'turn.delta' && e.seq <= m.seq));
   const at = Date.now();
+  s.set({ tree: handsAsked(s.state().tree) });
   for (const row of missed.rows) s.event({ type: 'task.row', taskId: row.id, row, seq: m.seq, at });
   for (const id of Object.keys(s.state().tree.tasks)) if (!missed.ids.has(id)) s.event({ type: 'task.row', taskId: id, row: null, seq: m.seq, at });
   // The cards up are the daemon's to say, as on a whole read (`switch.ts landed`): a restarted daemon's own, never the
