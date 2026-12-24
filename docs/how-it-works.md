@@ -1547,7 +1547,7 @@ When you open a CLI yourself, more of it is yours:
 
 A finished change gets one review, started once its checks have passed. A small change is read in one call; a bigger one, or one that made a file, by a reviewer's own session. Its must-fix get one fix round: in the session that wrote the work, or in one fix task where that session cannot take them. Then Briefy runs the check each came with, and one still red, or with no check to run, is a note on the work. Where no fix task can be filed either, they are notes at once, with why. No second review reads the fix.
 
-A review that could not finish says so on its task: `review: task #26 did not read the change — …`, with the command that asks for another. It is never shown as a review that found nothing, and it never holds the work.
+A review that could not finish says so on its task: `review: task #26 gave no verdict — …`, with the command that asks for another. It is never shown as a review that found nothing, and it never holds the work.
 
 A reviewer that could not read part of the change, such as a binary file, names that part in its report. Briefy then asks once more for a full review, which is told what could not be read. Where that one cannot read it either, the work goes on, and the chat, the board, `/report`, the merge's note and the pull request say `not reviewed: the reviewer could not read …`. It is never counted as reviewed or as having no blockers; what the reviewer did find in the rest is handled as any finding is. Where a restart cut a review off, the next start asks it again from the work as it stands, for work that finished within the last day; a review you paused waits for its `/resume`. The reviewer is shown what the repo decided, with its numbers.
 

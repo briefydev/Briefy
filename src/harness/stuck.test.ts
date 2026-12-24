@@ -101,7 +101,7 @@ describe('finished work nothing took or spoke of', () => {
 
   it('keeps a timed-out review’s retry line instead of overwriting it with "stuck"', async () => {
     const s = stand();
-    const retryLine = `review: task #9 did not read the change — it timed out · nothing was found because nothing was read · /review ${s.id} again buys another`;
+    const retryLine = `review: task #9 gave no verdict — it timed out · this change is not reviewed · /review ${s.id} again buys another`;
     // The #2577 shape: the review ran past STUCK_MS before it failed, so the overwrite risk is on the very next tick.
     s.clock.now = 16 * MINUTE;
     s.h.store.updateTask(s.id, { lastAction: retryLine });
