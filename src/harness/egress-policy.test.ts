@@ -537,6 +537,12 @@ describe('a card answered “any site for this task”', () => {
     p.move(id, { state: 'queued', stopReason: '', stopRevision: 2 });
     p.move(id, { state: 'running', workerId: 'w-1' });
   };
+  const endedAndBack = async (end: (p: Proxied, id: string) => void): Promise<ReturnType<typeof asked>> => {
+    const a = await anySaid();
+    end(a.p, a.id);
+    atWorkAgain(a.p, a.id);
+    return a;
+  };
   /** You revoke the newest grant. */
   const revokes = (p: Proxied): unknown => {
     const rows = p.store.grants(REPO);
@@ -594,9 +600,7 @@ describe('a card answered “any site for this task”', () => {
 
   // The ends a task can be taken up again from: its row runs once more, and the yes does not.
   it.each(ENDS.slice(1, 4))('is over when the task %s: the same task at work again asks', async (_, end) => {
-    const { p, id } = await anySaid();
-    end(p, id);
-    atWorkAgain(p, id);
+    const { p, id } = await endedAndBack(end);
     void p.reach('w-1');
     void p.reach('w-1', 'later.org');
     expect(p.up()).toEqual([asksFor(id), site(id, 'later.org')]);
@@ -651,9 +655,7 @@ describe('a card answered “any site for this task”', () => {
   });
 
   it.each(ENDS.slice(1, 4))('is not taken up by a restart once the task %s, though the task is at work again', async (_, end) => {
-    const { p, id } = await anySaid();
-    end(p, id);
-    atWorkAgain(p, id);
+    const { p, id } = await endedAndBack(end);
     asksAgain(restarted(p), id, 'offered');
   });
 
