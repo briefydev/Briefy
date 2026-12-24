@@ -130,6 +130,25 @@ describe('whether a worker starts open', () => {
     expect(notes).toHaveLength(1);
   });
 
+  it.each([['both ask', [], true], ['only its commands’ shell asks', ['/bin/sh'], false], ['only its checks’ shell asks', ['$SHELL'], false]] as const)('is read in the shell its CLI names and in the one its checks run in: %s', async (_what, silent, opens) => {
+    const run = (): never => { throw new Error('not run'); }, each = [{ shell: '/bin/sh', run }, { shell: '$SHELL', run }] as const;
+    const { starts, notes } = noted({ unasked: (_git, shells) => Promise.resolve(shells.each.some(({ shell }) => silent.some((one) => one === shell)) ? NO : null) });
+    const start: Start = { ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' } } };
+    await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', unasked: await asks?.('git', { env: {}, each }) ?? null } }));
+    expect([starts.opens(start), notes]).toEqual([opens, opens ? [] : [['1', `${SANDBOXED}${NO}`]]]);
+  });
+
+  it('goes by no answer of one shell before the other has given its own', async () => {
+    const late = Promise.withResolvers<string | null>(), { starts } = noted({ unasked: (_git, { each }) => (each[0]?.shell === '/bin/sh' ? late.promise : Promise.resolve(null)) });
+    const run = (): never => { throw new Error('not run'); }, start: Start = { ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' } } };
+    const read = starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', unasked: await asks?.('git', { env: {}, each: [{ shell: '/bin/sh', run }, { shell: '$SHELL', run }] }) ?? null } }));
+    await new Promise((passed) => { setImmediate(passed); });
+    expect(starts.opens(start)).toBe(false);
+    late.resolve(null);
+    await read;
+    expect(starts.opens(start)).toBe(true);
+  });
+
   it('is not where the shell its CLI runs commands in is not there, though git answers in another', async () => {
     const run = (): never => { throw new Error('not run'); }, { starts, notes } = noted(), start = { ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' as const } } };
     await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', unasked: await asks?.('git', { env: {}, each: [{ shell: '/bin/sh', run }] }) ?? null } }));

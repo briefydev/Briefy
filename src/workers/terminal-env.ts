@@ -148,3 +148,9 @@ export const apartSaid = (terminal: TerminalEnvironment | undefined, cli: CliNam
     ...line(apart.filter((name) => !carried.includes(name)), `its commands do not have the terminal’s either${isScrubbed(typed, cli) ? `, as ${cli.scrubs ?? ''} is set there` : ''}`),
   ];
 };
+
+/** The variables that say which window a shell is in, how deep in shells it is, and its last command: two windows never agree
+ *  on them, and a check has no window. Not those another program finds a window to act on by (`TMUX_PANE`, `KITTY_WINDOW_ID`). */
+const OF_THE_WINDOW: readonly string[] = ['TERM_SESSION_ID', 'ITERM_SESSION_ID', 'SHLVL', '_'];
+/** `env` as every window with the same other variables has it: of those, that they are set and not to what. */
+export const inAnyWindow = (env: Variables): Variables => Object.fromEntries(Object.entries(env).map(([name, value]) => [name, OF_THE_WINDOW.includes(name) ? '' : value]));

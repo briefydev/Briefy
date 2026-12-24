@@ -40,6 +40,8 @@ type Pool = Machine & { readonly bus: EventBus; readonly egress?: Egress; readon
 
 /** What one launch of a worker is started with; empty for one in the sandbox. */
 export type Launched = Partial<ReturnType<OpenLaunch['launch']>> & Pick<SpawnOptions, 'terminal'>;
+/** Of it, what the project's checks of its work run with, in the sandbox's place (`check-door.ts`). */
+export type Opened = Pick<Launched, 'terminal' | 'asYou'>;
 /** How a worker runs: `run` goes on its lease and to the gate, `launch` into its spawn. An open one is given no proxy. */
 type Runs = { readonly run: Pick<WorkerRef, 'open'>; readonly egress: Egress | undefined; readonly launch: (...given: Parameters<OpenLaunch['launch']>) => Launched };
 
@@ -51,6 +53,14 @@ const UNREAD = 'whether git asks at a push is read as a task starts, and this on
 
 /** Said where the shells there are do not hold the one a worker's commands run in. */
 const NO_SHELL = 'there is no bash or zsh to read git in, and its commands run in one';
+
+/** Whether git asks, read in the one shell that commands run in. */
+const askedIn = (open: OpenLaunch, shell: CommandShell): OpenLaunch['unasked'] => (file, { env, each }) => {
+  const own = each.filter((one) => one.shell === shell);
+  return own.length === 0 && each.length > 0 ? Promise.resolve(NO_SHELL) : open.unasked(file, { env, each: own });
+};
+/** The shell a repository's checks run in. */
+const CHECK_SHELL: CommandShell = '/bin/sh';
 
 const unaskedOf = (git: WorkerGitResult): string | null => (!git.ok ? git.error : git.value.unasked === undefined ? UNREAD : git.value.unasked);
 
@@ -71,9 +81,11 @@ export const opensOn = (pool: Pool): {
    *  the pool, the workers' own. */
   const readings = new WeakMap<object, Map<CommandShell, string | null>>();
   const terminalOf = ({ taskId }: Start): TerminalEnvironment | undefined => (taskId === null ? undefined : pool.terminalOf?.([taskId]));
-  const keep = (under: object, shell: CommandShell, why: string | null): void => {
-    // Git's own words can hold a variable of the terminal's.
-    readings.set(under, (readings.get(under) ?? new Map<CommandShell, string | null>()).set(shell, why === null ? null : secretsHidden(why)));
+  /** A reading kept, and what it says: git's own words can hold a variable of the terminal's. */
+  const keep = (under: object, shell: CommandShell, said: string | null): string | null => {
+    const why = said === null ? null : secretsHidden(said);
+    readings.set(under, (readings.get(under) ?? new Map<CommandShell, string | null>()).set(shell, why));
+    return why;
   };
   /** The reason each task's row last gave, so one start asked about twice, or a rotation, does not repeat it. */
   const said = new Map<string, string>();
@@ -127,14 +139,12 @@ export const opensOn = (pool: Pool): {
     readGit: async (s, read) => {
       const { open } = pool, shell = s.adapter?.capability.mayOpen;
       if (open === undefined || shell === undefined || !kindOpens(s) || !theirs(s)) return read();
-      const asks: OpenLaunch['unasked'] = (file, { env, each }) => {
-        const own = each.filter((one) => one.shell === shell);
-        return own.length === 0 && each.length > 0 ? Promise.resolve(NO_SHELL) : open.unasked(file, { env, each: own });
-      };
-      const terminal = terminalOf(s);
+      const terminal = terminalOf(s), under = terminal ?? pool;
+      // Its checks run in `CHECK_SHELL`, whichever shell its commands run in: git must ask in both.
+      const asks: OpenLaunch['unasked'] = async (file, shells) =>
+        (await Promise.all([...new Set([shell, CHECK_SHELL])].map((each) => askedIn(open, each)(file, shells)))).find((why) => why !== null) ?? null;
       const [git, why] = await (terminal === undefined ? read(asks).then((own) => [own, unaskedOf(own)] as const) : Promise.all([read(), terminalUnasked(pool.repo, terminal, asks)]));
-      keep(terminal ?? pool, shell, why);
-      if (why === null && s.taskId !== null) void tellOthers(s.taskId, () => open.others(pool.repo, terminal));
+      if (keep(under, shell, why) === null && s.taskId !== null) void tellOthers(s.taskId, () => open.others(pool.repo, terminal));
       return git;
     },
   };

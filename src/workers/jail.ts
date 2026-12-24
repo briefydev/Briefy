@@ -26,7 +26,7 @@ import { isTerminal, OWN_TERMINAL, OWN_TTY, terminalNamed, TTY_MARK } from './ja
 import { othersBelow, othersTurn, turnHolds, turnMounts, turnRule, turnsFolder } from './jail-turn.js';
 import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches, trustBundle } from './scratch.js';
 import { viewingOf } from './jail-view.js';
-import { recordWritten } from './worker-places.js';
+import { recordWritten } from './worker-places.js'; import type { Opened } from './sandbox-for.js';
 import { carriedIn, checkWrap, literals, noDoor, sbNet, sbString, subpaths } from './jail-net.js';
 import { closedBy, entryClosed, holdsClosed, homeLine, homeOnBwrap, homeRule, lineOf, listedBy, RUNTIME, secretsOf, type HomeLine } from './jail-home.js';
 
@@ -140,9 +140,10 @@ export type JailSpec = Programs & Named & {
 };
 
 /** A command to spawn instead of the one asked for. */
-export type Jailed = { readonly file: string; readonly args: readonly string[]; /** A check's command alone: the same one in the same jail with one door of Briefy's open to it (`check-door.ts`); `open`: the door may let something through. */ readonly through?: (door: number, open: boolean) => Jailed };
+export type Jailed = { readonly file: string; readonly args: readonly string[]; /** A check's command alone: the same one in the same jail with one door of Briefy's open to it (`check-door.ts`); `open`: the door may let something through. */ readonly through?: (door: number, open: boolean) => Jailed; /** A check's command of an open worker alone. */ readonly opened?: Opened | undefined; /** The same command as its work stands once it starts: it may wait long for its turn, and leave for the sandbox meanwhile. */ readonly now?: () => Jailed };
 
-export type Jail = {
+/** `opened`: on the jail of an open worker's checks alone. */
+export type Jail = Pick<Jailed, 'opened'> & {
   readonly scratch?: string;
   readonly shells?: string;
   /** The goal's files folder this worker hands on in (`scratch.ts GOAL_FILES`), writable like its worktree. */

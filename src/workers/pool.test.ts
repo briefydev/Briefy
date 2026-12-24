@@ -31,6 +31,8 @@ import { OWNER } from './owner-mark.js';
 import { HEAD_REFUSAL } from './head-guard.js';
 import type { Worktree } from './worktree.js';
 import type { Asker } from '../harness/ask.js';
+import { runCheck } from '../harness/check-lane.js';
+import { useKeptOut } from '../core/secrets.js';
 import { egressPolicy } from '../harness/egress-policy.js';
 import type { Profile } from '../harness/modes.js';
 import { seedStore } from '../memory/fixture.js';
@@ -39,7 +41,7 @@ import { workerLaunch } from '../tools/worker-launch.js';
 import { ended, hostBackend, onHost, signalPid } from './jail-fixture.js';
 import { pinnedDirs } from './daemon-git.js';
 import { picturesOf } from './scratch.js';
-import { jailSpecOf, real, type JailBackend } from './jail.js';
+import { jailSpecOf, real, type Jail, type JailBackend } from './jail.js';
 import { paths, socketTooLong } from '../core/paths.js';
 import { spawnEnv, workerEnv } from './env.js';
 import * as environment from './worker-git.js';
@@ -106,7 +108,7 @@ type PoolStand = { readonly pool: Pool; readonly spawned: Spawned[]; /** Who eac
 
 /** What P15 adds to a stand: the daemon's warmth shared with other pools, how a spare is weighed, and a real
  *  process per worker running in its checkout, the way every adapter's client does. */
-type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held'>> & { readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'terminalOf' | 'restsOn' | 'movers' | 'dialledHere' | 'open'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
+type Daemonish = Partial<Pick<PoolOptions, 'shared' | 'sessions' | 'held'>> & { /** What every card is answered; a yes where unsaid. */ readonly answer?: Decision; readonly onGone?: PoolOptions['onGone']; readonly warmth?: Warmth; readonly weigh?: PoolOptions['weigh']; readonly process?: 'real'; readonly jail?: JailBackend; readonly size?: () => number; readonly parkAfterMs?: number; /** A graceful stop lets workers that can be let go run on (scale step 3). */ readonly keepRooms?: boolean; readonly ephemeral?: boolean; readonly fence?: PoolOptions['fence'] } & Pick<PoolOptions, 'onExecutorExit' | 'nativeOwner' | 'sessionAuthority' | 'egress' | 'traced' | 'terminalOf' | 'restsOn' | 'movers' | 'dialledHere' | 'open'> & Pick<WorkerAdapter['capability'], 'mayOpen'> & { /** What the gate decides of every call, once it does. */ readonly decision?: Promise<Decision> };
 
 // **No stand outlives its test** (the owner, 2026-10-18: "it should auto clean its mess"). Only a worker's close
 // stopped its process, so a worker the pool never closed — a spare, a test cut short by a failure or its timeout —
@@ -207,7 +209,7 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
     size: o.size ?? (() => 1),
     fanOut: () => KILL.fanOut,
     bus,
-    onPermission: (ref) => { askedBy.push(ref); return o.decision ?? Promise.resolve('allow' as const); },
+    onPermission: (ref) => { askedBy.push(ref); return o.decision ?? Promise.resolve(o.answer ?? 'allow'); },
     onAsk: () => Promise.resolve(''),
     forbid: () => null,
     ephemeral: o.ephemeral !== false,
@@ -990,6 +992,40 @@ describe('whose work a worker runs', () => {
       expect(events.flatMap((e) => (e.type === 'task.alert' ? [[e.taskId, e.detail]] : []))).toEqual([[OWN, `#${OWN} moved`]]);
     } finally { await pool.close(); }
     expect(movers.size).toBe(0);
+  });
+
+  it('runs the checks of an open worker with the terminal’s environment, and with a check’s own once its work is no longer the user’s own', async () => {
+    const own = new Set([OWN]), movers = new Set<Mover>(), { pool } = await ownOn({ movers, traced: (id) => own.has(id), restsOn: () => true });
+    try {
+      const l = await start(pool, OWN), other = await start(pool, '2'), checks = l.jail.forChecks(), given = (jail: Jail) => [jail.opened?.terminal, jail.wrap('/bin/true', []).opened?.terminal];
+      expect([given(checks), given(other.jail.forChecks())]).toEqual([[TERMINAL, TERMINAL], [undefined, undefined]]);
+      const ran = await runCheck(l.worktree.path, checks.wrap('/bin/sh', ['-c', 'echo "$JAVA_HOME $CI"']), { ms: 60_000 });
+      expect(ran.stdout).toBe('/opt/jdk 1\n');
+      const waiting = checks.wrap('/bin/true', []);
+      own.clear();
+      moveAll(movers).open(OWN, () => 'moved');
+      expect([given(checks), waiting.opened?.terminal, waiting.now?.().opened]).toEqual([[undefined, undefined], TERMINAL, undefined]);
+    } finally { await pool.close(); }
+  });
+
+  it.each([['allow', 0, 'main'], ['deny', 1, '']] as const)('asks at a push a check of an open worker makes, as that worker’s: %s', async (answer, exit, branches) => {
+    const { pool, askedBy } = await ownOn({ answer }), remote = await tempDir();
+    gitIn(remote, ['init', '-q', '--bare']);
+    try {
+      const own = await start(pool, OWN), push = `git push ${JSON.stringify(remote)} HEAD:refs/heads/main`;
+      const ran = await runCheck(own.worktree.path, own.jail.forChecks().wrap('/bin/sh', ['-c', push]), { ms: 60_000 });
+      expect([ran.exit, askedBy.map((ref) => [ref.taskId, ref.open])]).toEqual([exit, [[OWN, true]]]);
+      expect(gitIn(remote, ['branch', '--format=%(refname:short)'])).toBe(branches);
+    } finally { await pool.close(); }
+  });
+
+  it('keeps no secret of the terminal that a check of an open worker prints', async () => {
+    const { pool } = await ownOn();
+    useKeptOut([{ said: 'the value of DEPLOY_TOKEN', value: HELD }]);
+    try {
+      const own = await start(pool, OWN), ran = await runCheck(own.worktree.path, own.jail.forChecks().wrap('/bin/sh', ['-c', 'echo "$DEPLOY_TOKEN"; echo "$DEPLOY_TOKEN" >&2']), { ms: 60_000 });
+      expect([ran.stdout, ran.stderr]).toEqual(['[secret hidden]\n', '[secret hidden]\n']);
+    } finally { useKeptOut([]); await pool.close(); }
   });
 
   it('is not open for any of it where BRIEFY_JAIL=off runs every worker unconfined', async () => {

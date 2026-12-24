@@ -414,6 +414,18 @@ describe('worker environment', () => {
     }
   });
 
+  it('runs a check of an open worker with the variables of its terminal, under what every check is given', () => {
+    vi.stubEnv('LC_ALL', 'of-the-daemon');
+    try {
+      const terminal = terminalWith({ JAVA_HOME: '/opt/jdk', DEPLOY_TOKEN: 'typed', TERM: 'xterm-ghostty', NODE_OPTIONS: '--enable-source-maps' }), env = checkEnv(false, terminal);
+      expect([env['JAVA_HOME'], env['DEPLOY_TOKEN'], env['LC_ALL']]).toEqual(['/opt/jdk', 'typed', undefined]);
+      expect([env['CI'], env['TERM'], env['NODE_OPTIONS']]).toEqual(['1', 'dumb', '--enable-source-maps --max-old-space-size=2048']);
+      expect(checkEnv()).not.toHaveProperty('DEPLOY_TOKEN');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   // S196: eslint held 650 MB beside four workers. A check's heap is capped and its pools run few threads; a worker's
   // own environment is left as it was, and a heap cap the owner set is theirs.
   it('runs a check with a capped heap and few threads, alone with neither, and keeps a heap cap the owner set', () => {

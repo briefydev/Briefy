@@ -15,6 +15,7 @@ import type { Jail, JailBackend } from './jail.js';
 import type { Leased } from './pool.js';
 import type { TerminalEnvironment } from './terminal-env.js';
 import { leftBy, mayHaveLeft, type LeftRunning } from './session-left.js';
+import type { Opened } from './sandbox-for.js';
 
 /** Whether what is closed goes on in the sandbox, or ran there and starts again. */
 type Moves = 'on' | 'again';
@@ -59,7 +60,8 @@ type Start = {
   readonly leaves: Pick<Leased, 'leaves' | 'stays' | 'again'>;
   /** What a session is asked for with. */
   readonly session: Pick<RoomSpawn, 'open' | 'leaves'>;
-  readonly jail: (on: (backend: JailBackend) => Jail) => Jail;
+  /** `opened`: what the checks of an open one run with. */
+  readonly jail: (on: (backend: JailBackend) => Jail, opened: Opened) => Jail;
   readonly ask: (channels: Channels) => Channels;
   /** Around what the worker is handed, so an answer kept from before a park is not given to one that left. */
   readonly gate: (channels: Channels) => Channels;
@@ -75,7 +77,7 @@ export const startOf = ({ open, opened = false, backend, session }: { readonly o
   leaves.signal.addEventListener('abort', () => { if (leaves.signal.reason !== PARKED) cards.abort(); }, { once: true });
   const until = (signal: AbortSignal | undefined, stop = cards.signal): AbortSignal => (signal === undefined ? stop : AbortSignal.any([signal, stop]));
   return {
-    ...(!opens ? sandboxedOf(session, { leaves, backend }) : session === undefined ? { run: { open: true }, leaves: { leaves }, session: {}, jail: (on) => checksFollow(on('off'), () => on(backend), left) } : sessionOf(session, { leaves, backend })),
+    ...(!opens ? sandboxedOf(session, { leaves, backend }) : session === undefined ? { run: { open: true }, leaves: { leaves }, session: {}, jail: (on, opened) => checksFollow(on('off'), { kept: 'open', other: () => on(backend), opened, isOpen: () => !left() }) } : sessionOf(session, { leaves, backend })),
     ask: ({ onPermission, onAsk }) => ({
       onPermission: async (req, signal) => {
         const said = await onPermission(req, until(signal));
@@ -112,15 +114,17 @@ const sessionOf = ({ environment, again, confirm }: AskedSession, { leaves, back
   return {
     run: {}, leaves: { leaves, stays: () => said === false, again },
     session: { open: { environment, runs: (open) => { said = open; if (open) confirm(); } }, leaves: leaves.signal },
-    jail: (on) => checksFollow(on(backend), () => on('off'), () => said === true && !leaves.signal.aborted),
+    jail: (on, opened) => checksFollow(on(backend), { kept: 'sandboxed', other: () => on('off'), opened, isOpen: () => said === true && !leaves.signal.aborted }),
   };
 };
 
-/** The checks run on its checkout: each command asks as it starts whether the `other` jail holds now, for one gate runs
- *  many. The jail itself is kept, which the pool knows by identity (`jail.ts jailSpecOf`). */
-const checksFollow = (jail: Jail, other: () => Jail, holds: () => boolean): Jail => {
-  const own = jail.forChecks(), now = (): Jail => (holds() ? other().forChecks() : own);
-  return Object.assign(jail, { forChecks: (): Jail => ({ ...own, get backend() { return now().backend; }, wrap: (file, args) => now().wrap(file, args) }) });
+/** The checks run on its checkout: each command asks as it starts whether its work `isOpen`, for one gate runs many, and an
+ *  open one runs with what the work's own commands do. The jail itself, which holds while it is `kept`, stays the one the pool
+ *  knows by identity (`jail.ts jailSpecOf`); the `other` holds the rest of the time. */
+const checksFollow = (jail: Jail, { kept, other, opened, isOpen }: { readonly kept: 'open' | 'sandboxed'; readonly other: () => Jail; readonly opened: Opened; readonly isOpen: () => boolean }): Jail => {
+  const own = jail.forChecks(), open = (checks: Jail): Jail => ({ ...checks, opened, wrap: (file, args) => ({ ...checks.wrap(file, args), opened }) });
+  const now = (): Jail => { const opens = isOpen(), checks = opens === (kept === 'open') ? own : other().forChecks(); return opens ? open(checks) : checks; };
+  return Object.assign(jail, { forChecks: (): Jail => ({ ...own, get backend() { return now().backend; }, get opened() { return now().opened; }, wrap: (file, args) => ({ ...now().wrap(file, args), now: () => now().wrap(file, args) }) }) });
 };
 
 export const hasLeft = ({ leaves }: Pick<Leased, 'leaves'>): boolean => leaves?.signal.aborted === true;

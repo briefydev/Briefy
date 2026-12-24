@@ -17,7 +17,7 @@ import { addedAt, checkLimitMs, contractHolds, DECLARATION, declaredChecks, name
 import { isFlaky } from './steady.js';
 import { lateAlone, saidTimedOut, timedOutBeside } from './verify-scope.js';
 import { answersBrief, namesABrief } from './identity.js';
-import { refusedSaid, type RefusedHosts } from '../workers/check-door.js'; import type { Jail, Jailed } from '../workers/jail.js';
+import { NotLaunched, refusedSaid, type RefusedHosts } from '../workers/check-door.js'; import type { Jail, Jailed } from '../workers/jail.js';
 import { confidenceOf, type Report } from '../workers/report.js';
 import { keptByBriefy } from '../workers/rules-files.js';
 import { leftOut } from './verify-sparse.js';
@@ -73,8 +73,8 @@ const warned = (name: string, fault: string | null, fine: string): Check => (fau
 const onceOnly = (c: Check, { sentBack }: Pick<VerifyInput, 'sentBack'>): Check => (c.ok || sentBack === undefined ? c : sentBack(c.name) ? warned(c.name, c.evidence, '') : { ...c, once: true });
 
 const EVIDENCE_CHARS = 600;
-/** What a check that never had a lane of the machine's queue says before the queue's error (`command`). */
-const NO_LANE = 'did not run: no lane in the machine’s check queue — ';
+/** What a check that never started says (`command`): its launch failed, or it never had a lane of the machine's queue. */
+const notRun = (e: Error): string => `did not run: ${e instanceof NotLaunched ? '' : 'no lane in the machine’s check queue — '}${e.message}`;
 
 /** The last `EVIDENCE_CHARS` of what a check printed, in whole lines **measured with their numbers masked**: a cut inside a
  *  duration, or one a longer duration moved, keyed two rounds of one failure as two (`arbiter.ts failureKey`), and the same
@@ -117,7 +117,7 @@ const twice = async <T>(lane: () => Promise<Result<T, Error>>): Promise<Result<T
 export const command = async (cwd: string, name: string, jailed: Jailed, o: { readonly ms?: number; readonly whole?: true; readonly timed?: (stdout: string, run: CheckRun) => void; readonly signal?: AbortSignal } = {}): Promise<Check> => {
   const ms = o.ms ?? KILL.verifyTimeoutMs;
   const laned = await twice(() => tryCatch(() => runCheck(cwd, jailed, { ms, until: (s) => vitestStartupError(s) !== null, ...(o.signal === undefined ? {} : { signal: o.signal }) })));
-  if (!laned.ok) return { name, ok: false, notChecked: true, evidence: `${NO_LANE}${laned.error.message}` };
+  if (!laned.ok) return { name, ok: false, notChecked: true, evidence: notRun(laned.error) };
   o.timed?.(laned.value.stdout, laned.value); const of = { ...runFacts(laned.value), execution: executionOf(`${laned.value.stdout}\n${laned.value.stderr}`) };
   const ran = ranOf(laned.value);
   const said = `${ran.stdout}\n${ran.stderr}`;

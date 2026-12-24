@@ -16,6 +16,7 @@ import { NO_RULES, until } from './fixture.js';
 import { jailFor, unjailed } from './jail.js';
 import * as owned from './owned.js';
 import { hasLeft, joinedBy, moveAll, moverOf, sessionsOn, startOf, unlessLeft, type Mover } from './sandbox-move.js';
+import { terminalWith } from './terminal-env-fixture.js';
 
 afterEach(() => { holdSettings({}); });
 
@@ -36,7 +37,7 @@ it('leaves up the card of a worker that gave its process back to wait for the an
 });
 
 it('names the tool home to a check by the check’s own sandbox, not by its worker’s', () => {
-  const start = startOf({ open: true, backend: 'seatbelt' }), checks = start.jail((backend) => jailFor({ backend, worktree: '/w', writable: [], net: 'none', home: '/w', denied: [], guarded: [], vendor: [], scratch: '/scratch' })).forChecks();
+  const start = startOf({ open: true, backend: 'seatbelt' }), checks = start.jail((backend) => jailFor({ backend, worktree: '/w', writable: [], net: 'none', home: '/w', denied: [], guarded: [], vendor: [], scratch: '/scratch' }), {}).forChecks();
   const named = (): readonly string[] => checks.wrap('/bin/true', []).args.filter((arg) => /^(?:GOPATH|XDG_CACHE_HOME)=/u.test(arg));
   expect(named()).toEqual([]);
   start.leaves.leaves?.abort();
@@ -45,7 +46,7 @@ it('names the tool home to a check by the check’s own sandbox, not by its work
 
 it('changes nothing of a sandboxed start', () => {
   const start = startOf({ open: false, backend: 'seatbelt' }), channels: Pick<SpawnOptions, 'onPermission' | 'onAsk'> = { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') }, forbid = (): null => null, jail = unjailed();
-  expect([start.run, start.leaves, start.ask(channels) === channels, start.gate(channels) === channels, start.forbid(forbid) === forbid, start.jail(() => jail) === jail]).toEqual([{}, {}, true, true, true, true]);
+  expect([start.run, start.leaves, start.ask(channels) === channels, start.gate(channels) === channels, start.forbid(forbid) === forbid, start.jail(() => jail, {}) === jail]).toEqual([{}, {}, true, true, true, true]);
 });
 
 type Mine = Pick<Parameters<typeof moverOf>[0], 'sessions' | 'restsOn'> & { readonly open: boolean };
@@ -55,7 +56,7 @@ const session = ({ open, sessions, restsOn }: Mine = { open: true, sessions: und
   const start = startOf({ open, backend: 'seatbelt', session: sessionsOn({ terminalOf: undefined, asks: () => true, mover: () => mover })({ spawn: { told: ({ kind }) => { did.push(kind); return undefined; } } }, '1') });
   const lease: Leased = {
     ...start.leaves, worktree: { path: '/r', repo: '/r', branch: 'feat/x', base: '' }, taskId: '1', adapter: 'claude-code', mode: 'implement', model: null, warm: false, port: 0,
-    jail: start.jail((backend) => ({ ...unjailed(), backend, forChecks: () => ({ ...unjailed(), backend, wrap: () => ({ file: backend, args: [] }) }) })),
+    jail: start.jail((backend) => ({ ...unjailed(), backend, forChecks: () => ({ ...unjailed(), backend, wrap: () => ({ file: backend, args: [] }) }) }), {}),
     worker: { id: 'room-1', capability: capabilityNamed('claude-code', 'plan'), interrupt: () => Promise.resolve(), close: () => Promise.resolve(), async *send() { /* never sent to */ } },
   };
   bus.subscribe((e) => { if (e.type === 'task.alert') did.push(e.detail); });
@@ -83,12 +84,13 @@ it('starts a session again once the user sets the sandbox, with that as the reas
 });
 
 it('runs the checks of a session that is open as it runs, and in the sandbox once it leaves', () => {
-  const open = startOf({ open: true, backend: 'seatbelt', session: { environment: undefined, records: () => true, again: () => undefined, confirm: () => undefined } });
-  const checks = open.jail((backend) => ({ ...unjailed(), forChecks: () => ({ ...unjailed(), backend }) })).forChecks();
+  const opened = { terminal: terminalWith() }, open = startOf({ open: true, backend: 'seatbelt', session: { environment: undefined, records: () => true, again: () => undefined, confirm: () => undefined } });
+  const checks = open.jail((backend) => ({ ...unjailed(), forChecks: () => ({ ...unjailed(), backend }) }), opened).forChecks(), stands = (): readonly unknown[] => [checks.backend, checks.opened, checks.wrap('ls', []).opened];
+  expect(stands()).toEqual(['seatbelt', undefined, undefined]);
   open.session.open?.runs?.(true);
-  expect(checks.backend).toBe('off');
+  expect(stands()).toEqual(['off', opened, opened]);
   open.leaves.leaves?.abort();
-  expect(checks.backend).toBe('seatbelt');
+  expect(stands()).toEqual(['seatbelt', undefined, undefined]);
 });
 
 it('leaves alone a session its holder kept in the sandbox', () => {

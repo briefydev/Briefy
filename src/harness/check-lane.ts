@@ -12,7 +12,7 @@ import { paths, writeWhole } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { createSemaphore, type Rank, type Semaphore } from '../core/semaphore.js';
 import { endedGroupIn, endedState } from '../pid.js';
-import { atCheckDoor, lookedInto, refusalsOf, type RefusedHosts } from '../workers/check-door.js';
+import { atCheckDoor, keptSaid, lookedInto, refusalsOf, type RefusedHosts } from '../workers/check-door.js';
 import { checkEnv, freePort } from '../workers/env.js';
 import type { Jailed } from '../workers/jail.js';
 import { psLines } from '../workers/owned.js';
@@ -302,8 +302,8 @@ export type CheckOptions = { readonly ms: number; readonly signal?: AbortSignal;
 export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Promise<CheckRun> => cancellationIO(async (signal) => {
   const o = signal === undefined ? asked : { ...asked, signal: asked.signal === undefined ? signal : AbortSignal.any([signal, asked.signal]) };
   return lookedInto(inLane(cwd, async () => {
-    const start = minuteLoad();
-    const ran = await atCheckDoor(jailed, async (at, door, waited, started) => grouped(cwd, at, o, { env: { ...checkEnv(alone(cwd)), ...door, PORT: String(await freePort()) }, waited, started }));
+    const start = minuteLoad(), port = String(await freePort());
+    const ran = await atCheckDoor(jailed, async (at, door, waited, started) => keptSaid(at, await grouped(cwd, at, o, { env: { ...checkEnv(alone(cwd), at.opened?.terminal), ...door, PORT: port }, waited, started })));
     if (ran.peakBytes > 0) weigher(ran.peakBytes);
     return { ...ran, load: { start, end: minuteLoad() } };
   }, o.signal), o.signal);

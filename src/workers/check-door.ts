@@ -13,8 +13,11 @@ import { pathId } from '../core/same-path.js';
 import { directWatch, type DirectWatch } from './check-direct.js';
 import { codeHostDoor, codeHostReady, codeHostSealed, codeHostTrust, unguardedCodeHost } from './code-host-door.js';
 import { createEgress, TUNNELS_PER_WORKER, type DoorOf, type EgressAsk, type EgressPolicy } from './egress.js';
+import { checkEnv } from './env.js';
 import type { Jailed } from './jail.js';
 import { authorityFrom } from './room-authority.js';
+import type { Opened } from './sandbox-for.js';
+import { secretsHidden } from '../providers/keys.js';
 
 /** What the checks of one task's or goal's work may reach, read afresh at each ask. */
 export type CheckReach = {
@@ -28,7 +31,7 @@ export type CheckReach = {
 type ReachOf = (work: string) => CheckReach;
 const policies = new Map<string, ReachOf>();
 /** `under`: the answers in force at each site let through, which a result kept or shared must rest on alone. `refused`:
- *  whether any was refused. What is noted here is noted on the scope `around` it too. */
+ *  whether any was refused, a push included. What is noted here is noted on the scope `around` it too. */
 type Scope = { readonly reach: CheckReach | null; readonly around: Scope | undefined; readonly under: Set<string>; refused: boolean };
 const running = new AsyncLocalStorage<Scope>();
 const scopeOf = (reach: CheckReach | null, around?: Scope): Scope => ({ reach, around, under: new Set(), refused: false });
@@ -146,6 +149,9 @@ const trustFor = async ({ open }: { readonly open: boolean }): Promise<Readonly<
   return codeHostTrust();
 };
 
+/** Why a push still unanswered when its check's time for answers is spent does not go. */
+const UNANSWERED_PUSH = 'nobody answered in the time a check may wait';
+const asNow = (asked: Jailed): Jailed => asked.now?.() ?? asked;
 type Run<T> = (at: Jailed, told: Readonly<Record<string, string>>, waited: () => number, started?: (pid: number) => void) => Promise<T>;
 /** What reads how a run tried the network around its door, once; none for a run that is not red. */
 type Look = { readonly tried?: (signal?: AbortSignal) => Promise<Pick<RefusedHosts, 'direct'>> };
@@ -173,10 +179,30 @@ export const lookedInto = async <T extends Look>(run: Promise<T>, signal?: Abort
   const { tried, ...ran } = await run;
   return { ...ran, ...(await tried?.(signal)) };
 };
-/** One run of a check with its door, shut again when the run ends. `run` is handed the command, wrapped in the jail that
+/** A check whose launch failed, so nothing of it ran. */
+export class NotLaunched extends Error {}
+/** One run of an open worker's check: the network is the machine's, and a push it makes asks as one of the worker's does. */
+const openRun = async <T extends object>(asked: Jailed, { terminal, asYou }: Opened, run: Run<T>): Promise<T & RefusedHosts & Look> => {
+  const clock = waitClock(), scope = running.getStore();
+  const own = await asYou?.start(checkEnv(false, terminal), { asking: {
+    waits: (answer, refuse) => { void clock.during(answer.then(() => true, () => false)).then((answered) => { if (!answered) refuse(UNANSWERED_PUSH); }); },
+    refused: () => { noted(scope, (s) => { s.refused = true; }); },
+    apart: true,
+  } }).catch((e: unknown) => { throw new NotLaunched(e instanceof Error ? e.message : String(e)); });
+  try {
+    // Its work can have left for the sandbox while the launch was made.
+    const now = asNow(asked);
+    return await (now.opened === undefined ? throughDoor(now, run) : run(now, own?.env ?? {}, clock.waited));
+  } finally { own?.done(); }
+};
+/** What a run printed, as it is kept: an open worker's check can print the secrets of the terminal it runs in. */
+export const keptSaid = <T extends { readonly stdout: string; readonly stderr: string }>({ opened }: Jailed, ran: T): T =>
+  (opened === undefined ? ran : { ...ran, stdout: secretsHidden(ran.stdout), stderr: secretsHidden(ran.stderr) });
+
+/** One sandboxed run with its door, shut again when the run ends. `run` is handed the command, wrapped in the jail that
  *  opens that door alone, the variables naming it, the time spent waiting on an answer, and what to tell its process to.
  *  A command whose jail offers no door runs as it is. A red run comes with its `tried`, for `lookedInto`. */
-export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>): Promise<T & RefusedHosts & Look> => {
+const throughDoor = async <T extends object>(jailed: Jailed, run: Run<T>): Promise<T & RefusedHosts & Look> => {
   if (jailed.through === undefined) return run(jailed, {}, () => 0);
   const scope = running.getStore(), open = (scope?.reach ?? null) !== null, hosts = new Set<string>(), clock = waitClock();
   // A site still asked for as the run ends was never let through, though its refusal has not been answered yet.
@@ -198,4 +224,10 @@ export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>)
   } finally {
     door.close?.();
   }
+};
+
+/** One run of a check, as its work stands now that its turn has come: through a door of its own, or open. */
+export const atCheckDoor = async <T extends object>(asked: Jailed, run: Run<T>): Promise<T & RefusedHosts & Look> => {
+  const jailed = asNow(asked);
+  return jailed.opened === undefined ? throughDoor(jailed, run) : openRun(asked, jailed.opened, run);
 };
