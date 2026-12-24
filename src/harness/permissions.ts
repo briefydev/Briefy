@@ -196,8 +196,18 @@ const unfenced = (deps: Deps, ref: WorkerRef, req: PermissionRequest): boolean =
 const heldOf = async (deps: Deps, at: At, taint: Taint): Promise<Held | null> => {
   if (browserChangesTheWorld(at.req)) return heldPage(at.req);
   if (!unfenced(deps, at.ref, at.req)) return null;
-  if (isShell(at.req)) return heldLine(deps, at, await taint.of(at.id, at.signal));
+  // An open worker's command is held for what it does itself: a secret read before it was the person's to allow or not.
+  if (isShell(at.req)) return heldLine(deps, at, at.ref.open === true ? null : await taint.of(at.id, at.signal));
   return at.req.blastRadius.includes('OUTSIDE') ? { because: 'outward', why: 'it reaches past the worktree, and no wall holds it', lift: OFF_THE_DIAL } : null;
+};
+
+/** What a yes to a read of a secret means in open work, on its card. */
+const LATER_USE = 'later commands of this task can use what it reads without asking again';
+/** The card of a call, with what is said on it besides. */
+const cardOf = async (deps: Deps, at: At, why?: string): Promise<Decision> => {
+  const reads = at.ref.open === true && isShell(at.req) && (await heldLine(deps, at, null))?.because === 'secret';
+  const said = [...(why === undefined ? [] : [why]), ...(reads ? [LATER_USE] : [])];
+  return at.card(said.length === 0 ? undefined : said.join(' · '));
 };
 
 /** What a parked act begins with, so the worker and the digest read the row before the request. */
@@ -314,7 +324,7 @@ const byMode = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   const profile = at.nobody ? 'full-auto' : deps.profile();
   const ruling = rulingUnder(profile, at.ref.mode, at.req);
   if (ruling.verdict === 'deny') return { refused: ruling.why };
-  if (byDialAlone(deps, at, ruling)) return at.card(NOT_DIALLED_HERE);
+  if (byDialAlone(deps, at, ruling)) return cardOf(deps, at, NOT_DIALLED_HERE);
   if (ruling.verdict === 'allow' && (!unfenced(deps, at.ref, at.req) || await heldOf(deps, at, seen.taint) === null)) {
     saySession(deps, seen.granted, at, profile);
     return 'allow';
@@ -324,7 +334,7 @@ const byMode = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
 /** …and where the dial asks. Leaving the sandbox is the person's to allow, whatever the line says: no wall holds it. */
 const unsettled = async (deps: Deps, seen: Seen, at: At): Promise<Decision> => {
   if (byGrant(deps, seen, at)) return 'allow';
-  if (!at.nobody || isUnjailed(at.req)) return at.card();
+  if (!at.nobody || isUnjailed(at.req)) return cardOf(deps, at);
   const held = await heldOf(deps, at, seen.taint);
   return held === null ? allowUnasked(deps, at) : park(deps, at, held);
 };

@@ -2,9 +2,15 @@
 // off takes none, and the worker offers every model the key lists, strongest first — it ran Haiku 4.5 alone. Claude Code's
 // whole harness runs on your Claude key too, beside Briefy's own light worker (task row 126).
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { onHost } from './jail-fixture.js';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ok } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import { MOVED_CALL } from '../core/words.js';
+import { quietWorker } from '../evals/kit.js';
+import { mustBoot, NO_AUTH } from '../evals/scripted.js';
+import { callsThenReport } from '../harness/request-fixture.js';
 import { openPool } from '../harness/rooms-fixture.js';
 import { NOTHING_SIGNED_IN, type AuthStatus } from '../providers/auth.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
@@ -12,8 +18,13 @@ import { useKeyRing, type KeyVendor } from '../providers/keys.js';
 import type { AdapterId, SpawnOptions, WorkerAdapter } from './adapter.js';
 import { forbidHook } from './claude-stream.js';
 import { heldRefusal } from './codex-hooks.js';
+import { rawSpawn, tempDir, tempRepo } from './fixture.js';
 import { adaptersFor, signedOutWorkers } from './index.js';
+import type { Leased, Pool } from './pool.js';
+import { model, noModel } from './raw-model-fixture.js';
 import { callRawTool } from './raw-tools.js';
+import { terminalWith } from './terminal-env-fixture.js';
+import { workerLaunch } from '../tools/worker-launch.js';
 
 const CLAUDE_KEY = 'sk-ant-api03-kept-in-briefy-0123456789';
 const LIVE: AuthStatus = { ...NOTHING_SIGNED_IN, live: true };
@@ -26,6 +37,41 @@ const ringOn = (): void => {
 const ids = (auth: AuthStatus): readonly string[] => adaptersFor(auth).map((a) => a.capability.id);
 /** Every worker adapter there is, each signed in. */
 const everyWorker = (): readonly WorkerAdapter[] => adaptersFor({ ...NOTHING_SIGNED_IN, messagesKey: CLAUDE_KEY, responsesKey: 'sk-kept-in-briefy', codexLogin: true, ollama: true, ollamaModels: ['local'], nativeCodex: ok({ command: '/installed/codex', args: [] }) }, { planInstalled: true });
+
+/** The pool the last boot made: as the daemon wires it, on a machine that confines, with a git that asks at a push. */
+const daemon: { pool: Pool | null } = { pool: null };
+const unasked = vi.fn(() => Promise.resolve<string | null>(null));
+vi.mock('./pool.js', async (real) => {
+  const actual = await real<typeof import('./pool.js')>(), claimed = { check: () => ok(undefined), owns: () => ok(undefined), closing: () => undefined, retired: () => undefined, failed: () => undefined };
+  return { ...actual, createPool: (o: Parameters<typeof actual.createPool>[0]) => {
+    daemon.pool = actual.createPool({ ...o, jail: 'seatbelt', open: { ...workerLaunch, unasked, others: () => Promise.resolve([]) }, nativeOwner: () => ok(claimed), sessionAuthority: () => ok(1) });
+    return daemon.pool;
+  } };
+});
+/** A daemon whose user opens their own work and has dialled nothing here, on each adapter that may open, its workers standing
+ *  in: `started`, what each was started with; `file`, a new task of the user's, typed in a terminal of its own; `start`, a
+ *  worker on one. */
+type Daemon = { readonly b: Awaited<ReturnType<typeof mustBoot>>; readonly adapters: readonly WorkerAdapter[]; readonly started: readonly SpawnOptions[]; readonly file: () => string; readonly start: (adapter: AdapterId, taskId?: string) => Promise<Leased> };
+const onDaemon = async (body: (d: Daemon) => Promise<void>): Promise<void> => {
+  vi.stubEnv('BRIEFY_JAIL', '');
+  const started: SpawnOptions[] = [], quiet = quietWorker();
+  const adapters = everyWorker().flatMap(({ capability }): readonly WorkerAdapter[] => (capability.mayOpen === undefined ? [] : [{ capability, spawn: (s) => { started.push(s); return { ...quiet.spawn(s), capability }; } }]));
+  const b = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', preferred: null, adapters, dial: 'full-auto' });
+  const file = (): string => {
+    const filed = b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts: { ranAsPerson: true }, terminal: terminalWith({ JAVA_HOME: '/opt/jdk' }) }, 'tidy the parser', 'implement');
+    if (!filed.ok) throw filed.error;
+    return filed.value;
+  };
+  const start: Daemon['start'] = async (adapter, taskId = file()) => {
+    const got = await daemon.pool?.acquire({ adapter, taskId, mode: 'implement', branch: `feat/own-${taskId}-${String(started.length)}` });
+    if (got?.ok !== true) throw new Error(got?.error ?? 'the boot made no pool');
+    return got.value;
+  };
+  try {
+    holdSettings({ [b.repo]: { ownWork: 'open' } });
+    await body({ b, adapters, started, file, start });
+  } finally { await b.stop(); holdSettings({}); vi.unstubAllEnvs(); }
+};
 
 /** The options of a worker a pool started open and then moved to the sandbox: what each call it still makes is held to. */
 const onMoved = async (body: (o: SpawnOptions) => Promise<void>): Promise<void> => {
@@ -45,11 +91,32 @@ type Told = (adapter: WorkerAdapter, o: SpawnOptions) => Promise<string>;
 type EveryCall = Readonly<Record<'shell' | 'fileEdit' | 'fetch' | 'mcpTool' | 'subAgent' | 'question' | 'briefyTool' | 'outsideCommand', Told | typeof NO_SUCH_CALL>>;
 /** An adapter that declares `mayOpen` shows here that each kind of call its CLI makes is refused after a move:
  *  its tools and commands, its permission prompts and its questions. */
-const AFTER_MOVE: Partial<Readonly<Record<AdapterId, EveryCall>>> = {};
 const LS = { command: 'ls' };
+vi.mock('../providers/anthropic.js', async (real) => (await import('./raw-model-fixture.js')).standingIn(real));
+vi.mock('../providers/openai.js', async (real) => (await import('./raw-model-fixture.js')).standingIn(real));
+/** What the raw worker's own model is answered for one call. */
+const rawTold = (name: string, input: unknown): Told => async (adapter, o) => {
+  const answers: string[] = [];
+  model.now = callsThenReport([{ name, input }], answers);
+  const worker = adapter.spawn(o);
+  try { for await (const e of worker.send('go on')) if (e.type === 'error') throw new Error(e.message); } finally { await worker.close(); }
+  return answers.join('\n');
+};
+/** Its calls are `raw-tools.ts RAW_TOOLS`: none fetches, asks, reaches a server, starts an agent or leaves the sandbox. */
+const RAW: EveryCall = {
+  shell: rawTold('bash', LS), fileEdit: rawTold('write_file', { path: 'a.txt', content: 'x' }), briefyTool: rawTold('browser_do', { goal: 'open the page' }),
+  fetch: NO_SUCH_CALL, mcpTool: NO_SUCH_CALL, subAgent: NO_SUCH_CALL, question: NO_SUCH_CALL, outsideCommand: NO_SUCH_CALL,
+};
+const AFTER_MOVE: Partial<Readonly<Record<AdapterId, EveryCall>>> = { 'raw-openai': RAW, 'raw-anthropic': RAW, 'raw-ollama': RAW };
+/** What a command of the adapter's worker answers. */
+type Ran = (adapter: WorkerAdapter, o: SpawnOptions, command: string) => Promise<string>;
+const RAW_RUNS: Ran = (adapter, o, command) => rawTold('bash', { command })(adapter, o);
+/** An adapter that declares `mayOpen` shows here how a command of its worker runs. */
+const RUNS: Partial<Readonly<Record<AdapterId, Ran>>> = { 'raw-openai': RAW_RUNS, 'raw-anthropic': RAW_RUNS, 'raw-ollama': RAW_RUNS };
 
 afterEach(() => {
   vi.restoreAllMocks();
+  noModel();
   sealed.clear();
   off = [];
   useKeyRing(null);
@@ -68,10 +135,10 @@ describe('the worker on your API key', () => {
     const said = (o: { readonly codexLogin: boolean }) => [ids({ ...NOTHING_SIGNED_IN, ...o }).includes('codex'), signedOutWorkers({ ...NOTHING_SIGNED_IN, ...o }).map((w) => w.id)];
     expect([said({ codexLogin: false }), said({ codexLogin: true })]).toEqual([[false, ['codex']], [true, []]]);
   });
-  it('lets no worker start open yet', () => {
+  it('lets the workers whose model calls the daemon makes start open, and no other yet', () => {
     const all = everyWorker();
     expect(all.map((a) => a.capability.id)).toEqual(expect.arrayContaining(['claude-code', 'claude-code-key', 'codex', 'codex-native', 'raw-ollama', 'raw-openai', 'raw-anthropic']));
-    expect(all.filter((a) => a.capability.mayOpen !== undefined).map((a) => a.capability.id)).toEqual([]);
+    expect(all.filter((a) => a.capability.mayOpen !== undefined).map((a) => a.capability.id)).toEqual(['raw-openai', 'raw-anthropic', 'raw-ollama']);
   });
   it('lets only a worker open whose every call after the move to the sandbox is refused', () => onMoved(async (o) => {
     for (const adapter of everyWorker().filter((a) => a.capability.mayOpen !== undefined)) {
@@ -79,6 +146,43 @@ describe('the worker on your API key', () => {
       expect([adapter.capability.id, made.length > 0]).toEqual([adapter.capability.id, true]);
       for (const { kind, told } of made) expect([kind, await told(adapter, o)]).toEqual([kind, expect.stringContaining(MOVED_CALL)]);
     }
+  }));
+  onHost('lets only a worker open whose commands have the variables of the user’s terminal, and no login Briefy set', async () => {
+    const cwd = await tempDir(), terminal = terminalWith({ JAVA_HOME: '/opt/jdk' }), allowed = (): Promise<'allow'> => Promise.resolve('allow');
+    const command = `echo "seen:$JAVA_HOME ${['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY'].map((name) => `\${${name}-none}`).join(' ')}"`;
+    for (const adapter of everyWorker().filter((a) => a.capability.mayOpen !== undefined)) {
+      const o = { ...rawSpawn({ cwd, onPermission: allowed }), vendorHome: await tempDir(), terminal, ...workerLaunch.launch(cwd, allowed) };
+      expect([adapter.capability.id, await RUNS[adapter.capability.id]?.(adapter, o, command)]).toEqual([adapter.capability.id, expect.stringContaining('seen:/opt/jdk none none none')]);
+    }
+  });
+  it('lets only a worker open that is on manual where the dial was set elsewhere, with the user’s own rules and servers alone, in the terminal its task was typed in', () => onDaemon(async ({ b, adapters, started, start }) => {
+    for (const [text, own] of [['deploy on fridays', { owner: true }], ['deploy by hand', {}]] as const) b.store.insertMemory({ text, kind: 'rule', source: 'turn:t1', repo: b.repo, ...own });
+    for (const [name, how] of [['mine', { here: true }], ['other', { sender: 'program', from: 'a program' }]] as const) expect((await b.front.run(`/context add ${name} index-server`, how)).ok).toBe(true);
+    for (const { capability: { id, rulesFile } } of adapters) {
+      const { open } = await start(id), o = started.at(-1);
+      if (o === undefined) throw new Error('no worker was started');
+      const rules = await readFile(join(o.cwd, rulesFile), 'utf8');
+      expect([id, open, o.asYou !== undefined, o.profile, o.terminal?.variables()['JAVA_HOME'], o.context?.map((s) => s.name), ['deploy on fridays', 'deploy by hand'].map((text) => rules.includes(text))]).toEqual([id, true, true, 'manual', '/opt/jdk', ['mine'], [true, false]]);
+    }
+  }));
+  it('lets no worker open on work a worker did in the sandbox', () => onDaemon(async ({ b, adapters, started, file, start }) => {
+    for (const { capability: { id } } of adapters) {
+      const taskId = file();
+      holdSettings({});
+      await daemon.pool?.release(await start(id, taskId));
+      holdSettings({ [b.repo]: { ownWork: 'open' } });
+      const { open } = await start(id, taskId);
+      expect([id, open, started.at(-1)?.asYou, (await start(id)).open]).toEqual([id, undefined, undefined, true]);
+    }
+  }));
+  it('lets a worker open where git gave no answer the first time it was asked, and none where it gave none twice', () => onDaemon(async ({ adapters, start }) => {
+    // Asked in one shell alone, so each lost answer is the same question's.
+    const one = adapters.find((a) => a.capability.mayOpen === '/bin/sh'), lost = new Error('it did not answer in time');
+    if (one === undefined) throw new Error('no adapter runs its commands in the shell of the checks');
+    unasked.mockRejectedValueOnce(lost);
+    const { open } = await start(one.capability.id);
+    unasked.mockRejectedValueOnce(lost).mockRejectedValueOnce(lost);
+    expect([open, (await start(one.capability.id)).open]).toEqual([true, undefined]);
   }));
   it.each<readonly [string, (o: SpawnOptions) => Promise<unknown>]>([
     ['Claude Code’s hook', (o) => forbidHook(o)({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: LS, tool_use_id: 'c1', session_id: 's', transcript_path: '', cwd: o.cwd }, 'c1', { signal: new AbortController().signal })],

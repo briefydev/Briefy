@@ -285,6 +285,8 @@ export type Forbid = (tool: string, input: unknown, id?: string) => string | nul
  *  answered yet — and the resume is what carries the answer, once, on the same session. */
 export const PARKED_CALL = 'this call is waiting for the developer: this session is being parked and will be resumed with their answer — stop here and do nothing else';
 
+/** Said where the person edited the command a call was shown as: the call itself takes no command. */
+export const SHOWN_AS_COMMAND = 'not run: it was shown as a command, and an edit of that command does not change this call. Make the call that is wanted instead.';
 /** A call whose card timed out, or whose last client went: nobody refused it (`permissions.ts`), and the worker chooses
  *  whether to ask again, go another way or report it. */
 export const UNANSWERED_CALL = 'nobody answered the card, so this was not run. It is not a refusal: you may make the call again when you need this step';

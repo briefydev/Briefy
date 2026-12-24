@@ -921,7 +921,8 @@ sandbox too:
   its pre-push hook from that worker: Briefy reads what it sends for secrets, then it is a card, or held on full-auto. One
   with nothing to send asks nothing. A push the command itself names asks once, on that command's card. No
   push has an "always": each one asks. Where the workers' git does not run that hook, in the shell their commands run in, the task stays in the
-  sandbox and its row says why. The asks cover a push that git makes with its hooks on. The task's row names any other git on your PATH that
+  sandbox and its row says why. The asks cover a push that git makes with its hooks on; the sandbox is what holds a program.
+  The task's row names any other git on your PATH that
   does not ask or was not checked; `briefy doctor` says it for the chat's commands and a task's apart.
 - **The checks of a worker with no sandbox.** Its declared checks run with no sandbox too, in the environment of the
   terminal the work was typed in. So do the checks of a landing, a goal, a pull request or a race, each in a checkout of

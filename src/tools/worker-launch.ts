@@ -2,16 +2,19 @@
 // from this launch, a script's or an alias's too, goes to the permission gate as the `git push` it amounts to. So the dial
 // decides it as it decides one the worker names: a card, or parked on full-auto.
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 import { NOT_SHOWN, shownAddress, signInsBack, signInsHidden } from '../core/git-address.js';
 import { isObject } from '../core/schema.js';
 import { quoted } from '../core/shell.js';
-import { denialOf, type Decision, type PermissionRequest } from '../workers/adapter.js';
-import { describePermission, UNJAILED } from '../workers/describe.js';
+import { denialOf, SHOWN_AS_COMMAND, type Decision, type PermissionRequest, type SpawnOptions } from '../workers/adapter.js';
+import { describePermission, isUnjailed, UNJAILED } from '../workers/describe.js';
 import { workerEnv } from '../workers/env.js';
+import { onDiskSoFar } from '../workers/jail-paths.js';
 import type { OpenLaunch } from '../workers/sandbox-for.js';
 import { terminalEnv } from '../workers/terminal-env.js';
 import { forcedSaid, pushNamed, sendsWork, spends, type Named } from './named-push.js';
 import { pushed, startedAsking } from './own-launch.js';
+import { secretRead } from './own.js';
 import { othersKept, pushSaid, workersUnasked, type Push } from './push-ask.js';
 
 /** How git names the local side of a ref it deletes (`githooks(5)`, pre-push). */
@@ -48,6 +51,22 @@ const digestOf = (...parts: readonly (string | null)[]): string => createHmac('s
 const addressed = (req: PermissionRequest, push: Named | null): PermissionRequest =>
   (push === null ? req : { ...req, what: `${req.what}, to ${shownAddress(push.to) ?? NOT_SHOWN}${forcedSaid(push)}` });
 
+/** A read of a file as the gate reads one: the command it amounts to. */
+const readAs = (path: string, cwd: string): PermissionRequest => describePermission('Bash', { command: `cat ${quoted(resolve(cwd, path))}` }, cwd);
+/** The secret a file tool's read opens, by its name or by where a link leads, as the command it amounts to; else null. */
+const secretIn = ({ tool, input }: PermissionRequest, cwd: string): PermissionRequest | null => {
+  if (tool !== 'Read' || !isObject(input) || typeof input['file_path'] !== 'string') return null;
+  const named = resolve(cwd, input['file_path']), held = [named, onDiskSoFar(named)].find((path) => secretRead(cwd, { kind: 'read', path }));
+  return held === undefined ? null : readAs(held, cwd);
+};
+/** Any call but a command, asked as it is, or as the read it amounts to where it reads a secret. */
+const askedAsRead = (onPermission: SpawnOptions['onPermission'], cwd: string): SpawnOptions['onPermission'] => async (req, signal) => {
+  const read = isUnjailed(req) ? null : secretIn(req, cwd);
+  if (read === null) return onPermission(req, signal);
+  const said = await onPermission({ ...read, what: req.what }, signal);
+  return typeof said === 'object' && 'edit' in said ? { refused: SHOWN_AS_COMMAND } : said;
+};
+
 /** The call of a command whose request names none: the next such command ends the one before it. */
 const ONE_AT_A_TIME = '';
 
@@ -61,7 +80,7 @@ export const workerLaunch: OpenLaunch = {
     return {
       onPermission: async (req, signal) => {
         const command = commandIn(req), id = req.callId ?? ONE_AT_A_TIME;
-        if (command === null) return onPermission(req, signal);
+        if (command === null) return askedAsRead(onPermission, cwd)(req, signal);
         named.delete(id);
         const push = await pushNamed(command, cwd), exact = digestOf(command, push?.to ?? null);
         const decision = await onPermission({ ...addressed(unsigned(req, command), push), exact }, signal);

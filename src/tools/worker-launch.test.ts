@@ -2,58 +2,29 @@
 // starts the push.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFile } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { createBus, type Stamped } from '../core/events.js';
-import type { Profile } from '../core/profile.js';
+import { createBus } from '../core/events.js';
 import { holdSettings } from '../core/setting.js';
 import { quoted } from '../core/shell.js';
 import { capabilityNamed } from '../evals/kit.js';
-import { createAsker } from '../harness/ask.js';
-import { freshStore } from '../harness/fixture.js';
-import { permissionGate } from '../harness/permissions.js';
-import { commandsThenReport } from '../harness/request-fixture.js';
-import type { Decision, PermissionRequest, PushAsking, SpawnOptions, WorkerRef } from '../workers/adapter.js';
+import { denialOf, SHOWN_AS_COMMAND, type Decision, type PermissionRequest, type PushAsking, type SpawnOptions } from '../workers/adapter.js';
 import { describePermission, isUnjailed } from '../workers/describe.js';
 import { workerEnv } from '../workers/env.js';
-import { gitIn, rawSpawn, tempDir } from '../workers/fixture.js';
+import { gitIn, tempDir } from '../workers/fixture.js';
 import { terminalWith } from '../workers/terminal-env-fixture.js';
 import { unjailed } from '../workers/jail.js';
 import { outsideIn } from '../workers/outside.js';
-import { rawAdapter } from '../workers/raw.js';
 import { terminalUnasked } from '../workers/worker-git.js';
 import { opensOn } from '../workers/sandbox-for.js';
-import type { TerminalEnvironment } from '../workers/terminal-env.js';
 import { callKey } from '../workers/waits.js';
 import { branchesIn, remotePair, went } from './fixture.js';
+import { openRun as ran } from './open-run-fixture.js';
 import { workersUnasked } from './push-ask.js';
 import { workerLaunch } from './worker-launch.js';
 
-const REF: WorkerRef = { workerId: 'w1', taskId: '1', mode: 'implement', open: true };
 const SCRIPT = 'sh ship.sh', COMMIT = 'git -c user.email=t@t -c user.name=t commit -q --allow-empty -m two';
-
-/** An open raw worker whose model runs `commands`, one a round, in a repo whose `ship.sh` pushes: the cards raised, each
- *  answered `reply`, what was parked, what each command answered, and the remote's branches after them all. */
-const ran = async (commands: readonly string[], o: { readonly dial?: Profile; readonly reply?: string; readonly terminal?: TerminalEnvironment } = {}) => {
-  const { work, remote } = await remotePair(), store = freshStore(), bus = createBus(), asker = createAsker(bus);
-  writeFileSync(join(work, 'ship.sh'), 'git push origin HEAD:main\n');
-  const cards: string[] = [], parked: string[] = [], answers: string[] = [];
-  bus.subscribe((e: Stamped) => {
-    if (e.type === 'supervisor.decided' && e.outcome === 'parked') parked.push(e.what);
-    if (e.type !== 'question.asked') return;
-    cards.push(e.text);
-    asker.answer(e.questionId, o.reply ?? 'allow');
-  });
-  const gate = permissionGate({ store, bus, asker, repo: work, profile: () => o.dial ?? 'auto-edits', dialledHere: () => true, unfenced: (ref) => ref.open === true });
-  const spawn = rawSpawn({ cwd: work, onPermission: () => Promise.resolve('deny') });
-  const worker = rawAdapter({ id: 'raw-ollama', model: 'stand-in', window: 100_000, quota: 'plan', open: () => commandsThenReport(commands, answers) })
-    .spawn({ ...spawn, terminal: o.terminal, ...workerLaunch.launch(work, (req, signal) => gate(REF, req, signal)) });
-  try {
-    for await (const e of worker.send('ship it')) if (e.type === 'error') throw new Error(e.message);
-    return { work, remote, cards, parked, answers, branches: branchesIn(remote) };
-  } finally { await worker.close(); store.close(); }
-};
 
 /** An open worker's launch on `work`, begun, with every ask kept and allowed. */
 const started = async (work: string) => {
@@ -218,6 +189,17 @@ const launched = (work: string, gate: SpawnOptions['onPermission']) => {
 
 describe('an open worker’s launch', () => {
   afterEach(() => { holdSettings({}); });
+
+  it('puts a file tool’s read of a secret as the command it amounts to, by where a link leads too, and takes no edit of it', async () => {
+    const { work } = await remotePair(), asked: PermissionRequest[] = [];
+    writeFileSync(join(work, '.env'), 'SERVICE_KEY=held\n');
+    symlinkSync('.env', join(work, 'notes.txt'));
+    const { onPermission } = workerLaunch.launch(work, (req) => { asked.push(req); return Promise.resolve({ edit: { command: 'ls' } }); });
+    for (const name of ['.env', 'notes.txt']) expect(denialOf(await onPermission(describePermission('Read', { file_path: name }, work)))).toBe(SHOWN_AS_COMMAND);
+    expect(asked.map(({ tool, input }) => [tool, JSON.stringify(input).includes('.env')])).toEqual([['Bash', true], ['Bash', true]]);
+    await onPermission(describePermission('Read', { file_path: 'ship.sh' }, work));
+    expect(asked[2]?.tool).toBe('Read');
+  });
 
   it('keeps its worker in the sandbox, and says why, where git does not answer', async () => {
     const git = join(await tempDir(), 'git');

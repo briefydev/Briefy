@@ -115,6 +115,8 @@ const TEST_ONLY = {
   'src/harness/rooms-fixture.ts': 'rooms on a stand-in CLI behind the real room flags, as a test or an eval stands them up (task row 92 added the hand-over and one-room shapes); the product opens rooms on your own CLIs',
   'src/harness/release-fixture.ts': 'a release folder signed with a test key of its own, as `scripts/publish-latest.sh` signs one (2026-10-13); the product reads releases, it never makes or signs one',
   'src/harness/relay-fixture.ts': 'the LAN relay on a free port with the test tokens, for the tests that need a real hop; the product starts its relay with `briefy relay`, never with test tokens',
+  'src/workers/raw-model-fixture.ts': 'the stand-in put in place of the providers the shipped raw adapters open; the product opens the real ones',
+  'src/tools/open-run-fixture.ts': 'runs a scripted model\'s commands in an open worker behind the real permission gate, for the tests of its launch and of each adapter that has one; the product runs real models',
   'src/tools/fixture.ts': 'the ToolContext every tool test needs; it says so on its first line',
   'src/providers/own-fixture.ts': 'the door a model\'s own harness reaches Briefy through, faked once for both chat paths\' tests (task row 99); the product\'s door is the front\'s own',
   'src/workers/fixture.ts': 'a worker with no rules, for the tests that only care what the harness does with one',

@@ -2,7 +2,7 @@
 // each passing the same permission gate as a vendor's tool would — and `report`, which ends the leg.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import { onAbort } from '../core/abort.js';
@@ -26,6 +26,7 @@ import { refusedWords } from './jail-calls.js';
 import { execOff } from './spawn-off.js';
 import { onDiskSoFar } from './jail-paths.js';
 import { workerOutputJsonSchema } from './report.js';
+import { writeOwnFile } from './rules-files.js';
 import { guardRefusal } from './tool-calls.js';
 
 const MAX_BUFFER = 8_000_000;
@@ -89,7 +90,7 @@ const writeIn = async (ctx: ToolContext, full: string, text: string): Promise<Re
   if (ctx.jail.backend !== 'off') return inJail(ctx, 'mkdir -p -- "$(dirname -- "$1")" && cat > "$1"', full, { input: text });
   const r = await tryCatch(async () => {
     await mkdir(dirname(full), { recursive: true });
-    await writeFile(full, text);
+    await writeOwnFile(full, text);
   });
   return r.ok ? ok('') : err(r.error.message);
 };
@@ -322,6 +323,10 @@ const refusedFirst = (o: SpawnOptions, tool: RawTool, record: Record<string, unk
   return place.ok ? null : place.error;
 };
 
+/** What the gate is asked about a call, or null for nothing. With no sandbox to close a path, that is a file's content too. */
+const requestOf = (o: SpawnOptions, tool: RawTool, record: Record<string, unknown>): PermissionRequest | null =>
+  tool.permission(record, o.cwd, o.jail) ?? (o.asYou !== undefined && tool.touch === 'read' ? describePermission('Read', { file_path: str(record['path']) }, o.cwd, o.jail) : null);
+
 /** Never rules and the jail's lines, then the permission gate, then the handler: the same order every worker gets. */
 /** What the model reads back never holds a secret Briefy knows by where it came from (`keys.ts secretsKnown`). */
 const unread = (r: Result<string, string>, known = secretsKnown()): Result<string, string> => (r.ok ? ok(knownSaidHidden(r.value, known)) : err(knownSaidHidden(r.error, known)));
@@ -332,7 +337,7 @@ export const callRawTool = async (o: SpawnOptions, name: string, input: unknown,
   const record: Record<string, unknown> = typeof input === 'object' && input !== null ? Object.fromEntries(Object.entries(input)) : {};
   const first = refusedFirst(o, tool, record);
   if (first !== null) return err(first);
-  const card = tool.permission(record, o.cwd, o.jail);
+  const card = requestOf(o, tool, record);
   const decision: Decision = card === null ? 'allow' : await o.onPermission(card);
   const refused = denialOf(decision);
   if (refused !== null) return err(refused);

@@ -6,7 +6,6 @@
   "src/workers/held-hooks.ts": 1,
   "src/workers/own-config.ts": 1,
   "src/workers/own-plugins.ts": 1,
-  "src/workers/raw-tools.ts": 1,
   "src/workers/room-home.ts": 1,
   "src/workers/rules-files.ts": 2,
   "src/workers/worker-setup.ts": 1

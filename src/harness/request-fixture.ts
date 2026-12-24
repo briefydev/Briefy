@@ -15,14 +15,16 @@ export const typedLine = (store: Store, ref: string): RequestIdentity => {
 /** A provider that streams what `stream` gives it and keeps no history of its own: a raw route's or a request's call. */
 export const standInProvider = (stream: Provider['stream'], id: Provider['id'] = 'openai'): Provider => ({ id, toolMode: 'dispatch', keepsHistory: false, stream, close: () => Promise.resolve() });
 
-/** A model that runs `commands` in the worker's shell, one a round, then reports: what each answered goes to `answers`. */
-export const commandsThenReport = (commands: readonly string[], answers: string[]): Provider => {
+/** A model that makes `calls`, one a round, then reports: what each answered goes to `answers`. */
+export const callsThenReport = (calls: readonly { readonly name: string; readonly input: unknown }[], answers: string[]): Provider => {
   let round = 0;
   return standInProvider(async function* (request): AsyncGenerator<StreamEvent> {
-    const last = request.messages.at(-1), command = commands[round];
+    const last = request.messages.at(-1), call = calls[round];
     if (last?.role === 'tool') answers.push(last.output);
     round += 1;
-    yield await Promise.resolve<StreamEvent>({ type: 'tool_call', call: { id: `c${String(round)}`, ...(command === undefined ? { name: 'report', input: emptyReport() } : { name: 'bash', input: { command } }) } });
+    yield await Promise.resolve<StreamEvent>({ type: 'tool_call', call: { id: `c${String(round)}`, ...(call ?? { name: 'report', input: emptyReport() }) } });
     yield { type: 'done', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, finish: 'tool', providerTtftMs: null };
   });
 };
+/** …that runs `commands` in the worker's shell. */
+export const commandsThenReport = (commands: readonly string[], answers: string[]): Provider => callsThenReport(commands.map((command) => ({ name: 'bash', input: { command } })), answers);

@@ -286,9 +286,11 @@ export const rawAdapter = (spec: RawSpec): WorkerAdapter => {
     // model request as it returns. `interrupt` below ends only a leg's wait for its turn on a local model, or for
     // its first word — only a leg's own signal ends a round — and nothing steers a turn. Its cap is hard: each call is asked of its request before it is sent, at its most input and output
     // (`mostOf`, `SendOptions.callRoom`), and one that cannot fit is not sent. Its shell runs in the jail, its one way out
-    // the egress proxy every worker has (`pool-room.ts netOf`); the loop, its file tools and the model calls are the daemon's.
+    // the egress proxy every sandboxed worker has (`pool-room.ts netOf`); the loop, its file tools and the model calls are the daemon's.
     controls: { stop: 'none', steer: 'none', permissions: 'per-call', usage: 'during-turn', spendCap: 'hard', confinement: 'commands', egress: 'commands' },
     id: spec.id, window: spec.window, toolReliability: 'medium', structuredOutput: true, cacheSemantics: 'automatic', rulesFile: 'AGENTS.md', quota: spec.quota, bootMs: 0, network: 'daemon', screen: 'stream', attach: false, render: asLines,
+    // The key stays with the daemon, which makes the model calls: no command of the worker's is given it.
+    mayOpen: '/bin/sh',
     get models(): readonly string[] {
       return spec.models?.() ?? (spec.atSpawn ? [] : [spec.model]);
     },
