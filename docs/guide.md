@@ -1063,7 +1063,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **A task's branch is named from its line.** It is `<type>/<the line's first words>`: `feat` for work that changes
   code, `fix` for a fix Briefy files against a task, `chore` for a review, a plan or a look. A line that opens with a
   conventional prefix (`fix:`, `docs:`, `refactor:`, `test:`, `chore:`) takes that type. The kind of change is never
-  guessed from the words of the task.
+  guessed from the words of the task. Where your repo types its commit subjects, a commit Briefy words has a type only
+  where one was said, or where all the commits it squashes have the same one: `feat` on the branch alone says none.
 - **A card is answered by its own answers.** A line you type is one of a card's answers only when it is that answer's
   exact text or its key (`y`, `a`, `n` on a permission card, or a row's number). Any other words are your words: on a
   permission card they refuse the call and the worker reads them, and typed to the chat or to a task they are a message,
