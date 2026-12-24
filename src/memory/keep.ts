@@ -10,13 +10,13 @@ const MARK = /^remember:\s*/iu;
 
 /** `here`: where the line holds (`kinds.ts proposalSchema`) — left out, the person's `fresh` setting places it.
  *  `why`: a decision's reason. `replaces`: the row it corrects. `provenance`: who wrote it down — left out, the person. `confidence`: how sure its writer
- *  was — left out, sure. */
-type Line = { readonly text: string; readonly source: string; readonly kind: MemoryKind; readonly tags?: readonly string[]; readonly why?: string; readonly replaces?: number | undefined; readonly here?: boolean; readonly provenance?: Provenance; readonly confidence?: number };
+ *  was — left out, sure. `theirs`: the person had it kept (`kinds.ts ProposalInput`). */
+type Line = { readonly text: string; readonly source: string; readonly kind: MemoryKind; readonly tags?: readonly string[]; readonly why?: string; readonly replaces?: number | undefined; readonly here?: boolean; readonly provenance?: Provenance; readonly confidence?: number; readonly theirs?: true };
 
 /** The line as the curator is handed it, its mark dropped. `keep` says what came of it; `/import` counts it, for the
  *  many lines it keeps at once. */
 export const proposeLine = (curator: Curator, o: Line): ReturnType<Curator['propose']> =>
-  curator.propose({ text: o.text.replace(MARK, ''), kind: o.kind, tags: [...(o.tags ?? [])], source: o.source, ...(o.why === undefined ? {} : { why: o.why }), ...(o.replaces === undefined ? {} : { replaces: o.replaces }), ...(o.here === undefined ? {} : { here: o.here }), ...(o.provenance === undefined ? {} : { provenance: o.provenance }), ...(o.confidence === undefined ? {} : { confidence: o.confidence }) });
+  curator.propose({ text: o.text.replace(MARK, ''), kind: o.kind, tags: [...(o.tags ?? [])], source: o.source, ...(o.why === undefined ? {} : { why: o.why }), ...(o.replaces === undefined ? {} : { replaces: o.replaces }), ...(o.here === undefined ? {} : { here: o.here }), ...(o.provenance === undefined ? {} : { provenance: o.provenance }), ...(o.confidence === undefined ? {} : { confidence: o.confidence }), ...(o.theirs === undefined ? {} : { theirs: o.theirs }) });
 
 /** Those rows taken off, each said by its number and words. */
 export const forgetLeft = (curator: Curator, rows: readonly Memory[]): readonly string[] =>

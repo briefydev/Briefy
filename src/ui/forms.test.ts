@@ -112,6 +112,8 @@ describe('what a task costs the conversation', () => {
       doneRow(taskId, [ev({ type: 'task.verified', taskId, passed: true, ...ungated, checks: [{ name: 'checks', ok: true, evidence: 'ungated — no checks ran · .briefy.json declares no checks' }] })]);
     expect(finish('31', { ungated: true })).toMatchObject({ result: '', why: 'ungated — no checks ran · kept 1 fact' });
     expect(finish('32', {})).toMatchObject({ result: '', why: 'verified · kept 1 fact' });
+    // An investigation's verdict passes with no check in it: none runs on work of that kind.
+    expect(doneRow('33', [ev({ type: 'task.verified', taskId: '33', passed: true, checks: [] })])).toMatchObject({ result: '', why: 'not checked — no checks run on work of this kind · kept 1 fact' });
   });
 
   it('says the three decisions Briefy makes for you, one line each, the detail in the trace', () => {
@@ -251,6 +253,7 @@ describe('what a task costs the conversation', () => {
     const nothing = { ungated: true, checks: [{ name: 'checks', ok: true, evidence: 'ungated — no checks ran' }] };
     expect(card(verdict({}), done())).toBe('verified · reviewed clean · a.js');
     expect(card(verdict(nothing), done())).toBe('checks not run · reviewed clean · a.js');
+    expect(card(verdict({ checks: [] }), done())).toBe('not checked · reviewed clean · a.js');
     expect(card(verdict(own), done())).toBe('the project’s checks not run · reviewed clean · a.js');
     expect(card(verdict({ passed: false, checks: [{ name: 'test', ok: false, evidence: '1 failed' }] }), done())).toBe('accepted over red checks: test · reviewed clean · a.js');
     // A chat that opened after the verdict reads the finish's own record, and claims nothing where that is missing too.

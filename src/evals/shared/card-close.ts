@@ -118,6 +118,7 @@ const theWayBack = async (): Promise<Saw> => {
   const kept = mount();
   emitted(kept, PERMISSION);
   kept.term.feed('n');
+  kept.term.feed('\r');
   kept.app.flush();
   emitted(kept, { type: 'question.answered', questionId: 'p1', answer: 'deny', seq: 2, at: 2, repo: '' });
   return {

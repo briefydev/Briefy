@@ -2,7 +2,7 @@
 // 2026-10-22: "Bundle, keep 3"). Started over the checkout, a holder read modules from it all its life — a thread, a
 // lazy import — so a pull or an update changed a holder halfway through its rooms. Now:
 // - the compiled binary: the version's own file (`~/.local/share/briefy/versions/<v>/briefy`), never the install's link,
-//   which an update moves; the updater keeps every version a holder runs from (`harness/self-update.ts`);
+//   which an update moves; the updater keeps every version a holder runs from (`clients/self-update.ts`);
 // - over the sources: one bundle of the holder and its threads under `~/.briefy/holders/<hash>`, named by its bytes,
 //   so the same code is the same folder; the newest three are kept, and any a holder still runs from;
 // - `scale.holderBundle` off: the checkout itself, as before.

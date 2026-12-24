@@ -139,10 +139,10 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
       own.seen(id, call, shown(call, cwd));
     }
   };
-  const finish = (state: Tracked, output: unknown, o: { readonly failed: boolean }): void => {
+  const finish = (state: Tracked, output: unknown, o: { readonly failed: boolean; readonly refused?: boolean }): void => {
     if (state.finished) return;
     state.finished = true;
-    for (const id of state.rows.values()) own?.said(id, output, o.failed);
+    for (const id of state.rows.values()) own?.said(id, output, o.failed, o.refused);
   };
   const decide = async (state: Tracked, signal: AbortSignal): Promise<string | null> => {
     if (own === undefined) return 'ACP has no permission door';
@@ -168,7 +168,7 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
       state.rows.set(name, id);
       own?.seen(id, { kind: 'other', name, input }, { name, input });
     }
-    finish(state, why, { failed: true });
+    finish(state, why, { failed: true, refused: true });
     return refusedBy(options);
   };
   /** The door's word on a call, or the stop where that comes first: an agent waits for this answer before it ends. */
@@ -177,7 +177,7 @@ export const acpOwn = (own: OwnDoor | undefined, cwd: string): AcpOwn => {
     if (signal.aborted) return STOPPED;
     const no = said.ok ? said.value : said.error.message;
     if (no === null) return { outcome: { outcome: 'selected', optionId: o.once } };
-    finish(state, no, { failed: true });
+    finish(state, no, { failed: true, refused: true });
     // This one call is refused, and the answer goes on: `cancelled` says the person stopped the whole turn.
     return refusedBy(o.options);
   };

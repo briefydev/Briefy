@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chooseFront, cliChoice, cliInstallation, listCandidates, rankCandidates, selectFront, startingFront } from './front.js';
+import { chooseFront, cliChoice, cliInstallation, listCandidates, rankCandidates, rowNamed, selectFront, startingFront } from './front.js';
 import type { Candidate } from './index.js';
 import { NO_INSTALLED_CHAT } from './logins.js';
 import { KEYS, keysChanged, useKeyRing } from './keys.js';
@@ -138,11 +138,45 @@ describe('remembering keep or move', () => {
     expect(f.save.mock.calls).toEqual([[word], [word]]);
   });
 
+  it('takes a row by the name it is shown by, saves its id and says what pays for it', async () => {
+    const f = chatSelection('move');
+    const local = { ...c('ollama:qwen3:8b'), model: 'qwen3:8b', short: 'qwen3:8b', quota: 'local' as const };
+    const plan = { ...c('claude-session:claude-opus-5-6'), short: 'opus-5-6' };
+    const own = { ...c('acp:own'), model: 'default', short: 'Own · installed CLI' };
+    const key = { ...c('openai-api:gpt-5-nano'), quota: 'api' as const };
+    f.state.rows = [own, plan, local, key];
+    const picks = [['qwen3:8b', local.id, 'qwen3:8b · paid by this machine'], ['opus-5-6', plan.id, 'claude-opus-5-6 · paid by your '], ['claude-opus-5-6', plan.id, ''], ['Own', own.id, 'Own · paid by your plan'], ['gpt-5-nano', key.id, 'gpt-5-nano · paid by your API key'], [key.id, key.id, 'gpt-5-nano · paid by your API key']] as const;
+    for (const [word, id, said] of picks) {
+      f.state.current = 'none:no-model';
+      expect(await selectFront(f.selection, word), word).toEqual(ok(expect.stringContaining(`Chat model is now ${said}`)));
+      expect([f.state.saved, f.state.current], word).toEqual([id, id]);
+    }
+    f.keep.mockClear();
+    // Neither a part of a name, nor its other case, nor the inner word of a CLI on its own default is a name.
+    for (const word of ['qwen3', 'QWEN3:8b', 'default', '']) expect(await selectFront(f.selection, word), word).toEqual(err(`No chat model named ${word}`));
+    expect(f.keep).not.toHaveBeenCalled();
+  });
+
+  it('chooses none of several rows of one name: it answers with their ids, and an id still picks', async () => {
+    const f = chatSelection('move');
+    const plan = { ...c('codex-thread:gpt-5.6-luna') };
+    f.state.rows = [plan, f.legacy];
+    expect(await selectFront(f.selection, 'gpt-5.6-luna')).toEqual(err('2 models are called gpt-5.6-luna: codex-thread:gpt-5.6-luna (your ChatGPT plan), openai-api:gpt-5.6-luna (your API key) · /use <id> picks one'));
+    expect([f.keep.mock.calls.length, f.apply.mock.calls.length]).toEqual([0, 0]);
+    expect(await selectFront(f.selection, plan.id)).toEqual(ok('Chat model is now gpt-5.6-luna'));
+    // A name that is another row's id is that row.
+    f.state.rows = [{ ...f.legacy, short: plan.id }, plan];
+    await selectFront(f.selection, plan.id);
+    expect(f.state.saved).toBe(plan.id);
+  });
+
   it.each([false, true])('waits for a concurrent /use without trusting its unsaved role (failure: %s)', async (failure) => {
     const f = chatSelection('move');
+    f.state.rows = [{ ...f.cli, short: 'Cursor' }];
     const disk = Promise.withResolvers<undefined>();
     f.keep.mockImplementation((id) => { f.state.saved = id; return disk.promise; });
-    const explicit = selectFront(f.selection, f.cli.id);
+    // Picked by its shown name: the turn waits on the same row's id.
+    const explicit = selectFront(f.selection, 'Cursor');
     const turn = f.choice();
     await vi.waitFor(() => { expect(f.ready).toHaveBeenCalledTimes(1); });
     expect(f.apply).not.toHaveBeenCalled();
@@ -469,6 +503,43 @@ it('shares a pending choice, releases a rejected question, and remembers a later
   expect(await choice()).toEqual(ok(undefined));
   expect(ask).toHaveBeenCalledTimes(2);
   expect(select).toHaveBeenCalledExactlyOnceWith(candidate.id);
+});
+
+it('records who selected a chat model: the user, or Briefy', async () => {
+  const f = chatSelection();
+  await selectFront(f.selection, f.cli.id);
+  f.state.current = 'none:no-model';
+  await selectFront(f.selection, f.cli.id, { unasked: true });
+  expect(f.apply.mock.calls).toEqual([[f.cli, 'chosen by the user'], [f.cli, 'kept by Briefy, already signed in']]);
+  expect(startingFront([], null)?.reason).toBe('no chat model is chosen yet');
+  expect(startingFront([], f.cli.id)?.reason).toBe('the chosen chat model is not available now');
+});
+
+describe('rowNamed — a name typed for a role that spawns', () => {
+  const row = (id: string, short: string, quota: Candidate['quota'] = 'plan'): Candidate => ({ ...c(id), model: id.endsWith(':cli') ? 'default' : id.slice(id.lastIndexOf(':') + 1), short, quota });
+  const rows = [
+    row('claude-binary:cli', 'Claude Code · installed CLI'), row('codex-native-thread:cli', 'Codex · installed CLI'), row('claude-binary:claude-opus-5-6', 'opus-5-6'),
+    row('claude-binary:claude-haiku-5-5', 'haiku-5-5'), row('anthropic-api:claude-haiku-5-5', 'haiku-5-5', 'api'), row('acp:cursor:m-1', 'm-1'), row('codex-thread:m-1', 'm-1'), row('ollama:codex', 'codex', 'local'),
+  ];
+  const named = (word: string): ReturnType<typeof rowNamed> => rowNamed(rows, word, '/role worker <id>');
+
+  it('is the id of the one row of that name, also where that row runs no worker: the role refuses it by its id', () => {
+    expect(['opus-5-6', 'claude-opus-5-6', 'Claude Code', 'Codex', 'claude-binary:cli'].map((word) => named(word))).toEqual(
+      ['claude-binary:claude-opus-5-6', 'claude-binary:claude-opus-5-6', 'claude-binary:cli', 'codex-native-thread:cli', 'claude-binary:cli'].map((id) => ok(id)));
+  });
+
+  it('leaves an adapter, its identity and a word no row carries as typed, and lists the ids of a shared name', () => {
+    for (const word of ['', 'codex', 'codex:m-1', 'turbo', 'OPUS-5-6']) expect(named(word), word).toEqual(ok(word));
+    expect(named('haiku-5-5')).toEqual(err('2 models are called haiku-5-5: claude-binary:claude-haiku-5-5 (your plan), anthropic-api:claude-haiku-5-5 (your API key) · /role worker <id> picks one'));
+  });
+
+  it('counts a row that runs no worker, so a key row beside it is never taken for the only one', () => {
+    expect(named('m-1')).toEqual(err('2 models are called m-1: acp:cursor:m-1 (your plan, chat only), codex-thread:m-1 (your ChatGPT plan) · /role worker <id> picks one'));
+    for (const id of ['acp:cursor:m-2', 'openai-compat:mine:m-2']) {
+      const beside = [row(id, 'm-2'), row('openai-api:m-2', 'm-2', 'api')];
+      expect(rowNamed(beside, 'm-2', '/pin 4 <id>'), id).toEqual(err(`2 models are called m-2: ${id} (your plan, chat only), openai-api:m-2 (your API key) · /pin 4 <id> picks one`));
+    }
+  });
 });
 
 describe('chooseFront', () => {

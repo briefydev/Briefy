@@ -14,7 +14,7 @@ import { withAbort } from '../core/abort.js';
 import { WORKER } from '../core/budgets.js';
 import type { ModelTotals, Usage } from '../providers/types.js';
 import { billingOf, consumedIds, cutShort, paid, priced, replayUsage, usageEvent } from './claude-usage.js';
-import { planLimitOf } from '../providers/plan-limits.js';
+import { planLimitOf, planWindowsOf } from '../providers/plan-limits.js';
 import { tryCatch } from '../core/result.js';
 import { contextOf } from '../providers/claude-compacted.js';
 import { textDelta, thoughtOf, type Thought } from '../providers/claude-session.js';
@@ -121,7 +121,7 @@ const writtenNow = (m: SDKMessage, s: Marks): readonly WorkerEvent[] => {
 export type Session = Marks & { readonly q: Pick<Query, 'next'> & Pick<ClaudeQuery, 'steer'>; readonly inbox: { push: (m: SDKUserMessage) => void; close: () => void } };
 
 /** The CLI's word on the plan's window, as a quota event (`providers/plan-limits.ts`, one reading for a worker and the chat). */
-const quotaEvent = (m: Extract<SDKMessage, { type: 'rate_limit_event' }>): WorkerEvent => ({ type: 'quota', ...planLimitOf(m) });
+const quotaEvent = (m: Extract<SDKMessage, { type: 'rate_limit_event' }>): WorkerEvent => ({ type: 'quota', ...planLimitOf(m), ...planWindowsOf(m.rate_limit_info) });
 
 const fromAssistant = (m: Extract<SDKMessage, { type: 'assistant' }>, s: Marks): WorkerEvent[] => {
   if (!priced(m, s)) return [];

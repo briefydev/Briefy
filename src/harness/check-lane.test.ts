@@ -327,6 +327,27 @@ describe('the machine’s one check queue', () => {
     expect([await a, await b, await merge, await verifier, await watch, order, s.queue.state()]).toEqual(['done', 'b', 'merge', 'verifier', 'watch', ['merge', 'verifier', 'watch'], IDLE]);
   });
 
+  // A check was held to two threads and a 2 GB heap on an idle machine, slower than the same command in a terminal.
+  it.each([
+    { beside: 'nothing', workers: 0, other: false, judged: true, threads: undefined },
+    { beside: 'the worker it judges', workers: 1, other: false, judged: true, threads: undefined },
+    { beside: 'a second worker', workers: 2, other: false, judged: true, threads: '2' },
+    { beside: 'another checkout’s check', workers: 0, other: true, judged: true, threads: '2' },
+    { beside: 'the worker it reads the progress of', workers: 1, other: false, judged: false, threads: '2' },
+  ])('gives a check beside $beside the threads $threads', async ({ workers, other, judged, threads }) => {
+    const limits = createFleet({ global: () => ({ workers: 6 }), machine: { totalBytes: 65_536 * MB, cores: 32 }, budget: (ceiling) => ceiling });
+    const slots = createSemaphore(limits.caps), cwd = await tempDir(), beside = held();
+    for (let n = 0; n < workers; n += 1) await slots.take(`w${String(n)}`, '/repo');
+    ownCheckLane({ checks: checkQueue(() => 9), limits, slots, store: freshStore() }, join(cwd, 'checks-waiting'));
+    const running = other ? inLane('/other', beside.run) : Promise.resolve('');
+    await settled();
+    const run = (): ReturnType<typeof runCheck> => runCheck(cwd, { file: '/bin/sh', args: ['-c', 'echo "[$GOMAXPROCS]"'] }, { ms: 60_000 });
+    const ran = await (judged ? withCheckWaiting(() => undefined, run) : run());
+    beside.end();
+    await running;
+    expect(ran.stdout).toBe(`[${threads ?? ''}]\n`);
+  });
+
   it('gives a lane back when its check throws, and says the error to the caller', async () => {
     const { s, limits, slots } = await standReal();
     await slots.take('worker', '/a');
@@ -368,7 +389,7 @@ describe('the machine’s one check queue', () => {
     // Multiple check lanes book separately even when their combined weight exceeds the worker budget.
     limits.weighCheck(2000 * MB);
     const lanes = checkQueue(() => 5);
-    useCheckLane(lanes, { reserve: slots.reserve, cost: () => limits.checkBytes() ?? 0 });
+    useCheckLane(lanes, { reserve: slots.reserve, cost: () => limits.checkBytes() ?? 0, workers: () => 0 });
     const x = held();
     const y = held();
     const checks = [inLane('/a', x.run), inLane('/b', y.run)];
@@ -386,7 +407,7 @@ describe('the machine’s one check queue', () => {
     useCheckLane({ ...checkQueue(), take: () => Promise.reject(new Error('the daemon has gone')) });
     const dir = await tempDir();
     const c = await command(dir, 'lint', { file: '/bin/sh', args: ['-c', 'touch ran'] });
-    expect([c.ok, c.evidence, readdirSync(dir)]).toEqual([false, 'did not run: no lane in the machine’s check queue — the daemon has gone', []]);
+    expect([c.ok, c.notChecked, c.evidence, readdirSync(dir)]).toEqual([false, true, 'did not run: no lane in the machine’s check queue — the daemon has gone', []]);
   });
 
   it('takes a check stopped while it waits out of the line: it never runs, and holds no lane', async () => {

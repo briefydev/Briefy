@@ -4,6 +4,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { SITE_CARD_GATHER_MS } from '../core/budgets.js';
 import { createBus } from '../core/events.js';
 import { createAsker } from '../harness/ask.js';
+import { allowSite } from '../memory/grants.js';
 import { toolCtx } from './fixture.js';
 import { cardOf, EACH, harnessCards } from './site-cards.js';
 
@@ -16,6 +17,8 @@ const chat = () => {
   const cards = harnessCards(() => ({ ...ctx, ask: (text, options, extra) => asker.ask(text, options, { ...extra, stopsWithTurn: TURN }) }));
   return {
     asker, cards,
+    /** An “always for this repo” given on some other card. */
+    allow: (host: string): void => { allowSite({ store: ctx.store, asker, repo: ctx.repo }, { host, port: 443, source: 'egress:w-1' }); },
     runs: (id: string, background = false): void => { cards.started(id, { kind: 'shell', command: `run ${id}`, ...(background ? { background: true } : {}) }); },
     reach: (host: string): Promise<boolean> => cards.reach({ host, port: 443 }),
     /** Each card up, once what is wanted together has gathered: its text. */
@@ -145,6 +148,18 @@ describe('the sites a chat’s commands want together', () => {
     expect([await c.up(), done.mock.calls.length]).toEqual([[card(['three.example', 'four.example'], 'a')], 0]);
     c.answer('n');
     expect(await Promise.all(later)).toEqual([false, false]);
+  });
+
+  it('leave out one allowed for this repo before their card goes up, and take a yes for all once every one is', async () => {
+    const { c, first } = wanting('one.example');
+    const later = [c.reach('two.example'), c.reach('three.example')];
+    c.allow('one.example');
+    expect(await c.up()).toEqual([card(['two.example', 'three.example'], 'a')]);
+    expect(await first).toBe(true);
+    c.allow('two.example');
+    expect(c.asker.pending()).toHaveLength(1);
+    c.allow('three.example');
+    expect([await Promise.all(later), c.asker.pending()]).toEqual([[true, true], []]);
   });
 
   it('are asked one by one where the person says so, each with an answer of its own', async () => {

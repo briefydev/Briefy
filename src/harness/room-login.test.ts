@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { KEYS, useKeyRing } from '../providers/keys.js';
 import { asAdapterId, type RoomDoor } from '../workers/adapter.js';
-import { roomKey, roomLogins, roomRefused, roomSignIn } from './room-login.js';
+import { roomKey, roomLogins, roomPays, roomRefused, roomSignIn } from './room-login.js';
 import type { RoomCliOffer } from './rooms-api.js';
 
 const KEY_LOGIN = { env: 'KEY', asks: 'a key', shape: /^k/u };
@@ -54,6 +54,16 @@ describe('a room that runs on a key alone', () => {
     expect((await rooms.login('cursor')).ok).toBe(true);
     expect((await rooms.login('gemini')).ok).toBe(true);
     expect(ask.mock.calls.map(([text]) => text)).toEqual(['Paste your key\nFrom https://example.com/keys · stays on this machine', 'Paste your key\nstays on this machine']);
+  });
+});
+
+describe('what pays for a room', () => {
+  it('is the key it opens on before any plan of its CLI, and its CLI’s own login where it takes no key', () => {
+    const plan = own({ signed: true, login: KEY_LOGIN });
+    expect(roomPays(store('k-sealed'), plan, 'codex-native')).toBe('the key you gave its agents');
+    expect(roomPays(store(null), plan, 'codex-native')).toBe('your ChatGPT plan');
+    expect(roomPays(store('k-left'), KEYLESS, 'codex-native')).toBe('your ChatGPT plan');
+    expect(roomPays(store(null), KEYLESS, 'aider')).toBe('');
   });
 });
 
@@ -129,6 +139,7 @@ describe('a room on your own API key', () => {
     useKeyRing({ sealed: (door) => (door === SHARED.door ? kept : null), off: () => false, plan: () => false });
     expect(roomKey(store(null), ON_SHARED, 'aider')).toBe(kept);
     expect(roomKey(store('own-key'), ON_SHARED, 'aider')).toBe('own-key');
+    expect([roomPays(store(null), ON_SHARED, 'aider'), roomPays(store('own-key'), ON_SHARED, 'aider')]).toEqual(['your API key', 'the key you gave its agents']);
     expect(roomRefused({ store: store(null) }, ON_SHARED, 'aider')).toBeNull();
   });
 

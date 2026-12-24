@@ -8,8 +8,9 @@ export type Who = 'owner' | 'project' | 'outside' | 'tidy' | 'briefy';
 export type VerdictRow = { readonly ok: boolean; readonly warning?: boolean; readonly declared?: true };
 
 const OWNER = /^(?:killed by you|stopped by you|stopped with \/kill|by you\b)/iu;
-/** Briefy dropping its own side job nobody waits on (an early review a newer question replaced): no work stopped. */
-const TIDY = /^stopped by Briefy: its early review no longer wanted/iu;
+/** Briefy dropping its own side job nobody waits on (an early review a newer question replaced, a conflict's fix whose
+ *  work landed without it): no work stopped. */
+const TIDY = /^stopped by Briefy: its (?:early review no longer wanted|work landed without it)/iu;
 /** Sign-ins, quotas, a folder gone. A restart or an update is not here: Briefy paused that work, nothing outside did. */
 const OUTSIDE = /not signed in|refused its login|repo folder is gone|daemon that asked for it is gone|usage is incomplete|"status":\s*[45]\d\d/iu;
 

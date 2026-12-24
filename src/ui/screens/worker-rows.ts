@@ -60,10 +60,13 @@ const callOf = (s: Seen, o: { readonly open: boolean; readonly shut: boolean; re
   };
 };
 
+const neverRan = (s: Seen): boolean => s.gave?.refused === true;
+
 /** **An edit that was answered no changed nothing**: its counts and its lines are what it asked for, never what the
  *  file holds. They were drawn as a change that landed — `+2 −0`, two green lines — under the rule that refused it
- *  (seen live 2026-11-27). Its row keeps its words and its reason. */
-const refused = (s: Seen): boolean => s.edit !== undefined && s.gave?.ok === false;
+ *  (seen live 2026-11-27). Its row keeps its words and its reason. A call refused before it ran did nothing either,
+ *  whether its change came as text or only as counts. */
+const refused = (s: Seen): boolean => neverRan(s) || (s.edit !== undefined && s.gave?.ok === false);
 
 /** A call's fact and, for an edit, its change — neither where the edit was refused. */
 const landedOf = (s: Seen, o: { readonly open: boolean }): Pick<Stream['calls'][number], 'fact' | 'edit'> => (refused(s) ? { fact: { kind: 'none' } } : { fact: s.fact, ...editOf(s, o) });
@@ -86,7 +89,6 @@ const handoverOf = (s: Seen, leg: number): Stream['calls'][number] => {
 /** The kinds the pane draws apart (T18 row 2): a command is a block with its last lines, a sub-agent nests its
  *  calls, everything else — a read, a grep, a check, an edit with its hunk — is one line with its duration. */
 const KIND: Readonly<Record<string, ToolKind>> = { bash: 'block', agent: 'agent' };
-const neverRan = (s: Seen): boolean => s.gave?.refused === true;
 /** A refused call has no output to draw as a block: its reason is said whole on the row under it. */
 const kindOf = (s: Seen): ToolKind => (neverRan(s) ? 'inline' : (KIND[s.verb] ?? 'inline'));
 

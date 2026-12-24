@@ -132,6 +132,8 @@ export const paths = {
    *  (`engine/trace.ts`, T21): what E77 replays when the owner says the scroll fluctuates and the stand does not. */
   inputTrace: join(HOME_DIR, 'input.trace'),
   worktrees: join(HOME_DIR, 'worktrees'),
+  /** The throwaway checkouts checks run in (`harness/throwaway.ts`): each open to its own jail alone, as a worktree is. */
+  checks: join(HOME_DIR, 'checks'),
   /** The packs a repo's workers are handed, laid out as their CLI reads one (`workers/packs.ts`): Briefy's own shipped
    *  files, copied here. Read by the jail of every worker handed one, and written by none (`workers/pool.ts sharedWith`). */
   packs: join(HOME_DIR, 'packs'),

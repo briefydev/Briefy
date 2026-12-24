@@ -1,7 +1,7 @@
 // **A site off the list is a card of the chat's**, as a worker's is (`harness/egress-policy.ts`), asked once a site in a
-// turn, those wanted together on one card, and not at all where an "always for this repo" covers it. Nothing reads what
-// passes there, so the card says a yes lets the command write there too: a code host reached by its address, or one of
-// the person's own, takes a push on it.
+// turn, those wanted together on one card, and not at all where an "always for this repo" covers it: one given while the
+// card is up is its yes. Nothing reads what passes there, so the card says a yes lets the command write there too: a code
+// host reached by its address, or one of the person's own, takes a push on it.
 // **A card goes with the commands it was for**: once each has ended, nothing waits on its answer, so it comes down and
 // lets nothing through. Nobody said no: a later command that wants the site asks again.
 import { SITE_CARD_GATHER_MS } from '../core/budgets.js';
@@ -10,8 +10,9 @@ import { siteGranted, siteTarget } from '../memory/grants.js';
 import type { OwnCall } from '../providers/types.js';
 import type { ToolContext } from './types.js';
 
+type Site = { readonly host: string; readonly port: number };
 /** A line's answer on a site off the list: its card. */
-export type Reach = (site: { readonly host: string; readonly port: number }) => Promise<boolean>;
+export type Reach = (site: Site) => Promise<boolean>;
 /** A command of the chat's that may be what reaches a site, by its call's id. */
 export type Running = { readonly id: string; readonly command: string };
 /** A card's wait: the commands it held, and what came of it, null while it is open. */
@@ -24,10 +25,12 @@ export type SiteCards = {
   /** The command ended: each open card only it was waiting on comes down. */
   readonly over: (id: string) => void;
 };
-/** One card: the commands waiting on each site it asks for, by id, whether it is up yet, and what takes it down. */
-type Card = { readonly sites: Map<string, Map<string, string>>; readonly close: AbortController; up: boolean };
+/** A site wanted, and the commands waiting on it, by id. */
+type Wanted = { readonly at: Site; readonly waiting: Map<string, string> };
+/** One card: the sites it asks for, by name, whether it is up yet, and what takes it down. */
+type Card = { readonly sites: Map<string, Wanted>; readonly close: AbortController; up: boolean };
 const cardFor = (sites: Card['sites']): Card => ({ sites, close: new AbortController(), up: false });
-type Answers = ReadonlyMap<string, Promise<string>>;
+type Answers = ReadonlyMap<Wanted, Promise<string>>;
 /** A card that still takes sites, and what each will be answered. */
 type Gathering = { readonly card: Card; readonly asked: Promise<Answers> };
 /** Waits on a card reached while no command ran: nothing here hears it end, so its card stands until the turn's end. */
@@ -52,7 +55,7 @@ export const cardOf = (sites: readonly string[], running: readonly Running[]): s
   return `${who} wants to reach ${wants(sites)}${which}`;
 };
 /** The commands waiting on any of a card's sites, each once. */
-const commandsOf = (card: Card): readonly Running[] => [...new Map([...card.sites.values()].flatMap((waiting) => [...waiting]))].flatMap(([id, command]) => (id === UNHEARD ? [] : [{ id, command }]));
+const commandsOf = (card: Card): readonly Running[] => [...new Map([...card.sites.values()].flatMap(({ waiting }) => [...waiting]))].flatMap(([id, command]) => (id === UNHEARD ? [] : [{ id, command }]));
 
 /** `running`: the commands that may be what reaches a site now. `hold`: told of each wait on a card, for the clock that
  *  would end the command meanwhile. */
@@ -71,46 +74,52 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
     card.up = true;
     for (const site of sites) open.set(site, card);
     try {
-      return await ctx.ask(cardOf(sites, commandsOf(card)), sites.length === 1 ? ['y', 'n'] : ['y', 'n', EACH], { signal: card.close.signal });
+      return await ctx.ask(cardOf(sites, commandsOf(card)), sites.length === 1 ? ['y', 'n'] : ['y', 'n', EACH], { signal: card.close.signal, sites: { repo: ctx.repo, at: [...card.sites.values()].map(({ at }) => at) } });
     } finally { for (const site of sites) if (open.get(site) === card) open.delete(site); }
   };
-  /** Each site's answer off its card, or off one of its own where the person asked for that. A site nothing waits on any
-   *  more gets none. */
-  const answersOn = async (ctx: ToolContext, card: Card): Promise<Answers> => {
-    if (card.sites.size === 0 || ctx.turnId !== turn) return new Map();
-    const asked = [...card.sites], answer = await putUp(ctx, card);
-    return new Map(asked.flatMap(([site, waiting]) => (answer !== EACH ? [[site, Promise.resolve(answer)]] : waiting.size === 0 ? [] : [[site, putUp(ctx, cardFor(new Map([[site, waiting]])))]])));
+  const granted = (ctx: ToolContext, at: Site): boolean => siteGranted(ctx.store, { repo: ctx.repo, ...at });
+  /** Each site's answer: yes where a grant came to cover it before its card went up, else off that card, or off one of its
+   *  own where the person asked for that. A site nothing waits on any more gets none. */
+  const answersOn = async (card: Card): Promise<Answers> => {
+    const ctx = context(), answers = new Map<Wanted, Promise<string>>();
+    if (ctx.turnId !== turn) return answers;
+    for (const [site, wanted] of card.sites) if (granted(ctx, wanted.at)) { answers.set(wanted, Promise.resolve('y')); open.delete(site); card.sites.delete(site); }
+    if (card.sites.size === 0) return answers;
+    const answer = await putUp(ctx, card);
+    for (const [site, wanted] of card.sites) {
+      if (answer !== EACH) answers.set(wanted, Promise.resolve(answer));
+      else if (wanted.waiting.size > 0) answers.set(wanted, putUp(ctx, cardFor(new Map([[site, wanted]]))));
+    }
+    return answers;
   };
   /** **One card for the sites asked for together**: it takes them for a moment, and until the cards before it are all
    *  answered. */
-  const gathering = (ctx: ToolContext): Gathering => {
+  const gathering = (): Gathering => {
     const card = cardFor(new Map()), before = last;
     const asked = (async (): Promise<Answers> => {
       await Promise.all([sleep(SITE_CARD_GATHER_MS), before]);
       if (next?.card === card) next = null;
-      return answersOn(ctx, card);
+      return answersOn(card);
     })();
     last = asked.then((answers) => Promise.allSettled(answers.values()), () => undefined);
     return { card, asked };
   };
-  const answerOn = async (site: string, { card, asked }: Gathering): Promise<string> => {
-    const waiting = card.sites.get(site), answers = await asked;
-    return card.sites.get(site) === waiting ? await (answers.get(site) ?? '') : '';
-  };
-  const raised = (ctx: ToolContext, site: string): Promise<string> => {
-    next ??= gathering(ctx);
-    next.card.sites.set(site, new Map());
-    open.set(site, next.card);
-    const answer = answerOn(site, next);
-    /** Only the person's yes or no is kept for the turn: a card that closed without one is asked again. */
-    const settled = (given?: string): void => { if (ANSWERED[given ?? ''] === undefined && said.get(site) === answer) said.delete(site); };
+  const raised = (ctx: ToolContext, at: Site): Promise<string> => {
+    next ??= gathering();
+    const { card, asked } = next, site = siteTarget(at.host, at.port), wanted: Wanted = { at, waiting: new Map() };
+    const answer = asked.then((answers) => answers.get(wanted) ?? '');
+    /** Only the person's yes or no is kept for the turn: a card that closed without one is asked again. A yes a grant
+     *  gave is the grant's to keep: once you revoke it, the site asks again. */
+    const settled = (given?: string): void => { if (said.get(site) === answer && (ANSWERED[given ?? ''] === undefined || granted(ctx, at))) said.delete(site); };
+    card.sites.set(site, wanted);
+    open.set(site, card);
     said.set(site, answer);
     void answer.then(settled, () => { settled(); });
     return answer;
   };
   const waitsOn = (site: string, answer: Promise<string>): void => {
     const now = running(), card = open.get(site), wait: Wait = { site, ids: now.map((r) => r.id), from: Date.now(), card, end: null };
-    for (const { id, command } of now.length === 0 ? [{ id: UNHEARD, command: '' }] : now) card?.sites.get(site)?.set(id, command);
+    for (const { id, command } of now.length === 0 ? [{ id: UNHEARD, command: '' }] : now) card?.sites.get(site)?.waiting.set(id, command);
     const ended = (given: string): void => { wait.end = { at: Date.now(), answer: given }; };
     waits.push(wait);
     hold(answer.then(ended, () => { ended(''); }));
@@ -119,8 +128,8 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
     reach: async ({ host, port }) => {
       const ctx = context(), site = siteTarget(host, port);
       if (ctx.turnId !== turn) { said.clear(); open.clear(); waits = []; next = null; turn = ctx.turnId; }
-      if (siteGranted(ctx.store, { repo: ctx.repo, host, port })) return true;
-      const answer = said.get(site) ?? raised(ctx, site);
+      if (granted(ctx, { host, port })) return true;
+      const answer = said.get(site) ?? raised(ctx, { host, port });
       waitsOn(site, answer);
       return await answer === 'y';
     },
@@ -135,8 +144,8 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
     },
     over: (id) => {
       for (const card of new Set(open.values())) {
-        for (const waiting of card.sites.values()) waiting.delete(id);
-        const idle = [...card.sites].flatMap(([site, waiting]) => (waiting.size === 0 ? [site] : []));
+        for (const { waiting } of card.sites.values()) waiting.delete(id);
+        const idle = [...card.sites].flatMap(([site, { waiting }]) => (waiting.size === 0 ? [site] : []));
         // A card that is up keeps every site it names until nothing waits on any; one still gathering drops each such site.
         if (card.up && idle.length < card.sites.size) continue;
         for (const site of idle) { forget(card, site); if (!card.up) card.sites.delete(site); }

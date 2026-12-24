@@ -384,18 +384,26 @@ describe('a line its delegate names a project for', () => {
     return folder;
   };
   /** A door in a repo, what its offer was asked, and what was filed elsewhere. */
-  const named = async (): Promise<{ readonly o: Filing; readonly offered: unknown[]; readonly names: unknown[]; readonly filed: string[]; readonly stop: () => Promise<void> }> => {
+  const named = async (): Promise<{ readonly o: Filing; readonly offered: unknown[]; readonly owns: unknown[]; readonly names: unknown[]; readonly filed: string[]; readonly stop: () => Promise<void> }> => {
     const f = await repoFiling();
-    const [offered, names, filed]: [unknown[], unknown[], string[]] = [[], [], []];
+    const [offered, owns, names, filed]: [unknown[], unknown[], unknown[], string[]] = [[], [], [], []];
     const offer: Offer = (_folder, by) => {
       offered.push(by?.anew);
+      owns.push(by?.own);
       names.push(by?.name);
       by?.made?.({ folder: '/Users/someone/Briefy/Rosie', place: 'Briefy › Rosie', takeBack: () => Promise.resolve('taken back') });
       return Promise.resolve(ok({ asked: false, settled: Promise.resolve(ok('Briefy › Rosie is a new project')) }));
     };
     const o: Filing = { ...f.o, offer, fileIn: (folder, line) => { filed.push(`${basename(folder)}: ${line}`); return Promise.resolve('→ implement #1 · /kill 1 stops it'); } };
-    return { o, offered, names, filed, stop: f.stop };
+    return { o, offered, owns, names, filed, stop: f.stop };
   };
+
+  it('says of a project made for a line whether the line is the user’s own', async () => {
+    const { o, owns, stop } = await named();
+    for (const facts of [{ ranAsPerson: true }, {}]) await delegated(o, 'cut a short', { person: true, project: 'new', origin: { kind: 'delegated', ref: 't1', facts } });
+    expect(owns).toEqual([true, undefined]);
+    await stop();
+  });
 
   it('files it in a project made before, from anywhere, and makes nothing', async () => {
     const { o, offered, filed, stop } = await named();

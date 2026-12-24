@@ -163,8 +163,8 @@ const readText = (file: string): string | null => writtenText(file, POINTER_BYTE
 /** **A detached checkout of `ref` cut for code nobody has read** (a gate's throwaway, `harness/throwaway.ts`), on the
  *  caller's runner. Cut with every hook off: `git worktree add` runs post-checkout, and where `core.hooksPath` is a
  *  folder the repo tracks the hook is the branch's own, and would run as the owner, unjailed. Pinned from the repo's
- *  side before anything runs in it, and `closed`: it lies in the scratch every jail writes, so no jail is given its
- *  git dir and the daemon's git there never reads the `.git` it holds. Its store is yours, never laid out as a
+ *  side before anything runs in it, and `closed`: code nobody has read runs in it, so no jail is given its git dir
+ *  and the daemon's git there never reads the `.git` it holds. Its store is yours, never laid out as a
  *  worker's is (`checkout-common.ts commonNamed`). */
 export const cutClosed = async <E>(git: (cwd: string, args: readonly string[]) => Promise<Result<string, E>>, repo: string, dir: string, ref: string): Promise<Result<string, E>> => {
   const cut = await git(repo, [...CLOSED, 'worktree', 'add', '--detach', dir, ref]);
