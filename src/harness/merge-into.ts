@@ -96,6 +96,10 @@ const moveHere = async (git: Git, repo: string, m: { readonly label: string; rea
 /** A merge git itself refused in a fresh trial of the tip: the same two tips refuse it again (`land-fix.ts`). */
 export const ABORTED = 'the merge failed and was aborted';
 
+/** Where the branch stood before a rebase landed `sha`, its last commit: nothing in the commits says which of them the
+ *  landing brought, and an undo takes back them all (`results.ts brought`). */
+export const landedFrom = (sha: string): string => `refs/briefy/landed-from/${sha}`;
+
 /** The merge in your checkout: landed in a trial of its tip (`merge-way.ts`), held to the gate there, and only then
  *  your branch moved up to it. A merge that fails is the trial's to throw away: your checkout was never touched. */
 const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id: string; readonly brief?: string }, how: { readonly message: string; readonly preferred: MergeWay | null; readonly still: Still; readonly queue: string | null; readonly onRed?: OnRed | undefined }): Promise<Result<Placed, string>> => {
@@ -112,7 +116,8 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
     // **A replay lands the branch as it stands then** (`merge-way.ts replay`), and leaves the branch at the merge's own
     // commit, which the last read takes as the work it checked: so the tip is asked before anything is replayed — work
     // resumed meanwhile, or still running, is refused here and never replayed into the merge (front-door E4, D30).
-    const held = (await wayFor(trial.value.dir, row, how.preferred)) === 'rebase' ? await how.still() : null;
+    const replays = (await wayFor(trial.value.dir, row, how.preferred)) === 'rebase';
+    const held = replays ? await how.still() : null;
     if (held !== null) return err(`${row.label} did not merge: ${held}; nothing landed`);
     const merged = await landWork(gits, trial.value.dir, row, how);
     // **Named**, like every other refusal on the way here (row 7): the one sentence that has to stand alone in a corner
@@ -121,7 +126,11 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
     const made = await gits.repo(trial.value.dir, ['rev-parse', 'HEAD']);
     if (!made.ok) return made;
     const sha = made.value.trim();
-    const move = (): Promise<Result<string, string>> => (how.queue === null ? moveHere(gits.repo, repo, { label: row.label, id: row.id, into, tip, sha }) : toQueue(gits.repo, repo, { label: row.label, ref: how.queue, sha }));
+    const move = async (): Promise<Result<string, string>> => {
+      // Before the branch moves, so no landing stands without it. Where it fails the undo says what it could not take back.
+      if (replays) await gits.repo(repo, ['update-ref', landedFrom(sha), tip]);
+      return how.queue === null ? moveHere(gits.repo, repo, { label: row.label, id: row.id, into, tip, sha }) : toQueue(gits.repo, repo, { label: row.label, ref: how.queue, sha });
+    };
     const line = await gated(gits.repo, repo, { id: row.id, label: row.label, into, tip, sha, still: how.still, queued: how.queue !== null, onRed: how.onRed, move });
     return line.ok ? ok({ ...merged.value, sha, line: line.value.line, gated: line.value.gated }) : line;
   } finally {
