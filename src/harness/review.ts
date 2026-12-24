@@ -20,6 +20,7 @@ import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { RowReview } from '../core/board-row.js';
+import { reachingAs } from '../workers/check-door.js';
 import { arbiterOn, type Arbiter } from './arbiter.js';
 import { reviewPriced } from './estimate.js';
 import { diffRead, type DiffRead } from './branch-diff.js';
@@ -43,10 +44,9 @@ export { independentReviewAssignments } from './review-session.js';
 /** on: every task you asked for is reviewed when it finishes · off: only `/review <task>` does. */
 export type ReviewMode = 'on' | 'off';
 
-/** **One call reads the whole change or does not review it** (2026-09-24, #83): the diff was cut inside a 112 KB
- *  lock file, the call was shown `.gitignore` and `index.html`, and it said clean about a `src/` it never saw. A
- *  change past what one call holds goes to a reviewer session, which reads the files itself: the sentence the
- *  task is told, or null where one call holds it all. */
+/** **One call reads the whole change or does not review it** : shown a cut diff, it would say clean of files it
+ *  never saw. A change past what one call holds goes to a reviewer session, which reads the files itself: the sentence
+ *  the task is told, or null where one call holds it all. */
 const unheld = (read: Result<DiffRead, string>): string | null =>
   read.ok && (read.value.shown < read.value.files.length || read.value.text.length > REVIEW.oneCallChars) ? `review: ${plural(read.value.files.length, 'file')} ${read.value.files.length === 1 ? 'is' : 'are'} more than one call reads whole · a reviewer session reads it instead` : null;
 
@@ -180,10 +180,8 @@ export const createReview = (o: ReviewOptions): Review => {
     const filed = attempt.fix?.ok === true ? attempt.fix.value : '', sent: readonly Finding[] = session.inSession === true || filed !== '' ? send : [];
     // Once the fix that took a must-fix is in the branch being merged, `/merge` reads it settled (S215).
     const { findings, line } = atOnce(found, { sent, filed, why: whyDown({ spent, couldNot: attempt.why }), taskId: reviewed.id });
-    // **Filed where the three commands read it** (T57 row 2), whatever shape the review took. A one-call review
-    // has no row of its own, so until this line its findings lived in the event and nowhere else: `/review N`,
-    // `/report N` and `/dismiss` each read an empty list while four `must-fix` stood. The event carries the same
-    // list in the same commit (R29).
+    // **Filed where the three commands read it**  (`/review N`, `/report N`, `/dismiss`), whatever shape the review took: a
+    // one-call review has no row of its own. The event carries the same list in the same commit.
     // Where the must-fix go is decided once, here, and carried on the event: every line about them reads it (`fix-line.ts`).
     const said = { taskId: reviewed.id, blockers: sent.length, blocking: blockingIn(findings).length, fixTaskId: filed, ...(sent.length === 0 ? {} : session), ...(v.unread === undefined ? {} : { unread: v.unread }) };
     o.store.updateTask(reviewed.id, { reviewFindings: JSON.stringify(findings), review: verdictFact(findings, v), ...reviewAction(reviewed.review), ...standingRow({ ...said, room: reviewed.room !== '' }), ...line });
@@ -217,7 +215,7 @@ export const createReview = (o: ReviewOptions): Review => {
     if (took.length === 0 || !reviewCurrent(of)) return;
     const taken = fixId === undefined ? ok('') : await takeFix(o, of, round);
     const now = rowOf(of.id) ?? of, head = await reviewHead(o.repo, now);
-    const notes = await roundNotes(o.repo, head, before, fixId);
+    const notes = await reachingAs(o.repo, of.id, () => roundNotes(o.repo, head, before, fixId));
     if (reviewCurrent(now)) noted(now, notes.findings, { upTo: head.ok ? head.value : '', took, line: roundLine(of.id, notes, [taken, head]) });
   };
   /** The writer's own session took the round and finished it: the row is done again with must-fix it was sent. */

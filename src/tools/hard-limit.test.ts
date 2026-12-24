@@ -45,7 +45,7 @@ describe('the one reading of which commands ask first', () => {
   it('asks before a line reads a secret or the keychain, opens a file where keys are kept, or names Briefy’s own home with no wall', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'sk-held-key-value-0123456789');
     expect(await unasked([
-      'cat .env', ['echo $', 'OPENAI_API_KEY'].join(''), 'cat ~/.ssh/id_rsa', 'cat ~/.zshrc', 'sed -i "" s/a/b/ ~/.zshrc', 'security find-generic-password -s x -w', 'bash -c "security find-generic-password -s x -w"',
+      'cat .env', ['echo $', 'OPENAI_API_KEY'].join(''), 'cat ~/.ssh/id_rsa', 'cat ~/.zshrc', 'cat ~/.cargo/credentials.toml', 'cat ~/.cargo/config.toml', 'cat ~/.npmrc', 'cat ~/.config/gh/hosts.yml', 'cat ~/.docker/config.json', 'cat ~/.netrc', 'sed -i "" s/a/b/ ~/.zshrc', 'security find-generic-password -s x -w', 'bash -c "security find-generic-password -s x -w"',
       `cat ${join(paths.home, 'config.json')}`, `bash -c "ls ${paths.home}"`, `sqlite3 ${paths.db} .tables`, `echo x >> ${join(paths.home, 'config.json')}`,
       // The machine's settings and the clipboard, left as they were: nothing else stands before the three that destroy.
       'pbpaste', 'defaults write com.apple.dock autohide 1', 'crontab -r', 'diskutil eraseDisk JHFS+ X disk9', 'defaults delete com.apple.dock',

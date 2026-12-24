@@ -5,6 +5,7 @@
 // agent, put into the room's own prompt as one paste and never sent — you read it and send it, or you do not. Nothing
 // is injected into the agent: proactive help disrupts unless it shows itself and waits its turn (the reference's
 // A15, A24, A33).
+import { reachingAs } from '../workers/check-door.js';
 import type { Leased } from '../workers/pool.js';
 import type { Asker } from './ask.js';
 import { lineOf } from './landing.js';
@@ -129,7 +130,7 @@ export const roomQuiet = (r: QuietRoom): Quiet => ({
     },
     run: () => {
       const l = r.lease();
-      return l === null ? Promise.resolve([]) : repoChecks(l.worktree.path, r.base(), l.jail);
+      return l === null ? Promise.resolve([]) : reachingAs(l.worktree.repo, r.taskId, () => repoChecks(l.worktree.path, r.base(), l.jail));
     },
     told: r.told,
     ran: (n, failed) => {

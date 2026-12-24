@@ -130,3 +130,11 @@ export const connectVia = async (port: number, authority: string, user: string):
   socket.destroy();
   return line;
 };
+
+/** The rejections nothing handled while `work` ran: one of those ends the daemon (`core/crash.ts`). */
+export const unheardIn = async (work: () => Promise<void>): Promise<readonly unknown[]> => {
+  const unheard: unknown[] = [], hear = (e: unknown): void => { unheard.push(e); };
+  process.on('unhandledRejection', hear);
+  try { await work(); } finally { process.off('unhandledRejection', hear); }
+  return unheard;
+};
