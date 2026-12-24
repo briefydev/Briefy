@@ -10,7 +10,7 @@ import { freshStore } from './fixture.js';
 import { goalOf, partsFinished, partsUnfinished } from './accepted-goal-fixture.js';
 import { goalApprovalBasis, filePlanTasks, taskContinuationBasis } from './goal-plan-filing.js';
 import { fileGoalAddition } from './goal-part-addition.js';
-import { commitsSeparate } from './filed-word.js';
+import { commitsSeparate } from '../memory/filed-word.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { acceptedGoalParts, LEGACY_PARTS, requireGoalParts } from '../memory/goal-parts.js';
 import { requireCompletedGoalParts } from '../memory/goal-parts-completion.js';

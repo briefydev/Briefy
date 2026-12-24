@@ -13,7 +13,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { faulted, faultIn, tryAgain, withCause, withFault, type Cause, type Fault } from '../core/fault.js';
 import { board, moveTask, rowSaved } from './task-row.js'; import { waiting } from './row-news.js';
 export { board } from './task-row.js'; export { waiting, requeue } from './row-news.js';
-import { commitsSeparate } from './filed-word.js'; import { wayFor } from './merge-way.js';
+import { commitsSeparate } from '../memory/filed-word.js'; import { wayFor } from './merge-way.js';
 import type { Semaphore } from '../core/semaphore.js';
 import type { Curator } from '../memory/curator.js';
 import { taskIn, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';

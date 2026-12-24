@@ -21,7 +21,7 @@ import { onHost } from '../workers/jail-fixture.js';
 import { WARM_PREFIX } from '../workers/pool.js';
 import * as environment from '../workers/env.js';
 import { briefOf } from '../core/goal.js';
-import { bootHarness, recording } from './fixture.js';
+import { bootHarness, recordedHarness, recording } from './fixture.js';
 import { answerLease, answerRunner } from './model-fixture.js';
 import { legProgress } from './task-fixture.js';
 import { briefFor, pausedOutcome } from './legs.js';
@@ -610,7 +610,7 @@ describe('buildBrief', () => {
   });
 
   it('tells the worker its work lands as separate commits only where they were asked for and the repository keeps them', async () => {
-    const h = bootHarness('/r');
+    const h = recordedHarness();
     const held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); });
     const told = async (repo: string, commits?: 'separate'): Promise<boolean> => {
       const filed = h.store.addTask('add a route', 'implement');

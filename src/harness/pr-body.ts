@@ -10,7 +10,7 @@ import { parseWorkerOutput } from '../workers/report.js';
 import type { Finding } from '../core/hunks.js';
 import { findingsOf, foundLines } from './findings.js';
 import { fixesOf } from './review.js'; import { mustFixLine, unfixedIn } from './severity.js';
-import { FILED_READ, filedEvent } from './filed-word.js';
+import { FILED_READ, filedEvent } from '../memory/filed-word.js';
 import { namesWork } from '../ui/links.js';
 import { unreadSaid } from './reviewed.js';
 import { TEST_FILES_NAMES } from './test-files.js'; import { PROVEN } from './verify.js';

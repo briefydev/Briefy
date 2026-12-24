@@ -10,7 +10,7 @@ import { withRulesAside } from '../workers/rules-files.js';
 import { BRIEFY_COAUTHOR, sameTrailer, taskTrace, tracedId } from '../workers/coauthor.js';
 import { isGoalId } from '../core/goal.js';
 import { DECLARATION, declaredIdentity } from './checks.js';
-import { commitsSeparate } from './filed-word.js';
+import { commitsSeparate } from '../memory/filed-word.js';
 import { settingIn } from '../core/setting.js';
 import type { MergeWay } from '../core/prefer.js';
 import { loosens, movedBy, putBack, type Ratchet } from './declared-ratchet.js';

@@ -26,7 +26,7 @@ import { unjailed } from '../workers/jail.js';
 import { emptyReport } from '../workers/report.js';
 import { answerRunner, fakeCompletionTree } from './model-fixture.js';
 import { mergeWait } from './merge-wait.js';
-import { commitsSeparate } from './filed-word.js';
+import { commitsSeparate } from '../memory/filed-word.js';
 import * as landingPaths from './landing.js';
 import * as integration from './integrate.js';
 import * as results from './results.js';

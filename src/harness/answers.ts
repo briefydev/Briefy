@@ -11,7 +11,7 @@ import type { Profile } from './modes.js';
 import { nobodyAskedFor } from './never.js';
 import { decided, tellAnswers, SAFEST, SUPERVISED, type Answer, type Ask, type Supervisor } from './answerer.js';
 import type { Result } from '../core/result.js';
-import { filedWord } from './filed-word.js';
+import { filedWord } from '../memory/filed-word.js';
 import type { AskChat } from './front-follow.js';
 import { secretsHidden } from '../providers/keys.js';
 

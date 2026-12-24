@@ -1,9 +1,9 @@
 // **The line the person typed, where their task was filed from one** (`typedBy`). The chat's hand-over is
 // its own reading of that line, so the line rides the task's filing event and is read back here for every brief and
-// review that reads the owner's word (`answers.ts ownersWord`), as a goal's words are (`answers.ts goalWord`).
+// review that reads the owner's word (`harness/answers.ts ownersWord`), as a goal’s words are (`goalWord` there).
 import type { Stamped } from '../core/events.js';
 import { isGoalId } from '../core/goal.js';
-import { taskIn, type Store } from '../memory/store.js';
+import { taskIn, type Store } from './store.js';
 
 /** **The line the person typed, kept with the task the chat filed from it**: the chat's hand-over is its own reading, and
  *  a worker and its reviewer judge by the person's words. Only a person's line, and only where the brief is not it. */

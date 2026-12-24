@@ -18,7 +18,7 @@ import { blockingIn, standingRow } from './severity.js';
 import { findingsOf, reviewOnRecord, runningReview } from './findings.js';
 import { madeDepthSaid } from '../core/made.js';
 import { madeOf } from './made-of.js';
-import { FILED_READ, filedEvent } from './filed-word.js';
+import { FILED_READ, filedEvent } from '../memory/filed-word.js';
 import { diffBase } from './diff-base.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { JobInput } from '../memory/short-jobs.js';

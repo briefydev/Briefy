@@ -23,7 +23,7 @@ import { inForce } from './shadow.js';
 import { declaredChecks } from './checks.js';
 import { WAITS_FOR_START } from '../core/words.js';
 import { alreadyFiled, fileTask } from './identity.js';
-import { typedBy } from './filed-word.js';
+import { typedBy } from '../memory/filed-word.js';
 import { landingSaid } from './merge-way.js';
 import { compileMemory } from '../memory/compile.js';
 import { dependencyGoal } from './goal-stack.js';
