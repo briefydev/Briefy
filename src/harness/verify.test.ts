@@ -18,7 +18,8 @@ import { KILL } from '../core/budgets.js';
 import { heardBy, verifiedCheck, verifiedRows } from './verified-check.js';
 import { changedIn, clean, command, DECLARE_ONE, gateOf, PROVEN, UNPROVEN, verifierPrompt, verifyWorktree, type Check, type Verification, type VerifyInput } from './verify.js';
 import { verdictGate } from './nothing-ran.js';
-import { UNGATED_OWN } from '../core/words.js';
+import { UNGATED, UNGATED_OWN } from '../core/words.js';
+import { checkStatus } from '../core/check-mark.js';
 import { firstUngated } from '../memory/first-ungated.js';
 import { ok } from '../core/result.js';
 import * as budgets from '../core/budgets.js';
@@ -196,10 +197,15 @@ describe('verifier gate', () => {
     const invented = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['src/feature.ts', '/etc/hosts']) });
     expect(invented.passed).toBe(false);
     expect(invented.checks.find((c) => c.name === 'committed')?.evidence).toBe('nothing was committed — the branch is exactly its base, and the report names 2 changed files that are not on it');
+    const gate = (v: Verification, claimed: number): string | null => verdictGate({ passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v, claimed) });
+    const mark = (v: Verification, claimed: number): readonly string[] => verifiedRows(v, claimed).checks.filter((c) => c.name === 'committed').map(checkStatus);
+    expect([gate(invented, 2), mark(invented, 2)]).toEqual(['accepted over red checks: committed', ['fail']]);
     expect(verifierPrompt(invented)).toContain('- committed: nothing was committed');
     // A task that truly changed nothing is refused too — there is no branch to merge — but it is not called a liar.
     const honest = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report([]) });
     expect(honest.checks.find((c) => c.name === 'committed')?.evidence).toBe('nothing was committed — the branch is exactly its base, so there is nothing to merge');
+    // Taken, it was taken over nothing: the store's own copy of the verdict says so too.
+    expect([honest.passed, gate(honest, 0), mark(honest, 0)]).toEqual([false, UNGATED, ['not run']]);
 
     await writeFile(join(dir, 'feature.txt'), 'a');
     commitAll(dir, 'the work');

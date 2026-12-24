@@ -24,6 +24,7 @@ export const verifiedCheck = (c: Check): Extract<Stamped, { type: 'task.verified
 });
 
 /** **A verdict's rows as its `task.verified` keeps them** (`tasks.ts verify`): the project's `checks`, and apart from them
- *  what the checks the task's own `.briefy.json` added said (`own`, `verify.ts Verification`), where it added any. */
-export const verifiedRows = (v: Pick<Verification, 'checks' | 'own'>): Pick<Extract<Stamped, { type: 'task.verified' }>, 'checks' | 'own'> =>
-  ({ checks: v.checks.map(verifiedCheck), ...(v.own === undefined || v.own.length === 0 ? {} : { own: v.own.map(verifiedCheck) }) });
+ *  what the checks the task's own `.briefy.json` added said (`own`, `verify.ts Verification`), where it added any.
+ *  `claimed`: how many changes the report names. Only a report that names none is right about an empty branch. */
+export const verifiedRows = (v: Pick<Verification, 'checks' | 'own'>, claimed?: number): Pick<Extract<Stamped, { type: 'task.verified' }>, 'checks' | 'own'> =>
+  ({ checks: v.checks.map((c) => ({ ...verifiedCheck(c), ...(claimed === 0 && c.empty === true ? { empty: true as const } : {}) })), ...(v.own === undefined || v.own.length === 0 ? {} : { own: v.own.map(verifiedCheck) }) });

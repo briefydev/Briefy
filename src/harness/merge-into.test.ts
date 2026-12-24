@@ -15,7 +15,7 @@ import { elsewhereOf, landElsewhere, landWhere, type Landing } from './merge-int
 import { git, mergeTask } from './results.js';
 import { board, git as sh, readyTask, type Ready } from './task-fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
-import { goalIn, taskIn } from '../memory/store.js';
+import { goalIn, openStore, taskIn } from '../memory/store.js';
 import * as checkLane from './check-lane.js';
 import { createDisposition } from './disposition.js';
 import { err, ok } from '../core/result.js';
@@ -26,6 +26,7 @@ import { unjailed } from '../workers/jail.js';
 import { emptyReport } from '../workers/report.js';
 import { answerRunner, fakeCompletionTree } from './model-fixture.js';
 import { mergeWait } from './merge-wait.js';
+import { commitsSeparate } from '../memory/task-filing.js';
 import * as landingPaths from './landing.js';
 import * as integration from './integrate.js';
 import * as results from './results.js';
@@ -34,6 +35,8 @@ import * as throwaway from './throwaway.js';
 import * as mergeAfter from './merge-after.js';
 import * as diffBase from './diff-base.js';
 import { evidenceBriefOf } from './merge-queue.js';
+import { fakeDone } from './completion-fixture.js';
+import { createLandFix } from './land-fix.js';
 import { cleanReviewRecord, recordCleanVerdict } from './review-fixture.js';
 import { holdSettings } from '../core/setting.js';
 import { useKeptOut } from '../core/secrets.js';
@@ -274,6 +277,102 @@ describe('work lands on the branch your setting names, past your checkout (row 9
     expect(await elsewhereOf(git, r.repo)).toEqual({ ok: true, value: null });
     holdSettings({ [r.repo]: { into: 'qa' } });
     expect(await elsewhereOf(git, r.repo)).toEqual({ ok: false, error: 'your setting says merge into qa, and this repo has no branch qa — make it, or change the target branch in /settings' });
+  });
+});
+
+// A person who asks for separate commits gets them: the field the chat files (`delegate` `commits`) decides over the user's
+// Merge method setting, and only the repository's own `merge` decides over it.
+describe('separate commits asked for on the task', () => {
+  /** A ready task of three commits, filed with the request where `asked`. */
+  const three = async ({ asked, ...o }: NonNullable<Parameters<typeof readyTask>[0]> & { readonly asked: boolean }): Promise<Ready> => {
+    const r = await readyTask(o);
+    for (const name of ['second', 'third']) {
+      writeFileSync(join(r.path, `${name}.txt`), `${name}\n`);
+      sh(r.path, ['add', `${name}.txt`]);
+      sh(r.path, ['commit', '-q', '-m', name]);
+    }
+    recording(r.store).bus.emit({ type: 'task.created', taskId: r.id, brief: 'add a file', compiled: null, ...(asked ? { commits: 'separate' as const } : {}) });
+    expect(fakeDone(r.store, r.id).ok).toBe(true);
+    return r;
+  };
+  /** How many parents the landing has, and the subjects main gained below it since `from`, oldest first. */
+  const landedSince = (r: Ready, from: string): { readonly parents: number; readonly own: readonly string[] } => {
+    const read = (args: readonly string[]): readonly string[] => sh(r.repo, args).trim().split('\n').filter((l) => l !== '');
+    return { parents: read(['log', '-1', '--format=%P', 'main']).join(' ').split(' ').length, own: read(['log', '--no-merges', '--reverse', '--format=%s', `${from}..main`]) };
+  };
+  /** Merged by `/merge`, and what landed. */
+  const landedAs = async (r: Ready): Promise<{ readonly parents: number; readonly own: readonly string[] }> => {
+    const from = tip(r.repo, 'main');
+    const done = await mergeTask({ bus: createBus(), store: r.store }, r.repo, r.id);
+    expect(done.ok, done.ok ? '' : done.error).toBe(true);
+    return landedSince(r, from);
+  };
+  const setting = (r: Ready, way: MergeWay): void => { holdSettings({ [r.repo]: { way } }); onTestFinished(() => { holdSettings({}); }); };
+  const SEPARATE = { parents: 2, own: ['work', 'second', 'third'] };
+  const declares = (merge: MergeWay) => (repo: string): void => { writeFileSync(join(repo, '.briefy.json'), JSON.stringify({ checks: [], merge })); commitAll(repo, `land by ${merge}`); };
+
+  it('lands them as they are under a merge commit, and as one squashed commit where nobody asked', async () => {
+    expect(await landedAs(await three({ asked: true }))).toEqual(SEPARATE);
+    const squashed = await landedAs(await three({ asked: false }));
+    expect([squashed.parents, squashed.own.length]).toEqual([1, 1]);
+  });
+
+  it('wins over the Merge method setting, which still decides for a task without the request', async () => {
+    const asked = await three({ asked: true });
+    setting(asked, 'squash');
+    expect(await landedAs(asked)).toEqual(SEPARATE);
+    const plain = await three({ asked: false });
+    setting(plain, 'merge');
+    expect(await landedAs(plain)).toEqual(SEPARATE);
+  });
+
+  it('leaves a rebase setting in force, which keeps the commits separate with no merge commit', async () => {
+    const r = await three({ asked: true });
+    setting(r, 'rebase');
+    expect(await landedAs(r)).toEqual({ ...SEPARATE, parents: 1 });
+  });
+
+  it('gives way to the repository’s .briefy.json', async () => {
+    const landed = await landedAs(await three({ asked: true, before: declares('squash') }));
+    expect([landed.parents, landed.own.length]).toEqual([1, 1]);
+  });
+
+  it('is still asked for after the store is closed and opened again', async () => {
+    const db = join(mkdtempSync(join(tmpdir(), 'separate-')), 'briefy.sqlite');
+    const r = await three({ asked: true, db });
+    r.store.close();
+    const again = openStore(db);
+    if (!again.ok) throw again.error;
+    onTestFinished(() => { again.value.close(); });
+    expect(await landedAs({ ...r, store: again.value })).toEqual(SEPARATE);
+  });
+
+  it('holds for the task that settles the work’s conflict, which lands in its place', async () => {
+    const r = await three({ asked: true, before: (repo) => { writeFileSync(join(repo, 'a.txt'), 'base\n'); commitAll(repo, 'a'); } });
+    writeFileSync(join(r.path, 'a.txt'), 'the task\n');
+    sh(r.path, ['commit', '-q', '-am', 'the task changes a']);
+    expect(fakeDone(r.store, r.id).ok).toBe(true);
+    writeFileSync(join(r.repo, 'a.txt'), 'yours\n');
+    commitAll(r.repo, 'yours');
+    const { bus } = recording(r.store);
+    const fixer = createLandFix({ store: r.store, bus, repo: r.repo, tasks: { start: () => undefined, join: () => ok(''), kill: () => ok('') } });
+    onTestFinished(() => { fixer.stop(); });
+    expect((await mergeTask({ bus, store: r.store }, r.repo, r.id)).ok).toBe(false);
+    const fix = r.store.tasks();
+    const id = fix.ok ? fix.value.find((t) => t.origin?.kind === 'land')?.id ?? '' : '';
+    expect([commitsSeparate(r.store, r.id), commitsSeparate(r.store, id)]).toEqual([{ separate: true }, { separate: true }]);
+  });
+
+  it('keeps the commits where the request cannot be read, and says so, unless the repository squashes', async () => {
+    for (const [before, landed] of [[undefined, SEPARATE], [declares('squash'), { parents: 1 }]] as const) {
+      const r = await three({ asked: false, ...(before === undefined ? {} : { before }) });
+      const from = tip(r.repo, 'main');
+      // Only the request's read fails: a completion's reads the whole log for the same event, and answers as it did.
+      const store = { ...r.store, events: (...at: Parameters<typeof r.store.events>) => (at[2]?.join() === 'task.created' && at[1] < Number.MAX_SAFE_INTEGER ? err(new Error('disk I/O error')) : r.store.events(...at)) };
+      const merged = await mergeTask({ bus: createBus(), store }, r.repo, r.id);
+      expect(merged.ok ? merged.value : merged.error).toContain('whether separate commits were asked for could not be read (disk I/O error), so they are kept unless .briefy.json says squash');
+      expect(landedSince(r, from)).toMatchObject(landed);
+    }
   });
 });
 

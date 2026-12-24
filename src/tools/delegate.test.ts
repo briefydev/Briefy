@@ -260,6 +260,15 @@ describe('the pieces the chat lists go out as one goal', () => {
     expect(said.map((s) => [s?.review, s?.plan?.review])).toEqual([['full', undefined], ['full', 'full'], [undefined, undefined]]);
   });
 
+  it('hands the separate commits the user asked for to the filing door, on the task and on the goal', async () => {
+    const said = await doorHears([
+      [{ task: 'add the cache', commits: 'separate' }, 'add the cache, separate commits please'],
+      [{ task: 'add a cache, then use it', commits: 'separate', tasks: [{ task: 'add the cache' }, { task: 'use it', after: [1] }] }, 'add a cache, then use it, in separate commits'],
+      [{ task: 'add the cache' }, 'add the cache'],
+    ]);
+    expect(said.map((s) => [s?.commits, s?.plan?.commits])).toEqual([['separate', undefined], ['separate', 'separate'], [undefined, undefined]]);
+  });
+
   // What the person typed is the task, whole: a heading, a header, a YAML key or a list is never read out of it as a
   // done-when or a constraint. Those are the delegate's own fields.
   it.each([

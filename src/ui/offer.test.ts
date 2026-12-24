@@ -38,6 +38,10 @@ describe('the next move as a chip (T19 row 2)', () => {
       expect(['done', 'running', 'failed'].map((state) => keysOf({ reply: 'task #12', said: '', tasks: [{ ...row('12', state), mode }], selected: '12' })), mode).toEqual([[], ['p'], ['r']]);
     }
   });
+  it('offers no merge and no diff for a finished task that changed nothing, and both for any other', () => {
+    const offered = (unchanged?: true): readonly string[] => keysOf({ reply: 'task #12 done', said: '', tasks: [{ ...row('12', 'done'), unchanged }], selected: '12' });
+    expect([offered(true), offered()]).toEqual([[], ['m', 'd']]);
+  });
   // An investigation's files are committed at its report, and `/merge` lands them: the count on its row is the same commits'.
   it('offers the merge and the diff of an investigation whose branch changed files, and still none of a review', () => {
     const of = (mode: string, files: number, goal = ''): readonly string[] =>

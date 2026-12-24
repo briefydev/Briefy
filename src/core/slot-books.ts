@@ -21,6 +21,10 @@ export type SlotBooks = {
   readonly book: (b: Booking) => void;
   /** The booking struck and its place freed; false where it already was. */
   readonly strike: (b: Booking) => boolean;
+  /** A start's place given back while its booking stands; its group, or null where it holds none or gave it already. */
+  readonly stepAside: (id: string) => string | null;
+  /** That place taken again, whatever the count says; nothing where none was given. */
+  readonly stepBack: (id: string) => void;
   /** Given back by the task it was booked for, else the group's last start. */
   readonly release: (group: string, id: string | undefined) => void;
 };
@@ -28,6 +32,8 @@ export type SlotBooks = {
 export const slotBooks = (): SlotBooks => {
   const booked: Booking[] = [];
   const placed = new Map<string, Placed>();
+  /** The bookings whose place is given back for now, each with its lane. */
+  const aside = new Map<Booking, Lane>();
   const running = new Map<string, number>();
   const taken: Record<Lane, number> = { work: 0, review: 0 };
   const runningIn = (group: string): number => running.get(group) ?? 0;
@@ -39,7 +45,7 @@ export const slotBooks = (): SlotBooks => {
     const at = booked.indexOf(b);
     if (at < 0) return false;
     booked.splice(at, 1);
-    if (b.lane !== null) count(b.group, b.lane, -1);
+    if (b.lane !== null && !aside.delete(b)) count(b.group, b.lane, -1);
     return true;
   };
   return {
@@ -50,6 +56,20 @@ export const slotBooks = (): SlotBooks => {
       if (b.lane === null) return;
       count(b.group, b.lane, 1);
       if (b.id !== null && b.id !== '' && b.unit !== true) placed.set(b.id, { start: b.start, lane: b.lane });
+    },
+    stepAside: (id) => {
+      const own = booked.findLast((b) => b.id === id && b.unit !== true);
+      if (own === undefined || own.lane === null || aside.has(own)) return null;
+      aside.set(own, own.lane);
+      count(own.group, own.lane, -1);
+      return own.group;
+    },
+    stepBack: (id) => {
+      for (const [own, lane] of aside) {
+        if (own.id !== id) continue;
+        aside.delete(own);
+        count(own.group, lane, 1);
+      }
     },
     release: (group, id) => {
       const starts = booked.filter((b) => b.lane !== null && b.unit !== true);

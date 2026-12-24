@@ -369,7 +369,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   before new build work, unless you have put a task ahead with `/first`.
 - **A task parked on your card holds no slot.** Its row says `waiting on you · parked` and other work runs meanwhile.
   Once you answer, it goes on at once in the same session, even one over your limit; only a machine short of memory or
-  cores can hold it, and its row then says so.
+  cores can hold it, and its row then says so. A browser or phone goal you asked for in the chat gives its place to
+  other work while its card is open, too, and goes on at once when you answer.
 - **Done needs a change or your checks' word, and a review needs a change.** A task whose branch changes no file has
   nothing to merge. Where its report lists changed files, it goes back at once. Where it lists none, your declared
   checks run on the tree as it stands, and the task ends `nothing to do here` only where they all pass. A check red
@@ -460,6 +461,36 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   any other wording is Briefy's.
 
 In depth — merges and conflicts, processes, context and memory: [docs/how-it-works.md](how-it-works.md).
+
+### How work merges
+
+There are three ways to merge finished work:
+
+| Value | What lands on your branch |
+| --- | --- |
+| `squash` | one commit that holds the whole change |
+| `merge` | every commit as it was made, under a merge commit |
+| `rebase` | every commit replayed onto the branch, with no merge commit |
+
+Briefy uses the first of these that applies:
+
+1. The repository's `.briefy.json`, where the team sets one way for everyone: `"merge": "squash"`, `"merge": "merge"` or
+   `"merge": "rebase"`. Any other value is ignored. It is read from the last commit, so commit the change.
+2. Separate commits you asked for. Ask the chat for them on a task or on planned work ("one commit per helper"), and it
+   merges by `merge`. A **Merge method** of `rebase` keeps commits separate already, so it stays in force. Planned work
+   lands as one: asked for on any task of it, separate commits apply to all of it. Commits the worker made to correct its
+   own work are kept too.
+3. **Merge method** in `/settings`: `squash`, `merge commit` or `rebase`, for this repository or for every one.
+4. The default, `standard` in `/settings`: a task is squashed, and planned work keeps a merge commit.
+
+The chat is told how work will land when it files it, before the work starts. Where `.briefy.json` says `squash` and you
+asked for separate commits, that answer says so. The same request filed again is the task that already exists: the
+answer says how that task will land, and separate commits asked for only the second time are not added to it. Where
+Briefy cannot read whether you asked for them, it keeps the commits and says so.
+
+Pull requests that Briefy merges on GitHub follow the same order without the Merge method setting, and GitHub must allow
+the way chosen. A `rebase` needs your checkout to be on the branch the work lands on. Only the final result is checked,
+so a commit in the middle may not pass the checks on its own.
 
 ## Your agents
 
@@ -620,7 +651,7 @@ remember: answer in plain words and say the result first
 The chat's model keeps a rule when you ask it to, in your words. Every rule is pinned, as you wrote it, into each brief
 it applies to and into the chat's own instructions. Briefy never reads a rule's words to refuse, hold or allow
 anything. What must hold is a check declared in `.briefy.json`, which the gate runs. What Briefy itself does (the branch
-work lands on, how it merges, how many workers run, what work may spend) is a setting in `/settings` and `/budget`.
+work lands on, [how it merges](#how-work-merges), how many workers run, what work may spend) is a setting in `/settings` and `/budget`.
 Whatever is kept new — a rule, a note on how you like things, a fact about you, a reviewer's line you keep from a pull
 request, a lesson you say yes to — applies to this repo, or to every repo if `/settings` says so; a note stays a note,
 and is never turned into a rule. A team's rules are the `ask` lines of its committed
@@ -834,7 +865,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   Briefy's proxy. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
   A task's card also offers “any site for this task”: every site it asks for by name passes with no further card,
-  each one said in the conversation, until its work lands, it fails or is stopped, it reads a secret, or Briefy restarts. The task could send project files to any of them.
+  each one said in the conversation, until its work lands, it fails or is stopped, it reads a secret, or you revoke it in
+  `/memory`. A restart of Briefy keeps it, but not for an agent in a tab. The task could send project files to any of them.
   On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems), a
   sandboxed command only reads: a push, a publish, a package taken down or any other write is refused at the request,
   whatever command made it, and no login it sends is passed on. Briefy delivers a task's work itself.
