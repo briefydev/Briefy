@@ -53,9 +53,9 @@ describe('registry', () => {
     const c = ctx();
     const call = (over: Partial<ToolContext>) => tools().call('ask_user', { text: 'merge?', options: ['yes', 'no'] }, { ...c, ...over });
     const auto = await call({ tasks: { ...c.tasks, profile: () => 'full-auto' } });
-    expect(auto).toEqual({ ok: true, value: { unanswered: expect.stringContaining('this is not their answer: Briefy is set to full-auto') as unknown } });
+    expect(JSON.stringify(auto)).toMatch(/^\{"ok":true,"value":\{"unanswered":"Briefy did not put this question to the user, so this is not their answer: Briefy is set to full-auto/u);
     for (const closed of [NO_CLIENT, WITHDRAWN, UNASKED]) {
-      expect(await call({ ask: () => Promise.resolve(closed) }), closed).toEqual({ ok: true, value: { unanswered: expect.stringMatching(/^the user has not answered: /u) as unknown } });
+      expect(JSON.stringify(await call({ ask: () => Promise.resolve(closed) })), closed).toMatch(/^\{"ok":true,"value":\{"unanswered":"the user has not answered: /u);
     }
   });
 
