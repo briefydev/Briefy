@@ -590,11 +590,21 @@ describe('the board’s rows', () => {
     const drawn = pane.lines.slice(0, pane.lines.length).map((cells) => cells.map((cell) => cell.text).join('')).join('\n');
     expect(drawn).toContain('Keep the retry limit');
     expect(board.rows.find((r) => r.key === '1')).toMatchObject({
-      section: 'running', title: 'Keep the retry limit', word: { text: 'queued' }, time: { text: '0m' },
+      section: 'running', title: '1 Keep the retry limit', word: { text: 'queued' }, time: { text: '0m' },
     });
     expect(tree.tasks['1']?.brief).toBe('Keep the retry limit');
     const known = reduceTree(tree, created('1', 'Keep the retry limit\nDone when: retries stop at the limit'));
     expect(reduceTree(known, row).tasks['1']?.brief).toBe('Keep the retry limit\nDone when: retries stop at the limit');
+  });
+
+  it('draws a goal’s task by its plan’s title from its live row, and by its number where the plan gave none', () => {
+    const base = frameInput();
+    const wire = { ...boardRow(0, 'running'), state: 'queued', workerId: null, brief: 'Port the next module: the lexer', goalId: 'g7', at: AT };
+    const rows = [{ ...wire, origin: { kind: 'goal', ref: 'g7', facts: { title: 'Port the lexer' } } }, { ...wire, id: '2', brief: 'Port the next module: the parser', origin: { kind: 'goal', ref: 'g7' } }];
+    const approved = reduceTree(base.live.tree, ev({ type: 'goal.approved', goalId: 'g7', taskIds: ['1', '2'] }));
+    const tree = rows.reduce((t, row, i) => reduceTree(t, ev({ type: 'task.row', taskId: String(i + 1), row })), approved);
+    const board = boardOf({ ...base, live: { ...base.live, tree, now: AT + SECOND, alive: true } }, { focused: true });
+    expect(['1', '2'].map((key) => board.rows.find((r) => r.key === key)?.title)).toEqual(['Port the lexer', '2 Port the next module: the parser']);
   });
 
   it('stands every row in its lane, ranked by what it costs you, retaining work landed today', () => {
