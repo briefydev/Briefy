@@ -1036,7 +1036,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     another window; a new name counts) or adds a task to its goal, the chat goes on with that task and its whole goal in
     the sandbox, for good. Typed words are said once, on the task and in the chat, with where they came from. Picking one
     of a card's own answers changes nothing, wherever it is picked. A fix that quotes comments on a pull request is
-    others' work from the start. A turn the chat takes by itself as you reads only work that is still yours; other cards are only counted.
+    others' work from the start. A restart of Briefy does not change whose work it is.
+    A turn the chat takes by itself as you reads only work that is still yours; other cards are only counted.
   - **Your session reads only what you had Briefy remember.** A rule or fact kept from a phone, a script, a program or
     a worker, or learned by a browser or app goal, is not read there; the sandbox's session and the workers read it as
     before, and a browser or app goal you start is planned with what earlier goals learned. `/memory` names those lines.

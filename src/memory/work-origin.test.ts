@@ -5,6 +5,8 @@ import { err, ok } from '../core/result.js';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
 import { openedAt as opened, valueOf as value } from './fixture.js';
+import { ownWorkIn } from './store-goals.js';
+import { forRepo } from './store-repo.js';
 import { clausesBy, isFrom, lineSender, originLine, ownWork, type Origin } from './work-origin.js';
 
 // A fix's opening words, as anybody can type them.
@@ -175,26 +177,27 @@ describe('the door, in words', () => {
   });
 });
 
+/** What a row says that a turn of the person's own filed. */
+const THEIRS = { ranAsPerson: true } as const;
+
 describe('whose work it is', () => {
   const ownIn = (rows: Readonly<Record<string, Origin & { readonly goalId?: string }>>, keep: (id: string) => boolean = () => true) => {
-    const said: string[] = [], own = ownWork({ keep, say: (id, words) => { said.push(`${id} ${words}`); }, row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: row, goalId: row.goalId ?? null }; }, tasks: (goalId) => Object.keys(rows).filter((id) => rows[id]?.goalId === goalId) });
-    own.add('t1');
+    const said: string[] = [], own = ownWork({ keep, coming: () => true, refused: () => undefined, say: (id, words) => { said.push(`${id} ${words}`); }, row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: row, goalId: row.goalId ?? null }; }, tasks: (goalId) => Object.keys(rows).filter((id) => rows[id]?.goalId === goalId) });
     return { ...own, said };
   };
   const at = (rows: Parameters<typeof ownIn>[0]) => ownIn(rows).traced;
 
   it('is the person’s for a race they started, and nobody else’s race', () => {
-    const traced = at({ 1: { kind: 'race', ref: 'r1', facts: { turn: 't1' } }, 2: { kind: 'race', ref: 'r2', facts: { turn: 't2' } }, 3: { kind: 'race', ref: 'r3' }, 4: { kind: 'merge-fix', ref: '1' } });
+    const traced = at({ 1: { kind: 'race', ref: 'r1', facts: THEIRS }, 2: { kind: 'race', ref: 'r2', facts: { attempts: 2 } }, 3: { kind: 'race', ref: 'r3' }, 4: { kind: 'merge-fix', ref: '1' } });
     expect(['1', '2', '3', '4'].filter(traced)).toEqual(['1', '4']);
   });
 
   it('is not from when another’s words were taken, is said once, and stays the person’s where they were refused', async () => {
-    const kept = new Set<string>(), rows: Parameters<typeof ownIn>[0] = { g1: { kind: 'typed', ref: 't1' }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'typed', ref: 't1' } };
+    const kept = new Set<string>(), rows: Parameters<typeof ownIn>[0] = { g1: { kind: 'typed', ref: 't1', facts: THEIRS }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'typed', ref: 't1', facts: THEIRS } };
     const own = ownWork({
-      row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: { ...row, facts: { others: kept.has(id) } }, goalId: row.goalId ?? null }; },
-      tasks: () => ['1'], keep: (id) => { kept.add(id); return true; }, say: (id, words) => { said.push(`${id} ${words}`); },
+      row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: { ...row, facts: { ...row.facts, others: kept.has(id) } }, goalId: row.goalId ?? null }; },
+      tasks: () => ['1'], keep: (id) => { kept.add(id); return true; }, coming: () => true, refused: () => undefined, say: (id, words) => { said.push(`${id} ${words}`); },
     }), said: string[] = [];
-    own.add('t1');
     expect(own.heard('phone')('1', () => err('it has ended'))).toEqual(err('it has ended'));
     expect([own.traced('1'), own.traced('2'), said]).toEqual([true, true, []]);
     const sending = own.heard('phone')('#1', () => Promise.resolve(ok('told')));
@@ -208,14 +211,14 @@ describe('whose work it is', () => {
   });
 
   it('is nobody’s where that another spoke to it could not be kept', () => {
-    const own = ownIn({ 1: { kind: 'typed', ref: 't1' } }, () => false);
+    const own = ownIn({ 1: { kind: 'typed', ref: 't1', facts: THEIRS } }, () => false);
     own.heard('program')('1', () => ok('told'));
     expect([own.traced('1'), own.said]).toEqual([false, ['1 took words from another program on this machine, so what comes of it runs in the sandbox']]);
   });
 
   it('is the person’s where every door leads back to a turn that ran as them', () => {
     const traced = at({
-      1: { kind: 'typed', ref: 't1' }, g1: { kind: 'delegated', ref: 't1' }, 2: { kind: 'goal', ref: 'g1' }, 3: { kind: 'goal-gap', ref: 'g1' },
+      1: { kind: 'typed', ref: 't1', facts: THEIRS }, g1: { kind: 'delegated', ref: 't1', facts: THEIRS }, 2: { kind: 'goal', ref: 'g1' }, 3: { kind: 'goal-gap', ref: 'g1' },
       4: { kind: 'queue-fix', ref: 'g1' }, 5: { kind: 'merge-fix', ref: '2' }, 6: { kind: 'pr-fix', ref: '5' }, 7: { kind: 'review', ref: '6' },
     });
     expect(['1', 'g1', '2', '3', '4', '5', '6', '7'].filter((id) => !traced(id))).toEqual([]);
@@ -230,15 +233,15 @@ describe('whose work it is', () => {
   });
 
   it('is not once another sender said something to it, nor is its goal, that goal’s other work or what was filed for it', () => {
-    const goal = { g1: { kind: 'typed', ref: 't1' }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 3: { kind: 'merge-fix', ref: '1' }, 4: { kind: 'typed', ref: 't1' } } as const;
+    const goal = { g1: { kind: 'typed', ref: 't1', facts: THEIRS }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 3: { kind: 'merge-fix', ref: '1' }, 4: { kind: 'typed', ref: 't1', facts: THEIRS } } as const;
     const ids = Object.keys(goal);
     expect(ids.filter((id) => !at(goal)(id))).toEqual([]);
     expect(ids.filter(at({ ...goal, 2: { ...goal[2], facts: { others: true } } }))).toEqual(['4']);
-    expect(ids.filter(at({ ...goal, g1: { ...goal.g1, facts: { others: true } } }))).toEqual(['4']);
+    expect(ids.filter(at({ ...goal, g1: { ...goal.g1, facts: { ...THEIRS, others: true } } }))).toEqual(['4']);
   });
 
   it('is not where another sender’s task joined its goal', () => {
-    const traced = at({ g1: { kind: 'delegated', ref: 't1' }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'delegated', ref: 't2', goalId: 'g1' } });
+    const traced = at({ g1: { kind: 'delegated', ref: 't1', facts: THEIRS }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'delegated', ref: 't2', goalId: 'g1' } });
     expect(['g1', '1', '2'].filter(traced)).toEqual([]);
   });
 
@@ -249,6 +252,145 @@ describe('whose work it is', () => {
     for (const each of [plain, fix, none, goal]) expect(store.heardOthers(each).ok).toBe(true);
     const facts = [plain, fix, none].map((each) => value(store.task(each))?.origin?.facts);
     expect([...facts, value(store.goal(goal))?.origin?.facts]).toEqual([{ others: true }, { tip: 'abc', others: true }, undefined, { others: true }]);
+    store.close();
+  });
+});
+
+describe('whose work it is, once the daemon that filed it is gone', () => {
+  type Store = ReturnType<typeof opened>;
+  /** Whose work it is to a daemon that just started on this store. */
+  const started = (store: Store) => ownWorkIn(() => store, () => undefined);
+  const task = (store: Store, origin: Origin): string => value(store.addTaskFrom(origin, 'add the box', 'implement'));
+  /** A daemon on a store of its own, which ran `t1` as the person. */
+  const running = () => { const store = opened(), own = started(store); return { store, own, asPerson: own.add('t1') }; };
+
+  it.each(['typed', 'delegated'] as const)('stays the person’s where it was filed %s on a turn that ran as them, on a store opened again', async (kind) => {
+    const { path, store } = await newStore(), before = started(store);
+    const [mine, other] = [task(store, before.add('t1')({ kind, ref: 't1' })), task(store, { kind, ref: 't2' })];
+    const fix = task(store, { kind: 'merge-fix', ref: mine });
+    expect([mine, other, fix].map(before.traced)).toEqual([true, false, true]);
+    store.close();
+    const again = opened(path);
+    expect([mine, other, fix].map(started(again).traced)).toEqual([true, false, true]);
+    expect([mine, other].map((id) => value(again.task(id))?.origin)).toEqual([{ kind, ref: 't1', facts: THEIRS }, { kind, ref: 't2' }]);
+    again.close();
+  });
+
+  it('is not known where its row keeps no word of it, whatever its turn was', () => {
+    const { store, own } = running();
+    const ids = [task(store, { kind: 'typed', ref: 't1' }), task(store, { kind: 'race', ref: 'r1' }), value(store.addTask('no origin', 'implement'))];
+    expect([ids.map(own.traced), ids.map(started(store).traced)]).toEqual([[false, false, false], [false, false, false]]);
+    store.close();
+  });
+
+  it('is said by the person’s doors alone: a row of another door that says it is not believed', () => {
+    const { store, own } = running(), claimed = task(store, { kind: 'phone', ref: 't1', facts: THEIRS });
+    expect([own.traced(claimed), started(store).traced(claimed)]).toEqual([false, false]);
+    store.close();
+  });
+
+  it('stays the person’s for a race they started, and for no other', () => {
+    const { store, own, asPerson } = running(), race: Origin = { kind: 'race', ref: 'r1', facts: { attempts: 2, by: 'codex' } };
+    const ids = [task(store, asPerson(race)), task(store, race)];
+    expect([ids.map(own.traced), ids.map(started(store).traced)]).toEqual([[true, false], [true, false]]);
+    store.close();
+  });
+
+  it('stays the person’s for their goal and its tasks, until another sender’s task joins it', () => {
+    const { store, own, asPerson } = running();
+    const goal = value(store.addGoalFrom(asPerson({ kind: 'delegated', ref: 't1' }), 'ship search'));
+    const part = (origin: Origin): string => { const id = task(store, origin); value(store.updateTask(id, { goalId: goal })); return id; };
+    const ids = [goal, part({ kind: 'goal', ref: goal }), part({ kind: 'goal-gap', ref: goal })];
+    expect([ids.map(own.traced), ids.map(started(store).traced)]).toEqual([[true, true, true], [true, true, true]]);
+    part({ kind: 'delegated', ref: 't2' });
+    expect(ids.map(started(store).traced)).toEqual([false, false, false]);
+    store.close();
+  });
+
+  it('is not the person’s where another sender said something to it, before or since', () => {
+    const { store, own, asPerson } = running(), ids = [1, 2, 3].map(() => task(store, asPerson({ kind: 'typed', ref: 't1' })));
+    const [before = '', since = ''] = ids;
+    own.heard('phone')(before, () => ok('told'));
+    const next = started(store);
+    expect(ids.map(next.traced)).toEqual([false, true, true]);
+    next.heard('slack')(since, () => ok('told'));
+    expect([ids.map(next.traced), ids.map(started(store).traced)]).toEqual([[false, false, true], [false, false, true]]);
+    expect(value(store.task(since))?.origin?.facts).toEqual({ ranAsPerson: true, others: true });
+    store.close();
+  });
+
+  it('is said once to have taken another’s words, by the daemon that started since', () => {
+    const { store, asPerson } = running(), id = task(store, asPerson({ kind: 'typed', ref: 't1' })), said: string[] = [];
+    const next = ownWorkIn(() => store, (of, line) => { said.push(`${of} ${line}`); });
+    for (const words of ['one', 'two']) next.heard('phone')(id, () => ok(words));
+    expect(said).toEqual([`${id} took words from your phone, so what comes of it runs in the sandbox`]);
+    store.close();
+  });
+
+  it('stays the person’s where another’s words were refused, with its row as it was', () => {
+    const { store, own, asPerson } = running(), id = task(store, asPerson({ kind: 'typed', ref: 't1' })), plain = task(store, { kind: 'goal', ref: 'g1' });
+    for (const each of [id, plain]) own.heard('phone')(each, () => err('it has ended'));
+    expect([own.traced(id), started(store).traced(id)]).toEqual([true, true]);
+    expect([id, plain].map((each) => value(store.task(each))?.origin)).toEqual([{ kind: 'typed', ref: 't1', facts: { ranAsPerson: true } }, { kind: 'goal', ref: 'g1' }]);
+    store.close();
+  });
+
+  it('is nobody’s where the daemon stopped with another’s words on their way, whatever becomes of later ones', () => {
+    const { store, own, asPerson } = running(), id = task(store, asPerson({ kind: 'typed', ref: 't1' }));
+    void own.heard('phone')(id, () => new Promise<ReturnType<typeof ok<string>>>(() => undefined));
+    const next = started(store);
+    expect(next.traced(id)).toBe(false);
+    next.heard('phone')(id, () => err('it has ended'));
+    expect([next.traced(id), started(store).traced(id)]).toEqual([false, false]);
+    store.close();
+  });
+
+  it('is nobody’s while one of two lines from elsewhere is unanswered, and the person’s once both are refused', async () => {
+    const { store, own, asPerson } = running(), id = task(store, asPerson({ kind: 'typed', ref: 't1' })), refusal = Promise.withResolvers<ReturnType<typeof err<string>>>();
+    const slow = own.heard('phone')(id, () => refusal.promise);
+    own.heard('slack')(id, () => err('it has ended'));
+    expect([own.traced(id), started(store).traced(id)]).toEqual([false, false]);
+    refusal.resolve(err('it has ended'));
+    await slow;
+    expect([own.traced(id), started(store).traced(id)]).toEqual([true, true]);
+    store.close();
+  });
+
+  it('takes no words from elsewhere that could not be marked on it first, whosever work it is', () => {
+    const { store, asPerson } = running(), ids = [task(store, asPerson({ kind: 'typed', ref: 't1' })), task(store, { kind: 'typed', ref: 't2' })];
+    const read: string[] = [];
+    const own = ownWorkIn(() => ({ ...store, othersComing: () => err(new Error('the disk is full')) }), () => undefined);
+    const said = ids.map((id) => own.heard('phone')(id, () => { read.push(id); return ok('told'); }));
+    expect(said).toEqual(ids.map((id) => err(`the words for #${id} could not be recorded as another sender’s; they were not passed on`)));
+    expect([read, ids.map(own.traced)]).toEqual([[], [true, false]]);
+    store.close();
+  });
+
+  it('is nobody’s where the daemon stopped with words on their way through a front of another repo, which cannot read it', () => {
+    const shared = opened(), [there, here] = [forRepo(shared, '/r/api'), forRepo(shared, '/r/site')];
+    const id = task(here, started(here).add('t1')({ kind: 'typed', ref: 't1' }));
+    expect([value(there.task(id)), started(here).traced(id)]).toEqual([null, true]);
+    void started(there).heard('phone')(id, () => new Promise<ReturnType<typeof ok<string>>>(() => undefined));
+    expect(started(here).traced(id)).toBe(false);
+    shared.close();
+  });
+
+  it('is nobody’s where the daemon stopped with words on their way to one task of a goal, though earlier ones to another were refused', async () => {
+    const { store, own, asPerson } = running(), goal = value(store.addGoalFrom(asPerson({ kind: 'typed', ref: 't1' }), 'ship search')), refusal = Promise.withResolvers<ReturnType<typeof err<string>>>();
+    const [first = '', second = ''] = [1, 2].map(() => { const id = task(store, { kind: 'goal', ref: goal }); value(store.updateTask(id, { goalId: goal })); return id; });
+    const slow = own.heard('phone')(first, () => refusal.promise);
+    void own.heard('phone')(second, () => new Promise<ReturnType<typeof ok<string>>>(() => undefined));
+    refusal.resolve(err('it has ended'));
+    await slow;
+    expect([goal, first, second].filter(started(store).traced)).toEqual([]);
+    store.close();
+  });
+
+  it('is nobody’s while words by another front are on their way, after some by this one were refused', () => {
+    const { store, own, asPerson } = running(), id = task(store, asPerson({ kind: 'typed', ref: 't1' }));
+    own.heard('phone')(id, () => err('it has ended'));
+    void started(store).heard('phone')(id, () => new Promise<ReturnType<typeof ok<string>>>(() => undefined));
+    expect(own.traced(id)).toBe(false);
     store.close();
   });
 });

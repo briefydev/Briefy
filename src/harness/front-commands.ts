@@ -259,7 +259,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/merge': (o, _front, rest) => mergeTask({ store: o.store, bus: o.bus, asker: o.asker, reviewing: o.tasks.reviewing }, o.cwd, rest[0] ?? '', { auto: o.unasked === true }),
   '/every': (o, _front, rest) => scheduleCommand(folderKey(o.cwd, o.repo), rest, { ask: carded(o), cwd: repoKey(o.cwd) }),
   '/context': (o, _front, rest) => contextSaid(o.context, rest),
-  '/race': (o, _front, rest) => startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest, turn: o.typedOn, ask: carded(o) }, rest.join(' ')),
+  '/race': (o, _front, rest) => startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest, asPerson: o.asPerson, ask: carded(o) }, rest.join(' ')),
   '/pr': (o, _front, rest) => prTask({ store: o.store, asker: o.asker, bus: o.bus }, o.cwd, rest[0] ?? ''),
   '/publish': (o, _front, rest) => publishRepo({ ask: carded(o) }, o.cwd, rest),
   '/report': (o, _front, rest) => reportSaid(o.store, rest[0] ?? ''),

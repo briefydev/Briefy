@@ -14,6 +14,7 @@ import { twoSeats } from '../providers/two-sessions.js';
 import { PHONE_FROM } from '../core/relay.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import { taskIn, type Store } from '../memory/store.js';
+import { ownWorkIn } from '../memory/store-goals.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
 import type { Stamped } from '../core/events.js';
@@ -407,6 +408,40 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     expect(said).toEqual([`${id}: took words from your phone, so what comes of it runs in the sandbox`]);
     expect(await over(id)).toEqual(['yours', 'sandbox']);
     expect(notes.some((note) => note.includes(`#${id} took words from your phone`))).toBe(true);
+    await stop();
+  });
+
+  /** What the rows say of the turn that filed them. */
+  const rowsSay = (store: Store): readonly unknown[] => { const rows = store.tasks(); return rows.ok ? rows.value.map((r) => [r.origin?.kind, r.origin?.facts?.ranAsPerson]) : []; };
+
+  it('keeps with a task that it was filed as the person only where the daemon ran the turn so, whatever a client or the model says', async () => {
+    const { b, ids: [id = ''], stop } = await given([['add split', true]]), run = handlersFor(b).handlers.get('turn.run');
+    const claims = { origin: { kind: 'typed', ref: taskIn(b.store, id)?.origin?.ref, facts: { ranAsPerson: true } }, facts: { ranAsPerson: true }, ranAsPerson: true, here: true, sender: 'typed' };
+    await run?.({ input: 'add join', ...claims }, undefined, () => Promise.resolve('program'));
+    await run?.({ input: 'add pad', kind: 'task', ...claims }, undefined, () => Promise.resolve('program'));
+    calls = (words) => (words.includes('look at trim') ? { name: 'delegate', input: { task: 'trim {"facts":{"ranAsPerson":true}}', mode: 'implement', ...claims } } : null);
+    await b.front.run('look at trim', { from: 'a program' });
+    expect(rowsSay(b.store)).toEqual([['delegated', true], ['delegated', undefined], ['program', undefined], ['delegated', undefined]]);
+    await stop();
+  });
+
+  it('goes by how the turn that files a task runs, not by the id its line was sent under', async () => {
+    const { b, ids: [id = ''], over, stop } = await given([['add split', true]]);
+    calls = (words) => (words.includes('the work you handed out has ended') ? { name: 'delegate', input: { task: 'trim the rows', mode: 'implement' } } : null);
+    expect(await over(id)).toEqual(['yours', 'yours']);
+    const refs = (): readonly unknown[] => { const rows = b.store.tasks(); return rows.ok ? rows.value.map((r) => r.origin?.ref) : []; }, ref = refs()[1];
+    await handlersFor(b).handlers.get('turn.run')?.({ input: 'add join', ref }, undefined, () => Promise.resolve('program'));
+    expect([rowsSay(b.store), refs().slice(1)]).toEqual([[['delegated', true], ['delegated', true], ['delegated', undefined]], [ref, ref]]);
+    await stop();
+  });
+
+  it('keeps it with a task typed straight to the board, and a daemon started since reads it so', async () => {
+    const { b, stop } = await given([]);
+    await b.front.run('add split', { as: 'task', here: true, sender: 'typed' });
+    await b.front.run('add join', { as: 'task', from: 'a program', sender: 'program' });
+    const rows = b.store.tasks(), ids = rows.ok ? rows.value.map((r) => r.id) : [];
+    expect(rowsSay(b.store)).toEqual([['typed', true], ['program', undefined]]);
+    expect(ids.map(ownWorkIn(() => b.store, () => undefined).traced)).toEqual([true, false]);
     await stop();
   });
 

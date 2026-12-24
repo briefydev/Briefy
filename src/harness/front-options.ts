@@ -1,7 +1,7 @@
 // What a front is handed (`front.ts createFront`): out of `front.ts`, which is at its line cap. The attachment hands these
 // as live reads (`boot.ts`): what depends on the folder being a repo — its store, asker, offer, tasks — is read through
 // to the body it has now, so a folder grown into a repo answers through the same front (`attach-body.ts`).
-import type { Heard } from '../memory/work-origin.js';
+import type { AsPerson, Heard } from '../memory/work-origin.js';
 import type { FileIn } from './delegated.js';
 import type { ContextDeps } from './context-said.js';
 import type { EventBus } from '../core/events.js';
@@ -45,8 +45,8 @@ export type FrontOptions = {
   readonly unasked?: boolean;
   /** What a command of anybody's but the person's here says to a task or a goal goes through (`memory/work-origin.ts`). */
   readonly heard?: Heard;
-  /** The turn of the person's own that this command is, for the work it files. */
-  readonly typedOn?: string;
+  /** On a turn of the person's own, how the work this command files says so. */
+  readonly asPerson?: AsPerson;
   /** The pooled continuation for a chat browser or phone goal, when workers are available. */
   readonly chatDrive?: ((turn: ChatTurn) => NonNullable<ToolContext['drive']>) | undefined;
   /** Prefix segments in their fixed order: profile, rules, project card (§3.2). */
