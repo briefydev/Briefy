@@ -222,7 +222,7 @@ const schema = z.object({
    *  here (`keptCards`). */
   scale: z.object({ egressThread: z.boolean().default(true), egressTokens: z.boolean().default(true), tunnels: z.number().int().nonnegative().nullable().default(null), pinLocal: z.boolean().default(true), releaseRooms: z.boolean().default(true), holderBundle: z.boolean().default(true), holderTolerant: z.boolean().default(true), rollingUpdate: z.boolean().default(true), weighFootprint: z.boolean().default(true), countFollowsMemory: z.boolean().default(false), subscriptions: z.boolean().default(true), keptCards: z.boolean().default(true) }).prefault({}),
   /** A newer Briefy, said once and snoozed (T30, `core/update-check.ts`): `check` false turns it off; `auto` false
-   *  leaves only that line where an install would update itself (`clients/self-update.ts`); the rest is the
+   *  leaves only that line where an install would update itself (`harness/self-update.ts`); the rest is the
    *  daemon's own bookkeeping — the latest version seen and when, the snooze and its rung, the version that ran last.
    *  `prices` false: the public price lists are not fetched (`harness/pricing.ts`) — the daemon's one other call out
    *  that is nobody's model, said and switched beside the update's (2026-11-27). */

@@ -9,7 +9,7 @@ import { err, type Result } from '../core/result.js';
 import { newer, noticed, type UpdateShown } from '../core/update-check.js';
 import { installedAs, runningCopy } from '../harness/install.js';
 import { latestRelease, newestRelease, releaseBase, type Latest, type Newest } from '../core/latest-release.js';
-import { updateTo, type Updated } from './self-update.js';
+import { updateTo, type Updated } from '../harness/self-update.js';
 
 export type NoticeDeps = {
   readonly config: () => Config;

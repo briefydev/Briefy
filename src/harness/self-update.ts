@@ -6,7 +6,7 @@
 // `versions/<v>/briefy` (`core/versions.ts`) — and the link on the PATH moved to it by another. The last three
 // versions are kept, and the one the link names. Only a copy the install laid out updates itself: a checkout pulls,
 // and an npm install is told npm's own line, never this one's — which would lay a second copy beside npm's
-// (`harness/install.ts installedAs`). What restarts the daemon onto it is the caller's (`update-notice.ts`, `briefy update`).
+// (`install.ts installedAs`). What restarts the daemon onto it is the caller's (`update-notice.ts`, `briefy update`).
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readlinkSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, symlink } from 'node:fs/promises';

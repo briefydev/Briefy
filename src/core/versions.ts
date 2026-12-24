@@ -1,7 +1,7 @@
 // **Where a link install keeps its copies** (the owner, 2026-10-13: updates as the agent CLIs on this machine do —
 // one keeps `~/.local/share/<cli>/versions/<v>` and links `~/.local/bin/<cli>` to one, three kept, read on disk):
 // `~/.local/share/briefy/versions/<v>/briefy`, and `~/.local/bin/briefy` a link to the one that runs.
-// `scripts/install.sh` lays it out; `clients/self-update.ts` adds a version and moves the link.
+// `scripts/install.sh` lays it out; `harness/self-update.ts` adds a version and moves the link.
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';

@@ -72,7 +72,7 @@ export const installedAs = (c: Copy = runningCopy()): Installed => {
 const UPDATES: Readonly<Record<Exclude<Installed, 'checkout'>, string>> = { line: 'briefy update', npm: NPM_UPDATE, alone: INSTALL_LINE };
 
 /** How this copy becomes the latest release, the way it came here — what the update line and the doctor say. The
- *  one-line install: `briefy update`, which it also does by itself (`clients/self-update.ts`). An npm install: npm's own
+ *  one-line install: `briefy update`, which it also does by itself (`self-update.ts`). An npm install: npm's own
  *  line. A binary standing alone on a PATH: the line that lays out an install. A checkout (README Option B): a pull
  *  and an install in it, then its binary built again where it runs one (the binary carries the extension), else the
  *  extension. It said `brew upgrade briefy` until the security pass (2026-09-25), and there is no formula. */
@@ -104,7 +104,7 @@ export const buildStamp = (): string => {
   return stamp;
 };
 
-/** Whether the daemon was built after this copy: an install that updated itself (`clients/self-update.ts`) runs the
+/** Whether the daemon was built after this copy: an install that updated itself (`harness/self-update.ts`) runs the
  *  new daemon while a window opened before keeps the old binary, and restarting from that window put the old one
  *  back. Stamps of one kind only — a binary's seconds, a checkout's file times in ms — else as before. Read by the
  *  start (`freshen.ts`) and by a connected window whose crew drifted from the daemon's (`engine/reconnect.ts`, S208). */
