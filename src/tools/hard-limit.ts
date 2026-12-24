@@ -26,7 +26,7 @@ import { agentShared } from '../workers/agent-homes.js';
 import { chatReads, ownHome, secretPlace } from '../workers/jail.js';
 import { inQuestion, namesAnswered, secretHeld } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
-import { takesYours } from './yours.js';
+import { takenSaid, takesYours } from './yours.js';
 
 const word = (w: string): string => basename(w.replace(/^\\/u, ''));
 const ADMIN: ReadonlySet<string> = new Set(['sudo', 'doas', 'su']);
@@ -167,7 +167,8 @@ export const lineLimit = async (command: string, ctx: Place, o: { readonly temp:
   if (!door && scan(command).unsure) return UNREAD_LINE;
   if (!door && opensOwnHome(ctx.cwd, command)) return OWN_HOME;
   for (const line of linesIn(command)) {
-    if (await takesYours(ctx.cwd, line, o)) return 'it deletes or replaces a file of yours past the project';
+    const taken = await takesYours(ctx.cwd, line, o);
+    if (taken !== null) return takenSaid(taken);
   }
   return null;
 };

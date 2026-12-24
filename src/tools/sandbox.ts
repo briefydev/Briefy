@@ -31,6 +31,7 @@ import { CONFIG_DIR } from '../workers/own-config.js';
 import { gitIn } from '../workers/worktree.js';
 import { cliFiles, gitHeld } from './held-places.js';
 import { reposThere, reposWatched, type ReposAside } from './repos-aside.js';
+import type { Reach, SiteCards } from './site-cards.js';
 import type { ToolContext } from './types.js';
 
 /** A line's sandbox: the jail it runs in, what it is told past its own environment — the proxy and the door's trust —
@@ -38,33 +39,14 @@ import type { ToolContext } from './types.js';
  *  written: called as the line starts, it lists the repos below the root, and what it answers moves aside each one the
  *  line made, after it (`repos-aside.ts`). */
 export type Sandbox = OwnSandbox & { readonly repos?: () => Promise<() => Promise<ReposAside | null>> };
-/** A line's answer on a site off the list, `host:port`: its card. */
-export type Reach = (site: string) => Promise<boolean>;
-
-/** **A site off the list is a card**, as a worker's is (`harness/egress-policy.ts`), asked once a site in a turn. Nothing
- *  reads what passes there, so the card says a yes lets the line write there too: a code host reached by its address,
- *  or one of the person's own, takes a push on that yes. `who`: what reaches it, as the card names it. */
-export const siteCards = (context: () => ToolContext, who: string): Reach => {
-  const said = new Map<string, Promise<boolean>>();
-  let turn = '';
-  return (site) => {
-    const ctx = context();
-    if (ctx.turnId !== turn) { said.clear(); turn = ctx.turnId; }
-    const asked = said.get(site) ?? ctx.ask(`${who} reaches ${site}, a site off Briefy’s list. Briefy does not read what it sends there, so a yes lets it write there too: a push, a post, a publish. Allow it?`, ['y', 'n']).then((answer) => answer === 'y');
-    said.set(site, asked);
-    return asked;
-  };
-};
-
 /** Each running line's own caller on the proxy, by the password only it is told, and its card for a site. */
 const lines = new Map<string, Reach>();
 let callers = 0;
 const HTTPS = 443;
-const siteOf = (host: string, port = HTTPS): string => `${host.includes(':') ? `[${host}]` : host}:${String(port)}`;
 /** The workers' terms (`harness/egress-policy.ts`): the list passes, but a code host no door meets; any other site is
  *  the line's card, and a caller no line holds reaches nothing. */
 const policy: EgressPolicy = ({ host, workerId, port }) =>
-  (onList(host, port) && !unguardedCodeHost(host) ? Promise.resolve(true) : lines.get(workerId)?.(siteOf(host, port)) ?? Promise.resolve(false));
+  (onList(host, port) && !unguardedCodeHost(host) ? Promise.resolve(true) : lines.get(workerId)?.({ host, port: port ?? HTTPS }) ?? Promise.resolve(false));
 let proxy: Egress | null = null;
 /** `strict`: no caller without a line's password gets through, so a worker that reaches this port gains nothing. */
 const chatProxy = (): Egress => {
@@ -213,8 +195,8 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
 
 /** **The sandbox a harness's own commands run in for its whole session** (`harness/own-door.ts`): one caller on the proxy
  *  until `done`, and a card for a site asked in the turn that reaches it. */
-export const sessionSandbox = async (context: () => ToolContext, also?: SandboxAlso): Promise<Result<Sandbox, string>> => {
+export const sessionSandbox = async (context: () => ToolContext, cards: SiteCards, also?: SandboxAlso): Promise<Result<Sandbox, string>> => {
   // The front opens its chat while it is still being made: the turn is read once it is whole.
   await Promise.resolve();
-  return chatSandbox(context().cwd, siteCards(context, 'A command the chat runs'), also);
+  return chatSandbox(context().cwd, cards.reach, also);
 };

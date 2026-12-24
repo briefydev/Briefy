@@ -97,6 +97,8 @@ export type OwnDoor = {
   readonly said: (id: string, output: unknown, failed: boolean) => void;
   /** An edit that went through, measured (`harness/made-here.ts`): one line of facts for the model's answer, or null. */
   readonly measured?: (id: string) => Promise<string | null>;
+  /** What a command's model is told of a card for a site that held it (`tools/site-cards.ts`), or null. */
+  readonly waited?: (id: string) => string | null;
 };
 
 export type ToolCall = { readonly id: string; readonly name: string; readonly input: unknown };

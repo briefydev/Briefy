@@ -154,13 +154,14 @@ const seenHook =
   };
 
 /** **An edit's answer, with the file it wrote measured** (`harness/made-here.ts`): facts the model reads beside the
- *  CLI's own words. Only a call that went through reaches this hook. */
+ *  CLI's own words. Only a call that went through is measured; one that failed says what held it, as any does. */
 const measuredHook =
   (own: OwnDoor): HookCallback =>
   async (input) => {
-    if (input.hook_event_name !== 'PostToolUse' || own.measured === undefined) return {};
-    const line = await own.measured(input.tool_use_id);
-    return line === null ? {} : { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: line } };
+    if (input.hook_event_name !== 'PostToolUse' && input.hook_event_name !== 'PostToolUseFailure') return {};
+    const measured = input.hook_event_name === 'PostToolUse' ? await own.measured?.(input.tool_use_id) : null;
+    const lines = [measured, own.waited?.(input.tool_use_id)].filter((line) => typeof line === 'string');
+    return lines.length === 0 ? {} : { hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: lines.join('\n') } };
   };
 
 /** A call the CLI refused before any hook ran, drawn as its answer comes back — with its refusal under it. */
@@ -258,7 +259,7 @@ export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness
       strictMcpConfig: false,
       canUseTool: gate(own, calls, callOf),
       onElicitation: elicited(own),
-      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, state, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }] },
+      hooks: { PreToolUse: [{ hooks: [forbidHook({ forbid: (tool, input) => own.forbid(tool, input, callOf(tool, isObject(input) ? input : {})) }), asksHook(own, state, callOf), seenHook(own, calls, callOf)] }], PostToolUse: [{ hooks: [measuredHook(own)] }], PostToolUseFailure: [{ hooks: [measuredHook(own)] }] },
     },
     heard: heardFrom(own, calls, callOf),
     hosts: (tool) => !OWN_SHELLS.has(tool) && tool !== 'ask_user',

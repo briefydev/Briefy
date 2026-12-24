@@ -45,8 +45,10 @@ const MADE_TEMP = /\$\(\s*mktemp\b[^()]*\)|`\s*mktemp\b[^`]*`/gu;
 
 const SETS = /^([A-Za-z_]\w*)=([\s\S]*)$/u;
 const GLOB = /[$`*?[{]/u;
-type Place = { readonly at: string; /** Counts only where it is a file: what a `>` or a copy writes over. */ readonly file: boolean };
+type Place = { readonly at: string; /** What the shell alone fills in past `at`: `*.txt`. */ readonly tail: string; /** Counts only where it is a file: what a `>` or a copy writes over. */ readonly file: boolean };
 
+/** What of a word only the shell can fill, from the folder it is in: nothing where the word is whole. */
+const tailOf = (said: string): string => { const cut = said.search(GLOB); return cut < 0 ? '' : said.slice(said.lastIndexOf('/', cut) + 1); };
 /** A shell's folder and names as a line goes on, and a word of it as a place. */
 const followed = (cwd: string, temp: string | null): { readonly cd: (to: string) => void; readonly set: (words: Words) => void; readonly filled: (word: string) => string; readonly placed: (word: string) => string | null; readonly here: () => string } => {
   const names = new Map([['HOME', homedir()], ['PWD', cwd], ['TMPDIR', temp ?? tmpdir()]]);
@@ -73,19 +75,19 @@ const namedOn = (command: string): Words => {
   return [...said].filter((w) => w !== '' && w !== '/' && !w.startsWith('-') && !programs.has(w));
 };
 
-/** The places a line deletes or writes over, as far as its words say. */
-const takenBy = async (cwd: string, line: string, o: { readonly temp: string | null; readonly emptied: (place: string) => boolean }): Promise<readonly Place[]> => {
+/** The places a line deletes or writes over, as far as its words say; `unsure` where only the shell knows which. */
+const takenBy = async (cwd: string, line: string, o: { readonly temp: string | null; readonly emptied: (place: string) => boolean }): Promise<{ readonly places: readonly Place[]; readonly unsure: boolean }> => {
   const command = line.replace(MADE_TEMP, join(tmpdir(), 'made'));
   const shell = followed(cwd, o.temp);
   /** Programs that lose a place only the shell can know. */
   const unread: string[] = [];
-  const places = (words: Words, o: { readonly file: boolean }): readonly Place[] => words.flatMap((w) => { const at = shell.placed(w); return at === null ? [] : [{ at, file: o.file }]; });
+  const places = (words: Words, o: { readonly file: boolean }): readonly Place[] => words.flatMap((w) => { const at = shell.placed(w); return at === null ? [] : [{ at, tail: tailOf(shell.filled(w)), file: o.file }]; });
   const lost = (program: string, rest: Words): readonly Place[] => {
     const said = (TAKES[program] ?? named)(rest);
     if (!COPIES.has(program) && said.some((w) => shell.placed(w) === null)) unread.push(program);
     // A folder deleted whole goes with its git store, which no copy of the project holds.
     const whole = program === 'rm' && named(rest).some((w) => !GLOB.test(shell.filled(w)) && shell.placed(w) === resolve(cwd));
-    return [...places(said.filter((w) => !w.startsWith('=')), { file: false }), ...places(said.filter((w) => w.startsWith('=')).map((w) => w.slice(1)), { file: true }), ...(whole ? [{ at: join(cwd, '.git'), file: false }] : [])];
+    return [...places(said.filter((w) => !w.startsWith('=')), { file: false }), ...places(said.filter((w) => w.startsWith('=')).map((w) => w.slice(1)), { file: true }), ...(whole ? [{ at: join(cwd, '.git'), tail: '', file: false }] : [])];
   };
   /** What one program of the line takes: what it loses, or a file it moves where the temp folder is emptied. */
   const takenIn = async (program: string, words: Words, rest: Words): Promise<readonly Place[]> => {
@@ -106,14 +108,22 @@ const takenBy = async (cwd: string, line: string, o: { readonly temp: string | n
     if (program === 'cd') shell.cd(rest[0] ?? '~');
     else taken.push(...(await takenIn(program, words, rest)));
   }
-  return unread.length > 0 ? [...taken, ...places(namedOn(command), { file: false })] : taken;
+  return unread.length > 0 ? { places: [...taken, ...places(namedOn(command), { file: false })], unsure: true } : { places: taken, unsure: false };
 };
 
 /** Where nothing is kept, so nothing is lost. */
 const SINK = /^\/dev\/(?:null|std(?:in|out|err)|tty|fd\/\d+)$/u;
 
-/** Whether `command` deletes or writes over a file of the person's. `since`: when the turn began. */
-export const takesYours = async (cwd: string, command: string, o: { readonly temp: string | null; readonly since: number }): Promise<boolean> => {
+/** A place as the card names it: under `~` where it is, and where the disk has it, if a link leads elsewhere. */
+const homed = (path: string): string => (within(path, homedir()) ? `~${path.slice(homedir().length)}` : path);
+const nameOf = ({ at, tail }: Place): string => {
+  const real = onDiskSoFar(at);
+  return `${homed(tail === '' ? at : join(at, tail))}${real === at ? '' : ` (on disk ${homed(tail === '' ? real : join(real, tail))})`}`;
+};
+
+export type Taken = { readonly names: readonly string[]; /** Only the shell knows which: the names are those the line could mean. */ readonly unsure: boolean };
+/** **The files of the person's `command` deletes or writes over**, or null for none. `since`: when the turn began. */
+export const takesYours = async (cwd: string, command: string, o: { readonly temp: string | null; readonly since: number }): Promise<Taken | null> => {
   const project = onDiskSoFar(cwd);
   const open = [tmpdir(), '/tmp', '/var/tmp', ...toolCaches()].map(onDiskSoFar);
   const emptied = (p: string): boolean => open.some((d) => p !== d && within(p, d));
@@ -126,5 +136,11 @@ export const takesYours = async (cwd: string, command: string, o: { readonly tem
     const is = await tryCatch(() => lstat(p));
     return is.ok && (!file || is.value.isFile()) && is.value.birthtimeMs < o.since;
   };
-  return (await Promise.all((await takenBy(cwd, command, { temp: o.temp, emptied: (p) => emptied(onDiskSoFar(p)) })).map(yours))).some(Boolean);
+  const { places, unsure } = await takenBy(cwd, command, { temp: o.temp, emptied: (p) => emptied(onDiskSoFar(p)) });
+  const lost = await Promise.all(places.map(async (place) => ((await yours(place)) ? [nameOf(place)] : [])));
+  const names = [...new Set(lost.flat())];
+  return names.length === 0 ? null : { names, unsure };
 };
+/** Why such a line asks: every file it names, however many. */
+export const takenSaid = ({ names, unsure }: Taken): string =>
+  unsure ? `it may delete or replace files of yours past the project. Briefy cannot tell which; the command names ${names.join(', ')}` : `it deletes or replaces ${names.length === 1 ? 'a file' : 'files'} of yours past the project: ${names.join(', ')}`;

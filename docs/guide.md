@@ -884,7 +884,10 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   (npm's, Bun's, Cargo's and Go's, and on macOS pip's, Poetry's, Yarn's and pnpm's in `~/Library/Caches`) and Briefy's
   tool home, where Go, Cargo, pip, uv, Bun and Yarn keep their homes as on a worker's, and reach the web through the proxy on a worker's
   terms. A site off the list, a git host or registry of your own or an address by number among them, is a card, once a
-  site in a turn; nothing reads what passes there, so the card says a yes lets the command write there too. A code
+  site in a turn, unless you allowed the site always for this repo on a worker's card; the card names the command, or
+  each it may be where that CLI runs several, and nothing reads what passes there, so it says a yes lets the command
+  write there too. The wait for your answer, up to three minutes, does not count against the time limit of Briefy's own
+  chat shell; a limit the command or that CLI sets itself does run, and the chat's model is told that it waited on you. A code
   host's or registry's write is refused at the request whatever script, alias or program makes it, and no login rides
   there, so a private repo is not fetched either; with the door off (`BRIEFY_CODE_HOST_DOOR=0`) those hosts are cards
   too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
@@ -928,7 +931,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   typed yourself runs as you, as it would in your terminal.
   Any chat whose commands run as you says so once, on a `no sandbox` row before the first one.
   A card also comes first, on every dial, for a command Briefy reads as one that reads a secret, deletes or replaces a
-  file past the project, runs as the administrator, changes the machine's settings or reaches another machine. No
+  file past the project (the card names each file, or says that Briefy cannot tell which and names those it may be), runs as the administrator, changes the machine's settings or reaches another machine. No
   command is read as one that pays: nothing on a line shows that it does, and a URL that says *pay* is no proof. A command only reads where each program it runs has no way to write a file or run another (`cat`, `grep`,
   `ls`, `diff`; not `sed`, `sort`, `find`, `rg`, `printf` or git, which can, whatever their flags). The git tool only reads
   in git's own reading forms: `log`, `diff`, `status` and the like, or a branch, tag, stash or remote listed; a file named

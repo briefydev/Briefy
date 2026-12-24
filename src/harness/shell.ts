@@ -17,7 +17,7 @@ import { gitVerbAt } from '../core/shell-line.js'; import { headOf, segmentsOf, 
 import { detectJailBackend, jailFor, unjailed, type Jail } from '../workers/jail.js';
 import { agentReads } from '../workers/agent-homes.js';
 import { asLaunched } from '../workers/owner-mark.js';
-import { runCommand, type Owned } from '../workers/raw-tools.js';
+import type { CommandClock } from '../workers/command-clock.js'; import { runCommand, type Owned } from '../workers/raw-tools.js';
 import { shellCheckout } from './shell-checkout.js';
 import { lookOf } from './shell-look.js';
 import { groupGone, killGroup } from './kill-group.js';
@@ -48,12 +48,12 @@ const ownShell = (signal: AbortSignal) => (child: ChildProcess): Owned => {
 };
 
 /** `signal` stops the line; `env` is what it is told past the worker's own environment — the turn's temp folder
- *  (`turn-scratch.ts`). */
-export const runShell = async (cwd: string, command: string, jail = unjailed(), o: { readonly signal?: AbortSignal; readonly env?: Readonly<Record<string, string>> } = {}): Promise<ShellRun> => {
-  const { signal, env = {} } = o;
+ *  (`turn-scratch.ts`); `clock` is what its time limit runs on. */
+export const runShell = async (cwd: string, command: string, jail = unjailed(), o: { readonly signal?: AbortSignal; readonly env?: Readonly<Record<string, string>>; readonly clock?: CommandClock } = {}): Promise<ShellRun> => {
+  const { signal, env = {}, ...clock } = o;
   // Only the owner's explicit `!` command uses the unconfined default; model calls supply their jail.
   if (signal?.aborted === true) return { command, output: 'command stopped before it started', ok: false };
-  const r = await runCommand(cwd, command, jail, { env: { ...workerEnv(), ...env }, ...(signal === undefined ? {} : { own: ownShell(signal) }) });
+  const r = await runCommand(cwd, command, jail, { ...clock, env: { ...workerEnv(), ...env }, ...(signal === undefined ? {} : { own: ownShell(signal) }) });
   return r.ok ? { command, output: r.value, ok: true } : { command, output: r.error, ok: false };
 };
 

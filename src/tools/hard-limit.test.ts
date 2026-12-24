@@ -1,5 +1,6 @@
 // Which commands ask first, on every route and dial (`hard-limit.ts`): what publishes, reads a secret, deletes past the
 // project or changes the machine. Anything else is ordinary work, and runs.
+import { realpathSync, symlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -145,7 +146,19 @@ describe('the one reading of which commands ask first', () => {
   });
 
   it('reads a home opened as the project as no project: nothing in it is kept for ^Z', async () => {
-    expect(await takesYours(dirname(homedir()), `rm -rf ${basename(homedir())}`, { temp: null, since: Date.now() })).toBe(true);
+    expect(await takesYours(dirname(homedir()), `rm -rf ${basename(homedir())}`, { temp: null, since: Date.now() })).toEqual({ names: ['~'], unsure: false });
+  });
+
+  // The person says yes to a deletion: the card says of what, however long the command around it.
+  it('names each file of yours a line would delete, says where a link leads, and says so where only the shell knows which', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one' }, 'base');
+    symlinkSync('/etc', join(dir, 'link'));
+    const etc = realpathSync('/etc'), named = (file: string): string => `/etc/${file}${etc === '/etc' ? '' : ` (on disk ${etc}/${file})`}`;
+    const said = (line: string): Promise<string | null> => hardLimit(line, toolCtx(dir), null);
+    expect(await said("python3 - <<'E'\nprint(1)\nE\nrm /etc/hosts /etc/shells")).toBe(`it deletes or replaces files of yours past the project: ${named('hosts')}, ${named('shells')}`);
+    expect(await said('rm /etc/host*')).toBe(`it deletes or replaces a file of yours past the project: ${named('host*')}`);
+    expect(await said('rm link/hosts')).toMatch(new RegExp(`past the project: \\S+/link/hosts \\(on disk ${etc}/hosts\\)$`, 'u'));
+    expect(await said('for f in /etc/hosts /etc/shells; do rm "$f"; done')).toBe(`it may delete or replace files of yours past the project. Briefy cannot tell which; the command names ${named('hosts')}, ${named('shells')}`);
   });
 
   // 2026-12-16, the owner's till exam: two cards in one job, each for a copy of the project tried in a temp folder.

@@ -15,7 +15,9 @@ import { scratchEnv, turnScratch } from '../harness/turn-scratch.js';
 import { settleSnap } from '../harness/snapshot.js';
 import { defineTool, toolOk, type ToolContext } from './types.js';
 import { saidAsYou } from './as-you.js';
-import { chatSandbox, siteCards, type Sandbox } from './sandbox.js';
+import { commandClock, type CommandClock } from '../workers/command-clock.js';
+import { chatSandbox, type Sandbox } from './sandbox.js';
+import { siteCards } from './site-cards.js';
 import { PUBLISHING, UNREAD_LINE } from './hard-limit.js';
 import { pushAsks, pushSaid } from './push-ask.js';
 import { pushedSecret } from './push-secrets.js';
@@ -59,26 +61,31 @@ export const shell = measuring(defineTool({
     const repos = await reposOf(box, input.command, ctx);
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
     const run = background ? startedOn : ran;
-    return kept(noted(await run(input.command, ctx, { box, pushes, repos }), noteOf(where), box?.storeShut), snap, input.command, ctx);
+    return kept(noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box?.storeShut), snap, input.command, ctx);
   },
 }));
 
 const OUTSIDE = 'it runs outside Briefy’s sandbox, as you, with your logins';
+/** A line's cards for a site: the clock they hold, and what its answer says of them. */
+type Asked = { readonly clock: CommandClock; readonly waited: () => string | null };
+const LINE = 'line';
 /** **Where a line runs**: in the chat's sandbox; outside it as the person once they say yes to `outside`, the card's
  *  reason; or, where this machine has none, as the person, read as before (`open`, why there is none). A program that
  *  reaches the desk goes outside on a card: the sandbox closes the desk to it, the program says nothing of being turned
  *  away (`harness/shell.ts DESK`), and outside it nothing stops what else the line runs. */
-type Where = { readonly sandbox: Sandbox } | { readonly outside: string } | { readonly open: string };
+type Where = { readonly sandbox: Sandbox; readonly asked: Asked } | { readonly outside: string } | { readonly open: string };
 const whereOf = async (input: { readonly command: string; readonly outside?: boolean | undefined }, ctx: ToolContext): Promise<Where> => {
   if (input.outside === true) return { outside: OUTSIDE };
-  const sandbox = await chatSandbox(ctx.cwd, siteCards(() => ctx, `“${input.command}”`));
+  const clock = commandClock(), cards = siteCards(() => ctx, () => [{ id: LINE, command: input.command }], clock.hold);
+  const sandbox = await chatSandbox(ctx.cwd, cards.reach);
   saidAsYou(ctx, { jailed: sandbox.ok });
   if (!sandbox.ok) return { open: sandbox.error };
   const desk = deskProgram(input.command);
-  if (desk === undefined) return { sandbox: sandbox.value };
+  if (desk === undefined) return { sandbox: sandbox.value, asked: { clock, waited: () => cards.waited(LINE) } };
   sandbox.value.done();
   return { outside: `${OUTSIDE}: ${desk} reaches your desk, which the sandbox closes` };
 };
+const askedIn = (where: Where | null): Asked | undefined => (where !== null && 'sandbox' in where ? where.asked : undefined);
 const boxOf = (where: Where | null): Sandbox | undefined => (where !== null && 'sandbox' in where ? where.sandbox : undefined);
 /** Why a line does not run where it would, or null: a typed line runs; one outside the sandbox asks for that, every
  *  time, its card naming the reading's `why` first — a limit, or no copy kept for ^Z; any other asks only where `why`
@@ -142,7 +149,7 @@ const told = (answer: Result<string, string>, said: string | null | undefined): 
 /** A line run here, foreground or left running, in `box` where one is given, else as the person, its pushes decided by
  *  `pushes`, and its repos settled by `repos` after it: a line left running a beat after its start and again when it
  *  ends, by itself or stopped. */
-type Around = { readonly box?: Sandbox | undefined; readonly pushes?: Pushes | undefined; readonly repos?: Repos | undefined };
+type Around = { readonly box?: Sandbox | undefined; readonly asked?: Asked | undefined; readonly pushes?: Pushes | undefined; readonly repos?: Repos | undefined };
 type Run = (command: string, ctx: ToolContext, o: Around) => Promise<Result<string, string>>;
 
 /** **The programs this tool left running, and the folder each was started for** (the walk, 2026-12-08: every start
@@ -210,13 +217,16 @@ const tempOf = (ctx: ToolContext): Promise<string | null> => (ctx.turnKind === '
 /** Programs whose run asks for a window: nothing here sees one open, so the answer says so (`show-file.ts SEEN`). */
 const WINDOWED: ReadonlySet<string> = new Set(['open', 'osascript']);
 
+const seenOn = (command: string, run: Result<string, string>): Result<string, string> => (run.ok && WINDOWED.has(deskProgram(command) ?? '') ? toolOk(`${run.value}\n${SEEN}`) : run);
+
 /** The line, run once — in its sandbox, or as the person. The turn's stop reaches it: Esc, the turn over, or the daemon
  *  closing the front stops its whole group. */
-const ran: Run = async (command, ctx, { box, pushes, repos }) => {
+const ran: Run = async (command, ctx, { box, asked, pushes, repos }) => {
   const temp = await tempOf(ctx);
   const env = { ...(temp === null ? {} : scratchEnv(temp)), ...box?.env, ...pushes?.env };
-  const run = answered(await runShell(ctx.cwd, command, box?.jail, { ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), env }).finally(() => release(box, pushes)));
-  return told(run.ok && WINDOWED.has(deskProgram(command) ?? '') ? toolOk(`${run.value}\n${SEEN}`) : run, await repos?.());
+  const own = { ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(asked === undefined ? {} : { clock: asked.clock }), env };
+  const run = answered(await runShell(ctx.cwd, command, box?.jail, own).finally(() => release(box, pushes)));
+  return told(told(seenOn(command, run), asked?.waited()), await repos?.());
 };
 
 /** The project kept before the line, settled after it: the answer says what `^Z` takes back. */

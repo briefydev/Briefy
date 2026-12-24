@@ -443,6 +443,28 @@ describe('the chat’s own commands', () => {
     } finally { harness.done?.(); await endTurn(dir, 't1'); }
   }, 60_000);
 
+  // One way out serves every command of the session, so the card names the one running, or each it may be.
+  inSandbox('have a site’s card name the command that wants it, and the model told of the wait on a failed one', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base'), asked: string[] = [];
+    const ctx = { ...toolCtx(dir), ask: (text: string) => { asked.push(text); return new Promise<string>((done) => { setTimeout(done, 1500, 'n'); }); } };
+    const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir), { hooks } = harness.options;
+    const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
+    const bash = async (id: string, host: string): Promise<void> => {
+      const command = `curl -s --max-time 1 https://${host}/`;
+      await run(hooks?.PreToolUse?.[0]?.hooks[2], pre('Bash', { command }, id));
+      await new Promise((done) => { execFile(prefix, [command], { cwd: dir }, done); });
+    };
+    try {
+      await bash('u1', 'one.invalid');
+      await vi.waitFor(async () => {
+        expect(await run(hooks?.PostToolUseFailure?.[0]?.hooks[0], { ...pre('Bash', {}, 'u1'), hook_event_name: 'PostToolUseFailure', error: 'exit 28' } as Parameters<typeof run>[1])).toMatchObject({ hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: expect.stringContaining('The user said no to that site.') as unknown } });
+      }, 10_000);
+      await bash('u2', 'two.invalid');
+      expect(asked[0]).toMatch(/^A command the chat runs wants to reach one\.invalid:443,.*\nThe command: “curl -s --max-time 1 https:\/\/one\.invalid\/”$/u);
+      expect(asked[1]).toMatch(/^One of 2 commands the chat runs wants to reach two\.invalid:443,.*\nThe commands: “curl .*one.*”\n“curl .*two.*”$/u);
+    } finally { harness.done?.(); await endTurn(dir, 't1'); }
+  }, 60_000);
+
   // A call its own CLI refuses early never reaches a hook, and is shown from its answer: it is marked too.
   it('are shown as run in the sandbox where they are, one the CLI refused before any hook included', async () => {
     const { door } = heardDoor(), marks: unknown[] = [];
