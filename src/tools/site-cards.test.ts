@@ -68,6 +68,21 @@ describe('a site’s card and the command it is for', () => {
     expect([c.asker.pending(), await asked]).toEqual([[], false]);
   });
 
+  it('stands past the answer of a command its CLI moved to the background, whose site a yes still lets through', async () => {
+    const c = chat();
+    c.runs('build');
+    const asked = c.reach('one.example');
+    c.cards.left('build');
+    c.cards.ended('build', false);
+    expect(await c.up()).toEqual([card(['one.example'], 'build')]);
+    c.answer('y');
+    expect(await asked).toBe(true);
+    const next = c.reach('two.example');
+    expect(await c.up()).toEqual([card(['two.example'], 'build')]);
+    c.cards.over('build');
+    expect([c.asker.pending(), await next]).toEqual([[], false]);
+  });
+
   it('keeps an answer for the turn after its command ends, and a card no running command raised until the turn’s end', async () => {
     const c = chat();
     c.runs('a');

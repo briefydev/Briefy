@@ -228,6 +228,14 @@ const wroteIn = (m: SDKMessage, calls: Calls): void => {
   for (const block of m.message.content) if (block.type === 'tool_use') calls.written.set(block.id, { tool: block.name, input: isObject(block.input) ? block.input : {} });
 };
 
+/** An answer of a command that still runs, told before it is said: the CLI moves one past its time limit to the
+ *  background, and its structured answer names the task it is there. */
+const movedOn = (own: OwnDoor, answers: readonly unknown[], result: unknown): void => {
+  const [only] = answers;
+  if (answers.length !== 1 || !isObject(only) || typeof only['tool_use_id'] !== 'string') return;
+  if (isObject(result) && typeof result['backgroundTaskId'] === 'string') own.left?.(only['tool_use_id']);
+};
+
 /** What the CLI says of a call beside its answer: a refusal's reason, and the end of a command left running. */
 const heardOf = (own: OwnDoor, calls: Calls, m: Extract<SDKMessage, { type: 'system' }>): void => {
   if (m.subtype === 'permission_denied') calls.denied.set(m.tool_use_id, plainWords(m.decision_reason));
@@ -243,6 +251,7 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
   if (m.type !== 'user' || !Array.isArray(m.message.content)) return;
   const answers = m.message.content.filter((b) => isObject(b) && b.type === 'tool_result');
   const fact = answers.length === 1 ? factOfOwn(m.tool_use_result) : null;
+  movedOn(own, answers, m.tool_use_result);
   for (const block of answers) {
     if (block.type !== 'tool_result') continue;
     refusedEarly(own, calls, block.tool_use_id, callOf);
