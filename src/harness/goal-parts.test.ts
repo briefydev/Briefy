@@ -73,6 +73,20 @@ describe('immutable accepted goal parts', () => {
     } finally { f.store.close(); }
   });
 
+  it('files each piece with the title its plan gave it, on its row and on the event that says it was filed', () => {
+    const titled: Plan = { tasks: PLAN.tasks.map((t, i) => (i === 0 ? { ...t, title: 'Export' } : t)) };
+    const f = fixture(freshStore(), titled);
+    try {
+      const said: unknown[] = [];
+      f.bus.subscribe((event) => { if (event.type === 'task.created') said.push(event.origin); });
+      const filed = filePlanTasks(f.o, f.id, titled);
+      if (!filed.ok) throw new Error(filed.error);
+      const origins = [{ kind: 'goal', ref: f.id, facts: { title: 'Export' } }, { kind: 'goal', ref: f.id }];
+      expect(filed.value.map((id) => requiredTask(f.store, id).origin)).toEqual(origins);
+      expect(said).toEqual(origins);
+    } finally { f.store.close(); }
+  });
+
   it('retains the actual accepted text when the current plan, task brief and membership change', () => {
     const f = fixture();
     try {

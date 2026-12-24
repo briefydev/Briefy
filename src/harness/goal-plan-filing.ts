@@ -6,6 +6,7 @@ import type { PendingEvent, Stamped } from '../core/events.js';
 import { acceptedGoalParts, goalPartEvents, partsOrRows, saveGoalParts } from '../memory/goal-parts.js';
 import { taskIn, type Store, type TaskRow, type GoalRow } from '../memory/store.js';
 import { goalParent } from '../memory/goal-requirements.js';
+import { filedAs } from '../memory/work-origin.js';
 import type { GoalsOptions } from './goals.js';
 import { bindFiledParent, planRequest } from './accounting-parent.js';
 import { shutFor } from './goal-waits.js';
@@ -57,16 +58,11 @@ export const liveGoal = (store: Store, goalId: string, what: string, o: { readon
   if (shut !== null || (o.paused === undefined && pausedByOwner(read.value))) throw new Error(shut ?? `${what} is paused by its owner`);
   return read.value;
 };
-const currentGoal = (o: PlanFiling, goalId: string): GoalRow => {
-  const row = liveGoal(o.store, goalId, 'the plan goal');
-  approvalCurrent(o, row);
-  return row;
-};
 const inserted = (o: PlanFiling, goalId: string | null, plan: Plan): readonly string[] => {
   const parent = planRequest(o.store, goalId);
   if (!parent.ok) throw new Error(parent.error.message);
   return plan.tasks.map((task) => {
-    const made = o.store.addTaskFrom({ kind: 'goal', ref: goalId ?? '' }, briefFor(task), task.mode, { mustPass: task.checks });
+    const made = o.store.addTaskFrom({ kind: 'goal', ref: goalId ?? '', ...(task.title === undefined ? {} : { facts: { title: task.title } }) }, briefFor(task), task.mode, { mustPass: task.checks });
     if (!made.ok) throw made.error;
     const bound = bindFiledParent(o.store, { kind: 'task', id: made.value }, parent.value);
     if (!bound.ok) throw bound.error;
@@ -100,7 +96,7 @@ const link = (o: PlanFiling, at: Links): void => {
   at.plan.tasks.forEach((task, index) => {
     const id = at.ids[index] ?? '';
     const saved = moveTask({ store: o.store, bus: { inject: at.publish } }, id, { goalId: at.goalId, ...(at.repo === undefined ? {} : { repo: at.repo }), dependsOn: mapped(task.depends_on), ...(task.shares_on === undefined ? {} : { sharesOn: mapped(task.shares_on) }), ...o.starting },
-      { type: 'task.created', ...partMetadata(at, index, task), brief: briefFor(task), compiled: null, ...plannedFiles(task), review: at.plan.review, commits: at.plan.commits });
+      { type: 'task.created', ...partMetadata(at, index, task), brief: briefFor(task), compiled: null, ...filedAs(taskIn(o.store, id)), ...plannedFiles(task), review: at.plan.review, commits: at.plan.commits });
     if (!saved.ok) throw saved.error;
   });
 };
@@ -114,8 +110,9 @@ const continuationCurrent = (o: PlanFiling, row: GoalRow): void => {
   if (prior.some((entry) => entry.value.source === 'continuation' && entry.value.basis === `continuation:${source}`)) throw new Error('this accepted part already has a recorded continuation');
 };
 const planGoal = (o: PlanFiling, goalId: string | null, plan: Plan): GoalRow | null => {
-  const row = goalId === null ? null : currentGoal(o, goalId);
-  if (row === null) return null;
+  if (goalId === null) return null;
+  const row = liveGoal(o.store, goalId, 'the plan goal');
+  approvalCurrent(o, row);
   if (o.approval === undefined) {
     continuationCurrent(o, row);
     if (plan.tasks.length === 0) throw new Error('an empty continuation cannot fulfill an accepted part');

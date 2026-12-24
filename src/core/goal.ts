@@ -6,6 +6,8 @@ import { briefLine, compileIntent, type Mode } from './intent.js';
 
 const plannedSchema = z.object({
   line: z.string().min(1),
+  /** A few words that tell this piece from the goal's others: the briefs often open alike. Absent, its row says its number. */
+  title: z.string().trim().min(1).optional().catch(undefined),
   mode: z.enum(['investigate', 'implement', 'review', 'browse', 'run']).default('implement'),
   /** Indexes into this same plan: the task starts when all of them have reported done. */
   depends_on: z.array(z.number().int().nonnegative()).default([]),

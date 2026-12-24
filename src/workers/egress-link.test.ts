@@ -46,7 +46,7 @@ const settled = async (): Promise<void> => {
 
 /** A proxy whose policy answers `said` — refuses every host, unless told — each ask kept; listening, and `who`'s
  *  `name:password`, known on the thread. */
-const proxyFor = async (who: string, said: () => Promise<boolean> = () => Promise.resolve(false)): Promise<{ readonly egress: Egress; readonly asks: EgressAsk[]; readonly port: number; readonly user: string }> => {
+const proxyFor = async (who: string, said: () => Promise<boolean | null> = () => Promise.resolve(false)): Promise<{ readonly egress: Egress; readonly asks: EgressAsk[]; readonly port: number; readonly user: string }> => {
   const asks: EgressAsk[] = [];
   const egress = egressThrough(
     (ask) => {
@@ -107,6 +107,11 @@ describe('the egress thread', () => {
     await settled();
     expect(await statusOf(m)).toBe(403);
     expect(api.seen).toHaveLength(3);
+  });
+
+  onHost('tells a worker that nobody answered apart from a no', async () => {
+    const p = await proxyFor('w-thread-5', () => Promise.resolve(null));
+    expect(await connectVia(p.port, 'example.test:443', p.user)).toContain('403 Nobody answered');
   });
 
   onHost('asks the daemon about a host off the list as the worker that asked — and never for one without its password', async () => {
