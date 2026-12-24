@@ -222,12 +222,12 @@ export const touchedIn = (cwd: string, range: string): Promise<readonly string[]
 
 /** "Did the summary drop anything" (pain 4, E16): every path the branch changed since its base is in the report's
  *  changes — said, not refused. A round was failed on "report omits: package-lock.json" over a green build (#74).
- *  The list is read from the commits now (`workers/committed.ts`), so what is left to say is a file the worker named
- *  that they do not hold (`unheld`); an omission is still said where git could not be read for it. */
+ *  The list is read from the commits now (`workers/committed.ts`), so what is left to say is a path the worker named
+ *  that matches none of them (`unheld`), quoted whole as it wrote it; an omission is still said where git could not be read for it. */
 const summarised = (changed: readonly string[], report: Report): Check => {
   const reported = new Set(report.changes.map((c) => c.path));
   const dropped = changed.filter((path) => ![...reported].some((p) => p === path || path.endsWith(p) || p.endsWith(path)));
-  const faults = [...(dropped.length === 0 ? [] : [`report omits: ${dropped.join(', ')}`]), ...(report.unheld === undefined ? [] : [`report names files its commits do not hold: ${report.unheld.join(', ')}`])];
+  const faults = [...(dropped.length === 0 ? [] : [`report omits: ${dropped.join(', ')}`]), ...(report.unheld === undefined ? [] : [`report lists paths that match no file its commits changed: ${report.unheld.map((path) => `“${path}”`).join(', ')}`])];
   return warned('summary', faults.length === 0 ? null : faults.join('; '), `${String(changed.length)} changed paths all reported`);
 };
 

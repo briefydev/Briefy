@@ -351,6 +351,14 @@ describe('the shared task boundary', () => {
     const [event] = await structured(emptyReport({ summary: 'Retries', changes: [{ path: 'Briefy/src/b.ts', kind: 'modified', note: 'the retry' }, { path: 'a.ts', kind: 'modified', note: 'the guard' }, { path: 'ata.ts', kind: 'added', note: 'invented' }] }));
     expect(event).toMatchObject({ type: 'output', output: { unheld: ['ata.ts'], changes: [{ path: 'src/b.ts', note: 'the retry', added: 3 }, { path: 'src/a.ts', note: 'the guard' }, { path: 'src/data.ts', kind: 'added', note: '' }] } });
   });
+  it('holds a folder the worker named where its commits hold a file in it, and no folder they do not touch', async () => {
+    commits('1\t0\tshared/src/rest.ts\0' + '1\t0\tserver/src/routes/auth.ts\0', 'A\0shared/src/rest.ts\0A\0server/src/routes/auth.ts\0');
+    const named = ['shared/', 'shared', 'server/src/routes/', 'src/routes', 'kanban/shared/', 'share', 'client/', 'shared/src/rest'];
+    const [event] = await structured(emptyReport({ summary: 'Foundation', changes: named.map((path) => ({ path, kind: 'added' as const, note: 'its words' })) }));
+    expect(event).toMatchObject({ type: 'output', output: { unheld: ['share', 'client/', 'shared/src/rest'] } });
+    // A folder's words are about all of it, so no one file in it is given them.
+    expect(event).toMatchObject({ output: { changes: [{ path: 'shared/src/rest.ts', note: '' }, { path: 'server/src/routes/auth.ts', note: '' }] } });
+  });
   it('keeps a structured report\'s own list where git cannot be read or there is no base, as before', async () => {
     const own = emptyReport({ summary: 'Retries', changes: [{ path: 'src/a.ts', kind: 'modified', note: 'the retry', added: 2, removed: 0 }] });
     const read = vi.spyOn(git, 'daemonGit').mockResolvedValue(err(new Error('git read refused')));

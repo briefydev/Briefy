@@ -15,7 +15,7 @@ const CONFIDENCE_MAX = 1;
 
 /** `added`/`removed` are the file's `+a −d`, the row the report face draws per file — read from the commits
  *  (`committed.ts`), never counted by the worker, so the schema a worker is handed leaves them out. */
-const change = z.object({ path: z.string(), kind: z.enum(['added', 'modified', 'deleted']), note: z.string(), added: z.number().int().nonnegative().nullish(), removed: z.number().int().nonnegative().nullish() });
+const change = z.object({ path: z.string().describe('one file, from the repo root; each file is an entry of its own'), kind: z.enum(['added', 'modified', 'deleted']), note: z.string(), added: z.number().int().nonnegative().nullish(), removed: z.number().int().nonnegative().nullish() });
 /** `applies: false` is the third answer an acceptance line has (row 13): not proven, not failed — *does not apply
  *  to this change*, with why in `evidence`. Without it a worker had two words for "a plain-JS repo has no types" and
  *  picked the tick, so two lines read ✓ against their own evidence. Absent reads as `true`. */
