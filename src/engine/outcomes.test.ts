@@ -108,6 +108,17 @@ describe('an outcome is a toast, and stays in the conversation', () => {
     expect(taken.frame().join('\n')).not.toContain('^Z undoes the merge');
   });
 
+  it.each([120, 80, 50])('draws the line and its answer once each at %i columns, and says a running merge was accepted', (cols) => {
+    const m = mount({ size: { cols, rows: 40 } });
+    answered(m, { kind: 'command', input: '/pause 3', text: 'paused #3' });
+    const paused = m.frame();
+    expect([paused.filter((r) => r.includes('❯ /pause 3')).length, paused.filter((r) => r.includes('paused #3')).length]).toEqual([1, 1]);
+    answered(m, { kind: 'command', input: '/merge 4', text: `/merge 4 ${TAKEN}` });
+    const taken = m.frame();
+    process.stdout.write(`\n${taken.join('\n')}\n`);
+    expect([taken.filter((r) => r.includes('❯ /merge 4')).length, taken.filter((r) => r.includes('/merge 4 accepted')).length]).toEqual([1, 1]);
+  });
+
   it('says the answer once to a screen reader', () => {
     const m = mount({ caps: { reader: true } });
     answered(m, { kind: 'command', input: '/pause 3', text: 'paused #3' });

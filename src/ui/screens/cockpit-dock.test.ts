@@ -227,10 +227,6 @@ describe('collapsed, zoomed, and how many rows it takes', () => {
     expect(dockRowsIn(at(running, 500))).toBe(dockRowsIn(f));
     expect(dockRowsIn(at(done, 5_000))).toBe(Math.max(dockRowsIn(f), Math.round(workRows(f) / 2)));
     expect(dockRowsIn(at(done, 30_000))).toBe(dockRowsIn(f));
-    const rows = drawn(at(done, 5_000));
-    expect(rows.filter((r) => r.includes('❯ /pause 3'))).toHaveLength(1);
-    expect(rows.filter((r) => r.includes('paused #3'))).toHaveLength(1);
-    process.stdout.write([500, 5_000, 30_000].map((now) => drawn(at(now === 500 ? running : done, now)).join("\n")).join("\n\n"));
   });
 
   it('promises no shrinking on a dock that fills the work area anyway (the Briefy tab)', () => {
