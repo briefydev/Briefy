@@ -782,6 +782,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **The proxy.** A worker's sandboxed commands, and those of Briefy's own chat shell, reach the web only through
   Briefy's proxy. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
+  A task's card also offers “any site for this task”: every site it asks for by name passes with no further card,
+  each one said in the conversation, until the task ends, reads a secret, or Briefy restarts. The task could send project files to any of them.
   On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems), a
   sandboxed command only reads: a push, a publish, a package taken down or any other write is refused at the request,
   whatever command made it, and no login it sends is passed on. Briefy delivers a task's work itself.
