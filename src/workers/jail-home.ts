@@ -242,10 +242,11 @@ const sealedOf = (line: HomeLine, home: string, bound: readonly string[], config
  *  the file itself, so the file is what is denied; the services TLS verification asks stay open, and a vendor CLI
  *  that finds no keychain keeps its login in its private home instead. Linux's keyring files likewise. */
 const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', '.gem', '.terraform.d', '.cache/pre-commit', 'Library/Keychains', '.local/share/keyrings', NATIVE_PROFILES, ...CONTAINER_HOMES];
-/** Where browsers, mail and password apps keep sign-ins and saved passwords: a folder that holds one is never opened whole. */
+/** Where browsers, Thunderbird and password apps keep sign-ins and saved passwords, and nothing that holds none: a folder
+ *  that holds one of these is never opened whole. */
 const SIGN_IN_DIRS: readonly string[] = [
-  ...['Google/Chrome', 'Google/Chrome Beta', 'Google/Chrome Dev', 'Google/Chrome Canary', 'Google/Chrome for Testing', 'Chromium', 'Microsoft Edge', 'Microsoft Edge Beta', 'Microsoft Edge Dev', 'Microsoft Edge Canary', 'BraveSoftware', 'Arc', 'Vivaldi', 'com.operasoftware.Opera', 'com.operasoftware.OperaGX', 'Comet', 'Dia', 'Firefox', '1Password', 'Bitwarden', 'KeePassXC'].map((d) => `Library/Application Support/${d}`),
-  'Library/Cookies', 'Library/Safari', 'Library/Mail', 'Library/Thunderbird', ...['com.apple.Safari', 'com.apple.mail', 'com.bitwarden.desktop'].map((d) => `Library/Containers/${d}`), 'Library/Group Containers/2BUA8C4S2C.com.1password',
+  ...['Google/Chrome', 'Google/Chrome Beta', 'Google/Chrome Dev', 'Google/Chrome Canary', 'Chromium', 'Microsoft Edge', 'Microsoft Edge Beta', 'Microsoft Edge Dev', 'Microsoft Edge Canary', 'BraveSoftware', 'Arc', 'Vivaldi', 'com.operasoftware.Opera', 'com.operasoftware.OperaGX', 'Comet', 'Dia', 'Firefox', '1Password', 'Bitwarden', 'KeePassXC'].map((d) => `Library/Application Support/${d}`),
+  'Library/Cookies', 'Library/Thunderbird', ...['com.apple.Safari', 'com.bitwarden.desktop'].map((d) => `Library/Containers/${d}`), 'Library/Group Containers/2BUA8C4S2C.com.1password',
   '.mozilla', '.thunderbird', ...['google-chrome', 'google-chrome-beta', 'google-chrome-unstable', 'chromium', 'microsoft-edge', 'microsoft-edge-beta', 'microsoft-edge-dev', 'BraveSoftware', 'vivaldi', 'opera', '1Password', 'Bitwarden', 'keepassxc'].map((d) => `.config/${d}`),
 ];
 /** `.config/git/credentials` is git's second credential store (`git help credential-store`), beside `.git-credentials`;
