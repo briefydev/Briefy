@@ -41,13 +41,13 @@ const begunAt = <T>(h: Looks<T>, begin: () => Promise<T>): Promise<void> => {
   return ended;
 };
 
-/** Whether to begin another beside `newest`: it outlived the limit, few enough are left waiting, and the folders answer,
+/** Whether another may begin beside `newest`: it outlived the limit, few enough are left waiting, and the folders answer,
  *  asked by one process at a time. One already asking may have begun before they were back, so its no is asked again. */
-const again = async <T>(h: Looks<T>, newest: Going, reach: () => readonly string[]): Promise<boolean> => {
+const mayBegin = async <T>(h: Looks<T>, newest: Going, reach: () => readonly string[]): Promise<boolean> => {
   if (performance.now() - newest.since < YOUR_FOLDERS_MS || h.going.length >= YOUR_FOLDERS_LOOKS) return false;
   const joined = h.asked !== null;
   const ask = (): Promise<boolean> => (h.asked ??= answers(reach()).finally(() => { h.asked = null; }));
-  return ((await ask()) || (joined && await ask())) && h.going.at(-1) === newest;
+  return (await ask()) || (joined && await ask());
 };
 
 /** `what` is looked at, and what workers start with meanwhile, as the log says a look that did not answer in time; `told`
@@ -61,8 +61,10 @@ export const boundedLook = <T>(what: string, meanwhile: (last: T | undefined) =>
   };
   const looked = async (h: Looks<T>, begin: () => Promise<T>, reach: () => readonly string[]): Promise<true> => {
     const newest = h.going.at(-1);
-    // One that ended while the folders were asked is the answer: none is going then.
-    await (newest === undefined || await again(h, newest, reach) ? begunAt(h, begin) : h.going.at(-1)?.ended);
+    // Of all who asked, the first begins and the rest join it, so the newest is read again in the step that begins. One
+    // that ended meanwhile is the answer: none is going then.
+    const begins = newest === undefined || (await mayBegin(h, newest, reach) && h.going.at(-1) === newest);
+    await (begins ? begunAt(h, begin) : h.going.at(-1)?.ended);
     return true;
   };
   return {
