@@ -15,13 +15,13 @@
 // is a new one. Where the disk cannot clone, a clean install is the checkout's own and nothing is kept.
 //
 // Nothing is installed where no installer is set (a test, an eval): there a checkout is given what it was before.
-import { lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rename, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { LOCK_FILES } from '../core/changes.js';
-import { removeBehind } from '../core/files.js';
+import { asideName, outOfTheWay, removeBehind } from '../core/files.js';
 import { tryCatch } from '../core/result.js';
 import { oneAtATime } from '../core/serialize.js';
-import { cloned, installedIn, keyOf, MADE_FROM, madeFor, madeFrom, outOfTheWay, sharedRule, siblingOr, SPREAD, type Git, type Ignored, type Installed, type Lock } from './deps.js';
+import { cloned, installedIn, keyOf, MADE_FROM, madeFor, madeFrom, sharedRule, siblingOr, SPREAD, type Git, type Ignored, type Installed, type Lock } from './deps.js';
 import { resealed, RULES_FILES, writeOwnFile } from './rules-files.js';
 import { jailWritten, wholeWritten } from './jail-written.js';
 
@@ -78,17 +78,17 @@ const keep = async (root: string, key: string, worktree: string): Promise<void> 
   const made = await tryCatch(() => mkdir(root, { recursive: true }));
   const coming = `${at}.coming`;
   // One a daemon died on is cleared first: a copy onto a folder that is there goes inside it, and that was kept.
-  await rm(coming, { recursive: true, force: true });
-  if (!made.ok || !(await cloned(spread, coming))) return;
-  if (!(await tryCatch(() => rename(coming, at))).ok) await rm(coming, { recursive: true, force: true });
+  if (!made.ok || !(await outOfTheWay(coming, `install-${key}`)) || !(await cloned(spread, coming))) return;
+  if (!(await tryCatch(() => rename(coming, at))).ok) await outOfTheWay(coming, `install-${key}`);
   await prune(root);
 };
 
 /** A clean install in the checkout, marked with its lockfile's key and kept. False where none is set, or it failed —
  *  what a failed one left is removed, so the rules never call half an install installed. */
 const fresh = async (root: string, key: string, worktree: string): Promise<boolean> => {
-  if (installer === null || !(await installer(worktree))) {
-    await rm(join(worktree, SPREAD), { recursive: true, force: true });
+  const run = installer, made = run === null ? null : await tryCatch(() => run(worktree));
+  if (made?.ok !== true || !made.value) {
+    await outOfTheWay(join(worktree, SPREAD), `${basename(worktree)}-${SPREAD}`);
     return false;
   }
   // The install ran the project's own scripts: its folder is written only where it is the checkout's own.
@@ -104,13 +104,16 @@ const failedAt = new Map<string, number>();
 const AGAIN_MS = 600_000;
 const failedLately = (id: string): boolean => (failedAt.get(id) ?? Number.NEGATIVE_INFINITY) > Date.now() - AGAIN_MS;
 
+/** The folder of what was set aside, by its end: one a stopped daemon left is cleared at the next start (`earlier-life.ts`). */
+export const ASIDE = '.aside';
+
 /** **What the checkout held, set aside** — beside the kept installs, same disk — while the right install is made: the
  *  main checkout's packages, of another lockfile, are still what it ran on before, and a failed install must not leave
  *  it with none. Null where it held nothing; false where it could not be moved, and is left as it is. */
 const asideOf = async (at: At): Promise<string | null | false> => {
   const spread = join(at.worktree, SPREAD);
   if (!(await there(spread))) return null;
-  const to = join(`${at.kept}.aside`, `${basename(at.worktree)}-${String(Date.now())}`);
+  const to = join(`${at.kept}${ASIDE}`, asideName(basename(at.worktree)));
   const moved = await tryCatch(async () => {
     await mkdir(dirname(to), { recursive: true });
     await rename(spread, to);

@@ -5,7 +5,7 @@ import ts from 'typescript';
 import { expect, it, onTestFinished } from 'vitest';
 import { runDirs, testRoot } from '../../vitest.config.js';
 import { JAILED, SOCKET_SCRATCH } from './jail-backend.js';
-import { createScratches, homeSocketTooLong, inScratch, readyCaches, scratchOf } from './scratch.js';
+import { createScratches, dropGoalFiles, dropScratch, goalFilesOf, homeSocketTooLong, inScratch, readyCaches, scratchOf } from './scratch.js';
 import { HOST } from '../core/budgets.js';
 import { paths, socketTooLong, toolHome } from '../core/paths.js';
 import { tempDir } from './fixture.js';
@@ -141,5 +141,15 @@ it('names npm’s cache folder in every jail that writes the tool home, and has 
 it('is dropped though a folder in it cannot be removed: the daemon stays up, and its log names what is left', async () => {
   const scratches = createScratches(), dir = scratches.for('/a/checkout');
   expect(await readOnlyInside(dir, () => { scratches.drop('/a/checkout'); })).toEqual({ said: 1, unhandled: 0 });
+  expect(existsSync(dir)).toBe(false);
+});
+
+// A task dropped by hand and a goal that ends wait for these: one that failed there left the rest of the work undone.
+it.each([
+  ['a checkout’s scratch', () => scratchOf('/a/dropped').dir, () => dropScratch('/a/dropped')],
+  ['a goal’s files', () => goalFilesOf('g-dropped'), () => dropGoalFiles('g-dropped')],
+])('takes away %s though a folder in it cannot be removed, and whoever waits for it goes on', async (_, at, drop) => {
+  const dir = at();
+  expect(await readOnlyInside(dir, drop)).toEqual({ said: 1, unhandled: 0 });
   expect(existsSync(dir)).toBe(false);
 });

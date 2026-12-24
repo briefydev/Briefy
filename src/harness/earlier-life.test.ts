@@ -5,7 +5,7 @@ import { afterBoot, clearRunFiles, sweepTempLeftovers, trimLogs } from './earlie
 import { filedTask, freshStore } from './fixture.js';
 import { WORKER } from '../core/budgets.js';
 import { tempDir } from '../workers/fixture.js';
-import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { keeperFiles } from '../workers/keeper-identity.js';
 import { scratchKey } from '../workers/scratch.js';
@@ -122,6 +122,42 @@ describe('behind the boot', () => {
       expect(await afterBoot({ store, home, tmp: home, now: Date.now() - 1000 })).toEqual([]);
       expect(await afterBoot({ store, home, tmp: home, now: dayOn() })).toEqual([`boot: removed 1 worker scratch folder no task holds (${spent})`, `boot: removed the page pictures of 1 checkout no task holds (${spent})`]);
       expect([readdirSync(join(home, 'tmp')), readdirSync(join(home, 'shots', 'pages'))]).toEqual([[kept], [kept]]);
+    } finally { store.close(); }
+  });
+
+  /** A folder with a read-only one in it, as Go's module cache keeps each module. */
+  const lockedIn = (dir: string): string => {
+    const locked = join(dir, 'locked');
+    mkdirSync(locked, { recursive: true });
+    writeFileSync(join(locked, 'kept'), 'kept');
+    chmodSync(locked, 0o555);
+    return locked;
+  };
+  it('removes what could not be removed when it was set aside, read-only folders in it too, and nothing a link in it leads to', async () => {
+    const home = await tempDir(), outside = await tempDir(), store = freshStore(), now = Date.now();
+    const locked = lockedIn(outside), before = String(now - 1000), aside = join(home, 'installs', 'repo-1.aside');
+    const [trashed, held, later] = [join(home, 'trash', `task-1-node_modules-${before}`), join(aside, `task-2-${before}`), join(aside, `task-3-${String(now + 3_600_000)}`)];
+    for (const dir of [trashed, held, join(home, 'tmp', 'a0b1.spent')]) lockedIn(dir);
+    for (const dir of [later, join(home, 'installs', 'repo-1', 'key')]) mkdirSync(dir, { recursive: true });
+    symlinkSync(outside, join(trashed, 'out'));
+    symlinkSync(outside, join(home, 'trash', `linked-${before}`));
+    try {
+      const lines = await afterBoot({ store, home, tmp: home, now: Date.now() + 1000 });
+      expect(lines.map((line) => line.replace(/\((.*)\)$/u, (_, names: string) => `(${names.split(', ').sort().join(', ')})`))).toEqual(['boot: removed 1 worker scratch folder no task holds (a0b1.spent)', `boot: removed 3 folders Briefy had set aside (linked-${before}, task-1-node_modules-${before}, task-2-${before})`]);
+      // One set aside in this life is still its own to put back, and an install that is kept is no leftover.
+      expect([readdirSync(join(home, 'trash')), readdirSync(aside), readdirSync(join(home, 'installs')).sort(), readdirSync(join(home, 'installs', 'repo-1'))]).toEqual([[], [`task-3-${String(now + 3_600_000)}`], ['repo-1', 'repo-1.aside'], ['key']]);
+      expect([readFileSync(join(locked, 'kept'), 'utf8'), statSync(locked).mode & 0o777]).toEqual(['kept', 0o555]);
+    } finally { chmodSync(locked, 0o755); store.close(); }
+  });
+
+  it.each(['trash', 'installs'])('clears nothing through a link where its own %s folder stood', async (linked) => {
+    const home = await tempDir(), outside = await tempDir(), store = freshStore(), now = Date.now(), name = `mine-${String(now - 1000)}`;
+    mkdirSync(join(outside, name), { recursive: true });
+    mkdirSync(join(outside, 'mine.aside', name), { recursive: true });
+    symlinkSync(outside, join(home, linked));
+    try {
+      expect(await afterBoot({ store, home, tmp: home, now })).toEqual([]);
+      expect([existsSync(join(outside, name)), existsSync(join(outside, 'mine.aside', name))]).toEqual([true, true]);
     } finally { store.close(); }
   });
 });

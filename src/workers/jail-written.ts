@@ -7,8 +7,9 @@
 // between a check here and its use.
 import { randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, type Dirent, type Stats } from 'node:fs';
-import { lstat, lutimes, open, opendir, readdir, rename, rm, type FileHandle } from 'node:fs/promises';
+import { lstat, lutimes, open, opendir, readdir, realpath, rename, rm, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { removeTree } from '../core/files.js';
 import { log } from '../core/log.js';
 import { paths } from '../core/paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
@@ -255,6 +256,32 @@ export const jailWritten = (dir: string, root: string | null = vendorOf(dir)): J
       return found.ok && found.value;
     },
   };
+};
+
+const OWN_FOLDER = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+const OWNER_ALL = 0o700;
+/** `dir` and each folder in it made its user's to change, never one a link leads to: the mode is set on the folder opened,
+ *  once that is the one the disk has at this very path. One that cannot be opened is left as it is. */
+const madeWritable = async (dir: string): Promise<void> => {
+  const mine = await tryCatch(async () => {
+    const folder = await open(dir, OWN_FOLDER);
+    try {
+      const [held, there, at] = await Promise.all([folder.stat(), lstat(dir), realpath(dir)]);
+      if (at !== dir || held.ino !== there.ino || held.dev !== there.dev) return false;
+      if ((held.mode & OWNER_ALL) !== OWNER_ALL) await folder.chmod(held.mode | OWNER_ALL);
+      return true;
+    } finally { await folder.close(); }
+  });
+  if (!mine.ok || !mine.value) return;
+  const inside = await tryCatch(() => readdir(dir, { withFileTypes: true }));
+  for (const entry of inside.ok ? inside.value : []) if (entry.isDirectory()) await madeWritable(join(dir, entry.name));
+};
+/** **What an earlier life left, removed though a folder in it is read-only**, as Go's module cache is: tried as it is, then
+ *  once more with its own folders writable. It rejects where something still stands. */
+export const removeLeft = async (path: string): Promise<void> => {
+  if ((await tryCatch(() => removeTree(path))).ok) return;
+  await madeWritable(join(await realpath(dirname(path)), basename(path)));
+  await removeTree(path);
 };
 
 /** A one-line file of the daemon's in a folder a jail writes, rewritten as its value moves: the newest is the one left. */

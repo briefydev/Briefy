@@ -3,7 +3,7 @@
 // `tsc: command not found`.
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readdir, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { err } from '../core/result.js';
@@ -126,6 +126,19 @@ describe('the packages a new checkout is given', () => {
     const second = await dir('wt-second');
     await writeFile(join(second, LOCK), 'lock 2');
     expect([await provide({ ...c, worktree: second }), ran]).toEqual([{ linked: ['node_modules'], cloned: [] }, 1]);
+  });
+
+  it.each(['says it failed', 'throws'])('give back what the checkout held where an install that %s left a folder nothing can remove', async (ends) => {
+    const c = await cut('lock 2'), left = await dir('left');
+    await mainInstalled(c.repo, -60);
+    installsWith(async (at) => {
+      await rename(left, join(at, 'node_modules'));
+      if (ends === 'throws') throw new Error('the installer went');
+      return false;
+    });
+    let given: Installed | undefined;
+    expect(await readOnlyInside(left, async () => { given = await provide(c); })).toEqual({ said: 1, unhandled: 0 });
+    expect([given, existsSync(join(c.worktree, 'node_modules', 'left-pad')), existsSync(join(c.worktree, 'node_modules', 'read-only'))]).toEqual([{ linked: ['node_modules'], cloned: [] }, true, false]);
   });
 
   // An install runs the project's own scripts: what stands in its folder afterwards is not taken on trust.
