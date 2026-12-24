@@ -340,7 +340,7 @@ describe('the doctor folded to a terminal', () => {
   });
 });
 
-it('names under the settings row each folder you named that workers cannot read', async () => {
+it('names under the settings row each folder you named that stays closed', async () => {
   const saved = vi.spyOn(config, 'readConfig').mockResolvedValue({ ...DEFAULT_CONFIG, workerReads: ['~/.ssh'] });
   try {
     const check = await configCheck();

@@ -1,5 +1,5 @@
-// **The folders you name for workers to read** (`workerReads` in your own config): a tool's whole folder, where opening its
-// programs alone (`installed-programs.ts`) is not enough. Yours alone to name: no repository, task or chat sets it.
+// **The folders you name for workers and the chat's commands to read** (`workerReads` in your own config): a tool's whole
+// folder, where opening its programs alone (`installed-programs.ts`) is not enough. Yours alone to name: no repository, task or chat sets it.
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { within } from '../core/files.js';
@@ -25,10 +25,10 @@ const refusedFor = (said: string, home: string): string => {
 
 /** Each refused one by name, with why, in the order you wrote them. */
 export const refusedFolders = (list: readonly string[], home: string = homedir()): readonly string[] =>
-  list.flatMap((said) => { const why = refusedFor(said, home); return why === '' ? [] : [`${said} — workers cannot read it: ${why}`]; });
+  list.flatMap((said) => { const why = refusedFor(said, home); return why === '' ? [] : [`${said} — it stays closed to workers and the chat’s commands: ${why}`]; });
 
 let named: readonly string[] = [];
-/** The folders every worker's jail opens from now on (`jail.ts jailFor`), set once as the daemon starts and resolved then:
+/** The folders every jail opens from now on (`jail.ts jailFor`), set once as the daemon starts and resolved then:
  *  a link put in one's place later opens nothing. Returns what it refused. */
 export const nameFolders = (list: readonly string[], home: string = homedir()): readonly string[] => {
   named = list.filter((said) => refusedFor(said, home) === '').map((said) => real(resolve(spelled(said, home))));
@@ -39,5 +39,5 @@ export const namedFolders = (): readonly string[] => named;
 /** `named`: the folders you named, on the spec a jail is built on, so a held or respawned one keeps what it had. They open
  *  in the home's line (`jail-home.ts ownedBy`), which a secret place closes over. */
 export type Named = { readonly named?: readonly string[] };
-/** Every jail's but the chat's own commands'. */
-export const withNamed = <S extends Named & { readonly chat?: true }>(s: S): S => (s.chat === true ? s : { ...s, named: s.named ?? named });
+/** A worker's jail and the chat's alike: a command that works in one works in the other. */
+export const withNamed = <S extends Named>(s: S): S => ({ ...s, named: s.named ?? named });

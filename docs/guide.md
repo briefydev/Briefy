@@ -845,12 +845,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   stay closed, and a program installed after a worker starts stays closed to that worker. A folder that does not answer in
   1.5 seconds, such as one on a network disk that is away, does not hold a worker up: it starts with what was last found
   there, its rules and the task's start line name the folder, and Briefy looks again before the next worker. Everything else there is
-  closed too, so a tool that needs its own data files may still not work. To let workers read a whole folder, name it
+  closed too, so a tool that needs its own data files may still not work. To let workers and the chat's commands read a whole folder, name it
   in `~/.briefy/config.json`: `"workerReads": ["~/sdks/kit"]`, read when the daemon starts. They can then read
-  everything in it, never write it, and what they read goes to their model. A folder that is, holds or lies in a place
+  everything in it, and what they read goes to their model. Naming a folder never lets anything be written there. A folder that is, holds or lies in a place
   Briefy keeps closed for its logins or keys is refused by name, when the daemon starts and in `briefy doctor`; Briefy
-  does not know every app's folder, so name the tool's own and none above it. A repository cannot name one, and the
-  chat's commands do not get it. What the sandbox opens as the worker's own (its checkout, git folders, scratch) is
+  does not know every app's folder, so name the tool's own and none above it. A repository cannot name one. What the sandbox opens as the worker's own (its checkout, git folders, scratch) is
   opened as the path itself: one the worker replaced with a link to another folder opens nothing of that folder in the
   next sandbox, and a link in the repository's installed dependencies or source opens nothing it points at. Your home,
   and the folders on the way to what is open, cannot be listed; the repository folder
