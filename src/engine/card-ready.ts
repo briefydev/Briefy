@@ -3,9 +3,10 @@
 // it takes no key before the screen has shown it, and over a line you had begun not for a moment more. A key you type
 // before then is your line's, and the card steps back until you pause again. Over a line you had begun that holds for
 // every letter, however late: only a digit, an arrow, Esc or a click is the card's. A card with no row for words
-// steps back for them the same way, begun line or not. Enter over a kept line answers only where you moved the bar.
+// steps back for them the same way, begun line or not, and so does any card for a
+// letter it does not read. Enter over a kept line answers only where you moved the bar.
 import { wordsAt } from '../ui/card-keys.js';
-import { blankDraft, cardIdOf, cardTakes, cardUp, takesWords, wordsAtCard } from '../ui/card-model.js';
+import { addressedCard, blankDraft, cardIdOf, cardTakes, cardUp, takesWords, wordsAtCard } from '../ui/card-model.js';
 import { holdingKeys } from '../ui/breakpoint.js';
 import { boardHasKeys, toChat } from '../ui/keymap-board.js';
 import { OPTION_DIGITS } from '../ui/keys.js';
@@ -50,6 +51,9 @@ const types = ({ input, key }: Extract<Input, { kind: 'key' }>): boolean => key.
 
 /** A key that can only be more of a line: a digit or Enter is also the card's. */
 const letter = (i: Extract<Input, { kind: 'key' }>): boolean => types(i) && !i.key.return && !OPTION_DIGITS.includes(i.input);
+
+/** A key of a terminal you hold, the next one of a `^A` chord, an open menu's or an asking box's: no word of yours. */
+const spokenFor = (ui: ReturnType<Session['state']>['ui']): boolean => holdingKeys(ui) || ui.prefix || ui.rowMenu !== null || (ui.confirm ?? null) !== null;
 
 /** One wait on the clock at a time. */
 const createWait = (): { readonly start: (ms: number, then: () => void) => void; readonly stop: () => void } => {
@@ -131,6 +135,8 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
     typedAt = now();
     if (held().id === '' || held().id !== cardIdOf(onScreen())) return;
     interrupts = held().id;
+    // The keys are the line's again: the next card did not come from an answer to this one.
+    had = null;
     forget();
     put({ held: true, seen: false, drawn: false });
     wait();
@@ -138,11 +144,11 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
 
   /** A key the card does not get: it has none yet, or a line you had begun takes the letters. */
   const forLine = (i: Extract<Input, { kind: 'key' }>): boolean => held().id === '' || !cardTakes(s.state().ui, onScreen()) || (letter(i) && forDraft());
-  /** Words over a card with no row for them: your line has them, and Enter takes no answer you did not go to, even once they are sent. */
+  /** Words over a card's set answers: your line has them, and Enter takes no answer you did not go to, even once they are sent. */
   const over = (text: string): boolean => {
     const { ui } = s.state();
     const { question } = s.derived();
-    if (ui.focus !== 'input' || text.trim() === '' || takesWords(question) || !cardUp(ui, question) || held().id !== cardIdOf(onScreen())) return false;
+    if (ui.focus !== 'input' || text.trim() === '' || !cardUp(ui, question) || question.secret === true || addressedCard(ui, question) || held().id !== cardIdOf(onScreen())) return false;
     const up = s.state().screen.questions.map((q) => q.questionId);
     s.patch({ ...wordsAtCard({ wordsOver: ui.wordsOver?.filter((id) => up.includes(id)) }, held().id), ...(boardHasKeys({ ui }) ? toChat({ ui }).patch : {}) });
     stepBack();
@@ -155,12 +161,13 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
   return {
     key: (i) => {
       const { ui } = s.state();
-      if (!types(i) || holdingKeys(ui) || (i.key.return && !begun())) return;
+      if (!types(i) || spokenFor(ui) || (i.key.return && !begun())) return;
       if (!i.key.return) more();
       if (forLine(i)) { if (!over(i.input)) stepBack(); }
       else if (wordsAt(s.derived().question, i.input)) over(i.input);
     },
-    pasted: (text) => { more(); if (!over(text) && forDraft()) stepBack(); },
+    // A card with a row for words takes a paste there (`pty-input.ts wordsRow`).
+    pasted: (text) => { more(); if ((takesWords(s.derived().question) || !over(text)) && forDraft()) stepBack(); },
     burst: (text) => { more(); over(text); },
     settle: () => {
       const id = here();

@@ -18,7 +18,7 @@ const AGAIN = z.object({ again: z.literal(true) });
 /** What the stop says of the open windows, for `briefy stop` to print. */
 const windowsWord = (n: number): string => {
   if (n === 0) return 'the next `briefy` starts a fresh daemon';
-  return `${n === 1 ? 'the open Briefy window says' : `the ${String(n)} open Briefy windows say`} it was stopped, and start${n === 1 ? 's' : ''} it again only when you press S there`;
+  return `${n === 1 ? 'the open Briefy window says' : `the ${String(n)} open Briefy windows say`} it was stopped, and start${n === 1 ? 's' : ''} it again only when you say so there`;
 };
 
 /** The `daemon.stop` call: recorded first (`mark`), unless the caller starts the next daemon itself; then the daemon's

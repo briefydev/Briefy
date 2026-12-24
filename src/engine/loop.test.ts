@@ -204,6 +204,8 @@ describe('the client on the engine', () => {
     const { fake, term, app, frame } = mount({ repo: '/o/sites', pending: [card] });
     expect(frame()).toContain('worker-3');
     term.feed('y');
+    expect(fake.calls).not.toContain('question.answer');
+    term.feed('\r');
     await until(() => frame().includes('allowed once'));
     expect(fake.asked.find((a) => a.method === 'question.answer')).toEqual({ method: 'question.answer', params: { questionId: 'p-9', answer: 'allow', repo: '/o/sites' } });
     expect(frame()).toContain('#79 · allowed once');
@@ -214,6 +216,7 @@ describe('the client on the engine', () => {
     const again = mount({ repo: '/o/sites', pending: [card], client });
     expect(again.frame()).toContain('worker-3');
     again.term.feed('y');
+    again.term.feed('\r');
     await until(() => again.frame().includes('rejected: no such question'));
     expect(again.frame()).not.toContain('allowed once');
     again.app.quit();
