@@ -192,8 +192,8 @@ export const placedAt = (lines: readonly Line[], form: Pair): number => {
  *  whoever is at the terminal, and a row shows a reason only once it has failed — so without this the fact is
  *  gone on the next attach, which is the shape of the defect it exists to report (R20 review, 25.23 #44). */
 const misfiled = (e: Extract<Stamped, { type: 'task.alert' }>): Pair => {
-  const [why = '', outcome = ''] = e.detail.split(' — ');
-  return pair({ key: `misfiled:${e.taskId}`, ink: 'fail', verb: `#${e.taskId}`, task: e.taskId, subject: why, result: outcome });
+  const [why = '', ...outcome] = e.detail.split(' — ');
+  return pair({ key: `misfiled:${e.taskId}`, ink: 'fail', verb: `#${e.taskId}`, task: e.taskId, subject: why, result: outcome.join(' — ') });
 };
 
 /** An alert the supervisor *acted* on: it rotated the worker and the task carried on. It was invisible —

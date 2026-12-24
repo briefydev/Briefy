@@ -10,8 +10,8 @@ import { keysHeld, secretsHidden, secretsKnown } from '../providers/keys.js';
 import { taskTrace } from '../workers/coauthor.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { askedKept } from '../workers/secret-yes.js';
-import { answersOnly, emptyReport, NO_REPORT, type Report } from '../workers/report.js';
-import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedFiles, uncommittedWork } from '../workers/worktree.js';
+import { emptyReport, NO_REPORT, type Report } from '../workers/report.js';
+import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedFiles } from '../workers/worktree.js';
 import { keepRulesOut, leftAlone } from '../workers/rules-files.js';
 import { cased, recentSubjects, styleOf, subjectFits, SUBJECT_MAX, type SubjectStyle } from '../workers/subject-style.js';
 import { commitOnly, ON_STDIN, taskChecks, taskDiffBase } from './checks.js';
@@ -68,8 +68,10 @@ const salvageTask = async (store: Store, p: Progress): Promise<Result<Report, st
 const UNREPORTED = 'Keep the work left without a report';
 const NEVER_STOPPED = new AbortController().signal;
 /** **What a worker left without a report is kept before anything judges the leg**, by the save a report gets
- *  (`keepReported`). A save git refuses leaves the leg the failure it was, its files where they are. */
+ *  (`keepReported`). A save git refuses leaves the leg the failure it was, its files where they are. Only a build's: with
+ *  no report, any other task has not given its answer, and a commit would read as one. */
 const keptUnreported = async (o: { readonly store: Store; readonly bus: EventBus } & Asking, p: Progress, leg: Leg): Promise<Leg> => {
+  if (p.mode !== 'implement') { await tryCatch(() => sayChanged(o, p, NO_REPORT)); return leg; }
   const saved = await tryCatch(() => keepReported(o, p, emptyReport({ summary: UNREPORTED }), NEVER_STOPPED));
   return saved.ok && saved.value.ok && saved.value.value !== null ? { ...leg, kept: saved.value.value } : leg;
 };
@@ -159,29 +161,25 @@ const wordedBy = async (p: Pick<Progress, 'lease'>, report: Report, worded: (tex
   return worded(ownWording(report, style) ?? reportSubject(p, report, style));
 };
 
-/** What `git status --porcelain` marks a file git does not track with: build output, a cache, a note — no changed file. */
-const UNTRACKED = '??';
 type Left = { readonly uncommitted: number; readonly committed: number };
 
-/** How many tracked files a checkout holds changed: left uncommitted, by the reading a give-back keeps a checkout on
- *  (`worktree.ts uncommittedWork`), and changed by its commits since `base` (`verify.ts changedIn`), which are read
- *  only where there is one. Null where git could not say. */
-const leftChangedIn = async (cwd: string, base: string): Promise<Left | null> => {
-  const work = await uncommittedWork(cwd);
+/** How many files a checkout holds uncommitted (`worktree.ts uncommittedFiles`), and how many the repo had its commits
+ *  since `base` changed (`verify.ts changedIn`), read only where there is one. Saved, what is
+ *  still uncommitted is a secret's file, which the save has said. Null where git could not say. */
+const leftChangedIn = async (cwd: string, base: string, unsaved: string): Promise<Left | null> => {
+  const work = await uncommittedFiles(cwd);
   const commits = base === '' ? ok('0') : await daemonGit(cwd, ['rev-list', '--count', `${base}..HEAD`]);
   if (!work.ok || !commits.ok) return null;
-  const committed = Number(commits.value) === 0 ? [] : await changedIn(cwd, `${base}..HEAD`);
-  return committed === null ? null : { uncommitted: work.value.split('\n').filter((l) => l !== '' && !l.startsWith(UNTRACKED)).length, committed: committed.length };
+  const committed = Number(commits.value) === 0 ? [] : await changedIn(cwd, `${base}..HEAD`, ['--diff-filter=a']);
+  return committed === null ? null : { uncommitted: unsaved === '' ? 0 : work.value.length, committed: committed.length };
 };
 
-/** What is true of each as the line is said: a report of a task that is not a build commits none of its work
- *  (`keepReported`); its own commits are on its branch unchecked (`verify.ts reported`), and land as any finished task's
- *  do (`landing.ts eligible`). */
-const NONE_BY_ITS_REPORT = 'none is committed or landed by this report';
+/** What is true of its commits as the line is said: they are on its branch unchecked (`verify.ts reported`), and land as
+ *  any finished task's do (`landing.ts eligible`). */
 const ON_ITS_BRANCH = 'they can land with its planned work, or on /merge';
-const leftSaid = (left: Left): string =>
+const leftSaid = (left: Left, unsaved: string): string =>
   [
-    left.uncommitted === 0 ? '' : `it left ${plural(left.uncommitted, 'changed file')} uncommitted in its checkout: ${NONE_BY_ITS_REPORT}`,
+    left.uncommitted === 0 ? '' : `it left ${plural(left.uncommitted, 'changed file')} uncommitted in its checkout: ${unsaved}`,
     left.committed === 0 ? '' : `its commits changed ${plural(left.committed, 'file')}, kept on its branch unchecked: ${ON_ITS_BRANCH}`,
   ].filter((part) => part !== '').join('; ');
 
@@ -192,23 +190,31 @@ const toldItsFiling = (store: Pick<Store, 'events'>, taskId: string): boolean =>
   return alerts.ok && alerts.value.some((e) => e.type === 'task.alert' && e.kind === 'misfiled');
 };
 
-/** **A task filed to read that changed tracked files says so**, once, as it ends: how many files, and where they stand.
- *  A task that changed nothing says nothing. */
-const sayChanged = async (o: { readonly store: Pick<Store, 'events' | 'task'>; readonly bus: EventBus }, p: Pick<Progress, 'lease' | 'mode' | 'taskId'>): Promise<void> => {
+/** **A task filed to read that changed the repo's files says so**, once, as it ends: how many files, and where they stand;
+ *  and so does one whose work could not be saved, with why (`unsaved`). One that only wrote new files says nothing. */
+const sayChanged = async (o: { readonly store: Pick<Store, 'events' | 'task'>; readonly bus: EventBus }, p: Pick<Progress, 'lease' | 'mode' | 'taskId'>, unsaved: string): Promise<void> => {
   const filed = p.lease.answer === true ? null : filedNotToChange(p.mode);
   if (filed === null) return;
   const base = await taskDiffBase(p.lease, taskIn(o.store, p.taskId));
-  const left = await leftChangedIn(p.lease.worktree.path, base.ok ? base.value : '');
+  const left = await leftChangedIn(p.lease.worktree.path, base.ok ? base.value : '', unsaved);
   if (left === null || left.uncommitted + left.committed === 0 || toldItsFiling(o.store, p.taskId)) return;
-  o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'misfiled', detail: `${filed} — ${leftSaid(left)}` });
+  o.bus.emit({ type: 'task.alert', taskId: p.taskId, kind: 'misfiled', detail: `${filed} — ${leftSaid(left, unsaved)}` });
 };
 
-/** Save before the report's committed-file list and the tester/verifier capture HEAD, for an implement task only; one
- *  filed to read that changed tracked files is told so (`sayChanged`). An aborted or replaced owner cannot start this
- *  save, nor finish it past a card. */
-export const keepReported = async (o: { readonly store: Pick<Store, 'byKind' | 'events' | 'task'>; readonly bus: EventBus } & Asking, p: Pick<Progress, 'lease' | 'mode' | 'taskId' | 'briefId'>, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
-  // Only an implement task claims committed work: a run task's lockfile or a browse's downloads are never landed.
-  if (answersOnly({ mode: p.mode, answer: p.lease.answer })) return tryCatch(() => sayChanged(o, p)).then(() => ok(null));
+/** **What a finished task wrote is committed, whatever it was filed to do**, before the report's committed-file list and
+ *  the tester/verifier capture HEAD: a merge and a diff read commits alone. A review and an answer session may not write
+ *  their checkout (`pool.ts`), so nothing there is theirs. An answer stands where its files could not be saved, and says
+ *  so (`sayChanged`); a build's report does not. */
+export const keepReported = async (o: Parameters<typeof savedReport>[0], p: Parameters<typeof savedReport>[1], report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
+  if (p.mode === 'review' || p.lease.answer === true) return ok(null);
+  const saved = await savedReport(o, p, report, signal);
+  if (p.mode === 'implement') return saved;
+  await tryCatch(() => sayChanged(o, p, saved.ok ? '' : saved.error));
+  return saved.ok ? saved : ok(null);
+};
+
+/** An aborted or replaced owner cannot start this save, nor finish it past a card. */
+const savedReport = async (o: { readonly store: Pick<Store, 'byKind' | 'events' | 'task'>; readonly bus: EventBus } & Asking, p: Pick<Progress, 'lease' | 'mode' | 'taskId' | 'briefId'>, report: Report, signal: AbortSignal): Promise<Result<string | null, string>> => {
   const credit = await leasedCredit({ ...o, repo: p.lease.worktree.repo }, p.taskId);
   const lines = credit.attribution === 'none' ? [] : [taskTrace(p.taskId), `Briefy-Brief: ${p.briefId}`, ...(credit.attribution === 'model' ? [`Briefy-Model: ${p.lease.model ?? p.lease.adapter}`] : [])];
   // The worker's words reach a commit that lands: a secret in them is hidden as it is in a brief.
@@ -309,7 +315,7 @@ export const keptLine = (kept: Result<string | null, string>, left: readonly Sec
 /** An ending that commits nothing says how many files it left uncommitted, where it left any. */
 const asLeft = async <T>(outcome: Result<T, string>, cwd: string): Promise<Result<T, string>> => {
   const left = await uncommittedFiles(cwd);
-  return outcome.ok || !left.ok || left.value === 0 ? outcome : err(`${outcome.error} — ${plural(left.value, 'changed file')} uncommitted, kept in its worktree`);
+  return outcome.ok || !left.ok || left.value.length === 0 ? outcome : err(`${outcome.error} — ${plural(left.value.length, 'changed file')} uncommitted, kept in its worktree`);
 };
 /** A build task's worker that did something before its session ended: what `keptOn` reads as `died` on a failure. */
 export const diedBuilding = (p: Pick<Progress, 'mode' | 'lease'>, tried: { readonly touched: boolean }): boolean => tried.touched && p.mode === 'implement' && p.lease.answer !== true;

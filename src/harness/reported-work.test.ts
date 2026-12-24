@@ -14,7 +14,9 @@ import { keepReported, salvaged } from './salvage.js';
 import { useKeptOut } from '../core/secrets.js';
 import { leg } from './legs.js';
 import { holdSettings } from '../core/setting.js';
-import { bootHarness } from './fixture.js';
+import { bootHarness, filedTask } from './fixture.js';
+import { diffOf } from './branch-diff.js';
+import { mergeTask } from './results.js';
 import { legProgress } from './task-fixture.js';
 
 /** A real detached task checkout and leg, with only the worker's stream scripted. No helper commits its report. */
@@ -146,12 +148,13 @@ it('retains checkpoint work on disk and saves it at the next reported ending', a
   expect(gitIn(t.w.path, ['show', 'HEAD:a.txt'])).toBe('from the checkpoint');
 });
 
+/** The two sessions whose checkout is read-only to them. */
+const READ_ONLY = [{ mode: 'review' as const }, { answer: true as const }];
 /** Every filing but implement: a session whose answer is its product. */
-const READ_FILINGS = [{ mode: 'review' as const }, { answer: true as const }, { mode: 'run' as const }, { mode: 'investigate' as const }, { mode: 'browse' as const }];
+const READ_FILINGS = [...READ_ONLY, { mode: 'run' as const }, { mode: 'investigate' as const }, { mode: 'browse' as const }];
 
-// Only an implement task claims committed work (`verify.ts`, `task-completion.ts completionTidy`): a run task that
-// changed a lockfile, an investigation or a browse reports and commits nothing, as a review and an answer do.
-it.each(READ_FILINGS)('does not commit for a session that commits nothing: %j', async (options) => {
+// A review and an answer session may not write their checkout, so what is changed there is not theirs to commit.
+it.each(READ_ONLY)('does not commit for a session that commits nothing: %j', async (options) => {
   const t = await reportedTask(options);
   writeFileSync(join(t.w.path, 'a.txt'), 'left for the read-only verifier\n');
   await t.send();
@@ -310,8 +313,8 @@ it('does not save for an aborted turn or a replaced owner', async () => {
 });
 
 // The owner, 2026-11-25: on the default dial a task filed to read starts on a whole-session route with no card, as a
-// build task does, "and Briefy says so if it changed files". Nothing here changes what becomes of those files.
-describe('a task filed to read that left tracked files changed', () => {
+// build task does, "and Briefy says so if it changed files". Those files are committed as any finished work is.
+describe('a task filed to read that wrote files', () => {
   /** A route whose one approval covers the whole session: no call after it is ruled, so no call can say the filing. */
   const WHOLE_SESSION: Capability = { ...SCRIPTED, controls: { ...SCRIPTED.controls, permissions: 'at-spawn' } };
   const FILED = {
@@ -319,7 +322,6 @@ describe('a task filed to read that left tracked files changed', () => {
     browse: 'a browse task is filed to drive a browser, not to change the checkout',
     run: "a run task is filed to run the project's own tooling, not to change the checkout",
   } as const;
-  const UNCOMMITTED = 'none is committed or landed by this report';
   const COMMITTED = 'they can land with its planned work, or on /merge';
 
   /** The task above with its events written to the store as the daemon writes them, and the filing lines it was told. */
@@ -330,16 +332,16 @@ describe('a task filed to read that left tracked files changed', () => {
   };
   const edit = (dir: string, path: string): void => { writeFileSync(join(dir, path), `changed by a task filed to read: ${path}\n`); };
 
-  it.each(['investigate', 'browse', 'run'] as const)('says once how many files a %s task left uncommitted, and that its report commits and lands none', async (mode) => {
+  it.each(['investigate', 'browse', 'run'] as const)('commits what a %s task left, and says once how many of the repo’s files it changed', async (mode) => {
     const t = await filedTo(mode);
     edit(t.w.path, 'a.txt');
+    edit(t.w.path, 'from.txt');
     edit(t.w.path, 'staged.txt');
     gitIn(t.w.path, ['add', 'staged.txt']);
     edit(t.w.path, 'build-output.log');
     for (let report = 0; report < 2; report += 1) expect((await t.send()).error).toBeNull();
-    expect(t.said()).toEqual([`#7 ${FILED[mode]} — it left 2 changed files uncommitted in its checkout: ${UNCOMMITTED}`]);
-    // What becomes of them is as it was: nothing committed, nothing taken back.
-    expect([headSha(t.w.path), gitIn(t.w.path, ['diff', '--name-only', 'HEAD'])]).toEqual([t.w.base, 'a.txt\nstaged.txt']);
+    expect(t.said()).toEqual([`#7 ${FILED[mode]} — its commits changed 2 files, kept on its branch unchecked: ${COMMITTED}`]);
+    expect([gitIn(t.w.path, ['diff', '--name-only', t.w.base, 'HEAD']).split('\n'), gitIn(t.w.path, ['status', '--porcelain'])]).toEqual([['a.txt', 'build-output.log', 'from.txt', 'staged.txt'], '']);
   });
 
   it('says what its own commits changed, which its branch holds unchecked', async () => {
@@ -349,19 +351,56 @@ describe('a task filed to read that left tracked files changed', () => {
     expect(t.said()).toEqual([`#7 ${FILED.investigate} — its commits changed 1 file, kept on its branch unchecked: ${COMMITTED}`]);
   });
 
-  it('says both in the one line where it committed some and left others', async () => {
+  it('counts what it committed itself and what its report saved in the one line', async () => {
     const t = await filedTo('run');
     await commitFiles(t.w.path, { 'a.txt': 'committed\n', 'b.txt': 'committed too\n' }, 'Change two files');
     edit(t.w.path, 'gone.txt');
     expect((await t.send()).error).toBeNull();
-    expect(t.said()).toEqual([`#7 ${FILED.run} — it left 1 changed file uncommitted in its checkout: ${UNCOMMITTED}; its commits changed 2 files, kept on its branch unchecked: ${COMMITTED}`]);
+    expect(t.said()).toEqual([`#7 ${FILED.run} — its commits changed 2 files, kept on its branch unchecked: ${COMMITTED}`]);
   });
 
-  it('says nothing of a task that changed nothing, or only wrote files git does not track', async () => {
+  it('says nothing of a task that changed nothing, or only wrote new files', async () => {
     const clean = await filedTo('investigate'), built = await filedTo('run');
     edit(built.w.path, 'coverage.txt');
     for (const t of [clean, built]) expect((await t.send()).error).toBeNull();
     expect([clean.said(), built.said()]).toEqual([[], []]);
+  });
+
+  /** A task filed to investigate that wrote its findings to a new file. */
+  const researched = async () => {
+    const t = await filedTo('investigate');
+    writeFileSync(join(t.w.path, 'findings.md'), '# What changed\n');
+    return t;
+  };
+
+  // A research task's report sat uncommitted in its worktree: `/merge` said there was nothing to merge, `/diff` said no
+  // changes, and `/drop` was the next step offered.
+  it('lands a research task’s written report on /merge, and shows it on /diff', async () => {
+    const t = await researched();
+    expect((await t.send()).error).toBeNull();
+    expect((await advanceBranch(t.w)).ok).toBe(true);
+    const id = filedTask(t.h, 'find what changed', { state: 'done', repo: t.repo, branch: t.w.branch, worktree: t.w.path, base: t.w.base });
+    const shown = await diffOf(t.h.store, t.repo, id, 'shown');
+    expect(shown.ok ? shown.value : shown.error).toContain('+# What changed');
+    const merged = await mergeTask({ store: t.h.store, bus: t.h.bus }, t.repo, id);
+    expect(merged.ok ? merged.value : merged.error).toContain('1 file landed: findings.md');
+    expect(readFileSync(join(t.repo, 'findings.md'), 'utf8')).toBe('# What changed\n');
+  });
+
+  it('lets the answer stand where its files cannot be saved, and says how many are left and why', async () => {
+    const t = await researched();
+    leaveSecret(t.w.path);
+    gitIn(t.w.path, ['add', '-f', '.env']);
+    t.h.bus.subscribe((e) => { if (e.type === 'question.asked') t.h.asker.answer(e.questionId, 'leave out'); });
+    const ran = await t.send();
+    expect([ran.error, ran.output?.kind, headSha(t.w.path)]).toEqual([null, 'report', t.w.base]);
+    expect(t.said()).toEqual([expect.stringMatching(/^#7 an investigate task .* — it left \d changed files uncommitted in its checkout: excluded files are staged \(\.env\)/u)]);
+  });
+
+  it('commits nothing of a task filed to read that ended with no report', async () => {
+    const t = await researched();
+    expect((await t.send(null)).error).toBe(NO_REPORT);
+    expect([headSha(t.w.path), t.said()]).toEqual([t.w.base, [`#7 ${FILED.investigate} — it left 1 changed file uncommitted in its checkout: ${NO_REPORT}`]]);
   });
 
   it.each([{ mode: 'implement' as const }, { mode: 'review' as const }])('says nothing where the filing is to build or to judge: %j', async ({ mode }) => {

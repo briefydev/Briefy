@@ -359,12 +359,14 @@ export const uncommittedWork = async (path: string, o: { readonly eachNew?: true
   return withUnfaithfulEdits(path, await daemonGit(path, ['status', '--porcelain', ...(o.eachNew === true ? ['--untracked-files=all'] : []), '--', '.', ...(await ownPaths(path)).filter((p) => !tracked.includes(p)).map((p) => `:!${p}`)], { raw: true }));
 };
 
-/** How many files of a checkout hold the worker's uncommitted work: a new folder counts by its files, which git's status
+/** The files of a checkout that hold the worker's uncommitted work: a new folder is named by its files, which git's status
  *  names as one line. */
-export const uncommittedFiles = async (path: string): Promise<Result<number, Error>> => {
+export const uncommittedFiles = async (path: string): Promise<Result<readonly string[], Error>> => {
   const work = await uncommittedWork(path, { eachNew: true });
-  return work.ok ? ok(work.value.split('\n').filter((line) => line !== '').length) : work;
+  return work.ok ? ok(work.value.split('\n').filter((line) => line !== '').map((line) => line.slice(' M '.length).split(' -> ').at(-1) ?? line)) : work;
 };
+/** Every file a removal of the checkout would lose: `uncommittedFiles`, and a rules file whose Briefy part was edited. */
+export const heldFiles = (path: string): Promise<Result<readonly string[], Error>> => uncommittedFiles(path).then(async (work) => (work.ok ? ok([...new Set([...work.value, ...(await rulesEditedIn(path))])]) : work));
 
 /** Briefy's own files, handed back before a removal that may not use `--force`: each link is unlinked, never what
  *  it points at. A rules file the repo tracks needs nothing: git leaves it alone, so the removal reads it as clean

@@ -54,6 +54,8 @@ describe('what the daemon wakes the front with', () => {
       `task #76 done — 6 local branches, no remotes · /merge 76 lands it, /drop 76 discards it · /report 76 has the details\n${FRONT_ONLY}its branch is briefy/task-76`,
     );
     expect(wakeLine(stamped({ type: 'task.done', taskId: '9', summary: 'verdict', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: '7' }))).toBeNull();
+    // One that changed no file has nothing to land, nor to throw away.
+    expect(wakeLine(stamped({ ...done, taskId: '78', branch: 'feat/read', changed: 0 }))).toBe(`task #78 done — added split · /report 78 has the details\n${FRONT_ONLY}its branch is feat/read`);
     // A goal's task lands with its goal (the owner's screenshot, 2026-10-27 21:24: "/merge 2188 lands it" under g176's audit).
     expect(wakeLine(stamped({ ...done, taskId: '2188', branch: 'chore/audit-board-rows' }), new Map(), (id) => (id === '2188' ? 'g176' : null))).toBe(
       `task #2188 done — added split · /report 2188 has the details\n${FRONT_ONLY}its branch is chore/audit-board-rows; it lands with goal g176`,

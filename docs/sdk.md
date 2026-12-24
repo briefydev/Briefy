@@ -232,13 +232,13 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `task.into` | `taskId`, `branch` | the branch a task lands on when it is merged — a branch this repo has, never the task's own — or why not; kept with the task, said as `task.landing`, and told to its agent's CLI |
 | `task.pin` | `target`, `adapter?` | always this worker model for a task or the repo; no `adapter` clears the pin |
 | `task.remove` | `taskId` | takes a finished row off the crew |
-| `task.drop` | `taskId` | stops a task, closes its PR, deletes its branch and checkout, and takes it off the board; its last commit is kept in `refs/briefy/dropped/<id>` |
+| `task.drop` | `taskId` | stops a task, closes its PR, deletes its branch and checkout, and takes it off the board, asking first (`question.asked`) where the checkout holds files no commit has; its last commit is kept in `refs/briefy/dropped/<id>` |
 | `task.diff` · `task.report` · `task.findings` · `task.cost` | `taskId` | what it changed · its report · what the review found · what it cost, by leg |
 | `task.image` | `taskId`, `path` | one picture of a task's for a client with no disk here (a phone): `{path, mediaType, width, height, bytes, base64}`, a JPEG or PNG of at most 200,000 base64 characters, made smaller on macOS when it is larger (`bytes` is the file's own size). `path` is inside the task's checkout, links followed, or a picture a phone sent with a line; only png, jpg, jpeg, gif, webp and heic files that really are pictures |
 | `task.events` · `task.timeline` | `taskId` | its last events · its calls, turn by turn |
 | `task.merge` · `task.pr` · `task.revert` | `taskId` | merges it into the branch kept with it (see `task.into`) · opens or updates its pull request · takes a merge back; `task.pr` refuses a task that belongs to planned work and names `/pr <goalId>` to publish that work's branch instead |
 | `task.review` | `taskId`, `again?` | reviews it (again) |
-| `task.hunks` | `taskId`, `file?`, `all?` | its change, hunk by hunk |
+| `task.hunks` | `taskId`, `file?`, `all?` | its change, hunk by hunk; `uncommitted` names the files its checkout holds that no commit has, where its branch is what is shown |
 | `task.reject` | `taskId`, `file`, `lines` | takes a hunk back as a commit of yours |
 | `task.dismiss` | `taskId`, `at`, `why` | sets a review finding aside, with the reason; `at` counts from 1. A refusal (no reason, no such finding) comes back as a `result` sentence, not an `error` |
 | `decision.reverse` | `taskId` | takes back an answer Briefy gave a worker in your place |
