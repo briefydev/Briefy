@@ -164,7 +164,7 @@ const ranInverse = (e: Extract<Stamped, { type: 'chat.ran' }>): Undo => {
 
 /** The curator is the only writer, so putting a memory back is proposing it again — with what it said. */
 const forgetInverse = (e: Extract<Stamped, { type: 'memory.forgotten' }>): Undo => ({
-  kind: 'call', method: 'memory.restore', params: { text: e.text, kind: e.kind, here: e.here, ...(e.owner === undefined ? {} : { owner: e.owner }) }, says: `remember "${e.text}" again`, confirm: '',
+  kind: 'call', method: 'memory.restore', params: { text: e.text, kind: e.kind, here: e.here, ...(e.owner === undefined ? {} : { owner: e.owner, kept: e.kept, ...(e.kept === 'before' ? { source: e.source } : {}) }) }, says: `remember "${e.text}" again`, confirm: '',
   ...(e.owner === true ? {} : { unquoted: `remember m${String(e.id)} again, a line that is not the user’s own` }),
 });
 

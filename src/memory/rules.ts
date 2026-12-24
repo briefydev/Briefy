@@ -1,6 +1,8 @@
 // How a kept line is named and acknowledged. A kept rule is text the workers and the chat are told; Briefy does not
 // read its words for meaning.
 import { localDate } from '../core/time.js';
+import type { z } from 'zod';
+import type { keptWhen } from './kinds.js';
 import type { Memory } from './store-memories.js';
 
 /** A memory row's id, said apart from a task's `#17` and a goal's `g4`. Lowercase: `merge-way.ts CITED` reads `M17`
@@ -15,7 +17,7 @@ export const memoryIdOf = (typed: string): number | null => {
 };
 
 /** A row a write took the place of. `was`: the rest of the row, enough to put it back as it was. */
-export type Replaced = { readonly id: number; readonly text: string; readonly at: number; readonly was?: Omit<Memory, 'id' | 'at' | 'text' | 'confirmed'> | undefined };
+export type Replaced = { readonly id: number; readonly text: string; readonly at: number; readonly was?: (Omit<Memory, 'id' | 'at' | 'text' | 'confirmed' | 'before' | 'declaredIn'> & { readonly kept?: z.infer<typeof keptWhen> | undefined }) | undefined };
 
 /** The older words and their day are said, because a fact the owner forgot writing is the one they will fight. */
 const replacesLine = (rows: readonly Replaced[]): string => `replaced ${rows.map((r) => `${memoryRef(r.id)} “${r.text}” from ${localDate(r.at)}`).join(' and ')}`;

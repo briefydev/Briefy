@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { attempt, err, ok, toError, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
-import type { Curator } from '../memory/curator.js';
+import type { Curator } from '../memory/curator.js'; import { GITHUB } from '../memory/kinds.js';
 import type { Store } from '../memory/store.js';
 import type { Gh } from './gh.js';
 import { OWN_MARK, speaker } from './pr-read.js';
@@ -86,7 +86,7 @@ const answerOne = async (d: TalkDeps, o: { readonly n: number; readonly root: Li
   if (!posted.ok) throw new Error(`PR thread reply did not post: ${posted.error}`);
   if (learn === '') return 'answered';
   const keep = (): Promise<Result<string, string>> => {
-    const kept = d.curator.propose({ text: note, kind: 'project', tags: ['review'], source: `github:pr#${String(o.n)} ${by}` });
+    const kept = d.curator.propose({ text: note, kind: 'project', tags: ['review'], source: `${GITHUB}pr#${String(o.n)} ${by}` });
     return Promise.resolve(kept.ok ? ok(`kept for every review here: ${note}`) : err(kept.error));
   };
   void keepOrAsk(d, { question: `PR #${String(o.n)}: ${by} taught this in a review thread. Hold every review of this repo to it?\n  ${note}` }, keep);

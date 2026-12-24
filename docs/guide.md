@@ -1103,7 +1103,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     have one read, say it yourself in a terminal on this machine. What you keep with
     `/import` counts as yours where you typed it and answered its card there. Answered elsewhere, the lines are kept all
     the same, and a line says they do not count as yours yet. A review finding you dismiss quotes the reviewer, so what is
-    kept of it does not count. What was kept before this version counts as yours.
+    kept of it does not count. Your session reads what was kept before this version as yours, and `/import` lists those
+    lines on a card of their own, each with what recorded it, so that one answer at a terminal on this machine records
+    them as yours. Lines learned from a pull request or a review are not listed there.
   - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
     and the card goes on waiting. So is a permission prompt of a worker that runs your own work without Briefy's sandbox.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved

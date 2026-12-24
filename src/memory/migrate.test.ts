@@ -142,6 +142,8 @@ describe('migrations forever', () => {
     expect(store.insertMemory({ text: 'a rule since', kind: 'rule', source: 'turn:t1' }).ok).toBe(true);
     const texts = (from: typeof store): readonly string[] => valueOf(from.byKind('rule')).map((m) => m.text).sort();
     expect([texts(keptHere(store)), texts(store)]).toEqual([['an old rule'], ['a rule since', 'an old rule']]);
+    // Nothing says who kept it, so open work is told neither.
+    expect(texts(keptHere(store, '/r'))).toEqual([]);
     store.close();
     // The next start marks nothing more.
     const again = openedAt(path);
@@ -161,8 +163,9 @@ describe('migrations forever', () => {
     expect([openStore(path).ok, marked()]).toEqual([false, [73, []]]);
     db.exec('DROP TRIGGER cut');
     // The second time as a store whose version was not yet written: the same step over what it did already.
-    for (const version of [73, 73]) {
-      db.exec(`PRAGMA user_version = ${String(version)}`);
+    for (const again of [false, true]) {
+      if (again) rewind(db, 74);
+      db.exec('PRAGMA user_version = 73');
       openedAt(path).close();
       expect(marked()).toEqual([SCHEMA_VERSION, [1, 2]]);
     }
