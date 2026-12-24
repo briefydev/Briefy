@@ -357,6 +357,22 @@ describe('a freed slot, by rank', () => {
     }
   });
 
+  it('says once that a waiting row could not be saved, however often its limits are asked about', async () => {
+    let shut = false;
+    const quota = { ...NO_QUOTA, backoff: () => (shut ? { ms: 5, line: 'waiting for codex-native until 14:01' } : { ms: 0, line: '' }) };
+    const { gate, slots, store, said } = oneSlot({ quota, rank: () => [{ adapter: 'codex-native', model: null }] });
+    await gate.slotFor(asked(filedTask({ store }, 'add a settings screen')));
+    const id = filedTask({ store }, 'add a help screen');
+    const wait = gate.slotFor(asked(id));
+    const saved = vi.spyOn(store, 'updateTask').mockReturnValue(err(new Error('the disk is full')));
+    shut = true;
+    for (let i = 0; i < 3; i += 1) slots.admit();
+    expect(said(id)).toEqual(['queued · build · next for a slot · 1 of 1 running', 'could not save work state: the disk is full']);
+    saved.mockRestore();
+    gate.cancel(id);
+    await expect(wait).rejects.toThrow();
+  });
+
   it.each(['paused', 'blocked', 'done', 'failed', 'dropped', 'merged'])('does not reopen a waiter that changed to %s while restamping its siblings', async (state) => {
     const { gate, store, seen } = await held();
     const earlier = filedTask({ store }, 'fake earlier work');

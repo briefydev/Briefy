@@ -343,6 +343,9 @@ export const holderOf = (line: string): string => {
   const holder = at < 0 ? said : said.slice(at + FOR_A_SLOT.length);
   return holder.startsWith(SLOWED) ? holder.slice(SLOWED.length) : holder;
 };
+/** The same line without its shares: two lines alike but for how full a plan or the memory is name the same hold, so a
+ *  reading that only moved writes no row (`harness/gate.ts`). */
+export const holdIn = (line: string): string => line.replace(/\d{1,3}%/gu, '%');
 /** Which admission hold a `queuedLine` (or a `doorLine`) names, read back by the file that writes it: the semaphore's own word for it. */
 export const blockedOf = (line: string): 'memory' | 'here' | 'door' | '' => {
   if (line.startsWith(DOOR_WAIT)) return 'door';

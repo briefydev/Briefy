@@ -11,7 +11,7 @@
 //
 // It sits apart from `tasks.ts` because that file is at its line cap (R6) and this is a responsibility of its
 // own: the runner sequences legs, and this decides whether there is to be a first one.
-import { blockedOf, doorLine, firstLine, heldLine, heldOf, queuedLine, type Limits } from '../core/limits.js';
+import { blockedOf, doorLine, firstLine, heldLine, heldOf, holdIn, queuedLine, type Limits } from '../core/limits.js';
 import { loginCap, type Start } from '../core/pressure.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskStopReason, taskStopRevision } from './task-stop.js';
@@ -149,6 +149,8 @@ export const createGate = (o: GateOptions): Gate => {
   const waiting = new Set<string>();
   /** What each waiting row last said, so a queue that moved without moving this row says nothing new about it. */
   const said = new Map<string, string>();
+  /** The line each row was last asked to say, saved or refused: the clock asks for no line twice. */
+  const wanted = new Map<string, string>();
   /** The waiting tasks a `/pause` took out of the queue, and the words their rows are paused in. */
   const pausing = new Map<string, string>();
   /** Where each waiting task would be placed, as its slot asks it: what its row's `slowed:` is weighed for (S213). */
@@ -229,35 +231,23 @@ export const createGate = (o: GateOptions): Gate => {
     o.store.updateTask(taskId, { lastAction: STARTING_ROW });
     o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: STARTING_ROW });
   };
-  /** What holds each waiting task now, as its row says it; '' for one with no place. */
-  const linesNow = (): readonly (readonly [id: string, line: string])[] => {
-    const all = placesNow(o.slots), here = o.slots.here(o.repo), holds = o.holds();
-    return [...waiting].map((id) => {
-      const place = o.slots.positionOf(id), held = o.slots.heldBy(id), lane = o.slots.laneOf(id);
-      if (held !== '') return [id, heldLine(held)];
-      return [id, place === 0 ? '' : shutOr(id, queuedLine({ here, all: lane === 'review' ? all.reviews : all, lane, place, holds, slowed: slowedFor(id), blocked: o.slots.blockedBy(id), rank: o.slots.rankOf(id) }))];
-    });
+  /** What holds a waiting task now, as its row says it; '' for one with no place. */
+  const lineOf = (id: string): string => {
+    const place = o.slots.positionOf(id), held = o.slots.heldBy(id), lane = o.slots.laneOf(id);
+    if (held !== '') return heldLine(held);
+    return place === 0 ? '' : shutOr(id, queuedLine({ here: o.slots.here(o.repo), all: lane === 'review' ? o.slots.reviews() : o.slots.state(), lane, place, holds: o.holds(), slowed: slowedFor(id), blocked: o.slots.blockedBy(id), rank: o.slots.rankOf(id) }));
   };
   const restamp = (): void => {
-    for (const [id, line] of linesNow()) {
-      if (line === '') continue;
-      if (!board(o, id, { state: 'queued', fromStates: ['queued'], lastAction: line }).ok) continue;
-      if (said.get(id) === line) continue;
+    for (const id of waiting) {
+      const line = lineOf(id);
+      if (line !== '') wanted.set(id, line);
+      if (line === '' || !board(o, id, { state: 'queued', fromStates: ['queued'], lastAction: line }).ok || said.get(id) === line) continue;
       said.set(id, line);
       // The board alone reached only the next client to attach (R29): an open one drew a queued task with no
       // reason at all. A `no-start` with no `why` is the row's and nothing else's (`ui/forms.ts`).
       o.bus.emit({ type: 'task.alert', taskId: id, kind: 'no-start', detail: line, wait: heldOf(line) !== null ? waitFor.held('') : waitFor.capacity(blockedOf(line)) });
     }
     o.bus.emit({ type: 'wip.changed', ...placesNow(o.slots) });
-  };
-  /** A limit can come or go with no slot moving. Asked on a clock, so nothing is written unless a row reads otherwise. */
-  const reread = (): void => { if (linesNow().some(([id, line]) => line !== '' && said.get(id) !== line)) restamp(); };
-  let unheard: (() => void) | null = null;
-  /** Listens while anything waits, and not after. */
-  const listen = (): void => {
-    if (waiting.size > 0) { unheard ??= o.slots.onAdmit(reread); return; }
-    unheard?.();
-    unheard = null;
   };
   const todayFor = (task: AssignTask, plan: readonly string[] | undefined): string => {
     const read = dayHeld(o.store, o.limits().dayUsd, Date.now(), { plan, taskId: task.taskId });
@@ -359,7 +349,8 @@ export const createGate = (o: GateOptions): Gate => {
       const slot = enterFor(place, lane)(taskId, o.repo, rankOf(o.store, taskId, rank), start);
       // Every take until it settles: `restamp` says nothing of a task with no place.
       waiting.add(taskId);
-      listen();
+      // A limit can come or go with no slot moving: asked on a clock, so nothing is written unless another hold is in the way.
+      const unheard = o.slots.onAdmit(() => { const line = lineOf(taskId); if (line !== '' && holdIn(line) !== holdIn(wanted.get(taskId) ?? '')) restamp(); });
       restamp();
       try {
         await slot;
@@ -379,11 +370,8 @@ export const createGate = (o: GateOptions): Gate => {
         // Out of the queue before a slot: the outcome the runner announces — the queue full by your own limit, else paused by a `/pause`, else killed.
         slotFailed(e, taskId, revision);
       } finally {
-        waiting.delete(taskId);
-        starts.delete(taskId);
-        said.delete(taskId);
-        pausing.delete(taskId);
-        listen();
+        unheard();
+        for (const kept of [waiting, starts, said, wanted, pausing]) kept.delete(taskId);
         restamp();
       }
     },

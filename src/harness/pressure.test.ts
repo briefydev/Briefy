@@ -251,6 +251,9 @@ describe('a waiting row whose limit changes while no slot moves', () => {
     d.bus.emit(quota('allowed', 0.875));
     expect(rows('t1')).toEqual([full, slowed]);
     d.slots.admit();
+    // The same limit, a little fuller: the reading moved and the hold did not, so no row is written for it.
+    d.bus.emit(quota('allowed', 0.9));
+    expect(d.fleet.slowed(ON_A_PLAN[0])).toBe('plan 90% used');
     expect(rows('t1')).toEqual([full, slowed]);
     d.bus.emit(quota('allowed', 0.125));
     expect(rows('t1')).toEqual([full, slowed, full]);
