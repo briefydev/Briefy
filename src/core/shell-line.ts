@@ -257,6 +257,16 @@ export const segmentsOf = (command: string): readonly string[] => command.replac
 const WRITES_A_FILE = /(?<![<>])(?:&>>?|>>?\|?)[ \t]*(?!\/dev\/(?:null|stdout|stderr|tty)(?![\w./-]))[^\s&|;<>]/u;
 export const writesAFile = (one: string): boolean => WRITES_A_FILE.test(masked(one));
 
+/** The file a command's own output goes to, its quotes taken off; '' where it goes to none. Its errors' file (`2>`) is
+ *  not one. */
+export const writtenBy = (one: string): string => {
+  const code = masked(one);
+  const at = WRITES_A_FILE.exec(code);
+  if (at === null || code[at.index - 1] === '2') return '';
+  const from = at.index + at[0].length - 1;
+  return one.slice(from, from + code.slice(from).search(/[\s&|;<>]|$/u)).replaceAll(/^["']|["']$/gu, '');
+};
+
 /** The stages of a command as it was written, cut where the shell cuts (never inside a quoted string, a comment or a
  *  body), **the quoted text kept**: emptied first, the fetch in `echo "$(curl …)" | bash` was gone (R20 pass 7). */
 export const stagesOf = (one: string): readonly string[] => {

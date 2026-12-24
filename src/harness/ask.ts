@@ -8,7 +8,7 @@ import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
  *  question wants words, a plan wants an approval. */
 type AskKind = 'permission' | 'question' | 'plan';
 
-type PendingQuestion = { readonly questionId: string; readonly text: string; readonly options: readonly string[]; } & Carried & { readonly detail?: Detail } & AskedAgain & Placed;
+type PendingQuestion = { readonly questionId: string; readonly at?: number; readonly text: string; readonly options: readonly string[]; } & Carried & { readonly detail?: Detail } & AskedAgain & Placed;
 
 /** A permission's own facts: who asked, what would run, what it reaches, and whether it can be taken back. They ride the
  *  card, not only the `permission.request` event: a client that attaches after it was raised has no event to read. */
@@ -231,7 +231,7 @@ export const createAsker = (bus: EventBus): Asker => {
       return new Promise<string>((resolve) => {
         const questionId = extra?.id ?? cardId('q');
         const shown = carried(extra);
-        const question = { questionId, text, options, ...held(extra) };
+        const question = { questionId, at: Date.now(), text, options, ...held(extra) };
         waiting.set(questionId, { resolve: (answer) => { detach(); resolve(answer); }, question, ...closedBy(extra) });
         // A folder that is no repo asks on the machine's asker, whose bus stamps nothing: the card names its folder itself.
         stampedBy(bus, question.repo).emit({ type: 'question.asked', questionId, text, options: [...options], ...shown });

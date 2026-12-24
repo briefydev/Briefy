@@ -24,7 +24,7 @@ export type CommandOperation = {
   readonly call?: 'grant.revoke';
   readonly handoff?: 'switch' | 'rename' | 'tell' | 'into' | 'merge' | 'pr' | 'kill' | 'remove' | 'diff' | 'report' | 'why' | 'repo' | 'add' | 'review' | 'bring';
 };
-export type CommandSpec = { readonly name: string; readonly title: string; readonly operations: readonly CommandOperation[]; readonly status?: string };
+export type CommandSpec = { readonly name: string; readonly title: string; readonly operations: readonly CommandOperation[]; readonly status?: string; /** The operation the bare command means on a task's own tab, where one of several is. */ readonly onTask?: number };
 export type CommandForm = {
   readonly id: number;
   readonly spec: CommandSpec;

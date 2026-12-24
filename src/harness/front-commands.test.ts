@@ -455,7 +455,7 @@ describe('a /command line that goes on with sentences (S22)', () => {
     const b = await offlineFront();
     // The settings dialog's door runs the line it built: `what` is the one word `/model` reads.
     const model = asIs(await b.front.settings.line('/model what is sonnet doing'));
-    expect(model).toMatch(/^no such role: what — /u);
+    expect(model).toMatch(/^“what” is not a model in the list · \/models lists them · /u);
     expect(model.split('\n').at(-1)).toBe('not read: “is sonnet doing” — /model ran without these words; say them on a line of their own');
     await b.stop();
   });

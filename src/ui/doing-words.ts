@@ -5,7 +5,7 @@
 import { gitCallCommands } from '../core/git-calls.js';
 import { remembered } from '../core/remembered.js';
 import { isObject } from '../core/schema.js';
-import { ENV_ASSIGN, inlineProgramOf, stagesOf, writesAFile } from '../harness/shell-line.js';
+import { bodiless, ENV_ASSIGN, inlineProgramOf, stagesOf, writesAFile, writtenBy } from '../harness/shell-line.js';
 import type { CommandAction } from '../providers/command-actions.js';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -194,6 +194,21 @@ const TEST_RUNNER = /^(?:vitest(?:\.[cm]?js)?|pytest|jest|mocha|test|go test|car
 /** A stage's words as written, quotes taken off. */
 const wordsIn = (stage: string): readonly string[] => (stage.match(/"[^"]*"|'[^']*'|[^\s;&|]+/gu) ?? []).map((word) => word.replace(/^["']|["']$/gu, ''));
 
+/** **The file a stage is about, by its name**: the one its output goes to (`cat > app.py`), else the first of its words
+ *  that is written as a file (`python3 gen.py`). A here-document's body is what is written, not a word of the command. */
+const fileNamed = (stage: string): string => {
+  const written = writtenBy(stage);
+  if (written !== '') return ` > ${fileOf(written)}`;
+  const file = wordsIn(bodiless(stage)).slice(1).find((word) => /^[^\s=:-][^\s=:]*\.[a-z]\w*$/iu.test(word));
+  return file === undefined ? '' : ` ${fileOf(file)}`;
+};
+
+/** What a stage runs where nothing better names it: its program, and the file it is about. */
+const ranOn = (program: string, stage: string): string => {
+  const file = SUBCOMMANDS.has(program.split(' ')[0] ?? '') ? '' : fileNamed(stage);
+  return file.trim() === program ? program : `${program}${file}`;
+};
+
 /** A command's subject, without its flags. The original stays on the call's disclosure. */
 const commandSubject: (command: string) => string = remembered((command) => {
   // **Named by the first stage that does something**, never by one that only makes ready for it: `chmod +x soak.sh &&
@@ -208,7 +223,7 @@ const commandSubject: (command: string) => string = remembered((command) => {
     const test = words.find((word) => /\.(?:test|spec)\.[cm]?[jt]sx?$|^test_\w+\.py$|_test\.(?:py|go)$/u.test(fileOf(word)));
     return test === undefined ? 'tests' : `tests · ${fileOf(test)}`;
   }
-  return NAMED[program] ?? or(program, 'a command');
+  return NAMED[program] ?? (program === '' ? 'a command' : ranOn(program, stage));
 });
 
 const RUN = ['running', 'ran', 'run'] as const;

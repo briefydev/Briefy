@@ -1232,7 +1232,7 @@ describe('asker', () => {
     const asker = createAsker(bus);
     const pending = asker.ask('merge?', ['y', 'n']);
     const card = asker.pending()[0];
-    expect(card).toEqual({ questionId: card?.questionId, text: 'merge?', options: ['y', 'n'] });
+    expect(card).toEqual({ questionId: card?.questionId, at: card?.at, text: 'merge?', options: ['y', 'n'] });
     expect(card?.questionId).toMatch(/^q-/u);
     // The same answer again is a redelivery, taken as said and decided once (`ask.ts answer`); another is refused.
     const answers = ['y', 'y', 'n'].map((text) => asker.answer(card?.questionId ?? '', text));
