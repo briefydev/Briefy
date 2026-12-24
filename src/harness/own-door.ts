@@ -15,12 +15,13 @@ import { picturesApart } from '../providers/tool-pictures.js';
 import type { HarnessAsk, OwnCall, OwnDoor } from '../providers/types.js';
 import { askedBy, inFolder, inScratch, ownRefusal, ownTool, type OwnDecided } from '../tools/own.js';
 import { askPerson, askPlan } from '../tools/ask_user.js';
+import { heldInPlan, plannedTurn } from '../tools/planning.js';
 import { saidAsYou } from '../tools/as-you.js';
 import { ownCommands } from '../tools/own-shell.js';
 import { asksFirst, skippedRead } from '../tools/weighed.js';
 import { sessionSandbox } from '../tools/sandbox.js';
 import type { ToolContext } from '../tools/types.js';
-import { carded, forCall, personTyped, type Permits } from './dispatch.js';
+import { carded, forCall, personTyped, PLANNED, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
 import { EDITS } from './snapshot.js';
 
@@ -77,6 +78,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
   };
   const commands = ownCommands(dialled);
   const edited = async (call: Extract<OwnCall, { readonly kind: 'edit' }>, ctx: ToolContext, asked: HarnessAsk): Promise<string | null> => {
+    if (ctx.tasks.profile() === 'plan' && !asked.person) return PLANNED;
     const scratch = !(await inFolder(ctx.cwd, call.path)) && inScratch(resolve(ctx.cwd, call.path));
     return dialled(await ownTool(call, ctx.cwd, { scratch }), ctx, asked);
   };
@@ -90,13 +92,15 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       return line;
     },
     permit: async (call, _signal, callId, asked = { reason: '', person: false }) => {
-      const ctx = callId === undefined ? o.context() : forCall(o.context(), callId);
+      const ctx = await plannedTurn(call, callId === undefined ? o.context() : forCall(o.context(), callId), asked);
+      if (typeof ctx === 'string') return ctx;
       if (call.kind === 'shell') return ownRefusal(call, onTurn(ctx)) ?? commands.permit(call, ctx, { callId, asked });
       if (call.kind === 'edit') return edited(call, ctx, asked);
       return (call.kind === 'read' && !asked.person ? skippedRead(call, ctx) : null) ?? dialled(await ownTool(call, ctx.cwd), ctx, asked);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
     question: (text, options, signal) => askPerson(text, options, { ctx: o.context(), signal }),
+    held: (tool, input) => heldInPlan(tool, input, o.context()),
     plan: (plan, file) => askPlan(plan, file, o.context()),
     sandbox: (also) => sessionSandbox(o.context, also),
     forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, onTurn(o.context()))),

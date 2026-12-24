@@ -47,6 +47,9 @@ const PERMISSION: Readonly<Record<Verb, Permission>> = {
 /** Verbs whose words are the whole command, with no task id before them. */
 const WHOLE_TEXT: ReadonlySet<Verb> = new Set(['mode', 'publish', 'race', 'every', 'show']);
 
+/** The verbs that change files, or set a worker on to change them. */
+const CHANGES: ReadonlySet<Verb> = new Set(['merge', 'resume', 'undo', 'race']);
+
 /** A verb whose argument is a task or goal id, checked before the command is asked for one. */
 const ID = /^(?:g?\d+|all)$/u;
 const TAKES_ID: ReadonlySet<Verb> = new Set(['kill', 'pause', 'resume', 'drop', 'merge', 'pr', 'tell', 'review', 'report', 'diff', 'trace']);
@@ -111,6 +114,7 @@ export const act = defineTool({
   // Its answer to the question this turn was given is the turn's own words, no act: a card would ask the person what the chat was asked first.
   permissionOf: (input, place) => (input.verb === 'tell' && place?.answering?.(input.id.trim().replace(/^#/u, '')) === true ? 'read' : PERMISSION[input.verb]),
   asked: (input) => askedOf(input),
+  changes: (input) => CHANGES.has(input.verb),
   recovers: (input) => (input.verb === 'resume' ? input.id.trim().replace(/^#/u, '') : null),
   handler: async (input, ctx) => {
     if (input.verb === 'undo') return undone(input, ctx);

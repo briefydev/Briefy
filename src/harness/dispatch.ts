@@ -8,12 +8,11 @@ import { knownHidden, knownSaidHidden } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
 import { drawOpened } from '../providers/tool-pictures.js';
 import type { Registry } from '../tools/registry.js';
-import { calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
+import { atPlan, calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
 import { nobodyAskedFor } from './never.js';
 import { cardRefused, KILLED_BY_YOU } from '../core/words.js';
 import { startupFailed } from './silence.js';
 import { inForce } from './shadow.js';
-import type { Profile } from '../core/profile.js';
 
 /** Allowed, or refused in the words the model reads back as the call's result — never a bare `deny`, because the
  *  front has to be able to say what happened and why in the same breath (R27). */
@@ -44,14 +43,12 @@ const lineAsked = (tool: Tool, input: unknown, ctx: ToolContext, permission: Per
 export type UndoableEdit = Tool & { readonly undoable: (raw: unknown, cwd: string) => boolean | Promise<boolean> };
 /** Whether this call is such an edit: the tool says so of the place it changes (`tools/own.ts freeEdit`). */
 const marked = (tool: Tool): tool is UndoableEdit => 'undoable' in tool && typeof tool.undoable === 'function';
-const undoable = async (tool: Tool, input: unknown, cwd: string): Promise<boolean> => marked(tool) && (await tool.undoable(input, cwd));
+const editsUnasked = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<boolean> => marked(tool) && ctx.tasks.profile() === 'auto-edits' && personTyped(ctx) && (await tool.undoable(input, ctx.cwd));
 /** **The person's own line, at their own composer** (the review of #562): a `briefy say` script, an agent and a phone
  *  gain none of the reach the dial gives it, so their edits keep the card any write takes. */
 export const personTyped = (ctx: ToolContext): boolean => typedHere({ kind: ctx.turnKind, door: ctx.turnDoor, from: ctx.turnFrom });
 /** What an edit hears at plan: the dial's own word, and how it moves. */
 export const PLANNED = 'the dial is at plan, so nothing is changed: say what you would change, and the user moves the dial to have it done.';
-/** An undoable edit's answer on each dial that decides it here; the rest read the dial as any write does. */
-const UNDOABLE_AT: Partial<Record<Profile, Decision>> = { 'auto-edits': 'allow', plan: { refused: PLANNED } };
 
 /** **A phone's turn runs no program here** (security pass 2026-09-25), and hears so before any card: a card answered
  *  on the phone could only have ended in this refusal (task row 84). */
@@ -78,7 +75,7 @@ const notToRecover = (taskId: string, failures: readonly string[]): Decision | n
 };
 /** One card, y or n, in the call's own words. */
 const asks = async (tool: Tool, input: unknown, ctx: ToolContext, options: readonly string[] = ['y', 'n']): Promise<string> =>
-  ctx.ask((await tool.askedOf?.(input, ctx)) ?? calledAs(tool.name, input), options, ...shownOn(tool, input));
+  ctx.ask(atPlan(ctx, (await tool.askedOf?.(input, ctx)) ?? calledAs(tool.name, input)), options, ...shownOn(tool, input));
 /** …and "always" where the tool says what one covers (`ToolDef.always`), kept as a worker's is: for this repo, a week,
  *  listed and taken back in `/memory`. */
 const onceFor = async (tool: Tool, input: unknown, ctx: ToolContext, target: string): Promise<string> => {
@@ -108,15 +105,14 @@ const dialPermits: Permits = async (tool, input, ctx) => {
   return (await recovering(tool, input, ctx)) ?? dialed(tool, input, ctx, permission);
 };
 
-const onNews = (tool: Tool, input: unknown, ctx: ToolContext): Decision | Promise<Decision> => (marked(tool) && ctx.tasks.profile() === 'plan' ? { refused: PLANNED } : carded(tool, input, ctx));
 /** Past a recovery: a card on a turn nobody typed (2026-12-16: it was refused, and the person never got to say yes),
  *  allowed on the line's word or where nobody is asked, else a card. */
 const dialed = async (tool: Tool, input: unknown, ctx: ToolContext, permission: Permission): Promise<Decision> => {
-  if (nobodyTyped(ctx)) return onNews(tool, input, ctx);
+  const news = nobodyTyped(ctx);
+  if (marked(tool) && ctx.tasks.profile() === 'plan' && (news || permission === 'write')) return { refused: PLANNED };
+  if (news) return carded(tool, input, ctx);
   if (lineAsked(tool, input, ctx, permission)) return 'allow';
-  const dial = permission === 'write' && personTyped(ctx) && (await undoable(tool, input, ctx.cwd)) ? UNDOABLE_AT[ctx.tasks.profile()] : undefined;
-  if (dial !== undefined) return dial;
-  if (permission === 'write' && nobodyAskedFor(ctx.tasks.profile())) return 'allow';
+  if (permission === 'write' && (nobodyAskedFor(ctx.tasks.profile()) || (await editsUnasked(tool, input, ctx)))) return 'allow';
   return broughtOrCarded(tool, input, ctx);
 };
 
