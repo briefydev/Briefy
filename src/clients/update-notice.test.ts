@@ -2,12 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { UpdateShown } from '../core/update-check.js';
+import type { Newest } from '../core/latest-release.js';
 import type { Updated } from '../harness/self-update.js';
 import { updateNotice } from './update-notice.js';
 
 type Rig = { readonly notice: ReturnType<typeof updateNotice>; readonly asked: () => number; readonly cfg: () => Config; readonly installed: string[]; readonly restarts: () => number; readonly logged: string[]; readonly phases: (UpdateShown | null)[] };
 
-const rig = (o: { readonly tag: string | (() => Promise<string>); readonly env?: NodeJS.ProcessEnv; readonly version?: string | null; readonly auto?: boolean; readonly install?: Result<Updated, string>; readonly update?: Partial<Config['update']>; readonly now?: () => number }): Rig => {
+const rig = (o: { readonly tag: string | (() => Promise<string>); readonly newest?: Newest; readonly env?: NodeJS.ProcessEnv; readonly version?: string | null; readonly auto?: boolean; readonly install?: Result<Updated, string>; readonly update?: Partial<Config['update']>; readonly now?: () => number }): Rig => {
   let cfg: Config = { ...DEFAULT_CONFIG, update: { ...DEFAULT_CONFIG.update, auto: o.auto ?? true, ...o.update } };
   let asked = 0;
   let restarts = 0;
@@ -26,6 +27,7 @@ const rig = (o: { readonly tag: string | (() => Promise<string>); readonly env?:
       const tag = typeof o.tag === 'function' ? await o.tag() : o.tag;
       return tag === '' ? err('no answer') : ok({ version: tag.replace(/^v/u, ''), files: {} });
     },
+    ...(o.newest === undefined ? {} : { newest: () => Promise.resolve(ok(o.newest ?? { version: '', files: {}, doubt: '' })) }),
     install: (latest, current, percent) => {
       installed.push(`${current}→${latest.version}`);
       percent(42);
@@ -54,6 +56,14 @@ describe('the update notice (T30)', () => {
     expect(r.asked()).toBe(2);
     expect(r.cfg().update).toMatchObject({ latest: '2.0.0', checkedAt: 5001 });
     expect(await rig({ tag: '' }).notice.check()).toBe('no answer');
+  });
+
+  it('asks where the release is published only for a person, and tells them its doubt before anything is fetched', async () => {
+    const told: string[] = [], r = rig({ tag: '2.0.0', newest: { version: '3.0.0', files: {}, doubt: 'one may be out' } });
+    await r.notice.check();
+    expect([r.asked(), r.installed]).toEqual([1, ['0.1.0→2.0.0']]);
+    await r.notice.check((why) => { told.push(`${why} · ${String(r.installed.length)} fetched`); });
+    expect([r.asked(), r.installed.at(-1), told]).toEqual([1, '0.1.0→3.0.0', ['one may be out · 1 fetched']]);
   });
 
   it('asks at once and every hour while the daemon lives', () => {

@@ -11,7 +11,7 @@ import { describe, expect } from 'vitest';
 import { commitAll, fixtureRepo, gitIn, tempDir, tempRepo } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { committed, releaseKey } from './release-fixture.js';
-import { latestRelease } from './self-update.js';
+import { latestRelease } from '../core/latest-release.js';
 
 const ROOT = join(import.meta.dirname, '..', '..');
 const VERSION = '9.9.9';

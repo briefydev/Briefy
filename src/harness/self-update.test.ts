@@ -1,12 +1,13 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { launcherOf, layoutOf, type Layout } from '../core/versions.js';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
 import { installed, releaseKey, releaseOf, sayingVersion, sha256Of, type ReleaseKey } from './release-fixture.js';
-import { latestRelease, linked, updateTo } from './self-update.js';
+import { latestRelease, newestRelease } from '../core/latest-release.js';
+import { linked, updateTo } from './self-update.js';
 
 /** A release of `version` signed by `key`, read back as an install reads it. */
 const release = async (version: string, key: ReleaseKey, o: { readonly says?: string; readonly sha256?: string; readonly gzipped?: true; readonly first?: string } = {}) => {
@@ -76,6 +77,38 @@ describe('an install updates itself, as agent CLIs do (2026-10-13)', () => {
     const latest = await latestRelease({ base: `${r.url}/`, key: (await releaseKey()).pub });
     expect(latest.ok ? 'believed' : latest.error).toContain('is not signed by Briefy\'s release key');
     expect((await latestRelease({ base: `${r.url}/` })).ok).toBe(false);
+  });
+
+  it('takes the newest where it is published from, whatever older copy the site still hands out, and only where it was asked', async () => {
+    const key = await releaseKey(), of = async (version: string): Promise<string> => (await releaseOf({ version, binary: await sayingVersion(version), key })).url;
+    const [served, published] = [await of('0.4.0'), await of('0.5.0')], fetched = vi.spyOn(globalThis, 'fetch');
+    const from = (folder: string): number => fetched.mock.calls.filter(([url]) => typeof url === 'string' && url.startsWith(folder)).length;
+    const o = { base: `${served}/`, source: `${published}/`, key: key.pub };
+    expect(await newestRelease(o)).toMatchObject({ ok: true, value: { version: '0.5.0', doubt: '' } });
+    expect([from(served), from(published)]).toEqual([0, 2]);
+    // An older release made the newest again is the newest.
+    expect(await newestRelease({ ...o, base: o.source, source: o.base })).toMatchObject({ ok: true, value: { version: '0.4.0', doubt: '' } });
+    fetched.mockClear();
+    expect(await latestRelease(o)).toMatchObject({ ok: true, value: { version: '0.4.0' } });
+    expect([from(served), from(published)]).toEqual([2, 0]);
+    fetched.mockRestore();
+  });
+
+  it('says what the site names and from when, where the place it is published from cannot be read or is not signed', async () => {
+    const key = await releaseKey(), r = await releaseOf({ version: '0.4.0', binary: await sayingVersion('0.4.0'), key });
+    const other = await releaseOf({ version: '0.9.0', binary: await sayingVersion('0.9.0'), key: await releaseKey() });
+    for (const source of ['file:///no-release-here/', `${other.url}/`]) {
+      const real = globalThis.fetch, at = 'Thu, 24 Dec 2026 03:21:42 GMT';
+      const site = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        if (typeof url !== 'string' || !url.startsWith('https://site.test/')) return real(url, init);
+        return new Response(await (await real(url.replace('https://site.test/', `${r.url}/`), init)).arrayBuffer(), { headers: { 'last-modified': at } });
+      });
+      const newest = await newestRelease({ base: 'https://site.test/', source, key: key.pub });
+      site.mockRestore();
+      expect(newest).toMatchObject({ ok: true, value: { version: '0.4.0', doubt: `site.test names 0.4.0, from ${at}, and its answer can be ten minutes old; GitHub, where it is published, could not be read, so a newer release may be out` } });
+    }
+    // Another release's folder is all there is of it.
+    expect(await newestRelease({ base: `${r.url}/`, key: key.pub })).toMatchObject({ ok: true, value: { version: '0.4.0', doubt: '' } });
   });
 
   it('believes a release any key it carries signed, the backup as the release key, and no third key', async () => {

@@ -90,6 +90,8 @@ describe('the update pill (2026-12-11)', () => {
     expect(await r.p.answer()).toBe('Updating to 0.3.0 failed: the binary did not download · /update tries again');
     expect(r.checks()).toBe(3);
     expect(await pill({ miss: 'no answer from https://briefy.sh/latest.json' }).p.answer()).toBe('briefy 0.2.0 · the release did not answer: no answer from https://briefy.sh/latest.json');
+    const doubt = 'briefy.sh names 0.2.0, and a newer release may be out';
+    expect(await pill({ check: (doubted) => { doubted(doubt); return Promise.resolve(''); } }).p.answer()).toBe(`briefy 0.2.0: no newer version found · ${doubt}`);
     const off = pill({ update: { check: false } });
     expect([await off.p.answer(), off.checks()]).toEqual(['briefy 0.2.0 · update checks are off (update.check in the config)', 0]);
     expect(await pill({ version: null }).p.answer()).toBe(`this copy has no version to compare: it updates with ${HOW}`);

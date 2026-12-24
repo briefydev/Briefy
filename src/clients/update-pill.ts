@@ -16,8 +16,8 @@ export type PillDeps = Pick<NoticeDeps, 'config' | 'save' | 'version'> & {
   readonly how: () => string;
   /** Said to every client when what the pill shows changed. */
   readonly emit: (shown: UpdateShown | null) => void;
-  /** The release asked now (`UpdateNotice.check`): why it did not answer, or ''. */
-  readonly check: () => Promise<string>;
+  /** The release asked now (`UpdateNotice.check`): why it did not answer, or ''. `doubted` is told why a newer one may be out. */
+  readonly check: (doubted: (why: string) => void) => Promise<string>;
   /** The agent CLIs' updates and the new models (`providers/cli-news.ts`), shown where Briefy has no news of its own. */
   readonly agents?: Pick<CliNews, 'words' | 'look' | 'told' | 'updateAll'>;
   /** Said in the chat: how the agents' updates went, and why a download that `/update` had answered for failed. */
@@ -104,24 +104,28 @@ export const startUpdatePill = (d: PillDeps): UpdatePill => {
     }
   }
   /** The release asked: why it did not answer, or '' — as soon as a download of it begins. */
+  let doubt = '';
   const asked = (): Promise<string> => {
     const started = new Promise<string>((done) => { begun = () => { done(''); }; });
-    return Promise.race([d.check(), started]);
+    return Promise.race([d.check((why) => { doubt = why; }), started]);
   };
   const inWords = (u: UpdateShown, version: string): string => {
     if (u.kind === 'getting') answeredFor = u.version;
     return forWord(WORDS, u.kind, WORDS.agents)(u, version);
   };
+  const beside = (said: string): string => (doubt === '' ? said : `${said} · ${doubt}`);
+  const currentSaid = (version: string): string => (doubt === '' ? `briefy ${version} is the latest · what's new: ${notesOf(version)}` : beside(`briefy ${version}: no newer version found`));
   const ownAnswer = async (): Promise<string> => {
     const version = d.version();
     if (version === null) return `this copy has no version to compare: it updates with ${d.how()}`;
+    doubt = '';
     const busy = live?.kind === 'getting' || live?.kind === 'restart';
     const miss = busy || !d.config().update.check ? '' : await asked();
     settle();
     const now = own();
-    if (now !== null) return inWords(now, version);
+    if (now !== null) return beside(inWords(now, version));
     if (!d.config().update.check) return `briefy ${version} · update checks are off (update.check in the config)`;
-    return miss === '' ? `briefy ${version} is the latest · what's new: ${notesOf(version)}` : `briefy ${version} · the release did not answer: ${miss}`;
+    return miss === '' ? currentSaid(version) : `briefy ${version} · the release did not answer: ${miss}`;
   };
   /** Briefy's own, then what is new for the agents: each said once, and the pill is gone after. */
   const answer = async (): Promise<string> => {
