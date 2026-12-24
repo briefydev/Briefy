@@ -362,7 +362,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   and what is still red is a note on the work. One that came with no check Briefy can run is a note too, which says
   nothing shows it fixed, and so is one whose check gave no result, with what stopped it. The task's line and the
   merge's note name the first of them and count the rest, so you know what landed unfixed without opening the review.
-  No second review reads the fix.
+  A goal's merge says a note its tasks share once, with how many or which of them share it. No second review reads the
+  fix.
 - **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. A folder
   starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
@@ -982,7 +983,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   what guards the chat, so Briefy tells you to run them in the CLI itself.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
-  a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Below
+  a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is
+  paused or waits on you gets such a turn too, told so, and one more once it has gone on and ended. Below
   full-auto the news is shown, and the chat reads it with your next line. `Esc` in that turn stops it.
 - **A card holds only the call that raised it.** On an API key, a card you have not answered in 20 seconds leaves the rest
   of the answer free to go on; what the call came to is told to the chat once you answer.

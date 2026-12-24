@@ -2,7 +2,9 @@
 // through. Tasks point back with `goal_id`, so the board stays one table and the tree groups by it.
 import { transact, type Db } from './db.js';
 import { originIn, originWriter, selectWithOrigin, type Origin } from './work-origin.js';
+import { isGoalId } from '../core/goal.js';
 import { attempt, type Result } from '../core/result.js';
+import { taskIn, type TaskRow, type TaskStore } from './store-tasks.js';
 import type { RowHead, RowWork } from './rows.js';
 import { rowHead, rowWork, str } from './rows.js';
 import { guardLifecycle, lifecycleSources, LIFECYCLE, type LifecyclePatch } from '../core/lifecycle.js';
@@ -45,6 +47,12 @@ export type GoalStore = {
 export const goalIn = (store: Pick<GoalStore, 'goal'>, goalId: string): GoalRow | undefined => {
   const row = store.goal(goalId);
   return row.ok ? (row.value ?? undefined) : undefined;
+};
+
+/** What an id names: the goal it is or is part of, then its own task row — the goal's state speaks for its tasks. */
+export const rowsNamed = (store: Pick<TaskStore, 'task'> & Pick<GoalStore, 'goal'>, id: string): readonly (GoalRow | TaskRow)[] => {
+  const task = isGoalId(id) ? undefined : taskIn(store, id), goalId = isGoalId(id) ? id : task?.goalId ?? '';
+  return [goalId === '' ? undefined : goalIn(store, goalId), task].filter((row) => row !== undefined);
 };
 
 /** v39 (S2): what the merge gate passed — the same column tasks grew, for the same reason `landed` is on both (R7). */
