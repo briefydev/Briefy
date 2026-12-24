@@ -646,9 +646,50 @@ describe('what the checks of a task’s work may reach', () => {
       for (let i = 0; i < 37; i += 1) await vi.advanceTimersByTimeAsync(5_000);
       expect(answers).toEqual([false]);
       // And a run whose time for cards is spent is let through to what is allowed, and raises none for the rest.
-      const up = p.up().length, unasked = (host: string): Promise<boolean> => link.checks(id).allows({ host, unasked: true });
+      const up = p.up().length, unasked = (host: string): Promise<boolean> => link.checks(id).allows({ host, unasked: () => true });
       expect([await unasked('registry.npmjs.org'), await unasked('new.example'), p.up().length]).toEqual([true, false, up]);
     } finally { vi.useRealTimers(); }
+  });
+
+  it('lapses for the checks alone: whoever else waited on the site is asked on a card of their own', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = proxied(), id = p.running('w-1'), other = p.running('w-2'), answers = new Map<string, boolean>();
+      const kept = (name: string, answer: Promise<boolean>): void => { void answer.then((said) => { answers.set(name, said); }); };
+      kept('check', check(id, 'cdn.example'));
+      await vi.advanceTimersByTimeAsync(0);
+      kept('other', p.reach('w-2', 'cdn.example'));
+      kept('own', p.reach('w-1', 'cdn.example'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(p.up()).toEqual([`a check of #${id} wants to reach cdn.example`]);
+      await vi.advanceTimersByTimeAsync(3 * 60_000 + 5_000);
+      expect([...answers]).toEqual([['check', false]]);
+      expect(p.up()).toEqual([`#${other} wants to reach cdn.example`]);
+      // The task's next check is not asked about again; its own worker still is, once the other's card is answered.
+      expect(await check(id, 'cdn.example')).toBe(false);
+      await p.answered('no', Promise.resolve(false));
+      await vi.advanceTimersByTimeAsync(0);
+      expect([answers.get('other'), p.up()]).toEqual([false, [`#${id} wants to reach cdn.example`]]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('raises no card for a run that waits no more, though it stood behind another’s', async () => {
+    const p = proxied(), id = p.running('w-1');
+    p.running('w-2');
+    const first = p.reach('w-2', 'cdn.example');
+    let over = false;
+    const behind = link.checks(id).allows({ host: 'cdn.example', unasked: () => over });
+    over = true;
+    expect(await p.answered('no', first, behind)).toEqual([false, false]);
+    expect(p.up()).toEqual([]);
+  });
+
+  it('is what its card was answered, for the worker the task has by then', async () => {
+    const p = proxied(), id = p.running('w-1'), before = link.checks(id).answers(), asked = check(id, 'solc.example');
+    p.move(id, { workerId: 'w-9' });
+    expect(await p.answered(ONCE, asked)).toEqual([true]);
+    expect(link.checks(id).answers()).not.toBe(before);
+    expect(await p.reach('w-9', 'solc.example')).toBe(true);
   });
 
   it('asks nobody for work that is over, or that is nobody’s', async () => {

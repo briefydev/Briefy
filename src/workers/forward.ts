@@ -19,6 +19,7 @@ import { connect, createServer, type Server, type Socket } from 'node:net';
 import { join } from 'node:path';
 import { log } from '../core/log.js';
 import { paths, socketTooLong } from '../core/paths.js';
+import { attempt } from '../core/result.js';
 
 /** One port carried into a jail: the directory bound into it and the socket the forwarder makes there. */
 export type Bridge = { readonly port: number; readonly dir: string; readonly socket: string };
@@ -69,8 +70,8 @@ export const egressScript = (bridges: readonly Bridge[]): string => forwarder(br
  *  login forwarder's. Made once that listens; it goes when the daemon does. */
 export const egressOutside = (port: number): (() => void) => {
   const b = egressBridgeFor(port);
-  mkdirSync(b.dir, { recursive: true });
-  rmSync(b.socket, { force: true });
+  const made = attempt(() => { mkdirSync(b.dir, { recursive: true }); rmSync(b.socket, { force: true }); });
+  if (!made.ok) log(`egress: a jail on Linux has no way out — ${made.error.message}`);
   const long = socketTooLong(b.socket);
   if (long !== '') log(`egress: a jail on Linux has no way out — ${long}`);
   const server = createServer((caller) => {
@@ -82,7 +83,11 @@ export const egressOutside = (port: number): (() => void) => {
   server.listen(b.socket);
   server.unref();
   // Gone at once, never once its last caller is: the port may be another door's by then, with this same folder.
-  return () => { server.close(); rmSync(b.dir, { recursive: true, force: true }); };
+  return () => {
+    server.close();
+    const gone = attempt(() => { rmSync(b.dir, { recursive: true, force: true }); });
+    if (!gone.ok) log(`egress: could not remove ${b.dir}: ${gone.error.message}`);
+  };
 };
 
 /** A caller and the other end, joined both ways; either side's error ends both. */

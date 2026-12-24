@@ -8,7 +8,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { networkInterfaces } from 'node:os';
 import { KILL } from '../core/budgets.js';
 import { log } from '../core/log.js';
-import { tryCatch } from '../core/result.js';
+import { attempt, tryCatch } from '../core/result.js';
 import { pathId } from '../core/same-path.js';
 import { codeHostDoor, codeHostReady, codeHostSealed, codeHostTrust, unguardedCodeHost } from './code-host-door.js';
 import { createEgress, TUNNELS_PER_WORKER, type DoorOf, type EgressAsk, type EgressPolicy } from './egress.js';
@@ -17,17 +17,31 @@ import { authorityFrom } from './room-authority.js';
 
 /** What the checks of one task's or goal's work may reach, read afresh at each ask. */
 export type CheckReach = {
-  /** Whether this host is let through; it may ask you first, unless `unasked`. */
-  readonly allows: (ask: Omit<EgressAsk, 'workerId'> & { readonly unasked?: boolean }) => Promise<boolean>;
+  /** Whether this host is let through; it may ask you first, unless `unasked` says so by then: its run waits no more. */
+  readonly allows: (ask: Omit<EgressAsk, 'workerId'> & { readonly unasked?: () => boolean }) => Promise<boolean>;
   /** The answers it goes by now, as one string: a saved result stands only while they do (`receipts.ts`). */
   readonly answers: () => string;
 };
 type ReachOf = (work: string) => CheckReach;
 const policies = new Map<string, ReachOf>();
-/** `moved`: a site was let through on answers other than those its work started with (`from`). */
-type Scope = { readonly reach: CheckReach | null; readonly from: string; moved: boolean };
+/** `under`: the answers in force at each site let through, which a result kept or shared must rest on alone. `refused`:
+ *  whether any was refused. What is noted here is noted on the scope `around` it too. */
+type Scope = { readonly reach: CheckReach | null; readonly around: Scope | undefined; readonly under: Set<string>; refused: boolean };
 const running = new AsyncLocalStorage<Scope>();
-const scopeOf = (reach: CheckReach | null): Scope => ({ reach, from: reach?.answers() ?? '', moved: false });
+const scopeOf = (reach: CheckReach | null, around?: Scope): Scope => ({ reach, around, under: new Set(), refused: false });
+const noted = (scope: Scope | undefined, note: (s: Scope) => void): void => { for (let s = scope; s !== undefined; s = s.around) note(s); };
+/** The answers in force where they cannot be read: no site is let through then. */
+const UNREAD = 'unread';
+const answersOf = (scope: Scope | undefined): string => {
+  const said = attempt(() => scope?.reach?.answers() ?? '');
+  return said.ok ? said.value : UNREAD;
+};
+/** What `work` may reach in `repo`; null, nothing, where there is no policy or it fails. */
+const reachOf = (repo: string, work: string): CheckReach | null => {
+  const found = attempt(() => (repo === '' ? null : (policies.get(pathId(repo))?.(work) ?? null)));
+  if (!found.ok) log(`egress: the checks of ${work} reach nothing, as their policy failed: ${found.error.message}`);
+  return found.ok ? found.value : null;
+};
 
 /** `repo`'s site policy decides for its checks, until what this returns is called: a later one stays. */
 export const checksReachBy = (repo: string, policy: ReachOf): (() => void) => {
@@ -36,16 +50,19 @@ export const checksReachBy = (repo: string, policy: ReachOf): (() => void) => {
   return () => { if (policies.get(at) === policy) policies.delete(at); };
 };
 /** `run`, its checks reaching what `work` — a task's id or a goal's — may; nothing where the repo has no policy. */
-export const reachingAs = <T>(repo: string, work: string, run: () => Promise<T>): Promise<T> => running.run(scopeOf(repo === '' ? null : (policies.get(pathId(repo))?.(work) ?? null)), run);
+export const reachingAs = <T>(repo: string, work: string, run: () => Promise<T>): Promise<T> => running.run(scopeOf(reachOf(repo, work)), run);
 /** The answers a check started here goes by; '' where it reaches nothing. */
-export const reachNow = (): string => running.getStore()?.reach?.answers() ?? '';
-/** Whether a site was let through here on an answer given since: even one taken back again by now. */
-export const reachMoved = (): boolean => running.getStore()?.moved === true;
-/** `run`, and whether the answers it began with are all it went by. */
-export const steadily = async <T>(run: () => Promise<T>): Promise<{ readonly value: T; readonly steady: boolean }> => {
-  const around = running.getStore(), scope = scopeOf(around?.reach ?? null), value = await running.run(scope, run);
-  if (around !== undefined && scope.moved) around.moved = true;
-  return { value, steady: !scope.moved && (scope.reach?.answers() ?? '') === scope.from };
+export const reachNow = (): string => answersOf(running.getStore());
+/** Whether every site let through here was let through under these `answers`: false for one that was given in between,
+ *  though it was taken back since. */
+export const reachedUnder = (answers: string): boolean => [...(running.getStore()?.under ?? [])].every((a) => a === answers);
+/** `run`, with whether it went by these `answers` alone (`reachedUnder`), and whether it was refused a site. */
+export const steadily = async <T>(answers: string, run: () => Promise<T>): Promise<{ readonly value: T; readonly steady: boolean; readonly refused: boolean }> => {
+  const around = running.getStore(), scope = scopeOf(around?.reach ?? null, around);
+  return running.run(scope, async () => {
+    const value = await run();
+    return { value, steady: reachedUnder(answers), refused: scope.refused };
+  });
 };
 
 /** The one caller the door knows; a call without its password is refused too, and kept for no one. */
@@ -65,20 +82,22 @@ export const refusedSaid = (c: RefusedHosts & { readonly ok: boolean }): string 
 /** How long a run has waited on answers, waits side by side counted once: never charged to its time limit, and never more
  *  than `KILL.checkCardMs` of it. A wait ends unanswered, as a no, when that is spent or its caller has hung up. */
 const waitClock = () => {
-  let open = 0, since = 0, spent = 0;
+  let open = 0, since = 0, spent = 0, out = false;
+  // Its own timer says it is spent: read off the clock alone, one that fires a moment early would leave a little over.
+  const waited = (): number => (out ? KILL.checkCardMs : Math.min(KILL.checkCardMs, spent + (open === 0 ? 0 : Date.now() - since)));
   return {
     during: async (wait: Promise<boolean>, left?: AbortSignal): Promise<boolean> => {
-      const rest = KILL.checkCardMs - spent - (open === 0 ? 0 : Date.now() - since), over = new AbortController();
+      const rest = KILL.checkCardMs - waited(), over = new AbortController();
       if (open === 0) since = Date.now();
       open += 1;
-      const timer = setTimeout(() => { over.abort(); }, Math.max(rest, 0)), ends = AbortSignal.any([over.signal, ...(left === undefined ? [] : [left])]);
+      const timer = setTimeout(() => { out = true; over.abort(); }, rest), ends = AbortSignal.any([over.signal, ...(left === undefined ? [] : [left])]);
       try { return await Promise.race([wait, new Promise<false>((resolve) => { ends.addEventListener('abort', () => { resolve(false); }, { once: true }); if (ends.aborted) resolve(false); })]); } finally {
         clearTimeout(timer);
         open -= 1;
         if (open === 0) spent += Date.now() - since;
       }
     },
-    waited: (): number => Math.min(KILL.checkCardMs, spent + (open === 0 ? 0 : Date.now() - since)),
+    waited,
   };
 };
 
@@ -86,16 +105,19 @@ const waitClock = () => {
  *  ends the daemon. */
 const policyFor = (scope: Scope | undefined, clock: ReturnType<typeof waitClock>): EgressPolicy => {
   let said = false;
-  const asked = async (reach: CheckReach, ask: EgressAsk): Promise<boolean> => {
-    const answer = await tryCatch(() => reach.allows({ ...ask, unasked: clock.waited() >= KILL.checkCardMs }));
+  const asked = async (reach: CheckReach, ask: EgressAsk, left: AbortSignal | undefined): Promise<boolean> => {
+    const answer = await tryCatch(async () => {
+      if (!(await reach.allows({ ...ask, unasked: () => left?.aborted === true || clock.waited() >= KILL.checkCardMs }))) return false;
+      const under = reach.answers();
+      noted(scope, (s) => { s.under.add(under); });
+      return true;
+    });
     if (!answer.ok && !said) { said = true; log(`egress: the policy could not answer for a check that asked for ${ask.host}: ${answer.error.message}`); }
     return answer.ok && answer.value;
   };
   return async (ask, left) => {
     const reach = scope?.reach ?? null;
-    if (scope === undefined || reach === null || unguardedCodeHost(ask.host) || !(await clock.during(asked(reach, ask), left))) return false;
-    if (reach.answers() !== scope.from) scope.moved = true;
-    return true;
+    return reach !== null && !unguardedCodeHost(ask.host) && clock.during(asked(reach, ask, left), left);
   };
 };
 
@@ -119,13 +141,21 @@ type Run<T> = (at: Jailed, told: Readonly<Record<string, string>>, waited: () =>
 export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>): Promise<T & RefusedHosts> => {
   if (jailed.through === undefined) return run(jailed, {}, () => 0);
   const scope = running.getStore(), open = (scope?.reach ?? null) !== null, hosts = new Set<string>(), clock = waitClock();
-  const door = createEgress(policyFor(scope, clock), doorsFor({ open }), { tokens: true, tunnels: TUNNELS_PER_WORKER, strict: true, refused: (host) => { hosts.add(host); } });
+  // A site still asked for as the run ends was never let through, though its refusal has not been answered yet.
+  const policy = policyFor(scope, clock), waiting = new Set<EgressAsk>();
+  const follow: EgressPolicy = (ask, left) => { waiting.add(ask); return policy(ask, left).finally(() => { waiting.delete(ask); }); };
+  const refusing = <R extends object>(ran: R, refused: readonly string[]): R & RefusedHosts => {
+    if (refused.length === 0) return ran;
+    noted(scope, (s) => { s.refused = true; });
+    return { ...ran, refused };
+  };
+  const door = createEgress(follow, doorsFor({ open }), { tokens: true, tunnels: TUNNELS_PER_WORKER, strict: true, refused: (host) => { hosts.add(host); } });
   try {
     const port = (await door.listening?.()) ?? 0;
-    if (port === 0) return { ...(await run(jailed, {}, () => 0)), refused: [EVERY_SITE] };
+    if (port === 0) return refusing(await run(jailed, {}, () => 0), [EVERY_SITE]);
     const own = ownNames(), trust = await trustFor({ open });
     const ran = await run(jailed.through(port, open), { ...door.env(CHECK), NO_PROXY: own, no_proxy: own, ...trust }, clock.waited);
-    return hosts.size === 0 ? ran : { ...ran, refused: [...hosts] };
+    return refusing(ran, [...new Set([...hosts, ...[...waiting].map((ask) => ask.host)])]);
   } finally {
     door.close?.();
   }

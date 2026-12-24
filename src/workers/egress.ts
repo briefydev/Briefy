@@ -22,6 +22,8 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect, createServer as listener, type Server, type Socket } from 'node:net';
+import { log } from '../core/log.js';
+import { attempt, toError } from '../core/result.js';
 import { doorAgain, doorRefused, listenDoor } from './env.js';
 import { answerInto, egressOutside } from './forward.js';
 import { doorFor } from './login-mask.js';
@@ -278,6 +280,13 @@ const carry = async (ways: Ways, req: IncomingMessage, res: ServerResponse): Pro
   req.pipe(out);
 };
 
+/** A call that failed where nobody waits on it: said, and its caller cut off with nothing let through. Unheard, it would
+ *  end the daemon (`core/crash.ts`). */
+const cutOff = (caller: { readonly destroy: () => unknown }) => (e: unknown): void => {
+  attempt(() => { log(`egress: a call to the proxy failed and was cut off: ${toError(e).message}`); });
+  caller.destroy();
+};
+
 /** The tunnels open now, by the worker that holds them (no one's under ''): one past `limit` is refused. */
 const tunnelCount = (limit: number) => {
   const open = new Map<string, number>();
@@ -317,7 +326,7 @@ export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rul
   const tunnels = new Set<Socket>();
   const held = tunnelCount(rules.tunnels);
   const server = createServer((req, res) => {
-    void carry(ways, req, res);
+    void carry(ways, req, res).catch(cutOff(res));
   });
   server.on('connect', (req: IncomingMessage, client: Socket, head: Buffer) => {
     const key = ways.who(req).workerId;
@@ -331,7 +340,7 @@ export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rul
       tunnels.delete(client);
       held.give(key);
     });
-    void tunnel(ways, req, client, head);
+    void tunnel(ways, req, client, head).catch(cutOff(client));
   });
   let port = 0;
   let closeBridge: (() => void) | null = null;

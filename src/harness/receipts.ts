@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { built } from '../core/build-info.js';
 import { attempt } from '../core/result.js';
 import type { ReceiptStore } from '../memory/store-receipts.js';
-import { reachMoved, reachNow, steadily } from '../workers/check-door.js';
+import { reachedUnder, reachNow, steadily } from '../workers/check-door.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { installStamp } from '../workers/deps.js';
 import { checkEnv } from '../workers/env.js';
@@ -140,15 +140,11 @@ const lookUp = (b: Book, key: string, hours: number): { readonly hit: Check } | 
 
 /** A run under a key, and whether its result is that key's to give another who asked the same. */
 type Ended = { readonly ran: Check; readonly holds: boolean };
-/** The result of the run in flight under this key, for one who joins it; null where it may take none. */
-const joined = async (key: string): Promise<Check | null> => {
-  const going = await inFlight.get(key);
-  return going?.holds === true ? going.ran : null;
-};
-const ranAndKept = async (b: Book, o: Where & { readonly key: string; readonly at: Snapshot; readonly request: ReceiptRequest }, run: () => Promise<Check>, note: string): Promise<Ended> => {
-  const { value, steady } = await steadily(run), ran = noted(value, note);
-  // An answer given while it ran is one its key does not hold: it stands for this run alone, kept or shared by none.
-  const holds = steady && await keyOf(o.cwd, o.at, o.request, o.boundary) === o.key;
+const ranAndKept = async (b: Book, o: Where & { readonly key: string; /** The answers that key holds. */ readonly by: string; readonly at: Snapshot; readonly request: ReceiptRequest }, run: () => Promise<Check>, note: string): Promise<Ended> => {
+  const { value, steady, refused } = await steadily(o.by, run), ran = noted(value, note);
+  // An answer given while it ran is one its key does not hold, and so is a no: a red that was refused a site, or any run
+  // that went by such an answer, stands for itself alone, kept or shared by none.
+  const holds = steady && (ran.ok || !refused) && await keyOf(o.cwd, o.at, o.request, o.boundary) === o.key;
   if (!holds || !isProof(ran) || !same(await snapshot(o.cwd, o.tidy), o.at)) return { ran, holds };
   const kept = b.keepReceipt({ key: o.key, repo: o.at.common, tree: o.at.tree, head: o.at.head, name: o.request.declared.name, at: Date.now(), body: JSON.stringify(ran) });
   // Briefy's own bookkeeping never turns a pass red: a receipt it could not keep is a note.
@@ -158,8 +154,8 @@ const ranAndKept = async (b: Book, o: Where & { readonly key: string; readonly a
 const usablePass = async (hit: Check): Promise<boolean> => hit.kept === undefined || (await stillKept(hit.kept));
 /** **What stands for a run whose book holds a pass**: that pass, while every file it kept is still in the store
  *  (`kept.ts`) — a pass whose files are gone proves nothing kept, and its check runs again and keeps them anew. The look
- *  at the store is a wait, and another run of this key may end in it: so after it the book is read again, once. null where the check is to run. A book with no pass in it never comes here, and is read
- *  once, as ever. */
+ *  at the store is a wait, and another run of this key may end in it: so after it the book is read again, once. null
+ *  where the check is to run. A book with no pass in it never comes here, and is read once, as ever. */
 const standingFor = async (b: Book, at: { readonly key: string; readonly hours: number }, hit: Check): Promise<Check | null> => {
   if (await usablePass(hit)) return hit;
   const again = lookUp(b, at.key, at.hours);
@@ -175,15 +171,16 @@ export const receipted = async (o: Where & { readonly request: ReceiptRequest },
   if (b === null || hours === null) return run();
   const at = await snapshot(o.cwd, o.tidy);
   if (at === null) return run();
-  const key = await keyOf(o.cwd, at, o.request, o.boundary);
-  if (inFlight.has(key)) return (await joined(key)) ?? receipted(o, run);
+  const by = reachNow(), key = await keyOf(o.cwd, at, o.request, o.boundary);
+  const running = await inFlight.get(key);
+  if (running !== undefined) return running.holds ? running.ran : receipted(o, run);
   const found = lookUp(b, key, hours);
   const stands = 'hit' in found ? await standingFor(b, { key, hours }, found.hit) : null;
   if (stands !== null) return stands;
   // One may have started while the store was looked at. No wait stands between here and this run's own place.
   if (inFlight.has(key)) return receipted(o, run);
   const note = 'hit' in found ? 'the files it kept are no longer in the store, so it ran again' : found.note;
-  const going = ranAndKept(b, { ...o, key, at }, run, note).finally(() => {
+  const going = ranAndKept(b, { ...o, key, by, at }, run, note).finally(() => {
     inFlight.delete(key);
   });
   inFlight.set(key, going);
@@ -233,7 +230,7 @@ export const greenGateAt = async (o: Where & { readonly head: string; readonly c
 };
 
 /** Whether a gate's key still says all it went by. */
-const stillKeyed = async (o: Where, { at, request, key }: { readonly at: Snapshot; readonly request: ReceiptRequest; readonly key: string }): Promise<boolean> => !reachMoved() && await keyOf(o.cwd, at, request, o.boundary) === key;
+const stillKeyed = async (o: Where, { at, request, key, by }: { readonly at: Snapshot; readonly request: ReceiptRequest; readonly key: string; readonly by: string }): Promise<boolean> => reachedUnder(by) && await keyOf(o.cwd, at, request, o.boundary) === key;
 const contractOf = (checks: readonly DeclaredCheck[]): string => sha(JSON.stringify(checks.map(sorted)));
 /** Only whole checks establish a baseline. Scoped merge proofs inherit one; scoped task results never do.
  *  Requiring `ungated` in the stored schema also rejects older checked proofs that could conceal skipped checks. */
@@ -275,11 +272,11 @@ export const gateRecorder = async (o: GateWhere): Promise<(ran: readonly Check[]
   const request = gateRequest(o.checks);
   const started = Date.now();
   const at = b === null || hoursOf(request.declared) === null ? null : await snapshot(o.cwd, o.tidy);
-  const key = at === null ? null : await keyOf(o.cwd, at, request, o.boundary);
+  const by = reachNow(), key = at === null ? null : await keyOf(o.cwd, at, request, o.boundary);
   return async (ran, verdicts = ran) => {
     if (b === null || at === null || key === null || !completeGate(o, ran, verdicts)) return null;
     const prior = await greenGateAt({ ...o, head: at.head });
-    if (!(await stillKeyed(o, { at, request, key })) || !same(await snapshot(o.cwd, o.tidy), at)) return null;
+    if (!(await stillKeyed(o, { at, request, key, by })) || !same(await snapshot(o.cwd, o.tidy), at)) return null;
     const proof = proofOf(o, at, ran, started);
     if (proof.validUntil <= Date.now()) return null;
     return prior ?? keepGate(b, at, key, proof);

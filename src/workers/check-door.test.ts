@@ -2,12 +2,14 @@
 import { createServer, request } from 'node:http';
 import { homedir, networkInterfaces } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { command, type Check } from '../harness/verify.js';
-import { connectVia } from './mask-fixture.js';
+import { freshStore } from '../harness/fixture.js';
+import { gateRecorder, greenGateAt, receipted, useReceipts } from '../harness/receipts.js';
+import { clean, command, type Check } from '../harness/verify.js';
+import { connectVia, unheardIn } from './mask-fixture.js';
 import { KILL } from '../core/budgets.js';
 import { atCheckDoor, checksReachBy, reachingAs, steadily, type CheckReach } from './check-door.js';
 import { listenLocal } from './env.js';
-import { tempDir } from './fixture.js';
+import { gitSync, tempDir, tempRepo } from './fixture.js';
 import { jailFor, unjailed, type Jail, type Jailed } from './jail.js';
 import { hostBackend, onHost } from './jail-fixture.js';
 
@@ -76,28 +78,94 @@ describe('the door of one run of a check', () => {
     return connectVia(Number(url.port), site, `${url.username}:${url.password}`);
   };
 
-  onHost.each([
-    ['throws', () => { throw new Error('the store is gone'); }],
-    ['rejects', () => Promise.reject(new Error('the store is gone'))],
-  ] as const)('refuses a site whose policy %s, names it, and goes on', async (_how, allows) => {
-    const unheard: unknown[] = [], hear = (e: unknown): void => { unheard.push(e); };
-    process.on('unhandledRejection', hear);
-    policy(allows);
-    try {
+  const gone = (): never => { throw new Error('the store is gone'); };
+  const yes = (): Promise<boolean> => Promise.resolve(true);
+  onHost.each<[string, () => CheckReach]>([
+    ['throws as it is asked', () => ({ allows: gone, answers: () => '' })],
+    ['rejects', () => ({ allows: () => Promise.reject(new Error('the store is gone')), answers: () => '' })],
+    ['cannot say its answers', () => ({ allows: yes, answers: gone })],
+    ['cannot be had', gone],
+  ])('refuses a site whose policy %s, names it, and goes on', async (_how, made) => {
+    off.push(checksReachBy(REPO, made));
+    const unheard = await unheardIn(async () => {
       const ran = await reachingAs(REPO, '4', () => atCheckDoor(offered, async (_at, told) => ({ lines: [await tried(told, 'one.example:443'), await tried(told, 'two.example:443')] })));
-      expect([ran.lines.map((line) => line.split(' ')[1]), ran.refused, unheard]).toEqual([['403', '403'], ['one.example', 'two.example'], []]);
-    } finally { process.off('unhandledRejection', hear); }
+      expect([ran.lines.map((line) => line.split(' ')[1]), ran.refused]).toEqual([['403', '403'], ['one.example', 'two.example']]);
+    });
+    expect(unheard).toEqual([]);
   });
 
   onHost('says a run went by more than the answers it began with, though the new one was taken back before it ended', async () => {
     let answers = 'none';
     off.push(checksReachBy(REPO, () => ({ allows: () => { answers = 'one'; return Promise.resolve(true); }, answers: () => answers })));
-    const run = (site: string | null) => reachingAs(REPO, '4', () => steadily(() => atCheckDoor(offered, async (_at, told) => {
+    const run = (site: string | null) => reachingAs(REPO, '4', () => steadily('none', () => atCheckDoor(offered, async (_at, told) => {
       if (site !== null) await tried(told, site);
       answers = 'none';
       return {};
     })));
     expect([(await run(null)).steady, (await run('127.0.0.1:443')).steady]).toEqual([true, false]);
+  });
+
+  /** Answers a test sets, every site let through under them, and a repo whose checks go by them. */
+  const answering = async () => {
+    const at = { answers: 'none' }, cwd = await tempRepo();
+    off.push(checksReachBy(REPO, () => ({ allows: yes, answers: () => at.answers })), () => { useReceipts(); });
+    useReceipts(freshStore());
+    return { at, cwd, where: { cwd, boundary: { backend: 'off', net: 'local' } as const, tidy: () => clean(cwd, undefined) } };
+  };
+  const reaching = (site: string) => atCheckDoor(offered, async (_at, told) => { await tried(told, site); return {}; });
+
+  onHost.each([['one', false], ['none', true]] as const)('keeps a gate whose check reached a site under the answers “%s”, back at the first by its end: %s', async (under, kept) => {
+    const { at, cwd, where } = await answering(), checks = [{ name: 'unit', run: 'a' }, { name: 'site', run: 'b' }];
+    const green = (name: string, run: () => Promise<unknown>): Promise<Check> => receipted({ ...where, request: { purpose: 'run', declared: { name, run: name }, lines: [name], ms: 1_000, changed: null, base: '' } }, async () => { await run(); return { name, ok: true, evidence: 'green' }; });
+    const proof = await reachingAs(REPO, '4', async () => {
+      const keep = await gateRecorder({ ...where, checks, kind: 'full' });
+      const first = await green('unit', () => Promise.resolve());
+      at.answers = under;
+      const second = await green('site', () => reaching('127.0.0.1:443'));
+      at.answers = 'none';
+      return keep([first, second]);
+    });
+    const found = await reachingAs(REPO, '4', () => greenGateAt({ ...where, checks, head: gitSync(cwd, ['rev-parse', 'HEAD']).trim() }));
+    expect([proof !== null, found !== null]).toEqual([kept, kept]);
+  });
+
+  onHost.each([[false, 2], [true, 1]] as const)('gives a run that was refused a site to another task asking the same, where it is green (%s): %i run', async (ok, runs) => {
+    const { where } = await answering();
+    let ran = 0;
+    const second: Promise<Check>[] = [];
+    off.push(checksReachBy(REPO, () => ({ allows: () => Promise.resolve(false), answers: () => 'none' })));
+    const asked = (work: string): Promise<Check> => reachingAs(REPO, work, () => receipted({ ...where, request: { purpose: 'run', declared: { name: 'unit', run: 'a' }, lines: ['a'], ms: 1_000, changed: null, base: '' } }, async () => {
+      ran += 1;
+      if (second.length === 0) second.push(asked('5'));
+      // Long enough for the second to have joined.
+      await new Promise((r) => setTimeout(r, 1_000));
+      return reaching('site.example:443').then(() => ({ name: 'unit', ok, evidence: 'said' }));
+    }));
+    await asked('4');
+    await Promise.all(second);
+    expect(ran).toBe(runs);
+  });
+
+  onHost('names a site still asked for as the run ends', async () => {
+    let asked = 0;
+    policy(() => { asked += 1; return new Promise(() => undefined); });
+    const ran = await reachingAs(REPO, '4', () => atCheckDoor(offered, async (_at, told) => {
+      void tried(told, 'slow.example:443').catch(() => undefined);
+      await vi.waitFor(() => { expect(asked).toBe(1); });
+      return {};
+    }));
+    expect(ran.refused).toEqual(['slow.example']);
+  });
+
+  onHost('asks for nothing more once its time for answers is spent, though the clock reads a moment less', async () => {
+    const whole = KILL.checkCardMs, asked: boolean[] = [];
+    policy(({ unasked }) => { asked.push(unasked?.() === true); return new Promise(() => undefined); });
+    Object.assign(KILL, { checkCardMs: 200 });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      await reachingAs(REPO, '4', () => atCheckDoor(offered, async (_at, told) => { await tried(told, 'one.example:443'); await tried(told, 'two.example:443'); return {}; }));
+      expect(asked).toEqual([false, true]);
+    } finally { now.mockRestore(); Object.assign(KILL, { checkCardMs: whole }); }
   });
 
   it('is offered by a check’s jail alone, and runs any other command as it is', async () => {
@@ -189,7 +257,7 @@ describe('a check in its jail', () => {
 
   onHost('waits for answers no longer than all one run may, then is refused, and asks for nothing more', async () => {
     const asked: string[] = [], whole = KILL.checkCardMs;
-    policy(({ host, unasked }) => { asked.push(`${host} ${unasked === true ? 'unasked' : 'may ask'}`); return never(); });
+    policy(({ host, unasked }) => { asked.push(`${host} ${unasked?.() === true ? 'unasked' : 'may ask'}`); return never(); });
     Object.assign(KILL, { checkCardMs: 1_000 });
     try {
       const ran = await capped('for s in one two; do curl -sS --max-time 20 https://$s.example/; done; exit 1');

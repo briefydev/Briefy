@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { createServer as httpServer, request } from 'node:http';
 import { connect, createServer, type Server } from 'node:net';
 import { join } from 'node:path';
@@ -129,5 +129,15 @@ describe('the forward (T12)', () => {
       expect(existsSync(at.socket)).toBe(true);
     } finally { shutNext(); door.close(); }
     expect(existsSync(at.dir)).toBe(false);
+  });
+
+  onHost('a door whose folder cannot be made or removed fails nobody', async () => {
+    const port = await freePort(), next = await freePort(), at = egressBridgeFor(port), shut = egressOutside(port);
+    expect(await waitFor(() => existsSync(at.socket))).toBe(true);
+    chmodSync(paths.bridges, 0o555);
+    try {
+      expect(shut).not.toThrow();
+      expect(() => { egressOutside(next)(); }).not.toThrow();
+    } finally { chmodSync(paths.bridges, 0o755); }
   });
 });
