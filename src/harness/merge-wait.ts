@@ -94,8 +94,13 @@ const steeredSince = (store: Pick<Store, 'task' | 'events' | 'findReceipt'>, row
   if (!read.ok) return `task #${row.id} did not merge: ${read.error.message}`;
   return read.value?.current === false ? `task #${row.id} did not merge: its request changed after its completion evidence was recorded; nothing landed — /resume ${row.id} has it verified again, then /merge ${row.id}` : null;
 };
+/** Work whose merge you undid, with nothing finished on it since: only your word lands it again. */
+const takenBack = (store: Pick<Store, 'events'>, row: MergeRow): string | null => {
+  const last = store.events(row.id, 1, ['task.done', 'task.reverted']);
+  return last.ok && last.value[0]?.type === 'task.reverted' ? `task #${row.id} did not merge: its merge was undone — /merge ${row.id} lands it again` : null;
+};
 /** Everything on the board that refuses this merge before git is touched. */
-export const mergeHeld = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'findReceipt'>, row: MergeRow, by: Parameters<typeof mergeWait>[2]): string | null => mergeWait(store, row, by) ?? (by.auto === true ? steeredSince(store, row) : null);
+export const mergeHeld = (store: Pick<Store, 'tasks' | 'task' | 'events' | 'findReceipt'>, row: MergeRow, by: Parameters<typeof mergeWait>[2]): string | null => mergeWait(store, row, by) ?? (by.auto === true ? takenBack(store, row) ?? steeredSince(store, row) : null);
 
 /** The rows one row's branch carries besides its own work: the task a review's fix answers to (`review.ts fixesWhat` —
  *  a fix is cut from that task's branch, a still-stands fix from the fix before it), the work a conflict's fix brings in

@@ -40,6 +40,22 @@ export const advanceBranch = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'
   return moved.ok ? ok(head.value) : moved;
 };
 
+/** **Undone work merges again**: a merge commit or a rebase leaves the work's commits in the history its revert is on,
+ *  where git finds nothing left to merge. The branch moves forward onto the revert `repo` stands on, with one commit that
+ *  puts back what stood `before` it, in the words the work `landed` with. A squash leaves no commit of the branch's there,
+ *  so its branch stays as it is. */
+export const workBack = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>, was: { readonly landed: string; readonly before: string }): Promise<Result<string, Error>> => {
+  if (!(await daemonGit(w.repo, ['merge-base', '--is-ancestor', w.branch, 'HEAD'])).ok) return ok('');
+  const words = await daemonGit(w.repo, ['log', '-1', '--format=%B', was.landed]);
+  if (!words.ok) return words;
+  const made = await daemonGit(w.repo, ['commit-tree', `${was.before}^{tree}`, '-p', 'HEAD', '-m', words.value.trim()]);
+  if (!made.ok) return made;
+  // git refuses to move a branch some checkout stands on. The work's own moves with it, what is uncommitted there kept.
+  if (w.path === '') return daemonGit(w.repo, ['branch', '-f', w.branch, made.value.trim()]);
+  const moved = await daemonGit(w.path, ['merge', '--ff-only', made.value.trim()]);
+  return moved.ok ? advanceBranch(w) : moved;
+};
+
 /** How often `followHead` stats `<gitdir>/HEAD`: well inside the few seconds an owner takes to type `git log`. */
 const FOLLOW_MS = 250;
 
