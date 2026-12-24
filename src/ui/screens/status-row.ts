@@ -1,5 +1,5 @@
 // The worker pane's quiet footer: what the worker is doing, elapsed time and measured spend, with one living glyph.
-// What it is doing is its timeline's own words for it — thinking, the call it waits on, writing — never narration
+// What it is doing is its timeline's own words for it — thinking, a call whose row is out of view, writing — never narration
 // made up here; its words stay in its transcript and sidebar. Motion-off freezes the glyph, and hovering a call still
 // discloses its why.
 import { workerFill } from '../usage.js';
@@ -39,6 +39,8 @@ export type StatusInput = {
   /** The call the pointer rests on (T18 row 4): the row says its *why* — the sentence that led to it, how long
    *  it took, when in the run it was — in place of what the worker is doing now. */
   readonly hovered?: Seen;
+  /** The row of the call the worker waits on is in view above this line, and says it: the line keeps what it alone knows. */
+  readonly rowSays?: boolean;
 };
 
 /** The word a worker that is not working any more wears, in its own ink — `stopped` for a stop you made, as its row says
@@ -46,6 +48,8 @@ export type StatusInput = {
 const ENDED: Readonly<Record<string, string>> = { done: 'done', merged: 'merged', failed: 'failed', stopped: 'stopped', closed: 'closed' };
 /** The live line's glyph and the space after it. */
 const GLYPH_CELLS = 2;
+/** The ` (` and `)` what it has cost stands in, beside the step's words. */
+const BRACKET_CELLS = 3;
 /** The air the context bar keeps from the row it rides: three columns, the hint bar's own gap between chords. */
 const AIR = 3;
 
@@ -59,6 +63,7 @@ const withContext = (cells: readonly Cell[], w: WorkerNode, to: number): readonl
 /** **The live line** (the owner, 2026-10-22: "looks dead"; the reference CLIs' own): the turning glyph, the step
  *  happening now as words that read — `Running rules-files.test.ts…`, `Thinking…`, `Writing…` — bright, and what it has
  *  cost so far dim beside it, `(1m11s · 46k)`; the context gauge at the right end. A card keeps its needs-you row. The
+ *  call's own row in view says the step already (`rowSays`), so the line is then its clock and its cost alone. The
  *  flat burn line and the menu's hint said nothing that moved, and are gone from it: the sidebar's row keeps the burn. */
 const workingRow = (i: StatusInput): readonly Cell[] => {
   const to = i.to ?? RIGHT;
@@ -67,28 +72,34 @@ const workingRow = (i: StatusInput): readonly Cell[] => {
   const w = lastWorkerOf(i.tree, i.taskId);
   const drift = quietInk(quietFor(i), w);
   const cost = costOf(i, at);
-  // A narrow pane keeps the clock and the cost whole and gives the step's words what is left (the glyph and its space).
-  const step = clipWords(stepLine(i.watched, i.taskId, i.now, i.tree), Math.max(1, to - GLYPH_CELLS - cellsWide(cost)));
-  // The step under the sweeping light the chat's row wears (R7; the owner, 2026-10-23: the star alone "lagging" through
-  // its rests) — still, in the silence's ink, once the worker has gone quiet.
-  const words = drift === null ? sweptCells(c('t1', step), LEAD_SWEEP, at) : [c(drift, step)];
-  const row = build('base').cell(movingStar(drift ?? 'accent', at)).put('plain', ' ').putAll(words).putAll(cost).row().cells;
+  const line = build('base').cell(movingStar(drift ?? 'accent', at)).put('plain', ' ');
+  if (i.rowSays === true) line.putAll(cost);
+  else line.putAll(stepCells(i, at, { drift, room: to - GLYPH_CELLS - BRACKET_CELLS - cellsWide(cost) })).put('t4', ' (').putAll(cost).put('t4', ')');
+  const row = line.row().cells;
   return w === null ? row : withContext(row, w, to);
 };
 
-/** What it has cost so far, dim in brackets: its clock running between frames, what streams, the spend, and how long it
+/** The step's words. A narrow pane keeps the clock and the cost whole and gives them the `room` that is left. */
+const stepCells = (i: StatusInput, at: Moment, o: { readonly drift: Ink | null; readonly room: number }): readonly Cell[] => {
+  const step = clipWords(stepLine(i.watched, i.taskId, i.now, i.tree), Math.max(1, o.room));
+  // The step under the sweeping light the chat's row wears (R7; the owner, 2026-10-23: the star alone "lagging" through
+  // its rests) — still, in the silence's ink, once the worker has gone quiet.
+  return o.drift === null ? sweptCells(c('t1', step), LEAD_SWEEP, at) : [c(o.drift, step)];
+};
+
+/** What it has cost so far, dim: its clock running between frames, what streams, the spend, and how long it
  *  has been quiet once silence means something. */
 const costOf = (i: StatusInput, at: Moment): readonly Cell[] => {
   const w = lastWorkerOf(i.tree, i.taskId);
   const spend = w === null ? [] : spendCells(taskSpend(i.tree, i.taskId));
   const quiet = quietFor(i);
   const drift = quietInk(quiet, w);
-  const meta = build('base').put('t4', ' (').cell(movingSpan('t4', i.tree.tasks[i.taskId], at));
+  const meta = build('base').cell(movingSpan('t4', i.tree.tasks[i.taskId], at));
   const streaming = streamingOf(i, at);
   if (streaming.length > 0) meta.put('t4', ' · ').putAll(streaming);
   if (spend.length > 0) meta.put('t4', ' · ').putAll(spend);
   if (drift !== null) meta.put('t4', ' · ').put(drift, `quiet ${shortClock(quiet)}`);
-  return meta.put('t4', ')').row().cells;
+  return meta.row().cells;
 };
 
 /** What streams now, as the chat's row says it (`thinking.ts streamingCells`): the lines of the call being written, or

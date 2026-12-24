@@ -19,6 +19,8 @@ import { callRows } from './chat.js';
 import { streamBlocks, type Stream } from './worker.js';
 import { GLYPHS, joined, RIGHT, tailRows } from './parts.js';
 import { statusRow, type StatusInput } from './status-row.js';
+import { stepCall } from './live-fact.js';
+import { topOf } from './scroll.js';
 import { isGoalId } from '../../core/goal.js';
 import type { ImageProtocol } from '../paint/image.js';
 import { questionRows, runningClockCell } from './tool-rows.js';
@@ -41,6 +43,8 @@ export type StreamPane = StatusInput & {
   readonly images?: ImageProtocol;
   /** The rows the pane shows, which a grown picture may fill. */
   readonly room?: number | undefined;
+  /** How many rows the pane is scrolled back from its live end. */
+  readonly back?: number;
 };
 
 const NOTHING = 'nothing yet';
@@ -195,7 +199,7 @@ export const streamPane = (i: StreamPane): { readonly rows: readonly (readonly C
   const running = task === undefined ? !isGoalId(i.taskId) : task.state === 'running';
   // Paged back, the pane draws the stretch it is reading; its living row still says what the worker is doing now.
   const rows = rowsOf({ ...i, watched: pageShown(i.watched, i.taskId) }, { running });
-  const living = statusRow(i);
+  const living = statusRow({ ...i, rowSays: callInView(i, rows) });
   const next = running ? nextRow(i.watched.plans?.[i.taskId], i.to ?? RIGHT) : null;
   const card = rows.length === 0 ? cardOf(i) : [];
   // The card opens at its live end, as the timeline that replaces it does (the review of task #693): one `back`, one
@@ -207,6 +211,18 @@ export const streamPane = (i: StreamPane): { readonly rows: readonly (readonly C
     return { rows: empty, hits: empty.map(() => null), living, pictures: empty.map(() => null) };
   }
   return { ...drawnOf(rows, i), living, ...(next === null ? {} : { next }) };
+};
+
+/** **Whether the live line's call is drawn on a row the pane shows**, in its running words: its own row, or the live run of
+ *  looking, which holds every look still out. Read off the drawn rows and the pane's window, so a call scrolled away, or
+ *  folded into a line that says it as done, is still said by the live line. */
+const callInView = (i: StreamPane, rows: readonly Row[]): boolean => {
+  const call = stepCall(i.watched, i.taskId, i.now, i.tree);
+  if (call === null) return false;
+  const at = rows.findIndex(({ hit }) => hit?.kind === 'call' && (hit.id === call.id || (hit.inline === true && hit.blink === true)));
+  const shown = i.room ?? rows.length;
+  const top = topOf({ total: rows.length, shown, back: i.back ?? 0 });
+  return at >= top && at < top + shown;
 };
 
 /** The rows as the pane hands them on: their cells lit and on their grounds, a hit and a picture each, in step. */

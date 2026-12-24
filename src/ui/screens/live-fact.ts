@@ -113,12 +113,26 @@ const DOING = 60;
  *  the row's own check, which runs beside it — or `writing`, whichever began last; between calls, the chat's own words for that wait
  *  (`betweenCalls`). One reading for the pane's live line and the sidebar's row (the owner, 2026-10-22, R7). */
 const stepNow = (w: Watched, taskId: string, now: number): string => {
+  const step = onNow(w, taskId, now);
+  return typeof step === 'string' ? step : clipWords(workerDoing(step).replace(/\s+/gu, ' '), DOING);
+};
+
+/** The step itself: the call it waits on, or the words of a step no row of the timeline stands for. */
+const onNow = (w: Watched, taskId: string, now: number): Seen | string => {
   if (w.thinking?.[taskId] !== undefined) return 'thinking';
   const writing = writingWords(w, taskId, now);
   if (writing !== null) return writing;
   const open = openCallOf(w, taskId);
   if (writingSince(w, taskId) >= (open?.at ?? 0)) return 'writing';
-  return open === undefined ? waitWords(w.calls[taskId]?.at(-1), now) : clipWords(workerDoing(open).replace(/\s+/gu, ' '), DOING);
+  return open ?? waitWords(w.calls[taskId]?.at(-1), now);
+};
+
+/** The call whose words `stepLine` says now; null while it says anything else — the gate, a thought, the wait between
+ *  calls. A pane that draws that call's row beside the line leaves the words to the row. */
+export const stepCall = (w: Watched, taskId: string, now: number, tree: Tree): Seen | null => {
+  if (stageOf(tree, taskId) !== null) return null;
+  const step = onNow(w, taskId, now);
+  return typeof step === 'string' ? null : step;
 };
 
 /** The call being written, in its words, once it has any worth saying (`named`); null before that, and where none is. */
