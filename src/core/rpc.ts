@@ -108,14 +108,16 @@ export const joinParams = z.object({ ref: z.string().min(1) });
  *  turn's token or call its tools. Arguments reach the tool's own validator unchanged. */
 export const frontToolsParams = z.discriminatedUnion('action', [
   z.object({ repo: z.string().optional(), action: z.literal('list'), owner: toolOwner.optional() }).strict(),
-  z.object({ repo: z.string().optional(), action: z.literal('call'), owner: toolOwner.optional(), turn: z.string().min(1), name: z.string().min(1), input: z.unknown() }).strict(),
+  z.object({ repo: z.string().optional(), action: z.literal('call'), owner: toolOwner.optional(), turn: z.string().min(1), name: z.string().min(1), input: z.unknown(), /** The caller reads `frontToolsAnswer`. */ news: z.literal(true).optional() }).strict(),
 ]);
 export const frontToolsResult = z.object({
   tools: z.array(z.object({ name: z.string(), description: z.string(), inputSchema: z.record(z.string(), z.unknown()) })),
   turn: z.string().nullable(),
   mcpResults: z.literal(true).optional(),
+  /** A call that asks for `news` gets `frontToolsAnswer`; an older daemon refuses the word. */ news: z.literal(true).optional(),
 });
-export type FrontToolsCall = Omit<Extract<z.infer<typeof frontToolsParams>, { action: 'call' }>, 'repo'>;
+export const frontToolsAnswer = z.object({ value: z.unknown().optional(), news: z.string().optional() });
+export type FrontToolsCall = Omit<Extract<z.infer<typeof frontToolsParams>, { action: 'call' }>, 'repo' | 'news'>;
 /** What `turn.join` answers for a ref its daemon never took, or let go: a daemon started since, or a line never read. */
 export const LINE_UNKNOWN = 'no line by that name here — the daemon that took it has gone since, or never read it';
 /** Those of a line's tasks a wait is on, where they are several (`harness/turn-filed.ts`). */

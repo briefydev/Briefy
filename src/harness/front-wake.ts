@@ -1,15 +1,11 @@
-// **The front wakes when something lands** (tasks 2026-09-17 row 1). Nothing fed `task.done`, `task.failed` or a
-// report into the front session, so it said "#76 hasn't reported back" eighty seconds after #76 was done and never
-// said #77 failed at all. Every landing on this repo's bus becomes a turn nobody typed: the daemon hands the
-// front one line of news, and the front reports first and unasked — "#76 done: 6 local branches, no remotes —
-// say `drop both` and I'll do it". A landing while a turn is running waits, and lands with whatever else landed.
+// **The front hears when something lands**: every landing on this repo's bus becomes one line of news, and lines that land
+// while one batch is being said go out as the next.
 //
-// **One voice for what happens** (the sixth walk, 2026-11-29: ten chat lines said one thing twice, or disagreed).
-// This line is the chat's voice for a landing; `ui/screens/news-said.ts` hides any row it repeats. Three rules keep it so:
+// **One voice for what happens.** This line is the chat's voice for a landing; `ui/screens/news-said.ts` hides any row it
+// repeats. Three rules keep it so:
 //   1. A part that decides sends a typed event, never a sentence that says again what another event said.
 //   2. A command's later answer says nothing where the work's own event already spoke.
 //   3. The chips (`ui/offer.ts`) and the news read the same typed fields and the same word builders (`core/words.ts`).
-// `ui/conversation.test.ts` replays the walk's events: each decision is exactly one drawn line, with one command.
 import { NOT_STARTED } from '../core/board.js';
 import { BY_YOU } from '../tools/types.js';
 import { FRONT } from '../core/budgets.js';
@@ -21,7 +17,7 @@ import { UNGATED_HERE } from '../core/prefer.js';
 import { waitShort } from './goal-block.js';
 import { isGoalId } from '../core/goal.js';
 import { verdictGate } from './nothing-ran.js';
-import { EVENT_PREFIX } from './front-state.js';
+import { EVENT_PREFIX, type Act } from './front-state.js';
 import { clip } from './landing.js';
 import { blockingOf, mustFixLine } from './severity.js';
 import { couldNotRead } from './reviewed.js';
@@ -44,8 +40,8 @@ type Gates = ReadonlyMap<string, string>;
 type Stands = (id: string) => { readonly goal: string | null; readonly landing: 'yours' | 'briefy' | 'none' };
 /** The next step finished work has, off where it stands: never a merge of what is merged, or is being merged. */
 const landsNext = (id: string, stands: Stands, yours: string, lead = ''): string => (yours === '' ? '' : { yours, briefy: `${lead}Briefy lands it next, or says why not`, none: '' }[stands(id).landing]);
-/** **A picture the line carried is said as a picture** (the phone, 2026-11-25): a sent one is named by its Mac path
- *  (`sent-pictures.ts`), which the goal's news quoted as the user's words; a file of the repo, by its own path, stays. */
+/** A picture the line carried is said as a picture: a sent one is named by its Mac path (`sent-pictures.ts`), no words of
+ *  the user's. A file of the repo, by its own path, stays. */
 const PICTURE_PATH = new RegExp(String.raw`(^|\s)@\/\S+${PICTURE_ENDS}(?=\s|$)`, 'giu');
 const ownWords = (words: string): string => clip(oneLine(words).replace(PICTURE_PATH, '$1(a picture)'), WORDS_CHARS);
 /** A task's row as the wake reads it: its goal, its mode and what it last said; null where it has none. */
@@ -58,17 +54,14 @@ const firstLine = (text: string): string => text.split('\n')[0] ?? '';
 const head = (text: string): string => clip(firstLine(text), SUMMARY_CHARS);
 /** Words of several lines on one: the front's own line of the news holds them whole (`FRONT_ONLY`). */
 const oneLine = (text: string): string => text.split('\n').map((l) => l.trim()).filter((l) => l !== '').join(' · ');
-/** **Why it failed, whole** (the owner, 2026-10-29: "it should show proper reason, its showing trimmed and not adapting
- *  with screen resize"): the chat wraps a notice to its pane (`news-said.ts noticeRows`), so the reason's first line goes
- *  whole and the screen's width decides where it breaks, never a count of characters ending in `…` on every screen. */
+/** **Why it failed, whole**: the chat wraps a notice to its pane, so the width decides where it breaks, never a count. */
 const wholeWhy = (text: string, id: string): string => {
   const line = firstLine(text).trim();
   return line.length <= WHY_CHARS ? line : `${line.slice(0, WHY_CHARS)}… /report ${id} has the rest`;
 };
 
-/** **A finish no check ran is not news of a pass** (row 41, 2026-10-01): its row said `ungated`, and the front — told
- *  only "done" — reported done. Nor is one the judge took over red checks (step 4, #179). `gates`: what each task's
- *  newest verdict says beside `done` (`createWake` keeps them, `nothing-ran.ts verdictGate`). */
+/** **A finish no check ran is not news of a pass**, nor one the judge took over red checks. `gates`: what each task's newest
+ *  verdict says beside `done` (`nothing-ran.ts verdictGate`). */
 const doneLine = (e: Of<'task.done'>, gates: Gates, stands: Stands): string | null => {
   // A review speaks through `task.reviewed`; its own done line would be the same news twice.
   if (e.reviewOf !== null) return null;
@@ -84,8 +77,7 @@ const doneLine = (e: Of<'task.done'>, gates: Gates, stands: Stands): string | nu
   return `task #${e.taskId} done — ${head(e.summary)}${gate}${landsNext(e.taskId, stands, lands, ' · ')} · /report ${e.taskId} has the details${known === '' || e.changed === 0 ? known : `${known}; the branch goes once it lands`}`;
 };
 
-/** A stop you made is said as yours (task row 113: "failed — killed by you" woke the model, which told the owner a stopped
- *  agent had "nothing built" over 287 lines it wrote). */
+/** A stop you made is said as yours, never as a failure. */
 const failedLine = (e: Of<'task.failed'>): string | null => {
   const by = stoppedBy(e.message);
   if (by !== null) return e.message.startsWith(STOPPED_BY_BRIEFY) ? null : `task #${e.taskId} stopped ${head(by)}`;
@@ -95,10 +87,8 @@ const failedLine = (e: Of<'task.failed'>): string | null => {
 };
 const nextAfter = (e: Of<'task.failed'>): string => (e.message.startsWith('killed') ? '' : ` · /resume ${e.taskId} tries again from its checkpoint`);
 
-/** It names the command that reads what landed: named none, the front made one up — "check it out … via act diff 1",
- *  its own tool's name, on the first run (2026-09-30). A merge that lists no files says nothing of them (task row 62,
- *  2026-10-04): GitHub's merge of a PR is one (`pr-watch.ts landed` has no checkout to list), and "nothing to list"
- *  sent the model off to explain it — "merged into main via PR #4". The PR's own words are on its row (`sayPr`). */
+/** It names the command that reads what landed, so the front makes none up. A merge that lists no files, as GitHub's of a
+ *  pull request, says nothing of them. */
 const mergedLine = (e: Of<'task.merged'>): string => `${mergedSaid(e)}${e.branch === '' ? '' : `\n${FRONT_ONLY}its branch ${e.branch} goes with the merge: read the work on ${e.into ?? 'the branch it landed on'}, or with /diff ${e.taskId}`}`;
 const mergedSaid = (e: Of<'task.merged'>): string => `task #${e.taskId} merged${e.auto ? ' by Briefy' : ''}${e.files.length === 0 ? '' : ` — ${String(e.files.length)} file${e.files.length === 1 ? '' : 's'} landed ${e.into === undefined ? 'in the checkout' : `on ${e.into}`}`}${e.note === undefined ? '' : ` · note: ${e.note}`}${submodulesNote(e.submodules)} · /report ${e.taskId} has the details`;
 
@@ -108,8 +98,7 @@ const mergedSaid = (e: Of<'task.merged'>): string => `task #${e.taskId} merged${
 const leftOpen = (e: Of<'goal.done'>): string => (e.open === undefined || e.open.length === 0 ? '' : ` · its reviews left ${plural(e.open.length, 'finding')} open\n${FRONT_ONLY}those findings, each in full at /report <task>: ${clip(e.open.join(' · '), NOTES_CHARS)}`);
 const goalMergedLine = (e: Of<'goal.merged'>): string => `goal ${e.goalId} merged${e.into === undefined ? '' : ` into ${e.into}`}${e.sha === undefined || e.sha === '' ? '' : ' — it landed in the checkout'}${e.note === undefined ? '' : ` · note: ${e.note}`}${submodulesNote(e.submodules)}`;
 
-/** **Never "clean" while one stands**: the count in the one vocabulary every screen uses, and the command that reads them,
- *  so the front's next sentence can offer that. Never "no must-fix" of a change its reviewer could not read. */
+/** **Never "clean" while one stands**, and never "no must-fix" of a change its reviewer could not read. */
 const reviewedLine = (e: Of<'task.reviewed'>): string => {
   const blocking = blockingOf(e);
   const notes = e.findings.length === 0 ? '' : ` · ${plural(e.findings.length, 'note')}`;
@@ -119,22 +108,14 @@ const reviewedLine = (e: Of<'task.reviewed'>): string => {
     : `${of}: ${mustFixLine(blocking)} — /review ${e.taskId} reads them${e.inSession === true ? ` · ${OWN_SESSION}` : e.fixTaskId === '' ? '' : ` · fix task #${e.fixTaskId} filed`}`;
 };
 
-/** A park says why and waits on a person; the gate's own waits (a queue position) are not news.
- *
- *  **A hold is news** (2026-09-22 drive, row 5): the disposition decided not to land your work, or the loop ran
- *  out under full-auto, and the front — the only channel — was never told, so it could offer none of the commands
- *  the line already names. The id leads and the detail never repeats it (`disposition.ts`); a goal's hold rides the
- *  same field (`dispose-goal.ts`) and is said as a goal's other news is, `goal g1 not taken — …` — it read `#g1:` (the
- *  repeat walk, 2026-11-28), and the room hides its own row of the hold under it (`ui/screens/news-said.ts`). Its
- *  commands close the line, so it goes whole like a failure's reason: cut at a summary's length, a waived review's word
- *  lost `/merge N` in mid-word. */
+/** A park says why and waits on a person; the gate's own waits (a queue position) are not news. **A hold is news**, and goes
+ *  whole: its commands close the line. The id leads, and the detail never repeats it (`disposition.ts`). */
 const alertLine = (e: Of<'task.alert'>): string | null => {
   if (e.kind === 'no-take') return `${isGoalId(e.taskId) ? `goal ${e.taskId}` : `#${e.taskId}:`} ${wholeWhy(e.detail, e.taskId)}`;
   return e.kind === 'no-start' && e.why !== undefined ? `task #${e.taskId} is ${NOT_STARTED}${parkedWhy(e.why)}` : null;
 };
 
-/** Why a park waits, said once (row 41): a park's own words open with `NOT_STARTED`, and the event turn read "task #N
- *  is not started — not started — .briefy.json doesn't read…". */
+/** Why a park waits, said once: a park's own words open with `NOT_STARTED`. */
 const parkedWhy = (why: string): string => head(why.startsWith(NOT_STARTED) ? why.slice(NOT_STARTED.length) : why);
 
 /** The task landings, each the line the front is woken with. An event not read here is not news. A pause's lift ends
@@ -174,12 +155,9 @@ const goalDoneLine = (e: Of<'goal.done'>, stands: Stands): string => `goal ${e.g
 const waitingLine = (e: Of<'goal.waiting'>): string =>
   `goal ${e.goalId} ${waitShort(e.reason) ?? `waits${e.taskId === '' ? '' : ` on #${e.taskId}`} — ${head(e.reason)}`}\n${FRONT_ONLY}${e.words === '' ? 'nobody typed this goal: every line of it is Briefy’s' : `the user's own words for it: “${ownWords(e.words)}”`}`;
 
-/** **Routine news needs no model** (task row 62, 2026-10-04: of the owner's week, 69 event turns went to a model for ~78
- *  output tokens each, p50 3.6 s, a third of the front's turns, and 12 of the 14 read only re-worded the line). News of a
- *  landing that went as meant — done, merged, paused, reviewed with no must-fix, a goal done with nothing failed — is
- *  said as it landed, free, and the model reads it in the next typed turn's news. What wants judgment — a failure, a
- *  hold, a park, a must-fix, a goal dropped, failed or with review findings left open (developer drive, 2026-12-10), a race
- *  — goes to the model. Read off the event, never off the words: the line is for a reader, the event is the fact. */
+/** **Routine news**: a landing that went as meant. What wants judgment — a failure, a hold, a park, a must-fix, a goal
+ *  dropped, failed or with findings left open, a race — outlasts it in what the chat has yet to read (`front-state.ts
+ *  digested`). Read off the event, never off the words. */
 const SAID_AS_IS: ReadonlySet<string> = new Set(['task.done', 'task.merged', 'goal.merged', 'task.paused', 'task.review-accepted']);
 const routine = (e: Stamped): boolean => {
   if (e.type === 'task.reviewed') return blockingOf(e) === 0;
@@ -189,7 +167,7 @@ const routine = (e: Stamped): boolean => {
 };
 
 /** One line of the front's news, made as it is said — work moves on while its line waits — and whether it is routine (`routine`). */
-type News = { readonly line: () => string; readonly routine: boolean; readonly about: readonly NewsAbout[] };
+type News = { readonly line: () => string; readonly routine: boolean; readonly about: readonly NewsAbout[]; /** The chat's own call that did it. */ readonly by?: Act | undefined };
 
 /** What a line of news is about, off its event: the task it names, and whether the work failed. */
 const aboutOf = (e: Stamped): NewsAbout => ({ ...(e.type.startsWith('task.') && 'taskId' in e && typeof e.taskId === 'string' ? { taskId: e.taskId } : {}), ...(e.type === 'task.failed' || (e.type === 'goal.done' && e.failed > 0) ? { failed: true as const } : {}) });
@@ -212,10 +190,9 @@ export type Wake = { readonly stop: () => void };
 /** `push` runs one turn on the front with the lines as its input and resolves when it is over; the wake never
  *  runs two at once, and lines that land during one wait for it. `routine`: every line of the batch is, so the front
  *  says it without its model (`routine`); one line that is not sends the whole batch to the model. */
-export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean, news: readonly NewsAbout[]) => Promise<void>; readonly taskOf?: TaskOf; readonly stands?: Stands };
+export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean, news: readonly NewsAbout[], by: readonly (Act | undefined)[]) => Promise<void>; readonly taskOf?: TaskOf; readonly stands?: Stands; /** The chat's call an event says the doing of (`front-told.ts`). */ readonly by?: (e: Stamped) => Act | undefined };
 
-/** A race's news: while it runs its rooms' checks and reviews are not news and no merge is offered (2026-09-30: "merge it
- *  with /merge 5" over a room still racing); as it settles, the winner. */
+/** A race's news: while it runs its rooms' checks and reviews are not news and no merge is offered; as it settles, the winner. */
 const racing = (): { readonly heard: (e: Stamped) => string | null | undefined } => {
   const held = new Set<string>();
   return {
@@ -232,16 +209,10 @@ const racing = (): { readonly heard: (e: Stamped) => string | null | undefined }
   };
 };
 
-/** A task's done news waits for its review, and the two land as one report (the first run, 2026-09-30: "type /merge 1
- *  to land it", and a breath later "the review found 1 must-fix"). Every road a review takes ends in a verdict, a
- *  review waived or off, or a word on the row that there is none (`review.ts routeDone`) — or a hold on the row, as a leg
- *  that changed nothing ends with what its review found still standing (the fifth walk, `review-size.ts standsUnchanged`):
- *  its done waited the whole hold for a verdict nothing would give. One that never ends lets the
- *  news go after `FRONT.reviewHoldMs`. **Only work a review reads waits, and never past its goal** (the third walk,
- *  2026-11-28): a goal's final check is a review itself — no review of it ever comes — so its done line waited the whole
- *  hold and was said ten minutes after the goal was merged, under an unrelated pause. A review's own done is not held;
- *  a goal that ends lets its steps' held news go just before its own line, and one merged drops what is still held:
- *  news of a step is never said after its goal landed. */
+/** A task's done news waits for its review, and the two land as one report. Every road a review takes ends in a verdict, a
+ *  word on the row that there is none (`review.ts routeDone`), or a hold on the row (`review-size.ts standsUnchanged`); one
+ *  that never ends lets the news go after `FRONT.reviewHoldMs`. **Only work a review reads waits, and never past its goal**:
+ *  a goal that ends lets its steps' held news go just before its own line, and one merged drops what is still held. */
 const reviewing = (late: (news: News) => void, taskOf: TaskOf): { readonly heard: (e: Stamped, news: News | null) => News | null } => {
   const held = new Map<string, { readonly news: News; readonly timer: ReturnType<typeof setTimeout> }>();
   const letGo = (taskId: string): News | null => {
@@ -300,7 +271,8 @@ export const createWake = (o: WakeOptions): Wake => {
     running = true;
     const batch = waiting.splice(0);
     try {
-      await o.push(`${EVENT_PREFIX}${batch.map((n) => n.line()).join('\n')}`, batch.every((n) => n.routine), batch.flatMap((n) => n.about));
+      const lines = batch.flatMap((n) => n.line().split('\n').map((line) => ({ line, by: n.by })));
+      await o.push(`${EVENT_PREFIX}${lines.map((l) => l.line).join('\n')}`, batch.every((n) => n.routine), batch.flatMap((n) => n.about), lines.map((l) => l.by));
     } finally {
       running = false;
     }
@@ -321,7 +293,7 @@ export const createWake = (o: WakeOptions): Wake => {
   const off = o.bus.subscribe((e) => {
     if (e.type === 'task.verified') heardVerdict(gates, e);
     heardAfter(gates, e);
-    const news = reviews.heard(e, newsOf(e, races.heard(e), gates, stands));
+    const said = newsOf(e, races.heard(e), gates, stands), news = reviews.heard(e, said === null ? null : { ...said, by: o.by?.(e) });
     if (e.type === 'task.done') gates.delete(e.taskId);
     if (news !== null) land(news);
   });
