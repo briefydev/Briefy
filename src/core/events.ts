@@ -110,6 +110,8 @@ export type NewsAbout = z.infer<typeof newsAbout>;
 /** A paid call about a pull request, made once: what it came to, or with `failed`, why it failed. */
 const paidOnPr = { number: z.number(), said: z.string(), failed: z.literal(true).optional() };
 
+/** A row stored with its task under `workId` is the same fact, so it is read as one. */
+const mergeRed = z.looseObject({ type: z.literal('merge.red') }).transform((e) => ({ taskId: e['workId'], ...e })).pipe(z.object({ type: z.literal('merge.red'), taskId: z.string(), into: z.string(), checks: z.array(z.string()) }));
 const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.correction'), taskId: z.string(), taskAt: z.number(), revision: z.number().int().nonnegative(), retries: z.number().int().nonnegative(), startup: z.number().int().nonnegative(), cause: requestCause }),
   z.object({ type: z.literal('request.diagnostic'), request: z.object({ repo: z.string(), ref: z.string(), at: z.number(), origin: z.literal('front') }), taskId: z.string().optional(), work: z.object({ kind: wireEnum(['task', 'goal']), id: z.string(), at: z.number() }), source: z.object({ seq: z.number().int().positive(), type: wireEnum(['task.failed', 'task.correction', 'task.review-decision', 'goal.done', 'goal.dropped']) }), kind: wireEnum(['failure', 'correction', 'owner-needed']), cause: requestCause, classification: wireEnum(['rule', 'unknown']) }),
@@ -546,7 +548,7 @@ const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('merge.conflicted'), workId: z.string(), into: z.string(), files: z.array(z.string()), /** The tips of the branch it was going into and of the work: a fix is cut from the one and filed against the other. */ tip: z.string().default(''), from: z.string().default(''), /** The repo lands by rebase, so the conflict is yours: kept for its tips, and no fix is filed — one that merges your branch in cannot be rebased on it. */ yours: z.literal(true).optional() }),
   /** A task's merge held back by the project's own checks, run on the merged tree: the branch it was going into, and the
    *  checks that were red. */
-  z.object({ type: z.literal('merge.red'), taskId: z.string(), into: z.string(), checks: z.array(z.string()) }),
+  mergeRed,
   /** The goal's work all landed and its own branch is being checked now (task row 102): what it waits on, said.
    *  Its stored line travels with it: the client may never have seen its planning. Empty on older events. */
   z.object({ type: z.literal('goal.checking'), goalId: z.string(), branch: z.string(), line: z.string().default('') }),
