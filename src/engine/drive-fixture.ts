@@ -143,6 +143,12 @@ export const findText = (m: Mounted, text: string): { readonly row: number; read
   return { row, col: (rows[row] ?? '').indexOf(text) };
 };
 
+/** The board's rows under Needs you, as drawn beside the chat. */
+export const needingYou = (m: Mounted): readonly string[] => {
+  const rows = m.frame(), from = rows.findIndex((l) => l.includes('▼ Needs you')), to = rows.findIndex((l, i) => i > from && / Working +\d/u.test(l));
+  return from < 0 ? [] : rows.slice(from + 1, to).map((l) => (l.split('││').at(-1) ?? '').replace(/│$/u, '').trim()).filter((l) => l !== '');
+};
+
 /** The selected ID at the right edge of the approved narrow board inspector. */
 export const litBoardId = (m: Mounted): string => /#\d+(?=\s*│)/u.exec(m.frame().join('\n'))?.[0] ?? '';
 

@@ -119,7 +119,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    no review, and the line under that turn says `not reviewed`. Below
    full-auto, a card asks before most risky steps. A card opens only in a window on the repo it is for, or in the chat
    that raised it; a window on another repo names that repo under **Needs you** and in the sidebar, and Enter on its
-   board row goes there. The chat, too, is told of the cards its own windows open,
+   board row goes there. Every open card counts under **Needs you**, one for a command the chat runs included; Enter on such a
+   row opens the card, and it is answered there. The chat, too, is told of the cards its own windows open,
    and only how many wait in other repos.
 5. **Land it.** For **Add rate limiting to the upload route** (#3), use `/diff 3` to read it, `/merge 3` to merge it,
    or `/pr 3` for a pull request (needs `gh`).
