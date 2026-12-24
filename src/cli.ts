@@ -144,7 +144,7 @@ const RUN: Readonly<Record<Verb, (p: { readonly host?: string }) => Promise<void
   update: async () => oneLine((await import('./clients/update.js')).updateVerb()),
   stop: () => stopOrRestart('stop'),
   menu: async () => {
-    const [{ menuVerb }, { paths }] = await Promise.all([import('./harness/menu-bar.js'), import('./core/paths.js')]);
+    const [{ menuVerb }, { paths }] = await Promise.all([import('./clients/menu-bar.js'), import('./core/paths.js')]);
     const done = await menuVerb(process.argv[SUBVERB_AT], paths.home);
     (done.ok ? process.stdout : process.stderr).write(done.said);
     if (!done.ok) process.exitCode = USAGE_EXIT;
