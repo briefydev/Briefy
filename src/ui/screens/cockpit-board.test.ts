@@ -263,6 +263,15 @@ describe('the board, drawn', () => {
     expect(said([...running('working', 1), ...running('starting', 1), ...running('stopping', 1), ...running('planning', 1)], 60)).toBe('▼ Working  4');
   });
 
+  it.each([52, 20])('says how a calm board stands with every lane folded, then where its rows are, at %i columns', (w) => {
+    const now = new Date(2026, 11, 24, 13).getTime();
+    const landed = row({ key: '90', section: 'done today', kind: 'landing', mergedAt: now - 60_000 });
+    const calm = board({ rows: [landed], hasTasks: true, now, view: { folded: { 'done today': true } } });
+    const said = inspection(boardPane(calm, { ...RECT, w })).map((line) => text(line).trim()).filter(Boolean).join(' ');
+    expect(said).toMatch(/^✓ Nothing needs/u);
+    expect(said).toContain('0 working · 1 landed today, the last one 1 min ago Open a lane heading to see its tasks.');
+  });
+
   it('resolves no folded rows and reveals just the lane an explicit selection enters', () => {
     const pr = row({ key: '#9', section: 'pull requests', kind: 'pr' });
     const landed = row({ key: '90', section: 'done today', kind: 'merge' });

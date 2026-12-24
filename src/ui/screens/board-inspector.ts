@@ -177,22 +177,26 @@ const placeholderLayout = (w: number, words: string, o: { readonly calm: boolean
 const noMatch = (b: Board | undefined): boolean => b?.view?.query !== undefined && b.rows.length === 0;
 const allFolded = (b: Board | undefined): boolean =>
   b !== undefined && b.rows.length > 0 && sectionsOf(b).every((s) => s.folded || s.positions.length === 0);
+/** With every lane folded no row is there to read: where the rows are. */
+const laneHint = (w: number): readonly Line[] =>
+  wrapRuns([c('t3', 'Open a lane heading to see its tasks.')], Math.max(1, w - PAD)).map((line) => [p(' '.repeat(PAD)), ...line]);
 const placeholderNotice = (w: number, b: Board | undefined): readonly Line[] | undefined => {
   if (noMatch(b)) return [[p(' '.repeat(PAD)), c('t3', 'No matching tasks')]];
-  if (!allFolded(b)) return undefined;
-  return wrapRuns([c('t3', 'Open a lane heading to see its tasks.')], Math.max(1, w - PAD))
-    .map((line) => [p(' '.repeat(PAD)), ...line]);
+  // A folded lane may hold what needs you: only a calm board has its summary to say.
+  return b !== undefined && allFolded(b) && boardIndex(b.all ?? b.rows).loud > 0 ? laneHint(w) : undefined;
 };
+const foldedHint = (w: number, b: Board | undefined): readonly Line[] => (allFolded(b) ? laneHint(w) : []);
 const placeholder = (w: number, shape: InspectorShape, b?: Board): readonly Line[] => {
   const notice = placeholderNotice(w, b);
   if (notice !== undefined) return notice;
   const calm = b?.hasTasks === true;
   const words = calm ? calmWords(b) : 'Tell Briefy in the chat what to build; each task shows here.';
   const index = b === undefined ? undefined : boardIndex(b.rows);
-  const key = `${String(w)}:${String(shape.air)}:${words}`;
+  const hint = foldedHint(w, b);
+  const key = `${String(w)}:${String(shape.air)}:${String(hint.length)}:${words}`;
   const was = index === undefined ? undefined : placeholders.get(index);
   if (was?.key === key) return was.lines;
-  const lines = placeholderLayout(w, words, { calm });
+  const lines = [...placeholderLayout(w, words, { calm }), ...hint];
   const value = shape.air ? [[], ...lines, []] : lines;
   if (index !== undefined) placeholders.set(index, { key, lines: value });
   return value;
