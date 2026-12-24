@@ -303,3 +303,46 @@ describe('a worker that is not free to go', () => {
     expect(await until(() => parks.n === 1, 5_000)).toBe(true);
   });
 });
+
+/** A worker waiting on a card raised inside a call of Briefy's own tool, and what it has been told so far. */
+const insideACall = () => {
+  const parks = { n: 0 }, told: Decision[] = [], cards: ((d: Decision) => void)[] = [];
+  const lease = leaseOf({ open: false }, parks);
+  const holds = createHolds({ afterMs: PARK_AFTER_MS, bus: createBus(), active: () => [lease], parkedOut: () => undefined, settle: () => undefined, busy: () => false, reopen: (l) => l });
+  const { calling, onPermission } = holds.channels('w-1', { ask: { onPermission: () => new Promise<Decision>((resolve) => cards.push(resolve)), onAsk: () => Promise.resolve('') } });
+  void calling(() => onPermission(CALL)).then((d) => told.push(d));
+  return { parks, told, calling, onPermission, answer: (d: Decision): void => { cards[0]?.(d); } };
+};
+const pastThePark = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, PARK_AFTER_MS * 4); });
+
+describe('a card raised inside a call a park would end', () => {
+  it.each(['allow', { refused: UNANSWERED_CALL }] as const)('keeps its worker past the park, and hands that very call %o', async (end) => {
+    const s = insideACall();
+    await pastThePark();
+    expect([s.parks.n, s.told]).toEqual([0, []]);
+    s.answer(end);
+    expect(await until(() => s.told.length === 1, 5_000)).toBe(true);
+    await pastThePark();
+    expect([s.parks.n, s.told]).toEqual([0, [end]]);
+  });
+
+  it('keeps its worker while the call runs on after its card, and parks it on another once the call ended', async () => {
+    const s = insideACall();
+    const run = Promise.withResolvers<undefined>();
+    void s.calling(() => run.promise);
+    s.answer('allow');
+    void s.onPermission(CALL);
+    await pastThePark();
+    expect(s.parks.n).toBe(0);
+    run.resolve(undefined);
+    expect(await until(() => s.parks.n === 1, 5_000)).toBe(true);
+  });
+});
+
+describe('what a resumed session is told of its cards', () => {
+  it('says one was answered only where it was', async () => {
+    const said = async (d: Decision): Promise<string> => { const { resumed } = await standing().parkedOn(CALL, d); return resumed.ok ? resumed.value.said : ''; };
+    expect(await said('deny')).toMatch(/^While this session was parked, what you were waiting on was answered/u);
+    expect(await said({ refused: 'the task was stopped before anyone answered the card, so this was not run' })).toMatch(/^While this session was parked, nobody answered this/u);
+  });
+});

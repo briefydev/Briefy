@@ -25,7 +25,7 @@ const grantOf = shellGrantTarget;
 
 /** `asked` and `options` are P11's: a rule that says *ask me* is obeyed only if a card actually goes up, and is
  *  honest only if that card does not offer to stop asking. */
-type Gate = { readonly ask: (ref: WorkerRef, req?: PermissionRequest, signal?: AbortSignal) => Promise<Decision>; readonly alerts: () => readonly string[]; readonly asked: () => readonly string[]; readonly options: () => readonly (readonly string[])[]; readonly store: Store; readonly asker: Asker; readonly closes: () => readonly string[]; /** What the gate decided with nobody asked, as the digest will print it. */ readonly decided: () => readonly string[] };
+type Gate = { readonly ask: (ref: WorkerRef, req?: PermissionRequest, signal?: AbortSignal) => Promise<Decision>; readonly alerts: () => readonly string[]; readonly asked: () => readonly string[]; readonly options: () => readonly (readonly string[])[]; readonly store: Store; readonly asker: Asker; readonly closes: () => readonly string[]; /** Each card's decision as it is recorded. */ readonly decisions: () => readonly string[]; /** What the gate decided with nobody asked, as the digest will print it. */ readonly decided: () => readonly string[] };
 
 /** A gate over a fresh store whose cards, if any come, are answered `reply` — `null` leaves them unanswered. */
 const gateFor = (profile: Profile, reply: string | null, scope: { readonly repo?: string; readonly store?: Store; readonly now?: () => number; readonly unfenced?: true } = {}): Gate => {
@@ -35,19 +35,20 @@ const gateFor = (profile: Profile, reply: string | null, scope: { readonly repo?
   const alerts: string[] = [];
   const asked: string[] = [];
   const options: (readonly string[])[] = [];
-  const closes: string[] = [];
+  const closes: string[] = [], decisions: string[] = [];
   const decided: string[] = [];
   bus.subscribe((e: Stamped) => {
     if (e.type === 'task.alert' && e.kind === 'misfiled') alerts.push(e.detail);
     if (e.type === 'supervisor.decided') decided.push(`${e.outcome}: ${e.what}`);
     if (e.type === 'permission.decision' || e.type === 'question.answered') closes.push(e.type);
+    if (e.type === 'permission.decision') decisions.push(e.decision);
     if (e.type !== 'question.asked') return;
     asked.push(e.text);
     options.push(e.options);
     if (reply !== null) asker.answer(e.questionId, reply);
   });
   const gate = permissionGate({ store, bus, asker, profile: () => profile, repo: scope.repo ?? '/repo', now: scope.now ?? (() => 1), unfenced: () => scope.unfenced === true });
-  return { ask: (ref, req = WRITE, signal) => gate(ref, req, signal), alerts: () => alerts, asked: () => asked, options: () => options, store, asker, closes: () => closes, decided: () => decided };
+  return { ask: (ref, req = WRITE, signal) => gate(ref, req, signal), alerts: () => alerts, asked: () => asked, options: () => options, store, asker, closes: () => closes, decisions: () => decisions, decided: () => decided };
 };
 
 // F-e54 file ledger (M14.0 / plan §0e, §12's global, permanent, first-two-words grant bug):
@@ -167,7 +168,7 @@ describe('a refusal names what refused it', () => {
 describe('a card nobody answered in time', () => {
   /** What a card nobody answered leaves: the worker told so, and no grant. */
   const nobodyAnswered = async (g: Gate, decision: Promise<Decision>): Promise<void> => {
-    expect(denialOf(await decision)).toBe('nobody answered the card, so this was not run');
+    expect(denialOf(await decision)).toBe('nobody answered the card, so this was not run. It is not a refusal: you may make the call again when you need this step');
     expect(g.store.grants('/repo')).toEqual({ ok: true, value: [] });
   };
 
@@ -187,6 +188,7 @@ describe('a card nobody answered in time', () => {
     expect(g.asker.pending()).toEqual([]);
     // The decision first: the room writes a refusal's row only for a card still open when the decision arrives.
     expect(g.closes()).toEqual(['permission.decision', 'question.answered']);
+    expect(g.decisions()).toEqual(['unanswered']);
     // Gone from the asker, not only from the race: a late answer finds no card. (It could never write a grant — the
     // race had already settled the decision — so the grant check below pins the refusal, not this close.)
     expect(g.asker.answer(card?.questionId ?? '', 'always')).toBe(false);

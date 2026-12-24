@@ -500,7 +500,7 @@ const eventSchema = z.discriminatedUnion('type', [
   /** A worker's, a plain row of the pane; `known`, the CLI's bookkeeping, no row. */
   z.object({ type: z.literal('worker.unmodeled'), taskId: z.string(), workerId: z.string(), ...plain, known: z.literal(true).optional() }),
   z.object({ type: z.literal('permission.request'), requestId: z.string(), taskId: z.string(), workerId: z.string(), tool: z.string(), what: z.string(), blastRadius: z.string(), reversible: z.boolean(), input: z.unknown() }),
-  z.object({ type: z.literal('permission.decision'), requestId: z.string(), decision: wireEnum(['allow', 'deny', 'always', 'edit']) }),
+  z.object({ type: z.literal('permission.decision'), requestId: z.string(), decision: wireEnum(['allow', 'deny', 'always', 'edit', 'unanswered']) }),
   // `released`: the daemon took this repo's spares back (P15). `residentMb`: what one booted spare of this adapter
   // weighs on this machine, once it has been read — the number the fleet's ceiling uses.
   z.object({ type: z.literal('pool.state'), adapter: z.string(), state: wireEnum(['warming', 'ready', 'empty', 'released']), spares: z.number(), residentMb: z.number().optional() }),

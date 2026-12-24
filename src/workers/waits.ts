@@ -100,6 +100,10 @@ export const unanswered = async (waits: readonly Wait[]): Promise<readonly Wait[
   return left;
 };
 
+const ANSWERED = 'While this session was parked, what you were waiting on was answered — do not ask again:';
+const NOT_ANSWERED = 'While this session was parked, nobody answered this. It is not a refusal:';
+const headed = (heading: string, lines: readonly string[]): string => (lines.length === 0 ? '' : `${heading}\n${lines.join('\n')}`);
+
 /** What a parked session is resumed with, once every wait it was parked on has settled: the person's answers in
  *  words, and each answered call's decision for the one time the worker makes that call again. A wait between
  *  legs says nothing here — the runner's own continuation already carries those answers.
@@ -111,14 +115,16 @@ export const unanswered = async (waits: readonly Wait[]): Promise<readonly Wait[
  *  later in the leg it refused with no card and a reason that no longer held — the developer may be there now. */
 export const answered = async (waits: readonly Wait[]): Promise<{ readonly said: string; readonly decided: ReadonlyMap<string, Decision> }> => {
   const decided = new Map<string, Decision>();
-  const lines: string[] = [];
+  const given: string[] = [], open: string[] = [];
   for (const w of waits) {
     if (w.kind === 'permission') {
       const d = await w.answer;
       if (!nobodys(d)) decided.set(callKey(w.req), d);
-      lines.push(wordsFor(w.req.what, d));
-    } else if (w.kind === 'question') lines.push(`- Q: ${w.question}\n  A: ${wordsOf(await w.answer)}`);
-    else await w.answer;
+      (nobodys(d) ? open : given).push(wordsFor(w.req.what, d));
+    } else if (w.kind === 'question') {
+      const said = await w.answer;
+      (typeof said === 'string' ? open : given).push(`- Q: ${w.question}\n  A: ${wordsOf(said)}`);
+    } else await w.answer;
   }
-  return { said: lines.length === 0 ? '' : `While this session was parked, the developer answered what you were waiting on — do not ask again:\n${lines.join('\n')}`, decided };
+  return { said: [headed(ANSWERED, given), headed(NOT_ANSWERED, open)].filter((part) => part !== '').join('\n\n'), decided };
 };

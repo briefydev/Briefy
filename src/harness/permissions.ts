@@ -102,7 +102,7 @@ const downWhenAbandoned = (deps: Deps, id: string, signal: AbortSignal | undefin
   return () => downed;
 };
 
-const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' => (d === 'ask' ? 'deny' : typeof d === 'string' ? d : 'edit' in d ? 'edit' : 'deny');
+const label = (d: Decision): 'allow' | 'deny' | 'always' | 'edit' | 'unanswered' => (d === 'ask' ? 'deny' : typeof d === 'string' ? d : 'edit' in d ? 'edit' : 'refused' in d ? 'unanswered' : 'deny');
 
 /** **What the dial may take of this gate's cards**, where one is up as the dial reaches full-auto: the one full-auto
  *  allows outright — inside the worktree, not outward, not a fetch that is run (`modes.ts rulingUnder`). Anything else
