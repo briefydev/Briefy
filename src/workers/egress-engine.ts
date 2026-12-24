@@ -81,10 +81,10 @@ export const egressEngine = (tell: (m: FromEngine) => void, o: { readonly tokenM
       tell(question(next));
     });
   /** The policy on the thread: the list here — still told to the daemon, which records each first reach of it, and never
-   *  waited on — and any other host the daemon's to say. */
-  const policyOf = (id: number) => async (at: EgressAsk): Promise<boolean> => {
+   *  waited on — and any other host the daemon's to say. On a strict proxy every host is, the list's too. */
+  const policyOf = (id: number, { strict = false }: EgressRules) => async (at: EgressAsk): Promise<boolean> => {
     const said = ask(answers, (q) => ({ t: 'ask', q, id, ask: at }));
-    return onList(at.host, at.port) || (await said);
+    return (!strict && onList(at.host, at.port)) || (await said);
   };
   /** The real token behind a placeholder: kept `tokenMs`, unless its vendor just turned it away. */
   const realOf = (id: number, held: Held, placeholder: string): RealToken => async (turnedAway) => {
@@ -120,7 +120,7 @@ export const egressEngine = (tell: (m: FromEngine) => void, o: { readonly tokenM
   };
   const proxy = (m: Extract<ToEngine, { readonly t: 'proxy' }>): void => {
     const codeHosts = m.codeHosts === undefined || m.codeHosts === null ? null : codeHostDoor(authorityFrom(m.codeHosts));
-    const egress = createEgress(policyOf(m.id), codeHosts === null ? undefined : (host, who) => doorFor(host, who) ?? codeHosts(host), m.rules, m.port);
+    const egress = createEgress(policyOf(m.id, m.rules), codeHosts === null ? undefined : (host, who) => doorFor(host, who) ?? codeHosts(host), m.rules, m.port);
     proxies.set(m.id, egress);
     listened(m.id, egress.listening?.() ?? Promise.resolve(egress.port()), egress.bound ?? (() => Promise.resolve(0)));
   };
