@@ -859,7 +859,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   `~/miniconda3`. A worker can also read and run programs your tools keep in your user data folder
   (`~/Library/Application Support` on macOS, `~/.local/share` or your `XDG_DATA_HOME` on Linux), up to three folders
   deep: only files marked executable for everyone, with the names of the files beside them. Files in the Linux trash
-  stay closed, and a program installed after a worker starts stays closed to that worker. Everything else there is
+  stay closed, and a program installed after a worker starts stays closed to that worker. A folder that does not answer in
+  1.5 seconds, such as one on a network disk that is away, does not hold a worker up: it starts with what was last found
+  there, its rules and the task's start line name the folder, and Briefy looks again before the next worker. Everything else there is
   closed too, so a tool that needs its own data files may still not work. To let workers read a whole folder, name it
   in `~/.briefy/config.json`: `"workerReads": ["~/sdks/kit"]`, read when the daemon starts. They can then read
   everything in it, never write it, and what they read goes to their model. A folder that is, holds or lies in a place

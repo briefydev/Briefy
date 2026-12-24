@@ -54,13 +54,16 @@ const named = (dir: string): Promise<readonly string[] | null> =>
     });
   });
 
-const looks = boundedLook<ReadonlyMap<string, readonly string[]>>('a folder of packages you downloaded', () => 'without those folders');
+const looks = boundedLook<ReadonlyMap<string, readonly string[]>>('a folder of packages you downloaded', () => 'without those folders',
+  'A folder of packages you downloaded did not answer when Briefy last looked there for logins, so your download folders are closed: a build that needs them offline may fail.');
 /** **Looks for them**, for bubblewrap: the files found in each cache's folder, by the folder. */
 export const seeCacheLogins = (home: string = homedir()): Promise<void> => looks.look(home, async () => {
   const closed = cacheLogin(home);
   const found = await Promise.all(installedCaches(home).map(async ({ dir }) => [dir, await named(real(dir))] as const));
   return new Map(found.flatMap(([dir, files]) => (files === null ? [] : [[dir, files.filter(closed)] as const])));
-});
+}, () => ['-H', ...installedCaches(home).map(({ dir }) => dir), '-maxdepth', '1']);
+/** What a worker, its task and the chat's line are told where the last look was late. '' where it was not. */
+export const cachesLate = looks.said;
 /** Looked for as a jail is about to be drawn, where its backend needs their paths. */
 export const readyCacheLogins = async (backend: string): Promise<void> => { if (backend === 'bwrap') await seeCacheLogins(); };
 /** **What bubblewrap hides of the caches**: the files last found in each, and a folder of downloads whole where it was not
