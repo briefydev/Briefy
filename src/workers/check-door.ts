@@ -3,13 +3,14 @@
 // answers it. The door decides by the site policy of the repo, as the task or goal whose work the check runs
 // (`harness/egress-policy.ts`); a run of nobody's work is let through to nothing. Code hosts are met by their own door,
 // which carries reads and no push. Each host the run was refused is kept with its result. A tool that reads no proxy
-// variable never calls the door, and reaches nothing.
+// variable never calls the door, and reaches nothing: a red run's try at that is read off the system (`check-direct.ts`).
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { networkInterfaces } from 'node:os';
 import { KILL } from '../core/budgets.js';
 import { log } from '../core/log.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { pathId } from '../core/same-path.js';
+import { directWatch } from './check-direct.js';
 import { codeHostDoor, codeHostReady, codeHostSealed, codeHostTrust, unguardedCodeHost } from './code-host-door.js';
 import { createEgress, TUNNELS_PER_WORKER, type DoorOf, type EgressAsk, type EgressPolicy } from './egress.js';
 import type { Jailed } from './jail.js';
@@ -73,11 +74,15 @@ const ownNames = (): string => ['localhost', '.localhost', '127.0.0.1', '0.0.0.0
 /** What a run is refused where every door of Briefy's is taken: it runs with none, and its line says so. */
 const EVERY_SITE = 'every site (no door of Briefy’s was free)';
 
-/** The hosts a run was refused, as its check carries them; absent where there were none. */
-export type RefusedHosts = { readonly refused?: readonly string[] };
+/** The hosts a run was refused, as its check carries them; absent where there were none. `direct`: how a red run tried the
+ *  network around its door (`check-direct.ts`), absent where nothing says it did. */
+export type RefusedHosts = { readonly refused?: readonly string[]; readonly direct?: string };
+/** What a run was refused, out of its other facts, as a copy a check or an event keeps. */
+export const refusalsOf = (c: RefusedHosts): { readonly refused?: string[]; readonly direct?: string } => ({ ...(c.refused === undefined ? {} : { refused: [...c.refused] }), ...(c.direct === undefined ? {} : { direct: c.direct }) });
 /** What a red check's run was refused, in words that follow its name; '' for any other check. A fact beside the red,
  *  never a reason to read it as less than one. */
-export const refusedSaid = (c: RefusedHosts & { readonly ok: boolean }): string => (c.ok || c.refused === undefined ? '' : `while it ran it was refused ${c.refused.join(', ')}`);
+export const refusedSaid = (c: RefusedHosts & { readonly ok: boolean }): string =>
+  (c.ok ? [] : [...(c.refused === undefined ? [] : [`while it ran it was refused ${c.refused.join(', ')}`]), ...(c.direct === undefined ? [] : [`this check had no direct network here, only Briefy’s proxy, and ${c.direct}`])]).join('; ');
 
 /** How long a run has waited on answers, waits side by side counted once: never charged to its time limit, and never more
  *  than `KILL.checkCardMs` of it. A wait ends unanswered, as a no, when that is spent or its caller has hung up. */
@@ -134,10 +139,12 @@ const trustFor = async ({ open }: { readonly open: boolean }): Promise<Readonly<
   return codeHostTrust();
 };
 
-type Run<T> = (at: Jailed, told: Readonly<Record<string, string>>, waited: () => number) => Promise<T>;
+type Run<T> = (at: Jailed, told: Readonly<Record<string, string>>, waited: () => number, started?: (pid: number) => void) => Promise<T>;
+/** Whether a run ended red; one that carries no exit says nothing of it. */
+const isRed = (ran: object): boolean => 'exit' in ran && ran.exit !== 0;
 /** One run of a check with its door, shut again when the run ends. `run` is handed the command, wrapped in the jail that
- *  opens that door alone, the variables naming it, and the time spent waiting on an answer. A command whose jail offers
- *  no door runs as it is. */
+ *  opens that door alone, the variables naming it, the time spent waiting on an answer, and what to tell its process to.
+ *  A command whose jail offers no door runs as it is. */
 export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>): Promise<T & RefusedHosts> => {
   if (jailed.through === undefined) return run(jailed, {}, () => 0);
   const scope = running.getStore(), open = (scope?.reach ?? null) !== null, hosts = new Set<string>(), clock = waitClock();
@@ -154,8 +161,12 @@ export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>)
     const port = (await door.listening?.()) ?? 0;
     if (port === 0) return refusing(await run(jailed, {}, () => 0), [EVERY_SITE]);
     const own = ownNames(), trust = await trustFor({ open });
-    const ran = await run(jailed.through(port, open), { ...door.env(CHECK), NO_PROXY: own, no_proxy: own, ...trust }, clock.waited);
-    return refusing(ran, [...new Set([...hosts, ...[...waiting].map((ask) => ask.host)])]);
+    const watch = directWatch(port);
+    try {
+      const ran = await run(jailed.through(port, open), { ...door.env(CHECK), NO_PROXY: own, no_proxy: own, ...trust }, clock.waited, watch.started);
+      const direct = isRed(ran) ? await watch.said() : null;
+      return refusing(direct === null ? ran : { ...ran, direct }, [...new Set([...hosts, ...[...waiting].map((ask) => ask.host)])]);
+    } finally { await watch.off(); }
   } finally {
     door.close?.();
   }

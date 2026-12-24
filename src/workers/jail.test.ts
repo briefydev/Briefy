@@ -440,7 +440,8 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     const lines = (at: Jailed | undefined): readonly string[] => at?.args.join('\n').split('\n') ?? [];
     const opened = new Set(lines(shut.through?.(door, false)));
     expect(lines(shut).filter((line) => !opened.has(line))).toEqual([`(deny network-outbound (remote ip "localhost:${String(door)}"))`]);
-    expect([...opened].filter((line) => !lines(shut).includes(line))).toEqual([]);
+    // Its own refusals carry the door's mark, and open nothing.
+    expect([...opened].filter((line) => !lines(shut).includes(line))).toEqual([`(deny network* (with message "briefy-check-door:${String(door)}:"))`]);
     // A door that lets something through brings the service a certificate is checked with, and no other way to a name.
     expect(lines(shut.through?.(door, true)).filter((line) => !opened.has(line))).toEqual(['(allow mach-lookup (global-name "com.apple.SecurityServer"))']);
     // Under bubblewrap the door is carried into the network of its own the run still has.

@@ -7,7 +7,7 @@ import { gateRecorder, greenGateAt, receipted, useReceipts } from '../harness/re
 import { clean, command, type Check } from '../harness/verify.js';
 import { connectVia, unheardIn } from './mask-fixture.js';
 import { KILL } from '../core/budgets.js';
-import { atCheckDoor, checksReachBy, reachingAs, steadily, type CheckReach } from './check-door.js';
+import { atCheckDoor, checksReachBy, reachingAs, refusedSaid, steadily, type CheckReach } from './check-door.js';
 import { listenLocal } from './env.js';
 import { gitSync, tempDir, tempRepo } from './fixture.js';
 import { jailFor, unjailed, type Jail, type Jailed } from './jail.js';
@@ -268,6 +268,12 @@ describe('a check in its jail', () => {
   onHost('reaches nothing around its door, and what it serves itself as before', async () => {
     const around = await checked('curl -sS --noproxy "*" --max-time 10 https://github.com/');
     expect([around.ok, around.refused]).toEqual([false, undefined]);
+    expect(refusedSaid(around)).toContain('this check had no direct network here, only Briefy’s proxy, and ');
+    const byAddress = await checked('curl -sS --noproxy "*" --max-time 10 http://192.0.2.7:8080/');
+    expect(byAddress.direct).toBe(process.platform === 'darwin' ? 'it tried to connect to another machine directly, on port 8080' : 'it tried to reach another machine directly 1×');
+    // Words alone are no try, and a green run says nothing of one.
+    expect((await checked('echo "could not connect to 192.0.2.7:8080"; exit 1')).direct).toBeUndefined();
+    expect((await checked('curl -sS --noproxy "*" --max-time 10 http://192.0.2.7:8080/; exit 0')).direct).toBeUndefined();
     if (process.platform !== 'darwin') return;
     const server = createServer((_req, res) => { res.end('mine'); }).unref();
     const port = await listenLocal(server);

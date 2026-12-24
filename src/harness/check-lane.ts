@@ -12,7 +12,7 @@ import { paths, writeWhole } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { createSemaphore, type Rank, type Semaphore } from '../core/semaphore.js';
 import { endedGroupIn, endedState } from '../pid.js';
-import { atCheckDoor, type RefusedHosts } from '../workers/check-door.js';
+import { atCheckDoor, refusalsOf, type RefusedHosts } from '../workers/check-door.js';
 import { checkEnv, freePort } from '../workers/env.js';
 import type { Jailed } from '../workers/jail.js';
 import { psLines } from '../workers/owned.js';
@@ -206,7 +206,7 @@ const refusedCheckGroup = async (child: ChildProcess, error: Error): Promise<str
  *  kill sh alone, its runner holding the pipes. What sh left running when it ended
  *  goes as it ends. A run that never started (no shell, no directory) printed nothing, so what stopped it is what it
  *  said; so is a run cut off for printing past MAX_BUFFER. */
-const grouped = (cwd: string, jailed: Jailed, o: CheckOptions, { told, waited }: { readonly told: Readonly<Record<string, string>>; readonly waited: () => number }): Promise<CheckRun> =>
+const grouped = (cwd: string, jailed: Jailed, o: CheckOptions, { told, waited, started: at }: { readonly told: Readonly<Record<string, string>>; readonly waited: () => number; readonly started?: ((pid: number) => void) | undefined }): Promise<CheckRun> =>
   new Promise<CheckRun>((resolve) => {
     o.signal?.throwIfAborted();
     const started = Date.now();
@@ -267,6 +267,7 @@ const grouped = (cwd: string, jailed: Jailed, o: CheckOptions, { told, waited }:
     o.signal?.addEventListener('abort', kill, { once: true });
     const root = child.pid;
     if (root !== undefined) {
+      at?.(root);
       // Its whole tree, the runner's workers and all: what the machine pays for this check, not what sh weighs.
       cap.weighing = setInterval(() => {
         void treeBytes(root).then((bytes) => { said.peakBytes = Math.max(said.peakBytes, bytes); });
@@ -297,7 +298,7 @@ export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Prom
   const o = signal === undefined ? asked : { ...asked, signal: asked.signal === undefined ? signal : AbortSignal.any([signal, asked.signal]) };
   return inLane(cwd, async () => {
     const start = minuteLoad();
-    const ran = await atCheckDoor(jailed, async (at, door, waited) => grouped(cwd, at, o, { told: { ...door, PORT: String(await freePort()) }, waited }));
+    const ran = await atCheckDoor(jailed, async (at, door, waited, started) => grouped(cwd, at, o, { told: { ...door, PORT: String(await freePort()) }, waited, started }));
     if (ran.peakBytes > 0) weigher(ran.peakBytes);
     return { ...ran, load: { start, end: minuteLoad() } };
   }, o.signal);
@@ -306,4 +307,4 @@ export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Prom
 /** A run as the words that read it see it, without its colours (`check-words.ts failedBy`): killed at its cap, or cut by its `until`. */
 export const ranOf = (r: CheckRun): Ran & { readonly killed: boolean; readonly cut?: true } => ({ exit: r.exit, stdout: withoutAnsi(r.stdout), stderr: withoutAnsi(r.stderr), killed: r.timedOut, ...(r.cut === true ? { cut: true as const } : {}) });
 /** What a run tells a cap kill apart from a slow file, load or a hang by: how long it ran, and the load around it; and the hosts it was refused. */
-export const runFacts = (run: CheckRun): { readonly ranMs: number; readonly load?: RunLoad } & RefusedHosts => ({ ranMs: run.ranMs, ...(run.refused === undefined ? {} : { refused: run.refused }), ...(run.load === undefined ? {} : { load: run.load }) });
+export const runFacts = (run: CheckRun): { readonly ranMs: number; readonly load?: RunLoad } & RefusedHosts => ({ ranMs: run.ranMs, ...refusalsOf(run), ...(run.load === undefined ? {} : { load: run.load }) });

@@ -3,6 +3,7 @@ import type { Stamped } from '../core/events.js';
 import type { Check, Verification } from './verify.js';
 import type { Store } from '../memory/store.js';
 import { KILL } from '../core/budgets.js';
+import { refusalsOf } from '../workers/check-door.js';
 
 /** **What this worker has heard of Briefy's own checks**: the ones an earlier verdict of its task sent back, and every
  *  one once no more is sent back — they never end a task (`verify.ts onceOnly`). */
@@ -21,7 +22,7 @@ const keptState = (c: Check): { readonly kept?: import('../core/events.js').Kept
 export const verifiedCheck = (c: Check): Extract<Stamped, { type: 'task.verified' }>['checks'][number] => ({
   name: c.name, ok: c.ok, evidence: c.evidence, rule: '', ...(c.warning === true ? { warning: true } : {}), ...(c.ungated === true ? { ungated: true } : {}),
   ...(c.execution === undefined ? {} : { execution: c.execution }), ...marksOf(c),
-  ...(c.picked === undefined ? {} : { picked: [...c.picked] }), ...(c.pinned === undefined ? {} : { pinned: [...c.pinned] }), ...(c.ranMs === undefined ? {} : { ranMs: c.ranMs }), ...(c.timedOut === true ? { timedOut: true } : {}), ...(c.load === undefined ? {} : { load: { ...c.load } }), ...(c.refused === undefined ? {} : { refused: [...c.refused] }), ...keptState(c),
+  ...(c.picked === undefined ? {} : { picked: [...c.picked] }), ...(c.pinned === undefined ? {} : { pinned: [...c.pinned] }), ...(c.ranMs === undefined ? {} : { ranMs: c.ranMs }), ...(c.timedOut === true ? { timedOut: true } : {}), ...(c.load === undefined ? {} : { load: { ...c.load } }), ...refusalsOf(c), ...keptState(c),
 });
 
 /** **A verdict's rows as its `task.verified` keeps them** (`tasks.ts verify`): the project's `checks`, and apart from them
