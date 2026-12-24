@@ -614,6 +614,12 @@ describe('worker reviews keep depth by size', () => {
 
 /** The reviewer's answer to every short job, each brief it was asked kept in `asked`. */
 const replying = (answer: string, asked: string[] = []) => (line: string): string => { asked.push(line); return answer; };
+/** The review of `id` that waits for a slot: the one the loop asked for. */
+const askedAgain = (h: ReturnType<typeof bootHarness>, id: string): string => taskRows(h.store).find((r) => r.reviewOf === id && r.state === 'queued')?.id ?? '';
+const timesOut = (h: ReturnType<typeof bootHarness>, reviewId: string): void => {
+  h.store.updateTask(reviewId, { state: 'failed' });
+  h.bus.emit({ type: 'task.failed', taskId: reviewId, message: 'it timed out' });
+};
 /** The loop over this harness, recording the briefs it starts; `judge`, `saved`, the repo and the reviewer's `answer` to
  *  each short reviewer job (`review-fixture.ts answeringReviews`) as the case needs them. */
 const reviewing = (h: ReturnType<typeof bootHarness>, started: string[], o: { readonly judge?: Arbiter; readonly saved?: 'on' | 'off'; readonly repo?: string; readonly answer?: (line: string) => string; readonly froms?: string[]; readonly unattended?: true } = {}): Review => {
@@ -1356,21 +1362,16 @@ describe('one call with the diff on the other model (fix 4)', () => {
   it('gives a must-fix the quick reviewer found its fix round, though the full reviews after it give no verdict', async () => {
     const must = { path: 'README.md', line: 3, severity: 'must-fix' as const, claim: 'the total loses a saved item' };
     const { h, id, started, review } = await reviewedWith({ unattended: true, answer: replying(JSON.stringify(emptyReport({ findings: [must], unread: ['book.xlsx, a binary file'] }))) });
-    const fails = (): void => {
-      const reviewId = taskRows(h.store).find((r) => r.reviewOf === id && r.state === 'queued')?.id ?? '';
-      h.store.updateTask(reviewId, { state: 'failed' });
-      h.bus.emit({ type: 'task.failed', taskId: reviewId, message: 'it timed out' });
-    };
     const stands = (): readonly unknown[] => [findingsOf(h.store, id).map((f) => [f.severity, f.claim]), taskIn(h.store, id)?.review?.blocking];
     try {
-      expect(stands()).toEqual([[['must-fix', must.claim]], undefined]);
-      fails();
+      expect(stands()).toEqual([[['must-fix', must.claim]], 0]);
+      timesOut(h, askedAgain(h, id));
       expect([started.length, ...stands()]).toEqual([2, [['must-fix', must.claim]], 1]);
-      fails();
+      timesOut(h, askedAgain(h, id));
       const verdict = h.seen.find((e): e is Extract<Stamped, { type: 'task.reviewed' }> => e.type === 'task.reviewed');
       expect([verdict?.blockers, verdict?.unread, verdict?.fixTaskId !== '', h.seen.some((e) => e.type === 'task.unreviewed')]).toEqual([1, 'all of it', true, false]);
-      expect([started.length, ...stands()]).toEqual([3, [['must-fix', must.claim]], 1]);
       expect(started[2]).toContain(must.claim);
+      expect([started.length, ...stands()]).toEqual([3, [['must-fix', must.claim]], 1]);
     } finally { await review.drain(); h.store.close(); }
   });
 
@@ -1533,28 +1534,31 @@ describe('a review that could not read the change (row 4)', () => {
     expect([auto.started.length, auto.unread, watched.started.length, watched.unread]).toEqual([1, 0, 0, 0]);
   });
 
-  it('asks once more for each commit the task finishes on, and ends unread only after that second ask', async () => {
-    const h = bootHarness(), started: string[] = [];
+  /** A review loop over a task whose branch, checked out in its repository, changes one file. */
+  const cartReview = async (h: ReturnType<typeof bootHarness>, o: Parameters<typeof reviewing>[2], task: Parameters<typeof filedTask>[2] = {}) => {
     const { repo, base } = await branchedRepo({ files: { 'src/cart.cjs': 'exports.total = 0;\n' }, branch: BRANCH, then: { 'src/cart.cjs': 'exports.total = 1;\n' } });
     gitSync(repo, ['checkout', '-q', BRANCH]);
-    const review = reviewing(h, started, { repo, unattended: true });
-    const id = filedTask(h, 'keep the total', { repo, branch: BRANCH, base, adapter: 'vendor-cli', model: 'model-a' });
+    const started: string[] = [], review = reviewing(h, started, { repo, ...o });
+    return { h, repo, started, review, id: filedTask(h, 'keep the total', { repo, branch: BRANCH, base, adapter: 'vendor-cli', model: 'model-a', ...task }) };
+  };
+  const FINISHED = { state: 'done' as const, report: JSON.stringify(emptyReport({ summary: 'the change' })) };
+
+  it('asks once more for each commit the task finishes on, and ends unread only after that second ask', async () => {
+    const { h, repo, started, review, id } = await cartReview(bootHarness(), { unattended: true });
     // Its done is kept and not announced: the reviews below are the only ones asked for.
     const finishes = (): void => { h.store.updateTask(id, { state: 'queued' }); expect(fakeWorkerDone(h.store, id, createBus()).ok).toBe(true); };
-    const fails = (reviewId: string): void => { h.store.updateTask(reviewId, { state: 'failed' }); h.bus.emit({ type: 'task.failed', taskId: reviewId, message: 'it timed out' }); };
     const first = (): string => filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH });
-    const again = (): string => taskRows(h.store).find((r) => r.reviewOf === id && r.state === 'queued')?.id ?? '';
     const now = (): readonly number[] => [started.length, h.seen.filter((e) => e.type === 'task.unreviewed' && e.why === 'unread').length];
     try {
       finishes();
-      fails(first());
+      timesOut(h, first());
       expect(now()).toEqual([1, 0]);
-      h.store.updateTask(again(), { state: 'dropped' });
+      h.store.updateTask(askedAgain(h, id), { state: 'dropped' });
       await commitFiles(repo, { 'src/cart.cjs': 'exports.total = 2;\n' }, 'more work');
       finishes();
-      fails(first());
+      timesOut(h, first());
       expect(now()).toEqual([2, 0]);
-      fails(again());
+      timesOut(h, askedAgain(h, id));
       expect(now()).toEqual([2, 1]);
     } finally { await review.drain(); h.store.close(); }
   });
@@ -1576,11 +1580,7 @@ describe('a review that could not read the change (row 4)', () => {
     { found: [], chat: '', row: ' · /review' },
     { found: [{ path: 'src/cart.cjs', line: 1, severity: 'nit' as const, claim: 'name it' }], chat: ' · 1 note', row: ' · /review' },
   ])('reads a change once more in full where a review could not, then goes on saying it is not reviewed: $found.length found', async ({ found, chat, row }) => {
-    const h = recordedHarness(), started: string[] = [];
-    const { repo, base } = await branchedRepo({ files: { 'src/cart.cjs': 'exports.total = 0;\n' }, branch: BRANCH, then: { 'src/cart.cjs': 'exports.total = 1;\n' } });
-    gitSync(repo, ['checkout', '-q', BRANCH]);
-    const review = reviewing(h, started, { repo, judge: judgeSaying({ depth: 'session' }).judge });
-    const id = filedTask(h, 'keep the total', { repo, branch: BRANCH, base, state: 'done', adapter: 'vendor-cli', model: 'model-a', report: JSON.stringify(emptyReport({ summary: 'the change' })) });
+    const { h, repo, started, review, id } = await cartReview(recordedHarness(), { judge: judgeSaying({ depth: 'session' }).judge }, FINISHED);
     const report = emptyReport({ summary: 'nothing wrong seen', confidence: 0.9, findings: found, unread: ['book.xlsx, a binary file'] });
     const answers = async (reviewId: string): Promise<void> => {
       await completes(h, reviewId, { repo, report });
@@ -1590,7 +1590,7 @@ describe('a review that could not read the change (row 4)', () => {
       await answers(filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH }));
       expect([started.length, h.seen.some((e) => e.type === 'task.reviewed')]).toEqual([1, false]);
       expect(started[0]).toContain('could not read book.xlsx, a binary file');
-      await answers(taskRows(h.store).find((r) => r.reviewOf === id && r.state === 'queued')?.id ?? '');
+      await answers(askedAgain(h, id));
       const said = 'not reviewed: the reviewer could not read book.xlsx, a binary file';
       const verdict = h.seen.find((e): e is Extract<Stamped, { type: 'task.reviewed' }> => e.type === 'task.reviewed');
       if (verdict === undefined) throw new Error('the work never went on');
@@ -1610,18 +1610,14 @@ describe('a review that could not read the change (row 4)', () => {
 
   // The second reviewer names an unread part too and does not say the first one's must-fix again: its silence clears nothing.
   it.each([{ restated: true }, { restated: false }])('sends a must-fix found beside an unread part to the one fix round: %j', async ({ restated }) => {
-    const h = recordedHarness(), started: string[] = [];
-    const { repo, base } = await branchedRepo({ files: { 'src/cart.cjs': 'exports.total = 0;\n' }, branch: BRANCH, then: { 'src/cart.cjs': 'exports.total = 1;\n' } });
-    gitSync(repo, ['checkout', '-q', BRANCH]);
-    const review = reviewing(h, started, { repo, judge: judgeSaying({ depth: 'session' }).judge });
-    const id = filedTask(h, 'keep the total', { repo, branch: BRANCH, base, state: 'done', adapter: 'vendor-cli', model: 'model-a', report: JSON.stringify(emptyReport({ summary: 'the change' })) });
+    const { h, repo, started, review, id } = await cartReview(recordedHarness(), { judge: judgeSaying({ depth: 'session' }).judge }, FINISHED);
     const report = (found: Report['findings']): Report => emptyReport({ summary: 'read most of it', confidence: 0.9, findings: found, unread: ['book.xlsx, a binary file'] });
     const must: Report['findings'][number] = { path: 'src/cart.cjs', line: 1, severity: 'must-fix', claim: 'the total is a constant' };
     try {
       await completes(h, filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH }), { repo, report: report([must]) });
       expect(await until(() => !review.reviewing(id), 10_000)).toBe(true);
       expect(findingsOf(h.store, id)).toMatchObject([must]);
-      await completes(h, taskRows(h.store).find((r) => r.reviewOf === id && r.state === 'queued')?.id ?? '', { repo, report: report(restated ? [must] : []) });
+      await completes(h, askedAgain(h, id), { repo, report: report(restated ? [must] : []) });
       expect(await until(() => !review.reviewing(id), 10_000)).toBe(true);
       const verdict = h.seen.find((e): e is Extract<Stamped, { type: 'task.reviewed' }> => e.type === 'task.reviewed');
       expect([verdict?.blocking, verdict?.unread, verdict?.fixTaskId !== '', started.length]).toEqual([1, 'book.xlsx, a binary file', true, 2]);
