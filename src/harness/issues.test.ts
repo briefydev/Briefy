@@ -1,6 +1,6 @@
 // Issues in, merged PRs out (`issues.ts`): an issue labelled `briefy` is filed as work once, by what the store keeps of
 // it, said on the issue, and its PR closes it.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -151,15 +151,23 @@ describe('an issue labelled briefy', () => {
     expect(unread(t)).toEqual(said);
   });
 
-  it('asks gh about a remote’s host once, and again only for a new address', async () => {
-    const cwd = await fixtureRepo({ 'a.md': 'x\n' }, 'base'), hub = signedInTo([]), asked: string[] = [];
-    gitIn(cwd, ['remote', 'add', 'origin', 'https://code.example.com/o/r.git']);
-    const t = intake({ ...hub, gh: (at, args, o) => { asked.push(args[args.indexOf('--hostname') + 1] ?? ''); return hub.gh(at, args, o); } }, { cwd });
-    await t.look();
-    await t.look();
-    gitIn(cwd, ['remote', 'set-url', 'origin', 'https://git.example.com/o/r.git']);
-    await t.look();
-    expect(asked).toEqual(['code.example.com', 'git.example.com']);
+  it('asks gh about a remote’s host once, and again for a new address or a new sign-in', async () => {
+    const cwd = await fixtureRepo({ 'a.md': 'x\n' }, 'base'), logins = await tempDir(), signed: string[] = [], hub = signedInTo(signed), asked: string[] = [];
+    vi.stubEnv('GH_CONFIG_DIR', logins);
+    try {
+      gitIn(cwd, ['remote', 'add', 'origin', 'https://code.example.com/o/r.git']);
+      const t = intake({ ...hub, gh: (at, args, o) => { if (args[0] === 'auth') asked.push(args[args.indexOf('--hostname') + 1] ?? ''); return hub.gh(at, args, o); } }, { cwd });
+      await t.look();
+      await t.look();
+      gitIn(cwd, ['remote', 'set-url', 'origin', 'https://git.example.com/o/r.git']);
+      await t.look();
+      expect([asked, unread(t)]).toEqual([['code.example.com', 'git.example.com'], []]);
+      signed.push('git.example.com');
+      await writeFile(join(logins, 'hosts.yml'), 'git.example.com:\n');
+      await t.look();
+      await t.look();
+      expect([asked.slice(2), unread(t)]).toEqual([['git.example.com'], [true]]);
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it('is looked for where an ssh alias stands for GitHub, and an https address has no alias', async () => {

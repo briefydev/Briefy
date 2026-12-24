@@ -1,8 +1,11 @@
 // Which host a git remote is on, and whether GitHub answers there.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { z } from 'zod';
 import { attempt, tryCatch, type Result } from './result.js';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { stat } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
 
 const exec = promisify(execFile);
 
@@ -48,9 +51,37 @@ const ghHolds = async (gh: AskGh, host: string): Promise<boolean> => {
 };
 /** Whether a remote's address may be GitHub's: by its host's name, or, for any other host, by the hosts `gh` is signed in
  *  to, as a GitHub Enterprise host's name tells nothing. */
-export const githubAt = async (gh: AskGh, remote: string): Promise<boolean> => {
+const githubAt = async (gh: AskGh, remote: string): Promise<boolean> => {
   const place = await placeOf(remote);
   if (place !== 'host') return place === 'github';
   const named = hostOf(remote), real = await reached(remote);
   return (await ghHolds(gh, named)) || (real !== named && (await ghHolds(gh, real)));
+};
+
+/** When `gh` last wrote its sign-ins, in the folder it keeps them in (`gh help environment`); 0 where it has none. */
+const signedInAt = async (): Promise<number> => {
+  const env = process.env, folder = env['GH_CONFIG_DIR'] ?? join(env['XDG_CONFIG_HOME'] ?? join(homedir(), '.config'), 'gh');
+  const file = await tryCatch(() => stat(join(folder, 'hosts.yml')));
+  return file.ok ? file.value.mtimeMs : 0;
+};
+/** **`githubAt`, for a caller that asks on a clock**: a yes stands, and a no stands until `gh`'s sign-ins change, so no
+ *  program is started again for a host already answered. */
+export const githubAsker = (gh: AskGh): ((remote: string) => Promise<boolean>) => {
+  const known = new Map<string, { readonly yes: boolean; readonly at: number }>();
+  return async (remote) => {
+    const had = known.get(remote), at = await signedInAt();
+    if (had !== undefined && (had.yes || had.at === at)) return had.yes;
+    const yes = await githubAt(gh, remote);
+    known.set(remote, { yes, at });
+    return yes;
+  };
+};
+
+/** The addresses `git remote -v` lists, each once. */
+export const addressesIn = (listed: string): readonly string[] =>
+  [...new Set(listed.split('\n').filter((line) => line !== '').map((line) => line.split('\t')[1]?.split(' (')[0] ?? ''))];
+/** The other hosts a repo's remotes are on, where none of them is GitHub's. */
+export const otherHosts = async (gh: AskGh, addresses: readonly string[]): Promise<readonly string[]> => {
+  const github = await Promise.all(addresses.map((at) => githubAt(gh, at)));
+  return github.includes(true) ? [] : [...new Set(addresses.filter((at) => originPlace(at) === 'host').map(hostOf))];
 };
