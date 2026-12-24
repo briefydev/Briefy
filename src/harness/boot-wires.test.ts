@@ -4,7 +4,7 @@
 // directly.
 import { describe, expect, it, vi } from 'vitest';
 import { mustBoot, NO_AUTH, switchFullAutoOn } from '../evals/scripted.js';
-import { quietWorker } from '../evals/kit.js';
+import { openableWorker, quietWorker } from '../evals/kit.js';
 import type { Stamped } from '../core/events.js';
 import { offlineCandidate } from '../providers/offline.js';
 import { commitFiles, fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
@@ -140,7 +140,7 @@ vi.mock('../providers/index.js', async (importOriginal) => {
   return { ...actual, candidates: (): ReturnType<typeof actual.candidates> => [{ ...offlineCandidate(), id: 'unsealed:m', model: 'm', sealed: null }] };
 });
 
-const booted = async (): ReturnType<typeof mustBoot> => mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: 'unsealed:m' });
+const booted = async (adapter = openableWorker()): ReturnType<typeof mustBoot> => mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [adapter], preferred: 'unsealed:m' });
 /** The tasks a line files, typed at this terminal or sent by a program. */
 const filedOn = async (b: Awaited<ReturnType<typeof mustBoot>>, line: string, sender: 'typed' | 'program'): Promise<readonly string[]> => {
   const ran = await b.front.run(line, { as: 'task', sender, ...(sender === 'typed' ? { here: true } : { from: 'a program' }) });
@@ -618,9 +618,9 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     });
   });
 
-  it('has a line typed here kept as able to open where the setting opens this repo as it is filed, whichever adapters are there', async () => {
+  it('has a line typed here kept as able to open where the setting opens this repo and an adapter there may open as it is filed', async () => {
     vi.stubEnv('BRIEFY_JAIL', '');
-    const quiet = quietWorker(), able = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [{ ...quiet, capability: { ...quiet.capability, mayOpen: true } }], preferred: 'unsealed:m' }), unable = await booted();
+    const able = await booted(), unable = await booted(quietWorker());
     try {
       for (const b of [able, unable]) vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
       let lines = 0;
@@ -629,7 +629,7 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
       };
       expect(await typed(able, 'typed')).toEqual([undefined]);
       holdSettings({ [able.repo]: { ownWork: 'open' }, [unable.repo]: { ownWork: 'open' } });
-      expect([await typed(able, 'typed'), await typed(able, 'program'), await typed(unable, 'typed')]).toEqual([[true], [undefined], [true]]);
+      expect([await typed(able, 'typed'), await typed(able, 'program'), await typed(unable, 'typed')]).toEqual([[true], [undefined], [undefined]]);
       // What confines a worker was found at boot: a probe that would fail now is neither made nor heeded.
       const probed = vi.spyOn(jailBackend, 'detectJailBackend').mockReturnValue(err('no jail here'));
       expect([await typed(able, 'typed'), probed.mock.calls.length]).toEqual([[true], 0]);

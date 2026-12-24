@@ -200,10 +200,10 @@ export const bootBody = (sh: Shell, at: Recovered): Promise<Result<Body, string>
 
 const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<Body, string>> => {
   const { shared, o, folder, bus, dial } = sh; const { config, save } = shared;
-  // The store and the card stay keyed on `repo`: those are a git repo's, and a folder that is not one has none — but the
-  // view replays the events by the folder, the stamp the attachment's bus writes (`boot.ts`).
-  // Found once a boot, so filing a line waits on no probe and what its work keeps is what the pool starts it by.
-  const jail = detectJailBackend(), store = forRepo(shared.store, repo, folder, () => couldOpen({ jail, repo }));
+  // The store and the card are keyed on `repo`, and the view replays the events by the folder, as the bus stamps them (`boot.ts`).
+  const installed = (): readonly WorkerAdapter[] => o.adapters ?? adaptersFor(sh.auth, { planInstalled: planInstallation.binary() !== null });
+  // The jail is found once a boot, so filing a line waits on no probe and what its work keeps is what the pool starts it by.
+  const jail = detectJailBackend(), store = forRepo(shared.store, repo, folder, () => couldOpen({ jail, repo, adapters: installed }));
   // A card belongs to the repo it was asked in: its own asker on its own bus, so one client's question does not
   // appear — or get answered — in another repo's client (R20 review). Once cards crossed to every client, an answer from
   // another repo's goes to the repo the card lives in (S206), never "closed" for a card still open.
@@ -251,7 +251,7 @@ const bodyOn = async (sh: Shell, { repo, announce }: Recovered): Promise<Result<
     suggestMode: sh.suggest, setSuggestMode: (m) => shared.save({ suggest: m }),
     noPool: booted.noPool,
     roles: sh.roles,
-    installed: () => o.adapters ?? adaptersFor(sh.auth, { planInstalled: planInstallation.binary() !== null }),
+    installed,
     // Only where the folder itself is the reason. No login and `workers: none` are different problems, and a
     // card offering to make a repo would be the wrong answer to either.
     onNoPool: () => { if (repo === '') void offer(o.cwd); },

@@ -6,6 +6,7 @@ import { ownWorkIn } from '../memory/store-goals.js';
 import { holdSettings, settingPatchSchema } from '../core/setting.js';
 import { forRepo } from '../memory/store-repo.js';
 import { err, ok } from '../core/result.js';
+import type { WorkerAdapter } from './adapter.js';
 import { couldOpen, opensOn } from './sandbox-for.js';
 
 const REPO = '/repo';
@@ -43,7 +44,7 @@ describe('whether a worker starts open', () => {
   });
 
   it('stays the sandbox for work that could not open as it was filed, whatever is set since', () => {
-    const store = seedStore([]), own = ownWorkIn(() => store, () => undefined), here = forRepo(store, REPO, REPO, () => couldOpen({ jail: ok('seatbelt'), repo: REPO }));
+    const store = seedStore([]), own = ownWorkIn(() => store, () => undefined), here = forRepo(store, REPO, REPO, () => couldOpen({ jail: ok('seatbelt'), repo: REPO, adapters: () => [START.adapter] }));
     const filed = (): string => { const id = here.addTaskFrom(own.asPerson({ kind: 'typed', ref: 't1' }), 'tidy the parser', 'implement'); if (!id.ok) throw id.error; return id.value; };
     const opens = (taskId: string): boolean => opensOn({ ...POOL, traced: (id) => own.traced(id) && own.ownContext(id) })({ ...START, taskId });
     holdSettings({ [REPO]: { ownWork: 'sandbox' } });
@@ -57,11 +58,15 @@ describe('whether a worker starts open', () => {
     store.close();
   });
 
-  it('is possible in a repo where the machine confines and the setting opens, whichever adapters are there', () => {
-    const here = (jail: Parameters<typeof couldOpen>[0]['jail']): readonly boolean[] => [REPO, '/other'].map((repo) => couldOpen({ jail, repo }));
+  it('is possible in a repo where the machine confines, the setting opens and an adapter there may, one signed in to since included', () => {
+    const there: Pick<WorkerAdapter, 'capability'>[] = [START.adapter], here = (jail: Parameters<typeof couldOpen>[0]['jail']): readonly boolean[] => [REPO, '/other'].map((repo) => couldOpen({ jail, repo, adapters: () => there }));
     expect(here(ok('bwrap'))).toEqual([false, false]);
     holdSettings({ [REPO]: { ownWork: 'open' } });
     expect([here(ok('bwrap')), here(ok('off')), here(err('no jail here'))]).toEqual([[true, false], [false, false], [false, false]]);
+    there.splice(0, 1, { capability: CLI });
+    expect(here(ok('bwrap'))).toEqual([false, false]);
+    there.push(START.adapter);
+    expect(here(ok('bwrap'))).toEqual([true, false]);
   });
 
   it('is not a client’s to set', () => {

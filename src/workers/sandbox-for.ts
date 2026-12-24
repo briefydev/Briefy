@@ -11,12 +11,14 @@ export const readsOnly = ({ mode, answer }: Asked): boolean => mode === 'review'
 type Start = Asked & { readonly adapter: Pick<WorkerAdapter, 'capability'>; /** Null for a warm spare, which has no task yet. */ readonly taskId: string | null; readonly room?: object | undefined };
 type Machine = { readonly jail: JailBackend; readonly repo: string };
 const isOpen = (repo: string): boolean => ownWorkOpens('worker', repo);
-/** Whether that repo's own work may open, by its setting now and what this machine was found to confine with at boot: what work keeps as it is filed
- *  (`memory/work-origin.ts`). Which adapter could is asked at each start, for it may be installed or signed in to since. */
-export const couldOpen = ({ jail, repo }: { readonly jail: ReturnType<typeof detectJailBackend>; readonly repo: string }): boolean => jail.ok && jail.value !== 'off' && isOpen(repo);
+const mayOpen = ({ capability }: Pick<WorkerAdapter, 'capability'>): boolean => capability.mayOpen === true;
+/** Whether that repo's own work may open, by its setting and its adapters now and what this machine was found to confine with
+ *  at boot: what work keeps as it is filed (`memory/work-origin.ts`). Where no adapter may, it is told what all other work is. */
+export const couldOpen = ({ jail, repo, adapters }: { readonly jail: ReturnType<typeof detectJailBackend>; readonly repo: string; readonly adapters: () => readonly Pick<WorkerAdapter, 'capability'>[] }): boolean =>
+  jail.ok && jail.value !== 'off' && isOpen(repo) && adapters().some(mayOpen);
 
 /** A pool's starts. `jail`: what this machine confines a worker with. One that confines nothing (`BRIEFY_JAIL=off`) opens
  *  no worker: it runs work from every sender alike. `traced`: whether a task leads back to a line the user typed at this
  *  machine, and was able to open as it was filed (`memory/work-origin.ts`). */
 export const opensOn = (pool: Machine & { readonly traced?: (taskId: string) => boolean }) => (s: Start): boolean =>
-  pool.jail !== 'off' && s.adapter.capability.mayOpen === true && isOpen(pool.repo) && s.room === undefined && !readsOnly(s) && s.taskId !== null && pool.traced?.(s.taskId) === true;
+  pool.jail !== 'off' && mayOpen(s.adapter) && isOpen(pool.repo) && s.room === undefined && !readsOnly(s) && s.taskId !== null && pool.traced?.(s.taskId) === true;

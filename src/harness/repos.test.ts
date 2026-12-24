@@ -29,6 +29,7 @@ import { err, ok, orError, type Result } from '../core/result.js';
 import * as providers from '../providers/index.js';
 import { EMPTY_USAGE, type Provider } from '../providers/types.js';
 import { initCardId } from '../core/init-card.js';
+import { openableWorker } from '../evals/kit.js';
 import { onlyModel } from './model-fixture.js';
 import * as renewDeps from './renew.js';
 import { router } from './serve.js';
@@ -124,13 +125,13 @@ const bareBeside = async (prefix: string, over: Partial<Omit<BootOptions, 'cwd'>
 };
 
 /** …whose fronts open on `delegating`, and the git card the bare folder's first line raises. */
-const onBare = async (prefix: string, how: Turning = {}): Promise<{ readonly stood: Stood; readonly bare: string; readonly before: Booted; readonly turns: { n: number }; readonly card: Promise<string> }> => {
+const onBare = async (prefix: string, how: Turning = {}, over: Pick<BootOptions, 'adapters'> = {}): Promise<{ readonly stood: Stood; readonly bare: string; readonly before: Booted; readonly turns: { n: number }; readonly card: Promise<string> }> => {
   const turns = { n: 0 };
   const models = vi.spyOn(providers, 'candidates').mockImplementation((_auth, ctx) => onlyModel('scripted:chat', () => delegating(ctx, turns, how)));
   onTestFinished(() => { models.mockRestore(); });
   // The git card's own cases: a disk that asks, as a USB stick does (the owner, 2026-11-30: a local disk asks nothing),
   // on a dial that asks — at full-auto, where a new folder starts (2026-12-04), the folder is made a repo unasked.
-  const beside = await bareBeside(prefix, { preferred: 'scripted:chat', disk: () => Promise.resolve('ask'), dial: 'auto-edits' });
+  const beside = await bareBeside(prefix, { ...over, preferred: 'scripted:chat', disk: () => Promise.resolve('ask'), dial: 'auto-edits' });
   const card = new Promise<string>((asked) => beside.stood.shared.bus.subscribe((e) => { if (e.type === 'question.asked' && e.questionId === initCardId(beside.bare)) asked(e.questionId); }));
   return { ...beside, turns, card };
 };
@@ -559,7 +560,7 @@ describe('createRepos', () => {
   it('keeps a line’s work as able to open by the repo that files it: one its folder became, and one another repo was sent', async () => {
     vi.stubEnv('BRIEFY_JAIL', '');
     onTestFinished(() => { vi.unstubAllEnvs(); holdSettings({}); });
-    const b = await onBare('briefy-grows-open-'), [open, shut] = [await rootOf(madeRepo()), await rootOf(madeRepo())];
+    const b = await onBare('briefy-grows-open-', {}, { adapters: [openableWorker()] }), [open, shut] = [await rootOf(madeRepo()), await rootOf(madeRepo())];
     // With a commit to file from: a repo that has none asks to be set up first.
     for (const at of [open, shut]) committed(at);
     holdSettings({ [b.bare]: { ownWork: 'open' }, [open]: { ownWork: 'open' }, [shut]: { ownWork: 'sandbox' } });
