@@ -21,7 +21,7 @@ import { createGate } from './gate.js'; import { quotaWaiting, retryQuota, type 
 import { createParking, SHELVED, type Checkpointed } from './parking.js';
 import { afterRefusal, onto, type Next as Judged, type Refusals } from './recourse.js';
 import { verifyWorktree } from './verify.js'; import { heardBy, verifiedRows } from './verified-check.js'; import { withCheckWaiting } from './check-lane.js'; import { watchGate } from './gate-run.js';
-import { readied } from './readied.js'; import { inputBasis, preparedProgress, projectionAfterMetadata, projectionLine, needsFreshInput, unsaid, type RequestBasis } from './task-completion.js'; import { createCompletions } from './completion-run.js';
+import { overRounds, readied } from './readied.js'; import { inputBasis, preparedProgress, projectionAfterMetadata, projectionLine, needsFreshInput, unsaid, type RequestBasis } from './task-completion.js'; import { createCompletions } from './completion-run.js';
 import { keptTells, letGo, queuedTells, tellPaused, tellRunning } from './tell-card.js';
 import { drained, earlyStep, fromTheUser, owe, notHeard, owedTo, owing, taken, unanswered, type Step } from './early-ask.js';
 import { rideOut } from './offline.js';
@@ -179,12 +179,9 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
       check: check ?? null,
       bus: o.bus,
       onRow: bindTaskOwner((line, excerpt) => { board(o, taskId, { checks: line, excerpt }); }, lease.ownerCheck),
-      // A run going backwards is a note on the row, and nothing more: no message that cuts the worker's turn, no stop.
-      // Every red the watch counts is on a tree the worker changed since the last run (`progress.ts once`), so a rename
-      // half done across files reads as going backwards. Bench task h-56675221 (2026-11-16) was cut to be told the step
-      // it had just announced, then stopped 9 s after it wrote that the tests came next; each of the 5 tasks this stopped
-      // in the 30 days before needed a person to resume it, and all 5 then merged. A check red at the report is the
-      // verifier's, sent back into the same session; time, usage and the correction limit do the stopping.
+      // A run going backwards is a note on the row, never a message that cuts the worker's turn or a stop: a rename half
+      // done across files reads as one. A check red at the report is the verifier's, sent back into the same session; time,
+      // usage and the correction limit do the stopping.
       onBackwards: bindTaskOwner((detail: string) => { o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail }); }, lease.ownerCheck),
     });
   };
@@ -201,16 +198,15 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // watch stops before its checkout's packages are swapped (`verify.ts ownInstall`): its run would read the swap as red.
     o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? ready.checks.checks.map((c) => c.name) : [] });
     const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, briefId: p.briefId, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, mustPass: rowOf(p.taskId)?.mustPass, ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) }));
-    leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) });
-    if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(ready.report) })); }
+    leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v) }); const report = overRounds(p.mode, ready.report, l.refused);
+    if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };
-    const next = await afterRefusal(o, p, { v, report: ready.report }, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, next));
+    const next = await afterRefusal(o, p, { v, report }, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, next));
   };
 
   /** The runner asked this leg to stop, its session went silent past the limit, or it reached the worker CLI's turn
    *  cap (`error_max_turns`): either way the leg's error is not the worker's failure. A silent session is never asked
-   *  for a checkpoint — it cannot answer — and goes on from its checkout (`stopped`, 2026-10-28: #2585, #2624 and #2572
-   *  failed waiting on a stalled vendor for one); the others write one on their own session (2026-10-27: #2188, #2192). */
+   *  for a checkpoint — it cannot answer — and goes on from its checkout (`stopped`); the others write one. */
   const toCheckpoint = (p: Progress, r: Leg, h: Sent): boolean => asked(p.taskId, h) || r.timedOut === true || r.error?.startsWith('error_max_turns') === true;
 
   /** What this leg left: the checkpoint the worker wrote, or — any of the asks above, mid-leg — the one the runner asks
@@ -320,8 +316,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
 
   /** What the first leg runs on — or, for a task whose checks an update cut (`update-leave.ts`), those checks again on the
    *  report they were on, no new leg. */
-  // An answer run a pause ended is paused, as any task's is, never the vendor's words for being cut (g165's judge and
-  // g166's planner, 2026-10-28: each read as failed when an update paused it, and each goal then waited on a person).
+  // An answer run a pause ended is paused, as any task's is, never failed in the vendor's words for being cut.
   const answerFirst = (on: Progress): Next => { const p = preparedAnswer(o.store, on); const words = [...taken(kept, p.taskId, tells), ...taken(told, p.taskId, tells)]; return { p, input: `${answerInput(o.store, p, words)}${fromTheUser(words)}` }; };
   // Checks an update cut are run again; what the task was told meanwhile waits in `told`, ahead of a tell said while checking.
   const firstOf = async (s: Start, began: Progress, l: Loop): Promise<Attempt | Next> => { if (s.options.answer === true) return answerFirst(began); const report = await recheckTask(o.store, s.taskId); if (report === undefined) return opening(began, l, reopened(s.options, began.lease) ? s.options.reopen : undefined); const p = { ...began, request: report.request }; owe(told, s.taskId, drained(kept, s.taskId), true); const step = await onward({ p, paused: null, leg: reportLeg(report.report) }, l); return 'outcome' in step ? finish(p, { outcome: step.outcome, touched: true }, l) : step.next; };
@@ -457,11 +452,10 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
   const interrupt = (taskId: string, verb: string): Result<string, string> => { if (!active.has(taskId)) return err(`task #${taskId} is not running`); holds.cut(taskId); return ok(`task #${taskId} ${verb}`); }; const steer = (taskId: string, text: string, line: SteeredLine): boolean => !holds.isCut(taskId) && !waits(taskId) && active.get(taskId)?.worker.steer?.(text, line) === true;
 
   /** A control asked of the worker that is running — a pause, a switch — and the note the runner keeps for the
-   *  next checkpoint. The note is kept only where the ask was taken: written before it, a `/pause` refused as
-   *  "not running" stayed in the set for ever, and the next task to carry that id was paused by it and lost the
-   *  report it had just finished (2026-09-05, R29 — a note nothing accepted is not a request).
+   *  next checkpoint. The note is kept only where the ask was taken: a note nothing accepted is not a request, and would
+   *  pause the next task to carry that id.
    *  **No second interrupt** (S112): a leg the runner already interrupted lands the pause at the checkpoint that follows,
-   *  and cutting that ask short was #262's `task.failed`. A worker on a card, or parked, is held (`pause-hold.ts`) —
+   *  and cutting that ask short fails the task. A worker on a card, or parked, is held (`pause-hold.ts`) —
    *  a tell at its card interrupted nothing, so it is held then too: nothing it waits on is answered, skipped or taken
    *  down, and the pause reaches it once the calls it waited on have run. */
   const askWorker = (taskId: string, verb: string, keep: () => void): Result<string, string> => {

@@ -17,6 +17,15 @@ import { taskStopReason } from './task-stop.js';
  *  they are. */
 const headlined = (mode: Progress['mode'], said: Result<Report, string>, report: Report): Report => (mode === 'review' || !said.ok ? report : cutToHeadline(report));
 
+/** **A task's summary covers every round of it**: a report is one round's account, and one that only answered a send-back
+ *  stood for the whole work. Each round that left work on the branch keeps its headline, a line each, oldest first, so
+ *  the headline is the work's, as its landing's title is (`merge-way.ts workSubject`). */
+export const overRounds = (mode: Progress['mode'], report: Report, l: Refusals): Report => {
+  if (mode !== 'implement' || report.changes.length === 0) return report;
+  l.rounds = [...new Set([...(l.rounds ?? []), report.summary])];
+  return { ...report, summary: l.rounds.join('\n') };
+};
+
 /** What of a report could not be used: the fields its reader dropped, and a review's list that lost a finding. */
 const faultsOf = (mode: Progress['mode'], report: Report): string => {
   const lost = mode === 'review' && report.findings.length > 0 ? reviewFindings(report) : ok(report.findings);

@@ -42,7 +42,7 @@ const refreshed = (o: Context, p: Pick<Progress, 'taskId' | 'request' | 'stopRev
 export const keepRefusals = (o: Context, p: Pick<Progress, 'taskId' | 'request' | 'stopRevision'>, l: Refusals, patch: Partial<RetryState>): void => {
   if (l.durable === undefined) { Object.assign(l, patch); return; }
   const current = refreshed(o, p, l.durable);
-  const saved = twice(() => o.store.keepTaskRetries(current.identity, current.state.revision, { ...current.state, ...patch }));
+  const saved = twice(() => o.store.keepTaskRetries(current.identity, current.state.revision, { ...current.state, ...(l.rounds === undefined ? {} : { rounds: l.rounds }), ...patch }));
   if (!saved.ok) throw heldError(saved.error.message);
   l.durable = { identity: current.identity, state: saved.value };
   Object.assign(l, saved.value);
@@ -54,9 +54,8 @@ export const grantRefusal = (o: Context, p: Pick<Progress, 'taskId' | 'request' 
   keepRefusals(o, p, l, { sent: undefined, ...patch, status: 'issued', grant: randomUUID() });
   if (l.durable !== undefined) recordCorrection(o.store, { taskId: p.taskId, taskAt: l.durable.identity.taskAt, state: l.durable.state, cause: o.diagnosticCause ?? 'unknown' });
 };
-/** **A retry the owner asked for always runs** (2026-12-16): the count bounds what Briefy sends back by itself, and the
- *  card offered "retry" that it then refused. Their word starts it over; the failure last seen is kept, so the same
- *  one again asks them again. */
+/** **A retry the owner asked for always runs**: the count bounds what Briefy sends back by itself, and their word starts
+ *  it over. The failure last seen is kept, so the same one again asks them again. */
 export const renewAttempts = (o: Context, p: Pick<Progress, 'taskId' | 'request' | 'stopRevision'>, l: Refusals): void => {
   if (l.retries < KILL.verifyRetries) return;
   if (l.durable === undefined) { l.retries = 0; return; }
@@ -100,10 +99,8 @@ export const refusalDecision = (o: Context, p: Pick<Progress, 'taskId' | 'reques
   else if (next.outcome.ok) clearRefusal(o, p, l);
   return next;
 };
-/** **A resume always starts** (owner, 2026-12-15). It used to be refused wherever an earlier run's corrections were spent
- *  or left unsettled — "nothing can carry it on, ask for the work again" — so a task stopped by Briefy's own count could
- *  not be carried on by the person who owned it. A correction charged and worded but never made is taken up as it stands,
- *  so its worker is told it (`owedCorrection`); any other attempt starts over, its counters new. */
+/** **A resume always starts**, whatever an earlier run's corrections were left at. One charged and worded but never made
+ *  is taken up as it stands, so its worker is told it (`owedCorrection`); any other attempt starts over, its counters new. */
 const owes = (state: RetryState): boolean => state.status === 'issued' && state.grant !== '' && (state.sent ?? '') !== '';
 /** The row a resume read is the task as it stands: created at the same moment, with the same brief. */
 const sameTask = (recovery: TaskRow, identity: RetryIdentity, row: TaskRow): boolean =>
@@ -119,8 +116,8 @@ export const recoverRetryAttempt = (o: Context, taskId: string, recovery: TaskRo
 };
 /** What a task resumed with something settled is told (plan step 3, `/resume <id> <what holds>`): the retry an answered
  *  conflict gets, after a stop. `summary` is how it ended: one its checks held (`words.ts endedAtChecks`) is told to act
- *  on the words and commit first (S220) — "report as before" had #776's worker report at once, nothing done, and the
- *  same test held it again five minutes later. */
+ *  on the words and commit first (S220), or its worker reports at once with nothing done and the same check holds it
+ *  again. */
 export const settledCarry = (settled: string, summary = ''): { readonly carry?: string } => {
   const said = settled.trim(), checks = endedAtChecks(summary);
   if (said === '') return checks ? { carry: `This task was held at its checks: ${summary}\nFix that in this turn, and commit what it changes, before you report: the checks run again on that report.` } : {};

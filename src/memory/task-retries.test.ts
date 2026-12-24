@@ -94,16 +94,22 @@ describe('durable task correction counters', () => {
     } finally { store.close(); }
   });
 
-  it('keeps the judge’s answer to whether the task asked for a check to pass across a reopen and a fresh start', () => {
+  // A state saved before either was kept holds neither, and is read and started over as it stands.
+  it.each<{ readonly what: string; readonly kept: Pick<RetryState, 'wanted' | 'rounds'> }>([
+    { what: 'the judge’s answer to whether the task asked for a check to pass', kept: { wanted: { of: 'read', asked: { test: true } } } },
+    { what: 'each round’s headline', kept: { rounds: ['Add the parser', 'Declare its check'] } },
+    { what: 'neither, where the saved state has none', kept: {} },
+  ])('keeps across a reopen and a fresh start: $what', ({ kept }) => {
     onDisk((path) => {
+      const keptOf = ({ wanted, rounds }: RetryState): object => ({ ...(wanted === undefined ? {} : { wanted }), ...(rounds === undefined ? {} : { rounds }) });
       const store = freshStore(path), at = loaded(store);
-      const saved = store.keepTaskRetries(at.identity, at.state.revision, { ...at.state, wanted: { of: 'read', asked: { test: true } } });
+      const saved = store.keepTaskRetries(at.identity, at.state.revision, { ...at.state, ...kept });
       if (!saved.ok) throw saved.error;
       store.close();
       readReopened(path, (after) => {
         const read = loaded(after), fresh = after.freshTaskRetries(read.identity, read.state.revision);
-        expect([read.state.wanted, fresh.ok ? fresh.value.wanted : fresh.error]).toEqual([{ of: 'read', asked: { test: true } }, { of: 'read', asked: { test: true } }]);
-        expect(loaded(after).state.wanted).toEqual({ of: 'read', asked: { test: true } });
+        expect([keptOf(read.state), fresh.ok ? keptOf(fresh.value) : fresh.error]).toEqual([kept, kept]);
+        expect(keptOf(loaded(after).state)).toEqual(kept);
       });
     });
   });
