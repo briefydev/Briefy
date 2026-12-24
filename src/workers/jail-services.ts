@@ -29,10 +29,15 @@ const SERVICES: readonly string[] = [
 
 /** **The one service a jailed process may offer, and look up**: a headless Chromium's own, named for the browser's process.
  *  The browser hands each process it starts its ports there: it ends at once where it cannot offer it, and those
- *  processes end where they cannot look it up. Chromium's name alone: Chrome and other browsers go by their own. */
+ *  processes end where they cannot look it up. Chromium's name alone: Chrome and other browsers go by their own.
+ *  With any process id at its end, since the profile is written before the browser has one. */
 const CHROMIUM_PORTS = '^org\\.chromium\\.Chromium\\.MachPortRendezvousServer\\.[0-9]+$';
 /** The one kernel driver a jailed process may open: the power one, where a headless Chromium asks to hear of sleep as it
- *  starts, and crashes where it cannot. The graphics drivers stay shut: it draws without them. */
+ *  starts. It gives more than that: through it a jailed command can read and change power settings, put the Mac to sleep or
+ *  keep it awake, though not shut it down or restart it; it opens no secret and no write outside the work. Needed by a
+ *  project whose Playwright is older than 1.65: 1.63's Chromium (build 1243, the one this repository pins) crashes without
+ *  it, 1.65's (1254) starts without it, 1.64's is not tried. It goes when those builds are no longer in use. The graphics
+ *  drivers stay shut: it draws without them. */
 const POWER_DRIVER = 'RootDomainUserClient';
 
 /** The seatbelt lines that open them. */
