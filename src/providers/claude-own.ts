@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { isObject } from '../core/schema.js';
 import { taken } from '../core/taken.js';
+import { rejectedIn } from '../workers/claude-denied.js';
 import { forbidHook } from '../workers/claude-stream.js';
 import type { Names } from '../workers/env.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
@@ -228,20 +229,37 @@ const wroteIn = (m: SDKMessage, calls: Calls): void => {
   for (const block of m.message.content) if (block.type === 'tool_use') calls.written.set(block.id, { tool: block.name, input: isObject(block.input) ? block.input : {} });
 };
 
+/** An answer of a command that still runs, told before it is said: the CLI moves one past its time limit to the
+ *  background, and its structured answer names the task it is there. */
+const movedOn = (own: OwnDoor, answers: readonly unknown[], result: unknown): void => {
+  const [only] = answers;
+  if (answers.length !== 1 || !isObject(only) || typeof only['tool_use_id'] !== 'string') return;
+  if (isObject(result) && typeof result['backgroundTaskId'] === 'string') own.left?.(only['tool_use_id']);
+};
+
+/** What the CLI says of a call beside its answer: a refusal's reason, and the end of a command left running. */
+const heardOf = (own: OwnDoor, calls: Calls, m: Extract<SDKMessage, { type: 'system' }>): void => {
+  if (m.subtype === 'permission_denied') calls.denied.set(m.tool_use_id, plainWords(m.decision_reason));
+  if (m.subtype === 'task_notification' && m.tool_use_id !== undefined) own.over?.(m.tool_use_id);
+};
+
 /** The session's answers to its own calls, as they come back in the stream: each one's words, and whether it failed —
  *  a card said no, a rule forbade it, the command failed, the CLI refused its input. A helper agent's calls are rows
  *  as well: its hook showed them, so their answers close them. One answer to a message carries its structured twin, which the row reads its fact from; a refusal keeps its words. */
 const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage): void => {
   wroteIn(m, calls);
-  if (m.type === 'system' && m.subtype === 'permission_denied') calls.denied.set(m.tool_use_id, plainWords(m.decision_reason));
+  if (m.type === 'system') heardOf(own, calls, m);
   if (m.type !== 'user' || !Array.isArray(m.message.content)) return;
   const answers = m.message.content.filter((b) => isObject(b) && b.type === 'tool_result');
-  const fact = answers.length === 1 ? factOfOwn(m.tool_use_result) : null;
+  const fact = answers.length === 1 ? factOfOwn(m.tool_use_result) : null, refused = new Set([...calls.denied.keys(), ...rejectedIn(m)]);
+  movedOn(own, answers, m.tool_use_result);
   for (const block of answers) {
     if (block.type !== 'tool_result') continue;
     refusedEarly(own, calls, block.tool_use_id, callOf);
     calls.planning.delete(block.tool_use_id);
-    own.said(block.tool_use_id, block.is_error === true ? refusedFor(block.content, taken(calls.denied, block.tool_use_id)) : (fact ?? joined(block.content)), block.is_error === true);
+    const why = taken(calls.denied, block.tool_use_id);
+    if (block.is_error === true) own.said(block.tool_use_id, refusedFor(block.content, why), true, refused.has(block.tool_use_id));
+    else own.said(block.tool_use_id, fact ?? joined(block.content), false);
   }
 };
 

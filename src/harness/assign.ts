@@ -4,6 +4,7 @@
 // the order the adapters were declared. Nothing is ever excluded: a demoted adapter still takes the task when
 // it is the only one that can. Pins, the model you chose and what this repo has measured all live in the role
 // table, so the reason on the row and `/models` cannot disagree — they did, for a day (plan.md 25.18).
+import { clearRole } from '../core/commands.js';
 import type { Mode } from '../core/intent.js';
 import { err, ok, type Result } from '../core/result.js';
 import { asAdapterId, identityOf, isRawAdapter, listOf, splitIdentity, type AdapterId, type AdapterList, type WorkerAdapter } from '../workers/adapter.js';
@@ -301,7 +302,7 @@ export const createAssign = (o: AssignOptions): Assign => {
       // A repo pin sits below a role choice (a task pin sits above both): say so, or the pin promises a start
       // the table refuses (R20 review).
       const chosen = o.chosen().worker ?? '';
-      return ok(id === null ? 'this repo is no longer pinned' : `this repo is pinned to ${adapter}${chosen === '' ? '' : ` — /role worker ${chosen} outranks it until /role worker clear`}`);
+      return ok(id === null ? 'this repo is no longer pinned' : `this repo is pinned to ${adapter}${chosen === '' ? '' : ` — /role worker ${chosen} outranks it until ${clearRole('worker')}`}`);
     },
     pins: () => ({ ...taskPins.all(), ...(repoPin === null ? {} : { [REPO]: repoPin }) }),
   };

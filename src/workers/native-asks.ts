@@ -56,6 +56,9 @@ const callsIn = (started: ReadonlyMap<string, Params>, id: string | null): reado
   return item === undefined ? undefined : askedOf(item) ?? undefined;
 };
 
+/** Why a call was refused. `whole`: the ask was about all of a call whose own end does not say it was declined. */
+export type Refusal = { readonly why: string; readonly whole: boolean };
+
 type Asked = { readonly o: CallHolder; readonly started: ReadonlyMap<string, Params>; readonly p: Params };
 /** Why each ask is refused by its method, null to let it run: a refusal is declined, a yes accepted. */
 const ASKS: Readonly<Record<string, (a: Asked) => string | null>> = {
@@ -68,21 +71,21 @@ const ASKS: Readonly<Record<string, (a: Asked) => string | null>> = {
 /** Why an ask is refused, null to let it run, and its reply: a context tool's in whichever shape the running Codex
  *  asks it (`codex-tool-asks.ts`), a command's or a change's as a decision, and none to anything else (`codex-app.ts`
  *  answers an error, which the CLI reads as cancelled). */
-const verdictOf = (a: Asked, method: string): { readonly why: string | null; readonly reply: Reply; readonly item: string } => {
+const verdictOf = (a: Asked, method: string): { readonly why: string | null; readonly reply: Reply; readonly item: string; readonly whole: boolean } => {
   const tools = new Map([...a.started].filter(([, item]) => item['type'] === 'mcpToolCall'));
   const tool = toolAskOf(method, a.p, tools);
-  if (tool !== null) { const why = refusalOf(a.o, callsIn(tools, tool.item)); return { why, reply: tool.reply(why), item: tool.item ?? '' }; }
+  if (tool !== null) { const why = refusalOf(a.o, callsIn(tools, tool.item)); return { why, reply: tool.reply(why), item: tool.item ?? '', whole: true }; }
   const ask = ASKS[method], item = text(a.p['itemId']);
-  if (ask === undefined) return { why: 'Briefy answers nothing else here', reply: null, item };
+  if (ask === undefined) return { why: 'Briefy answers nothing else here', reply: null, item, whole: false };
   const why = ask(a);
-  return { why, reply: { decision: why === null ? 'accept' : 'decline' }, item };
+  return { why, reply: { decision: why === null ? 'accept' : 'decline' }, item, whole: false };
 };
 
 /** The answer to one ask; a refusal is logged with its reason, kept for the call's row, and the model told it first. */
-const answerOf = async (server: AppServer, a: Asked & { readonly refusals: Map<string, string> }, method: string): Promise<Reply> => {
-  const { why, reply, item } = verdictOf(a, method);
+const answerOf = async (server: AppServer, a: Asked & { readonly refusals: Map<string, Refusal> }, method: string): Promise<Reply> => {
+  const { why, reply, item, whole } = verdictOf(a, method);
   if (why !== null) {
-    if (item !== '') a.refusals.set(item, why);
+    if (item !== '') a.refusals.set(item, { why, whole });
     log(`native ask refused ${JSON.stringify({ method, threadId: text(a.p['threadId']), itemId: text(a.p['itemId']), why })}`);
     await tellRefused(server, a.p, why);
   }
@@ -99,8 +102,8 @@ const tracking = (started: Map<string, Params>) => (n: Notice): void => {
 
 /** The thread's asks answered while it is leased: `unasked` stops answering, and its asks are refused after. `takeRefusal`
  *  gives why a call was refused, once, by its item: the CLI's own notice of its end carries no words. */
-export const nativeAsks = (server: AppServer, threadId: string, o: CallHolder, browser?: NativeBrowser): { readonly unasked: () => void; readonly takeRefusal: (item: string) => string | undefined } => {
-  const refusals = new Map<string, string>();
+export const nativeAsks = (server: AppServer, threadId: string, o: CallHolder, browser?: NativeBrowser): { readonly unasked: () => void; readonly takeRefusal: (item: string) => Refusal | undefined } => {
+  const refusals = new Map<string, Refusal>();
   const started = new Map<string, Params>();
   const unlisten = server.listen(threadId, tracking(started));
   const answer: Answerer = (method, p) => method === 'item/tool/call' && browser !== undefined && p['threadId'] === threadId
@@ -108,6 +111,6 @@ export const nativeAsks = (server: AppServer, threadId: string, o: CallHolder, b
   const off = server.asks(threadId, answer);
   return {
     unasked: () => { off(); unlisten(); started.clear(); refusals.clear(); },
-    takeRefusal: (item) => { const why = refusals.get(item); refusals.delete(item); return why; },
+    takeRefusal: (item) => { const refusal = refusals.get(item); refusals.delete(item); return refusal; },
   };
 };

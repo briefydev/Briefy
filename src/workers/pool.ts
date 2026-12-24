@@ -30,7 +30,7 @@ import { pruneSlots, slotFrom, slotNames, type Prune } from './slots.js'; import
 import type { Warmth } from './warmth.js';
 import { weighAfter } from './weigh.js';
 import { commitRules, type CommitRules } from './rules-files.js';
-import { createScratches, goalFilesIn, picturesOf, type GoalFiles } from './scratch.js'; import { setupNow } from './setup-stamp.js'; import { packsAt, preparedFor, preparedOn, reachFor, sharedWith, yoursOf, type Prepared } from './pool-shared.js';
+import { createScratches, goalFilesIn, picturesOf, type GoalFiles } from './scratch.js'; import { setupNow } from './setup-stamp.js'; import { packsAt, preparedFor, preparedIn, preparedOn, reachFor, sharedWith, yoursOf, type Prepared } from './pool-shared.js';
 import { createWorkerTools, type ToolBridge } from '../providers/mcp-rpc.js';
 
 /** A structured answer uses the review write boundary while retaining its assigned role. */
@@ -281,7 +281,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const wt = given === undefined ? await createWorktree(o.repo, name, o.rules(), { detach: true, clone: true, slot: true, dir: name }) : await slotFrom(given, join(worktreeRoot(o.repo), name), o.rules(), said);
     if (!wt.ok) return err(`worktree: ${wt.error.message}`);
     const model = o.spareModel(adapter.capability.id), port = await freePort(), setup = await setupNow(adapter, wt.value.path);
-    return mapErr(await tryCatch(async () => ({ ...spawn({ adapter, worktree: wt.value, prepared: await preparedFor(scratch.for(wt.value.path), adapter), taskId: null, mode: 'implement', port, ...(model === null ? {} : { model }) }), setup })), (e) => e.message);
+    return mapErr(await tryCatch(async () => ({ ...spawn({ adapter, worktree: wt.value, prepared: await preparedIn(wt.value, adapter, { scratch: scratch.for(wt.value.path), rules: o.rules() }), taskId: null, mode: 'implement', port, ...(model === null ? {} : { model }) }), setup })), (e) => e.message);
   };
 
   // Spares only where the daemon's warmth is (P15). A pool that has closed has left its seat, and a seat that
@@ -362,7 +362,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const moved = await briefedAt(onto === undefined ? await renameBranch(spare.worktree, branch, o.rules(), cut) : await rebaseWorktree(spare.worktree, branch, o.rules(), { ...cut, from: onto }), brief); if (!moved.ok) return moved;
     // Kept as it is only where it was spawned as this claim wants it (`pool-room.ts spawnedAs`).
     if (spare.answer === asked.answer && spare.textOnly === asked.textOnly && spawnedAs(spare, { adapter, mode, model, context: JSON.stringify(o.context?.() ?? []), setup: await setupNow(adapter, moved.value.path), nobodyAsked: o.nobodyAsked })) return ok(lease({ ...spare, worktree: moved.value }, taskId, mode));
-    const prepared = await preparedFor(scratch.for(moved.value.path), adapter), prior = { ...spare, taskId, worktree: moved.value }; await park(prior); parked.delete(prior);
+    const prepared = await preparedIn(moved.value, adapter, { scratch: scratch.for(moved.value.path), rules: o.rules(), commit }), prior = { ...spare, taskId, worktree: moved.value }; await park(prior); parked.delete(prior);
     return ok(lease(spawn({ adapter, worktree: moved.value, prepared, taskId, mode, ...answerSession(asked), port: spare.port, ...(model === undefined ? {} : { model }) }), taskId, mode));
   };
 
@@ -405,7 +405,7 @@ export const createPool = (o: PoolOptions): Pool => {
     const wt = await createWorktree(o.repo, branch, o.rules(), { ...(from === undefined ? {} : { from }), commit, fresh, detach: true, dir });
     if (!wt.ok) return err(`worktree: ${wt.error.message}`);
     // A checkout whose brief could not be written is never left behind: it was cut for this claim alone.
-    return briefedThen(wt.value.path, brief, async () => ok(lease(spawn({ adapter, worktree: wt.value, prepared: await preparedFor(scratch.for(wt.value.path), adapter), taskId, mode, ...answerSession(asked), port: await freePort(), ...namedOf(model, room) }), taskId, mode)), () => removeWorktree(wt.value));
+    return briefedThen(wt.value.path, brief, async () => ok(lease(spawn({ adapter, worktree: wt.value, prepared: await preparedIn(wt.value, adapter, { scratch: scratch.for(wt.value.path), rules: o.rules(), commit }), taskId, mode, ...answerSession(asked), port: await freePort(), ...namedOf(model, room) }), taskId, mode)), () => removeWorktree(wt.value));
   };
 
   const claim = async ({ adapter: id, taskId, mode, kept: left, from, model, branch, brief, commit, fresh, room, dir, ...asked }: Acquire): Promise<Result<Leased, string>> => {

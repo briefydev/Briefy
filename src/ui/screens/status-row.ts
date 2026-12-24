@@ -103,14 +103,16 @@ const costOf = (i: StatusInput, at: Moment): readonly Cell[] => {
 };
 
 /** **The step's own clock, then the task's, named**: the task's alone beside `Thinking…` read as a thought of 24
- *  minutes where the thought was seconds old. The task's stands alone for its first minute, where the two hardly differ,
- *  and where the call's row above says how long the call has run. */
+ *  minutes where the thought was seconds old. The task's stands alone for its first minute, where the two hardly differ;
+ *  where the call's row above has the call's own clock, the task's is named here too. */
 const clocksOf = (i: StatusInput, at: Moment): readonly Cell[] => {
   const task = i.tree.tasks[i.taskId];
   const whole = movingSpan('t4', task, at);
   const began = spanStart(task);
-  const since = i.rowSays === true || began === null || i.now - began < MS_PER_MIN ? null : stepSince(i.watched, i.taskId, i.now, i.tree);
-  return since === null ? [whole] : [movingClock('t4', { from: Math.max(since, began ?? since), short: true }, at), c('t4', ' · '), whole, c('t4', ' in all')];
+  const named = c('t4', ' in all');
+  if (i.rowSays === true) return [whole, named];
+  const since = began === null || i.now - began < MS_PER_MIN ? null : stepSince(i.watched, i.taskId, i.now, i.tree);
+  return since === null ? [whole] : [movingClock('t4', { from: Math.max(since, began ?? since), short: true }, at), c('t4', ' · '), whole, named];
 };
 const MS_PER_MIN = 60_000;
 

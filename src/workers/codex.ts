@@ -94,8 +94,8 @@ const capabilityWith = (defaultModel: string | null): Capability => ({
  *  conversation (§13, complaint 7). What parses as a report is a report; `send` turns it into an output event. */
 const isReport = (text: string): boolean => parseWorkerOutput(text) !== null;
 
-/** What a call gave back, in the one line the pane draws under it (P1). */
-type Gave = Answer;
+/** What a call gave back, in the one line the pane draws under it (P1), and whether it was refused before it ran. */
+type Gave = Answer & { readonly refused?: true };
 
 /** A call off its item: its id, the tool's name, what it was given, and what it gave back. */
 export type Call = { readonly id: string; readonly name: string; readonly input: unknown; readonly gave: Gave | null };
@@ -360,7 +360,7 @@ export const codexAdapterFor = (defaultModel: string | null): WorkerAdapter => (
     let turn: ReturnType<typeof codexTurn> | null = null;
     // Every call put to the never-rules before it runs; a worker whose calls cannot be held refuses its turns (below).
     // A call refused is told to the turn it was refused in, which the SDK's stream never says (`codex-hooks.ts Refused`).
-    const calls = holdCodexCalls({ ...o, refused: (r) => { for (const e of calling({ ...r, gave: answerOf(r.why, { ok: false }) })) turn?.tell(e); } });
+    const calls = holdCodexCalls({ ...o, refused: (r) => { for (const e of calling({ ...r, gave: { ...answerOf(r.why, { ok: false }), refused: true } })) turn?.tell(e); } });
     // The scrubbed environment (E8), which this adapter had never been given: it inherited the daemon's whole one.
     const { file, script } = jailedCodexPath(o, calls), explained = helperExplained(file, o.jail.rules);
     // A thread on a socket hosts no tool of Briefy's, so its goals on the paired Chrome (T5) go by file: `briefy

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { guessOf, offerRow, offersOf } from './offer.js';
+import { knownIn } from './derive.js';
 import { decisionOf } from './screens/offer-card.js';
 import type { Keyed } from './state.js';
 import type { TaskNode } from './tree.js';
@@ -40,6 +41,12 @@ describe('the next move as a chip (T19 row 2)', () => {
   it('offers no merge and no diff for a finished task that changed nothing, and both for any other', () => {
     const offered = (unchanged?: true): readonly string[] => keysOf({ reply: 'task #12 done', said: '', tasks: [{ ...row('12', 'done'), unchanged }], selected: '12' });
     expect([offered(true), offered()]).toEqual([[], ['m', 'd']]);
+  });
+  // An investigation's files are committed at its report, and `/merge` lands them: the count on its row is the same commits'.
+  it('offers the merge and the diff of an investigation whose branch changed files, and still none of a review', () => {
+    const of = (mode: string, files: number, goal = ''): readonly string[] =>
+      keysOf({ reply: 'task #7 done', said: '', tasks: [offerRow({ tasks: { 7: { state: 'done', summary: '', paused: { open: 0, since: null, ms: 0 }, landsOn: 'main', goal, mode, stage: '', change: { added: files, removed: 0, files } } } }, '7')], selected: '7' });
+    expect([of('investigate', 2), of('investigate', 0), of('investigate', 2, 'g1'), of('review', 2)]).toEqual([['m', 'd'], [], ['d'], []]);
   });
   // The walk, 2026-11-30: the film's take stood only under the reply that spelt `#6`; the chat's next answer said `/drop 6`,
   // and the take was drawn nowhere — live and after a restart alike. The newest waiting take is what such an answer is about.
@@ -172,6 +179,13 @@ describe('the next move as a chip (T19 row 2)', () => {
     it('says nothing under a command’s own output', () => {
       expect(under('/models', 'sonnet-5 answers you · opus-5 · fable-5 are available')).toEqual([]);
       expect(under('/budget', '$2.87 spent so far this month')).toEqual([]);
+    });
+
+    it('says nothing under a command that names a listed model by a name with a space', () => {
+      const fronts = { notice: '', chosen: true, fronts: [{ id: 'codex-thread:cli', model: 'default', mark: '', short: 'Some CLI · installed CLI', quota: 'plan' as const, priced: false, selected: true }], roles: [] };
+      const keys = (said: string): readonly string[] => offersOf({ reply: 'Chat model is now Some CLI', said, tasks: done, selected: '12', known: knownIn({ rows: [], fronts }) }).map((c) => c.key);
+      expect(keys('/use Some CLI')).toEqual([]);
+      expect(keys('/use Some CLI for this')).toEqual(['m', 'd']);
     });
 
     it('says nothing under new work filed', () => {

@@ -9,7 +9,7 @@ import { bandCells } from '../paint/band.js';
 import type { PlanItem } from '../../core/worker-plan.js';
 import type { FrameInput } from './frame.js';
 import type { Board, BoardKind, BoardRow } from './board-model.js';
-import { boardIndex, landedWords } from './board-index.js';
+import { boardIndex, landedWords, workingIn } from './board-index.js';
 import { clockDue, heldDue } from '../paint/living.js';
 import { wrapRuns } from './wrap.js';
 import { evidenceCells, evidenceSplit } from '../verification.js';
@@ -163,11 +163,10 @@ const cache = new WeakMap<BoardRow, { readonly key: string; readonly lines: read
 const placeholders = new WeakMap<ReturnType<typeof boardIndex>, { readonly key: string; readonly lines: readonly Line[] }>();
 const calmWords = (b: Board): string => {
   const index = boardIndex(b.rows);
-  const working = (index.kinds.get('working') ?? 0) + (index.kinds.get('starting') ?? 0) + (index.kinds.get('planning') ?? 0);
   const last = index.landed.at(-1);
   const minutes = Math.max(0, Math.floor(((b.now ?? 0) - (last ?? 0)) / MINUTE_MS));
   if (last !== undefined) clockDue(last + (minutes + 1) * MINUTE_MS);
-  return `${String(working)} working · ${landedWords(index)}${last === undefined ? '' : `, the last one ${String(minutes)} min ago`}`;
+  return `${String(workingIn(index))} working · ${landedWords(index)}${last === undefined ? '' : `, the last one ${String(minutes)} min ago`}`;
 };
 const placeholderLayout = (w: number, words: string, o: { readonly calm: boolean }): readonly Line[] => {
   const { calm } = o;
@@ -178,22 +177,26 @@ const placeholderLayout = (w: number, words: string, o: { readonly calm: boolean
 const noMatch = (b: Board | undefined): boolean => b?.view?.query !== undefined && b.rows.length === 0;
 const allFolded = (b: Board | undefined): boolean =>
   b !== undefined && b.rows.length > 0 && sectionsOf(b).every((s) => s.folded || s.positions.length === 0);
+/** With every lane folded no row is there to read: where the rows are. */
+const laneHint = (w: number): readonly Line[] =>
+  wrapRuns([c('t3', 'Open a lane heading to see its tasks.')], Math.max(1, w - PAD)).map((line) => [p(' '.repeat(PAD)), ...line]);
 const placeholderNotice = (w: number, b: Board | undefined): readonly Line[] | undefined => {
   if (noMatch(b)) return [[p(' '.repeat(PAD)), c('t3', 'No matching tasks')]];
-  if (!allFolded(b)) return undefined;
-  return wrapRuns([c('t3', 'Open a lane heading to see its tasks.')], Math.max(1, w - PAD))
-    .map((line) => [p(' '.repeat(PAD)), ...line]);
+  // A folded lane may hold what needs you: only a calm board has its summary to say.
+  return b !== undefined && allFolded(b) && boardIndex(b.all ?? b.rows).loud > 0 ? laneHint(w) : undefined;
 };
+const foldedHint = (w: number, b: Board | undefined): readonly Line[] => (allFolded(b) ? laneHint(w) : []);
 const placeholder = (w: number, shape: InspectorShape, b?: Board): readonly Line[] => {
   const notice = placeholderNotice(w, b);
   if (notice !== undefined) return notice;
   const calm = b?.hasTasks === true;
   const words = calm ? calmWords(b) : 'Tell Briefy in the chat what to build; each task shows here.';
   const index = b === undefined ? undefined : boardIndex(b.rows);
-  const key = `${String(w)}:${String(shape.air)}:${words}`;
+  const hint = foldedHint(w, b);
+  const key = `${String(w)}:${String(shape.air)}:${String(hint.length)}:${words}`;
   const was = index === undefined ? undefined : placeholders.get(index);
   if (was?.key === key) return was.lines;
-  const lines = placeholderLayout(w, words, { calm });
+  const lines = [...placeholderLayout(w, words, { calm }), ...hint];
   const value = shape.air ? [[], ...lines, []] : lines;
   if (index !== undefined) placeholders.set(index, { key, lines: value });
   return value;

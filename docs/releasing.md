@@ -23,16 +23,36 @@ The workflow cannot turn these on. They are a ruleset on `main`, in **Settings �
 |---|---|
 | Require a pull request before merging | on |
 | Require status checks to pass | on, with one required check: `landable` |
-| Require merge queue | on, merge method squash, "only merge non-failing pull requests", build concurrency 2 |
+| Require merge queue | on, merge method squash, "only merge non-failing pull requests" off, build concurrency 8, maximum pull requests to merge 8, status check timeout 300 minutes |
 | Bypass list | empty, so an administrator's push is held to it too |
 
-Each queue build takes 6 jobs at once, so two builds fit GitHub's limit of 20 with room for pull requests.
+Each queue build takes 6 jobs at once. Builds that find no free machine wait for one, which is what the long timeout is
+for.
+
+The queue is tested in batches. A queue build holds every pull request ahead of it, so one green build proves them all.
+CI runs one queue build at a time and, of those waiting, keeps only the newest; when it is green, the queue lands
+every pull request it holds, which is why "only merge non-failing pull requests" is off. Keep the maximum to merge at
+least as large as the build concurrency, so that a green build lands everything it holds. The commit `main` ends on is
+always one the whole suite passed on. A pull request in the middle of a batch is proven with the ones after it, not
+alone.
+
+`.github/workflows/queue-retry.yml` starts a build that was left out again where no later build speaks for it. After a
+red build it starts every one, each by itself: the pull requests ahead of the red one land on their own green builds,
+and the queue drops the one whose own build is red and builds the rest again. After any other build, and after a red one
+whose entry has left the queue, it starts the newest one left out, when no queue build is waiting or running. A start that
+is refused is asked again, and the job ends red when it stays refused: start that build again by hand. It runs from the
+copy of that file on `main`.
+
+A build whose queue branch is gone decides nothing: its entry landed, left the queue or was built again. The same workflow
+ends those still going, and one that gets a machine only later stops at its first step, so a red run saying "the queue no
+longer holds this build" needs nothing done.
 
 Require no other check by name. A check that does not run for `merge_group` — the CLA bot's, a single test shard —
 would leave every queued pull request waiting for it.
 
-The whole suite also runs on `main` in a batch, at most every two hours and only when `main` moved, and a red run
-names its suspects. Once a week it runs on macOS, which the queue does not.
+The queue runs the whole suite on the commit that lands, so `main` does not run it again on Linux. Once a week it runs
+on macOS, which the queue does not, when `main` moved since the last green macOS run. A red weekly run lists the
+merges since then whose change reaches a red test.
 
 A job that is red on `main` itself is red in every queue build, so nothing lands until a pull request that fixes it
 does.

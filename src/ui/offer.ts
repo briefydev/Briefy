@@ -11,12 +11,14 @@
 //
 // The chips are the latest reply's and only its. A chip's task is the one Briefy's own news named, or the board row
 // selected; no reply's or person's words name it.
+import { commandNamed, type Known } from '../core/commands.js';
 import { route } from '../core/router.js';
 import { resumeLift, stoppedByYou } from '../core/words.js';
 import type { Keyed } from './state.js';
 import type { TaskNode, Tree } from './tree.js';
 import type { Guess } from './fix-guess.js';
 import { reviewOut } from './screens/board-waits.js';
+import { noMergeToOffer } from '../core/board-row.js';
 import { madeAsk, madeIn, type MadeHeld } from '../core/made.js';
 import type { NewsAbout } from '../core/events.js';
 
@@ -36,13 +38,15 @@ export type OfferInput = {
   /** Where `said` is the daemon's news: what each of its lines is about, as the daemon sent it (`turn.started.news`). */
   readonly news?: readonly NewsAbout[];
   /** The board's rows, as the tree holds them: the state decides the chip. */
-  readonly tasks: readonly { readonly taskId: string; readonly state: string; readonly paused: boolean; /** The branch it lands on (task row 123), '' or absent where not said. */ readonly landsOn?: string; /** The goal it belongs to, which lands it; '' or absent for a task of its own. */ readonly goal?: string; /** What its review counted (`board-row.ts rowReview`); absent where none read it. */ readonly review?: { readonly blocking: number; readonly other: number }; /** The fix task its review filed (`task.reviewed` `fixTaskId`): its findings are that task's now. */ readonly fixedBy?: string; /** The mode it was filed in ('' unknown): a plan or a review has nothing of its own to merge. */ readonly mode?: string; /** It changed nothing (`board-row.ts`): there is nothing in it to merge or to read. */ readonly unchanged?: true | undefined; /** **Its take, as you are asked it**, where it made a file (`core/made.ts madeAsk`): `Your film is ready — … Keep it as final?`. */ readonly ask?: string; /** Its review is out now (`stage` `review`, as the sidebar reads it): what it finds is not in yet. */ readonly reviewing?: boolean; /** No plain resume carries it on (`words.ts resumeHold`). */ readonly held?: boolean; /** A stop you made (`words.ts stoppedByYou`): no resume is offered under it. */ readonly stopped?: boolean }[];
+  readonly tasks: readonly { readonly taskId: string; readonly state: string; readonly paused: boolean; /** The branch it lands on (task row 123), '' or absent where not said. */ readonly landsOn?: string; /** The goal it belongs to, which lands it; '' or absent for a task of its own. */ readonly goal?: string; /** What its review counted (`board-row.ts rowReview`); absent where none read it. */ readonly review?: { readonly blocking: number; readonly other: number }; /** The fix task its review filed (`task.reviewed` `fixTaskId`): its findings are that task's now. */ readonly fixedBy?: string; /** The mode it was filed in ('' unknown), and the files its branch changed: together, whether it has anything to merge (`board-row.ts noMergeToOffer`). */ readonly mode?: string; readonly change?: { readonly files: number }; /** It changed nothing (`board-row.ts`): there is nothing in it to merge or to read. */ readonly unchanged?: true | undefined; /** **Its take, as you are asked it**, where it made a file (`core/made.ts madeAsk`): `Your film is ready — … Keep it as final?`. */ readonly ask?: string; /** Its review is out now (`stage` `review`, as the sidebar reads it): what it finds is not in yet. */ readonly reviewing?: boolean; /** No plain resume carries it on (`words.ts resumeHold`). */ readonly held?: boolean; /** A stop you made (`words.ts stoppedByYou`): no resume is offered under it. */ readonly stopped?: boolean }[];
   readonly selected: string | null;
   /** The reply is memory's answer (`state.ts memoryTurn`): its `#13` is a kept line's number, never a task's. */
   readonly memory?: boolean;
   /** The reply was read back when the room reopened (a restart, a folder switched back to), not heard live: the one
    *  reply a waiting take may stand under without naming it (`waitingTake`). */
   readonly reopened?: boolean;
+  /** The names a command's words may be here, so the line reads as the daemon read it. */
+  readonly known?: Known | undefined;
 };
 
 /** **The turns whose answer can be about the work**, so the row the sidebar has selected may stand in for a
@@ -59,7 +63,7 @@ const ABOUT_WORK: ReadonlySet<string> = new Set(['chat', 'event']);
  *  The router is asked rather than second-guessed: what a line *is* has one owner (`core/router.ts`, R7), the
  *  same one the verifier asks of a task's brief. An empty `said` — a reply with nothing before it — routes to
  *  `chat`, which leaves a daemon's own news able to offer as it always has (the drive's row 11). */
-const inherits = (said: string): boolean => ABOUT_WORK.has(route(said).kind);
+const inherits = (said: string, known?: Known): boolean => ABOUT_WORK.has(route(said, known).kind);
 
 /** The tasks a reply is about: those Briefy's own news named, else the board row selected where the answer could be
  *  about the work at all. */
@@ -67,7 +71,7 @@ const tasksOf = (i: OfferInput): readonly string[] => {
   if (i.memory === true) return [];
   const named = [...new Set((i.news ?? []).flatMap((n) => (n.taskId === undefined ? [] : [n.taskId])))];
   if (named.length > 0) return named;
-  const one = inherits(i.said) ? i.selected ?? (i.reopened === true ? waitingTake(i) : null) : null;
+  const one = inherits(i.said, i.known) ? i.selected ?? (i.reopened === true ? waitingTake(i) : null) : null;
   return one === null ? [] : [one];
 };
 
@@ -86,7 +90,7 @@ const waitingTake = (i: OfferInput): string | null => i.tasks.findLast((t) => t.
 /** **Only work that changes something has a diff to read** (the repeat walk, 2026-11-28: `Diff d` under a finished plan).
  *  Finished work is read whole before it is merged (developer drive, 2026-12-10: `/diff` put it in a 46-column pane, cut
  *  with "…"): `/review` opens the full-screen review, every hunk with its findings, `m` merging from there. */
-const diffOf = (id: string, row: OfferInput['tasks'][number]): readonly Chip[] => (nothingToMerge(row) ? [] : [{ key: 'd', label: 'Diff', line: `${row.state === 'done' ? '/review' : '/diff'} ${id}` }]);
+const diffOf = (id: string, row: OfferInput['tasks'][number]): readonly Chip[] => (noMergeToOffer(row) ? [] : [{ key: 'd', label: 'Diff', line: `${row.state === 'done' ? '/review' : '/diff'} ${id}` }]);
 /** …never under a stop you made, which the news of it offers none after either (`words.ts stoppedByYou`). */
 const resumeOf = (id: string, row: OfferInput['tasks'][number], diff: readonly Chip[]): readonly Chip[] =>
   row.stopped === true ? diff : [{ key: 'r', label: 'Resume?', line: resumeLift(id) }, ...diff];
@@ -113,13 +117,10 @@ export const forTask = (id: string, row: OfferInput['tasks'][number]): readonly 
   return [];
 };
 
-type Merging = Pick<OfferInput['tasks'][number], 'state' | 'goal' | 'mode' | 'reviewing' | 'unchanged'>;
+type Merging = Pick<OfferInput['tasks'][number], 'state' | 'goal' | 'mode' | 'change' | 'reviewing' | 'unchanged'>;
 const inGoal = (row: Pick<Merging, 'goal'>): boolean => (row.goal ?? '') !== '';
-/** The modes whose finished work is no change of yours to land: they read, and what they say is said. */
-const NOTHING_TO_MERGE: ReadonlySet<string> = new Set(['investigate', 'review']);
-const nothingToMerge = (row: Pick<Merging, 'mode' | 'unchanged'>): boolean => NOTHING_TO_MERGE.has(row.mode ?? '') || row.unchanged === true;
 /** Whether finished work is yours to merge now: your own change, not a goal's part, with no review still out on it. */
-const merges = (row: Omit<Merging, 'state'>): boolean => !inGoal(row) && !nothingToMerge(row) && row.reviewing !== true;
+const merges = (row: Omit<Merging, 'state'>): boolean => !inGoal(row) && !noMergeToOffer(row) && row.reviewing !== true;
 /** **Whether a merge is the next move on this work**: the chip's rule (`forTask`), which the report's footer keeps too
  *  (`opened-wire.ts`) — a merged task's report offered "m merge it" (the fifth walk, 2026-11-29). */
 export const waitsOnMerge = (row: Merging): boolean => row.state === 'done' && merges(row);
@@ -167,11 +168,11 @@ export const offersOf = (i: OfferInput): readonly Chip[] => {
 };
 
 /** A task as the chips read it: its state, and whether a card is holding its clock. */
-export const offerRow = (tree: { readonly tasks: Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'fixedBy' | 'unchanged'>>>> }, taskId: string, made?: MadeHeld): OfferInput['tasks'][number] => {
+export const offerRow = (tree: { readonly tasks: Readonly<Record<string, Pick<TaskNode, 'state' | 'paused' | 'landsOn' | 'goal' | 'review' | 'mode' | 'stage' | 'summary'> & Partial<Pick<TaskNode, 'fixedBy' | 'change' | 'unchanged'>>>> }, taskId: string, made?: MadeHeld): OfferInput['tasks'][number] => {
   const t = tree.tasks[taskId];
   if (t === undefined) return { taskId, state: '', paused: false, landsOn: '', goal: '' };
   const ask = madeAsk(madeIn(made, taskId));
-  return { taskId, state: t.state, paused: t.paused.open > 0, landsOn: t.landsOn, goal: t.goal, mode: t.mode, unchanged: t.unchanged, reviewing: reviewOut(t), ...(t.state === 'failed' && stoppedByYou(t.summary) ? { stopped: true } : {}), ...(t.review?.state === 'reviewed' ? { review: t.review } : {}), ...(t.fixedBy === undefined ? {} : { fixedBy: t.fixedBy }), ...(ask === null ? {} : { ask }) };
+  return { taskId, state: t.state, paused: t.paused.open > 0, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...(t.change === undefined ? {} : { change: t.change }), unchanged: t.unchanged, reviewing: reviewOut(t), ...(t.state === 'failed' && stoppedByYou(t.summary) ? { stopped: true } : {}), ...(t.review?.state === 'reviewed' ? { review: t.review } : {}), ...(t.fixedBy === undefined ? {} : { fixedBy: t.fixedBy }), ...(ask === null ? {} : { ask }) };
 };
 
 /** What the daemon's news that asked was about, as it sent it: nothing for a line of yours. */
@@ -180,14 +181,14 @@ const newsIn = (said: Keyed | undefined): Pick<OfferInput, 'news'> => (said?.kin
 /** The latest reply's chips, off the room and the tree (R7: one reading for the frame and for the keys): the
  *  last reply that has settled, the line that asked before it — yours, or the daemon's note — and the board.
  *  None while the reply is still streaming, and none once the conversation has moved past it. */
-export const latestOffer = (o: { readonly lines: readonly Keyed[]; readonly tree: Tree; readonly selected: string | null; /** The reply whose offer Esc put away (`ui.offerShut`). */ readonly shut?: number; /** Each task's record of what it made (`core/made.ts`). */ readonly made?: MadeHeld; /** The first line heard live after the room was read back (`Screen.heardFrom`): a reply before it was reopened on. */ readonly heardFrom?: number }): readonly Chip[] => {
+export const latestOffer = (o: { readonly lines: readonly Keyed[]; readonly tree: Tree; readonly selected: string | null; /** The reply whose offer Esc put away (`ui.offerShut`). */ readonly shut?: number; /** Each task's record of what it made (`core/made.ts`). */ readonly made?: MadeHeld; /** The first line heard live after the room was read back (`Screen.heardFrom`): a reply before it was reopened on. */ readonly heardFrom?: number; readonly known?: Known }): readonly Chip[] => {
   const at = o.lines.findLastIndex((l) => l.kind === 'reply');
   const reply = o.lines[at];
   if (reply?.kind !== 'reply' || !reply.done || reply.seq === o.shut) return [];
   const asked = o.lines.slice(0, at).findLastIndex((l) => l.kind === 'you' || l.kind === 'note');
   const said = o.lines[asked];
   const tasks = o.tree.order.map((taskId) => offerRow(o.tree, taskId, o.made));
-  return offersOf({ reply: reply.text, said: said?.kind === 'you' || said?.kind === 'note' ? said.text : '', ...newsIn(said), tasks, selected: o.selected, memory: reply.memory === true, reopened: reply.seq < (o.heardFrom ?? -Infinity) }).map((chip) => ({ ...chip, at: reply.seq }));
+  return offersOf({ reply: reply.text, said: said?.kind === 'you' || said?.kind === 'note' ? said.text : '', ...newsIn(said), tasks, selected: o.selected, memory: reply.memory === true, reopened: reply.seq < (o.heardFrom ?? -Infinity), known: o.known }).map((chip) => ({ ...chip, at: reply.seq }));
 };
 
 type Open = { readonly draft: string; readonly focus: string; readonly attached: string | null; readonly busy: boolean; readonly popup: boolean; readonly card: boolean };
@@ -222,3 +223,8 @@ export const offerOnOf = (ui: { readonly offerOn?: { readonly at: number; readon
  *  back with a sentence (`engine/tour.ts`), so no letter is the start of one; with the step-on rule alone `d` was typed
  *  into the composer and the run stopped at its own caption (E163, 2026-11-13). Enter still waits for `↓`; a number takes its option at once. */
 export const offerLettersOf = (ui: Parameters<typeof offerOnOf>[0] & { readonly tour: object | null }, chips: readonly Chip[]): boolean => offerOnOf(ui, chips) !== null || ui.tour !== null;
+
+/** Whether an offered line starts something no key takes back: a command the table declares as spending, publishing
+ *  or deleting, or words for the model, which start paid work. One reading for its number and for the card's line of
+ *  keys (R7). */
+export const weighty = (line: string): boolean => route(line).kind !== 'command' || commandNamed(line.trim().split(/\s+/u)[0] ?? '')?.weighs !== undefined;

@@ -8,7 +8,7 @@ import { taskState, type Outcomes } from './task-state.js';
 import { guardLifecycle, lifecycleSources, LIFECYCLE, type LifecyclePatch } from '../core/lifecycle.js';
 import type { TaskCount } from './task-counts.js';
 import { jobFields, shortJobWriter, type JobFields, type ShortJobFiling, type ShortJobRequest } from './short-jobs.js';
-import { GOAL_LANDED, landingsIn, UNCHANGED, type Landings } from './landings.js';
+import { GOAL_LANDED, landingsIn, type Landings, landedWith, UNCHANGED } from './landings.js';
 import { mustPassOn, type WithMustPass } from './must-pass.js';
 import { unbilledIn, unbilledUse, UNNAMED, type WithUnnamed } from './usage-asked.js';
 import { originIn, originWriter, selectWithOrigin, type Origin } from './work-origin.js';
@@ -353,7 +353,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   readonly rekeyTasks: (from: string, to: string) => void;
   readonly removeTask: (id: string) => void;
   /** Reads a row again whose facts an event changed, and tells it as any row change is. */
-  readonly refreshTask: (id: string) => void;
+  readonly refreshLanded: (id: string) => void;
 } => {
   const insertTask = db.prepare('INSERT OR IGNORE INTO tasks (id, at, updated_at, brief, mode) VALUES (?, ?, ?, ?, ?)');
   const deleteTask = db.prepare('DELETE FROM tasks WHERE id = ?');
@@ -431,7 +431,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
     // A repo's folder moved (`store.ts rekey`): its rows' keys follow; its clients attach again at the new folder.
     rekeyTasks: kept.rekey,
     removeTask: removed,
-    refreshTask: refresh,
+    refreshLanded: (id) => { for (const row of landedWith(id, (at) => find(at)?.origin)) refresh(row); },
     onRow: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     addTask: (brief, mode, request, replaces) => attempt(() => filed(undefined, brief, mode, { request, replaces })),
     addTaskFrom: (origin, brief, mode, job) => attempt(() => filed(origin, brief, mode, job)),

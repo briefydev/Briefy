@@ -180,7 +180,9 @@ describe('a short status with details on request', () => {
       const empty = done('implement');
       b.bus.emit({ type: 'task.verified', taskId: empty, passed: false, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '', empty: true }] });
       expect(b.store.updateTask(empty, { change: { added: 0, removed: 0, files: 0 } }).ok).toBe(true);
-      expect(text(await b.front.run('/status')).split('\n')).toContain(`Ready to merge: #${one}, #${two} · /merge ${one}`);
+      const [, wrote] = [done('investigate'), done('investigate')];
+      expect(b.store.updateTask(wrote, { change: { added: 9, removed: 0, files: 1 } }).ok).toBe(true);
+      expect(text(await b.front.run('/status')).split('\n')).toContain(`Ready to merge: #${one}, #${two}, #${wrote} · /merge ${one}`);
     } finally { await b.stop(); }
   });
 });
@@ -336,6 +338,8 @@ describe('/models and /model add (D18)', () => {
     expect(text(await b.front.run('/model worker'))).toBe(lines[1]);
     expect(text(await b.front.run('/model reviewer'))).toBe(lines[2]);
     expect(text(await b.front.run('/model chat'))).toBe(lines[0]);
+    // One word more is always the command's: a name it does not know is answered here, on no model.
+    expect(text(await b.front.run('/model turbo9'))).toBe('“turbo9” is not a model in the list · /models lists them · /model worker, /model reviewer or /model chat shows one role');
     await b.stop();
   });
 });

@@ -8,6 +8,7 @@ import type { Meter } from '../core/meter.js';
 import type { Store } from '../memory/store.js';
 import type { TaskRow } from '../memory/store-tasks.js';
 import { studyGet } from './delivery.js';
+import { createClaims } from '../core/claims.js';
 import { reviewsOut } from './review-out.js';
 import { cardsOf, rowWait, type OpenCards } from './row-wait.js';
 import { taking, type Handler } from './taking.js';
@@ -29,6 +30,11 @@ const exitLine = (evidence: string): string => {
   const signal = exitField(evidence, 'signal');
   return `${exitField(evidence, 'closedBy') ?? 'unknown'} · code ${exitField(evidence, 'code') ?? 'null'} · signal ${signal === undefined || signal === 'null' ? 'none' : signal}`;
 };
+/** The finished tasks Briefy is busy with by itself: sizing the review, checking a fix round, deciding on the verdict,
+ *  merging. The board asks nothing of a person for one. A review that is out holds nothing here: its own row says whether
+ *  it reads or waits on a person (`review-out.ts`). */
+export const hands = createClaims();
+const handOf = (r: TaskRow): Pick<BoardRow, 'inHand'> => (r.state === 'done' && hands.has(r.id) ? { inHand: true } : {});
 export const boardRowOf = (r: TaskRow, meter: Meter | undefined, cards?: OpenCards): BoardWire => ({
   id: r.id, at: r.at, updatedAt: r.updatedAt, brief: r.briefTitle ?? titleOf(r.brief), mode: r.mode, state: r.state,
   workerId: r.workerId, adapter: r.adapter, model: r.model, ...(r.modelUnnamed === true ? { modelUnnamed: true } : {}), contextTokens: r.contextTokens, costUsd: r.costUsd, ...listedAt(r.unbilled),
@@ -40,7 +46,7 @@ export const boardRowOf = (r: TaskRow, meter: Meter | undefined, cards?: OpenCar
   goalId: r.goalId, dependsOn: r.dependsOn, base: r.base, reviewOf: r.reviewOf, dismissedAt: r.dismissedAt,
   room: r.room, name: r.name, landsOn: r.landsOn, ...(meter === undefined ? {} : { meter }), ...(r.origin === undefined ? {} : { origin: r.origin }),
   // The board's facts as the kept row holds them (v46): no body parsed and no git asked, on a list of any length.
-  ...factsOf(r),
+  ...factsOf(r), ...handOf(r),
   // What holds it while it waits, off the kept row (E4): the same after a restart as before one — and a card open on it,
   // where the reader has the asker's cards (`board.list`).
   ...((wait) => (wait === undefined ? {} : { wait }))(rowWait(r, cards)),

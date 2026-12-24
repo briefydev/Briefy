@@ -128,26 +128,39 @@ const paidOf = (id: string): string => {
 /** **What pays for a worker's task, in a sentence's words** — what the board the chat reads says beside each task
  *  (step 4): seeing `$0.00` on a key worker mid-turn, the chat told the owner it "runs on your plan login" (2026-10-12,
  *  t15). `your API key`, `your Max plan`, `this machine`; '' where it is not Briefy's to know. */
-export const paysFor = (adapter: string): string => {
-  const paid = OWN[adapter]?.paid ?? paidOf(adapter);
-  if (paid === KEY_WORD) return 'your API key';
+export const paysFor = (adapter: string): string => inWords(OWN[adapter]?.paid ?? paidOf(adapter));
+export const YOUR_KEY = 'your API key';
+/** A key or token kept for one CLI's agents (`/drive login`): not every one is an API key. */
+export const AGENTS_KEY = 'the key you gave its agents';
+const API_WORD = 'API key', PLAN_WORD = 'plan';
+/** The short word a face or a picker row wears for what pays, in a sentence's words. */
+const inWords = (paid: string): string => {
+  if (paid === KEY_WORD || paid === API_WORD) return YOUR_KEY;
+  if (paid === PLAN_WORD) return 'your plan';
   return paid === '' || paid === 'this machine' ? paid : `your ${paid} plan`;
 };
+/** The end of a choice's answer where what it runs on bills your key; nothing for a plan or a local model. */
+export const keyNote = (pays = ''): string => (pays === YOUR_KEY || pays === AGENTS_KEY ? ` · paid by ${pays}` : '');
+export const workerKeyNote = (identity = ''): string => keyNote(paysFor(identity.split(':', 1)[0] ?? ''));
 /** What pays for a chat model (task row 125): your plan by its name, your key, or this machine. */
 export const frontPaid = (c: { readonly id: string; readonly quota: Billing }): string => {
-  if (c.quota === 'api') return 'API key';
+  if (c.quota === 'api') return API_WORD;
   if (c.quota === 'local') return 'this machine';
   if (c.id.startsWith('claude-session:')) return PLAN_WORDS[sessionPlanNow() ?? ''] ?? 'plan';
-  return /^(?:codex-thread|codex-native-thread):/u.test(c.id) ? 'ChatGPT' : 'plan';
+  return /^(?:codex-thread|codex-native-thread):/u.test(c.id) ? 'ChatGPT' : PLAN_WORD;
 };
+/** What pays for a chat model in the words `paysFor` uses. `frontPaid`'s own stay: a phone's pick is checked by them. */
+export const frontPays = (c: Parameters<typeof frontPaid>[0]): string => inWords(frontPaid(c));
 
+const PLAN_FRONTS: Readonly<Record<string, string>> = { 'claude-session:': 'claude-code', 'claude-binary:': 'claude-code', 'codex-thread:': 'codex' };
 /** These fronts use the same default connection as their CLI rooms. Per-room keys stay separate. */
 export const frontAllowance = (c: { readonly id: string; readonly quota: Billing }): { readonly allowanceAdapter?: string; readonly heard?: readonly HeardLimit[] } => {
   if (c.quota !== 'plan') return {};
-  const heard = planSaid('claude-code');
   // The installed CLI's rows and the plan session run on the one login its workers do.
-  if (c.id.startsWith('claude-session:') || c.id.startsWith('claude-binary:')) return { allowanceAdapter: 'claude-code', ...(heard.length === 0 ? {} : { heard }) };
-  return c.id.startsWith('codex-thread:') ? { allowanceAdapter: 'codex' } : {};
+  const allowanceAdapter = Object.entries(PLAN_FRONTS).find(([front]) => c.id.startsWith(front))?.[1];
+  if (allowanceAdapter === undefined) return {};
+  const heard = planSaid(allowanceAdapter);
+  return { allowanceAdapter, ...(heard.length === 0 ? {} : { heard }) };
 };
 
 export const workerFaces = (): readonly WorkerFace[] => [

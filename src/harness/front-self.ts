@@ -10,6 +10,7 @@ import { eyeModelRow } from '../browser/eye-said.js';
 import type { TaskRow, UsageRow } from '../memory/store.js';
 import { endpointsNow } from '../providers/auth.js';
 import { keysFromSaid } from '../providers/keys.js';
+import { rowsCalled, severalCalled } from '../providers/front.js';
 import { costUsd } from '../providers/models.js';
 import { ROLE_LABEL } from '../core/roles.js';
 import { modelSaid, roleRunsSaid, type RoleRow } from './roles.js';
@@ -21,7 +22,7 @@ import type { Front, FrontOptions } from './front.js';
 import { waitsSaid } from '../core/wait.js';
 import { cardsOf, rowWait } from './row-wait.js';
 import { lifecycleState } from '../core/lifecycle.js';
-import { titleOf } from '../ui/work-title.js';
+import { titleOf } from '../ui/work-title.js'; import { noMergeToOffer } from '../core/board-row.js';
 import { keepSetting } from '../core/config.js';
 import { EVERY } from '../core/setting.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -104,11 +105,15 @@ export const modelsText = (o: FrontOptions, front: Front): string => {
   return [...roles, ...endpoints, ...eye, ...rows, ...none, '/use <id> changes Briefy’s model · /role <role> <id> chooses for one role · /model add <name> <url> [KEY_ENV] names an endpoint of yours'].join('\n');
 };
 
-const noRole = (front: Front, asked: string): string =>
-  front.list().some((c) => c.id === asked) ? `/model only shows what answers · /use ${asked} changes the chat’s model` : `“${asked}” is not a model in the list · /models lists them · /model worker, /model reviewer or /model chat shows one role`;
+/** A word that names no role, read as `/use` reads it, so what this says to type is what `/use` takes. */
+const noRole = (front: Front, asked: string): string => {
+  const rows = rowsCalled(front.list(), asked);
+  if (rows.length > 1) return severalCalled(asked, rows);
+  return rows.length === 1 ? `/model only shows what answers · /use ${asked} changes the chat’s model` : `“${asked}” is not a model in the list · /models lists them · /model worker, /model reviewer or /model chat shows one role`;
+};
 
 /** `/model` says the chat, the worker and the reviewer, one row each; `/model worker` the worker alone. */
-export const modelRowsText = (o: FrontOptions, front: Front, asked = ''): string => {
+export const modelRowsText = (o: { readonly tasks: Pick<FrontOptions['tasks'], 'roles'> }, front: Front, asked = ''): string => {
   const rows = o.tasks.roles();
   const chat = asked === '' || asked === 'chat' || asked === ROLE_LABEL.front || asked === 'front' ? [`chat: ${chatName(front)} — /use changes it`] : [];
   const roles = rows.filter((r) => r.role !== 'front' && (asked === '' ? r.role === 'worker' || r.role === 'reviewer' : r.role === asked));
@@ -260,7 +265,7 @@ export const statusText = (o: FrontOptions, front: Front, view = ''): string => 
 
 /** The chat's own open card, and the lines waiting behind the turn it holds. */
 const chatWaitsText = (o: FrontOptions, front: Front): readonly string[] => {
-  const card = o.asker.pending().find((q) => q.taskId === undefined);
+  const card = o.asker.here().find((q) => q.taskId === undefined);
   const n = front.waiting().length;
   const lines = n === 1 ? '1 line waits' : `${String(n)} lines wait`;
   if (card !== undefined) return [`Waiting on your card: ${card.text.split('\n')[0] ?? ''}${n === 0 ? '' : ` · ${lines} behind it`}`];
@@ -269,9 +274,8 @@ const chatWaitsText = (o: FrontOptions, front: Front): readonly string[] => {
 
 /** **Work done and waiting on your merge, in one row** (walk 7, 2026-11-29: `/status` said `1 running` while #24 and #25
  *  stood done and ready to land): a task of its own that has something to merge; a goal's tasks land with their goal. */
-const NOTHING_TO_MERGE: ReadonlySet<string> = new Set(['investigate', 'review', 'plan']);
 const readyText = (o: FrontOptions): readonly string[] => {
-  const ready = tasksOf(o).rows.filter((r) => r.state === 'done' && r.goalId === null && r.dismissedAt === 0 && !NOTHING_TO_MERGE.has(r.mode) && r.unchanged !== true).map((r) => `#${r.id}`);
+  const ready = tasksOf(o).rows.filter((r) => r.state === 'done' && r.goalId === null && r.dismissedAt === 0 && r.mode !== 'plan' && !noMergeToOffer(r)).map((r) => `#${r.id}`);
   const goals = o.store.goals();
   const done = (goals.ok ? goals.value : []).filter((g) => g.state === 'done').map((g) => g.id);
   const all = [...ready, ...done];

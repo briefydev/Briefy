@@ -17,7 +17,7 @@ import { vouchingFor } from './checks.js';
 import { pinnedNote } from '../workers/check-files.js';
 import { goalDisposition, takeNoted } from './dispose-goal.js';
 import { watchStuck } from './stuck.js';
-import { remotesOf } from './checkout-now.js';
+import { remotesOf } from '../workers/repo-origin.js';
 import { createRaces, raceOf } from './race.js';
 import type { Profile } from './modes.js';
 import { findingsOf } from './findings.js';
@@ -39,6 +39,7 @@ import { heldInShadow } from './shadow.js';
 import { isGoalId } from '../core/goal.js';
 import type { JoinTask } from './goal-stack.js';
 import { decidedAgain } from './decided-again.js';
+import { holding } from './row-news.js';
 
 export type DispositionInput = {
   readonly profile: Profile;
@@ -307,7 +308,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   /** Every unattended take your unsaved changes held — a task, a race's winner, a goal — is made again once they change. */
   const clean = watchClean(() => git(o.cwd, ['status', '--porcelain']));
   const merge: AutoMerge = async (id, by) => {
-    const merged = await o.merge(id, by);
+    const merged = await holding(o, [id], () => o.merge(id, by));
     if (!merged.ok) void clean.held(id, merged.error, () => { if (isGoalId(id)) goals.again(id); else void taken(id, by?.note); });
     return merged;
   };
@@ -319,14 +320,15 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     else if (o.profile() === 'full-auto' && roundOver((id) => taskIn(o.store, id), e)) standReviewed(row);
   };
   const decideOnce = async (e: Reviewed): Promise<void> => {
-    const decided = taskIn(o.store, e.taskId)?.state === 'merged' ? null : await verdictFor(roundOf(e, fixesHere));
+    // Stopped work is taken by nothing: its row says why it stopped, and a review that ends after that changes nothing.
+    const row = taskIn(o.store, e.taskId), decided = row?.state === 'merged' || (row?.stopReason ?? '') !== '' ? null : await verdictFor(roundOf(e, fixesHere));
     if (decided === null || deciding.get(e.taskId)?.on !== e) return;
     if (!decided.verdict.take) notTaken(decided.row, decided.verdict, roundOf(e, fixesHere)); else await taken(e.taskId, decided.verdict.note);
   };
   /** One decision per task at a time, on the row the one before left: the newest verdict's alone, nothing for merged work. */
   const deciding = new Map<string, { readonly on: Reviewed; readonly end: Promise<void> }>();
   const decide = (e: Reviewed): Promise<void> => {
-    const next = (deciding.get(e.taskId)?.end ?? Promise.resolve()).then(() => decideOnce(e));
+    const next = holding(o, [e.taskId], () => (deciding.get(e.taskId)?.end ?? Promise.resolve()).then(() => decideOnce(e)));
     deciding.set(e.taskId, { on: e, end: next.catch(() => undefined) });
     return next;
   };
@@ -394,7 +396,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
     if (o.profile() !== 'full-auto' || why === 'kind' || isUnknown(why)) return;
     const row = taskIn(o.store, taskId);
     // A goal's own task is the goal's to land and to say (`dispose-goal.ts`): it is not handed back, and no /merge is its.
-    if (ours(row) && row.goalId === null) void unreadTaken(row, why).catch((error: unknown) => { held(taskId, error instanceof Error ? error.message : String(error)); });
+    if (ours(row) && row.goalId === null) void holding(o, [taskId], () => unreadTaken(row, why)).catch((error: unknown) => { held(taskId, error instanceof Error ? error.message : String(error)); });
   };
   /** **On full-auto, work nobody read is taken with why as a note** (owner, 2026-12-05: a trivial change was handed back with
    *  nobody asked): never where a declared check is red, a must-fix stands, shadow holds it, or there is no change to land. */
