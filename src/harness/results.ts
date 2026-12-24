@@ -362,7 +362,7 @@ const undone = async (deps: { readonly store: Store; readonly bus: EventBus }, r
   const branch = row.named ?? row.branch;
   const back = await workBack({ path: row.worktree ?? '', branch, repo }, was);
   const taken = creditUndone(deps.store, deps.bus, row.id, { repo, now: Date.now() });
-  return ok(`undid the merge of ${label(row)} with ${was.how}${tookBack(taken)}${back.ok ? '' : ` — ${branch} could not take the work back, so a merge of it would land nothing: ${back.error.message.trim()}`}`);
+  return ok(`undid the merge of ${label(row)} with ${was.how}${tookBack(taken)}${back.ok ? '' : ` — ${branch} could not take the work back, so a merge of it would not land all of it: ${back.error.message.trim()}`}`);
 };
 
 /** Why a merge cannot be undone here: nothing merged — or **it landed elsewhere** (task row 123): a revert in your checkout

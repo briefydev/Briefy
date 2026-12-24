@@ -202,6 +202,37 @@ describe('work whose merge was undone, merged again', () => {
     expect(filesOf(r.repo)).not.toContain('MORE.md');
   });
 
+  describe.each(['merge', 'rebase'])('work landed by %s, its branch committed to by hand before the undo', (way) => {
+    const committedTo = async (): Promise<Ready> => {
+      const r = await readyTask({ before: (repo) => { declare(repo, way); } });
+      onTestFinished(() => { r.store.close(); });
+      writeFileSync(join(r.path, 'LEFT.md'), 'not committed\n');
+      expect(await merge(r)).toContain('merged task #1');
+      commitMore(r.path);
+      git(r.repo, ['update-ref', `refs/heads/${branchOf(r)}`, at(r.path, 'HEAD')]);
+      return r;
+    };
+
+    it('lands again whole, those commits with it', async () => {
+      const r = await committedTo();
+      const more = at(r.repo, branchOf(r));
+      await undo(r);
+      expect(inside(r.repo, more, branchOf(r))).toBe(true);
+      expect(await merge(r)).toContain('merged task #1');
+      expect(filesOf(r.repo).split('\n')).toEqual(expect.arrayContaining(['WORK.md', 'MORE.md']));
+    });
+
+    it('is left as it is where they do not merge with the work put back, and the undo says so', async () => {
+      const r = await committedTo();
+      writeFileSync(join(r.repo, 'MORE.md'), 'yours\n');
+      git(r.repo, ['add', 'MORE.md']);
+      git(r.repo, ['commit', '-qm', 'your own file']);
+      const more = at(r.repo, branchOf(r));
+      expect(orError(await revertMerge({ store: r.store, bus: recording(r.store).bus }, r.repo, r.id))).toContain('could not take the work back, so a merge of it would not land all of it');
+      expect(at(r.repo, branchOf(r))).toBe(more);
+    });
+  });
+
   describe('work a merge commit landed and an undo took out', () => {
     it('lands again as one commit where the repo squashes by then, undone and merged once more too', async () => {
       const r = await undoneOnce('merge');

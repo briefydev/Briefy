@@ -10,7 +10,7 @@
 // merge read (§5). Only the writing moved out here, to the one side of the fence that is trusted.
 import { type Stats, unwatchFile, watchFile } from 'node:fs';
 import { join } from 'node:path';
-import { attempt, ok, type Result } from '../core/result.js';
+import { attempt, err, ok, type Result } from '../core/result.js';
 import { daemonGit, pinnedGitdir } from './daemon-git.js';
 import { gitDirsOf, type Worktree } from './worktree.js';
 
@@ -40,19 +40,35 @@ export const advanceBranch = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'
   return moved.ok ? ok(head.value) : moved;
 };
 
+/** Whether `branch` still carries the work `landed` brought: a merge commit's second parent, or a rebase's last commit. */
+const carries = async (repo: string, branch: string, landed: string): Promise<boolean> => {
+  const merged = await daemonGit(repo, ['rev-parse', '--verify', '--quiet', `${landed}^2`]);
+  return (await daemonGit(repo, ['merge-base', '--is-ancestor', merged.ok ? merged.value.trim() : landed, branch])).ok;
+};
+
+/** `made` merged into a branch that has commits newer than its landing, as a commit nothing points at yet. */
+const joined = async (repo: string, branch: string, made: string): Promise<Result<string, Error>> => {
+  const tree = await daemonGit(repo, ['merge-tree', '--write-tree', branch, made]);
+  if (!tree.ok) return err(new Error('it has commits newer than that merge, and they do not merge with the work put back'));
+  return daemonGit(repo, ['commit-tree', tree.value.trim(), '-p', branch, '-p', made, '-m', `Put the undone work back into ${branch}`]);
+};
+
 /** **Undone work merges again**: a merge commit or a rebase leaves the work's commits in the history its revert is on,
  *  where git finds nothing left to merge. The branch moves forward onto the revert `repo` stands on, with one commit that
- *  puts back what stood `before` it, in the words the work `landed` with. A squash leaves no commit of the branch's there,
- *  so its branch stays as it is. */
+ *  puts back what stood `before` it, in the words the work `landed` with — merged in where the branch has newer commits.
+ *  A squash leaves no commit of the branch's there, so its branch stays as it is. */
 export const workBack = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>, was: { readonly landed: string; readonly before: string }): Promise<Result<string, Error>> => {
-  if (!(await daemonGit(w.repo, ['merge-base', '--is-ancestor', w.branch, 'HEAD'])).ok) return ok('');
+  const inside = (await daemonGit(w.repo, ['merge-base', '--is-ancestor', w.branch, 'HEAD'])).ok;
+  if (!inside && !(await carries(w.repo, w.branch, was.landed))) return ok('');
   const words = await daemonGit(w.repo, ['log', '-1', '--format=%B', was.landed]);
   if (!words.ok) return words;
   const made = await daemonGit(w.repo, ['commit-tree', `${was.before}^{tree}`, '-p', 'HEAD', '-m', words.value.trim()]);
   if (!made.ok) return made;
+  const tip = inside ? made : await joined(w.repo, w.branch, made.value.trim());
+  if (!tip.ok) return tip;
   // git refuses to move a branch some checkout stands on. The work's own moves with it, what is uncommitted there kept.
-  if (w.path === '') return daemonGit(w.repo, ['branch', '-f', w.branch, made.value.trim()]);
-  const moved = await daemonGit(w.path, ['merge', '--ff-only', made.value.trim()]);
+  if (w.path === '') return daemonGit(w.repo, ['branch', '-f', w.branch, tip.value.trim()]);
+  const moved = await daemonGit(w.path, ['merge', '--ff-only', tip.value.trim()]);
   return moved.ok ? advanceBranch(w) : moved;
 };
 
