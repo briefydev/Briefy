@@ -34,4 +34,8 @@ it('gives a client that connects later a worker’s newer word on the same plan'
   expect(week()).toEqual([0.91]);
   planTold({ ...limit, adapter: 'claude-code-key', utilization: 0.2 }, Date.now());
   expect(week()).toEqual([0.91]);
+  // A chat on the other CLI's plan gets what that CLI's workers heard, and nothing of this one.
+  planTold({ ...limit, adapter: 'codex', utilization: 0.4 }, Date.now());
+  expect(frontAllowance({ id: 'codex-thread:model', quota: 'plan' }).heard?.map((h) => h.utilization)).toEqual([0.4]);
+  expect(week()).toEqual([0.91]);
 });

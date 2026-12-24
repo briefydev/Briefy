@@ -80,6 +80,9 @@ describe('the open usage card', () => {
     expect(m?.app.frame().join('\n')).not.toContain('limit reached');
     expect(await worker(5, { utilization: 0.92, windows: [{ window: 'five_hour', status: 'allowed', utilization: 0.3, resetsAt }] })).toBe('92');
     expect(m?.app.frame().join('\n')).toMatch(/5-hour .*30%/u);
+    // A worker on another model reports that model's own limit: the chat is not held by it.
+    expect(await worker(6, { utilization: 0.97, window: 'seven_day_opus' })).toBe('92');
+    expect(m?.app.frame().join('\n')).not.toMatch(/Opus|97%/u);
   });
 
   it('reads the day’s money as it opens and after each turn, and once a turn when closed, for the bar', async () => {
