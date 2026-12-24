@@ -155,7 +155,7 @@ export const partOf = <T extends Boxed>(b: T, from: number, rows: number): T | n
   const y = Math.round(shown.y + from * each);
   return { ...b, rows, cut: { y, h: Math.max(1, Math.round(shown.y + (from + rows) * each) - y) } };
 };
-export type Row = { readonly surface: Surface; readonly cells: readonly Cell[]; readonly hit?: RowHit; readonly picture?: Placement; /** A row of an open offer's choice (`offer-card.ts`): nothing floats over it. */ readonly choice?: true };
+export type Row = { readonly surface: Surface; readonly cells: readonly Cell[]; readonly hit?: RowHit; readonly picture?: Placement; /** The conversation line whose first row this is, by its `seq`. */ readonly line?: number; /** A row of an open offer's choice (`offer-card.ts`): nothing floats over it. */ readonly choice?: true };
 /** Where the terminal's own cursor is left, in the screen's own columns. Only one screen has one: the work
  *  pane while you are attached, where the cursor is the worker's and belongs where the worker put it. */
 export type Caret = { readonly row: number; readonly col: number };

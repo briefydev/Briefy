@@ -8,8 +8,13 @@
 //
 // Read **without** `flush()`: a flush settles, and a settle is exactly what hid this.
 import { describe, expect, it } from 'vitest';
-import { atRest } from './anchor.js';
-import { emptyCockpit, tabOf, withTab, type Cockpit } from '../ui/cockpit-tree.js';
+import { atRest, createAnchor } from './anchor.js';
+import { createSession } from './session.js';
+import { DOCK_PANE, emptyCockpit, scrolledIn, tabOf, withTab, type Cockpit } from '../ui/cockpit-tree.js';
+import { MAX_TRANSCRIPT_LINES } from '../ui/keys.js';
+import { cockpitFrom } from '../ui/screens/cockpit-live.js';
+import { fakeClient, TEST_CAPS } from '../evals/frame-fixture.js';
+import { UI } from '../core/budgets.js';
 import { asStamped } from '../core/events.js';
 import { sleep } from '../core/time.js';
 import { FRAME_MS } from '../ui/coalesce.js';
@@ -82,5 +87,99 @@ describe('a cockpit at rest', () => {
     expect(atRest(at(0))).toBe(true);
     expect(atRest(at(3))).toBe(false);
     expect(atRest(at(0, 2))).toBe(false);
+  });
+});
+
+/** A conversation at its caps, read back through: past `MAX_TRANSCRIPT_LINES` every new line drops the oldest one, and
+ *  past `UI.streamLines` rows the dock cuts its top. What is asserted is the rows in view, counted from the bottom one. */
+const IN_VIEW = 10;
+const BACK = 60;
+const TOP = 99_999;
+/** So many one-row notes, the first of them as tall as `first` says. */
+const tall = (lines: number, first: readonly number[] = []): readonly number[] => Array.from({ length: lines }, (_, i) => first[i] ?? 1);
+const said = (name: string, rows: number): string => Array.from({ length: rows }, (_, i) => `${name} row ${String(i)}`).join('\n');
+const chat = () => {
+  const s = createSession({ repo: '/a', candidate: 'front', adapters: [], pending: [], fronts: null, board: [], profile: 'manual', tail: [], client: fakeClient(() => null).client, caps: TEST_CAPS }, { cols: 120, rows: 40 });
+  const paint = createAnchor(s);
+  const dock = () => tabOf(s.state().ui.cockpit).panes[DOCK_PANE];
+  const room = () => s.rooms()[DOCK_PANE] ?? { total: 0, shown: 0 };
+  let seq = 0;
+  const back = (up: number): void => { s.patch({ cockpit: scrolledIn(s.state().ui.cockpit, DOCK_PANE, up, room()) }); paint(); };
+  const view = (): readonly string[] => {
+    paint();
+    const rows = (cockpitFrom(s.frame()).dock?.lines ?? []).map((r) => r.map((cell) => cell.text).join('').trimEnd());
+    const end = rows.length - (dock()?.back ?? 0);
+    return rows.slice(Math.max(0, end - IN_VIEW), end);
+  };
+  return {
+    s, paint, dock, room, back, view,
+    /** Notes, each as many rows tall as `rows` says. */
+    notes: (name: string, rows: readonly number[]): void => {
+      for (const [i, height] of rows.entries()) s.dispatch({ type: 'local.note', text: said(`${name} ${String(i)}`, height) });
+    },
+    event: (e: Parameters<typeof asStamped>[0]): void => { seq += 1; s.event(asStamped(e, { seq })); },
+    /** Scrolled back, and what is in view there. */
+    readBack: (): readonly string[] => { back(BACK); return view(); },
+  };
+};
+
+describe('a conversation at its caps, scrolled back', () => {
+  it.each([
+    { drops: 'a line of one row', old: [1, 1], added: [4], unseen: 5 },
+    { drops: 'a line of three rows', old: [1, 3], added: [4], unseen: 5 },
+    { drops: 'a line of six rows', old: [1, 6], added: [4], unseen: 5 },
+    { drops: 'several lines between two paints', old: [1, 2, 5, 1, 4], added: [1, 3, 2, 6], unseen: 16 },
+  ])('keeps its rows in view when what arrives drops $drops', ({ old, added, unseen }) => {
+    const c = chat();
+    c.notes('old', tall(MAX_TRANSCRIPT_LINES + 1, old));
+    const held = c.readBack();
+    expect(held.some((r) => r.includes('old '))).toBe(true);
+    c.notes('new', added);
+    expect(c.view()).toEqual(held);
+    // The rows added and the blank one over each block, whatever left the top.
+    expect(c.dock()?.unseen).toBe(unseen);
+  });
+
+  it('keeps them through the first drop, which puts the `older` row at the top', () => {
+    const c = chat();
+    c.notes('old', tall(MAX_TRANSCRIPT_LINES, [3]));
+    const held = c.readBack();
+    expect(c.s.state().screen.older).toBeUndefined();
+    c.notes('new', [1]);
+    expect(c.view()).toEqual(held);
+    expect(c.s.state().screen.older).toBe(true);
+    expect(c.dock()?.unseen).toBe(2);
+  });
+
+  it('keeps them while a reply grows in place and the oldest lines drop', () => {
+    const c = chat();
+    c.notes('old', tall(MAX_TRANSCRIPT_LINES + 1, [1, 4, 2, 5, 3]));
+    c.event({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'why' });
+    const held = c.readBack();
+    for (let i = 0; i < 4; i += 1) {
+      c.event({ type: 'turn.delta', turnId: 't1', text: `${said(`reply ${String(i)}`, 3)}\n\n` });
+      c.notes('beside', [1]);
+      expect(c.view()).toEqual(held);
+    }
+  });
+
+  it('keeps them past the rows the dock holds, with every line still in the room', () => {
+    const c = chat(), rows = 6;
+    c.notes('old', Array.from({ length: Math.ceil(UI.streamLines / rows) + 1 }, () => rows));
+    const held = c.readBack();
+    expect(c.room().total).toBe(UI.streamLines);
+    expect(c.s.state().screen.older).toBeUndefined();
+    c.notes('new', [4]);
+    expect(c.view()).toEqual(held);
+  });
+
+  it('ends on the oldest row once the rows in view have left the top, and never above it', () => {
+    const c = chat();
+    c.notes('old', tall(MAX_TRANSCRIPT_LINES + 1));
+    c.back(TOP);
+    expect(c.dock()?.back).toBe(c.room().total - c.room().shown);
+    c.notes('new', tall(20));
+    c.paint();
+    expect(c.dock()?.back).toBe(c.room().total - c.room().shown);
   });
 });
