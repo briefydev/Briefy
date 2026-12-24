@@ -110,7 +110,7 @@ const noted = (answer: Result<string, string>, note: string | null, storeShut?: 
   if (note === null) return told;
   return told.ok ? toolOk(`${told.value}\n${note}`) : err(`${told.error}\n${note}`);
 };
-const noOf = (answer: string): string | null => (answer === 'y' ? null : cardRefused('shell', answer));
+const noOf = (answer: string): string | null => (answer === 'y' ? null : cardRefused(answer, 'shell'));
 /** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's
  *  no. A line outside the sandbox is a card on every dial. */
 const refused = async (command: string, why: string | null, ctx: ToolContext): Promise<string | null> =>
