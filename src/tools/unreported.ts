@@ -51,5 +51,5 @@ export const taskWhy = (store: Store, query: string, repo: string): Result<strin
   const newest = store.events(row.id, 1, ['task.verified', 'merge.red', 'task.merged']);
   const red = newest.ok ? newest.value[0] : undefined;
   const last = row.lastAction === '' || row.lastAction === row.summary ? [] : [`last: ${row.lastAction}`];
-  return ok([`#${row.id} ${taskOutcome(row)}`, ...last, ...(red?.type === 'merge.red' ? [`checks: ${redSaid(red)}`] : [])].join('\n'));
+  return ok([`#${row.id} ${row.summary === '' ? taskWord(row) : taskOutcome(row)}`, ...last, ...(red?.type === 'merge.red' ? [`checks: ${redSaid(red)}`] : [])].join('\n'));
 };

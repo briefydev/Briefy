@@ -153,6 +153,17 @@ describe('a short status with details on request', () => {
     } finally { await b.stop(); }
   });
 
+  // The menu offers `/why` every task, whatever its state: a finished one is the case above.
+  it.each(['queued', 'running', 'blocked', 'paused', 'merged', 'failed'] as const)('answers /why for a %s task, with and without a reason', async (state) => {
+    const b = await offlineFront();
+    try {
+      const [plain, told] = [b.store.addTask('add csv', 'implement'), b.store.addTask('add json', 'implement')];
+      if (!plain.ok || !told.ok) throw new Error('no rows');
+      expect([b.store.updateTask(plain.value, { state }).ok, b.store.updateTask(told.value, { state, summary: 'the reason' }).ok]).toEqual([true, true]);
+      expect([text(await b.front.run(`/why ${plain.value}`)), text(await b.front.run(`/why ${told.value}`))]).toEqual([`#${plain.value} ${state}`, `#${told.value} ${state}: the reason`]);
+    } finally { await b.stop(); }
+  });
+
   it('says the chat waits on your card, though no task runs', async () => {
     const b = await offlineFront();
     try {
