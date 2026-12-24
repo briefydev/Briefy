@@ -152,20 +152,20 @@ describe('a worker pane, with the worker running headless', () => {
     it.each([120, 60, 30])('on its row, and the clock and the cost on the line under it, at width %i', (to) => {
       const p = pane(python, { to });
       expect(p.rows).toContain('Running python3');
-      expect(p.living).toMatch(/^\S 0m05s · 114k ctx(?: +context .*)?$/u);
+      expect(p.living).toMatch(/^\S 0m05s in all · 114k ctx(?: +context .*)?$/u);
     });
 
     it('for an edit and for a run of looking, whose rows are drawn their own way', () => {
       const edit = pane([created, start, out('e1', 'Edit', { file_path: 'src/a.ts', old_string: 'a', new_string: 'b' }, 5)]);
       expect(edit.rows).toContain('Editing a.ts');
-      expect(edit.living).toMatch(/^\S 0m05s(?: +context .*)?$/u);
+      expect(edit.living).toMatch(/^\S 0m05s in all(?: +context .*)?$/u);
       const looks = [created, start, out('r1', 'Read', { file_path: 'src/a.ts' }, 5), out('g1', 'Grep', { pattern: 'owing' }, 6)];
       expect(pane(looks).rows).toContain('Reading a.ts, searching for "owing"');
-      expect(pane(looks).living).toMatch(/^\S 0m05s(?: +context .*)?$/u);
+      expect(pane(looks).living).toMatch(/^\S 0m05s in all(?: +context .*)?$/u);
       // Opened, the run draws each look on a row of its own, and the one still out is there.
       const opened = pane(looks, { details: true });
       expect(opened.rows).toContain('Searching for owing');
-      expect(opened.living).toMatch(/^\S 0m05s(?: +context .*)?$/u);
+      expect(opened.living).toMatch(/^\S 0m05s in all(?: +context .*)?$/u);
     });
 
     it('and keeps the words of every step no row says', () => {
