@@ -729,6 +729,27 @@ describe.each([{ cols: 60, rows: 24 }, { cols: 80, rows: 24 }, { cols: 140, rows
     } finally { m.app.quit(); }
   });
 
+  it.each(['do it now', 'when it fails, retry', 'make it fast', 'mad idea', 'so what is left', 'd w'])('keeps %j whole at the usage card, whose own keys are among its letters', async (line) => {
+    const m = await opened(usage, known);
+    try {
+      typed(m, line);
+      expect(m.app.state().ui.usage ?? null).toBeNull();
+      expect(m.app.state().editor.text).toBe(line);
+      process.stdout.write(`@@usage ${String(size.cols)}\n${m.frame().join('\n')}\n`);
+    } finally { m.app.quit(); }
+  });
+
+  it('turns the usage card’s pages on one key, with nothing in the line', async () => {
+    const m = await opened(usage, known);
+    try {
+      typed(m, 'd');
+      expect(m.app.state().ui.usage).toEqual({ taskId: null, page: 'details' });
+      typed(m, 'w');
+      expect(m.app.state().ui.usage).toEqual({ taskId: null, page: 'workers' });
+      expect(m.app.state().editor.text).toBe('');
+    } finally { m.app.quit(); }
+  });
+
   it('a command typed at the model picker lands in the composer on Enter, unsent, and still searches until then', async () => {
     const m = await opened(picker);
     try {

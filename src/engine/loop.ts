@@ -9,7 +9,6 @@ import { createCardReady } from './card-ready.js';
 import { openRooms, partingLine } from '../ui/parting.js';
 import { coalesce, FRAME_MS } from '../ui/coalesce.js';
 import { answerCardIn, createSwitch, restored } from './switch.js';
-import { burst } from '../ui/chords.js';
 import { createApply, createSubmit } from '../ui/commands.js';
 import { commandAction } from './command-flow.js';
 import { closesCards, keepsRefusedCards, sendsHeldAnswers } from './card-close.js';
@@ -17,7 +16,8 @@ import { draftFiles } from './draft-files.js';
 import { paths } from '../core/paths.js';
 import { createLive } from '../ui/live.js';
 import { notify } from '../ui/notify.js';
-import { NO_KEYS, routeKey } from '../ui/keymap.js';
+import { NO_KEYS } from '../ui/keymap.js';
+import { createWholeWord } from '../ui/whole-word.js';
 import { KEY } from '../ui/keys.js';
 import { attachKey, detach, prefixCommands } from '../ui/keymap-cockpit.js';
 import { leaveToggle } from '../ui/leave-toggle.js';
@@ -181,6 +181,7 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
     const run = applier();
     for (const c of prefixCommands({ input: KEY.diff, ctrl: false }, s.keyContext(KEY.diff, NO_KEYS))) run(c);
   };
+  const route = createWholeWord(s.keyContext);
   const apply = (input: string, key: Input & { kind: 'key' }): void => {
     // ^L is the whole screen again from the terminal's own size: a frame that ever drifted from the window is
     // put right here (readline's redraw, R27: a gap on the right the owner could not close).
@@ -188,12 +189,7 @@ const createActions = (s: Session, term: Term, painter: Painter, o: { readonly f
       s.set({ size: term.size() });
       painter.resized();
     }
-    const applyOne = applier();
-    // A named key — an F-key, a shifted arrow — is never part of a burst, so its name travels only when the
-    // burst is the one key itself; that is the whole of what the passthrough needs it for.
-    const keys = burst(input, key.key);
-    const named = keys.length === 1 ? key.named : '';
-    for (const b of keys) for (const c of routeKey(s.keyContext(b.input, b.key, named))) applyOne(c);
+    route({ input, key: key.key, named: key.named }, applier());
   };
   return { apply, runLine, say, call, onMouse, insertDrop, switchRepo, turnHeard: tasks.heard, sentHere: tasks.sentHere, afterTurn: tasks.afterTurn, settleModal: modal.settle, frontsChanged, pickerHolds: holds, stopped: exited.stopped };
 };
