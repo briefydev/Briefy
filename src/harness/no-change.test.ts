@@ -4,8 +4,8 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { Store } from '../memory/store.js';
 import { WITHDRAWN } from './ask.js';
+import type { Store } from '../memory/store.js';
 import { adapterOf, mustBoot, NO_AUTH, rowOf } from '../evals/kit.js';
 import { newestVerdict, verdictGate } from './nothing-ran.js';
 import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';

@@ -487,6 +487,12 @@ const reviewedClear = async (h: ReturnType<typeof recordedHarness>, taskId: stri
 const noTakeOf = (h: ReturnType<typeof recordedHarness>, id: string) => (): string =>
   h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' && e.taskId === id ? [e.detail] : [])).join('');
 
+/** `id` reviewed clear and not taken, `said` being what the take says of it. */
+const heldSaying = async ({ h, id, cwd }: { readonly h: ReturnType<typeof recordedHarness>; readonly id: string; readonly cwd: string }, said: unknown): Promise<void> => {
+  await reviewedClear(h, id, cwd);
+  await vi.waitFor(() => { expect(noTakeOf(h, id)()).toEqual(said); });
+};
+
 const takenClear = async (s: Awaited<ReturnType<typeof fullAuto>>, id: string): Promise<readonly unknown[]> => {
   await reviewedClear(s.h, id, s.cwd);
   await vi.waitFor(() => { expect(s.merged).toEqual([id]); });
@@ -631,9 +637,7 @@ describe('a verdict no check ran', () => {
     const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' });
     const id = filedTask(h, 'nothing to do', { state: 'done', branch: 'briefy/task-empty', adapter: 'codex', model: 'm1' });
     h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '', empty: true }] });
-    await reviewedClear(h, id, cwd);
-    const held = noTakeOf(h, id);
-    await vi.waitFor(() => { expect(held()).toContain('it changed nothing, so there is nothing to merge'); });
+    await heldSaying({ h, id, cwd }, expect.stringContaining('it changed nothing, so there is nothing to merge'));
     expect(merged).toEqual([]);
   });
 
@@ -643,9 +647,7 @@ describe('a verdict no check ran', () => {
     const id = filedTask(h, 'the work, red only where main is', { state: 'done', branch: 'briefy/task-base', adapter: 'codex', model: 'm1' });
     h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence: '4 failed', rule: '' }] });
     h.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: 'still red, as before: 4 tests already failing on main — the verifier: red on the base too', onBase: { tests: 4, branch: 'main' } });
-    await reviewedClear(h, id, cwd);
-    const held = noTakeOf(h, id);
-    await vi.waitFor(() => { expect(held()).toBe(`not taken — still red, as before: 4 tests already failing on main — yours to /merge ${id} or /drop ${id}`); });
+    await heldSaying({ h, id, cwd }, `not taken — still red, as before: 4 tests already failing on main — yours to /merge ${id} or /drop ${id}`);
     expect(merged).toEqual([]);
   });
 });
