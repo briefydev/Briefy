@@ -854,6 +854,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   uploads, drops or pastes for a goal is held to the same line. One from a closed folder is refused: attach it in the
   browser yourself, or drop it into the chat first. Known logins stay hidden inside what is open too, and so does your keychain. A file or
   folder made in your home after the worker starts is hidden as well.
+- **A browser in the sandbox.** On macOS a command can run a headless Chromium: Playwright's headless shell, which its
+  tests start by default, on a file of the project or a server on this machine. It reaches the web on the same terms as any
+  other command. Chromium's own inner sandbox cannot start inside this one, so it runs with `--no-sandbox`, as Playwright
+  starts it. A full Chrome window or Chrome's own headless mode does not start there: it needs macOS services that open
+  apps, and those stay closed, as do your clipboard and your keychain.
 - **Package managers in the sandbox.** npm uses a cache folder of Briefy's, with your downloaded packages linked in. What
   `npx` installed for you is not used there: a task installs it again, and later tasks reuse that. A check that runs with no
   network takes it from the downloaded packages, and fails if they are not all there. Of pnpm's folder
