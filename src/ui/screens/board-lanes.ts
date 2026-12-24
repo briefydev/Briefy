@@ -2,7 +2,8 @@
 import { bold, c, p, widthOf, type Cell, type RowHit } from '../paint/model.js';
 import { takeCells } from '../paint/lay.js';
 import { BOARD_SECTIONS, type Board, type BoardSection } from './board-types.js';
-import { boardIndex } from './board-index.js';
+import { boardIndex, restingIn, workingIn, type Resting } from './board-index.js';
+import { markOf } from './cockpit-sidebar.js';
 
 export const HEAD = 1;
 export const GAP = 1;
@@ -14,7 +15,7 @@ const DEFAULT_CLOSED: ReadonlySet<BoardSection> = new Set(['pull requests', 'don
  *  nought — nothing needs you, nothing is working — so a calm board still reads as a board. */
 const ALWAYS: ReadonlySet<BoardSection> = new Set(['needs you', 'running']);
 const counts = new Intl.NumberFormat('en-US');
-export type Section = { readonly section: BoardSection; readonly positions: readonly number[]; readonly from: number; readonly end: number; readonly folded: boolean };
+export type Section = { readonly section: BoardSection; readonly positions: readonly number[]; readonly from: number; readonly end: number; readonly folded: boolean; /** What the heading counts. */ readonly count: number; /** The rows it does not count, said beside it. */ readonly resting: readonly Resting[] };
 /** A list's fewest rows beside its headings before the details band gives way: a marker at each end and a row. */
 export const MARKED_FLOOR = 3;
 export const selectedLane = (rows: Board['rows'], at: string | null): BoardSection | undefined => {
@@ -39,7 +40,8 @@ export const sectionsOf = (b: Board): readonly Section[] => {
       if (positions.length === 0 && !ALWAYS.has(section)) return [];
       const folded = closed[i] === true;
       const end = from + HEAD + (folded ? 0 : positions.length) + GAP;
-      const group = { section, positions, from, end, folded };
+      const running = section === 'running';
+      const group = { section, positions, from, end, folded, count: running ? workingIn(index) : positions.length, resting: running ? restingIn(index) : [] };
       from = end;
       return [group];
     });
@@ -50,11 +52,20 @@ export const sectionsOf = (b: Board): readonly Section[] => {
 };
 export const headHit = (s: Section): RowHit | null =>
   s.positions.length === 0 ? null : { kind: 'board-lane', section: s.section };
+/** The rows at rest by their word, by the mark they wear where the pane has no room for it, or as one number. */
+const restingSaid = (resting: readonly Resting[], room: number): string => {
+  const said = (name: (r: Resting) => string): string => resting.map((r) => ` · ${counts.format(r.count)} ${name(r)}`).join('');
+  const words = said((r) => r.kind);
+  const marks = said((r) => markOf(r.kind === 'queued' ? 'idle' : 'closed').text);
+  const all = resting.length === 0 ? '' : ` +${counts.format(resting.reduce((n, r) => n + r.count, 0))}`;
+  return [words, marks].find((s) => widthOf(s) <= room) ?? all;
+};
 export const headLine = (s: Section, w: number, fresh: number): readonly Cell[] => {
-  const count = `  ${counts.format(s.positions.length)}`;
+  const count = `  ${counts.format(s.count)}`;
+  const resting = restingSaid(s.resting, w - widthOf(TITLES[s.section]) - widthOf(count) - SIDES);
   const note = s.section === 'done today' && fresh > 0 ? `   ${counts.format(fresh)} new` : '';
-  const title = takeCells(TITLES[s.section], Math.max(0, w - widthOf(count) - widthOf(note) - SIDES));
+  const title = takeCells(TITLES[s.section], Math.max(0, w - widthOf(count) - widthOf(resting) - widthOf(note) - SIDES));
   const empty = s.positions.length === 0;
   const mark = empty ? p(' ') : c('t4', s.folded ? '▶' : '▼');
-  return [p(' '), mark, p(' '), empty ? c('t3', title) : bold(c('t2', title)), c('t4', count), ...(note === '' ? [] : [c('accent', note)])];
+  return [p(' '), mark, p(' '), empty ? c('t3', title) : bold(c('t2', title)), c('t4', `${count}${resting}`), ...(note === '' ? [] : [c('accent', note)])];
 };

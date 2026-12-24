@@ -6,6 +6,7 @@ import { err, ok } from '../core/result.js';
 import * as bins from '../providers/cli-bins.js';
 import { rangeOf } from '../workers/adapter.js';
 import { pastVersion, testedRange } from '../workers/tested-fixture.js';
+import * as unreached from '../workers/unreached.js';
 import * as proofs from '../workers/proven-versions.js';
 import { emptyReport } from '../workers/report.js';
 import { taskIn } from '../memory/store.js';
@@ -65,6 +66,16 @@ describe("a task's start, with the jail off", () => {
   it('says nothing of it while the jail is on', () => {
     vi.stubEnv('BRIEFY_JAIL', '');
     expect(startSaid({}, lease)).not.toContain(UNCONFINED);
+  });
+});
+
+describe("a task's start, where a folder of yours did not answer", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  it('says each one, and nothing once they answer', () => {
+    const late = vi.spyOn(unreached, 'lateLooks').mockReturnValue(['one folder did not answer', 'another did not']);
+    expect(startSaid({}, lease)).toBe(' · one folder did not answer · another did not');
+    late.mockReturnValue([]);
+    expect(startSaid({}, lease)).toBe('');
   });
 });
 

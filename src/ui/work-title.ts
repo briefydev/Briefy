@@ -13,6 +13,7 @@ import { isGoalId } from '../core/goal.js';
 import { parseBriefLine, withoutOneTask } from '../core/intent.js';
 import { shortened, withoutAsides } from '../core/phrase.js';
 import type { Result } from '../core/result.js';
+import { untitled } from '../core/task-name.js';
 import { ID_REF } from './links.js';
 import { c, widthOf, type Cell, type Ink } from './paint/model.js';
 import type { Store, TaskRow } from '../memory/store.js';
@@ -284,4 +285,17 @@ export const titledCells = (cells: readonly Cell[], titled: Lookup, o: { readonl
 const idIn = (text: string): Said | null => {
   const m = ID_REF.exec(text);
   return m === null ? null : { id: m[1] ?? m[2] ?? '', from: m.index, to: m.index + m[0].length };
+};
+
+/** The doors that file a task only to bring another task's branch in. */
+const BRINGS: ReadonlySet<string> = new Set(['land', 'merge-fix']);
+/** **What the landing of several commits is called**: the task by its title; one Briefy filed to bring another task's
+ *  branch in, by that task, whose work it lands. '' for a row no prompt has named yet, and for Briefy's other work, whose
+ *  title says what it was filed for and not what it changed. */
+export const landingTitleOf = (id: string, store: StoredTitles): string => {
+  const read = store.task(id), row = read.ok ? read.value : null;
+  if (row === null) return '';
+  const held = heldRow(row), named = ownName(held) !== '';
+  if (!named && row.origin !== undefined && BRINGS.has(row.origin.kind)) return landingTitleOf(row.origin.ref, store);
+  return !named && (helperOf(held) !== null || untitled(row.brief)) ? '' : wholeTitleOf(id, store);
 };

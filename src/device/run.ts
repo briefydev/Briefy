@@ -20,7 +20,7 @@ type Target = { readonly ref?: string | undefined; readonly name?: string | unde
 type Found = { readonly point: Point; readonly value: string };
 type Wait = Extract<DeviceStep, { step: 'wait' }>;
 type Expect = Extract<DeviceStep, { step: 'expect' }>;
-type Act = Exclude<DeviceStep, Wait | Expect>;
+type Act = Exclude<DeviceStep, Wait | Expect | { step: 'picture' }>;
 /** How far a swipe goes across the screen: a third of it, the thumb's stroke. */
 const STROKE = 3;
 const HALF = 2;
@@ -194,7 +194,7 @@ const CRASH = /^the app crashed|^the app is no longer running/u;
 
 /** One step: what went wrong, or null. An act or a check reads the screen as it is now — the last read when
  *  it is fresh, so a check right after a wait costs no read — and an act marks the screen touched. */
-const oneStep = async (r: Reader, s: DeviceStep, since: number, from: number): Promise<string | null> => {
+const oneStep = async (r: Reader, s: Exclude<DeviceStep, { step: 'picture' }>, since: number, from: number): Promise<string | null> => {
   if (s.step === 'wait') return wait(r, s, since);
   const now = await r.fresh();
   if (!now.ok) return now.error;
@@ -209,6 +209,13 @@ export const runSteps = async (r: Reader, steps: readonly RunStep[]): Promise<Re
   const from = r.heard.length;
   let since = from;
   for (const s of steps) {
+    if (s.step === 'picture') {
+      const taken = await r.picture();
+      // A picture is what was asked for, not a way to it: no other plan makes up for one, so the goal ends here.
+      if (!taken.ok) return err(`picture: ${taken.error}`);
+      done += 1;
+      continue;
+    }
     const failed = isDeviceStep(s) ? await oneStep(r, s, since, from) : 'not a step a phone runs';
     if (failed !== null) return CRASH.test(failed) ? err(failed) : ok({ done, error: `step ${String(done + 1)} ${s.step}: ${failed}` });
     if (s.step !== 'wait' && s.step !== 'expect') since = r.heard.length;

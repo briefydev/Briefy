@@ -116,7 +116,7 @@ export const whyLine = (error: string, tried: readonly string[], ms: number): st
 
 /** A step that acts on the page. A wait or a check only observes it: it makes no second run of the same acts new, and
  *  alone it repeats nothing. */
-const actsOnPage = (step: PlanStep): boolean => step.step !== 'wait' && step.step !== 'expect';
+export const actsOnPage = (step: PlanStep): boolean => step.step !== 'wait' && step.step !== 'expect';
 /** A batch as the never-repeat set keys it: the page, its fingerprint, and the acts in order. */
 export const repeatKey = (url: string, fingerprint: string, steps: readonly PlanStep[]): string => `${url}|${fingerprint}|${steps.filter(actsOnPage).map(stepSaid).join(' ; ')}`;
 /** Whether these acts ran on this very screen before; they are remembered as run. */

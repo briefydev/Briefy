@@ -75,6 +75,9 @@ export const FLOWS_V71: readonly string[] = ['ALTER TABLE flows ADD COLUMN pays 
  *  is planned once more, as a row that does not know whether it pays is. */
 export const FLOWS_V72: readonly string[] = ["UPDATE flows SET pays = NULL WHERE hands = 'browser'"];
 
+/** v73: the same for a phone's flows, from before a phone goal could take one. */
+export const FLOWS_V73: readonly string[] = ["UPDATE flows SET pays = NULL WHERE hands = 'device'"];
+
 /** A goal's key: its words, one case, one space between them, no punctuation at the end — "Add milk." and
  *  "add  milk" are one goal. The words themselves stay: what a site module's goal is called. The end's run is
  *  matched from its first mark only: tried from each, a goal of 20k stops cost the square of it (row 41). */
