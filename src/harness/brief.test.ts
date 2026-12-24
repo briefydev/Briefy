@@ -519,6 +519,7 @@ describe('buildBrief', () => {
     const open = front({ platform: 'freebsd', shell: '/usr/local/bin/fish', jail: 'off', net: 'proxied' });
     expect(open).toContain('This worker runs unconfined: the jail is off.');
     expect(open).not.toContain('BRIEFY_JAILED');
+    expect(front({ ...MAC, jail: 'off', open: true })).toContain('This worker runs unconfined: its work was typed at this machine.');
     expect(open).toContain('This host is freebsd: check a tool’s flags before relying on them.');
     expect(open).toContain('Your shell is fish: quote a glob or a variable');
     // What `SHELL` holds is repeated only when it is a file name.

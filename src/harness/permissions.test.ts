@@ -49,7 +49,7 @@ const gateFor = (profile: Profile, reply: string | null, scope: { readonly repo?
     options.push(e.options);
     if (reply !== null) asker.answer(e.questionId, reply);
   });
-  const gate = permissionGate({ store, bus, asker, profile: () => profile, repo: scope.repo ?? '/repo', now: scope.now ?? (() => 1), unfenced: () => scope.unfenced === true });
+  const gate = permissionGate({ store, bus, asker, profile: () => profile, repo: scope.repo ?? '/repo', now: scope.now ?? (() => 1), unfenced: (ref) => ref.open === true || scope.unfenced === true });
   return { bus, ask: (ref, req = WRITE, signal) => gate(ref, req, signal), alerts: () => alerts, asked: () => asked, options: () => options, store, asker, closes: () => closes, decisions: () => decisions, decided: () => decided };
 };
 
@@ -363,6 +363,23 @@ describe('a card the dial reaching full-auto takes, and one it leaves', () => {
     const g = gateFor('manual', null, { unfenced: true });
     const { taken, told } = await dialMoved(g, [describePermission('Bash', { command: 'git push' }, '/repo')]);
     expect([taken, told]).toEqual([0, ['deny']]);
+  });
+});
+
+describe('a worker that runs open beside sandboxed ones', () => {
+  const PUSH = describePermission('Bash', { command: 'git push' }, '/repo');
+  const OPEN: WorkerRef = { workerId: 'w2', taskId: '41', mode: 'implement', open: true };
+
+  it('has its outward command held, and a sandboxed one’s runs', async () => {
+    const g = gateFor('full-auto', null);
+    expect(await g.ask(REF, PUSH)).toBe('allow');
+    expect(denialOf(await g.ask(OPEN, PUSH))).toContain('parked because: outward');
+    expect(g.asked()).toEqual([]);
+  });
+
+  it('changes nothing where BRIEFY_JAIL=off runs every worker unconfined: each one’s is held', async () => {
+    const g = gateFor('full-auto', null, { unfenced: true });
+    for (const ref of [REF, OPEN]) expect(denialOf(await g.ask(ref, PUSH))).toContain('parked because: outward');
   });
 });
 
