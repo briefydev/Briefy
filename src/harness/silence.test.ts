@@ -198,15 +198,40 @@ describe('the inactivity clock', () => {
     expect(say).toHaveBeenCalledWith('selected model', 'cannot connect');
   });
 
-  it.each(['tool', 'card'] as const)('holds for a running %s then bounds silence after it ends', (kind) => {
-    let held = kind === 'card';
-    const quiet = turnWatch({}, BUDGET_MS, () => held, vi.fn());
-    if (kind === 'tool') quiet.seen({ type: 'tool', id: 'call', name: 'Bash', input: {}, parent: null });
+  it('holds for a running tool then bounds silence after its result', () => {
+    const quiet = turnWatch({}, BUDGET_MS, () => false, vi.fn());
+    quiet.seen({ type: 'tool', id: 'call', name: 'Bash', input: {}, parent: null });
     vi.advanceTimersByTime(LONG_TOOL_MS);
     expect(quiet.fired()).toBe(false);
+    quiet.seen({ type: 'result', id: 'call', tail: 'done', ok: true, lines: [] });
+    vi.advanceTimersByTime(BUDGET_MS - 1);
+    expect(quiet.fired()).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(quiet.signal.aborted).toBe(true);
+  });
+
+  // A hold's end sends no event: counted from the look before, made a whole limit earlier, the worker was cut the
+  // moment its card was answered or its turn on the model came.
+  it('holds for a card, then gives a whole clock from the look that finds it answered', () => {
+    let held = true;
+    const quiet = turnWatch({}, BUDGET_MS, () => held, vi.fn());
+    vi.advanceTimersByTime(LONG_TOOL_MS - 1);
     held = false;
-    if (kind === 'tool') quiet.seen({ type: 'result', id: 'call', tail: 'done', ok: true, lines: [] });
     vi.advanceTimersByTime(BUDGET_MS);
+    expect(quiet.fired()).toBe(false);
+    vi.advanceTimersByTime(BUDGET_MS);
+    expect(quiet.signal.aborted).toBe(true);
+  });
+
+  it('counts the silence of a hold that ended from the work that follows it', () => {
+    let held = true;
+    const quiet = turnWatch({}, BUDGET_MS, () => held, vi.fn());
+    vi.advanceTimersByTime(LONG_TOOL_MS - 1);
+    held = false;
+    quiet.seen({ type: 'text', text: 'on with it' });
+    vi.advanceTimersByTime(BUDGET_MS - 1);
+    expect(quiet.fired()).toBe(false);
+    vi.advanceTimersByTime(1);
     expect(quiet.signal.aborted).toBe(true);
   });
 
