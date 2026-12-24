@@ -295,9 +295,10 @@ const lookingSaid = (l: Looked): string => {
 };
 
 /** **A call still being written** (the owner, 2026-10-23): `workerDoing`'s words, but a part whose object is not whole yet
- *  says its action alone — `changing`, `reading` — never `a call`, which no call is. */
+ *  says its action alone — `changing`, `reading` — never `a call`, which no call is. A call that runs something is not
+ *  running until it is written, so until then it is said as being written. */
 export const workerWriting = (call: WorkerCall): string =>
-  partsOf(call).map((part) => { const ph = phraseOf(part, 'running'); return part.on === '' ? ph.doing : said(ph); }).join(' · ');
+  call.subject === '' && (WORKER_ACTIONS[call.verb] ?? RUN) === RUN ? `writing ${call.verb === 'bash' ? 'a command' : 'a tool call'}` : partsOf(call).map((part) => { const ph = phraseOf(part, 'running'); return part.on === '' ? ph.doing : said(ph); }).join(' · ');
 
 /** **The programs that only look** (the owner, 2026-10-22: a pane of `Ran sed`, `Ran grep`, `Ran sed`, each with its
  *  lines): a run of calls made only of these folds into one exploration line (`turn-fold.ts`), the way the reference

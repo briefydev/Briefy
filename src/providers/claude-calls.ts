@@ -60,6 +60,10 @@ export const shownOf = (tool: string, input: Readonly<Record<string, unknown>>, 
 const NAMED_BY: Readonly<Record<string, string>> = { Read: 'file_path', Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path', Grep: 'pattern', Glob: 'pattern', Bash: 'command', WebFetch: 'url', WebSearch: 'query', Agent: 'description', Monitor: 'command' };
 const CHANGES: Readonly<Record<string, string>> = { Edit: 'new_string', Write: 'content', NotebookEdit: 'new_source' };
 
+/** The field whose lines a worker's row counts while a call is written: a change's text, a command's — a long script
+ *  takes minutes to write, and its lines are all the stream says meanwhile — and any other tool's open field. */
+const WRITES: Readonly<Record<string, string>> = { ...CHANGES, Bash: 'command', Monitor: 'command' };
+
 const texts = (v: unknown): Readonly<Record<string, string>> => (isObject(v) ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string')) : {});
 
 /** **A call being written, named as its row will be** (task row 100): Briefy's own by their names, the CLI's own as
@@ -75,9 +79,9 @@ export const writtenAs: Naming = (tool, f, cwd) => {
 
 /** **A worker's call being written, named as its pane will name the call** (the owner, 2026-10-23): the CLI's own tool
  *  name — the pane reads `Write`, `Bash` as it reads the call that follows (`worker-calls.ts`), so the words do not jump
- *  when it lands — and only the field that names it, once that field is whole; the lines of a change written so far. */
+ *  when it lands — and only the field that names it, once that field is whole; the lines written so far. */
 export const cliNaming: Naming = (tool, f) => {
   const by = NAMED_BY[tool];
   const whole = by === undefined ? undefined : f.whole[by];
-  return { name: tool, input: by === undefined || whole === undefined ? {} : { [by]: whole }, lines: changeLines(f, CHANGES[tool]) };
+  return { name: tool, input: by === undefined || whole === undefined ? {} : { [by]: whole }, lines: changeLines(f, WRITES[tool] ?? f.open?.key) };
 };

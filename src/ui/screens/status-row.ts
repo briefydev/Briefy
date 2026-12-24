@@ -7,13 +7,13 @@ import type { Flash } from '../../engine/motion.js';
 import { build, cellsWide, clipWords } from '../paint/lay.js';
 import { LEAD_SWEEP, movingClock, movingSpan, movingStar, sweptCells, type Moment } from '../paint/moving.js';
 import { c, p, type Cell, type Ink } from '../paint/model.js';
-import { clock, duration, shortClock, spanOf, spendCells } from '../paint/units.js';
+import { clock, duration, shortClock, spanOf, spanStart, spendCells } from '../paint/units.js';
 import { lastWorkerOf, taskSpend, type TaskNode, type Tree, type WorkerNode } from '../tree.js';
 import { taskWord } from '../../core/words.js';
 import { isGoalId } from '../../core/goal.js';
 import { doingRow } from './chat.js';
 import type { Seen, Watched } from './live-worker.js';
-import { heardSince, QUIET_AMBER_MS, quietFor, quietRedFor, stepLine } from './live-fact.js';
+import { heardSince, QUIET_AMBER_MS, quietFor, quietRedFor, stepLine, stepSince } from './live-fact.js';
 import { streamingCells } from '../thinking.js';
 import { contextCells, GLYPHS, RIGHT, rightAt } from './parts.js';
 import { titleOf, type Titles } from '../work-title.js';
@@ -94,13 +94,25 @@ const costOf = (i: StatusInput, at: Moment): readonly Cell[] => {
   const spend = w === null ? [] : spendCells(taskSpend(i.tree, i.taskId));
   const quiet = quietFor(i);
   const drift = quietInk(quiet, w);
-  const meta = build('base').cell(movingSpan('t4', i.tree.tasks[i.taskId], at));
+  const meta = build('base').putAll(clocksOf(i, at));
   const streaming = streamingOf(i, at);
   if (streaming.length > 0) meta.put('t4', ' · ').putAll(streaming);
   if (spend.length > 0) meta.put('t4', ' · ').putAll(spend);
   if (drift !== null) meta.put('t4', ' · ').put(drift, `quiet ${shortClock(quiet)}`);
   return meta.row().cells;
 };
+
+/** **The step's own clock, then the task's, named**: the task's alone beside `Thinking…` read as a thought of 24
+ *  minutes where the thought was seconds old. The task's stands alone for its first minute, where the two hardly differ,
+ *  and where the call's row above says how long the call has run. */
+const clocksOf = (i: StatusInput, at: Moment): readonly Cell[] => {
+  const task = i.tree.tasks[i.taskId];
+  const whole = movingSpan('t4', task, at);
+  const began = spanStart(task);
+  const since = i.rowSays === true || began === null || i.now - began < MS_PER_MIN ? null : stepSince(i.watched, i.taskId, i.now, i.tree);
+  return since === null ? [whole] : [movingClock('t4', { from: Math.max(since, began ?? since), short: true }, at), c('t4', ' · '), whole, c('t4', ' in all')];
+};
+const MS_PER_MIN = 60_000;
 
 /** What streams now, as the chat's row says it (`thinking.ts streamingCells`): the lines of the call being written, or
  *  the open thought's estimate counting up — none once its estimates stopped coming. */
