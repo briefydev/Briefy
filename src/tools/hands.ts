@@ -29,7 +29,7 @@ export const noHands = (repo: string): string =>
 
 /** A chat's do and check run on a browse worker's lease: none free refuses, and nothing falls through to a supervisor. */
 export const chatHands = <T>(ctx: ToolContext, work: (drive: WorkerDrive) => Promise<Result<T, string>>): Promise<Result<T, string>> =>
-  ctx.drive === undefined ? Promise.resolve(err(noHands(ctx.repo))) : ctx.drive((drive) => work(drive), ctx.progress);
+  ctx.drive === undefined ? Promise.resolve(err(noHands(ctx.repo))) : ctx.drive((drive) => work(drive), ctx.progress, ctx.callId);
 
 /** A read plans nothing and judges nothing: a goal's plan and its check are a browse worker's (`chatHands`). */
 const NO_WORKER: WorkerDrive['once'] = () => Promise.resolve(err('a goal is planned by a browse worker, and this call has none'));

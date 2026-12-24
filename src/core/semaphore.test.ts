@@ -676,6 +676,36 @@ describe('a slot taken back once a person has answered', () => {
   });
 });
 
+describe('a place given to the queue while its work waits on a person', () => {
+  it('starts what waits, is taken again at once, one over the count, and is given back once', async () => {
+    const { s, order, wait } = recorded(capsOf(1));
+    wait(s.take('goal', 'repo-a'), 'goal');
+    wait(s.take('build', 'repo-b'), 'build');
+    s.stepAside('goal');
+    s.stepAside('goal');
+    await Promise.resolve();
+    expect([order, s.state(), s.here('repo-a').running]).toEqual([['goal', 'build'], { taken: 1, waiting: 0, limit: 1 }, 0]);
+    s.stepBack('goal');
+    s.stepBack('goal');
+    expect([s.state().taken, s.here('repo-a').running]).toEqual([2, 1]);
+    s.stepAside('goal');
+    s.release('repo-a', 'goal');
+    s.stepBack('goal');
+    expect(s.state().taken).toBe(1);
+  });
+
+  it('keeps its bytes booked, as its process is alive', async () => {
+    const { s, wait } = weighed(4, 1);
+    wait(s.take('goal'), 'goal');
+    s.stepAside('goal');
+    wait(s.take('build'), 'build');
+    expect([s.state().taken, s.blockedBy('build')]).toEqual([0, 'memory']);
+    s.release('', 'goal');
+    await Promise.resolve();
+    expect(s.state()).toMatchObject({ taken: 1, waiting: 0 });
+  });
+});
+
 describe('a bound on how many starts wait', () => {
   it('refuses a new build start at the bound, said why, and still queues every better rank and every kept start', async () => {
     const { s, order, wait } = boundedBy({ n: 2 });
