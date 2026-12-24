@@ -304,7 +304,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     holdsRequest: requests.holds,
     run: (input, opts = {}) => keyGate(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }, (held) => local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)), () => requests.run({ ref: opts.ref ?? randomUUID(), input }, opts.signal, (caller) => {
       opts = { ...opts, signal: caller };
-      const kind = forcedKind(input, opts.as, knownTo(o));
+      const kind = forcedKind(input, opts.as, knownTo(o, front));
       const here = kind === 'command' ? null : answeredHere(o, input);
       if (isAction(kind, input, here)) {
         const [id, by] = [`t${String(n += 1)}`, { input, ...(opts.from === undefined ? {} : { from: opts.from }) }];

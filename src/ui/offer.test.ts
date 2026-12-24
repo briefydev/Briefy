@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { guessOf, offerRow, offersOf } from './offer.js';
+import { knownIn } from './derive.js';
 import { decisionOf } from './screens/offer-card.js';
 import type { Keyed } from './state.js';
 import type { TaskNode } from './tree.js';
@@ -168,6 +169,13 @@ describe('the next move as a chip (T19 row 2)', () => {
     it('says nothing under a command’s own output', () => {
       expect(under('/models', 'sonnet-5 answers you · opus-5 · fable-5 are available')).toEqual([]);
       expect(under('/budget', '$2.87 spent so far this month')).toEqual([]);
+    });
+
+    it('says nothing under a command that names a listed model by a name with a space', () => {
+      const fronts = { notice: '', chosen: true, fronts: [{ id: 'codex-thread:cli', model: 'default', mark: '', short: 'Some CLI · installed CLI', quota: 'plan' as const, priced: false, selected: true }], roles: [] };
+      const keys = (said: string): readonly string[] => offersOf({ reply: 'Chat model is now Some CLI', said, tasks: done, selected: '12', known: knownIn({ rows: [], fronts }) }).map((c) => c.key);
+      expect(keys('/use Some CLI')).toEqual([]);
+      expect(keys('/use Some CLI for this')).toEqual(['m', 'd']);
     });
 
     it('says nothing under new work filed', () => {

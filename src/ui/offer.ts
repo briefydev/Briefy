@@ -11,7 +11,7 @@
 //
 // The chips are the latest reply's and only its. A chip's task is the one Briefy's own news named, or the board row
 // selected; no reply's or person's words name it.
-import { commandNamed } from '../core/commands.js';
+import { commandNamed, type Known } from '../core/commands.js';
 import { route } from '../core/router.js';
 import { resumeLift, stoppedByYou } from '../core/words.js';
 import type { Keyed } from './state.js';
@@ -44,6 +44,8 @@ export type OfferInput = {
   /** The reply was read back when the room reopened (a restart, a folder switched back to), not heard live: the one
    *  reply a waiting take may stand under without naming it (`waitingTake`). */
   readonly reopened?: boolean;
+  /** The names a command's words may be here, so the line reads as the daemon read it. */
+  readonly known?: Known | undefined;
 };
 
 /** **The turns whose answer can be about the work**, so the row the sidebar has selected may stand in for a
@@ -60,7 +62,7 @@ const ABOUT_WORK: ReadonlySet<string> = new Set(['chat', 'event']);
  *  The router is asked rather than second-guessed: what a line *is* has one owner (`core/router.ts`, R7), the
  *  same one the verifier asks of a task's brief. An empty `said` — a reply with nothing before it — routes to
  *  `chat`, which leaves a daemon's own news able to offer as it always has (the drive's row 11). */
-const inherits = (said: string): boolean => ABOUT_WORK.has(route(said).kind);
+const inherits = (said: string, known?: Known): boolean => ABOUT_WORK.has(route(said, known).kind);
 
 /** The tasks a reply is about: those Briefy's own news named, else the board row selected where the answer could be
  *  about the work at all. */
@@ -68,7 +70,7 @@ const tasksOf = (i: OfferInput): readonly string[] => {
   if (i.memory === true) return [];
   const named = [...new Set((i.news ?? []).flatMap((n) => (n.taskId === undefined ? [] : [n.taskId])))];
   if (named.length > 0) return named;
-  const one = inherits(i.said) ? i.selected ?? (i.reopened === true ? waitingTake(i) : null) : null;
+  const one = inherits(i.said, i.known) ? i.selected ?? (i.reopened === true ? waitingTake(i) : null) : null;
   return one === null ? [] : [one];
 };
 
@@ -180,14 +182,14 @@ const newsIn = (said: Keyed | undefined): Pick<OfferInput, 'news'> => (said?.kin
 /** The latest reply's chips, off the room and the tree (R7: one reading for the frame and for the keys): the
  *  last reply that has settled, the line that asked before it — yours, or the daemon's note — and the board.
  *  None while the reply is still streaming, and none once the conversation has moved past it. */
-export const latestOffer = (o: { readonly lines: readonly Keyed[]; readonly tree: Tree; readonly selected: string | null; /** The reply whose offer Esc put away (`ui.offerShut`). */ readonly shut?: number; /** Each task's record of what it made (`core/made.ts`). */ readonly made?: MadeHeld; /** The first line heard live after the room was read back (`Screen.heardFrom`): a reply before it was reopened on. */ readonly heardFrom?: number }): readonly Chip[] => {
+export const latestOffer = (o: { readonly lines: readonly Keyed[]; readonly tree: Tree; readonly selected: string | null; /** The reply whose offer Esc put away (`ui.offerShut`). */ readonly shut?: number; /** Each task's record of what it made (`core/made.ts`). */ readonly made?: MadeHeld; /** The first line heard live after the room was read back (`Screen.heardFrom`): a reply before it was reopened on. */ readonly heardFrom?: number; readonly known?: Known }): readonly Chip[] => {
   const at = o.lines.findLastIndex((l) => l.kind === 'reply');
   const reply = o.lines[at];
   if (reply?.kind !== 'reply' || !reply.done || reply.seq === o.shut) return [];
   const asked = o.lines.slice(0, at).findLastIndex((l) => l.kind === 'you' || l.kind === 'note');
   const said = o.lines[asked];
   const tasks = o.tree.order.map((taskId) => offerRow(o.tree, taskId, o.made));
-  return offersOf({ reply: reply.text, said: said?.kind === 'you' || said?.kind === 'note' ? said.text : '', ...newsIn(said), tasks, selected: o.selected, memory: reply.memory === true, reopened: reply.seq < (o.heardFrom ?? -Infinity) }).map((chip) => ({ ...chip, at: reply.seq }));
+  return offersOf({ reply: reply.text, said: said?.kind === 'you' || said?.kind === 'note' ? said.text : '', ...newsIn(said), tasks, selected: o.selected, memory: reply.memory === true, reopened: reply.seq < (o.heardFrom ?? -Infinity), known: o.known }).map((chip) => ({ ...chip, at: reply.seq }));
 };
 
 type Open = { readonly draft: string; readonly focus: string; readonly attached: string | null; readonly busy: boolean; readonly popup: boolean; readonly card: boolean };
