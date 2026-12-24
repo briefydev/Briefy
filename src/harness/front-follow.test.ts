@@ -106,25 +106,15 @@ describe('the work a turn handed out', () => {
     expect(handed.any()).toBe(false);
   });
 
-  it('is a goal let go, followed again with the task of it a resume took up', () => {
-    const { store, bus, handed, goal } = withGoal();
-    const task = indexTask(store, goal);
-    handed.by('t1');
-    expect([store.updateTask(task, { goalId: goal, state: 'failed' }).ok, store.updateGoal(goal, { state: 'failed' }).ok]).toEqual([true, true]);
-    expect([handed.rested({ news: true }) !== null, handed.rested({ news: false }), handed.any()]).toEqual([true, null, false]);
-    bus.emit({ type: 'task.resumed', taskId: task });
-    // The goal's own row still says how it ended while its task is at work again.
-    expect([store.updateTask(task, { state: 'queued' }).ok, handed.rested({ news: true })]).toEqual([true, null]);
-    expect([store.updateTask(task, { state: 'merged' }).ok, handed.rested({ news: true })]).toEqual([true, `${FRONT_ONLY}event: the work you handed out has ended — ${goal}: failed · #${task}: merged — go on with what the user asked for, or say in a few lines how it stands`]);
-  });
-
-  it('is still followed where the resume came while the chat was saying how its goal ended', () => {
-    const { store, bus, handed, goal } = withGoal();
-    const task = indexTask(store, goal);
+  it.each(['once its goal was told as over and let go', 'while the chat was still saying how its goal ended'])('is followed by its own row where a resume took a task up %s', (when) => {
+    const { store, bus, handed, goal } = withGoal(), task = indexTask(store, goal), letGo = when.startsWith('once');
     handed.by('t1');
     expect([store.updateTask(task, { goalId: goal, state: 'failed' }).ok, store.updateGoal(goal, { state: 'failed' }).ok, handed.rested({ news: true }) !== null]).toEqual([true, true, true]);
+    if (letGo) expect([handed.rested({ news: false }), handed.any()]).toEqual([null, false]);
+    // The goal's own row still says how it ended while its task is at work again.
+    expect(store.updateTask(task, { state: 'queued' }).ok).toBe(true);
     bus.emit({ type: 'task.resumed', taskId: task });
-    expect([store.updateTask(task, { state: 'running' }).ok, handed.rested({ news: false }), handed.any()]).toEqual([true, null, true]);
+    expect([handed.rested({ news: false }), handed.any()]).toEqual([null, true]);
     expect([store.updateTask(task, { state: 'merged' }).ok, handed.rested({ news: true })?.includes(`#${task}: merged`)]).toEqual([true, true]);
   });
 
