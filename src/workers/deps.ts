@@ -250,10 +250,13 @@ export const withShared = (c: Compiled, installed: Installed): Compiled => {
 };
 
 /** The folder cloned, copy-on-write, or false where this disk (or this platform's `cp`) cannot: nothing half made
- *  is left behind for a link to trip over. A link given is followed (`-H`): a copy of the link is the owner's folder. */
-export const cloned = async (from: string, to: string): Promise<boolean> => {
-  const args = platform() === 'darwin' ? ['-c', '-H', '-R', from, to] : ['-H', '-R', '--reflink=always', from, to];
-  if ((await tryCatch(() => run('cp', args))).ok) return true;
+ *  is left behind for a link to trip over. A link given is followed (`-H`): a copy of the link is the owner's folder.
+ *  `full`: copied whole where it cannot be cloned, as macOS's `cp` does anyway, and a folder alone, never a link. */
+export const cloned = async (from: string, to: string, o: { readonly full?: true } = {}): Promise<boolean> => {
+  const full = o.full === true, follow = full ? [] : ['-H'];
+  const args = platform() === 'darwin' ? ['-c', ...follow, '-R', from, to] : [...follow, '-R', `--reflink=${full ? 'auto' : 'always'}`, from, to];
+  const made = await tryCatch(async () => { await run('cp', args); return !full || (await lstat(to)).isDirectory(); });
+  if (made.ok && made.value) return true;
   await outOfTheWay(to, basename(to));
   return false;
 };
@@ -325,7 +328,7 @@ export const markOf = (dir: string, name: string): number | null => {
 };
 
 /** **The installs a clean install makes again from a lockfile in the same folder**, and those lockfiles: npm's, pnpm's,
- *  yarn's and bun's into `node_modules` (`harness/throwaway.ts FRESH` runs each); uv's into the `.venv` beside it, and
+ *  yarn's and bun's into `node_modules` (`kept-install.ts FRESH` names each); uv's into the `.venv` beside it, and
  *  poetry's where it keeps the environment in the project, which it names `.venv` too. No other installed folder has
  *  one lockfile that makes it again. */
 export const INSTALLED_FROM: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([[SPREAD, LOCK_FILES], ['.venv', ['uv.lock', 'poetry.lock']]]);
@@ -333,9 +336,9 @@ export const LOCKS: readonly string[] = [...INSTALLED_FROM.values()].flat();
 
 /** A checkout's lockfile: where it is, and its text. Two installs from the same bytes are the same install. */
 export type Lock = { readonly file: string; readonly text: string };
-/** The lockfile a checkout holds; null where it holds none. */
-const lockOf = (dir: string): Lock | null => {
-  const file = LOCKS.map((l) => join(dir, l)).find((p) => existsSync(p));
+/** The lockfile a checkout holds, the first of `names`; null where it holds none. */
+export const lockOf = (dir: string, names: readonly string[] = LOCKS): Lock | null => {
+  const file = names.map((l) => join(dir, l)).find((p) => existsSync(p));
   if (file === undefined) return null;
   const text = shortWritten(file);
   return text === null ? null : { file, text: String(text) };
@@ -368,7 +371,7 @@ export const madeFrom = async (dir: string, name: string): Promise<string | null
 export const madeFor = async (dir: string, name: string, lock: Lock): Promise<boolean> => {
   const from = await madeFrom(dir, name);
   if (from !== '') return from === keyOf(lock);
-  const theirs = lockOf(dir);
+  const theirs = lockOf(dir, INSTALLED_FROM.get(name));
   if (theirs?.text !== lock.text) return false;
   const mark = markOf(dir, name);
   const written = await tryCatch(() => stat(theirs.file));

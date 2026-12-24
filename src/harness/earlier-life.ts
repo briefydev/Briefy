@@ -11,8 +11,9 @@
 import { closeSync, openSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { KEPT, WORKER } from '../core/budgets.js';
+import { paths } from '../core/paths.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { plural } from '../core/words.js';
 import { taskRows, type Store } from '../memory/store.js';
@@ -24,7 +25,7 @@ import { EDITS } from './snapshot.js';
 
 const DAY_MS = 86_400_000;
 /** The daemon's own temp folders, by the prefix each maker gives them: a re-gate's throwaway checkout
- *  (`throwaway.ts`), a folder probe's own git (`inspect.ts`). A day untouched is an earlier life's. */
+ *  (`throwaway.ts`, now under the home), a folder probe's own git (`inspect.ts`). A day untouched is an earlier life's. */
 const LEFT: readonly string[] = ['briefy-checkout-', 'briefy-inspect-'];
 /** What a run keeps under the home while it lives, each made again by the next: a terminal's FIFO and tty name
  *  (`workers/pty.ts` before task row 128: an older Briefy's home still holds them), a jailed CLI's launcher (`workers/codex.ts`), a forwarder's socket (`workers/forward.ts`), an
@@ -84,8 +85,9 @@ export const afterBoot = async (o: { readonly store: Pick<Store, 'tasks' | 'goal
   const now = o.now ?? Date.now(), named = namedCheckouts(o.store), live = new Set((named ?? []).map((c) => scratchKey(c)));
   const weekOld = (dir: string): Promise<readonly string[]> => removeWhere(join(o.home, dir), olderThan(join(o.home, dir), now, WORKER.reclaimAfterDays));
   const unheld = (dir: string): Promise<readonly string[]> => removeWhere(join(o.home, dir), async (name) => named !== null && !live.has(name) && (await olderThan(join(o.home, dir), now, 0)(name)));
-  const [temp, plugins, shots, drops, chat, edits, scratch, pages, aside] = await Promise.all([
+  const [temp, cut, plugins, shots, drops, chat, edits, scratch, pages, aside] = await Promise.all([
     sweepTempLeftovers(o.tmp ?? tmpdir(), now),
+    sweepTempLeftovers(join(o.home, basename(paths.checks)), now),
     forgetWorkerPlugins(join(o.home, 'vendor')),
     removeWhere(join(o.home, 'shots'), spentShots(o.store, now)),
     weekOld('drops'),
@@ -100,6 +102,7 @@ export const afterBoot = async (o: { readonly store: Pick<Store, 'tasks' | 'goal
   ]);
   const said: readonly { readonly names: readonly string[]; readonly what: string }[] = [
     { names: temp, what: `${plural(temp.length, 'temp folder')} an earlier daemon left` },
+    { names: cut, what: `${plural(cut.length, 'throwaway checkout')} an earlier daemon left` },
     { names: plugins, what: `the plugin downloads in ${plural(plugins.length, 'worker home')}` },
     { names: shots, what: `the screenshots of ${plural(shots.length, 'task')} finished a week ago or more` },
     { names: [...drops, ...chat], what: `${plural(drops.length + chat.length, 'picture')} dropped, or taken of a page for the chat, a week old or more` },
