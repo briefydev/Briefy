@@ -19,7 +19,7 @@ import { MEMORY } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
 import { memoryIdOf } from '../memory/rules.js';
 import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, overCapLines } from '../memory/view.js';
-import { roleCommand } from './role-command.js';
+import { chosenChat, roleCommand } from './role-command.js';
 import { asProfile, PROFILES, type Profile } from './modes.js';
 import { phoneDialRefusal } from './phone-dial.js';
 import { asReviewMode } from './review.js';
@@ -37,7 +37,6 @@ import { budgetSaid, modelRowsText, modelsText, modeText, statusText } from './f
 import { switchSaid } from './switch-door.js';
 import { digestText } from './digest.js';
 import { COMPAT } from '../providers/catalog.js';
-import { fitDiscovered } from './discovery.js';
 import { dialSaid, shadowDigestLine } from './shadow.js';
 import { githubReview } from './pr-review.js';
 import { startRace } from './race.js';
@@ -164,12 +163,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   // rows where a person wanted a sentence. What is left is what is **running**, and what it has cost.
   '/status': (o, front, rest) => statusText(o, front, rest[0]),
   '/role': roleCommand,
-  // A pick waits for the daemon's one ask where the kept list is old or lacks it, as `/role` does (2026-11-16).
-  '/use': async (_o, front, rest) => {
-    await fitDiscovered([rest.join(' ')]);
-    const r = await front.select(rest.join(' '));
-    return r.ok ? r.value : r.error;
-  },
+  '/use': (_o, front, rest) => chosenChat(front, rest.join(' ')),
   '/memory': (o, _front, rest) => {
     const kind = asKind(rest[0] ?? '');
     if (rest.length > 0 && kind === null) return `no such kind: ${rest[0] ?? ''} · ${memoryHelp()}`;
