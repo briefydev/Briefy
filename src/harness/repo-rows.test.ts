@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createElsewhere, goneSummary, knownSummary, reposSummary, type Known } from './repo-rows.js';
+import { createElsewhere, goneSummary, knownSummary, reposSummary, withOrigin, type Known } from './repo-rows.js';
 import { openStore } from '../memory/store.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { Store, TaskPatch } from '../memory/store.js';
@@ -62,6 +62,18 @@ describe('reposSummary', () => {
     mkdirSync(back);
     expect(named(reposSummary(s, knows([back])))).toEqual([back]);
     rmSync(back, { recursive: true });
+  });
+
+  it('says whether an attached repo has an origin, and leaves the others unread', async () => {
+    const [local, published, other] = ['local', 'published', 'other'].map((name) => {
+      const at = mkdtempSync(join(tmpdir(), `briefy-${name}-`));
+      execFileSync('git', ['init', '-q', at]);
+      if (name !== 'local') execFileSync('git', ['-C', at, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
+      return at;
+    }) as [string, string, string];
+    const rows = await withOrigin(reposSummary(store(), { ...knows([local, published, other]), attached: [local, published] }));
+    if (!rows.ok) throw new Error(rows.error);
+    expect(Object.fromEntries(rows.value.map((r) => [r.repo, r.origin]))).toEqual({ [local]: false, [published]: true, [other]: undefined });
   });
 
   // §4b: the row's second line says which of the three the folder is. It used to say `no git` to all of them,

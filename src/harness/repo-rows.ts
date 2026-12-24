@@ -20,11 +20,12 @@ import type { Store } from '../memory/store.js';
 import type { Config } from '../core/config.js';
 import { heldCheckouts, type Held } from './repo-holdings.js';
 import { chatStart } from './chat-start.js';
+import { remotesOf } from './checkout-now.js';
 
 /** One repo's crew at a glance: how many tasks sit in each column (a card that is up counts under the state it
  *  interrupted — the asker does not know tasks), and whether a client is attached to it now. */
 type Git = 'repo' | 'unborn' | 'none';
-export type RepoSummary = { readonly repo: string; readonly name: string; readonly attached: boolean; readonly tasks: number; readonly counts: Readonly<Record<BoardColumn, number>>; /** The branch its checkout is on — the rail's second line for a repo (31.2). */ readonly branch: string; /** The folder it sits in, home-shortened: what the second line adds when two repos share a name (§P4). */ readonly parent: string; /** What git makes of the folder (§4b), so the second line can say which of the three it is. */ readonly git: Git };
+export type RepoSummary = { readonly repo: string; readonly name: string; readonly attached: boolean; readonly tasks: number; readonly counts: Readonly<Record<BoardColumn, number>>; /** The branch its checkout is on — the rail's second line for a repo (31.2). */ readonly branch: string; /** The folder it sits in, home-shortened: what the second line adds when two repos share a name (§P4). */ readonly parent: string; /** What git makes of the folder (§4b), so the second line can say which of the three it is. */ readonly git: Git; /** Whether it has a remote named origin (`withOrigin`). */ readonly origin?: boolean };
 
 /** A repo whose folder is no longer on disk: what `/repo` lists under its own heading. */
 /** What a set-aside still holds and when (`renew.ts`): its rows were the earlier project at this path. */
@@ -210,6 +211,11 @@ export const reposSummary = (store: Store, o: Known, home: string = homedir()): 
   const rows = rowsFor(store, o, 'on disk', (c): RepoSummary => ({ repo: c.repo, name: basename(c.repo) || c.repo, attached: attached.has(pathId(c.repo)), tasks: totalOf(c.counts), counts: c.counts, parent: underHome(dirname(c.repo), home), ...gitOf(c.repo) }));
   return rows.ok ? ok([...rows.value].sort((a, b) => b.counts['needs you'] - a.counts['needs you'] || a.name.localeCompare(b.name))) : rows;
 };
+
+/** The rows as `repos.list` answers them: an attached repo, the only kind whose board is open, also says whether it has
+ *  an origin a pull request could go to. The rest are left unread, since each read is a git process. */
+export const withOrigin = async (rows: Result<readonly RepoSummary[], string>): Promise<Result<readonly RepoSummary[], string>> =>
+  rows.ok ? ok(await Promise.all(rows.value.map(async (r) => (r.attached ? { ...r, origin: (await remotesOf(r.repo)).includes('origin') } : r)))) : rows;
 
 /** The other half: the repos whose folder is no longer on disk, with what they still hold. `/repo` lists them
  *  under their own heading, so the history stays reachable while the sidebar stays a list of places (§P4). */
