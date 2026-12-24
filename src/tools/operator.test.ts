@@ -297,7 +297,7 @@ describe('the git tool (know and act)', () => {
 
   // Security pass 2026-09-25: `git grep -O<cmd>` ran <cmd> through the shell as a silent read, on every dial and on
   // turns nobody typed; `config core.fsmonitor <cmd>` then `status` did it in two reads. Measured on git 2.50.
-  it('reads only what only looks; a line that hands git a program is a card on every dial', () => {
+  it('reads only what only looks; a line that hands git a program is a card on every dial', async () => {
     const programs = [
       ['grep', '-Otouch /tmp/pwned;true', '-e', 'a'], ['grep', '-iOsh', '-e', 'a'], ['grep', '--op=sh', '-e', 'a'], ['grep', '--open-files-in-pager', '-e', 'a'], ['grep', '-O', '-e', 'a'],
       ['-c', 'core.fsmonitor=sh', 'status'], ['-c', 'alias.x=!sh', 'x'], ['--config-env=diff.external=EDITOR', 'diff'], ['--exec-path=/tmp', 'help', '-w', 'log'], ['-c', 'init.templateDir=/tmp/hooks', 'init'],
@@ -307,6 +307,9 @@ describe('the git tool (know and act)', () => {
       ['difftool', '-y', 'HEAD~1'], ['filter-branch', '--tree-filter', 'sh'], ['instaweb'], ['daemon'],
     ];
     for (const args of programs) expect(gitPermission(args), args.join(' ')).toBe('outward');
+    // …and says why, but for the two verbs that ask because they serve the repo to others.
+    const cards = await Promise.all(programs.map(async (args) => ({ args, said: await git.askedOf?.({ args }) })));
+    expect(cards.filter(({ said }) => said?.includes('outside the sandbox. Run “git ') !== true).map(({ args }) => args)).toEqual([['instaweb'], ['daemon']]);
     // A setting pushed in front of a push is still the push: a card on every dial.
     expect(gitPermission(['-c', 'core.sshCommand=sh', 'push'])).toBe('outward');
     const writes = [
@@ -439,6 +442,20 @@ describe('the git tool (know and act)', () => {
     expect(git.askedOf?.({ args: ['merge', '--no-ff', 'main', '-m', 'Merge main: keep --wrap'] })).toBe('run “git merge --no-ff main -m \'Merge main: keep --wrap\'” in this checkout?');
     expect(git.permissionOf({ args: ['-C', '/tmp/x', 'merge', 'main'] })).toBe('read');
     expect(git.permissionOf({ args: ['merge', 'main'] })).toBe('write');
+  });
+
+  it.each([
+    [['switch', '-c', 'x'], ['-c', 'protocol.file.allow=always', 'submodule', 'add', '../lib', 'lib'], '“-c protocol.file.allow” gives git a setting, and a setting can name a program for git to run outside the sandbox. Run “git switch -c x && git -c protocol.file.allow=always submodule add ../lib lib” in this checkout?'],
+    [['--no-pager', '--exec-path=/tmp', 'log'], null, '“--exec-path” gives git a setting, and a setting can name a program for git to run outside the sandbox. Run “git --no-pager --exec-path=/tmp log” in this checkout?'],
+    [['config', '--global', 'core.pager', 'less'], null, '“git config core.pager” gives git a setting, and a setting can name a program for git to run outside the sandbox. Run “git config --global core.pager less” in this checkout?'],
+    [['config', '-e'], null, '“git config -e” gives git a setting, and a setting can name a program for git to run outside the sandbox. Run “git config -e” in this checkout?'],
+    [['rebase', '--exec=make', 'main'], null, '“git rebase --exec” can have git run another program, outside the sandbox. Run “git rebase --exec=make main” in this checkout?'],
+    [['submodule', 'foreach', 'ls'], null, '“git submodule foreach” can have git run another program, outside the sandbox. Run “git submodule foreach ls” in this checkout?'],
+    [['difftool', 'HEAD'], null, '“git difftool” can have git run another program, outside the sandbox. Run “git difftool HEAD” in this checkout?'],
+  ] as const)('says why it asks about %j then %j', async (args, then, said) => {
+    const input = { args: [...args], ...(then === null ? {} : { then: [[...then]] }) };
+    expect(await git.askedOf?.(input)).toBe(said);
+    expect(git.permissionOf(input)).toBe('outward');
   });
 
   // The developer drive, 2026-12-10: "run “git push -u origin main” in this checkout?" said neither where origin points
