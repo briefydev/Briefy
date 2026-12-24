@@ -417,6 +417,11 @@ it('keeps check news on cheap row entries and refreshes the selected row’s tab
   expect(title(retry)).toBe('Board   Changes   Review   Checks ●');
   const refused = advance(retry, ev({ type: 'task.verified', taskId: '84', passed: false, checks: [{ name: 'test', ok: false, rule: '', evidence: 'broken' }] }));
   expect(title(refused)).toBe('Board   Changes   Review   Checks ✗');
+  // Red once and green again on the quick checks, then returned by the verdict: the older green is not the last word.
+  const again = advance(red, ev({ type: 'task.progress', taskId: '84', check: 'test', ok: true, ms: 10, runs: 3 }));
+  expect(title(again)).toBe('Board   Changes   Review   Checks ✓');
+  const once = advance(again, ev({ type: 'task.verified', taskId: '84', passed: false, checks: [{ name: 'committed', ok: false, rule: '', evidence: 'uncommitted: ?? c.txt', once: true }] }));
+  expect([title(once), title(advance(once, started('84')))]).toEqual(['Board   Changes   Review   Checks ✗', 'Board   Changes   Review   Checks ✗']);
   const renewed = advance(advance(refused, started('84')), ev({ type: 'task.progress', taskId: '84', check: 'test', ok: true, ms: 10, runs: 3 }));
   expect(title(renewed)).toBe('Board   Changes   Review   Checks ✓');
 });

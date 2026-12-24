@@ -12,7 +12,7 @@ export const heardBy = (store: Pick<Store, 'events'>, taskId: string, retries: n
   return (check) => retries >= KILL.verifyRetries || told.has(check);
 };
 
-const marksOf = (c: Check): Pick<Check, 'notChecked' | 'tests' | 'declared'> => ({ ...(c.notChecked === true ? { notChecked: true } : {}), ...(c.tests === true ? { tests: true } : {}), ...(c.declared === true ? { declared: true } : {}) });
+const marksOf = (c: Check): Pick<Check, 'notChecked' | 'tests' | 'declared' | 'once'> => ({ ...(c.notChecked === true ? { notChecked: true } : {}), ...(c.tests === true ? { tests: true } : {}), ...(c.declared === true ? { declared: true } : {}), ...(c.once === true ? { once: true } : {}) });
 /** The files a check kept (`kept.ts`), as the event keeps them: its own copies, never the verifier's list. */
 const keptState = (c: Check): { readonly kept?: import('../core/events.js').KeptFile[] } => (c.kept === undefined ? {} : { kept: c.kept.map((file) => ({ ...file })) });
 

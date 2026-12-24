@@ -15,3 +15,11 @@ export const checkStatus = (check: CheckRow): CheckStatus => {
   if (!check.ok) return 'fail';
   return check.warning === true ? 'noted' : 'ok';
 };
+
+/** Why a task went back to its worker: what its row says of it, and whether that was the one return a check of Briefy's
+ *  own makes (`harness/verify.ts onceOnly`), which is no refusal. */
+export type Returned = { readonly said: string; readonly once: boolean };
+export const returnedFor = (red: readonly { readonly name: string; readonly once?: true | undefined }[]): Returned => {
+  const once = red.length > 0 && red.every((row) => row.once === true);
+  return { said: `${once ? 'went back once for' : 'gate refused'} ${red.map((row) => row.name).join(' · ')}`, once };
+};
