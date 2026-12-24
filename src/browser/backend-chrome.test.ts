@@ -53,10 +53,11 @@ describe('our own Chrome with no browser work', () => {
 });
 
 /** Our own Chrome beside a site of one page, both gone after. */
-const withOwn = async (run: (o: { readonly own: OwnChrome; readonly origin: string; /** A page of the site opened headless in the caller's tab. */ readonly goTo: (path: string, caller?: string) => ReturnType<OwnChrome['ask']>; readonly looked: ReturnType<typeof vi.fn>; readonly said: readonly string[]; /** The cookie each page was asked for with. */ readonly cookies: readonly string[]; /** Ends the file `/file` is still sending. */ readonly finishFile: () => void }) => Promise<void>): Promise<void> => {
-  const cookies: string[] = [];
+const withOwn = async (run: (o: { readonly own: OwnChrome; readonly origin: string; /** A page of the site opened headless in the caller's tab. */ readonly goTo: (path: string, caller?: string) => ReturnType<OwnChrome['ask']>; readonly looked: ReturnType<typeof vi.fn>; readonly said: readonly string[]; /** The cookie each page was asked for with. */ readonly cookies: readonly string[]; /** Every address the site was asked for. */ readonly asked: readonly string[]; /** Ends the file `/file` is still sending. */ readonly finishFile: () => void }) => Promise<void>): Promise<void> => {
+  const cookies: string[] = [], asked: string[] = [];
   let finish = (): void => undefined;
   const server = createServer((req, res) => {
+    asked.push(req.url ?? '');
     if (req.url === '/file') {
       // Chrome holds a first piece this type could be guessed from; told not to guess, it begins at once.
       res.writeHead(200, { 'content-type': 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-disposition': 'attachment; filename="a.bin"' });
@@ -76,7 +77,7 @@ const withOwn = async (run: (o: { readonly own: OwnChrome; readonly origin: stri
   const own = createOwnChrome({ binary: looked, profile: join(dir, 'chrome'), log: (line) => said.push(line) });
   try {
     const goTo = (path: string, caller = 'a'): ReturnType<OwnChrome['ask']> => own.ask({ type: 'navigate', url: `${origin}${path}`, caller }, { headless: true });
-    await run({ own, origin, goTo, looked, said, cookies, finishFile: () => { finish(); } });
+    await run({ own, origin, goTo, looked, said, cookies, asked, finishFile: () => { finish(); } });
   } finally {
     await own.stop();
     server.close();
@@ -148,19 +149,25 @@ describe.skipIf(binary === '')('a tab of our own Chrome', () => {
     await vi.waitFor(() => { expect(own.wire()).toBeNull(); }, WAIT_MS);
   }), TEST_MS);
 
-  onHost('stays while a file is still being saved, and goes once it is', () => withOwn(async ({ own, goTo, finishFile }) => {
+  onHost('stays while a file is still being saved, and goes once it is', () => withOwn(async ({ own, goTo, said, asked, finishFile }) => {
     expect((await chromeStarted(() => goTo('/a'), write)).ok).toBe(true);
-    const wire = own.wire(), states: unknown[] = [];
-    wire?.on((method, p) => { if (method.startsWith('Browser.download')) states.push(p['state'] ?? 'began'); });
-    void goTo('/file');
+    const wire = own.wire(), states: unknown[] = [], heard: string[] = [];
+    if (wire === null) throw new Error('the browser is not up');
+    wire.on((method, p) => {
+      heard.push([method, p['errorText'], p['state']].filter((w) => typeof w === 'string').join(' '));
+      if (method.startsWith('Browser.download')) states.push(p['state'] ?? 'began');
+    });
+    // Not waited for: a file still being saved may hold the answer. A failed wait shows it beside what the browser did.
+    void goTo('/file').then((answer) => heard.push(`answered ${JSON.stringify(answer)}`));
+    const sofar = (): string => JSON.stringify({ asked, heard, said, same: own.wire() === wire });
     try {
-      await vi.waitFor(() => { expect(states).toContain('began'); }, WAIT_MS);
+      await vi.waitFor(() => { expect(states, sofar()).toContain('began'); }, WAIT_MS);
       expect(await own.ask({ type: 'close', caller: 'a' })).toMatchObject({ ok: true, value: { of: 'closed' } });
-      for (let i = 0; i < 20; i += 1) await wire?.call('Target.getTargets');
+      for (let i = 0; i < 20; i += 1) await wire.call('Target.getTargets');
       expect(own.wire()).toBe(wire);
     } finally {
       finishFile();
     }
-    await vi.waitFor(() => { expect([own.wire(), states.at(-1)]).toEqual([null, 'completed']); }, WAIT_MS);
+    await vi.waitFor(() => { expect([own.wire(), states.at(-1)], sofar()).toEqual([null, 'completed']); }, WAIT_MS);
   }), TEST_MS);
 });
