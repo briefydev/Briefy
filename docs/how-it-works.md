@@ -897,7 +897,8 @@ measured.
 | Web fetch | untrusted input and a way out (the URL carries data) | Codex worker: the proxy's card. The other vendor's CLI worker, headless: the same egress policy is asked in its hook (the list, a grant for this repo, or a card). Its attach terminal: you are at it, and the CLI's own prompts are yours |
 | Context servers (`/context add`) | untrusted input and a way out (its queries reach its server) | Allowed without a card. A server started by command runs in the jail on every route (on the other vendor's CLI through its command prefix, `jail-prefix.ts`), so a new site is the proxy's card. A server named by URL is reached at that URL alone, which you chose when you added it; on the other vendor's CLI routes that call leaves outside the proxy |
 | Hosts on the egress list, and hosts allowed always for this repo | a way out | The list is never asked: model APIs, package registries and code hosts are on it. An "always for this repo" answer lasts 7 days or until you revoke it, then the host is asked again; the card says so before you answer |
-| Any other host, on every dial, full-auto too | a way out | A card: allow once, always for this repo, no, or, on a task's card, any site for this task. That last lets through every site the task asks for by name, its other waiting cards with it, until the task ends, reads a secret, or Briefy restarts; it is never saved, the task could send project files to any of those sites, and each one reached this way is said in the conversation. An address by number, or a name with no dot, still asks. Moving the dial to full-auto leaves a card up. A host's card nobody answers for 3 minutes while it heads the queue closes as not answered: the worker goes on without that host, nothing pauses, the row says so, and the task's next resume asks again |
+| Any other host, on every dial, full-auto too | a way out | A card: allow once (for this worker's life, and for the checks of its work), always for this repo, no, or, on a task's card, any site for this task. That last lets through every site the task asks for by name, its other waiting cards with it, until the task ends, reads a secret, or Briefy restarts; it is never saved, the task could send project files to any of those sites, and each one reached this way is said in the conversation. An address by number, or a name with no dot, still asks. Moving the dial to full-auto leaves a card up. A host's card nobody answers for 3 minutes while it heads the queue (a check's: from when it was raised, and for the task's checks alone) closes as not answered: the worker goes on without that host, nothing pauses, the row says so, and the task's next resume asks again |
+| A site a declared check reaches | a way out | What its task may reach, through a proxy of the run's own: the two rows above, the new-site card on an unfinished task included. A goal's branch and finished work raise no card: a site not already allowed is refused, and named where the check is red |
 
 ## What each route keeps of the CLI you know
 
@@ -1268,6 +1269,20 @@ When you open a CLI yourself, more of it is yours:
   **retry** sends it back to the worker with what failed while **accept** takes it as done with that said. A red check
   that is the task's own, below, goes back to the worker. A check that only ran past its time limit raises the same
   card any timed-out check does.
+- **A check reaches what its task may.** Each run of one is given a proxy of its own, shut with the run. Through it go
+  the hosts on Briefy's list and those you allowed always for the repo; for a task's check, also what you answered that
+  task's worker: a site allowed once, or any site for this task while that answer holds. A code host or package
+  registry is read, never written to. A new site while the task is unfinished raises the same card on that task, and
+  the wait is not charged to the check's time limit, up to 3 minutes in all for one run: past that, or once the tool that
+  asked has given up, the site is refused for that run. A check of a goal's branch, or of work that is over, asks nobody:
+  a site allowed once counts there only where every task of the goal was allowed it. A check run on somebody else's
+  pull request, or one that compares two attempts at a task, reaches nothing past this machine. Each site let through
+  without a card is recorded on the task. A changed answer means a check runs again rather than reuse a saved pass, and a red
+  that was refused a site is never given to another task asking the same.
+- **A red check says what it was refused.** The red goes the way of any other, back to the worker or into the goal's one
+  gap task, with the hosts its run was refused named beside what failed. This reads what the proxy refused, never the
+  check's words: a tool that ignores the proxy variables reaches nothing, and fails with only its own words. Where all of
+  Briefy's proxy ports are taken, the run has this machine alone, and a red one says so.
 - **A check that was already red is not the task's, unless the task asked for it to pass.** When a check refuses a
   report, Briefy runs that check once more on the commit the task started from, on the failing files alone where the
   check names them. Every failing case failing there too, by its full name, or the same words from a run that names no

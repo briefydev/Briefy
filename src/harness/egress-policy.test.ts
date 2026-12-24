@@ -8,6 +8,7 @@ import { seedStore } from '../memory/fixture.js';
 import { openStore } from '../memory/store.js';
 import { err } from '../core/result.js';
 import { createTaint } from '../tools/taint.js';
+import type { CheckReach } from '../workers/check-door.js';
 import type { EgressPolicy } from '../workers/egress.js';
 import { closedLine, createAsker } from './ask.js';
 import { fakeDone } from './completion-fixture.js';
@@ -20,7 +21,9 @@ import { requestTaskStop } from './task-stop.js';
 const REPO = '/repo';
 
 /** The proxy's engine is not under test: the daemon's half is, as the pool tells it a worker is let go. */
-const link = vi.hoisted(() => ({ release: vi.fn<(workerId: string) => void>() }));
+const link = vi.hoisted(() => ({ release: vi.fn<(workerId: string) => void>(), checks: vi.fn<(work: string) => CheckReach>() }));
+/** The policy a repo's checks are handed, kept for the test to ask as a run's door does. */
+vi.mock('../workers/check-door.js', async (real) => ({ ...(await real<object>()), checksReachBy: (_repo: string, policy: (work: string) => CheckReach) => { link.checks.mockImplementation(policy); return () => undefined; } }));
 vi.mock('../workers/egress-link.js', async (real) => ({ ...(await real<object>()), egressThrough: (allows: EgressPolicy) => ({ allows, port: () => 0, env: () => ({}), release: link.release }) }));
 
 /** A store of its own, and an asker that answers every card `answer` at once — or, with none, whose cards wait for the
@@ -591,5 +594,124 @@ describe('a card answered “any site for this task”', () => {
     expect(await p.answered(ANY, reached)).toEqual([true]);
     expect(p.up()).toEqual([site(id, 'b.org')]);
     expect(await p.answered('no', second)).toEqual([false]);
+  });
+});
+
+describe('what the checks of a task’s work may reach', () => {
+  const check = (work: string, host: string): Promise<boolean> => link.checks(work).allows({ host });
+  const onItsRow = (p: Proxied): readonly string[] => { const said: string[] = []; p.bus.subscribe((e) => { if (e.type === 'task.alert') said.push(`${e.taskId} ${e.detail}`); }); return said; };
+
+  it('is the site its worker was let through to once, and the list, each reach said; a new one asks on the task’s card', async () => {
+    const p = proxied(), id = p.running('w-1'), other = p.running('w-2');
+    expect(await p.answered(ONCE, p.reach('w-1', 'solc.example'))).toEqual([true]);
+    const said = onItsRow(p);
+    // The verifier's own state, in which no worker is running.
+    p.move(id, { state: 'verifying' });
+    expect([await check(id, 'solc.example'), await check(id, 'registry.npmjs.org')]).toEqual([true, true]);
+    expect(said).toEqual([`${id} a check of ${id} reached npmjs.org:443 without asking — on Briefy's list of hosts`]);
+    const fresh = check(id, 'cdn.example');
+    expect(p.up()).toEqual([`a check of #${id} wants to reach cdn.example`]);
+    expect(await p.answered('no', fresh)).toEqual([false]);
+    // The no holds for its next check, and another task's check is not let through by this one's yes.
+    expect(await check(id, 'cdn.example')).toBe(false);
+    const theirs = check(other, 'solc.example');
+    expect(p.up()).toEqual([`a check of #${other} wants to reach solc.example`]);
+    expect(await p.answered('no', theirs)).toEqual([false]);
+  });
+
+  it('is every named site under “any site for this task”, until a secret is read', async () => {
+    const p = proxied(), id = p.running('w-1');
+    expect(await p.answered(ANY, p.reach('w-1', 'a.org'))).toEqual([true]);
+    const held = link.checks(id).answers();
+    expect(await check(id, 'later.org')).toBe(true);
+    p.bus.emit({ type: 'worker.tool', taskId: id, workerId: 'w-1', name: 'Bash', input: { command: 'cat .env' }, parent: null, id: '' });
+    expect(link.checks(id).answers()).not.toBe(held);
+    const after = check(id, 'last.org');
+    expect(p.up()).toEqual([`a check of #${id} wants to reach last.org`]);
+    expect(await p.answered('no', after)).toEqual([false]);
+  });
+
+  it('is refused after three minutes of a card nobody answers, even one behind another’s', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = proxied(), id = p.running('w-1');
+      p.running('w-2');
+      void p.reach('w-2', 'first.example');
+      await vi.advanceTimersByTimeAsync(0);
+      const answers: boolean[] = [];
+      void check(id, 'cdn.example').then((said) => { answers.push(said); });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(p.up()).toHaveLength(2);
+      // Time enough for one card shown after another to lapse only once: this one counted its own from the start.
+      for (let i = 0; i < 37; i += 1) await vi.advanceTimersByTimeAsync(5_000);
+      expect(answers).toEqual([false]);
+      // And a run whose time for cards is spent is let through to what is allowed, and raises none for the rest.
+      const up = p.up().length, unasked = (host: string): Promise<boolean> => link.checks(id).allows({ host, unasked: () => true });
+      expect([await unasked('registry.npmjs.org'), await unasked('new.example'), p.up().length]).toEqual([true, false, up]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('lapses for the checks alone: whoever else waited on the site is asked on a card of their own', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = proxied(), id = p.running('w-1'), other = p.running('w-2'), answers = new Map<string, boolean>();
+      const kept = (name: string, answer: Promise<boolean>): void => { void answer.then((said) => { answers.set(name, said); }); };
+      kept('check', check(id, 'cdn.example'));
+      await vi.advanceTimersByTimeAsync(0);
+      kept('other', p.reach('w-2', 'cdn.example'));
+      kept('own', p.reach('w-1', 'cdn.example'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(p.up()).toEqual([`a check of #${id} wants to reach cdn.example`]);
+      await vi.advanceTimersByTimeAsync(3 * 60_000 + 5_000);
+      expect([...answers]).toEqual([['check', false]]);
+      expect(p.up()).toEqual([`#${other} wants to reach cdn.example`]);
+      // The task's next check is not asked about again; its own worker still is, once the other's card is answered.
+      expect(await check(id, 'cdn.example')).toBe(false);
+      await p.answered('no', Promise.resolve(false));
+      await vi.advanceTimersByTimeAsync(0);
+      expect([answers.get('other'), p.up()]).toEqual([false, [`#${id} wants to reach cdn.example`]]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('raises no card for a run that waits no more, though it stood behind another’s', async () => {
+    const p = proxied(), id = p.running('w-1');
+    p.running('w-2');
+    const first = p.reach('w-2', 'cdn.example');
+    let over = false;
+    const behind = link.checks(id).allows({ host: 'cdn.example', unasked: () => over });
+    over = true;
+    expect(await p.answered('no', first, behind)).toEqual([false, false]);
+    expect(p.up()).toEqual([]);
+  });
+
+  it('is what its card was answered, for the worker the task has by then', async () => {
+    const p = proxied(), id = p.running('w-1'), before = link.checks(id).answers(), asked = check(id, 'solc.example');
+    p.move(id, { workerId: 'w-9' });
+    expect(await p.answered(ONCE, asked)).toEqual([true]);
+    expect(link.checks(id).answers()).not.toBe(before);
+    expect(await p.reach('w-9', 'solc.example')).toBe(true);
+  });
+
+  it('asks nobody for work that is over, or that is nobody’s', async () => {
+    const p = proxied(), id = p.running('w-1');
+    expect(await p.answered(ONCE, p.reach('w-1', 'solc.example'))).toEqual([true]);
+    p.move(id, { state: 'failed' });
+    expect([await check(id, 'solc.example'), await check(id, 'new.example'), await check('404', 'github.com')]).toEqual([true, false, false]);
+    expect(p.up()).toEqual([]);
+  });
+
+  it('is, for a goal’s branch, the repo’s grants and what every task of it was let through to, never one task’s once', async () => {
+    const p = proxied(), goal = p.store.addGoal('ship it', 'owner');
+    if (!goal.ok) throw goal.error;
+    const [one, two] = [p.running('w-1'), p.running('w-2')];
+    for (const id of [one, two]) p.move(id, { goalId: goal.value });
+    const none = link.checks(goal.value).answers();
+    expect(await p.answered(ONCE, p.reach('w-1', 'solc.example'))).toEqual([true]);
+    expect([await check(goal.value, 'solc.example'), link.checks(goal.value).answers() === none]).toEqual([false, true]);
+    expect(await p.answered(ONCE, p.reach('w-2', 'solc.example'))).toEqual([true]);
+    expect([await check(goal.value, 'solc.example'), link.checks(goal.value).answers() === none]).toEqual([true, false]);
+    expect(await p.answered(ALWAYS, p.reach('w-1', 'cdn.example'))).toEqual([true]);
+    expect([await check(goal.value, 'cdn.example'), await check(goal.value, 'new.example')]).toEqual([true, false]);
+    expect(p.up()).toEqual([]);
   });
 });
