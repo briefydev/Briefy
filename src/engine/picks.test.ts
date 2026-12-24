@@ -30,6 +30,15 @@ const opened = async (answer: (method: string) => unknown): Promise<ReturnType<t
   return mounted;
 };
 
+/** Every line sent to the chat, as it was sent. */
+const sentLines = (fake: ReturnType<typeof mount>['fake']): readonly unknown[] => fake.asked.filter((a) => a.method === 'turn.run').map((a) => a.params);
+
+/** Enter on the typed line, waited on until it is sent. */
+const enter = async ({ fake, term }: Pick<ReturnType<typeof mount>, 'fake' | 'term'>): Promise<void> => {
+  term.feed('\r');
+  await until(() => sentLines(fake).length > 0);
+};
+
 describe('picking a model for a role', () => {
   it('sends role.set with the role and the row, refetches, and leaves the dialog open with the tick moved', async () => {
     // Tab moves who the picker is for; `2` takes the second row.
@@ -72,13 +81,12 @@ describe('picking a model for a role', () => {
     await until(() => frame().length > 0);
     term.feed('add a stats');
     app.flush();
-    term.feed('\r');
-    await until(() => fake.asked.some((a) => a.method === 'turn.run'));
+    await enter({ fake, term });
     term.feed('\x1b');
     app.flush();
     term.feed('\x1b');
     app.flush();
-    expect(fake.asked.filter((a) => a.method === 'turn.run').map((a) => a.params)).toEqual([{ input: 'add a stats' }]);
+    expect(sentLines(fake)).toEqual([{ input: 'add a stats' }]);
     expect(app.state().editor.history.filter((h) => h === 'add a stats')).toHaveLength(1);
     expect(app.state().editor.text).toBe('');
     app.quit();
@@ -106,9 +114,8 @@ describe('picking a model for a role', () => {
     await settle();
     expect(app.state().ui.picking).toBe(false);
     expect(chose()).toEqual([]);
-    term.feed('\r');
-    await until(() => fake.asked.some((a) => a.method === 'turn.run'));
-    expect(fake.asked.filter((a) => a.method === 'turn.run').map((a) => a.params)).toEqual([{ input: 'add a stats' }]);
+    await enter({ fake, term });
+    expect(sentLines(fake)).toEqual([{ input: 'add a stats' }]);
     expect(chose()).toEqual([]);
     app.quit();
   });

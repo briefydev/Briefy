@@ -106,7 +106,7 @@ export const draftsAtPicker = (c: KeyContext): boolean => {
 /** The picker closed, its search with it. */
 export const PICKER_SHUT = { picking: false, pick: -1, pickFor: 0, pickQuery: null } as const;
 /** **Enter on a search that found nothing**: `/role worker` typed at an open picker is a line, not a model's name. It goes
- *  to the composer as typed, for you to send; the first-run picker, which still needs its answer, stays up. */
+ *  to the composer as typed, for you to send; with no chat model chosen the picker stays up, its search cleared. */
 const lineOfSearch = (c: KeyContext): Command[] => {
   const query = c.ui.pickQuery ?? null;
   if (!c.key.return || query === null || taskModelPicker(c.ui)) return [];
@@ -143,7 +143,7 @@ const keyTaken = (list: PickerList, index: number): Command[] => {
 };
 
 /** Esc clears the search, goes back to the task form, or closes the picker. It never picks: with no chat model chosen,
- *  the first line sent asks which one answers it (`providers/front.ts askWhich`). */
+ *  the first line sent asks which one answers it (`providers/front.ts askWhich`), unless you said to keep the chat you had. */
 export const pickerEscape = (c: KeyContext): Command[] => {
   if ((c.ui.pickQuery ?? null) !== null) return [patch({ pickQuery: null, pick: -1 })];
   return [patch(taskModelPicker(c.ui) ? backToTask(c.ui) : PICKER_SHUT)];

@@ -10,7 +10,10 @@ covers merges and conflicts, files, packs and what Briefy can control on each ro
 curl -fsSL https://briefy.sh/install.sh | sh
 ```
 
-The script (`scripts/install.sh`) checks the release's signature and the binary's checksum, puts `briefy` in
+The script (`scripts/install.sh`) reads which release is newest from GitHub, where it is published. If GitHub does not
+answer, or the signature on what it answers does not check out, the script asks `briefy.sh` instead, which can be up to
+ten minutes behind, and says that a newer release may be out. With `BRIEFY_RELEASE` set, only that release folder is
+read. Whichever answers, the script checks the release's signature and the binary's checksum, puts `briefy` in
 `~/.local/bin` and runs `briefy doctor --brief`. Nothing else is installed: the binary carries its own runtime. A
 copy installed that way updates itself, looking each time you open a window and every hour: it restarts between agent turns, or after two minutes if they are still going
 (`"update": { "auto": false }` in `~/.briefy/config.json` makes that a notice instead). A pill at the right end of the
@@ -99,7 +102,7 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    CLI installed and signed in on its own login, or on your own API key: a folder with no chat
    model yet opens the picker as you enter it, by starting Briefy there or by moving to it, and a line you type
    there is sent once you pick. <kbd>Esc</kbd> closes the picker and chooses nothing; your first line then asks which
-   one answers, and is sent once you say. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
+   one answers, and is sent once you say, unless you kept your earlier chat with `/settings chat keep`. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
    and no CLI, the picker lists its models. With neither, the welcome card,
    your first line and `briefy doctor` say so and give the ways on: install a CLI and sign in with it, add a key with
    `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your
@@ -567,7 +570,8 @@ asks whether it may, also where nothing else is named for the role and the work 
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker clear` runs it on what is here. `/model` opens the picker, one
 tab per role; `/models` prints every model and what each role runs on;
-`/role reviewer <model>` changes one.
+`/role reviewer <model>` changes one. `/use <model>` changes the chat's: type the
+name the picker shows, or the id `/models` lists where several rows share a name.
 
 Cursor and Copilot say which models they offer only in a chat that is open. The first time you chat on one, its models
 join `/model` under its name, and Briefy keeps the list. Its first row leaves the choice to the CLI. If the CLI no longer
