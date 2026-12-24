@@ -6,7 +6,7 @@ import type { BrowserState } from '../browser/protocol.js';
 import { picturesAfter, type ChatPicture } from './chat-pictures.js';
 import { argOf, didOf, factOf, failedMade, failureOf } from './fact.js';
 import { answeredHead, askedNames, decidedForm, formOf, pausedOverDenied, placedAt, plainForm, refusedForm, rememberName, riskOf, runningForm, type Named } from './forms.js';
-import { provedAfter, type Proved } from './proved.js';
+import { provedAfter, redAfter, type Proved, type RedOnMerge } from './proved.js';
 import { surfaceOf, undoOf, type Surface } from './surfaces.js';
 import { MAX_TRANSCRIPT_LINES } from './keys.js';
 import { afterDoing, callDoing, frontLook } from './doing-words.js';
@@ -170,6 +170,8 @@ export type Screen = Named & {
   readonly quiet: { readonly turnId: string; readonly undo: string; readonly corner: boolean; readonly input: string } | null;
   /** What stood behind each task's change, for its finish and its merge to say. */
   readonly proved: Proved;
+  /** The checks red on each task's merged tree, for its merge card to say. */
+  readonly redOnMerge: RedOnMerge;
   /** The newest goal's estimate while that goal is in flight (T19 row 6, plan §10 g5): what the status row sets
    *  the spend against. From `goal.planned` — the S6 estimate, the repo's own history — and gone with the goal. */
   readonly estimate: { readonly goalId: string; readonly tokens: number; readonly costUsd: number } | null;
@@ -201,7 +203,7 @@ export type Retrying = Omit<Extract<Stamped, { type: 'turn.retry' }>, 'type' | '
 /** `since`: when the model began writing this call. */
 type Calling = { readonly turnId: string; readonly callId: string; readonly name: string; readonly input: Readonly<Record<string, string>>; readonly lines: number; readonly since: number };
 
-export const initial = (candidate: string, asks?: Parameters<typeof askedNames>[1]): Screen => askedNames<Screen>({ lines: [], turn: null, acking: null, login: null, questions: [], elsewhere: [], closing: [], pictures: [], nextSeq: 0, candidate, busy: false, open: [], tokens: { input: 0, output: 0, cacheRead: 0 }, held: null, window: null, served: null, lastTtftMs: null, contextPolicy: null, relay: false, browser: null, settings: 0, quiet: null, proved: {}, estimate: null, retry: null, doing: null, thinking: null, calling: null, guess: null }, asks);
+export const initial = (candidate: string, asks?: Parameters<typeof askedNames>[1]): Screen => askedNames<Screen>({ lines: [], turn: null, acking: null, login: null, questions: [], elsewhere: [], closing: [], pictures: [], nextSeq: 0, candidate, busy: false, open: [], tokens: { input: 0, output: 0, cacheRead: 0 }, held: null, window: null, served: null, lastTtftMs: null, contextPolicy: null, relay: false, browser: null, settings: 0, quiet: null, proved: {}, redOnMerge: {}, estimate: null, retry: null, doing: null, thinking: null, calling: null, guess: null }, asks);
 
 const cap = (lines: readonly Keyed[]): readonly Keyed[] => (lines.length > MAX_TRANSCRIPT_LINES ? lines.slice(-MAX_TRANSCRIPT_LINES) : lines);
 
@@ -219,7 +221,8 @@ const place = (s: Screen, form: Line): Screen => {
 };
 
 /** One event, one form — or none, when the board already says it (`forms.ts`). */
-const say = (s: Screen, e: Stamped): Screen => {
+const say = (was: Screen, e: Stamped): Screen => {
+  const redOnMerge = redAfter(was.redOnMerge, e), s = redOnMerge === was.redOnMerge ? was : { ...was, redOnMerge };
   const proved = provedAfter(s.proved, e);
   const form = formOf(e, proved), next = proved === s.proved ? s : { ...s, proved };
   const guess = taskGuess(e, next.turn ?? '');

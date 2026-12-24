@@ -41,10 +41,12 @@ export const elsewhereOf = async (git: Git, repo: string): Promise<Result<string
 /** What holds the merge back now, asked once the gate is green and before the branch moves (`merge-wait.ts stillClear`):
  *  null where nothing does. `made` is the commit the branch is about to move to. */
 type Still = (made?: string) => string | null | Promise<string | null>;
+/** Told the project's checks that were red on the merged tree, and the branch the merge was going into. */
+type OnRed = (into: string, checks: readonly string[]) => void;
 
 /** What one landing needs: the branch, the task's number and name, where it goes, how, the commit's words, and what is
  *  asked last. */
-export type Landing = { readonly branch: string; readonly id: string; readonly label: string; readonly into: string; readonly way: MergeWay; readonly message: string; readonly still: Still; readonly brief?: string | null; /** The merge queue's branch the gated merge goes to instead of `into` moving (`merge-queue.ts`); absent, none. */ readonly queue?: string | null };
+export type Landing = { readonly branch: string; readonly id: string; readonly label: string; readonly into: string; readonly way: MergeWay; readonly message: string; readonly still: Still; readonly brief?: string | null; /** The merge queue's branch the gated merge goes to instead of `into` moving (`merge-queue.ts`); absent, none. */ readonly queue?: string | null; readonly onRed?: OnRed | undefined };
 
 /** Where work landed, as one answer whichever way it went: the paths, the commit, the gate's line and its record (S2) — and, for a merge in your
  *  checkout, the declaration's move and the worker's own version of it (`declared-ratchet.ts`); none past it. */
@@ -58,17 +60,16 @@ export type Landed2 = Placed & { readonly omitted: string };
  *  `move`. A red check or a blocker leaves `into` where it was; nothing is reverted, because nothing landed. Green, the gate's
  *  line and its record of the commit it vouched for (`merge-after.ts gatedRecord`, S2) — none where no check ran.
  *
- *  **A merge the queue takes is checked once, by the queue** (speed build 4, 2026-10-27): its full run is the whole suite on
- *  the merged tree, so the gate here ran the same checks a second time — a `/merge` p90 of 10.6 min before the queue's own
- *  ~15, and its only two reds that day were timeouts. Queued, the trial merge (a conflict) and the blockers (`still`) still
- *  hold it, as a merge queue's entry needs its branch's checks and no more; the gate is the queue's. */
-const gated = async (git: Git, repo: string, g: { readonly label: string; readonly into: string; readonly tip: string; readonly sha: string; readonly still: Still; readonly queued: boolean; readonly move: () => Promise<Result<string, string>> }): Promise<Result<{ readonly line: string; readonly gated: Gated | undefined }, string>> => {
+ *  **A merge the queue takes is checked once, by the queue**, on the whole suite. Queued, the trial merge (a conflict) and
+ *  the blockers (`still`) still hold it; the gate is the queue's. */
+const gated = async (git: Git, repo: string, g: { readonly label: string; readonly into: string; readonly tip: string; readonly sha: string; readonly still: Still; readonly queued: boolean; readonly onRed?: OnRed | undefined; readonly move: () => Promise<Result<string, string>> }): Promise<Result<{ readonly line: string; readonly gated: Gated | undefined }, string>> => {
   const secret = await secretLanding(git, repo, [`${g.tip}..${g.sha}`]);
   if (secret !== null) return err(`${g.label} did not merge into ${g.into}: ${secret}; nothing landed`);
   const contract = g.queued ? null : await declaredChecks(repo, g.tip);
   const ran = contract === null || contract.checks.length === 0 ? [] : await ranIn(git, repo, { sha: g.sha, from: g.tip, checks: contract.checks });
   // Only the checks the project declared run here, and a red one holds the merge back.
-  if (ran.some((c) => !c.ok)) return err(`${g.label} did not merge into ${g.into}: red on the merged tree — ${checksLine(ran)}; nothing landed`);
+  const red = ran.filter((c) => !c.ok).map((c) => c.name);
+  if (red.length > 0) { g.onRed?.(g.into, red); return err(`${g.label} did not merge into ${g.into}: red on the merged tree — ${checksLine(ran)}; nothing landed`); }
   const held = await g.still(g.sha);
   if (held !== null) return err(`${g.label} did not merge: ${held}; nothing landed`);
   const moved = await g.move();
@@ -96,7 +97,7 @@ export const ABORTED = 'the merge failed and was aborted';
 
 /** The merge in your checkout: landed in a trial of its tip (`merge-way.ts`), held to the gate there, and only then
  *  your branch moved up to it. A merge that fails is the trial's to throw away: your checkout was never touched. */
-const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id: string; readonly brief?: string }, how: { readonly message: string; readonly preferred: MergeWay | null; readonly still: Still; readonly queue: string | null }): Promise<Result<Placed, string>> => {
+const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id: string; readonly brief?: string }, how: { readonly message: string; readonly preferred: MergeWay | null; readonly still: Still; readonly queue: string | null; readonly onRed?: OnRed | undefined }): Promise<Result<Placed, string>> => {
   const here = await standing(gits.repo, repo);
   if (!here.ok) return err(`${row.label} did not merge — your checkout's branch could not be read: ${here.error.trim()}`);
   const { on: into, at: tip } = here.value;
@@ -120,7 +121,7 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
     if (!made.ok) return made;
     const sha = made.value.trim();
     const move = (): Promise<Result<string, string>> => (how.queue === null ? moveHere(gits.repo, repo, { label: row.label, id: row.id, into, tip, sha }) : toQueue(gits.repo, repo, { label: row.label, ref: how.queue, sha }));
-    const line = await gated(gits.repo, repo, { label: row.label, into, tip, sha, still: how.still, queued: how.queue !== null, move });
+    const line = await gated(gits.repo, repo, { label: row.label, into, tip, sha, still: how.still, queued: how.queue !== null, onRed: how.onRed, move });
     return line.ok ? ok({ ...merged.value, sha, line: line.value.line, gated: line.value.gated }) : line;
   } finally {
     await trial.value.drop();
@@ -164,7 +165,7 @@ export const landElsewhere = async (git: Git, repo: string, l: Landing): Promise
     const moved = await git(repo, ['update-ref', `refs/heads/${l.into}`, sha.value, tip.value]);
     return moved.ok ? ok('') : err(`${l.label} did not merge: ${l.into} moved while the merge was checked — /merge ${l.id} again`);
   };
-  const line = await gated(git, repo, { label: l.label, into: l.into, tip: tip.value, sha: sha.value, still: l.still, queued: typeof l.queue === 'string', move });
+  const line = await gated(git, repo, { label: l.label, into: l.into, tip: tip.value, sha: sha.value, still: l.still, queued: typeof l.queue === 'string', onRed: l.onRed, move });
   if (!line.ok) return line;
   const files = await git(repo, ['diff', '--name-only', tip.value, sha.value]);
   return ok({ sha: sha.value, files: files.ok ? files.value.trim().split('\n').filter((f) => f !== '') : [], line: line.value.line, gated: line.value.gated, moved: null, theirs: '', dropped: said.value.dropped, why: said.value.why });
@@ -172,7 +173,7 @@ export const landElsewhere = async (git: Git, repo: string, l: Landing): Promise
 
 /** **Where and how this merge lands** (task row 93): on your checkout's branch as it always did, or on your setting's
  *  branch past it — the way it lands (`wayFor`) the team's word, then yours, then the unit's own. */
-export const landWhere = async (o: { readonly gits: Gits; readonly repo: string; readonly into: string | null; readonly message: string; readonly still: Still; readonly queue?: string | null }, row: Landable & { readonly id: string; readonly brief?: string }): Promise<Result<Landed2, string>> => {
+export const landWhere = async (o: { readonly gits: Gits; readonly repo: string; readonly into: string | null; readonly message: string; readonly still: Still; readonly queue?: string | null; readonly onRed?: OnRed }, row: Landable & { readonly id: string; readonly brief?: string }): Promise<Result<Landed2, string>> => {
   const preferred = settingIn('way', o.repo)?.value ?? null;
   const way = await wayFor(o.repo, row, preferred);
   const queue = o.queue ?? null;
@@ -182,7 +183,7 @@ export const landWhere = async (o: { readonly gits: Gits; readonly repo: string;
   const carried = way === 'squash' ? await carriedTrailers(o.gits.repo, o.repo, `${o.into ?? 'HEAD'}..${row.branch}`) : ok<readonly string[]>([]);
   if (!carried.ok) return err(`${row.label} did not merge: its commits could not be read for the co-authors a squash keeps — ${carried.error.trim()}`);
   const message = secretsHidden(withCredit(withTrailers(o.message, carried.value), credit));
-  const landed = o.into === null ? await landHere(o.gits, o.repo, row, { message, preferred, still: o.still, queue }) : await landElsewhere(o.gits.repo, o.repo, { branch: row.branch, id: row.id, label: row.label, into: o.into, way, message, still: o.still, queue, brief: row.brief ?? null });
+  const landed = o.into === null ? await landHere(o.gits, o.repo, row, { message, preferred, still: o.still, queue, onRed: o.onRed }) : await landElsewhere(o.gits.repo, o.repo, { branch: row.branch, id: row.id, label: row.label, into: o.into, way, message, still: o.still, queue, onRed: o.onRed, brief: row.brief ?? null });
   return landed.ok ? ok({ ...landed.value, omitted: uncredited(credit) }) : landed;
 };
 

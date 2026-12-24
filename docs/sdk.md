@@ -368,7 +368,7 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   waits on a person, once for each time it comes to wait. `reason` names every paused task, why, and the command or the
   open card that lifts it; `taskId` is the first of them; with the user's own words for the work), `goal.owner` (`goalId`, `owner`: the user's whole words for the work after more were added to
   it, earlier feedback included), `goal.merged` (with `into`, the branch it landed on, where known), `goal.done`.
-- **Landing:** `merge.conflicted` (a merge into your branch refused on a conflict: the work, the branch, every path that
+- **Landing:** `merge.red` (a task's merge the project's own checks held back on the merged tree: the work, the branch, the checks that were red), `merge.conflicted` (a merge into your branch refused on a conflict: the work, the branch, every path that
   conflicts — what files the one fix that brings your branch into the work).
 - **Workers:** `worker.text`, `worker.unmodeled` (worker output Briefy does not read, shown in the pane as it came: its
   `kind` and `text`; `known` marks the CLI's own bookkeeping, which the pane leaves out), `worker.delta` (the words a worker is writing that no `worker.text` has said yet, all of

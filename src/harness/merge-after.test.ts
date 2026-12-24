@@ -3,7 +3,7 @@
 // own makes that distinction matter more, not less — so the push is opt-in, in the owner's own grammar, and its
 // absence is silence rather than a refusal anybody has to read.
 import { describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,10 @@ import { createBus } from '../core/events.js';
 import { checksLine, gatedRecord, ranIn, runnerIn, verdictSaid } from './merge-after.js';
 import { landWhere } from './merge-into.js';
 import { markMerged } from './landed.js';
-import { git, inCheckout } from './results.js';
+import { git, inCheckout, mergeTask } from './results.js';
+import { readyTask } from './task-fixture.js';
+import { transcriptLines } from '../ui/conversation.js';
+import { initial, reduce } from '../ui/state.js';
 import { repoChecks, type Check } from './verify.js';
 import { insideJail, onHost } from '../workers/jail-fixture.js';
 import { osShuts } from '../workers/jail-net-fixture.js';
@@ -198,6 +201,23 @@ describe('the gate on the merged tree', () => {
       expect([gitIn(repo, ['rev-parse', 'main']), gitIn(repo, ['log', '--format=%s', 'main']), gitIn(repo, ['status', '--porcelain']), existsSync(join(repo, 'a.txt'))]).toEqual([main, log, '', false]);
       expect(gitIn(repo, ['worktree', 'list', '--porcelain']).match(/^worktree /gmu)).toHaveLength(1);
     }
+  });
+
+  onHost('says on the merge card which check held the merge back', async () => {
+    const ready = await readyTask({ before: (repo) => {
+      writeFileSync(join(repo, '.briefy.json'), DECLARED([{ name: 'guard', run: '! test -e WORK.md' }]));
+      commitAll(repo, 'declare the guard');
+    } });
+    const bus = createBus();
+    let screen = initial('x');
+    bus.subscribe((e) => { screen = reduce(screen, e); });
+    bus.emit({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'land it' });
+    const merged = await mergeTask({ store: ready.store, bus }, ready.repo, ready.id);
+    expect(merged.ok ? '' : merged.error).toContain('red on the merged tree');
+    bus.emit({ type: 'turn.delta', turnId: 't1', text: 'It did not land.' });
+    bus.emit({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1 });
+    const drawn = transcriptLines(screen, 80, [], { look: { depth: 'truecolor', theme: 'clay' }, offer: [{ key: 'm', label: 'Merge into main?', line: `/merge ${ready.id}` }] });
+    expect(drawn.map((line) => line.map((span) => span.text).join('').trim())).toContain('checks ✕ guard red on the merge into main');
   });
 
   // The review of task #330: the trial read your checkout's branch with `symbolic-ref`, so a detached HEAD — which a

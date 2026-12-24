@@ -141,7 +141,7 @@ const BEGINS: Record<Stamped['type'], readonly Phase[]> = {
   'worker.text': [], 'worker.delta': [], 'worker.thinking': [], 'worker.calling': [], 'worker.progress': [], 'worker.tool': [], 'worker.result': [], 'worker.usage': [], 'worker.modelTime': [], 'worker.rotated': [],
   'worker.meter': [], 'worker.retargeted': [], 'worker.parked': [], 'worker.resuming': [], 'worker.subagents': [], 'worker.ended': [], 'relay.changed': [], 'worker.screen': [], 'worker.image': [], 'worker.unmodeled': [],
   'permission.request': [], 'permission.decision': [], 'pool.state': [], 'task.told': [], 'task.heard': [], 'goal.owner': [], 'goal.planned': [], 'goal.planning': ['planning'], 'goal.approved': [], 'goal.resumed': [], 'goal.dropped': [],
-  'goal.waiting': [], 'goal.input-warning': [], 'task.reviewed': [], 'task.review-accepted': [], 'task.review-decision': [], 'task.unreviewed': [], 'goal.landed': [], 'goal.merged': [], 'merge.conflicted': [], 'goal.checking': ['checks'], 'goal.done': [],
+  'goal.waiting': [], 'goal.input-warning': [], 'task.reviewed': [], 'task.review-accepted': [], 'task.review-decision': [], 'task.unreviewed': [], 'goal.landed': [], 'goal.merged': [], 'merge.conflicted': [], 'merge.red': [], 'goal.checking': ['checks'], 'goal.done': [],
   'request.diagnostic': [], 'task.correction': [], 'goal.parts-recorded': [],
   'worker.quota': [], 'theme.changed': [], 'settings.changed': [], 'profile.changed': [], 'tour.step': [], 'daemon.up': [],
 };
