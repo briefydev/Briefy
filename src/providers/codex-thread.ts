@@ -141,7 +141,7 @@ async function* turnOn(t: Thread, req: ChatRequest, o: { readonly signal?: Abort
   const inbox = channel<Notice>();
   const agents = watchAgents({ server: t.server, model: t.model, booked: t.agents, drainMs: DRAIN_MS, inbox, harness: o.harness });
   const off = t.server.listen(t.id, (n) => {
-    o.harness?.observe(n);
+    o.harness?.observe(n, t.server);
     agents.observe(n);
     inbox.push(n);
   });

@@ -1,7 +1,7 @@
 // The existing receipt book also keeps a task's completion. Its namespace never supplies reusable check proof.
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { acceptedPartRef, completionRef, type AcceptedPartRef, type CompletionRef } from '../core/completion.js';
+import { acceptedPartRef, completionRef, noneRed, type AcceptedPartRef, type CompletionRef } from '../core/completion.js';
 import { attempt, type Result } from '../core/result.js';
 import type { ReceiptStore } from './store-receipts.js';
 import type { Store, TaskRow } from './store.js';
@@ -95,7 +95,7 @@ export const keepCompletion = (book: Book, row: TaskRow, proof: Evidence): Resul
 
 const consistent = (proof: Evidence, mode: TaskRow['mode']): boolean => {
   if (proof.verification.checks.some((c) => c.name === 'brief' && !c.ok)) return false;
-  const passed = proof.verification.passed && (mode === 'run' || proof.verification.checks.every((c) => c.ok));
+  const passed = proof.verification.passed && (mode === 'run' || noneRed(proof.verification.checks));
   if (proof.disposition === 'accepted') return !proof.verification.passed;
   return passed && (proof.disposition === 'ungated') === (proof.verification.ungated === true);
 };

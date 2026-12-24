@@ -229,7 +229,7 @@ export const meterGauge = (m: Meter): Partial<Pick<WorkerNode, 'contextTokens' |
  *  them, and its clock kept — a cache that cooled or a window that reset is not the worker doing anything. */
 export const meterPatch = (w: Pick<WorkerNode, 'lastAt'>, m: Meter): Partial<WorkerNode> => ({ meter: m, ...meterGauge(m), lastAt: w.lastAt });
 
-/** A review that read nothing (`harness/reviewed.ts reviewMissing`) ends the row's review stage: no verdict is coming. */
+/** A review that gave no verdict (`harness/reviewed.ts reviewMissing`) ends the row's review stage: no verdict is coming. */
 export const unreadPatch = (was: TaskNode | undefined, detail: string): Partial<TaskNode> => (was?.stage === 'review' && isReviewMissing(detail) ? { stage: '' } : {});
 
 /** The review gate as a patch to its row: `review` while it is priced, cleared by the verdict — and a must-fix no fix

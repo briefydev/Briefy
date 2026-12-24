@@ -19,7 +19,7 @@ import { asMode, type Mode } from '../core/intent.js';
 import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
-import type { RowReview } from '../core/board-row.js';
+import type { RowReview } from '../core/board-row.js'; import { latestCompletion } from '../memory/task-completion.js';
 import { reachingAs } from '../workers/check-door.js';
 import { arbiterOn, type Arbiter } from './arbiter.js';
 import { reviewPriced } from './estimate.js';
@@ -93,7 +93,7 @@ export type ReviewOptions = ReviewFeedback & {
   /** Told once a finished task's review has let go of it (`reviewing` false again): its goal may settle now. */
   readonly settled?: (taskId: string) => void;
   readonly config?: () => Config;
-  readonly asker?: Asker; readonly plan?: TaskControls['plan']; /** Nobody is asked (full-auto): a review that read nothing is filed again once (`readsAgain`). */ readonly unattended?: () => boolean;
+  readonly asker?: Asker; readonly plan?: TaskControls['plan']; /** Nobody is asked (full-auto): a review that gave no verdict is filed again once a finish (`readsAgain`). */ readonly unattended?: () => boolean;
 };
 
 /** Every fix filed against this task, oldest first: what its PR says was fixed, and who wrote its diff with it. */
@@ -228,7 +228,7 @@ export const createReview = (o: ReviewOptions): Review => {
     if (rowOf(reviewedId)?.lastAction !== detail) { o.store.updateTask(reviewedId, { review: reviewFailed(rowOf(reviewedId)?.review), lastAction: detail }); o.bus.emit({ type: 'task.alert', taskId: reviewedId, kind: 'declared', detail }); }
     readAgain(reviewedId, reviewTaskId);
   };
-  const readAgain = readsAgain({ unattended: o.unattended, rowOf, start: (row) => start(row), unread: (row) => { unreviewed(row, 'unread'); } });
+  const readAgain = readsAgain({ finished: (id) => latestCompletion(o.store, id)?.head ?? '', unattended: o.unattended, rowOf, start: (row) => start(row), unread: (row) => { unreviewed(row, 'unread'); } });
 
   /** Every form of review publishes only for the immutable head it read; one the branch has moved past keeps what stood. */
   const reviewCurrent = (row: TaskRow): boolean => !stopped && reviewOwnerCurrent(o.store, row);

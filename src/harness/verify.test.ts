@@ -301,7 +301,7 @@ describe('verifier gate', () => {
     expect(refused.checks[0]?.evidence).toContain('sandbox_apply: Operation not permitted');
     // One that names what it could not read has answered: its review ends here, and the review loop says it.
     const blind = await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'review', report: { ...report([]), unread: ['book.xlsx, a binary file'] } });
-    expect([blind.passed, blind.checks[0]]).toMatchObject([true, { ok: false, warning: true, evidence: 'it could not read book.xlsx, a binary file · s' }]);
+    expect([blind.passed, blind.checks[0]]).toMatchObject([true, { ok: true, warning: true, evidence: 'warning: it could not read book.xlsx, a binary file · s · 0 findings at confidence 1' }]);
     // A finding about the whole change has no line to name, and its review is not sent back for one.
     const whole = { ...report([]), findings: [{ path: '', line: 0, severity: 'blocker' as const, claim: 'it does not do what was asked' }] };
     expect((await verifyWorktree({ jail: unjailed(), cwd: dir, base: '', mode: 'review', report: whole })).passed).toBe(true);

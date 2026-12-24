@@ -84,7 +84,7 @@ export const notesOf = (store: Store, row: TaskRow, answer: 'notes' | 'findings'
   const report = reportOf(row);
   if (report === null) return err('the reviewer left no JSON answer in report.notes');
   const why = answer === 'findings' ? noAnswer(report) : reviewRan(report) ? null : notRead(report);
-  if (why !== null) return err(`the reviewer did not read the change — ${why}`);
+  if (why !== null) return err(`the reviewer gave no usable answer — ${why}`);
   if (answer === 'findings') {
     const read = reviewFindings(report);
     return read.ok ? ok(JSON.stringify({ findings: read.value, session: asksSession(report), unread: unreadIn(report) })) : read;

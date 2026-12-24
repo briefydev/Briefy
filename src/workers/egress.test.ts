@@ -25,7 +25,7 @@ const userOf = (egress: Egress, workerId: string): string => {
   return `${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`;
 };
 
-const proxyOn = async (allow: (ask: EgressAsk) => boolean, doorOf?: DoorOf, rules?: EgressRules): Promise<{ readonly port: number; readonly asks: EgressAsk[]; readonly egress: Egress }> => {
+const proxyOn = async (allow: (ask: EgressAsk) => boolean | null, doorOf?: DoorOf, rules?: EgressRules): Promise<{ readonly port: number; readonly asks: EgressAsk[]; readonly egress: Egress }> => {
   const asks: EgressAsk[] = [];
   const egress = createEgress(
     (ask) => {
@@ -191,6 +191,13 @@ describe('the egress proxy', () => {
     const p = await proxyOn(() => false);
     expect(await connectVia(p.port, 'example.com:443', userOf(p.egress, 'w-7'))).toContain('403');
     expect(p.asks).toEqual([{ host: 'example.com', workerId: 'w-7' }]);
+  });
+
+  it('lets nothing through where nobody answered, and says so rather than Forbidden', async () => {
+    const p = await proxyOn(() => null);
+    const said = await connectVia(p.port, 'example.com:443', userOf(p.egress, 'w-7'));
+    expect(said).toContain('403 Nobody answered the prompt for this site');
+    expect(said).not.toContain('Forbidden');
   });
 
   it('refuses any port but 443 without asking', async () => {
