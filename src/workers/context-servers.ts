@@ -1,7 +1,7 @@
-// The code-context door (owner, 2026-10-01): the MCP servers the developer named with `/context add`, handed to
-// every headless worker in each vendor's own shape. A server is started by the worker's CLI, so a command runs
-// inside the worker's jail and reaches the network only through the egress proxy — a new site is a card, as for
-// any tool. Its tools are pre-approved: the developer chose the server, and a context server only reads.
+// The code-context door: the MCP servers named with `/context add`, handed to headless workers in each vendor's own
+// shape. A server is started by the worker's CLI, so it runs as that worker does: inside its jail, with the network
+// only through the egress proxy, or with no sandbox where the worker has none, which is given the user's own servers
+// alone. Its tools are pre-approved: a context server only reads.
 import type { Config } from '../core/config.js';
 import { z } from 'zod';
 import { err, mapErr, tryCatch } from '../core/result.js';

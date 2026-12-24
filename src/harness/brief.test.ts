@@ -612,7 +612,7 @@ describe('buildBrief', () => {
     for (const id of ['1', '2']) h.store.updateTask(id, { goalId, repo: '/r' });
     const of = (id: string, open = {}): Promise<string> => {
       const lease = { ...held, ...open, mode: 'implement' as const };
-      return briefFor({ ...answerRunner(h, lease).options, ownContext: (each) => own.has(each), traced: (each) => own.has(each) }, { ...legProgress(id, lease), line: 'add a route' });
+      return briefFor({ ...answerRunner(h, lease).options, config: () => ({ context: [{ name: 'code', command: ['index-server'], url: '' }, { name: 'theirs', command: ['own-index'], url: '', here: true }] }), ownContext: (each) => own.has(each), traced: (each) => own.has(each) }, { ...legProgress(id, lease), line: 'add a route' });
     };
     const says = (brief: string): readonly boolean[] => ['ANOTHER’S', 'BEFORE', 'THEIRS', 'task 15 of', 'task 20 of'].map((part) => brief.includes(part));
     await withLegReads(h, async () => {
@@ -621,7 +621,7 @@ describe('buildBrief', () => {
       // A worker that started open is told no more once its work is no longer the user's alone.
       expect(says(await of('3', { open: true }))).toEqual([false, false, true, false, true]);
       const said = h.seen.flatMap((e) => (e.type === 'task.alert' && e.detail.startsWith('This work is not told') ? [[e.taskId, e.detail]] : []));
-      expect(said).toEqual([['1', 'This work is not told of 2 lines of memory not recorded as yours, nor of #10, #11, #12, #13, #14, #15, #16, #17, #18, running beside it for others, which may change the same files. `/import` at this machine’s own terminal makes 1 of the lines yours; a line you say at this machine is used']]);
+      expect(said).toEqual([['1', 'This work is not told of 2 lines of memory not recorded as yours, nor of #10, #11, #12, #13, #14, #15, #16, #17, #18, running beside it for others, which may change the same files, nor of 1 context server not recorded as added by you. `/import` at this machine’s own terminal makes 1 line and 1 context server of these yours; a line you say at this machine is used']]);
     });
   });
 

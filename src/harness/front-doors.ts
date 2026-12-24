@@ -24,7 +24,7 @@ const setHere = (o: { readonly asPerson: AsPerson | undefined; readonly ownerRes
 /** A slash command's doors: what it says to a task goes through `heard`, and on a turn of the person's (`asPerson`) what it files is theirs, and what it keeps
  *  where they `asked`: not on a turn the chat took by itself. */
 export const commandDoors = (via: FrontOptions, o: { readonly heard: Heard; readonly asPerson: AsPerson | undefined; readonly ownerResume: boolean; readonly typed: boolean; readonly asked: boolean }): FrontOptions => ({
-  ...via, heard: o.heard, ...(o.asPerson === undefined ? {} : { asPerson: o.asPerson, curator: forOwner(via.curator, via.store, { typed: o.asked }) }),
+  ...via, heard: o.heard, ...(o.asPerson === undefined ? {} : { asPerson: o.asPerson, ...(o.asked ? { context: { ...via.context, here: true } } : {}), curator: forOwner(via.curator, via.store, { typed: o.asked }) }),
   tasks: { ...via.tasks, tell: (id, text, by) => o.heard(id, () => via.tasks.tell(id, text, by)), ...onlyYou({ person: o.ownerResume && o.typed, here: setHere(o) }, via.tasks), setProfile: (p) => { via.tasks.setProfile(p, { here: setHere(o) }); }, resume: (id, settled, by) => {
     const goOn = (): ReturnType<typeof via.tasks.resume> => via.tasks.resume(id, settled, by, o.ownerResume ? true : undefined);
     return settled === undefined || settled === '' ? goOn() : Promise.resolve(o.heard(id, goOn));

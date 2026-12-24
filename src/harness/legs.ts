@@ -65,7 +65,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly login?: (pick: Placement, role: Role) => Promise<LoginRow>;
   readonly loginEvents?: EventBus;
   /** The live config: the owner's model-fallback answer (`capacity.ts`) and each folder's plan-move answer (`plan-move.ts`). */
-  readonly config?: () => Partial<Pick<Config, 'modelFallback' | 'planMoves'>>;
+  readonly config?: () => Partial<Pick<Config, 'modelFallback' | 'planMoves' | 'context'>>;
   /** Where those answers are kept; absent — a test — they hold for this runner only. */
   readonly save?: (patch: ConfigPatch) => Promise<void>;
   /** The daemon's WIP semaphore, shared by every repo it serves (§13). */
@@ -205,8 +205,7 @@ const PAUSED = new RegExp(`^paused (.+?); (?:${PAUSE_ENDS.map((end) => end.repla
 export const pausedOutcome = (why: string): string => `paused ${why}; ${PAUSE_END}`;
 export const pausedBy = (error: string): string | null => PAUSED.exec(error)?.[1] ?? null;
 
-/** What `/pause` says of a task that was queued (S197): it was refused as "not running", so a queued task could not be
- *  kept from starting at all. Said by the gate for one waiting on a slot, and by `pauseIdle` for one with no run. */
+/** What `/pause` says of a queued task: by the gate for one waiting on a slot, and by `pauseIdle` for one with no run. */
 export const queuedPaused = (taskId: string): string => `task #${taskId} was queued; it is paused and starts only when you /resume ${taskId}`;
 
 /** A queued task with no run under way, paused where it stands: the row says so, and only a `/resume` starts it. Null
@@ -249,9 +248,8 @@ export const announce = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | 'curator' 
   return announceDone(o, taskId, outcome.value, workerId);
 };
 
-/** Everything a worker says but its words, which `speech` says (`worker-speech.ts`). */
-/** **What streams between a worker's calls, said live** (the owner, 2026-10-23: "everything should look alive"): its thought
- *  and the vendor's estimate of it, the call its model is writing, a running call's latest output — never kept. */
+/** **What streams between a worker's calls, said live** and never kept: its thought and the vendor's estimate of it, the call
+ *  its model is writing, a running call's latest output. Its words are `speech`'s (`worker-speech.ts`). */
 type Streamed = Extract<WorkerEvent, { type: 'thinking' | 'calling' | 'progress' | 'modelTime' }>;
 const isStreamed = (ev: WorkerEvent): ev is Streamed => ev.type === 'thinking' || ev.type === 'calling' || ev.type === 'progress' || ev.type === 'modelTime';
 const streamedOn = (bus: LegEnv['bus'], who: { readonly taskId: string; readonly workerId: string }, ev: Streamed): void => {

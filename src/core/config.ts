@@ -188,8 +188,9 @@ const schema = z.object({
   whenOut: z.record(z.string(), z.string()).default({}),
   /** Code-context servers of the developer's own (owner, 2026-10-01: the RAG gap): MCP servers every headless
    *  worker is given, by a command it starts in its jail or a url — `[{ "name": "code", "command": ["index-server",
-   *  "--stdio"] }]`, written by `/context add`. Briefy runs no index of its own; whichever server is named is the index. */
-  context: z.array(z.object({ name: z.string(), command: z.array(z.string()).default([]), url: z.string().default('') })).default([]),
+   *  "--stdio"] }]`, written by `/context add`. Briefy runs no index of its own; whichever server is named is the index.
+   *  `here`: added at this machine's own terminal, or taken as theirs there, which the user's own work needs. */
+  context: z.array(z.object({ name: z.string(), command: z.array(z.string()).default([]), url: z.string().default(''), here: z.literal(true).optional() })).default([]),
   /** The paired Chrome's door (T3): the loopback port the daemon listens on for the extension, written the first time
    *  an extension asks for the key (T33), 0 until then. The token that admits it is sealed in the store
    *  (`core/sealed-tokens.ts`); a build before kept it here, and it is read once, moved there and left '' after. */

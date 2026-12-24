@@ -723,6 +723,23 @@ describe('the warm pool', () => {
     await pool.close();
   });
 
+  it('gives a task its own context servers, and respawns a spare warmed with others', async () => {
+    const [code, theirs] = [{ name: 'code', command: ['index-server'], url: '' }, { name: 'theirs', command: ['own-index'], url: '', here: true as const }];
+    const { pool, spawned } = await poolOn({ spareModel: () => MODEL, context: (taskId) => (taskId === '1' ? [theirs] : [code, theirs]) });
+    const taken = async (taskId: string): Promise<string> => {
+      await pool.warm();
+      const got = await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', model: MODEL, branch: `feat/servers-${taskId}` });
+      return got.ok ? got.value.worker.id : got.error;
+    };
+    await pool.warm();
+    const spare = spawned[0], own = await taken('1');
+    expect([own === spare?.id, spare?.context, spawned.find((w) => w.id === own)?.context]).toEqual([false, ['code', 'theirs'], ['theirs']]);
+    // Any other task takes a spare as it was warmed.
+    const before = (await pool.warm(), spawned.length), other = await taken('2');
+    expect(spawned.slice(0, before).find((w) => w.id === other)?.context).toEqual(['code', 'theirs']);
+    await pool.close();
+  });
+
   it('respawns a spare started before your setup changed, and keeps one started with today’s', async () => {
     let setup = 'one skill';
     const { pool, spawned } = await poolOn({ spareModel: () => MODEL, given: { setup: () => Promise.resolve(setup) } });

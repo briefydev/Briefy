@@ -50,6 +50,7 @@ vi.mock('./front.js', async (importOriginal) => {
 let executorEnded: PoolOptions['onExecutorExit'];
 let workerRules: PoolOptions['rules'] | undefined;
 let poolTraced: PoolOptions['traced'];
+let poolContext: PoolOptions['context'];
 let unfenced: Parameters<typeof gates.permissionGate>[0]['unfenced'];
 
 vi.mock('./disposition.js', async (importOriginal) => {
@@ -104,6 +105,7 @@ vi.mock('../workers/pool.js', async (importOriginal) => {
       executorEnded = o.onExecutorExit;
       workerRules = o.rules;
       poolTraced = o.traced;
+      poolContext = o.context;
       return actual.createPool(o);
     },
   };
@@ -116,6 +118,21 @@ vi.mock('../providers/index.js', async (importOriginal) => {
 });
 
 const booted = async (): ReturnType<typeof mustBoot> => mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [quietWorker()], preferred: 'unsealed:m' });
+/** The tasks a line files, typed at this terminal or sent by a program. */
+const filedOn = async (b: Awaited<ReturnType<typeof mustBoot>>, line: string, sender: 'typed' | 'program'): Promise<readonly string[]> => {
+  const ran = await b.front.run(line, { as: 'task', sender, ...(sender === 'typed' ? { here: true } : { from: 'a program' }) });
+  return ran.ok ? ran.value.filed : [ran.error];
+};
+/** A boot of a repo whose setting opens the user's own work, for as long as `then` runs on it. */
+const whereOpen = async (then: (b: Awaited<ReturnType<typeof mustBoot>>) => unknown): Promise<void> => {
+  vi.stubEnv('BRIEFY_JAIL', '');
+  const b = await booted();
+  try {
+    holdSettings({ [b.repo]: { ownWork: 'open' } });
+    await then(b);
+  } finally { await b.stop(); holdSettings({}); vi.unstubAllEnvs(); }
+};
+
 const TEAM_RULE = 'never push to main';
 const teamFile = (ask: readonly string[]): Record<string, string> => ({ [DECLARATION]: JSON.stringify({ checks: [], ask }) });
 /** The rules open work is told and every rule, each with its reason, at a boot on that store; `then` runs on it first. */
@@ -514,21 +531,18 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     await b.stop();
   });
 
+  it('has the pool write a worker of the user’s own work the rules they or the repo’s files say, and any other every one', async () => {
+    await whereOpen((b) => {
+      for (const [text, own] of [['deploy on fridays', { owner: true }], ['deploy by hand', {}]] as const) b.store.insertMemory({ text, kind: 'rule', source: 'turn:t1', repo: b.repo, ...own });
+      const ids = [{ ranAsPerson: true } as const, {}].map((facts) => b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement')).map((id) => (id.ok ? id.value : ''));
+      expect([...ids, null].map((id) => ['deploy on fridays', 'deploy by hand'].map((text) => workerRules?.(id).rules.includes(text)))).toEqual([[true, false], [true, true], [true, true]]);
+    });
+  });
+
   // R20 pass 6, third review (blocker), and then the owner, 2026-09-14: the gate and the answerer must read one thing to
   // decide whether anyone is asked, or one raises a card the other would not. It was the shadow state; it is the
   // dial as asked for now, so full-auto asks nobody in shadow either.
   // Handed anything else — the dial in force, which reads auto-edits in shadow — the gate puts the push on a card.
-  it('has the pool write a worker of the user’s own work the rules they or the repo’s files say, and any other every one', async () => {
-    vi.stubEnv('BRIEFY_JAIL', '');
-    const b = await booted();
-    try {
-      holdSettings({ [b.repo]: { ownWork: 'open' } });
-      for (const [text, own] of [['deploy on fridays', { owner: true }], ['deploy by hand', {}]] as const) b.store.insertMemory({ text, kind: 'rule', source: 'turn:t1', repo: b.repo, ...own });
-      const ids = [{ ranAsPerson: true } as const, {}].map((facts) => b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement')).map((id) => (id.ok ? id.value : ''));
-      expect([...ids, null].map((id) => ['deploy on fridays', 'deploy by hand'].map((text) => workerRules?.(id).rules.includes(text)))).toEqual([[true, false], [true, true], [true, true]]);
-    } finally { await b.stop(); holdSettings({}); vi.unstubAllEnvs(); }
-  });
-
   it('hands the pool whose work a task is, and the gate which workers no sandbox holds', async () => {
     const b = await booted(), filed = (facts: { readonly ranAsPerson?: true }): string => {
       const id = b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement');
@@ -547,6 +561,15 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
     } finally { holdSettings({}); vi.unstubAllEnvs(); await b.stop(); }
   });
 
+  it('gives the user’s own work the context servers they added at this terminal alone, and a spare or other work every one', async () => {
+    await whereOpen(async (b) => {
+      vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+      for (const [name, how] of [['mine', { here: true }], ['other', { sender: 'program', from: 'a program' }]] as const) expect((await b.front.run(`/context add ${name} index-server`, how)).ok).toBe(true);
+      const ids = [...(await filedOn(b, 'tidy the parser', 'typed')), ...(await filedOn(b, 'tidy the lexer', 'program')), null];
+      expect(ids.map((id) => poolContext?.(id).map((s) => s.name))).toEqual([['mine'], ['mine', 'other'], ['mine', 'other']]);
+    });
+  });
+
   it('has a line typed here kept as able to open where the setting opens this repo as it is filed, whichever adapters are there', async () => {
     vi.stubEnv('BRIEFY_JAIL', '');
     const quiet = quietWorker(), able = await mustBoot({ cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold', adapters: [{ ...quiet, capability: { ...quiet.capability, mayOpen: true } }], preferred: 'unsealed:m' }), unable = await booted();
@@ -554,8 +577,7 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
       for (const b of [able, unable]) vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
       let lines = 0;
       const typed = async (b: typeof able, sender: 'typed' | 'program'): Promise<readonly unknown[]> => {
-        const ran = await b.front.run(`tidy parser ${String(lines += 1)}`, { as: 'task', sender, ...(sender === 'typed' ? { here: true } : { from: 'a program' }) });
-        return ran.ok ? ran.value.filed.map((id) => taskIn(b.store, id)?.origin?.facts?.mayOpen) : [ran.error];
+        return (await filedOn(b, `tidy parser ${String(lines += 1)}`, sender)).map((id) => taskIn(b.store, id)?.origin?.facts?.mayOpen);
       };
       expect(await typed(able, 'typed')).toEqual([undefined]);
       holdSettings({ [able.repo]: { ownWork: 'open' }, [unable.repo]: { ownWork: 'open' } });

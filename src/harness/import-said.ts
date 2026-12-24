@@ -2,6 +2,7 @@
 // through the curator with the file it came from. No file it reads is written. A line the repo taught, or a CLI's notes for
 // it, holds for this repo alone; one of theirs in a CLI's home, for every repo.
 import { basename } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { importedReach, type Reach } from '../memory/compile.js';
 import { normalise, type Curator } from '../memory/curator.js';
 import { forgetLeft, keptBefore, leftTheirFiles, proposeLine } from '../memory/keep.js';
@@ -9,8 +10,10 @@ import { IMPORTED, type MemoryKind } from '../memory/kinds.js';
 import { heldWhere, memoryRef } from '../memory/rules.js';
 import type { Memory, Store } from '../memory/store.js';
 import { plural } from '../core/words.js';
+import type { ContextServer } from '../workers/context-servers.js';
 import type { Taught, TaughtHere } from '../workers/taught.js';
 import type { Asker } from './ask.js';
+import { serverLine, type ContextDeps } from './context-said.js';
 
 export type ImportDeps = {
   /** The repo this front serves; '' on a folder git has never seen, where there is no repo to import for. */
@@ -19,6 +22,7 @@ export type ImportDeps = {
   readonly store: Store;
   readonly curator: Curator;
   readonly asker: Pick<Asker, 'ask'>;
+  readonly context: ContextDeps;
   /** What was taught for this repo, read only once the command runs (`taughtFor`); a test hands its own. */
   readonly taught: () => TaughtHere;
 };
@@ -150,23 +154,37 @@ const NOT_YOURS = 'These lines count as yours only once you run /import and answ
 const unowned = (store: Store, came: readonly Came[]): readonly string[] =>
   came.some(({ result: r }) => { const row = r.ok ? store.memoryById(r.value.id) : null; return row?.ok === true && row.value !== null && row.value.owner !== true; }) ? [NOT_YOURS] : [];
 
-const refs = (rows: readonly Memory[]): string => rows.map((m) => memoryRef(m.id)).join(', ');
-/** The rows kept before, made the person's by an answer at their own terminal here; one from elsewhere leaves them as they are. */
-const madeTheirs = (d: ImportDeps, before: readonly Memory[], { here }: { readonly here: boolean }): readonly string[] => {
-  const left = before.filter((m) => !here || !d.curator.own(m.id).ok), taken = before.filter((m) => !left.includes(m));
+/** What is not recorded as the person's: rows kept before, and context servers with no mark (`Config.context`). */
+type Unmarked = { readonly rows: readonly Memory[]; readonly servers: readonly ContextServer[] };
+export const unmarkedIn = (servers: readonly ContextServer[] = []): readonly ContextServer[] => servers.filter((s) => s.here !== true);
+/** How many of each, '' for none. */
+export const countOf = ({ rows, servers }: Unmarked): string =>
+  [...(rows.length === 0 ? [] : [plural(rows.length, 'line')]), ...(servers.length === 0 ? [] : [plural(servers.length, 'context server')])].join(' and ');
+const named = ({ rows, servers }: Unmarked): string => [...rows.map((m) => memoryRef(m.id)), ...servers.map((s) => s.name)].join(', ');
+/** Those, made the person's by an answer at their own terminal here; one from elsewhere leaves them as they are, as does a
+ *  server changed while the card was up. */
+const madeTheirs = async (d: ImportDeps, of: Unmarked, { here }: { readonly here: boolean }): Promise<readonly string[]> => {
+  const isShown = (s: ContextServer): boolean => here && of.servers.some((each) => isDeepStrictEqual(each, s));
+  const rows = of.rows.filter((m) => here && d.curator.own(m.id).ok), servers = d.context.servers().filter(isShown);
+  if (servers.length > 0) await d.context.keep(d.context.servers().map((s) => (isShown(s) ? { ...s, here: true } : s)));
+  const taken = named({ rows, servers }), left = named({ rows: of.rows.filter((m) => !rows.includes(m)), servers: of.servers.filter((s) => !servers.some((each) => isDeepStrictEqual(each, s))) });
   return [
-    ...(taken.length === 0 ? [] : [`counted as yours from now on: ${refs(taken)}`]),
-    ...(left.length === 0 ? [] : [`not counted as yours yet: ${refs(left)} — run /import and answer it in Briefy’s own terminal window on this machine`]),
+    ...(taken === '' ? [] : [`counted as yours from now on: ${taken}`]),
+    ...(left === '' ? [] : [`not counted as yours yet: ${left} — run /import and answer it in Briefy’s own terminal window on this machine`]),
   ];
 };
 
-/** The rows kept before, whole and with what recorded each, on a card of their own: a yes makes them the person's as they
- *  stand, and says nothing of what the CLIs were taught. */
-const askedBefore = async (d: ImportDeps, before: readonly Memory[]): Promise<readonly string[]> => {
-  if (before.length === 0) return [];
-  const at = { here: false }, text = ['count these lines as yours? they were kept before Briefy recorded who keeps a line:', ...before.map((m) => `  ${memoryRef(m.id)} ${m.kind} · ${m.text}${m.why === '' ? '' : ` — why: ${m.why}`} · from ${m.source}`), '', '/forget <id> takes one off'].join('\n');
-  const answer = await d.asker.ask(text, [MINE, NOT_NOW], { kind: 'question', consequences: { [MINE]: `${plural(before.length, 'line')} counted as yours`, [NOT_NOW]: 'they stay as they are' }, answeredHere: () => { at.here = true; } });
-  return answer === MINE ? madeTheirs(d, before, at) : [`left as they are: ${refs(before)}`];
+/** Those, whole and each row with what recorded it, on a card of their own: a yes makes them the person's as they stand, and
+ *  says nothing of what the CLIs were taught. */
+const askedBefore = async (d: ImportDeps, of: Unmarked): Promise<readonly string[]> => {
+  const { rows, servers } = of, count = countOf(of);
+  if (count === '') return [];
+  const at = { here: false }, text = [
+    ...(rows.length === 0 ? [] : ['count these lines as yours? they were kept before Briefy recorded who keeps a line:', ...rows.map((m) => `  ${memoryRef(m.id)} ${m.kind} · ${m.text}${m.why === '' ? '' : ` — why: ${m.why}`} · from ${m.source}`), '', '/forget <id> takes one off']),
+    ...(servers.length === 0 ? [] : ['count these context servers as yours? none is recorded as added by you on this machine:', ...servers.map((s) => `  ${serverLine(s)}`), '', '/context drop <name> takes one off']),
+  ].join('\n');
+  const answer = await d.asker.ask(text, [MINE, NOT_NOW], { kind: 'question', consequences: { [MINE]: `${count} counted as yours`, [NOT_NOW]: 'they stay as they are' }, answeredHere: () => { at.here = true; } });
+  return answer === MINE ? madeTheirs(d, of, at) : [`left as they are: ${named(of)}`];
 };
 
 /** `/import`: read, shown on one card, and only on `import` kept — each line with `import:<file>` as its source. */
@@ -177,9 +195,10 @@ export const importSaid = async (d: ImportDeps): Promise<string> => {
   const leftOut = found.left.length === 0 ? '' : ` · left out: ${found.left.join(' · ')}`;
   const gone = leftTheirFiles(d.store, d.repo, { files: new Set(found.taught.map((t) => t.file)), said: new Set(lines.map((l) => normalise(l.text).toLowerCase())) });
   const before = keptBefore(d.store, d.repo).filter((m) => !gone.some((g) => g.id === m.id));
-  if (lines.length + gone.length + before.length === 0) return `nothing to import: no instruction file of yours here or in your CLIs’ homes, and no note of theirs for this repo${leftOut}`;
+  const unmarked = { rows: before, servers: unmarkedIn(d.context.servers()) };
+  if (lines.length + gone.length === 0 && countOf(unmarked) === '') return `nothing to import: no instruction file of yours here or in your CLIs’ homes, and no note of theirs for this repo${leftOut}`;
   // First, so a line of a file that says one of them again finds it theirs, with its reason.
-  const theirs = await askedBefore(d, before);
+  const theirs = await askedBefore(d, unmarked);
   return [...(lines.length + gone.length === 0 ? [] : await askedImport(d, lines, { left: found.left, gone })), ...theirs].join('\n');
 };
 

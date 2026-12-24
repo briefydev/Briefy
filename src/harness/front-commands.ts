@@ -124,7 +124,6 @@ const carded = (o: FrontOptions) => (text: string, options: readonly string[]): 
 const COMMANDS: Readonly<Record<string, Command>> = {
   '/model': (o, front, rest) => (rest[0] === 'add' ? addSaid(o, rest.slice(1)) : modelRowsText(o, front, rest[0] ?? '')),
   '/models': (o, front) => modelsText(o, front),
-  // Your own API key (task row 109): pasted once on a card, kept sealed, switched off and on, forgotten — no restart.
   '/key': (o, front, rest) => keySaid({ ...o, front, chosen: () => o.roles().front }, rest),
   // The paired Chrome (T3): the daemon's one link, read here so the room can say it and pair it (the front is the
   // only channel); the sidebar draws the same fact off `browser.changed`.
@@ -148,8 +147,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     if (rest.length === 0) return modeText(o);
     if (wanted === null) return `no such mode: ${rest[0] ?? ''} · ${PROFILES.join(' · ')}`;
     o.tasks.setProfile(wanted);
-    // **Typed by the person, full-auto is switched on in the same act** (the owner, 2026-11-30): no card. Anyone else's
-    // line only moves the dial (`front.ts onlyYou`), and is told so.
+    // Typed by the person, full-auto is on with no card. Anyone else's line only moves the dial (`front-doors.ts onlyYou`).
     if (wanted === 'full-auto' && o.tasks.shadow().state === 'shadow') {
       const taken = await o.tasks.confirmFullAuto();
       // A refusal says the move it made first, then where the repo stands: the dial moved, and full-auto is not on.
@@ -172,8 +170,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const lines = memoryLines(rows, Date.now());
     const shown = lines.slice(0, MEMORY.listPageSize);
     const more = lines.length - shown.length;
-    // Which rules and feedback do not currently fit the brief's cap — what a worker is never told (A3, row 53). Asked of
-    // the same compile the brief uses, so `/memory` and the worker cannot disagree about what reached it.
+    // What does not fit the brief's cap, asked of the compile the brief uses, so both say the same.
     const overCap = overCapLines(compileMemory(o.store, o.repo).dropped);
     if (lines.length === 0) return `nothing kept yet · ${memoryHelp()}`;
     return [...shown, ...(more > 0 ? [`… ${String(more)} more`] : []), ...overCap, ...notReadLines(rows)].join('\n');
@@ -195,7 +192,6 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const { relay } = await readConfig(paths.config);
     return relay.url === '' ? 'no relay: `briefy pair` pairs your iPhone through the relay Briefy hosts; `briefy relay` runs one on this machine' : `relay: ${relay.url} as ${relay.id} · \`briefy pair\` shows your phone's link in your terminal`;
   },
-  // Briefy's own ChatGPT plan (task row 106): whose, where its usage is managed, how it is signed in and out — never a token.
   '/chatgpt': (o) => chatgptLine(o.store, o.tasks.roles(), o.auth),
   // At full-auto no card was raised, so this is where the owner sees what was decided in their name and which parks still
   // wait on them, under the repo's own ledger; in shadow, also the rate the dial dialog offers the switch with.
@@ -210,8 +206,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     const bare = /^#?(\d+)$/u.exec(typed)?.[1];
     return bare === undefined ? 'usage: /forget <id> — the id /memory shows, as m17' : `nothing forgotten: ${typed} names no memory — a kept line is m${bare} (/forget m${bare}); task #${bare} goes with /drop ${bare}`;
   },
-  // What you taught your own CLIs, on one card first (task row 52): read off this machine only once it is asked.
-  '/import': (o) => importSaid({ repo: o.repo, store: o.store, curator: o.curator, asker: o.asker, taught: () => taughtFor(o.repo) }),
+  '/import': (o) => importSaid({ repo: o.repo, store: o.store, curator: o.curator, asker: o.asker, context: o.context, taught: () => taughtFor(o.repo) }),
   // The effort dial: the word, what it buys, `own` for none chosen, and the fast-mode question the first time it is low.
   '/effort': async (o, _front, rest) => {
     if (rest.length === 0) return effortLine(o.tasks.effort());
@@ -265,21 +260,18 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/publish': (o, _front, rest) => publishRepo({ ask: carded(o) }, o.cwd, rest),
   '/report': (o, _front, rest) => reportSaid(o.store, rest[0] ?? ''),
   '/done': (o, _front, rest) => o.tasks.done(taskWord(rest[0])),
-  // A room's turn ledger (task row 6): a turn is its number, after the room's task; none is the one room open.
+  // A turn is its number, after the room's task; with none it is the one room open.
   '/turns': (o, _front, rest) => o.tasks.turns(taskWord(rest[0]), rest[1] ?? ''),
   '/study': (o) => studyText({ store: o.store, repo: o.repo }),
   '/failures': (o, _front, rest) => (rest[0] === 'days' ? failuresByDay(o.store, o.repo, Date.now()) : rest[0] === 'sizes' ? sizesText(taskRows(o.store), o.repo) : failuresText(taskRows(o.store), o.repo)),
   '/undo': (o, _front, rest) => o.tasks.undo(taskWord(rest[0]), rest[1] ?? ''),
   '/again': (o, _front, rest) => o.tasks.again(rest[0] ?? '', taskWord(rest[1]), rest[2] ?? ''),
-  // Row 50: a task on another model and effort — live on its session where it can; a room handed to another CLI.
   '/switch': (o, _front, rest) => switchSaid(o.tasks, rest, (id) => taskIn(o.store, id)?.adapter ?? ''),
   '/drive': drive,
   '/room': drive,
   // `/agents` (2026-10-05): the agents form the cockpit opens itself (`engine/lines.ts`); typed anywhere else, `/drive`'s.
   '/agents': drive,
-  // Task row 66: your name for a worker, Briefy's or an agent's — written and said in one call (`rename.ts`).
   '/rename': (o, _front, rest) => renameSaid({ store: o.store, bus: o.bus, heard: o.heard }, rest),
-  // Task row 123: the branch a task lands on when you merge it — kept with it, changed only here (`lands-on.ts`).
   '/into': (o, _front, rest) => intoSaid({ store: o.store, bus: o.bus, repo: o.cwd }, rest),
   // `/remove` is the row menu's `remove from the crew` (`task.remove`), for a door with no row menu.
   '/drop': (o, _front, rest) => dropTask(o, rest[0] ?? ''), '/remove': (o, _front, rest) => removeRow({ store: o.store, bus: o.bus, ...(o.tasks.roomClose === undefined ? {} : { close: o.tasks.roomClose }) }, (rest[0] ?? '').replace(/^#/u, '')),
@@ -304,11 +296,7 @@ const choicesFor = (o: FrontOptions, arg: string): readonly string[] => {
  *  error about the empty string it was handed (§13, complaints 2 and 3). */
 const usage = (o: FrontOptions, spec: Spec): string => [usageOf(spec), ...requiredArgs(spec).flatMap((a) => choicesFor(o, a))].join('\n');
 
-/** One task by id, or `all`: every task that is not over, one answer line each — "stop all tasks" means them all.
- *
- *  **One id carries its refusal; `all` is a report** (row 7). Asked about one task there is one answer, and its
- *  `ok` is the whole of what happened, so it is handed on as it stands. Asked about every open task the answer is
- *  a roll-call that is routinely part yes and part no, and a roll-call is words. */
+/** One task by id, whose refusal is handed on as it stands, or `all`: every task that is not over, one answer line each. */
 const eachOpen = (o: FrontOptions, target: string, act: (id: string) => Result<string, string>): Answer => {
   if (target !== 'all') return act(target);
   const rows = o.store.tasks();
@@ -322,8 +310,7 @@ const eachOpen = (o: FrontOptions, target: string, act: (id: string) => Result<s
  *  toward more asking from a phone (`phone-dial.ts`); not known, it moves nowhere. */
 export const phoneRefusal = (input: string, dial: Profile | null = null): string | null => {
   const [name = '', first = ''] = input.trim().split(/\s+/u);
-  // Fast mode bills usage credits machine-wide and is the owner's to agree to at this machine, on its own card
-  // (`effort-dial.ts`): a remote door turns the dial, never that (R20 review, 2026-10-01).
+  // Fast mode bills usage credits machine-wide, which is agreed to at this machine, on its own card (`effort-dial.ts`).
   if (name === '/effort' && first === 'fast') return notFromAPhone('/effort fast');
   if (name === '/mode') return phoneDialRefusal(first, dial);
   return RELAY_COMMANDS.has(name) ? null : notFromAPhone(name);
