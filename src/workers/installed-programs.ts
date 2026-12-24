@@ -7,6 +7,9 @@ import { lstat, readdir, realpath } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { INSTALLED_PROGRAMS } from '../core/budgets.js';
 import { within } from '../core/files.js';
+import { log } from '../core/log.js';
+import { within as waitedFor } from '../core/time.js';
+import { plural } from '../core/words.js';
 
 /** The programs `found`, and as the jail opens them: each program, and each folder between the data folder and one, as
  *  written and as the disk spells it. `cut`: whether a budget ended the look early. */
@@ -58,20 +61,31 @@ const look = async (root: string, closed: ReadonlySet<string>): Promise<Installe
   return { ...seen(), cut: false };
 };
 
-/** What was last found, by home, and which look found it: one begun earlier never replaces a later one's. */
-const last = new Map<string, { readonly nth: number; readonly installed: Installed }>();
-let looks = 0;
-/** **Looks for them**, but in the `closed` places, which hold logins. */
+/** What was last found, by home; the look going on there, one at a time, so a folder that never answers holds one call and
+ *  not one for each worker; and the homes whose look is late. */
+const last = new Map<string, Installed>(), going = new Map<string, Promise<void>>(), late = new Set<string>();
+const begun = (home: string, closed: readonly string[], env: NodeJS.ProcessEnv): Promise<void> => {
+  const at = dataFolder(home, env);
+  const looking = (at === null ? Promise.resolve(NONE) : look(at.root, new Set([...at.closed, ...closed])))
+    .then((installed) => { last.set(home, installed); late.delete(home); })
+    .finally(() => { going.delete(home); });
+  going.set(home, looking);
+  return looking;
+};
+/** **Looks for them**, but in the `closed` places, which hold logins. A look still going after its budget is no longer waited
+ *  for: what was last found stands until it ends. */
 export const lookForInstalled = async (home: string, closed: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<void> => {
-  looks += 1;
-  const nth = looks, at = dataFolder(home, env), installed = at === null ? NONE : await look(at.root, new Set([...at.closed, ...closed]));
-  if ((last.get(home)?.nth ?? 0) < nth) last.set(home, { nth, installed });
+  const looking = going.get(home) ?? begun(home, closed, env);
+  if ((await waitedFor(looking.then(() => true), INSTALLED_PROGRAMS.ms)) !== null) return;
+  late.add(home);
+  log(`your user data folder did not answer in ${String(INSTALLED_PROGRAMS.ms)} ms: ${installedPrograms(home).found === 0 ? 'workers start without the programs in it' : `workers start with the ${plural(installedPrograms(home).found, 'program')} last found in it`} until it does`);
 };
 /** **The programs in your data folder**, as last found: the disk is not asked. */
-export const installedPrograms = (home: string): Installed => last.get(home)?.installed ?? NONE;
+export const installedPrograms = (home: string): Installed => last.get(home) ?? NONE;
 
-/** What a worker's rules say where a budget ended the look. '' where none did. */
+/** What a worker's rules say where the last look was late, or a budget ended it. '' where neither. */
 export const unreachedSaid = (home: string): string => {
   const { found, cut } = installedPrograms(home);
+  if (late.has(home)) return 'Your user data folder did not answer when Briefy last looked there for programs: a tool that reads as missing may be installed.';
   return cut ? `Your sandbox opens ${String(found)} programs from the user data folder, and Briefy stopped looking there at its limit: a tool that reads as missing may be installed.` : '';
 };
