@@ -159,6 +159,31 @@ describe('the repo’s explicit CLI chat choice', () => {
     }
   });
 
+  it('takes a shown name with a space in it wherever a model is typed, and leaves a sentence to the chat', async () => {
+    const pin = vi.fn((target: string, to: string) => ok(`${target} is pinned to ${to}`));
+    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), requests: ChatRequest[] = [];
+    available(requests);
+    const { front } = chat(settings, '/a', createRegistry([]), { pin });
+    const row = (id: string, name: string, short: string): providers.Candidate => ({ ...offlineCandidate(), id, model: name, short, quota: 'plan', open: () => model(requests) });
+    vi.mocked(providers.candidates).mockReturnValue([row('codex-thread:cli', 'default', 'Some CLI · installed CLI'), row('codex-thread:m-1', 'm-1', 'Model One'), row('ollama:opus', 'opus', 'opus'), row('ollama:clear', 'clear', 'clear')]);
+    expect(turnText(await front.run('/use Some CLI', { from: 'briefy say' }))).toContain('Chat model is now Some CLI');
+    expect(front.candidate).toBe('codex-thread:cli');
+    await front.run('/role worker Some CLI');
+    await front.run('/role reviewer Model One');
+    expect(settings.config().roles['/a']).toEqual({ front: 'codex-thread:cli', worker: 'codex', reviewer: 'codex:m-1' });
+    // A word the role already takes keeps its meaning over a row of the same name.
+    await front.run('/role worker opus');
+    await front.run('/role reviewer clear');
+    expect([settings.config().workerModels['/a'], settings.config().roles['/a']?.['reviewer']]).toEqual(['opus', undefined]);
+    for (const [line, to] of [['/pin repo Some CLI', 'codex'], ['/pin 4 Model One', 'codex:m-1'], ['/pin 4 codex-thread:m-1', 'codex:m-1'], ['/pin 4 turbo', 'turbo'], ['/pin 4', '']] as const) {
+      await front.run(line);
+      expect(pin.mock.lastCall?.[1], line).toBe(to);
+    }
+    expect(requests).toHaveLength(0);
+    await front.run('/use Some CLI for the next task');
+    expect(requests).toHaveLength(1);
+  });
+
   it('holds a line with an API key in it before it is stored, steered or sent, and sends it only on your word', async () => {
     const { front, h, requests } = choosing(liveConfig({ ...DEFAULT_CONFIG, planChat: true, roles: { '/a': { front: 'codex-native-thread:cli' } } }, () => Promise.resolve()));
     const key = `sk-proj-${'xY_7-'.repeat(8)}`;

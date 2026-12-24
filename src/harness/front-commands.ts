@@ -19,6 +19,8 @@ import { MEMORY } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
 import { memoryIdOf } from '../memory/rules.js';
 import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, overCapLines } from '../memory/view.js';
+import { roleWord } from './choices.js';
+import { rowNamed, rowsCalled } from '../providers/front.js';
 import { chosenChat, roleCommand } from './role-command.js';
 import { asProfile, PROFILES, type Profile } from './modes.js';
 import { phoneDialRefusal } from './phone-dial.js';
@@ -235,12 +237,14 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     await o.tasks.setSuggestMode(wanted);
     return `suggest ${wanted} · ${SUGGEST_SAID[wanted]}`;
   },
-  '/pin': (o, _front, rest) => {
+  '/pin': (o, front, rest) => {
     if (rest.length === 0) {
       const pins = Object.entries(o.tasks.pins()).map(([where, id]) => `${where} → ${id}`);
       return pins.length === 0 ? 'nothing is pinned' : pins.join('\n');
     }
-    return o.tasks.pin(rest[0] ?? '', rest[1] ?? '');
+    const row = rowNamed(front.list(), rest.slice(1).join(' '), `/pin ${rest[0] ?? ''} <id>`);
+    const to = row.ok && front.list().some((c) => c.id === row.value) ? roleWord('worker', row.value) : row;
+    return to.ok ? o.tasks.pin(rest[0] ?? '', to.value) : to;
   },
   '/resume': async (o, _front, rest) => o.tasks.resume(rest[0] ?? '', rest.slice(1).join(' ')),
   '/tell': (o, _front, rest) => o.tasks.tell(rest[0] ?? '', rest.slice(1).join(' ')),
@@ -346,7 +350,7 @@ const shortLine = (spec: Spec, given: readonly string[]): boolean => !(OWN_RULES
 
 /** The workers on this repo's board, whose names stand where a command takes a task (`core/commands.ts Known`). */
 const crew = (o: Pick<FrontOptions, 'store'>): readonly { readonly id: string; readonly name: string }[] => { const rows = o.store.tasks(); return rows.ok ? rows.value.filter((r) => r.dismissedAt === 0) : []; };
-export const knownTo = (o: Pick<FrontOptions, 'store'>): Known => ({ workers: () => crew(o).map((r) => r.name) });
+export const knownTo = (o: Pick<FrontOptions, 'store'>, front: Pick<Front, 'list'>): Known => ({ workers: () => crew(o).map((r) => r.name), models: (said) => rowsCalled(front.list(), said).length > 0 });
 
 /** **A worker's name where a command takes a task** (task row 66): swapped for its number once, here, where every command
  *  is read, so no handler reads one. The places are the task slots of the form the line fits; a word that names none is
@@ -357,8 +361,8 @@ const byNumber = (o: FrontOptions, form: Form | null, rest: readonly string[]): 
 };
 
 /** A line's words as its handler takes them: all read where the line fits a form, else only those the handler reads. */
-const wordsOf = (o: FrontOptions, spec: Spec | null, rest: readonly string[]): ReturnType<typeof watched> => {
-  const form = spec === null ? null : formOf(spec, rest, knownTo(o));
+const wordsOf = (o: FrontOptions, front: Front, spec: Spec | null, rest: readonly string[]): ReturnType<typeof watched> => {
+  const form = spec === null ? null : formOf(spec, rest, knownTo(o, front));
   return watched(byNumber(o, form, rest), form === null ? 0 : rest.length);
 };
 
@@ -371,7 +375,7 @@ export const command = (o: FrontOptions, front: Front, input: string): Promise<A
   if (handler === undefined) return name === '/help' ? front.help(rest.join(' ')) : noSuchCommand(said);
   const spec = commandNamed(name), given = rest.filter((r) => r !== '');
   if (spec !== null && shortLine(spec, given)) return usage(o, spec);
-  const args = wordsOf(o, spec, rest);
+  const args = wordsOf(o, front, spec, rest);
   const answered = async (): Promise<Answer> => withUnread(await handler(o, front, args.words), name, args.unread());
   return MOVES.has(name) && given.length > 0 ? moved(o, name, answered()) : answered();
 };

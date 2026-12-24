@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chooseFront, cliChoice, cliInstallation, listCandidates, rankCandidates, selectFront, startingFront } from './front.js';
+import { chooseFront, cliChoice, cliInstallation, listCandidates, rankCandidates, rowNamed, selectFront, startingFront } from './front.js';
 import type { Candidate } from './index.js';
 import { NO_INSTALLED_CHAT } from './logins.js';
 import { KEYS, keysChanged, useKeyRing } from './keys.js';
@@ -503,6 +503,25 @@ it('shares a pending choice, releases a rejected question, and remembers a later
   expect(await choice()).toEqual(ok(undefined));
   expect(ask).toHaveBeenCalledTimes(2);
   expect(select).toHaveBeenCalledExactlyOnceWith(candidate.id);
+});
+
+describe('rowNamed — a name typed for a role that spawns', () => {
+  const row = (id: string, short: string, quota: Candidate['quota'] = 'plan'): Candidate => ({ ...c(id), model: id.endsWith(':cli') ? 'default' : id.slice(id.lastIndexOf(':') + 1), short, quota });
+  const rows = [
+    row('claude-binary:cli', 'Claude Code · installed CLI'), row('codex-native-thread:cli', 'Codex · installed CLI'), row('claude-binary:claude-opus-5-6', 'opus-5-6'),
+    row('claude-binary:claude-haiku-5-5', 'haiku-5-5'), row('anthropic-api:claude-haiku-5-5', 'haiku-5-5', 'api'), row('acp:cursor:m-1', 'm-1'), row('codex-thread:m-1', 'm-1'), row('ollama:codex', 'codex', 'local'),
+  ];
+  const named = (word: string): ReturnType<typeof rowNamed> => rowNamed(rows, word, '/role worker <id>');
+
+  it('is the id of the one row of that name that runs a worker, or of the chat’s row where no other carries it', () => {
+    expect(['opus-5-6', 'claude-opus-5-6', 'Claude Code', 'm-1', 'Codex', 'claude-binary:cli'].map((word) => named(word))).toEqual(
+      ['claude-binary:claude-opus-5-6', 'claude-binary:claude-opus-5-6', 'claude-binary:cli', 'codex-thread:m-1', 'codex-native-thread:cli', 'claude-binary:cli'].map((id) => ok(id)));
+  });
+
+  it('leaves an adapter, its identity and a word no row carries as typed, and lists the ids of a shared name', () => {
+    for (const word of ['', 'codex', 'codex:m-1', 'turbo', 'OPUS-5-6']) expect(named(word), word).toEqual(ok(word));
+    expect(named('haiku-5-5')).toEqual(err('2 models are called haiku-5-5: claude-binary:claude-haiku-5-5 (plan), anthropic-api:claude-haiku-5-5 (API key) · /role worker <id> picks one'));
+  });
 });
 
 describe('chooseFront', () => {
