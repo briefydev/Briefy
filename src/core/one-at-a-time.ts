@@ -25,10 +25,11 @@ export const oneAtATime = (): OneAtATime => {
   };
   return {
     take: (whose, job) => {
-      const ended = new Promise<void>((go) => { queue.push({ whose, go }); }).then(job).finally(() => { open.delete(ended); next(); });
+      const ended = new Promise<void>((go) => { queue.push({ whose, go }); }).then(job);
       open.add(ended);
-      // A failure nobody listens for never stops the daemon.
-      void ended.catch(() => undefined);
+      // The next one starts after this one's caller has gone on, whose own steps may decide what the next one says.
+      const after = (): void => { open.delete(ended); next(); };
+      void ended.then(after, after);
       if (!busy) next();
       return ended;
     },

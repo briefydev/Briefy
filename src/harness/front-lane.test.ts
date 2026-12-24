@@ -78,6 +78,14 @@ describe('a waiting line and the turns Briefy starts by itself', () => {
     expect(ran).toEqual(['clear', 'line', 'news']);
   });
 
+  it('starts the next turn only once the one before has been heard by its caller', async () => {
+    const lane = createLane(createBus());
+    const order: string[] = [];
+    const heard = async (): Promise<void> => { await lane.byItself(() => { order.push('turn'); return Promise.resolve(ok({})); }); order.push('heard'); };
+    await Promise.all([heard(), heard(), heard()]);
+    expect(order).toEqual(['turn', 'heard', 'turn', 'heard', 'turn', 'heard']);
+  });
+
   it('goes on after a job that threw', async () => {
     const lane = createLane(createBus());
     const broke = lane.run(() => Promise.reject(new Error('no session')));
