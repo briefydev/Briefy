@@ -138,11 +138,45 @@ describe('remembering keep or move', () => {
     expect(f.save.mock.calls).toEqual([[word], [word]]);
   });
 
+  it('takes a row by the name it is shown by, saves its id and says what pays for it', async () => {
+    const f = chatSelection('move');
+    const local = { ...c('ollama:qwen3:8b'), model: 'qwen3:8b', short: 'qwen3:8b', quota: 'local' as const };
+    const plan = { ...c('claude-session:claude-opus-5-6'), short: 'opus-5-6' };
+    const own = { ...c('acp:own'), model: 'default', short: 'Own · installed CLI' };
+    const key = { ...c('openai-api:gpt-5-nano'), quota: 'api' as const };
+    f.state.rows = [own, plan, local, key];
+    const picks = [['qwen3:8b', local.id, 'qwen3:8b · this machine'], ['opus-5-6', plan.id, 'claude-opus-5-6 · '], ['claude-opus-5-6', plan.id, ''], ['Own', own.id, 'Own · plan'], ['gpt-5-nano', key.id, 'gpt-5-nano · API key']] as const;
+    for (const [word, id, said] of picks) {
+      f.state.current = 'none:no-model';
+      expect(await selectFront(f.selection, word), word).toEqual(ok(expect.stringContaining(`Chat model is now ${said}`)));
+      expect([f.state.saved, f.state.current], word).toEqual([id, id]);
+    }
+    f.keep.mockClear();
+    // Neither a part of a name, nor its other case, nor the inner word of a CLI on its own default is a name.
+    for (const word of ['qwen3', 'QWEN3:8b', 'default', '']) expect(await selectFront(f.selection, word), word).toEqual(err(`No chat model named ${word}`));
+    expect(f.keep).not.toHaveBeenCalled();
+  });
+
+  it('chooses none of several rows of one name: it answers with their ids, and an id still picks', async () => {
+    const f = chatSelection('move');
+    const plan = { ...c('codex-thread:gpt-5.6-luna') };
+    f.state.rows = [plan, f.legacy];
+    expect(await selectFront(f.selection, 'gpt-5.6-luna')).toEqual(err('2 models are called gpt-5.6-luna: codex-thread:gpt-5.6-luna (ChatGPT), openai-api:gpt-5.6-luna (API key) · /use <id> picks one'));
+    expect([f.keep.mock.calls.length, f.apply.mock.calls.length]).toEqual([0, 0]);
+    expect(await selectFront(f.selection, plan.id)).toEqual(ok('Chat model is now gpt-5.6-luna'));
+    // A name that is another row's id is that row.
+    f.state.rows = [{ ...f.legacy, short: plan.id }, plan];
+    await selectFront(f.selection, plan.id);
+    expect(f.state.saved).toBe(plan.id);
+  });
+
   it.each([false, true])('waits for a concurrent /use without trusting its unsaved role (failure: %s)', async (failure) => {
     const f = chatSelection('move');
+    f.state.rows = [{ ...f.cli, short: 'Cursor' }];
     const disk = Promise.withResolvers<undefined>();
     f.keep.mockImplementation((id) => { f.state.saved = id; return disk.promise; });
-    const explicit = selectFront(f.selection, f.cli.id);
+    // Picked by its shown name: the turn waits on the same row's id.
+    const explicit = selectFront(f.selection, 'Cursor');
     const turn = f.choice();
     await vi.waitFor(() => { expect(f.ready).toHaveBeenCalledTimes(1); });
     expect(f.apply).not.toHaveBeenCalled();
