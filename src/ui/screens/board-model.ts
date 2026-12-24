@@ -21,7 +21,7 @@ import type { PrWire } from '../../core/rpc.js';
 import { saysStanding } from '../../harness/severity.js';
 import { lastWorkerOf, type TaskNode, type WorkerNode } from '../tree.js';
 import type { FrameInput } from './frame.js';
-import { goalCardOnTop, goalRows } from './board-goals.js';
+import { cardOnTop, goalRows } from './board-goals.js';
 import { taskChanges } from '../tree-board.js';
 import { boardFacts, boardDay, boardIndex, hasLanded, keepBoardIndex, landedAt, landedToday, nextMerge } from './board-index.js';
 import { boardMark } from './board-cells.js';
@@ -363,7 +363,7 @@ const boardUntil = (f: FrameInput, rows: readonly BoardRow[]): number => Math.mi
 export const boardOf = (f: FrameInput, o: { readonly focused: boolean }): Board => {
   const top = tabOf(f.ui.cockpit).panes[f.ui.cockpit.front ? BOARD_PANE : DIFF_PANE]?.back;
   const tasks = taskRows(f);
-  const deps = [tasks, f.live.tree.tasks, f.watched.checked, f.watched.verification, f.conversation.screen.questions, f.conversation.screen.elsewhere, f.extra.repos, f.watched.goals, f.watched.ready, f.watched.owners, f.extra.prs, f.ui.marks, f.live.alive, f.look.theme, f.look.depth, goalCardOnTop(f)];
+  const deps = [tasks, f.live.tree.tasks, f.watched.checked, f.watched.verification, f.conversation.screen.questions, f.conversation.screen.elsewhere, f.extra.repos, f.watched.goals, f.watched.ready, f.watched.owners, f.extra.prs, f.ui.marks, f.live.alive, f.look.theme, f.look.depth, cardOnTop(f)];
   const kept = boards.get(f.live.tree.order);
   let rows = kept?.value ?? tasks;
   if (!fresh(kept, deps, f.live.now)) {

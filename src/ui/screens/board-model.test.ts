@@ -476,6 +476,20 @@ it('stands a goal being planned under running, and a card no task carries under 
   expect(boardOf(shown, { focused: false }).rows.find((r) => r.key === plan.questionId)?.answers).toEqual([]);
 });
 
+it('counts every open card no row carries under needs you: a command of the chat’s, and a task’s the board does not hold', () => {
+  const f = frameOf();
+  const site: Question = { questionId: 'qs', callId: 'c1', text: 'A command the chat runs wants to reach example.org:443. Allow it?\nThe command: “cat”', options: ['y', 'n'] };
+  const unheld: Question = { questionId: 'q900', taskId: '900', text: 'Keep the draft?', options: ['y', 'n'] };
+  const g: FrameInput = { ...f, question: site, conversation: { ...f.conversation, screen: { ...f.conversation.screen, questions: [site, unheld] } } };
+  const cards = (at: FrameInput) => boardOf(at, { focused: false }).rows.filter((r) => r.kind === 'card').map((r) => [r.section, r.id, r.title, r.word.text, r.answers]);
+  expect(cards(g)).toEqual([
+    ['needs you', 'chat', 'A command the chat runs wants to reach example.org:443. Allow it?', 'asks you', []],
+    ['needs you', '#900', 'Keep the draft?', 'asks you', ['y', 'n']],
+  ]);
+  expect(needsYou(boardOf(g, { focused: false }))).toBe(needsYou(boardOf(f, { focused: false })) + 2);
+  expect(cards({ ...g, ui: { ...g.ui, cardHidden: site.questionId } })[0]?.at(-1)).toEqual(['y', 'n']);
+});
+
 // The sixth walk, 2026-11-29: the chat said "add a search command and an export command" and the board's rows for that
 // goal "add a search command (find links by…", read off the raw ask. Both say the one title.
 it('says a goal’s planning row and its plan card by the title the chat says, the card keeping its shape', () => {

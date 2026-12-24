@@ -62,12 +62,17 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
   };
 };
 
+/** The turn as the one command running asks in it: its card names its call, whose row then says it waits on you. None is
+ *  named where it may be another's. */
+const askingAs = (ctx: ToolContext, [id, ...others]: readonly string[]): ToolContext =>
+  id === undefined || others.length > 0 ? ctx : { ...ctx, ask: (text, options, extra) => ctx.ask(text, options, { ...extra, callId: id }) };
+
 /** **The cards of a harness that runs its own commands**, one way out for all of them: told as each starts and ends. One
  *  left running stays among those a site may be for, since nothing here hears it end. */
 export const harnessCards = (context: () => ToolContext): SiteCards & { readonly started: (id: string, call: OwnCall) => void; readonly ended: (id: string, failed: boolean) => void } => {
   const running = new Map<string, { readonly command: string; readonly left: boolean; readonly turnId: string }>();
   return {
-    ...siteCards(context, () => [...running].map(([id, { command }]) => ({ id, command }))),
+    ...siteCards(() => askingAs(context(), [...running.keys()]), () => [...running].map(([id, { command }]) => ({ id, command }))),
     started: (id, call) => {
       const { turnId } = context();
       // A call of an earlier turn that never heard its answer is over: the turn stopped first.

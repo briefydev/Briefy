@@ -470,8 +470,8 @@ describe('the chat’s own commands', () => {
 
   // One way out serves every command of the session, so the card names the one running, or each it may be.
   inSandbox('have a site’s card name the command that wants it, and the model told of the wait on a failed one', async () => {
-    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base'), asked: string[] = [];
-    const ctx = { ...toolCtx(dir), ask: (text: string) => { asked.push(text); return new Promise<string>((done) => { setTimeout(done, 1500, 'n'); }); } };
+    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base'), asked: string[] = [], calls: (string | undefined)[] = [];
+    const ctx = { ...toolCtx(dir), ask: (text: string, _options: readonly string[], extra?: { readonly callId?: string }) => { asked.push(text); calls.push(extra?.callId); return new Promise<string>((done) => { setTimeout(done, 1500, 'n'); }); } };
     const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir), { hooks } = harness.options;
     const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
     const bash = async (id: string, host: string): Promise<void> => {
@@ -487,6 +487,8 @@ describe('the chat’s own commands', () => {
       await bash('u2', 'two.invalid');
       expect(asked[0]).toMatch(/^A command the chat runs wants to reach one\.invalid:443,.*\nThe command: “curl -s --max-time 1 https:\/\/one\.invalid\/”$/u);
       expect(asked[1]).toMatch(/^One of 2 commands the chat runs wants to reach two\.invalid:443,.*\nThe commands: “curl .*one.*”\n“curl .*two.*”$/u);
+      // The one command's row says it waits; neither of two is said to, as either may be running on.
+      expect(calls).toEqual(['u1', undefined]);
     } finally { harness.done?.(); await endTurn(dir, 't1'); }
   }, 60_000);
 
