@@ -267,19 +267,14 @@ const judgedOnScreen = async ({ d, r, ask, hands }: Run, ended: Ended): Promise<
   return judged.ok ? { stopped: null, judged } : { stopped: { why: [judged.why, ended.stopped.why].filter(Boolean).join(' — ') }, judged: null };
 };
 
-/** What counts at the end. A validator that passed the screen has judged it after every replaced plan, so only the
- *  checks the last plan missed still stand against it. */
-const counting = (r: Driver, judged: Finding | null): readonly Finding[] =>
-  (judged === null ? r.s.findings : [...r.s.findings.filter((f) => f.ok || !judged.ok || r.s.missed.has(f)), judged]);
-
 /** The plan run to its end or its stop, then the validator's word — none for a kept flow whose every check
  *  held — and what the run leaves; the line says which (D12). */
 const carried = async (run: Run, usd: () => number, clock: () => Clock): Promise<Outcome> => {
   const { r, ask, hands } = run;
   const ended = await onward(run), { stopped, judged } = await judgedOnScreen(run, ended);
-  const findings = counting(r, judged);
-  const failed = findings.find((f) => !f.ok);
+  const { findings, aside } = r.checks.counted(judged), failed = findings.find((f) => !f.ok);
   const done = stopped === null && failed === undefined;
+  if (aside.length > 0) run.d.log(`${run.d.words.hands}: missed in a plan since replaced, set aside as the validator passed the screen — ${aside.map((f) => f.check).join(' · ')}`);
   // A flow that ran into its own repeat is no flow to keep, though its goal was met.
   settled(run, { done: done && ended.stopped === null, stopped: ended.stopped });
   const why = stopped?.why ?? failed?.why ?? '';
