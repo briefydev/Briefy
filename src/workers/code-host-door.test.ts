@@ -5,7 +5,7 @@ import { createServer as netServer, type AddressInfo } from 'node:net';
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { codeHostDoor, sweepBundles, writeOf } from './code-host-door.js';
+import { codeHostDoor, codeHostTrust, sweepBundles, writeOf } from './code-host-door.js';
 import { createEgress } from './egress.js';
 import { tempDir, tempRepo, until } from './fixture.js';
 import { onHost } from './jail-fixture.js';
@@ -124,18 +124,23 @@ describe('the code-host door, end to end', () => {
   it('stands before every registry a worker could publish to, and leaves PyPI’s reads tunnelled', () => {
     const door = codeHostDoor(roomAuthority(['github.com'], 'test'));
     const doored = (name: string): boolean => door(name) !== null;
-    expect(['upload.pypi.org', 'test.pypi.org', 'crates.io', 'index.crates.io', 'rubygems.org', 'registry.npmjs.org'].filter(doored)).toHaveLength(6);
+    expect(['upload.pypi.org', 'test.pypi.org', 'crates.io', 'index.crates.io', 'rubygems.org', 'registry.npmjs.org', 'plugins.gradle.org'].filter(doored)).toHaveLength(7);
     expect(['pypi.org', 'files.pythonhosted.org'].filter(doored)).toEqual([]);
   });
+});
+
+it('adds what a JVM trusts to the proxy it was told, and loses neither', () => {
+  const told = codeHostTrust({ JAVA_TOOL_OPTIONS: '-Dhttps.proxyPort=1' });
+  expect(told['JAVA_TOOL_OPTIONS']).toBe(`-Dhttps.proxyPort=1 -Djavax.net.ssl.trustStore=${(told['SSL_CERT_FILE'] ?? '').replace(/pem$/u, 'jks')} -Djavax.net.ssl.trustStoreType=JKS`);
 });
 
 // The fourth 17-job matrix, 2026-12-01: a 182 KB bundle stayed in temp after the daemon stopped.
 describe('the bundle a stopped daemon left', () => {
   it('is removed, and a running daemon’s, this one’s and any other file are kept', async () => {
     const dir = await tempDir();
-    const names = ['briefy-code-hosts-1.pem', 'briefy-code-hosts-2.pem', `briefy-code-hosts-${String(process.pid)}.pem`, 'briefy-code-hosts-x.pem', 'other.pem'];
+    const names = ['briefy-code-hosts-1.jks', 'briefy-code-hosts-1.pem', 'briefy-code-hosts-2.jks', 'briefy-code-hosts-2.pem', `briefy-code-hosts-${String(process.pid)}.pem`, 'briefy-code-hosts-x.pem', 'other.pem'];
     for (const name of names) writeFileSync(join(dir, name), 'cert');
-    expect(await sweepBundles(dir, (pid) => pid === 2)).toBe(1);
-    expect(readdirSync(dir).sort()).toEqual(names.slice(1).sort());
+    expect(await sweepBundles(dir, (pid) => pid === 2)).toBe(2);
+    expect(readdirSync(dir).sort()).toEqual(names.slice(2).sort());
   });
 });

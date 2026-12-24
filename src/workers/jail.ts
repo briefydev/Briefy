@@ -22,7 +22,7 @@ import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bri
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
 import { ledFolders, namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
-import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches, trustBundle } from './scratch.js';
+import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches, trustBundles } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js';
 import { carriedIn, checkWrap, literals, noDoor, sbNet, sbString, subpaths } from './jail-net.js';
@@ -278,7 +278,7 @@ const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly se
 const dropsIn = (): readonly string[] => [join(paths.home, 'drops')];
 /** What the person dropped, the files of Briefy's home a jail reads (`JailSpec.reads`), and the certificates its commands are
  *  told to trust, bound read-only. One of those files gone by the start, as a log can be, is passed over (`-try`). */
-const readMounts = (s: JailSpec): readonly string[] => ([['--ro-bind', [...dropsIn(), trustBundle()]], ['--ro-bind-try', s.reads ?? []]] as const).flatMap(([bind, places]) => reals(existing(places).filter(notLink)).flatMap((d) => [bind, d, d]));
+const readMounts = (s: JailSpec): readonly string[] => ([['--ro-bind', [...dropsIn(), ...Object.values(trustBundles())]], ['--ro-bind-try', s.reads ?? []]] as const).flatMap(([bind, places]) => reals(existing(places).filter(notLink)).flatMap((d) => [bind, d, d]));
 /** The daemon's answers to this jail's hooks, where it has any: read like a kept home, and never written (task row 116). */
 const answersIn = (s: JailSpec): readonly string[] => (s.answers === undefined ? [] : [s.answers]);
 /** What a process of the jail never writes: the guarded paths, and the answers, spelled as the disk has them so far — a

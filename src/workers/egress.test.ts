@@ -1,4 +1,4 @@
-// The jail's one way out (rooms task row 6): the proxy opens a tunnel only to port 443 and only where the policy says
+// The jail's one way out (rooms task row 6): the proxy opens a tunnel only where the policy says
 // yes, and it tells the policy which worker asks — the user a jailed process was given in its HTTPS_PROXY, known by the
 // password given with it (scale step 2). A worker holds so many tunnels open at once, and no more.
 import { IncomingMessage, request, ServerResponse } from 'node:http';
@@ -112,6 +112,8 @@ describe('the egress proxy', () => {
       expect((await send('http://example.com:8080/x')).status).toBe(403);
       expect((await send('example.net:443', 'CONNECT')).status).toBe('HTTP/1.1 403 Forbidden');
       expect((await send('example.com:22', 'CONNECT')).status).toBe('HTTP/1.1 403 Forbidden');
+      // A door answers on 443 alone: its host's other ports are refused, with no card.
+      expect((await send('registry.npmjs.org:22', 'CONNECT')).status).toBe('HTTP/1.1 403 Forbidden');
       expect((await send('http://registry.npmjs.org/@types%2fnode')).status).toBe(403);
       expect(door).toHaveBeenCalledWith('registry.npmjs.org', 'w-authority');
       // The root's trailing dot names the same host, and the same door meets it.
@@ -135,6 +137,7 @@ describe('the egress proxy', () => {
       expect(ask.mock.calls.map(([text, options]) => ({ text, options }))).toEqual([
         { text: 'a worker wants to reach example.com:8080', options: ['allow once', 'always for this repo', 'no'] },
         { text: 'a worker wants to reach example.net', options: ['allow once', 'always for this repo', 'no'] },
+        { text: 'a worker wants to reach example.com:22', options: ['allow once', 'always for this repo', 'no'] },
         { text: 'a worker wants to reach example.com:80', options: ['allow once', 'always for this repo', 'no'] },
         { text: 'a worker wants to reach github.com:8080', options: ['allow once', 'always for this repo', 'no'] },
         { text: 'a worker wants to reach github.com:443', options: ['allow once', 'always for this repo', 'no'] },
@@ -149,6 +152,7 @@ describe('the egress proxy', () => {
       expect(policy.mock.calls.map(([asked]) => asked)).toEqual([
         { host: 'example.com', port: 8080, workerId: 'w-authority' },
         { host: 'example.net', workerId: 'w-authority' },
+        { host: 'example.com', port: 22, workerId: 'w-authority' },
         { host: 'example.com', port: 80, workerId: 'w-authority' },
         { host: 'github.com', port: 8080, workerId: 'w-authority' },
         { host: 'github.com', port: 443, workerId: 'w-authority' },
@@ -200,10 +204,18 @@ describe('the egress proxy', () => {
     expect(said).not.toContain('Forbidden');
   });
 
-  it('refuses any port but 443 without asking', async () => {
-    const p = await proxyOn(() => true);
-    expect(await connectVia(p.port, 'example.com:22', userOf(p.egress, 'w-7'))).toContain('403');
-    expect(p.asks).toEqual([]);
+  it('asks for a port but 443 by its number, a listed host’s too, and never lets one past a door', async () => {
+    const p = await proxyOn(({ port }) => port === undefined, holdingDoor);
+    for (const at of ['example.com:8443', 'github.com:8443', 'door.test:8443']) expect(await connectVia(p.port, at, userOf(p.egress, 'w-7'))).toContain('403');
+    expect(p.asks).toEqual(['example.com', 'github.com'].map((host) => ({ host, port: 8443, workerId: 'w-7' })));
+  });
+
+  it('tells a JVM the same proxy, by the properties Java reads', async () => {
+    const { port, egress } = await proxyOn(() => true);
+    const told = egress.env('w-3'), url = new URL(told['HTTPS_PROXY'] ?? ''), java = (told['JAVA_TOOL_OPTIONS'] ?? '').split(' ');
+    for (const p of ['http', 'https']) expect(java).toEqual(expect.arrayContaining([`-D${p}.proxyHost=127.0.0.1`, `-D${p}.proxyPort=${String(port)}`, `-D${p}.proxyUser=w-3`, `-D${p}.proxyPassword=${url.password}`]));
+    expect(java).toContain('-Djdk.http.auth.tunneling.disabledSchemes=');
+    expect(told['ELECTRON_GET_USE_PROXY']).toBe('1');
   });
 
   it('tells a worker the proxy, with the worker as its user and a password of its own, the same each time', async () => {
@@ -297,6 +309,9 @@ describe('the egress proxy', () => {
     expect(onList('example.com')).toBe(false);
     // The film tool's fonts, by their exact hosts — never the rest of Google's APIs.
     expect([onList('fonts.googleapis.com'), onList('fonts.gstatic.com'), onList('storage.googleapis.com'), onList('googleapis.com')]).toEqual([true, true, false, false]);
+    // What builds download from; never a storage host anyone may upload to, nor a registry's upload no door meets.
+    expect(['services.gradle.org', 'repo.maven.apache.org', 'dl.google.com', 'cdn.cocoapods.org', 'static.rust-lang.org', 'nodejs.org', 'artifacts.electronjs.org'].every((host) => onList(host))).toBe(true);
+    expect(['google.com', 'gradle.org', 'pub.dev', 'trunk.cocoapods.org'].filter((host) => onList(host))).toEqual([]);
     for (const host of ['api.mistral.ai', 'chat.mistral.ai', 'console.mistral.ai']) {
       expect(onList(host)).toBe(false);
       expect(onList(`sub.${host}`)).toBe(false);

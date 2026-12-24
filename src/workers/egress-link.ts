@@ -258,14 +258,14 @@ export const egressThrough = (policy: EgressPolicy, rules: EgressRules): Egress 
     pins: () => pins(p),
     env: (workerId) => {
       const port = p.own.get(workerId) ?? p.port;
-      if (!rules.tokens) return { ...proxyEnv(workerId, NO_PASSWORD, port), ...codeHostTrust() };
+      if (!rules.tokens) return codeHostTrust(proxyEnv(workerId, NO_PASSWORD, port));
       const had = p.passwords.get(workerId);
       const password = had ?? newPassword();
       if (had === undefined) {
         p.passwords.set(workerId, password);
         engine()({ t: 'admit', id, workerId, password });
       }
-      return { ...proxyEnv(workerId, password, port), ...codeHostTrust() };
+      return codeHostTrust(proxyEnv(workerId, password, port));
     },
     release: (workerId) => {
       if (!p.own.delete(workerId) && !p.passwords.has(workerId)) return;

@@ -903,14 +903,16 @@ sandbox too:
   ([the table](how-it-works.md#what-briefy-can-control-on-each-route) says which).
 - **The proxy.** A worker's sandboxed commands, and those of Briefy's own chat shell, reach the web only through
   Briefy's proxy. A host passes if it is on a short
-  list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
+  list (model APIs, git hosts, package registries, and the download hosts of Gradle, Maven, Android, CocoaPods, rustup, Node and Electron), allowed for this repo, or allowed on a card you answered.
   A task's card also offers “any site for this task”: every site it asks for by name passes with no further card,
   each one said in the conversation, until its work lands, it fails or is stopped, it reads a secret, or you revoke it in
   `/memory`. A restart of Briefy keeps it, but not for an agent in a tab. The task could send project files to any of them.
-  On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems), a
+  On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems, the Gradle plugin portal), a
   sandboxed command only reads: a push, a publish, a package taken down or any other write is refused at the request,
   whatever command made it, and no login it sends is passed on. Briefy delivers a task's work itself.
-  HTTP cards name the URL's host and port; approvals cover that port only, and the list covers HTTP 80 and HTTPS 443.
+  A card for plain HTTP, or for any port but 443, names the host and port; approvals cover that port only, and the list covers HTTP 80 and
+  HTTPS 443. A git host or such a registry is reached on 443 alone. Java programs are told the proxy in `JAVA_TOOL_OPTIONS`, which
+  Java repeats in one line on its error output.
   Unreadable request authorities are refused without a permission card.
 - **Your MCP servers in the chat.** The chat on the Codex CLI you installed starts the MCP servers your own Codex
   config names, outside the sandbox as your CLI does. Each of their tool calls goes to Briefy's permission gate and its card

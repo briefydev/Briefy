@@ -2,8 +2,8 @@
 // ask on a card). A jailed process could reach any host on port 443. Now its web traffic goes through a proxy of the
 // daemon's own on loopback — the only address the jail lets it reach — told to it as HTTPS_PROXY, with its worker id as
 // the proxy's user so the proxy knows who asks. A host gets through on the policy's word (`harness/egress-policy.ts`):
-// on the list, allowed always for this repo, or allowed on a card you answered. A CONNECT to any port but 443, or a
-// host the policy refuses, is answered 403 and goes nowhere. On Linux the jail's network is a namespace of its own and
+// on the list, allowed always for this repo, or allowed on a card you answered. A port of its own
+// needs its own yes. A host the policy refuses is answered 403 and goes nowhere. On Linux the jail's network is a namespace of its own and
 // the proxy is carried into it over a socket (`forward.ts egressOutside`), so there too the proxy is the only way out.
 // A room whose login is met at a TLS door (Copilot's, `login-mask-tls.ts`) has its connections to that login's hosts
 // handed to the door, not tunnelled: the door swaps its placeholder for the real token, call by call. A host a door
@@ -26,12 +26,13 @@ import { log } from '../core/log.js';
 import { attempt, toError } from '../core/result.js';
 import { doorAgain, doorRefused, listenDoor } from './env.js';
 import { egressOutside } from './forward.js';
+import { javaProxy } from './java-trust.js';
 import { doorFor } from './login-mask.js';
 import type { Entry } from './login-mask-tls.js';
 import { sendOn, tunnelOnward, type Address, type Onward } from './onward.js';
 
 /** Who asks to reach which host. */
-export type EgressAsk = { readonly host: string; /** '' for no one: a caller without its worker's password, told for the record alone. */ readonly workerId: string; /** Plain HTTP always names its port; a CONNECT to 443 omits it. */ readonly port?: number };
+export type EgressAsk = { readonly host: string; /** '' for no one: a caller without its worker's password, told for the record alone. */ readonly workerId: string; /** Plain HTTP always names its port, and a CONNECT any but 443. */ readonly port?: number };
 /** Whether that worker may reach that host — the policy's to answer, and it may ask you first. Null lets nothing through
  *  either: nobody answered the card, which the caller is told apart from a no. */
 export type EgressPolicy = (ask: EgressAsk, /** Aborted when the caller hangs up first, for a proxy that follows its callers (`Follows`). */ left?: AbortSignal) => Promise<boolean | null>;
@@ -107,11 +108,15 @@ const LISTED: readonly string[] = [
   // The video pack's film tool (hyperframes) fetches Google's fonts while it renders, whatever the page names, so every
   // video stopped on a card for them; the owner, 2026-11-29: allow them, no card. By their exact hosts: fonts only.
   'fonts.googleapis.com', 'fonts.gstatic.com',
+  // Where Gradle, Maven, Android, CocoaPods, rustup and native Node and Electron modules download from, by exact host where
+  // the domain serves more. A registry that also takes uploads is here only where the code hosts' door meets it.
+  'services.gradle.org', 'downloads.gradle.org', 'plugins.gradle.org', 'repo.maven.apache.org', 'repo1.maven.org', 'dl.google.com', 'maven.google.com', 'jitpack.io',
+  'cdn.cocoapods.org', 'static.rust-lang.org', 'nodejs.org', 'electronjs.org',
 ];
 
 const HTTPS = 443;
 const HTTP = 80;
-/** The list covers CONNECT to 443 (no port) and plain HTTP to 80; other HTTP ports need their own permission. */
+/** The list covers CONNECT to 443 (no port) and plain HTTP to 80; other ports need their own permission. */
 export const onList = (host: string, port?: number): boolean => (port === undefined || port === HTTP) && LISTED.some((d) => host === d || host.endsWith(`.${d}`));
 
 const FORBIDDEN = 403;
@@ -204,9 +209,10 @@ const leftBy = (caller: Socket | ServerResponse): AbortSignal => {
   return gone.signal;
 };
 
-/** Whether a caller may open a tunnel: to 443 alone, but for an open session. */
+/** Whether a caller may open a tunnel. A door answers on 443 alone, so its host is reached on no other port, but for an
+ *  open session, whose own proxy carries every port. */
 const mayTunnel = async (ways: Ways, to: Address, who: Who, client: Socket): Promise<boolean | null> => {
-  if (to.port !== HTTPS && ways.open === undefined) return false;
+  if (to.port !== HTTPS && ways.open === undefined && ways.doorOf(to.host, who.workerId) !== null) return false;
   return allowed(ways, to.host, who, { ...(to.port === HTTPS ? {} : { port: to.port }), left: ways.follows ? leftBy(client) : undefined });
 };
 
@@ -311,7 +317,8 @@ export const newPassword = (): string => randomBytes(PASSWORD_BYTES).toString('b
  *  password, for every client that reads one — curl, git, npm, bun, the vendors' CLIs, and node when it is told to. */
 export const proxyEnv = (workerId: string, password: string, port: number): Readonly<Record<string, string>> => {
   const via = `http://${workerId}:${password}@${LOOPBACK}:${String(port)}`;
-  return { HTTPS_PROXY: via, https_proxy: via, HTTP_PROXY: via, http_proxy: via, NO_PROXY: 'localhost,127.0.0.1,::1', no_proxy: 'localhost,127.0.0.1,::1', NODE_USE_ENV_PROXY: '1' };
+  return { HTTPS_PROXY: via, https_proxy: via, HTTP_PROXY: via, http_proxy: via, NO_PROXY: 'localhost,127.0.0.1,::1', no_proxy: 'localhost,127.0.0.1,::1', NODE_USE_ENV_PROXY: '1', ELECTRON_GET_USE_PROXY: '1',
+    JAVA_TOOL_OPTIONS: javaProxy({ host: LOOPBACK, port, user: workerId, password }) };
 };
 
 /** The password a worker is told where passwords are off: the one every worker was told before them. */
