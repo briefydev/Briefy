@@ -94,7 +94,7 @@ const copiedFile = z.object({ at: z.string(), source: z.string(), bytes: z.numbe
 /** What a merge made (T72, task row 123): `sha`, the commit — what `^Z` reverts, non-empty only where Briefy made it in the
  *  checkout here, never for a PR GitHub merged — and `into`, the branch it landed on, what an undo puts its revert on.
  *  Either is absent where it is not known: from a daemon older than it, or an event an eval writes by hand. */
-const mergeMade = { sha: z.string().optional(), into: z.string().optional(), /** The take's notes (`disposition.ts`, `dispose-goal.ts`): said on the merge line. */ note: z.string().optional() };
+const mergeMade = { sha: z.string().optional(), into: z.string().optional(), /** The take's notes (`disposition.ts`, `dispose-goal.ts`): said on the merge line. */ note: z.string().optional(), /** The submodules it added or moved, which Briefy does not fetch (`core/submodules.ts`). */ submodules: z.array(z.string()).optional() };
 
 const requestCause = wireEnum(['termination', 'specification', 'handoff', 'clarification', 'verification', 'unknown']);
 export type RequestCause = z.infer<typeof requestCause>;

@@ -14,6 +14,7 @@ import type { Line, Question } from './state.js';
 import { kOf, minutes, shortClock } from './paint/units.js';
 import { KILL } from '../core/budgets.js';
 import { backForWork, renewedLine } from '../core/repo.js';
+import { submodulesSaid } from '../core/submodules.js';
 import { STOPPED_BY_BRIEFY, plural, stoppedBy, WAITS_FOR_START } from '../core/words.js';
 import { blockingOf, mustFixLine } from '../harness/severity.js';
 import { IMPORTED } from '../memory/kinds.js';
@@ -113,10 +114,10 @@ const merged = (e: Extract<Stamped, { type: 'task.merged' }>, proved: Proved): P
   const shown = e.files.slice(0, MERGED_FILES);
   const rest = e.files.length > shown.length ? ` … +${String(e.files.length - shown.length)} more` : '';
   const files = shown.length === 0 ? '' : `${shown.join(', ')}${rest}`;
-  const taken = [provedOnCard(proved, e.taskId), e.note === undefined ? 'reviewed clean' : `note: ${e.note}`, files].filter((part) => part !== '').join(' · ');
+  const taken = [provedOnCard(proved, e.taskId), e.note === undefined ? 'reviewed clean' : `note: ${e.note}`, files, submodulesSaid(e.submodules)].filter((part) => part !== '').join(' · ');
   return e.auto
     ? pair({ key: `merged:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: `taken for you · ${e.branch}`, result: taken })
-    : pair({ key: `merged:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: `merged · ${e.branch}`, result: files });
+    : pair({ key: `merged:${e.taskId}`, verb: `#${e.taskId}`, task: e.taskId, subject: `merged · ${e.branch}`, result: [files, submodulesSaid(e.submodules)].filter((part) => part !== '').join(' · ') });
 };
 
 /** **Where Briefy saved what the work made, or why not** (`core/made.ts madeNews`): a row every client draws, so a take
@@ -382,7 +383,7 @@ const goalMoment = (e: Exclude<GoalEvent, Planning | { readonly type: 'goal.inpu
     case 'goal.landed':
       return landed(e);
     case 'goal.merged':
-      return pair({ key: `merged:${e.goalId}`, verb: e.goalId, subject: 'merged', fact: e.branch });
+      return pair({ key: `merged:${e.goalId}`, verb: e.goalId, subject: 'merged', fact: e.branch, result: submodulesSaid(e.submodules) });
     // Keyed by its moment: a goal that a fix reopened checks its branch again, and says so again.
     case 'goal.checking':
       // Live while it checks (the alive design, 2026-10-23): its `⎿` line ticks off the goal's own step until it reports.

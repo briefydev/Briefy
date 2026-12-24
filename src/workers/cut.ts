@@ -1,7 +1,10 @@
 // The two git commands that touch every file of a checkout: its cut and its removal (`worktree.ts`, `slots.ts`).
+import { stat } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { cancellationSignal, withAbort } from '../core/abort.js';
 import { BUFFER_BYTES } from '../core/git-output.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
+import { shellTyped } from '../core/shell-word.js';
 import { execOff } from './spawn-off.js';
 import { settle, unfaithfulForgetter } from './unfaithful.js';
 import { keptThrough, notKept, toLog, type Said } from './ignored-aside.js';
@@ -70,6 +73,22 @@ const leaving = new Map<string, Promise<unknown>>();
  *  files deleted under it, so `worktree.ts clearedFor` asks first. */
 export const left = async (path: string): Promise<void> => { await leaving.get(path); };
 
+/** The checkouts said to stay for their submodules, once each while the daemon runs: every sweep asks again. */
+const saidToStay = new Set<string>();
+/** **A checkout with submodules of its own is never forced away**: git keeps their repos in the checkout's own entry, so
+ *  a commit made in one may be nowhere else. Asked before anything is set aside, as git would refuse it after. */
+const holdsSubmodules = async (path: string): Promise<boolean> => {
+  const at = await daemonGit(path, ['rev-parse', '--git-path', 'modules']);
+  const found = at.ok ? await tryCatch(() => stat(resolve(path, at.value.trim()))) : at;
+  return found.ok && found.value.isDirectory();
+};
+const staysFor = (path: string, said: Said): Error => {
+  const why = `${path} is kept: it holds submodules, and commits made in them may exist nowhere else — once you have what you need, \`git worktree remove --force ${shellTyped(path)}\` removes it`;
+  if (!saidToStay.has(path)) said(why);
+  saidToStay.add(path);
+  return new Error(why);
+};
+
 /** **`git worktree remove`, outside the repo's line at git.** It deletes every file of one checkout and that
  *  checkout's own entry in the store, nothing another command reads; on 1,000,000 files it took 61 to 95 s
  *  (2026-11-12, this machine), and every other git command for the repo waited behind it. Git's own refusal of a
@@ -80,6 +99,7 @@ export const left = async (path: string): Promise<void> => { await leaving.get(p
  *  (`ignored-aside.ts keptThrough`). */
 export const removed = (repo: string, path: string, how: readonly string[], said: Said = toLog): Promise<Result<string, Error>> => {
   const run = unfaithfulForgetter(path).then(async (forget) => {
+    if (!how.includes('--force') && (await holdsSubmodules(path))) return err(staysFor(path, said));
     const gone = await keptThrough([path], said, async () => {
       const r = await withAbort(tryCatch(() => execOff('git', ['-C', repo, 'worktree', 'remove', ...how, path], { maxBuffer: BUFFER_BYTES })), cancellationSignal());
       return r.ok ? ok(r.value.stdout.trim()) : err(r.error);

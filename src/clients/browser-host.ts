@@ -12,6 +12,7 @@
 // beat (`extension/background.ts`) and finds the daemon once it is up. The extension's id is fixed by the `key`
 // in its manifest, so it is the same in every browser on every machine, and computed here from that key the
 // way the browser computes it (the SHA-256 of the public key, its first 32 hex digits spelled a–p).
+import { shellQuoted } from '../core/shell-word.js';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -98,8 +99,6 @@ export const hostDirsFor = (binary: string, home: string = homedir(), platform: 
   const dir = (f: { readonly mac: string; readonly linux: string }): string => (platform === 'darwin' ? join(home, 'Library', 'Application Support', f.mac, 'NativeMessagingHosts') : join(home, '.config', f.linux, 'NativeMessagingHosts'));
   return [dir(brand), ...(brand.also === undefined ? [] : [dir(brand.also)])];
 };
-
-const shellQuoted = (word: string): string => `'${word.replace(/'/gu, "'\\''")}'`;
 
 /** The host script: the ask marked, then the host program beside it on this runtime's binary — nothing outside this
  *  home read. */
