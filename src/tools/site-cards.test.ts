@@ -25,12 +25,16 @@ const chat = () => {
 };
 /** A card for these sites, wanted by these commands. */
 const card = (sites: readonly string[], ...ids: readonly string[]): string => cardOf(sites.map((s) => `${s}:443`), ids.map((id) => ({ id, command: `run ${id}` })));
+/** A chat whose command `a` waits on this site. */
+const wanting = (host: string) => {
+  const c = chat();
+  c.runs('a');
+  return { c, first: c.reach(host) };
+};
 
 describe('a site’s card and the command it is for', () => {
   it('comes down when the command ends, lets nothing through, and is asked again for the next one', async () => {
-    const c = chat();
-    c.runs('a');
-    const first = c.reach('one.example');
+    const { c, first } = wanting('one.example');
     expect(await c.up()).toEqual([card(['one.example'], 'a')]);
     const id = c.asker.pending()[0]?.questionId ?? '';
     c.cards.ended('a', false);
@@ -103,9 +107,7 @@ describe('a site’s card and the command it is for', () => {
 
 describe('a site’s card closed with nobody’s answer', () => {
   it('is asked again, as the model is told', async () => {
-    const c = chat();
-    c.runs('a');
-    const first = c.reach('one.example');
+    const { c, first } = wanting('one.example');
     await c.up();
     c.asker.denyAll();
     expect([await first, c.asker.pending()]).toEqual([false, []]);
