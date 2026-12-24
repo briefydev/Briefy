@@ -45,10 +45,14 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
   const raised = (ctx: ToolContext, site: string): Promise<string> => {
     const card: Open = { waiting: new Set(), close: new AbortController() };
     const answer = ctx.ask(cardOf(site, running()), ['y', 'n'], { signal: card.close.signal });
-    const settled = (): void => { if (open.get(site) === card) open.delete(site); };
+    /** Only the person's yes or no is kept for the turn: a card that closed without one is asked again. */
+    const settled = (given?: string): void => {
+      if (open.get(site) === card) open.delete(site);
+      if (ANSWERED[given ?? ''] === undefined && said.get(site) === answer) said.delete(site);
+    };
     said.set(site, answer);
     open.set(site, card);
-    void answer.then(settled, settled);
+    void answer.then(settled, () => { settled(); });
     return answer;
   };
   const waitsOn = (site: string, answer: Promise<string>): void => {

@@ -76,4 +76,16 @@ describe('a site’s card and the command it is for', () => {
     c.asker.withdraw(TURN);
     expect(await stray).toBe(false);
   });
+
+  it('is asked again where it closed with nobody’s answer, as the model is told', async () => {
+    const c = chat();
+    c.runs('a');
+    const first = c.reach('one.example');
+    c.asker.denyAll();
+    expect([await first, c.up()]).toEqual([false, []]);
+    const again = c.reach('one.example');
+    expect(c.up()).toEqual(['one.example']);
+    c.answer('n');
+    expect([await again, await c.reach('one.example'), c.up()]).toEqual([false, false, []]);
+  });
 });
