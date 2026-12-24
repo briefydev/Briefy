@@ -19,6 +19,8 @@ import { PHONE_FROM } from '../core/relay.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { ownWorkIn } from '../memory/store-goals.js';
+import { TerminalEnvironment } from '../workers/terminal-env.js';
+import type { Who } from '../core/hello.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
 import type { Stamped } from '../core/events.js';
@@ -62,9 +64,10 @@ let seated: { readonly launch: Launch; readonly sent: string }[] | null = null;
 /** Whether the CLI takes the mode for the person's own session, each time it is asked; and how a turn there ends. */
 let takes: () => boolean = () => true, ends: (launch: Launch) => StreamEvent | null = () => null;
 let calls: (sent: string) => { readonly name: string; readonly input: unknown } | null = () => null;
+/** What happens while a stand-in session writes an answer, which then takes a line that joins it; null where none does. */
+let meanwhile: (() => Promise<void>) | null = null;
 const answers: string[] = [];
-// eslint-disable-next-line @typescript-eslint/require-await
-async function* streamed(event: StreamEvent): AsyncGenerator<StreamEvent> { yield event; if (event.type !== 'error') yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }; }
+async function* streamed(event: StreamEvent): AsyncGenerator<StreamEvent> { await meanwhile?.(); yield event; if (event.type !== 'error') yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }; }
 const calledFor = (sent: string): ReturnType<typeof calls> => {
   const line = sent.split('\n').at(-1) ?? '';
   return line.startsWith('add ') ? { name: 'delegate', input: { task: line, mode: 'implement' } } : calls(sent);
@@ -74,6 +77,7 @@ const twoSessions = (turns: NonNullable<typeof seated>, turn: () => string): Pro
   open: (launch) => { let named: ((id: string) => void) | null = null; return { permits: () => Promise.resolve(takes() ? null : 'it is off here'), provider: {
     ...delegating(),
     saved: { named: (listener) => { named = listener; } },
+    steer: () => Promise.resolve(meanwhile !== null),
     stream: (req) => {
       named?.(`saved-${launch}`);
       const last = req.messages.at(-1);
@@ -370,15 +374,15 @@ describe('the front on a model, woken by news', () => {
 const unset = async (): Promise<void> => { await writeConfig(paths.config, { prefer: {} }); holdSettings({}); };
 
 describe('a turn the chat takes by itself, where the person’s own lines have a session of their own', () => {
-  /** A chat on full-auto that was given `lines`, each the person's own or not, and the task each one filed. */
-  const given = async (lines: readonly (readonly [line: string, here: boolean])[]) => {
+  /** A chat on full-auto that was given `lines`, each the person's own or not, from a terminal or none, and the task each one filed. */
+  const given = async (lines: readonly (readonly [line: string, here: boolean, terminal?: TerminalEnvironment])[]) => {
     const turns: NonNullable<typeof seated> = seated = [];
     const b = await chatOn(await tempRepo(), MODEL), ids: string[] = [];
     vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
     b.tasks.setProfile(b.tasks.profile(), { here: true });
     turns.length = 0;
-    for (const [line, here] of lines) {
-      const ran = await b.front.run(line, here ? { here } : { from: 'a program' });
+    for (const [line, here, terminal] of lines) {
+      const ran = await b.front.run(line, here ? { here, terminal } : { from: 'a program' });
       ids.push(...(ran.ok ? ran.value.filed : []));
     }
     for (const id of ids) b.store.updateTask(id, { state: 'running' });
@@ -406,7 +410,7 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     const carded = async () => { await until(() => b.asker.pending().length === 1, WAIT_MS); return b.asker.pending()[0]; };
     /** Work that began with no line of the person's. */
     const issue = (): string => { const filed = b.store.addTaskFrom({ kind: 'issue', ref: 'github:9' }, 'WORDS OF AN ISSUE', 'implement'); return filed.ok ? filed.value : ''; };
-    return { b, ids, turns, fails, over, typed, asks, carded, issue, stop: async () => { await b.stop(); [seated, takes, ends, calls] = [null, () => true, () => null, () => null]; answers.length = 0; } };
+    return { b, ids, turns, fails, over, typed, asks, carded, issue, stop: async () => { await b.stop(); [seated, takes, ends, calls, meanwhile] = [null, () => true, () => null, () => null, null]; answers.length = 0; } };
   };
 
   it('runs as the person where all it follows is theirs, told of nothing else, which their next line is', async () => {
@@ -616,6 +620,53 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     const rows = b.store.tasks(), ids = rows.ok ? rows.value.map((r) => r.id) : [];
     expect(rowsSay(b.store)).toEqual([['typed', true], ['program', undefined]]);
     expect(ids.map(ownWorkIn(() => b.store, () => undefined).traced)).toEqual([true, false]);
+    await stop();
+  });
+
+  /** What each task's work was asked for in, by the variable that names the terminal there. */
+  const typedIn = (store: Store): readonly unknown[] => { const rows = store.tasks(), own = ownWorkIn(() => store, () => undefined); return rows.ok ? rows.value.map((r) => own.terminalOf([r.id])?.variables()['TYPED_IN']) : []; };
+  const terminalOf = (name: string): TerminalEnvironment => { const made = TerminalEnvironment.from({ TYPED_IN: name }); if (made === undefined) throw new Error('no environment'); return made; };
+
+  it('holds a task with the terminal its line was typed in, handed out by the chat or typed straight to the board, and with none for anybody else’s line', async () => {
+    const { b, stop } = await given([]), run = handlersFor(b).handlers.get('turn.run');
+    const sends = (params: object, who: Who, name?: string): unknown => run?.(params, undefined, () => Promise.resolve(who), name === undefined ? undefined : () => Promise.resolve(terminalOf(name)));
+    await sends({ input: 'add split' }, 'here', 'a');
+    await sends({ input: 'add join', kind: 'task' }, 'here', 'b');
+    await sends({ input: 'add trim' }, 'here');
+    expect([rowsSay(b.store), typedIn(b.store)]).toEqual([[['delegated', true], ['typed', true], ['delegated', true]], ['a', 'b', undefined]]);
+    const rows = b.store.tasks(), ref = rows.ok ? rows.value[0]?.origin?.ref : undefined;
+    // The user's own request id sent again with other words is refused, and files nothing.
+    expect(await sends({ input: 'add pad', ref }, 'program', 'c')).toEqual(err(`that request id was sent with another line: ${String(ref)}`));
+    await sends({ input: 'add pad' }, 'program', 'c');
+    await sends({ input: 'add cut', kind: 'task', terminal: { TYPED_IN: 'c' } }, 'program', 'c');
+    await sends({ input: 'add fold', kind: 'task', via: 'say' }, 'here', 'c');
+    expect(typedIn(b.store)).toEqual(['a', 'b', undefined, undefined, undefined, undefined]);
+    await stop();
+  });
+
+  it('leaves a task with the terminal that first filed it, where the same line typed at another finds that task', async () => {
+    const { b, stop } = await given([]), said: string[] = [];
+    for (const name of ['a', 'b']) {
+      const ran = await b.front.run('add split', { as: 'task', here: true, terminal: terminalOf(name) });
+      said.push(ran.ok ? ran.value.text : ran.error);
+    }
+    expect([said.map((text) => text.includes('already filed as')), typedIn(b.store)]).toEqual([[false, true], ['a']]);
+    await stop();
+  });
+
+  it('leaves a turn with the terminal that started it, where a line from another joins it', async () => {
+    const { b, stop } = await given([]), took: unknown[] = [], steer = handlersFor(b).handlers.get('turn.steer');
+    meanwhile = async () => { took.push(await steer?.({ input: 'and keep it short' }, undefined, () => Promise.resolve('here'), () => Promise.resolve(terminalOf('b')))); };
+    await b.front.run('add trim', { here: true, terminal: terminalOf('a') });
+    expect([took[0], rowsSay(b.store), typedIn(b.store)]).toEqual([ok(true), [['delegated', true]], ['a']]);
+    await stop();
+  });
+
+  it.each([[['a'], 'a'], [['a', 'b'], undefined]] as const)('holds what the chat hands out by itself with the terminal of the work it follows, where that is one: %j', async (names, follows) => {
+    const { b, ids, over, stop } = await given(names.map((name) => [`add ${name}`, true, terminalOf(name)] as const));
+    calls = (words) => (words.includes('the work you handed out has ended') ? { name: 'delegate', input: { task: 'trim the rows', mode: 'implement' } } : null);
+    expect((await over(...ids)).at(-1)).toBe('yours');
+    expect([typedIn(b.store), rowsSay(b.store).at(-1)]).toEqual([[...names, follows], ['delegated', true]]);
     await stop();
   });
 

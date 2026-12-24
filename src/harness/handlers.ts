@@ -98,17 +98,17 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   const heardFrom = async (who: Asked | undefined): Promise<Heard> => { const by = await who?.(); return by === 'here' ? asItIs : front.heard(by ?? 'phone'); };
   const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]]);
   handlers.set('status', () => Promise.resolve(ok({ build: buildStamp(), day: { spentUsd: billedToday(store, Date.now()), ceilingUsd: front.settings.fleet().view.limits.dayUsd }, candidate: front.candidate, prefixHash: front.prefixHash, busy: turns.n > 0, bootAt: BOOT_AT, pending: asker.pending(), waiting: front.waiting(), quota: b.quota?.view() ?? {}, card: compileMemory(store, b.repo).card, adapters: b.adapters, terminals: b.terminals, theme: b.theme(), relay: relayUp(), effort: b.tasks.effort() ?? OWN_EFFORT, profile: b.tasks.profile(), shadow: b.tasks.shadow(), ...(b.sizes.read() === null ? {} : { sizes: b.sizes.read() }), browser: browserLink()?.status(), ready: readyGoals(store, b.repo), asks: goalAsks(store, b.repo), update: updatePill()?.shown() ?? null })));
-  // **A second line waits its turn** (row 41): the front's lane answers them one at a time, in the order they
-  // came. Refused only past `FRONT.linesWaiting` waiting for the conversation (`front-lane.ts FULL`) — an action never
-  // waits, so a burst of them is never refused — in the words a client says itself (`saidOnTheBus`).
-  handlers.set('turn.run', async (params, signal, asked) => {
+  // **A second line waits its turn**: the front's lane answers them one at a time, in the order they came. Refused only past
+  // `FRONT.linesWaiting` waiting for the conversation (`front-lane.ts FULL`); an action never waits, so none is refused. A client says that refusal itself (`saidOnTheBus`).
+  handlers.set('turn.run', async (params, signal, asked, typedIn) => {
     const p = turnParams.safeParse(params); if (!p.success) return err('turn.run needs {input}');
     // The repo the line was kept under is the one it came in on: a folder can grow into a repo while the line answers.
     const repo = b.repo; turns.n += 1;
     try {
       // A phone's pictures become the mentions a dropped one is (`sent-pictures.ts`), before the line waits its turn. No pictures, no wait: the line keeps its place.
       const line = p.data.images === undefined ? ok(p.data.input) : await withSentPictures(paths.home, p.data.input, p.data.images); if (!line.ok) return line;
-      const r = await front.run(line.value, { ...lineSaid(p.data, named(p.data) ? undefined : await asked?.()), ...(signal === undefined ? {} : { signal }) });
+      const who = named(p.data) ? undefined : await asked?.(), terminal = who === 'here' ? await typedIn?.() : undefined;
+      const r = await front.run(line.value, { ...lineSaid(p.data, who), terminal, ...(signal === undefined ? {} : { signal }) });
       return r.ok ? withRequestGoal(store, repo, p.data.ref, frontRequestValue(r.value)) : r;
     } finally { turns.n -= 1; }
   });

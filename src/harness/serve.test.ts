@@ -425,6 +425,20 @@ describe('who is on a connection', () => {
     const hello = (client: string): Promise<string> => call('hello', { wire: 1, client, capabilities: [] });
     return { call, hello, close: closed };
   };
+  onHost('gives a call the environment of the terminal it came from, sent before its hello, and of no other connection', async () => {
+    const read: unknown[] = [], sent = { TYPED_IN: 'a terminal', EMPTY: '' };
+    const route: Route = (method) => (method === 'env.shell' ? () => Promise.resolve(ok(0)) : async (_params, _signal, _who, terminal) => { read.push((await terminal?.())?.variables()); return ok('read'); });
+    for (const [peer, client, env] of [['here', TERMINAL_CLIENT, sent], ['here', TERMINAL_CLIENT, { 'A=B': 'x' }], ['here', TERMINAL_CLIENT, undefined], ['unknown', TERMINAL_CLIENT, sent], ['child', TERMINAL_CLIENT, sent], ['here', 'say', sent], ['self', PANEL_CLIENT, sent], ['here', undefined, sent], [undefined, TERMINAL_CLIENT, sent]] as const) {
+      const { client: line, closed } = await served(route, { repo: '', ...(peer === undefined ? {} : { peer: () => Promise.resolve(peer) }) });
+      const call = (method: string, params: unknown): Promise<unknown> => new Promise((said) => { line.once('data', said); line.write(`${JSON.stringify({ id: 1, method, params })}\n`); });
+      if (env !== undefined) await call('env.shell', env);
+      if (client !== undefined) await call('hello', { wire: 1, client, capabilities: [] });
+      await call('turn.run', {});
+      await closed();
+    }
+    expect(read).toEqual([sent, ...Array.from({ length: 8 }, () => undefined)]);
+  });
+
   /** …that said hello as `client`, where it is one that does. */
   const greeted = async (stood: Awaited<ReturnType<typeof standUp>>, repo: string, { peer, client }: { readonly peer: Peer | undefined; readonly client: string | undefined }) => {
     const c = await connected(stood, repo, peer);

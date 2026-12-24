@@ -9,6 +9,7 @@ import type { Profile } from './modes.js';
 import { NO_CLIENT, WITHDRAWN } from './ask.js';
 import { createRaces, startRace } from './race.js';
 import { ownWorkIn } from '../memory/store-goals.js';
+import { TerminalEnvironment } from '../workers/terminal-env.js';
 import { deckKept } from './task-fixture.js';
 import type { AdapterId } from '../workers/adapter.js';
 
@@ -22,12 +23,13 @@ const racing = async (h: ReturnType<typeof bootHarness>, adapters: readonly Adap
   return { pins, started, cards, said: await startRace({ store: h.store, bus: h.bus, tasks, ask }, 'add a dark mode toggle') };
 };
 
-it('says of every attempt that it was filed as the person, where it was started on a turn of theirs', async () => {
+it('says of every attempt that it was filed as the person, from their terminal, where it was started on a turn of theirs', async () => {
   const h = bootHarness(), tasks = { ...noTasks, adapters: (): readonly AdapterId[] => ['codex', 'raw-openai'], pin: () => ok(''), start: () => undefined };
-  const own = ownWorkIn(() => h.store, () => undefined);
-  await startRace({ store: h.store, bus: h.bus, tasks, asPerson: own.asPerson, ask: () => Promise.resolve('race') }, 'add a dark mode toggle');
+  const own = ownWorkIn(() => h.store, () => undefined), terminal = TerminalEnvironment.from({ TYPED_IN: 'a terminal' });
+  await startRace({ store: h.store, bus: h.bus, tasks, asPerson: own.asPersonIn(terminal), ask: () => Promise.resolve('race') }, 'add a dark mode toggle');
   const rows = h.store.tasks();
   expect(rows.ok && rows.value.map((r) => r.origin)).toEqual([{ kind: 'race', ref: 'r1', facts: { attempts: 2, by: 'codex', ranAsPerson: true } }, { kind: 'race', ref: 'r1', facts: { attempts: 2, by: 'raw-openai', ranAsPerson: true } }]);
+  expect(rows.ok && rows.value.map((r) => own.terminalOf([r.id])?.variables())).toEqual([{ TYPED_IN: 'a terminal' }, { TYPED_IN: 'a terminal' }]);
 });
 
 it('says nothing of the person with a race started on no turn of theirs', async () => {
