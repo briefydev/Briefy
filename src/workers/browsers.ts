@@ -90,7 +90,7 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
     drives.get(taskId)?.close('the task released its worker drive');
     drives.delete(taskId);
     forgetScreenshot(callerOf(taskId));
-    // The task's tab in the browser goes with the task (T42): on whichever backend the picker has now.
+    // The task's tab in the browser goes with the task (T42), in whichever browser it is; one that is not up stays down.
     void backendFor({ choose: null, profile: null })?.ask({ type: 'close', caller: callerOf(taskId) }).catch(() => undefined);
     const kept = sessions.get(taskId);
     sessions.delete(taskId);

@@ -143,6 +143,24 @@ describe('the backend picked (T11, T33, T44)', () => {
     expect(s.asked).toHaveLength(1);
   });
 
+  // Every task's end closes the tab it may have had.
+  it.each(['', 'own', 'door', 'extension'] as const)('a tab is closed without a browser started, a page opened or a question (kept "%s")', async (always) => {
+    const s = stand({ state: 'disconnected', own: true, door: 'shut', ...(always === '' ? {} : { always }) });
+    const b = s.b.for({ choose: person(s, ANY), ...manual });
+    expect(await b.ask({ type: 'close', caller: 'task:1' })).toMatchObject({ ok: true, value: { of: 'error' } });
+    expect([s.opened, s.questions, b.where?.()]).toEqual([[], [], '']);
+    // Each is asked: a Chrome that is not up answers that it has no such tab (`backend-chrome.test.ts`).
+    expect(s.asked).toEqual(['door:close', 'own:close']);
+  });
+
+  it('a tab is closed in the browser that holds it, whichever is picked now', async () => {
+    const asked: string[] = [];
+    const own: OwnChrome = { ...chromeIn('own', asked), ask: () => Promise.resolve(ok({ of: 'closed', tabId: 3 })) };
+    const b = startBackends({ extension: () => linkIn('connected', asked), own, door: null, config: () => DEFAULT_CONFIG, save: () => Promise.resolve() });
+    expect(await b.for({ choose: null, profile: null }).ask({ type: 'close', caller: 'task:1' })).toEqual(ok({ of: 'closed', tabId: 3 }));
+    expect(asked).toEqual(['extension:close']);
+  });
+
   it('does not select a connected browser from a cancelled question', async () => {
     const s = stand({ state: 'connected', own: true, browsers: ['Chrome', 'Brave'] });
     const stop = new AbortController();
