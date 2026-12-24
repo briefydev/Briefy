@@ -20,6 +20,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { realOf, within } from '../harness/git-programs.js';
 import { SHUT } from '../harness/git-shut.js';
 import { toolCaches } from '../harness/typed-reach.js';
+import { readyCacheLogins } from '../workers/cache-logins.js';
 import { unguardedCodeHost } from '../workers/code-host-door.js';
 import { egressThrough } from '../workers/egress-link.js';
 import { onList, TUNNELS_PER_WORKER, type Egress, type EgressPolicy } from '../workers/egress.js';
@@ -176,6 +177,8 @@ export const chatSandbox = async (cwd: string, reach: Reach, given: SandboxAlso 
   const say = cliSay([cwd, root], backend.value);
   if (shut === null) await madeBefore(say.blanks);
   const caches = chatCaches();
+  // Bubblewrap hides only what is there: a login among the downloads is looked for as the line starts.
+  await readyCacheLogins(backend.value);
   // The tool home is opened only where it is there; named in `cache`, its tools build there as a worker's do.
   await realFoldersAsync(paths.home, toolHome());
   const jail = jailFor({
