@@ -23,7 +23,7 @@ describe('what a check tried around its door', () => {
   });
 
   it('is what found no route in the run’s own network on Linux, or a look-up at a resolver of this machine', () => {
-    const local = 'nameserver 127.0.0.53\n', other = 'nameserver 10.0.0.2\n';
+    const local = ['127.0.0.53'], other = ['10.0.0.2'];
     expect(triedOnLinux(counters(3, 1), local)).toBe('it tried to reach an address outside its own network directly');
     expect(triedOnLinux(counters(0, 2), local)).toBe('it sent a local datagram nothing received, as a name look-up it makes itself does');
     // How often is not said: a failure is told from the last by its words.

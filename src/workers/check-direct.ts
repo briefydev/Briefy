@@ -4,6 +4,7 @@
 // counters say what found no route; its file, held open, is read once the run is over. Where neither can be read,
 // nothing is said.
 import { execFile } from 'node:child_process';
+import { getServers } from 'node:dns';
 import { open, readFile, stat, type FileHandle } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -54,9 +55,9 @@ const counted = (text: string, group: string, name: string): number => {
   return Number(values?.[names?.indexOf(name) ?? -1] ?? 0);
 };
 /** What a run's counters come to. A resolver on this machine is out of its reach too, and leaves no other trace. */
-export const triedOnLinux = (counters: string, resolvers: string): string | null => {
+export const triedOnLinux = (counters: string, resolvers: readonly string[]): string | null => {
   if (counted(counters, 'Ip', 'OutNoRoutes') > 0) return 'it tried to reach an address outside its own network directly';
-  return counted(counters, 'Udp', 'NoPorts') > 0 && resolvers.split('\n').some((line) => line.startsWith('nameserver 127.'))
+  return counted(counters, 'Udp', 'NoPorts') > 0 && resolvers.some((at) => at.startsWith('127.'))
     ? 'it sent a local datagram nothing received, as a name look-up it makes itself does' : null;
 };
 const LOOK_MS = 10;
@@ -89,7 +90,7 @@ const onLinux = (): DirectWatch => {
       if (file === null) return null;
       const read = await tryCatch(async () => {
         const { buffer, bytesRead } = await file.read(Buffer.alloc(COUNTERS_BYTES), 0, COUNTERS_BYTES, 0);
-        return triedOnLinux(buffer.toString('utf8', 0, bytesRead), await readFile('/etc/resolv.conf', 'utf8'));
+        return triedOnLinux(buffer.toString('utf8', 0, bytesRead), getServers());
       });
       return read.ok ? read.value : null;
     },
