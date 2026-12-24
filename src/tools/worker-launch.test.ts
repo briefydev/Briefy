@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { createBus } from '../core/events.js';
+import { paths } from '../core/paths.js';
 import { err, ok } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import { quoted } from '../core/shell.js';
@@ -25,7 +26,7 @@ import { callKey } from '../workers/waits.js';
 import { branchesIn, remotePair, went } from './fixture.js';
 import { openGate, openRun as ran } from './open-run-fixture.js';
 import { workersWay } from './push-ask.js';
-import { workerLaunch } from './worker-launch.js';
+import { weighSession, workerLaunch } from './worker-launch.js';
 
 const SCRIPT = 'sh ship.sh', COMMIT = 'git -c user.email=t@t -c user.name=t commit -q --allow-empty -m two';
 
@@ -273,6 +274,15 @@ describe('an open worker’s launch, for a CLI whose own mode decides its calls'
     } finally { theirs.close(); }
     const asks = await ran([ADMIN], { reply: 'deny' }), nobody = await ran([ADMIN], { dial: 'full-auto' });
     expect([asks, nobody].map(({ cards, parked }) => [cards.length, parked.length])).toEqual([[1, 0], [0, 1]]);
+  });
+});
+
+describe('a file tool’s read in a session with no sandbox', () => {
+  it('asks at a key or a token in Briefy’s home, by where a link leads too, and at nothing else in it', async () => {
+    const cwd = await tempDir(), weigh = weighSession(cwd), token = join(paths.home, 'browser-key.json');
+    symlinkSync(token, join(cwd, 'link.json'));
+    const said = await Promise.all([token, 'link.json', join(paths.home, 'notes.txt')].map((path) => weigh({ kind: 'read', path })));
+    expect(said.map((one) => one?.why)).toEqual(['it reads a secret', 'it reads a secret', undefined]);
   });
 });
 

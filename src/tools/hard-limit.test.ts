@@ -249,12 +249,23 @@ describe('the one reading of which commands ask first', () => {
     expect(await Promise.all(['cat .env', 'sudo ls', 'git push && cat .env'].map((line) => hardLimit(line, ctx, null, { jailed: true })))).toEqual(['it reads a secret', 'it runs as the administrator', 'it reads a secret']);
   });
 
+  it('asks in a session with no sandbox before a line opens a key or a token in Briefy’s home, and at nothing else in it', async () => {
+    const ctx = toolCtx(await fixtureRepo({}, 'base')), at = (name: string): string => `cat ${quoted(join(paths.home, name))}`;
+    const asked = (names: readonly string[], own: { readonly own?: 'open' }): Promise<readonly (string | null)[]> => Promise.all(names.map((name) => lineLimit(at(name), ctx, { temp: null, since: 0, asYou: true, ...own })));
+    const kept = ['config.json', 'browser-key.json', 'mcp/one.json', 'tool-owners/one.json', 'rooms-v6.token', 'rooms-v5.token', 'device/helper.token', 'mcp-servers/1-one.json'], plain = ['notes.txt', 'device/helper.apk', 'vendor/tab-1/config.json'];
+    expect(await asked(kept, { own: 'open' })).toEqual(kept.map(() => 'it reads a secret'));
+    expect(await asked(plain, { own: 'open' })).toEqual(plain.map(() => null));
+    expect(await asked([...kept, ...plain], {})).toEqual([...kept, ...plain].map(() => 'it opens Briefy’s own settings and records'));
+  });
+
   // The person's own launch: the CLI's own permission mode asks there, as in a plain terminal.
   it('reads only a publish, a secret and a deletion off a line that runs as the person', async () => {
     const ctx = toolCtx(await fixtureRepo({ '.env': 'API_KEY=x\n' }, 'base')), said = (lines: readonly string[]): Promise<readonly (string | null)[]> => Promise.all(lines.map((line) => hardLimit(line, ctx, null, { asYou: true })));
     const theCli = ['sudo ls', 'ssh host ls', 'scp a.txt host:', 'rsync -a . me@host:site/', 'pbpaste', 'crontab -l', 'defaults write com.apple.dock autohide 1', 'defaults delete com.apple.dock', 'crontab -r', 'diskutil list', 'diskutil apfs list', 'git remote add mine git@example.com:x.git', 'git remote set-url origin git@example.com:x.git', 'git stash drop', 'echo "$(echo ")"'];
     expect(await said(theCli)).toEqual(theCli.map(() => null));
     expect(await Promise.all(theCli.map((line) => hardLimit(line, ctx, null)))).not.toContain(null);
+    const open = (line: string): Promise<string | null> => lineLimit(line, ctx, { temp: null, since: 0, asYou: true, own: 'open' });
+    expect(await Promise.all(theCli.map(async (line) => ((await open(line)) === null ? [] : [line])))).toEqual(theCli.map((line) => (line === 'git stash drop' ? [line] : [])));
     // Behind a program that is the CLI's to ask about, each still asks for what it is.
     expect(await said(['git push', 'sudo git push', 'npm publish', 'git remote add mine x && git push', 'cat .env', 'sudo cat .env', 'security find-generic-password -s x -w'])).toEqual(['it publishes', 'it publishes', 'it publishes', 'it publishes', 'it reads a secret', 'it reads a secret', 'it reads the keychain']);
     expect(await said(['rm -f /etc/hosts', 'sudo rm -f /etc/hosts', `ls ${paths.home}`])).toEqual([expect.stringMatching(/^it deletes or replaces a file of yours/u), expect.stringMatching(/^it deletes or replaces a file of yours/u), 'it opens Briefy’s own settings and records']);

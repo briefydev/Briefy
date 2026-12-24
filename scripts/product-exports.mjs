@@ -38,6 +38,7 @@ const TEST_ONLY = {
   'src/providers/link-cli-fixture.ts': 'plays an installed CLI on a line in memory, for the test of what a call over its link carries back; production starts the real CLI',
   'src/workers/submodule-fixture.ts': 'builds a repo with one committed submodule for the tests of the git a shell line can reach past the jail; the product reads the person\'s own repos and never makes one',
   'src/workers/codex-home-fixture.ts': 'makes an empty home with a Codex home in it, so a skills test never reads this machine\'s own; the product reads the person\'s home',
+  'src/workers/session-fixture.ts': 'starts a program that carries a session\'s mark, for the tests of what a closed session left running; the product marks its sessions\' own programs',
   'src/workers/native-fixture.ts': 'scripts native server replies, executor streams and lifetime fences for protocol tests; production uses installed native processes',
   'src/workers/native-usage-fixture.ts': 'builds synthetic token snapshots for native accounting regressions; production reads vendor observations',
   'src/workers/saved-rules-fixture.ts': 'a project with a checkout of it and a git ignore file of the test\'s, for the tests of the rules a user saved for a project; the product reads the user\'s own',

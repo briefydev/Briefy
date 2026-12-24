@@ -30,7 +30,7 @@ import { callRawTool } from './raw-tools.js';
 import { opensOn } from './sandbox-for.js';
 import { terminalWith } from './terminal-env-fixture.js';
 import { openGate } from '../tools/open-run-fixture.js';
-import { workerLaunch } from '../tools/worker-launch.js';
+import { openLaunch } from '../tools/session-launch.js';
 import * as setups from './worker-setup.js';
 
 const CLAUDE_KEY = 'sk-ant-api03-kept-in-briefy-0123456789';
@@ -51,7 +51,7 @@ const way = vi.fn(() => Promise.resolve(ok('config' as const)));
 vi.mock('./pool.js', async (real) => {
   const actual = await real<typeof import('./pool.js')>(), claimed = { check: () => ok(undefined), owns: () => ok(undefined), closing: () => undefined, retired: () => undefined, failed: () => undefined };
   return { ...actual, createPool: (o: Parameters<typeof actual.createPool>[0]) => {
-    daemon.pool = actual.createPool({ ...o, jail: 'seatbelt', open: { ...workerLaunch, way, others: () => Promise.resolve([]) }, nativeOwner: () => ok(claimed), sessionAuthority: () => ok(1) });
+    daemon.pool = actual.createPool({ ...o, jail: 'seatbelt', open: { ...openLaunch, way, others: () => Promise.resolve([]) }, nativeOwner: () => ok(claimed), sessionAuthority: () => ok(1) });
     return daemon.pool;
   } };
 });
@@ -158,7 +158,7 @@ const AFTER_MOVE: Partial<Readonly<Record<AdapterId, EveryCall>>> = { 'claude-co
 const adminAsked = async (adapter: WorkerAdapter, now: Pick<PermissionRequest, 'cliDecidesNow'>): Promise<readonly (readonly number[])[]> => {
   const work = await tempRepo(), command = 'sudo ls', start = { adapter, taskId: '1', mode: 'implement' } as const;
   holdSettings({ [work]: { ownWork: 'open' } });
-  const starts = opensOn({ jail: 'seatbelt', repo: work, bus: createBus(), traced: () => true, open: { ...workerLaunch, way: () => Promise.resolve(ok('config')), others: () => Promise.resolve([]) } });
+  const starts = opensOn({ jail: 'seatbelt', repo: work, bus: createBus(), traced: () => true, open: { ...openLaunch, way: () => Promise.resolve(ok('config')), others: () => Promise.resolve([]) } });
   await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', way: await asks?.('git', { env: {}, each: [] }) ?? ok('config') } }));
   const { run, launch } = starts.runsOf(start), told: (readonly number[])[] = [];
   for (const dial of ['auto-edits', 'full-auto'] as const) {
@@ -212,7 +212,7 @@ describe('the worker on your API key', () => {
     const cwd = await tempDir(), terminal = terminalWith({ JAVA_HOME: '/opt/jdk' }), allowed = (): Promise<'allow'> => Promise.resolve('allow');
     const command = `echo "seen:$JAVA_HOME ${['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'OPENAI_API_KEY'].map((name) => `\${${name}-none}`).join(' ')}"`;
     for (const adapter of everyWorker().filter((a) => a.capability.mayOpen !== undefined)) {
-      const o = { ...rawSpawn({ cwd, onPermission: allowed }), vendorHome: await tempDir(), terminal, ...workerLaunch.launch(cwd, allowed) };
+      const o = { ...rawSpawn({ cwd, onPermission: allowed }), vendorHome: await tempDir(), terminal, ...openLaunch.launch(cwd, allowed) };
       expect([adapter.capability.id, await RUNS[adapter.capability.id]?.(adapter, o, command)]).toEqual([adapter.capability.id, expect.stringContaining('seen:/opt/jdk none none none')]);
     }
   });

@@ -36,7 +36,7 @@ import { OUTSIDE_SPEC, runOutside } from './outside.js'; import { workerOutputJs
 import { claudeCodeWindow, CLAUDE_CODE_MODELS } from './roles.js';
 import { discovered, mergeModels, newestOf, type Family } from '../providers/catalog.js';
 import { claudeExecutable, onPath } from '../providers/cli-bins.js';
-import { mcpConfigFile } from './own-config.js';
+import { mcpConfigFile, mcpFolder } from './own-config.js';
 import { ruledAgain } from './final-call.js';
 import { REWRITES, type Hooks } from './own-programs.js'; import { callsOf } from './claude-open.js';
 import { openRules } from './claude-local.js'; import { carryRepo, carrySetup, projectSetup, setupStamp, workerShares, type ProjectSetup } from './worker-setup.js'; import { saidFirst } from './setup-said.js';
@@ -405,7 +405,7 @@ const claudeCodeOn = (pay: Pay): WorkerAdapter => ({
     const q = lazyClaudeQuery(async () => {
       const [mine, project, ofProject] = await Promise.all([yours, o.textOnly === true ? NO_PROJECT : projectSetup(o.cwd).then((found) => carryRepo(home, found)), rules]);
       rewrites = mine.rewrites === true;
-      ownEnv = await calls.env(env);
+      [ownEnv] = await Promise.all([calls.env(env), mcpFolder()]);
       const plugins = [...(project.plugin === null ? [] : [project.plugin]), ...mine.plugins];
       setup = o.textOnly === true ? { ...NO_SETUP, plugins } : { plugins, hooks: mine.hooks, rules: ofProject?.rules, servers: mcpConfigFile({ ...mine.servers, ...project.servers, ...contextForClaude(o.context ?? []).mcpServers }) };
       return opened();

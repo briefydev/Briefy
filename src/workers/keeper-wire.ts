@@ -2,9 +2,9 @@
 import { z } from 'zod';
 import { MODES } from '../core/intent.js';
 import { meterSchema } from '../core/meter.js';
-import type { Push } from '../tools/push-ask.js';
 import type { RoomNews } from './adapter.js';
 import type { JailSpec } from './jail.js';
+import type { StartedPush } from './session-calls.js';
 import { TerminalEnvironment } from './terminal-env.js';
 
 const MAX_COLS = 500;
@@ -60,8 +60,8 @@ export type KeeperSent = Omit<KeeperOpen, 'open'> & { readonly open?: { readonly
  *  again at once on hearing this (`keeper-client.ts`). */
 export const BOUNDARY_CHANGED = 'the room’s containment or login changed';
 
-/** A push the holder asks the daemon about, as `push-ask.ts` reads it from git's own hook. */
-export const keeperPush = z.object({ at: z.string(), remote: z.string().nullable(), url: z.string().nullable(), to: z.string(), refs: z.array(z.string()) }) satisfies z.ZodType<Push>;
+/** A push the holder asks the daemon about, as git's own hook gives it. */
+export const keeperPush = z.object({ at: z.string(), remote: z.string().nullable(), url: z.string().nullable(), refs: z.array(z.string()), whole: z.boolean(), exact: z.string() }) satisfies z.ZodType<StartedPush>;
 
 const roomNews = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('reading'), state: z.enum(['starting', 'working', 'needs you', 'idle', 'unknown', 'closed']), line: z.string() }),

@@ -27,7 +27,7 @@ import { DIST } from '../browser/page-scripts.js';
 import { compiled, self } from '../core/runtime.js';
 import { asOpened } from '../workers/owner-mark.js';
 import { HOST_PROGRAM_SOURCE } from './host-program.js';
-import { paths } from '../core/paths.js';
+import { paths, TOKEN_FILES } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Client } from '../ui/client.js';
 
@@ -38,7 +38,7 @@ const HOST_FILE = 'native-host';
 /** The host program beside it (`host-program.ts`): what the script runs. */
 const PROGRAM_FILE = 'native-host.mjs';
 /** The door's port, beside it: written by the link while the door is bound (`clients/browser.ts`), never the token. */
-export const KEY_FILE = 'browser-key.json';
+export const KEY_FILE = TOKEN_FILES.browser;
 /** Touched by the script on every ask: an extension is on its way (`clients/browser.ts coming`). */
 export const ASKED_FILE = 'browser-asked';
 const LENGTH_BYTES = 4;

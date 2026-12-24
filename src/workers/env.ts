@@ -402,15 +402,17 @@ const listenIn = async (walk: Cursor, server: Server, host: string, again: numbe
 
 const placesEnv = (scratch?: string, goalFiles?: string): Record<string, string> => ({ ...(scratch === undefined ? {} : tempEnv(scratch)), ...(goalFiles === undefined ? {} : { [GOAL_FILES]: goalFiles }) });
 
+/** What the processes of a leg, or of a session, are known by. */
+const marksOf = ({ leg, session }: { readonly leg?: string | undefined; readonly session?: string | undefined }): Record<string, string> => ({ ...(leg === undefined ? {} : { [OWNER]: leg }), ...(session === undefined ? {} : { [OPENED]: session }) });
 /** The scrubbed environment with this worker's own port in it — what every process a worker starts reads — no bytecode
  *  in its checkout, and the jail's egress proxy, where its web traffic must go through one (`egress.ts`). A leg's mark,
  *  where the pool gave one, in place of its owner's: what the leg starts is ended with it (`owned.ts endLeg`). An open
  *  session starts from the environment of the terminal it was opened in. With a `terminal`, an open worker's, its variables in
  *  place of the scrubbed ones, and none of Briefy's shells, caches or proxy over them. */
-export const spawnEnv = (o: { readonly port: number; readonly environment?: TerminalEnvironment | undefined; readonly cwd?: string; readonly jail?: Pick<Jail, 'scratch' | 'goalFiles' | 'shells'> & Partial<Pick<Jail, 'backend'>>; readonly egress?: Readonly<Record<string, string>> | undefined; readonly leg?: string | undefined; readonly session?: string | undefined; readonly terminal?: TerminalEnvironment | undefined }, cli?: CliNames): Record<string, string> => {
-  const leg = o.leg === undefined ? {} : { [OWNER]: o.leg }, { scratch, goalFiles } = o.jail ?? {};
-  if (o.terminal !== undefined) return { ...terminalEnv(o.terminal, cli), PORT: String(o.port), ...NO_BYTECODE, ...placesEnv(scratch, goalFiles), ...leg };
+export const spawnEnv = (o: { readonly port: number; readonly environment?: TerminalEnvironment | undefined; readonly pushes?: Readonly<Record<string, string>> | undefined; readonly cwd?: string; readonly jail?: Pick<Jail, 'scratch' | 'goalFiles' | 'shells'> & Partial<Pick<Jail, 'backend'>>; readonly egress?: Readonly<Record<string, string>> | undefined; readonly leg?: string | undefined; readonly session?: string | undefined; readonly terminal?: TerminalEnvironment | undefined }, cli?: CliNames): Record<string, string> => {
+  const marks = marksOf(o), { scratch, goalFiles } = o.jail ?? {};
+  if (o.terminal !== undefined) return { ...terminalEnv(o.terminal, cli), PORT: String(o.port), ...NO_BYTECODE, ...placesEnv(scratch, goalFiles), ...marks };
   // The prepared shells set the daemon's PATH, which is not the terminal's.
   const base = o.environment?.variables() ?? workerEnv(), shells = o.environment === undefined ? inWorkerShells(base, o.jail?.shells) : { [BORN]: '1' };
-  return { ...base, PORT: String(o.port), ...NO_BYTECODE, ...o.egress, ...scratchEnv(o.jail ?? {}), ...shells, ...leg, ...(o.session === undefined ? {} : { [OPENED]: o.session }) };
+  return { ...base, PORT: String(o.port), ...NO_BYTECODE, ...o.egress, ...scratchEnv(o.jail ?? {}), ...shells, ...o.pushes, ...marks };
 };

@@ -13,13 +13,14 @@
 // (`vendor-home.ts`), never on a helper of the developer's that the jail would stop anyway.
 import { randomUUID } from 'node:crypto';
 import { constants, cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { readdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { OWNER_ONLY, paths } from '../core/paths.js';
+import { OWNER_ONLY, OWNER_ONLY_DIR, paths, TOKEN_FILES } from '../core/paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { claudeHome } from '../providers/login-homes.js';
 import { configFile } from '../providers/claude-trust.js';
+import { pidThere } from '../pid.js';
 import { permissionsFrom } from './claude-settings.js';
 
 export const CONFIG_DIR = '.claude';
@@ -67,21 +68,32 @@ const ownerOnly = (path: string, text: string, flag: 'w' | 'wx'): void => { writ
 /** A CLI's MCP servers as a file: its path and the flags naming it, none where there are no servers, and what removes it. */
 export type McpFile = { readonly path: string | null; readonly flags: readonly string[]; readonly remove: () => Promise<void> };
 
+const serversDir = join(paths.home, TOKEN_FILES.servers);
+/** The folder of those files, made for its owner alone before the first is written. */
+export const mcpFolder = async (): Promise<void> => { await mkdir(serversDir, { recursive: true, mode: OWNER_ONLY_DIR }); };
+
 /** **MCP servers reach a CLI as a file only you can read**, in Briefy's home, which no jail reads, never as JSON on its
- *  command line. Removed once the session ends. */
+ *  command line. Named by the process that holds the session, and removed once the session ends. */
 export const mcpConfigFile = (servers: Readonly<Record<string, unknown>> | null): McpFile => {
   if (servers === null || Object.keys(servers).length === 0) return { path: null, flags: [], remove: () => Promise.resolve() };
-  const path = join(paths.home, `mcp-${randomUUID()}.json`);
+  const path = join(serversDir, `${String(process.pid)}-${randomUUID()}.json`);
   ownerOnly(path, JSON.stringify({ mcpServers: servers }), 'wx');
   return { path, flags: ['--mcp-config', path], remove: () => rm(path, { force: true }) };
 };
 
-/** Server files a daemon that stopped left behind: any written before `since`. */
+/** Whether the process that wrote a file is gone: its pid names none, or names this one, which came after the file. */
+const ownerGone = (name: string): boolean => { const pid = Number.parseInt(name, 10); return pid === process.pid || !pidThere(pid); };
+/** Where the files lie, and which of them a sweep may take. An older build wrote them in the home itself, with no owner. */
+const SERVER_FILES: readonly (readonly [dir: string, mayGo: (name: string) => boolean])[] = [[serversDir, ownerGone], [paths.home, (name) => /^mcp-[0-9a-f-]+\.json$/u.test(name)]];
+/** Server files that a process that ended left behind, written before `since`. A session's holder outlives a daemon, and its
+ *  files stay. */
 export const sweepMcpConfigs = async (since: number): Promise<void> => {
-  const names = await tryCatch(() => readdir(paths.home));
-  for (const name of names.ok ? names.value.filter((n) => /^mcp-[0-9a-f-]+\.json$/u.test(n)) : []) {
-    const at = join(paths.home, name), made = await tryCatch(() => stat(at));
-    if (made.ok && made.value.mtimeMs < since) await rm(at, { force: true });
+  for (const [dir, mayGo] of SERVER_FILES) {
+    const names = await tryCatch(() => readdir(dir));
+    for (const name of names.ok ? names.value.filter(mayGo) : []) {
+      const at = join(dir, name), made = await tryCatch(() => stat(at));
+      if (made.ok && made.value.mtimeMs < since) await rm(at, { force: true });
+    }
   }
 };
 

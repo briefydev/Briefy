@@ -173,6 +173,29 @@ describe.each<Way>(['config', 'folder'])('a push asked at git’s own signal, fr
     } finally { await pushes.close(); }
   });
 
+  it('refuses a push that waits for its answer as its run ends, and says why', async () => {
+    const { work, remote } = await remotePair(), raised = Promise.withResolvers<undefined>();
+    const pushes = await pushAsks(() => { raised.resolve(undefined); return new Promise(() => undefined); }, { folder: work, way });
+    const why = whyNot(work, ['push', 'origin', 'HEAD:main'], pushes.env);
+    await raised.promise;
+    await pushes.close();
+    expect(await why).toContain(GONE);
+    expect(branchesIn(remote)).toBe('');
+  });
+
+  it('asks about no push that arrives while its run ends', async () => {
+    const { work, remote } = await remotePair();
+    let asked = 0;
+    const pushes = await pushAsks(() => { asked += 1; return Promise.reject(new Error('nothing is left to ask')); }, { folder: work, way });
+    const dir = /'([^']+\/asks)'/u.exec(pushes.pairs.map(([, value]) => value).join('\n'))?.[1] ?? '';
+    // A file in the folder keeps the end waiting, as a request whose push was killed does.
+    writeFileSync(join(dir, 'left'), '');
+    const over = pushes.close();
+    expect(await whyNot(work, ['push', 'origin', 'HEAD:main'], pushes.env)).toContain(GONE);
+    await over;
+    expect([asked, branchesIn(remote)]).toEqual([0, '']);
+  });
+
   it('refuses a push whose card could not be raised', async () => {
     const { work, remote } = await remotePair();
     const pushes = await pushAsks(() => Promise.reject(new Error('the turn is over')), { folder: work, way });

@@ -29,15 +29,17 @@ const lineOf = ({ url, refs }: Push, replaced: readonly string[]): string => {
   return ['git push', ...[url ?? NOT_SHOWN, ...specs].map(quoted)].join(' ');
 };
 /** `run`: what a run apart is told from every other by, or null; an answer kept for its push is then used by none of theirs. */
-const requestOf = (push: Push, { replaced, run }: { readonly replaced: readonly string[]; readonly run: string | null }): PermissionRequest =>
+export const requestOf = (push: Push, { replaced, run }: { readonly replaced: readonly string[]; readonly run: string | null }): PermissionRequest =>
   ({ ...describePermission('Bash', { command: lineOf(push, replaced) }, push.at), what: `a command it ran pushes: ${pushSaid(push, replaced)}`, exact: digestOf(push.to, run) });
 
 const allowed = (d: Decision): boolean => d === 'allow' || d === 'always' || d === 'session' || d === 'project';
-const commandIn = ({ input }: PermissionRequest): string | null => (isObject(input) && typeof input['command'] === 'string' ? input['command'] : null);
+/** Why a push git has started does not go, or null where it does. */
+export const refusalOf = (d: Decision): string | null => (allowed(d) ? null : `not pushed: ${denialOf(d) ?? 'a push git has started cannot be edited'}`);
+export const commandIn = ({ input }: PermissionRequest): string | null => (isObject(input) && typeof input['command'] === 'string' ? input['command'] : null);
 const hidesIn = (command: string): 'all' | 'sign-in' => (sendsWork(command) ? 'all' : 'sign-in');
 /** A command as the gate reads it: no address in it carries a sign-in, so none is shown or logged, nor a query where it
  *  sends work elsewhere. */
-const unsigned = (req: PermissionRequest, command: string): PermissionRequest => {
+export const unsigned = (req: PermissionRequest, command: string): PermissionRequest => {
   const hides = hidesIn(command);
   return { ...req, input: { ...(isObject(req.input) ? req.input : {}), command: signInsHidden(command, hides) }, what: signInsHidden(req.what, hides) };
 };
@@ -48,7 +50,7 @@ const editBack = (d: Decision, command: string): Decision => {
 };
 /** A call's digest, by a key of this daemon's life alone: a request may be logged, and what it digests may hold a sign-in. */
 const KEY_BYTES = 32, KEY = randomBytes(KEY_BYTES);
-const digestOf = (...parts: readonly (string | null)[]): string => createHmac('sha256', KEY).update(JSON.stringify(parts)).digest('hex');
+export const digestOf = (...parts: readonly (string | null)[]): string => createHmac('sha256', KEY).update(JSON.stringify(parts)).digest('hex');
 /** A command as its card says it: with where its push goes, if it names one. No yes to a command that sends work, or that
  *  sets git's hooks for its own run, lasts past that call. */
 const addressed = (req: PermissionRequest, command: string, push: Named | null): PermissionRequest => {
@@ -76,9 +78,38 @@ const askedAsRead = (onPermission: SpawnOptions['onPermission'], cwd: string): S
 const ONE_AT_A_TIME = '';
 
 /** What a CLI whose own check decides asks for: the person's to answer on every dial, with why Briefy asks where it does. */
-const personal = (req: PermissionRequest, why = ''): PermissionRequest => ({ ...req, blastRadius: `${UNJAILED}: ${req.blastRadius}`, what: why === '' ? req.what : `${req.what}: ${why}` });
+export const personal = (req: PermissionRequest, why = ''): PermissionRequest => ({ ...req, blastRadius: `${UNJAILED}: ${req.blastRadius}`, what: why === '' ? req.what : `${req.what}: ${why}` });
 type Now = Pick<PermissionRequest, 'cliDecidesNow'>;
 type Weighed = { readonly why: string; readonly secret: boolean };
+
+type Weighs = { readonly weigh: (call: OwnCall, now: Now) => Promise<Weighed | null>; readonly lineOver: (command: string, now: Now) => Promise<string | null> };
+/** How much of a command is read, by whether the CLI's own check decides this call. */
+type Reading = (now: Now) => Pick<Parameters<typeof lineLimit>[2], 'asYou' | 'own'>;
+/** What is read of a command and of a read; an edit and any other call are none of it. */
+const weighLines = (cwd: string, reading: Reading): Weighs => {
+  const since = Date.now(), lineOver: Weighs['lineOver'] = (command, now) => lineLimit(command, { cwd }, { temp: null, since, ...reading(now) });
+  return { lineOver, weigh: async (call, now) => {
+    if (call.kind === 'read') return secretRead(cwd, call, reading(now).own) ? { why: 'it reads a secret', secret: true } : null;
+    if (call.kind !== 'shell') return null;
+    const why = await lineOver(call.command, now);
+    return why === null ? null : { why, secret: why in AT_ONCE };
+  } };
+};
+/** Why Briefy asks about a call whatever the CLI's own check makes of it, or null: what it asks the chat's user about
+ *  (`own-launch.ts`). `lineOver`: the same of a command. */
+const weighIn = (cwd: string, reading: Reading): Weighs => {
+  const { lineOver, weigh } = weighLines(cwd, reading);
+  return { lineOver, weigh: async (call, now) => {
+    if (call.kind !== 'edit') return weigh(call, now);
+    const { tool, input } = await ownTool(call, cwd);
+    return (await tool.permissionOf(input, { cwd })) === 'outward' ? { why: 'it changes a file Briefy asks about first', secret: false } : null;
+  } };
+};
+/** The same in a session with no sandbox: a publish, a secret and a deletion of the user's files. A reading that fails rejects, and says nothing of the call. */
+export const weighSession = (cwd: string): (call: OwnCall) => Promise<Weighed | null> => {
+  const { weigh } = weighLines(cwd, () => ({ asYou: true, own: 'open' }));
+  return (call) => weigh(call, {});
+};
 
 export const workerLaunch: OpenLaunch = {
   way: (git, shells) => workersWay(git, shells),
@@ -87,21 +118,9 @@ export const workerLaunch: OpenLaunch = {
     /** The push each command in hand was allowed to make, by the command's call: asked once, on that command's own card. It is
      *  known by its folder, its remote and address, and the names of its refs, never by the commits they hold. */
     const named = new Map<string, Named>();
-    const since = Date.now(), way = run?.hooksFolder === true ? 'folder' : 'config';
-    /** `now`: whether the CLI's own check decides this call; without it Briefy's reading is the one there is, and reads it whole. */
-    const lineOver = (command: string, now: Now): Promise<string | null> => lineLimit(command, { cwd }, { temp: null, since, asYou: run?.cliDecides === true && now.cliDecidesNow === true });
-    /** Why Briefy asks about a call whatever the CLI's own check makes of it, or null: what it asks the chat's user about
-     *  (`own-launch.ts`). */
-    const weigh = async (call: OwnCall, now: Now): Promise<Weighed | null> => {
-      if (call.kind === 'other') return null;
-      if (call.kind === 'read') return secretRead(cwd, call) ? { why: 'it reads a secret', secret: true } : null;
-      if (call.kind === 'shell') {
-        const why = await lineOver(call.command, now);
-        return why === null ? null : { why, secret: why in AT_ONCE };
-      }
-      const { tool, input } = await ownTool(call, cwd);
-      return (await tool.permissionOf(input, { cwd })) === 'outward' ? { why: 'it changes a file Briefy asks about first', secret: false } : null;
-    };
+    const way = run?.hooksFolder === true ? 'folder' : 'config';
+    // Without the CLI's own check Briefy's reading of a call is the one there is, and reads it whole.
+    const { weigh, lineOver } = weighIn(cwd, ({ cliDecidesNow }) => ({ asYou: run?.cliDecides === true && cliDecidesNow === true }));
     return {
       onPermission: async (req, signal) => {
         const command = commandIn(req), id = req.callId ?? ONE_AT_A_TIME;
@@ -134,7 +153,7 @@ export const workerLaunch: OpenLaunch = {
               const answer = onPermission(person === true ? personal(req) : req, signal === undefined ? ended.signal : AbortSignal.any([signal, ended.signal]));
               asking?.waits(answer, (why) => { refusal.resolve({ refused: `${why} — ${pushSaid(push, replaced)}` }); ended.abort(); });
               const decision = await Promise.race([answer, refusal.promise]);
-              return allowed(decision) ? null : `not pushed: ${denialOf(decision) ?? 'a push git has started cannot be edited'}`;
+              return refusalOf(decision);
             },
           });
           return startedAsking(async (push, signal) => {

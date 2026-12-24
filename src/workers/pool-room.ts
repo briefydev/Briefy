@@ -11,6 +11,7 @@ import type { AdapterId, Forbid, RepoSay, RoomDoor, RoomSpawn, SpawnOptions, Wor
 import type { Egress } from './egress.js';
 import type { Jail, JailSpec, Net, WorkerNetwork } from './jail.js';
 import { jailSpecOf, netFor } from './jail.js';
+import type { SessionLaunch } from './sandbox-for.js';
 import { log } from '../core/log.js';
 import { opensNamed } from './named-folders.js';
 import { endLeg, endLegConfirmed, type Sweeper } from './owned.js';
@@ -106,11 +107,17 @@ export const taskReaderOf = (tasks: ReadonlyMap<string, { readonly taskId: strin
  *  opens to read alone, bubblewrap's too (task row 53); null for a worker and a door that shares none. */
 export const memoryOf = (room: RoomClaim | undefined, checkout: string): string | null => (room?.door.memory === undefined ? null : room.door.memory(checkout, room.spawn.cli));
 
+/** Whether a session's program runs with no sandbox, as its holder said. */
+export const openNow = (worker: Worker | null): Pick<WorkerRef, 'open'> => (worker?.open?.() === true ? { open: true } : {});
+
+/** What a room's program starts with: its first words too, but where they are not to be said any more. */
+const spawnNow = ({ spawn: { first, ...bare }, unsaid }: RoomClaim): RoomClaim['spawn'] => ({ ...bare, ...(first === undefined || unsaid?.() === true ? {} : { first }) });
+
 /** The worker a spawn makes: the room's terminal — told the folder of yours its jail opened — or the adapter's own. */
-export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: RoomClaim | undefined, { memory, session }: { readonly memory: string | null; readonly session: Pick<RoomSpawn, 'open' | 'leaves'> }): Worker => {
+export const bornOn = (adapter: WorkerAdapter, options: SpawnOptions, room: RoomClaim | undefined, { memory, session, open }: { readonly memory: string | null; readonly session: Pick<RoomSpawn, 'open' | 'leaves'>; readonly open?: SessionLaunch | undefined }): Worker => {
   if (room === undefined) return adapter.spawn(options);
-  const { first, ...bare } = room.spawn;
-  const spawn = { ...bare, ...(first === undefined || room.unsaid?.() === true ? {} : { first }), ...session, ...(memory === null ? {} : { memory }) };
+  const { reads } = room.door, asked = session.open === undefined || reads === undefined ? {} : open?.session({ cwd: options.cwd, reads, permit: room.spawn.permit });
+  const spawn = { ...spawnNow(room), ...session, ...asked, ...(memory === null ? {} : { memory }) };
   const jail = jailSpecOf(options.jail);
   return room.door.resident === true && jail !== null ? residentWorker(adapter, options, { room: spawn, jail }) : room.door.open(options, spawn);
 };

@@ -18,7 +18,7 @@ import { rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { bodyOf } from '../browser/channel.js';
-import { paths, writeOwnerOnly } from '../core/paths.js';
+import { paths, TOKEN_FILES, writeOwnerOnly } from '../core/paths.js';
 import { quoted } from '../core/shell.js';
 import { listenLocal } from '../workers/env.js';
 import { failed, mcpSession, RPC, type McpSession } from './mcp-rpc.js';
@@ -30,7 +30,7 @@ const TOKEN_BYTES = 32;
 /** Not `authorization`: codex refuses that one from a helper as "a reserved header" (0.149.1, measured). */
 const TOKEN_HEADER = 'x-briefy-token';
 /** Where the tokens wait: under Briefy's home, and each file the owner's alone. */
-const TOKENS_DIR = join(paths.home, 'mcp');
+const TOKENS_DIR = join(paths.home, TOKEN_FILES.tools);
 const HTTP = { ok: 200, accepted: 202, notFound: 404, notAllowed: 405, bad: 400 } as const;
 const JSON_TYPE = 'application/json';
 const MAX_BODY = 8_000_000;

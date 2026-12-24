@@ -8,8 +8,8 @@ import type { BrowserAccess } from './browser-tool.js'; import type { Profile } 
 import { bareModel } from '../providers/models.js';
 import type { StreamEvent, Usage } from '../providers/types.js';
 import type { Jail, WorkerNetwork } from './jail.js'; import type { CommandShell, LaunchAsYou } from './open-launch.js';
-import type { ReportContext, WorkerOutput } from './report.js'; import type { Render } from './render.js'; import type { RoomState } from './room-signals.js';
-import type { ToolBridge } from '../providers/mcp-rpc.js'; import type { Push } from '../tools/push-ask.js'; import type { TerminalEnvironment } from './terminal-env.js';
+import type { ReportContext, WorkerOutput } from './report.js'; import type { Render } from './render.js'; import type { RoomState } from './room-signals.js'; import type { RoomPush, SessionCall, SessionCalls, SessionReads } from './session-calls.js';
+import type { ToolBridge } from '../providers/mcp-rpc.js'; import type { TerminalEnvironment } from './terminal-env.js';
 
 export type AdapterId = 'claude-code' | 'claude-code-key' | 'codex' | 'codex-native' | 'raw-openai' | 'raw-anthropic' | 'raw-ollama' | RoomOnlyId | 'dry-run';
 
@@ -338,6 +338,8 @@ export type SpawnOptions = {
   readonly typedHere?: () => boolean;
   /** A resident room asks its daemon for the current never-rule, failing closed while it is absent. */
   readonly judge?: (tool: string, input: unknown) => Promise<Result<string | null, string>>;
+  /** What Briefy says of a call of a session with no sandbox before its CLI's own check. */
+  readonly calls?: SessionCalls;
   readonly answerBrowser?: (ask: import('./browser-asks.js').BrowserAsk, signal?: AbortSignal) => Promise<string>;
   readonly allowHost?: import('./egress.js').EgressPolicy;
   /** The work a call started has ended where that call's own result cannot say so (P15): a sub-agent sent to the
@@ -368,6 +370,8 @@ export type SpawnOptions = {
   readonly egress?: Readonly<Record<string, string>>;
   /** The environment this worker's processes start with in place of the daemon's own: an open session's. */
   readonly environment?: TerminalEnvironment | undefined;
+  /** What git asks at a push with, laid over it. */
+  readonly pushes?: Readonly<Record<string, string>> | undefined;
   /** This leg's mark (`owned.ts legMark`), carried by every process it starts and ended with it; absent outside a pool. */
   readonly leg?: string;
   /** The mark of an open session (`owned.ts sessionMark`), carried by every process it starts. */
@@ -610,15 +614,14 @@ export type RoomCli = { readonly file: string; readonly version: string; readonl
  *  113), passed on a session taken up again too, over the ones it last ran on. `chat`: a switch's to a CLI that takes one
  *  (`RoomDoor` `chat`, task row 122) — the session `session` names begins on it, written in the CLI's own shape and
  *  taken up with its own resume. */
-export type RoomSpawn = { readonly session: string; readonly resume: boolean; readonly cli: RoomCli; readonly told: (news: RoomNews) => Promise<string | undefined> | undefined; /** Its CLI's own permission dialog, put as a card too (`hooks.ts PermissionAnswer`): your allow or deny, or null — not answered, or taken down — which leaves the dialog to the Mac alone. */ readonly permit?: RoomPermit; /** Asks about a push of a session with no sandbox: null lets it go, else why it did not. */ readonly push?: RoomPush; /** Asked for with no sandbox, in the environment of the terminal it was opened from where that is held. How it runs is `Worker.open`. */ readonly open?: OpenSession; /** Aborted once its task goes on in a program started after it: from then on nothing reaches the session or is done for it. */ readonly leaves?: AbortSignal; readonly token: string | null; readonly first?: string; readonly effort?: string; readonly memory?: string; readonly retune?: true; readonly chat?: RoomChat };
+export type RoomSpawn = { readonly session: string; readonly resume: boolean; readonly cli: RoomCli; readonly told: (news: RoomNews) => Promise<string | undefined> | undefined; /** Its CLI's own permission dialog, put as a card too (`hooks.ts PermissionAnswer`): your allow or deny, or null — not answered, or taken down — which leaves the dialog to the Mac alone. */ readonly permit?: RoomPermit; /** Asks about a push of a session with no sandbox: null lets it go, else why it did not. */ readonly push?: RoomPush; /** Why Briefy asks about a call of such a session before its CLI's own permission mode decides it, or null. */ readonly asks?: (call: SessionCall) => Promise<string | null>; /** Asked for with no sandbox, in the environment of the terminal it was opened from where that is held. How it runs is `Worker.open`. */ readonly open?: OpenSession; /** Aborted once its task goes on in a program started after it: from then on nothing reaches the session or is done for it. */ readonly leaves?: AbortSignal; readonly token: string | null; readonly first?: string; readonly effort?: string; readonly memory?: string; readonly retune?: true; readonly chat?: RoomChat };
 
-/** A room's chat so far, as a switch carries it to another CLI (task row 122): each ask of yours with the answer it got —
- *  '' where none was kept — oldest first. */
 /** `here`: only the terminal at this machine answers it, as the session runs there as the user. */
 export type RoomPermit = (req: PermissionRequest, signal: AbortSignal, o?: { readonly here?: true }) => Promise<'allow' | 'deny' | null>;
 /** `runs`: told, by its holder's answer, whether it runs open or was kept in the sandbox. */
 type OpenSession = { readonly environment: TerminalEnvironment | undefined; readonly runs?: (open: boolean) => void };
-export type RoomPush = (push: Push, signal?: AbortSignal) => Promise<string | null>;
+/** A room's chat so far, as a switch carries it to another CLI (task row 122): each ask of yours with the answer it got —
+ *  '' where none was kept — oldest first. */
 export type RoomChat = readonly { readonly asked: string; readonly said: string }[];
 
 /** A conversation your own CLI kept, as `/drive <cli> resume` lists it (`own-chats.ts`). */
@@ -656,6 +659,8 @@ export type RoomDoor = {
   /** Where your own copy of the CLI is, and how it is updated: what the update notice reads (`providers/cli-news.ts`). */
   readonly release?: Omit<CliRelease, 'name'>;
   readonly open: (o: SpawnOptions, r: RoomSpawn) => Worker;
+  /** How the calls of a session with no sandbox are read. */
+  readonly reads?: SessionReads;
   /** The key it runs on is swapped for a placeholder and put back by the proxy or forwarder its traffic goes through. */
   readonly masks?: true;
   readonly login?: RoomLogin;

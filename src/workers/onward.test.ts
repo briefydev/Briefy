@@ -12,6 +12,7 @@ import { onHost } from './jail-fixture.js';
 import { callThrough, connectVia, joined, maskedRoom, portOf, proxyStandIn, tunnelVia } from './mask-fixture.js';
 import { tryCatch } from '../core/result.js';
 import { authoritiesOf, besideProxy, dial, dialSecure, onwardOf, sendOnward, type Address } from './onward.js';
+import { SESSIONS_HELD } from './keeper-fixture.js';
 import { LOGIN_PASSES_PROXY, PASSES_PROXY, startOf } from './keeper-start.js';
 import { TerminalEnvironment } from './terminal-env.js';
 import { roomAuthority } from './room-authority.js';
@@ -217,7 +218,7 @@ describe('a login call Briefy sends on for an open session', () => {
   });
 
   onHost('is not sent through a SOCKS4 proxy, which the session’s row says, and only where a login is sent on for it', async () => {
-    const environment = TerminalEnvironment.from({ ALL_PROXY: 'socks4://127.0.0.1:1080' }), start = await startOf({ workerId: 'w-socks4', cwd: '/', open: { environment } }, environment);
+    const environment = TerminalEnvironment.from({ ALL_PROXY: 'socks4://127.0.0.1:1080' }), start = await startOf({ workerId: 'w-socks4', cwd: '/', open: { environment } }, { environment, held: SESSIONS_HELD, push: () => Promise.resolve(null), left: { keep: () => undefined }, shell: undefined });
     expect([start.notes({ through: false }), start.notes({ through: true })]).toEqual([[], [PASSES_PROXY]]);
     const m = await maskedRoom({ upstream: { host: 'vendor.test', port: HTTPS, secure: true } }, 'the-real-token', { who: 'w-socks4', source: 'a test' });
     try { expect([start.notes({ through: false }), start.notes({ through: true })]).toEqual([[LOGIN_PASSES_PROXY], [PASSES_PROXY]]); } finally { start.end(); m.forget(); }

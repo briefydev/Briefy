@@ -7,16 +7,21 @@ import { z } from 'zod';
 import { channel } from '../core/channel.js';
 import { err, ok } from '../core/result.js';
 import { capabilityNamed } from '../evals/kit.js';
-import type { RoomDoor, Worker } from './adapter.js';
+import type { RoomDoor, SpawnOptions, Worker } from './adapter.js';
+import { createLoginMask } from './egress-link.js';
 import { blankScreen, rawSpawn, tempDir } from './fixture.js';
 import { onHost } from './jail-fixture.js';
 import type { JailSpec } from './jail.js';
+import { SESSIONS_HELD } from './keeper-fixture.js';
 import { sessionOpener } from './keeper-opening.js';
 import { keeperOperations, type HeldRoom } from './keeper-operations.js';
 import { keeperPacket } from './keeper-packet.js';
 import { PROTOCOL } from './keeper-place.js';
-import { environmentsHeld, NO_ENVIRONMENT, PASSES_PROXY } from './keeper-start.js';
+import { environmentsHeld, NO_ENVIRONMENT, PASSES_PROXY, type SessionsHeld } from './keeper-start.js';
+import type { Masked } from './login-mask.js';
+import { callThrough, vendorStandIn } from './mask-fixture.js';
 import { onwardFor } from './onward.js';
+import { asGiven, roomDoor } from './room-door.js';
 import { TerminalEnvironment } from './terminal-env.js';
 
 const ID = 'room-1';
@@ -24,32 +29,39 @@ const answer = z.object({ open: z.boolean(), news: z.array(z.object({ kind: z.st
 const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonly environment: TerminalEnvironment | undefined } => ({ environment: TerminalEnvironment.from(variables) });
 
 /** A holder of one session whose CLI is a stand-in: what it did in turn, and its operations as a daemon calls them.
- *  `starting` hears each step of a start, and may fail it. */
-const holderOf = async ({ starting = () => undefined, ...door }: Pick<RoomDoor, 'masks'> & { readonly starting?: (step: 'prepare' | 'open') => void } = {}) => {
+ *  `starting` hears each step of a start, and may fail it. `opens`: the door's own start, in the stand-in's place. */
+const holderOf = async ({ starting = () => undefined, held, opens: own, ...door }: Pick<RoomDoor, 'masks' | 'reads'> & { readonly starting?: (step: 'prepare' | 'open') => void; readonly held?: Partial<SessionsHeld>; readonly opens?: RoomDoor['open'] } = {}) => {
   const home = await tempDir(), vendorHome = join(home, 'vendor'), did: string[] = [], rooms = new Map<string, HeldRoom>(), environments = environmentsHeld();
   mkdirSync(vendorHome);
   const jail: JailSpec = { backend: 'off', worktree: home, home, writable: [], guarded: [], denied: [], vendor: [vendorHome], net: 'proxied' };
   /** How each program it started ends: at once, unless a test holds it. */
   const ends: (() => Promise<void>)[] = [];
+  /** The end of each push's question. */
+  const asks: (AbortSignal | undefined)[] = [];
+  /** What each program was started with. */
+  const given: SpawnOptions[] = [];
   const program = (): Worker => {
     const n = ends.push(() => Promise.resolve()) - 1;
     did.push(`program ${String(n)} started`);
     return { id: ID, capability: capabilityNamed('copilot', 'plan'), send: () => channel(), interrupt: () => Promise.resolve(), close: () => ends[n]?.() ?? Promise.resolve(), screen: { ...blankScreen(), type: () => { did.push(`program ${String(n)} typed into`); } } };
   };
+  /** What it keeps of each session that closed. */
+  const kept: (() => void)[] = [];
   const opens = sessionOpener({
-    rooms, environments, tell: () => undefined, attached: () => true, stopping: () => false, ready: () => Promise.resolve(), 
-    doorOf: () => ({ ...door, ready: () => Promise.resolve(err('not asked')), prepare: () => { starting('prepare'); return Promise.resolve([]); }, open: () => { starting('open'); return program(); } }),
-    ask: (method, value) => { if (method === 'news') did.push(`told ${z.object({ news: z.object({ said: z.string() }) }).parse(value).news.said}`); return Promise.resolve(ok(null)); },
+    left: { keep: (_id, done) => { kept.push(done); }, closing: () => Promise.resolve() },
+    rooms, environments, tell: () => undefined, attached: () => true, stopping: () => false, ready: () => Promise.resolve(), held: { ...SESSIONS_HELD, ...held },
+    doorOf: () => ({ ...door, ready: () => Promise.resolve(err('not asked')), prepare: () => { starting('prepare'); return Promise.resolve([]); }, open: (o, r) => { starting('open'); given.push(o); return own === undefined ? program() : own(o, r); } }),
+    ask: (method, value, signal) => { if (method === 'push') asks.push(signal); if (method === 'news') did.push(`told ${z.object({ news: z.object({ said: z.string() }) }).parse(value).news.said}`); return Promise.resolve(ok(null)); },
   });
-  const operate = keeperOperations(rooms, opens, environments.drop);
-  const packet = (open?: ReturnType<typeof inTerminal>, token: string | null = null) => keeperPacket({ ...rawSpawn({ cwd: home, onPermission: () => Promise.resolve('deny') }), workerId: ID, vendorHome }, { session: 's', resume: false, cli: { file: '', version: '', note: '' }, token, told: () => undefined, ...(open === undefined ? {} : { open }) }, { adapter: 'copilot', jail, protocol: PROTOCOL });
+  const operate = keeperOperations(rooms, opens, { closed: environments.drop, moved: () => undefined });
+  const packet = (open?: ReturnType<typeof inTerminal>, token: string | null = null) => keeperPacket({ ...rawSpawn({ cwd: home, onPermission: () => Promise.resolve('deny') }), workerId: ID, vendorHome }, { session: 's', resume: false, cli: { file: process.execPath, version: '', note: '' }, token, told: () => undefined, ...(open === undefined ? {} : { open }) }, { adapter: 'copilot', jail, protocol: PROTOCOL });
   const ask = async (open?: ReturnType<typeof inTerminal>, token?: string) => {
     const said = await operate('open', packet(open, token));
     if (!said.ok) throw new Error(said.error);
     const read = answer.parse(said.value);
     return { open: read.open, row: read.news.map((n) => n.said) };
   };
-  return { did, ends, rooms, operate, ask, end: async () => { for (const h of rooms.values()) await h.end(); } };
+  return { did, ends, given, kept, asks, rooms, operate, ask, end: async () => { for (const h of rooms.values()) await h.end(); } };
 };
 
 describe('a session that could not start', () => {
@@ -89,6 +101,65 @@ describe('a proxy Briefy cannot use', () => {
     try {
       expect(await h.ask(inTerminal({ ALL_PROXY }), 'a-key')).toEqual({ open: true, row: [PASSES_PROXY] });
       expect(h.did).toEqual([`told ${PASSES_PROXY}`, 'program 0 started']);
+    } finally { await h.end(); }
+  });
+});
+
+describe('git’s ask at a push of an open session', () => {
+  onHost('is in what its program starts with, is put to the daemon, and outlives the session until nothing it started runs', async () => {
+    const said: unknown[] = [], h = await holderOf({ held: {
+      pushes: async (ask, variables) => { said.push(variables, await ask({ at: '/repo', remote: 'origin', url: 'https://host.test/a.git', refs: [], whole: true, exact: 'its digest' })); return { env: { GIT_CONFIG_COUNT: '4' }, done: () => { said.push('done'); } }; },
+    } });
+    try {
+      expect(await h.ask(inTerminal({ KEPT: 'here' }))).toEqual({ open: true, row: [] });
+      expect(said).toEqual([{ KEPT: 'here' }, null]);
+      expect(h.given[0]?.pushes).toEqual({ GIT_CONFIG_COUNT: '4' });
+      await h.operate('close', { workerId: ID });
+      expect([said.at(-1), h.kept.length, h.asks.map((signal) => signal?.aborted)]).toEqual([null, 1, [false]]);
+      h.kept[0]?.();
+      expect([said.at(-1), h.asks.map((signal) => signal?.aborted)]).toEqual(['done', [true]]);
+    } finally { await h.end(); }
+  });
+
+  onHost('is asked for before it starts: where git would not ask, the session runs in the sandbox and its row says why', async () => {
+    const h = await holderOf({ held: { unasked: ({ PATH = '' }) => Promise.resolve(`${PATH}/git is too old`), pushes: () => Promise.reject(new Error('nothing is started')) } });
+    try {
+      expect(await h.ask(inTerminal({ PATH: '/old' }))).toEqual({ open: false, row: ['runs in the sandbox: /old/git is too old'] });
+      expect(h.given[0]).not.toHaveProperty('environment');
+      expect(h.given[0]?.calls).toBeUndefined();
+    } finally { await h.end(); }
+  });
+});
+
+describe('the calls of a session', () => {
+  onHost('are read as those of an open one only where it runs open', async () => {
+    const h = await holderOf({ reads: { callOf: () => null, shell: '$SHELL', runs: () => Promise.resolve(false) } });
+    try {
+      await h.ask();
+      await h.operate('close', { workerId: ID });
+      await h.ask(inTerminal());
+      expect(h.given.map((o) => typeof o.calls)).toEqual(['undefined', 'function']);
+    } finally { await h.end(); }
+  });
+});
+
+describe('the login of an open session whose task goes on in the sandbox', () => {
+  onHost('carries no request of the old program’s from then on', async () => {
+    const api = await vendorStandIn(), masks = createLoginMask({ upstream: { host: '127.0.0.1', port: api.port, secure: false } }), held: { masked: Masked | null } = { masked: null };
+    await masks.ready();
+    const door = roomDoor({
+      cli: 'stand-in', versions: { oldest: '0.0.0', proven: '0.0.0' }, update: '', titles: null, floor: 'deny', masked: asGiven(masks),
+      home: ({ masked }) => { held.masked = masked; return {}; }, args: () => ['-e', 'setInterval(() => {}, 1000)'],
+    })(capabilityNamed('copilot', 'plan'));
+    const h = await holderOf({ masks: true, opens: door.open });
+    try {
+      expect((await h.ask(inTerminal({ PATH: process.env['PATH'] ?? '' }), 'the-key')).open).toBe(true);
+      const { masked } = held;
+      if (masked === null) throw new Error('the session was given no placeholder');
+      expect((await callThrough(masked, masked.placeholder, '/v1/messages')).status).toBe(200);
+      expect(await h.operate('endOpen', { workerId: ID })).toEqual(ok('closed'));
+      expect((await callThrough(masked, masked.placeholder, '/v1/messages')).status).toBe(403);
+      expect(api.seen).toEqual(['Bearer the-key']);
     } finally { await h.end(); }
   });
 });

@@ -31,9 +31,12 @@
 import { dirname, join } from 'node:path';
 import { log } from '../core/log.js';
 import { ok, type Result } from '../core/result.js';
+import { isObject } from '../core/schema.js';
 import { newer } from '../core/update-check.js';
 import { claudeExecutable, onPath, pickedBin } from '../providers/cli-bins.js';
+import { askedElsewhere, callIn } from '../providers/claude-first.js';
 import type { Capability, RoomCli, RoomDoor, RoomSignIn } from './adapter.js';
+import type { SessionReads } from './session-calls.js';
 import { settingsChosen, type ChosenSources } from './room-chosen.js';
 import { ROOM_BROWSER_NOTE } from './browser-asks.js';
 import { INSTRUCTIONS_ONLY, QUIET_CLI, seededHome } from './claude-home.js';
@@ -46,7 +49,7 @@ import { sharedLogin } from '../providers/login-homes.js';
 import { cliLogin } from '../providers/claude-status.js';
 import { outside } from './jail.js';
 import type { ShutChats } from './jail-shut.js';
-import { sessionLog, shutChats, takeChat } from './own-chats.js';
+import { savedOutputs, sessionLog, shutChats, takeChat } from './own-chats.js';
 import { jailedCommands } from './jail-prefix.js';
 import { seedOwnConfig } from './own-config.js';
 import { laySkills } from './skill-links.js';
@@ -58,9 +61,9 @@ import { PLAN_LIMIT, type Refusal } from './room-refusal.js';
 import { chosenFlags, firstPrompt, readyCli, type Chosen, type RoomVersions } from './room-cli.js';
 import { roomTerminal } from './room-terminal.js';
 import { wallHook } from './wall-hook.js';
-import { lastChosen, lastEffort } from './session-log.js';
+import { callRuns, lastChosen, lastEffort } from './session-log.js';
 import { claudeMeter, meterStatusLine, theirStatusLine } from './claude-meter.js';
-import { mcpConfigFile, objectAt } from './own-config.js';
+import { mcpConfigFile, mcpFolder, objectAt } from './own-config.js';
 
 const CLI = 'claude';
 
@@ -145,6 +148,9 @@ const SIGN_IN: RoomSignIn = { command: CLI, args: ['auth', 'login'], screen: /Se
  *  turn's assistant record in its session log names the model and effort the turn ran on. */
 const chosenIn = (home: string, log: string): ChosenSources => ({ file: { path: join(home, 'settings.json'), read: settingsChosen }, turn: () => lastChosen(log) });
 
+/** A call of a session with no sandbox, as the chat's own launch reads one (`providers/claude-first.ts`). */
+const claudeCall: SessionReads['callOf'] = (tool, input, log) => (askedElsewhere(tool) ? null : callIn({ jailed: false, asYou: {}, cwd: '', ...(log === '' ? {} : { saved: savedOutputs(log) }) })(tool, isObject(input) ? input : {}));
+
 export const claudeRoom = (capability: Capability): RoomDoor => ({
     resident: true,
   ready,
@@ -158,9 +164,11 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
   takesModel: true,
   // A switch to it is the same chat (task row 122): proven on 2.1.296, 2026-10-10 (`room-chat.ts`).
   chat: '2.1.296',
+  reads: { shell: '$SHELL', callOf: claudeCall, runs: callRuns },
   take: takeChat,
   memory: (checkout, cli) => (newer(MEMORY_FROM, cli.version) ? null : sharedMemoryOf(checkout)),
   prepare: async ({ home, reads }) => {
+    await mcpFolder();
     const left = [...await laySkills(ownSkills(), join(home, 'skills'), { reads }), ...await syncedSaid(dirname(ownSkills()), 'plugins')];
     for (const line of left) log(`your setup, in a room: ${line}`);
     return left;

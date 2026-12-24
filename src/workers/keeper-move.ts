@@ -37,11 +37,13 @@ export const holderOf = async (workerId: string): Promise<Holder> => {
 /** This daemon's own holder, where an older one would not take the room up again. */
 export const ownHolder = current;
 
-/** Ends the session of `workerId` where this daemon's holder runs it with no sandbox. Starts no holder. */
-export const endOpen = async (workerId: string): Promise<void> => {
+/** This daemon's holder where one runs, so that what a closed session left running has someone to ask. Starts none. */
+export const takeUpHolder = async (): Promise<KeeperPeer | null> => {
   const runs = await contactKeeper(placeOf(PROTOCOL), 'identity'), linked = runs.ok && runs.value !== null ? await current().link : null;
-  if (linked?.ok === true) await linked.value.call('endOpen', { workerId });
+  return linked?.ok === true ? linked.value : null;
 };
+/** Ends the session of `workerId` where this daemon's holder runs it with no sandbox. */
+export const endOpen = async (workerId: string): Promise<void> => { await (await takeUpHolder())?.call('endOpen', { workerId }); };
 
 /** The room has left the older holder: the last one this daemon drove there tells it to stop. It refuses where any
  *  room it holds still runs — one no row of this daemon names — and then ends by itself once it has none. */

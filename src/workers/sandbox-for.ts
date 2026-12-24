@@ -3,8 +3,9 @@ import type { EventBus } from '../core/events.js';
 import type { Mode } from '../core/intent.js';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { ownWorkOpens } from '../core/setting.js';
-import type { SpawnOptions, WorkerAdapter, WorkerRef } from './adapter.js';
+import type { RoomSpawn, SpawnOptions, WorkerAdapter, WorkerRef } from './adapter.js';
 import type { CommandShell } from './open-launch.js';
+import type { RoomPush, SessionReads } from './session-calls.js';
 import type { Egress } from './egress.js';
 import { answered, CONFIG_HOOKS_FROM, pastSandbox, terminalWay, type ReadWay, type Way, type WorkerGitResult } from './worker-git.js';
 import type { detectJailBackend, JailBackend } from './jail.js';
@@ -24,6 +25,8 @@ export type OpenLaunch = {
   readonly others: (folder: string, way: Way, terminal?: TerminalEnvironment) => Promise<readonly string[]>;
   readonly launch: (cwd: string, onPermission: SpawnOptions['onPermission'], run?: Pick<WorkerRef, 'cliDecides' | 'hooksFolder'>) => Pick<SpawnOptions, 'asYou' | 'onPermission'>;
 };
+/** The same for a session, whose holder starts it and puts its calls and its pushes to the daemon. */
+export type SessionLaunch = OpenLaunch & { readonly session: (given: { readonly cwd: string; readonly reads: SessionReads; readonly permit: RoomSpawn['permit'] }) => Pick<RoomSpawn, 'asks' | 'push' | 'permit'>; /** Asks about a push of what a closed session left running. */ readonly left: (onPermission: SpawnOptions['onPermission']) => RoomPush };
 
 type Machine = { readonly jail: JailBackend; readonly repo: string };
 const isOpen = (repo: string): boolean => ownWorkOpens('worker', repo);

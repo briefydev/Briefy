@@ -4,9 +4,13 @@ import { onAbort } from '../core/abort.js';
 import { KILL } from '../core/budgets.js';
 import { log } from '../core/log.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
+import { MOVED_CALL } from '../core/words.js';
 import type { OriginStore } from '../memory/work-origin.js';
+import type { LeftPush } from './keeper-callbacks.js';
+import { takeUpHolder } from './keeper-move.js';
 import { processes, sessionMark, sessionTable, THIS_MACHINE, type Sweeper } from './owned.js';
 import { roomWorkerId } from './pool-room.js';
+import type { RoomPush } from './session-calls.js';
 import { endSession } from './session-end.js';
 
 /** One pool's word on its tasks: whether one rests on this other work, whether another sender's words are recorded for it, its row,
@@ -124,6 +128,15 @@ export const leftBy = (pools: ReadonlySet<LeftRunning>, m: Sweeper = SESSIONS): 
   };
 };
 
+/** A push of what a closed session of one of the pool's tasks left running, put to `asks` under that task. */
+export const leftPushes = (pool: LeftRunning, asks: (taskId: string) => RoomPush | undefined): LeftPush => (workerId, push, signal) => {
+  const tasks = openedIn(pool), taskId = tasks.ok ? [...tasks.value].find((id) => roomWorkerId(id) === workerId && pool.restsOn(id, id)) : undefined;
+  const ask = taskId === undefined ? undefined : asks(taskId);
+  if (taskId === undefined || ask === undefined) return undefined;
+  const asked = async (): Promise<string | null> => { const said = await ask(push, signal); return pool.shared(taskId) ? MOVED_CALL : said; };
+  return pool.shared(taskId) ? Promise.resolve(MOVED_CALL) : asked();
+};
+
 export type Left = {
   /** Whether a session of the task may be asked for with no sandbox: not where that could not be recorded first. */
   readonly asks: (taskId: string | null) => boolean;
@@ -169,6 +182,10 @@ export const leftOf = (pool: LeftRunning, m: Sweeper = SESSIONS, held: LeftRunni
       closed ||= taskId === undefined;
       for (const [id, each] of starts) if (each.pool === pool && (taskId === undefined || id === taskId)) each.given.abort();
     },
-    all: () => { void stopAll([pool], m); },
+    all: () => {
+    const tasks = openedIn(pool);
+    if (tasks.ok && tasks.value.size > 0) void tryCatch(takeUpHolder);
+    void stopAll([pool], m);
+  },
   };
 };

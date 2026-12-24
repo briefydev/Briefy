@@ -3,7 +3,7 @@
 // merged on its own (B1). A test of the constructor cannot see that. These capture what the boot passed and ask it
 // directly.
 import { describe, expect, it, vi } from 'vitest';
-import { workerLaunch } from '../tools/worker-launch.js';
+import { openLaunch } from '../tools/session-launch.js';
 import { mustBoot, NO_AUTH, switchFullAutoOn } from '../evals/scripted.js';
 import { openableWorker, quietWorker } from '../evals/kit.js';
 import type { Stamped } from '../core/events.js';
@@ -601,7 +601,7 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
       if (!id.ok) throw id.error;
       return id.value;
     };
-    expect(poolOpen).toBe(workerLaunch);
+    expect(poolOpen).toBe(openLaunch);
     const ref = { workerId: 'w1', taskId: '1', mode: 'implement' } as const;
     vi.stubEnv('BRIEFY_JAIL', '');
     try {

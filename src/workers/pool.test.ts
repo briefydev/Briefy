@@ -38,7 +38,7 @@ import { egressPolicy } from '../harness/egress-policy.js';
 import type { Profile } from '../harness/modes.js';
 import { seedStore } from '../memory/fixture.js';
 import { runCommand } from './raw-tools.js';
-import { workerLaunch } from '../tools/worker-launch.js';
+import { openLaunch } from '../tools/session-launch.js';
 import { ended, hostBackend, onHost, signalPid } from './jail-fixture.js';
 import { pinnedDirs } from './daemon-git.js';
 import { picturesOf } from './scratch.js';
@@ -846,7 +846,7 @@ describe('whose work a worker runs', () => {
   afterEach(() => { holdSettings({}); });
   const OWN = '1';
   /** What an open worker starts with, on a git taken to ask at a push. */
-  const OPEN: NonNullable<PoolOptions['open']> = { ...workerLaunch, way: () => Promise.resolve(ok('config')), others: () => Promise.resolve([]) };
+  const OPEN: NonNullable<PoolOptions['open']> = { ...openLaunch, way: () => Promise.resolve(ok('config')), others: () => Promise.resolve([]) };
   const LOOK = { tool: 'Bash', input: { command: 'ls' }, what: 'run: ls', blastRadius: 'the worktree', reversible: true };
   /** The terminal every line was typed in. */
   const HELD = 'only-the-terminal-holds-this', TERMINAL = terminalWith({ DEPLOY_TOKEN: HELD, JAVA_HOME: '/opt/jdk' });

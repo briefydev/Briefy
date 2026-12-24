@@ -29,6 +29,7 @@ import { watchSignedOut } from './room-signed-out.js';
 import { watchChosen, type ChosenSources } from './room-chosen.js';
 import { watchMeter, type MeterSource } from './room-meter.js';
 import { firstReading, heardHook, heardSigns, outOfQuota, stillness, STILL_MS, type Reading, type Titles } from './room-signals.js';
+import type { SessionCalls } from './session-calls.js';
 import { variablesOf } from './pty.js';
 import { maskText, openTerminal, type TerminalProgram } from './terminal-open.js';
 
@@ -75,10 +76,19 @@ const endedBy = (hook: Hook, refusal: string | null): RoomNews | null => {
   return hook.hook_event_name === 'StopFailure' && refusal === null ? { kind: 'ended', how: 'failed' } : null;
 };
 
+type Called = Extract<Hook, { hook_event_name: 'PreToolUse' }>;
+/** The same of a session with no sandbox: the CLI's own permission mode decides each call Briefy says nothing of. */
+const openAnswer = async (calls: SessionCalls, floor: RoomTerminal['floor'], { tool_name: tool, tool_input: input, tool_use_id: id = '', transcript_path: log }: Called): Promise<HookAnswer | null> => {
+  const said = await calls({ tool, input, id, log });
+  if (said === null) return null;
+  return 'refused' in said ? { permissionDecision: 'deny', permissionDecisionReason: said.refused } : { permissionDecision: floor, permissionDecisionReason: `Briefy asks first: ${said.asks}` };
+};
+
 /** The one thing a room's hooks answer: a never-rule, put to the developer as the CLI's own question — even in its
  *  bypass mode (the reference's open test, measured on 2.1.283) — or refused where the CLI's hooks cannot ask.
  *  Everything else is theirs to decide, at their CLI's own prompts. */
-const floorAnswer = async (o: Pick<RoomTerminal, 'forbid' | 'judge' | 'floor' | 'jail' | 'cwd'>, hook: Extract<Hook, { hook_event_name: 'PreToolUse' }>): Promise<HookAnswer | null> => {
+const floorAnswer = async (o: Pick<RoomTerminal, 'forbid' | 'judge' | 'calls' | 'floor' | 'jail' | 'cwd'>, hook: Called): Promise<HookAnswer | null> => {
+  if (o.calls !== undefined) return openAnswer(o.calls, o.floor, hook);
   // The jail's own lines first, never a question (task row 106, `jail-calls.ts`): a CLI whose file tools run outside the
   // jail is held to what the jail refused it before — a login, a key, Briefy's home, a write outside its worktree.
   const walled = walledCall(o.jail.rules, o.cwd, hook.tool_name, hook.tool_input);
@@ -103,7 +113,7 @@ const permitted = async (o: Pick<RoomTerminal, 'permit' | 'cwd'>, hook: Extract<
 
 /** A request older than the program that hears it is not its news — but a tool call is judged all the same: a file's time
  *  is the jail's to set, and a call set back went unjudged (task row 116). */
-const leftBehind = async (o: Pick<RoomTerminal, 'forbid' | 'judge' | 'floor' | 'jail' | 'cwd'>, hook: Hook): Promise<HookAnswer | null> => (hook.hook_event_name === 'PreToolUse' ? floorAnswer(o, hook) : null);
+const leftBehind = async (o: Pick<RoomTerminal, 'forbid' | 'judge' | 'calls' | 'floor' | 'jail' | 'cwd'>, hook: Hook): Promise<HookAnswer | null> => (hook.hook_event_name === 'PreToolUse' ? floorAnswer(o, hook) : null);
 
 /** The screen as your keys reach it (`rooms.ts` hands them over): each key noted, so a draft never lands in your words.
  *  Every field said, the size a getter still: spread, it was read once and stood still through every resize (E149's

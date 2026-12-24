@@ -18,7 +18,7 @@ const treeOf = (table: readonly Held[], mark: string): readonly Held[] => {
   return [...found];
 };
 /** The session's processes in `table`: its tree and their groups. `known`: those found before, which a lost mark or parent does not hide. */
-const rowsOf = (table: readonly Held[], mark: string, self: number, known: readonly Held[]): readonly Held[] => {
+export const rowsOf = (table: readonly Held[], mark: string, { self, known }: { readonly self: number; readonly known: readonly Held[] }): readonly Held[] => {
   const picked = [...treeOf(table, mark), ...table.filter((p) => known.some((k) => same(k, p)))];
   const all = new Set([...picked, ...groupsOf(picked, table, self, (leader) => leader.unread === true).flat()]);
   return [...all].filter((p) => p.pid !== self);
@@ -48,7 +48,7 @@ export const endSession = async (mark: string, m: Sweeper): Promise<Result<reado
   for (let round = 0; ; round += 1) {
     const table = await m.table();
     if (!table.ok) return table;
-    const rows = rowsOf(table.value, mark, m.self, asked);
+    const rows = rowsOf(table.value, mark, { self: m.self, known: asked });
     if (rows.length === 0) return ok([...new Map(asked.map((p) => [p.pid, programOf(p)])).values()]);
     if (round === ROUNDS) return err([`${[...new Set(rows.map(programOf))].join(', ')} would not stop`, ...new Set(failures)].join('; '));
     const again = rows.filter((p) => asked.some((k) => same(k, p))), fresh = rows.filter((p) => !again.includes(p));

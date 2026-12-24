@@ -47,7 +47,8 @@ const namedShell = async (env: InShell['env']): Promise<readonly string[]> => {
   if (['bash', 'zsh'].includes(basename(own)) && (await tryCatch(() => access(own))).ok) return [own];
   return (await Promise.all(['bash', 'zsh'].map((name) => onPathAsync(name, { ...env, PATH: commandPath(env) })))).filter((file) => file !== null);
 };
-const shellsFor = async (o: InShell): Promise<readonly WorkerShell[]> => {
+/** Each shell a CLI may hand its commands to, started as `o` has it. */
+export const shellsFor = async (o: InShell): Promise<readonly WorkerShell[]> => {
   if (process.platform === 'win32') return [];
   const inOne = (shell: CommandShell) => (file: string): WorkerShell => ({ shell, run: (line, more) => ranInShell(file, line, { ...o, env: { ...o.env, ...more } }) });
   return [inOne('/bin/sh')('/bin/sh'), ...(await namedShell(o.env)).map(inOne('$SHELL'))];
