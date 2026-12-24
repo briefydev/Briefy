@@ -56,7 +56,7 @@ import { scheduleCommand } from './every.js';
 import { folderKey, repoKey } from '../core/same-path.js';
 import { studyText } from './room-study.js';
 import { revokeSaid, roomKeys } from './room-keys.js';
-import { taskRows } from '../memory/store.js';
+import { taskIn, taskRows } from '../memory/store.js';
 import { failuresByDay, failuresText } from './cause.js'; import { sizesText } from './size-reliability.js';
 import { importSaid } from './import-said.js';
 import { taughtFor } from '../workers/taught.js';
@@ -272,7 +272,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/undo': (o, _front, rest) => o.tasks.undo(taskWord(rest[0]), rest[1] ?? ''),
   '/again': (o, _front, rest) => o.tasks.again(rest[0] ?? '', taskWord(rest[1]), rest[2] ?? ''),
   // Row 50: a task on another model and effort — live on its session where it can; a room handed to another CLI.
-  '/switch': (o, _front, rest) => switchSaid(o.tasks, rest),
+  '/switch': (o, _front, rest) => switchSaid(o.tasks, rest, (id) => taskIn(o.store, id)?.adapter ?? ''),
   '/drive': drive,
   '/room': drive,
   // `/agents` (2026-10-05): the agents form the cockpit opens itself (`engine/lines.ts`); typed anywhere else, `/drive`'s.
