@@ -51,9 +51,8 @@ const ownWords = (words: string): string => clip(oneLine(words).replace(PICTURE_
 /** A task's row as the wake reads it: its goal, its mode and what it last said; null where it has none. */
 type TaskOf = (taskId: string) => { readonly goalId: string | null; readonly mode: string; readonly lastAction?: string } | null;
 type Standing = { readonly state: string; readonly goalId?: string | null; readonly room?: string; readonly dismissedAt?: number };
-/** Never a room, whose CLI closed for good, nor work removed from the crew. */
 const resumes = (row: Standing | undefined): boolean => row?.state === 'failed' && (row.room ?? '') === '' && (row.dismissedAt ?? 0) === 0;
-/** Off a row and the dial, and whether its goal takes no more work (`shut`): only finished work lands, and on full-auto Briefy takes all but a room's, its driver's. */
+/** Off a row, the dial and whether its goal is `shut` to work: only finished work lands, on full-auto by Briefy but for a room's, and no resume takes up a closed room or a removed row. */
 export const standsOf = (row: Standing | undefined, { takes, shut = false }: { readonly takes: boolean; readonly shut?: boolean }): ReturnType<Stands> =>
   ({ goal: row?.goalId ?? null, landing: row !== undefined && row.state !== 'done' ? 'none' : takes && (row?.room ?? '') === '' ? 'briefy' : 'yours', resumes: !shut && resumes(row) });
 /** A line's first row, whole. */
@@ -87,8 +86,7 @@ const doneLine = (e: Of<'task.done'>, gates: Gates, stands: Stands): string | nu
   return `task #${e.taskId} done — ${head(e.summary)}${gate}${landsNext(e.taskId, stands, lands, ' · ')} · /report ${e.taskId} has the details${known === '' || e.changed === 0 ? known : `${known}; the branch goes once it lands`}`;
 };
 
-/** A stop you made is said as yours (task row 113: "failed — killed by you" woke the model, which told the owner a stopped
- *  agent had "nothing built" over 287 lines it wrote). How it is taken up again is the front's own line, never drawn. */
+/** A stop you made is said as yours, never as a failure. How it is taken up again is the front's own line, never drawn. */
 const failedLine = (e: Of<'task.failed'>, stands: Stands): string | null => {
   const by = stoppedBy(e.message);
   if (by !== null) return e.message.startsWith(STOPPED_BY_BRIEFY) ? null : `task #${e.taskId} stopped ${head(by)}${stands(e.taskId).resumes ? `\n${FRONT_ONLY}${stopResumes(e.taskId)} from where it stopped, when the user asks for it` : ''}`;
@@ -105,10 +103,9 @@ const nextAfter = (e: Of<'task.failed'>): string => (e.message.startsWith('kille
 const mergedLine = (e: Of<'task.merged'>): string => `${mergedSaid(e)}${e.branch === '' ? '' : `\n${FRONT_ONLY}its branch ${e.branch} goes with the merge: read the work on ${e.into ?? 'the branch it landed on'}, or with /diff ${e.taskId}`}`;
 const mergedSaid = (e: Of<'task.merged'>): string => `task #${e.taskId} merged${e.auto ? ' by Briefy' : ''}${e.files.length === 0 ? '' : ` — ${String(e.files.length)} file${e.files.length === 1 ? '' : 's'} landed ${e.into === undefined ? 'in the checkout' : `on ${e.into}`}`}${e.note === undefined ? '' : ` · note: ${e.note}`}${submodulesNote(e.submodules)} · /report ${e.taskId} has the details`;
 
-/** A goal merged, and where: the branch it went into where the event knows it, and the checkout only where Briefy made
- *  the merge commit there — a PR GitHub merged landed nothing in it. */
 /** What a goal ended with open: the count drawn, its reviews' findings whole on the front's own line for it to judge (`routine`). */
 const leftOpen = (e: Of<'goal.done'>): string => (e.open === undefined || e.open.length === 0 ? '' : ` · its reviews left ${plural(e.open.length, 'finding')} open\n${FRONT_ONLY}those findings, each in full at /report <task>: ${clip(e.open.join(' · '), NOTES_CHARS)}`);
+/** The checkout is named only where Briefy made the merge commit there: a PR GitHub merged landed nothing in it. */
 const goalMergedLine = (e: Of<'goal.merged'>): string => `goal ${e.goalId} merged${e.into === undefined ? '' : ` into ${e.into}`}${e.sha === undefined || e.sha === '' ? '' : ' — it landed in the checkout'}${e.note === undefined ? '' : ` · note: ${e.note}`}${submodulesNote(e.submodules)}`;
 
 /** **Never "clean" while one stands**: the count in the one vocabulary every screen uses, and the command that reads them,
