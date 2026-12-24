@@ -262,6 +262,15 @@ const backThenFailed = async (deps: Parameters<typeof afterRefusal>[0]): Promise
   expect(await afterRefusal(deps, TASK, refused, l)).toEqual({ outcome: err('verifier: test failed — the same check refused it twice with the same output — it said last: FAIL sum.test.mjs > adds') });
 };
 
+describe('a red check whose run was refused a host', () => {
+  it('goes back to the worker with what was refused beside what failed, and asks nobody', async () => {
+    const h = bootHarness(), l = fresh();
+    const next = await afterRefusal({ ...h, judge: judgeSaying({ recourse: { kind: 'retry', note: 'fix it' } }).judge, onBase: onBase([]) }, TASK, { v: { passed: false, checks: [{ ...RED, refused: ['telemetry.example', 'cdn.example'] }] }, report: REPORT }, l);
+    expect('retry' in next ? next.retry : '').toContain('- test: FAIL sum.test.mjs > adds\n· while it ran it was refused telemetry.example, cdn.example');
+    expect([l.retries, h.seen.some((e) => e.type === 'question.asked')]).toEqual([1, false]);
+  });
+});
+
 describe('a check already red before the task began', () => {
   /** The judge as the daemon builds it, its model answering whether the task asked for the check to pass: `asked` in
    *  turn, the last one for every later call. `asks` counts the calls. */
@@ -270,6 +279,11 @@ describe('a check already red before the task began', () => {
     const said = typeof asked === 'boolean' ? [asked] : asked;
     return { judge: arbiterOn(() => () => { n += 1; return Promise.resolve(ok(JSON.stringify({ asked: said[Math.min(n, said.length) - 1] }))); }), asks: () => n };
   };
+  it('is set apart as any other where its run was refused a host too', async () => {
+    const h = bootHarness();
+    const next = await afterRefusal({ ...h, judge: judgeOn({ asked: false }).judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [{ ...RED, refused: ['telemetry.example'] }] }, report: REPORT }, fresh());
+    expect([('outcome' in next) && next.outcome.ok, h.seen.some((e) => e.type === 'question.asked')]).toEqual([true, false]);
+  });
   it('is set apart where the task did not ask for it to pass: the report is taken, said still red as before, with no retry', async () => {
     const h = bootHarness(), { judge, asked } = judgeSaying({ recourse: { kind: 'kill', why: 'not asked' } }), l = fresh();
     const next = await afterRefusal({ ...h, judge, onBase: onBase([{ ...TEST_RUN, tests: 1 }]) }, TASK, { v: { passed: false, checks: [RED] }, report: REPORT }, l);
