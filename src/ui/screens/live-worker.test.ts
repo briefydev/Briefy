@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { paths } from '../../core/paths.js';
 import { REPORT_TOOL } from '../../workers/raw-tools.js';
 import { answerOf } from '../../workers/filter.js';
-import type { Stamped } from '../../core/events.js';
+import { stampedSchema, type Stamped } from '../../core/events.js';
 import { planned } from '../../core/worker-plan.js';
 import { emptyTree, reduceTree, type Tree } from '../tree.js';
-import { emptyWatched, liveStream, reduceWatched, SAID, withHistory } from './live-worker.js';
+import { emptyWatched, foldOf, liveStream, reduceWatched, SAID, withHistory } from './live-worker.js';
 import { reportNote, reportSeen } from './worker-report.js';
 import { cockpitFrom } from './cockpit-live.js';
 import { paneOnWorker, workerStarted } from '../../evals/frame-fixture.js';
@@ -251,6 +251,32 @@ describe("a worker's thought, in the timeline", () => {
     // Live only, as the chat's are: a read-back from the store, which holds none, keeps the ones this client saw.
     const replayed = withHistory(watchedOf(events), TASK, events);
     expect(liveStream({ tree: started(), taskId: TASK, watched: replayed, now: at + 5000 }).calls.map((call) => `${call.verb} ${call.subject.map((cell) => cell.text).join('')}`)).toEqual(rows);
+  });
+
+  it('says once that reasoning is not kept where a read-back held some this client did not see', () => {
+    const NOTE = ' Reasoning is shown live and not kept';
+    const after = (seq: number, ms: number): Stamped => stampedSchema.parse({ ...read(seq, ms), thought: true });
+    const stored = [after(6, 8000), read(8, 9500), after(10, 12_000), read(11, 13_000)];
+    const drawn = (watched: ReturnType<typeof withHistory>): readonly string[] => liveStream({ tree: started(), taskId: TASK, watched, now: at + 20_000 }).calls.map((call) => `${call.verb} ${call.subject.map((cell) => cell.text).join('')}`);
+    const READ = 'read near.mts';
+    const back = withHistory(emptyWatched, TASK, stored);
+    // Over the newest one, so scrolling up from the end meets it first.
+    expect(drawn(back)).toEqual([READ, READ, NOTE, READ, READ]);
+    expect(drawn(withHistory(back, TASK, stored))).toEqual([READ, READ, NOTE, READ, READ]);
+    expect(foldOf(stored, TASK)).toEqual(back.calls[TASK]);
+    // A stream with no thought in it, one stored before the mark, and one watched live from its start say nothing.
+    expect(drawn(withHistory(emptyWatched, TASK, [read(6, 8000), read(8, 9500)]))).toEqual([READ, READ]);
+    const live = [thinks(3, 1000), after(6, 8000), read(8, 9500)];
+    expect(drawn(withHistory(watchedOf(live), TASK, live))).toEqual([' Thought for 7s', READ, READ]);
+    // Joined halfway: the thoughts seen stay, and the note stands over the last one missed.
+    const joined = watchedOf([thinks(9, 10_000), after(10, 12_000)]);
+    expect(drawn(withHistory(joined, TASK, stored))).toEqual([NOTE, READ, READ, ' Thought for 2s', READ, READ]);
+    // Lost after the first thought and joined again: the one missed since has the note, the one seen keeps its row.
+    const lost = watchedOf([thinks(3, 1000), after(6, 8000)]);
+    expect(drawn(withHistory(lost, TASK, stored))).toEqual([' Thought for 7s', READ, READ, NOTE, READ, READ]);
+    const line = liveStream({ tree: started(), taskId: TASK, watched: back, now: at + 20_000 }).calls[2];
+    if (line === undefined) throw new Error('The note left no row');
+    for (const to of [50, 80, 120]) expect(callRows({ ...line, to }).map((row) => row.cells.map((cell) => `${cell.ink}:${cell.text}`).join(''))).toEqual([`t4:✻ t4:${NOTE.trim()}`]);
   });
 });
 
