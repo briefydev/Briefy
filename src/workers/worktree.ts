@@ -478,7 +478,7 @@ export const renameBranch = async (w: Worktree, want: string, rules: Compiled, o
   const name = await namer(w);
   const named = o.fresh === true ? await untilFree(w.repo, want, name) : await renameOnto(w, want, o, name);
   if (!named.ok) return named;
-  const written = await writeRulesFiles(await rulesWithLacked({ repo: w.repo, dir: w.path }, rules, await claimedInstalled(w)), w.path, basename(w.repo), o.commit ?? null);
+  const written = await writeRulesIn(w, rules, o.commit);
   return written.ok ? ok({ ...w, branch: named.value }) : written;
 };
 
@@ -488,6 +488,9 @@ const claimedInstalled = async (w: Worktree): Promise<Installed> => {
   await freshenInstalled(w.repo, w.path);
   return providedFor(gitIn, { repo: w.repo, worktree: w.path, kept: keptInstalls(w.repo), ignored: ignoredIn(w.repo) }, await installedIn(w.path));
 };
+/** A new or claimed checkout's rules files, written from the rules as they are now. */
+export const writeRulesIn = async (w: Worktree, rules: Compiled, commit: CommitRules | null = null): Promise<Result<unknown, Error>> =>
+  writeRulesFiles(await rulesWithLacked({ repo: w.repo, dir: w.path }, rules, await claimedInstalled(w)), w.path, basename(w.repo), commit);
 
 /** This task's own branch from an earlier run: name the slot onto it, or take it up where it already exists. */
 const renameOnto = async (w: Worktree, branch: string, o: Cut, name: (branch: string) => Promise<Result<string, Error>>): Promise<Result<string, Error>> => {
@@ -553,7 +556,7 @@ export const rebaseWorktree = async (w: Worktree, want: string, rules: Compiled,
   // a tree without the work the branch was kept for.
   const onto = await daemonGit(w.path, ['checkout', '--detach', branch]);
   if (!onto.ok) return onto;
-  const written = await writeRulesFiles(await rulesWithLacked({ repo: w.repo, dir: w.path }, rules, await claimedInstalled(w)), w.path, basename(w.repo), o.commit ?? null);
+  const written = await writeRulesIn(w, rules, o.commit);
   if (!written.ok) return written;
   // The slot's own branch is noise once the task owns the checkout; a failure here leaves a stale branch, nothing more.
   if (w.branch !== '' && w.branch !== branch) await gitIn(w.repo, ['branch', '-D', w.branch]);

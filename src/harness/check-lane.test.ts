@@ -386,7 +386,7 @@ describe('the machine’s one check queue', () => {
     useCheckLane({ ...checkQueue(), take: () => Promise.reject(new Error('the daemon has gone')) });
     const dir = await tempDir();
     const c = await command(dir, 'lint', { file: '/bin/sh', args: ['-c', 'touch ran'] });
-    expect([c.ok, c.evidence, readdirSync(dir)]).toEqual([false, 'did not run: no lane in the machine’s check queue — the daemon has gone', []]);
+    expect([c.ok, c.notChecked, c.evidence, readdirSync(dir)]).toEqual([false, true, 'did not run: no lane in the machine’s check queue — the daemon has gone', []]);
   });
 
   it('takes a check stopped while it waits out of the line: it never runs, and holds no lane', async () => {

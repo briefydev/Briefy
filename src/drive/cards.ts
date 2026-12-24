@@ -18,7 +18,7 @@ type GoalCards = {
   readonly retry: (error: string) => Promise<string | null>;
   /** A write off the goal's sites. */
   readonly write: (origin: string, steps: string) => Promise<string | null>;
-  readonly press: (at: RunStep, o: { readonly line: string; readonly origin: string; readonly said: string; readonly reach: string }) => Promise<string | null>;
+  readonly press: (at: RunStep, o: { /** What it lands on: null where the screen lists nothing there, as for code in the page. */ readonly line: string | null; readonly origin: string; readonly said: string; readonly reach: string }) => Promise<string | null>;
   /** Files the person's words never named. */
   readonly files: (at: RunStep, what: string, reach: string) => Promise<string | null>;
 };
@@ -42,7 +42,7 @@ export const goalCards = ({ card, profile, words }: Pick<DriveDeps, 'card' | 'pr
     write: (origin, steps) => heldAt(describeGoalWrite(words, { goal, origin, steps }), { refused: `you refused a write on ${origin}`, asked: `a write on ${origin}` }),
     press: (at, o) => {
       const asked = `${stepSaid(at)}: ${o.said}`;
-      return step(at, { what: `${stepSaid(at)} on ${o.line} at ${o.origin} — ${o.said}`, reach: o.reach, asked, refused: `${profile() === 'full-auto' ? 'not pressed' : 'you refused'} ${asked}` });
+      return step(at, { what: `${stepSaid(at)}${o.line === null ? '' : ` on ${o.line}`} at ${o.origin} — ${o.said}`, reach: o.reach, asked, refused: `${profile() === 'full-auto' ? 'not pressed' : 'you refused'} ${asked}` });
     },
     files: (at, what, reach) => step(at, { what, reach, asked: what, refused: `you refused ${what}` }),
   };

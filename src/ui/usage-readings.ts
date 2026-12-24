@@ -72,9 +72,9 @@ export const allowanceFor = (tree: Tree, worker: WorkerNode | null, adapter: str
 };
 
 /** The windows a CLI names in its limit signal. One it names that is not here is shown by the name it sent. */
-const WINDOWS: Readonly<Record<string, { readonly minutes?: number; readonly name?: string }>> = {
+const WINDOWS: Readonly<Record<string, { readonly minutes?: number; readonly name?: string; /** The one model it limits, as its ids name it. */ readonly model?: string }>> = {
   five_hour: { minutes: FIVE_HOURS }, seven_day: { minutes: ONE_WEEK },
-  seven_day_opus: { minutes: ONE_WEEK, name: 'Weekly · Opus' }, seven_day_sonnet: { minutes: ONE_WEEK, name: 'Weekly · Sonnet' },
+  seven_day_opus: { minutes: ONE_WEEK, name: 'Weekly · Opus', model: 'opus' }, seven_day_sonnet: { minutes: ONE_WEEK, name: 'Weekly · Sonnet', model: 'sonnet' },
   seven_day_overage_included: { minutes: ONE_WEEK, name: 'Weekly · with extra usage' }, overage: { name: 'Extra usage' }, unknown: { name: 'Plan limit' },
 };
 
@@ -122,8 +122,18 @@ export const unmeasured = (meter: Meter | undefined, heard: readonly HeardLimit[
     return [{ name: nameOf(h.window), status: h.status, resets: h.resetsAt, at: h.at }];
   });
 
-/** What the chat's own CLI said of its plan, for the chat selected here. */
-export const chatHeard = (list: FrontListResult | null | undefined, candidate: string | undefined): readonly HeardLimit[] => list?.fronts.find((f) => f.id === candidate)?.heard ?? [];
+/** The CLI's own choice of model: which one it is, it does not say. */
+const CLI_CHOICE = 'default';
+const limitsModel = (window: string, model: string): boolean => {
+  const only = WINDOWS[window]?.model;
+  return only === undefined || model === CLI_CHOICE || model.split('-').includes(only);
+};
+
+/** What was said of the plan the chat selected here runs on, without the windows that limit another model than its own. */
+export const chatHeard = (list: FrontListResult | null | undefined, candidate: string | undefined): readonly HeardLimit[] => {
+  const front = list?.fronts.find((f) => f.id === candidate);
+  return front?.heard?.filter((h) => limitsModel(h.window, front.model)) ?? [];
+};
 
 const workerAllowance = (tree: Tree, worker: WorkerNode): Meter | undefined => {
   const scope = worker.meter?.allowanceScope;
