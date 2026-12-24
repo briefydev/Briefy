@@ -177,6 +177,26 @@ describe('the chat’s own card in its own tab', () => {
   });
 });
 
+describe('a card longer than the pane it stands over', () => {
+  it.each([[120, 24], [80, 24], [50, 24]])('leaves the pane its top line and scrolls the rest, at %i by %i', (columns, rows) => {
+    const base = opened(undefined, null);
+    const used = Array.from({ length: 14 }, (_, i) => ({ path: `api:m${String(i)}`, model: `m${String(i)}`, mine: true, calls: 1, untold: 0, sent: 12_000, cached: 240_000, output: 3_000, costUsd: 1, listUsd: null }));
+    for (const front of [true, false]) {
+      const closed: FrameInput = { ...base, size: { columns, rows }, extra: { ...base.extra, chat: { rows: used, newest: null } }, ui: { ...base.ui, usage: null, cockpit: { ...base.ui.cockpit, front } } };
+      const view = cockpitFrom({ ...closed, ui: { ...closed.ui, usage: { taskId: null, page: 'chat' } } });
+      const before = rowTexts(cockpitScreen(cockpitFrom(closed))), drawn = rowTexts(cockpitScreen(view));
+      const { rim, foot } = glassAt(drawn);
+      const border = before.findIndex((l) => /[┌╭┏].*─{3,}/u.test(l));
+      expect(border).toBeGreaterThanOrEqual(0);
+      expect(rim).toBeGreaterThan(border);
+      expect(foot).toBeGreaterThan(rim);
+      expect(drawn[border]).toBe(before[border]);
+      const region = modalRegion(view, { cols: columns, rows });
+      expect(region?.total).toBeGreaterThan(region?.shown ?? Infinity);
+    }
+  });
+});
+
 describe('the card, drawn and pointed at', () => {
   const f = opened({ ...AFTER_ANSWER, limits: [{ used: 100, resets: NOW + 90 * MINUTE, minutes: 300 }] });
   const v = cockpitFrom(f);

@@ -398,3 +398,20 @@ const scanOnce = (text: string, literal: ReadonlySet<number> = new Set()): Scann
   const unsure = literal.size > 0 || w.unsure || w.ticks || w.opener !== null || w.level > 0 || keywords.open > 0;
   return { code, depth: keywords.depth, comments: w.comments, heredocs: w.heredocs, unsure };
 };
+
+/** The line's code with its comments and the inside of every `( … )`, `$( … )` and backtick pair blanked too, its length
+ *  kept: only what the line's own commands say. A group never closed runs to the end. */
+export const grouped = (text: string): string => {
+  const { code, comments } = scan(text);
+  const read = spliced(code, comments, (from, to) => ' '.repeat(to - from));
+  const inside: (readonly [number, number])[] = [];
+  const open: string[] = [];
+  let from = 0;
+  for (const { 0: mark, index } of read.matchAll(/[()`]/gu)) {
+    const closes = mark === ')' || (mark === '`' && open.at(-1) === '`');
+    if (!closes && open.push(mark) === 1) from = index + 1;
+    if (closes && open.pop() !== undefined && open.length === 0) inside.push([from, index]);
+  }
+  if (open.length > 0) inside.push([from, text.length]);
+  return painted(read, inside);
+};

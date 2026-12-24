@@ -17,6 +17,9 @@ type Deps = {
   /** The target adopted as a tab of ours: its number at once, the attach under way. */
   readonly adopt: (targetId: string) => number;
   readonly pushed: (tabId: number, fact: Fact) => void;
+  /** Every file being saved now, whoever's page began it, and told when one ended. */
+  readonly saving: Set<string>;
+  readonly saved: () => void;
 };
 
 const tabOfTarget = (d: Deps, targetId: string): number | null => [...d.tabs()].find(([, t]) => t.targetId === targetId)?.[0] ?? null;
@@ -38,6 +41,11 @@ const opened = (d: Deps, info: Record<string, unknown>, asked: { readonly tabId:
 
 type Going = Map<string, { readonly tabId: number; readonly url: string; readonly name: string }>;
 
+/** The files being saved, kept as the browser says them. */
+const kept = (d: Deps, method: string, p: Record<string, unknown>): void => {
+  if (method === 'Browser.downloadWillBegin') d.saving.add(text(p['guid']));
+  if (method === 'Browser.downloadProgress' && p['state'] !== 'inProgress' && d.saving.delete(text(p['guid']))) d.saved();
+};
 /** A download under way, said on the tab whose frame began it. */
 const began = (d: Deps, going: Going, p: Record<string, unknown>): void => {
   const tabId = tabOfFrame(d, text(p['frameId']));
@@ -65,5 +73,6 @@ export const watchOpened = async (d: Deps): Promise<() => void> => {
     if (method === 'Target.targetCreated' && isRecord(p['targetInfo'])) opened(d, p['targetInfo'], asked);
     if (method === 'Browser.downloadWillBegin') began(d, going, p);
     if (method === 'Browser.downloadProgress') ended(d, going, p);
+    kept(d, method, p);
   });
 };

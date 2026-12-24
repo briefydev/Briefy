@@ -216,6 +216,19 @@ describe('collapsed, zoomed, and how many rows it takes', () => {
     expect(edge(answered(30_000))).toContain(`┌ ${f.live.repo} `);
   });
 
+  it.each([120, 80, 50])('stays small while a command runs, and opens to its answer for 20 s, at %i columns', (columns) => {
+    const base = framed(), f = { ...base, size: { ...base.size, columns } };
+    const running = reduce(initial('front'), asStamped({ type: 'turn.started', turnId: 't1', kind: 'command', input: '/pause 3' }, { seq: 1, at: 0, repo: '' }));
+    const done = [
+      asStamped({ type: 'turn.delta', turnId: 't1', text: 'paused #3' }, { seq: 2, at: 900, repo: '' }),
+      asStamped({ type: 'turn.done', turnId: 't1', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ttftMs: 1, totalMs: 1 }, { seq: 3, at: 1_000, repo: '' }),
+    ].reduce(reduce, running);
+    const at = (screen: typeof running, now: number): FrameInput => ({ ...f, conversation: { ...f.conversation, now, screen } });
+    expect(dockRowsIn(at(running, 500))).toBe(dockRowsIn(f));
+    expect(dockRowsIn(at(done, 5_000))).toBe(Math.max(dockRowsIn(f), Math.round(workRows(f) / 2)));
+    expect(dockRowsIn(at(done, 30_000))).toBe(dockRowsIn(f));
+  });
+
   it('promises no shrinking on a dock that fills the work area anyway (the Briefy tab)', () => {
     // The first-time walk, 2026-11-28: on the Briefy tab the dock is the whole work area, and its edge read "back to your
     // size in 20s" after every answer, for a change that never came.
