@@ -190,11 +190,9 @@ export const createGate = (o: GateOptions): Gate => {
     const looking = doors.look();
     return looking === null ? read() : looking.then(read);
   };
-  /** **A full block of doors holds a start** (Dependable part 16): every worker's jail is given doors of its own, and
-   *  with none to give it would share one every jail reaches. So while the block is full — a listener's word, or a
-   *  look's (`env.ts lookDoors`), taken again each second — the row says who holds it and waits, for as long
-   *  as they hold it. A kill or a pause ends the wait as one in the slot queue does, so a stopped task
-   *  is never started when a door frees. */
+  /** **A full block of doors holds a start**: every worker's jail is given doors of its own, never one another jail
+   *  reaches. So while the block is full (`env.ts lookDoors`, looked at again each second) the row says who holds it and
+   *  waits. A kill or a pause ends the wait, so a stopped task is never started when a door frees. */
   const doorFor = async (taskId: string, at: Doorway, first: string): Promise<void> => {
     let look = 0;
     for (let holders: string | null = first; holders !== null; holders = await blockFor(at), look += 1) {
@@ -292,8 +290,7 @@ export const createGate = (o: GateOptions): Gate => {
       // A started task waiting only on its vendor gives its slot back for the wait (so another login's work runs) and
       // waits the whole window, as it holds nothing; it takes a slot again, through the same queue, when it reopens.
       type Held = ReturnType<typeof o.quota.backoff>;
-      // A named reset, or a slot given back, is waited out whole: five steps let 10-30's queued tasks start into a
-      // shut week, 5 min apart.
+      // A named reset, or a slot given back, is waited out whole: a task never starts into a shut window.
       const over = (step: number, held: Held): boolean => held.ms === 0 || (step >= QUOTA_STEPS && ours.gave(taskId) === undefined && (held.reset ?? null) === null);
       // Said **once**, on the first step: a row that rewrites the same sentence every minute looks busy.
       const sayOnce = (held: Held): void => {
@@ -310,17 +307,21 @@ export const createGate = (o: GateOptions): Gate => {
           setTimeout(resolve, Math.min(held.ms, QUOTA_WAIT_MS));
         });
       }
-      if (!stopped()) await ours.takeAgain(taskId);
+      const had = ours.gave(taskId);
+      if (had === undefined || stopped()) return;
+      await ours.rejoin(taskId, had);
+      ours.took(taskId, had);
     },
     slotAgain: async (taskId) => {
       const had = ours.gave(taskId);
       if (had === undefined) return;
       starts.set(taskId, had.start);
-      const again = ours.takeAgain(taskId, 'review');
+      const again = ours.rejoin(taskId, had, 'review');
       waiting.add(taskId);
       restamp();
       try {
         await again;
+        ours.took(taskId, had);
         if (said.has(taskId)) starting(taskId);
       } finally {
         left(taskId);
@@ -361,8 +362,7 @@ export const createGate = (o: GateOptions): Gate => {
         checkGrantedSpend(task);
         // A carried `/first` is spent once it has its slot, as one typed here is.
         ours.took(taskId, { start, asked: rank === 'first' ? undefined : rank, lane });
-        // Out of the queue, its line is over: an open client drew `next for a slot` with the slot already taken,
-        // through the compile and the worker's boot (R20 review). A task killed in the queue never gets here.
+        // Out of the queue, its line is over. A task killed in the queue never gets here.
         if (said.has(taskId)) starting(taskId);
       } catch (e) {
         // Out of the queue before a slot: the outcome the runner announces — the queue full by your own limit, else paused by a `/pause`, else killed.
