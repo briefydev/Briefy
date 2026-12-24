@@ -1,11 +1,12 @@
 // **`/drop` throws work away in one step**: stopped, its checkout, scratch, branch (here and on origin) and PR gone, its
-// last commit kept in `refs/briefy/dropped/<id>`, which nothing of Briefy's reads. Your own word, so no card.
+// last commit kept in `refs/briefy/dropped/<id>`, which nothing of Briefy's reads, its row off the board. Your own word, so no card.
 import { WORKER } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { forgetTaught, putBackLine } from '../memory/forget-task.js';
 import { WORK_OVER, taskRows, type PrRow, type Store } from '../memory/store.js';
 import { dropGoalFiles, dropScratch } from '../workers/scratch.js';
+import { leaveCrew } from './crew.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { closedOutside, WATCHED } from './pr-outside.js';
 import { queued } from './reclaim.js';
@@ -61,7 +62,9 @@ const branchGone = async (d: DropDeps, row: Work): Promise<readonly string[]> =>
 const dropRow = async (d: DropDeps, row: Work): Promise<Result<string, string>> => {
   const checkout = WORK_OVER.has(row.state) ? await checkoutGone(d, row.repo ?? '', row.id) : err(`${label(row)} is still stopping — /drop ${row.id} again once it has`);
   if (!checkout.ok) return checkout;
-  const said = [checkout.value, ...(await branchGone(d, row))].filter((s) => s !== '');
+  const gone = await branchGone(d, row), left = row.kind === 'goal' ? ok('') : leaveCrew(d, row.id); // a goal has no row in the crew
+  if (!left.ok) return err([checkout.value, ...gone, left.error].filter((s) => s !== '').join(' · '));
+  const said = [checkout.value, ...gone, left.value === '' ? '' : `left the crew${left.value}`].filter((s) => s !== '');
   if (row.kind === 'goal') await dropGoalFiles(row.id);
   return ok(`dropped ${label(row)}${said.length === 0 ? ' — nothing of it was left to remove' : `: ${said.join(' · ')}`}`);
 };

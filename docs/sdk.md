@@ -224,7 +224,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `task.into` | `taskId`, `branch` | the branch a task lands on when it is merged — a branch this repo has, never the task's own — or why not; kept with the task, said as `task.landing`, and told to its agent's CLI |
 | `task.pin` | `target`, `adapter?` | always this worker model for a task or the repo; no `adapter` clears the pin |
 | `task.remove` | `taskId` | takes a finished row off the crew |
-| `task.drop` | `taskId` | removes a task's checkout; its branch stays |
+| `task.drop` | `taskId` | stops a task, closes its PR, deletes its branch and checkout, and takes it off the board; its last commit is kept in `refs/briefy/dropped/<id>` |
 | `task.diff` · `task.report` · `task.findings` · `task.cost` | `taskId` | what it changed · its report · what the review found · what it cost, by leg |
 | `task.image` | `taskId`, `path` | one picture of a task's for a client with no disk here (a phone): `{path, mediaType, width, height, bytes, base64}`, a JPEG or PNG of at most 200,000 base64 characters, made smaller on macOS when it is larger (`bytes` is the file's own size). `path` is inside the task's checkout, links followed, or a picture a phone sent with a line; only png, jpg, jpeg, gif, webp and heic files that really are pictures |
 | `task.events` · `task.timeline` | `taskId` | its last events · its calls, turn by turn |
