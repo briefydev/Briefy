@@ -923,6 +923,17 @@ sandbox too:
   push has an "always": each one asks. Where the workers' git does not run that hook, in the shell their commands run in, the task stays in the
   sandbox and its row says why. The asks cover a push that git makes with its hooks on. The task's row names any other git on your PATH that
   does not ask or was not checked; `briefy doctor` says it for the chat's commands and a task's apart.
+- **The checks of a worker with no sandbox.** Its declared checks run with no sandbox too, in the environment of the
+  terminal the work was typed in. So do the checks of a landing, a goal, a pull request or a race, each in a checkout of
+  its own, where every task in that work is yours and ran with no sandbox; otherwise they are sandboxed, and a red one
+  says so where some of those tasks were not. What runs this way includes commits others merged to the repository's base
+  branch, once Briefy has brought your copy of that branch up to date after a merge, and nothing from a branch your
+  repository does not hold. When work goes back to the sandbox, a check of a landing, a goal, a pull request or a race
+  that is already running finishes as it started; the next one is sandboxed. A Python `.venv` is copied into such a
+  checkout and its scripts still name yours, so a check that installs through it changes your own environment. A
+  program such a check starts in a session of its own is not ended with the check: it keeps running with the terminal's
+  variables, as it would after a command in your own terminal. The checkout made for the check is removed, and a push the
+  program makes is refused.
 - **The proxy.** A worker's sandboxed commands, and those of Briefy's own chat shell, reach the web only through
   Briefy's proxy. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.

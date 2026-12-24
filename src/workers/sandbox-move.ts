@@ -121,7 +121,7 @@ const sessionOf = ({ environment, again, confirm }: AskedSession, { leaves, back
 /** The checks run on its checkout: each command asks as it starts whether its work `isOpen`, for one gate runs many, and an
  *  open one runs with what the work's own commands do. The jail itself, which holds while it is `kept`, stays the one the pool
  *  knows by identity (`jail.ts jailSpecOf`); the `other` holds the rest of the time. */
-const checksFollow = (jail: Jail, { kept, other, opened, isOpen }: { readonly kept: 'open' | 'sandboxed'; readonly other: () => Jail; readonly opened: Opened; readonly isOpen: () => boolean }): Jail => {
+export const checksFollow = (jail: Jail, { kept, other, opened, isOpen }: { readonly kept: 'open' | 'sandboxed'; readonly other: () => Jail; readonly opened: Opened; readonly isOpen: () => boolean }): Jail => {
   const own = jail.forChecks(), open = (checks: Jail): Jail => ({ ...checks, opened, wrap: (file, args) => ({ ...checks.wrap(file, args), opened }) });
   const now = (): Jail => { const opens = isOpen(), checks = opens === (kept === 'open') ? own : other().forChecks(); return opens ? open(checks) : checks; };
   return Object.assign(jail, { forChecks: (): Jail => ({ ...own, get backend() { return now().backend; }, get opened() { return now().opened; }, wrap: (file, args) => ({ ...now().wrap(file, args), now: () => now().wrap(file, args) }) }) });

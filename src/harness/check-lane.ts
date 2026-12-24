@@ -312,4 +312,4 @@ export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Prom
 /** A run as the words that read it see it, without its colours (`check-words.ts failedBy`): killed at its cap, or cut by its `until`. */
 export const ranOf = (r: CheckRun): Ran & { readonly killed: boolean; readonly cut?: true } => ({ exit: r.exit, stdout: withoutAnsi(r.stdout), stderr: withoutAnsi(r.stderr), killed: r.timedOut, ...(r.cut === true ? { cut: true as const } : {}) });
 /** What a run tells a cap kill apart from a slow file, load or a hang by: how long it ran, and the load around it; and the hosts it was refused. */
-export const runFacts = (run: CheckRun): { readonly ranMs: number; readonly load?: RunLoad } & RefusedHosts => ({ ranMs: run.ranMs, ...refusalsOf(run), ...(run.load === undefined ? {} : { load: run.load }) });
+export const runFacts = (run: CheckRun): { readonly ranMs: number; readonly load?: RunLoad } & RefusedHosts => ({ ranMs: run.ranMs, ...refusalsOf(run), ...(run.open === true ? { open: true as const } : {}), ...(run.boxed === undefined ? {} : { boxed: run.boxed }), ...(run.load === undefined ? {} : { load: run.load }) });

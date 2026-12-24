@@ -12,8 +12,8 @@ import { access } from 'node:fs/promises';
 import { delimiter, isAbsolute, join, sep } from 'node:path';
 import { KILL } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
-import { tryCatch } from '../core/result.js';
-import { jailForCheckout, scratchDirs, type Jail } from '../workers/jail.js';
+import { ok, tryCatch } from '../core/result.js';
+import { detectJailBackend, jailForCheckout, scratchDirs, type Jail } from '../workers/jail.js';
 import { ranOf, runCheck } from './check-lane.js';
 import type { Probe } from './kept-facts.js';
 
@@ -40,8 +40,11 @@ export const probeFound = (found: (file: string, args: readonly string[], at: Pa
 
 /** The probe a verifier hands `keeping`: `gated` says which kind of jail this machine builds, `signal` stops it waiting
  *  or running with the gate it belongs to. It takes a lane of the machine's check queue, as every check's run does. */
-export const probeIn = (gated: Pick<Jail, 'backend'>, signal?: AbortSignal): Probe => probeFound(async (file, args, at) => {
-  const jail = jailForCheckout(gated.backend, at.dir, { writable: [], guarded: [at.film] });
+export const probeIn = (gated: Pick<Jail, 'backend' | 'opened'>, signal?: AbortSignal): Probe => probeFound(async (file, args, at) => {
+  // Its own sandbox stands where the check itself ran with none.
+  const own = gated.opened === undefined ? ok(gated.backend) : detectJailBackend();
+  if (!own.ok) return { ok: false, out: '', said: own.error };
+  const jail = jailForCheckout(own.value, at.dir, { writable: [], guarded: [at.film] });
   const laned = await tryCatch(() => runCheck(at.dir, jail.wrap(file, args), { ms: KILL.verifyTimeoutMs, ...(signal === undefined ? {} : { signal }) }));
   if (!laned.ok) return { ok: false, out: '', said: laned.error.message };
   const ran = ranOf(laned.value);

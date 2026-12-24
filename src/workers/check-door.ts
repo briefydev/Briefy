@@ -31,10 +31,14 @@ export type CheckReach = {
 type ReachOf = (work: string) => CheckReach;
 const policies = new Map<string, ReachOf>();
 /** `under`: the answers in force at each site let through, which a result kept or shared must rest on alone. `refused`:
- *  whether any was refused, a push included. What is noted here is noted on the scope `around` it too. */
-type Scope = { readonly reach: CheckReach | null; readonly around: Scope | undefined; readonly under: Set<string>; refused: boolean };
+ *  whether any was refused, a push included, or was not given what the work's own commands have. `of`: the work the run is
+ *  for. `barred`: why its checks stay in the sandbox whatever that work ran with. `boxed`: why they run there now, though its
+ *  workers did not. What is noted here is noted on the scope `around` it too. */
+type Scope = { readonly reach: CheckReach | null; readonly around: Scope | undefined; readonly of: RunFor | undefined; readonly under: Set<string>; refused: boolean; barred?: string; boxed?: string };
+/** The repository, and the ids of every task and goal whose work a check stands for. */
+type RunFor = { readonly repo: string; readonly works: readonly string[] };
 const running = new AsyncLocalStorage<Scope>();
-const scopeOf = (reach: CheckReach | null, around?: Scope): Scope => ({ reach, around, under: new Set(), refused: false });
+const scopeOf = (reach: CheckReach | null, from: { readonly around?: Scope | undefined; readonly of?: RunFor | undefined }): Scope => ({ reach, around: from.around, of: from.of ?? from.around?.of, under: new Set(), refused: false });
 const noted = (scope: Scope | undefined, note: (s: Scope) => void): void => { for (let s = scope; s !== undefined; s = s.around) note(s); };
 /** The answers in force where they cannot be read: no site is let through then. */
 const UNREAD = 'unread';
@@ -56,7 +60,17 @@ export const checksReachBy = (repo: string, policy: ReachOf): (() => void) => {
   return () => { if (policies.get(at) === policy) policies.delete(at); };
 };
 /** `run`, its checks reaching what `work` — a task's id or a goal's — may; nothing where the repo has no policy. */
-export const reachingAs = <T>(repo: string, work: string, run: () => Promise<T>): Promise<T> => running.run(scopeOf(reachOf(repo, work)), run);
+export const reachingAs = <T>(repo: string, work: string, run: () => Promise<T>): Promise<T> => running.run(scopeOf(reachOf(repo, work), { of: { repo, works: [work] } }), run);
+/** `run`, its checks standing for all of these `works` at once: they reach nothing, as with no work named. */
+export const checkedFor = <T>(repo: string, works: readonly string[], run: () => Promise<T>): Promise<T> => running.run(scopeOf(null, { of: { repo, works } }), run);
+/** The first scope from here out that says it. */
+const saidBy = (what: 'barred' | 'boxed'): string | undefined => { for (let s = running.getStore(); s !== undefined; s = s.around) if (s[what] !== undefined) return s[what]; return undefined; };
+/** The work the checks started here stand for, and what keeps them in the sandbox. */
+export const workHere = (): (RunFor & { readonly barred: string | undefined }) | undefined => { const of = running.getStore()?.of; return of === undefined ? undefined : { ...of, barred: saidBy('barred') }; };
+/** The checks started from here on stay in the sandbox, whatever their work ran with. */
+export const barredHere = (why: string): void => { noted(running.getStore(), (s) => { s.barred = why; }); };
+/** They run in it now, though that work's own workers did not: each says so. */
+export const boxedHere = (why: string): void => { noted(running.getStore(), (s) => { s.boxed = why; }); };
 /** Whether you said no to each of these sites for `work`'s own worker: false where none is named or it cannot be told. */
 export const refusedFor = (repo: string, work: string, sites: readonly string[]): boolean => {
   const said = attempt(() => { const reach = reachOf(repo, work); return sites.length > 0 && sites.every((site) => reach?.refused?.(site) === true); });
@@ -69,7 +83,7 @@ export const reachNow = (): string => answersOf(running.getStore());
 export const reachedUnder = (answers: string): boolean => [...(running.getStore()?.under ?? [])].every((a) => a === answers);
 /** `run`, with whether it went by these `answers` alone (`reachedUnder`), and whether it was refused a site. */
 export const steadily = async <T>(answers: string, run: () => Promise<T>): Promise<{ readonly value: T; readonly steady: boolean; readonly refused: boolean }> => {
-  const around = running.getStore(), scope = scopeOf(around?.reach ?? null, around);
+  const around = running.getStore(), scope = scopeOf(around?.reach ?? null, { around });
   return running.run(scope, async () => {
     const value = await run();
     return { value, steady: reachedUnder(answers), refused: scope.refused };
@@ -85,14 +99,15 @@ const ownNames = (): string => ['localhost', '.localhost', '127.0.0.1', '0.0.0.0
 const EVERY_SITE = 'every site (no door of Briefy’s was free)';
 
 /** The hosts a run was refused, as its check carries them; absent where there were none. `direct`: how a red run tried the
- *  network around its door (`check-direct.ts`), absent where nothing says it did. */
-export type RefusedHosts = { readonly refused?: readonly string[]; readonly direct?: string };
+ *  network around its door (`check-direct.ts`), absent where nothing says it did. `open`: it ran with no sandbox. `boxed`: why
+ *  it ran in the sandbox, though workers of the work it stands for ran with none. */
+export type RefusedHosts = { readonly refused?: readonly string[]; readonly direct?: string; readonly open?: true; readonly boxed?: string };
 /** What a run was refused, out of its other facts, as a copy a check or an event keeps. */
 export const refusalsOf = (c: RefusedHosts): { readonly refused?: string[]; readonly direct?: string } => ({ ...(c.refused === undefined ? {} : { refused: [...c.refused] }), ...(c.direct === undefined ? {} : { direct: c.direct }) });
 /** What a red check's run was refused, in words that follow its name; '' for any other check. A fact beside the red,
  *  never a reason to read it as less than one. */
 export const refusedSaid = (c: RefusedHosts & { readonly ok: boolean }): string =>
-  (c.ok ? [] : [...(c.refused === undefined ? [] : [`while it ran it was refused ${c.refused.join(', ')}`]), ...(c.direct === undefined ? [] : [`this check had no direct network here, only Briefy’s proxy, and ${c.direct}`])]).join('; ');
+  (c.ok ? [] : [...(c.boxed === undefined ? [] : [`it ran in Briefy’s sandbox: ${c.boxed}`]), ...(c.refused === undefined ? [] : [`while it ran it was refused ${c.refused.join(', ')}`]), ...(c.direct === undefined ? [] : [`this check had no direct network here, only Briefy’s proxy, and ${c.direct}`])]).join('; ');
 
 /** How long a run has waited on answers, waits side by side counted once: never charged to its time limit, and never more
  *  than `KILL.checkCardMs` of it. A wait ends unanswered, as a no, when that is spent or its caller has hung up. */
@@ -192,7 +207,7 @@ const openRun = async <T extends object>(asked: Jailed, { terminal, asYou }: Ope
   try {
     // Its work can have left for the sandbox while the launch was made.
     const now = asNow(asked);
-    return await (now.opened === undefined ? throughDoor(now, run) : run(now, own?.env ?? {}, clock.waited));
+    return now.opened === undefined ? await throughDoor(now, run) : { ...await run(now, own?.env ?? {}, clock.waited), open: true };
   } finally { own?.done(); }
 };
 /** What a run printed, as it is kept: an open worker's check can print the secrets of the terminal it runs in. */
@@ -203,6 +218,13 @@ export const keptSaid = <T extends { readonly stdout: string; readonly stderr: s
  *  opens that door alone, the variables naming it, the time spent waiting on an answer, and what to tell its process to.
  *  A command whose jail offers no door runs as it is. A red run comes with its `tried`, for `lookedInto`. */
 const throughDoor = async <T extends object>(jailed: Jailed, run: Run<T>): Promise<T & RefusedHosts & Look> => {
+  const ran = await doored(jailed, run), boxed = saidBy('boxed');
+  if (boxed === undefined) return ran;
+  // Its red may be the sandbox's own, so it is given to no other run.
+  noted(running.getStore(), (s) => { s.refused = true; });
+  return { ...ran, boxed };
+};
+const doored = async <T extends object>(jailed: Jailed, run: Run<T>): Promise<T & RefusedHosts & Look> => {
   if (jailed.through === undefined) return run(jailed, {}, () => 0);
   const scope = running.getStore(), open = (scope?.reach ?? null) !== null, hosts = new Set<string>(), clock = waitClock();
   // A site still asked for as the run ends was never let through, though its refusal has not been answered yet.

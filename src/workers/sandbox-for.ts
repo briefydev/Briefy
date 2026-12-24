@@ -9,6 +9,7 @@ import { terminalUnasked, type WorkerGitResult, type WorkerShells } from './work
 import type { detectJailBackend, JailBackend } from './jail.js';
 import type { TerminalEnvironment } from './terminal-env.js';
 import { secretsHidden } from '../providers/keys.js';
+import type { RanAs, SharedRun } from '../memory/work-origin.js';
 
 /** A review, or an answer read off the checkout: the sandbox is what keeps the checkout read-only for it. */
 type Asked = { readonly mode: Mode; readonly answer?: true | undefined };
@@ -35,13 +36,17 @@ type Start = Asked & { /** Undefined for a name no adapter has. */ readonly adap
 /** A pool's starts. `jail`: what this machine confines a worker with. One that confines nothing (`BRIEFY_JAIL=off`) opens
  *  no worker: it runs work from every sender alike. `traced`: whether a task leads back to a line the user typed at this
  *  machine, and was able to open as it was filed (`memory/work-origin.ts`). `terminalOf`: the environment of the terminal it was typed in, while that is held.
- *  `open`: absent, no worker opens. */
-type Pool = Machine & { readonly bus: EventBus; readonly egress?: Egress; readonly traced?: (taskId: string) => boolean; readonly terminalOf?: (taskIds: readonly string[]) => TerminalEnvironment | undefined; readonly open?: OpenLaunch };
+ *  `started`: hears how each worker that may change a task's work is started. `sharedRun`: what the checks of whole pieces of work
+ *  run with. `onPermission`: the gate a push of theirs is put to. `open`: absent, no worker opens. */
+type Pool = Machine & { readonly bus: EventBus; readonly egress?: Egress; readonly traced?: (taskId: string) => boolean; readonly terminalOf?: (taskIds: readonly string[]) => TerminalEnvironment | undefined; readonly started?: (taskId: string, as: RanAs) => void; readonly sharedRun?: (works: readonly string[]) => SharedRun; readonly onPermission?: (ref: WorkerRef, ...asked: Parameters<SpawnOptions['onPermission']>) => ReturnType<SpawnOptions['onPermission']>; readonly open?: OpenLaunch };
 
 /** What one launch of a worker is started with; empty for one in the sandbox. */
 export type Launched = Partial<ReturnType<OpenLaunch['launch']>> & Pick<SpawnOptions, 'terminal'>;
 /** Of it, what the project's checks of its work run with, in the sandbox's place (`check-door.ts`). */
 export type Opened = Pick<Launched, 'terminal' | 'asYou'>;
+/** What a check that stands for whole pieces of work runs with (`shared-checks.ts`): what an open worker's does, until some of
+ *  that work `left` for the sandbox, or why it runs in the sandbox though its workers did not. Null: as every such check. */
+export type SharedWith = { readonly opened: Opened; readonly left: () => boolean } | { readonly boxed: string } | null;
 /** How a worker runs: `run` goes on its lease and to the gate, `launch` into its spawn. An open one is given no proxy. */
 type Runs = { readonly run: Pick<WorkerRef, 'open'>; readonly egress: Egress | undefined; readonly launch: (...given: Parameters<OpenLaunch['launch']>) => Launched };
 
@@ -67,6 +72,9 @@ const unaskedOf = (git: WorkerGitResult): string | null => (!git.ok ? git.error 
 /** Said where an open worker's terminal is not to be had: Briefy was restarted, or lines of terminals that differ asked for the work. */
 const NO_TERMINAL = 'The environment of the terminal this task was typed in is not available, so its workers start with the few variables every worker is given';
 
+/** What a push of a check is told once some of the work it stands for left for the sandbox. */
+const LEFT = { refused: 'the work these checks are run for is no longer yours alone, so it goes on in the sandbox' };
+
 /** One pool's starts. What its git was last read to do is kept here, so each start that it alone keeps in the sandbox says
  *  why on its task's row, whichever way it came: a claim, a spare taken as it is, a rotation or a reopening. */
 export const opensOn = (pool: Pool): {
@@ -76,6 +84,8 @@ export const opensOn = (pool: Pool): {
   /** The workers' git as `read` has it, asked, before a claim that nothing else keeps in the sandbox, whether it asks at a
    *  push. A rotation and a reopening go by the last reading. */
   readonly readGit: (s: Start, read: (asks?: OpenLaunch['unasked']) => Promise<WorkerGitResult>) => Promise<WorkerGitResult>;
+  /** What the checks of all these pieces of work run with, asked before each checkout of theirs is cut. */
+  readonly shared: (works: readonly string[]) => Promise<SharedWith>;
 } => {
   /** By the shell commands run in: why no worker opens on a git, or null where one may. The git of a terminal, or, under
    *  the pool, the workers' own. */
@@ -89,7 +99,8 @@ export const opensOn = (pool: Pool): {
   };
   /** The reason each task's row last gave, so one start asked about twice, or a rotation, does not repeat it. */
   const said = new Map<string, string>();
-  const theirs = ({ taskId }: Start): boolean => pool.jail !== 'off' && isOpen(pool.repo) && taskId !== null && pool.traced?.(taskId) === true;
+  const set = (): boolean => pool.jail !== 'off' && isOpen(pool.repo);
+  const theirs = ({ taskId }: Start): boolean => set() && taskId !== null && pool.traced?.(taskId) === true;
   /** The tasks whose row says their terminal's environment is not available. */
   const without = new Set<string>();
   // A note that cannot be kept must not stop the start it is about.
@@ -127,10 +138,18 @@ export const opensOn = (pool: Pool): {
     said.delete(s.taskId);
     return pool.open;
   };
+  /** Kept with the task before the start: a start that then fails counts all the same. */
+  const starting = (s: Start, as: RanAs): void => { if (s.taskId !== null && s.room === undefined && !readsOnly(s)) pool.started?.(s.taskId, as); };
+  const sharedNow = (works: readonly string[]): SharedRun => (set() ? pool.sharedRun?.(works) ?? null : null);
   return {
-    opens: (s) => launchFor(s) !== undefined,
+    opens: (s) => {
+      const open = launchFor(s) !== undefined;
+      if (!open) starting(s, 'sandboxed');
+      return open;
+    },
     runsOf: (s) => {
       const open = launchFor(s);
+      starting(s, open === undefined ? 'sandboxed' : 'open');
       if (open === undefined) return { run: {}, egress: pool.egress, launch: () => ({}) };
       const terminal = terminalOf(s);
       if (terminal === undefined) tellWithout(s.taskId);
@@ -146,6 +165,20 @@ export const opensOn = (pool: Pool): {
       const [git, why] = await (terminal === undefined ? read(asks).then((own) => [own, unaskedOf(own)] as const) : Promise.all([read(), terminalUnasked(pool.repo, terminal, asks)]));
       if (keep(under, shell, why) === null && s.taskId !== null) void tellOthers(s.taskId, () => open.others(pool.repo, terminal));
       return git;
+    },
+    shared: async (works) => {
+      const { open, onPermission } = pool, now = sharedNow(works), taskId = works[0];
+      if (now === null || open === undefined || onPermission === undefined || taskId === undefined) return null;
+      if ('boxed' in now) return now;
+      const { terminal } = now, why = keep(terminal, CHECK_SHELL, await terminalUnasked(pool.repo, terminal, askedIn(open, CHECK_SHELL)));
+      if (why !== null) return { boxed: why };
+      const left = (): boolean => { const then = sharedNow(works); return then === null || 'boxed' in then || !then.terminal.sameAs(terminal); };
+      const ref: WorkerRef = { workerId: `checks-${taskId}`, taskId, mode: 'implement', open: true };
+      const { asYou } = open.launch(pool.repo, async (req, signal) => {
+        const said = left() ? LEFT : await onPermission(ref, req, signal);
+        return left() ? LEFT : said;
+      });
+      return asYou === undefined ? null : { opened: { terminal, asYou }, left };
     },
   };
 };

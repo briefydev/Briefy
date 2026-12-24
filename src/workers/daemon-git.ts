@@ -166,18 +166,32 @@ const readText = (file: string): string | null => writtenText(file, POINTER_BYTE
  *  side before anything runs in it, and `closed`: code nobody has read runs in it, so no jail is given its git dir
  *  and the daemon's git there never reads the `.git` it holds. Its store is yours, never laid out as a
  *  worker's is (`checkout-common.ts commonNamed`). */
-export const cutClosed = async <E>(git: (cwd: string, args: readonly string[]) => Promise<Result<string, E>>, repo: string, dir: string, ref: string): Promise<Result<string, E>> => {
+export const cutClosed = async <E>(git: Run<E>, repo: string, dir: string, ref: string): Promise<Result<string, E>> => {
+  const cut = await cutAt(git, repo, { dir, ref }, (pin) => ({ ...pin, closed: true }));
+  return cut.ok ? ok(cut.value.said) : cut;
+};
+type Run<E> = (cwd: string, args: readonly string[]) => Promise<Result<string, E>>;
+const cutAt = async <E>(git: Run<E>, repo: string, { dir, ref }: { readonly dir: string; readonly ref: string }, how: (pin: Pin) => Pin): Promise<Result<{ readonly said: string; readonly pin: Pin | null }, E>> => {
   const cut = await git(repo, [...CLOSED, 'worktree', 'add', '--detach', dir, ref]);
   if (!cut.ok) return cut;
   // Keyed as the disk spells it, which every other spelling of the path is looked up by (`heldAt`).
-  const at = await besideItself(resolve(dir));
-  const pin = vouched(at, repo);
-  pins.set(at, pin === null ? null : { ...pin, closed: true });
-  return cut;
+  const at = await besideItself(resolve(dir)), found = vouched(at, repo), pin = found === null ? null : how(found);
+  pins.set(at, pin);
+  return ok({ said: cut.value, pin });
+};
+/** **One cut for a check that runs with no sandbox** (`shared-checks.ts`), as `cutClosed` cuts, but laid out as a worker's.
+ *  Its store's state is still to be made its own (`outside-copy.ts ownState`). */
+export const cutOwn = async (git: Run<string>, repo: string, dir: string, ref: string): Promise<Result<Pin, string>> => {
+  const cut = await cutAt(git, repo, { dir, ref }, (pin) => pin);
+  if (!cut.ok) return cut;
+  const { pin } = cut.value;
+  if (pin === null) return err(UNVOUCHED);
+  const laid = await layOut(pin);
+  return laid.ok ? ok(pin) : err(laid.error.message);
 };
 
 /** That checkout removed, and its pin with it. */
-export const uncut = async <E>(git: (cwd: string, args: readonly string[]) => Promise<Result<string, E>>, repo: string, dir: string): Promise<Result<string, E>> => {
+export const uncut = async <E>(git: Run<E>, repo: string, dir: string): Promise<Result<string, E>> => {
   const gone = await git(repo, ['worktree', 'remove', '--force', dir]);
   pins.delete(await besideItself(resolve(dir)));
   return gone;

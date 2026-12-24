@@ -6,13 +6,13 @@
 // one is a failed check, fixed like any other — the PR does not merge until it is green together.
 import { declaredChecks } from './checks.js';
 import { ranIn } from './merge-after.js';
-import type { Check } from './verify.js';
+import { withRefused, type Check } from './verify.js';
 import { lacking } from '../workers/check-packages.js';
 import type { PrCheck } from './pr-read.js';
 import type { PrRow } from '../memory/store.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { BUFFER_BYTES, saidBy } from '../core/git-output.js';
-import { execOff } from '../workers/spawn-off.js';
+import { execOff } from '../workers/spawn-off.js'; import { barredHere } from '../workers/check-door.js';
 
 type Git = Parameters<typeof ranIn>[0];
 
@@ -35,14 +35,16 @@ const failed = (name: string, base: string, evidence: string): PrCheck =>
   ({ name: `${name} (merged with ${base})`, state: 'fail', url: '', tail: evidence.slice(-EVIDENCE_CHARS).trim() });
 /** A check's row for the watch, with what its packages were; none for a pass with nothing to say. */
 const rowOf = (c: Check, base: string): readonly PrCheck[] => {
-  const row = failed(c.name, base, c.evidence), has = c.packages ?? '';
+  const row = failed(c.name, base, withRefused(c)), has = c.packages ?? '';
   if (c.ok || lacking(c)) return has === '' ? [] : [{ ...row, state: c.ok ? 'pass' : 'pending', tail: has }];
   return [has === '' ? row : { ...row, tail: `${row.tail ?? ''}\n${has}` }];
 };
 
+const isIn = async (git: Git, repo: string, commit: string, branch: string): Promise<boolean> => (await git(repo, ['merge-base', '--is-ancestor', commit, `refs/heads/${branch}`])).ok;
+
 /** Red checks on base + PR, including failure to build the merge or run its declared checks. One with no packages to run
  *  on is `pending`, nothing in the PR for a repair to mend; a pass is here only for what it says of its packages. */
-export const gateMerge = async (git: Git, repo: string, pr: Pick<PrRow, 'base' | 'pushed'>, own?: string | null): Promise<readonly PrCheck[]> => {
+export const gateMerge = async (git: Git, repo: string, pr: Pick<PrRow, 'base' | 'pushed' | 'branch'>, own?: string | null): Promise<readonly PrCheck[]> => {
   let stage = 'merge';
   const checked = await tryCatch(async (): Promise<readonly PrCheck[]> => {
     const fetched = await git(repo, ['fetch', '--quiet', 'origin', pr.base]);
@@ -55,6 +57,8 @@ export const gateMerge = async (git: Git, repo: string, pr: Pick<PrRow, 'base' |
     const contract = await declaredChecks(repo, base);
     if (contract.source === 'malformed') return [failed(stage, pr.base, contract.note)];
     if (contract.checks.length === 0) return [];
+    // What only the remote has may be another's: those checks stay in the sandbox.
+    if (!(await isIn(git, repo, base, pr.base) && await isIn(git, repo, pr.pushed, pr.branch))) barredHere(`commits of the pull request or of ${pr.base} are not in your local branches`);
     const ran = await ranIn(git, repo, { sha: made.value, from: base, checks: contract.checks, own });
     if (ran.length === 0) return [failed(stage, pr.base, 'No declared checks ran')];
     return ran.flatMap((c) => rowOf(c, pr.base));

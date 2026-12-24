@@ -3,12 +3,13 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ok } from '../core/result.js';
 import { commitAll, commitFiles, fixtureRepo, tempDir } from '../workers/fixture.js';
 import { crossPassed, crossRuns } from './race-cross.js';
 import type { Check } from './verify.js';
 import { onHost } from '../workers/jail-fixture.js';
+import { sharedChecksBy } from '../workers/shared-checks.js';
 
 const sh = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
 const TEST = (body: string): string => `import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { adult } from './age.js';\n${body}\n`;
@@ -102,6 +103,12 @@ describe('crossRuns', () => {
     expect(calls).toEqual([`base ${OLD}`, `base ${RIGHT}`, `base ${WRONG}`, `base ${NAMED}`, `right ${RIGHT}`, `right ${WRONG}`, `right ${NAMED}`, `wrong ${WRONG}`, `wrong ${RIGHT}`, `wrong ${NAMED}`, `named ${NAMED}`, `named ${RIGHT}`, `named ${WRONG}`]);
     expect(calls.filter((c) => c.endsWith('src/old.test.js'))).toEqual([]);
     expect(sh(repo, 'worktree', 'list').split('\n')).toHaveLength(1);
+  });
+
+  it('runs them as the checks of every attempt at once', async () => {
+    const { repo, runner, done } = await threeAttempts(), asked = vi.fn(() => Promise.resolve(null)), stop = sharedChecksBy(repo, asked);
+    try { await crossRuns(repo, done, { runner }); } finally { stop(); }
+    expect(new Set(asked.mock.calls.map((call) => JSON.stringify(call)))).toEqual(new Set([JSON.stringify([['1', '2', '3']])]));
   });
 
   it('names each case that counts against an attempt by its full name, with the cases it ran', async () => {

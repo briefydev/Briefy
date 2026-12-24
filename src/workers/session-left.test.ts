@@ -40,7 +40,7 @@ const ownTasks = (ids: readonly string[], m: Sweeper): { readonly own: ReturnTyp
   };
   const own: ReturnType<typeof ownWork> = ownWork({
     row: (id) => (ids.includes(id) ? { origin: { ...typed, facts: { ranAsPerson: true, others: others.has(id) } }, goalId: null } : undefined), tasks: () => [],
-    keep: (id) => { others.add(id); return true; }, coming: () => true, refused: () => undefined, say: () => undefined, terminal: () => undefined,
+    keep: (id) => { others.add(id); return true; }, coming: () => true, refused: () => undefined, say: () => undefined, terminal: () => undefined, filedFor: () => [], ran: () => undefined,
     moves: { input: () => [], left: leftBy(new Set([pool]), m) },
   });
   return { own, pool, told, closed };

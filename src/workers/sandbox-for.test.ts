@@ -164,6 +164,30 @@ describe('whether a worker starts open', () => {
     expect(notes).toEqual([['1', `${SANDBOXED}${NO}`], ['2', `${SANDBOXED}${NO}`]]);
   });
 
+  it('reads git for the checks of work as a whole in the shell checks run in, at each checkout of theirs', async () => {
+    holdSettings({ [REPO]: { ownWork: 'open' } });
+    const terminal = terminalWith({ SHELL: '/bin/bash' }), asked: (readonly string[])[] = [], said: string[] = [];
+    const open: typeof LAUNCH = { ...LAUNCH, launch: (_cwd, onPermission) => ({ onPermission, asYou: { start: () => Promise.reject(new Error('not started')), ended: () => undefined } }), unasked: (_git: string, { each }: { readonly each: readonly { readonly shell: string }[] }) => { asked.push(each.map((one) => one.shell)); return Promise.resolve(said.shift() ?? null); } };
+    const starts = opensOn({ ...POOL, open, terminalOf: () => terminal, sharedRun: () => ({ terminal }), onPermission: () => Promise.resolve('deny') });
+    await starts.readGit({ ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' } } }, reads());
+    const held: unknown = expect.objectContaining({ terminal }), opens: unknown = expect.objectContaining({ opened: held });
+    asked.length = 0; said.push('it asks at no push');
+    expect([await starts.shared(['1']), await starts.shared(['1'])]).toEqual([{ boxed: 'it asks at no push' }, opens]);
+    expect(asked).toEqual([['/bin/sh'], ['/bin/sh']]);
+  });
+
+  it('is told of each worker that may change the task, as it is started, and of none that only reads', async () => {
+    holdSettings({ [REPO]: { ownWork: 'open' } });
+    const told: (readonly [string, string])[] = [], starts = opensOn({ ...POOL, started: (id, as) => { told.push([id, as]); } });
+    // Not read yet, so in the sandbox.
+    starts.runsOf(START);
+    await starts.readGit(START, reads());
+    starts.runsOf(START);
+    for (const only of [{ mode: 'review' }, { answer: true }, { room: {} }, { taskId: null }] as const) starts.runsOf({ ...START, ...only });
+    starts.opens({ ...START, taskId: '2' });
+    expect(told).toEqual([['1', 'sandboxed'], ['1', 'open'], ['2', 'sandboxed']]);
+  });
+
   it('reads the git on the PATH of the terminal a task was typed in, and goes by that reading for that terminal alone', async () => {
     holdSettings({ [REPO]: { ownWork: 'open' } });
     const bin = await tempDir(), git = join(bin, 'git'), read: (readonly [string, string | undefined])[] = [];

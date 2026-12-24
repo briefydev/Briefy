@@ -20,7 +20,7 @@ import { homedir } from 'node:os';
 import { freePort } from './env.js';
 import { forwardsOn } from './forward.js';
 import { guardedForReview, jailFor, type Jail, type JailBackend } from './jail.js';
-import { opensOn, readsOnly, type OpenLaunch } from './sandbox-for.js'; import { workerGit } from './worker-git.js'; import { moverOf, sessionsOn, startOf, type Mover } from './sandbox-move.js'; import { leftOf, type Left, type LeftRunning } from './session-left.js';
+import type { OwnWork } from '../memory/work-origin.js'; import { opensOn, readsOnly, type OpenLaunch } from './sandbox-for.js'; import { workerGit } from './worker-git.js'; import { moverOf, sessionsOn, startOf, type Mover } from './sandbox-move.js'; import { leftOf, type Left, type LeftRunning } from './session-left.js'; import { sharedChecksBy } from './shared-checks.js';
 import { answersFor, factsHeld, vendorHomeFor } from './vendor-home.js';
 import { existsSync } from 'node:fs';
 import { bornWithConsent } from './born.js';
@@ -67,7 +67,7 @@ export type PoolOptions = Pick<SpawnOptions, 'forbid'> & {
    *  their setting opens it (`sandbox-for.ts`). */
   readonly jail: JailBackend;
   /** Whether a task is the user's own work, asked at each spawn. Absent: none is known to be. */
-  readonly traced?: (taskId: string) => boolean; /** Whether that is read off this other work. */ readonly restsOn?: (taskId: string, on: string) => boolean; /** Whether another sender's words are recorded for it. */ readonly shared?: (taskId: string) => boolean; /** The tasks a session with no sandbox was asked for. */ readonly sessions?: LeftRunning['sessions']; /** Puts on a task's row what its start waits for. */ readonly held?: LeftRunning['say']; /** The environment of the terminal it was asked for in, where that is held. */ readonly terminalOf?: (taskIds: readonly string[]) => TerminalEnvironment | undefined; /** Every pool's move of the workers it has open, for work another repo's front heard words for. */ readonly movers?: Set<Mover>; /** What an open worker starts with. Absent: none opens. */ readonly open?: OpenLaunch;
+  readonly traced?: (taskId: string) => boolean; /** Hears how each worker that may change a task is started, and says what the checks of whole pieces of work run with (`memory/work-origin.ts`). */ readonly started?: OwnWork['started']; readonly sharedRun?: OwnWork['sharedRun']; /** Whether that is read off this other work. */ readonly restsOn?: (taskId: string, on: string) => boolean; /** Whether another sender's words are recorded for it. */ readonly shared?: (taskId: string) => boolean; /** The tasks a session with no sandbox was asked for. */ readonly sessions?: LeftRunning['sessions']; /** Puts on a task's row what its start waits for. */ readonly held?: LeftRunning['say']; /** The environment of the terminal it was asked for in, where that is held. */ readonly terminalOf?: (taskIds: readonly string[]) => TerminalEnvironment | undefined; /** Every pool's move of the workers it has open, for work another repo's front heard words for. */ readonly movers?: Set<Mover>; /** What an open worker starts with. Absent: none opens. */ readonly open?: OpenLaunch;
   /** The goal's files folder a task's worker hands on in (`scratch.ts GOAL_FILES`): null for no goal. */
   readonly goalFiles?: GoalFiles;
   /** The model a worker would run on this adapter now, so a spare is warmed on it. A spare booted without one
@@ -213,7 +213,7 @@ export const createPool = (o: PoolOptions): Pool => {
     });
   };
 
-  const refOf = (workerId: string): WorkerRef => ({ workerId, taskId: tasks.get(workerId)?.taskId ?? null, mode: tasks.get(workerId)?.mode ?? 'implement' }), { opens, runsOf, readGit } = opensOn(o);
+  const refOf = (workerId: string): WorkerRef => ({ workerId, taskId: tasks.get(workerId)?.taskId ?? null, mode: tasks.get(workerId)?.mode ?? 'implement' }), { opens, runsOf, readGit, shared } = opensOn(o), unshared = sharedChecksBy(o.repo, shared);
   const subagents = createSubagents({ repo: o.repo, bus: o.bus, fleet: o.fleet, fanOut: o.fanOut, ref: refOf });
 
   // **Parking** (P15): the worker id outlives a park, so a resume reopens the same session in the same private home.
@@ -514,6 +514,6 @@ export const createPool = (o: PoolOptions): Pool => {
     waitOn: holds.waitOn,
     inherit: (taskId, worktree) => void inherited.set(taskId, worktree), left,
     // Closed pools kept their proxy and four spare listeners until process exit (2026-11-17/18).
-    close: () => close().finally(() => { o.movers?.delete(moves); return o.egress?.close?.(); }),
+    close: () => close().finally(() => { o.movers?.delete(moves); unshared(); return o.egress?.close?.(); }),
   };
 };
