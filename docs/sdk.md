@@ -272,7 +272,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `memory.forget` · `memory.restore` | `id` · `text`, `kind?` | forgets one thing · puts one back |
 | `grants.list` · `grant.revoke` | — · `id` | the "always" answers you gave · takes one back |
 | `checks.get` | — | the checks the repo declares and the ones Briefy detects |
-| `rules.write` | `dir`, `project` | writes a checkout its rules |
+| `rules.write` | `dir` | writes a checkout its rules, under the repository's own name |
 | `rules.export` | — | writes the managed rules section into the checkout, so your own tools read them too |
 
 ### Repos
