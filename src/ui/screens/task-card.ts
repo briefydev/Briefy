@@ -159,7 +159,7 @@ type CardFact = { readonly text: string; readonly ink: string; readonly run?: { 
 const cardFact = (f: CardFact, width: number): readonly Row[] => {
   const ink = f.ink === 'fail' ? 'fail' : 't3';
   const run = f.run === undefined ? [] : factRows(f.run.text, ink, width);
-  return f.run === undefined || !runFolds(run) ? factRows(f.text, ink, width) : [...foldedRun(run, f.run.fold, UNDER.length), ...factRows(f.run.said, ink, width)];
+  return f.run === undefined || !runFolds(run) ? factRows(f.text, ink, width) : [...foldedRun(run, f.run.fold, { command: f.run.text, indent: UNDER.length }), ...factRows(f.run.said, ink, width)];
 };
 
 /** A card's facts as rows: dim, a failure in its ink, the fold where facts are kept. */

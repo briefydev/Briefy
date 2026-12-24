@@ -27,6 +27,11 @@ const BARE: readonly Form[] = [[]], ONE_TASK: readonly Form[] = [[TASK]], TASK_O
 /** `/drive`, and `/room`, its old name: a CLI to open, or one of its own words and what that word reads. */
 const DRIVE: readonly Form[] = [[WORD], [one('login'), WORD], [one('keys', 'revoke'), TASK], [one('revoke'), one('all')], [one('race'), WORD, WORD, TEXT], [one('spec'), WORD, TEXT], [one('resume')], [WORD, one('resume'), WORD]];
 
+/** The word `/role` takes to remove a role's saved choice, and the line that does, as the table, the handler and every
+ *  message that sends you to it say them. */
+export const CLEAR = 'clear';
+export const clearRole = (role: string): string => `/role ${role} ${CLEAR}`;
+
 export type Command = {
   readonly name: string;
   readonly args: string;
@@ -93,7 +98,7 @@ export const COMMANDS: readonly Command[] = [
   { name: '/review', args: '[task|on|off]', takes: [[ON_OFF], [TASK, one('again')], [one('pr'), NUMBER], [one('prs'), ON_OFF]], help: 'Show a task’s review, or turn reviews on or off', more: '/review <task> again: a fresh review on another model.\n/review pr <n>: review a pull request on GitHub.\n/review prs on|off: review every pull request in this repo.' , group: 'model' },
   { name: '/suggest', args: '[on|off]', takes: [[ON_OFF]], help: 'Show or hide the suggested next message', more: 'The chat model’s own guess at your next message shows dimmed in the empty box after an answer. Tab takes it and Enter sends it.\non (default): show it where the chat model makes one.\noff: none.' , group: 'model' },
   { name: '/switch', args: '<task> <model> [effort] [line]', takes: [[TASK, WORD, TEXT]], help: 'Move a running task to another model', more: 'At the effort you name. On the same provider it moves live on its session, with nothing redone. On another provider it moves at its next checkpoint with a handoff. An agent CLI you drive is handed to the other CLI with your requests and what changed. s on its row opens the picker.' , group: 'model', weighs: 'spends' },
-  { name: '/model', args: '[add <name> <url> [KEY_ENV]]', takes: [[one('front', 'chat', 'briefy', 'supervisor', 'worker', 'reviewer')], [one('add'), WORD, WORD, WORD]], help: 'Show the chat model and the models tasks can use', more: 'add <name> <url> [KEY_ENV]: add your own OpenAI-compatible server. KEY_ENV is the name of the variable that holds its key. Leave it out for a server with no key.' , group: 'model' },
+  { name: '/model', args: '[add <name> <url> [KEY_ENV]]', takes: [[WORD], [one('add'), WORD, WORD, WORD]], help: 'Show the chat model and the models tasks can use', more: 'add <name> <url> [KEY_ENV]: add your own OpenAI-compatible server. KEY_ENV is the name of the variable that holds its key. Leave it out for a server with no key.' , group: 'model' },
   { name: '/key', args: '[vendor] [off|on|forget]', takes: [[one('off', 'on')], [WORD, one('off', 'on', 'forget', 'pick')]], help: 'Add or manage your own API keys', more: 'Paste a key once on a card. Briefy checks it and keeps it sealed, and the chat, tasks and agents can use it. Nothing changes until you pick its rows in /model.\noff: move every role on it back to your plan, and keep the key.\non: move them back to the key.\nforget: delete it.\nAlone, it lists each key.' , group: 'model' },
   { name: '/mode', args: '[manual|auto-edits|full-auto|plan]', takes: [[one('manual', 'auto-edits', 'full-auto', 'plan')]], help: 'Choose how much a worker may do before it asks', more: 'Alone, it shows the current mode.' , group: 'model' },
   { name: '/effort', args: '[low|medium|high|xhigh|max|own]', takes: [[one('low', 'medium', 'high', 'xhigh', 'max', 'own')], [one('fast'), one('ask', 'yes', 'no')]], help: 'Choose how hard the models think in this project', more: 'low is fastest, with lighter thinking. high is careful. xhigh and max think harder for long work. own chooses none: each CLI keeps the level its own settings give it. Alone, it shows the current effort.' , group: 'model' },
@@ -123,7 +128,7 @@ export const COMMANDS: readonly Command[] = [
   // handler for every one of them; what the menu does not list is a choice about the **menu**, which is a list of things
   // to do and not a list of everything that answers. `/help all` still lists them, and `/help` does not offer one.
   { name: '/use', args: '<id>', takes: [[WORD]], help: 'Switch the chat model and keep it' , group: 'model', menu: false },
-  { name: '/role', args: '<role> [model|clear]', takes: [[one(...ROLES), WORD]], help: 'Choose the model for a role', more: '/role <role>: show the choice.\n/role <role> <model>: set it. The worker also takes opus, sonnet or haiku.\n/role <role> clear: clear it, for example /role reviewer clear.' , group: 'model', menu: false },
+  { name: '/role', args: `<role> [model|${CLEAR}]`, takes: [[one(...ROLES), WORD]], help: 'Choose the model for a role', more: `/role <role>: show the choice.\n/role <role> <model>: set it. The worker also takes opus, sonnet or haiku.\n${clearRole('<role>')}: clear it, for example ${clearRole('reviewer')}.` , group: 'model', menu: false },
   { name: '/models', args: '', takes: BARE, help: 'List every model and what a turn costs', more: 'Also each role’s model, with the rule that chose it.' , group: 'model', menu: false },
   { name: '/pin', args: '[task|repo] [adapter]', takes: [[one('repo'), WORD], [TASK, WORD]], help: 'Always use one model for a task or repo', more: 'With no adapter, it clears the pin.' , group: 'model', menu: false },
   { name: '/room', args: '[cli|login|race|keys|revoke]', takes: DRIVE, help: 'Old name for /drive' , group: 'work', menu: false },

@@ -12,9 +12,9 @@ export const landsElsewhere = (t: TaskNode): boolean => t.mode === 'investigate'
 /** **Its review is out** (`stage` `review`, from `review.priced` until the verdict, or the board's own word): what the
  *  review finds is not in yet, so nothing says it is ready to merge — the offer (`offer.ts`) and the card alike. */
 export const reviewOut = (t: Pick<TaskNode, 'stage'>): boolean => t.stage === 'review';
-/** A finished row is Briefy's own work while its review is out or the merge queue lands it (`tree.ts inQueue`); else it waits
- *  on your merge. */
-export const readyKind = (t: Pick<TaskNode, 'stage' | 'inQueue'>): 'working' | 'landing' | 'merge' => (t.inQueue > 0 ? 'landing' : reviewOut(t) ? 'working' : 'merge');
+/** A finished row is Briefy's own work while its review is out, while Briefy decides on it or merges it (`tree.ts inHand`), or
+ *  while the merge queue lands it (`tree.ts inQueue`); else it waits on your merge. */
+export const readyKind = (t: Pick<TaskNode, 'stage' | 'inQueue' | 'inHand'>): 'working' | 'landing' | 'merge' => (t.inQueue > 0 ? 'landing' : reviewOut(t) || t.inHand ? 'working' : 'merge');
 /** **What a queued row waits on** (row 59): `after 131`, or `after 132+2` for three — the board's ids carry no `#`, and the
  *  word stays short so the titles keep their room. One waiting for a slot names what holds it, `plan 85% used`; '' where
  *  nothing has explained it yet. */
