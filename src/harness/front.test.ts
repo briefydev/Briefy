@@ -466,11 +466,13 @@ describe('the repo’s explicit CLI chat choice', () => {
     const card = async (): Promise<string> => { await vi.waitFor(() => { expect(h.asker.pending()).toHaveLength(1); }); return h.asker.pending()[0]?.questionId ?? ''; };
     const typed = front.run('pick one');
     const first = await card();
+    expect(h.asker.pending()[0]?.turnId).toBe('t1');
     expect(timed).not.toHaveBeenCalledWith(WORKER.askTimeoutMs);
     h.asker.answer(first, 'a');
     expect(turnText(await typed)).toBe('went on');
     const phoned = front.run('pick one', { door: 'remote' });
     await card();
+    expect(h.asker.pending()[0]?.turnId).toBe('t2');
     expect(timed).toHaveBeenCalledWith(WORKER.askTimeoutMs);
     clock.abort();
     expect(turnText(await phoned)).toBe('went on');
@@ -810,7 +812,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const { front } = chat(liveConfig({ ...DEFAULT_CONFIG, roles: { '': { front: id } } }, () => Promise.resolve()), '', tools(), { more: { cwd: await tempDir(), offer } });
     await front.run('commit this work');
     const named: unknown = expect.any(String);
-    expect(heard).toEqual([{ why: 'git', callId: named }]);
+    expect(heard).toEqual([{ why: 'git', callId: named, turnId: 't1' }]);
   });
 
   it.each([

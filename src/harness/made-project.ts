@@ -40,7 +40,7 @@ export const unaskedBy = (by: 'dial' | 'moved' | 'line'): string => {
 };
 
 /** The front's call a card holds up, where a call filed the line. */
-export const callOf = (by: Asked): Asked => (by.callId === undefined ? {} : { callId: by.callId });
+export const callOf = (by: Asked): Asked => ({ ...(by.callId === undefined ? {} : { callId: by.callId }), ...(by.turnId === undefined ? {} : { turnId: by.turnId }) });
 /** An outcome known now: no card went up, and it is already settled. */
 export const settledNow = (r: Result<string, string>): Result<Raised, string> => (r.ok ? ok({ asked: false, settled: Promise.resolve(r) }) : r);
 

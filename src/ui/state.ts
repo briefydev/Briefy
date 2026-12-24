@@ -94,6 +94,8 @@ export type Question = {
   readonly repo?: string;
   /** The front's call the card asks leave for (task row 100): that call's row says it waits on you. */
   readonly callId?: string;
+  /** The chat's turn it was raised in, within its repo; absent on a card no turn raised, and from an older daemon. */
+  readonly turnId?: string;
 };
 
 /** The card on screen and whether your keys are its yet (`engine/card-ready.ts`): `drawn` once the terminal has shown it,
@@ -481,7 +483,7 @@ const wordsOf = (e: Extract<Rest, { type: 'question.asked' }>): Pick<Question, '
 /** A question is a card kept until it is answered; answered, it closes — no `answered always` orphan (UITodo C). */
 const reduceQuestion = (s: Screen, e: Extract<Rest, { type: 'question.asked' | 'question.answered' }>): Screen =>
   e.type === 'question.asked'
-    ? withQuestion(s, { questionId: e.questionId, at: e.at, text: e.text, options: e.options, ...(e.input === undefined ? {} : { input: e.input }), ...(e.taskId === undefined || e.taskId === '' ? {} : { taskId: e.taskId }), ...(e.kind === undefined ? {} : { kind: e.kind }), ...wordsOf(e), ...(e.shadow === undefined ? {} : { shadow: e.shadow }), ...(e.repo === undefined ? {} : { repo: e.repo }), ...(e.callId === undefined ? {} : { callId: e.callId }) }, 'keep')
+    ? withQuestion(s, { questionId: e.questionId, at: e.at, text: e.text, options: e.options, ...(e.input === undefined ? {} : { input: e.input }), ...(e.taskId === undefined || e.taskId === '' ? {} : { taskId: e.taskId }), ...(e.kind === undefined ? {} : { kind: e.kind }), ...wordsOf(e), ...(e.shadow === undefined ? {} : { shadow: e.shadow }), ...(e.repo === undefined ? {} : { repo: e.repo }), ...(e.callId === undefined ? {} : { callId: e.callId }), ...(e.turnId === undefined ? {} : { turnId: e.turnId }) }, 'keep')
     : answered(s, e);
 
 /** The card you answered closes — and a permission you **refused** leaves one row in the fail ink where it stood

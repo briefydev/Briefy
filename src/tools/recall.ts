@@ -76,7 +76,7 @@ const saidRows = (ctx: ToolContext, limit: number, range: Range): Result<readonl
 /** The turn of each row, in one read: a line's own seq, or for a steer or an answer the newest `turn.started` of its
  *  turn id before it — however many turns started in between (a queued or a steered turn, a late answer). */
 const turnsOf = (ctx: ToolContext, rows: readonly Stamped[]): Result<(e: Stamped) => number | null, string> => {
-  const ids = [...new Set(rows.flatMap((e) => (e.type !== 'turn.started' && 'turnId' in e ? [e.turnId] : [])))];
+  const ids = [...new Set(rows.flatMap((e) => (e.type !== 'turn.started' && 'turnId' in e && e.turnId !== undefined ? [e.turnId] : [])))];
   if (ids.length === 0) return ok((e) => e.seq);
   const read = ctx.store.recent(['turn.started'], Number.MAX_SAFE_INTEGER, ctx.repo, { turns: ids });
   if (!read.ok) return err(read.error.message);

@@ -145,16 +145,16 @@ export const answersCard = (card: Pick<PendingQuestion, 'options' | 'kind'>, lin
 
 /** Everything a card carries beside its text and its options, all optional and none of it behaviour. One declaration, for
  *  `AskExtra` and the pending card alike, so a field never reaches one of them and not the other. */
-type Carried = { readonly input?: unknown; readonly taskId?: string; /** The goal a plan card is of. */ readonly goalId?: string; /** The front's call the card is for (task row 100). */ readonly callId?: string; readonly kind?: AskKind; readonly consequences?: Consequences; /** What each answer makes **true**, keyed by the answer: said in the corner once it is taken, in place of the label echoed back (drive row 18). */ readonly outcomes?: Consequences; /** The words are a password (T43): echoed as dots, answered on the bus as `MASKED`. */ readonly secret?: true; };
+type Carried = { readonly input?: unknown; readonly taskId?: string; /** The goal a plan card is of. */ readonly goalId?: string; /** The front's call the card is for (task row 100). */ readonly callId?: string; /** The front's turn it was raised in. */ readonly turnId?: string; readonly kind?: AskKind; readonly consequences?: Consequences; /** What each answer makes **true**, keyed by the answer: said in the corner once it is taken, in place of the label echoed back (drive row 18). */ readonly outcomes?: Consequences; /** The words are a password (T43): echoed as dots, answered on the bus as `MASKED`. */ readonly secret?: true; };
 
 /** What `carried` reads it from: an ask's extra, or a `question.asked` event, whose absent fields are `undefined`. */
 type Carrying = { readonly [K in keyof Carried]?: Carried[K] | undefined } | undefined;
 
 /** What the call is **about**: the arguments `v` and `e` open, and whose task it belongs to. */
-const about = (extra: Carrying): Pick<Carried, 'input' | 'taskId' | 'callId'> => ({
+const about = (extra: Carrying): Pick<Carried, 'input' | 'taskId' | 'callId' | 'turnId'> => ({
   ...(extra?.input === undefined ? {} : { input: extra.input }),
   ...(extra?.taskId === undefined || extra.taskId === '' ? {} : { taskId: extra.taskId }),
-  ...(extra?.callId === undefined ? {} : { callId: extra.callId }),
+  ...(extra?.callId === undefined ? {} : { callId: extra.callId }), ...(extra?.turnId === undefined ? {} : { turnId: extra.turnId }),
 });
 
 /** What the card **says** beside it: what kind of card it is, and what each answer costs. */
