@@ -998,7 +998,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   model waits its turn. A chat model with no such door (an agent chat such as Cursor or Copilot, or integrated plan
   chat) is not asked: the values stay secrets, and the next chat model you pick is asked. Where the question fails
   (offline, signed out), it is asked again the next time you open `briefy`. Either is in the log, and in the chat only
-  once a variable nobody has answered for holds work: why it counts as a secret, with the `envSecrets` line to edit. A
+  once a variable nobody has answered for holds work: why it counts as a secret, with the `envSecrets` line to edit.
+  `briefy doctor` lists every variable the model called a setting, with the line that makes one a secret. A
   setting's value is no longer hidden or held, and is still never given to a worker. Your word stands over the
   model's: `"envSecrets": { "GOPROXY": false, "DEPLOY_TOKEN": true }` in `~/.briefy/config.json`, read when the daemon
   starts and each time you open `briefy`. A key Briefy holds, and a credential in its vendor's format, stay secrets

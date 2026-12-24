@@ -102,7 +102,7 @@ const answersIn = (reply: string, names: readonly string[]): ReadonlyMap<string,
 };
 
 /** The line for `config.json` as it stands, each name a secret: pasted unread it gives nothing away. */
-const wordFor = (names: readonly string[]): string => `"envSecrets": ${JSON.stringify(Object.fromEntries(names.map((n) => [n, true])))}`;
+export const wordFor = (names: readonly string[]): string => `"envSecrets": ${JSON.stringify(Object.fromEntries(names.map((n) => [n, true])))}`;
 
 const settingsSaid = (names: readonly string[]): string =>
   `the chat model judged that ${names.join(', ')} ${names.length === 1 ? 'holds a setting, not a secret: its value is' : 'hold settings, not secrets: their values are'} no longer hidden, and no work is held for ${names.length === 1 ? 'it' : 'them'}. Workers are still not given ${names.length === 1 ? 'it' : 'them'}. To make ${names.length === 1 ? 'it a secret' : 'them secrets'} again, put this in ${paths.config}: ${wordFor(names)}`;
