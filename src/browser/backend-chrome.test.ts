@@ -7,7 +7,7 @@ import { DEFAULT_CONFIG } from '../core/config.js';
 import { createBus } from '../core/events.js';
 import { createBrowsers } from '../workers/browsers.js';
 import { startBackends } from './backend.js';
-import { answeredOrClosed, createOwnChrome } from './backend-chrome.js';
+import { answeredOrClosed, createOwnChrome, inUse, type OwnChrome } from './backend-chrome.js';
 import { ownChrome, playwrightBuilds, systemChromes } from './chrome-find.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -20,6 +20,7 @@ import { onHost } from '../workers/jail-fixture.js';
 /** The installer's build before a browser of the person's: the test never starts their everyday browser's binary. */
 const binary = ownChrome()[0] ?? (await playwrightBuilds())[0] ?? systemChromes()[0] ?? '';
 const TEST_MS = 60_000;
+const WAIT_MS = 10_000;
 /** Callers whose tab is closed the moment it was sent: the first close was dropped in most probes, so three all
  *  landing by luck is rare. */
 const CALLERS = ['a', 'b', 'c'];
@@ -51,31 +52,76 @@ describe('our own Chrome with no browser work', () => {
   });
 });
 
+describe('whether our own Chrome is still in use', () => {
+  const idle = { headless: false, callers: 0, pages: ['about:blank'], saving: 0 };
+  it.each([
+    ['a blank page is nobody’s', idle, false],
+    ['a caller’s tab is, though it shows nothing yet', { ...idle, headless: true, callers: 1 }, true],
+    ['a page in a window may be the person’s', { ...idle, pages: ['chrome://newtab/'] }, true],
+    ['a page left headless is nobody’s', { ...idle, headless: true, pages: ['https://a'] }, false],
+    ['a file still being saved is', { ...idle, headless: true, saving: 1 }, true],
+  ])('%s', (_what, o, used) => {
+    expect(inUse(o)).toBe(used);
+  });
+});
+
+/** Our own Chrome beside a site of one page, both gone after. */
+const withOwn = async (run: (o: { readonly own: OwnChrome; readonly origin: string; readonly looked: ReturnType<typeof vi.fn>; readonly said: readonly string[] }) => Promise<void>): Promise<void> => {
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<p>a page</p>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const origin = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}`;
+  const dir = await mkdtemp(join(tmpdir(), 'own-close-'));
+  const looked = vi.fn(() => Promise.resolve(binary)), said: string[] = [];
+  const own = createOwnChrome({ binary: looked, profile: join(dir, 'chrome'), log: (line) => said.push(line) });
+  try {
+    await run({ own, origin, looked, said });
+  } finally {
+    await own.stop();
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+
 describe.skipIf(binary === '')('a tab of our own Chrome', () => {
-  onHost('is gone when its close answers, sent the moment it was sent somewhere', async () => {
-    const server = createServer((_req, res) => {
-      res.writeHead(200, { 'content-type': 'text/html' });
-      res.end('<p>a page</p>');
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address();
-    const origin = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}`;
-    const dir = await mkdtemp(join(tmpdir(), 'own-close-'));
-    const own = createOwnChrome({ binary: () => Promise.resolve(binary), profile: join(dir, 'chrome'), log: () => undefined });
-    try {
-      expect(await chromeStarted(() => own.up({ headless: true }), write)).toEqual({ ok: true, value: undefined });
-      for (const caller of CALLERS) {
-        expect((await own.ask({ type: 'navigate', url: `${origin}/${caller}`, caller })).ok).toBe(true);
-        expect(await own.ask({ type: 'close', caller })).toMatchObject({ ok: true, value: { of: 'closed' } });
-      }
-      const targets = await own.wire()?.call('Target.getTargets');
-      const infos: unknown[] = Array.isArray(targets?.['targetInfos']) ? targets['targetInfos'] : [];
-      expect(infos.filter((t) => typeof t === 'object' && t !== null && 'url' in t && typeof t.url === 'string' && t.url.startsWith(origin))).toEqual([]);
-      expect(own.tabs()).toBe(0);
-    } finally {
-      await own.stop();
-      server.close();
-      await rm(dir, { recursive: true, force: true });
+  onHost('is gone when its close answers, sent the moment it was sent somewhere', () => withOwn(async ({ own, origin }) => {
+    expect(await chromeStarted(() => own.up({ headless: true }), write)).toEqual({ ok: true, value: undefined });
+    for (const caller of CALLERS) {
+      expect((await own.ask({ type: 'navigate', url: `${origin}/${caller}`, caller })).ok).toBe(true);
+      expect(await own.ask({ type: 'close', caller })).toMatchObject({ ok: true, value: { of: 'closed' } });
     }
-  }, TEST_MS);
+    const targets = await own.wire()?.call('Target.getTargets');
+    const infos: unknown[] = Array.isArray(targets?.['targetInfos']) ? targets['targetInfos'] : [];
+    expect(infos.filter((t) => typeof t === 'object' && t !== null && 'url' in t && typeof t.url === 'string' && t.url.startsWith(origin))).toEqual([]);
+    expect(own.tabs()).toBe(0);
+    // Opened on the person's word, it stays with no page in it.
+    expect(own.wire()).not.toBeNull();
+  }), TEST_MS);
+
+  onHost('takes the browser with it when it was the last in use, and the next page starts one again', () => withOwn(async ({ own, origin, looked, said }) => {
+    const goTo = (caller: string): ReturnType<OwnChrome['ask']> => own.ask({ type: 'navigate', url: `${origin}/${caller}`, caller }, { headless: true });
+    const first = await chromeStarted(() => goTo('a'), write);
+    expect(first).toMatchObject({ ok: true, value: { of: 'navigate' } });
+    expect((await goTo('b')).ok).toBe(true);
+    const launches = looked.mock.calls.length;
+    // The other caller's page keeps it.
+    await own.ask({ type: 'close', caller: 'a' });
+    expect((await goTo('b')).ok).toBe(true);
+    expect(looked).toHaveBeenCalledTimes(launches);
+    // A replay's own tab is nobody's once it answered.
+    expect(await own.ask({ type: 'replay', requests: [{ url: `${origin}/r` }] })).toMatchObject({ ok: true, value: { of: 'replay' } });
+    await own.ask({ type: 'close', caller: 'b' });
+    await vi.waitFor(() => { expect(own.wire()).toBeNull(); }, WAIT_MS);
+    expect(said.filter((line) => line.endsWith('closed — no page is open in it'))).toHaveLength(1);
+    // Asked at once, while the last one is still on its way out of the profile the two share.
+    const again = await goTo('a');
+    expect(again).toMatchObject({ ok: true, value: { of: 'navigate' } });
+    expect(looked).toHaveBeenCalledTimes(launches + 1);
+    // A tab number from the browser before names no tab in this one.
+    const old = first.ok && first.value.of === 'navigate' ? first.value.tabId : 0;
+    expect(await own.ask({ type: 'get_text', tabId: old })).toMatchObject({ ok: true, value: { of: 'error', code: 'no tab' } });
+  }), TEST_MS);
 });

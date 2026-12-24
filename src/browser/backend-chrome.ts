@@ -3,10 +3,10 @@
 // launches — found on the machine (`chrome-find.ts`), started on a profile of Briefy's own under its home so
 // the user logs in once and stays logged in across daemon restarts, headed or headless as the caller says, spoken
 // to over its debugging pipe and no port (security pass, 2026-09-25). Nothing above knows which backend it is on:
-// `backend.ts` picks. One tab per caller (T42), as the extension keeps them in Briefy's window. It lives and dies
-// with the daemon: the pipe closes when the daemon goes, however it went, and Chrome quits — so a restart launches
-// it again (the logins stay in the profile; the tabs do not), and a Chrome some earlier daemon left on a port is
-// closed first. The recorder (T7) is the extension's — a page of Briefy's own is not the user's
+// `backend.ts` picks. One tab per caller (T42), as the extension keeps them in Briefy's window. It quits once no page
+// is open in it (`inUse`), and with the daemon: the pipe closes when the daemon goes, however it went — so the next
+// call launches it again (the logins stay in the profile; the tabs do not), and a Chrome some earlier daemon left on
+// a port is closed first. The recorder (T7) is the extension's — a page of Briefy's own is not the user's
 // browsing — and says so. Its window never comes to the front (T50): the launch opens no window of its own —
 // on macOS that first window activates the app and takes the keyboard — and every tab is made in the
 // background, where `cdp-tab.ts` has it render as if focused; the person's terminal stays in front.
@@ -67,20 +67,24 @@ export type OwnChrome = {
   readonly stop: () => Promise<void>;
 };
 
-type Live = { readonly up: Launched; readonly scripts: Scripts; readonly words: (type: string, body: string) => string; readonly tabs: Map<number, CdpTab>; readonly browser: string; /** Each caller's tab (T42). */ readonly readers: Map<string, CdpTab>; next: number; /** Tabs a tab of ours opened, numbered and said at once, still attaching. */ readonly coming: Map<number, Promise<unknown>> };
+type Live = { readonly up: Launched; readonly scripts: Scripts; readonly words: (type: string, body: string) => string; readonly tabs: Map<number, CdpTab>; readonly browser: string; /** Each caller's tab (T42). */ readonly readers: Map<string, CdpTab>; /** Nobody can see its pages. */ readonly headless: boolean; /** The files its pages are saving now. */ readonly saving: Set<string>; /** Tabs a tab of ours opened, numbered and said at once, still attaching. */ readonly coming: Map<number, Promise<unknown>> };
 
 /** Where a backend's browser comes from: the own Chrome launched, the person's adopted through its
  *  door. `adoptBlank`: whether a blank tab the browser already has may serve as the reader — the own Chrome's
- *  may, the person's never. `takeDown`: the own Chrome closed whole; the person's left as it is, our tabs shut. */
+ *  may, the person's never. `quits`: whether it is let go once nothing uses it — the own Chrome, never the person's.
+ *  `takeDown`: the own Chrome closed whole; the person's left as it is, our tabs shut. */
 type Source = {
   readonly bringUp: (o: Launch) => Promise<Result<{ readonly up: Launched; readonly browser: string; readonly said: string }, string>>;
   readonly real: boolean;
   readonly adoptBlank: boolean;
+  readonly quits: boolean;
   readonly takeDown: (l: Live) => Promise<void>;
 };
 
 const BLANK = 'about:blank';
 const NO_TAB = -1;
+/** The tab replays load through: no caller's, and in use only while a replay is under way. */
+const REPLAYING = 'replay requests';
 /** No window at the launch (T50): the one Chrome opens on its own comes to the front; the reader tab, made in
  *  the background, does not. On this switch with its debugging pipe Chrome keeps itself alive with no window until
  *  `Browser.close` or the pipe's end (measured headed and headless, Chrome 148) — the person closing the window no
@@ -93,6 +97,11 @@ const noneToClose = (o: Pick<Extract<Call, { type: 'close' }>, 'tabId' | 'caller
 /** The recorder's calls are the extension's (T7): a page of Briefy's own Chrome is not the user's browsing. */
 const NOT_HERE: Answer = { of: 'error', code: 'not here', text: 'recording is the extension\'s: a page of Briefy\'s own Chrome is not your browsing' };
 const NO_CHROME = 'browser: no Chrome on this machine to open — /browser pair says the one step that loads the extension into yours';
+
+/** Whether anything still uses the browser, by what is open in it. A caller's tab is that caller's until it closes it,
+ *  whatever it shows. In a window any other page may be the person's, so it counts; headless, nobody can be at one. */
+export const inUse = (o: { readonly headless: boolean; readonly callers: number; readonly pages: readonly string[]; readonly saving: number }): boolean =>
+  o.saving > 0 || o.callers > 0 || (!o.headless && o.pages.some((url) => url !== BLANK));
 
 /** The page targets the browser has now. */
 const pageTargets = async (cdp: Cdp): Promise<readonly { readonly targetId: string; readonly url: string }[]> => {
@@ -117,6 +126,7 @@ const ownSource = (d: OwnDeps): Source => {
     },
     real: false,
     adoptBlank: true,
+    quits: true,
     takeDown: async (l) => {
       await l.up.cdp.call('Browser.close').catch(() => undefined);
       l.up.cdp.close();
@@ -153,6 +163,7 @@ const doorSource = (d: DoorChromeDeps): Source => ({
   },
   real: true,
   adoptBlank: false,
+  quits: false,
   takeDown: async (l) => {
     for (const tab of l.tabs.values()) await tab.close();
     l.up.cdp.close();
@@ -163,21 +174,50 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
   const calls = createCalls();
   let live: Live | null = null;
   let starting: Promise<Result<Live, string>> | null = null;
+  /** The last browser on its way out: the next one waits, as the two share a profile. */
+  let leaving: Promise<unknown> = Promise.resolve();
+  /** The calls under way, and whether the person opened it themselves (`/browser open`): it stays until they close it. */
+  let calling = 0, opened = false;
+  /** Tab numbers go on from one browser to the next, so a number from before never names another caller's tab. */
+  let numbered = 0;
 
   const gone = (why: string): void => {
     if (live === null) return;
     live = null;
+    opened = false;
     calls.dropAll(why);
     d.log(`browser: ${why}`);
     d.changed?.();
   };
+  const letGo = async (l: Live): Promise<void> => {
+    live = null;
+    opened = false;
+    const down = src.takeDown(l);
+    leaving = down.catch(() => undefined);
+    await down;
+    calls.dropAll('the browser was let go');
+    d.changed?.();
+  };
+  /** The browser let go once nothing uses it, looked at where a use ends: a call answered, a page closed, a file saved. */
+  const letGoUnused = async (): Promise<void> => {
+    const l = live;
+    const free = (): boolean => live === l && calling === 0 && !opened;
+    if (l === null || !src.quits || !free()) return;
+    const used = async (): Promise<boolean> => inUse({ headless: l.headless, callers: [...l.readers.keys()].filter((who) => who !== REPLAYING).length, pages: l.headless ? [] : (await pageTargets(l.up.cdp)).map((t) => t.url), saving: l.saving.size });
+    const looked = await tryCatch(used);
+    if (!looked.ok || looked.value || !free()) return;
+    d.log(`browser: ${l.browser} closed — no page is open in it`);
+    await letGo(l);
+  };
+  const useEnded = (): void => { void letGoUnused().catch(() => undefined); };
   const bringUp = async (o: Launch): Promise<Result<Live, string>> => {
+    await leaving;
     const [scripts, words] = await Promise.all([pageScripts(NUMBERS, { real: src.real }), bodyWords()]);
     if (!scripts.ok) return scripts;
     if (!words.ok) return words;
     const up = await src.bringUp(o);
     if (!up.ok) return up;
-    const now: Live = { up: up.value.up, scripts: scripts.value, words: words.value, tabs: new Map(), browser: up.value.browser, readers: new Map(), next: 0, coming: new Map() };
+    const now: Live = { up: up.value.up, scripts: scripts.value, words: words.value, tabs: new Map(), browser: up.value.browser, readers: new Map(), headless: o.headless ?? false, saving: new Set(), coming: new Map() };
     await now.up.cdp.call('Target.setDiscoverTargets', { discover: true });
     now.up.cdp.onClose(() => {
       gone(`${up.value.browser} — the connection closed`);
@@ -187,9 +227,10 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
       for (const [id, tab] of now.tabs) if (tab.targetId === p['targetId']) now.tabs.delete(id);
       for (const [who, tab] of now.readers) if (tab.targetId === p['targetId']) now.readers.delete(who);
       d.changed?.();
+      useEnded();
     });
     // A tab a tab of ours opened is ours too, and a file a page saves is said (`cdp-opened.ts`).
-    await watchOpened({ cdp: now.up.cdp, tabs: () => now.tabs, adopt: (targetId) => adoptSoon(now, targetId), pushed: (tabId, fact) => { calls.pushed(tabId, fact); } });
+    await watchOpened({ cdp: now.up.cdp, tabs: () => now.tabs, adopt: (targetId) => adoptSoon(now, targetId), pushed: (tabId, fact) => { calls.pushed(tabId, fact); }, saving: now.saving, saved: useEnded });
     live = now;
     d.log(`browser: ${up.value.said}`);
     d.changed?.();
@@ -204,14 +245,14 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
   };
   /** A page target as a tab of ours, numbered from one. */
   const adoptTarget = (l: Live, targetId: string): Promise<Result<CdpTab, string>> => {
-    l.next += 1;
-    return attachAs(l, l.next, targetId);
+    numbered += 1;
+    return attachAs(l, numbered, targetId);
   };
   /** A target a tab of ours opened: its number now — said at once, so the hands can follow within the batch that
    *  opened it — and its attach under way, which a call on it waits for (`onTab`). */
   const adoptSoon = (l: Live, targetId: string): number => {
-    l.next += 1;
-    const tabId = l.next;
+    numbered += 1;
+    const tabId = numbered;
     const ready = attachAs(l, tabId, targetId).then(fresh).finally(() => l.coming.delete(tabId));
     l.coming.set(tabId, ready);
     return tabId;
@@ -279,16 +320,16 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     return { of: 'closed', tabId: tab.tabId };
   };
   /** The calls on the caller's tab, or on none: a navigate that names no tab lands in the caller's, a replay loads
-   *  through the nameless one, the recorder's is not here. */
+   *  through one of its own, the recorder's is not here. */
   const handle = (l: Live, call: Call): Promise<Answer> => {
     if (call.type === 'record') return Promise.resolve(NOT_HERE);
     if (call.type === 'close') return closed(l, call);
     if (call.type === 'navigate' && call.tabId !== undefined) return onTab(l, call.tabId, (tab) => tab.navigate(call.url));
     return call.type === 'navigate' || call.type === 'replay' ? onReader(l, call) : onNamedTab(l, call);
   };
-  /** A navigate that names no tab lands in the caller's; a replay loads through the nameless one. */
+  /** A navigate that names no tab lands in the caller's; a replay loads through one of its own. */
   const onReader = async (l: Live, call: Extract<Call, { type: 'navigate' | 'replay' }>): Promise<Answer> => {
-    const reader = await readerTab(l, call.type === 'navigate' ? (call.caller ?? '') : '');
+    const reader = await readerTab(l, call.type === 'navigate' ? (call.caller ?? '') : REPLAYING);
     if (!reader.ok) return { of: 'error', code: 'no tab', text: reader.error };
     return call.type === 'navigate' ? reader.value.navigate(call.url) : replayOnCdp({ cdp: l.up.cdp, tab: reader.value, words: l.words }, call.requests, NUMBERS.replayChars);
   };
@@ -296,25 +337,27 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     ask: async (call, o = {}) => {
       // Closing a tab needs the Chrome that holds it, never a new one: every task's end sends a close.
       if (call.type === 'close' && live === null && starting === null) return ok(noneToClose(call, 'a browser that is not up'));
-      const l = await ensure(o);
-      if (!l.ok) return l;
-      return calls.ask((m) => { void handle(l.value, m).then((a) => { calls.answered(m.id, a); }); }, call, CALL_TIMEOUT_MS + (o.extraMs ?? 0));
+      calling += 1;
+      try {
+        const l = await ensure(o);
+        if (!l.ok) return l;
+        return await calls.ask((m) => { void handle(l.value, m).then((a) => { calls.answered(m.id, a); }); }, call, CALL_TIMEOUT_MS + (o.extraMs ?? 0));
+      } finally {
+        calling -= 1;
+        useEnded();
+      }
     },
     onFact: calls.onFact,
     up: async (o = {}) => {
       const l = await ensure(o);
+      opened = l.ok;
       return l.ok ? ok(undefined) : l;
     },
     tabs: () => live?.tabs.size ?? 0,
     wire: () => live?.up.cdp ?? null,
     browser: () => live?.browser ?? '',
     stop: async () => {
-      const l = live;
-      if (l === null) return;
-      live = null;
-      await src.takeDown(l);
-      calls.dropAll('the browser was let go');
-      d.changed?.();
+      await (live === null ? leaving : letGo(live));
     },
   };
 };
