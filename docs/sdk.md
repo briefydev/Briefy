@@ -370,7 +370,8 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   it, earlier feedback included), `goal.merged` (with `into`, the branch it landed on, where known), `goal.done`.
 - **Landing:** `merge.red` (a task's merge the project's own checks held back on the merged tree: the work, the branch, the checks that were red), `merge.conflicted` (a merge into your branch refused on a conflict: the work, the branch, every path that
   conflicts — what files the one fix that brings your branch into the work).
-- **Workers:** `worker.text`, `worker.unmodeled` (worker output Briefy does not read, shown in the pane as it came: its
+- **Workers:** `worker.text` (it and `worker.tool` carry `thought` where they came right after the worker thought: the
+  thought itself is live only, so a pane read back says it is not kept), `worker.unmodeled` (worker output Briefy does not read, shown in the pane as it came: its
   `kind` and `text`; `known` marks the CLI's own bookkeeping, which the pane leaves out), `worker.delta` (the words a worker is writing that no `worker.text` has said yet, all of
   them each time), `worker.thinking` (a stretch of thought opening, what it is about, the vendor's running estimate of
   its tokens, 0 where it gives none, its end; live only), `worker.calling` (the call the model is writing, from its first byte: its tool, its

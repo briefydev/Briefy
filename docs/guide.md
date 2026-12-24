@@ -10,7 +10,10 @@ covers merges and conflicts, files, packs and what Briefy can control on each ro
 curl -fsSL https://briefy.sh/install.sh | sh
 ```
 
-The script (`scripts/install.sh`) checks the release's signature and the binary's checksum, puts `briefy` in
+The script (`scripts/install.sh`) reads which release is newest from GitHub, where it is published. If GitHub does not
+answer, or the signature on what it answers does not check out, the script asks `briefy.sh` instead, which can be up to
+ten minutes behind, and says that a newer release may be out. With `BRIEFY_RELEASE` set, only that release folder is
+read. Whichever answers, the script checks the release's signature and the binary's checksum, puts `briefy` in
 `~/.local/bin` and runs `briefy doctor --brief`. Nothing else is installed: the binary carries its own runtime. A
 copy installed that way updates itself, looking each time you open a window and every hour: it restarts between agent turns, or after two minutes if they are still going
 (`"update": { "auto": false }` in `~/.briefy/config.json` makes that a notice instead). A pill at the right end of the
@@ -114,7 +117,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    no review, and the line under that turn says `not reviewed`. Below
    full-auto, a card asks before most risky steps. A card opens only in a window on the repo it is for, or in the chat
    that raised it; a window on another repo names that repo under **Needs you** and in the sidebar, and Enter on its
-   board row goes there.
+   board row goes there. The chat, too, is told of the cards its own windows open,
+   and only how many wait in other repos.
 5. **Land it.** For **Add rate limiting to the upload route** (#3), use `/diff 3` to read it, `/merge 3` to merge it,
    or `/pr 3` for a pull request (needs `gh`).
 
@@ -339,7 +343,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   Briefy waits and sends it when GitHub answers.
 - **One loop.** The lean loop was removed. A `.briefy.json` that still says `"loop": "lean"` reads as before: the
   key is ignored, the default path runs, and `briefy doctor` says so in one line.
-- **Bigger work becomes linked tasks.** The chat lists its pieces; Briefy files them as tasks on one goal, run at once
+- **Bigger work becomes linked tasks.** The chat lists its pieces, each with a short title its board row shows (or the
+  task's number, where it has none); Briefy files them as tasks on one goal, run at once
   where they don't depend on each other, and lands them on one branch. Briefy plans nothing itself and no model judges
   the goal: it finishes on its tasks' declared checks and its branch's. Where its branch's checks are red, it files one
   task to close that gap, and if they are still red it ends with the gap said in its summary. A request of one piece
@@ -568,7 +573,8 @@ asks whether it may, also where nothing else is named for the role and the work 
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker clear` runs it on what is here. `/model` opens the picker, one
 tab per role; `/models` prints every model and what each role runs on;
-`/role reviewer <model>` changes one.
+`/role reviewer <model>` changes one. `/use <model>` changes the chat's: type the
+name the picker shows, or the id `/models` lists where several rows share a name.
 
 Cursor and Copilot say which models they offer only in a chat that is open. The first time you chat on one, its models
 join `/model` under its name, and Briefy keeps the list. Its first row leaves the choice to the CLI. If the CLI no longer
@@ -632,7 +638,10 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
 - **Your browser, signed in as you.** Ask, *"check that the pricing page lists three plans"*, and Briefy
   works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). It goes on
   while the page keeps moving: a goal stops after 25 steps or 90 seconds with nothing changed, or after 250 steps or
-  10 minutes in all, and says which. The model
+  10 minutes in all, and says which. A goal runs on a worker, so it can wait for a worker's place: its row says what
+  holds it, as a queued task's does, and its 10 minutes start once it has one. A plan used up faster than its time slows
+  new tasks, never a goal you ask for in the chat; your worker limit and the machine's memory and cores hold both.
+  The model
   that plans each press (the planner of a browser or phone goal, or a worker clicking in its own browser) declares
   what the press does: it only reads, it changes the site (a send, a save, a booking), it removes something (a
   delete, an unfollow, a revoke), or it pays. A press is a click, a tap, a key, a swipe, a drag, a drop, a file put
@@ -758,7 +767,7 @@ Each command takes a fixed shape of words: a task, a number, one of a few words,
 
 `/publish <name> [public]`, `/race <what to build>` and a new `/every <when> <line>` ask on a card first, on every permission mode. The publish card names the repository, its visibility and the folder it is created from; the race card names the work and the models it runs on; the schedule card names the line and its first run. Nothing is created, started or scheduled on any answer but yes, and with no client attached to answer, nothing happens.
 
-When a reply offers numbered next steps, a number takes a step that only reads or can be changed back, such as a diff or a pause. A step that starts paid work, publishes or merges, or deletes (resume, a fix request, merge, a pull request, drop) takes two keys: its number moves onto it, and the same number or Enter runs it.
+When a reply offers numbered next steps, a number takes a step that only reads or can be changed back, such as a diff or a pause. A step that starts paid work, publishes or merges, or deletes (resume, a fix request, merge, a pull request, drop) takes two keys: its number moves onto it, and the same number or Enter runs it. The line under the steps says which numbers to press twice.
 
 In `/mode`, arrows preview a choice, Enter applies it, and Esc keeps the current mode. Long results open in reading tabs. Use Page Up/Page Down to read and Esc to return to the form or Settings. Memory and model lists support `/` to search. Settings offers `?` for the full help or error message.
 
@@ -917,7 +926,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   terms. A site off the list, a git host or registry of your own or an address by number among them, is a card, once a
   site in a turn, unless you allowed the site always for this repo on a worker's card; the card names the command, or
   each it may be where that CLI runs several, and nothing reads what passes there, so it says a yes lets the command
-  write there too. The wait for your answer, up to three minutes, does not count against the time limit of Briefy's own
+  write there too. Once every command it may be for has ended, the card closes by itself with the site refused, and a
+  later command that wants the site asks again. The wait for your answer, up to three minutes, does not count against the time limit of Briefy's own
   chat shell; a limit the command or that CLI sets itself does run, and the chat's model is told that it waited on you. A code
   host's or registry's write is refused at the request whatever script, alias or program makes it, and no login rides
   there, so a private repo is not fetched either; with the door off (`BRIEFY_CODE_HOST_DOOR=0`) those hosts are cards
@@ -1077,7 +1087,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
   card has no "always": each run is its own card, so the worker is told to give the steps of one build as one command.
   A card nobody answers for 10 minutes is told to the worker as unanswered, not as a no: it goes on, and may ask again.
-  If its last card met no answer, its next one stays up with no time limit, and the task waits there until you answer.
+  If its last card met no answer, its next one stays up with no time limit, after a restart of Briefy too, and the
+  task waits there until you answer.
   As the card comes up, Briefy copies the task's whole folder into its own home, where no worker reads or writes
   (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in the copy, so the files in the copy
   are the folder as it was when you were asked, scripts and the files they load by a path inside it included (a

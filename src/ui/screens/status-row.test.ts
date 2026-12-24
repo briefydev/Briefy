@@ -114,8 +114,9 @@ describe('the status row', () => {
     expect(row([...started, until], { now: at + 24 * MIN })).toMatch(/^. Running until… \(10m\d\ds · 24m00s in all/u);
     const thought = live('worker.thinking', 24 * MIN - 7000);
     expect(row([...started, until, gave('b1', 23 * MIN), thought], { now: at + 24 * MIN })).toMatch(/^. Thinking… \(7s · 24m00s in all/u);
-    // The row of the call above the line says its clock already.
-    expect(row([...started, until], { now: at + 24 * MIN, rowSays: true })).toMatch(/^. 24m00s(?! in all)/u);
+    // The row of the call above the line says its clock already: this one is named, from the first second.
+    expect(row([...started, until], { now: at + 24 * MIN, rowSays: true })).toMatch(/^. 24m00s in all/u);
+    expect(row([...started, call('b2', 'Bash', { command: 'npm run build' }, 3)], { rowSays: true })).toMatch(/^. 0m05s in all/u);
   });
 
   it('says a command being written as written, never as running, with its lines', () => {

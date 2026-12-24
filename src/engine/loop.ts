@@ -325,8 +325,8 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     else { painter.reply(i.text); ready.reply(i.text); trace?.reply(i.text); }
   };
   const keys = decodeStream({ onInput: (i) => { alone(() => { handle(i); }); }, onSettle: () => { alone(settle); }, escapeMs: ESCAPE_MS, pasteMs: PASTE_MS });
-  // The clock runs at the pace the screen needs and stops when nothing moves (2.1d iv, `clock-pace.ts`): sixty a second
-  // while the wheel owes rows, thirty while a value is mid-flight, eight while a glyph lives, four while work runs;
+  // The clock runs at the pace the screen needs and stops when nothing moves (2.1d iv, `clock-pace.ts`): every `WHEEL_MS`
+  // while the wheel owes rows, thirty a second while a value is mid-flight, eight while a glyph lives, four while work runs;
   // stopped, it wakes for a clock drawn.
   const cadence = (): number | null => {
     if (props.caps.reader) return null;

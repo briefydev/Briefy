@@ -365,7 +365,7 @@ describe('a branch that changes your hooks waits for a card, on every dial', () 
 it.each([
   { label: 'task #4', unread: false, disconnected: false, reason: '1 must-fix from the review of task #4 is still standing — a.ts:1' },
   { label: 'task #4 (carried by goal g217)', unread: false, disconnected: true, reason: '1 must-fix from the review of task #4 (carried by goal g217) is still standing — a.ts:1' },
-  { label: 'task #4 (carried by goal g2)', unread: true, disconnected: false, reason: 'task #4 (carried by goal g2) is not reviewed — the last review did not read the change · 1 must-fix from the review of task #4 (carried by goal g2) is still standing — a.ts:1' },
+  { label: 'task #4 (carried by goal g2)', unread: true, disconnected: false, reason: 'task #4 (carried by goal g2) is not reviewed — the last review gave no verdict · 1 must-fix from the review of task #4 (carried by goal g2) is still standing — a.ts:1' },
 ])('withdraws an unanswered findings card and reports why $label is held', async ({ label, unread, disconnected, reason }) => {
   vi.useFakeTimers();
   const asker = createAsker(createBus());

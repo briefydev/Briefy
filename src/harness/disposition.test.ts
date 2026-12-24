@@ -981,7 +981,7 @@ describe('where the work stands when nothing more will happen to it', () => {
   it.each([
     { why: 'quiet', note: 'nothing read this: its branch changes no file a review reads' },
     { why: 'waived', note: 'not reviewed: the judge saw the task line and the report, not the diff, and asked for no review' },
-    { why: 'unread', note: 'review could not be read: it read nothing, and once more when asked again' },
+    { why: 'unread', note: 'not reviewed: its review gave no verdict, and none when asked again' },
   ] as const)('takes a finished task nobody read on full-auto, with why as a note on its merge ($why)', async ({ why, note }) => {
     const s = await nobodyRead(why);
     await vi.waitFor(() => { expect(s.merged).toEqual([s.of]); });

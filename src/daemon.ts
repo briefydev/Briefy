@@ -10,7 +10,7 @@ import { ok, type Result } from './core/result.js';
 import { claimHome } from './claim.js';
 import { isOurDaemon, living } from './pid.js';
 import { attachRepo, bootShared } from './harness/boot.js';
-import { ownCheckLane } from './harness/check-lane.js'; import { heldIn, ON_YOUR_ANSWER } from './harness/held-work.js'; import { menuFor, openChats } from './harness/menu-bar.js'; import { stopHandler } from './harness/daemon-stop.js'; import { clearStopped, markStopped } from './core/stop-mark.js'; import { TERMINAL_CLIENT } from './core/hello.js';
+import { ownCheckLane } from './harness/check-lane.js'; import { heldIn, ON_YOUR_ANSWER } from './harness/held-work.js'; import { menuFor, openChats } from './clients/menu-bar.js'; import { stopHandler } from './harness/daemon-stop.js'; import { clearStopped, markStopped } from './core/stop-mark.js'; import { TERMINAL_CLIENT } from './core/hello.js';
 import { machineLoad, machineMemory } from './harness/pressure.js';
 import { asking, catalogPath, loadDiscovered, serveDiscovery } from './harness/discovery.js';
 import { loadPriced, pricesPath, pricing } from './harness/pricing.js';

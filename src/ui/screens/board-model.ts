@@ -29,7 +29,7 @@ import { boardAgent, boardTime, inspectorFacts, inspectorHead, inspectorInput, t
 import type { PlanItem } from '../../core/worker-plan.js';
 import { boardView } from './board-view.js';
 import { prRow } from './board-pr.js';
-import { rowTitle } from '../work-title.js';
+import { boardTitle } from '../work-title.js';
 
 export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent'> & {
   /** A6's PR interface for the details band: the same typed snapshot the one-line row reads. */
@@ -234,8 +234,8 @@ const rowInput = (f: FrameInput, t: TaskNode, kind: Kind, w: WorkerNode | undefi
     task: { taskId: t.taskId, startedAt: t.startedAt, endedAt: t.endedAt, paused: t.paused, inQueue: t.inQueue,
       brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...(t.review === undefined ? {} : { review: t.review }) },
     inspector: inspectorInput(f, t, worker), kind, placement: placement(t, kind), facts: boardFacts(f, t),
-    // Your name, then what you asked; unnamed, its title (`work-title.ts rowTitle`, 2026-10-29).
-    title: rowTitle(t.taskId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names }), word: wordText(t, kind, worker),
+    // Your name, then what you asked; unnamed, its title (`work-title.ts boardTitle`).
+    title: boardTitle(t.taskId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names }), word: wordText(t, kind, worker),
     calls: f.watched.calls[t.taskId], spoken: w?.now, question: f.question?.taskId === t.taskId ? f.question.text : undefined, marks: f.ui.marks, alive: f.live.alive === true, execution: executionFor(f.watched.verification, t.taskId, f.watched.made),
     search: `${t.taskId} ${t.name} ${t.brief} ${boardAgent(f, w)} ${w?.model ?? ''}`.toLowerCase(),
   };

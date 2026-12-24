@@ -461,6 +461,29 @@ describe('the decision under the latest reply (the design, 2026-10-22)', () => {
       expect(drawn(c)).toMatch(/Not now +esc/u);
     }
   });
+  it('says under the options what each number and Enter do from where you are, and nothing where a number is typed', () => {
+    const three = [...chips, { key: 'y', label: '1 finding. Fix it?', line: 'fix the 1 finding of #12', at: 40 }];
+    const legend = (c: KeyContext, width = 80): string => offerRows(c.chips, { width, peeks: () => null, lines: [], ...offerShown(c) }).map(textOf).slice(-1 - Number(width < 40)).map((r) => r.trim()).join(' ');
+    const runs = (c: KeyContext, input: string): boolean => routeKey({ ...c, input }).some((x) => x.type === 'line' || (x.type === 'patch' && 'offerShut' in x.patch));
+    const off = keyContext({ chips: three });
+    expect(legend(off)).toBe('press a number to choose, twice for 1 and 3');
+    expect(['1', '2', '3', '4'].map((n) => runs(off, n))).toEqual([false, true, false, true]);
+    expect(legend(off, 36)).toBe('press a number to choose, twice for 1 and 3');
+    for (const index of [0, 1, 2, 3]) {
+      const stood = keyContext({ chips: three, ui: on(index) });
+      expect(legend(stood)).toBe(`press ${String(index + 1)} or ↵ to choose · ↑↓ to move`);
+      expect(runs(stood, String(index + 1))).toBe(true);
+      expect(routeKey({ ...stood, key: { ...NO_KEYS, return: true } })).toEqual(routeKey({ ...stood, input: String(index + 1) }));
+    }
+    const light = keyContext({ chips: [{ key: 'd', label: 'Read it?', line: '/diff 12', at: 40 }] });
+    expect(legend(light)).toBe('press a number to choose');
+    expect(runs(light, '1')).toBe(true);
+    for (const c of [keyContext({ chips: three, busy: true }), keyContext({ chips: three, editor: { ...keyContext().editor, text: 'take ' } })]) {
+      expect(legend(c)).toBe('');
+      expect(runs(c, '2')).toBe(false);
+      expect(offerRows(three, { width: 80, peeks: () => null, lines: [], ...offerShown(c) })).toHaveLength(offerRows(three, { width: 80, peeks: () => null, lines: [], ...offerShown(off) }).length);
+    }
+  });
   // The reference dialogs' own keys: ↑/↓ move the `→`, held at both ends, and Enter takes the option it stands on.
   it('steps on with ↓, walks the `→` to `Not now` where it is held, steps off with ↑ from the first, and Enter takes what it stands on', () => {
     const arrow = (k: 'upArrow' | 'downArrow', ui = keyContext().ui): ReturnType<typeof routeKey> => routeKey(keyContext({ key: { ...NO_KEYS, [k]: true }, chips, ui }));
