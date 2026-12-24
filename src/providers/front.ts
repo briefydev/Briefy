@@ -2,8 +2,7 @@
 // (task row 95), else the fastest path E0 has measured. The order is data, dated; re-rank from E0, never by feel. A preference names a line
 // by one of its models, and stands for the newest of that line its family offers (task row 63).
 import type { Candidate } from './index.js';
-import { COMPAT, discovered } from './catalog.js';
-import type { AuthStatus } from './auth.js';
+import { COMPAT } from './catalog.js';
 import { KEYS, keyRows, type KeySpec } from './keys.js';
 import { calledOf, lineOf, rowsCalled } from './models.js';
 import { offlineCandidate } from './offline.js';
@@ -66,7 +65,7 @@ const placed = (available: readonly Candidate[]): ReadonlyMap<string, number> =>
 
 export const chooseFront = (available: readonly Candidate[], preferred: string | null = null): FrontChoice | null => {
   const chosen = available.find((c) => c.id === preferred);
-  if (chosen) return { candidate: chosen, reason: 'chosen by the user' };
+  if (chosen) return { candidate: chosen, reason: 'the chat model already set' };
   if (preferred?.startsWith('codex-native-thread:') === true) return null;
   const at = placed(available);
   const first = rankCandidates(available, at)[0];
@@ -79,7 +78,11 @@ export const startingFront = (available: readonly Candidate[], preferred: string
   // The plan-chat switch belongs to a kept chat: the installed CLI's own chat needs none.
   const kept = o.keepChat === 'keep';
   const setup = kept && available.length === 0 && o.planLogin === true ? () => o.planChat?.() === true ? 'Choose a chat model in /settings models.' : PLAN_CHAT_SETUP : undefined;
-  if (!kept) return { candidate: available.find((c) => c.id === preferred) ?? offlineCandidate(setup), reason: 'this repo’s CLI chat choice' };
+  if (!kept) {
+    const chosen = available.find((c) => c.id === preferred);
+    if (chosen !== undefined) return { candidate: chosen, reason: 'this repo’s CLI chat choice' };
+    return { candidate: offlineCandidate(setup), reason: preferred === null ? 'no chat model is chosen yet' : 'the chosen chat model is not available now' };
+  }
   return chooseFront(available, preferred) ?? (available.length === 0 ? { candidate: offlineCandidate(setup), reason: 'no model is signed in' } : null);
 };
 
@@ -109,10 +112,13 @@ export const rowNamed = (rows: readonly Pick<Candidate, 'id' | 'model' | 'short'
   return named.length > 1 ? err(severalCalled(word, named.map((c) => ({ id: c.id, paid: `${frontPays(c)}${runsNoWorker(c.id) ? ', chat only' : ''}` })), pick)) : ok(named[0]?.id ?? word);
 };
 
-const appliedFront = async (o: Selection, next: Candidate, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
+/** `fresh` reopens a row that already answers; `unasked` is a selection Briefy makes itself, recorded as such. */
+type SelectOptions = { readonly fresh?: boolean; readonly unasked?: boolean };
+
+const appliedFront = async (o: Selection, next: Candidate, opts?: SelectOptions): Promise<Result<string, string>> => {
   const same = next.id === o.current();
   if (same && opts?.fresh !== true) return ok(`Chat model: ${calledOf(next)}`);
-  await o.apply(next, same ? 'signed in again' : 'chosen by the user');
+  await o.apply(next, same ? 'signed in again' : opts?.unasked === true ? 'kept by Briefy, already signed in' : 'chosen by the user');
   return ok(same ? `Chat model: ${calledOf(next)} · signed in again` : `Chat model is now ${calledOf(next)}`);
 };
 
@@ -125,7 +131,7 @@ const durably = async (o: Selection, id: string): Promise<Result<void, string>> 
 };
 
 /** The existing /use and picker operation. An own-CLI choice must be durable before its provider opens. */
-const selectingFront = async (o: Selection, next: Candidate, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
+const selectingFront = async (o: Selection, next: Candidate, opts?: SelectOptions): Promise<Result<string, string>> => {
   const id = next.id;
   const kept = await durably(o, id);
   if (!kept.ok) return kept;
@@ -139,7 +145,7 @@ const selectingFront = async (o: Selection, next: Candidate, opts?: { readonly f
 const pickedSaid = (said: Result<string, string>, next: Candidate, word: string): Result<string, string> =>
   said.ok && (next.id !== word || next.quota === 'api') ? ok(`${said.value} · paid by ${frontPays(next)}`) : said;
 
-export const selectFront = (o: Selection, word: string, opts?: { readonly fresh?: boolean }): Promise<Result<string, string>> => {
+export const selectFront = (o: Selection, word: string, opts?: SelectOptions): Promise<Result<string, string>> => {
   if (o.cancelled?.() === true) return Promise.resolve(err('Chat choice cancelled'));
   const [next, ...others] = rowsCalled(o.available(), word);
   if (next === undefined) return Promise.resolve(err(`No chat model named ${word}`));
@@ -399,15 +405,4 @@ const PAID_FIRST: Readonly<Record<Candidate['quota'], number>> = { plan: 0, loca
 export const rankCandidates = (available: readonly Candidate[], at: ReadonlyMap<string, number> = placed(available)): readonly Candidate[] => {
   const rank = (c: Candidate): number => at.get(c.id) ?? PREFERENCE.length;
   return [...available].sort((a, b) => rank(a) - rank(b));
-};
-
-/** A discovered catalog is not a login. Explain missing native rows without enabling or changing a route. **Nothing
- *  where Codex is already a row** (first-time walk, 2026-11-28): the installed CLI's own row stood as choice 2 while
- *  the card above it said "Codex detected · native login is off in this instance" — a first day's question with no
- *  answer on the screen. Where Codex is not offered at all, it says so in plain words, with the one step. */
-export const nativePickerNotice = (auth: AuthStatus, o: { readonly enabled: boolean }, fronts: readonly { readonly id: string }[]): string => {
-  if (fronts.some((f) => f.id.startsWith('codex-native-thread:'))) return '';
-  if (auth.nativeCodex?.ok === false) return auth.nativeCodex.error;
-  if (o.enabled) return 'Native Codex is enabled. Restart Briefy after setup to load its models; /codex-login shows setup.';
-  return discovered('codex-thread').length === 0 ? '' : 'Codex is installed but not offered here: its own login is off for this Briefy. /codex-login native shows how to turn it on, then restart Briefy.';
 };

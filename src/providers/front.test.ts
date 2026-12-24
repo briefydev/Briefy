@@ -505,6 +505,16 @@ it('shares a pending choice, releases a rejected question, and remembers a later
   expect(select).toHaveBeenCalledExactlyOnceWith(candidate.id);
 });
 
+it('records who selected a chat model: the user, or Briefy', async () => {
+  const f = chatSelection();
+  await selectFront(f.selection, f.cli.id);
+  f.state.current = 'none:no-model';
+  await selectFront(f.selection, f.cli.id, { unasked: true });
+  expect(f.apply.mock.calls).toEqual([[f.cli, 'chosen by the user'], [f.cli, 'kept by Briefy, already signed in']]);
+  expect(startingFront([], null)?.reason).toBe('no chat model is chosen yet');
+  expect(startingFront([], f.cli.id)?.reason).toBe('the chosen chat model is not available now');
+});
+
 describe('rowNamed — a name typed for a role that spawns', () => {
   const row = (id: string, short: string, quota: Candidate['quota'] = 'plan'): Candidate => ({ ...c(id), model: id.endsWith(':cli') ? 'default' : id.slice(id.lastIndexOf(':') + 1), short, quota });
   const rows = [
