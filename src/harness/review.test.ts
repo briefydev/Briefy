@@ -1449,13 +1449,16 @@ describe('a review that could not read the change (row 4)', () => {
   /** A review that read the change, whose list lost a finding with no severity: never filed as the rest. */
   const LOST = JSON.stringify({ kind: 'report', changes: [], decisions: [], open_questions: [], lessons: [], summary: 'read it', confidence: 1, done_when: [], findings: [{ path: 'src/a.cjs', line: 1, severity: 'must-fix', claim: 'wrong' }, { claim: 'unranked' }] });
   type Ended = { readonly started: readonly string[]; readonly unread: number; readonly id: string; readonly reviewId: string; readonly verdict: Extract<Stamped, { type: 'task.reviewed' }> | undefined; readonly said: string; readonly action: string; readonly filed: string; readonly reviews: readonly (RowReview | undefined)[]; readonly onRecord: string | null; readonly report: string; readonly pr: string; readonly head: string };
-  /** The summary from storage, a fresh listing and the one event emitted for the verdict's write. */
-  const summaries = async (h: ReturnType<typeof bootHarness>, id: string): Promise<readonly (RowReview | undefined)[]> => {
+  /** What a verdict's write changes on a row: a row said only as Briefy takes the task or lets go of it repeats both. */
+  const written = (row: { readonly lastAction: string; readonly review?: RowReview | undefined } | null | undefined): string => JSON.stringify([row?.lastAction, row?.review]);
+  /** The summary from storage, a fresh listing and the one event that first carries the verdict's write, over `before`. */
+  const summaries = async (h: ReturnType<typeof bootHarness>, id: string, before: string): Promise<readonly (RowReview | undefined)[]> => {
     const listed = await new Map(boardHandlers(h.store, taskIn(h.store, id)?.repo ?? '', undefined)).get('board.list')?.(undefined);
     const listedRow = boardResult.parse(listed?.ok === true ? listed.value : null).find((r) => r.id === id);
     const rows = h.seen.filter((e): e is Extract<Stamped, { type: 'task.row' }> => e.type === 'task.row' && e.taskId === id);
-    expect(rows).toHaveLength(1);
-    return [taskIn(h.store, id)?.review, listedRow?.review, rows[0]?.row?.review];
+    const carried = rows.filter((e, i) => written(e.row) !== (i === 0 ? before : written(rows[i - 1]?.row)));
+    expect(carried).toHaveLength(1);
+    return [taskIn(h.store, id)?.review, listedRow?.review, carried[0]?.row?.review];
   };
   /** A finished task, a review row of it, and the ending that review had — as the loop hears it. What comes
    *  back is everything the three cases read: the verdict (or none), what the reviewed task was told, and what
@@ -1481,11 +1484,12 @@ describe('a review that could not read the change (row 4)', () => {
     const reviewId = filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH, base: readHead, state: 'done', adapter: 'other-cli', model: 'model-b', report: report ?? '' });
     if (head !== READ_HEAD) await commitFiles(repo, { 'src/later.cjs': 'exports.later = true;\n' }, 'later work');
     const off = rowNews(h.store, h.bus, () => true);
+    const before = written(taskIn(h.store, id));
     h.bus.emit(ending({ id, reviewId }));
     expect(await until(() => !review.reviewing(id), 10_000)).toBe(true);
     await review.drain();
     off();
-    return { started, unread: h.seen.filter((e) => e.type === 'task.unreviewed' && e.why === 'unread').length, id, reviewId, head: readHead, ...endedDetails(h, id), reviews: await summaries(h, id) };
+    return { started, unread: h.seen.filter((e) => e.type === 'task.unreviewed' && e.why === 'unread').length, id, reviewId, head: readHead, ...endedDetails(h, id), reviews: await summaries(h, id, before) };
   };
   const REFUSED: RowReview = { state: 'failed', blocking: 0, other: 0, confidence: null, upTo: '' };
   const done = (ids: { readonly id: string; readonly reviewId: string }): Stamped => ({ type: 'task.done', taskId: ids.reviewId, summary: 'read it', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: BRANCH, firstDone: false, reviewOf: ids.id, seq: 1, at: 1, repo: '' });
@@ -1586,6 +1590,26 @@ describe('a review that could not read the change (row 4)', () => {
       expect(printed.ok ? printed.value : '').toContain(said);
       expect(proofBody(h.store, { id, brief: 'the task', summary: 'done' })).toContain(`review: ${said}`);
     } finally { await review.drain(); h.store.close(); }
+  });
+
+  const LIVE = { what: 'the comparison with the live feed', site: 'feeds.example' }, MISSED = `${LIVE.what} (${LIVE.site} was refused)`;
+  it.each([
+    { why: 'only for a site you said no to', missed: { unreached: [LIVE] }, saidNo: true, again: 0, named: MISSED },
+    { why: 'for a site nobody said no to', missed: { unreached: [LIVE] }, saidNo: false, again: 1, named: MISSED },
+    { why: 'for a site you said no to, and a file', missed: { unread: ['book.xlsx'], unreached: [LIVE] }, saidNo: true, again: 1, named: `book.xlsx, ${MISSED}` },
+    { why: 'for a site you said no to, and one it did not name', missed: { unreached: [LIVE, { what: 'the rest', site: '' }] }, saidNo: true, again: 1, named: `${MISSED}, the rest` },
+  ])('asks for $again more full reviews of a change its review could not finish $why, and says it is not reviewed', async ({ missed, saidNo, again, named }) => {
+    const { h, repo, started, review, id } = await cartReview(recordedHarness(), { judge: judgeSaying({ depth: 'session' }).judge }, FINISHED);
+    const reviewId = filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH });
+    const off = checksReachBy(repo, (work) => ({ allows: () => Promise.resolve(false), answers: () => '', refused: (host) => saidNo && work === reviewId && host === LIVE.site }));
+    try {
+      await completes(h, reviewId, { repo, report: emptyReport({ summary: 'nothing wrong seen', confidence: 0.9, ...missed }) });
+      expect(await until(() => !review.reviewing(id), 10_000)).toBe(true);
+      const unread = h.seen.flatMap((e) => (e.type === 'task.reviewed' ? [e.unread] : []));
+      expect([started.length, unread]).toEqual([again, again === 0 ? [named] : []]);
+      if (again > 0) expect(started[0]).toContain(`could not read ${named}`);
+      else expect(taskIn(h.store, id)).toMatchObject({ review: { state: 'failed' }, lastAction: `not reviewed: the reviewer could not read ${named} · /review ${id} again buys another` });
+    } finally { off(); await review.drain(); h.store.close(); }
   });
 
   it.each(['verifier: read the change failed', 'review ran past its 15-minute limit'])('keeps one action on the reviewed card when its review fails: %s', async (message) => {

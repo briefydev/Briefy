@@ -32,6 +32,15 @@ const landed = async (): Promise<{ readonly repo: string; readonly tip: string; 
 const cutFrom = (repo: string) => async (): Promise<string> => { const at = await git(repo, ['rev-parse', `${BRANCH}^{commit}`]); return at.ok ? at.value.trim() : at.error; };
 const merged = (on: Git, repo: string): Promise<void> => setAsideMerged(on, repo, row, { reclaimed: 'gone', sha: 'abc' });
 
+describe('the branch of a finished investigation', () => {
+  it('stays while it holds files nothing has merged, and is set aside where it wrote none', async () => {
+    const { repo, refs } = await landed();
+    const spent = { ...row, state: 'done', mode: 'investigate' };
+    expect([await setAsideSpent(git, repo, [{ ...spent, change: { added: 1, removed: 0, files: 1 } }]), await refs()]).toEqual([0, [`refs/heads/${BRANCH}`]]);
+    expect([await setAsideSpent(git, repo, [{ ...spent, change: { added: 0, removed: 0, files: 0 } }]), await refs()]).toEqual([1, [ASIDE]]);
+  });
+});
+
 describe('a branch a landing sets aside while its task is resumed', () => {
   it('is back for the resume that comes while it is being set aside', async () => {
     const { repo, tip, refs } = await landed(), reached = gate(), go = gate();

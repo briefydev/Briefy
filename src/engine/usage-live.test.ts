@@ -64,6 +64,27 @@ describe('the open usage card', () => {
     expect(drawn).toMatch(/monthly_pool .*80%/u);
   });
 
+  it('draws the newest word on the plan in the next frame, a worker’s as the chat’s own', async () => {
+    const weekly = (): string | undefined => /Weekly +\S+ +(\d+)%/u.exec(m?.app.frame().join('\n') ?? '')?.[1];
+    const worker = async (seq: number, said: Partial<Said>): Promise<string | undefined> => {
+      m?.fake.emit({ type: 'worker.quota', adapter: 'agent-x', status: 'allowed_warning', utilization: null, resetsAt, window: 'seven_day', ...said, seq, at: Date.now(), repo: '/r/other' });
+      await settle();
+      return weekly();
+    };
+    await drawnAfter({ status: 'allowed_warning', utilization: 0.86, resetsAt, window: 'seven_day' });
+    expect(weekly()).toBe('86');
+    expect(await worker(2, { utilization: 0.91 })).toBe('91');
+    // A room's refusal and a key's own spend limit say nothing of the plan's windows.
+    expect(await worker(3, { status: 'rejected', resetsAt: null, window: 'unknown' })).toBe('91');
+    expect(await worker(4, { status: 'rejected', window: 'api usage limit' })).toBe('91');
+    expect(m?.app.frame().join('\n')).not.toContain('limit reached');
+    expect(await worker(5, { utilization: 0.92, windows: [{ window: 'five_hour', status: 'allowed', utilization: 0.3, resetsAt }] })).toBe('92');
+    expect(m?.app.frame().join('\n')).toMatch(/5-hour .*30%/u);
+    // A worker on another model reports that model's own limit: the chat is not held by it.
+    expect(await worker(6, { utilization: 0.97, window: 'seven_day_opus' })).toBe('92');
+    expect(m?.app.frame().join('\n')).not.toMatch(/Opus|97%/u);
+  });
+
   it('reads the day’s money as it opens and after each turn, and once a turn when closed, for the bar', async () => {
     expect(await drawnAfter({ status: 'allowed', utilization: 0.1, resetsAt, window: 'five_hour' })).toMatch(/Last 24h .*13% +\$2\.52 of \$20\.00/u);
     spentUsd = 5;

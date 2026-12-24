@@ -1,6 +1,6 @@
 // Issues in, merged PRs out (`issues.ts`): an issue labelled `briefy` is filed as work once, by what the store keeps of
 // it, said on the issue, and its PR closes it.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { err, ok, type Result } from '../core/result.js';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -120,6 +120,69 @@ describe('an issue labelled briefy', () => {
     gitIn(cwd, ['remote', 'add', 'upstream', 'https://github.com/o/r.git']);
     await t.look();
     expect(t.alerts()).toEqual([expect.stringContaining('the open issues could not be read, so none is taken — no answer')]);
+  });
+
+  /** `gh` signed in to `hosts` and no other, in front of a hub whose list cannot be read; `old`: one with no JSON of them. */
+  const signedInTo = (hosts: readonly string[], old = false): Hub => {
+    const hub = hubOf([]);
+    hub.down.list = 'no answer';
+    const gh: Gh = (cwd, args, o) => {
+      if (args[0] !== 'auth') return hub.gh(cwd, args, o);
+      const host = args[args.indexOf('--hostname') + 1] ?? '', held = hosts.includes(host);
+      if (args.includes('--json')) return Promise.resolve(old ? err('unknown flag: --json') : ok(JSON.stringify({ hosts: held ? { [host]: [{ state: 'success' }] } : {} })));
+      return Promise.resolve(held ? ok('') : err(`You are not logged into any accounts on ${host}`));
+    };
+    return { ...hub, gh };
+  };
+  /** Whether each alert says the list could not be read. */
+  const unread = (t: Taken): readonly boolean[] => t.alerts().map((said) => said.includes('the open issues could not be read'));
+  it.each([
+    ['another host gh is not signed in to: nothing is asked, nothing said', 'https://code.example.com/o/r.git', signedInTo([]), []],
+    ['another host by ssh with no user named', 'gitlab.com:o/r.git', signedInTo([]), []],
+    ['another host by ssh as a user of its own', 'gitlab@code.example.com:o/r.git', signedInTo([]), []],
+    ['a GitHub Enterprise host gh is signed in to: asked, and its failure said', 'git@code.example.com:o/r.git', signedInTo(['code.example.com']), [true]],
+    ['the same through a gh with no JSON of its hosts', 'https://code.example.com/o/r.git', signedInTo(['code.example.com'], true), [true]],
+    ['another host through that gh', 'https://code.example.com/o/r.git', signedInTo([], true), []],
+  ] as const)('is looked for on %s', async (_, remote, hub, said) => {
+    const cwd = await fixtureRepo({ 'a.md': 'x\n' }, 'base');
+    gitIn(cwd, ['remote', 'add', 'origin', remote]);
+    const t = intake(hub, { cwd });
+    await t.look();
+    expect(unread(t)).toEqual(said);
+  });
+
+  it('asks gh about a remote’s host once, and again for a new address or a new sign-in', async () => {
+    const cwd = await fixtureRepo({ 'a.md': 'x\n' }, 'base'), logins = await tempDir(), signed: string[] = [], hub = signedInTo(signed), asked: string[] = [];
+    vi.stubEnv('GH_CONFIG_DIR', logins);
+    try {
+      gitIn(cwd, ['remote', 'add', 'origin', 'https://code.example.com/o/r.git']);
+      const t = intake({ ...hub, gh: (at, args, o) => { if (args[0] === 'auth') asked.push(args[args.indexOf('--hostname') + 1] ?? ''); return hub.gh(at, args, o); } }, { cwd });
+      await t.look();
+      await t.look();
+      gitIn(cwd, ['remote', 'set-url', 'origin', 'https://git.example.com/o/r.git']);
+      await t.look();
+      expect([asked, unread(t)]).toEqual([['code.example.com', 'git.example.com'], []]);
+      signed.push('git.example.com');
+      await writeFile(join(logins, 'hosts.yml'), 'git.example.com:\n');
+      await t.look();
+      await t.look();
+      expect([asked.slice(2), unread(t)]).toEqual([['git.example.com'], [true]]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('is looked for where an ssh alias stands for GitHub, and an https address has no alias', async () => {
+    const cwd = await fixtureRepo({ 'a.md': 'x\n' }, 'base'), bin = await tempDir(), path = process.env['PATH'];
+    gitIn(cwd, ['remote', 'add', 'origin', 'git@work:o/r.git']);
+    await writeFile(join(bin, 'ssh'), '#!/bin/sh\nprintf "user git\\nhostname github.com\\n"\n', { mode: 0o755 });
+    process.env['PATH'] = `${bin}:${path ?? ''}`;
+    try {
+      for (const [remote, said] of [['git@work:o/r.git', [true]], ['work:o/r.git', [true]], ['https://work/o/r.git', []]] as const) {
+        gitIn(cwd, ['remote', 'set-url', 'origin', remote]);
+        const t = intake(signedInTo([]), { cwd });
+        await t.look();
+        expect(unread(t), remote).toEqual(said);
+      }
+    } finally { process.env['PATH'] = path; }
   });
 
   it('says nothing on the issue where no task was filed, says why here once, and tries again at the next look', async () => {

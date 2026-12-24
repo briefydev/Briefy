@@ -36,8 +36,9 @@ const outsideShape = { command: z.string().min(1).describe('the exact shell comm
 /** The tool as each worker's list holds it (`context-servers.ts`, `claude-code.ts`): its name, words and input. */
 export const OUTSIDE_SPEC = { name: OUTSIDE_TOOL, description: OUTSIDE_DESCRIPTION, shape: outsideShape };
 
+const HOUR_MS = 3_600_000;
 /** The card's request: a shell call, so the owner's rules, floors and judge read the command as they read any. Its reach
- *  names the copy the command runs in, for the person to open before answering, where the command sees it (`seenAt`:
+ *  says how long the command may run and names the copy it runs in, for the person to open before answering, where the command sees it (`seenAt`:
  *  the copy's own path, or the task's folder where a view shows it there), whether git runs on a copy of the task's git
  *  dir, what of the run is pinned and what is read as it is when it runs, with the places workers write named. */
 export const outsideRequest = (command: string, cwd: string, copy: string, run: { readonly seenAt?: string; readonly gitCopied?: boolean } = {}): PermissionRequest => {
@@ -46,7 +47,7 @@ export const outsideRequest = (command: string, cwd: string, copy: string, run: 
   const git = run.gitCopied === true ? ` git's own files for it (a copy of the task's git dir, its store the one Briefy recorded, with that store's refs, config and hooks as this card came up; what the run changes there is not kept),` : '';
   const pinned = `Pinned: that copy,${git} an empty TMPDIR of the run's own, and that none of its links, git's links or the paths the line names lead where a worker can write.`;
   const live = `Read live, as it is when it runs: anything a program there reads outside ${seenAt} by a path of its own or one the shell works out, such as the machine's shared temp folder, the package caches and every worker's places (${placeHomes().join(', ')}).`;
-  return { tool: 'Bash', input: { command, cwd }, what: `run outside the sandbox: ${command}`, blastRadius: `${UNJAILED}, in ${copy}: a copy of ${cwd} made as this card came up, which a later change to ${cwd} does not reach.${shown} ${pinned} ${live} What it changes there is written back to ${cwd}.`, reversible: false };
+  return { tool: 'Bash', input: { command, cwd }, what: `run outside the sandbox: ${command}`, blastRadius: `${UNJAILED}, for up to ${String(RAW.outsideMs / HOUR_MS)} hours, in ${copy}: a copy of ${cwd} made as this card came up, which a later change to ${cwd} does not reach.${shown} ${pinned} ${live} What it changes there is written back to ${cwd}.`, reversible: false };
 };
 
 export type Outside = (command: string, signal?: AbortSignal) => Promise<Result<string, string>>;

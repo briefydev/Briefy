@@ -564,12 +564,12 @@ describe('createReconnect', () => {
     /** `kept`: what the daemon kept while this client was away, read since a seq as its store reads it. `live`: what it
      *  keeps once the new socket is there, said on that socket as it keeps it, while it answers `during` — and the read
      *  since answered frames after, as a socket's own read comes, so the loop has drawn what it heard live by then.
-     *  `packed`: what that read answers instead, where the store joined an answer's words by then. */
-    const resuming = (o: { readonly more: boolean; readonly build?: string; readonly kept?: readonly Stamped[]; readonly packed?: readonly Stamped[]; readonly live?: { readonly during: string; readonly events: readonly Stamped[] } }): FakeClient => {
+     *  `board`: what its rows answer. `packed`: what that read answers instead, where the store joined an answer's words by then. */
+    const resuming = (o: { readonly more: boolean; readonly build?: string; readonly board?: { readonly rows: readonly BoardRow[]; readonly ids: readonly string[] }; readonly kept?: readonly Stamped[]; readonly packed?: readonly Stamped[]; readonly live?: { readonly during: string; readonly events: readonly Stamped[] } }): FakeClient => {
       const answers: Readonly<Record<string, unknown>> = {
       hello: { ...HELLO, ...(o.build === undefined ? {} : { build: o.build }) },
       'repo.attach': { repo: '/a', candidate: 'fake:a', adapters: [] },
-      'board.since': { rows: [{ ...boardRow(6, 'done'), summary: 'landed' }], ids: ['7'] },
+      'board.since': o.board ?? { rows: [{ ...boardRow(6, 'done'), summary: 'landed' }], ids: ['7'] },
       status: { candidate: 'fake:a', prefixHash: '', busy: false, pending: [CARD], adapters: [] },
       'board.list': [],
       'transcript.tail': [],
@@ -589,14 +589,18 @@ describe('createReconnect', () => {
       });
       return daemon;
     };
+    /** The daemon goes, the client finds the next one, and stops. */
+    const backAgain = async ({ first, s, stop }: Pick<ReturnType<typeof rig>, 'first' | 's' | 'stop'>): Promise<void> => {
+      first.die();
+      await until(() => !s.state().extra.gone);
+      stop();
+    };
     const away = async (next: FakeClient, heard: readonly Stamped[] = []): Promise<{ readonly busy: boolean; readonly next: FakeClient; readonly tree: Tree; readonly cards: readonly string[]; readonly said: readonly string[] }> => {
       const { first, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
       // A card the daemon that went had up, drawn here: gone with it, never kept as the new daemon's.
       s.dispatch({ type: 'local.restore', questions: [{ ...CARD, questionId: 'went-with-it' }] });
       for (const e of [CREATED, ...heard]) first.emit(e);
-      first.die();
-      await until(() => !s.state().extra.gone);
-      stop();
+      await backAgain({ first, s, stop });
       return { busy: s.state().screen.busy, next, tree: s.state().tree, cards: s.state().screen.questions.map((q) => q.questionId), said: s.state().screen.questions.map((q) => q.text) };
     };
     // Every line is read with the hello before it: the first word on a socket is always the hello.
@@ -609,6 +613,29 @@ describe('createReconnect', () => {
       await again;
       stop();
       expect([first.calls[0], next.calls[0], next.calls.includes('task.tell')]).toEqual(['hello', 'hello', true]);
+    });
+
+    // Nothing is written on a row as Briefy lets go of it, so no row read since would say so.
+    it('no longer holds a finished task Briefy let go of while this client was away', async () => {
+      const next = resuming({ more: false, board: { rows: [], ids: ['6', '7'] } });
+      const { first, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
+      s.event({ type: 'task.row', taskId: '6', row: { ...boardRow(5, 'done'), inHand: true }, seq: 1.5, at: 1 });
+      const held = (): unknown => s.state().tree.tasks['6']?.inHand;
+      expect(held()).toBe(true);
+      await backAgain({ first, s, stop });
+      expect([next.calls.includes('board.since'), s.state().tree.tasks['6']?.state, held()]).toEqual([true, 'done', false]);
+    });
+
+    it('keeps what the socket said of a row over the older one read meanwhile', async () => {
+      const row = { ...boardRow(5, 'done'), inHand: true };
+      const let_go: Stamped = { type: 'task.row', taskId: '6', row: { ...row, inHand: false }, seq: 1.5, at: 2 };
+      const next = resuming({ more: false, board: { rows: [row], ids: ['6', '7'] }, live: { during: 'board.since', events: [let_go] } });
+      const { first, holder, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
+      const heard = vi.fn((e: Stamped) => { s.event(e); });
+      holder.onEvent(heard);
+      await backAgain({ first, s, stop });
+      expect(heard.mock.calls).toEqual([[let_go]]);
+      expect(s.state().tree.tasks['6']).toMatchObject({ state: 'done', inHand: false });
     });
 
     it('stays in the folder on screen: every call after a restart is about it', async () => {

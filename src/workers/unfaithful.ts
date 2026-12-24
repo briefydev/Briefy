@@ -20,7 +20,6 @@
 // name whose file is not on disk (`Your local changes … would be overwritten`), as it refused every rebase before.
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readlink, realpath, rm } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { paths, writeOwnerOnly } from '../core/paths.js';
@@ -28,7 +27,7 @@ import { attempt, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { daemonGit } from './daemon-git.js';
 import { withShared, type Installed } from './deps.js';
-import { unreachedSaid } from './installed-programs.js';
+import { unreachedRules } from './unreached.js';
 import { wholeWritten } from './jail-written.js';
 
 /** The names that are one file on this disk — one name alone where none shares its file — and that file's bytes at
@@ -83,7 +82,7 @@ const keep = async (key: string, record: Held | null): Promise<void> => {
 /** Asked before a checkout is removed, while its folder still resolves; what it answers forgets the record. */
 export const unfaithfulForgetter = async (dir: string): Promise<() => Promise<void>> => {
   const key = await keyOf(dir);
-  return async () => { await tryCatch(() => keep(key, null)); };
+  return async () => { toldIn.delete(dir); await tryCatch(() => keep(key, null)); };
 };
 
 const GONE = 'gone';
@@ -235,11 +234,19 @@ export const unfaithfulSaid = async (dir: string, uncommitted: string): Promise<
   return `${listed(changed)} ${UNFAITHFUL}: ${WHY}. No commit made here can hold the change. Put them back with \`git checkout --ignore-skip-worktree-bits -- ${changed.slice(0, NAMED).map(quoted).join(' ')}\` and leave them alone.\n`;
 };
 
-/** The rules one checkout gets: the compiled ones, what is installed in it (`deps.ts withShared`), where the look for
- *  installed programs stopped short, and the files only this checkout knows it cannot change. */
+/** What each checkout's rules say its sandbox could not look at (`unreached.ts`), as they were last written. */
+const toldIn = new Map<string, string>();
+const unreachedLines = (): string => unreachedRules().map((said) => `\n- ${said}`).join('');
+/** Whether a look ended or came late since a checkout's rules were written: they are written before the looks its worker's
+ *  sandbox is drawn from. */
+export const rulesBehind = (dir: string): boolean => (toldIn.get(dir) ?? '') !== unreachedLines();
+
+/** The rules one checkout gets: the compiled ones, what is installed in it (`deps.ts withShared`), where a look at your
+ *  folders stopped short, and the files only this checkout knows it cannot change. */
 export const rulesFor = async (c: Compiled, dir: string, installed: Installed): Promise<Compiled> => {
-  const unreached = unreachedSaid(homedir()), given = withShared(c, installed);
-  const names = namesOf(await heldIn(dir)), shared = unreached === '' ? given : { ...given, rules: `${given.rules}\n- ${unreached}` };
+  const names = namesOf(await heldIn(dir)), given = withShared(c, installed), unreached = unreachedLines();
+  toldIn.set(dir, unreached);
+  const shared = unreached === '' ? given : { ...given, rules: `${given.rules}${unreached}` };
   return names.length === 0 ? shared : { ...shared, rules: `${shared.rules}\n- These files ${UNFAITHFUL}: ${listed(names)}. ${WHY}. Leave them exactly as they are, and leave git’s skip-worktree mark on them: a change to one is refused.` };
 };
 
