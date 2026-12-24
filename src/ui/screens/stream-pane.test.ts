@@ -61,6 +61,18 @@ describe('a worker pane, with the worker running headless', () => {
     expect(cells()).toBe(rebuilt);
   });
 
+  it.each([['running', STREAM], ['finished', [...STREAM, { type: 'task.failed', taskId: TASK, message: 'held', seq: 7, at: at + 4_000, repo: '' } satisfies Stamped]]] as const)('scrolls a %s worker’s pane without reading one command of its timeline again', (_state, events) => {
+    const frame = frameOn(events);
+    let read = 0;
+    const calls = (frame.watched.calls[TASK] ?? []).map((s) => new Proxy(s, { get: (seen, key, self): unknown => { if (key === 'command') read += 1; return Reflect.get(seen, key, self); } }));
+    const input: StreamPane = { tree: frame.live.tree, watched: { ...frame.watched, calls: { ...frame.watched.calls, [TASK]: calls } }, taskId: TASK, now: at + 5_000, waiting: null, still: true, to: 100, details: true };
+    const first = streamPane(input);
+    expect(read).toBeGreaterThan(0);
+    read = 0;
+    for (let back = 1; back <= 50; back += 1) expect(streamPane({ ...input, back }).rows).toEqual(first.rows);
+    expect(read).toBe(0);
+  });
+
   it('draws Briefy’s own rendering: the call, and the line its answer came back as', () => {
     // The dot says how it ended (the design, 2026-10-22): no `✓` on the row's words.
     expect(paneRows()).toContain('Ran checks ▸');

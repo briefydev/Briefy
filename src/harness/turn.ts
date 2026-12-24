@@ -1,5 +1,6 @@
 // One turn on the hot path (§3): stream first, dispatch tools between rounds, emit every step, never block the first token.
 import { toolText } from '../core/tool-text.js';
+import { startedOf } from '../core/turn-started.js';
 import { picturesOpened } from '../providers/picture.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { z } from 'zod';
@@ -328,10 +329,6 @@ const ranOf = (t: TurnOptions): { readonly ran: readonly string[]; readonly open
   });
   return { ran, open: () => [...open.values()], off };
 };
-
-/** A turn's `turn.started`, and who sent its line where that is not the person's own composer (front-door E2): one
- *  shape for the model's turns and the ones no model answers. */
-export const startedOf = (t: Pick<TurnOptions, 'turnId' | 'kind' | 'input' | 'from'>): Extract<Parameters<EventBus['emit']>[0], { type: 'turn.started' }> => ({ type: 'turn.started', turnId: t.turnId, kind: t.kind, input: t.input, ...(t.from === undefined ? {} : { from: t.from }) });
 
 /** **What was said to the turn since its last round**, each line part of it from here (`turn.steered`): the work goes on
  *  with the line in front of it. A turn being stopped takes none: the line waits for the next. */

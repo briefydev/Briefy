@@ -47,11 +47,11 @@ const finishedWork = (store: Store, e: Stamped, profile: () => Profile): string 
   return row?.goalId === null && asMode(row.mode) === 'implement' ? e.taskId : null;
 };
 
-export const stuckLine =(id: string, minutes: number): string => `stuck — finished ${String(minutes)} min ago, and nothing has taken it or said why · /pr ${id} opens its PR · /merge ${id} lands it here`;
+export const stuckLine = (id: string, minutes: number, { origin }: { readonly origin: boolean }): string => `stuck — finished ${String(minutes)} min ago, and nothing has taken it or said why${origin ? ` · /pr ${id} opens its PR` : ''} · /merge ${id} lands it here`;
 
-export type StuckWatch = { readonly tick: () => void; readonly stop: () => void };
+export type StuckWatch = { readonly tick: () => Promise<void>; readonly stop: () => void };
 
-export const watchStuck = (o: { readonly store: Store; readonly bus: EventBus; readonly profile: () => Profile; readonly now?: () => number; readonly everyMs?: number }): StuckWatch => {
+export const watchStuck = (o: { readonly store: Store; readonly bus: EventBus; readonly profile: () => Profile; /** Whether the repo has an origin a pull request could go to. */ readonly origin: () => Promise<boolean>; readonly now?: () => number; readonly everyMs?: number }): StuckWatch => {
   const now = o.now ?? Date.now;
   /** Work asked for that finished under full-auto, by id, and when. */
   const finished = new Map<string, { readonly at: number; readonly queued: boolean }>();
@@ -65,7 +65,7 @@ export const watchStuck = (o: { readonly store: Store; readonly bus: EventBus; r
     const done = finishedWork(o.store, e, o.profile);
     if (done !== null) finished.set(done, { at: now(), queued: false });
   });
-  const tick = (): void => {
+  const tick = async (): Promise<void> => {
     // Nothing finished waits: the board is not read at all (scale step 1).
     if (finished.size === 0) return;
     const all = taskRows(o.store);
@@ -73,12 +73,13 @@ export const watchStuck = (o: { readonly store: Store; readonly bus: EventBus; r
       const since = now() - at;
       if (since < STUCK_MS || queued || walked(all, id)) continue;
       finished.delete(id);
-      const said = stuckLine(id, Math.round(since / MS_PER_MINUTE));
+      const said = stuckLine(id, Math.round(since / MS_PER_MINUTE), { origin: await o.origin() });
+      if (taskIn(o.store, id)?.state !== 'done') continue;
       o.store.updateTask(id, { lastAction: said });
       o.bus.emit({ type: 'task.alert', taskId: id, kind: 'no-take', detail: said });
     }
   };
-  const timer = setInterval(tick, o.everyMs ?? EVERY_MS);
+  const timer = setInterval(() => void tick(), o.everyMs ?? EVERY_MS);
   timer.unref();
   return {
     tick,

@@ -4,7 +4,7 @@ import { createBus, stampedSchema, type NewsAbout, type Stamped } from '../core/
 import { until } from '../workers/fixture.js';
 import { offlineFront } from './fixture.js';
 import { EVENT_PREFIX } from './front-state.js';
-import { createWake, wakeLine, shownNews } from './front-wake.js';
+import { createWake, standsOf, wakeLine, shownNews } from './front-wake.js';
 import { BY_YOU } from '../tools/types.js';
 import { FRONT_ONLY } from '../core/words.js';
 import { FRONT } from '../core/budgets.js';
@@ -51,14 +51,14 @@ describe('what the daemon wakes the front with', () => {
 
   it('turns every landing into one line naming the next step, and nothing else into anything', () => {
     expect(wakeLine(stamped({ type: 'task.done', taskId: '76', summary: '6 local branches, no remotes\nmore', confidence: 0.9, workerId: 'w1', kept: { facts: 0, decisions: 0 }, branch: 'briefy/task-76', firstDone: false, reviewOf: null }))).toBe(
-      `task #76 done — 6 local branches, no remotes · /merge 76 lands it, /drop 76 discards it · /report 76 has the details\n${FRONT_ONLY}its branch is briefy/task-76`,
+      `task #76 done — 6 local branches, no remotes · /merge 76 lands it, /drop 76 discards it · /report 76 has the details\n${FRONT_ONLY}its branch is briefy/task-76; the branch goes once it lands`,
     );
     expect(wakeLine(stamped({ type: 'task.done', taskId: '9', summary: 'verdict', confidence: 1, workerId: 'w', kept: { facts: 0, decisions: 0 }, branch: '', firstDone: false, reviewOf: '7' }))).toBeNull();
     // One that changed no file has nothing to land, nor to throw away.
     expect(wakeLine(stamped({ ...done, taskId: '78', branch: 'feat/read', changed: 0 }))).toBe(`task #78 done — added split · /report 78 has the details\n${FRONT_ONLY}its branch is feat/read`);
     // A goal's task lands with its goal (the owner's screenshot, 2026-10-27 21:24: "/merge 2188 lands it" under g176's audit).
-    expect(wakeLine(stamped({ ...done, taskId: '2188', branch: 'chore/audit-board-rows' }), new Map(), (id) => (id === '2188' ? 'g176' : null))).toBe(
-      `task #2188 done — added split · /report 2188 has the details\n${FRONT_ONLY}its branch is chore/audit-board-rows; it lands with goal g176`,
+    expect(wakeLine(stamped({ ...done, taskId: '2188', branch: 'chore/audit-board-rows' }), new Map(), (id) => ({ goal: id === '2188' ? 'g176' : null, landing: 'yours' }))).toBe(
+      `task #2188 done — added split · /report 2188 has the details\n${FRONT_ONLY}its branch is chore/audit-board-rows; it lands with goal g176; the branch goes once it lands`,
     );
     expect(wakeLine(stamped({ type: 'task.failed', taskId: '77', message: 'verifier: test failed' }))).toBe('task #77 failed — verifier: test failed · /resume 77 tries again from its checkpoint');
     // A stop you made is said as yours (task row 113): "failed — killed by you" read as a failure to explain.
@@ -77,11 +77,11 @@ describe('what the daemon wakes the front with', () => {
     // Walk 8: your own pause is on the task's row; as news it stayed under the chat after the task ran on and merged.
     expect(wakeLine(stamped({ type: 'task.paused', taskId: '5', why: BY_YOU, lift: '/resume 5' }))).toBeNull();
     expect(wakeLine(stamped({ type: 'task.paused', taskId: '7', ...claimPause('7') }))).toBe(`task #7 paused ${claimPause('7').why} — ${claimPause('7').lift} carries on`);
-    expect(wakeLine(stamped({ type: 'task.merged', taskId: '76', branch: 'b', files: ['a', 'b'], auto: true }))).toBe('task #76 merged by Briefy — 2 files landed in the checkout · /report 76 has the details');
+    expect(wakeLine(stamped({ type: 'task.merged', taskId: '76', branch: 'b', files: ['a', 'b'], auto: true }))).toBe('task #76 merged by Briefy — 2 files landed in the checkout · /report 76 has the details\nfor you, not to say: its branch b goes with the merge: read the work on the branch it landed on, or with /diff 76');
     // A goal's task lands on the goal's branch, not in the checkout (live drive, 2026-12-11).
-    expect(wakeLine(stamped({ type: 'task.merged', taskId: '18', branch: 'b', files: ['a', 'b'], auto: true, into: 'feat/goal' }))).toBe('task #18 merged by Briefy — 2 files landed on feat/goal · /report 18 has the details');
+    expect(wakeLine(stamped({ type: 'task.merged', taskId: '18', branch: 'b', files: ['a', 'b'], auto: true, into: 'feat/goal' }))).toBe('task #18 merged by Briefy — 2 files landed on feat/goal · /report 18 has the details\nfor you, not to say: its branch b goes with the merge: read the work on feat/goal, or with /diff 18');
     // GitHub's merge of a PR lists no files (task row 62): "nothing to list" sent the model off to explain it.
-    expect(wakeLine(stamped({ type: 'task.merged', taskId: '4', branch: 'b', files: [], auto: false }))).toBe('task #4 merged · /report 4 has the details');
+    expect(wakeLine(stamped({ type: 'task.merged', taskId: '4', branch: 'b', files: [], auto: false }))).toBe('task #4 merged · /report 4 has the details\nfor you, not to say: its branch b goes with the merge: read the work on the branch it landed on, or with /diff 4');
     expect(wakeLine(stamped({ type: 'goal.dropped', goalId: 'g3', reason: 'the folder is gone' }))).toBe('goal g3 dropped — the folder is gone');
     // One killed task and a branch that failed its checks: one task failed, and the branch's problem said apart.
     expect(wakeLine(stamped({ type: 'goal.done', goalId: 'g6', summary: '#113 failed', done: 0, failed: 2, notes: 1 }))).toBe('goal g6 failed — #113 failed · 0 done · 1 failed · 1 problem on its branch');
@@ -112,6 +112,33 @@ describe('what the daemon wakes the front with', () => {
     expect(wakeLine(stamped({ type: 'task.started', taskId: '5', workerId: 'w', adapter: 'a', cwd: '', rulesHash: '', cardHash: '', reason: '', light: false }))).toBeNull();
     // A PR's word stays on its row.
     expect(wakeLine(stamped({ type: 'task.alert', taskId: '1', kind: 'pr', detail: 'updated PR #7' }))).toBeNull();
+  });
+
+  // The trials, 2026-12-24: the chat told of work as done offered /merge seconds before, and after, Briefy merged it.
+  it.each([
+    ['done', false, '/merge 1 lands it, /drop 1 discards it · '],
+    ['done', true, 'Briefy lands it next, or says why not · '],
+    ['merged', true, ''],
+    ['running', false, ''],
+  ] as const)('offers the merge of work now %s (full-auto %s) only where it is yours to make, off the row as the line is said', async (state, takes, offer) => {
+    const bus = createBus(), pushed: string[] = [], now = { state: 'done' };
+    const wake = createWake({ bus, push: (input) => { pushed.push(shownNews(input)); return Promise.resolve(); }, stands: () => standsOf(now, { takes }) });
+    bus.emit({ ...done, branch: 'feat/split' });
+    // …which moves on while the line waits for its review.
+    now.state = state;
+    bus.emit({ type: 'task.reviewed', taskId: '1', reviewTaskId: '2', adapter: 'r', blockers: 0, blocking: 0, fixTaskId: '', findings: [] });
+    bus.emit({ type: 'goal.done', goalId: 'g1', summary: '', done: 1, failed: 0, notes: 0 });
+    await until(() => pushed.length > 0, WAIT_MS);
+    wake.stop();
+    expect(pushed.join('\n').split('\n')).toEqual([
+      `${EVENT_PREFIX}task #1 done — added split · ${offer}/report 1 has the details`,
+      'review of #1: no must-fix — /report 1 has the details',
+      `goal g1 done · 1 done · 0 failed — ${{ yours: '/merge g1 lands it, ', briefy: 'Briefy lands it next, or says why not, ', none: '' }[standsOf(now, { takes }).landing]}/diff g1 reads it`,
+    ]);
+  });
+
+  it('leaves a room’s work to its driver on full-auto', () => {
+    expect([standsOf({ state: 'done', room: 'room-1' }, { takes: true }).landing, standsOf({ state: 'done', room: '' }, { takes: true }).landing]).toEqual(['yours', 'briefy']);
   });
 
   // The chips learn a news line's task and outcome from what the push carries, never from the line's words.
@@ -417,7 +444,7 @@ describe('a goal step’s done news is said at its time, never after its goal', 
     await until(() => pushed.length > 0, WAIT_MS);
     expect(pushed).toHaveLength(1);
     // …with the front's own line of the step between them (`FRONT_ONLY`): its branch and its goal, never drawn.
-    expect((pushed[0] ?? '').split('\n').map((l) => l.split(' — ')[0])).toEqual([`${EVENT_PREFIX}task #7 done`, `${FRONT_ONLY}its branch is feat/split; it lands with goal g1`, 'goal g1 done · 2 done · 0 failed']);
+    expect((pushed[0] ?? '').split('\n').map((l) => l.split(' — ')[0])).toEqual([`${EVENT_PREFIX}task #7 done`, `${FRONT_ONLY}its branch is feat/split; it lands with goal g1; the branch goes once it lands`, 'goal g1 done · 2 done · 0 failed']);
     wake.stop();
   });
 

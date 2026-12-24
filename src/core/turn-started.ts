@@ -1,0 +1,10 @@
+// A turn's `turn.started`: one shape for the model's turns and the ones no model answers.
+import type { Event } from './events.js';
+import { shownNews } from './words.js';
+
+type Started = Extract<Event, { type: 'turn.started' }>;
+
+/** The lines of news that are the model's alone (`words.ts FRONT_ONLY`) stay out of it, so out of every screen, phone and
+ *  transcript; `from` says who sent the line where that is not the person's own composer. */
+export const startedOf = (t: Pick<Started, 'turnId' | 'kind' | 'input'> & { readonly from?: string | undefined }): Started =>
+  ({ type: 'turn.started', turnId: t.turnId, kind: t.kind, input: t.kind === 'event' ? shownNews(t.input) : t.input, ...(t.from === undefined ? {} : { from: t.from }) });

@@ -8,7 +8,8 @@ import type { EventBus, NewsAbout } from '../core/events.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import type { Answer } from './front-commands.js';
-import { startedOf, type TurnResult } from './turn.js';
+import { startedOf } from '../core/turn-started.js';
+import type { TurnResult } from './turn.js';
 
 /** Memory and slash turns never touch a model: the curator or a fixed reply answers in microseconds (R1). */
 type Local = { readonly kind: 'memory' | 'command' | 'task' | 'unknown' | 'event'; readonly input: string; /** Who sent it, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** On a turn of news, what each line is about. */ readonly news?: readonly NewsAbout[]; readonly answer: () => Promise<Answer> | Answer };

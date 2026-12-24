@@ -32,8 +32,8 @@ describe('the front on a model, asked where the checkout stands', () => {
     const after = headSha(repo);
     await b.front.run('and now?');
     expect(sent).toHaveLength(2);
-    expect(sent[0]).toContain(`your checkout, read at this turn: main at ${before.slice(0, 8)} · no upstream · clean`);
-    expect(sent[1]).toContain(`your checkout, read at this turn: main at ${after.slice(0, 8)} · no upstream · clean`);
+    expect(sent[0]).toContain(`your checkout, read at this turn: main at ${before.slice(0, 8)} · no remote, so no push or pull request · clean`);
+    expect(sent[1]).toContain(`your checkout, read at this turn: main at ${after.slice(0, 8)} · no remote, so no push or pull request · clean`);
     expect(sent[1]).not.toContain(before.slice(0, 8));
     await b.stop();
   });
