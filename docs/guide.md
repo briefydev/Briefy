@@ -903,12 +903,13 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   stay closed, and a program installed after a worker starts stays closed to that worker. A folder that does not answer in
   1.5 seconds, such as one on a network disk that is away, does not hold a worker up: it starts with what was last found
   there, its rules and the task's start line name the folder, and Briefy looks again before the next worker. Everything else there is
-  closed too, so a tool that needs its own data files may still not work. To let workers read a whole folder, name it
-  in `~/.briefy/config.json`: `"workerReads": ["~/sdks/kit"]`, read when the daemon starts. They can then read
-  everything in it, never write it, and what they read goes to their model. A folder that is, holds or lies in a place
-  Briefy keeps closed for its logins or keys is refused by name, when the daemon starts and in `briefy doctor`; Briefy
-  does not know every app's folder, so name the tool's own and none above it. A repository cannot name one, and the
-  chat's commands do not get it. What the sandbox opens as the worker's own (its checkout, git folders, scratch) is
+  closed too, so a tool that needs its own data files may still not work. To let workers and the chat's commands read a whole folder, name it
+  in `~/.briefy/config.json`: `"workerReads": ["~/sdks/kit"]`, and the next worker and the next command of the chat have it, with no restart; what already runs keeps what it had. They can then read
+  everything in it, whatever a file there is called, and what they read goes to their model. The setting covers the chat too,
+  so check the folders you already name in it. Naming a folder never lets anything be written there. A folder that is, holds or lies in a place
+  Briefy keeps closed for its logins or keys is refused by name, when Briefy reads the setting and in `briefy doctor`, and one a link leads elsewhere opens
+  there and is named in the same places. Browser profiles and password apps' stores stay closed inside a folder you name; Briefy
+  does not know every app's folder, so name the tool's own and none above it. A chat command that opens a file there named as a key or a login still asks. A repository cannot name one. What the sandbox opens as the worker's own (its checkout, git folders, scratch) is
   opened as the path itself: one the worker replaced with a link to another folder opens nothing of that folder in the
   next sandbox, and a link in the repository's installed dependencies or source opens nothing it points at. Your home,
   and the folders on the way to what is open, cannot be listed; the repository folder
@@ -998,7 +999,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   sandbox, ask first for those same files, on every dial,
   full-auto too, and on a disk that ignores case (the macOS default) also for those names spelled in another case. Of
   Briefy's own home it reads the logs alone. Of your home it reads what a worker does: the packages your package managers
-  downloaded, and none of your logins or other dot-files. A command that opens a downloaded package is not asked about.
+  downloaded, any folder you name in `workerReads`, and none of your logins or other dot-files. A command that opens a downloaded package is not asked about.
   Its own file search does not look through those folders; a command can.
   With its file tool, the chat on your plan's own CLI can also read back the long outputs its own session saved in that CLI's home.
   Its environment is a worker's: only the names a worker keeps, and on that CLI the names it sets for what it starts
