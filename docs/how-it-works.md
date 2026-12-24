@@ -887,6 +887,7 @@ measured.
 | --- | --- | --- |
 | The checkout | private data | — |
 | Programs in your user data folder (`~/Library/Application Support`, `~/.local/share`) | private data, narrowly: only files every user may run, with the names beside them, read and never written | — |
+| Folders you name in `workerReads` | private data | You name them in your own config, never a repository: every worker reads all of one and writes none of it. A folder that is, holds or lies in a place Briefy keeps closed for logins or keys is refused |
 | Browser `open`, `text`, `console`, `network`, `screenshot` on a page not on this machine | untrusted input | The page can only be loopback or a host the brief names |
 | Browser `click` on a page not on this machine | a change outside | Judged by what the worker declares the click does, never by its words: one declared to change the site, remove something or pay, or one that declares nothing, asks on a card, and one that submits a card field is money; full-auto refuses it |
 | Browser `type` or `select` on a page not on this machine | a way out (a page can send as you type) | Judged before it acts, as a press is: it asks on a card; full-auto refuses it |
@@ -1047,7 +1048,7 @@ When you open a CLI yourself, more of it is yours:
   A worker's question is never answered from memory by shared words: the work's rules are already in its brief.
   It goes first to the chat, where the chat filed the work: the chat takes a turn of its own, and what it tells that
   task is the answer. Where it does not know, or has not answered in two minutes, the question goes on to you as a
-  card, and only then to the default the worker is told of.
+  card, and only then to the default the worker is told of. On full-auto no card is raised: the default answers.
   When it hands over, a worker lists what only you can settle in `needs_answer`, and each entry is asked that way. What
   it assumed or left open goes in `open_questions`: it is noted on the task and under "Left open" in the report, and
   nothing waits on it. The worker decides which is which; Briefy does not read the wording. An entry from a session or
