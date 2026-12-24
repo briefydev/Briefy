@@ -7,6 +7,7 @@
 //
 // Full-auto does every step on its own and logs it; every other dial asks one card per step. The owner's own
 // words win over both, through the same judge every act of Briefy's goes through (P11).
+import { reachingAs } from '../workers/check-door.js';
 import { declaredIdentity } from './checks.js'; import type { PublishingDoor } from '../core/config.js';
 import type { PrPatch } from '../memory/store-prs.js';
 import type { PrRow } from '../memory/store.js';
@@ -145,7 +146,7 @@ const repairRed = async (d: PrWatchDeps, pr: PrRow, checks: PrView['checks']): P
 
 /** Green with its base: use the same bounded repair as GitHub's red checks. */
 const greenTogether = async (d: PrWatchDeps, pr: PrRow): Promise<boolean> => {
-  const red = await gateMerge(git, d.cwd, pr);
+  const red = await reachingAs(d.cwd, pr.workId, () => gateMerge(git, d.cwd, pr));
   if (red.length === 0) return true;
   await repairRed(d, pr, red);
   return false;

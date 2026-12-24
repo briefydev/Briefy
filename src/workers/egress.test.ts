@@ -12,7 +12,7 @@ import * as env from './env.js';
 import { createEgress, onList, type DoorOf, type Egress, type EgressAsk, type EgressRules } from './egress.js';
 import { until } from './fixture.js';
 import { onHost } from './jail-fixture.js';
-import { connectVia, endingsThrough, HONEST_ENDINGS, tunnelVia, unresolvable } from './mask-fixture.js';
+import { connectVia, endingsThrough, HONEST_ENDINGS, tunnelVia, unheardIn, unresolvable } from './mask-fixture.js';
 
 // Real proxy listeners use the existing isolated test block, outside the jail's production-door denies.
 await vi.hoisted(async () => (await import('./door-fixture.js')).testDoorBlock());
@@ -81,6 +81,27 @@ const handedTo = (door?: DoorOf) => {
   return { ask, bus, policy, egress, hand, close: () => { egress.close?.(); listen.mockRestore(); opened.value.close(); } };
 };
 
+describe('a call to the proxy that fails where nobody waits on it', () => {
+  onHost.each<[string, Parameters<typeof createEgress>]>([
+    ['its policy rejects', [() => Promise.reject(new Error('gone'))]],
+    ['its policy throws', [() => { throw new Error('gone'); }]],
+    ['its door throws', [() => Promise.resolve(true), () => { throw new Error('gone'); }]],
+  ])('is cut off, a tunnel or a plain request, and ends nothing else: %s', async (_how, made) => {
+    const egress = createEgress(...made);
+    const unheard = await unheardIn(async () => {
+      await until(() => egress.port() > 0, WAIT_MS);
+      const user = userOf(egress, 'w-1');
+      // Cut off: closed with no line, or the socket's own error, and never opened.
+      const tunnel = await connectVia(egress.port(), 'site.example:443', user).catch(() => '');
+      const plain = await new Promise<string>((resolve) => {
+        request({ host: '127.0.0.1', port: egress.port(), path: 'http://site.example/', headers: { host: 'site.example', 'proxy-authorization': `Basic ${Buffer.from(user).toString('base64')}` } }, (res) => { res.resume(); resolve(String(res.statusCode)); }).on('error', () => { resolve('cut off'); }).end();
+      });
+      expect([tunnel.includes('200'), plain]).toEqual([false, 'cut off']);
+    }).finally(() => { egress.close?.(); });
+    expect(unheard).toEqual([]);
+  });
+});
+
 describe('the egress proxy', () => {
   it('reads request authorities before asking, and refuses unreadable hosts without a card', async () => {
     const door = vi.fn<DoorOf>((host) => host === 'registry.npmjs.org' ? () => undefined : null);
@@ -119,7 +140,7 @@ describe('the egress proxy', () => {
         { text: 'a worker wants to reach github.com:443', options: ['allow once', 'always for this repo', 'no'] },
       ]);
       const covers = {
-        'allow once': "example.com and its hosts on port 8080 for this worker's life",
+        'allow once': "example.com and its hosts on port 8080 for this worker's life, and for the checks of its work",
         'always for this repo': 'example.com and its hosts on port 8080 for this repo’s workers and chat, for 7 days or until you revoke it',
         no: 'refused — its request fails',
       };
