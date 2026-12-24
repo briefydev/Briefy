@@ -73,13 +73,14 @@ export const withDue = <T>(build: () => T): { readonly value: T; readonly asked:
  *  ticks eight times a second and each tick is a new state, so keying on the state itself rebuilt every reading
  *  eight times a second while an idle screen moved once; and a wall second that changed no word drawn rebuilt and
  *  walked the whole plan to hand back the one already painted (task 496). A due already past when it is read is the
- *  next wall second, so a reading that asks for the past rebuilds once a second, never on every tick. */
+ *  next wall second, so a reading that asks for the past rebuilds once a second, never on every tick. A field that
+ *  changed only in what is never drawn (`drawsSame`) counts as the same: it is no new picture either. */
 export type Keyed<S> = (() => S) & {
   /** **When the kept picture next changes by the clock alone**: the first time after the kept state's clock that
    *  anything drawn for it asked for, or Infinity. A client whose clock has stopped wakes for it (`engine/clock-pace.ts`). */
   readonly next: () => number;
 };
-export const clockKeyed = <S extends { readonly now: number }>(current: () => S): Keyed<S> => {
+export const clockKeyed = <S extends { readonly now: number }>(current: () => S, drawsSame: (was: S, now: S, field: string) => boolean = () => false): Keyed<S> => {
   let kept: S | null = null;
   let until = Infinity;
   // Only what was asked ahead of the kept clock: a due already past is no reason to wake, or a stale one would wake an
@@ -92,7 +93,7 @@ export const clockKeyed = <S extends { readonly now: number }>(current: () => S)
     const asked = takeDue();
     if (kept !== null) until = Math.min(until, asked > kept.now ? asked : (Math.floor(kept.now / SECOND_MS) + 1) * SECOND_MS);
     if (kept !== null && asked > kept.now) ahead = Math.min(ahead, asked);
-    if (kept !== null && st.now >= kept.now && st.now < until && clockOnly(kept, st)) return kept;
+    if (kept !== null && st.now >= kept.now && st.now < until && clockOnly(kept, st, drawsSame)) return kept;
     kept = st;
     until = Infinity;
     ahead = Infinity;
@@ -101,9 +102,9 @@ export const clockKeyed = <S extends { readonly now: number }>(current: () => S)
   return Object.assign(read, { next });
 };
 /** Every field but the clock the same, read in place: asked on every tick, so it copies nothing. */
-const clockOnly = (was: object, now: object): boolean => {
+const clockOnly = <S extends object>(was: S, now: S, drawsSame: (was: S, now: S, field: string) => boolean): boolean => {
   const keys = Object.keys(now);
-  return keys.length === Object.keys(was).length && keys.every((k) => k === 'now' || Reflect.get(was, k) === Reflect.get(now, k));
+  return keys.length === Object.keys(was).length && keys.every((k) => k === 'now' || Reflect.get(was, k) === Reflect.get(now, k) || drawsSame(was, now, k));
 };
 
 /** **A reading handed back while it reads the same** (S167): a plan rebuilt for a due that changed nothing drawn —
