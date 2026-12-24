@@ -24,7 +24,7 @@ type Consequences = Readonly<Record<string, string>>;
  *  `dialTakes`, the card is one full-auto would not have raised, so the dial reaching full-auto takes it down (`unask`)
  *  and whoever raised it answers as full-auto would have. A card without it — a path past the worktree, a plan, a
  *  floor — is a card on every dial, and stays yours. */
-type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; readonly stopsWithTask?: true; readonly dialTakes?: true; /** The call stopped: only its own card comes down. */ readonly signal?: AbortSignal; /** The front's turn it was raised in (`front.ts`): the turn over, the card comes down (`withdraw`). */ readonly stopsWithTurn?: string } & AskedAgain & Placed;
+type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; readonly stopsWithTask?: true; readonly dialTakes?: true; /** It waits for a person however long they are away: the last client going leaves it up. */ readonly stands?: boolean; /** The call stopped: only its own card comes down. */ readonly signal?: AbortSignal; /** The front's turn it was raised in (`front.ts`): the turn over, the card comes down (`withdraw`). */ readonly stopsWithTurn?: string } & AskedAgain & Placed;
 /** Asked again after a restart by what raised it — a boot's scan, a goal's revive, the next attempt — so an update need
  *  not wait on it (`safe-update.ts`). Never on the event: it is the daemon's own fact about the card. */
 type AskedAgain = { readonly kept?: true };
@@ -45,7 +45,8 @@ export type Asker = {
    *  itself leaves it out, so its words are never taken as yours (`delivery.ts`). */
   readonly answer: (questionId: string, answer: string, by?: 'owner') => boolean;
   readonly pending: () => readonly PendingQuestion[];
-  /** When no client is left to answer, every open question is a "no": a blocked turn must end, not wait forever. */
+  /** When no client is left to answer, every open question is a "no": a blocked turn must end, not wait forever. One
+   *  that `stands` stays up: its worker was already told once that nobody answered. */
   readonly denyAll: () => number;
   /** **The task was stopped**: every card its run was waiting on comes down, on every client and in `status.pending`, and
    *  is resolved `WITHDRAWN`. Cards about the task that its run is not waiting on — a lesson it taught — outlive it. The
@@ -180,7 +181,8 @@ const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detai
 
 /** One open card: how it is answered, what a client restores it from, the task whose stop takes it down ('' for a card
  *  no run waits on), and whether the dial reaching full-auto does. */
-type Waiting = { readonly resolve: (answer: string) => void; readonly question: PendingQuestion; readonly stopsWith: string; readonly dialTakes: boolean; readonly turn: string };
+type Waiting = { readonly resolve: (answer: string) => void; readonly question: PendingQuestion; readonly stopsWith: string; readonly dialTakes: boolean; readonly stands: boolean; readonly turn: string };
+const closedBy = (extra: AskExtra | undefined): Omit<Waiting, 'resolve' | 'question'> => ({ stopsWith: extra?.stopsWithTask === true ? (extra.taskId ?? '') : '', dialTakes: extra?.dialTakes === true, stands: extra?.stands === true, turn: extra?.stopsWithTurn ?? '' });
 
 /** **A card's name, given once**: its name answers it, so no two cards may ever share one, across gates and daemons — a
  *  stale card on a phone would answer the new one. Every name counts on in this process and carries when it started. */
@@ -230,7 +232,7 @@ export const createAsker = (bus: EventBus): Asker => {
         const questionId = extra?.id ?? cardId('q');
         const shown = carried(extra);
         const question = { questionId, text, options, ...held(extra) };
-        waiting.set(questionId, { resolve: (answer) => { detach(); resolve(answer); }, question, stopsWith: extra?.stopsWithTask === true ? (extra.taskId ?? '') : '', dialTakes: extra?.dialTakes === true, turn: extra?.stopsWithTurn ?? '' });
+        waiting.set(questionId, { resolve: (answer) => { detach(); resolve(answer); }, question, ...closedBy(extra) });
         // A folder that is no repo asks on the machine's asker, whose bus stamps nothing: the card names its folder itself.
         stampedBy(bus, question.repo).emit({ type: 'question.asked', questionId, text, options: [...options], ...shown });
         detach = onAbort(signal, () => { close(questionId, WITHDRAWN, NOTHING_WAITS); });
@@ -240,7 +242,7 @@ export const createAsker = (bus: EventBus): Asker => {
     },
     answer,
     pending: () => [...waiting.values()].map((w) => w.question),
-    denyAll: () => closeAll(() => true, NO_CLIENT),
+    denyAll: () => closeAll((w) => !w.stands, NO_CLIENT),
     withdraw: (key, cause) => (key === '' ? 0 : closeAll((w) => w.stopsWith === key || w.turn === key, WITHDRAWN, cause === 'stopped' ? STOPPED : NOTHING_WAITS)),
     waitedOn: (taskId) => (taskId === '' ? [] : [...waiting.values()].filter((w) => w.stopsWith === taskId).map((w) => w.question)),
     unask: () => closeAll((w) => w.dialTakes, UNASKED),

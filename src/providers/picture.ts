@@ -107,7 +107,11 @@ export const isPicture = (path: string): boolean => ENDS.test(path);
 
 /** What `read_file` answers of one: where it is. Its pixels follow the call's answers, as a message of their own. */
 const opened = z.object({ picture: z.string() });
-export const openedIn = (answer: unknown): string | undefined => opened.safeParse(answer).data?.picture;
+const openedIn = (answer: unknown): string | undefined => opened.safeParse(answer).data?.picture;
+/** What a goal answers of the pictures it took of its page: where they are. */
+const taken = z.object({ pictures: z.array(z.string()) });
+/** Every picture an answer names, opened or taken: what is drawn under its call. */
+export const drawnIn = (answer: unknown): readonly string[] => [...[openedIn(answer) ?? []].flat(), ...(taken.safeParse(answer).data?.pictures ?? [])];
 const openedPdf = z.object({ pdf: z.string() });
 
 /** The characters of pictures and PDFs a conversation holds. */

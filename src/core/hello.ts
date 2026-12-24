@@ -33,6 +33,24 @@ export type Hello = z.infer<typeof helloParams>;
 
 /** The name a person's terminal says in its hello (`engine/reconnect.ts`). */
 export const TERMINAL_CLIENT = 'terminal';
+/** The name the browser's side panel says in its own (`clients/panel.ts`). */
+export const PANEL_CLIENT = 'panel';
+
+/** What the daemon's own check proved of the process that connected (`workers/peer.ts`): it runs in a terminal of this
+ *  user's, it is the daemon's own process, Briefy started it, or none of these could be shown. */
+export type Peer = 'here' | 'self' | 'child' | 'unknown';
+/** Who is on a connection: a terminal client at this machine, checked (`here`); a window of Briefy's; a process Briefy
+ *  started; or a program that named itself as none of these. */
+export type Who = 'here' | 'window' | 'child' | 'program';
+/** The hello says which client it is, and the check what stands behind it: the hello alone never makes `here`,
+ *  and the side panel is seated by the daemon itself (`clients/panel.ts`), so it is one only from there. */
+export const whoOf = (hello: Pick<Hello, 'client'> | undefined, peer: Peer): Who => {
+  if (peer === 'child') return 'child';
+  if (hello?.client === TERMINAL_CLIENT) return peer === 'here' ? 'here' : 'window';
+  return hello?.client === PANEL_CLIENT && peer === 'self' ? 'window' : 'program';
+};
+/** Whether a line from there counts as typed by the person: from one of Briefy's own windows. */
+export const atWindow = (who: Who | undefined): boolean => who === 'here' || who === 'window';
 
 /** What the daemon answers: its wire, its build (as `status` says it), and what it can do. */
 export const helloResult = z.object({ wire: z.number().int().min(1), build: z.string(), capabilities: z.array(z.string()) });

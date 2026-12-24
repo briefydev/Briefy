@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
+import { paths } from '../core/paths.js';
 import { sleep } from '../core/time.js';
-import type { PermissionRequest } from '../workers/adapter.js';
+import { UNANSWERED_CALL, type PermissionRequest } from '../workers/adapter.js';
 import { createCalls } from '../browser/calls.js';
 import { openTab, type Secrets } from '../browser/execute.js';
 import type { Answer, Asked, Fact, Ref, Step } from '../browser/protocol.js';
@@ -10,11 +11,12 @@ import { BROWSER_WORDS } from '../browser/words.js';
 import { paymentReach, worldChangeReach } from '../workers/describe.js';
 import { driveGoal, type Ask, type DriveDeps, type Outcome, type Replayed } from './drive.js';
 import type { Flows, Kept } from './flows.js';
+import { GOAL_PAYS } from './simulate.js';
 import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
 import { driveInSession, workerDrive, type WorkerDrive } from './worker.js';
 import { goalToolReply } from '../workers/browser-tool.js';
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Backend } from '../browser/backend.js';
 import { goalsOn } from '../browser/goals.js';
@@ -41,9 +43,9 @@ type RigOptions = {
   readonly plans: readonly unknown[];
   readonly verdict?: string;
   /** The fake runner: the program, the page to move, and the tab's facts to push as the browser would (T40). */
-  readonly run?: (steps: readonly Step[], page: Page, push: (fact: Fact) => void) => Ran;
+  readonly run?: (steps: readonly Step[], page: Page, push: (fact: Fact, tabId?: number) => void) => Ran;
   readonly profile?: DriveDeps['profile'];
-  readonly card?: (req: PermissionRequest) => boolean;
+  readonly card?: (req: PermissionRequest) => boolean | 'unanswered';
   readonly question?: string;
   /** What the cheap door answers the choose rung (T47): a ref, or none when unsaid. */
   readonly choose?: string;
@@ -53,6 +55,8 @@ type RigOptions = {
   readonly press?: boolean;
   /** What the tab's debugger answers a hand's command (2026-09-24): an empty answer and no event unless a test says. */
   readonly cdp?: (call: Extract<Asked, { type: 'cdp' }>) => Answer;
+  /** The tab as the browser pictures it, base64: none unless a test says. */
+  readonly image?: (tabId: number) => string;
   /** The logins the store keeps (T43), by origin: none unless a test says. */
   readonly secrets?: Secrets;
   /** What a navigate says the tab is on: the address asked, unless a test says — an extension from before
@@ -86,8 +90,8 @@ const rig = (o: RigOptions): Rig => {
   const runs: Step[][] = [];
   let planned = 0;
   let spent = 0;
-  const push = (fact: Fact): void => { calls.pushed(TAB, fact); };
-  const ran = o.run ?? allDone;
+  const push = (fact: Fact, tabId = TAB): void => { calls.pushed(tabId, fact); };
+  const { run: ran = allDone, image = () => '' } = o, pictures = join(paths.home, 'shots', 'asker');
   const trusted = o.press ?? false;
   const saidOn = (url: string): string => o.navigated ?? url;
   const answer = (call: Asked): Result<Answer, string> => {
@@ -112,7 +116,7 @@ const rig = (o: RigOptions): Rig => {
       case 'viewport':
         return ok({ of: 'viewport', width: call.width, height: call.height });
       case 'capture':
-        return ok({ of: 'capture', image: '', width: 0, height: 0 });
+        return ok({ of: 'capture', image: image(call.tabId), width: 0, height: 0 });
       case 'press':
         return ok({ of: 'press', trusted });
     }
@@ -131,7 +135,7 @@ const rig = (o: RigOptions): Rig => {
     },
   };
   const deps: DriveDeps = {
-    open: (url) => openTab(link, url, { secrets: o.secrets ?? null, log: (line) => { logged.push(line); } }),
+    open: (url) => openTab(link, url, { pictures, secrets: o.secrets ?? null, log: (line) => { logged.push(line); } }),
     words: BROWSER_WORDS,
     flows: o.flows ?? createFlows(),
     replay: o.replay ?? null,
@@ -151,7 +155,7 @@ const rig = (o: RigOptions): Rig => {
     },
     profile: o.profile ?? (() => 'full-auto'),
     memory: () => ['the site is slow'],
-    card: (req) => { cards.push(req); return Promise.resolve(o.card?.(req) ?? true); },
+    card: (req) => { cards.push(req); const said = o.card?.(req) ?? true; return Promise.resolve(said === true ? 'allowed' : said === false ? 'refused' : said); },
     question: () => Promise.resolve(o.question ?? ''),
     spent: () => spent,
     log: (l) => { logged.push(l); },
@@ -1710,6 +1714,27 @@ describe('driveGoal', () => {
     expect([plain.cards, plain.runs.length, beside.cards, beside.runs.length]).toEqual([[], 1, [], 1]);
   });
 
+  // Silence is nobody's refusal: the goal stops at each of its cards saying so, and a refusal keeps its own words.
+  it.each([
+    { what: 'a press', plan: { steps: [{ step: 'click', ref: 'e2', does: 'changes', outcome: 'milk is added' }] }, unanswered: 'click e2: milk is added', refused: 'you refused click e2: milk is added' },
+    { what: 'a write off its sites', plan: { steps: [{ step: 'navigate', url: 'https://evil.example/x' }, { step: 'type', name: 'Password', text: 'x' }] }, unanswered: 'a write on https://evil.example', refused: 'you refused a write on https://evil.example' },
+    { what: 'a goal that pays', plan: { ...CLICK_WAIT, pays: true }, unanswered: `not started: add milk to the list — ${GOAL_PAYS}`, refused: `not started: add milk to the list — ${GOAL_PAYS}` },
+    { what: 'another way', plan: CLICK_WAIT, run: () => ({ of: 'run' as const, done: 0, error: 'step 1 click: gone', facts: [] }), unanswered: 'step 1 click: gone; trying another way', refused: 'step 1 click: gone; you said not to try another way' },
+  ])('$what nobody answered says so, and one you refused says that', async ({ plan, run, unanswered, refused }) => {
+    const why = async (said: false | 'unanswered'): Promise<string> => {
+      const r = rig({ page: page(), plans: [plan], profile: () => 'manual', card: () => said, ...(run === undefined ? {} : { run }) });
+      const got = await outcomeOf(r);
+      expect([got.done, r.cards.length]).toEqual([false, 1]);
+      return got.why;
+    };
+    const [silent, no] = [await why('unanswered'), await why(false)];
+    expect(silent).toContain(unanswered);
+    expect(silent).toContain(`: ${UNANSWERED_CALL}`);
+    expect(silent).not.toMatch(/you (?:refused|said)/u);
+    expect(no).toContain(refused);
+    expect(no).not.toContain(UNANSWERED_CALL);
+  });
+
   it('a press declared to pay is the money card with no card field in sight; a kept press declared to only read runs unasked', async () => {
     const r = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'pays', outcome: 'the yearly plan is bought with the saved card' }] }], card: () => false });
     const held = await outcomeOf(r, ask({ goal: 'buy the yearly plan' }));
@@ -1758,6 +1783,8 @@ describe('driveGoal', () => {
     const asked = rig({ page: page(), plans, cdp: picker, profile: () => 'manual', card: () => false });
     expect((await outcomeOf(asked, ask({ goal: `apply with ${cv}`, said: 'apply for the job' }))).why).toMatch(/^you refused upload e1 cv\.pdf/u);
     expect(asked.cards[0]?.what).toContain(cv);
+    const silent = rig({ page: page(), plans, cdp: picker, profile: () => 'manual', card: () => 'unanswered' });
+    expect((await outcomeOf(silent, ask({ goal: `apply with ${cv}`, said: 'apply for the job' }))).why).toMatch(/^upload e1 cv\.pdf at .*: nobody answered the card/u);
     expect(set(asked)).toBe(false);
     // What this goal downloaded is its own to put elsewhere, with nobody asked.
     const fetched = rig({ page: page(), plans: [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'wait', signal: 'idle' }, { step: 'upload', ref: 'e1', files: [cv] }, { step: 'wait', signal: 'idle' }] }], cdp: picker, run: (steps, _p, push) => {
@@ -1778,6 +1805,46 @@ describe('driveGoal', () => {
     expect(r.logged.join('\n')).toContain('browser: filled a secret');
   });
 
+  const encoded = (text: string): string => Buffer.from(text).toString('base64');
+  const PICTURED = { steps: [{ step: 'expect', fact: 'text', value: 'List' }, { step: 'picture' }], note: 'the list is on the screen' };
+
+  it('hands over the picture a goal took of its page, as a file, and plans that goal afresh each time', async () => {
+    const r = rig({ page: page(), plans: [PICTURED], image: () => encoded('the page') });
+    const goal = ask({ goal: 'show me the list' });
+    const first = await outcomeOf(r, goal), again = await outcomeOf(r, goal);
+    expect([first.done, first.note, again.done, r.prompts.length]).toEqual([true, 'the list is on the screen', true, 2]);
+    const files = [...(first.pictures ?? []), ...(again.pictures ?? [])];
+    expect(new Set(files).size).toBe(2);
+    // In the asker's own folder, and a file only this account reads.
+    for (const file of files) {
+      expect([dirname(file), await readFile(file, 'utf8'), (await stat(file)).mode & 0o777]).toEqual([join(paths.home, 'shots', 'asker'), 'the page', 0o600]);
+    }
+    expect(r.judged[0]).toContain(`a picture of the page was taken → ${files[0] ?? ''}`);
+  });
+
+  it('asks once more for a picture the browser did not give, then stops: no other plan ends the goal done without it', async () => {
+    let asked = 0;
+    const checksOnly = { steps: [{ step: 'expect', fact: 'text', value: 'List' }] };
+    const missed = rig({ page: page(), plans: [PICTURED, checksOnly], image: () => { asked += 1; return ''; } });
+    const outcome = await outcomeOf(missed, ask({ goal: 'show me the list' }));
+    expect([outcome.done, outcome.pictures, asked, missed.prompts.length]).toEqual([false, undefined, 2, 1]);
+    expect(outcome.why).toContain('picture: the browser returned an empty screenshot');
+    let again = 0;
+    const late = rig({ page: page(), plans: [PICTURED], image: () => { again += 1; return again === 1 ? '' : encoded('the page'); } });
+    expect((await outcomeOf(late, ask({ goal: 'show me the list' }))).pictures).toHaveLength(1);
+  });
+
+  it('pictures what the press before it led to, on the tab the press opened too', async () => {
+    const plans = [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'picture' }] }], shown = page();
+    const same = rig({ page: shown, plans, image: () => encoded(shown.text), run: (steps, screen) => { if (steps.some((s) => s.step === 'click')) screen.text = 'after the press'; return allDone(steps); } });
+    const other = rig({ page: page(), plans, image: (tabId) => encoded(`tab ${String(tabId)}`), run: (steps, screen, push) => {
+      if (steps.some((s) => s.step === 'click')) { screen.text = 'opened'; push({ kind: 'opened', data: { tabId: TAB + 1, url: 'https://app.example/new' } }); setTimeout(() => { push({ kind: 'idle', data: { ms: 500 } }, TAB + 1); }, FIVE_MS); }
+      return allDone(steps);
+    } });
+    const seen = async (r: Rig): Promise<string> => { const o = await outcomeOf(r, ask({ goal: 'open it and show me' })); return readFile(o.pictures?.[0] ?? o.why, 'utf8'); };
+    expect([await seen(same), await seen(other)]).toEqual(['after the press', `tab ${String(TAB + 1)}`]);
+  });
+
   it('runs the browser\'s own hands between the runner\'s batches: a file into the picker, said to the validator (2026-09-24)', async () => {
     const cv = await aCv();
     const plan = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'upload', ref: 'e1', files: [cv], does: 'reads' }, { step: 'wait', signal: 'idle' }] };
@@ -1790,6 +1857,6 @@ describe('driveGoal', () => {
     expect(cdp).toContain('DOM.setFileInputFiles');
     expect(r.judged.at(-1)).toContain('the file picker took cv.pdf');
     // A flow placed by a ref is planned again next time, never replayed onto another element.
-    expect(r.logged).toContain('browser: the flow is not kept — a hand step in it is placed by a ref, which the next visit does not keep');
+    expect(r.logged).toContain('browser: the flow is not kept — a hand step in it is good for this visit alone');
   });
 });

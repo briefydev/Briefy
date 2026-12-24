@@ -1,7 +1,7 @@
 // Every tool call, whoever's loop issued it, passes through here: permission, events, timing (R11, R16).
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { EventBus } from '../core/events.js';
-import { notFromAPhone } from '../core/relay.js';
+import { notFromAPhone, typedHere } from '../core/relay.js';
 import { GRANT } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { knownHidden, knownSaidHidden } from '../core/secrets.js';
@@ -47,7 +47,7 @@ const marked = (tool: Tool): tool is UndoableEdit => 'undoable' in tool && typeo
 const undoable = async (tool: Tool, input: unknown, cwd: string): Promise<boolean> => marked(tool) && (await tool.undoable(input, cwd));
 /** **The person's own line, at their own composer** (the review of #562): a `briefy say` script, an agent and a phone
  *  gain none of the reach the dial gives it, so their edits keep the card any write takes. */
-export const personTyped = (ctx: ToolContext): boolean => ctx.turnKind !== 'event' && ctx.turnFrom === undefined && ctx.turnDoor !== 'remote';
+export const personTyped = (ctx: ToolContext): boolean => typedHere({ kind: ctx.turnKind, door: ctx.turnDoor, from: ctx.turnFrom });
 /** What an edit hears at plan: the dial's own word, and how it moves. */
 export const PLANNED = 'the dial is at plan, so nothing is changed: say what you would change, and the user moves the dial to have it done.';
 /** An undoable edit's answer on each dial that decides it here; the rest read the dial as any write does. */

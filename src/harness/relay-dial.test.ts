@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CUT_ALREADY, RAN_ALREADY, RELAY, RELAY_WIRE, RUNNING_ALREADY, type DaemonDown, type RelayAnswer } from '../core/relay.js';
 import { createBus, type EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import { freshStore, offlineFront } from './fixture.js';
+import { AT_WINDOW, freshStore, offlineFront } from './fixture.js';
 import { until } from '../workers/fixture.js';
 import { handlersFor } from './handlers.js';
 import { answerSealed, startRelayDial, type Dial } from './relay-dial.js';
@@ -48,7 +48,7 @@ describe('a turn from the phone', () => {
     expect(b.tasks.effort()).toBe('high');
     expect(JSON.stringify(await handlers.get('status')?.({}))).toContain('"effort":"high"');
     // Typed at this machine, the same `!` line is the developer's own, and runs.
-    await handlers.get('turn.run')?.({ input: `!touch ${marker}` });
+    await handlers.get('turn.run')?.({ input: `!touch ${marker}` }, undefined, AT_WINDOW);
     expect(existsSync(marker)).toBe(true);
     await b.stop();
   });

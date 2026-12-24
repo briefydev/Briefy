@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import type { CommandChoice } from './command-options.js';
 import { CLI_WORD, commandNamed, helpText, isHelpTopic, isKept, wasCut } from './commands.js';
+import { typedHere } from './relay.js';
 import { tryCatch } from './result.js';
 
 /** A command as its CLI lists it at its start: no slash in `name`, and `aliases` are other names for it. */
@@ -54,7 +55,7 @@ export type CliCommands = {
 export const cliCommands = (on: () => OnCli): CliCommands => {
   const listed = async (): Promise<readonly CliCommand[]> => { const said = await tryCatch(async () => await on().commands?.() ?? []); return said.ok ? said.value : []; };
   return {
-    line: async (line, by) => (by.kind === 'chat' && by.door === 'here' && by.from === undefined && line.startsWith('/') ? cliLine(line, await listed()) : null),
+    line: async (line, by) => (by.kind === 'chat' && typedHere({ door: by.door, from: by.from }) && line.startsWith('/') ? cliLine(line, await listed()) : null),
     help: async (topic) => {
       if (topic !== 'all' && isHelpTopic(topic)) return helpText(topic);
       const shown = shownOf(await listed());

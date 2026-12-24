@@ -9,7 +9,7 @@ import { built } from './build-info.js';
 import { paths } from './paths.js';
 import { attempt } from './result.js';
 import { withoutSession } from '../workers/env.js';
-import { asLaunched } from '../workers/owner-mark.js';
+import { asOpened } from '../workers/owner-mark.js';
 import { launcherOf } from './versions.js';
 import { SAMPLE_INTERVAL } from './held-by.js';
 
@@ -77,12 +77,12 @@ export const moveHome = (home: string): string => {
  *  revive starts through too), and an update's successor, started as the old daemon's process ends
  *  (`harness/safe-update.ts`). Every daemon launch is this one, so its environment is scrubbed here (R7, S144): no
  *  agent session's marks, every other entry as it was (`workers/env.ts withoutSession`), and the mark its starter was
- *  launched with, so a successor is never its predecessor's stray (`workers/owner-mark.ts asLaunched`). */
+ *  launched with, so a successor is never its predecessor's stray (`workers/owner-mark.ts asOpened`). */
 export const spawnDaemon = (log: number, daemon: Command = self('daemon')): ChildProcess => {
   const back = startedIn;
   // One that is gone leaves the successor in the home, as it left this daemon.
   if (back !== null) attempt(() => { process.chdir(back); });
-  const child = spawn(daemon.file, [...daemon.args], { detached: true, stdio: ['ignore', log, log], cwd: process.cwd(), env: withoutSession(asLaunched({ ...SAMPLE_INTERVAL, ...daemon.env })) });
+  const child = spawn(daemon.file, [...daemon.args], { detached: true, stdio: ['ignore', log, log], cwd: process.cwd(), env: withoutSession(asOpened({ ...SAMPLE_INTERVAL, ...daemon.env })) });
   child.unref();
   return child;
 };

@@ -7,7 +7,7 @@
 // It also owns what the resumed session is told, and the one thing that stops an answer being spent twice: a call
 // the person answered is answered from that decision when the resumed worker makes it again, once, and never
 // raises a second card.
-import { denialOf, UNANSWERED_ASK, UNANSWERED_CALL, wordsOf, type Decision, type PermissionRequest, type AskSaid } from './adapter.js';
+import { denialOf, wordsOf, type Decision, type PermissionRequest, type AskSaid } from './adapter.js';
 
 /** One wait: a card, a question raised mid-turn, or the answers a checkpoint's open questions wait on between legs. */
 export type Wait =
@@ -90,16 +90,6 @@ const wordsFor = (what: string, d: Decision): string => {
 /** A refusal no developer made: the card timed out, the last client went, or the task was stopped under it. */
 const nobodys = (d: Decision): boolean => typeof d === 'object' && 'refused' in d;
 
-/** The cards of a park whose clock ran out, or whose last client went, with nobody there to answer (S57): asked again
- *  on `/resume`, never told to the session as answered — a call's card and a question raised mid-turn alike. A card
- *  the developer answered is not among them, nor one a stop or a nudge took down — that task is stopped, or goes on
- *  to read what it was told. */
-export const unanswered = async (waits: readonly Wait[]): Promise<readonly Wait[]> => {
-  const left: Wait[] = [];
-  for (const w of waits) if (w.kind === 'permission' ? denialOf(await w.answer) === UNANSWERED_CALL : w.kind === 'question' && (await w.answer) === UNANSWERED_ASK) left.push(w);
-  return left;
-};
-
 const ANSWERED = 'While this session was parked, what you were waiting on was answered — do not ask again:';
 const NOT_ANSWERED = 'While this session was parked, nobody answered this. It is not a refusal:';
 const headed = (heading: string, lines: readonly string[]): string => (lines.length === 0 ? '' : `${heading}\n${lines.join('\n')}`);
@@ -113,7 +103,7 @@ const headed = (heading: string, lines: readonly string[]): string => (lines.len
  *  second card for a call they have just refused would be a question they already answered. A refusal nobody gave
  *  is told and kept for nothing: "nobody answered the card" was true of that card, and read back to the same call
  *  later in the leg it refused with no card and a reason that no longer held — the developer may be there now. */
-export const answered = async (waits: readonly Wait[]): Promise<{ readonly said: string; readonly decided: ReadonlyMap<string, Decision> }> => {
+export const answered = async (waits: readonly Wait[]): Promise<{ readonly said: string; readonly nobody: boolean; readonly decided: ReadonlyMap<string, Decision> }> => {
   const decided = new Map<string, Decision>();
   const given: string[] = [], open: string[] = [];
   for (const w of waits) {
@@ -126,5 +116,5 @@ export const answered = async (waits: readonly Wait[]): Promise<{ readonly said:
       (typeof said === 'string' ? open : given).push(`- Q: ${w.question}\n  A: ${wordsOf(said)}`);
     } else await w.answer;
   }
-  return { said: [headed(ANSWERED, given), headed(NOT_ANSWERED, open)].filter((part) => part !== '').join('\n\n'), decided };
+  return { said: [headed(ANSWERED, given), headed(NOT_ANSWERED, open)].filter((part) => part !== '').join('\n\n'), nobody: open.length > 0 && given.length === 0, decided };
 };

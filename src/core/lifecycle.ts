@@ -72,6 +72,12 @@ export const lifecycleOwnership = (kind: Lifecycle, state: string, evidence: rea
 export const lifecycleState = <K extends Lifecycle>(kind: K, value: unknown): value is LifecycleState<K> =>
   typeof value === 'string' && Object.hasOwn(LIFECYCLE[kind].moves, value);
 
+/** Stopped before its end, until something lifts it: a goal's card or its stopped task, and a pause. */
+const HELD: ReadonlySet<string> = new Set<LifecycleState<'task'> | LifecycleState<'goal'>>(['awaiting', 'paused']);
+const UNFINISHED: ReadonlySet<string> = new Set([...LIFECYCLE.task.unfinished, ...LIFECYCLE.goal.unfinished]);
+/** Whether a task or goal in this state still moves, is held before its end, or is over. */
+export const standing = (state: string): 'moving' | 'held' | 'over' => (HELD.has(state) ? 'held' : UNFINISHED.has(state) ? 'moving' : 'over');
+
 const allowsMove = (kind: Lifecycle, from: string, to: string): boolean => {
   const moves: Readonly<Record<string, readonly string[]>> = LIFECYCLE[kind].moves;
   return from === to || (moves[from]?.includes(to) ?? false);

@@ -220,6 +220,8 @@ export type ToolContext = {
   /** Who sent the turn's line when it was not the person at their own composer — a `briefy say` script, an agent, a
    *  phone (`front-actions.ts lineFrom`): such a line gains none of the reach the dial gives the person's own. */
   readonly turnFrom?: string;
+  /** The line came from a terminal client the daemon checked is at this machine (`core/hello.ts whoOf`). */
+  readonly turnHere?: true;
   /** Route a question to the user through the TUI; resolves with the chosen answer. */
   /** `kind: 'question'` draws the card as words to answer (S5); without it the card is a permission to run something. */
   readonly ask: (text: string, options: readonly string[], extra?: { readonly kind?: 'question'; /** The call the card asks leave for (task row 100): its row says it waits on you. */ readonly callId?: string; /** What the call would change, for the card to show (`ToolDef.shown`). */ readonly input?: unknown; /** Whoever asked stopped waiting: only this card comes down. */ readonly signal?: AbortSignal }) => Promise<string>;

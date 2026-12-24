@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { lifetimeLock, type Lifetime } from '../workers/keeper-lock.js';
 import { freePort } from '../workers/env.js';
 import { heldTable, ownerLives, sweepStrays, type Held } from '../workers/owned.js';
-import { markOf, thisOwner } from '../workers/owner-mark.js';
+import { BORN, markOf, thisOwner } from '../workers/owner-mark.js';
 import { configFlags } from '../workers/openai-plan.js';
 import { readNativeFile, writeNativeFile } from './native-files.js';
 import { codexSocket } from './codex-socket.js';
@@ -114,7 +114,7 @@ const launchNative = (spec: NativeSpec, generation: string, fd: number) => tryCa
     const owner = thisOwner();
     const child = spawn(spec.bin, ['app-server', '--strict-config', '--listen', url, '--ws-auth', 'capability-token', '--ws-token-file', tokenFile, ...configFlags(spec.config)], {
       detached: true, cwd: spec.profile, stdio: ['ignore', 'ignore', 'ignore', fd],
-      env: { HOME: process.env['HOME'] ?? spec.profile, USER: process.env['USER'] ?? '', PATH: process.env['PATH'] ?? '/usr/bin:/bin', LANG: 'en_US.UTF-8', CODEX_HOME: spec.profile, CODEX_EXEC_SERVER_URL: 'none', BRIEFY_OWNER: markOf(owner) },
+      env: { HOME: process.env['HOME'] ?? spec.profile, USER: process.env['USER'] ?? '', PATH: process.env['PATH'] ?? '/usr/bin:/bin', LANG: 'en_US.UTF-8', CODEX_HOME: spec.profile, CODEX_EXEC_SERVER_URL: 'none', BRIEFY_OWNER: markOf(owner), [BORN]: '1' },
     });
     const pid = child.pid;
     child.on('error', () => undefined);

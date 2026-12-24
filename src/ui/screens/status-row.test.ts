@@ -97,6 +97,33 @@ describe('the status row', () => {
     expect(`${row(events)}${text(statusRow({ ...i, hovered }))}`).not.toMatch(/[\n\t]/u);
   });
 
+  // Every worker's stream opens with a line of its setup shown plainly. Read as a call never answered, it was what the row
+  // said between calls for the whole task, and a silence was never told while it stood.
+  it('waits on no output shown plainly, and tells a silence with one on the timeline', () => {
+    const setup = asStamped({ type: 'worker.unmodeled', taskId: TASK, workerId: WORKER_ID, kind: 'setup', text: 'your skills left out: docs' }, { seq: 2, at: at + 2, repo: '' });
+    const between = [...started, setup, call('b1', 'Bash', { command: 'npm test' }, 3), gave('b1', 4)];
+    expect(row(between)).toMatch(/^. Reading the result… \(0m05s/u);
+    const mute = [...between, live('worker.thinking', 5)];
+    expect(row(mute, { now: at + 200_000 })).toMatch(/^. Thinking… .*quiet 3m20s/u);
+  });
+
+  // A worker 24 minutes in read `Thinking… (24m05s)` over a thought seconds old: the clock was the task's.
+  it('says how long the step has run beside how long the task has, past the first minute', () => {
+    const MIN = 60_000;
+    const until = call('b1', 'Bash', { command: 'until done; do sleep 5; done' }, 14 * MIN);
+    expect(row([...started, until], { now: at + 24 * MIN })).toMatch(/^. Running until… \(10m\d\ds · 24m00s in all/u);
+    const thought = live('worker.thinking', 24 * MIN - 7000);
+    expect(row([...started, until, gave('b1', 23 * MIN), thought], { now: at + 24 * MIN })).toMatch(/^. Thinking… \(7s · 24m00s in all/u);
+    // The row of the call above the line says its clock already.
+    expect(row([...started, until], { now: at + 24 * MIN, rowSays: true })).toMatch(/^. 24m00s(?! in all)/u);
+  });
+
+  it('says a command being written as written, never as running, with its lines', () => {
+    const written = (name: string, lines: number): Stamped => asStamped({ type: 'worker.calling', taskId: TASK, workerId: WORKER_ID, callId: 'b1', name, input: {}, lines }, { seq: 3, at: at + 3, repo: '' });
+    expect(row([...started, written('Bash', 40)])).toMatch(/^. Writing a command… \(0m05s · 40 lines\)/u);
+    expect(row([...started, written('mcp__x__run', 2)])).toMatch(/^. Writing a tool call… \(0m05s · 2 lines\)/u);
+  });
+
   it('waits on nothing once a background call has launched, and never says its command', () => {
     const launched = row([...started, call('b1', 'Bash', { command: 'sleep 60', run_in_background: true }, 3), gave('b1', 4)]);
     expect(launched).toMatch(/^. Thinking… \(0m05s/u);

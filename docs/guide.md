@@ -362,7 +362,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   and what is still red is a note on the work. One that came with no check Briefy can run is a note too, which says
   nothing shows it fixed, and so is one whose check gave no result, with what stopped it. The task's line and the
   merge's note name the first of them and count the rest, so you know what landed unfixed without opening the review.
-  No second review reads the fix.
+  A goal's merge says a note its tasks share once, with how many or which of them share it. No second review reads the
+  fix.
 - **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. A folder
   starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
@@ -672,6 +673,12 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   planned once more.
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
+  A goal that asks for a picture of the page can bring it back as a file: the visible part of the page, drawn in the
+  chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
+  agent can. A capture that fails twice stops the goal, which then is not done, and says why. The model that plans the
+  goal decides whether to take a picture: a goal that ended with none names no file. A goal that took one is planned
+  each time, and a flow saved before goals could take pictures is planned once more. An agent's pictures go with its
+  checkout's temporary files; the chat's are removed when Briefy starts, once they are a week old.
   In an agent's own browser, a click, a typed text or a choice whose result is unknown holds back only a repeat of
   that same act (the same control on the same page, with the same text) until the page is read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end
@@ -987,7 +994,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   what guards the chat, so Briefy tells you to run them in the CLI itself.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
-  a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Below
+  a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is
+  paused or waits on you gets such a turn too, told so, and one more once it has gone on and ended. Below
   full-auto the news is shown, and the chat reads it with your next line. `Esc` in that turn stops it.
 - **A card holds only the call that raised it.** On an API key, a card you have not answered in 20 seconds leaves the rest
   of the answer free to go on; what the call came to is told to the chat once you answer.
@@ -1018,6 +1026,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
   card has no "always": each run is its own card, so the worker is told to give the steps of one build as one command.
   A card nobody answers for 10 minutes is told to the worker as unanswered, not as a no: it goes on, and may ask again.
+  If its last card met no answer, its next one stays up with no time limit, and the task waits there until you answer.
   As the card comes up, Briefy copies the task's whole folder into its own home, where no worker reads or writes
   (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in the copy, so the files in the copy
   are the folder as it was when you were asked, scripts and the files they load by a path inside it included (a

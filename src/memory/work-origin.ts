@@ -5,6 +5,7 @@
 //
 // Made beside the schema, as `store-issues.ts` is, not by a version step: an older Briefy still opens this store. What it
 // files there has no origin, and reads as unknown here, as every row filed before this table does.
+import { atWindow, type Who } from '../core/hello.js';
 import type { Door, Via } from '../core/relay.js';
 import { z } from 'zod';
 import { attempt, type Result } from '../core/result.js';
@@ -13,7 +14,7 @@ import type { RequestIdentity } from './invocation-usage.js';
 
 /** Every door work is filed through. A line somebody sent is named by where it was sent from. */
 const ORIGIN_KINDS = [
-  'typed', 'say', 'mcp', 'phone', 'slack', 'telegram', 'delegated',
+  'typed', 'say', 'mcp', 'phone', 'slack', 'telegram', 'program', 'delegated',
   'issue', 'schedule', 'command', 'tour',
   'goal', 'goal-gap', 'queue-fix', 'land', 'merge-fix', 'pr-fix', 'pr-review', 'review', 'answer', 'race', 'room', 'browse', 'probe',
 ] as const;
@@ -33,9 +34,10 @@ type OriginFacts = Readonly<z.infer<typeof factsSchema>>;
 export type PlanFrom = { readonly origin: Origin; readonly parent?: RequestIdentity };
 
 /** The door a line came through, by what its client said of itself (`core/rpc.ts turnParams`): the relay's is the phone's
- *  unless the client there named itself; a line with neither is the composer's. */
-export const lineSender = (p: { readonly door?: Door | undefined; readonly via?: Via | undefined }): OriginKind =>
-  p.door === 'remote' ? (p.via === 'slack' || p.via === 'telegram' ? p.via : 'phone') : p.via === 'say' || p.via === 'mcp' ? p.via : 'typed';
+ *  unless the client there named itself; a line with neither is the composer's where it came from a window (`atWindow`),
+ *  and a program's where it did not. */
+export const lineSender = (p: { readonly door?: Door | undefined; readonly via?: Via | undefined }, who: Who | undefined): OriginKind =>
+  p.door === 'remote' ? (p.via === 'slack' || p.via === 'telegram' ? p.via : 'phone') : p.via === 'say' || p.via === 'mcp' ? p.via : atWindow(who) ? 'typed' : 'program';
 
 /** Whether a row was filed through one of these doors; a row with no origin kept came through none that is known. */
 export const isFrom = (row: { readonly origin?: Origin | undefined }, ...kinds: readonly OriginKind[]): boolean => row.origin !== undefined && kinds.includes(row.origin.kind);
@@ -45,13 +47,13 @@ export const filedAs = (row: { readonly origin?: Origin | undefined; readonly mo
   row?.origin === undefined ? {} : { origin: { kind: row.origin.kind, ref: row.origin.ref }, mode: row.mode };
 
 /** The doors a line comes through: their `ref` is the id of that line's turn. */
-const LINE_KINDS: readonly OriginKind[] = ['typed', 'say', 'mcp', 'phone', 'slack', 'telegram', 'delegated'];
+const LINE_KINDS: readonly OriginKind[] = ['typed', 'say', 'mcp', 'phone', 'slack', 'telegram', 'program', 'delegated'];
 
 /** Each door in words, and whose words the done-when and limits of a brief filed there are: a line somebody sent is
  *  the task whole, so any in it are the sender's own; the chat's hand-over and a plan write theirs as fields. */
 const DOORS: Readonly<Record<OriginKind, readonly [door: string, clauses: string]>> = {
   typed: ['your own line', 'yours'], say: ['a `briefy say` line', 'its sender’s'], mcp: ['an agent, over MCP', 'that agent’s'], phone: ['a line from your phone', 'yours'],
-  slack: ['a line from Slack', 'its sender’s'], telegram: ['a line from Telegram', 'its sender’s'], delegated: ['the chat, from the line it answered', 'the chat’s, not yours'],
+  program: ['a program, over the socket', 'that program’s'], slack: ['a line from Slack', 'its sender’s'], telegram: ['a line from Telegram', 'its sender’s'], delegated: ['the chat, from the line it answered', 'the chat’s, not yours'],
   issue: ['the issue intake', 'the issue’s'], schedule: ['a schedule', 'the schedule’s'], command: ['a command', 'Briefy’s'], tour: ['the dry run', 'Briefy’s'],
   goal: ['its goal’s plan', 'the plan’s'], 'goal-gap': ['Briefy, to close a goal’s gap', 'Briefy’s'], 'queue-fix': ['Briefy, for a red merge queue', 'Briefy’s'], land: ['Briefy, to bring your branch into the work', 'Briefy’s'], 'merge-fix': ['Briefy, to resolve a merge', 'Briefy’s'],
   'pr-fix': ['Briefy, for a pull request’s red check', 'Briefy’s'], 'pr-review': ['Briefy, for a pull request’s comment', 'Briefy’s'], review: ['the review loop', 'Briefy’s'],

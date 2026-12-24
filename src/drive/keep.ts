@@ -8,7 +8,7 @@
 // already met, on the validator's word): a flow with nothing to run and nothing to check proves nothing next
 // time. And once a goal has run to done on two sites, what the two flows share is a workflow (T9, D14):
 // learned here, after every flow kept, from every site's.
-import { isHand, refsOfHand } from '../browser/hand-steps.js';
+import { isHand } from '../browser/hand-steps.js';
 import type { Flow, FlowKey, Flows, GoalFlow, Kept, Print, Request } from './flows.js';
 import { samePrints, sameSteps } from './flows.js';
 import type { PlanStep } from './plan.js';
@@ -55,10 +55,10 @@ export const keepFlow = (d: KeepDeps, key: FlowKey, done: Done, o: { readonly ke
     d.log(`${d.hands}: the flow is not kept — no step ran and nothing was checked`);
     return;
   }
-  // A hand's point is an element by its ref (`browser/hand-steps.ts`), and a ref means another element on the next
-  // visit: a flow that uploads, drags or draws there is planned again each time, never replayed onto the wrong one.
-  if (done.flow.some((x) => isHand(x.step) && refsOfHand(x.step).length > 0)) {
-    d.log(`${d.hands}: the flow is not kept — a hand step in it is placed by a ref, which the next visit does not keep`);
+  // A hand step belongs to its visit (`browser/hand-steps.ts`): its point is a ref, which means another element on the
+  // next one, and a picture is of the page as it was. No kept flow is read back with one, so its goal is planned again.
+  if (done.flow.some((x) => isHand(x.step))) {
+    d.log(`${d.hands}: the flow is not kept — a hand step in it is good for this visit alone`);
     return;
   }
   const flow: Flow = { start: o.start, steps: done.flow.map((x) => x.step), prints: done.flow.map((x) => x.print), requests: o.requests, ...(o.ended === undefined ? {} : { ended: o.ended }), ...(done.pays === true ? { pays: true } : {}) };

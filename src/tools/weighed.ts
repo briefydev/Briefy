@@ -2,6 +2,7 @@
 // model that has none (`shell.ts`). One reading (`hard-limit.ts hardLimit`): a line that publishes, reads a secret or
 // deletes past the project is a card. Every other line but one that only reads is kept first, for `^Z`; where no copy
 // can be kept, the card says so.
+import { typedHere } from '../core/relay.js';
 import { nobodyAskedFor } from '../harness/never.js';
 import { inForce } from '../harness/shadow.js';
 import { plainlyLooks } from '../harness/modes.js';
@@ -19,7 +20,7 @@ export type { Snap };
  *  script's or a phone's line, and Briefy's own news below full-auto. */
 const dialOf = (ctx: ToolContext): 'auto-edits' | 'full-auto' | null => {
   const dial = inForce(ctx.tasks.profile(), ctx.tasks.shadow().state);
-  if (ctx.turnDoor === 'remote' || ctx.turnFrom !== undefined || (dial !== 'auto-edits' && dial !== 'full-auto')) return null;
+  if (!typedHere({ door: ctx.turnDoor, from: ctx.turnFrom }) || (dial !== 'auto-edits' && dial !== 'full-auto')) return null;
   return ctx.turnKind === 'event' && dial !== 'full-auto' ? null : dial;
 };
 

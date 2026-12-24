@@ -59,8 +59,9 @@ import { boardHandlers } from './board-list.js';
 import { resumeHandlers } from './resume.js';
 import { frontRequestValue } from './front-request.js';
 import { requestHandlers, withRequestGoal } from './request-look.js';
+import type { z } from 'zod';
+import type { Who } from '../core/hello.js';
 import { lineFrom } from './front-actions.js'; import { lineSender } from '../memory/work-origin.js';
-import type { Caller } from './front-lane.js';
 import { filesOff, forgetRepo, stateOff } from '../workers/diff-hub.js';
 import { paneHandler } from './diff-pane.js';
 import { warmTape } from './jobs.js';
@@ -70,10 +71,16 @@ import { BOOT_AT } from '../core/boot.js';
 export type { Handler } from './taking.js';
 
 
+/** A card is the person's to answer, not a process's that Briefy itself started. */
+const CHILD_ANSWERS = 'a program Briefy started cannot answer a card: answer it in Briefy’s own window';
 const FILES_LIMIT = 2000;
 /** What Briefy does to a repo itself that its kept files and state may not have seen (`diff-hub.ts forgetRepo`). */
 const REPO_CHANGES: ReadonlySet<string> = new Set(['task.merged', 'goal.merged', 'task.reverted', 'repo.renewed', 'repo.initialised', 'repo.left']);
 
+/** A phone's line or one whose client names itself says who sent it: it takes its place at once, no check waited for. */
+const named = (p: z.infer<typeof turnParams>): boolean => p.door === 'remote' || p.via !== undefined;
+/** A line as its client sent it, and who that is. */
+const lineSaid = (p: z.infer<typeof turnParams>, who: Who | undefined): Parameters<Booted['front']['run']>[1] => ({ ...lineFrom(p, who), sender: lineSender(p, who), ...(p.ref === undefined ? {} : { ref: p.ref }), ...(p.kind === undefined ? {} : { as: p.kind }), ...(p.context === undefined ? {} : { context: p.context }), ...(p.door === undefined ? {} : { door: p.door }), ...(p.toolOwner === undefined ? {} : { toolOwner: p.toolOwner }) });
 /** Each attachment's lines in flight, whichever of its tables took them. */
 const lines = new WeakMap<Booted, { n: number }>();
 
@@ -96,17 +103,16 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   // **A second line waits its turn** (row 41): the front's lane answers them one at a time, in the order they
   // came. Refused only past `FRONT.linesWaiting` waiting for the conversation (`front-lane.ts FULL`) — an action never
   // waits, so a burst of them is never refused — in the words a client says itself (`saidOnTheBus`).
-  handlers.set('turn.run', async (params, signal) => {
+  handlers.set('turn.run', async (params, signal, asked) => {
     const p = turnParams.safeParse(params); if (!p.success) return err('turn.run needs {input}');
     // The repo the line was kept under is the one it came in on: a folder can grow into a repo while the line answers.
-    const repo = b.repo;
-    const go = async (caller: Caller | undefined): Promise<Result<unknown, string>> => {
+    const repo = b.repo; turns.n += 1;
+    try {
       // A phone's pictures become the mentions a dropped one is (`sent-pictures.ts`), before the line waits its turn. No pictures, no wait: the line keeps its place.
-      const line = p.data.images === undefined ? ok(p.data.input) : await withSentPictures(paths.home, p.data.input, p.data.images); if (!line.ok) return line; turns.n += 1;
-      const r = await front.run(line.value, { ...lineFrom(p.data), sender: lineSender(p.data), ...(p.data.ref === undefined ? {} : { ref: p.data.ref }), ...(p.data.kind === undefined ? {} : { as: p.data.kind }), ...(p.data.context === undefined ? {} : { context: p.data.context }), ...(p.data.door === undefined ? {} : { door: p.data.door }), ...(p.data.toolOwner === undefined ? {} : { toolOwner: p.data.toolOwner }), ...(caller === undefined ? {} : { signal: caller }) }).finally(() => { turns.n -= 1; });
+      const line = p.data.images === undefined ? ok(p.data.input) : await withSentPictures(paths.home, p.data.input, p.data.images); if (!line.ok) return line;
+      const r = await front.run(line.value, { ...lineSaid(p.data, named(p.data) ? undefined : await asked?.()), ...(signal === undefined ? {} : { signal }) });
       return r.ok ? withRequestGoal(store, repo, p.data.ref, frontRequestValue(r.value)) : r;
-    };
-    return go(signal);
+    } finally { turns.n -= 1; }
   });
   // A socket that came back for its line (`turn-join.ts`): the line's own answer, never the line run again.
   handlers.set('turn.join', taking(joinParams, 'turn.join needs {ref}', async (p) => { const r = await front.join(p.ref); return r.ok ? withRequestGoal(store, b.repo, p.ref, frontRequestValue(r.value)) : r; }));
@@ -133,10 +139,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
     const p = tailParams.safeParse(params ?? {});
     return Promise.resolve(p.success ? mapErr(store.recent(REPLAYED_EVENTS, p.data.limit, undefined, sinceStart(store, b.folder)), (e) => e.message) : err('transcript.tail needs {limit?}'));
   });
-  handlers.set('task.tell', (params) => {
-    const p = tellParams.safeParse(params);
-    return Promise.resolve(p.success ? b.tasks.tell(p.data.taskId, p.data.text) : err('task.tell needs {taskId, text}'));
-  });
+  handlers.set('task.tell', taking(tellParams, 'task.tell needs {taskId, text}', (p) => b.tasks.tell(p.taskId, p.text)));
   // A worker's real terminal (M17 17.2): the screen as data — whole, or as what changed since the client's
   // revision (rooms P1a) — and raw keys into it; the vendor's own terminal opened by `^A a` and closed by ^Q.
   handlers.set('task.screen', taking(screenParams, 'task.screen needs {taskId, tail?}', async (p) => {
@@ -150,14 +153,8 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   // `room-handlers.ts`'s (task row 113).
   handlers.set('task.keys', taking(keysParams, 'task.keys needs {taskId} and its keys as base64 data or as bytes of text', (p) => b.tasks.keys(p.taskId, keysIn(p))));
   handlers.set('task.resize', taking(resizeParams, 'task.resize needs {taskId, cols, rows}', (p) => b.tasks.resize(p.taskId, { cols: p.cols, rows: p.rows })));
-  handlers.set('task.pause', (params) => {
-    const p = taskParams.safeParse(params);
-    return Promise.resolve(p.success ? b.tasks.pause(p.data.taskId) : err('task.pause needs {taskId}'));
-  });
-  handlers.set('task.kill', (params) => {
-    const p = taskParams.safeParse(params);
-    return Promise.resolve(p.success ? b.tasks.kill(p.data.taskId) : err('task.kill needs {taskId}'));
-  });
+  handlers.set('task.pause', taking(taskParams, 'task.pause needs {taskId}', (p) => b.tasks.pause(p.taskId)));
+  handlers.set('task.kill', taking(taskParams, 'task.kill needs {taskId}', (p) => b.tasks.kill(p.taskId)));
   handlers.set('task.first', taking(taskParams, 'task.first needs {taskId}', (p) => b.tasks.first(p.taskId)));
   handlers.set('memory.why', (params) => {
     const p = whyParams.safeParse(params);
@@ -170,10 +167,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
     const kind = asKind(p.success ? p.data.kind : '');
     return Promise.resolve(ok(listMemories(store, { repo: b.repo, ...(kind === null ? {} : { kind }) })));
   });
-  handlers.set('memory.forget', (params) => {
-    const p = forgetParams.safeParse(params);
-    return Promise.resolve(p.success ? b.curator.forget(p.data.id) : err('memory.forget needs {id}'));
-  });
+  handlers.set('memory.forget', taking(forgetParams, 'memory.forget needs {id}', (p) => b.curator.forget(p.id)));
   // The two reads behind the `/memory` and `/checks` surfaces (pass 4 §2). Read-only, and **additional**: the
   // commands themselves are untouched and still answer with text, because the relay and any client with no
   // screens have nothing else (R25). Without these the two modals cannot be drawn at all — a grant lives only in
@@ -182,26 +176,15 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
     const rows = store.grants(b.repo);
     return Promise.resolve(rows.ok ? ok(rows.value.map((g) => ({ id: g.id, tool: g.tool, target: g.target, state: grantState(g, Date.now()), used: g.used }))) : err(rows.error.message));
   });
-  handlers.set('grant.revoke', (params) => {
-    const p = grantParams.safeParse(params);
-    if (!p.success) return Promise.resolve(err('grant.revoke needs {id}'));
-    const done = store.revokeGrant(p.data.id, Date.now());
-    return Promise.resolve(mapErr(done, (e) => e.message));
-  });
+  handlers.set('grant.revoke', taking(grantParams, 'grant.revoke needs {id}', (p) => mapErr(store.revokeGrant(p.id, Date.now()), (e) => e.message)));
   handlers.set('checks.get', () =>
     inRepo(async (root) => {
       const declared = await declaredChecks(root, '');
       return ok({ path: join(root, DECLARATION), source: declared.source, note: declared.note, declared: [...declared.checks], policy: await declaredPolicy(root) });
     }),
   );
-  handlers.set('task.review', (params) => {
-    const p = reviewParams.safeParse(params);
-    return Promise.resolve(p.success ? b.tasks.review(p.data.taskId, p.data.again) : err('task.review needs {taskId}'));
-  });
-  handlers.set('task.pin', (params) => {
-    const p = pinParams.safeParse(params);
-    return Promise.resolve(p.success ? b.tasks.pin(p.data.target, p.data.adapter) : err('task.pin needs {target, adapter?}'));
-  });
+  handlers.set('task.review', taking(reviewParams, 'task.review needs {taskId}', (p) => b.tasks.review(p.taskId, p.again)));
+  handlers.set('task.pin', taking(pinParams, 'task.pin needs {target, adapter?}', (p) => b.tasks.pin(p.target, p.adapter)));
   handlers.set('profile.get', () => Promise.resolve(ok(b.tasks.profile())));
   // The cockpit's dragged edges, kept per folder (T20): what `status` answers the next client that attaches here.
   handlers.set('cockpit.sizes', async (params) => {
@@ -343,7 +326,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
     return waiting === undefined ? err('no plan is waiting for you') : ok(planPath(waiting.id, waiting.line));
   }));
   handlers.set('rules.export', () => inRepo(async (root) => mapErr(await exportManagedSection(compileMemory(store, b.repo), root, basename(root)), (e) => e.message)));
-  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', (p) => (asker.answer(p.questionId, p.answer, 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId))))));
+  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who) => ((await who?.()) === 'child' ? err(CHILD_ANSWERS) : asker.answer(p.questionId, p.answer, 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId))))));
   // **Why a card closed** (row 41), for a client that saw it come down with no answer of its own — `briefy say --wait`
   // at a card: the sentence a late answer is refused with (`ask.ts closedLine`), and never a guess at it.
   handlers.set('question.why', taking(cardParams, 'question.why needs {questionId}', (p) => (asker.pending().some((q) => q.questionId === p.questionId) ? err('that card is still open') : ok(closedLine(asker.closed(p.questionId))))));

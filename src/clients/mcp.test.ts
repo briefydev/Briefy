@@ -20,7 +20,7 @@ import { offlineCandidate } from '../providers/offline.js';
 import { EMPTY_USAGE, type Provider, type StreamEvent } from '../providers/types.js';
 import type { CandidateContext } from '../providers/index.js';
 import { onlyModel } from '../harness/model-fixture.js';
-import { bootHarness, noTasks } from '../harness/fixture.js';
+import { AT_WINDOW, bootHarness, noTasks } from '../harness/fixture.js';
 import type { Effort } from '../harness/effort.js';
 import { createFront, type FrontOptions } from '../harness/front.js';
 import { handlersFor } from '../harness/handlers.js';
@@ -309,7 +309,7 @@ const chatRoom = (cwd: string, empty = false, options: { readonly open?: (ctx: C
     sizes: { read: () => null, keep: () => Promise.resolve() },
     get prs(): never { throw new Error('this tool test does not use the PR road'); },
   });
-  const callHandler = (method: string, params: unknown, signal?: AbortSignal) => handlers.get(method)?.(params, signal) ?? Promise.resolve(err(`unexpected method ${method}`));
+  const callHandler = (method: string, params: unknown, signal?: AbortSignal) => handlers.get(method)?.(params, signal, AT_WINDOW) ?? Promise.resolve(err(`unexpected method ${method}`));
   const finish = async () => {
     feed.push({ type: 'delta', text: 'noted' });
     feed.push({ type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 });

@@ -14,28 +14,23 @@
 // a finished leg never used is dropped (`Resumed.over`): a refusal the worker was told about, kept for the rest of its
 // session, refused the same call an hour later with no card and an old reason.
 //
-// **A card nobody answered is kept, not told** (S57). A park whose card ran out its clock was resumed into "nobody
-// answered the card", and the question was gone with it. Such a park is put on the shelf instead (`shelve`) and its
-// task pauses; the `/resume` that claims the same checkout takes it back off (`again`), raises the same cards again,
-// and the session reopens on the answers they get — the same order a resume keeps, one park later.
+// **A card nobody answered is told as that** (`waits.ts answered`): the session is reopened knowing nobody refused it,
+// and the worker chooses whether to ask again, go another way or report it.
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
-import type { AdapterId, Decision, SpawnOptions } from './adapter.js';
+import type { Decision, SpawnOptions } from './adapter.js';
 import type { Leased } from './pool.js';
-import { answered, callKey, createWaits, unanswered, type Wait, type Waits } from './waits.js';
+import { answered, callKey, createWaits, type Wait, type Waits } from './waits.js';
 
-/** A reopened session: its lease, the words it reads first, and `over` — the leg it was reopened for has ended, so
- *  any answer it did not use goes. */
-type Resumed = { readonly lease: Leased; readonly said: string; readonly over: () => void };
+/** A reopened session: its lease, the words it reads first, `nobody` where no person answered any of what it waited on,
+ *  and `over` — the leg it was reopened for has ended, so any answer it did not use goes. */
+type Resumed = { readonly lease: Leased; readonly said: string; readonly nobody: boolean; readonly over: () => void };
 
 /** A worker parked on a long wait: `answered` settles once its process is gone and every card it was waiting on
  *  has its answer; `resume` then opens that same session in the same checkout, once, with the words it reads first. */
 export type Parked = {
   readonly answered: Promise<void>;
   readonly resume: () => Promise<Result<Resumed, string>>;
-  /** Once answered: true where a card of it went unanswered, and the park is on the shelf for the task's `/resume`
-   *  (`Holds.again`) rather than resumed now; false, and nothing changed, for any other park. */
-  readonly shelve: () => Promise<boolean>;
 };
 
 type Channels = Pick<SpawnOptions, 'onPermission' | 'onAsk'>;
@@ -46,10 +41,6 @@ type Calling = { readonly calling: <T>(work: () => Promise<T>) => Promise<T> };
 
 /** `unused`: the answers a resume before this park saved and the worker had not spent when it parked again. */
 type Hold = { readonly lease: Leased; readonly waits: readonly Wait[]; readonly unused: ReadonlyMap<string, Decision>; readonly session: Promise<Result<string, string>> };
-
-/** A park on the shelf: its hold, the session it wrote, the channel its cards are raised through, and which of them
- *  nobody answered. */
-type Shelved = { readonly hold: Hold; readonly session: string; readonly ask: Channels; readonly again: readonly Wait[] };
 
 type Options = {
   readonly afterMs: number;
@@ -76,9 +67,6 @@ export type Holds = {
   readonly waitOn: <T>(l: Leased, answers: Promise<T>) => Promise<T>;
   /** The worker is gone for good; `why` is what a resume still waiting on its answer is told. */
   readonly forget: (workerId: string, why?: string) => void;
-  /** A claim of the checkout a task kept: the park it left on the shelf there, on this adapter, taken off it once and
-   *  held again on the lease `claim` makes of it, with the cards nobody answered raised anew — else `fresh`'s worker. */
-  readonly again: (at: { readonly taskId: string; readonly path: string; readonly adapter: AdapterId }, make: { readonly claim: (l: Leased) => Leased; readonly fresh: () => Promise<Leased> }) => Promise<Leased>;
 };
 
 const RESUMED = 'this parked session has already been resumed';
@@ -94,10 +82,6 @@ export const createHolds = (o: Options): Holds => {
   const letGo = new WeakMap<Hold, string>();
   /** A park put off because the worker was not free to go, asked again after another wait of the same length. */
   const later = new Map<string, NodeJS.Timeout>();
-  /** Each worker's own channels, under the held ones: what a shelved card is raised through again. */
-  const asks = new Map<string, Channels>();
-  /** Parks kept for their task's `/resume`, by task id: a task has one checkout, so one park. */
-  const shelf = new Map<string, Shelved>();
   /** How many calls of Briefy's own tools each worker has open. */
   const calls = new Map<string, number>();
 
@@ -150,39 +134,11 @@ export const createHolds = (o: Options): Holds => {
     onHold.delete(id);
     const session = await hold.session;
     if (!session.ok) return err(session.error);
-    const { said, decided } = await answered(hold.waits);
+    const { said, nobody, decided } = await answered(hold.waits);
     waitsOf.get(id)?.stop();
     const next = o.reopen(hold.lease, session.value, new Map([...hold.unused, ...decided]));
     const spend = unspent.get(id);
-    return next === null ? err(GONE) : ok({ lease: next, said, over: () => spend?.clear() });
-  };
-
-  /** Read once the park's answers are in. Asked between each await whether this is still the park held: a kill or a
-   *  pool closing let it go, and that stands over the shelf. */
-  const shelve = async (hold: Hold): Promise<boolean> => {
-    const id = hold.lease.worker.id;
-    const ask = asks.get(id);
-    const { taskId } = hold.lease;
-    if (onHold.get(id) !== hold || ask === undefined || taskId === null) return false;
-    const session = await hold.session;
-    const left = session.ok ? await unanswered(hold.waits) : [];
-    if (!session.ok || left.length === 0 || onHold.get(id) !== hold) return false;
-    onHold.delete(id);
-    waitsOf.get(id)?.stop();
-    shelf.set(taskId, { hold, session: session.value, ask, again: left });
-    return true;
-  };
-
-  /** The same cards, raised again through the worker's own channel: a new card each, a new clock each. */
-  const raised = (kept: Shelved, l: Leased): Leased => {
-    const anew = (w: Wait): Wait => {
-      if (!kept.again.includes(w)) return w;
-      if (w.kind === 'permission') return { ...w, at: Date.now(), answer: kept.ask.onPermission(w.req) };
-      return w.kind === 'question' ? { ...w, at: Date.now(), answer: kept.ask.onAsk(w.question, w.options) } : w;
-    };
-    const waits = kept.hold.waits.map(anew);
-    onHold.set(l.worker.id, { lease: l, waits, unused: kept.hold.unused, session: Promise.resolve(ok(kept.session)) });
-    return l;
+    return next === null ? err(GONE) : ok({ lease: next, said, nobody, over: () => spend?.clear() });
   };
 
   return {
@@ -194,7 +150,6 @@ export const createHolds = (o: Options): Holds => {
         },
       });
       waitsOf.set(workerId, waits);
-      asks.set(workerId, ask);
       const spend = new Map(decided);
       unspent.set(workerId, spend);
       return {
@@ -219,7 +174,7 @@ export const createHolds = (o: Options): Holds => {
       const hold = onHold.get(l.worker.id);
       if (hold?.lease !== l) return null;
       const settled = hold.session.then(() => Promise.all(hold.waits.map((w) => w.answer)));
-      return { answered: settled.then(() => undefined), resume: () => resume(hold), shelve: () => shelve(hold) };
+      return { answered: settled.then(() => undefined), resume: () => resume(hold) };
     },
     held: (workerId) => onHold.has(workerId),
     waitOn: (l, answers) => waitsOf.get(l.worker.id)?.between(answers) ?? answers,
@@ -230,17 +185,9 @@ export const createHolds = (o: Options): Holds => {
       if (hold !== undefined) letGo.set(hold, why);
       onHold.delete(workerId);
       unspent.delete(workerId);
-      asks.delete(workerId);
       calls.delete(workerId);
       waitsOf.get(workerId)?.stop();
       waitsOf.delete(workerId);
-    },
-    again: (at, make) => {
-      const kept = shelf.get(at.taskId);
-      shelf.delete(at.taskId);
-      return kept?.hold.lease.worktree.path === at.path && kept.hold.lease.adapter === at.adapter
-        ? Promise.resolve(raised(kept, make.claim(kept.hold.lease)))
-        : make.fresh();
     },
   };
 };

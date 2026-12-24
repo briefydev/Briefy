@@ -2,6 +2,7 @@ import { NO_CLOCK } from '../drive/clock.js';
 import { describe, expect, it, vi } from 'vitest';
 import { err, ok } from '../core/result.js';
 import type { Goals } from '../browser/goals.js';
+import { UNANSWERED_CALL, type Decision } from './adapter.js';
 import type { BrowserAccess } from './browser-tool.js';
 import { GOAL_SPECS, goalInputOf, runGoalTool } from './goal-tools.js';
 import { jailFor } from './jail.js';
@@ -11,6 +12,8 @@ import { goalToolReply, runBrowserTool } from './browser-tool.js';
 import { createBrowsers } from './browsers.js';
 import * as browserGoals from '../browser/goals.js';
 import { browserAccessFixture, goalMethodsFixture, goalResultFixture, seedOn } from './browser-fixture.js';
+
+const inspecting = (): ReturnType<typeof createBrowsers> => createBrowsers({ taskOf: () => ({ brief: 'inspect the page', mode: 'browse' }), shotsFor: () => '', seed: seedOn() });
 
 describe('goal tools', () => {
   it.each(['browser_do', 'browser_check', 'device_do', 'device_check'])('hands %s to the same worker and refuses a missing continuation before running a goal', async (name) => {
@@ -59,8 +62,8 @@ describe('goal tools', () => {
       const drive = async (): ReturnType<Goals['do']> => {
         const answer = await seed.once('plan this page', 1);
         if (!answer.ok) return answer;
-        const allowed = await seed.card({ tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false });
-        if (!allowed || signal.aborted) {
+        const said = await seed.card({ tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false });
+        if (said !== 'allowed' || signal.aborted) {
           await releaseOld.promise;
           expect((await seed.once('obsolete late decision', 1)).ok).toBe(false);
           oldFinished.resolve(undefined);
@@ -72,10 +75,7 @@ describe('goal tools', () => {
       return { do: drive, check: drive, read: () => Promise.reject(new Error('not a read')) };
     });
     let permit = false;
-    const browsers = createBrowsers({
-      taskOf: () => ({ brief: 'inspect the page', mode: 'browse' }), shotsFor: () => '',
-      seed: seedOn(),
-    });
+    const browsers = inspecting();
     const access = browsers.accessFor(() => 'cancel-goal', {
       onPermission: async (_req, signal) => {
         if (permit) return 'allow';
@@ -116,6 +116,20 @@ describe('goal tools', () => {
     } finally { releaseOld.resolve(undefined); await browsers.closeAll(); factory.mockRestore(); }
   });
 
+  it('tell a card nobody answered from one the person refused', async () => {
+    const seeds: Parameters<typeof browserGoals.goalsFor>[0][] = [];
+    const factory = vi.spyOn(browserGoals, 'goalsFor').mockImplementation((seed) => { seeds.push(seed); return goalMethodsFixture(vi.fn()); });
+    const browsers = inspecting();
+    const answers: Decision[] = ['allow', 'deny', { deny: 'not that one' }, { refused: UNANSWERED_CALL }];
+    try {
+      browsers.accessFor(() => '1', { onPermission: () => Promise.resolve(answers.shift() ?? 'deny'), onAsk: () => Promise.resolve('') }).goals();
+      const press = { tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false };
+      const said: unknown[] = [];
+      while (answers.length > 0) said.push(await seeds[0]?.card(press));
+      expect(said).toEqual(['allowed', 'refused', 'refused', 'unanswered']);
+    } finally { await browsers.closeAll(); factory.mockRestore(); }
+  });
+
   it('are six — three for the paired Chrome, three for the phone — on the raw list too, each a card for a goal and none for a read', () => {
     expect(GOAL_SPECS.map((g) => g.name)).toEqual(['browser_do', 'browser_check', 'browser_read', 'device_do', 'device_check', 'device_read']);
     expect(RAW_TOOLS.map((t) => t.spec.name)).toEqual(['read_file', 'write_file', 'edit_file', 'list_files', 'bash', 'browser_do', 'browser_check', 'browser_read', 'device_do', 'device_check', 'device_read']);
@@ -137,10 +151,10 @@ describe('goal tools', () => {
   });
 
   it.each([['browser_do', 'done'], ['browser_check', 'holds']])('%s hands the worker the screen’s words where the goal ended, as the chat gets them', async (name, line) => {
-    const outcome: Awaited<ReturnType<Goals['do']>> = ok({ done: true, line, findings: [{ check: 'expect text Free', ok: true }], cost: { usd: 0, turns: 1 }, thoughtMs: 1, ...NO_CLOCK, why: '', said: ['Plans', 'Free | $0'], at: 'http://x/plans' });
+    const outcome: Awaited<ReturnType<Goals['do']>> = ok({ done: true, line, findings: [{ check: 'expect text Free', ok: true }], cost: { usd: 0, turns: 1 }, thoughtMs: 1, ...NO_CLOCK, why: '', said: ['Plans', 'Free | $0'], at: 'http://x/plans', pictures: ['/d/1.jpg'], note: 'two plans' });
     const access = browserAccessFixture({ goals: () => goalMethodsFixture(() => Promise.resolve(outcome)) });
     const spec = GOAL_SPECS.find((g) => g.name === name);
-    expect(await spec?.run(access, { goal: 'read the plans', claim: 'lists plans' })).toBe(`${line}\nended at http://x/plans\n- ok: expect text Free\nthe screen said:\nPlans\nFree | $0`);
+    expect(await spec?.run(access, { goal: 'read the plans', claim: 'lists plans' })).toBe(`${line}\nended at http://x/plans\npicture: /d/1.jpg\nnote: two plans\n- ok: expect text Free\nthe screen said:\nPlans\nFree | $0`);
   });
 
   it('answer a page’s part saying where the next starts, from the line asked, and a raw worker with no browser is told what a task with none is told', async () => {

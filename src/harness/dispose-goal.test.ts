@@ -85,9 +85,16 @@ describe('disposeGoal', () => {
   // Each task's notes ride the goal's merge: must-fix left after its fix round, a review not independent or that did not
   // read the change. The goal never says "independently reviewed" over them.
   it.each(['1 must-fix stand unfixed', 'reviewed by codex, which also wrote part of this — not independent'])('takes a goal whose task carries a note, naming it on its merge: %s', (note) => {
-    const v = disposeGoal({ ...takeable, tasks: [{ id: '1', verdict: took }, { id: '2', verdict: { ...took, note } }] });
+    const v = disposeGoal({ ...takeable, tasks: [{ id: '1', verdict: took }, { id: '2', verdict: { ...took, notes: [note] } }] });
     expect([v.take, v.note]).toEqual([true, `task #2: ${note}`]);
     expect(v.why).toBe(`every task verified and reviewed · the goal branch passes .briefy.json · note: task #2: ${note}`);
+  });
+
+  it('says a fact its tasks share once, with how many or which share it', () => {
+    const [own, open] = ['checks this task added itself, not counted as declared: test', '1 must-fix not shown fixed: a.ts:1 wrong'];
+    const noted = (each: readonly (readonly string[])[]): readonly string[] | undefined => disposeGoal({ ...takeable, tasks: each.map((notes, i) => ({ id: String(i + 3), verdict: { ...took, notes } })) }).notes;
+    expect(noted(Array.from({ length: 10 }, (_, i) => (i === 7 ? [own, open] : [own])))).toEqual([`each of its 10 tasks: ${own}`, `task #10: ${open}`]);
+    expect(noted([[own], [], [own]])).toEqual([`tasks #3, #5: ${own}`]);
   });
 
   // The whole point of asking each task as well: a goal's own gate cannot see that one of its tasks was reviewed

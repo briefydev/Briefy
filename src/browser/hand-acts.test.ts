@@ -190,6 +190,7 @@ describe('the browser\'s own hands (2026-09-24: "it should be able to do anythin
       },
       scroll: () => { scrolled += 1; return Promise.resolve(); },
       mac: true,
+      picture: () => Promise.reject(new Error('no picture is asked for')),
     };
     expect(await runHand(deps, { step: 'upload', ref: 'e3', files: [cv] })).toEqual(ok('the file picker took cv.pdf'));
     expect(scrolled).toBe(1);
@@ -212,7 +213,7 @@ describe('the browser\'s own hands (2026-09-24: "it should be able to do anythin
     await symlink(key, link);
     // Refused before a box is asked for or a byte is read: nothing reaches the page.
     const r = recorder();
-    const deps: HandDeps = { debug: r.debug, boxes: () => Promise.reject(new Error('no box is asked for')), scroll: () => Promise.resolve(), mac: true };
+    const deps: HandDeps = { debug: r.debug, boxes: () => Promise.reject(new Error('no box is asked for')), scroll: () => Promise.resolve(), mac: true, picture: () => Promise.reject(new Error('no picture is asked for')) };
     for (const files of [[key], [link], [join('~', '.ssh', 'id_rsa')], [join('~', '.aws', 'credentials')], [join('~', 'Documents', 'tax.pdf')]]) {
       const got = await runHand(deps, { step: 'upload', ref: 'e3', files });
       expect(got.ok ? '' : got.error).toMatch(/: the jail keeps it from every worker, and Briefy reads none of those into a page — attach it by hand$/u);

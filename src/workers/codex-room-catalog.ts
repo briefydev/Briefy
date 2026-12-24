@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { isObject, recordOf } from '../core/schema.js';
+import { BORN } from './owner-mark.js';
 
 const run = promisify(execFile);
 export const roomCatalogFile = (home: string): string => join(home, 'briefy-models.json');
@@ -31,7 +32,7 @@ export const readRoomCatalog = async (file: string): Promise<Result<string, stri
     const home = await mkdtemp(join(tmpdir(), 'briefy-codex-models-'));
     try {
       const { stdout } = await run(file, ['debug', 'models'], {
-        cwd: home, env: { HOME: home, CODEX_HOME: home, PATH: process.env['PATH'] ?? '/usr/bin:/bin' },
+        cwd: home, env: { HOME: home, CODEX_HOME: home, PATH: process.env['PATH'] ?? '/usr/bin:/bin', [BORN]: '1' },
         timeout: 15_000, maxBuffer: 8_388_608,
       });
       const catalog = roomCatalog(stdout);

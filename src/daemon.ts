@@ -5,7 +5,7 @@ import { rm } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import type { EventBus, Stamped } from './core/events.js';
 import { homeUnusable, makeHome, paths, socketAnswers, socketTooLong } from './core/paths.js';
-import { homeSocketTooLong } from './workers/scratch.js'; import { judgeEnvNames, learnKeptOut } from './workers/kept-out.js'; import { seePrograms } from './workers/agent-homes.js'; import { seeInstalled } from './workers/jail-home.js';
+import { homeSocketTooLong } from './workers/scratch.js'; import { judgeEnvNames, learnKeptOut } from './workers/kept-out.js'; import { seeYours } from './workers/pool-shared.js';
 import { ok, type Result } from './core/result.js';
 import { claimHome } from './claim.js';
 import { isOurDaemon, living } from './pid.js';
@@ -70,7 +70,7 @@ import { odiffOn } from './browser/pixels.js';
 import { closeSites, openSites } from './browser/sites.js';
 import { SITES_DIR } from './browser/sites-repo.js';
 import { reapEarlierLife, reapOnEnd, workingDaemon } from './workers/reap.js';
-import { sweepEvery } from './workers/owned.js';
+import { sweepEvery } from './workers/owned.js'; import { peerReader } from './workers/peer.js';
 import { ownChildren } from './workers/owner-mark.js';
 import type { Config } from './core/config.js';
 import { taskIn, type Store } from './memory/store.js';
@@ -105,7 +105,7 @@ type Started = { readonly route: Route; readonly onEvent: (l: (e: Stamped) => vo
  *  people's terminals are connected, what a stop says of them (`daemon-stop.ts`). */
 const start = async (standing: (folder: string) => number, windows: () => number): Promise<Result<Started, string>> => {
   // The person's environment as it started this daemon: a value of it no worker is given is a secret wherever it shows.
-  await Promise.all([makeHome(), learnKeptOut(), seePrograms(), seeInstalled()]);
+  await Promise.all([makeHome(), learnKeptOut(), seeYours()]);
   // What an earlier life left that this one makes again (row 86): an older Briefy's terminal FIFOs, launchers, sockets and door
   // tokens — before this life has made any, past the single-daemon guard — and logs grown past their cap.
   trimLogs([paths.log, paths.clientLog]);
@@ -374,7 +374,7 @@ const main = async (): Promise<void> => {
     log('another daemon is starting; exiting');
     return;
   }
-  const clients = new Map<Socket, Wire>();
+  const clients = new Map<Socket, Wire>(), peerOf = await peerReader();
   const started = await start((folder) => [...clients.values()].filter((w) => w.repo !== '' && sameKey(w.repo, folder)).length, () => [...clients.values()].filter((w) => w.hello?.client === TERMINAL_CLIENT).length);
   if (!started.ok) {
     log(started.error);
@@ -390,7 +390,7 @@ const main = async (): Promise<void> => {
   let orphaned: NodeJS.Timeout | null = null;
   const server = createServer((socket) => {
     // A client leaving a folder — moving on, or hanging up — starts that folder's idle clock over.
-    const wire: Wire = { repo: '', moved: touch, offers: started.value.offers, opened: started.value.opened, once: started.value.once };
+    const wire: Wire = { repo: '', peer: peerOf(socket), moved: touch, offers: started.value.offers, opened: started.value.opened, once: started.value.once };
     clients.set(socket, wire);
     if (orphaned) clearTimeout(orphaned);
     orphaned = null;

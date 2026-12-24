@@ -9,13 +9,13 @@ import { paths, toolHome } from '../core/paths.js';
 import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
-import { bwrapArgs, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
+import { bwrapArgs, chatReads, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
 import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
 import { hostBackend, insideJail, onHost, signalGroup } from './jail-fixture.js';
 import { BLOCK, osShuts, shutIn } from './jail-net-fixture.js';
-import { createScratches, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
+import { chatPictures, createScratches, picturesOf, dropGoalFiles, goalFilesOf, makeGoalFiles } from './scratch.js';
 import { checkEnv, DOORS, listenLocal, spawnEnv } from './env.js';
 import { proxyEnv } from './egress.js';
 import { createServer } from 'node:net';
@@ -189,6 +189,33 @@ describe('the jail', () => {
       const bound = bwrapArgs(spec({ backend: 'bwrap', reads: [log] }));
       expect(bound.some((a, at) => a === '--ro-bind' && bound[at + 1] === real(log) && bound[at + 2] === real(log))).toBe(true);
     } finally { rmSync(log, { force: true }); }
+  });
+
+  it('opens an asker’s pictures to that asker’s jail alone, one kept after the jail was drawn too, on both backends', () => {
+    const [mine, theirs] = [picturesOf('/wt/pictures-mine'), picturesOf('/wt/pictures-theirs')];
+    for (const dir of [mine, theirs]) mkdirSync(dir, { recursive: true });
+    try {
+      const { rules } = jailFor(spec({ reads: [mine] })), late = join(mine, 'late.jpg');
+      writeFileSync(late, 'x');
+      expect([rules.reads(late), rules.writes(late), rules.reads(join(theirs, 'a.jpg')), jailFor(spec()).rules.reads(late)]).toEqual([true, false, false, false]);
+      expect(seatbeltProfile(spec({ reads: [mine] }))).toContain(`(subpath "${real(mine)}")`);
+      const args = bwrapArgs(spec({ backend: 'bwrap', reads: [mine] }));
+      expect(args.some((a, at) => a === '--ro-bind' && args[at + 1] === real(mine) && args[at + 2] === real(mine))).toBe(true);
+      expect(args.join(' ')).not.toContain(real(theirs));
+      expect([keptFromWorkers(late), chatReads(late), chatReads(join(chatPictures(), 'a.jpg')), keptFromWorkers(join(chatPictures(), 'a.jpg'))]).toEqual([true, false, true, true]);
+    } finally { for (const dir of [mine, theirs]) rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  onHost('lets a process in the asker’s jail read its picture and change none, and one in another jail read nothing of it', () => {
+    const backend = hostBackend(), root = outsideScratch(), mine = picturesOf(join(root, 'mine')), at = join(mine, 'a.jpg');
+    mkdirSync(mine, { recursive: true });
+    try {
+      const [asker, other] = [spec({ backend, worktree: root, writable: [], home: join(root, 'home'), reads: [mine] }), spec({ backend, worktree: root, writable: [], home: join(root, 'home') })].map((s) => exitIn(jailFor(s), root));
+      writeFileSync(at, 'a page');
+      expect(asker?.(`cat ${at}`)).toBe(0);
+      expect([asker?.(`echo x > ${at}`), asker?.(`rm ${at}`), other?.(`cat ${at}`), other?.(`ls ${mine}`)].map((code) => code !== 0)).toEqual([true, true, true, true]);
+      expect(readFileSync(at, 'utf8')).toBe('a page');
+    } finally { rmSync(mine, { recursive: true, force: true }); }
   });
 
   // What no list of paths holds — a `.git` made later at any depth — is held by a pattern, on seatbelt alone.

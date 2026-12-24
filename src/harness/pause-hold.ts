@@ -48,6 +48,9 @@ export type Holds = {
   readonly busy: (taskId: string) => boolean;
   /** Hold a pause until every call this leg announced — now or later — has run, and no card is up. */
   readonly hold: (taskId: string) => void;
+  /** Nobody answered what the worker waited on: no answered call is left to run, so a pause held is asked of the next
+   *  leg like any other, and lands even on one that reports at once. */
+  readonly nobody: (taskId: string) => void;
   /** A leg starts: nothing cut, no call open — and a pause still pending held for this leg. It is asked of this leg
    *  unless it is held on a person. */
   readonly leg: (taskId: string, pending: boolean) => void;
@@ -97,6 +100,9 @@ export const createHolds = (o: { readonly bus: EventBus; readonly waits: (taskId
       const h = of(taskId);
       if (!h.held) h.onPerson = true;
       h.held = true;
+    },
+    nobody: (taskId) => {
+      of(taskId).onPerson = false;
     },
     // A parked leg's calls never return a result: none of them is waited on past it. The reopened session's calls —
     // the answered one asked again under a new id, and any run beside it — are this leg's, and a pause held across

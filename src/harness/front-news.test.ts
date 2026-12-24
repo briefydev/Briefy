@@ -8,7 +8,6 @@ import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
 import type { Provider, StreamEvent } from '../providers/types.js';
 import { EMPTY_USAGE } from '../providers/types.js';
-import { FOLLOWS } from './front-follow.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
@@ -125,7 +124,22 @@ describe('the front on a model, woken by news', () => {
         b.store.updateTask(id, { state: 'failed', summary: 'verifier: test failed' });
         b.bus.emit({ type: 'task.failed', taskId: id, message: 'verifier: test failed' });
       },
-    }), (line, id) => line.includes(FOLLOWS) && line.includes(`task #${id} failed`));
+    }), (line, id) => line.includes(`the work you handed out has ended — #${id}: failed`) && line.includes(`task #${id} failed`));
+  });
+
+  it('writes the closing words of work that waited on you and went on, once each time it comes to rest', async () => {
+    handsOut = true;
+    const { b, id } = await handedOn('full-auto'), before = sent.length;
+    const turns = async (n: number): Promise<void> => { await until(() => sent.length >= before + n, WAIT_MS); await b.front.idle(); };
+    for (const state of ['running', 'paused']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
+    b.bus.emit({ type: 'task.paused', taskId: id, why: 'its plan is spent', lift: `/resume ${id}` });
+    await turns(1);
+    for (const state of ['queued', 'running', 'merged']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
+    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+    await turns(2);
+    expect(sent.slice(before).map((line) => [line.includes(`handed out has stopped before its end — #${id}: paused`), line.includes(`handed out has ended — #${id}: merged`), line.includes(`task #${id} merged by Briefy`)])).toEqual([[true, false, false], [false, true, true]]);
+    await b.stop();
+    handsOut = false;
   });
 
   /** A chat that filed one task on `dial`, and what it does with the turn a worker's question takes. */

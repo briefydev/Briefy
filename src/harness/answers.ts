@@ -51,9 +51,9 @@ type Deps = {
 const BELOW_FULL_AUTO: Profile = 'auto-edits';
 
 const MS_PER_MINUTE = 60_000;
-/** A card nobody answered — its clock ran out, or its last client went — kept to ask again on `/resume` (S57). */
+/** A card nobody answered — its clock ran out, or its last client went. */
 const PARKED = UNANSWERED_ASK;
-/** A card its task or the worker took down — a stop, a nudge, an ended task: not one to raise again (S57). */
+/** A card its task or the worker took down — a stop, a nudge, an ended task. */
 const TAKEN_DOWN = 'no answer yet — its card came down: take the safer option, keep the question in needs_answer, continue';
 const ASKED = 'The owner is being asked, and the answer comes to you as a message — put the question in needs_answer and carry on with what does not depend on it.';
 /** How the answer reaches the worker: briefy's own voice, so a worker never reads a decision as the developer's
@@ -234,7 +234,7 @@ const sourceOf = (o: { readonly decided: string | null; readonly answer: string 
 
 /** The answer, said on the task's row — or nothing at all for a card its stopped or ended task took down: nobody
  *  answered it, and the row already says how the task ended, which a "parked on a question" line would write over
- *  (`ask.ts withdraw`, `createCards`). Said in words of its own, so a park never shelves it as one nobody answered (S57). */
+ *  (`ask.ts withdraw`, `createCards`). Said in words of its own: its card came down, which is not nobody answering. */
 const answered = (bus: EventBus, ref: Pick<Ref, 'taskId' | 'question'>, o: Parameters<typeof sourceOf>[0] & { readonly chatAsked?: boolean }): AskSaid | null => {
   if (o.answer === WITHDRAWN) return TAKEN_DOWN;
   bus.emit({ type: 'task.answered', ...ref, answer: o.answer ?? '', from: sourceOf(o), ...(o.chatAsked === true ? { chatAsked: true } : {}) });

@@ -176,6 +176,40 @@ describe('a turn-end check on the files the turn began with', () => {
   }, 60_000);
 });
 
+// The project's own script writes past what a look may: the line a person sees is the project's answer, not the jail's.
+describe('a turn-end check whose script removes and rebuilds its output folder', () => {
+  const REBUILD = 'rm -r dist && mkdir dist && cp src/a.js dist/a.js && grep -q good dist/a.js || { echo "bad build"; exit 1; }';
+  const lineOf = async (body: string, run: string, breaks?: (cwd: string) => Promise<void>): Promise<{ readonly due: string | null; readonly said: unknown; readonly checkouts: number }> => {
+    const cwd = await tempRepo(), bus = createBus(), events: Stamped[] = [];
+    await commitFiles(cwd, { '.gitignore': 'dist/\n', 'src/a.js': 'good\n' }, 'the project');
+    await mkdir(join(cwd, 'dist'));
+    bus.subscribe((e) => events.push(e));
+    const check = turnCheck({ bus, turnId: 't1', cwd, checks: Promise.resolve([{ name: 'test', run }]) });
+    bus.emit({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'edit', input: { path: 'src/a.js' } });
+    await writeFile(join(cwd, 'src/a.js'), body);
+    await breaks?.(cwd);
+    const due = await check.due();
+    check.off();
+    return { due, said: drawn(events)[0], checkouts: execFileSync('git', ['worktree', 'list'], { cwd, encoding: 'utf8' }).trim().split('\n').length };
+  };
+
+  onHost('says it passed where the project’s tests pass, and leaves no copy behind', async () => {
+    const ran = await lineOf('good, changed\n', `mkdir -p dist; ${REBUILD}`);
+    expect([ran.due, ran.said, ran.checkouts]).toEqual([null, expect.stringMatching(/^test: passed \(.*\n· it passed in a copy of your files/su), 1]);
+  }, 60_000);
+
+  onHost('says it failed where they fail, with what each run printed', async () => {
+    const ran = await lineOf('broken\n', `mkdir -p dist; ${REBUILD}`);
+    expect(ran.due).toMatch(/ignored build folders:\n.*bad build\n.*in a copy of your files, where it may write:\nbad build\n/su);
+    expect(ran.said).toEqual({ error: expect.stringMatching(/^test: failed /u) as unknown });
+  }, 60_000);
+
+  onHost('says it could not run, never that it failed, where no copy can be made', async () => {
+    const ran = await lineOf('good, changed\n', REBUILD, async (cwd) => writeFile(join(cwd, '.git/worktrees'), ''));
+    expect([ran.due, ran.said]).toEqual([null, { error: expect.stringMatching(/^test: could not run, so this change is not checked /u) as unknown, stopped: true }]);
+  }, 60_000);
+});
+
 // The chat rewrote the script behind its typecheck so the turn would end green: the turn's end runs the one HEAD has.
 describe('a turn-end check whose own files the checkout changed', () => {
   onHost('runs with them as HEAD has them, in a throwaway, and leaves the owner’s checkout as it stands', async () => {

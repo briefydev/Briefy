@@ -91,21 +91,20 @@ type RunAnswer = Extract<Answer, { of: 'run' }>;
 export type Secrets = (origin: string) => { readonly username: string; readonly password: string } | null;
 const NO_LOGIN = (origin: string): string => `no login is kept for ${origin} — /login ${origin} keeps one, sealed`;
 
-const drivenOn = (link: Counted, ears: Ears, o: { readonly tabId: number; readonly url: string; readonly eye: Eye | null; readonly secrets: Secrets | null; readonly log: (line: string) => void; readonly signal?: AbortSignal | undefined }): Driven => {
+const drivenOn = (link: Counted, ears: Ears, o: Pick<OpenOptions, 'pictures'> & { readonly tabId: number; readonly url: string; readonly eye: Eye | null; readonly secrets: Secrets | null; readonly log: (line: string) => void; readonly signal?: AbortSignal | undefined }): Driven => {
   // The tab the hands are on: the one opened first, then whichever a click opened (`follow.ts`).
   let tabId = o.tabId;
   const { snapshot, withFrames, treeFor } = observationsOn(link, () => tabId);
   const eye = o.eye;
   const trees = createTrees();
   const follow = createFollow(ears, o.tabId);
-  const said: string[] = [];
+  const said: string[] = [], pictures: string[] = [];
   // Where the tab is: the route its navigate committed, when that was heard before these hands listened — the
   // navigate's own word is the tab's URL before it went, `about:blank` on a new tab (E149, 2026-09-26).
   let url = landedOn(ears, tabId, o.url);
   let view: View = { w: 0, h: 0 };
   const off = ears.onMore((h) => {
-    if (h.tabId !== tabId) return;
-    if (h.fact.kind !== 'route') return;
+    if (h.tabId !== tabId || h.fact.kind !== 'route') return;
     if (h.frame === undefined) url = h.fact.data.url;
     trees.routed(tabId, h.frame ?? TOP);
   });
@@ -308,7 +307,7 @@ const drivenOn = (link: Counted, ears: Ears, o: { readonly tabId: number; readon
     if (!steps.success) return err(`browser: a step the page cannot run — ${asked.find((x) => !pageSteps.element.safeParse(x).success)?.step ?? 'unknown'}`);
     const observations = bindingsFor(asked, basis);
     // Each invocation owns its bindings, including hand-created snapshots and off-screen geometry rereads.
-    const hands = handsOn({ link, tabId: () => tabId, say: (line) => { said.push(line); }, tree: (ref) => treeFor(ref, observations), onPage: (page) => onPage(page, observations) });
+    const hands = handsOn({ link, tabId: () => tabId, pictures: o.pictures, say: (line) => { said.push(line); }, keep: (path) => { pictures.push(path); }, tree: (ref) => treeFor(ref, observations), onPage: (page) => onPage(page, observations) });
     const ran = await hands.run(steps.data);
     if (stopped(o.signal)) return err(TURN_STOPPED);
     // A tab or a popup the batch opened: the hands go to it, as a person's eyes do, once it has loaded.
@@ -331,6 +330,7 @@ const drivenOn = (link: Counted, ears: Ears, o: { readonly tabId: number; readon
     facts: () => [...mine().map((h) => factSaid(h.fact, h.frame)), ...said],
     requests: () => mine().flatMap((h) => { const r = requestOf(h.fact); return r === null ? [] : [r]; }),
     downloaded: () => mine().flatMap((h) => (h.fact.kind === 'download' && h.fact.data.path !== undefined ? [h.fact.data.path] : [])),
+    pictures: () => pictures,
     named,
     calls: link.made,
     close: () => {
@@ -363,11 +363,11 @@ export const closeTab = (link: Link, caller: string): Promise<Result<Answer, str
  *  here because this is where the tab is: the looks are cut out of that tab's own picture. */
 /** What a tab is opened with: the eye's seed (T6), the caller whose tab it is (T42), and the store's logins
  *  (T43) — the hand that fills a `secret` step reads them, and nothing else does. */
-export type OpenOptions = { readonly seed?: EyeSeed | null; readonly caller?: string; readonly secrets?: Secrets | null; /** The daemon's log: a secret filled is said, as that and nothing more. */ readonly log?: (line: string) => void; /** The person asked to watch: the tab comes to the front of their screen. */ readonly show?: boolean; readonly signal?: AbortSignal | undefined };
+export type OpenOptions = { readonly seed?: EyeSeed | null; readonly caller?: string; /** Where this caller's pictures are kept. */ readonly pictures?: string | undefined; readonly secrets?: Secrets | null; /** The daemon's log: a secret filled is said, as that and nothing more. */ readonly log?: (line: string) => void; /** The person asked to watch: the tab comes to the front of their screen. */ readonly show?: boolean; readonly signal?: AbortSignal | undefined };
 const handsFor = (link: Counted, ears: Ears, page: Extract<Answer, { readonly of: 'navigate' }>, o: OpenOptions): Driven => {
   const seed = o.seed ?? null;
   const eye = seed === null ? null : createEye({ ...seed, crops: cropsOn(link, page.tabId) });
-  return drivenOn(link, ears, { tabId: page.tabId, url: page.url, eye, secrets: o.secrets ?? null, log: o.log ?? (() => undefined), signal: o.signal });
+  return drivenOn(link, ears, { tabId: page.tabId, url: page.url, eye, pictures: o.pictures, secrets: o.secrets ?? null, log: o.log ?? (() => undefined), signal: o.signal });
 };
 export const openTab = async (backend: Link, url: string, o: OpenOptions = {}): Promise<Result<Driven, string>> => {
   const link = counting(backend, o.signal);
