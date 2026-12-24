@@ -20,6 +20,7 @@ import { keeperLock } from './keeper-lock.js';
 import { snapshotOf } from './keeper-snapshot.js';
 import { newToken, placeOf, PROTOCOL } from './keeper-place.js';
 import { jailFor } from './jail.js';
+import { seeInstalled } from './jail-home.js';
 import { keeperPeer, type KeeperPeer } from './keeper-peer.js';
 import { keeperOperations, type HeldRoom } from './keeper-operations.js';
 import { keeperRoom } from './keeper-packet.js';
@@ -130,7 +131,7 @@ export const serveKeeper = async (): Promise<void> => {
     const before = await previousRoom(s);
     if (!before.ok) return before;
     if (before.value !== null) return ok(status(before.value));
-    await readyMasks();
+    await Promise.all([readyMasks(), seeInstalled()]);
     const door = adapters.find((a) => a.capability.id === s.adapter)?.room;
     if (door === undefined) return err('this adapter has no resident room');
     const egress = createEgress(async (at) => {

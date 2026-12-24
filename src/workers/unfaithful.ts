@@ -20,6 +20,7 @@
 // name whose file is not on disk (`Your local changes … would be overwritten`), as it refused every rebase before.
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readlink, realpath, rm } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { paths, writeOwnerOnly } from '../core/paths.js';
@@ -27,6 +28,7 @@ import { attempt, ok, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
 import { daemonGit } from './daemon-git.js';
 import { withShared, type Installed } from './deps.js';
+import { unreachedSaid } from './installed-programs.js';
 import { wholeWritten } from './jail-written.js';
 
 /** The names that are one file on this disk — one name alone where none shares its file — and that file's bytes at
@@ -233,10 +235,11 @@ export const unfaithfulSaid = async (dir: string, uncommitted: string): Promise<
   return `${listed(changed)} ${UNFAITHFUL}: ${WHY}. No commit made here can hold the change. Put them back with \`git checkout --ignore-skip-worktree-bits -- ${changed.slice(0, NAMED).map(quoted).join(' ')}\` and leave them alone.\n`;
 };
 
-/** The rules one checkout gets: the compiled ones, what is installed in it (`deps.ts withShared`), and the files only
- *  this checkout knows it cannot change. */
+/** The rules one checkout gets: the compiled ones, what is installed in it (`deps.ts withShared`), where the look for
+ *  installed programs stopped short, and the files only this checkout knows it cannot change. */
 export const rulesFor = async (c: Compiled, dir: string, installed: Installed): Promise<Compiled> => {
-  const names = namesOf(await heldIn(dir)), shared = withShared(c, installed);
+  const unreached = unreachedSaid(homedir()), given = withShared(c, installed);
+  const names = namesOf(await heldIn(dir)), shared = unreached === '' ? given : { ...given, rules: `${given.rules}\n- ${unreached}` };
   return names.length === 0 ? shared : { ...shared, rules: `${shared.rules}\n- These files ${UNFAITHFUL}: ${listed(names)}. ${WHY}. Leave them exactly as they are, and leave git’s skip-worktree mark on them: a change to one is refused.` };
 };
 
