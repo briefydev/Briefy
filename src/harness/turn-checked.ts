@@ -9,7 +9,7 @@ import { madeThisTurn, type MadeFact } from './made-here.js';
 export const CHECKED_ID = 'checked-';
 
 type Declared = { readonly name: string; readonly run: string };
-/** `ran`: each declared check run after the last code change, by name, with its own last exit, never a count read out of a runner's free text. `unfiled`: the turn's delegate calls, where none filed anything; 0 otherwise. */
+/** `ran`: each declared check run after the last code change, by name, with its own last exit, never a count read out of a runner's free text. `unfiled`: the turn's delegate calls, where the turn filed nothing; 0 otherwise. */
 export type Receipt = { readonly ran: readonly { readonly name: string; readonly ok: boolean }[]; readonly made: readonly MadeFact[]; readonly unfiled?: number };
 
 /** The line's whole length on the event, but for a first fact longer than it alone: a screen clips it to its own width. */
@@ -31,15 +31,12 @@ const ranIn = (after: readonly Shelled[], declared: readonly Declared[]): Receip
   [...new Map(after.flatMap((s) => checkOf(s, declared).map((name) => [name, s.ok] as const)))].map(([name, ok]) => ({ name, ok }));
 /** **The turn's checks, heard off its own events**: each code change that went through, by an edit or a shell line
  *  (`chat.ran`), clears the shell lines heard before it; each waited-for line after it is kept, read once the turn ends. */
-type Watch = { readonly calls: Map<string, Call>; codeChanged: boolean; after: Shelled[]; delegating: number; delegated: number; filed: number };
-/** What a delegate call files, said while the call is open. */
-const FILED: ReadonlySet<string> = new Set(['task.created', 'goal.planning', 'goal.planned']);
+type Watch = { readonly calls: Map<string, Call>; codeChanged: boolean; after: Shelled[]; delegated: number };
 const codeChanged = (w: Watch): void => { w.codeChanged = true; w.after = []; };
 const answered = (w: Watch, e: Extract<Stamped, { type: 'tool.result' }>): void => {
   const call = w.calls.get(e.callId);
   w.calls.delete(e.callId);
   if (call === undefined) return;
-  if (call.name === 'delegate') w.delegating -= 1;
   if (EDIT_TOOLS.has(call.name) && !failedOutput(e.output) && isCode(pathOf(call))) codeChanged(w);
   // Briefy's own run is made only over a code change, one a shell line made too, which no event here says.
   else if ((w.codeChanged || e.callId.startsWith(CHECKED_ID)) && waitedOut(call, e.output)) w.after.push({ id: e.callId, command: commandOf(call), ok: !failedOutput(e.output) });
@@ -47,22 +44,22 @@ const answered = (w: Watch, e: Extract<Stamped, { type: 'tool.result' }>): void 
 const ownEvent = (w: Watch, e: Stamped): void => {
   if (e.type === 'tool.called') {
     w.calls.set(e.callId, { name: e.name, input: isObject(e.input) ? e.input : {} });
-    if (e.name === 'delegate') { w.delegating += 1; w.delegated += 1; }
+    if (e.name === 'delegate') w.delegated += 1;
   } else if (e.type === 'tool.result') answered(w, e);
   else if (e.type === 'chat.ran' && e.code === true) codeChanged(w);
 };
 
-/** `checks`: the declared checks, read as the turn starts; with none, only Briefy's own end-of-turn run counts. */
-export const receiptWatch = (bus: EventBus, turnId: string, cwd = '', checks: Promise<readonly Declared[]> = Promise.resolve([])): { readonly take: () => Receipt; readonly off: () => void } => {
-  const w: Watch = { calls: new Map(), codeChanged: false, after: [], delegating: 0, delegated: 0, filed: 0 };
+/** `checks`: the declared checks, read as the turn starts; with none, only Briefy's own end-of-turn run counts.
+ *  `filed`: whether the turn filed any work, read off the rows as it ends: a goal is announced after its call answers. */
+export const receiptWatch = ({ bus, turnId, cwd = '', checks = Promise.resolve([]), filed = () => true }: { readonly bus: EventBus; readonly turnId: string; readonly cwd?: string | undefined; readonly checks?: Promise<readonly Declared[]> | undefined; readonly filed?: (() => boolean) | undefined }): { readonly take: () => Receipt; readonly off: () => void } => {
+  const w: Watch = { calls: new Map(), codeChanged: false, after: [], delegated: 0 };
   let declared: readonly Declared[] = [];
   void checks.then((r) => { declared = r; }, () => undefined);
   const off = bus.subscribe((e: Stamped) => {
-    if (FILED.has(e.type) && w.delegating > 0) w.filed += 1;
-    else if ('turnId' in e && e.turnId === turnId) ownEvent(w, e);
+    if ('turnId' in e && e.turnId === turnId) ownEvent(w, e);
   });
   // A turn that ends in a failure takes nothing: what it measured goes with the watch.
-  return { take: () => ({ ran: ranIn(w.after, declared), made: madeThisTurn(cwd, turnId), unfiled: w.filed === 0 ? w.delegated : 0 }), off: () => { off(); madeThisTurn(cwd, turnId); } };
+  return { take: () => ({ ran: ranIn(w.after, declared), made: madeThisTurn(cwd, turnId), unfiled: w.delegated > 0 && !filed() ? w.delegated : 0 }), off: () => { off(); madeThisTurn(cwd, turnId); } };
 };
 
 /** One fact a file, its first word kept: a file made and changed again is still made. */
@@ -77,7 +74,7 @@ const byPath = (made: readonly MadeFact[]): readonly MadeFact[] => {
 
 const ranSaid = (r: Receipt['ran'][number]): string => `${r.name} ${r.ok ? 'passed' : 'failed'}`;
 const fileSaid = (f: MadeFact): string => `${f.verb} ${f.path} (${f.facts.split(' · ').join(', ')})`;
-const unfiledSaid = (n: number): string => `nothing was filed: delegate was refused ${n === 1 ? 'once' : `${String(n)} times`}`;
+const unfiledSaid = (n: number): string => `nothing was filed: delegate was called ${n === 1 ? 'once' : `${String(n)} times`}`;
 
 /** **The receipt's one line**, failed checks first, or null where Briefy measured nothing. It says nothing of what it did not see. */
 const receiptLine = (r: Receipt): string | null => {

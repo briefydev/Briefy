@@ -31,6 +31,11 @@ const kindsOf = (names: string): Result<ReadonlyMap<string, Kind>, string> => {
 /** A worker's path and git's are one file when equal or when one ends in the other at a folder: workers name files
  *  from the folder they stand in as often as from the repo root (`Briefy/src/a.ts` for `src/a.ts`). */
 const samePath = (a: string, b: string): boolean => a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
+/** Whether a path the worker named is the file, or a folder it is in, each spelt as `samePath` lets it be. */
+const covers = (named: string, file: string): boolean => {
+  const parts = file.split('/'), path = named.endsWith('/') ? named.slice(0, -1) : named;
+  return parts.some((_, i) => samePath(path, parts.slice(0, i + 1).join('/')));
+};
 
 const changesOf = (stats: string, names: string, notes: readonly Change[]): Result<Committed, string> => {
   const kinds = kindsOf(names);
@@ -42,7 +47,7 @@ const changesOf = (stats: string, names: string, notes: readonly Change[]): Resu
   // The files the worker wrote about first, in its own order, then the rest in git's: the few the PR body shows are
   // the ones it said most of, not the first five of the alphabet.
   const rank = (c: Change): number => (said(c.path) < 0 ? notes.length : said(c.path));
-  return ok({ changes: changes.sort((a, b) => rank(a) - rank(b)), unheld: notes.map((n) => n.path).filter((path) => !files.some(({ file }) => samePath(path, file))) });
+  return ok({ changes: changes.sort((a, b) => rank(a) - rank(b)), unheld: notes.map((n) => n.path).filter((path) => !files.some(({ file }) => covers(path, file))) });
 };
 
 const committedChanges = async (tree: Tree, notes: readonly Change[]): Promise<Result<Committed, string>> => {

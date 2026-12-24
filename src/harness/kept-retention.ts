@@ -111,7 +111,7 @@ const byPrint = (namings: readonly Naming[]): ReadonlyMap<string, readonly Namin
 
 /** A finished task, as the store reads one: no worker, card, queue or blocker owns it (`lifecycle.ts lifecycleOwnership`). */
 const ended = (row: TaskRow): boolean => lifecycleOwnership('task', row.state, []).status === 'finished';
-/** When a finished task ended: its merge where it was taken (`store-tasks.ts mergedAt`), else its row's last write. */
+/** When a finished task ended: its merge where it was taken (`landings.ts mergedAt`), else its row's last write. */
 const endedAt = (row: TaskRow): number => (row.state === 'merged' ? row.mergedAt : undefined) ?? row.updatedAt;
 
 /** A moment at least the month back from `now`. */

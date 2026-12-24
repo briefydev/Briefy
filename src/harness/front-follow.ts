@@ -13,7 +13,7 @@ const GOING: ReadonlySet<string> = new Set(['planning', 'queued', 'running', 'wa
 /** The line that turn answers: drawn as news until its answer stands in its place (`ui/screens/news-said.ts`). */
 export const FOLLOWS = 'the work you handed out has ended: go on with what the user asked for, or say in a few lines how it ended';
 
-export type Handed = { readonly add: (ids: readonly string[]) => void; /** A turn whose filings keep its id: its tasks and its goals, read off their rows, so a goal filed with no task yet is followed too. */ readonly by: (turn: string) => void; readonly any: () => boolean; /** True once, when all of it has come to rest. */ readonly rested: () => boolean; readonly drop: () => void };
+export type Handed = { readonly add: (ids: readonly string[]) => void; /** A turn whose filings keep its id: its tasks and its goals, read off their rows, so a goal filed with no task yet is followed too. */ readonly by: (turn: string) => void; /** Whether a turn filed any work, asked as it ends: rows that cannot be read never say it filed none. */ readonly filed: (turn: string) => () => boolean; readonly any: () => boolean; /** True once, when all of it has come to rest. */ readonly rested: () => boolean; readonly drop: () => void };
 export const handedOut = (o: { readonly store: Pick<Store, 'task' | 'goal' | 'workFrom'> }): Handed => {
   const out = new Set<string>(), turns = new Set<string>();
   const all = (): readonly string[] => [...out, ...[...turns].flatMap((turn) => { const filed = o.store.workFrom(turn); return filed.ok ? filed.value : []; })];
@@ -25,6 +25,7 @@ export const handedOut = (o: { readonly store: Pick<Store, 'task' | 'goal' | 'wo
   return {
     add: (ids) => { for (const id of ids) out.add(id); },
     by: (turn) => { turns.add(turn); },
+    filed: (turn) => () => { const work = o.store.workFrom(turn); return !work.ok || work.value.length > 0; },
     any: () => all().length > 0,
     rested: () => all().length > 0 && !all().some(going) && dropped(),
     drop: () => { dropped(); },

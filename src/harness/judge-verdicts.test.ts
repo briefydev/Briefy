@@ -13,7 +13,7 @@ import { codexApproval } from '../workers/codex.js';
 import type { Profile } from './modes.js';
 import { WORKER } from '../core/budgets.js';
 import { useKeptOut } from '../core/secrets.js';
-import { learnKeptOut } from '../workers/kept-out.js';
+import { learnKeptOut, namesAnswered } from '../workers/kept-out.js';
 import { namesBeingAsked, SETTING, TOKEN } from '../workers/kept-out-fixture.js';
 import { answerOf, type Answer } from '../workers/filter.js';
 
@@ -148,6 +148,16 @@ describe('with the wall off', () => {
     expect(setting).toBe('(allowed)');
     expect(token).toContain(`taint — ${TOKEN} was read earlier in this task`);
     expect(file).toContain('taint — .env was read earlier in this task');
+  });
+
+  it('says why a variable no one answered for holds a call once it does, not when it is read', async () => {
+    const { answer, said } = await namesBeingAsked('openai-api:silent', '{}'), r = room({ ...LIVE, unfenced: true });
+    answer();
+    await namesAnswered();
+    r.ran('Bash', { command: `echo $${SETTING}` });
+    expect(said).toEqual([]);
+    expect(await parked(r, shell('swift build'))).toContain(`taint — ${SETTING} was read earlier in this task`);
+    expect(said.map((line) => line.includes(`${SETTING} may hold a secret`))).toEqual([true]);
   });
 
   it('raises a card at once while a variable is being asked about', async () => {

@@ -67,6 +67,9 @@ describe('the front prefix', () => {
     expect(tools().list().reduce((n, t) => n + words(t.description), 0)).toBeLessThanOrEqual(2450);
     expect(profile).toContain('Do the work here yourself, as you would alone.');
     expect(profile).not.toMatch(/\^Z|always delegated/u);
+    // Whether a check gates the work is the repo's to say, so the filing's answer says it (`delegated.ts noteOf`).
+    expect(profile).toContain('the checks the project declares, if any');
+    expect(profile).not.toContain('lands only when');
     // Said once, in the tool it is about: the door refuses a resume in the chat's own words.
     expect(act.description.match(/exactly as they typed them/gu)).toHaveLength(1);
     const line = 'resume 15: the imports still name the renamed .js files, so point them at the .ts ones';

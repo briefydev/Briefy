@@ -44,6 +44,9 @@ const costSaid = (r: TaskRow): string => (!TERMINAL.has(r.state) && r.costUsd ==
  *  2026-11-28: the chat named such a row "Review Review · …"). */
 const lineOf = (r: TaskRow, row: Row): string => (r.reviewOf === null ? partOf('brief', r.brief, row) : `the review of #${r.reviewOf}`);
 
+/** Its goal, and whether its work is on the goal's branch yet: `done` alone does not say it landed. */
+const goalSaid = (r: TaskRow): readonly string[] => (r.goalId === null ? [] : [`goal ${r.goalId}${r.goalLandedAt === undefined ? '' : ', landed on its branch'}`]);
+
 /** **What it made, and where the person has it** (`core/made.ts`): the chat read "no kept file" off a film it had kept. */
 const madeSaid = (made: string): readonly string[] => (made === '' ? [] : [`made: ${made}`]);
 
@@ -60,7 +63,7 @@ const taskLine = (r: TaskRow, o: { readonly gate: string | null; readonly made: 
     ...paidSaid(r.adapter),
     costSaid(r),
     r.branch === null || r.branch === '' ? 'no branch' : `branch ${r.branch}`,
-    ...(r.goalId === null ? [] : [`goal ${r.goalId}`]),
+    ...goalSaid(r),
     ...(r.checks === '' ? [] : [r.checks]),
     lineOf(r, { id: r.id, whole: o.whole === true }),
     ...(r.lastAction === '' ? [] : [`last: ${r.lastAction}`]),

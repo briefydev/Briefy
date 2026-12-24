@@ -134,8 +134,8 @@ describe('verifier gate', () => {
     expect(whole.checks.find((c) => c.name === 'summary')).toEqual({ name: 'summary', ok: true, evidence: '2 changed paths all reported' });
     expect(whole.passed).toBe(true);
     // 2026-11-16: the list is read from the commits (`workers/committed.ts`); a file the worker named besides them is said.
-    const named = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: { ...report(['a.txt', 'b.txt']), unheld: ['c.txt'] } });
-    expect([named.passed, named.checks.find((c) => c.name === 'summary')?.evidence]).toEqual([true, 'warning: report names files its commits do not hold: c.txt']);
+    const named = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: { ...report(['a.txt', 'b.txt']), unheld: ['c.txt', 'a.txt, b.txt'] } });
+    expect([named.passed, named.checks.find((c) => c.name === 'summary')?.evidence]).toEqual([true, 'warning: report lists paths that match no file its commits changed: “c.txt”, “a.txt, b.txt”']);
   });
 
   it('tells the next leg what was only said, under what refused the report', async () => {
@@ -501,7 +501,7 @@ describe('a gate that ran nothing is ungated, never a plain pass', () => {
     commitAll(dir, 'nothing declared');
     const v = await workOn(dir);
     expect([v.passed, v.ungated]).toEqual([true, true]);
-    expect(v.checks.find((c) => c.name === 'checks')?.evidence).toBe('ungated — no checks ran · no checks declared in .briefy.json, so Briefy ran none of this project’s tests and checked only the commit and its summary; /checks ci has your agent declare them');
+    expect(v.checks.find((c) => c.name === 'checks')?.evidence).toBe('ungated — no checks ran · no checks declared in .briefy.json, so Briefy runs none of this project’s tests before work lands and checks only the commit and its summary; /checks ci has your agent declare them');
   });
 
   it('takes pytest’s exit 5 — no tests collected — as nothing ran, never as the worker’s failure', async () => {
@@ -592,7 +592,7 @@ describe('the gate is the repo’s, never the spec’s', () => {
   it('judges by the contract alone, and the verdict has no accept: row', async () => {
     const { dir, base } = await committedRepo();
     const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['feature.txt']) });
-    expect(v.checks.map((c) => c.name)).toEqual(['committed', 'summary', 'checks', 'tests cut']);
+    expect(v.checks.map((c) => c.name)).toEqual(['committed', 'summary', 'checks', 'test files']);
     expect(v.passed).toBe(true);
   });
 
@@ -643,7 +643,14 @@ describe('the gate is the repo’s, never the spec’s', () => {
     // The repo declares no check: the worker already heard that, so nothing proving its change is a note too.
     const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.test.js', 'two.js.bak', 'kept.test.js']), sentBack: () => true });
     expect(v.passed).toBe(true);
-    expect(v.checks.find((c) => c.name === 'tests cut')).toEqual({ name: 'tests cut', ok: true, warning: true, evidence: 'warning: sum.test.js deleted · two.test.js deleted · kept.test.js -1 +1 — read why before you merge' });
+    expect(v.checks.find((c) => c.name === 'test files')).toEqual({ name: 'test files', ok: true, warning: true, evidence: 'warning: sum.test.js deleted · two.test.js deleted · kept.test.js -1 +1 — read why before you merge' });
+  });
+
+  it('never calls a test file that only gained lines cut, and still says it changed', async () => {
+    const { dir } = await committedRepo({ 'sum.test.js': "it('adds', () => {});\n" }), base = headSha(dir);
+    await commitFiles(dir, { 'sum.test.js': "it('adds', () => {});\nit('adds twice', () => {});\n" }, 'one more case');
+    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['sum.test.js']), sentBack: () => true });
+    expect(v.checks.filter((c) => c.warning === true && c.evidence.includes('sum.test.js')).map((c) => [c.name, c.evidence])).toEqual([['test files', 'warning: sum.test.js -0 +1 — read why before you merge']]);
   });
 });
 
@@ -692,7 +699,7 @@ describe('what a checkout changed', () => {
     });
     expect(v.checks.find((c) => c.name === 'summary')).toEqual({ name: 'summary', ok: true, evidence: '4 changed paths all reported' });
     expect(v.passed).toBe(true);
-    expect(v.checks.find((c) => c.name === 'tests cut')?.evidence).toContain('removed.test.ts deleted');
+    expect(v.checks.find((c) => c.name === 'test files')?.evidence).toContain('removed.test.ts deleted');
 
     // Main independently makes the same edit; it still belongs to the task's earlier commit.
     await commitFiles(repo, { 'main.txt': 'only main\n', 'after.txt': 'from main\n', 'shared.txt': 'the main side\n', 'same.txt': 'B\n' }, 'main moves on');
@@ -1489,9 +1496,9 @@ describe('a goal branch, checked', () => {
     await commitFiles(dir, { 'src/release.ts': 'export {};\n' }, 'release moves on');
     gitSync(path, ['merge', '-q', '--no-edit', 'release']);
     const v = await verifiedGoal({ store: freshStore(), bus: createBus(), jail: () => unjailed() }, 'g1', { path, repo: dir, base: started, branch: 'goal' }, 's');
-    expect({ passed: v.passed, text: v.text }).toEqual({ passed: true, text: 'committed ✓ · summary ✓ · checks ✓ · lint ✓ · tests cut ✓' });
+    expect({ passed: v.passed, text: v.text }).toEqual({ passed: true, text: 'committed ✓ · summary ✓ · checks ✓ · lint ✓ · test files ✓' });
     if (v.checks === undefined) throw new Error('goal verification omitted its checks');
-    expect(v.checks.map((check) => ({ name: check.name, ok: check.ok }))).toEqual([{ name: 'committed', ok: true }, { name: 'summary', ok: true }, { name: 'checks', ok: true }, { name: 'lint', ok: true }, { name: 'tests cut', ok: true }]);
+    expect(v.checks.map((check) => ({ name: check.name, ok: check.ok }))).toEqual([{ name: 'committed', ok: true }, { name: 'summary', ok: true }, { name: 'checks', ok: true }, { name: 'lint', ok: true }, { name: 'test files', ok: true }]);
     expect(v.checks.find((check) => check.name === 'lint')).toMatchObject({ scoped: true });
   });
 });

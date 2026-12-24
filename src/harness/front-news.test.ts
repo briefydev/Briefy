@@ -22,6 +22,8 @@ const MODEL_SAID = 'the model reported it';
 const MODEL = 'plan-b:model-b';
 /** …or, where a test says so, one whose tools Briefy runs: it hands a job out on its first round, and answers on the rest. */
 let handsOut = false;
+/** What it hands out beside the job's words. */
+let handing: Readonly<Record<string, unknown>> = {};
 /** The task it tells `commas` once a worker's question is put to it; '' to say it does not know. */
 let answersWith = '';
 const delegating = (): Provider => ({
@@ -30,7 +32,7 @@ const delegating = (): Provider => ({
   stream: async function* stream(req): AsyncGenerator<StreamEvent> {
     const last = req.messages.at(-1);
     sent.push(last?.role === 'user' ? last.content : (last?.role ?? ''));
-    if (sent.length === 1) yield { type: 'tool_call', call: { id: 'c1', name: 'delegate', input: { task: 'add split', mode: 'implement' } } };
+    if (sent.length === 1) yield { type: 'tool_call', call: { id: 'c1', name: 'delegate', input: { task: 'add split', mode: 'implement', ...handing } } };
     else if (answersWith !== '' && last?.role === 'user' && last.content.includes('asks: “')) yield { type: 'tool_call', call: { id: 'c2', name: 'act', input: { verb: 'tell', id: answersWith, text: 'commas' } } };
     else yield { type: 'delta', text: MODEL_SAID };
     yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
@@ -83,7 +85,7 @@ describe('the front on a model, woken by news', () => {
   };
 
   /** A chat on `dial` that has handed out one job, and that job's id. */
-  const handing = async (dial: 'full-auto' | 'manual'): Promise<{ readonly b: Awaited<ReturnType<typeof chatOn>>; readonly id: string }> => {
+  const handedOn = async (dial: 'full-auto' | 'manual'): Promise<{ readonly b: Awaited<ReturnType<typeof chatOn>>; readonly id: string }> => {
     const b = await chatOn(await tempRepo(), MODEL);
     // With no workers a job fails as it starts, and that news could wake the chat before the test's own does.
     vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
@@ -99,7 +101,7 @@ describe('the front on a model, woken by news', () => {
   const onBothDials = async (news: (b: Awaited<ReturnType<typeof chatOn>>, id: string) => { readonly quiet: () => void; readonly landed: () => void }, said: (line: string, id: string) => boolean): Promise<void> => {
     handsOut = true;
     for (const dial of ['full-auto', 'manual'] as const) {
-      const { b, id } = await handing(dial), before = sent.length;
+      const { b, id } = await handedOn(dial), before = sent.length;
       expect(handedBy(b.store, id)).toEqual(['delegated', { ok: true, value: [id] }]);
       b.store.updateTask(id, { state: 'running' });
       const lands = news(b, id);
@@ -127,9 +129,9 @@ describe('the front on a model, woken by news', () => {
   });
 
   /** A chat that filed one task on `dial`, and what it does with the turn a worker's question takes. */
-  const asked = async (dial: 'full-auto' | 'manual', does: 'tells' | 'says'): ReturnType<typeof handing> => {
+  const asked = async (dial: 'full-auto' | 'manual', does: 'tells' | 'says'): ReturnType<typeof handedOn> => {
     handsOut = true;
-    const chat = await handing(dial);
+    const chat = await handedOn(dial);
     answersWith = does === 'tells' ? chat.id : '';
     return chat;
   };
@@ -153,5 +155,22 @@ describe('the front on a model, woken by news', () => {
     expect(await b.front.asked({ taskId: typed.ok ? typed.value : '', question: 'tabs?', options: [] })).toBeUndefined();
     expect(sent).toHaveLength(before);
     await b.stop();
+  });
+
+  // A goal's row is written as its call is answered, and announced only after: the row is what says it was filed.
+  it.each([
+    ['a goal of two pieces', { tasks: [{ task: 'add split' }, { task: 'use split', after: [1] }] }, undefined],
+    ['nothing, its goal being none there is', { onGoal: 'g99' }, 'checked: nothing was filed: delegate was called once'],
+  ] as const)('ends a turn that filed %s with what its rows say', async (_what, input, receipt) => {
+    [handsOut, handing] = [true, input];
+    const b = await chatOn(await tempRepo(), MODEL), said: (string | undefined)[] = [];
+    vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+    b.bus.subscribe((e) => { if (e.type === 'turn.done') said.push(e.receipt); });
+    sent.length = 0;
+    await b.front.run('add split');
+    const goals = b.store.goals();
+    expect({ goals: goals.ok && goals.value.length, said }).toEqual({ goals: receipt === undefined ? 1 : 0, said: [receipt] });
+    await b.stop();
+    [handsOut, handing] = [false, {}];
   });
 });

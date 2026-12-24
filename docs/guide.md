@@ -106,7 +106,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    reported it. Where the vendor names none, it says the model Briefy asked for, followed by `(asked for)`; the
    status line, the board, a task's screen and a report's usage say it the same way.
 4. **Watch it work.** Workers on the left, sorted by what needs you; the chat in the middle; the board on the right
-   with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. Below
+   with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. A
+   goal's tasks land on the goal's own branch first: **Done today** marks them `on goal` until the goal is merged. Below
    full-auto, a card asks before most risky steps.
 5. **Land it.** For **Add rate limiting to the upload route** (#3), use `/diff 3` to read it, `/merge 3` to merge it,
    or `/pr 3` for a pull request (needs `gh`).
@@ -244,8 +245,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   `.briefy.json` has for it. For a check not named there, Briefy asks your chat's model once whether the task, with what
   you told it since, asked for it to pass. Either way, a red in that check goes back to the agent until it is green or
   the tries are spent.
-  A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json, so Briefy ran
-  none of this project’s tests`. Where the task changed code and none of the checks declared where it lands ran on
+  A repo that declares no checks has no gate, and the task says so: `no checks declared in .briefy.json, so Briefy runs
+  none of this project’s tests before work lands`. Where the task changed code and none of the checks declared where it lands ran on
   that change, the work goes back once, asking the agent to declare the check that proves it; the task then finishes
   `ungated` with that said, and a check its own branch added does not change that: the verdict says only the task's
   own checks ran. Nothing is written into your repo to hide that.
@@ -355,10 +356,11 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   Finished work with nothing a review reads —
   a lock file alone, a merge that changed no file — says `review: none · no changes to review`. Automatic reviews,
   `/review` and reviews resumed after a restart all skip it.
-- **One review, one fix round.** Every must-fix goes back to the worker once. Briefy then runs the check it came
-  with, and what is still red is a note on the work. One that came with no check Briefy can run is a note too, which says
-  nothing shows it fixed. The task's line and the merge's note name the first of them and count the rest, so you know what
-  landed unfixed without opening the review. No second review reads the fix.
+- **One review, one fix round.** Every must-fix goes back to the worker once. Briefy then runs the check it came with,
+  and what is still red is a note on the work. One that came with no check Briefy can run is a note too, which says
+  nothing shows it fixed, and so is one whose check gave no result, with what stopped it. The task's line and the
+  merge's note name the first of them and count the rest, so you know what landed unfixed without opening the review.
+  No second review reads the fix.
 - **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. A folder
   starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
@@ -924,16 +926,16 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   space is words, so following them would take ordinary files and output for secrets, and a variable that holds one
   is most often a setting (`NODE_ENV=development`). Such a value is still never given to a worker. Which variables hold a secret and which a setting (`GOPROXY`, a
   terminal's bundle id) is asked of the chat model once per variable, those with a short or spaced value included, by
-  the variable's name alone, never its value; the answer is kept in Briefy's store and a notice names the variables it
-  called settings whose values were held until then. Once a variable with a short or spaced value is said to hold a
+  the variable's name alone, never its value; the answer is kept in Briefy's store, and the daemon's log
+  (`~/.briefy/daemon.log`) names the variables it called settings whose values were held until then. Once a variable with a short or spaced value is said to hold a
   secret, a read of it is held; a value of 16 characters or more with spaces is then hidden and held wherever it shows,
   and a shorter one is still not looked for in text. Until the model has answered, a longer value with no space is a
   secret; a command that reads one being asked about waits up to 15 seconds for the answer and is decided on it. The
   question goes only through the model's door with no tools, is booked as the chat's own calls are, and on a local
   model waits its turn. A chat model with no such door (an agent chat such as Cursor or Copilot, or integrated plan
-  chat) is not asked: a notice says so once, with the `envSecrets` line to edit, the values stay secrets, and the next
-  chat model you pick is asked. Where
-  the question fails (offline, signed out), a notice says so and it is asked again the next time you open `briefy`. A
+  chat) is not asked: the values stay secrets, and the next chat model you pick is asked. Where the question fails
+  (offline, signed out), it is asked again the next time you open `briefy`. Either is in the log, and in the chat only
+  once a variable nobody has answered for holds work: why it counts as a secret, with the `envSecrets` line to edit. A
   setting's value is no longer hidden or held, and is still never given to a worker. Your word stands over the
   model's: `"envSecrets": { "GOPROXY": false, "DEPLOY_TOKEN": true }` in `~/.briefy/config.json`, read when the daemon
   starts and each time you open `briefy`. A key Briefy holds, and a credential in its vendor's format, stay secrets

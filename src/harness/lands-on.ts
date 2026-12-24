@@ -1,9 +1,6 @@
-// **Where work lands, said one way everywhere** (task row 123; the owner, 2026-10-10, over Codex room #162: "if i merge
-// here which branch will it get merged to ? and from which branch and whats its own branch ?" → "isnt it sounding
-// confusing ?"). A merge landed on whatever branch your checkout stood on at that moment, so the answer moved with every
-// `git switch`, no screen said it, and one project's target branch steered every repo. Now the branch work lands on is
-// kept with it when it opens: your `into` setting for this repo, else the branch your checkout is on. It never follows your checkout after that; you change it (`/into`). The merge, the pull request's base,
-// "landed outside Briefy", an undo and every screen read it here.
+// **Where work lands, said one way everywhere**: the branch work lands on is kept with it when it opens, your `into`
+// setting for this repo, else the branch your checkout is on. It never follows your checkout after that; you change it
+// (`/into`). The merge, the pull request's base, "landed outside Briefy", an undo and every screen read it here.
 import type { EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { settingIn } from '../core/setting.js';
@@ -63,11 +60,9 @@ export const sayLanding = async (d: Says, taskId: string, at: { readonly path: s
   const landsOn = row.landsOn ?? (await landingNow(d.repo));
   if (row.landsOn === null) d.store.updateTask(taskId, { landsOn });
   if (row.room !== '' && at.path !== '') await writeBranchFile(at.path, { branch: at.branch, landsOn });
-  const origin = await repoGit(d.repo, ['remote', 'get-url', '--push', 'origin']);
-  const publishes = origin.ok ? { publishes: originPlace(origin.value.trim()) === 'github' ? 'pr' as const : 'push' as const } : {};
-  d.bus.emit({ type: 'task.landing', taskId, branch: at.branch, landsOn, ...publishes });
+  const place = await placeOfOrigin(d.repo);
+  d.bus.emit({ type: 'task.landing', taskId, branch: at.branch, landsOn, ...(place === null ? {} : { publishes: place === 'github' ? 'pr' : 'push' }) });
 };
-
 
 /** The branches on origin whose tip is `head`, by a read of origin's refs: [] where it holds none or cannot be read. */
 const onOrigin = async (repo: string, head: string): Promise<readonly string[]> => {
@@ -79,23 +74,21 @@ const onOrigin = async (repo: string, head: string): Promise<readonly string[]> 
   });
 };
 
-/** Where origin is no GitHub, the branch on origin that already holds the finished head, so no push is offered. */
-/** Where origin is when it is no GitHub, or null where it is GitHub or there is none. */
-const notGithub = async (repo: string): Promise<'folder' | 'host' | null> => {
+/** Where origin is, or null where there is none. */
+const placeOfOrigin = async (repo: string): Promise<ReturnType<typeof originPlace> | null> => {
   const origin = await repoGit(repo, ['remote', 'get-url', '--push', 'origin']);
-  if (!origin.ok) return null;
-  const place = originPlace(origin.value.trim());
-  return place === 'github' ? null : place;
+  return origin.ok ? originPlace(origin.value.trim()) : null;
 };
 /** The work's branch and landing, where it lands alone on a branch of its own; null otherwise. */
 const ownLanding = (store: Says['store'], taskId: string): { readonly branch: string; readonly landsOn: string } | null => {
   const row = taskIn(store, taskId);
   return row === undefined || !landsAlone(row) || row.branch === null || row.branch === '' ? null : { branch: row.branch, landsOn: row.landsOn ?? '' };
 };
+/** Where origin is no GitHub, the branch on origin that already holds the finished head, so no push is offered. */
 export const sayPublished = async (d: Says, taskId: string, at: { readonly head: string }): Promise<void> => {
   const own = ownLanding(d.store, taskId);
-  const place = own === null ? null : await notGithub(d.repo);
-  if (own === null || place === null) return;
+  const place = own === null ? null : await placeOfOrigin(d.repo);
+  if (own === null || place === null || place === 'github') return;
   const pushed = (await onOrigin(d.repo, at.head))[0];
   if (pushed !== undefined) d.bus.emit({ type: 'task.landing', taskId, ...own, publishes: 'push', pushed });
 };

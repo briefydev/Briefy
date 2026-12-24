@@ -144,7 +144,7 @@ export type Declared = { readonly checks: readonly DeclaredCheck[]; readonly slo
 export const LOOP_REMOVED = `the lean loop was removed: ${DECLARATION}'s "loop" key is ignored and this repo runs the default path`;
 
 /** The note for a repo with no declaration: nothing blocks, and the one way to get checks is said. */
-export const NONE_DECLARED = `no checks declared in ${DECLARATION}, so Briefy ran none of this project’s tests and checked only the commit and its summary; /checks ci has your agent declare them`;
+export const NONE_DECLARED = `no checks declared in ${DECLARATION}, so Briefy runs none of this project’s tests before work lands and checks only the commit and its summary; /checks ci has your agent declare them`;
 
 /** Whether a task here may be judged at all: a declaration it can read — or none, which holds with its note and is
  *  said `ungated` on the verdict. Only a declaration the parser cannot read fails it. */

@@ -71,6 +71,31 @@ const answering = async (legs: readonly (Readonly<Record<string, unknown>> | nul
   return { asked: sent.slice(1), report: r.ok ? r.value : r.error };
 };
 
+describe('a task sent back', () => {
+  // The repo declares no check, so the first report goes back once, and the round that answers it only declares one.
+  it('says what every round did, the work first, on its row, its report and its done line, and still after it is resumed', async () => {
+    const said = [HEADLINE, 'Declare a check that runs dbl', 'Say in the readme what dbl does'];
+    const files = [{ 'dbl.mjs': BUILT }, { [DECLARATION]: declarationText([{ name: 'ran', run: 'true' }]) }, { 'readme.md': 'dbl doubles\n' }];
+    let legs = 0;
+    const worker = adapterOf((o) => async function* leg() {
+      const at = legs;
+      legs += 1;
+      await commitFiles(o.cwd, files[at] ?? {}, `builder: ${String(at)}`);
+      yield reportWith(said[at] ?? '', files.slice(0, at + 1).flatMap((f) => Object.keys(f)));
+    });
+    const { b, seen } = await observe(worker, await fixtureRepo({ 'dbl.mjs': 'export const dbl = () => 0;\n' }, 'base'));
+    await unattended(b);
+    const summaryOf = (): string | undefined => { const row = b.store.task('1'); return row.ok ? row.value?.summary : row.error.message; };
+    const first = await runOne(b, '1', 'make dbl double its number');
+    const whole = said.slice(0, 2).join('\n');
+    expect([first.ok ? first.value.summary : first.error, summaryOf()]).toEqual([whole, whole]);
+    const again = await b.runner?.resume('1');
+    await b.stop();
+    expect(again?.ok === true ? again.value.summary : again?.error).toBe(said.join('\n'));
+    expect(seen.flatMap((e) => (e.type === 'task.done' ? [e.summary] : []))).toEqual([whole, said.join('\n')]);
+  }, 60_000);
+});
+
 describe('a report with a field missing or wrong', () => {
   const FIRST = { confidence: 85, changes: [{ path: 'dbl.mjs', kind: 'modified', note: 'doubles' }], decisions: ['kept the export'], notes: 'read it first' };
 

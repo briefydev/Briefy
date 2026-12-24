@@ -53,7 +53,8 @@ let yours: Readonly<Record<string, boolean>> = {};
 const heldAs = (k: Known, o: { readonly unanswered: boolean }): boolean => (k.variable === undefined ? o.unanswered : yours[k.variable] ?? judged.get(k.variable) ?? o.unanswered);
 const publish = (): void => { useKeptOut([...learnt.filter((k) => heldAs(k, { unanswered: true })), ...unfollowed.filter((k) => heldAs(k, { unanswered: false }))]); };
 
-/** What asking needs: where answers are kept, the person's word read now, and where a verdict is said. */
+/** What asking needs: where answers are kept, the person's word read now, and where the person is told what holds
+ *  their work. */
 export type Judge = {
   readonly store: Pick<EnvNameStore, 'envNamesJudged' | 'judgeEnvName'>;
   readonly yours: () => Promise<Readonly<Record<string, boolean>>>;
@@ -69,8 +70,8 @@ let chat: Chat | null = null;
  *  on included: asked again of the next model. A question that failed leaves its names to be asked again at the next
  *  chance. */
 const flying = new Set<string>(), unanswered = new Set<string>();
-/** Whether the person was told the chat model now is asked nothing: told once a model. */
-let toldUnasked = false;
+/** Why no one has answered for a name, until the person is told: said where it holds work (`secretHeld`). */
+const unsettled = new Map<string, string>();
 
 /** How many names one question carries, and how long it may take. */
 const NAMES_A_QUESTION = 50;
@@ -100,16 +101,19 @@ const answersIn = (reply: string, names: readonly string[]): ReadonlyMap<string,
   return answers;
 };
 
+/** The line for `config.json` as it stands, each name a secret: pasted unread it gives nothing away. */
+const wordFor = (names: readonly string[]): string => `"envSecrets": ${JSON.stringify(Object.fromEntries(names.map((n) => [n, true])))}`;
+
 const settingsSaid = (names: readonly string[]): string =>
-  `The chat model judged ${names.join(', ')} ${names.length === 1 ? 'a setting' : 'settings'}, not secrets: Briefy no longer hides their values or holds work that shows them. Workers are still not given them. To make one a secret again, set "envSecrets": { "<NAME>": true } in ${paths.config}.`;
+  `the chat model judged that ${names.join(', ')} ${names.length === 1 ? 'holds a setting, not a secret: its value is' : 'hold settings, not secrets: their values are'} no longer hidden, and no work is held for ${names.length === 1 ? 'it' : 'them'}. Workers are still not given ${names.length === 1 ? 'it' : 'them'}. To make ${names.length === 1 ? 'it a secret' : 'them secrets'} again, put this in ${paths.config}: ${wordFor(names)}`;
 
-const unaskedSaid = (id: string, names: readonly string[], why: string): string =>
-  `${id} could not be asked whether ${names.length === 1 ? 'an environment variable holds a secret' : `${String(names.length)} environment variables hold secrets`} (${why}), so their values stay secrets: hidden, and holding work that shows them. It is asked again the next time briefy is opened. To settle one yourself, set "envSecrets": { "<NAME>": false } in ${paths.config}.`;
-
-const doorlessSaid = (id: string, names: readonly string[], why: string): string =>
-  `${id} is not asked whether environment variables hold secrets (${why}), so every value not yet answered stays a secret: hidden, and holding work that shows them. The chat model picked next is asked. To settle them yourself, put this in ${paths.config} with true made false for each that is only a setting: "envSecrets": ${JSON.stringify(Object.fromEntries(names.map((n) => [n, true])))}. It is read each time briefy is opened.`;
+const heldSaid = (name: string, why: string): string =>
+  `Work was held because ${name} may hold a secret, and ${why}. To settle it yourself, put this in ${paths.config}, with true made false if it is only a setting: ${wordFor([name])}. It is read each time briefy is opened.`;
 
 const namesOf = (known: readonly Known[]): readonly string[] => [...new Set(known.flatMap((k) => k.variable ?? []))];
+
+/** `names` left without an answer by the chat model now, and why. */
+const leftOpen = (names: readonly string[], why: string): void => { names.forEach((n) => { unanswered.add(n); unsettled.set(n, why); }); };
 
 /** One batch asked; why not, where the question failed. */
 const askBatch = async (at: Chat, j: Judge, names: readonly string[]): Promise<string | null> => {
@@ -122,17 +126,18 @@ const askBatch = async (at: Chat, j: Judge, names: readonly string[]): Promise<s
     if (!kept.ok) log(`the answer for ${name} was not kept, so it is asked again at the next start: ${kept.error.message}`);
     judged.set(name, secret);
   }
-  names.filter((n) => !answers.has(n)).forEach((n) => unanswered.add(n));
+  answers.forEach((_secret, n) => unsettled.delete(n));
+  leftOpen(names.filter((n) => !answers.has(n)), `${at.c.id} gave no answer for it`);
   if (answers.size < names.length) log(`${at.c.id} answered ${String(answers.size)} of ${String(names.length)} environment variable names; the rest stay as they were`);
   publish();
-  // Only what was held until now is said: a value never followed changes nothing by being a setting.
+  // Only what was held until now is logged: a value never followed changes nothing by being a setting.
   const followed = namesOf(learnt), settings = [...answers].filter(([name, secret]) => !secret && yours[name] === undefined && followed.includes(name)).map(([name]) => name);
-  if (settings.length > 0) j.said(settingsSaid(settings));
+  if (settings.length > 0) log(settingsSaid(settings));
   return null;
 };
 
 /** `names` put to the chat model, a batch at a time; why not, where a question failed. The first that fails, or
- *  throws, ends the round: the rest would fail alike, and the person is told once. None is left as being asked. */
+ *  throws, ends the round: the rest would fail alike. None is left as being asked. */
 const askAll = (at: Chat, j: Judge, names: readonly string[]): Promise<string | null> => {
   const batches = Array.from({ length: Math.ceil(names.length / NAMES_A_QUESTION) }, (_v, i) => names.slice(i * NAMES_A_QUESTION, (i + 1) * NAMES_A_QUESTION));
   return batches.reduce<Promise<string | null>>((before, batch) => before.then((why) => why ?? askBatch(at, j, batch)), Promise.resolve(null)).catch((cause: unknown) => (cause instanceof Error ? cause.message : String(cause))).finally(() => { names.forEach((n) => flying.delete(n)); });
@@ -146,8 +151,8 @@ const askNames = async (): Promise<void> => {
   const open = (known: readonly Known[]): readonly string[] => namesOf(known).filter((n) => yours[n] === undefined && !judged.has(n) && !flying.has(n) && !unanswered.has(n));
   const names = open(learnt), rest = open(unfollowed).filter((n) => !names.includes(n)), door = toolFreeDoor(at.c);
   if (!door.ok) {
-    [...names, ...rest].forEach((n) => unanswered.add(n));
-    if (names.length > 0 && !toldUnasked) { toldUnasked = true; j.said(doorlessSaid(at.c.id, names, door.error)); }
+    leftOpen([...names, ...rest], `${at.c.id} is not asked which variables do (${door.error})`);
+    if (names.length > 0) log(`${at.c.id} is not asked whether ${names.join(', ')} may hold secrets (${door.error}), so their values stay secrets`);
     return;
   }
   [...names, ...rest].forEach((n) => flying.add(n));
@@ -160,9 +165,9 @@ const askNames = async (): Promise<void> => {
     return;
   }
   rest.forEach((n) => flying.delete(n));
-  const left = names.filter((n) => !judged.has(n) && !unanswered.has(n));
-  if (left.length > 0) j.said(unaskedSaid(at.c.id, left, failed));
-  else log(`environment variable names were not asked about to the end: ${failed}`);
+  // Not `unanswered`: these are asked again at the next chance.
+  names.filter((n) => !judged.has(n) && !unanswered.has(n)).forEach((n) => unsettled.set(n, `${at.c.id} could not be asked whether it does (${failed}); it is asked again the next time briefy is opened`));
+  log(`environment variable names were not asked about to the end, so the values of those left stay secrets: ${failed}`);
 };
 const asking = (): void => { void askNames().catch((cause: unknown) => { log(`environment variable names were not asked about: ${cause instanceof Error ? cause.message : String(cause)}`); }); };
 
@@ -179,6 +184,14 @@ const awaiting = (names: readonly string[], round: Promise<unknown>): void => {
 /** Whether `secret`, as a read of one is named (`floors.ts secretReadIn`), is a variable being asked about now, or its
  *  value, and may still be waited for. */
 export const inQuestion = (secret: string): boolean => [...awaited].some((n) => secret === n || secret === saidOf(n));
+/** **A read of `secret` held work**: where it is a variable no one has answered for, the person is told once why it
+ *  counts as a secret and how to settle it. Until it holds something, that is the log's to say. */
+export const secretHeld = (secret: string): void => {
+  const open = [...unsettled].find(([n]) => (secret === n || secret === saidOf(n)) && yours[n] === undefined && !judged.has(n));
+  if (open === undefined) return;
+  unsettled.delete(open[0]);
+  judge?.said(heldSaid(...open));
+};
 /** **Once the names being asked about now are answered**, have been waited for long enough, or `signal` ends the wait: a
  *  call that reads one is decided on the answer, not before it. Past the wait, a value not answered is a secret as before. */
 export const namesAnswered = async (signal?: AbortSignal): Promise<void> => { await tryCatch(() => withAbort(answered, signal)); };
@@ -201,7 +214,6 @@ export const chatIs = (c: Candidate, ask: Ask): void => {
   if (chat?.c.id === c.id) return;
   chat = { c, ask };
   unanswered.clear();
-  toldUnasked = false;
   asking();
 };
 
