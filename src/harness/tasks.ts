@@ -1,6 +1,7 @@
 // The task loop (§3 task path, R15): brief → warm worker → legs → checkpoint → continue, or a fresh session for a
 // switch; the worker's CLI compacts its own context. A report passes the verifier before the developer sees it (E9); a
 // watcher can rotate a task (E13); WIP is limited; a task resumes from its last checkpoint by id (E11).
+import { reachingAs } from '../workers/check-door.js';
 import { cleanupHeld, cleanupHold, WorkerCleanupError } from '../workers/cleanup.js'; import { asMode, type Mode } from '../core/intent.js'; import { NO_WORKER, type AssignTask, type Placement } from './assign.js';
 import { err, ok, toError, tryCatch, type Result } from '../core/result.js'; import { BY_A_RESTART, OWN_FAULT, STOPPED_BY_BRIEFY, stopWords, taskWord } from '../core/words.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
@@ -174,7 +175,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     const check = at.ok && asMode(rowOf(taskId)?.mode ?? 'implement') === 'implement' ? at.value.checks[0] : undefined;
     return watchProgress({
       taskId,
-      cwd: lease.worktree.path, base: lease.worktree.base,
+      cwd: lease.worktree.path, base: lease.worktree.base, repo: lease.worktree.repo,
       // On a clean, committed tree the watch runs the verifier's own gate, as the verifier reads it (`gate-run.ts`).
       jail: lease.jail, busy: () => holds.busy(taskId), gate: watchGate({ lease, row: () => rowOf(taskId) }),
       check: check ?? null,
@@ -198,7 +199,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // The gate on screen (fix 5): the row says which checks are running while they run. Only implement mode runs any. The
     // watch stops before its checkout's packages are swapped (`verify.ts ownInstall`): its run would read the swap as red.
     o.bus.emit({ type: 'task.verifying', taskId: p.taskId, checks: p.mode === 'implement' ? ready.checks.checks.map((c) => c.name) : [] });
-    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, briefId: p.briefId, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, mustPass: rowOf(p.taskId)?.mustPass, ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) }));
+    const v = await withCheckWaiting((line) => { waiting(o, p.taskId, line); }, () => reachingAs(p.lease.worktree.repo, p.taskId, () => verifyWorktree({ cwd: p.lease.worktree.path, repo: p.lease.worktree.repo, base: ready.base, mode: p.mode, report: ready.report, jail: p.lease.jail, briefId: p.briefId, sentBack: heardBy(o.store, p.taskId, l.refused.retries), checksRef: ready.checks.ref, mustPass: rowOf(p.taskId)?.mustPass, ownInstall: { before: () => { swapped = true; p.progress.stop(); } }, ...(o.browse === undefined ? {} : { browse: browseOnTask(o, p, { alert: onAlert(p), held: (next) => { p = next; active.set(p.taskId, p.lease); }, stopped: (next) => parking.killed(next.taskId) }) }) })));
     leaving.checked(p.taskId); o.bus.emit({ type: 'task.verified', taskId: p.taskId, passed: v.passed, ungated: v.ungated === true, ...verifiedRows(v), ...firstUngated(o.store, { repo: o.repo, taskId: p.taskId }, { passed: v.passed, ...verifiedRows(v) }) }); const report = overRounds(p.mode, ready.report, l.refused);
     if (v.passed) { clearRefusal(o, p, l.refused); return watchedAgain(await completions.checked(p, { at: at.value, v }, { outcome: ok(report) })); }
     const retrying = board(o, p.taskId, { state: 'running', fromStates: ['verifying'] }); if (!retrying.ok) return { outcome: err(retrying.error.message) };
