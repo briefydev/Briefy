@@ -364,7 +364,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   merge's note name the first of them and count the rest, so you know what landed unfixed without opening the review.
   A goal's merge says a note its tasks share once, with how many or which of them share it. No second review reads the
   fix.
-- **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. A folder
+- **Your dials.** `/mode manual|auto-edits|full-auto|plan` sets how much a worker may do before it asks. At plan the
+  chat's edits are refused, and a command that may change something asks on a card that says plan mode is on. A folder
   starts on full-auto, already switched on; money, secrets and anything outward still ask. Full-auto can
   also land work: on that default, or once you switch it back on for a repo after moving the dial (↵ on full-auto in the dial, or `/mode full-auto` typed yourself;
   no card asks, and the chat, an agent or a script only moves the dial), Briefy merges a worker's task or planned work by
@@ -981,8 +982,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   machine, never on a phone's, a script's or a turn the chat starts by itself. Its questions come up on Briefy's card,
   one at a time; the card takes one choice, and the chat is told so where a question allowed several. A question one of
   your own tool servers asks comes up there too, a card a field, and the server is told no where you decline or nobody
-  is asked. While it is in its own plan mode it changes nothing in your project, and its finished plan comes up on a
-  card, whole: go ahead, keep planning, or type what to change. Full-auto goes ahead with no card, and with your own
+  is asked. While it is in its own plan mode it changes nothing in your project: Briefy's own tools hold to that mode
+  too, handing out no work that changes files. A command that may change something asks first, on a card that says plan
+  mode is on, and on full-auto it waits for the plan. Its finished plan comes up on a card, whole: go ahead, keep planning, or type what to change. Full-auto goes ahead with no card, and with your own
   mode at plan it waits for you to change that. Its worktree tools are off.
 - **A chat on your own Codex login, Cursor or Copilot runs its own shell.** Their CLI holds your own sign-in, which a
   sandbox around the whole process would hand to every command in it, so their commands run as you, as in that CLI;

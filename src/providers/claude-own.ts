@@ -98,27 +98,36 @@ const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<strin
 /** Only the host can register an SDK server; names and missing provenance grant no ownership. */
 const ours = (from: { readonly name: string; readonly source: string } | undefined): boolean => from?.source === 'sdk' && from.name === 'briefy';
 
+/** How the CLI names a tool of Briefy's. */
+const OURS = 'mcp__briefy__';
+
 /** The CLI's words on one line, with no terminal codes: they can carry a file's or a command's. */
 const plainWords = (words: string | undefined): string => stripVTControlCharacters(words ?? '').replace(/\s+/gu, ' ').trim();
 /** Why the CLI asks. `classifier` is its own safety check, handing the call to the person. */
-const whyAsked = ({ decisionReason, decisionReasonType }: CliAsk): HarnessAsk => {
+const whyAsked = ({ decisionReason, decisionReasonType, toolUseID }: CliAsk, planning: ReadonlySet<string>): HarnessAsk => {
   const why = plainWords(decisionReason), person = decisionReasonType === 'classifier';
-  return { reason: why !== '' ? `Claude Code asks first: ${why}` : person ? 'Claude Code’s own safety check asks you first.' : '', person };
+  return { reason: why !== '' ? `Claude Code asks first: ${why}` : person ? 'Claude Code’s own safety check asks you first.' : '', person, ...(planning.has(toolUseID) ? { planning: STILL_PLANNING } : {}) };
 };
 
 /** The card the CLI asks for, as the dial answers it, or the person alone where its safety check hands them the call. A
  *  look is allowed, and Briefy's own tools: its dispatcher asks for them itself. */
 type CallOf = ReturnType<typeof callIn>;
 const looks = async (own: OwnDoor, tool: string, input: Record<string, unknown>, call: OwnCall): Promise<boolean> => LOOKS.has(tool) && (await own.asks?.(tool, input, call)) !== true;
+/** Why a call made in plan mode waits for the plan, or null: an edit does, and a call to a tool of Briefy's that would change something. */
+const waits = async (own: OwnDoor, call: OwnCall, { planning, briefys }: HarnessAsk & { readonly briefys: { readonly tool: string; readonly input: unknown } | null }): Promise<string | null> => {
+  if (planning === undefined) return null;
+  return call.kind === 'edit' || (briefys !== null && (await own.held?.(briefys.tool, briefys.input)) === true) ? planning : null;
+};
 const gate =
   (own: OwnDoor, calls: Calls, callOf: CallOf): CanUseTool =>
   async (tool, input, asking) => {
-    const { signal, mcpServer, toolUseID } = asking, asked = whyAsked(asking);
+    const { signal, mcpServer, toolUseID } = asking, asked = whyAsked(asking, calls.planning);
     if (tool === QUESTION_TOOL) return answered(own, input);
     if (tool === PLAN_DONE && !asked.person) return planned(own, input);
-    const call = callOf(tool, input);
-    if (call.kind === 'edit' && calls.planning.has(toolUseID)) return { behavior: 'deny', message: STILL_PLANNING };
-    if (!asked.person && (ours(mcpServer) || (await looks(own, tool, input, call)))) return { behavior: 'allow', updatedInput: input };
+    const call = callOf(tool, input), briefys = ours(mcpServer);
+    const wait = await waits(own, call, { ...asked, briefys: briefys ? { tool: tool.slice(OURS.length), input } : null });
+    if (wait !== null) return { behavior: 'deny', message: wait };
+    if (!asked.person && (briefys || (await looks(own, tool, input, call)))) return { behavior: 'allow', updatedInput: input };
     const refused = await own.permit(call, signal, toolUseID, asked);
     return refused === null ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: refused };
   };
@@ -136,7 +145,10 @@ const asksHook =
     if (input.hook_event_name !== 'PreToolUse') return {};
     if (input.transcript_path !== '') state.saved = savedOutputs(input.transcript_path);
     const args = isObject(input.tool_input) ? input.tool_input : {};
-    const asks = await own.asks?.(input.tool_name, args, callOf(input.tool_name, args));
+    const call = callOf(input.tool_name, args);
+    // Its own plan mode asks for every edit but the plan file it writes; asked here, that file would be refused too.
+    if (call.kind === 'edit' && input.permission_mode === 'plan') return {};
+    const asks = await own.asks?.(input.tool_name, args, call);
     return asks === true ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {};
   };
 

@@ -128,7 +128,8 @@ describe('wholeHarness', () => {
       ];
       for (const [request, question] of calls) {
         const { cards, said } = await asking({ ...request, ...CHECKED }, { profile });
-        expect(cards, question).toEqual([{ text: `${WHY}\n${question}`, options: ['y', 'n'] }]);
+        const mode = profile === 'plan' ? 'Plan mode is on, so nothing changes unless you say yes here.\n' : '';
+        expect(cards, question).toEqual([{ text: `${mode}${WHY}\n${question}`, options: ['y', 'n'] }]);
         expect(said, question).toMatchObject({ behavior: 'deny' });
         expect((await asking({ ...request, ...CHECKED }, { profile, answer: 'y' })).said, question).toMatchObject({ behavior: 'allow' });
       }
@@ -238,6 +239,30 @@ describe('wholeHarness', () => {
       expect(permits).not.toHaveBeenCalled();
       expect(await write('default', 'w2')).toMatchObject({ behavior: 'allow' });
       expect(permits).toHaveBeenCalledOnce();
+    });
+
+    it('holds its commands and Briefy’s own tools to that mode, and lets both look', async () => {
+      const call = async (profile: Profile, tool: string, input: Record<string, unknown>, mode = 'plan') => {
+        const { ctx, dir } = watchedCtx('own-plan-tools');
+        const cards: string[] = [];
+        const { options } = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => profile }, ask: (text) => { cards.push(text); return Promise.resolve('n'); } }) }), '', dir);
+        await run(options.hooks?.PreToolUse?.[0]?.hooks[2], { ...pre(tool, input, 'p1'), permission_mode: mode });
+        const from = tool.startsWith('mcp__briefy__') ? { mcpServer: { name: 'briefy', source: 'sdk' } } : {};
+        const said = await options.canUseTool?.(tool, input, { ...ask, ...from, toolUseID: 'p1' });
+        return [said?.behavior, cards];
+      };
+      const change = { command: 'node change.js' };
+      expect(await call('auto-edits', 'Bash', change)).toEqual(['deny', [expect.stringMatching(/^Plan mode is on, so nothing changes unless you say yes here\./u)]]);
+      // Nobody is asked on full-auto, so the command waits for the plan.
+      expect(await call('full-auto', 'Bash', change)).toEqual(['deny', []]);
+      expect(await call('full-auto', 'Bash', change, 'default')).toEqual(['allow', []]);
+      expect(await call('full-auto', 'Bash', { command: 'cat README.md' })).toEqual(['allow', []]);
+      const held: readonly (readonly [string, Record<string, unknown>])[] = [['git', { args: ['commit', '-m', 'x'] }], ['delegate', { task: 'add it' }], ['act', { verb: 'merge', id: '4' }]];
+      const looks: readonly (readonly [string, Record<string, unknown>])[] = [['git', { args: ['log'] }], ['delegate', { task: 'why is it slow', mode: 'investigate' }], ['board', {}]];
+      for (const [tool, input] of held) {
+        expect([await call('full-auto', `mcp__briefy__${tool}`, input), await call('full-auto', `mcp__briefy__${tool}`, input, 'default')], tool).toEqual([['deny', []], ['allow', []]]);
+      }
+      for (const [tool, input] of looks) expect(await call('full-auto', `mcp__briefy__${tool}`, input), tool).toEqual(['allow', []]);
     });
 
     it('puts the whole plan on a card and names its file, and goes on only at a yes', async () => {

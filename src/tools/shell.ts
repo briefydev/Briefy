@@ -13,7 +13,7 @@ import { SEEN } from '../harness/show-file.js';
 import { measuring } from '../harness/made-here.js';
 import { scratchEnv, turnScratch } from '../harness/turn-scratch.js';
 import { settleSnap } from '../harness/snapshot.js';
-import { defineTool, toolOk, type ToolContext } from './types.js';
+import { atPlan, defineTool, toolOk, type ToolContext } from './types.js';
 import { saidAsYou } from './as-you.js';
 import { chatSandbox, siteCards, type Sandbox } from './sandbox.js';
 import { PUBLISHING, UNREAD_LINE } from './hard-limit.js';
@@ -105,7 +105,7 @@ const noted = (answer: Result<string, string>, note: string | null, storeShut?: 
 /** Why a line that asks first does not run, or null: answered at once on full-auto at a look or a secret, else the card's
  *  no. A line outside the sandbox is a card on every dial. */
 const refused = async (command: string, why: string | null, ctx: ToolContext): Promise<string | null> =>
-  why === null ? null : skipped(why, ctx) ?? (await ctx.ask(askedOf(command, why), ['y', 'n']) === 'y' ? null : 'denied by user: shell');
+  why === null ? null : skipped(why, ctx) ?? (await ctx.ask(atPlan(ctx, askedOf(command, why)), ['y', 'n']) === 'y' ? null : 'denied by user: shell');
 
 type Pushes = Awaited<ReturnType<typeof pushAsks>>;
 /** **A push from a line run as the person is decided as git starts it**, wherever in the line it is: a script's, an
@@ -116,7 +116,7 @@ const pushesOf = (where: Where | null, command: string, why: string | null, ctx:
     const held = await pushedSecret(push);
     if (held !== null) return `not pushed: ${held}`;
     if (why === PUBLISHING || why === UNREAD_LINE) return null;
-    return await ctx.ask(askedOf(command, pushSaid(push)), ['y', 'n']) === 'y' ? null : 'not pushed: denied by user';
+    return await ctx.ask(atPlan(ctx, askedOf(command, pushSaid(push))), ['y', 'n']) === 'y' ? null : 'not pushed: denied by user';
   }));
 /** What a run lets go of once it has ended: its sandbox, and its pushes' signal. */
 const release = async (box?: Sandbox, pushes?: Pushes): Promise<void> => { box?.done(); await pushes?.close(); };
