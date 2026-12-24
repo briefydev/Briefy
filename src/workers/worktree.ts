@@ -263,8 +263,13 @@ export const createWorktree = async (repo: string, want: string, rules: Compiled
   return detached.ok ? ok({ path, branch, repo, base: base.ok ? base.value : '' }) : detached;
 };
 
-/** Whether the repo's git ignores a name: what may be linked or installed into a checkout without ever being committed. */
-const ignoredIn = (repo: string): Ignored => (name) => gitIn(repo, ['check-ignore', '-q', '--', name]).then((r) => r.ok);
+/** Whether the repo's git ignores a name: what may be linked or installed into a checkout without ever being committed.
+ *  Asked as it is, then as a folder: git holds a folder's own pattern (`node_modules/`) against a name that is not there
+ *  yet only where the name ends in a slash, and answers nothing past a link asked that way. */
+const ignoredIn = (repo: string): Ignored => async (name) => {
+  const asked = (path: string): Promise<boolean> => gitIn(repo, ['check-ignore', '-q', '--', path]).then((r) => r.ok);
+  return (await asked(name)) || asked(`${name}/`);
+};
 /** Where a repo's installs are kept, one per lockfile (`kept-install.ts`): under Briefy's home, named as its worktrees' root is. */
 const keptInstalls = (repo: string): string => join(paths.home, 'installs', basename(worktreeRoot(repo)));
 
