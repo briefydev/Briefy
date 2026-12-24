@@ -87,14 +87,11 @@ const crossSaid = (s: Standing): string => (s.of === 0 ? '' : `passed ${String(s
 const why = (s: Standing): string => (s.row.state !== 'done' ? `it ${s.row.state}` : `${crossSaid(s)}${leftSaid(s)} · $${s.row.costUsd.toFixed(USD_DECIMALS)} · ${String(Math.round((s.row.updatedAt - s.row.at) / MS_PER_S))} s`);
 
 /** The must-fix an attempt's ending leaves, null where it ended on none: one with no change to read is never evidence to win on. */
-const mustFixLeft = (e: Stamped): number | null => {
-  if (e.type === 'task.reviewed') return e.blocking;
-  return e.type === 'task.unreviewed' && (e.why === 'waived' || e.why === 'off') ? 0 : null;
-};
+const mustFixLeft = (e: Stamped): number | null =>
+  e.type === 'task.reviewed' ? e.blocking : e.type === 'task.unreviewed' && (e.why === 'waived' || e.why === 'off') ? 0 : null;
 
 export type Races = { readonly stop: () => void };
 
-/** The coordinator: every attempt's verdict heard; the race decided once all have settled. */
 /** `cross`: per finished attempt, how many of the others' tests it passes (`race-cross.ts crossPassed`); absent, none
  *  are run and the reviews decide as before. */
 type Cross = (done: readonly TaskRow[]) => Promise<ReadonlyMap<string, number>>;
@@ -102,14 +99,23 @@ type Cross = (done: readonly TaskRow[]) => Promise<ReadonlyMap<string, number>>;
 /** A card of yours with these answers, and the one you gave. */
 export type Pick = (text: string, options: readonly string[]) => Promise<string>;
 
-/** `pick`: the card a race of results to look at asks you on; absent, every race is the evidence's to decide.
+/** The coordinator: a race is decided once all its attempts have settled. `pick`: the card a race of results to look at asks you on; absent, every race is the evidence's to decide.
  *  `profile`: the dial in force, since full-auto asks nobody. */
 export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; readonly merge: (id: string) => Promise<Result<string, string>>; readonly cross?: Cross; readonly profile?: () => Profile; readonly pick?: Pick }): Races => {
-  const blocking = new Map<string, number>();
   const decided = new Set<string>();
   const say = (taskId: string, detail: string): void => {
     d.store.updateTask(taskId, { lastAction: detail });
     d.bus.emit({ type: 'task.alert', taskId, kind: 'no-take', detail });
+  };
+  /** The must-fix the reviews left on an attempt, read off its own events so a restart keeps it; null where none read it as it stands. */
+  const leftOn = (row: TaskRow): number | null => {
+    const read = d.store.events(row.id, Number.MAX_SAFE_INTEGER, ['task.reviewed', 'task.unreviewed', 'task.done']);
+    return (read.ok ? read.value : []).reduce<number | null>((left, e) => (unread(row, e) ? null : mustFixLeft(e) ?? left), null);
+  };
+  /** Whether an earlier Briefy said this race's word (`say`) on the attempt; a history that cannot be read is no licence to decide again. */
+  const toldOf = (race: string) => (row: TaskRow): boolean => {
+    const read = d.store.events(row.id, Number.MAX_SAFE_INTEGER, ['task.alert']);
+    return !read.ok || read.value.some((e) => e.type === 'task.alert' && e.detail.startsWith(`race ${race}: `));
   };
   const attemptsOf = (race: string): readonly TaskRow[] => taskRows(d.store).filter((r) => raceOf(r) === race);
   /** An attempt its review sent back into its own session (`fix-line.ts fixInSession`): still `done` on its row for a
@@ -118,7 +124,7 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
   /** Every attempt ended, each done one read, none sent back to its session, and no fix of one still running. */
   const settledIn = (attempts: readonly TaskRow[]): boolean => {
     const expected = attempts[0]?.origin?.facts?.attempts ?? 0;
-    const one = (r: TaskRow): boolean => WORK_OVER.has(r.state) && !sentBack(r) && (r.state !== 'done' || blocking.has(r.id)) && fixesOf(d.store, r.id).every((f) => WORK_OVER.has(f.state));
+    const one = (r: TaskRow): boolean => WORK_OVER.has(r.state) && !sentBack(r) && (r.state !== 'done' || leftOn(r) !== null) && fixesOf(d.store, r.id).every((f) => WORK_OVER.has(f.state));
     return attempts.length === expected && attempts.every(one);
   };
   /** Every attempt with its evidence: its review's must-fix, and the attempts' tests it passes where `cross` runs them. */
@@ -126,7 +132,7 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
     const done = attempts.filter((r) => r.state === 'done');
     const passed = (await d.cross?.(done)) ?? new Map<string, number>();
     const of = passed.size === 0 ? 0 : done.length;
-    return attempts.map((row) => ({ row, blocking: blocking.get(row.id) ?? 0, passed: passed.get(row.id) ?? 0, of }));
+    return attempts.map((row) => ({ row, blocking: leftOn(row) ?? 0, passed: passed.get(row.id) ?? 0, of }));
   };
   /** **Your pick of the finished attempts**, where there are two or more and each made a result to look at: `asked`
    *  says the card went up, `picked` is the attempt you named — '' where you named none, and the evidence stands.
@@ -162,7 +168,7 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
   };
   const settle = async (race: string): Promise<void> => {
     const attempts = attemptsOf(race);
-    if (decided.has(race) || !settledIn(attempts)) return;
+    if (decided.has(race) || !settledIn(attempts) || attempts.some(toldOf(race))) return;
     decided.add(race);
     const ranked = (await standings(attempts)).sort(better);
     // While the rivals' tests ran, a review may have sent an attempt back into its own session: the race waits for it.
@@ -178,16 +184,10 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
   /** **Whether an attempt done again is one its review has not read**: it ended on another commit than that review read, so
    *  its count is of work that is gone and a fresh review is due (`reclaim.ts reviewDue`). On the same commit it stands. */
   const unread = (row: TaskRow, e: Stamped): boolean => e.type === 'task.done' && e.completion !== undefined && e.completion.head !== (row.review?.upTo ?? '');
-  const heard = (e: Stamped): void => {
-    const id = ended(e);
-    if (id === '') return;
-    const left = mustFixLeft(e);
-    if (left !== null) blocking.set(id, left);
-    const row = taskIn(d.store, id);
-    if (row === undefined) return;
-    if (unread(row, e)) blocking.delete(id);
-    const race = raceOf(row);
+  // What settled a race may have been heard by the Briefy before this one. One with an attempt already merged was settled by hand.
+  for (const race of new Set(taskRows(d.store).map(raceOf))) if (race !== null && attemptsOf(race).every((r) => r.state !== 'merged')) void settle(race);
+  return { stop: d.bus.subscribe((e) => {
+    const row = taskIn(d.store, ended(e)), race = row === undefined ? null : raceOf(row);
     if (race !== null) void settle(race);
-  };
-  return { stop: d.bus.subscribe(heard) };
+  }) };
 };

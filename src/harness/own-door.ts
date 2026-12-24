@@ -121,14 +121,14 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       if (call.kind === 'edit') edits.set(id, { path: resolve(ctx.cwd, call.path), made: copy?.kept === null, turnId: ctx.turnId });
       ctx.bus.emit({ type: 'tool.called', turnId: ctx.turnId, callId: id, name: shown.name, input: shown.input });
     },
-    said: (id, answer, failed) => {
+    said: (id, answer, failed, refused = false) => {
       const call = taken(open, id);
       if (call === undefined) return;
       cards.ended(id, failed);
       const ctx = o.context(), output = picturesApart({ bus: ctx.bus, turnId: call.turnId, callId: id }, answer);
       const line = taken(lines, id);
       commands.settle(id, { bus: ctx.bus, turnId: call.turnId, asYou: call.asYou });
-      ctx.bus.emit({ type: 'tool.result', turnId: call.turnId, callId: id, name: call.name, output: failed ? { error: output } : withMade(output, line), ms: performance.now() - call.at });
+      ctx.bus.emit({ type: 'tool.result', turnId: call.turnId, callId: id, name: call.name, output: failed ? { error: output, ...(refused ? { refused } : {}) } : withMade(output, line), ms: performance.now() - call.at });
       const { copy } = call;
       if (copy === null) return;
       if (failed) {

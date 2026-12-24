@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import { isObject } from '../core/schema.js';
 import { tryCatch } from '../core/result.js';
 import { taken } from '../core/taken.js';
+import { rejectedIn } from '../workers/claude-denied.js';
 import { forbidHook } from '../workers/claude-stream.js';
 import { PERMISSION_MODE } from '../workers/claude-code.js';
 import type { Names } from '../workers/env.js';
@@ -280,13 +281,15 @@ const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage
   if (m.type === 'system') heardOf(own, calls, m);
   if (m.type !== 'user' || !Array.isArray(m.message.content)) return;
   const answers = m.message.content.filter((b) => isObject(b) && b.type === 'tool_result');
-  const fact = answers.length === 1 ? factOfOwn(m.tool_use_result) : null;
+  const fact = answers.length === 1 ? factOfOwn(m.tool_use_result) : null, refused = new Set([...calls.denied.keys(), ...rejectedIn(m)]);
   movedOn(own, answers, m.tool_use_result);
   for (const block of answers) {
     if (block.type !== 'tool_result') continue;
     refusedEarly(own, calls, block.tool_use_id, callOf);
     calls.planning.delete(block.tool_use_id);
-    own.said(block.tool_use_id, block.is_error === true ? refusedFor(block.content, taken(calls.denied, block.tool_use_id)) : (fact ?? joined(block.content)), block.is_error === true);
+    const why = taken(calls.denied, block.tool_use_id);
+    if (block.is_error === true) own.said(block.tool_use_id, refusedFor(block.content, why), true, refused.has(block.tool_use_id));
+    else own.said(block.tool_use_id, fact ?? joined(block.content), false);
   }
 };
 

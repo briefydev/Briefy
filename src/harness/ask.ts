@@ -3,6 +3,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { MASKED, type EventBus } from '../core/events.js';
 import { onAbort } from '../core/abort.js';
 import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
+import type { SitesAsked } from '../memory/grants.js';
 import { isHere } from '../ui/repo-name.js';
 
 /** What a card is about, so a client can draw and answer it properly: a permission wants a decision, a bare
@@ -31,7 +32,7 @@ type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; read
 type AskedAgain = { readonly kept?: true; /** Raised where the chat runs as the person: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true; /** Told where the person answered it at that terminal: a yes from elsewhere is as good, but not their word typed here. */ readonly answeredHere?: () => void };
 /** The folder a card is about, as its attachment is keyed: every repo lists every repo's cards, so each says whose it
  *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. `raisedIn`: whose chat asked. */
-type Placed = { readonly repo?: string; readonly raisedIn?: string };
+type Placed = { readonly repo?: string; readonly raisedIn?: string; /** Of a chat's card for sites. Never on the event. */ readonly sites?: SitesAsked };
 
 
 /** A card answered with `e` comes back as this prefix plus the edited JSON — the one edit protocol every card uses. */
@@ -176,10 +177,12 @@ const carried = (extra: Carrying): Carried => ({ ...about(extra), ...goalOf(extr
 /** What the **card** keeps, which is a little more than what the event carries: a permission's own facts. The
  *  event has them already (`permission.request`), so the client that was there builds the card from those; this
  *  is for the client that was not — a restart, or a second terminal — which has only `status.pending` (R29). */
+const placed = (extra: AskExtra | undefined): Placed => ({ ...(extra?.repo === undefined ? {} : { repo: extra.repo }), ...(extra?.sites === undefined ? {} : { sites: extra.sites }), ...(extra?.raisedIn === undefined ? {} : { raisedIn: extra.raisedIn }) });
 const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detail?: Detail } & AskedAgain & Placed => ({
   ...carried(extra), ...placeOf(extra),
   ...(extra?.detail === undefined ? {} : { detail: extra.detail }),
   ...(extra?.kept === true ? { kept: true } : {}), ...(extra?.here === true ? { here: true } : {}),
+  ...placed(extra),
 });
 
 /** One open card: how it is answered, what a client restores it from, the task whose stop takes it down ('' for a card

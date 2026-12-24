@@ -23,7 +23,7 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { createCalls } from './calls.js';
 import { adoptDoor, doorOf, exited, isRecord, launchCdp, listening, retirePort, text, type Cdp, type Launched } from './cdp.js';
 import { attachTab, type CdpTab } from './cdp-tab.js';
-import { watchOpened } from './cdp-opened.js';
+import { allowDownloads, watchOpened } from './cdp-opened.js';
 import { toggleOn, type LiveProfile } from './chrome-find.js';
 import { bodyWords, pageScripts, type Scripts } from './page-scripts.js';
 import { CALL_TIMEOUT_MS, NUMBERS, type Answer, type Asked, type Call } from './protocol.js';
@@ -234,7 +234,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
       useEnded();
     });
     // A tab a tab of ours opened is ours too, and a file a page saves is said (`cdp-opened.ts`).
-    await watchOpened({ cdp: now.up.cdp, tabs: () => now.tabs, adopt: (targetId) => adoptSoon(now, targetId), pushed: (tabId, fact) => { calls.pushed(tabId, fact); }, saving: now.saving, saved: useEnded });
+    watchOpened({ cdp: now.up.cdp, tabs: () => now.tabs, adopt: (targetId) => adoptSoon(now, targetId), pushed: (tabId, fact) => { calls.pushed(tabId, fact); }, saving: now.saving, saved: useEnded });
     jar = [];
     live = now;
     d.log(`browser: ${up.value.said}`);
@@ -291,6 +291,8 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     const tab = await adoptTarget(l, targetId);
     if (tab.ok) l.readers.set(caller, tab.value);
     await signedInAgain(l);
+    const refused = await allowDownloads(l.up.cdp);
+    if (refused !== '') d.log(`browser: ${l.browser} will not save or report downloads — ${refused}`);
     return tab;
   };
   const tabOf = (l: Live, tabId: number): CdpTab | null => l.tabs.get(tabId) ?? null;

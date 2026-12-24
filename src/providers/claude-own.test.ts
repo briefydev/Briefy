@@ -165,7 +165,13 @@ describe('wholeHarness', () => {
     refused('u1', 'Permission denied.', '\u001b[1mIt deletes a branch.\u001b[0m');
     refused('u2', 'Permission denied. Reason: It deletes a branch.', 'It deletes a branch.');
     refused('u3', 'Permission denied.');
-    expect(h.said).toEqual(['u1 "Permission denied.\\nIt deletes a branch." true', 'u2 "Permission denied. Reason: It deletes a branch." true', 'u3 "Permission denied." true']);
+    // One Briefy said no to comes with no notice, only the decision stamped beside its result; a run that failed has neither.
+    const stamped = (id: string, decision: string): void => {
+      heard(Object.assign({ type: 'user' as const, parent_tool_use_id: null, message: { role: 'user' as const, content: [{ type: 'tool_result' as const, tool_use_id: id, content: 'no', is_error: true }] } }, { tool_result_meta: [{ id, permission_decision: { decision } }] }));
+    };
+    stamped('u4', 'reject');
+    stamped('u5', 'accept');
+    expect(h.said).toEqual(['u1 "Permission denied.\\nIt deletes a branch." true refused', 'u2 "Permission denied. Reason: It deletes a branch." true refused', 'u3 "Permission denied." true refused', 'u4 "no" true refused', 'u5 "no" true']);
   });
 
   // The answers' shapes are Claude Code 2.1.358's own.
