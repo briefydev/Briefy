@@ -3,10 +3,11 @@
 // `~/Downloads`, a token saved as a file in the home stayed open). So the line is drawn the other way, through every
 // entry of the home: all of it closed, and only these open — the jail's own paths (its checkout, the git store it shares
 // and the installed folders linked into it), what a package manager caches, what a version manager installs and reads,
-// git's settings, what you installed under a cache, and the folders your PATH runs programs from. Not `.cache`, where
-// tools keep logins too: what runs in the jail caches in a folder of its jail's own. It is a line, not a list: an entry
-// made after a worker started is closed to it too. Seatbelt denies every entry but the opened ones (`homeRule`);
-// bubblewrap shows the home as a fresh tmpfs with the opened ones bound back read-only (`homeLayout`).
+// git's settings, what you installed or your package managers downloaded under a cache (`installed-caches.ts`), and the
+// folders your PATH runs programs from. Not the rest of `.cache`, where tools keep logins too: what runs in the jail
+// caches in a folder of its jail's own. It is a line, not a list: an entry made after a worker started is closed to it
+// too. Seatbelt denies every entry but the opened ones (`homeRule`); bubblewrap shows the home as a fresh tmpfs with the
+// opened ones bound back read-only (`homeLayout`).
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readlinkSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';

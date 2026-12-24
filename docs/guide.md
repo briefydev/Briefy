@@ -817,8 +817,11 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   git folder and installed dependencies it was made from (`node_modules`, `.venv`, `vendor` and the like) read-only, with the folders of the
   repository an editable install names in them (a `.pth` file's `src`). Where it names a project's own folder, as a flat
   layout does, only what Python can import from it opens: its packages, modules and project files. A workspace
-  package linked in `node_modules` points at the task's own copy of it. Also open: package caches (npm's downloaded
-  packages in `.npm/_cacache`, Maven's and Gradle's downloads), what tools
+  package linked in `node_modules` points at the task's own copy of it. Also open, to read: the packages your
+  package managers downloaded (npm's in `.npm/_cacache`, Cargo's registry and git checkouts, Go's modules, Bun's cache and global
+  packages, pip's, uv's, Poetry's, Yarn's and pnpm's caches, each where you set its variable or at its own default, and
+  Maven's and Gradle's), never the settings and logins kept beside them, such as `~/.cargo/config.toml` and
+  `~/.cargo/credentials.toml`; `rustup`'s toolchains; what tools
   install under `.local` and `~/Library` (Python's user packages, pnpm's store, mise's and uv's installs), JDKs in
   `~/Library/Java/JavaVirtualMachines`, Android Studio's SDK, Go's `~/sdk` toolchains, git's settings and the files
   they include, version managers' settings and installs, and each folder on your `PATH` itself, with the package a
@@ -840,7 +843,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   and the folders on the way to what is open, cannot be listed; the repository folder
   the installed dependencies lie in can, names only, since a package resolver such as Bun's finds `node_modules` that way.
   An agent CLI's folder is hidden in its usual place, and where the CLI's own variable moves it.
-  `~/.cache` is hidden whole, since tools keep logins there too. Every command and check in a sandbox gets
+  Nothing else in `~/.cache` is open, since tools keep logins there too. Every command and check in a sandbox gets
   `XDG_CACHE_HOME` in a folder of its own: a task's in its scratch folder, emptied when the task ends, and each command
   the chat runs and each of Briefy's own checks and installs (a merge's gate, a goal's check, the chat's look at a page)
   a new, empty one in `/tmp`, removed when it ends or is stopped, since those run the branch's code. An agent CLI that names its own `XDG_CACHE_HOME` keeps it.
@@ -849,8 +852,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   (`DENO_DIR`), Puppeteer's browsers (`PUPPETEER_CACHE_DIR`), Corepack's package managers (`COREPACK_HOME`), Hugging
   Face's downloaded models (`HF_HUB_CACHE`, never the rest of `HF_HOME`, which holds your token) and torch's
   (`TORCH_HOME`), each where you set the variable or at the tool's own default; on macOS, node-gyp's headers in
-  `~/Library/Caches/node-gyp` too. Something else kept in `~/.cache` or `~/Library/Caches` is not seen in a sandbox
-  (but for the chat's, which writes the download caches named below): a check that needs it finds it missing, and a check runs with no network to fetch it again. A file the browser
+  `~/Library/Caches/node-gyp` too. Anything kept in `~/.cache` or `~/Library/Caches` but these and the package managers' downloads is not seen in a
+  sandbox: a check that needs it finds it missing, and a check runs with no network to fetch it again. A file the browser
   uploads, drops or pastes for a goal is held to the same line. One from a closed folder is refused: attach it in the
   browser yourself, or drop it into the chat first. Known logins stay hidden inside what is open too, and so does your keychain. A file or
   folder made in your home after the worker starts is hidden as well.
@@ -907,7 +910,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   the project while a line runs, you too, is taken for the line's. The chat's own file edits, which run outside the
   sandbox, ask first for those same files, on every dial,
   full-auto too, and on a disk that ignores case (the macOS default) also for those names spelled in another case. Of
-  Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to it.
+  Briefy's own home it reads the logs alone. Of your home it reads what a worker does: the packages your package managers
+  downloaded, and none of your logins or other dot-files. A command that opens a downloaded package is not asked about.
   Its environment is a worker's: only the names a worker keeps, and on that CLI the names it sets for what it starts
   (git's editor, its session, Bun's options), never one shaped like a key or token, whether Briefy's environment or
   that CLI's settings set it. On that CLI the same holds for its hooks and the servers it starts: a server's own `env`

@@ -38,4 +38,17 @@ describe('what you installed under a cache', () => {
     const home = await homeWith([BROWSERS, '.cache/torch']);
     expect(installedCaches(home, { PLAYWRIGHT_BROWSERS_PATH: '0', TORCH_HOME: 'torch' })).toEqual([]);
   });
+
+  it('opens the packages your package managers downloaded, with no variable set, and never a tool’s home around them', async () => {
+    const shared = ['.cargo/registry', '.cargo/git', 'go/pkg/mod', '.bun/install/cache', '.bun/install/global', `${CACHES}/pip`, '.cache/uv', `${CACHES}/pypoetry`, `${CACHES}/${process.platform === 'darwin' ? 'Yarn' : 'yarn'}`, '.yarn/berry/cache', `${CACHES}/pnpm`];
+    const home = await homeWith([...shared, '.cargo/bin', 'go/bin', '.bun/bin', '.cache/other']);
+    expect(installedCaches(home, {})).toEqual(shared.map((dir) => ({ dir: join(home, dir) })));
+  });
+
+  it('follows the folders you moved your package managers to', async () => {
+    const home = await homeWith(['rust/registry', 'gopath/pkg/mod', 'mods', 'b/install/cache', 'wheels', '.cargo/registry', 'go/pkg/mod']);
+    const dirs = (env: NodeJS.ProcessEnv): readonly string[] => installedCaches(home, env).map((c) => c.dir);
+    expect(dirs({ CARGO_HOME: join(home, 'rust'), GOPATH: `${join(home, 'gopath')}:/elsewhere`, BUN_INSTALL: join(home, 'b'), PIP_CACHE_DIR: join(home, 'wheels') })).toEqual(['rust/registry', 'gopath/pkg/mod', 'b/install/cache', 'wheels'].map((d) => join(home, d)));
+    expect(dirs({ GOMODCACHE: join(home, 'mods') })).toEqual(['.cargo/registry', 'mods'].map((d) => join(home, d)));
+  });
 });
