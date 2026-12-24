@@ -1515,7 +1515,7 @@ describe('a review that could not read the change (row 4)', () => {
   /** A review's report taken as the runner takes it: verified, its completion saved, then read back as its done commits. */
   const completes = async (h: ReturnType<typeof bootHarness>, reviewId: string, o: { readonly repo: string; readonly report: Report }): Promise<void> => {
     const base = headSha(o.repo);
-    expect([h.store.updateTask(reviewId, { state: 'running', workerId: 'reader', adapter: 'other-cli', model: 'model-b', base }).ok, h.store.updateTask(reviewId, { state: 'verifying' }).ok]).toEqual([true, true]);
+    expect([h.store.updateTask(reviewId, { repo: o.repo, state: 'running', workerId: 'reader', adapter: 'other-cli', model: 'model-b', base }).ok, h.store.updateTask(reviewId, { state: 'verifying' }).ok]).toEqual([true, true]);
     const at = await beforeCompletion(h.store, reviewId, o.repo);
     if (!at.ok) throw new Error(at.error);
     const v = await verifyWorktree({ cwd: o.repo, repo: o.repo, base, mode: 'review', report: o.report, jail: unjailed() });
