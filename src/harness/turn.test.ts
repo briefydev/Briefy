@@ -683,7 +683,7 @@ describe('a turn runs every round its model calls tools in, and never ends in si
 describe('a turn ends with a receipt of what Briefy itself checked', () => {
   /** A film ffprobe reads as 12.4 s, 1080×1920, 30 fps, with sound. */
   const film: Probe = () => Promise.resolve({ ok: true, said: '', out: JSON.stringify({ streams: [{ codec_type: 'video', width: 1080, height: 1920, avg_frame_rate: '30/1' }, { codec_type: 'audio' }], format: { duration: '12.4' } }) });
-  type Step = { readonly id?: string; readonly name: string; readonly input: Record<string, unknown>; readonly output: unknown; readonly during?: Event };
+  type Step = { readonly id?: string; readonly name: string; readonly input: Record<string, unknown>; readonly output: unknown; readonly during?: Event; readonly act?: () => Promise<void> };
   /** A vendor loop that runs its own calls (managed), said on the bus as the own door says them, and a film it made. */
   const acting = (steps: readonly Step[], made?: string) => (bus: EventBus): Provider => ({
     id: 'acp', toolMode: 'managed', keepsHistory: true,
@@ -692,6 +692,7 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
         const callId = s.id ?? `own-${String(i)}`;
         bus.emit({ type: 'tool.called', turnId: 't1', callId, name: s.name, input: s.input });
         if (s.during !== undefined) bus.emit(s.during);
+        await s.act?.();
         bus.emit({ type: 'tool.result', turnId: 't1', callId, name: s.name, output: s.output, ms: 1 });
       }
       if (made !== undefined) await madeLines(made, [{ path: `${made}/reel.mp4`, made: true }], { probe: film, turnId: 't1' });
@@ -715,7 +716,7 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
   it('says the check that passed after the last change by its name, and the file made with its measures', async () => {
     const tested: Step = { name: 'shell', input: { command: 'npm test' }, output: 'Test Files 2 passed\nTests 6 passed (6)' };
     const done = await doneOf(acting([edit, tested], '/repo'), 'make a 10-second vertical reel');
-    expect(done).toMatchObject({ receipt: 'checked: test passed · made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
+    expect(done).toMatchObject({ receipt: 'checked: test passed, run by the chat itself · made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
   });
 
   it('says a made file on its own folder\'s turn only: every folder\'s chat counts its turns from t1, in one daemon', async () => {
@@ -728,7 +729,7 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
   it('says a failing run as failed, and nothing where it saw no declared check run after the last change', async () => {
     const failing: Step = { name: 'shell', input: { command: 'npx vitest run' }, output: { error: 'exit 1\nTests 2 failed | 4 passed' } };
     expect(await doneOf(acting([failing, edit]), 'fix it')).not.toHaveProperty('receipt');
-    expect(await doneOf(acting([edit, failing]), 'fix it')).toMatchObject({ receipt: 'checked: unit failed' });
+    expect(await doneOf(acting([edit, failing]), 'fix it')).toMatchObject({ receipt: 'checked: unit failed, run by the chat itself' });
     // Briefy guesses no test run from a line's words: where the folder declares no check, the line is no test run.
     expect(await doneOf(acting([edit, failing]), 'fix it', [])).not.toHaveProperty('receipt');
   });
@@ -743,14 +744,14 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     const refused: Step = { name: 'shell', input: { command: 'npm test' }, output: { error: 'denied by user: shell', refused: true } };
     expect(await doneOf(acting([edit, refused]), 'fix it')).not.toHaveProperty('receipt');
     const failing: Step = { ...refused, output: { error: 'exit 1' } };
-    expect(await doneOf(acting([edit, failing, refused]), 'fix it')).toMatchObject({ receipt: 'checked: test failed' });
+    expect(await doneOf(acting([edit, failing, refused]), 'fix it')).toMatchObject({ receipt: 'checked: test failed, run by the chat itself' });
   });
 
   it('puts failed checks first and counts what its length leaves out', async () => {
     const declared = Array.from({ length: 40 }, (_, i) => ({ name: `check-number-${String(i)}`, run: `run ${String(i)}` }));
     const ran = declared.map((c, i): Step => ({ name: 'shell', input: { command: c.run }, output: i === 39 ? { error: 'exit 1' } : 'ok' }));
     const done = await doneOf(acting([edit, ...ran]), 'fix it', declared), said = done?.type === 'turn.done' ? done.receipt ?? '' : '';
-    expect(said.startsWith('checked: check-number-39 failed · check-number-0 passed')).toBe(true);
+    expect(said.startsWith('checked: check-number-39 failed, run by the chat itself · check-number-0 passed, run by the chat itself')).toBe(true);
     const shown = said.split(' · ');
     expect(shown.at(-1)).toBe(`+${String(declared.length - (shown.length - 1))} more`);
   });
@@ -758,22 +759,22 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
   // A red check stays red on the line however another check ended after it, and none is called the tests but by its name.
   it('names each declared check it ran with that check’s own last exit', async () => {
     const red = (command: string): Step => ({ name: 'shell', input: { command }, output: { error: 'exit 1' } }), green = (command: string): Step => ({ name: 'shell', input: { command }, output: 'ok' });
-    expect(await doneOf(acting([edit, red('npm test'), green('npm run -s lint')]), 'fix it')).toMatchObject({ receipt: 'checked: test failed · lint passed' });
-    expect(await doneOf(acting([edit, green('npm run -s lint')]), 'fix it')).toMatchObject({ receipt: 'checked: lint passed' });
-    expect(await doneOf(acting([edit, red('npm test'), red('npm run -s lint'), green('npm test')]), 'fix it')).toMatchObject({ receipt: 'checked: lint failed · test passed' });
+    expect(await doneOf(acting([edit, red('npm test'), green('npm run -s lint')]), 'fix it')).toMatchObject({ receipt: 'checked: test failed, run by the chat itself · lint passed, run by the chat itself' });
+    expect(await doneOf(acting([edit, green('npm run -s lint')]), 'fix it')).toMatchObject({ receipt: 'checked: lint passed, run by the chat itself' });
+    expect(await doneOf(acting([edit, red('npm test'), red('npm run -s lint'), green('npm test')]), 'fix it')).toMatchObject({ receipt: 'checked: lint failed, run by the chat itself · test passed, run by the chat itself' });
   });
 
   it('says no test run where a shell line changed code after it', async () => {
     const tested: Step = { name: 'shell', input: { command: 'npm test' }, output: 'Tests 6 passed (6)' };
     const ran = ({ code }: { readonly code: boolean }): Step => ({ name: 'shell', input: { command: 'node scripts/gen.mjs' }, output: '', during: { type: 'chat.ran', turnId: 't1', id: 's1', command: 'node scripts/gen.mjs', root: '/repo', changed: 1, code } });
     expect(await doneOf(acting([edit, tested, ran({ code: true })]), 'fix it')).not.toHaveProperty('receipt');
-    expect(await doneOf(acting([edit, tested, ran({ code: false })]), 'fix it')).toMatchObject({ receipt: 'checked: test passed' });
-    expect(await doneOf(acting([ran({ code: true }), tested]), 'fix it')).toMatchObject({ receipt: 'checked: test passed' });
+    expect(await doneOf(acting([edit, tested, ran({ code: false })]), 'fix it')).toMatchObject({ receipt: 'checked: test passed, run by the chat itself' });
+    expect(await doneOf(acting([ran({ code: true }), tested]), 'fix it')).toMatchObject({ receipt: 'checked: test passed, run by the chat itself' });
   });
 
   it('says no number of tests: a runner that prints several counts is not guessed at', async () => {
     const cargo: Step = { name: 'shell', input: { command: 'cargo test' }, output: 'test result: ok. 5 passed; 0 failed\n\n   Doc-tests app\ntest result: ok. 0 passed; 0 failed' };
-    expect(await doneOf(acting([edit, cargo]), 'fix it')).toMatchObject({ receipt: 'checked: cargo passed' });
+    expect(await doneOf(acting([edit, cargo]), 'fix it')).toMatchObject({ receipt: 'checked: cargo passed, run by the chat itself' });
   });
 
   it('says plainly that nothing was filed where no delegate call filed any work', async () => {
@@ -790,6 +791,19 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     const own: Step = { id: 'checked-1', name: 'shell', input: { command: 'make check' }, output: 'tests: passed (make check)' };
     expect(await doneOf(acting([edit, own]), 'fix it')).toMatchObject({ receipt: 'checked: make check passed' });
   });
+
+  // Briefy runs one check at a turn's end: the line says which, whose run each result was, and what it has no result of.
+  onHost('names the checks that cover the change and Briefy did not run, and keeps the chat’s own runs apart from its own', async () => {
+    const cwd = await tempRepo();
+    await commitFiles(cwd, { 'a.js': 'ok\n' }, 'the project');
+    const declared = [{ name: 'format', run: 'grep -q fine a.js' }, { name: 'clippy', run: 'grep -c fine a.js' }, { name: 'test', run: 'cat a.js' }, { name: 'site', run: 'true', covers: ['site/**'] }];
+    const change: Step = { name: 'shell', input: { command: 'echo fine > a.js' }, output: '', during: { type: 'chat.ran', turnId: 't1', id: 's1', command: 'echo fine > a.js', root: cwd, changed: 1, code: true }, act: () => writeFile(join(cwd, 'a.js'), 'fine\n') };
+    const ran = (command: string): Step => ({ name: 'shell', input: { command }, output: 'fine' });
+    // A check inside a longer line has no exit of its own: Briefy has no result of it, and says so.
+    expect(await doneOf(acting([change, ran('cat a.js | tail -1; grep -c fine a.js | tail -1')]), 'fix it', declared, { cwd })).toMatchObject({ receipt: 'checked: format passed · not checked by Briefy: clippy, test' });
+    await writeFile(join(cwd, 'a.js'), 'ok\n');
+    expect(await doneOf(acting([change, ran('cat a.js')]), 'fix it', declared, { cwd })).toMatchObject({ receipt: 'checked: test passed, run by the chat itself · format passed · not checked by Briefy: clippy' });
+  }, 60_000);
 });
 
 // Every chat path ends its turn through one check of Briefy's own: a CLI with no stop hook is sent the red as one round
