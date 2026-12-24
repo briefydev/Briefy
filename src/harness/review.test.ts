@@ -21,6 +21,10 @@ import * as results from './results.js';
 import { type KeptFile, type Stamped } from '../core/events.js';
 import { localMinute } from '../core/time.js';
 import { emptyReport, type Report } from '../workers/report.js';
+import { unjailed } from '../workers/jail.js';
+import { announce } from './legs.js';
+import { beforeCompletion, recordCompletion } from './task-completion.js';
+import { verifyWorktree } from './verify.js';
 import { createReview, fixesOf, type Review } from './review.js';
 import { reviewLineOf } from './review-session.js';
 import { fixLineOf, fixesIn } from './fix-line.js';
@@ -1393,7 +1397,7 @@ describe('one call with the diff on the other model (fix 4)', () => {
       expect(git).toHaveBeenCalledWith(repo, ['rev-parse', reviewRef('reviewed-tip'), 'work']);
       expect(findingsOf(h.store, id)).toEqual(found);
       expect(taskIn(h.store, id)?.review).toEqual({ state: 'failed', blocking: 1, other: 0, confidence: null, upTo: '' });
-      expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail.includes('did not read the change — the reviewer left no valid findings answer'))).toBe(true);
+      expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail.includes('gave no verdict — the reviewer left no valid findings answer'))).toBe(true);
     } finally { closeGitReview(review, git, h); }
   });
 });
@@ -1491,12 +1495,12 @@ describe('a review that could not read the change (row 4)', () => {
     { reason: 'a missing report', report: null, why: 'the review left no readable report' },
     { reason: 'an unreadable report', report: 'unreadable report', why: 'the review left no readable report' },
     { reason: 'a list that lost an item', report: LOST, why: "the reviewer's list is no verdict: a finding in it had no claim or no known severity — it held: must-fix src/a.cjs:1 — wrong" },
-  ])('files no verdict for $reason, and says on the reviewed task that nobody read it', async ({ report, why }) => {
+  ])('files no verdict for $reason, and says on the reviewed task that its review gave none', async ({ report, why }) => {
     const e = await ended(report, done);
     // The verdict is what every screen and `disposition.ts` read: none is filed, and none is invented.
     expect(e.verdict).toBeUndefined();
     expect(e.filed).toBe('');
-    expect(e.said).toContain(`review: task #${e.reviewId} did not read the change`);
+    expect(e.said).toContain(`review: task #${e.reviewId} gave no verdict`);
     expect(e.said).toContain(why);
     expect(e.said).toContain(`/review ${e.id} again`);
     expect(e.reviews).toEqual([REFUSED, REFUSED, REFUSED]);
@@ -1508,6 +1512,19 @@ describe('a review that could not read the change (row 4)', () => {
     expect([auto.started.length, auto.unread, watched.started.length, watched.unread]).toEqual([1, 0, 0, 0]);
   });
 
+  /** A review's report taken as the runner takes it: verified, its completion saved, then read back as its done commits. */
+  const completes = async (h: ReturnType<typeof bootHarness>, reviewId: string, o: { readonly repo: string; readonly report: Report }): Promise<void> => {
+    const base = headSha(o.repo);
+    expect([h.store.updateTask(reviewId, { state: 'running', workerId: 'reader', adapter: 'other-cli', model: 'model-b', base }).ok, h.store.updateTask(reviewId, { state: 'verifying' }).ok]).toEqual([true, true]);
+    const at = await beforeCompletion(h.store, reviewId, o.repo);
+    if (!at.ok) throw new Error(at.error);
+    const v = await verifyWorktree({ cwd: o.repo, repo: o.repo, base, mode: 'review', report: o.report, jail: unjailed() });
+    const completion = await recordCompletion({ store: h.store, cwd: o.repo, at: at.value }, o.report, v);
+    if (!completion.ok) throw new Error(completion.error);
+    expect([completion.value.disposition, announce({ ...h, repo: o.repo, completion: completion.value }, reviewId, ok(o.report), 'reader')]).toEqual(['passing', ok(undefined)]);
+    expect(taskIn(h.store, reviewId)).toMatchObject({ state: 'done', report: JSON.stringify(o.report) });
+  };
+
   it.each([
     { found: [], chat: '', row: ' · /review' },
     { found: [{ path: 'src/cart.cjs', line: 1, severity: 'nit' as const, claim: 'name it' }], chat: ' · 1 note', row: ' · /review' },
@@ -1517,10 +1534,9 @@ describe('a review that could not read the change (row 4)', () => {
     gitSync(repo, ['checkout', '-q', BRANCH]);
     const review = reviewing(h, started, { repo, judge: judgeSaying({ depth: 'session' }).judge });
     const id = filedTask(h, 'keep the total', { repo, branch: BRANCH, base, state: 'done', adapter: 'vendor-cli', model: 'model-a', report: JSON.stringify(emptyReport({ summary: 'the change' })) });
-    const report = JSON.stringify(emptyReport({ summary: 'nothing wrong seen', confidence: 0.9, findings: found, unread: ['book.xlsx, a binary file'] }));
+    const report = emptyReport({ summary: 'nothing wrong seen', confidence: 0.9, findings: found, unread: ['book.xlsx, a binary file'] });
     const answers = async (reviewId: string): Promise<void> => {
-      h.store.updateTask(reviewId, { adapter: 'other-cli', model: 'model-b', base: headSha(repo), report });
-      reportDone(h, reviewId);
+      await completes(h, reviewId, { repo, report });
       expect(await until(() => !review.reviewing(id), 10_000)).toBe(true);
     };
     try {
@@ -1538,6 +1554,7 @@ describe('a review that could not read the change (row 4)', () => {
       expect(taskIn(h.store, id)?.lastAction).toBe(`${said}${row} ${id} again buys another`);
       expect(taskIn(h.store, id)?.review?.state).toBe('failed');
       expect(reviewOnRecord(h.store, id)).toContain(`#${id} is ${said}`);
+      expect(findingsOf(h.store, id)).toMatchObject(found);
       const printed = reportOf(h.store, id);
       expect(printed.ok ? printed.value : '').toContain(said);
       expect(proofBody(h.store, { id, brief: 'the task', summary: 'done' })).toContain(`review: ${said}`);
@@ -1547,7 +1564,7 @@ describe('a review that could not read the change (row 4)', () => {
   it.each(['verifier: read the change failed', 'review ran past its 15-minute limit'])('keeps one action on the reviewed card when its review fails: %s', async (message) => {
     const e = await ended(null, (ids) => ({ type: 'task.failed', taskId: ids.reviewId, message, seq: 1, at: 1, repo: '' }));
     expect(e.verdict).toBeUndefined();
-    expect(e.said).toContain(`review: task #${e.reviewId} did not read the change — ${message}`);
+    expect(e.said).toContain(`review: task #${e.reviewId} gave no verdict — ${message}`);
     expect(e.action).toBe(e.said);
     expect(e.action.match(/\/review \d+ again/gu)).toEqual([`/review ${e.id} again`]);
     expect(e.reviews).toEqual([REFUSED, REFUSED, REFUSED]);

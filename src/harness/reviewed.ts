@@ -11,7 +11,7 @@ import { tickOf, type Report } from '../workers/report.js';
 type ReviewClaim = Pick<Report, 'summary' | 'findings' | 'confidence' | 'done_when' | 'unread'>;
 
 /** The persisted failed state is absence of a review, even when an older verdict had zero blockers. */
-export const REVIEW_UNREAD = 'not reviewed — the last review did not read the change';
+export const REVIEW_UNREAD = 'not reviewed — the last review gave no verdict';
 
 const clipped = (said: string): string => (said.length <= REVIEW.claimChars ? said : `${said.slice(0, REVIEW.claimChars)}…`);
 /** What the reviewer named as unread, on one line; '' where it read the whole change. */
@@ -43,9 +43,10 @@ export const notRead = (r: ReviewClaim): string => {
 export const noAnswer = (r: Report | null): string | null =>
   r === null ? 'the review left no readable report' : unreadIn(r) !== '' || reviewRan(r) ? null : notRead(r);
 
-/** The one sentence the reviewed task is told where its review gave no answer: the row, the reason and the door back. */
-const NOTHING_READ = ' · nothing was found because nothing was read · ';
+/** The one sentence the reviewed task is told where its review gave no verdict: the row, the reason and the door back.
+ *  What the reviewer read is its own to say, in the reason: one that read everything can still end without a verdict. */
+const BUYS_ANOTHER = ' again buys another';
 export const reviewMissing = (o: { readonly taskId: string; readonly reviewTaskId: string; readonly why: string }): string =>
-  `review: task #${o.reviewTaskId} did not read the change — ${o.why}${NOTHING_READ}/review ${o.taskId} again buys another`;
+  `review: ${o.reviewTaskId === '' ? '' : `task #${o.reviewTaskId} gave `}no verdict — ${o.why} · this change is not reviewed · /review ${o.taskId}${BUYS_ANOTHER}`;
 /** That line, read back: the review it ends is over, so no row waits on it (`ui/tree.ts waits`). */
-export const isReviewMissing = (detail: string): boolean => detail.startsWith('review: ') && detail.includes(NOTHING_READ);
+export const isReviewMissing = (detail: string): boolean => detail.startsWith('review: ') && detail.endsWith(BUYS_ANOTHER);

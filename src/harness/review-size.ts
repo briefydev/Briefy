@@ -171,7 +171,7 @@ export const NOTHING_TO_READ: Readonly<Record<Exclude<Unread, 'waived' | 'off'>,
   unchanged: 'nothing read this: its branch changes no file',
   quiet: 'nothing read this: its branch changes no file a review reads',
   kind: 'nothing read this: no review reads work of its kind',
-  unread: 'review could not be read: it read nothing, and once more when asked again',
+  unread: 'not reviewed: its review gave no verdict, and none when asked again',
 };
 
 /** **What a branch no review found a change on holds over the branch it lands on**, read where the verifier reads it

@@ -6,6 +6,7 @@
 // report says about itself — every changed path named, every assumption restated — is a **warning**: said on the
 // verdict and to the next leg, never a failed round. Paperwork is not the work.
 import { KILL } from '../core/budgets.js';
+import { noneRed } from '../core/completion.js';
 import type { Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { numbersMasked } from './arbiter.js';
@@ -332,12 +333,13 @@ const treeAndLog = (name: string, tree: Check, commits: Said): Check => ({ name,
 const reviewed = async ({ cwd, base, report, repo, sentBack }: Pick<VerifyInput, 'cwd' | 'base' | 'report' | 'sentBack'> & { readonly repo: string | undefined }): Promise<Verification> => {
   // Committing is changing: a reviewer that commits its edits would otherwise pass the gate meant to stop it.
   const commits = await committedSince({ cwd, base, wants: 'no commit' });
-  const ran = reviewRan(report), unread = unreadIn(report) !== '';
   const found = `${String(report.findings.length)} finding${report.findings.length === 1 ? '' : 's'} at confidence ${confidenceOf(report.confidence)}`;
-  const read = { name: 'read the change', ok: ran, evidence: ran ? `the reviewer stands behind its reading — ${found}` : notRead(report), ...(unread ? { warning: true as const } : {}) };
-  const kept = onceOnly(treeAndLog('changed nothing', await clean(cwd, repo), commits), { sentBack });
   // One that names what it could not read has answered: the review loop retries it and says it (`review.ts conclude`).
-  return { passed: (ran || unread) && kept.ok, checks: [read, kept] };
+  const ran = reviewRan(report), name = 'read the change';
+  const read = unreadIn(report) !== '' ? warned(name, `${notRead(report)} · ${found}`, '') : { name, ok: ran, evidence: ran ? `the reviewer stands behind its reading — ${found}` : notRead(report) };
+  const kept = onceOnly(treeAndLog('changed nothing', await clean(cwd, repo), commits), { sentBack });
+  const checks = [read, kept];
+  return { passed: noneRed(checks), checks };
 };
 
 /** The gate: the checks the base declares (`checks.ts declaredChecks`, the one answer to which are declared), and the
@@ -421,7 +423,7 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, briefId = 
   // Nothing on the branch is no work, whatever is said of it; a file left beside the commits is a note once it was sent back.
   const committed = onceOnly(treeAndLog('committed', tidy, log), { sentBack: log.ok ? sentBack : undefined }); const said = gatedBy(saidInstalled(contract, installed), by);
   const checks = [...answers, committed, ...(summary === undefined ? [] : [summary]), said, ...ran, ...ownRefused(own), ...deeper.map((c) => onceOnly(c, { sentBack }))];
-  await keep(ran, checks); return { passed: [...checks, ...own].every((c) => c.ok), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
+  await keep(ran, checks); return { passed: noneRed([...checks, ...own]), checks, ...(own.length === 0 ? {} : { own }), ...ungatedIf(said), ...timedOutBeside(checks, own) };
 };
 
 /** How a report the verifier refused for the last time reads as the task's outcome, and how a reader tells that

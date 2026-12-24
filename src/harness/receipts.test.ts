@@ -1362,6 +1362,15 @@ describe('durable task completion evidence', () => {
     h.store.close();
   });
 
+  it.each([{}, { warning: true as const }])('refuses a completion that claims a pass beside a red check: %j', async (mark) => {
+    const h = await completionWork();
+    const completion = valueOf(await recordCompletion({ store: h.store, cwd: h.dir, at: h.at }, h.report, { passed: true, checks: [GREEN, { ...GREEN, ok: false, ...mark }] }));
+    const done = announce({ ...h, completion }, h.id, ok(h.report), 'primary');
+    expect(done.ok ? '' : done.error.message).toBe('task completion verdict does not match its revision or disposition');
+    expect(taskIn(h.store, h.id)).toMatchObject({ state: 'verifying', report: null });
+    h.store.close();
+  });
+
   it.each(['passing', 'accepted', 'ungated'] as const)('keeps %s distinct and preserves the primary report', async (disposition) => {
     const h = await completionWork();
     const verification = { passed: disposition !== 'accepted', checks: [{ ...GREEN, ok: disposition !== 'accepted' }], ...(disposition === 'ungated' ? { ungated: true as const } : {}) };
