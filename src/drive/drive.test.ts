@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
+import { paths } from '../core/paths.js';
 import { sleep } from '../core/time.js';
 import type { PermissionRequest } from '../workers/adapter.js';
 import { createCalls } from '../browser/calls.js';
@@ -13,8 +14,8 @@ import type { Flows, Kept } from './flows.js';
 import { createFlows, cancelBrowserWait, finishCancelledTurn, scriptedBrowser, withGoalClock } from './fixture.js';
 import { driveInSession, workerDrive, type WorkerDrive } from './worker.js';
 import { goalToolReply } from '../workers/browser-tool.js';
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { Backend } from '../browser/backend.js';
 import { goalsOn } from '../browser/goals.js';
@@ -41,7 +42,7 @@ type RigOptions = {
   readonly plans: readonly unknown[];
   readonly verdict?: string;
   /** The fake runner: the program, the page to move, and the tab's facts to push as the browser would (T40). */
-  readonly run?: (steps: readonly Step[], page: Page, push: (fact: Fact) => void) => Ran;
+  readonly run?: (steps: readonly Step[], page: Page, push: (fact: Fact, tabId?: number) => void) => Ran;
   readonly profile?: DriveDeps['profile'];
   readonly card?: (req: PermissionRequest) => boolean;
   readonly question?: string;
@@ -53,6 +54,8 @@ type RigOptions = {
   readonly press?: boolean;
   /** What the tab's debugger answers a hand's command (2026-09-24): an empty answer and no event unless a test says. */
   readonly cdp?: (call: Extract<Asked, { type: 'cdp' }>) => Answer;
+  /** The tab as the browser pictures it, base64: none unless a test says. */
+  readonly image?: (tabId: number) => string;
   /** The logins the store keeps (T43), by origin: none unless a test says. */
   readonly secrets?: Secrets;
   /** What a navigate says the tab is on: the address asked, unless a test says — an extension from before
@@ -86,8 +89,8 @@ const rig = (o: RigOptions): Rig => {
   const runs: Step[][] = [];
   let planned = 0;
   let spent = 0;
-  const push = (fact: Fact): void => { calls.pushed(TAB, fact); };
-  const ran = o.run ?? allDone;
+  const push = (fact: Fact, tabId = TAB): void => { calls.pushed(tabId, fact); };
+  const { run: ran = allDone, image = () => '' } = o, pictures = join(paths.home, 'shots', 'asker');
   const trusted = o.press ?? false;
   const saidOn = (url: string): string => o.navigated ?? url;
   const answer = (call: Asked): Result<Answer, string> => {
@@ -112,7 +115,7 @@ const rig = (o: RigOptions): Rig => {
       case 'viewport':
         return ok({ of: 'viewport', width: call.width, height: call.height });
       case 'capture':
-        return ok({ of: 'capture', image: '', width: 0, height: 0 });
+        return ok({ of: 'capture', image: image(call.tabId), width: 0, height: 0 });
       case 'press':
         return ok({ of: 'press', trusted });
     }
@@ -131,7 +134,7 @@ const rig = (o: RigOptions): Rig => {
     },
   };
   const deps: DriveDeps = {
-    open: (url) => openTab(link, url, { secrets: o.secrets ?? null, log: (line) => { logged.push(line); } }),
+    open: (url) => openTab(link, url, { pictures, secrets: o.secrets ?? null, log: (line) => { logged.push(line); } }),
     words: BROWSER_WORDS,
     flows: o.flows ?? createFlows(),
     replay: o.replay ?? null,
@@ -1778,6 +1781,46 @@ describe('driveGoal', () => {
     expect(r.logged.join('\n')).toContain('browser: filled a secret');
   });
 
+  const encoded = (text: string): string => Buffer.from(text).toString('base64');
+  const PICTURED = { steps: [{ step: 'expect', fact: 'text', value: 'List' }, { step: 'picture' }], note: 'the list is on the screen' };
+
+  it('hands over the picture a goal took of its page, as a file, and plans that goal afresh each time', async () => {
+    const r = rig({ page: page(), plans: [PICTURED], image: () => encoded('the page') });
+    const goal = ask({ goal: 'show me the list' });
+    const first = await outcomeOf(r, goal), again = await outcomeOf(r, goal);
+    expect([first.done, first.note, again.done, r.prompts.length]).toEqual([true, 'the list is on the screen', true, 2]);
+    const files = [...(first.pictures ?? []), ...(again.pictures ?? [])];
+    expect(new Set(files).size).toBe(2);
+    // In the asker's own folder, and a file only this account reads.
+    for (const file of files) {
+      expect([dirname(file), await readFile(file, 'utf8'), (await stat(file)).mode & 0o777]).toEqual([join(paths.home, 'shots', 'asker'), 'the page', 0o600]);
+    }
+    expect(r.judged[0]).toContain(`a picture of the page was taken → ${files[0] ?? ''}`);
+  });
+
+  it('asks once more for a picture the browser did not give, then stops: no other plan ends the goal done without it', async () => {
+    let asked = 0;
+    const checksOnly = { steps: [{ step: 'expect', fact: 'text', value: 'List' }] };
+    const missed = rig({ page: page(), plans: [PICTURED, checksOnly], image: () => { asked += 1; return ''; } });
+    const outcome = await outcomeOf(missed, ask({ goal: 'show me the list' }));
+    expect([outcome.done, outcome.pictures, asked, missed.prompts.length]).toEqual([false, undefined, 2, 1]);
+    expect(outcome.why).toContain('picture: the browser returned an empty screenshot');
+    let again = 0;
+    const late = rig({ page: page(), plans: [PICTURED], image: () => { again += 1; return again === 1 ? '' : encoded('the page'); } });
+    expect((await outcomeOf(late, ask({ goal: 'show me the list' }))).pictures).toHaveLength(1);
+  });
+
+  it('pictures what the press before it led to, on the tab the press opened too', async () => {
+    const plans = [{ steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'picture' }] }], shown = page();
+    const same = rig({ page: shown, plans, image: () => encoded(shown.text), run: (steps, screen) => { if (steps.some((s) => s.step === 'click')) screen.text = 'after the press'; return allDone(steps); } });
+    const other = rig({ page: page(), plans, image: (tabId) => encoded(`tab ${String(tabId)}`), run: (steps, screen, push) => {
+      if (steps.some((s) => s.step === 'click')) { screen.text = 'opened'; push({ kind: 'opened', data: { tabId: TAB + 1, url: 'https://app.example/new' } }); setTimeout(() => { push({ kind: 'idle', data: { ms: 500 } }, TAB + 1); }, FIVE_MS); }
+      return allDone(steps);
+    } });
+    const seen = async (r: Rig): Promise<string> => { const o = await outcomeOf(r, ask({ goal: 'open it and show me' })); return readFile(o.pictures?.[0] ?? o.why, 'utf8'); };
+    expect([await seen(same), await seen(other)]).toEqual(['after the press', `tab ${String(TAB + 1)}`]);
+  });
+
   it('runs the browser\'s own hands between the runner\'s batches: a file into the picker, said to the validator (2026-09-24)', async () => {
     const cv = await aCv();
     const plan = { steps: [{ step: 'click', ref: 'e2', does: 'reads' }, { step: 'upload', ref: 'e1', files: [cv], does: 'reads' }, { step: 'wait', signal: 'idle' }] };
@@ -1790,6 +1833,6 @@ describe('driveGoal', () => {
     expect(cdp).toContain('DOM.setFileInputFiles');
     expect(r.judged.at(-1)).toContain('the file picker took cv.pdf');
     // A flow placed by a ref is planned again next time, never replayed onto another element.
-    expect(r.logged).toContain('browser: the flow is not kept — a hand step in it is placed by a ref, which the next visit does not keep');
+    expect(r.logged).toContain('browser: the flow is not kept — a hand step in it is good for this visit alone');
   });
 });

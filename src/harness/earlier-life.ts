@@ -18,7 +18,7 @@ import { attempt, tryCatch } from '../core/result.js';
 import { plural } from '../core/words.js';
 import { taskRows, type Store } from '../memory/store.js';
 import { forgetWorkerPlugins } from '../workers/vendor-home.js';
-import { scratchKey } from '../workers/scratch.js';
+import { CHAT_PICTURES, CHECKOUT_PICTURES, scratchKey } from '../workers/scratch.js';
 import { namedCheckouts } from './reclaim.js';
 import { notLink } from '../workers/jail-paths.js';
 import { EDITS } from './snapshot.js';
@@ -93,25 +93,30 @@ const spentShots = (store: Pick<Store, 'tasks'>, now: number) => {
 /** Behind the boot: the temp dir's leftovers, the plugins a worker's CLI fetched, spent tasks' screenshots and old
  *  dropped pictures — each line to log, one per kind that removed anything. */
 export const afterBoot = async (o: { readonly store: Pick<Store, 'tasks' | 'goals'>; readonly home: string; readonly tmp?: string; readonly now?: number }): Promise<readonly string[]> => {
-  const now = o.now ?? Date.now(), named = namedCheckouts(o.store), live = new Set((named ?? []).map((c) => scratchKey(c))), aged = olderThan(join(o.home, 'tmp'), now, 0);
-  const [temp, plugins, shots, drops, edits, scratch] = await Promise.all([
+  const now = o.now ?? Date.now(), named = namedCheckouts(o.store), live = new Set((named ?? []).map((c) => scratchKey(c)));
+  const weekOld = (dir: string): Promise<readonly string[]> => removeWhere(join(o.home, dir), olderThan(join(o.home, dir), now, WORKER.reclaimAfterDays));
+  const unheld = (dir: string): Promise<readonly string[]> => removeWhere(join(o.home, dir), async (name) => named !== null && !live.has(name) && (await olderThan(join(o.home, dir), now, 0)(name)));
+  const [temp, plugins, shots, drops, chat, edits, scratch, pages] = await Promise.all([
     sweepTempLeftovers(o.tmp ?? tmpdir(), now),
     forgetWorkerPlugins(join(o.home, 'vendor')),
     removeWhere(join(o.home, 'shots'), spentShots(o.store, now)),
-    removeWhere(join(o.home, 'drops'), olderThan(join(o.home, 'drops'), now, WORKER.reclaimAfterDays)),
+    weekOld('drops'),
+    weekOld(CHAT_PICTURES),
     // The copies `^Z` puts back a file the chat changed from (task row 99): a week on, nobody undoes that change.
-    removeWhere(join(o.home, EDITS), olderThan(join(o.home, EDITS), now, WORKER.reclaimAfterDays)),
+    weekOld(EDITS),
     // A worker's scratch (`scratch.ts`) a crash left, kept with `tmp` for a room holder (`clearRunFiles`): one no row's
     // checkout holds, made before this life, goes. A store that cannot be read keeps them all.
-    removeWhere(join(o.home, 'tmp'), async (name) => named !== null && !live.has(name) && (await aged(name))),
+    unheld('tmp'),
+    unheld(CHECKOUT_PICTURES),
   ]);
   const said: readonly { readonly names: readonly string[]; readonly what: string }[] = [
     { names: temp, what: `${plural(temp.length, 'temp folder')} an earlier daemon left` },
     { names: plugins, what: `the plugin downloads in ${plural(plugins.length, 'worker home')}` },
     { names: shots, what: `the screenshots of ${plural(shots.length, 'task')} finished a week ago or more` },
-    { names: drops, what: `${plural(drops.length, 'dropped picture')} a week old or more` },
+    { names: [...drops, ...chat], what: `${plural(drops.length + chat.length, 'picture')} dropped, or taken of a page for the chat, a week old or more` },
     { names: edits, what: `the copies of ${plural(edits.length, 'file')} the chat changed, kept for ^Z, a week old or more` },
     { names: scratch, what: `${plural(scratch.length, 'worker scratch folder')} no task holds` },
+    { names: pages, what: `the page pictures of ${plural(pages.length, 'checkout')} no task holds` },
   ];
   return said.flatMap(({ names, what }) => (names.length === 0 ? [] : [`boot: removed ${what} (${names.join(', ')})`]));
 };

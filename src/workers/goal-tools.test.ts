@@ -137,10 +137,10 @@ describe('goal tools', () => {
   });
 
   it.each([['browser_do', 'done'], ['browser_check', 'holds']])('%s hands the worker the screen’s words where the goal ended, as the chat gets them', async (name, line) => {
-    const outcome: Awaited<ReturnType<Goals['do']>> = ok({ done: true, line, findings: [{ check: 'expect text Free', ok: true }], cost: { usd: 0, turns: 1 }, thoughtMs: 1, ...NO_CLOCK, why: '', said: ['Plans', 'Free | $0'], at: 'http://x/plans' });
+    const outcome: Awaited<ReturnType<Goals['do']>> = ok({ done: true, line, findings: [{ check: 'expect text Free', ok: true }], cost: { usd: 0, turns: 1 }, thoughtMs: 1, ...NO_CLOCK, why: '', said: ['Plans', 'Free | $0'], at: 'http://x/plans', pictures: ['/d/1.jpg'], note: 'two plans' });
     const access = browserAccessFixture({ goals: () => goalMethodsFixture(() => Promise.resolve(outcome)) });
     const spec = GOAL_SPECS.find((g) => g.name === name);
-    expect(await spec?.run(access, { goal: 'read the plans', claim: 'lists plans' })).toBe(`${line}\nended at http://x/plans\n- ok: expect text Free\nthe screen said:\nPlans\nFree | $0`);
+    expect(await spec?.run(access, { goal: 'read the plans', claim: 'lists plans' })).toBe(`${line}\nended at http://x/plans\npicture: /d/1.jpg\nnote: two plans\n- ok: expect text Free\nthe screen said:\nPlans\nFree | $0`);
   });
 
   it('answer a page’s part saying where the next starts, from the line asked, and a raw worker with no browser is told what a task with none is told', async () => {

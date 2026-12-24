@@ -8,7 +8,7 @@ import { GOALS_HIGH_V70, GOALS_V10, GOALS_V14, GOALS_V15, GOALS_V28, GOALS_V36, 
 import { MEMORIES_SCHEMA, MEMORY_HIGH_V40, MEMORY_SCOPE_V13, MEMORY_SCOPE_V55, MEMORY_SCOPE_V56, memoryStore, type Memory, type MemoryContext, type MemoryStore } from './store-memories.js';
 import { GRANTS_V18, grantStore, type GrantStore } from './grants.js';
 import { MARKS_V21, markStore, type MarkStore } from './store-marks.js';
-import { FLOWS_V23, FLOWS_V31, FLOWS_V71, flowStore, type FlowStore } from './store-flows.js';
+import { FLOWS_V23, FLOWS_V31, FLOWS_V71, FLOWS_V72, flowStore, type FlowStore } from './store-flows.js';
 import { LOOKS_V25, lookStore, type LookStore } from './store-looks.js';
 import { SESSIONS_V24, sessionStore, type SessionStore } from './store-sessions.js';
 import { dirname, join } from 'node:path';
@@ -135,7 +135,7 @@ const RATCHET_V17: readonly string[] = [
   'CREATE TABLE IF NOT EXISTS memory_ratchet (memory_id INTEGER PRIMARY KEY, target TEXT NOT NULL, fired INTEGER NOT NULL DEFAULT 0, last_fired_at INTEGER, overrides INTEGER NOT NULL DEFAULT 0, pending_override INTEGER NOT NULL DEFAULT 0, last_override TEXT NOT NULL DEFAULT \'\', corrections TEXT NOT NULL DEFAULT \'[]\')',
 ];
 
-export const SCHEMA_VERSION = 71;
+export const SCHEMA_VERSION = 72;
 /** A store with no file: the tests' and the evals'. */
 const MEMORY = ':memory:';
 /** The login key's name beside the store's file (T43). */
@@ -259,6 +259,7 @@ export const STEPS: readonly { readonly version: number; readonly sql: readonly 
   { version: 62, sql: TASK_RETRIES_V62 }, { version: 63, sql: WORKER_USAGE_V63 }, { version: 64, sql: WORKER_USAGE_V64 }, { version: 65, sql: REQUEST_USAGE_V65 }, { version: 66, sql: SPEND_RESERVATIONS_V66 }, { version: 67, sql: REQUEST_ALLOWANCE_V67 }, { version: 68, sql: INVOCATIONS_V68 }, { version: 69, sql: INVOCATIONS_V69 },
   { version: 70, sql: [...TASKS_HIGH_V70, ...GOALS_HIGH_V70] },
   { version: 71, sql: FLOWS_V71 },
+  { version: 72, sql: FLOWS_V72 },
 ];
 
 /** Each step is its own transaction and stamps its own version: a step that fails leaves the database at the

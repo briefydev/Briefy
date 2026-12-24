@@ -668,6 +668,12 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   planned once more.
   Reaching a URL alone is not proof of success, including when a flow worked before.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
+  A goal that asks for a picture of the page can bring it back as a file: the visible part of the page, drawn in the
+  chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
+  agent can. A capture that fails twice stops the goal, which then is not done, and says why. The model that plans the
+  goal decides whether to take a picture: a goal that ended with none names no file. A goal that took one is planned
+  each time, and a flow saved before goals could take pictures is planned once more. An agent's pictures go with its
+  checkout's temporary files; the chat's are removed when Briefy starts, once they are a week old.
   In an agent's own browser, a click, a typed text or a choice whose result is unknown holds back only a repeat of
   that same act (the same control on the same page, with the same text) until the page is read again.
 - **Your phone.** `briefy pair` shows a QR. The board and every card that needs you reach your phone sealed end to end

@@ -29,6 +29,7 @@ import { AS_YOU } from './as-you.js';
 import { askedOf, asksFirst } from './weighed.js';
 import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
 import { toolCaches } from '../harness/typed-reach.js';
+import { chatPictures } from '../workers/scratch.js';
 import { workerWritesFor } from '../workers/worker-places.js';
 
 /** What a card for a line outside the sandbox says first. */
@@ -377,6 +378,8 @@ describe('a publish from the chat’s own shell', () => {
       expect([...['.git', 'sub/.git', 'vendor/lib/.git', 'trees/x/.git'].map((p) => boundReadOnly(join(dir, p))), repo.ok ? repo.value.shut : repo.error]).toEqual([true, true, true, true, null]);
       // The CLI's settings folder, made empty where it was not there, is bound read-only.
       expect(args.some((a, at) => a === '--ro-bind' && args[at + 2] === join(dir, CONFIG_DIR))).toBe(true);
+      // The folder its browser goals' pictures go to is there and bound, read-only, before any is taken.
+      expect(boundReadOnly(realpathSync(chatPictures()))).toBe(true);
       expect(bare.ok ? bare.value.shut : bare.error).toBe('it is no git repo, and this machine’s sandbox cannot keep the repos below it from a line');
       for (const box of [repo, bare]) if (box.ok) box.value.done();
     } finally { vi.restoreAllMocks(); }

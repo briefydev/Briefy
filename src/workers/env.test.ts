@@ -11,7 +11,7 @@ import * as processes from './spawn-off.js';
 import { tempDir } from './fixture.js';
 import { closed, heldDoors, holding } from './egress-fixture.js';
 import { insideJail, onHost } from './jail-fixture.js';
-import { createScratches } from './scratch.js';
+import { createScratches, picturesOf } from './scratch.js';
 import { jailFor, jailForCheckout, jailSpecOf } from './jail.js';
 import { paths, toolHome } from '../core/paths.js';
 import { JAILED, SOCKET_SCRATCH, socketScratch } from './jail-backend.js';
@@ -282,9 +282,10 @@ describe('worker environment', () => {
     try {
       const first = scratches.for(checkout);
       writeFileSync(join(first, 'left'), 'x');
+      writeFileSync(join(picturesOf(checkout), 'left.jpg'), 'x');
       scratches.drop(checkout);
       const next = scratches.for(checkout);
-      expect([next, readdirSync(next)]).toEqual([first, []]);
+      expect([next, readdirSync(next), readdirSync(picturesOf(checkout))]).toEqual([first, [], []]);
       await vi.waitFor(() => { expect(readdirSync(root)).toEqual([basename(first)]); });
     } finally { scratches.close(); rmSync(root, { recursive: true, force: true }); }
   });

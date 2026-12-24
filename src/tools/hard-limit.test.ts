@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import { fixtureRepo } from '../workers/fixture.js';
 import { toolCtx } from './fixture.js';
+import { chatPictures, picturesOf } from '../workers/scratch.js';
 import { hardLimit, UNREAD_LINE } from './hard-limit.js';
 import { takesYours } from './yours.js';
 import { useKeptOut } from '../core/secrets.js';
@@ -86,6 +87,8 @@ describe('the one reading of which commands ask first', () => {
     expect(await hardLimit('cat ~/.zshrc', ctx, null)).toBe('it opens a folder where keys and logins are kept');
     const own = `echo ok >> ${join(paths.home, 'note.txt')}`;
     expect(await hardLimit(own, ctx, null)).toBe('it opens Briefy’s own settings and records');
+    // The pictures its own browser goals took are the chat's to read; another task's are not.
+    expect(await Promise.all([chatPictures(), picturesOf('/wt/other')].map((dir) => hardLimit(`cat ${join(dir, 'a.jpg')}`, ctx, null)))).toEqual([null, 'it opens Briefy’s own settings and records']);
     // In the chat's sandbox (`sandbox.ts`) that home takes no write, so a line that names it asks nothing.
     expect(await hardLimit(own, ctx, null, true)).toBeNull();
   });

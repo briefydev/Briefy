@@ -96,13 +96,16 @@ describe('behind the boot', () => {
     mkdirSync(join(home, 'shots', 'nobody'), { recursive: true });
     mkdirSync(join(home, 'drops'), { recursive: true });
     writeFileSync(join(home, 'drops', '1-shot.png'), 'png');
+    mkdirSync(join(home, 'shots', 'chat'), { recursive: true });
+    writeFileSync(join(home, 'shots', 'chat', '1-page.jpg'), 'jpg');
     mkdirSync(join(home, 'edits'), { recursive: true });
     writeFileSync(join(home, 'edits', 'c0ffee'), 'README as it was');
     const weekOn = Date.now() + (WORKER.reclaimAfterDays + 1) * 86_400_000;
     expect(await afterBoot({ store, home, tmp: home, now: Date.now() })).toEqual([]);
     const lines = await afterBoot({ store, home, tmp: home, now: weekOn });
     expect(lines.some((l) => l.includes('screenshots of 2 tasks'))).toBe(true);
-    expect(readdirSync(join(home, 'shots')).sort()).toEqual([ids['running'], 'nobody'].sort());
+    expect(readdirSync(join(home, 'shots')).sort()).toEqual([ids['running'], 'chat', 'nobody'].sort());
+    expect(readdirSync(join(home, 'shots', 'chat'))).toEqual([]);
     expect(readdirSync(join(home, 'drops'))).toEqual([]);
     // A copy of a file the chat changed (task row 99): a week on, nobody undoes that change.
     expect(lines.some((l) => l.includes('the copies of 1 file the chat changed'))).toBe(true);
@@ -114,11 +117,11 @@ describe('behind the boot', () => {
     const home = await tempDir(), store = freshStore();
     const live = join(home, 'checkouts', 'live'), kept = scratchKey(live), spent = scratchKey(join(home, 'checkouts', 'gone'));
     filedTask({ store }, 'still at work', { state: 'running', worktree: live });
-    for (const key of [kept, spent]) mkdirSync(join(home, 'tmp', key, 's'), { recursive: true });
+    for (const key of [kept, spent]) { mkdirSync(join(home, 'tmp', key, 's'), { recursive: true }); mkdirSync(join(home, 'shots', 'pages', key), { recursive: true }); }
     try {
       expect(await afterBoot({ store, home, tmp: home, now: Date.now() - 1000 })).toEqual([]);
-      expect(await afterBoot({ store, home, tmp: home, now: dayOn() })).toEqual([`boot: removed 1 worker scratch folder no task holds (${spent})`]);
-      expect(readdirSync(join(home, 'tmp'))).toEqual([kept]);
+      expect(await afterBoot({ store, home, tmp: home, now: dayOn() })).toEqual([`boot: removed 1 worker scratch folder no task holds (${spent})`, `boot: removed the page pictures of 1 checkout no task holds (${spent})`]);
+      expect([readdirSync(join(home, 'tmp')), readdirSync(join(home, 'shots', 'pages'))]).toEqual([[kept], [kept]]);
     } finally { store.close(); }
   });
 });

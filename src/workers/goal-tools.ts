@@ -27,8 +27,8 @@ export const NO_GOALS = 'no paired Chrome on this daemon: `briefy browser pair` 
 /** …and one whose task holds no phone: the daemon drives the simulator for tasks that may, or nobody does. */
 const NO_DEVICE = 'this task holds no phone: the daemon drives the booted simulator or emulator for tasks that may — report what could not be checked; never drive the simulator yourself';
 
-/** The line, where it ended, the findings, and the screen's words there — what the worker answers from. */
-const said = (o: Outcome): string => [o.line, ...(o.at === undefined ? [] : [`ended at ${o.at}`]), ...o.findings.map((f) => `- ${f.ok ? 'ok' : 'not ok'}: ${f.check}${f.why === undefined ? '' : ` — ${f.why}`}`), ...(o.said === undefined || o.said.length === 0 ? [] : ['the screen said:', ...o.said])].join('\n');
+/** The line, where it ended, the pictures it took, the findings, and the screen's words there — what the worker answers from. */
+const said = (o: Outcome): string => [o.line, ...(o.at === undefined ? [] : [`ended at ${o.at}`]), ...(o.pictures ?? []).map((path) => `picture: ${path}`), ...(o.note === undefined ? [] : [`note: ${o.note}`]), ...o.findings.map((f) => `- ${f.ok ? 'ok' : 'not ok'}: ${f.check}${f.why === undefined ? '' : ` — ${f.why}`}`), ...(o.said === undefined || o.said.length === 0 ? [] : ['the screen said:', ...o.said])].join('\n');
 /** A page whole, or one part of it headed by where it stands and where the rest starts. */
 const pageSaid = (p: Page): string => {
   const whole = p.from === 1 && p.next === undefined;
@@ -105,7 +105,7 @@ const deviceRead = async (access: BrowserAccess, input: GoalInput, signal?: Abor
 export const GOAL_SPECS: readonly GoalSpec[] = [
   {
     name: 'browser_do',
-    description: 'Reach a goal on a site in the user’s own Chrome, signed in as they are — “log in and open billing”, “add a todo and mark it done”. Answers one line, findings and the screen’s words where it ended, never the steps. Use it to run a flow in the app or on a site the brief names; never drive a browser of your own.',
+    description: 'Reach a goal on a site in the user’s own Chrome, signed in as they are — “log in and open billing”, “add a todo and mark it done”. Answers one line, findings, the screen’s words where it ended, and the file of each picture it took when the goal asks for one, never the steps. Use it to run a flow in the app or on a site the brief names; never drive a browser of your own.',
     shape: goalShape,
     permission: (input) => card('browser_do', 'do', input),
     run: doGoal,

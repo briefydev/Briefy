@@ -31,6 +31,8 @@ export type HandDeps = {
   readonly scroll: (ref: string) => Promise<void>;
   /** Where the keys come from: the command key is ⌘ on a Mac. */
   readonly mac: boolean;
+  /** The tab as it is now, kept as a file: its path. */
+  readonly picture: () => Promise<Result<string, string>>;
 };
 
 /** Whether an element's centre is off the viewport: what a hand cannot reach before it is scrolled to. */
@@ -145,6 +147,11 @@ const wheelThen = async (d: HandDeps, s: Extract<HandStep, { step: 'wheel' }>): 
   return rolled.ok ? ok('') : rolled;
 };
 
+const pictureThen = async (d: HandDeps): Promise<Result<string, string>> => {
+  const kept = await d.picture();
+  return kept.ok ? ok(`a picture of the page was taken → ${kept.value}`) : kept;
+};
+
 /** One hand step made: the words it left, '' when none. */
 export const runHand = (d: HandDeps, s: HandStep): Promise<Result<string, string>> => {
   switch (s.step) {
@@ -163,5 +170,7 @@ export const runHand = (d: HandDeps, s: HandStep): Promise<Result<string, string
       return wheelThen(d, s);
     case 'code':
       return codeAct(d.debug, s.js);
+    case 'picture':
+      return pictureThen(d);
   }
 };
