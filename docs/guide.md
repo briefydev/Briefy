@@ -106,7 +106,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    reported it. Where the vendor names none, it says the model Briefy asked for, followed by `(asked for)`; the
    status line, the board, a task's screen and a report's usage say it the same way.
 4. **Watch it work.** Workers on the left, sorted by what needs you; the chat in the middle; the board on the right
-   with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. Below
+   with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. A
+   goal's tasks land on the goal's own branch first: **Done today** marks them `on goal` until the goal is merged. Below
    full-auto, a card asks before most risky steps.
 5. **Land it.** For **Add rate limiting to the upload route** (#3), use `/diff 3` to read it, `/merge 3` to merge it,
    or `/pr 3` for a pull request (needs `gh`).

@@ -20,7 +20,7 @@ const EVERY_MS = 60_000;
 /** APNs takes a collapse id of at most 64 bytes. */
 const COLLAPSE_CHARS = 64;
 /** The events a summary counts. */
-const SUMMARY_EVENTS: readonly string[] = ['task.merged', 'task.failed', 'question.asked', 'question.answered'];
+const SUMMARY_EVENTS: readonly string[] = ['task.merged', 'goal.landed', 'task.failed', 'question.asked', 'question.answered'];
 /** How many projects a summary names: a Lock Screen shows a few lines, and the box is small (`BOX_MAX` at the gateway). */
 const REPOS_SHOWN = 4;
 const NAME_CHARS = 40;
@@ -40,9 +40,9 @@ const byProject = (landed: readonly Stamped[]): readonly string[] => {
 export const summaryOf = (events: readonly Stamped[]): Summary | null => {
   const answered = new Set(events.flatMap((e) => (e.type === 'question.answered' ? [e.questionId] : [])));
   const landed = events.filter((e) => e.type === 'task.merged');
-  const failed = new Set(events.flatMap((e) => (e.type === 'task.failed' ? [`${e.repo ?? ''}#${e.taskId}`] : [])));
+  const tasksOf = (type: 'task.failed' | 'goal.landed') => new Set(events.flatMap((e) => (e.type === type && (e.type !== 'goal.landed' || e.outcome === 'landed') ? [`${e.repo ?? ''}#${e.taskId}`] : []))).size;
   const waiting = new Set(events.flatMap((e) => (e.type === 'question.asked' && !answered.has(e.questionId) ? [e.questionId] : [])));
-  const said = [[landed.length, `${String(landed.length)} landed`], [failed.size, `${String(failed.size)} failed`], [waiting.size, `${plural(waiting.size, 'card')} waiting on you`]] as const;
+  const said = [[landed.length, `${String(landed.length)} landed`], [tasksOf('goal.landed'), `${String(tasksOf('goal.landed'))} landed on a goal’s branch`], [tasksOf('task.failed'), `${String(tasksOf('task.failed'))} failed`], [waiting.size, `${plural(waiting.size, 'card')} waiting on you`]] as const;
   const words = said.filter(([n]) => n > 0).map(([, word]) => word);
   return words.length === 0 ? null : { headline: `Today: ${words.join(' · ')}`, lines: byProject(landed) };
 };

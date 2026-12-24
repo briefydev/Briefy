@@ -9,6 +9,7 @@ import { SPEND_RESERVATIONS_V66 } from './spend-reservations.js';
 import { EVENTS_V32 } from './store-events.js';
 import { PRUNE_RECEIPTS } from './store-receipts.js';
 import { rewind, seedStore } from './fixture.js';
+import { fakeDone } from '../harness/completion-fixture.js';
 
 /** The most OR-ed terms one MATCH may hand FTS5 (`store-memories.ts` MAX_TERMS). */
 const MAX_TERMS = 128;
@@ -73,6 +74,32 @@ describe('store', () => {
     const all = store.events('8', 10);
     expect(all.ok && all.value.map((e) => e.type)).toEqual(['worker.tool', 'worker.text', 'worker.tool', 'worker.tool']);
     store.close();
+  });
+
+  it('says when a finished task landed on its goal’s branch, off the landing it recorded, live and after a reopen', async () => {
+    const path = join(await tempDir(), 'goal-landing.sqlite');
+    const store = seedStore([], path);
+    const landing = (taskId: string, outcome: 'landed' | 'conflict', at: number) => store.nextSeq({ type: 'goal.landed', goalId: 'g1', taskId, outcome, detail: '', fixTaskId: '', at });
+    const landedAt = (s: typeof store) => { const rows = s.tasks(); return rows.ok ? rows.value.map((r) => r.goalLandedAt) : rows.error; };
+    for (const id of ['1', '2', '3', '4']) {
+      store.ensureTask(id, `part ${id}`, 'implement');
+      fakeDone(store, id, { goalId: 'g1' });
+    }
+    const told: (number | undefined)[] = [];
+    store.onRow((id, row) => { if (id === '1') told.push(row?.goalLandedAt); });
+    landing('1', 'landed', 1_000);
+    landing('1', 'landed', 2_000);
+    landing('2', 'conflict', 1_500);
+    landing('3', 'landed', 1_600);
+    expect(told).toEqual([1_000, 2_000]);
+    expect(landedAt(store)).toEqual([2_000, undefined, 1_600, undefined]);
+    // Its goal's merge takes it to the target branch: from then on it is merged.
+    store.updateTask('3', { state: 'merged' });
+    expect(landedAt(store)).toEqual([2_000, undefined, undefined, undefined]);
+    store.close();
+    const again = seedStore([], path);
+    expect(landedAt(again)).toEqual([2_000, undefined, undefined, undefined]);
+    again.close();
   });
 
   it('keeps the merge time through later writes, reconnects and old-store migration', async () => {

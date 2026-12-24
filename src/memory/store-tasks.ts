@@ -8,11 +8,12 @@ import { taskState, type Outcomes } from './task-state.js';
 import { guardLifecycle, lifecycleSources, LIFECYCLE, type LifecyclePatch } from '../core/lifecycle.js';
 import type { TaskCount } from './task-counts.js';
 import { jobFields, shortJobWriter, type JobFields, type ShortJobFiling, type ShortJobRequest } from './short-jobs.js';
+import { GOAL_LANDED, landingsIn, type Landings } from './landings.js';
 import { mustPassOn, type WithMustPass } from './must-pass.js';
 import { unbilledIn, unbilledUse, UNNAMED, type WithUnnamed } from './usage-asked.js';
 import { originIn, originWriter, selectWithOrigin, type Origin } from './work-origin.js';
 
-export type TaskRow = RowHead & WithMustPass & WithUnnamed &
+export type TaskRow = RowHead & WithMustPass & WithUnnamed & Landings &
   RowWork & JobFields & {
   readonly brief: string;
   /** Bounded listing metadata; full fields remain available through the row's indexed hydration. */
@@ -98,8 +99,6 @@ export type TaskRow = RowHead & WithMustPass & WithUnnamed &
   readonly change?: RowChange;
   readonly review?: RowReview;
   readonly plan?: RowPlan;
-  /** The transition to merged, kept once until the task starts again; unknown on old rows without a merge event. */
-  readonly mergedAt?: number;
   /** **What reopening its worker's session takes** (5a, v51): the JSON its runner kept for the next resume
    *  (`harness/reopen.ts`); absent where none is kept. */
   readonly reopen?: string;
@@ -109,7 +108,7 @@ export type TaskRow = RowHead & WithMustPass & WithUnnamed &
 };
 
 /** The brief is patchable: a task that waited for another starts with its predecessors' results in it (A1). */
-export type TaskPatch = Partial<Omit<TaskRow, 'id' | 'at' | 'updatedAt' | 'briefTitle' | 'reported' | 'mergedAt' | 'mustPass' | keyof JobFields>> & LifecyclePatch & { readonly expectedOwnerRevision?: number; readonly expectedOwnerToken?: string };
+export type TaskPatch = Partial<Omit<TaskRow, 'id' | 'at' | 'updatedAt' | 'briefTitle' | 'reported' | 'mergedAt' | 'goalLandedAt' | 'mustPass' | keyof JobFields>> & LifecyclePatch & { readonly expectedOwnerRevision?: number; readonly expectedOwnerToken?: string };
 
 /** The most rows one page of a repo's tasks holds: one `board.list` answer holds the daemon for this many, never 10,000. */
 const TASK_PAGE_MAX = 500;
@@ -177,12 +176,6 @@ export const TASKS_V45: readonly string[] = ['ALTER TABLE tasks ADD COLUMN share
 
 /** v51 (5a): the session a stopped task's next worker takes up again, '' for none, so a restart keeps it. */
 export const TASKS_V51: readonly string[] = ["ALTER TABLE tasks ADD COLUMN reopen TEXT NOT NULL DEFAULT ''"];
-
-/** v47: retain the actual merge time rather than presenting a later rename or dismissal as a fresh landing. */
-export const TASKS_V47: readonly string[] = [
-  'ALTER TABLE tasks ADD COLUMN merged_at INTEGER',
-  "UPDATE tasks SET merged_at = (SELECT MAX(at) FROM events WHERE type = 'task.merged' AND task_id = tasks.id) WHERE state = 'merged'",
-];
 
 /** v52 (Dependable, part 15): the legs a task has run over all its runs (`TaskRow.legs`). */
 export const TASKS_V52: readonly string[] = ['ALTER TABLE tasks ADD COLUMN legs INTEGER NOT NULL DEFAULT 0'];
@@ -321,7 +314,7 @@ const taskRow = (row: Record<string, unknown>): TaskRow => ({
   ...rowWork(row),
   ...factsIn(row),
   ...jobFields(row),
-  ...(typeof row['merged_at'] === 'number' ? { mergedAt: row['merged_at'] } : {}),
+  ...landingsIn(row),
   ...reopenIn(row),
   ...originIn(row),
   brief: String(row['brief']),
@@ -359,6 +352,8 @@ const taskRow = (row: Record<string, unknown>): TaskRow => ({
 export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   readonly rekeyTasks: (from: string, to: string) => void;
   readonly removeTask: (id: string) => void;
+  /** Reads a row again whose facts an event changed, and tells it as any row change is. */
+  readonly refreshTask: (id: string) => void;
 } => {
   const insertTask = db.prepare('INSERT OR IGNORE INTO tasks (id, at, updated_at, brief, mode) VALUES (?, ?, ?, ?, ?)');
   const deleteTask = db.prepare('DELETE FROM tasks WHERE id = ?');
@@ -367,7 +362,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
   // handed that id back as its own: 38–59 of 120 ids handed out twice, three processes adding 40 each.
   const insertNext = shortJobWriter(db);
   const selectTasks = db.prepare('SELECT rowid AS rid, id FROM tasks ORDER BY at ASC, rowid ASC');
-  const selectTask = db.prepare(`${selectWithOrigin(db, 'task', `${UNNAMED}, ${unbilledUse(db)}`)} WHERE w.id = ?`), origins = originWriter(db), mustPass = mustPassOn(db);
+  const selectTask = db.prepare(`${selectWithOrigin(db, 'task', `${UNNAMED}, ${GOAL_LANDED}, ${unbilledUse(db)}`)} WHERE w.id = ?`), origins = originWriter(db), mustPass = mustPassOn(db);
   // The merge clock changes only on a state transition, in the same write and row news as the state.
   // Other columns are COALESCEd, so one statement serves every partial update without building SQL from keys.
   const updateTask = db.prepare(
@@ -436,6 +431,7 @@ export const taskStore = (db: Db, ownerKey?: () => void): TaskStore & {
     // A repo's folder moved (`store.ts rekey`): its rows' keys follow; its clients attach again at the new folder.
     rekeyTasks: kept.rekey,
     removeTask: removed,
+    refreshTask: refresh,
     onRow: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     addTask: (brief, mode, request, replaces) => attempt(() => filed(undefined, brief, mode, { request, replaces })),
     addTaskFrom: (origin, brief, mode, job) => attempt(() => filed(origin, brief, mode, job)),

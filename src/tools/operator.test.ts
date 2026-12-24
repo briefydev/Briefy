@@ -79,6 +79,18 @@ describe('the board tool (know)', () => {
     expect(text).toContain(`#${task.value} · stopped ·`);
   });
 
+  it('says which finished tasks of a goal landed on its branch', () => {
+    const c = toolCtx();
+    for (const id of ['1', '2']) {
+      c.store.ensureTask(id, `part ${id}`, 'implement');
+      fakeDone(c.store, id, { goalId: 'g1' });
+    }
+    c.store.nextSeq({ type: 'goal.landed', goalId: 'g1', taskId: '1', outcome: 'landed', detail: '', fixTaskId: '', at: 1 });
+    const [first, second] = boardText(c.store, { all: true }).split('\n');
+    expect(first).toContain(' · goal g1, landed on its branch · ');
+    expect(second).toContain(' · goal g1 · ');
+  });
+
   // Row 41 (2026-10-01): a task no check gated finished as plain "done" here, its last action empty, so the front —
   // asked about it later — never saw that nothing gated it. Its line says so, read off its newest verdict.
   it('says a finished task is ungated where its newest verdict ran no check, and only there', () => {

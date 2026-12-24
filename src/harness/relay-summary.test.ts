@@ -33,6 +33,20 @@ it('counts what landed, what failed once per task, and the cards still unanswere
   expect(summaryOf([])).toBeNull();
 });
 
+it('says a goal’s tasks landed on its branch, each once, apart from what was merged', () => {
+  const h = recordedHarness();
+  const landing = (taskId: string, outcome: 'landed' | 'conflict'): void => { h.bus.emit({ type: 'goal.landed', goalId: 'g1', taskId, outcome, detail: '', fixTaskId: '' }); };
+  landing('5', 'landed');
+  landing('6', 'landed');
+  landing('6', 'landed');
+  landing('7', 'conflict');
+  const parts = summaryEvents(h.store)(0);
+  expect(summaryOf(parts)?.headline).toBe('Today: 2 landed on a goal’s branch');
+  h.bus.emit({ type: 'task.merged', taskId: '1', branch: 'b', files: [], auto: false });
+  expect(summaryOf(summaryEvents(h.store)(0))?.headline).toBe('Today: 1 landed · 2 landed on a goal’s branch');
+  h.store.close();
+});
+
 onHost('a phone names the time; the summary goes once at that time, sealed, and not again that day', async () => {
   const path = join(await mkdtemp(join(tmpdir(), 'summary-')), 'config.json');
   const sealKey = TEST_TOKENS.sealKey;

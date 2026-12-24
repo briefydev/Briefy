@@ -760,6 +760,51 @@ it('counts actual local-day merges, keeps dismissed landings, and expires them a
   expect(later.rows.map((row) => row.key)).toEqual(['5']);
 });
 
+describe('work landed on its goal’s branch', () => {
+  const now = new Date(2026, 9, 24, 13).getTime();
+  const part = (id: number, o: Partial<ReturnType<typeof boardRow>> = {}) => ({ ...boardRow(id, 'done'), goalId: 'g1', goalLandedAt: now - (id + 4) * MINUTE, ...o });
+  const wire = [...Array.from({ length: 9 }, (_, i) => part(i)), { ...boardRow(9, 'running'), goalId: 'g1' }];
+  const framed = (rows: readonly ReturnType<typeof boardRow>[]): FrameInput => {
+    const base = frameInput();
+    return { ...base, live: { ...base.live, tree: restoreTree(rows), now } };
+  };
+  const drawn = (f: FrameInput, w: number): readonly string[] => {
+    const pane = boardPane(boardOf(f, { focused: false }), { x: 0, y: 0, w, h: 40 });
+    return pane.lines.slice(0, pane.lines.length).map((cells) => textOf(paintModelRow('base', cells)).trim()).filter((line) => line !== '');
+  };
+  const calm = (f: FrameInput, w: number): string => { const lines = drawn(f, w); return lines.slice(lines.indexOf('✓ Nothing needs you') + 1, -1).join(' '); };
+
+  it.each([44, 70])('is counted as that, never as nothing landed, at %i columns', (w) => {
+    const f = framed(wire);
+    expect(drawn(f, w)).toContain('▶ Done today  9');
+    expect(calm(f, w)).toBe('1 working · 9 landed today on their goal’s branch, the last one 4 min ago');
+    expect(needsYou(boardOf(f, { focused: false }))).toBe(0);
+  });
+
+  it('is told apart from work that reached the target branch, and joins it when the goal merges', () => {
+    const mine = { ...boardRow(20, 'done'), state: 'merged', mergedAt: now - MINUTE };
+    const mixed = framed([part(0), mine, ...wire.slice(9)]);
+    expect(calm(mixed, 70)).toBe('1 working · 1 landed today · 1 on its goal’s branch, the last one 1 min ago');
+    const words = boardOf(mixed, { focused: false }).rows.map((r) => `${r.key} ${r.section} ${r.word.text}`);
+    expect(words.slice(1)).toEqual(['21 done today landed', '1 done today on goal']);
+    const open = { ...mixed, ui: { ...mixed.ui, cockpit: { ...mixed.ui.cockpit, boardView: { folded: { 'done today': false } } } } };
+    expect(drawn(open, 70).filter((line) => line.startsWith('✓ task'))).toEqual([expect.stringMatching(/^✓ task 21: .* landed /u), expect.stringMatching(/^✓ task 1: .* on goal /u)]);
+    const merged = part(0, { state: 'merged', mergedAt: now, goalLandedAt: undefined });
+    const tree = reduceTree(mixed.live.tree, ev({ type: 'task.row', taskId: '1', row: merged }));
+    expect(calm({ ...mixed, live: { ...mixed.live, tree } }, 70)).toBe('1 working · 2 landed today, the last one 0 min ago');
+  });
+
+  it('takes its place when the row says so, and is not counted the next day or while it did not land', () => {
+    const conflicted = part(0, { goalLandedAt: undefined });
+    const f = framed([conflicted, ...wire.slice(9)]);
+    expect(calm(f, 70)).toBe('1 working · 0 landed today');
+    const tree = reduceTree(f.live.tree, ev({ type: 'task.row', taskId: '1', row: part(0) }));
+    const landed = { ...f, live: { ...f.live, tree } };
+    expect(keys(landed)).toEqual(['running:10', 'done today:1']);
+    expect(keys({ ...landed, live: { ...landed.live, now: boardDay(now).end } })).toEqual(['running:10']);
+  });
+});
+
 it.each([[false, 'attach'], [false, 'task.row'], [true, 'attach'], [true, 'task.row']] as const)('reconsiders a merge between frame ticks (motion %s, %s)', (alive, via) => {
   const base = frameInput();
   const now = 300_000;
