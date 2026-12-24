@@ -11,7 +11,7 @@
 //
 // It sits apart from `tasks.ts` because that file is at its line cap (R6) and this is a responsibility of its
 // own: the runner sequences legs, and this decides whether there is to be a first one.
-import { blockedOf, doorLine, firstLine, heldLine, queuedLine, type Limits } from '../core/limits.js';
+import { blockedOf, doorLine, firstLine, heldLine, heldOf, queuedLine, type Limits } from '../core/limits.js';
 import { loginCap, type Start } from '../core/pressure.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskStopReason, taskStopRevision } from './task-stop.js';
@@ -229,26 +229,30 @@ export const createGate = (o: GateOptions): Gate => {
     o.store.updateTask(taskId, { lastAction: STARTING_ROW });
     o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: STARTING_ROW });
   };
+  /** What holds each waiting task now, as its row says it; '' for one with no place. */
+  const linesNow = (): readonly (readonly [id: string, line: string])[] => {
+    const all = placesNow(o.slots), here = o.slots.here(o.repo), holds = o.holds();
+    return [...waiting].map((id) => {
+      const place = o.slots.positionOf(id), held = o.slots.heldBy(id), lane = o.slots.laneOf(id);
+      if (held !== '') return [id, heldLine(held)];
+      return [id, place === 0 ? '' : shutOr(id, queuedLine({ here, all: lane === 'review' ? all.reviews : all, lane, place, holds, slowed: slowedFor(id), blocked: o.slots.blockedBy(id), rank: o.slots.rankOf(id) }))];
+    });
+  };
   const restamp = (): void => {
-    const all = placesNow(o.slots);
-    const here = o.slots.here(o.repo);
-    const holds = o.holds();
-    for (const id of waiting) {
-      const slowed = slowedFor(id);
-      const place = o.slots.positionOf(id);
-      const held = o.slots.heldBy(id);
-      const lane = o.slots.laneOf(id);
-      const line = held !== '' ? heldLine(held) : shutOr(id, place > 0 ? queuedLine({ here, all: lane === 'review' ? all.reviews : all, lane, place, holds, slowed, blocked: o.slots.blockedBy(id), rank: o.slots.rankOf(id) }) : '');
+    for (const [id, line] of linesNow()) {
       if (line === '') continue;
       if (!board(o, id, { state: 'queued', fromStates: ['queued'], lastAction: line }).ok) continue;
       if (said.get(id) === line) continue;
       said.set(id, line);
       // The board alone reached only the next client to attach (R29): an open one drew a queued task with no
       // reason at all. A `no-start` with no `why` is the row's and nothing else's (`ui/forms.ts`).
-      o.bus.emit({ type: 'task.alert', taskId: id, kind: 'no-start', detail: line, wait: held !== '' ? waitFor.held('') : waitFor.capacity(blockedOf(line)) });
+      o.bus.emit({ type: 'task.alert', taskId: id, kind: 'no-start', detail: line, wait: heldOf(line) !== null ? waitFor.held('') : waitFor.capacity(blockedOf(line)) });
     }
-    o.bus.emit({ type: 'wip.changed', ...all });
+    o.bus.emit({ type: 'wip.changed', ...placesNow(o.slots) });
   };
+  /** A limit can come or go with no slot moving. Asked on a clock, so nothing is written unless a row reads otherwise. */
+  const reread = (): void => { if (linesNow().some(([id, line]) => line !== '' && said.get(id) !== line)) restamp(); };
+  let unheard: (() => void) | null = null;
   const todayFor = (task: AssignTask, plan: readonly string[] | undefined): string => {
     const read = dayHeld(o.store, o.limits().dayUsd, Date.now(), { plan, taskId: task.taskId });
     if (!read.ok) return allowanceUnavailable(read.error);
@@ -349,6 +353,7 @@ export const createGate = (o: GateOptions): Gate => {
       const slot = enterFor(place, lane)(taskId, o.repo, rankOf(o.store, taskId, rank), start);
       // Every take until it settles: `restamp` says nothing of a task with no place.
       waiting.add(taskId);
+      unheard ??= o.slots.onAdmit(reread);
       restamp();
       try {
         await slot;
@@ -372,6 +377,7 @@ export const createGate = (o: GateOptions): Gate => {
         starts.delete(taskId);
         said.delete(taskId);
         pausing.delete(taskId);
+        if (waiting.size === 0) { unheard?.(); unheard = null; }
         restamp();
       }
     },

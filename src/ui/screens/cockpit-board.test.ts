@@ -608,6 +608,24 @@ describe('the board, drawn', () => {
     expect(await Promise.all(reviews)).toEqual(of.map(() => ok({ findings: [], by: 'review-cli:model-b' })));
   });
 
+  it('says on a waiting row what holds it, at every width, until the limit no longer applies', () => {
+    const waiting = (line: string) => restoreTree([{ ...boardRow(0, 'running'), id: '7', state: 'queued', workerId: null, name: '', brief: 'Write a JSON parser library in TypeScript', lastAction: line }]);
+    const drawn = (columns: number, tree: ReturnType<typeof waiting>) => text(drawnRow(paneOfFrame(realBoard({ theme: 'clay', depth: 'truecolor' }, { columns, rows: 40 }, tree)), '7')).trim().replace(/\s{2,}/gu, '  ');
+    const slowed = waiting('queued · build · next for a slot · slowed: plan 85% used');
+    expect([200, 120, 80].map((columns) => drawn(columns, slowed))).toEqual([
+      '○ Write a JSON parser library in…  plan 85% used  0m', '○ Write a JSON…  plan 85% used', '○ Write a…  plan…',
+    ]);
+    expect(drawn(120, waiting('after #15'))).toBe('○ Write a JSON parser…  after 15');
+    // Its details say the line whole wherever the row had to cut it.
+    const picked = (columns: number) => {
+      const f = realBoard({ theme: 'clay', depth: 'truecolor' }, { columns, rows: 40 }, slowed);
+      return inspection(paneOfFrame({ ...f, ui: { ...f.ui, boardAt: '7' } })).map((line) => text(line).trim()).join(' ').replace(/\s+/gu, ' ');
+    };
+    for (const columns of [120, 80]) expect(picked(columns)).toContain('queued · build · next for a slot · slowed: plan 85% used');
+    const eased = reduceTree(slowed, { type: 'task.alert', taskId: '7', kind: 'no-start', detail: 'starting', at: 1, seq: 1 });
+    expect(drawn(120, eased)).toMatch(/^● Write a JSON parser.*0m$/u);
+  });
+
   // Review of #3059: a PR review, its claim proof and a thread reply (`review-name.ts namedJob`) have no `of`, so their
   // rows drew `Review PR #7 · divide things · <the reviewer prompt>`. A name of yours still draws your words after it.
   it('draws a PR review row by its name alone, never the reviewer prompt', () => {

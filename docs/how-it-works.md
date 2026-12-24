@@ -1191,7 +1191,9 @@ When you open a CLI yourself, more of it is yours:
   its tasks within 2 seconds of each other, new starts there are held for 15 minutes to at most half your worker
   limit, rounded down, with every running worker counted; a second time within those minutes halves it again, never
   below one. A held row says
-  `slowed: <why>` — `slowed: memory 12% free`. Load does not cut every adapter alike: once Briefy has measured an
+  `slowed: <why>` — `slowed: memory 12% free`. The board's row for a waiting task names what holds it — `plan 85% used`,
+  `4 of 4 running`, `after 15` — in place of its age where the pane is narrow; its details say the whole line. The reason
+  changes when the limit does, whether or not a task started or ended. Load does not cut every adapter alike: once Briefy has measured an
   adapter's workers (its CPU watch reads each running task's processes every minute, keeping the most one was seen to
   spend), each start of that adapter books those cores against the worker cores the load leaves, so light workers keep
   their slots while a heavy kind waits — `slowed: CPU 4.0 cores a worker`. Each start of an adapter not measured yet

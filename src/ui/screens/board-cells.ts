@@ -61,15 +61,23 @@ export const boardAgentDisplay = (agent: string): string => takeCells(agent, AGE
 const TITLE_FROM = 3;
 const WIDE = 50;
 const STATUS_GAP = 2;
-/** Full inside width: glyph at 1, title at 3; the agent starts 12 columns left of the right edge. */
-export const boardRowCells = (r: BoardRow, w: number, o: { readonly selected: boolean }): readonly Cell[] => {
+const HALVES = 2;
+/** The title keeps at least half: a long reason is cut there, and the row's details say it whole. */
+const reasonIn = (r: BoardRow, room: number): Cell => c(r.word.ink, clipWords(r.word.text, Math.max(0, Math.floor(room / HALVES))));
+const agedTime = (r: BoardRow): Cell => {
   const raw = r.time ?? c('t4', '');
   const age = rowAge(raw.text);
-  const time = age === raw.text ? raw : c(raw.ink, age);
+  return age === raw.text ? raw : c(raw.ink, age);
+};
+/** Full inside width: glyph at 1, title at 3; the agent starts 12 columns left of the right edge. */
+export const boardRowCells = (r: BoardRow, w: number, o: { readonly selected: boolean }): readonly Cell[] => {
+  const wide = w >= WIDE && r.pr === undefined;
+  // With no column for the word, a waiting row's reason stands where its age does: why it waits is worth more.
+  const time = !wide && r.reasoned === true ? reasonIn(r, w - TITLE_FROM) : agedTime(r);
   const timeWidth = Math.min(widthOf(time.text), Math.max(0, w - TITLE_FROM));
   const agentAt = w - AGENT_WIDTH - AGE_GAP - AGE_WIDTH;
-  const wide = w >= WIDE && r.pr === undefined;
-  const status = wide ? r.word.text : '';
+  const word = r.reasoned === true ? reasonIn(r, agentAt - STATUS_GAP - TITLE_FROM) : r.word;
+  const status = wide ? word.text : '';
   const tailAt = wide ? agentAt - STATUS_GAP - widthOf(status) : w - timeWidth;
   const titleWidth = Math.max(0, tailAt - TITLE_FROM - 1);
   const weigh = (cell: Cell): Cell => cell.ink === 't1' && o.selected ? bold(cell) : unbold(cell);

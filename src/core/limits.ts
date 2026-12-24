@@ -244,6 +244,9 @@ const placeSaid = (place: number): string => {
 /** Each rank as a queued row names it, in the order a freed slot goes (S58). */
 const RANK_SAID: Readonly<Record<Rank, string>> = { first: 'put first by you', review: 'review', build: 'build' };
 
+const FOR_A_SLOT = ' for a slot · ';
+const SLOWED = 'slowed: ';
+
 /** Why this task is not running, on its own row, **naming what holds it**. A limit that holds work back and says
  *  nothing is the row the owner reads as stuck (§25.26 row 11), and one that names the wrong limit sends them to
  *  raise a number that is not in the way: a two-core box holds one worker, and its second task read `1 of 1
@@ -257,7 +260,7 @@ const RANK_SAID: Readonly<Record<Rank, string>> = { first: 'put first by you', r
 const budgetWait = (kind: 'cpu' | 'memory', slowed = ''): string => {
   const word = kind === 'cpu' ? 'CPU' : 'memory';
   const why = slowed.split(', ').find((s) => s.startsWith(`${word} `));
-  if (why !== undefined) return `slowed: ${why}`;
+  if (why !== undefined) return `${SLOWED}${why}`;
   return kind === 'cpu' ? 'slowed: CPU budget in use' : 'memory budget in use';
 };
 
@@ -289,12 +292,12 @@ export const queuedLine = (o: {
   readonly blocked?: 'memory' | 'cpu' | 'count' | 'here' | 'login' | '';
 }): string => {
   const head = headOf(o.rank);
-  if (o.blocked === 'cpu' || o.blocked === 'memory') return `${head}${placeSaid(o.place)} for a slot · ${budgetWait(o.blocked, o.slowed)}`;
+  if (o.blocked === 'cpu' || o.blocked === 'memory') return `${head}${placeSaid(o.place)}${FOR_A_SLOT}${budgetWait(o.blocked, o.slowed)}`;
   if (o.lane !== 'review' && o.here.running >= o.here.limit && o.here.limit < o.all.limit) return `${head}${String(o.here.running)} of ${String(o.here.limit)} running here`;
   const slowed = (o.slowed ?? '').split(', ').filter((why) => holdsThis(why, o.blocked)).join(', ');
   const what = o.lane === 'review' ? ' reviews' : '';
-  const holder = slowed !== '' ? `slowed: ${slowed}` : o.all.limit >= o.holds ? `this machine holds ${String(o.holds)}${what}` : `${String(o.all.taken)} of ${String(o.all.limit)}${what} running`;
-  return `${head}${placeSaid(o.place)} for a slot · ${holder}`;
+  const holder = slowed !== '' ? `${SLOWED}${slowed}` : o.all.limit >= o.holds ? `this machine holds ${String(o.holds)}${what}` : `${String(o.all.taken)} of ${String(o.all.limit)}${what} running`;
+  return `${head}${placeSaid(o.place)}${FOR_A_SLOT}${holder}`;
 };
 
 /** Whether a `queuedLine` is a review's, or a review's fix, read back by the file that writes it (`harness/reopen.ts`). */
@@ -328,6 +331,18 @@ export const heldOf = (line: string): string | null => (line.startsWith(`${QUEUE
  *  them by pid: `queued · waits for a door · all taken, held by pid 412 ×200, pid 77 ×56`. */
 const DOOR_WAIT = `${QUEUED}waits for a door · all taken, held by `;
 export const doorLine = (holders: string): string => `${DOOR_WAIT}${holders}`;
+/** What holds a waiting row, read back by the file that writes it, for a row with room for the reason alone: the line
+ *  without its rank, its place and the word `slowed`; '' for a line that is not a queued row's. */
+export const holderOf = (line: string): string => {
+  if (!line.startsWith(QUEUED)) return '';
+  if (line.startsWith(DOOR_WAIT)) return 'waits for a door';
+  if (heldOf(line) !== null) return line.slice(QUEUED.length);
+  const rank = Object.values(RANK_SAID).find((said) => line.startsWith(`${QUEUED}${said} · `));
+  const said = line.slice(QUEUED.length + (rank === undefined ? 0 : `${rank} · `.length));
+  const at = said.indexOf(FOR_A_SLOT);
+  const holder = at < 0 ? said : said.slice(at + FOR_A_SLOT.length);
+  return holder.startsWith(SLOWED) ? holder.slice(SLOWED.length) : holder;
+};
 /** Which admission hold a `queuedLine` (or a `doorLine`) names, read back by the file that writes it: the semaphore's own word for it. */
 export const blockedOf = (line: string): 'memory' | 'here' | 'door' | '' => {
   if (line.startsWith(DOOR_WAIT)) return 'door';
