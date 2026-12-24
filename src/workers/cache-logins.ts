@@ -4,8 +4,7 @@
 // bubblewrap binds paths alone, so they are looked for, off the daemon's loop, before a jail is drawn.
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
-import { INSTALLED_PROGRAMS } from '../core/budgets.js';
-import { within as waitedFor } from '../core/time.js';
+import { boundedLook } from './bounded-look.js';
 import { installedCaches } from './installed-caches.js';
 import { real } from './jail-paths.js';
 
@@ -55,24 +54,18 @@ const named = (dir: string): Promise<readonly string[] | null> =>
     });
   });
 
-/** The files found in each cache's folder, by the folder; the look going on in each home. */
-const found = new Map<string, readonly string[]>(), going = new Map<string, Promise<void>>();
-const look = async (home: string): Promise<void> => {
+const looks = boundedLook<ReadonlyMap<string, readonly string[]>>('a folder of packages you downloaded', () => 'without those folders');
+/** **Looks for them**, for bubblewrap: the files found in each cache's folder, by the folder. */
+export const seeCacheLogins = (home: string = homedir()): Promise<void> => looks.look(home, async () => {
   const closed = cacheLogin(home);
-  await Promise.all(installedCaches(home).map(async ({ dir }) => {
-    const files = await named(real(dir));
-    if (files === null) found.delete(dir);
-    else found.set(dir, files.filter(closed));
-  }));
-};
-/** **Looks for them**, for bubblewrap. A look that is late closes the folders until it ends. */
-export const seeCacheLogins = async (home: string = homedir()): Promise<void> => {
-  const looking = going.get(home) ?? look(home).finally(() => { going.delete(home); });
-  going.set(home, looking);
-  if ((await waitedFor(looking.then(() => true), INSTALLED_PROGRAMS.ms)) === null) for (const { dir } of installedCaches(home)) found.delete(dir);
-};
+  const found = await Promise.all(installedCaches(home).map(async ({ dir }) => [dir, await named(real(dir))] as const));
+  return new Map(found.flatMap(([dir, files]) => (files === null ? [] : [[dir, files.filter(closed)] as const])));
+});
 /** Looked for as a jail is about to be drawn, where its backend needs their paths. */
 export const readyCacheLogins = async (backend: string): Promise<void> => { if (backend === 'bwrap') await seeCacheLogins(); };
-/** **What bubblewrap hides of the caches**: the files last found in each; the whole folder of downloads not looked at yet. */
-export const cacheLoginsHidden = (home: string): readonly string[] =>
-  installedCaches(home).flatMap(({ dir, name }) => found.get(dir) ?? (name === undefined ? [dir] : []));
+/** **What bubblewrap hides of the caches**: the files last found in each, and a folder of downloads whole where it was not
+ *  looked at, or the look is late: a login may have come since. */
+export const cacheLoginsHidden = (home: string): readonly string[] => {
+  const found = looks.last(home), late = looks.late(home);
+  return installedCaches(home).flatMap(({ dir, name }) => (name === undefined && (late || found?.has(dir) !== true) ? [dir] : found?.get(dir) ?? []));
+};

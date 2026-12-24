@@ -1198,11 +1198,14 @@ describe("the home's line", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
+  const plantDownloads = (home: string): void => {
+    for (const file of [...AMONG, ...SOURCE]) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'held\n'); }
+  };
   it('hides the logins among your downloads on bubblewrap by the files found, and a folder nobody has looked at whole', async () => {
     const home = realpathSync(await tempDir());
     onPath(home);
     try {
-      for (const file of [...AMONG, ...SOURCE]) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'held\n'); }
+      plantDownloads(home);
       const args = (): string => bwrapArgs({ ...spec({ home }), backend: 'bwrap' }).join(' ');
       expect(args()).toContain(`--tmpfs ${join(home, '.cargo/registry')} `);
       await seeCacheLogins(home);
@@ -1210,6 +1213,24 @@ describe("the home's line", () => {
       expect(AMONG.filter((file) => !seen.includes(`--ro-bind /dev/null ${join(home, file)} `))).toEqual([]);
       expect([...SOURCE.filter((file) => seen.includes(join(home, file))), seen.includes(`--tmpfs ${join(home, '.cargo/registry')} `)]).toEqual([false]);
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('closes your downloads whole on bubblewrap while a look at them is late, and opens them as it ends', async () => {
+    const home = realpathSync(await tempDir()), bin = realpathSync(await tempDir()), go = join(bin, 'go');
+    onPath(home);
+    try {
+      plantDownloads(home);
+      const whole = (): boolean => bwrapArgs({ ...spec({ home }), backend: 'bwrap' }).join(' ').includes(`--tmpfs ${join(home, '.cargo/registry')} `);
+      await seeCacheLogins(home);
+      expect(whole()).toBe(false);
+      // A disk that does not answer: `find` waits to be let go.
+      writeFileSync(join(bin, 'find'), `#!/bin/sh\nuntil [ -e '${go}' ]; do sleep 0.05; done\nexec /usr/bin/find "$@"\n`, { mode: 0o755 });
+      vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
+      await seeCacheLogins(home);
+      expect(whole()).toBe(true);
+      writeFileSync(go, '');
+      await vi.waitFor(() => { expect(whole()).toBe(false); }, { timeout: 10_000 });
+    } finally { writeFileSync(go, ''); vi.unstubAllEnvs(); }
   });
 
   it('closes an entry made after the jail drew its lines', async () => {
