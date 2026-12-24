@@ -14,9 +14,9 @@ export type Thoughts = Readonly<Record<string, Thinking & { readonly subject: st
 const THOUGHT = 'thought';
 
 
-/** A call the worker made — not its words (`verb ''`) and not its thought, which waits on nothing, counts in no
- *  turn's calls and has no verb column. */
-export const isCall = (s: Seen): boolean => s.verb !== '' && s.verb !== THOUGHT;
+/** A call the worker made — not its words (`verb ''`), its thought, or output shown plainly (`live-shown.ts`): none of
+ *  those is ever answered, so read as a call it would stand as the one waited on for the rest of the task. */
+export const isCall = (s: Seen): boolean => s.verb !== '' && s.verb !== THOUGHT && s.plain === undefined;
 
 /** A call the worker is still waiting on: no answer yet, and not one it sent to the background and went on from. */
 export const waitedOn = (s: Seen): boolean => isCall(s) && s.gave === undefined && s.launched === undefined;
