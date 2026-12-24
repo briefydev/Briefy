@@ -504,13 +504,43 @@ jobs:
     for (const name of ['gates', 'tests', 'evals']) expect(jobs.get(name)).toContain('ref: "${{ inputs.ref }}"');
   });
 
+  it('test the queue in batches: one build at a time, the newest waiting kept, and the left-out ones started again after a red one', () => {
+    const { top, jobs } = jobsOf(text('ci.yml'));
+    const group = (/^ {2}group: "ci-\$\{\{ (.+) \}\}"$/mu.exec(top)?.[1] ?? '');
+    const groupOf = (github: Readonly<Record<string, unknown>>): unknown => runInNewContext(group, { github: { event: { pull_request: {} }, ...github } });
+    // Every first build of the queue shares one group; a build started again, and anything else, has its own.
+    expect(groupOf({ event_name: 'merge_group', run_attempt: 1, run_id: 7 })).toBe('merge-queue');
+    expect(groupOf({ event_name: 'merge_group', run_attempt: 2, run_id: 7 })).toBe(7);
+    expect(groupOf({ event_name: 'pull_request', run_attempt: 1, run_id: 7, event: { pull_request: { number: 12 } } })).toBe(12);
+    expect(groupOf({ event_name: 'push', run_attempt: 1, run_id: 7, ref: 'refs/heads/main' })).toBe('refs/heads/main');
+    expect(groupOf({ event_name: 'workflow_dispatch', run_attempt: 1, run_id: 7 })).toBe(7);
+    // A waiting queue build gives way only to a newer one: a running one is never cut short.
+    expect(top).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+    const retry = jobs.get('retry-skipped') ?? '';
+    expect(retry).toContain('needs: [landable]');
+    const started = (event: string, result: string): unknown =>
+      runInNewContext((/^ {4}if: \$\{\{ (.+) \}\}$/mu.exec(retry)?.[1] ?? ''), { always: () => true, github: { event_name: event }, needs: { landable: { result } } });
+    expect(started('merge_group', 'failure')).toBe(true);
+    for (const result of ['success', 'cancelled', 'skipped']) expect(started('merge_group', result), result).toBe(false);
+    expect(started('pull_request', 'failure')).toBe(false);
+    // The one job of this workflow that may write, and only to start a run again.
+    expect([...jobs].filter(([, body]) => body.includes(': write')).map(([name]) => name)).toEqual(['retry-skipped']);
+    expect(retry).toContain('permissions: { contents: read, actions: write }');
+    expect(retry).not.toContain('actions/checkout');
+    // Only a first attempt whose queue branch still exists: never one started before, or of an entry rebuilt since.
+    expect(retry).toContain('--event merge_group --status cancelled');
+    expect(retry).toContain('select(.attempt == 1)');
+    expect(retry).toContain('gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --silent');
+    expect(retry).toContain('gh run rerun "$id"');
+  });
+
   it('preserve PR nearest tests, full-run platforms, Linux setup and concurrency', () => {
     const { top, jobs } = jobsOf(text('ci.yml'));
     expect(top).toMatch(/^ {2}push: \{ branches: \[main\] \}$/mu);
     const weekly = [...top.matchAll(/^ {4}- cron: "([^"]+)"$/gmu)].map((match) => match[1] ?? '').find((cron) => /^\d+ \d+ \* \* [0-6]$/u.test(cron)) ?? '';
     expect(weekly).not.toBe('');
     expect(top).toMatch(/^ {6}macos: \{ type: boolean, default: false/mu);
-    expect(top).toContain(`group: "ci-\${{ github.event.pull_request.number || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"`);
+    expect(top).toContain(`group: "ci-\${{ github.event.pull_request.number || (github.event_name == 'merge_group' && github.run_attempt == 1 && 'merge-queue') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"`);
     expect(top).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
     // A fork's pull request goes to GitHub's own machine whatever CI_RUNNER names: never a stranger's code on the owner's machine.
     const runner = "github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04'";

@@ -23,11 +23,25 @@ The workflow cannot turn these on. They are a ruleset on `main`, in **Settings �
 |---|---|
 | Require a pull request before merging | on |
 | Require status checks to pass | on, with one required check: `landable` |
-| Require merge queue | on, merge method squash, "only merge non-failing pull requests", build concurrency 8, status check timeout 300 minutes |
+| Require merge queue | on, merge method squash, "only merge non-failing pull requests" off, build concurrency 8, status check timeout 300 minutes |
 | Bypass list | empty, so an administrator's push is held to it too |
 
 Each queue build takes 6 jobs at once. Builds that find no free machine wait for one, which is what the long timeout is
 for.
+
+The queue is tested in batches. A queue build holds every pull request ahead of it, so one green build proves them all.
+CI runs one queue build at a time and, of those waiting, keeps only the newest; when it is green, the queue lands
+every pull request it holds, which is why "only merge non-failing pull requests" is off. The commit `main` ends on is
+always one the whole suite passed on. A pull request in the middle of a batch is proven with the ones after it, not
+alone.
+
+When a queue build is red, CI starts the builds it had left out, each by itself (`retry-skipped` in `ci.yml`). The pull
+requests ahead of the red one land on their own green builds, and the queue drops the one whose own build is red and
+builds the rest again.
+
+If the last pull request of a batch is taken out of the queue while its build runs, the ones ahead of it have no
+build left. They land with the next pull request that is queued; to land them at once, start their cancelled runs
+again under **Actions**, or with `gh run rerun <run>`.
 
 Require no other check by name. A check that does not run for `merge_group` — the CLA bot's, a single test shard —
 would leave every queued pull request waiting for it.

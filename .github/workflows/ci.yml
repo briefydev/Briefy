@@ -9,6 +9,11 @@ name: ci
 # be red together. So main takes a commit only from GitHub's merge queue, which builds the commit main would get and
 # sends it here as `merge_group`: the gates, the whole suite and the evals run on that exact commit, and `landable`
 # is the one check main's branch protection requires, of a pull request and of the queue alike.
+#
+# **The queue is tested in batches.** Each queue build holds every pull request ahead of it, so a green build proves
+# them all. Queue builds therefore run one at a time, and of those waiting only the newest is kept: the queue lands
+# every pull request a green build holds. A red build names one of them at most, so the builds that were left out
+# are started again (`retry-skipped`), each by itself, and the queue drops the one whose own build is red.
 on:
   pull_request: { branches: [main] }
   merge_group:
@@ -26,12 +31,14 @@ on:
       # The release calls with macOS on, and with evals `report`: a red eval shows in its run and fails nothing.
       macos: { type: boolean, default: false }
       evals: { type: string, default: block }
-# Read-only: nothing here writes to the repository. Actions pinned by commit (`src/workflows.test.ts`).
+# Read-only: nothing here writes to the repository; `retry-skipped` alone may start a run again. Actions pinned by
+# commit (`src/workflows.test.ts`).
 permissions: { contents: read }
-# One run per pull request (the owner, 2026-11-07): a push cancels the run still going on the request's older commit,
-# which billed in full (one request had two at once). Main's push and scheduled runs queue together.
+# One run per pull request: a push cancels the run still going on the request's older commit. Main's push and scheduled
+# runs queue together. The queue's builds share one group, which keeps the one running and the newest waiting; a build
+# started again runs in a group of its own, so it is never left out twice.
 concurrency:
-  group: "ci-${{ github.event.pull_request.number || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"
+  group: "ci-${{ github.event.pull_request.number || (github.event_name == 'merge_group' && github.run_attempt == 1 && 'merge-queue') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # The machines: GitHub's own (the owner, 2026-11-28: "dont use Blacksmith ci any more, use github free ci"), or the one
 # the repository variable CI_RUNNER names — the owner's own always-on machine. Ubuntu 24.04 either way: the jail's bubblewrap and its apparmor
@@ -250,6 +257,25 @@ jobs:
         run: |
           echo "::error::not landable: gates $GATES, nearest tests $NEAR, whole suite $TESTS, evals $EVALS"
           exit 1
+
+  # **A red queue build starts the ones left out before it.** They were cancelled while they waited, so the pull
+  # requests they hold have no verdict of their own and the queue would wait on them. Only a first attempt whose queue
+  # branch still exists is started: one started before, or of an entry the queue has rebuilt, is left alone.
+  retry-skipped:
+    needs: [landable]
+    if: ${{ always() && github.event_name == 'merge_group' && needs.landable.result == 'failure' }}
+    runs-on: "${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04' }}"
+    timeout-minutes: 5
+    permissions: { contents: read, actions: write }
+    env: { GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - run: |
+          gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --event merge_group --status cancelled --limit 100 --json databaseId,headBranch,attempt \
+            --jq '.[] | select(.attempt == 1) | "\(.databaseId) \(.headBranch)"' | while read -r id branch; do
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --silent 2>/dev/null; then
+              gh run rerun "$id" -R "$GITHUB_REPOSITORY" || echo "::warning::could not start run $id again"
+            fi
+          done
 
   # **Main red: revert first** (the owner, 2026-11-07). The merges since main's last green run whose change reaches a
   # red test file (`near.mts suspects`), written on the run's page: the suspect is reverted, then its goal fixes it
