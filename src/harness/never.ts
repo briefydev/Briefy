@@ -8,4 +8,4 @@ export const nobodyAskedFor = (dial: Profile): boolean => dial === 'full-auto';
 
 /** The dial moved: where nobody is asked now, every card up that full-auto would not have raised comes down
  *  (`ask.ts unask`), and whoever raised it answers as full-auto would have. Moving back down takes nothing back. */
-export const dialMovedTo = (o: { readonly dial: Profile; readonly asker: Pick<Asker, 'unask'> }): number => (nobodyAskedFor(o.dial) ? o.asker.unask() : 0);
+export const dialMovedTo = ({ dial, asker, here }: { readonly dial: Profile; readonly asker: Pick<Asker, 'unask'>; readonly here?: boolean }): number => (nobodyAskedFor(dial) ? asker.unask({ here: here === true }) : 0);

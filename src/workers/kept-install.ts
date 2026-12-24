@@ -26,9 +26,27 @@ import { asideName, outOfTheWay } from './left-behind.js';
 import { resealed, RULES_FILES, writeOwnFile } from './rules-files.js';
 import { jailWritten, wholeWritten } from './jail-written.js';
 
-/** The lockfiles a clean install is known for, in the order a checkout is asked for one (`harness/throwaway.ts FRESH`
- *  says how each is installed, and is typed to hold exactly these): the one list of them (`core/changes.ts`). */
+/** The lockfiles a clean install is known for, in the order a checkout is asked for one (`FRESH` says how each is
+ *  installed, and is typed to hold exactly these): the one list of them (`core/changes.ts`). */
 export const PACKAGE_LOCKS = LOCK_FILES;
+type PackageLock = (typeof PACKAGE_LOCKS)[number];
+const FRESH: Readonly<Record<PackageLock, string>> = {
+  'package-lock.json': 'npm ci --prefer-offline --no-audit --no-fund',
+  'pnpm-lock.yaml': 'pnpm install --frozen-lockfile --prefer-offline',
+  'yarn.lock': 'yarn install --frozen-lockfile --prefer-offline',
+  'bun.lock': 'bun install --frozen-lockfile',
+};
+/** Where each package manager, and what its install scripts run, keeps what it downloads, all under `$0`. pnpm links the
+ *  packages' files out of its store, never their folder into it. */
+const OWN_CACHES = [
+  'mkdir -p "$0/tmp"',
+  'export TMPDIR="$0/tmp" TMP="$0/tmp" TEMP="$0/tmp" XDG_CACHE_HOME="$0/cache" npm_config_cache="$0/npm" YARN_CACHE_FOLDER="$0/yarn" YARN_GLOBAL_FOLDER="$0/berry" BUN_INSTALL_CACHE_DIR="$0/bun"',
+  'export npm_config_store_dir="$0/pnpm" PNPM_CONFIG_STORE_DIR="$0/pnpm" PNPM_CONFIG_VIRTUAL_STORE_TYPE=project PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE=false npm_config_enable_global_virtual_store=false',
+].join(' && ');
+const NAMED: Partial<Readonly<Record<PackageLock, string>>> = { 'pnpm-lock.yaml': ' --store-dir "$0/pnpm"', 'yarn.lock': ' --cache-folder "$0/yarn"' };
+/** The shell's arguments for a clean install from `lock`; `caches`, the one folder it downloads to, for the checks'. */
+export const installArgs = (lock: PackageLock, caches?: string): readonly string[] =>
+  caches === undefined ? ['-c', FRESH[lock]] : ['-c', `${OWN_CACHES} && ${FRESH[lock]}${NAMED[lock] ?? ''}`, caches];
 
 /** A clean install of a checkout from its own lockfile, jailed as a worker's is: true where it finished. */
 type Install = (dir: string) => Promise<boolean>;
@@ -38,8 +56,8 @@ let installer: Install | null = null;
 export const installsWith = (run: Install | null): void => { installer = run; failedAt.clear(); };
 
 /** Every file call here is off the daemon's loop (`daemon-loop.test.ts`): a checkout is furnished while others run. */
-const there = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
-const lockIn = async (dir: string): Promise<Lock | null> => {
+export const there = async (path: string): Promise<boolean> => (await tryCatch(() => stat(path))).ok;
+export const lockIn = async (dir: string): Promise<Lock | null> => {
   const read = await Promise.all(PACKAGE_LOCKS.map(async (name) => ({ file: join(dir, name), text: await tryCatch(async () => String(await wholeWritten(join(dir, name)))) })));
   const first = read.find((r) => r.text.ok);
   return first?.text.ok === true ? { file: first.file, text: first.text.value } : null;
@@ -56,7 +74,7 @@ const right = async (o: { readonly repo: string; readonly worktree: string }, lo
 /** How many installs a repo keeps: this lockfile's, and the ones before it a branch may still be on. */
 const KEPT = 3;
 /** The older installs of a repo, past the newest `KEPT`, let go. */
-const prune = async (root: string): Promise<void> => {
+export const prune = async (root: string): Promise<void> => {
   const names = await tryCatch(() => readdir(root));
   if (!names.ok) return;
   const aged = await Promise.all(names.value.map(async (name) => ({ name, at: (await tryCatch(() => stat(join(root, name)))) })));
@@ -65,21 +83,21 @@ const prune = async (root: string): Promise<void> => {
 };
 
 /** Whether a path is a folder itself, not a link to one. */
-const ownFolder = async (path: string): Promise<boolean> => {
+export const ownFolder = async (path: string): Promise<boolean> => {
   const at = await tryCatch(() => lstat(path));
   return at.ok && at.value.isDirectory();
 };
 
 /** A checkout's finished install kept for the next one on the same lockfile: cloned beside its final name, then
- *  renamed onto it, so a reader never finds half of one. Where the disk cannot clone, or the checkout's packages are
+ *  renamed onto it, so a reader never finds half of one. Where the disk cannot clone (`full`: it is copied then), or the checkout's packages are
  *  not a folder of its own, nothing is kept. */
-const keep = async (root: string, key: string, worktree: string): Promise<void> => {
+export const keep = async (root: string, key: string, worktree: string, o: { readonly full?: true } = {}): Promise<void> => {
   const at = join(root, key), spread = join(worktree, SPREAD);
   if ((await there(at)) || !(await ownFolder(spread))) return;
   const made = await tryCatch(() => mkdir(root, { recursive: true }));
   const coming = `${at}.coming`;
   // One a daemon died on is cleared first: a copy onto a folder that is there goes inside it, and that was kept.
-  if (!made.ok || !(await outOfTheWay(coming, `install-${key}`)) || !(await cloned(spread, coming))) return;
+  if (!made.ok || !(await outOfTheWay(coming, `install-${key}`)) || !(await cloned(spread, coming, o))) return;
   if (!(await tryCatch(() => rename(coming, at))).ok) await outOfTheWay(coming, `install-${key}`);
   await prune(root);
 };
@@ -103,8 +121,10 @@ type At = { readonly repo: string; readonly worktree: string; /** Where this rep
 /** **A clean install that failed is not asked of the next checkout at once**: no jail on this machine, no package
  *  manager, no network — each checkout on that lockfile waited its whole time limit in turn for the same failure. */
 const failedAt = new Map<string, number>();
-const AGAIN_MS = 600_000;
-const failedLately = (id: string): boolean => (failedAt.get(id) ?? Number.NEGATIVE_INFINITY) > Date.now() - AGAIN_MS;
+export const AGAIN_MS = 600_000;
+export const failedLately = (id: string): boolean => (failedAt.get(id) ?? Number.NEGATIVE_INFINITY) > Date.now() - AGAIN_MS;
+
+export const failedNow = (id: string): void => { failedAt.set(id, Date.now()); };
 
 /** **What the checkout held, set aside** — beside the kept installs, same disk — while the right install is made: the
  *  main checkout's packages, of another lockfile, are still what it ran on before, and a failed install must not leave
@@ -136,7 +156,7 @@ const placedRight = async (at: At, key: string, o: { readonly have: boolean }): 
     if (was !== null) await outOfTheWay(was, `${basename(at.worktree)}-${SPREAD}`);
     return placed;
   }
-  failedAt.set(`${at.kept}:${key}`, Date.now());
+  failedNow(`${at.kept}:${key}`);
   if (was === null) return 'failed';
   const back = await tryCatch(() => rename(was, spread));
   if (back.ok) return 'failed';

@@ -112,6 +112,15 @@ describe('behind the boot', () => {
     expect(readdirSync(join(home, 'edits'))).toEqual([]);
   });
 
+  it('removes a check’s throwaway checkout a day old, and keeps one made within the day', async () => {
+    const home = await tempDir(), store = freshStore(), cut = join(home, 'checks', 'briefy-checkout-AbC123');
+    mkdirSync(join(cut, 'app'), { recursive: true });
+    try {
+      expect([await afterBoot({ store, home, tmp: home }), existsSync(cut)]).toEqual([[], true]);
+      expect([await afterBoot({ store, home, tmp: home, now: dayOn() }), existsSync(cut)]).toEqual([['boot: removed 1 throwaway checkout an earlier daemon left (briefy-checkout-AbC123)'], false]);
+    } finally { store.close(); }
+  });
+
   // Wave 5: a crash while a room holder lived kept all of `tmp` (`clearRunFiles`), and a worker's scratch with it.
   it('removes a worker’s scratch no task’s checkout holds, once made before this life, and keeps a live task’s', async () => {
     const home = await tempDir(), store = freshStore();

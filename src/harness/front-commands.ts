@@ -18,7 +18,7 @@ import { err, orError, type Result } from '../core/result.js';
 import { MEMORY } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
 import { memoryIdOf } from '../memory/rules.js';
-import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, overCapLines } from '../memory/view.js';
+import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, notReadLines, overCapLines } from '../memory/view.js';
 import { rowsCalled } from '../providers/front.js';
 import { chosenChat, pinCommand, roleCommand } from './role-command.js';
 import { asProfile, PROFILES, type Profile } from './modes.js';
@@ -176,7 +176,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     // the same compile the brief uses, so `/memory` and the worker cannot disagree about what reached it.
     const overCap = overCapLines(compileMemory(o.store, o.repo).dropped);
     if (lines.length === 0) return `nothing kept yet · ${memoryHelp()}`;
-    return [...shown, ...(more > 0 ? [`… ${String(more)} more`] : []), ...overCap].join('\n');
+    return [...shown, ...(more > 0 ? [`… ${String(more)} more`] : []), ...overCap, ...notReadLines(rows)].join('\n');
   },
   // A theme is the developer's, not a repo's: it goes through the daemon's live config (never the file directly,
   // so a test boot writes nothing and `status` cannot disagree with it) and the event repaints every client of this
@@ -260,7 +260,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/merge': (o, _front, rest) => mergeTask({ store: o.store, bus: o.bus, asker: o.asker, reviewing: o.tasks.reviewing }, o.cwd, rest[0] ?? '', { auto: o.unasked === true }),
   '/every': (o, _front, rest) => scheduleCommand(folderKey(o.cwd, o.repo), rest, { ask: carded(o), cwd: repoKey(o.cwd) }),
   '/context': (o, _front, rest) => contextSaid(o.context, rest),
-  '/race': (o, _front, rest) => startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest, ask: carded(o) }, rest.join(' ')),
+  '/race': (o, _front, rest) => startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest, asPerson: o.asPerson, ask: carded(o) }, rest.join(' ')),
   '/pr': (o, _front, rest) => prTask({ store: o.store, asker: o.asker, bus: o.bus }, o.cwd, rest[0] ?? ''),
   '/publish': (o, _front, rest) => publishRepo({ ask: carded(o) }, o.cwd, rest),
   '/report': (o, _front, rest) => reportSaid(o.store, rest[0] ?? ''),
@@ -278,7 +278,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   // `/agents` (2026-10-05): the agents form the cockpit opens itself (`engine/lines.ts`); typed anywhere else, `/drive`'s.
   '/agents': drive,
   // Task row 66: your name for a worker, Briefy's or an agent's — written and said in one call (`rename.ts`).
-  '/rename': (o, _front, rest) => renameSaid({ store: o.store, bus: o.bus }, rest),
+  '/rename': (o, _front, rest) => renameSaid({ store: o.store, bus: o.bus, heard: o.heard }, rest),
   // Task row 123: the branch a task lands on when you merge it — kept with it, changed only here (`lands-on.ts`).
   '/into': (o, _front, rest) => intoSaid({ store: o.store, bus: o.bus, repo: o.cwd }, rest),
   // `/remove` is the row menu's `remove from the crew` (`task.remove`), for a door with no row menu.

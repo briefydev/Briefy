@@ -91,7 +91,7 @@ describe('the state machine: full-auto asked for is not full-auto in force', () 
   // R20 pass 6, filed: `profile.changed` carried the state word too, and nothing read it. The one carrier is this.
   it('says a dial move as two facts, the second being where the run stands — with its rate and whether it may be taken', () => {
     const h = bootHarness();
-    const dial = dialledIn({ store: h.store, bus: h.bus, repo: REPO, profile: () => 'full-auto', state: () => 'shadow', keep: () => Promise.resolve(), pool: () => undefined });
+    const dial = dialledIn({ store: h.store, bus: h.bus, repo: REPO, profile: () => 'full-auto', state: () => 'shadow', here: () => true, keep: () => Promise.resolve(), pool: () => undefined });
     dial.set('full-auto');
     const said = h.seen.filter((e) => e.type === 'profile.changed' || e.type === 'shadow.changed').map((e) => (e.type === 'shadow.changed' ? `${e.type} ${e.state}` : e.type));
     expect(said).toEqual(['profile.changed', 'shadow.changed shadow']);
@@ -139,7 +139,7 @@ const twentyOf = (verdict: 'agreed' | 'unclear', whileKept: 'nothing lands' | 'a
     if (whileKept === 'a card lands') rows.push(row(RUN, 'differed'));
     return Promise.resolve();
   };
-  const dial = dialledIn({ store: { recent: () => ok(rows) }, bus: bootHarness().bus, repo: REPO, profile: () => 'full-auto', state: () => 'shadow', keep, pool: () => undefined });
+  const dial = dialledIn({ store: { recent: () => ok(rows) }, bus: bootHarness().bus, repo: REPO, profile: () => 'full-auto', state: () => 'shadow', here: () => true, keep, pool: () => undefined });
   return { dial, kept: () => kept };
 };
 

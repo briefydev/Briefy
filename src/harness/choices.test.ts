@@ -5,6 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { DEFAULT_CONFIG, rolesIn, type Config } from '../core/config.js';
 import * as configFile from '../core/config.js';
+import { dialledHere } from '../core/profile.js';
 import { carriedFrom, chatChoice, choices, liveConfig, roleChooser, roleSaid, roleWord, type ConfigPatch } from './choices.js';
 import { workerModelOf } from './worker-model.js';
 import { roleRows, roleRunsSaid, type RoleInput, type RoleRow } from './roles.js';
@@ -171,14 +172,17 @@ describe('the word a role is given', () => {
 describe('the settings a project made for a line keeps', () => {
   it('are each choice the folder it was typed in keeps, and none of its ties outside', async () => {
     const shared = kept();
-    await shared.save({ dials: { '/home': 'full-auto', '/other': 'plan' }, fullAuto: ['/home'], efforts: { '/home': 'high' }, workerModels: { '/home': 'opus' }, roles: { '/home': { front: 'codex:x-model' } }, pins: { '/home': 'codex' }, sizes: { '/home': { sidebar: 30 } }, linearTeams: { '/home': 'ENG' } });
-    await shared.save(carriedFrom('/home', '/made'));
+    await shared.save({ dialsHere: { '/home': 'full-auto' }, dials: { '/home': 'full-auto', '/other': 'plan' }, fullAuto: ['/home'], efforts: { '/home': 'high' }, workerModels: { '/home': 'opus' }, roles: { '/home': { front: 'codex:x-model' } }, pins: { '/home': 'codex' }, sizes: { '/home': { sidebar: 30 } }, linearTeams: { '/home': 'ENG' } });
+    await shared.save(carriedFrom('/home', '/made', { own: true }));
+    await shared.save(carriedFrom('/home', '/asked', { own: false }));
     const c = shared.config();
-    expect([c.dials['/made'], c.fullAuto, c.efforts['/made'], c.workerModels['/made'], c.roles['/made'], c.pins['/made'], c.sizes['/made']]).toEqual(['full-auto', ['/home', '/made'], 'high', 'opus', { front: 'codex:x-model' }, 'codex', { sidebar: 30 }]);
+    // That the dial was set at this machine goes only with the user's own line.
+    expect(['/made', '/asked'].map((at) => [c.dials[at], dialledHere(c, at, 'full-auto')])).toEqual([['full-auto', true], ['full-auto', false]]);
+    expect([c.dials['/made'], c.fullAuto, c.efforts['/made'], c.workerModels['/made'], c.roles['/made'], c.pins['/made'], c.sizes['/made']]).toEqual(['full-auto', ['/home', '/made', '/asked'], 'high', 'opus', { front: 'codex:x-model' }, 'codex', { sidebar: 30 }]);
     expect([c.linearTeams, c.dials['/other'], c.dials['/home']]).toEqual([{ '/home': 'ENG' }, 'plan', 'full-auto']);
     // A folder that kept nothing gives nothing: what a folder gone from that path once kept is not the new project's.
-    await shared.save(carriedFrom('/quiet', '/made'));
-    expect([shared.config().dials['/made'], shared.config().fullAuto, shared.config().roles['/made']]).toEqual([undefined, ['/home'], undefined]);
+    await shared.save(carriedFrom('/quiet', '/made', { own: true }));
+    expect([shared.config().dials['/made'], shared.config().fullAuto, shared.config().roles['/made']]).toEqual([undefined, ['/home', '/asked'], undefined]);
   });
 });
 

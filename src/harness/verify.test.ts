@@ -833,7 +833,7 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
     });
   });
 
-  it('hands a whole checked tree to the merge under its landing contract, but never a scoped or skipped baseline', async () => {
+  it('records a whole checked tree under its landing contract, never a scoped or skipped baseline, and the merge checks it once itself', async () => {
     const log = join(await tempDir(), 'runs');
     const append = (text: string): string => `echo '${text}' >> '${log}'`;
     const checks = [
@@ -853,8 +853,10 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
       expect(verified.passed).toBe(true);
       expect((await greenGateAt({ ...where, head: headSha(cwd) }))?.proof).toMatchObject({ kind: 'checked', checks: [{ name: 'types', scoped: false, ungated: false }, { name: 'docs', scoped: false, ungated: false }] });
       gitSync(cwd, ['commit', '-qm', 'same tree merge', '--allow-empty']);
-      expect((await ranIn(git, cwd, { sha: headSha(cwd), from: headSha(cwd), checks: where.checks })).map((c) => [c.ok, c.reused])).toEqual([[true, true], [true, true]]);
-      expect(await runs()).toBe('whole:types\nwhole:docs\n');
+      // The task's own pass does not stand for the merge's check; the merge's own does.
+      const merged = async (): Promise<readonly unknown[]> => (await ranIn(git, cwd, { sha: headSha(cwd), from: headSha(cwd), checks: where.checks })).map((c) => [c.ok, c.reused === true]);
+      expect([await merged(), await runs()]).toEqual([[[true, false], [true, false]], 'whole:types\nwhole:docs\nwhole:types\nwhole:docs\n']);
+      expect([await merged(), await runs()]).toEqual([[[true, true], [true, true]], 'whole:types\nwhole:docs\nwhole:types\nwhole:docs\n']);
 
       // The base is already red in types. A docs-only task passes its scoped gate, but cannot vouch for types.
       await commitFiles(cwd, { 'src/a.ts': 'red' }, 'red target');
@@ -866,7 +868,7 @@ describe('a check’s scoped form, and a check killed at its cap', () => {
       expect(scoped.checks.find((c) => c.name === 'docs')).toMatchObject({ ok: true, scoped: true });
       expect(await greenGateAt({ ...where, head: headSha(cwd) })).toBeNull();
       expect((await ranIn(git, cwd, { sha: headSha(cwd), from: headSha(cwd), checks: where.checks })).map((c) => [c.name, c.ok])).toEqual([['types', false], ['docs', true]]);
-      expect(await runs()).toBe('whole:types\nwhole:docs\nscoped:docs\nwhole:types\nwhole:docs\nwhole:types\n');
+      expect(await runs()).toBe('whole:types\nwhole:docs\nwhole:types\nwhole:docs\nscoped:docs\nwhole:types\nwhole:docs\nwhole:types\n');
     } finally {
       useReceipts();
       vi.unstubAllEnvs();
