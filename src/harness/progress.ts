@@ -9,6 +9,7 @@ import { PROGRESS } from '../core/budgets.js';
 import type { EventBus } from '../core/events.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import { TIMED_OUT } from '../core/words.js';
+import { reachingAs } from '../workers/check-door.js';
 import { withoutAnsi } from '../workers/filter.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import type { Jail } from '../workers/jail.js';
@@ -49,14 +50,10 @@ const look = async (cwd: string, path: string): Promise<string> => {
   return s.ok ? `${String(s.value.size)}@${String(s.value.mtimeMs)}` : 'gone';
 };
 type Reading = { readonly head: string; readonly status: string; readonly looks: ReadonlyMap<string, string> };
-/** A change is a change to what git sees: a check that writes its own cache (pytest, coverage, tsbuildinfo)
- *  re-triggered itself six times in fourteen seconds (R20 review, M5). The tree's status, and a look at every path
- *  it names, is the reading. Read without the index lock, which a worker's own `git commit` needs, since the poll
- *  below reads it mid-leg.
- *
- *  **And the commit it sits on** (2026-11-16): a status alone reads a commit, an amend or a second commit over a clean
- *  tree as no change at all, so the tree a worker reported on went unjudged where the reading before it was clean too —
- *  on 4 of 23 agent legs (2026-11-15/16) the watch never ran on the final tree. '' where there is no commit yet. */
+/** A change is a change to what git sees, or a check that writes its own cache (pytest, coverage, tsbuildinfo) would
+ *  re-trigger itself: the tree's status, and a look at every path it names. Read without the index lock, which a
+ *  worker's own `git commit` needs, since the poll below reads it mid-leg. **And the commit it sits on**: a status alone
+ *  reads a commit over a clean tree as no change at all. '' where there is no commit yet. */
 const read = async (cwd: string): Promise<Reading | null> => {
   // Through Briefy's own record of the checkout's git dir (§1.51): this runs every few seconds, unjailed, in a
   // directory the worker is writing — a `.git` it pointed at a repo of its own ran that repo's fsmonitor as the user.
@@ -83,7 +80,7 @@ const SHOWN_RUNS = 8;
 
 export type ProgressOptions = {
   readonly taskId: string;
-  readonly cwd: string;
+  readonly cwd: string; /** Its repo, whose site policy says what its checks may reach. */ readonly repo?: string;
   /** The task's fork point: what it changed since then scopes the check as the verifier scopes it. '': its full form. */
   readonly base: string;
   readonly jail: Jail;
@@ -117,8 +114,7 @@ type Run = CheckRun;
 /** One run, as the row reads it: `nothing` where it had no test in it — pytest's exit 5, go's or cargo's own word
  *  (row 41) — which the verdict reads as neither the work's failure nor a pass (`nothing-ran.ts`), and so does this.
  *  `timeout` where it was killed at its time cap and did not pass — the verifier's `timedOut` (`verify.ts command`), read
- *  in its order: it proved nothing either way. A suite that could not finish on a loaded machine says nothing about the
- *  work (2026-10-14: every task read `test` red at 900 s on a machine at load 80). */
+ *  in its order: it proved nothing either way. A suite cut short on a loaded machine says nothing of the work. */
 type Judged = 'green' | 'red' | 'testing' | 'nothing' | 'timeout';
 const judgedOf = (ran: Run | null, before: Reading | null): Judged => {
   if (ran !== null && ranNothing(ran)) return 'nothing';
@@ -172,10 +168,9 @@ const fromGate = (ran: readonly Check[], name: string): Measured => {
 
 /** One run of `line` in the check's jail: through the machine's one check queue, in a process group of its own, killed
  *  as a group at `ms` or when the watch stops (`check-lane.ts runCheck`). The watch runs the repo's own test runners
- *  and linters after every write, so they wait in the same line as the verifier's — run beside it they were each
- *  host's checks as if it had the machine to itself (review of #817). A lane that could not be had rejects, as a check
- *  that could not start does, and is said as one. A watch stopped while it waited starts nothing once the lane comes:
- *  its worktree may be gone by then (re-check of #834). */
+ *  and linters after every write, so they wait in the same line as the verifier's. A lane that could not be had rejects, as a
+ *  check that could not start does, and is said as one. A watch stopped while it waited starts nothing once the lane
+ *  comes: its worktree may be gone by then. */
 const runLine = (o: Pick<ProgressOptions, 'cwd' | 'jail'>, line: string, ms: number, signal: AbortSignal): Promise<Run> =>
   runCheck(o.cwd, o.jail.forChecks().wrap('/bin/sh', ['-c', line]), { ms, signal });
 
@@ -207,8 +202,7 @@ export const watchProgress = (o: ProgressOptions): ProgressWatch => {
   let said = '';
 
   /** `testing`: red while a test file is among the worktree's own changes — a test written first, or a probe the worker
-   *  runs and deletes. Shown red and never counted as going backwards: proof run 20 lost a task to its own throwaway
-   *  `probe.test.tsx`, killed on a second streak while the work itself had not gone back at all (2026-09-30).
+   *  runs and deletes. Shown red and never counted as going backwards: the work itself has not.
    *  `nothing`: shown `·`, and neither green nor a step back — the streak it lands in is left as it was. So is
    *  `timeout`, shown `⧖`: a run that never finished is no word about the work. */
   const judge = (verdict: Judged): void => {
@@ -300,7 +294,7 @@ export const watchProgress = (o: ProgressOptions): ProgressWatch => {
     }
     last = now;
     const started = Date.now();
-    const { verdict, said: told } = await judgedNow(before, now);
+    const { verdict, said: told } = await reachingAs(o.repo ?? '', o.taskId, () => judgedNow(before, now));
     const after = await read(o.cwd);
     running = false;
     if (stoppedNow()) return;

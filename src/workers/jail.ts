@@ -25,7 +25,7 @@ import { pinnedDirs } from './daemon-git.js';
 import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js';
-import { literals, sbNet, sbString, subpaths } from './jail-net.js';
+import { carriedIn, checkWrap, literals, noDoor, sbNet, sbString, subpaths } from './jail-net.js';
 import { closedBy, entryClosed, holdsClosed, homeLine, homeOnBwrap, homeRule, lineOf, listedBy, secretsOf, type HomeLine } from './jail-home.js';
 
 export type JailBackend = 'seatbelt' | 'bwrap' | 'off';
@@ -81,8 +81,9 @@ export type JailSpec = Programs & Named & {
    *  reaches another's proxy port, whose password it could read (`ps`'s own call reads a process's environment). Every
    *  other loopback port stays open: a CLI's own local server, a test's, a database. Absent, the block is open too, as
    *  before (`scale.pinLocal` off). Under bubblewrap the jail's loopback is its own, so these are carried into it as the
-   *  proxy is, and nothing else is there. A check's jail names none, whatever its worker's does (`forChecks`). */
-  readonly doors?: readonly number[];
+   *  proxy is, and nothing else is there. A check's jail names none, whatever its worker's does (`forChecks`),
+   *  but for the one door a single run is given (`check-door.ts`). */
+  readonly doors?: readonly number[]; /** That one door may let something through, so the run can verify the TLS it speaks. */ readonly verifies?: boolean;
   /** This lease's private temporary directory, also carried to the keeper and every wrapped command: the one place its
    *  local sockets may live. Bubblewrap isolates filesystem sockets by mounts, not its network namespace. */
   readonly scratch?: string;
@@ -137,7 +138,7 @@ export type JailSpec = Programs & Named & {
 };
 
 /** A command to spawn instead of the one asked for. */
-export type Jailed = { readonly file: string; readonly args: readonly string[] };
+export type Jailed = { readonly file: string; readonly args: readonly string[]; /** A check's command alone: the same one in the same jail with one door of Briefy's open to it (`check-door.ts`); `open`: the door may let something through. */ readonly through?: (door: number, open: boolean) => Jailed };
 
 export type Jail = {
   readonly scratch?: string;
@@ -331,7 +332,7 @@ export const seatbeltProfile = (s: JailSpec): string => {
     // A pinned folder's own path, never what is in it: a rename, a removal or a link in its place is a write to the folder.
     ...(pinnedIn(s).length === 0 ? [] : [`(deny file-write* ${pinnedIn(s).map((d) => `(literal ${sbString(d)})`).join(' ')})`]),
     ...heldRule(neverWritten(s), [...own, ...scratch]),
-    ...sbNet(s.net, s.doors),
+    ...sbNet(s.net, s.doors, s.verifies),
     ...sockets.flatMap((d) => [`(allow network-bind network-inbound (local unix-socket (subpath ${sbString(d)})))`, `(allow network-outbound (remote unix-socket (subpath ${sbString(d)})))`]),
     // Last, so no socket opened above reaches one: a container daemon's socket, and its clients (`jail-containers.ts`).
     ...containerRules(containerPaths(real, s.home)),
@@ -561,7 +562,7 @@ export const jailFor = (given: JailSpec): Jail => {
   readyCaches(s);
   const confined = confinement(s);
   const wrap = (f: Jail['wrap'], o: { readonly kept: boolean }): Jail['wrap'] => { const run = inScratch(f, s, o); return (file, args) => gentle(run(file, args)); };
-  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: wrap(confined.wrap, { kept: false }), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (s.net === 'local' && s.doors?.length === 0 ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open, shut) => jailFor({ ...s, cliOutside: { open, ...(shut === undefined ? {} : { shut }) } }) };
+  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: checkWrap(s, wrap(confined.wrap, { kept: false }), (door, open) => jailFor({ ...s, doors: [door], verifies: open }).wrap), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (noDoor(s) ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open, shut) => jailFor({ ...s, cliOutside: { open, ...(shut === undefined ? {} : { shut }) } }) };
   specifications.set(jail, s); return jail;
 };
 
@@ -578,7 +579,7 @@ const HOLD = `${BE_BUN}=1 "$1" -e "$2" >/dev/null 2>&1 & i=0; while [ ! -e ${REA
 /** The jail under bubblewrap: its prefix, and the forwarder its spawns hold where a port or the proxy is carried across. */
 const bubblewrapped = (s: JailSpec): Confined => {
   const bridge = s.net === 'loopback' && s.port !== undefined ? bridgeFor(s.port) : null;
-  const egress = s.net === 'proxied' && s.proxy !== undefined && s.proxy > 0 ? [...new Set([s.proxy, ...(s.doors ?? [])])].map(egressBridgeFor) : [];
+  const egress = [...new Set(carriedIn(s))].map(egressBridgeFor);
   readyBlanks(s);
   const prefix = bwrapArgs(s, bridge, egress);
   const wrap = (file: string, args: readonly string[]): Jailed => ({ file: 'bwrap', args: [...prefix, file, ...args] });
