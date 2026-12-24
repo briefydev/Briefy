@@ -6,12 +6,12 @@
 // with both versions: in the worker's rules, on the task's start line, on its verdict. Both trees are only read.
 import { open, readdir, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { git } from '../core/git-output.js';
 import { log } from '../core/log.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
-import { gitSaid } from '../core/sentences.js';
 import type { Compiled } from '../memory/compile.js';
-import { SPREAD, within, type Git, type Installed } from './deps.js';
+import { SPREAD, within, type Installed } from './deps.js';
 import { READING } from './jail-written.js';
 import { listed, rulesFor } from './unfaithful.js';
 import { meets } from './version-asked.js';
@@ -113,9 +113,9 @@ const otherIn = async (o: Pair, find: { readonly theirs: Resolve; readonly here:
 };
 
 /** The folders below the top that get other versions in this checkout, as both stand now. */
-const othersBelow = async (git: Git<Error>, o: Pair): Promise<readonly Other[]> => {
+const othersBelow = async (o: Pair): Promise<readonly Other[]> => {
   const tracked = await git(o.repo, BELOW);
-  if (!tracked.ok) log(`the packages below the top of ${o.dir} were not looked at: ${gitSaid(tracked.error.message)}`);
+  if (!tracked.ok) log(`the packages below the top of ${o.dir} were not looked at: ${tracked.error}`);
   const folders = (tracked.ok ? tracked.value.split('\0') : []).filter((path) => path !== '').map(dirname);
   const roots = await Promise.all([o.repo, o.dir].map((root) => realpath(root).catch(() => root)));
   const find = { theirs: resolverIn(o.repo, null), here: resolverIn(o.dir, roots) };
@@ -130,8 +130,8 @@ const SHOWN = 3;
 const found = new Map<string, readonly string[]>();
 
 /** A checkout's rules as it is handed over (`unfaithful.ts rulesFor`), with the folders on other versions. */
-export const rulesWithLacked = async (git: Git<Error>, o: Pair, rules: Compiled, installed: Installed): Promise<Compiled> => {
-  const own = await rulesFor(rules, o.dir, installed), said = (await othersBelow(git, o)).map((other) => other.said);
+export const rulesWithLacked = async (o: Pair, rules: Compiled, installed: Installed): Promise<Compiled> => {
+  const own = await rulesFor(rules, o.dir, installed), said = (await othersBelow(o)).map((other) => other.said);
   if (said.length === 0) {
     found.delete(o.dir);
     return own;
@@ -152,15 +152,15 @@ const NOTE = 'nested packages';
 export const lackedIn = (c: { readonly name: string; readonly warning?: true }): boolean => c.name === NOTE && c.warning === true;
 const noteOf = (evidence: string): Note => ({ name: NOTE, ok: true, warning: true, evidence });
 
-/** The verdict's note, looked at as the checks start, never a refusal; none where there is nothing to say. Past the
- *  folders its line holds, all of them are on the line under it. */
-export const lackedRow = async (git: Git<Error>, o: { readonly repo: string | undefined; readonly dir: string }): Promise<readonly Note[]> => {
-  const said = o.repo === undefined ? [] : (await othersBelow(git, { repo: o.repo, dir: o.dir })).map((other) => other.said);
-  return said.length === 0 ? [] : [noteOf(`warning: the checks started on ${IN} ${listed(said, SHOWN)}${said.length > SHOWN ? `\nall of them: ${said.join(', ')}` : ''}`)];
+/** The verdict's note, looked at as the checks start, never a refusal; none where there is nothing to say. The
+ *  folders past those its line holds are on the line under it. */
+export const lackedRow = async (o: { readonly repo: string | undefined; readonly dir: string }): Promise<readonly Note[]> => {
+  const said = o.repo === undefined ? [] : (await othersBelow({ repo: o.repo, dir: o.dir })).map((other) => other.said);
+  return said.length === 0 ? [] : [noteOf(`warning: the checks started on ${IN} ${listed(said, SHOWN)}${said.length > SHOWN ? `\nthe others: ${said.slice(SHOWN).join(', ')}` : ''}`)];
 };
 
 /** The merge's note, on one line with its checks: the folders alone. The task's own verdict has said the versions. */
-export const lackedShort = async (git: Git<Error>, o: Pair): Promise<readonly Note[]> => {
-  const others = await othersBelow(git, o);
+export const lackedShort = async (o: Pair): Promise<readonly Note[]> => {
+  const others = await othersBelow(o);
   return others.length === 0 ? [] : [noteOf(listed(others.map((other) => other.folder), SHOWN))];
 };

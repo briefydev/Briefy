@@ -19,7 +19,7 @@ import { refusedSaid, type RefusedHosts } from '../workers/check-door.js'; impor
 import { confidenceOf, type Report } from '../workers/report.js';
 import { keptByBriefy } from '../workers/rules-files.js';
 import { leftOut } from './verify-sparse.js';
-import { freshenInstalls, gitIn, uncommittedWork } from '../workers/worktree.js'; import { lackedIn, lackedRow } from '../workers/lacked-below.js';
+import { freshenInstalls, uncommittedWork } from '../workers/worktree.js'; import { lackedIn, lackedRow } from '../workers/lacked-below.js';
 import { unfaithfulNames, unfaithfulSaid } from '../workers/unfaithful.js';
 import { daemonGit, LISTING_BYTES } from '../workers/daemon-git.js';
 import { countedOutput, executionOf, failedBy, failingOf, vitestStartupError } from './check-words.js';
@@ -413,7 +413,7 @@ export const verifyWorktree = async ({ cwd, base, mode, report, jail, briefId = 
   if (bare !== null) return { passed: false, checks: [...answers, bare] };
   // A worker that added a package changed the lockfile under the packages the checkout was cut with: the right ones
   // first, or the checks run on the old (`kept-install.ts freshenedFor`). A receipt names the install it ran on.
-  const installed = await installedFor(cwd, repo, ownInstall), lacked = await lackedRow(gitIn, { repo, dir: cwd });
+  const installed = await installedFor(cwd, repo, ownInstall), lacked = await lackedRow({ repo, dir: cwd });
   // The tree is read before any check runs, so what a check leaves behind (`.build/`, `__pycache__`) is never the work's.
   // The checks read the checkout and never the report (`gate-run.ts`), each pass on this tree taken from its receipt.
   const tidy = await clean(cwd, repo), { contract, ran, own, keep } = await gateChecks({ cwd, base, jail, repo, full, goalTests, checksRef, mustPass });

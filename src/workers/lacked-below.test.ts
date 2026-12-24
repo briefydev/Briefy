@@ -6,7 +6,7 @@ import { mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commitAll, NO_RULES, tempDir, tempRepo } from './fixture.js';
 import { lackedNotice, lackedRow } from './lacked-below.js';
-import { createWorktree, gitIn, renameBranch, type Worktree } from './worktree.js';
+import { createWorktree, renameBranch, type Worktree } from './worktree.js';
 
 /** A package installed under `at`, as a manager leaves it. */
 const install = async (at: string, name: string, version = '3.2.7'): Promise<void> => {
@@ -34,7 +34,7 @@ const cut = async (repo: string): Promise<Worktree> => {
   return made.value;
 };
 const rulesIn = (w: Worktree): Promise<string> => readFile(join(w.path, 'AGENTS.md'), 'utf8');
-const said = async (w: Worktree): Promise<string> => (await lackedRow(gitIn, { repo: w.repo, dir: w.path })).map((row) => row.evidence).join('');
+const said = async (w: Worktree): Promise<string> => (await lackedRow({ repo: w.repo, dir: w.path })).map((row) => row.evidence).join('');
 
 /** Every path under a folder with what it is, its times and its bytes: equal only where nothing was written, moved or removed. */
 const treeOf = (root: string): readonly string[] => readdirSync(root).filter((name) => name !== '.git').sort().flatMap((name) => {
@@ -152,5 +152,5 @@ it('names three folders on a line of the screen and twelve in the rules, says ho
   expect(lines[0]).toContain('packages/p02 (vitest 4.1.12, there 3.2.7) and 11 more');
   expect(lackedNotice(w.path)).toContain('packages/p02 (vitest 4.1.12, there 3.2.7) and 11 more');
   expect(await rulesIn(w)).toContain('packages/p11 (vitest 4.1.12, there 3.2.7) and 2 more');
-  expect(lines[1]).toBe(`all of them: ${folders.map((folder) => `${folder} (vitest 4.1.12, there 3.2.7)`).join(', ')}`);
+  expect(lines[1]).toBe(`the others: ${folders.slice(3).map((folder) => `${folder} (vitest 4.1.12, there 3.2.7)`).join(', ')}`);
 });

@@ -111,8 +111,10 @@ const evidenceRows = (check: VerifiedCheck, width: number): readonly (readonly C
 
 const inspector = (draw: Draw, check: VerifiedCheck, box: { readonly y: number; readonly h: number; readonly w: number }): void => {
   if (box.h < MIN_INSPECTOR) return;
-  const lines = evidenceRows(check, Math.max(1, box.w - BODY - 1)).slice(-(box.h - BLANK_PADDING));
+  const all = evidenceRows(check, Math.max(1, box.w - BODY - 1)), lines = all.slice(-(box.h - BLANK_PADDING));
   draw.band(box.y, lines.length + BLANK_PADDING, 'inspect');
+  // The end is kept, where a failure is said. What is above it is counted in the blank row, which costs no line of it.
+  if (lines.length < all.length) draw.put(BODY, box.y, [regular('t4', `↑ ${String(all.length - lines.length)} more · enlarge window`)]);
   draw.put(GLYPH_AT, box.y + 1, [regular(INK[checkStatus(check)], MARK[checkStatus(check)])]);
   lines.forEach((line, i) => { draw.put(BODY, box.y + 1 + i, line); });
 };

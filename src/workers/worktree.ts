@@ -286,7 +286,7 @@ export const freshenInstalls = (w: { readonly repo: string; readonly path: strin
 export const furnish = async (repo: string, path: string, rules: Compiled, o: Pick<Cut, 'clone' | 'commit'>): Promise<Result<unknown, Error>> => {
   const ignored = ignoredIn(repo);
   const installed = await providedFor(gitIn, { repo, worktree: path, kept: keptInstalls(repo), ignored }, await installInto(repo, path, ignored, o));
-  const written = await writeRulesFiles(await rulesWithLacked(gitIn, { repo, dir: path }, rules, installed), path, basename(repo), o.commit ?? null);
+  const written = await writeRulesFiles(await rulesWithLacked({ repo, dir: path }, rules, installed), path, basename(repo), o.commit ?? null);
   // Briefy's files kept out of git, then what git ignores recorded as there from the cut, before any worker runs here.
   return written.ok ? excludeOwnFiles(path).then(() => recordAtCut(path)).then(() => written) : written;
 };
@@ -478,7 +478,7 @@ export const renameBranch = async (w: Worktree, want: string, rules: Compiled, o
   const name = await namer(w);
   const named = o.fresh === true ? await untilFree(w.repo, want, name) : await renameOnto(w, want, o, name);
   if (!named.ok) return named;
-  const written = await writeRulesFiles(await rulesWithLacked(gitIn, { repo: w.repo, dir: w.path }, rules, await claimedInstalled(w)), w.path, basename(w.repo), o.commit ?? null);
+  const written = await writeRulesFiles(await rulesWithLacked({ repo: w.repo, dir: w.path }, rules, await claimedInstalled(w)), w.path, basename(w.repo), o.commit ?? null);
   return written.ok ? ok({ ...w, branch: named.value }) : written;
 };
 
@@ -553,7 +553,7 @@ export const rebaseWorktree = async (w: Worktree, want: string, rules: Compiled,
   // a tree without the work the branch was kept for.
   const onto = await daemonGit(w.path, ['checkout', '--detach', branch]);
   if (!onto.ok) return onto;
-  const written = await writeRulesFiles(await rulesWithLacked(gitIn, { repo: w.repo, dir: w.path }, rules, await claimedInstalled(w)), w.path, basename(w.repo), o.commit ?? null);
+  const written = await writeRulesFiles(await rulesWithLacked({ repo: w.repo, dir: w.path }, rules, await claimedInstalled(w)), w.path, basename(w.repo), o.commit ?? null);
   if (!written.ok) return written;
   // The slot's own branch is noise once the task owns the checkout; a failure here leaves a stale branch, nothing more.
   if (w.branch !== '' && w.branch !== branch) await gitIn(w.repo, ['branch', '-D', w.branch]);
