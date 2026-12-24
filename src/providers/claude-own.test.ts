@@ -92,10 +92,12 @@ describe('wholeHarness', () => {
     for (const file of [files.link, files.key, files.login, join(homedir(), '.ssh', 'id_rsa')]) expect(await read(file), file).toContain('holds secrets, and on full-auto nobody is asked');
     // Closed for where it lies: what is in it is not known, and not said.
     for (const file of [files.other, files.log]) expect(await read(file), file).toContain(`${file} is kept where logins and keys are, and on full-auto nobody is asked`);
-    // Where the chat runs as the person, the same output is no question, and a secret is one.
+    // Where the chat runs as the person, the same output is no question, read by a file tool or a command, and a secret is one.
     const first = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir, 'yours').options.hooks?.PreToolUse?.[0]?.hooks[1];
     const asks = async (path: string): Promise<boolean> => JSON.stringify(await run(first, { ...pre('Read', { file_path: path }, 'r2'), transcript_path: files.log })).includes('"ask"');
     expect([await asks(files.output), await asks(files.login)]).toEqual([false, true]);
+    const shellAsks = async (path: string): Promise<boolean> => JSON.stringify(await run(first, { ...pre('Bash', { command: `grep -n x "${path}"` }, 'r3'), transcript_path: files.log })).includes('"ask"');
+    expect(await Promise.all([files.output, files.link, files.key, files.other, files.log, files.login].map(shellAsks))).toEqual([false, true, true, true, true, true]);
   });
 
   it('carries CLI ownership into the existing gate and rejects malformed provenance', async () => {

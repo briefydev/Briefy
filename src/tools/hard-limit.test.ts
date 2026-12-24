@@ -94,14 +94,14 @@ describe('the one reading of which commands ask first', () => {
     expect(await hardLimit(own, ctx, null, { jailed: true })).toBeNull();
   });
 
-  it('lets a line in the sandbox read the session’s own long outputs, and nothing beside them', async () => {
+  it.each([{ jailed: true }, { asYou: true }] as const)('lets a line run as %j read the session’s own long outputs, and nothing beside them', async (where) => {
     const ctx = toolCtx(await fixtureRepo({ 'a.txt': 'x' }, 'base')), session = join(homedir(), '.some-cli', 'projects', 'p', 's1'), saved = join(session, 'tool-results');
-    const said = (line: string, run: Parameters<typeof hardLimit>[3] = { jailed: true, saved }): Promise<string | null> => hardLimit(line, ctx, null, run);
+    const said = (line: string, run: Parameters<typeof hardLimit>[3] = { ...where, saved }): Promise<string | null> => hardLimit(line, ctx, null, run);
     expect(await Promise.all([`grep -n word ${join(saved, 'b1.txt')}`, `tail -5 ${join(saved, 'b1.txt')} | sort`, `sh -c 'cat ${join(saved, 'b1.txt')}'`].map((line) => said(line)))).toEqual([null, null, null]);
     const closed = [`${session}.jsonl`, join(session, 'other.txt'), join(homedir(), '.some-cli', 'projects', 'p', 's2', 'tool-results', 'b2.txt'), join(saved, '..', '..', 's3.jsonl'), join(homedir(), '.some-cli', 'settings.json')];
     for (const file of closed) expect(await said(`cat ${file}`), file).toBe('it opens a folder where keys and logins are kept');
     expect(await said(`cat ${join(saved, 'b1.txt')} ${closed[0] ?? ''}`)).toBe('it opens a folder where keys and logins are kept');
-    // With no sandbox to hold what lies beside them, the line asks as before.
+    // Elsewhere with no sandbox, the line asks as before.
     expect(await said(`cat ${join(saved, 'b1.txt')}`, { saved })).toBe('it opens a folder where keys and logins are kept');
   });
 

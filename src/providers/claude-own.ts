@@ -126,14 +126,14 @@ const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> =
 /** How the CLI names a server's tool: the user's own, asked about as their CLI's settings say. */
 const SERVER_TOOL = 'mcp__';
 const ranIn = (state: Sandboxed): { readonly jailed?: true; readonly asYou?: true } => (state.asYou !== undefined ? { asYou: true } : state.jailed ? { jailed: true } : {});
-/** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is, and that and a read
- *  with the folder of the session's own saved outputs. */
+/** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is, and each command
+ *  and read with the folder of the session's own saved outputs. */
 const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
   const call = ownCallOf(tool, input);
   if (call.kind === 'other' && tool !== QUESTION_TOOL && !PLAN_TOOLS.has(tool) && !LOOKS.has(tool) && !tool.startsWith(SERVER_TOOL)) return { ...call, unknown: true };
   const saved = state.saved === undefined ? {} : { saved: state.saved };
   if (call.kind === 'read') return { ...call, ...saved };
-  return call.kind === 'shell' ? { ...call, ...ranIn(state), ...(state.jailed ? saved : {}) } : call;
+  return call.kind === 'shell' ? { ...call, ...ranIn(state), ...saved } : call;
 };
 
 /** Only the host can register an SDK server; names and missing provenance grant no ownership. */
