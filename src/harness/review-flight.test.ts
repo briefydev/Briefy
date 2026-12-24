@@ -38,6 +38,16 @@ const reviewed = async (o: { readonly judge: NonNullable<ReviewOptions['judge']>
   return { h, repo, id, review, let_go, finish, options };
 };
 
+/** A one-call review whose reviewer job, `job`, is held until `answer` says its verdict, as its worker would. */
+const heldReview = async (): Promise<Awaited<ReturnType<typeof reviewed>> & { readonly job: () => string; readonly answer: () => void }> => {
+  let job = '';
+  const stand = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, start: (taskId) => { job = taskId; } });
+  return { ...stand, job: () => job, answer: () => {
+    stand.h.store.updateTask(job, { adapter: 'review-cli', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', notes: '{"findings":[]}' }) });
+    reportDone(stand.h, job);
+  } };
+};
+
 describe('a review still out holds the task it reads', () => {
   it('drains every held road and its settlement once, refusing new work and queued completions', async () => {
     const first = Promise.withResolvers<undefined>();
@@ -75,16 +85,13 @@ describe('a review still out holds the task it reads', () => {
   // Your own /merge goes ahead while a review runs, and says so on its line (`merge-wait.ts reviewingNote`); an automatic
   // merge waits for the verdict.
   it('is reviewing from the finish to the verdict; an automatic merge waits in between; settled says when it let go', async () => {
-    // The one call's reviewer job is held until the case answers it, as its worker would.
-    let job = '';
-    const { h, repo, id, review, let_go, finish } = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, start: (taskId) => { job = taskId; } });
+    const { h, repo, id, review, let_go, finish, job, answer } = await heldReview();
     finish();
     expect(review.reviewing(id)).toBe(true);
     const refused = await mergeTask({ store: h.store, bus: h.bus, reviewing: review.reviewing }, repo, id, { auto: true });
     expect(refused.ok ? '' : refused.error).toContain('still being reviewed');
-    expect(await until(() => job !== '', WAIT_MS)).toBe(true);
-    h.store.updateTask(job, { adapter: 'review-cli', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', notes: '{"findings":[]}' }) });
-    reportDone(h, job);
+    expect(await until(() => job() !== '', WAIT_MS)).toBe(true);
+    answer();
     expect(await until(() => let_go.length === 1, WAIT_MS)).toBe(true);
     const drain = review.drain();
     expect(review.drain()).toBe(drain);
@@ -104,8 +111,7 @@ describe('a review still out holds the task it reads', () => {
     { profile: 'full-auto', pause: true, lanes: ['working', 'merge', 'working'] },
     { profile: 'auto-edits', pause: false, lanes: ['working', 'merge'] },
   ] as const)('waits on a person only where one can act, on $profile, its review paused: $pause', async ({ profile, pause, lanes }) => {
-    let job = '';
-    const { h, repo, id, review, let_go, finish } = await reviewed({ judge: judgeSaying({ depth: 'one-call' }).judge, start: (taskId) => { job = taskId; } });
+    const { h, repo, id, review, let_go, finish, job, answer } = await heldReview();
     h.store.updateTask(id, { repo });
     const list = new Map(boardHandlers(h.store, repo, undefined, { pending: () => [], reviewing: review.reviewing })).get('board.list');
     let tree = restoreTree([]), stood = '';
@@ -126,18 +132,17 @@ describe('a review still out holds the task it reads', () => {
       finish();
       expect([laneOf(tree), await attach()]).toEqual(['working', 'working']);
       await settled();
-      expect(await until(() => job !== '', WAIT_MS)).toBe(true);
+      expect(await until(() => job() !== '', WAIT_MS)).toBe(true);
       await settled();
       if (pause) {
-        h.store.updateTask(job, { state: 'paused' });
-        h.bus.emit({ type: 'task.paused', taskId: job, why: BY_YOU, lift: `/resume ${job}` });
+        h.store.updateTask(job(), { state: 'paused' });
+        h.bus.emit({ type: 'task.paused', taskId: job(), why: BY_YOU, lift: `/resume ${job()}` });
         await settled();
-        h.store.updateTask(job, { state: 'running' });
-        h.bus.emit({ type: 'task.resumed', taskId: job });
+        h.store.updateTask(job(), { state: 'running' });
+        h.bus.emit({ type: 'task.resumed', taskId: job() });
         await settled();
       }
-      h.store.updateTask(job, { adapter: 'review-cli', model: 'model-b', report: JSON.stringify({ kind: 'report', summary: 'reviewed', notes: '{"findings":[]}' }) });
-      reportDone(h, job);
+      answer();
       expect(await until(() => let_go.length === 1 && (profile !== 'full-auto' || asked.mock.calls.length === 1), WAIT_MS)).toBe(true);
       expect(await until(() => laneOf(tree) === lanes.at(-1), WAIT_MS)).toBe(true);
       await settled();

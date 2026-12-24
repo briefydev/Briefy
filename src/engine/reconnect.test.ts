@@ -587,14 +587,18 @@ describe('createReconnect', () => {
       });
       return daemon;
     };
+    /** The daemon goes, the client finds the next one, and stops. */
+    const backAgain = async ({ first, s, stop }: Pick<ReturnType<typeof rig>, 'first' | 's' | 'stop'>): Promise<void> => {
+      first.die();
+      await until(() => !s.state().extra.gone);
+      stop();
+    };
     const away = async (next: FakeClient, heard: readonly Stamped[] = []): Promise<{ readonly busy: boolean; readonly next: FakeClient; readonly tree: Tree; readonly cards: readonly string[]; readonly said: readonly string[] }> => {
       const { first, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
       // A card the daemon that went had up, drawn here: gone with it, never kept as the new daemon's.
       s.dispatch({ type: 'local.restore', questions: [{ ...CARD, questionId: 'went-with-it' }] });
       for (const e of [CREATED, ...heard]) first.emit(e);
-      first.die();
-      await until(() => !s.state().extra.gone);
-      stop();
+      await backAgain({ first, s, stop });
       return { busy: s.state().screen.busy, next, tree: s.state().tree, cards: s.state().screen.questions.map((q) => q.questionId), said: s.state().screen.questions.map((q) => q.text) };
     };
     // Every line is read with the hello before it: the first word on a socket is always the hello.
@@ -616,9 +620,7 @@ describe('createReconnect', () => {
       s.event({ type: 'task.row', taskId: '6', row: { ...boardRow(5, 'done'), inHand: true }, seq: 1.5, at: 1 });
       const held = (): unknown => s.state().tree.tasks['6']?.inHand;
       expect(held()).toBe(true);
-      first.die();
-      await until(() => !s.state().extra.gone);
-      stop();
+      await backAgain({ first, s, stop });
       expect([next.calls.includes('board.since'), s.state().tree.tasks['6']?.state, held()]).toEqual([true, 'done', false]);
     });
 
@@ -629,9 +631,7 @@ describe('createReconnect', () => {
       const { first, holder, s, stop } = rig(() => ok(next.client), { tail: [CREATED] });
       const heard = vi.fn((e: Stamped) => { s.event(e); });
       holder.onEvent(heard);
-      first.die();
-      await until(() => !s.state().extra.gone);
-      stop();
+      await backAgain({ first, s, stop });
       expect(heard.mock.calls).toEqual([[let_go]]);
       expect(s.state().tree.tasks['6']).toMatchObject({ state: 'done', inHand: false });
     });
