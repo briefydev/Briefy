@@ -806,7 +806,12 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   link in it runs. The rest of a dot-folder a `PATH` folder lies in stays hidden, so `~/.fly/bin` on your `PATH` leaves
   `~/.fly`'s settings closed, and `~/Documents/bin` opens nothing else of `~/Documents`. A `PATH` folder named `bin` opens
   the `lib` folder beside it, which its programs load, so `~/miniconda3/bin` opens `~/miniconda3/lib` and nothing else of
-  `~/miniconda3`. What the sandbox opens as the worker's own (its checkout, git folders, scratch) is opened as the path
+  `~/miniconda3`. A worker can also read and run programs your tools keep in your user data folder
+  (`~/Library/Application Support` on macOS, `~/.local/share` or your `XDG_DATA_HOME` on Linux), up to three folders
+  deep: only files marked executable for everyone, with the names of the files beside them. Files in the Linux trash
+  stay closed, and a program installed after a worker starts stays closed to that worker. Everything else there is
+  closed too, so a tool that needs its own data files may still not work. What the sandbox opens as the worker's own
+  (its checkout, git folders, scratch) is opened as the path
   itself: one the worker replaced with a link to another folder opens nothing of that folder in the next sandbox, and a
   link in the repository's installed dependencies or source opens nothing it points at. Your home, and the folders on the way to what is open, cannot be listed; the repository folder
   the installed dependencies lie in can, names only, since a package resolver such as Bun's finds `node_modules` that way.

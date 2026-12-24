@@ -182,6 +182,11 @@ export const QUOTA = { windowMs: 18_000_000, unnamedMs: 300_000, oldReadingMs: 1
 /** The newest calls the usage card's page of one chat counts at each read, on the daemon's loop (`memory/chat-usage.ts`). */
 export const CHAT_CALLS = 2000;
 
+/** What a sandbox looks at to find the programs your tools keep in your data folder (`workers/installed-programs.ts`),
+ *  before each worker: `depth`, a tool's folder, its version's and the program; `entries`, what keeps one look short;
+ *  `programs`, as each is a rule in a profile handed over as one argument, which the system caps. */
+export const INSTALLED_PROGRAMS = { depth: 3, entries: 5_000, programs: 200 } as const;
+
 /** How hard the plan's pace, the machine's load and its free memory slow new worker starts, never a running one
  *  (`core/pressure.ts`): the load a core carries before measured workers' cores shrink, a bare plan warning's share, the
  *  share of memory the OS calls free below which starts slow (S196: the owner's Mac read 45% calm), how often the
