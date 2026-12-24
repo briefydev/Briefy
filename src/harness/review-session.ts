@@ -17,7 +17,8 @@ import { LEFT_BEHIND, pendingJob, SHORT_REVIEW, type JobInput, type ShortJobRequ
 import { quickReview, requestIn, reviewRequest, runReturned, untaken } from './job-request.js';
 import { awaitReviewer, originalReviewer, reviewerRefusal } from './reviewer-answer.js';
 import { ASIDE, spentOnTask } from './spend.js';
-import { isFrom, writtenBy } from '../memory/work-origin.js';
+import { isFrom } from '../memory/work-origin.js';
+import { writtenBy } from '../memory/origin-text.js';
 import { newestVerdict, onBaseOf } from './nothing-ran.js';
 import { testsSaid } from './test-files.js';
 import { pinnedNote } from '../workers/check-files.js';

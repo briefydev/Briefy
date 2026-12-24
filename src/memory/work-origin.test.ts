@@ -9,7 +9,8 @@ import { openDb } from './db.js';
 import { openedAt as opened, valueOf as value } from './fixture.js';
 import { ownWorkIn } from './store-goals.js';
 import { forRepo } from './store-repo.js';
-import { asPersonFor, byPhone, clausesBy, filedWhere, isFrom, lineSender, originLine, ownWork, type AsPerson, type ByPhone, type Origin } from './work-origin.js';
+import { asPersonFor, byPhone, filedWhere, isFrom, lineSender, ownWork, type AsPerson, type ByPhone, type Origin } from './work-origin.js';
+import { clausesBy, originLine } from './origin-text.js';
 
 // A fix's opening words, as anybody can type them.
 const LAND_WORDS = 'Bring your branch into this work (task #1): `git merge main`';

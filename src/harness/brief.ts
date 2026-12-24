@@ -14,7 +14,7 @@ import { parseBriefLine, type Mode } from '../core/intent.js';
 import { CHARS_PER_TOKEN, contentWords } from '../core/tokens.js';
 import { cited, compileMemory } from '../memory/compile.js';
 import { recallInContext, taskIn, taskMemoryContext, taskRows, type Store, type TaskRow } from '../memory/store.js';
-import { writtenBy } from '../memory/work-origin.js';
+import { writtenBy } from '../memory/origin-text.js';
 import { memoryGoalOf, type MemoryContext } from '../memory/store-memories.js';
 import { forRepo } from '../memory/store-repo.js';
 import { readersSpec, specAndReview, splitSpec } from './spec.js';

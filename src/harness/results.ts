@@ -6,7 +6,7 @@ import { err, ok, type Result } from '../core/result.js'; import { BUFFER_BYTES,
 import { parseWorkerOutput } from '../workers/report.js';
 import type { EventBus } from '../core/events.js';
 import { goalIn, taskIn, type Origin, type Store } from '../memory/store.js';
-import { originLine } from '../memory/work-origin.js';
+import { originLine } from '../memory/origin-text.js';
 import { creditUndone, tookBack } from '../memory/undo-credit.js';
 import { existsSync } from 'node:fs';
 import { droppedLine, messageFor } from './merge-way.js';
