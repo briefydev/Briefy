@@ -38,8 +38,10 @@ alone.
 
 `.github/workflows/queue-retry.yml` starts a build that was left out again where no later build speaks for it. After a
 red build it starts every one, each by itself: the pull requests ahead of the red one land on their own green builds,
-and the queue drops the one whose own build is red and builds the rest again. After any other build it starts the
-newest one left out, when no queue build is waiting or running. It runs from the copy of that file on `main`.
+and the queue drops the one whose own build is red and builds the rest again. After any other build, and after a red one whose
+entry has left the queue, it starts the newest one left out, when no queue build is waiting or running. A start that is
+refused is asked again, and the job ends red when it stays refused: start that build again by hand. It runs from the
+copy of that file on `main`.
 
 Require no other check by name. A check that does not run for `merge_group` — the CLA bot's, a single test shard —
 would leave every queued pull request waiting for it.

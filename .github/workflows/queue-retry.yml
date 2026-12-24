@@ -4,8 +4,8 @@ name: queue-retry
 # This workflow starts a cancelled build again where no later build will speak for it:
 # - after a red build, every one left out, each by itself: a red build holds every pull request ahead of it and cannot
 #   say which one broke it, and the queue drops a pull request only on its own build;
-# - after any other build, the newest one left out, when no queue build is waiting or running: its pull requests would
-#   wait for nothing.
+# - after any other build, and after a red one whose entry the queue no longer holds, the newest one left out, when no
+#   queue build is waiting or running: its pull requests would wait for nothing.
 # Only a first attempt whose queue branch still exists is started, so no build is started twice and none for an entry
 # the queue has rebuilt or landed. It runs from main's copy of this file and checks out nothing.
 on:
@@ -24,11 +24,16 @@ jobs:
       CONCLUSION: "${{ github.event.workflow_run.conclusion }}"
       BRANCH: "${{ github.event.workflow_run.head_branch }}"
     steps:
-      - run: |
+      - id: retry
+        run: |
           set -euo pipefail
-          # A green build lands within moments, and the queue then deletes the branches of what it held.
-          if [ "$CONCLUSION" = success ]; then sleep 60; fi
-          live=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/gh-readonly-queue/" --paginate --jq '.[].ref | sub("^refs/heads/"; "")')
+          branches() { gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/gh-readonly-queue/" --paginate --jq '.[].ref | sub("^refs/heads/"; "")'; }
+          live=$(branches)
+          # A red build whose entry the queue still holds cannot say which pull request broke it: every build left out is needed.
+          all=no
+          if [ "$CONCLUSION" = failure ] && grep -qxF "$BRANCH" <<< "$live"; then all=yes; fi
+          # Otherwise the queue is about to change: it lands what a green build held, or rebuilds behind a red one's entry.
+          if [ "$all" = no ] && [ "$CONCLUSION" != cancelled ]; then sleep 60; live=$(branches); fi
           runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --event merge_group --limit 200 --json databaseId,headBranch,attempt,status,conclusion,createdAt)
           # Newest first: the build of the last entry holds all the others.
           left=$(jq -r 'sort_by(.createdAt) | reverse | .[] | select(.status == "completed" and .conclusion == "cancelled" and .attempt == 1) | "\(.databaseId) \(.headBranch)"' <<< "$runs")
@@ -36,9 +41,7 @@ jobs:
           while read -r id branch; do
             if [ -n "$id" ] && grep -qxF "$branch" <<< "$live"; then waiting="$waiting $id"; fi
           done <<< "$left"
-          if [ "$CONCLUSION" = failure ]; then
-            # Its own branch is gone: the queue has rebuilt or dropped this entry, and its verdict asks for nothing.
-            if ! grep -qxF "$BRANCH" <<< "$live"; then echo "the queue no longer holds $BRANCH"; exit 0; fi
+          if [ "$all" = yes ]; then
             again="$waiting"
           else
             busy=$(jq '[.[] | select(.status != "completed")] | length' <<< "$runs")
@@ -46,7 +49,18 @@ jobs:
             again=$(awk '{print $1}' <<< "$waiting")
           fi
           if [ -z "${again// /}" ]; then echo "no build was left out"; exit 0; fi
+          # A refused start is asked again, and counts as done where another run of this job has started the build.
+          started() {
+            for _ in 1 2 3; do
+              if gh run rerun "$1" -R "$GITHUB_REPOSITORY"; then return 0; fi
+              if [ "$(gh run view "$1" -R "$GITHUB_REPOSITORY" --json attempt --jq .attempt)" -gt 1 ]; then return 0; fi
+              sleep 20
+            done
+            return 1
+          }
+          failed=0
           for id in $again; do
             echo "starting again: run $id"
-            gh run rerun "$id" -R "$GITHUB_REPOSITORY" || echo "::warning::run $id was not started again"
+            if ! started "$id"; then echo "::error::run $id was not started again"; failed=1; fi
           done
+          exit "$failed"

@@ -519,8 +519,14 @@ jobs:
     // The release calls this workflow and a called one cannot ask for more than it is given: no job here asks for more.
     const given = /^ {4}permissions: (\{.+\})$/mu.exec(jobsOf(text('release.yml')).jobs.get('ci') ?? '')?.[1] ?? '';
     expect(given).toBe('{ contents: read, actions: read }');
-    for (const [name, body] of jobs) {
-      for (const [, asked = ''] of body.matchAll(/\b(?:contents|actions|pull-requests|checks|statuses|issues|packages|id-token|deployments): (\w+)/gu)) expect(asked, name).toBe('read');
+    const grants = new Set([...given.matchAll(/(\S+): read/gu)].map((m) => m[1] ?? ''));
+    const asks = [top, ...jobs.values()].flatMap((body) => [...body.matchAll(/^ *permissions: \{(.*)\}$/gmu)].flatMap((m) => (m[1] ?? '').split(',').map((one) => one.trim()).filter((one) => one !== '')));
+    expect(asks.length).toBeGreaterThan(0);
+    // Every `permissions` of the workflow is read here: one written another way would go unseen.
+    expect(text('ci.yml').match(/permissions:/gu)).toHaveLength([...text('ci.yml').matchAll(/^ *permissions: \{.*\}$/gmu)].length);
+    for (const ask of asks) {
+      const [scope = '', level = ''] = ask.split(': ');
+      expect([grants.has(scope), level], ask).toEqual([true, 'read']);
     }
   });
 
@@ -542,10 +548,6 @@ jobs:
     // Only a first attempt that was cancelled and whose branch the queue still holds.
     expect(retry).toContain('select(.status == "completed" and .conclusion == "cancelled" and .attempt == 1)');
     expect(retry).toContain('grep -qxF "$branch" <<< "$live"');
-    // After a red build every one left out, unless the queue has let that build's own entry go; else the newest, and only when no build is waiting or running.
-    expect(retry).toContain('if ! grep -qxF "$BRANCH" <<< "$live"; then');
-    expect(retry).toContain('if [ "$busy" -gt 0 ]; then');
-    expect(retry).toContain(`again=$(awk '{print $1}' <<< "$waiting")`);
   });
 
   it('preserve PR nearest tests, full-run platforms, Linux setup and concurrency', () => {
@@ -603,15 +605,75 @@ const stepRun = (job: string, id: string): string => {
   return (/run: \|\n((?: {10}.*\n|\n)+)/u.exec(step)?.[1] ?? '').replace(/^ {10}/gmu, '');
 };
 
+/** A folder of stand-in programs to put first on the PATH, removed when `use` is done, and the last line a run said. */
+const standIns = <T>(use: (bin: string) => T): T => {
+  const bin = mkdtempSync(join(tmpdir(), 'briefy-bin-'));
+  try { return use(bin); } finally { rmSync(bin, { recursive: true, force: true }); }
+};
+const lastLine = (said: string): string => said.trim().split('\n').at(-1) ?? '';
+
+describe('the step that starts a left-out queue build again, run against a stand-in gh', () => {
+  type Build = { readonly id: number; readonly branch: string; readonly ended?: 'cancelled' | 'failure' | 'success'; readonly attempt?: number };
+  type Queue = { readonly conclusion: string; readonly branch: string; readonly live: readonly string[]; readonly builds: readonly Build[]; readonly refused?: boolean; readonly attemptNow?: number; readonly unread?: boolean };
+  /** The step as the runner hands it to the shell: the builds it asked to start again, in order, how it ended and its last line. */
+  const retried = (q: Queue): { readonly again: readonly string[]; readonly status: number | null; readonly last: string } => standIns((bin) => {
+    // Oldest first, as the queue made them; one with no end is still waiting or running.
+    const runs = q.builds.map((b, k) => ({ databaseId: b.id, headBranch: b.branch, attempt: b.attempt ?? 1, status: b.ended === undefined ? 'in_progress' : 'completed', conclusion: b.ended ?? '', createdAt: `2026-01-01T00:00:${String(k).padStart(2, '0')}Z` }));
+    writeFileSync(join(bin, 'live'), q.live.map((branch) => `${branch}\n`).join(''));
+    writeFileSync(join(bin, 'runs'), JSON.stringify(runs));
+    writeFileSync(join(bin, 'asked'), '');
+    const gh = ['#!/bin/sh', 'case "$1 $2" in', `  "api "*) ${q.unread === true ? 'exit 1' : 'cat "$FAKE/live"'} ;;`, '  "run list") cat "$FAKE/runs" ;;', `  "run rerun") echo "$3" >> "$FAKE/asked"; ${q.refused === true ? 'exit 1' : 'exit 0'} ;;`, `  "run view") echo ${String(q.attemptNow ?? 1)} ;;`, '  *) exit 2 ;;', 'esac', ''];
+    writeFileSync(join(bin, 'gh'), gh.join('\n'), { mode: 0o755 });
+    // The step's waits are the queue's to need, not the test's.
+    writeFileSync(join(bin, 'sleep'), '#!/bin/sh\n', { mode: 0o755 });
+    const run = spawnSync('bash', ['-c', stepRun(jobsOf(text('queue-retry.yml')).jobs.get('retry') ?? '', 'retry')], {
+      encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, FAKE: bin, GITHUB_REPOSITORY: 'o/r', CONCLUSION: q.conclusion, BRANCH: q.branch },
+    });
+    return { again: readFileSync(join(bin, 'asked'), 'utf8').split('\n').filter((id) => id !== ''), status: run.status, last: lastLine(run.stdout) };
+  });
+  // Four entries: the builds of the first three were left out for the fourth's, which holds them all.
+  const batch = (last: Build): readonly Build[] => [{ id: 1, branch: 'q/1', ended: 'cancelled' }, { id: 2, branch: 'q/2', ended: 'cancelled' }, { id: 3, branch: 'q/3', ended: 'cancelled' }, last];
+
+  onHost('starts every build left out after a red one the queue still holds, and none whose entry is gone or that was started before', () => {
+    const builds = [...batch({ id: 4, branch: 'q/4', ended: 'failure' }), { id: 5, branch: 'q/2', ended: 'cancelled', attempt: 2 } as const];
+    expect(retried({ conclusion: 'failure', branch: 'q/4', live: ['q/1', 'q/2', 'q/4'], builds })).toEqual({ again: ['2', '1'], status: 0, last: 'starting again: run 1' });
+  });
+
+  onHost('starts the newest build left out when nothing is waiting or running, after a green build and after a red one whose entry is gone', () => {
+    const live = ['q/2', 'q/3'];
+    for (const ended of ['success', 'failure'] as const) {
+      expect(retried({ conclusion: ended, branch: 'q/4', live, builds: batch({ id: 4, branch: 'q/4', ended }) }), ended).toEqual({ again: ['3'], status: 0, last: 'starting again: run 3' });
+    }
+    // The build of an entry taken out of the queue while it ran is cancelled, and speaks for nothing either.
+    expect(retried({ conclusion: 'cancelled', branch: 'q/4', live, builds: batch({ id: 4, branch: 'q/4', ended: 'cancelled' }) }).again).toEqual(['3']);
+  });
+
+  onHost('starts nothing while a queue build is waiting or running, or where no build left out is still held', () => {
+    const rebuilt = [...batch({ id: 4, branch: 'q/4', ended: 'failure' }), { id: 5, branch: 'q/5' }];
+    expect(retried({ conclusion: 'failure', branch: 'q/4', live: ['q/1', 'q/5'], builds: rebuilt })).toEqual({ again: [], status: 0, last: '1 queue build(s) waiting or running' });
+    expect(retried({ conclusion: 'success', branch: 'q/4', live: [], builds: batch({ id: 4, branch: 'q/4', ended: 'success' }) })).toEqual({ again: [], status: 0, last: 'no build was left out' });
+  });
+
+  onHost('asks again for a start that was refused, ends red when it stays refused, and counts one another run made as done', () => {
+    const idle = { conclusion: 'success', branch: 'q/4', live: ['q/3'], builds: batch({ id: 4, branch: 'q/4', ended: 'success' }) };
+    expect(retried({ ...idle, refused: true })).toEqual({ again: ['3', '3', '3'], status: 1, last: '::error::run 3 was not started again' });
+    expect(retried({ ...idle, refused: true, attemptNow: 2 })).toEqual({ again: ['3'], status: 0, last: 'starting again: run 3' });
+  });
+
+  onHost('ends red, and starts nothing, where the queue could not be read', () => {
+    const r = retried({ conclusion: 'failure', branch: 'q/4', live: ['q/1', 'q/4'], builds: batch({ id: 4, branch: 'q/4', ended: 'failure' }), unread: true });
+    expect([r.again, r.status === 0]).toEqual([[], false]);
+  });
+});
+
 describe('the static checks', () => {
   /** The checks run with an npm that fails the ones in `red`: what it was asked to run, and how the run ended. */
   const ran = (names: readonly string[], red: readonly string[]): { readonly asked: readonly string[]; readonly status: number | null; readonly last: string } => {
-    const bin = mkdtempSync(join(tmpdir(), 'briefy-checks-'));
-    try {
+    return standIns((bin) => {
       writeFileSync(join(bin, 'npm'), `#!/bin/sh\necho "asked $2"\ncase " ${red.join(' ')} " in *" $2 "*) exit 1 ;; esac\n`, { mode: 0o755 });
       const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'each-check.mts'), ...names], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}` } });
-      return { asked: [...r.stdout.matchAll(/^asked (.+)$/gmu)].map((m) => m[1] ?? ''), status: r.status, last: `${r.stdout}${r.stderr}`.trim().split('\n').at(-1) ?? '' };
-    } finally { rmSync(bin, { recursive: true, force: true }); }
+      return { asked: [...r.stdout.matchAll(/^asked (.+)$/gmu)].map((m) => m[1] ?? ''), status: r.status, last: lastLine(`${r.stdout}${r.stderr}`) };
+    });
   };
 
   it('run every one after a red one, name each that failed, and pass only when all do', () => {
