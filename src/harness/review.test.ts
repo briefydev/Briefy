@@ -1,7 +1,7 @@
 // What a reviewer is actually handed (M17 E1): the diff and the spec, and the one ask the field measured —
 // gaps against a written contract, never an opinion about how the code reads. A reviewer given only the task's
 // headline has to guess what the task was for, and then argues about naming.
-import { TESTS_CUT } from './test-files.js';
+import { TEST_FILES } from './test-files.js';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { branchedRepo, BRANCHED, commitFiles, fixtureRepo, gitSync, headSha, until } from '../workers/fixture.js';
@@ -738,13 +738,13 @@ describe('the reviewer’s request', () => {
       h.bus.emit({ type: 'task.verified', taskId: id, passed: true, checks });
       return requestedReview(h, id);
     };
-    const cut = { name: TESTS_CUT, ok: true, warning: true as const, evidence: 'warning: src/a.test.ts deleted — read why before you merge', rule: '' };
+    const cut = { name: TEST_FILES, ok: true, warning: true as const, evidence: 'warning: src/a.test.ts deleted — read why before you merge', rule: '' };
     const told = await briefsAfter('briefy/task-1', [cut]);
     expect(told).toHaveLength(1);
-    expect(told[0]).toContain(`The verifier saw tests cut — ${cut.evidence}.`);
-    const quiet = await briefsAfter('briefy/task-2', [{ name: TESTS_CUT, ok: true, evidence: 'no test file of the base changed', rule: '' }]);
+    expect(told[0]).toContain(`The verifier saw test files of the base changed — ${cut.evidence}.`);
+    const quiet = await briefsAfter('briefy/task-2', [{ name: TEST_FILES, ok: true, evidence: 'no test file of the base changed', rule: '' }]);
     expect(quiet).toHaveLength(1);
-    expect(quiet[0]).not.toContain('The verifier saw tests cut');
+    expect(quiet[0]).not.toContain('The verifier saw test files of the base changed');
     expect(quiet[0]).not.toContain('The verifier saw that');
     // A declared check's own files the task changed: the reviewer reads that part of the diff too.
     const pinned = await briefsAfter('briefy/task-3', [{ name: 'typecheck', ok: true, warning: true, pinned: ['scripts/tsc.sh'], evidence: 'warning: ran with the base’s script', rule: '' }]);
