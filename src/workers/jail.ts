@@ -175,7 +175,7 @@ export type Jail = {
   readonly rules: JailRules;
   /** **The same jail for a CLI that runs outside it** (task row 106): its home read-only to its commands and its tools
    *  but for the folders `open` names in it (`cliOutside`) — the jail its commands' prefix enters, the rules its file tools
-   *  are held to. The CLI itself is spawned through `outside`. */
+   *  are held to. The CLI itself is spawned through `outside`, and what `wrap` starts for it keeps the CLI's priority. */
   readonly forCli: (open: readonly string[], shut?: ShutChats) => Jail;
   /** **A run outside the jail, shown `copy` at `at`** (`jail-view.ts`): bubblewrap's own namespace for it, with every place
    *  this jail writes read-only there; null where the backend draws no mounts to show it in. */
@@ -533,15 +533,13 @@ export const bwrapArgs = (s: JailSpec, bridge: Bridge | null = null, egress: rea
   ];
 };
 
-/** `nice(1)`, on the PATH on macOS and every Linux, and outside the jail so no profile has to admit it: the
- *  scheduler is asked before the sandbox is entered, and the confined process inherits the priority. */
-const NICE = 'nice';
-
 /** A worker steps down the scheduler (`WORKER.niceness`) so the daemon and the client keep the machine: a
  *  worker's own `tsc` and test suite on every core is what the owner reads as the app stopping (E91, 2026-09-16).
  *  Every confined command goes through here — the seatbelt, the namespace and the explicit off switch alike —
- *  and `unjailed()` does not: the developer's own `!` shell runs at their priority. */
-const gentle = (j: Jailed): Jailed => ({ file: NICE, args: ['-n', String(WORKER.niceness), j.file, ...j.args] });
+ *  and `unjailed()` does not: the developer's own `!` shell runs at their priority. `nice(1)` is on the PATH on macOS
+ *  and every Linux, and outside the jail so no profile has to admit it: the scheduler is asked before the sandbox is
+ *  entered, and the confined process inherits the priority. */
+const gentle = (j: Jailed): Jailed => ({ file: 'nice', args: ['-n', String(WORKER.niceness), j.file, ...j.args] });
 
 /** **A CLI outside the jail, its commands inside** (task row 106, `jail-prefix.ts`): the same jail's lines for the gate
  *  and its checks, but the CLI itself spawned as you would run it — a step down the scheduler, nothing more — so it can
@@ -555,14 +553,19 @@ export const outside = (j: Jail): Jail => {
  *  otherwise have spawned bare. */
 const specifications = new WeakMap<Jail, JailSpec>(); export const jailSpecOf = (jail: Jail): JailSpec | null => specifications.get(jail) ?? null;
 
-export const jailFor = (given: JailSpec): Jail => {
+export const jailFor = (given: JailSpec): Jail => jailOf(given, gentle);
+
+/** `step`: how what the jail wraps takes its place on the scheduler. What a CLI outside the jail starts (`forCli`) takes none:
+ *  it inherits the CLI's own (`outside`). A second one would put it at the lowest priority there is, where macOS refuses
+ *  the `nice(3)` a shell gives its background jobs. */
+const jailOf = (given: JailSpec, step: (j: Jailed) => Jailed): Jail => {
   // The goal's files are its workers' to write, as the worktree is.
   const spec = withPrograms(withNamed(given)), guarded = spec.shells === undefined || spec.guarded.includes(spec.shells) ? spec : { ...spec, guarded: [...spec.guarded, spec.shells] };
   const s = guarded.goalFiles === undefined || guarded.writable.includes(guarded.goalFiles) ? guarded : { ...guarded, writable: [...guarded.writable, guarded.goalFiles] };
   readyCaches(s);
   const confined = confinement(s);
-  const wrap = (f: Jail['wrap'], o: { readonly kept: boolean }): Jail['wrap'] => { const run = inScratch(f, s, o); return (file, args) => gentle(run(file, args)); };
-  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: checkWrap(s, wrap(confined.wrap, { kept: false }), (door, open) => jailFor({ ...s, doors: [door], verifies: open }).wrap), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (noDoor(s) ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open, shut) => jailFor({ ...s, cliOutside: { open, ...(shut === undefined ? {} : { shut }) } }) };
+  const wrap = (f: Jail['wrap'], o: { readonly kept: boolean }): Jail['wrap'] => { const run = inScratch(f, s, o); return (file, args) => step(run(file, args)); };
+  const jail: Jail = { ...confined, ...(s.scratch === undefined ? {} : { scratch: s.scratch }), ...(s.shells === undefined ? {} : { shells: s.shells }), ...(s.goalFiles === undefined ? {} : { goalFiles: s.goalFiles }), ...(s.shown === undefined ? {} : { shown: s.shown }), wrap: checkWrap(s, wrap(confined.wrap, { kept: false }), (door, open) => jailOf({ ...s, doors: [door], verifies: open }, step).wrap), wrapWorker: wrap(confined.wrapWorker, { kept: false }), wrapOnTty: wrap(confined.wrapOnTty, { kept: true }), forChecks: () => (step === gentle && noDoor(s) ? jail : jailFor({ ...s, net: 'local', doors: [] })), rules: s.backend === 'off' ? OPEN : jailRules(s), forCli: (open, shut) => jailOf({ ...s, cliOutside: { open, ...(shut === undefined ? {} : { shut }) } }, (j) => j) };
   specifications.set(jail, s); return jail;
 };
 
