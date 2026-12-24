@@ -1626,6 +1626,18 @@ describe('a review that could not read the change (row 4)', () => {
     } finally { await review.drain(); h.store.close(); }
   });
 
+  it('keeps a must-fix found beside an unread part as a note where the one fix round has ended', async () => {
+    const { h, repo, review, id } = await cartReview(recordedHarness(), { judge: judgeSaying({ depth: 'session' }).judge }, FINISHED);
+    h.store.updateTask(id, { reviewFindings: '[]' });
+    filedTask(h, 'fix what the first review found', { reviewOf: id, branch: BRANCH, state: 'done' });
+    const report = emptyReport({ summary: 'read some of it', confidence: 0.9, findings: [{ path: 'src/cart.cjs', line: 1, severity: 'must-fix', claim: 'the total is a constant' }], unread: ['book.xlsx, a binary file'] });
+    try {
+      await completes(h, filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH }), { repo, report });
+      expect(await until(() => findingsOf(h.store, id).some((f) => f.unfixed === 'the total is a constant'), 10_000)).toBe(true);
+      expect(findingsOf(h.store, id).map((f) => f.severity)).toEqual(['nit']);
+    } finally { await review.drain(); h.store.close(); }
+  });
+
   it.each(['verifier: read the change failed', 'review ran past its 15-minute limit'])('keeps one action on the reviewed card when its review fails: %s', async (message) => {
     const e = await ended(null, (ids) => ({ type: 'task.failed', taskId: ids.reviewId, message, seq: 1, at: 1, repo: '' }));
     expect(e.verdict).toBeUndefined();
