@@ -108,7 +108,8 @@ describe('session.event across repos', () => {
   });
 
   it('gives back the chat’s own card about a folder with no window yet, on a reconnect after its turn ended', () => {
-    const card = questionOf({ questionId: 'q1', text: 'set up git?', options: ['y', 'n'], repo: '/w/new', callId: 'c1' });
+    const card = questionOf({ questionId: 'q1', text: 'set up git?', options: ['y', 'n'], repo: '/w/new', callId: 'c1', turnId: 't1' });
+    expect(card.turnId).toBe('t1');
     const tail = [
       { type: 'tool.called' as const, turnId: 't1', callId: 'c1', name: 'delegate', input: {}, seq: 1, at: 1, repo: '/w/checker' },
       { type: 'turn.started' as const, turnId: 't2', kind: 'chat' as const, input: 'and then?', seq: 2, at: 2, repo: '/w/checker' },
