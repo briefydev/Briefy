@@ -243,11 +243,23 @@ const thereFor = (store: Store) => (taskId: string) => (path: string): boolean =
 /** Nobody is asked here: the dial at full-auto as asked for, in shadow as much as live. */
 const nobodyHere = (deps: Deps): boolean => nobodyAskedFor(deps.dial?.() ?? deps.profile());
 
+const CARDS_READ = 20, ANSWERS_READ = 2000;
+/** **Whether the task's last card before this Briefy started met silence**: its session goes on in a worker of a new name,
+ *  and was told already. Read off the cards as they were kept, past those closed with no one's answer due: withdrawn, taken
+ *  by the dial, or closed by a restart. A later card answered or left is this Briefy's own to remember. */
+const silentBefore = (store: Store, taskId: string, start: number): boolean => {
+  const cards = store.events(taskId, CARDS_READ, ['permission.request']), first = cards.ok ? cards.value[0] : undefined;
+  if (!cards.ok || first === undefined) return false;
+  const ids = new Set(cards.value.map((e) => (e.type === 'permission.request' ? e.requestId : ''))), said = store.recent(['question.answered'], ANSWERS_READ, undefined, { seq: first.seq });
+  const last = (said.ok ? said.value : []).findLast((e) => e.type === 'question.answered' && ids.has(e.questionId) && (e.answer === NO_CLIENT || ownAnswer(e.answer)));
+  return last?.type === 'question.answered' && last.answer === NO_CLIENT && last.seq <= start;
+};
+
 export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>) => {
   // The grants already said, by task and target (`sayGranted`).
   const granted = new Set<string>();
   // The workers whose last card met silence: an id is one worker's, kept when a park reopens it and never given again.
-  const silent = new Set<string>();
+  const silent = new Set<string>(), start = deps.store.lastSeq();
   const taint = deps.taint ?? createTaint();
   const there = thereFor(deps.store);
   // **Where taint arms**: this gate is the vendor's ask surface, and a plain `Read` of `.env` resolves to allow and
@@ -267,6 +279,7 @@ export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionReq
       // typing into — a card of ours beside it would be the same question twice. Everything that decides without a
       // person — a grant, the dial's allowance, full-auto's park — decides as it always has.
       if (req.present === true) return Promise.resolve('ask');
+      if (ref.taskId !== null && silentBefore(deps.store, ref.taskId, start)) silent.add(ref.workerId);
       return askTheUser(deps, { workerId: ref.workerId, taskId: ref.taskId ?? '', requestId: cardId('p', ref.workerId), now, takes: dialTakes(deps, ref, req), signal, silent }, req);
     };
     // At full-auto nobody is asked: what would raise a card parks or is allowed and listed instead.

@@ -1072,7 +1072,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
   card has no "always": each run is its own card, so the worker is told to give the steps of one build as one command.
   A card nobody answers for 10 minutes is told to the worker as unanswered, not as a no: it goes on, and may ask again.
-  If its last card met no answer, its next one stays up with no time limit, and the task waits there until you answer.
+  If its last card met no answer, its next one stays up with no time limit, after a restart of Briefy too, and the
+  task waits there until you answer.
   As the card comes up, Briefy copies the task's whole folder into its own home, where no worker reads or writes
   (`~/.briefy/outside/`), and the card names that copy. A yes runs the command in the copy, so the files in the copy
   are the folder as it was when you were asked, scripts and the files they load by a path inside it included (a
