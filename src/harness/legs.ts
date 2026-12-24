@@ -13,6 +13,8 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { faulted, faultIn, tryAgain, withCause, withFault, type Cause, type Fault } from '../core/fault.js';
 import { board, moveTask, rowSaved } from './task-row.js'; import { waiting } from './row-news.js';
 export { board } from './task-row.js'; export { waiting, requeue } from './row-news.js';
+import { commitsSeparate } from '../memory/task-filing.js';
+import { wayFor } from './merge-way.js';
 import type { Semaphore } from '../core/semaphore.js';
 import type { Curator } from '../memory/curator.js';
 import { taskIn, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
@@ -289,7 +291,7 @@ const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'tex
       relayUsage(o, p, ev);
       return;
     case 'quota':
-      o.bus.emit({ type: 'worker.quota', adapter: workerId.replace(/-\d+$/u, ''), status: ev.status, utilization: ev.utilization, resetsAt: ev.resetsAt, window: ev.window });
+      o.bus.emit({ ...ev, type: 'worker.quota', adapter: workerId.replace(/-\d+$/u, '') });
       return;
     case 'output': case 'error': return;
   }
@@ -373,10 +375,12 @@ const fanOutRule = (fanOut: number): readonly string[] => fanOut >= KILL.fanOut 
 /** What the worker hands back: a review's findings, else the report — with the facts it used where its brief cites any. */
 const contractFor = (mode: Mode, brief: { readonly cites: boolean }): string => mode === 'review' ? REVIEW_PROMPT : brief.cites ? `${REPORT_PROMPT} ${FACTS_PROMPT}` : REPORT_PROMPT;
 
-const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ readonly siblings: readonly string[]; readonly checks: readonly string[] }> => {
+const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ readonly siblings: readonly string[]; readonly checks: readonly string[]; readonly separate: boolean }> => {
   const { repo, base, path } = p.lease.worktree;
   await lapseChanged(o.store, { repo: o.repo, cwd: repo, base });
-  return { siblings: siblingsOf(o.store, p.taskId), checks: (await declaredChecks(path, base)).checks.map(checkSaid) };
+  // Asked for and not overridden: only then is it a fact of how this work lands.
+  const separate = p.mode === 'implement' && commitsSeparate(o.store, p.taskId).separate && (await wayFor(o.repo, { kind: 'task', separate: true })) !== 'squash';
+  return { separate, siblings: siblingsOf(o.store, p.taskId), checks: (await declaredChecks(path, base)).checks.map(checkSaid) };
 };
 /** A declared check as the worker reads it: its command, and the files it covers where the repo says. */
 const checkSaid = (c: DeclaredCheck): string => `- ${c.name}: \`${c.run}\`${c.covers === undefined ? '' : ` · covers ${c.covers.join(', ')}`}`;

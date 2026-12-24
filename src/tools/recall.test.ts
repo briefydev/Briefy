@@ -21,9 +21,9 @@ const said = (store: Store) => {
     if (!done.ok) throw done.error;
     return seq;
   };
-  type Line = { readonly repo?: string; readonly turnId?: string; readonly kind?: string };
+  type Line = { readonly repo?: string; readonly turnId?: string; readonly kind?: string; /** Who the row says sent it: the person at their terminal where not given. */ readonly by?: { readonly from?: string; readonly typed?: string } };
   return {
-    line: (input: string, at: number, o: Line = {}): number => put({ type: 'turn.started', turnId: o.turnId ?? `t${String(seq)}`, kind: o.kind ?? 'chat', input }, at, o.repo ?? APP),
+    line: (input: string, at: number, o: Line = {}): number => put({ type: 'turn.started', turnId: o.turnId ?? `t${String(seq)}`, kind: o.kind ?? 'chat', input, ...(o.by ?? { typed: 'here' }) }, at, o.repo ?? APP),
     answer: (turnId: string, text: string, at: number, repo = APP): number => put({ type: 'turn.delta', turnId, text }, at, repo),
     steer: (turnId: string, input: string, at: number): number => put({ type: 'turn.steered', turnId, input }, at, APP),
     mark: (type: string, at: number, repo = APP, more: Record<string, unknown> = {}): number => put({ type, ...more }, at, repo),
@@ -163,6 +163,18 @@ describe('recall in the conversation (Part C: every word ever said here)', () =>
       { date: new Date(day(6)).toISOString(), turn: again, seq: again, who: 'you', words: 'queue again, a new session' },
       { date: new Date(day(7)).toISOString(), turn: null, seq: pruned, who: 'briefy', words: 'the queue answer whose start was pruned' },
     ]);
+  });
+
+  it('names who sent each line as its row does: the user only where it says so, and any other sender by name', async () => {
+    const { ctx, s } = chat();
+    const by = [{ typed: 'here' }, { typed: 'window' }, { from: 'briefy say' }, { from: 'an agent' }, { from: 'your phone' }, { from: 'a program' }, {}];
+    by.forEach((sender, i) => {
+      s.line(`line ${String(i)}`, day(5) + 2 * i, { turnId: `s${String(i)}`, by: sender });
+      s.steer(`s${String(i)}`, `added to ${String(i)}`, day(5) + 2 * i + 1);
+    });
+    const who = z.array(z.object({ words: z.string(), who: z.string() })).parse(await ask(ctx, { limit: 50 }));
+    expect(who.filter((l) => l.words.startsWith('line')).map((l) => l.who)).toEqual(['you', 'you', 'briefy say', 'an agent', 'your phone', 'a program', 'not known']);
+    expect(who.filter((l) => l.words.startsWith('added')).map((l) => l.who)).toEqual(['you', ...by.slice(1).map(() => 'not known')]);
   });
 
   it('finds a word only Briefy said, as Briefy\'s, and a word said on both sides of a summary', async () => {

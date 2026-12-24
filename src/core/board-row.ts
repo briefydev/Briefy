@@ -17,13 +17,20 @@ export const rowReview = z.object({ state: wireEnum(['none', 'reviewed', 'failed
 /** Its worker's plan: the steps done of all it holds (`worker-plan.ts`). */
 export const rowPlan = z.object({ done: count, total: count });
 export type RowChange = z.infer<typeof rowChange>;
+/** **Whether work has nothing of its own to merge**: a review, which commits nothing, and an investigation, until files of
+ *  it are on its branch — the row's count of them (`row-news.ts`), read from the same commits `/merge` lands. */
+export const nothingToMerge = (t: { readonly mode?: string | undefined; readonly change?: Pick<RowChange, 'files'> | undefined }): boolean =>
+  t.mode === 'review' || (t.mode === 'investigate' && (t.change?.files ?? 0) === 0);
+/** Whether no merge is offered for it: nor for a task that changed nothing. Only an offer reads that: it is as old as the
+ *  task's last verdict, so it never says that a branch can go (`harness/set-aside.ts`). */
+export const noMergeToOffer = (t: Parameters<typeof nothingToMerge>[0] & { readonly unchanged?: true | undefined }): boolean => nothingToMerge(t) || t.unchanged === true;
 export type RowReview = z.infer<typeof rowReview>;
 export type RowPlan = z.infer<typeof rowPlan>;
-type Facts = { readonly change?: RowChange; readonly review?: RowReview; readonly plan?: RowPlan; readonly mergedAt?: number; readonly goalLandedAt?: number; readonly tokensSpent?: number };
+type Facts = { readonly change?: RowChange; readonly review?: RowReview; readonly plan?: RowPlan; readonly mergedAt?: number; readonly goalLandedAt?: number; readonly unchanged?: true; readonly tokensSpent?: number };
 /** A row's facts, each only where it has one: what the kept row holds and the board answers, one reading (R7). */
 export const factsOf = (row: { readonly [K in keyof Facts]?: Facts[K] | undefined }): Facts => ({
   ...(row.change === undefined ? {} : { change: row.change }), ...(row.review === undefined ? {} : { review: row.review }), ...(row.plan === undefined ? {} : { plan: row.plan }),
-  ...(row.mergedAt === undefined ? {} : { mergedAt: row.mergedAt }), ...(row.goalLandedAt === undefined ? {} : { goalLandedAt: row.goalLandedAt }), ...(row.tokensSpent === undefined ? {} : { tokensSpent: row.tokensSpent }),
+  ...(row.mergedAt === undefined ? {} : { mergedAt: row.mergedAt }), ...(row.goalLandedAt === undefined ? {} : { goalLandedAt: row.goalLandedAt }), ...(row.unchanged === undefined ? {} : { unchanged: row.unchanged }), ...(row.tokensSpent === undefined ? {} : { tokensSpent: row.tokensSpent }),
 });
 
 export const boardRow = z.object({
@@ -59,7 +66,7 @@ export const boardRow = z.object({
   base: z.string().nullable().default(null),
   reviewOf: z.string().nullable().default(null),
   /** The door it was filed through and what caused it (`memory/work-origin.ts`); absent where none was kept, and from an older daemon. */
-  origin: z.object({ kind: z.string(), ref: z.string() }).optional(),
+  origin: z.object({ kind: z.string(), ref: z.string(), /** What its goal's plan calls it; absent where the plan gave it no title. */ facts: z.object({ title: z.string().optional() }).optional() }).optional(),
   /** When the row was removed from the crew (row 20); 0 while it is in it. */
   dismissedAt: z.number().default(0),
   /** The session a room owns (rooms P1b, task row 4); '' for a task that is not a room, and from an older daemon. */
@@ -78,6 +85,8 @@ export const boardRow = z.object({
   mergedAt: z.number().nonnegative().optional(),
   /** When finished work last landed on its goal's branch, while the goal itself is not merged; absent where it did not, and from an older daemon. */
   goalLandedAt: z.number().nonnegative().optional(),
+  /** Finished, and its branch holds no work, so there is nothing to merge (`memory/landings.ts UNCHANGED`); absent where it does, and from an older daemon. */
+  unchanged: z.literal(true).optional(),
   /** The weighted tokens the task has spent over all its runs, as its watch counts them
    *  (`watch.ts Before.kept`): absent before its first leg spends, and from an older daemon — unknown, never a zero. */
   tokensSpent: count.optional(),
@@ -89,4 +98,7 @@ export const boardRow = z.object({
   /** Its work is finished and Briefy's own review of it is still out (`harness/review-out.ts`): said by the whole board
    *  (`board.list` asked for no page), and absent on every other row, in a `task.row`, and from an older daemon. */
   reviewing: z.boolean().optional(),
+  /** Its work is finished and Briefy is deciding on it, reading it or merging it by itself (`harness/board-list.ts hands`): said on
+   *  every read and in a `task.row`; absent on every other row, and from an older daemon. */
+  inHand: z.boolean().optional(),
 });

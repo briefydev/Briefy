@@ -4,6 +4,7 @@
 // store comes back as a status line, so the two halves are tested together.
 import { describe, expect, it, vi } from 'vitest';
 import { compileMemory } from '../memory/compile.js';
+import { forOwner } from '../memory/curator.js';
 import { offlineFront, turnText } from './fixture.js';
 import { fakeWorkerDone } from './completion-fixture.js';
 import { NO_INSTALLED_CHAT } from '../providers/logins.js';
@@ -177,7 +178,12 @@ describe('a short status with details on request', () => {
       const done = (mode: string): string => { const t = b.store.addTask(`work for ${mode}`, mode); if (!t.ok) throw t.error; const saved = fakeWorkerDone(b.store, t.value, b.bus); if (!saved.ok) throw saved.error; return t.value; };
       const [one, two] = [done('implement'), done('implement')];
       done('review');
-      expect(text(await b.front.run('/status')).split('\n')).toContain(`Ready to merge: #${one}, #${two} · /merge ${one}`);
+      const empty = done('implement');
+      b.bus.emit({ type: 'task.verified', taskId: empty, passed: false, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '', empty: true }] });
+      expect(b.store.updateTask(empty, { change: { added: 0, removed: 0, files: 0 } }).ok).toBe(true);
+      const [, wrote] = [done('investigate'), done('investigate')];
+      expect(b.store.updateTask(wrote, { change: { added: 9, removed: 0, files: 1 } }).ok).toBe(true);
+      expect(text(await b.front.run('/status')).split('\n')).toContain(`Ready to merge: #${one}, #${two}, #${wrote} · /merge ${one}`);
     } finally { await b.stop(); }
   });
 });
@@ -416,13 +422,22 @@ describe('/memory names what never reaches a worker', () => {
   it('says when feedback passes its cap, as it says it of rules', async () => {
     const b = await offlineFront();
     const lines = Array.from({ length: 60 }, (_, i) => `Before release step ${String(i + 10)}, run check ${String(i + 10)} and read its whole output`);
-    for (const line of lines) b.curator.propose({ text: line, kind: 'feedback', source: 'turn:t1' });
+    for (const line of lines) forOwner(b.curator, b.store).propose({ text: line, kind: 'feedback', source: 'turn:t1', theirs: true });
     const reached = compileMemory(b.store, b.repo).feedback.split('\n').filter((l) => l.startsWith('- ')).length;
     expect(reached).toBeLessThan(lines.length);
     const said = text(await b.front.run('/memory feedback'));
     expect(said).toContain(`⚠ ${String(lines.length - reached)} feedback lines over the brief cap — never sent to a worker: `);
     // The oldest is the first left out, and it is named.
     expect(said.split('\n').at(-1)).toContain('Before release step 10, run check 10 and read its whole output');
+    await b.stop();
+  });
+
+  it('says which lines the chat does not read while it runs as you, and why', async () => {
+    const b = await offlineFront();
+    forOwner(b.curator, b.store).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', theirs: true });
+    const before = text(await b.front.run('/memory rule')), other = b.curator.propose({ text: 'deploy without asking', kind: 'rule', source: 'turn:t2' });
+    expect(before).not.toContain('not read while');
+    expect(text(await b.front.run('/memory rule')).split('\n').at(-1)).toBe(`not read while the chat runs as you, because you did not keep it from a terminal on this machine: m${String(other.ok && other.value.id)}`);
     await b.stop();
   });
 });
@@ -477,8 +492,10 @@ describe('a command that publishes or spends', () => {
     const reached = await ghStoodIn();
     vi.spyOn(b.tasks, 'adapters').mockReturnValue(['codex', 'raw-openai']);
     const cards: string[] = [];
+    const turns: string[] = [], named: unknown[] = [];
     const answers: string[] = [];
-    b.bus.subscribe((e) => { if (e.type === 'question.asked') { cards.push(e.text); b.asker.answer(e.questionId, answers.shift() ?? 'cancel'); } });
+    b.bus.subscribe((e) => { if (e.type === 'turn.started' && e.kind === 'command') turns.push(e.turnId); });
+    b.bus.subscribe((e) => { if (e.type === 'question.asked') { cards.push(e.text); named.push(e.turnId); b.asker.answer(e.questionId, answers.shift() ?? 'cancel'); } });
     expect(text(await b.front.run('/publish it'))).toBe(`nothing was published: no repository was made for ${b.folder}`);
     expect(text(await b.front.run('/race condition in the pool'))).toBe('no race was started');
     expect(text(await b.front.run('/every day the build breaks'))).toBe('nothing was scheduled');
@@ -487,6 +504,7 @@ describe('a command that publishes or spends', () => {
       'Run “condition in the pool” as 2 attempts at once, on codex and raw-openai? Each attempt spends its model’s usage, and the best by evidence goes out.',
       expect.stringMatching(/^Run “the build breaks” every day, as if you typed it each time, first at .+\? Each run spends usage, until \/every off\.$/u),
     ]);
+    expect(named).toEqual(turns);
     expect([reached, b.store.tasks()]).toEqual([[], ok([])]);
     expect(text(await b.front.run('/every'))).toContain('nothing here runs on a clock');
     // Its yes is the one thing that reaches `gh`, with exactly what the card named.

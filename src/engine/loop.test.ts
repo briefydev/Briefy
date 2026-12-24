@@ -20,6 +20,25 @@ const ESC = '\u001b';
 const WHEEL_UP = 64;
 /** The SGR button code of a wheel notch down. */
 const WHEEL = 65;
+type Scrolled = { readonly spin: (reports: number) => void; readonly back: () => number; readonly frames: () => number };
+/** A client whose conversation is longer than its pane, under fake timers: wheel reports in, how far back the pane is
+ *  and how many frames were written out. */
+const scrolling = async (body: (o: Scrolled) => Promise<void>): Promise<void> => {
+  vi.useFakeTimers();
+  try {
+    const { term, app } = mount({ tail: Array.from({ length: 100 }, (_, i): Stamped => ({ type: 'turn.started', turnId: `t${String(i)}`, kind: 'chat', input: `line ${String(i)}`, seq: i + 1, at: i })) });
+    app.flush();
+    await vi.advanceTimersByTimeAsync(UI.inputPaintMs);
+    let frames = 0;
+    const off = term.onWrite(() => { frames += 1; });
+    await body({ spin: (reports) => { term.feed(sgrReport(WHEEL_UP, 40, 10).repeat(reports)); }, back: () => app.regionAt(40, 10)?.back ?? 0, frames: () => frames });
+    off();
+    app.quit();
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
 /** How far the held clock jumps after each input's budget: far past anything a paint could take. */
 const JUMP_MS = 5_000;
 
@@ -185,6 +204,8 @@ describe('the client on the engine', () => {
     const { fake, term, app, frame } = mount({ repo: '/o/sites', pending: [card] });
     expect(frame()).toContain('worker-3');
     term.feed('y');
+    expect(fake.calls).not.toContain('question.answer');
+    term.feed('\r');
     await until(() => frame().includes('allowed once'));
     expect(fake.asked.find((a) => a.method === 'question.answer')).toEqual({ method: 'question.answer', params: { questionId: 'p-9', answer: 'allow', repo: '/o/sites' } });
     expect(frame()).toContain('#79 · allowed once');
@@ -195,6 +216,7 @@ describe('the client on the engine', () => {
     const again = mount({ repo: '/o/sites', pending: [card], client });
     expect(again.frame()).toContain('worker-3');
     again.term.feed('y');
+    again.term.feed('\r');
     await until(() => again.frame().includes('rejected: no such question'));
     expect(again.frame()).not.toContain('allowed once');
     again.app.quit();
@@ -320,29 +342,30 @@ describe('the client on the engine', () => {
     app.quit();
   });
 
-  it('writes one frame for a burst of wheel reports, and pays the rest on the wheel’s own clock', async () => {
-    vi.useFakeTimers();
-    try {
-      const { term, app } = mount({ tail: Array.from({ length: 100 }, (_, i): Stamped => ({ type: 'turn.started', turnId: `t${String(i)}`, kind: 'chat', input: `line ${String(i)}`, seq: i + 1, at: i })) });
-      app.flush();
-      await vi.advanceTimersByTimeAsync(UI.inputPaintMs);
-      const up = sgrReport(WHEEL_UP, 40, 10);
-      const back = (): number => app.regionAt(40, 10)?.back ?? 0;
-      let frames = 0;
-      const off = term.onWrite(() => { frames += 1; });
-      term.feed(up.repeat(40));
-      await vi.advanceTimersByTimeAsync(1);
-      expect(frames).toBe(1);
-      expect(back()).toBe(UI.wheelLines);
-      await vi.advanceTimersByTimeAsync(WHEEL_MS);
-      expect(frames).toBe(2);
-      expect(back()).toBeGreaterThan(UI.wheelLines);
-      off();
-      app.quit();
-    } finally {
-      vi.useRealTimers();
+  it('writes one frame for a burst of wheel reports, and pays the rest on the wheel’s own clock', () => scrolling(async ({ spin, back, frames }) => {
+    spin(40);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(frames()).toBe(1);
+    expect(back()).toBe(UI.wheelLines);
+    await vi.advanceTimersByTimeAsync(WHEEL_MS);
+    expect(frames()).toBe(2);
+    expect(back()).toBeGreaterThan(UI.wheelLines);
+  }));
+
+  it('is at rest two display frames after the last wheel report, however long the scroll was', () => scrolling(async ({ spin, back, frames }) => {
+    const DISPLAY_MS = 16;
+    const CHUNK = 8;
+    const CHUNKS = 10;
+    for (let i = 0; i < CHUNKS; i += 1) {
+      if (i > 0) await vi.advanceTimersByTimeAsync(DISPLAY_MS);
+      spin(CHUNK);
     }
-  });
+    await vi.advanceTimersByTimeAsync(DISPLAY_MS + DISPLAY_MS);
+    expect(back()).toBe(UI.wheelLines + CHUNKS * CHUNK - 1);
+    const drawn = frames();
+    await vi.advanceTimersByTimeAsync(DISPLAY_MS + DISPLAY_MS);
+    expect(frames()).toBe(drawn);
+  }));
 
   it('repaints everything after a resize and after a hand-over', async () => {
     const { term, app, frame } = mount();

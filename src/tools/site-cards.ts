@@ -1,6 +1,7 @@
 // **A site off the list is a card of the chat's**, as a worker's is (`harness/egress-policy.ts`), asked once a site in a
-// turn, and not at all where an "always for this repo" covers it. Nothing reads what passes there, so the card says a yes
-// lets the command write there too: a code host reached by its address, or one of the person's own, takes a push on it.
+// turn, and not at all where an "always for this repo" covers it: one given while the card is up is its yes. Nothing
+// reads what passes there, so the card says a yes lets the command write there too: a code host reached by its address,
+// or one of the person's own, takes a push on it.
 // **A card goes with the commands it was for**: once each has ended, nothing waits on its answer, so it comes down and
 // lets nothing through. Nobody said no: a later command that wants the site asks again.
 import { siteGranted, siteTarget } from '../memory/grants.js';
@@ -42,13 +43,14 @@ export const cardOf = (site: string, running: readonly Running[]): string => {
 export const siteCards = (context: () => ToolContext, running: () => readonly Running[], hold: (until: Promise<unknown>) => void = () => undefined): SiteCards => {
   const said = new Map<string, Promise<string>>(), open = new Map<string, Open>();
   let waits: Wait[] = [], turn = '';
-  const raised = (ctx: ToolContext, site: string): Promise<string> => {
-    const card: Open = { waiting: new Set(), close: new AbortController() };
-    const answer = ctx.ask(cardOf(site, running()), ['y', 'n'], { signal: card.close.signal });
-    /** Only the person's yes or no is kept for the turn: a card that closed without one is asked again. */
+  const raised = (ctx: ToolContext, at: { readonly host: string; readonly port: number }): Promise<string> => {
+    const card: Open = { waiting: new Set(), close: new AbortController() }, site = siteTarget(at.host, at.port);
+    const answer = ctx.ask(cardOf(site, running()), ['y', 'n'], { signal: card.close.signal, sites: { repo: ctx.repo, at: [at] } });
+    /** Only the person's yes or no is kept for the turn: a card that closed without one is asked again. A yes a grant
+     *  gave is the grant's to keep: once you revoke it, the site asks again. */
     const settled = (given?: string): void => {
       if (open.get(site) === card) open.delete(site);
-      if (ANSWERED[given ?? ''] === undefined && said.get(site) === answer) said.delete(site);
+      if (said.get(site) === answer && (ANSWERED[given ?? ''] === undefined || siteGranted(ctx.store, { repo: ctx.repo, ...at }))) said.delete(site);
     };
     said.set(site, answer);
     open.set(site, card);
@@ -67,7 +69,7 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
       const ctx = context(), site = siteTarget(host, port);
       if (ctx.turnId !== turn) { said.clear(); open.clear(); waits = []; turn = ctx.turnId; }
       if (siteGranted(ctx.store, { repo: ctx.repo, host, port })) return true;
-      const answer = said.get(site) ?? raised(ctx, site);
+      const answer = said.get(site) ?? raised(ctx, { host, port });
       waitsOn(site, answer);
       return await answer === 'y';
     },

@@ -31,7 +31,7 @@ const CHECK_EVENTS: readonly Stamped[] = [1, 2].map((seq) => asStamped({
   type: 'task.verified', taskId: '44', passed: false, checks: [
     { name: 'typecheck', ok: true, evidence: 'no errors', rule: '' },
     { name: 'e2e', ok: false, evidence: '1 failed, 23 passed\nbrowser: chromium\n\n✗ opens the board\nexpected 201, got 500\nat board.test.ts:44', rule: '' },
-    { name: 'host', ok: true, evidence: `${RAN_NOTHING}: host only`, rule: '' },
+    { name: 'host', ok: true, ungated: true, evidence: `${RAN_NOTHING}: host only`, rule: '' },
   ],
 }, { seq, at: 1_234_567 + seq, repo: '/project' }));
 const heldChecks = (events: readonly Stamped[]): Verification => {
@@ -95,7 +95,7 @@ describe('the task Checks pane', () => {
     const passed = asStamped({ type: 'task.verified', taskId: '44', passed: true, checks: [{ name: 'lint', ok: true, evidence: '', rule: '' }] }, { seq: 3, at: 99 });
     const passRead = verificationRead(undefined, '44', [passed]);
     const held = passRead.ok ? passRead.value : undefined;
-    const gateRead = verificationRead(undefined, '44', [asStamped({ type: 'task.verified', taskId: '44', passed: true, ungated: true, checks: [{ name: 'gate', ok: true, evidence: `${RAN_NOTHING}: no tests`, rule: '' }] }, { seq: 4, at: 100 })]);
+    const gateRead = verificationRead(undefined, '44', [asStamped({ type: 'task.verified', taskId: '44', passed: true, ungated: true, checks: [{ name: 'gate', ok: true, ungated: true, evidence: `${RAN_NOTHING}: no tests`, rule: '' }] }, { seq: 4, at: 100 })]);
     const ungated = gateRead.ok ? gateRead.value : undefined;
     const cases: readonly [string, ChecksPane, readonly string[]][] = [
       ['selected pass', { ...CHECK_PANE, selected: 0 }, ['no errors']],
@@ -120,8 +120,8 @@ describe('the task Checks pane', () => {
   it.each(THEMES.flatMap((theme) => [65, 34].map((width) => ({ theme, width }))))('draws inapplicable serialized checks as not run in $theme at $width', ({ theme, width }) => {
     const verification = heldChecks([asStamped({
       type: 'task.verified', taskId: '44', passed: true, ungated: true, checks: [
-        { name: 'lint', ok: true, evidence: 'not applicable — no changed .ts file to check; the merge gate runs `echo full`', rule: '' },
-        { name: 'test', ok: true, evidence: 'not applicable — no test of a changed .ts file to run; the merge gate runs `echo full`', rule: '' },
+        { name: 'lint', ok: true, ungated: true, evidence: 'not applicable — no changed .ts file to check; the merge gate runs `echo full`', rule: '' },
+        { name: 'test', ok: true, ungated: true, evidence: 'not applicable — no test of a changed .ts file to run; the merge gate runs `echo full`', rule: '' },
       ],
     }, { seq: 3, at: 100 })]);
     const look = { depth: 'truecolor', theme } as const;
@@ -153,7 +153,7 @@ describe('the task Checks pane', () => {
   it.each([65, 34])('keeps a failed non-gate check ahead of an ungated verdict at %s', (width) => {
     const verification = heldChecks([asStamped({
       type: 'task.verified', taskId: '44', passed: false, ungated: true, checks: [
-        { name: 'gate', ok: true, evidence: `${RAN_NOTHING}: no tests`, rule: '' },
+        { name: 'gate', ok: true, ungated: true, evidence: `${RAN_NOTHING}: no tests`, rule: '' },
         { name: 'committed', ok: false, evidence: '✗ uncommitted files', rule: '' },
       ],
     }, { seq: 3, at: 100 })]);
@@ -362,6 +362,10 @@ describe('the memory surface', () => {
     expect(first).toContain('turn:t1 (user)');
     expect(first).not.toContain('scan (scan)');
     expect(text(memoryScreen({ ...MEMORY, at: 1 }).rows)).toContain('scan (scan)');
+  });
+
+  it('says which lines the chat does not read while it runs as you', () => {
+    expect(text(memoryScreen({ ...MEMORY, notRead: ['not read while the chat runs as you: m2'] }).rows)).toContain('not read while the chat runs as you: m2');
   });
 
   it('keeps the bar inside the list however far past the end it is asked to go', () => {

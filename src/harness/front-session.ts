@@ -5,19 +5,20 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
 import { carriedTurn } from './front-input.js';
-import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
+import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, carriedTo, answeredIn, RECAP_ROWS, TURN_ROWS, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
 import { roundRoom } from '../providers/models.js'; import { sameAgain, searchOf, searchOpens, toldFirst, type SearchAllowance } from '../providers/search.js'; import { spentToday } from './spend.js';
 import { givenBack, modelTurn as takeModel } from '../providers/model-turns.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
-import type { Stamped, TurnKind } from '../core/events.js';
+import type { TurnKind } from '../core/events.js';
 import { err, tryCatch, type Result } from '../core/result.js';
 import { folderKey } from '../core/same-path.js';
 import { factsOf } from '../providers/catalog.js';
+import { openedOn, satOn } from '../providers/two-sessions.js';
 import { calledOf, rankCandidates } from '../providers/front.js';
 import { spentOn, type Candidate } from '../providers/index.js';
 import { causeIn } from '../core/fault.js';
 import { heardBack, heldFault, KEYS, onPlan, spentHold } from '../providers/keys.js';
-import { type ChatMessage, type Dispatch, type Effort, type Image, type ManagedTool, type Provider } from '../providers/types.js';
+import { type ChatMessage, type Dispatch, type Effort, type Image, type Launch, type ManagedTool, type Provider } from '../providers/types.js';
 import type { Registry } from '../tools/registry.js';
 import { spend } from './aside.js';
 import type { Once } from './answerer.js';
@@ -25,7 +26,7 @@ import { askedOn } from '../providers/answers.js';
 import { CANCELLED, type Dispatcher } from './dispatch.js';
 import { KEY_EFFORT, levelFor, type ModelEffort } from './effort.js';
 import type { FrontOptions } from './front.js';
-import { startedOf } from '../core/turn-started.js';
+import { byStop, startedOf } from '../core/turn-started.js';
 import { runTurn, type TurnOptions, type TurnResult } from './turn.js';
 import { sinceStart } from './chat-start.js';
 import { fuller, shownLess } from '../workers/mask.js'; import { chatIs } from '../workers/kept-out.js';
@@ -100,8 +101,7 @@ const guessed = (s: Session, line: string): void => {
 /** The chat on `c`, on the conversation its CLI last saved for this folder since it started, or a new one. */
 export const chatOn = (o: SessionDeps, c: Candidate, blank = false): Provider => {
   const read = blank || c.saves === undefined ? null : o.store.recent(['front.saved'], 1, undefined, sinceStart(o.store, folderKey(o.cwd, o.repo)));
-  const last = read?.ok === true ? read.value.at(-1) : undefined;
-  return c.open(last?.type === 'front.saved' && last.by === c.saves ? { resume: last.id, totals: last.totals } : { resume: null });
+  return c.open(openedOn(read?.ok === true ? read.value.at(-1) : undefined, c.saves));
 };
 
 export const open = (s: Session, candidate: Candidate, reason: string, blank = false): void => {
@@ -109,14 +109,13 @@ export const open = (s: Session, candidate: Candidate, reason: string, blank = f
   s.candidate = candidate;
   s.provider = chatOn(s.o, candidate, blank);
   readied(s);
-  s.specs = s.provider.toolMode === 'dispatch' ? managed(s.o.registry) : [];
-  [s.history, s.starts, s.recent] = [[], [], s.recent.map(({ asked, said }) => ({ asked, said }))];
+  [s.history, s.starts, s.recent] = [[], [], s.recent.map((turn) => ({ ...turn, at: undefined }))];
   s.hidden = { count: 0 };
   delete s.tunedTo; delete s.search;
 };
 
 /** **The same model opened again**, the old one closed first: on what its CLI saved, unless `blank`; else on nothing. */
-export const reopen = async (s: Session, reason: string, o: { readonly still?: () => boolean; readonly blank?: true } = {}): Promise<void> => {
+export const reopen = async (s: Session, reason: string, o: { readonly still?: () => boolean; readonly blank?: boolean } = {}): Promise<void> => {
   // A close that failed has still let go of the thread: the new one opens whatever it said.
   await tryCatch(() => s.provider.close());
   // …unless the front closed while the old one did (`still`): a session opened then would never be closed.
@@ -128,12 +127,13 @@ export const reopen = async (s: Session, reason: string, o: { readonly still?: (
 
 /** A session's provider, newly opened: booted while nobody waits on the first line, and heard from then on. */
 export const readied = (s: Session): void => {
+  s.specs = s.provider.toolMode === 'dispatch' ? managed(s.o.registry) : [];
   // The model the environment's variable names are asked of (`workers/kept-out.ts`), as any aside is.
   chatIs(s.candidate, asideFor(s, null));
   s.provider.warm?.();
   s.provider.hears?.((line) => { guessed(s, line); });
   const by = s.candidate.saves;
-  if (by !== undefined) s.provider.saved?.named((id, totals) => { s.o.bus.emit({ type: 'front.saved', by, id, ...(totals === undefined ? {} : { totals }) }); });
+  if (by !== undefined) s.provider.saved?.named((id, totals, of) => { s.o.bus.emit({ type: 'front.saved', by, id, ...(totals === undefined ? {} : { totals }), ...of }); });
   s.provider.speaks?.((words) => { s.spoke?.(words); });
 };
 
@@ -167,8 +167,7 @@ const ACCOUNT_MS = 60_000;
 const accountOf = async (s: Session, parent: RequestIdentity, window: number | undefined): Promise<string> => {
   const request = { model: s.candidate.model, prefix: s.prefix, ...shownLess(s.provider, [...s.history, { role: 'user', content: ACCOUNT_ASK }], s.hidden.count), tools: s.specs, maxOutputTokens: accountRoom(window), effort: s.candidate.effort, ...searchOf(sameAgain(s.search)) };
   const said = await spend(metered(s, parent), request, AbortSignal.timeout(ACCOUNT_MS));
-  if (!said.ok) return '';
-  return said.value.text.trim();
+  return said.ok ? said.value.text.trim() : '';
 };
 
 /** **A checkpoint, never a compaction**: at `restartsAt` the thread closes, and a fresh one opens on the same model with
@@ -181,46 +180,30 @@ const restart = async (s: Session, { held = 0, window }: TurnResult, parent: Req
   s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held, ...starting(s, next), ...(letGo ? { letGo } : {}), decisions: 0, facts: 0, asks: 0 });
 };
 
-const TURN_ROWS: readonly string[] = ['turn.started', 'turn.delta', 'turn.done', 'turn.error'];
-/** How many of those rows are read back at boot: a turn is three once its words are packed (`store-events.ts`). */
-const RECAP_ROWS = 400;
-const afterStart = (e: Stamped): e is Extract<Stamped, { type: 'turn.delta' | 'turn.done' | 'turn.error' }> => e.type === 'turn.delta' || e.type === 'turn.done' || e.type === 'turn.error';
-type Reading = Carried & { readonly turnId: string };
-
-/** One row read onto the chat turn it belongs to: a start opens one and closes whatever was open; words grow it; `done`
- *  keeps it, and so does an error, said as one, so the line is not lost nor taken for a turn that changed nothing. */
-const readRow = (open: Reading | null, e: Stamped, keep: (turn: Carried) => void): Reading | null => {
-  if (e.type === 'turn.started') return e.kind === 'chat' ? { turnId: e.turnId, asked: e.input, said: '' } : null;
-  if (!afterStart(e) || open?.turnId !== e.turnId) return open;
-  if (e.type === 'turn.delta') return { ...open, said: open.said + e.text };
-  if (e.type === 'turn.done') keep(open);
-  else if (e.moved !== true) keep({ asked: open.asked, said: `${open.said}${open.said === '' ? '' : ' '}(this turn failed: ${e.message})` });
-  return null;
-};
-
 /** **The front remembers across restarts**: its newest answered turns are read back from this folder's transcript rows, for
  *  the first turn to open with. Nothing a card masked is read: a secret is never a turn row (`ask.ts`). */
 export const resumed = (s: Session): number => {
   // From where the conversation starts: a `/clear` before this boot is a clear after it too.
   const read = s.o.store.recent(TURN_ROWS, RECAP_ROWS, undefined, sinceStart(s.o.store, folderKey(s.o.cwd, s.o.repo)));
-  const turns: Carried[] = [];
-  let open: Reading | null = null;
-  for (const e of read.ok ? read.value : []) open = readRow(open, e, (turn) => turns.push(turn));
-  return starting(s, carriedInWords('in a new session', turns)).carried;
+  const turns = answeredIn(read.ok ? read.value : []);
+  return starting(s, { ...carriedInWords('in a new session', turns), recent: s.provider.sits === undefined ? [] : turns }).carried;
 };
 
 /** A chat opened on what its CLI saved holds the turns itself. One its CLI has no longer starts anew on the recap, and
  *  says so. A CLI that failed to start is started once more on it: still failing, the turn says why, and it is kept. */
-const rejoined = async (s: Session): Promise<void> => {
-  if ((await s.provider.saved?.kept?.()) === 'failed') await reopen(s, 'its CLI did not start');
+const rejoined = async (s: Session, launch: Launch | undefined): Promise<void> => {
+  if (launch === 'yours') return;
+  // Where the chat has two sessions, the person's own goes on: only the sandbox's is opened again.
+  const again = (why: string, how: { readonly blank: boolean }): Promise<void> => s.provider.saved?.anew?.(how) ?? reopen(s, why, how);
+  if ((await s.provider.saved?.kept?.()) === 'failed') await again('its CLI did not start', { blank: false });
   const kept = await s.provider.saved?.kept?.();
   if (kept === 'held') s.carry = null;
   if (kept !== 'gone') return;
-  await reopen(s, 'its saved conversation could not be opened', { blank: true });
+  await again('its saved conversation could not be opened', { blank: true });
   s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held: 0, carried: resumed(s), lost: true, decisions: 0, facts: 0, asks: 0 });
 };
 
-export type Turn = { /** A command of the CLI's own, sent alone: what stood in front of a line waits for the next one. */ readonly bare?: string; readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; /** Whether it filed any work (`turn.ts`). */ readonly filed?: () => boolean };
+export type Turn = { /** A command of the CLI's own, sent alone: what stood in front of a line waits for the next one. */ readonly bare?: string; readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The turn is a checked terminal's own. */ readonly here?: boolean; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; /** Whether it filed any work (`turn.ts`). */ readonly filed?: () => boolean; /** Which of the chat's two sessions runs it, and whether that one's conversation holds its turns (`Provider.sits`). */ readonly launch?: Launch; readonly holds?: boolean };
 
 /** The vendor refused the login itself: never a plan whose usage is spent, which a fresh session cannot help. */
 const loginFailed = (r: Result<TurnResult, string>): boolean => causeIn(r)?.kind === 'login';
@@ -234,12 +217,13 @@ const effortOf = (s: Session): Effort => dialed(s) ?? (s.provider.ownEffort === 
 const dayLeft = (s: Session): number => (s.o.fleet?.().view.limits.dayUsd ?? 0) - spentToday(s.o.store, Date.now());
 
 /** What every turn on the session sends, whichever thread it runs on. */
-const shared = (s: Session, { turnId, kind, input, from, content, images, signal, parentRequest }: Turn, noSearch = searchOpens(s, dayLeft(s))): Omit<TurnOptions, 'provider' | 'history'> => ({
+const shared = (s: Session, { turnId, kind, input, from, here, launch, content, images, signal, parentRequest }: Turn, noSearch = searchOpens(s, dayLeft(s))): Omit<TurnOptions, 'provider' | 'history'> => ({
   turnId,
   kind,
   input,
   ...(parentRequest === undefined ? {} : { parentRequest }),
-  ...(from === undefined ? {} : { from }),
+  ...(from === undefined ? {} : { from }), ...(here === undefined ? {} : { here }),
+  ...(launch === undefined ? {} : { launch }),
   ...toldFirst(noSearch, { content, input }),
   ...(images === undefined ? {} : { images }),
   signal,
@@ -250,6 +234,7 @@ const shared = (s: Session, { turnId, kind, input, from, content, images, signal
     // The model's own output room, as a plain agent has it, or what its server says one answer may hold.
     maxOutputTokens: roundRoom(s.candidate.model, s.provider),
     effort: effortOf(s),
+    ...(launch === undefined ? {} : { launch }),
     ...searchOf(s.search),
   },
   dispatcher: s.dispatcher,
@@ -298,10 +283,10 @@ const eased = async (s: Session, r: TurnResult, parent: RequestIdentity): Promis
   else if (held >= letsGoAt(r.window)) s.hidden.count = fuller(s.history, RAW.keepOutputs, s.hidden.count);
 };
 const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>> => {
-  await rejoined(s);
+  await rejoined(s, t.launch);
   await tuned(s);
   s.last = t.turnId;
-  const carry = t.bare !== undefined ? null : s.carry;
+  const carry = carriedTo(s, t);
   const held = s.provider.keepsHistory ? s.provider.heldTokens : undefined;
   const base = shared(s, t);
   const parent = parentOf(s, t);
@@ -309,7 +294,7 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   const provider = metered(s, parent.value);
   s.inbox.length = 0;
   const at = s.history.length;
-  const keep = (messages: readonly ChatMessage[]): void => { if (t.bare === undefined) s.carry = null; (s.starts ??= []).push(at); s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
+  const keep = (messages: readonly ChatMessage[]): void => { if (t.bare === undefined && t.launch !== 'yours') s.carry = null; (s.starts ??= []).push(at); s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
   const turn = takeModel(s.provider, s.candidate.model, base.signal);
   try {
     const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.filed === undefined ? {} : { filed: t.filed }), ...(s.provider.keepsHistory ? {} : { cut: keep }), turn });
@@ -318,7 +303,8 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
     if (!result.ok) return result;
     heardBack(s.candidate.id);
     keep(result.value.messages);
-    s.recent = [...s.recent, { asked: t.input, said: result.value.text, at }].slice(-FRONT.recapTurns);
+    s.recent.push({ asked: t.input, said: result.value.text, at, from: t.from, launch: t.launch, ...(t.bare !== undefined || t.kind === 'event' ? { unasked: true } : {}) });
+    s.recent.splice(0, s.recent.length - FRONT.recapTurns);
     await eased(s, result.value, parent.value);
     return result;
   } finally { givenBack(turn); }
@@ -329,7 +315,8 @@ export const modelTurn = async (s: Session, t: Turn): Promise<Result<TurnResult,
 const reopened = async (s: Session, t: Turn, at: { readonly acted: boolean }): Promise<Result<TurnResult, string> | null> => {
   await s.provider.close();
   open(s, s.candidate, 'reopened after a failed login');
-  return at.acted ? null : modelTurn(s, t);
+  // The new chat says itself where the turn runs, and what is said of the turn follows that.
+  return at.acted ? null : modelTurn(s, { ...t, ...await satOn(s.provider, { mine: t.launch === 'yours' }, t.signal) });
 };
 /** A turn that failed on its login is sent again on a fresh session only where it had not acted, so no call runs twice;
  *  else, or if the login still fails, the client draws the sign-in card. A key has no login to refresh: its card comes at once. */
@@ -353,6 +340,6 @@ export const settled = (s: Session, available: readonly Candidate[], t: Turn, r:
     return failedLogin && !s.candidate.id.startsWith('codex-native-thread:') ? recovered(s, available, t, { first: r.attempted.value.error, acted: r.acted === true }) : r.attempted.value;
   }
   const message = r.cancelled ? 'interrupted' : r.attempted.error.message;
-  s.o.bus.emit({ type: 'turn.error', turnId: t.turnId, message });
+  s.o.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...byStop(t.signal) });
   return err(message);
 };

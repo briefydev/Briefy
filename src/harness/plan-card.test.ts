@@ -32,7 +32,7 @@ const AGAIN: Plan = { tasks: [{ line: 'add a readme and a licence', mode: 'imple
 const LINE = 'add a readme and then a licence';
 
 const frameWords = (frame: FrameInput): string => planFrame(frame).map((row) => row.line.map((cell) => cell.text).join('')).join('\n');
-const manualCard = (h: ReturnType<typeof bootHarness>) => createCard({ ...h, dial: () => 'manual' });
+const manualCard = (h: ReturnType<typeof bootHarness>) => createCard({ ...h, dial: () => 'manual', dialMoves: () => 3 });
 /** The manual card already raised for `PLAN` as goal `g1`, on a harness of its own. */
 const manualRaised = () => {
   const h = bootHarness();
@@ -124,6 +124,7 @@ const answering = (answers: readonly string[]): { readonly asker: Asker; readonl
     },
     answer: () => false,
     pending: () => [],
+    here: () => [],
     denyAll: () => 0,
     withdraw: () => 0,
     waitedOn: () => [],
@@ -137,7 +138,7 @@ const answering = (answers: readonly string[]): { readonly asker: Asker; readonl
 const raised = async (answers: readonly string[]): Promise<{ readonly out: Awaited<ReturnType<ReturnType<typeof createCard>>>; readonly asked: string[][]; readonly goals: string[]; readonly texts: string[] }> => {
   const b = bootHarness();
   const { asker, asked, goals, texts } = answering(answers);
-  const card = createCard({ store: b.store, bus: b.bus, asker, dial: () => 'manual' });
+  const card = createCard({ store: b.store, bus: b.bus, asker, dial: () => 'manual', dialMoves: () => 0 });
   const out = await card('g1', LINE, PLAN, '');
   return { out, asked, goals, texts };
 };
@@ -290,10 +291,22 @@ it.each([{ owner: 'new owner instruction' }, { repo: '/different-repository' }, 
   } finally { card.stop(); await answer; h.store.close(); }
 });
 
+it('says a plan was approved at this machine only where it was answered here, and at which move of the dial', async () => {
+  const { h, made } = keptGoal(), approved: unknown[] = [];
+  for (const by of ['here', 'owner'] as const) {
+    const card = manualCard(h), out = card(made.value, LINE, PLAN, '');
+    h.asker.answer((await oneCard(h)).questionId, AUTO, by);
+    approved.push((await out)?.here);
+    card.stop();
+  }
+  expect(approved).toEqual([3, undefined]);
+  h.store.close();
+});
+
 it('binds policy approval to its shown goal and a private copy of the plan', async () => {
   const { h, made } = keptGoal();
   const plan = structuredClone(PLAN);
-  const card = createCard({ ...h, dial: () => 'full-auto' });
+  const card = createCard({ ...h, dial: () => 'full-auto', dialMoves: () => 0 });
   try {
     const out = await card(made.value, LINE, plan, '');
     const row = h.store.goal(made.value);
@@ -314,7 +327,7 @@ it('binds policy approval to its shown goal and a private copy of the plan', asy
 it.each(['manual', 'full-auto'] as const)('refuses %s approval if goal control changes during presentation', async (dial) => {
   const h = bootHarness(), made = h.store.addGoal(LINE, 'original owner words');
   if (!made.ok) throw made.error;
-  const card = createCard({ ...h, dial: () => dial });
+  const card = createCard({ ...h, dial: () => dial, dialMoves: () => 0 });
   h.bus.subscribe((event) => {
     if (event.type === 'goal.planned') expect(h.store.updateGoal(made.value, { owner: 'changed during presentation' }).ok).toBe(true);
   });

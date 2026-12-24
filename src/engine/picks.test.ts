@@ -3,11 +3,12 @@
 // most of why: what was saved could only be seen by reopening it.
 import { describe, expect, it } from 'vitest';
 import { mount, until } from './loop-fixture.js';
-import { mount as drive } from './drive-fixture.js';
+import { mount as drive, settle } from './drive-fixture.js';
 import { frontList } from '../evals/frame-fixture.js';
 import type { FrontListResult } from '../core/rpc.js';
 import { SHOWN_ROLES } from '../core/roles.js';
 import { asStamped } from '../core/events.js';
+import { CHAT_UNCHOSEN } from '../providers/logins.js';
 
 const FRONTS: FrontListResult = frontList();
 /** What the daemon answers once `worker` has been set to the second row. */
@@ -27,6 +28,15 @@ const opened = async (answer: (method: string) => unknown): Promise<ReturnType<t
   mounted.term.feed('/model\r');
   mounted.app.flush();
   return mounted;
+};
+
+/** Every line sent to the chat, as it was sent. */
+const sentLines = (fake: ReturnType<typeof mount>['fake']): readonly unknown[] => fake.asked.filter((a) => a.method === 'turn.run').map((a) => a.params);
+
+/** Enter on the typed line, waited on until it is sent. */
+const enter = async ({ fake, term }: Pick<ReturnType<typeof mount>, 'fake' | 'term'>): Promise<void> => {
+  term.feed('\r');
+  await until(() => sentLines(fake).length > 0);
 };
 
 describe('picking a model for a role', () => {
@@ -71,15 +81,42 @@ describe('picking a model for a role', () => {
     await until(() => frame().length > 0);
     term.feed('add a stats');
     app.flush();
-    term.feed('\r');
-    await until(() => fake.asked.some((a) => a.method === 'turn.run'));
+    await enter({ fake, term });
     term.feed('\x1b');
     app.flush();
     term.feed('\x1b');
     app.flush();
-    expect(fake.asked.filter((a) => a.method === 'turn.run').map((a) => a.params)).toEqual([{ input: 'add a stats' }]);
+    expect(sentLines(fake)).toEqual([{ input: 'add a stats' }]);
     expect(app.state().editor.history.filter((h) => h === 'add a stats')).toHaveLength(1);
     expect(app.state().editor.text).toBe('');
+    app.quit();
+  });
+
+  it.each([{ cols: 200, rows: 50 }, { cols: 80, rows: 24 }])('closes on Esc at $cols columns with nothing chosen, stays closed, and the typed line still goes on Enter', async (size) => {
+    const unchosen: FrontListResult = { ...FRONTS, chosen: false, fronts: FRONTS.fronts.map((f) => ({ ...f, selected: false })) };
+    const { fake, term, app, frame } = drive({ size, fronts: unchosen, welcome: { found: [CHAT_UNCHOSEN] }, answer: (method) => (method === 'front.list' ? unchosen : null) });
+    const screen = (): string => frame().join('\n');
+    const chose = (): readonly string[] => fake.calls.filter((m) => m === 'front.select' || m === 'role.set');
+    await until(() => frame().length > 0);
+    expect(screen()).toContain('welcome to briefy');
+    expect(screen()).toContain('esc close');
+    term.feed('add a stats');
+    app.flush();
+    term.feed('\x1b');
+    await until(() => !app.state().ui.picking);
+    expect(screen()).not.toContain('esc close');
+    expect(screen()).toContain('ready: chat: your first line asks');
+    expect(app.state().editor.text).toBe('add a stats');
+    // The list read again behind it, still with nothing chosen, opens nothing.
+    const reads = fake.calls.filter((m) => m === 'front.list').length;
+    fake.emit(asStamped({ type: 'models.discovered', models: 3, asked: '2026-09-16T00:00:00.000Z' }, { seq: 9 }));
+    await until(() => fake.calls.filter((m) => m === 'front.list').length > reads);
+    await settle();
+    expect(app.state().ui.picking).toBe(false);
+    expect(chose()).toEqual([]);
+    await enter({ fake, term });
+    expect(sentLines(fake)).toEqual([{ input: 'add a stats' }]);
+    expect(chose()).toEqual([]);
     app.quit();
   });
 });

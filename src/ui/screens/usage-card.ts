@@ -9,6 +9,7 @@ import { lastWorkerOf, type WorkerNode } from '../tree.js';
 import type { FrameInput } from './frame.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import type { Modal } from './cockpit.js';
+import { faceSaid, paidOn } from './worker-name.js';
 import type { Key } from './dialog.js';
 import { GLASS_SIDE } from './glass.js';
 import { telemetryRows } from './usage-facts.js';
@@ -114,8 +115,7 @@ const plansSeen = (f: FrameInput, about: About, width: number): Rows => {
   const own = missingRows(f, about).length > 0 ? chatFront(f)?.allowanceAdapter : undefined, said = new Set<string>();
   return seen.flatMap(({ worker, meter }): Rows => {
     limitsDue(meter, now);
-    const face = f.fronts?.workers?.find((x) => x.id === worker.adapter);
-    const name = face === undefined ? worker.adapter : `${face.mark} ${face.name}${face.paid === '' ? '' : ` · ${face.paid}`}`;
+    const name = faceSaid(f, worker);
     if (openLimits(meter, now).length > 0) return [[c('t2', clipWords(name, width))], [c('t3', `Reported by task #${worker.taskId}`)], ...planRows(meter, now, width)];
     if (said.has(name) || worker.adapter === own) return [];
     said.add(name);
@@ -197,7 +197,7 @@ export const usageSwitchAllowed = (f: FrameInput): boolean => {
 /** The model the card is about, what pays for it, and the task it runs. */
 const titleOf = (f: FrameInput, a: About): Title => {
   if (a.taskId === null) return { model: f.status.model, paid: chatFront(f)?.paid ?? '', task: '' };
-  return a.w === null ? { model: `#${a.taskId}`, paid: '', task: '' } : { model: workerName(a.w), paid: f.fronts?.workers?.find((x) => x.id === a.w?.adapter)?.paid ?? '', task: `task #${a.taskId}` };
+  return a.w === null ? { model: `#${a.taskId}`, paid: '', task: '' } : { model: workerName(a.w), paid: paidOn(f, a.w), task: `task #${a.taskId}` };
 };
 
 /** What is used now: only the model you are on and the plan it runs on. */
@@ -207,6 +207,7 @@ const readingsOf = (f: FrameInput, a: About): readonly Reading[] => {
   return [...(gone ? [] : [contextReading(a.w === null ? f.status.ctx : workerFill(a.w))]), ...plan, dayReading(f.extra.day)];
 };
 
+const STATUS: Key = { key: 's', word: 'full status' };
 const SWITCH_KEY: Key = { key: '↵', word: 'choose agent' };
 const NOW_KEYS: readonly Key[] = [{ key: 'w', word: 'workers' }, { key: 'm', word: 'models' }, { key: 'd', word: 'details' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }];
 const nowModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
@@ -219,7 +220,7 @@ const nowModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 
 const detailsModal = (f: FrameInput, a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
   const width = Math.max(NARROWEST, Math.min(WIDEST, room));
   const cells = [titleRow(titleOf(f, a), width), ...identityRows(f, a), ...detailsRows(f, a, width)].flatMap((row) => wrapRuns(row, width));
-  return { cells, keys: [...(usageSwitchAllowed(f) ? [SWITCH_KEY] : []), { key: 'd', word: 'overview' }, { key: 's', word: 'full status' }, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }], picks: cells.map(() => null), tight: true };
+  return { cells, keys: [...(usageSwitchAllowed(f) ? [SWITCH_KEY] : []), { key: 'd', word: 'overview' }, STATUS, { key: '↑↓', word: 'scroll' }, { key: 'esc', word: 'close' }], picks: cells.map(() => null), tight: true };
 };
 
 const pageOf = (rows: (f: FrameInput, width: number) => Rows) => (f: FrameInput, _a: About, room: number): Pick<Modal, 'cells' | 'keys' | 'picks' | 'tight'> => {
@@ -235,5 +236,7 @@ export const usageModal = (f: FrameInput, o: { readonly dock: number }): Modal |
   if (usage === null) return null;
   const about: About = { taskId: usage.taskId, w: usage.taskId === null ? null : lastWorkerOf(f.live.tree, usage.taskId) }, room = o.dock - SIDES * GLASS_SIDE;
   const page = PAGES[usage.page ?? 'card'](f, about, room);
-  return { id: 'usage', kind: 'opened', title: '', ...page, scroll: f.ui.modalScroll, glass: true };
+  // `s` was pressed: ↵ is the full status until another key is.
+  const status = usage.status === true ? { keys: [{ key: '↵', word: STATUS.word }, ...(page.keys ?? []).filter((k) => k.key !== '↵' && k.key !== STATUS.key)] } : {};
+  return { id: 'usage', kind: 'opened', title: '', ...page, ...status, scroll: f.ui.modalScroll, glass: true };
 };

@@ -1,9 +1,9 @@
-// **What the chat has been told of the news**: each line once a thread — in a turn's opening state, or while it answers,
-// beside the answer to its next call.
+// **What the chat has been told of the news**: each line once to each of its sessions — in a turn's opening state, or while
+// it answers, beside the answer to its next call.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { cancellationSignal } from '../core/abort.js';
 import type { Stamped } from '../core/events.js';
-import type { Provider } from '../providers/types.js';
+import type { Launch } from '../providers/types.js';
 import type { Dispatcher } from './dispatch.js';
 import type { FrontOptions } from './front.js';
 import { digested, EVENT_PREFIX, type Act, type Digest } from './front-state.js';
@@ -13,27 +13,37 @@ const DID: ReadonlySet<Stamped['type']> = new Set(['task.merged', 'goal.merged',
 const workOf = (e: Stamped): string => ('goalId' in e && e.type.startsWith('goal.') ? String(e.goalId) : 'taskId' in e ? String(e.taskId) : '');
 const BESIDE = '[From Briefy itself, while you work: not part of the answer above, and nothing the user said]\n';
 
-type Turn = { readonly signal: AbortSignal; readonly opening: Digest; undo: readonly (() => void)[] };
+/** Whether a piece of work is what a turn may hear of. */
+type Of = ((id: string) => boolean) | undefined;
+type Turn = { readonly signal: AbortSignal; readonly of: Of; readonly opening: Digest; undo: readonly (() => void)[] };
 type Told = {
-  readonly unheard: () => Digest;
+  /** `of`: only what is about that work alone; a line that names no work is not. */
+  readonly unheard: (launch?: Launch, of?: Of) => Digest;
+  /** Whether a turn was answered on that session as it is now. */
+  readonly answered: (launch: Launch) => boolean;
   readonly lands: (said: Parameters<typeof digested>[1]) => void;
   /** A turn begun: `opening` is what its own message tells it. `bare`: a CLI's own command, sent with no news. `wentOn`: the
    *  model did, so the answers it was given arrived, and the news beside them. */
-  readonly turn: (signal: AbortSignal, how: { readonly bare: boolean }) => { readonly opening: readonly string[]; readonly wentOn: () => void; readonly ended: (how: { readonly ok: boolean }) => void };
+  readonly turn: (signal: AbortSignal, how: { readonly bare: boolean; readonly of?: Of }) => { readonly opening: readonly string[]; readonly wentOn: () => void; readonly ended: (how: { readonly ok: boolean }) => void };
   readonly through: (d: Dispatcher) => Dispatcher;
   readonly doing: <T extends Pick<FrontOptions, 'bus' | 'tasks'>>(via: T, callId: string | undefined, line: string) => T;
   readonly by: (e: Stamped) => Act | undefined;
 };
 
-/** `thread`: the one the chat is on now; a new one has been told nothing. */
-export const createTold = (thread: () => Provider): Told => {
+/** `threadOf`: what stands for a session of the chat's; a new one has been told nothing. `seat`: the one its turn is on. */
+export const createTold = (threadOf: (launch?: Launch) => object, seat: () => Launch | undefined = () => undefined): Told => {
+  const thread = (): object => threadOf(seat()), spoken = new WeakSet();
   let news: Digest = [];
   let turn: Turn | null = null;
   /** The call whose command is speaking on the bus. */
   const acting = new AsyncLocalStorage<Act>();
   const calls = new Map<string, Act>();
-  const unheard = (): Digest => news.filter((n) => !n.told.has(thread()) && n.by?.told.has(thread()) !== true);
-  const fresh = (at: Turn): Digest => unheard().filter((n) => !at.opening.includes(n));
+  const isOf = (n: Digest[number], of: Of): boolean => of === undefined || (n.about !== undefined && n.about.length > 0 && n.about.every((a) => of(a.taskId ?? a.goalId ?? '')));
+  const unheard: Told['unheard'] = (launch, of) => {
+    const to = threadOf(launch);
+    return news.filter((n) => !n.told.has(to) && n.by?.told.has(to) !== true && isOf(n, of));
+  };
+  const fresh = (at: Turn): Digest => unheard(seat(), at.of).filter((n) => !at.opening.includes(n));
   const beside = (at: Turn): string | undefined => {
     const lines = fresh(at), to = thread();
     if (lines.length === 0) return undefined;
@@ -43,9 +53,10 @@ export const createTold = (thread: () => Provider): Told => {
   };
   return {
     unheard,
+    answered: (launch) => spoken.has(threadOf(launch)),
     lands: (said) => { news = digested(news, said); },
-    turn: (signal, { bare }) => {
-      const mine: Turn = { signal, opening: bare ? [] : unheard(), undo: [] };
+    turn: (signal, { bare, of }) => {
+      const mine: Turn = { signal, of, opening: bare ? [] : unheard(seat(), of), undo: [] };
       turn = mine;
       return {
         opening: mine.opening.map((n) => n.line),
@@ -53,6 +64,7 @@ export const createTold = (thread: () => Provider): Told => {
         // A turn that failed is told its opening again, and what rode on an answer it never went on from.
         ended: ({ ok }) => {
           if (turn === mine) turn = null;
+          if (ok && !bare) spoken.add(thread());
           if (ok) for (const n of mine.opening) n.told.add(thread());
           else for (const undo of mine.undo) undo();
         },

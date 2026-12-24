@@ -8,7 +8,7 @@ import { taskIn, type Store, type TaskRow } from '../memory/store.js';
 import { titleOf } from '../ui/work-title.js';
 import { writeBranchFile } from '../workers/own-files.js';
 import { checkoutBranch, git as repoGit } from './landed.js';
-import { originPlace } from './pr-publication-remote.js';
+import { placeOf } from '../core/git-host.js';
 
 /** The branch your setting lands this repo's work on: its own first, then one held everywhere. Null where none is set. */
 export const intoSet = (repo: string): string | null => settingIn('into', repo)?.value ?? null;
@@ -75,9 +75,9 @@ const onOrigin = async (repo: string, head: string): Promise<readonly string[]> 
 };
 
 /** Where origin is, or null where there is none. */
-const placeOfOrigin = async (repo: string): Promise<ReturnType<typeof originPlace> | null> => {
+export const placeOfOrigin = async (repo: string): Promise<Awaited<ReturnType<typeof placeOf>> | null> => {
   const origin = await repoGit(repo, ['remote', 'get-url', '--push', 'origin']);
-  return origin.ok ? originPlace(origin.value.trim()) : null;
+  return origin.ok ? placeOf(origin.value.trim()) : null;
 };
 /** The work's branch and landing, where it lands alone on a branch of its own; null otherwise. */
 const ownLanding = (store: Says['store'], taskId: string): { readonly branch: string; readonly landsOn: string } | null => {

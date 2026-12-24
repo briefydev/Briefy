@@ -195,6 +195,14 @@ describe('the pieces the chat lists go out as one goal', () => {
     expect(file.mock.calls[1]?.[1]?.plan).toBeUndefined();
   });
 
+  it('keeps the title the chat gives a piece apart from its brief, and none where it gives none', async () => {
+    const ctx = toolCtx();
+    const file = vi.fn(ctx.file);
+    const line = 'port the lexer and the parser';
+    await delegate.invoke({ task: line, tasks: [{ task: 'port the lexer', title: 'Lexer' }, { task: 'port the parser' }] }, { ...ctx, file, turnLine: line });
+    expect(file.mock.calls[0]?.[1]?.plan?.tasks.map((t) => [t.line, t.title])).toEqual([['port the lexer', 'Lexer'], ['port the parser', undefined]]);
+  });
+
   it('runs a one-task request as a plain task: no goal row and no plan card', async () => {
     const h = bootHarness();
     const { file, restore } = parkedFiling(h);
@@ -250,6 +258,15 @@ describe('the pieces the chat lists go out as one goal', () => {
       [{ task: 'add the cache' }, 'add the cache'],
     ]);
     expect(said.map((s) => [s?.review, s?.plan?.review])).toEqual([['full', undefined], ['full', 'full'], [undefined, undefined]]);
+  });
+
+  it('hands the separate commits the user asked for to the filing door, on the task and on the goal', async () => {
+    const said = await doorHears([
+      [{ task: 'add the cache', commits: 'separate' }, 'add the cache, separate commits please'],
+      [{ task: 'add a cache, then use it', commits: 'separate', tasks: [{ task: 'add the cache' }, { task: 'use it', after: [1] }] }, 'add a cache, then use it, in separate commits'],
+      [{ task: 'add the cache' }, 'add the cache'],
+    ]);
+    expect(said.map((s) => [s?.commits, s?.plan?.commits])).toEqual([['separate', undefined], ['separate', 'separate'], [undefined, undefined]]);
   });
 
   // What the person typed is the task, whole: a heading, a header, a YAML key or a list is never read out of it as a

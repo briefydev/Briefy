@@ -139,6 +139,7 @@ const statusFor = (f: FrameInput): StatusLine => {
     ...(asks === null ? {} : { asks: askerOf(asks) }),
     profile: f.ui.profile,
     shadowed: f.ui.shadow.state === 'shadow',
+    elsewhere: f.ui.shadow.elsewhere,
     live: f.live,
     screen: f.conversation.screen,
     fronts: f.fronts,

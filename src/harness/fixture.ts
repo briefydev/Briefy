@@ -201,12 +201,9 @@ export const keepRule = (h: Pick<TestHarness, 'store'>, text: string, repo: stri
   if (!kept.ok) throw new Error(kept.error);
 };
 
-export const bootHarness = (repo = ''): TestHarness => {
-  const store = openStore(':memory:');
-  if (!store.ok) throw store.error;
-  const { bus, seen } = recording();
-  return { store: store.value, bus, curator: createCurator(store.value, bus, repo), asker: createAsker(bus), seen, repo };
-};
+const harnessOn = (store: Store, { bus, seen }: ReturnType<typeof recording>, repo: string): TestHarness => ({ store, bus, curator: createCurator(store, bus, repo), asker: createAsker(bus), seen, repo });
+
+export const bootHarness = (repo = ''): TestHarness => harnessOn(freshStore(), recording(), repo);
 
 /** The front's door as an issue intake needs it: a task row filed with its issue in one write, and the ack. `filed`: each
  *  line with what closes its issue. */
@@ -216,9 +213,11 @@ export const issueDoor = (h: Pick<TestHarness, 'store'>, filed: string[]): FileI
   return Promise.resolve(made.ok ? `→ implement #${made.value.id}` : `could not file the task: ${made.error.message}`);
 };
 
-/** A harness whose bus is written to its store, the way `boot.ts` records it: for what reads the log back. */
+/** A harness whose bus is written to its store, the way `boot.ts` records it: for what reads the log back. The store
+ *  numbers each event, or one it wrote with a row would sort after a later one of the bus. */
 export const recordedHarness = (): TestHarness => {
-  const h = bootHarness();
+  const store = freshStore();
+  const h = harnessOn(store, recording({ nextSeq: (event) => store.nextSeq(event, { persist: false }) }), '');
   h.bus.subscribe((e) => void h.store.appendEvent(e));
   return h;
 };
@@ -263,7 +262,7 @@ export const noTasks: TaskControls = {
   effort: () => null,
   setEffort: (e) => Promise.resolve(`effort ${e ?? 'own'}`),
   setFast: (word) => Promise.resolve(`fast mode ${word}`),
-  profile: () => 'auto-edits',
+  profile: () => 'auto-edits', dialledHere: () => false, dialMoves: () => 0,
   capabilities: () => Promise.resolve({ browser: false }), billedStart: () => false,
   setProfile: () => undefined,
   shadow: () => ({ state: 'off', line: '', mayConfirm: false }),
@@ -284,7 +283,7 @@ export type GoalSession = { readonly h: TestHarness; readonly started: readonly 
  *  right about it (R7). */
 /** A test's y or n on a plan card, as the card's own rows take it. */
 const PLAN_ROW: Readonly<Record<string, string>> = { y: '1', n: '3' };
-export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'running' | 'whenIdle'> & { readonly plan: string | null; readonly answer: string | null; readonly repo?: string; readonly profile?: Profile; readonly reviewing?: (taskId: string) => boolean; readonly tasks?: GoalsOptions['tasks'] }): GoalSession => {
+export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'running' | 'whenIdle'> & Partial<Pick<GoalsOptions, 'setProfile' | 'dialMoves'>> & { readonly plan: string | null; readonly answer: string | null; readonly repo?: string; readonly profile?: Profile; readonly reviewing?: (taskId: string) => boolean; readonly tasks?: GoalsOptions['tasks'] }): GoalSession => {
   const started: Started[] = [];
   h.bus.subscribe((e) => {
     if (e.type === 'question.asked' && o.answer !== null) h.asker.answer(e.questionId, e.kind === 'plan' ? PLAN_ROW[o.answer] ?? o.answer : o.answer);
@@ -295,7 +294,7 @@ export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'r
     store: h.store, bus: h.bus, asker: h.asker,
     start: (taskId, line, _mode, opts) => started.push({ taskId, line, ...(Object.keys(opts ?? {}).length === 0 ? {} : { opts }) }),
     profile: () => o.profile ?? 'auto-edits',
-    setProfile: () => undefined,
+    setProfile: o.setProfile ?? (() => undefined), dialMoves: o.dialMoves ?? (() => 0),
     repo: o.repo ?? '',
     rules: () => NO_RULES,
     pin: () => ok('no pins in this test'),

@@ -18,8 +18,9 @@ import { err, orError, type Result } from '../core/result.js';
 import { MEMORY } from '../core/budgets.js';
 import { compileMemory } from '../memory/compile.js';
 import { memoryIdOf } from '../memory/rules.js';
-import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, overCapLines } from '../memory/view.js';
-import { chosenChat, roleCommand } from './role-command.js';
+import { asKind, ledgerText, listMemories, memoryHelp, memoryLines, notReadLines, overCapLines } from '../memory/view.js';
+import { rowsCalled } from '../providers/front.js';
+import { chosenChat, pinCommand, roleCommand } from './role-command.js';
 import { asProfile, PROFILES, type Profile } from './modes.js';
 import { phoneDialRefusal } from './phone-dial.js';
 import { asReviewMode } from './review.js';
@@ -55,7 +56,7 @@ import { scheduleCommand } from './every.js';
 import { folderKey, repoKey } from '../core/same-path.js';
 import { studyText } from './room-study.js';
 import { revokeSaid, roomKeys } from './room-keys.js';
-import { taskRows } from '../memory/store.js';
+import { taskIn, taskRows } from '../memory/store.js';
 import { failuresByDay, failuresText } from './cause.js'; import { sizesText } from './size-reliability.js';
 import { importSaid } from './import-said.js';
 import { taughtFor } from '../workers/taught.js';
@@ -175,7 +176,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     // the same compile the brief uses, so `/memory` and the worker cannot disagree about what reached it.
     const overCap = overCapLines(compileMemory(o.store, o.repo).dropped);
     if (lines.length === 0) return `nothing kept yet · ${memoryHelp()}`;
-    return [...shown, ...(more > 0 ? [`… ${String(more)} more`] : []), ...overCap].join('\n');
+    return [...shown, ...(more > 0 ? [`… ${String(more)} more`] : []), ...overCap, ...notReadLines(rows)].join('\n');
   },
   // A theme is the developer's, not a repo's: it goes through the daemon's live config (never the file directly,
   // so a test boot writes nothing and `status` cannot disagree with it) and the event repaints every client of this
@@ -235,12 +236,12 @@ const COMMANDS: Readonly<Record<string, Command>> = {
     await o.tasks.setSuggestMode(wanted);
     return `suggest ${wanted} · ${SUGGEST_SAID[wanted]}`;
   },
-  '/pin': (o, _front, rest) => {
+  '/pin': (o, front, rest) => {
     if (rest.length === 0) {
       const pins = Object.entries(o.tasks.pins()).map(([where, id]) => `${where} → ${id}`);
       return pins.length === 0 ? 'nothing is pinned' : pins.join('\n');
     }
-    return o.tasks.pin(rest[0] ?? '', rest[1] ?? '');
+    return pinCommand(o, front, rest);
   },
   '/resume': async (o, _front, rest) => o.tasks.resume(rest[0] ?? '', rest.slice(1).join(' ')),
   '/tell': (o, _front, rest) => o.tasks.tell(rest[0] ?? '', rest.slice(1).join(' ')),
@@ -259,7 +260,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/merge': (o, _front, rest) => mergeTask({ store: o.store, bus: o.bus, asker: o.asker, reviewing: o.tasks.reviewing }, o.cwd, rest[0] ?? '', { auto: o.unasked === true }),
   '/every': (o, _front, rest) => scheduleCommand(folderKey(o.cwd, o.repo), rest, { ask: carded(o), cwd: repoKey(o.cwd) }),
   '/context': (o, _front, rest) => contextSaid(o.context, rest),
-  '/race': (o, _front, rest) => startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest, ask: carded(o) }, rest.join(' ')),
+  '/race': (o, _front, rest) => startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest, asPerson: o.asPerson, ask: carded(o) }, rest.join(' ')),
   '/pr': (o, _front, rest) => prTask({ store: o.store, asker: o.asker, bus: o.bus }, o.cwd, rest[0] ?? ''),
   '/publish': (o, _front, rest) => publishRepo({ ask: carded(o) }, o.cwd, rest),
   '/report': (o, _front, rest) => reportSaid(o.store, rest[0] ?? ''),
@@ -271,13 +272,13 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/undo': (o, _front, rest) => o.tasks.undo(taskWord(rest[0]), rest[1] ?? ''),
   '/again': (o, _front, rest) => o.tasks.again(rest[0] ?? '', taskWord(rest[1]), rest[2] ?? ''),
   // Row 50: a task on another model and effort — live on its session where it can; a room handed to another CLI.
-  '/switch': (o, _front, rest) => switchSaid(o.tasks, rest),
+  '/switch': (o, _front, rest) => switchSaid(o.tasks, rest, (id) => taskIn(o.store, id)?.adapter ?? ''),
   '/drive': drive,
   '/room': drive,
   // `/agents` (2026-10-05): the agents form the cockpit opens itself (`engine/lines.ts`); typed anywhere else, `/drive`'s.
   '/agents': drive,
   // Task row 66: your name for a worker, Briefy's or an agent's — written and said in one call (`rename.ts`).
-  '/rename': (o, _front, rest) => renameSaid({ store: o.store, bus: o.bus }, rest),
+  '/rename': (o, _front, rest) => renameSaid({ store: o.store, bus: o.bus, heard: o.heard }, rest),
   // Task row 123: the branch a task lands on when you merge it — kept with it, changed only here (`lands-on.ts`).
   '/into': (o, _front, rest) => intoSaid({ store: o.store, bus: o.bus, repo: o.cwd }, rest),
   // `/remove` is the row menu's `remove from the crew` (`task.remove`), for a door with no row menu.
@@ -346,7 +347,7 @@ const shortLine = (spec: Spec, given: readonly string[]): boolean => !(OWN_RULES
 
 /** The workers on this repo's board, whose names stand where a command takes a task (`core/commands.ts Known`). */
 const crew = (o: Pick<FrontOptions, 'store'>): readonly { readonly id: string; readonly name: string }[] => { const rows = o.store.tasks(); return rows.ok ? rows.value.filter((r) => r.dismissedAt === 0) : []; };
-export const knownTo = (o: Pick<FrontOptions, 'store'>): Known => ({ workers: () => crew(o).map((r) => r.name) });
+export const knownTo = (o: Pick<FrontOptions, 'store'>, front: Pick<Front, 'list'>): Known => ({ workers: () => crew(o).map((r) => r.name), models: (said) => rowsCalled(front.list(), said).length > 0 });
 
 /** **A worker's name where a command takes a task** (task row 66): swapped for its number once, here, where every command
  *  is read, so no handler reads one. The places are the task slots of the form the line fits; a word that names none is
@@ -357,8 +358,8 @@ const byNumber = (o: FrontOptions, form: Form | null, rest: readonly string[]): 
 };
 
 /** A line's words as its handler takes them: all read where the line fits a form, else only those the handler reads. */
-const wordsOf = (o: FrontOptions, spec: Spec | null, rest: readonly string[]): ReturnType<typeof watched> => {
-  const form = spec === null ? null : formOf(spec, rest, knownTo(o));
+const wordsOf = (o: FrontOptions, front: Front, spec: Spec | null, rest: readonly string[]): ReturnType<typeof watched> => {
+  const form = spec === null ? null : formOf(spec, rest, knownTo(o, front));
   return watched(byNumber(o, form, rest), form === null ? 0 : rest.length);
 };
 
@@ -371,7 +372,7 @@ export const command = (o: FrontOptions, front: Front, input: string): Promise<A
   if (handler === undefined) return name === '/help' ? front.help(rest.join(' ')) : noSuchCommand(said);
   const spec = commandNamed(name), given = rest.filter((r) => r !== '');
   if (spec !== null && shortLine(spec, given)) return usage(o, spec);
-  const args = wordsOf(o, spec, rest);
+  const args = wordsOf(o, front, spec, rest);
   const answered = async (): Promise<Answer> => withUnread(await handler(o, front, args.words), name, args.unread());
   return MOVES.has(name) && given.length > 0 ? moved(o, name, answered()) : answered();
 };

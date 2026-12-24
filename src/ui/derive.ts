@@ -34,6 +34,7 @@ import { tabNamed } from './settings-rows.js';
 import { namedTask } from '../core/task-name.js';
 import type { Known } from '../core/commands.js';
 import { misfit } from '../core/router.js';
+import { rowsCalled } from '../providers/models.js';
 import { isUnknown } from '../core/schema.js';
 
 /** Nothing on screen moves by itself: the clock can stop (2.1d iv). Nothing is in progress — the one list of what is
@@ -70,7 +71,7 @@ export const uiMoved = (e: Stamped, asProfile: (word: string) => Profile | null)
   const moved = e.type === 'profile.changed' ? asProfile(e.profile) : null;
   if (moved !== null) return { profile: moved };
   if (e.type === 'room.away') return { away: { taskId: e.taskId, lines: e.lines } };
-  return e.type === 'shadow.changed' ? { shadow: { state: isUnknown(e.state) ? 'off' : e.state, line: e.line, mayConfirm: e.mayConfirm } } : null;
+  return e.type === 'shadow.changed' ? { shadow: { state: isUnknown(e.state) ? 'off' : e.state, line: e.line, mayConfirm: e.mayConfirm, elsewhere: e.elsewhere } } : null;
 };
 
 /** A repo nobody has said is in shadow. */
@@ -336,8 +337,11 @@ const plainRoute = (text: string, c: LineContext): LineRoute | null => {
   return addressed(c) === null ? null : { go: 'tell', id: c.attached ?? '' };
 };
 
-/** The names the board's workers go by: what stands where a command takes a task (`core/commands.ts Known`). */
-const knownIn = (c: Pick<ScreenContext, 'rows'>): Known => ({ workers: () => c.rows.flatMap((r) => (r.name === undefined || r.name === '' ? [] : [r.name])) });
+/** The names the board's workers and the listed models go by, as the daemon reads a command's words (`core/commands.ts Known`). */
+export const knownIn = (c: { readonly rows: readonly { readonly name?: string }[]; readonly fronts: FrontListResult | null }): Known => ({
+  workers: () => c.rows.flatMap((r) => (r.name === undefined || r.name === '' ? [] : [r.name])),
+  models: (said) => rowsCalled(c.fronts?.fronts ?? [], said).length > 0,
+});
 
 /** A line for Briefy: a turn now, or queued behind the one in flight. */
 const sent = (c: Pick<LineContext, 'busy'>): LineRoute => (c.busy ? { go: 'queue', id: '' } : { go: 'turn', id: '' });

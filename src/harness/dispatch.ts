@@ -89,7 +89,7 @@ const onceFor = async (tool: Tool, input: unknown, ctx: ToolContext, target: str
 export const carded = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision> => {
   const target = tool.alwaysOf?.(input) ?? null;
   const answer = await (target === null ? asks(tool, input, ctx) : onceFor(tool, input, ctx, target));
-  return ['y', 'allow', 'always'].includes(answer) ? 'allow' : { refused: cardRefused(tool.name, answer) };
+  return ['y', 'allow', 'always'].includes(answer) ? 'allow' : { refused: cardRefused(answer, tool.name) };
 };
 const recovering = async (tool: Tool, input: unknown, ctx: ToolContext): Promise<Decision | null> => {
   const taskId = ctx.turnKind === 'event' ? (tool.recoversOf?.(input) ?? null) : null;

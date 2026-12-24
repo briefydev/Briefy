@@ -651,6 +651,61 @@ const boundedBy = (bound: { n: number }, all = 1, here: Readonly<Record<string, 
 const fullFor = (id: string, waiting: string): string =>
   `the slot queue is full: task #${id} was not queued behind ${waiting} already waiting, as many as limits let wait; /resume ${id} once some have started, or raise queued in limits`;
 
+describe('a slot taken back once a person has answered', () => {
+  it('meets no count: not the daemon’s, its repo’s or its login’s, and nothing waiting goes before it', async () => {
+    const { s, order, wait } = recorded({ ...capsOf(1), login: () => 1 });
+    const codex = (): Start => ({ adapter: 'codex' });
+    wait(s.take('running', 'repo-a', 'build', codex), 'running');
+    wait(s.take('first', 'repo-a', 'first', codex), 'first');
+    wait(s.back('answered', 'repo-a', codex), 'answered');
+    await Promise.resolve();
+    expect([order, s.state()]).toEqual([['running', 'answered'], { taken: 2, waiting: 1, limit: 1 }]);
+    s.release('repo-a', 'answered');
+    expect(s.state()).toEqual({ taken: 1, waiting: 1, limit: 1 });
+  });
+
+  it('waits only for bytes the machine does not have, and takes them first', async () => {
+    const { s, order, wait } = weighed(4, 1);
+    wait(s.take('running'), 'running');
+    wait(s.take('next', '', 'first'), 'next');
+    wait(s.back('answered', ''), 'answered');
+    expect([s.blockedBy('answered'), s.positionOf('answered')]).toEqual(['memory', 1]);
+    s.release('', 'running');
+    await Promise.resolve();
+    expect([order, s.state().waiting]).toEqual([['running', 'answered'], 1]);
+  });
+});
+
+describe('a place given to the queue while its work waits on a person', () => {
+  it('starts what waits, is taken again at once, one over the count, and is given back once', async () => {
+    const { s, order, wait } = recorded(capsOf(1));
+    wait(s.take('goal', 'repo-a'), 'goal');
+    wait(s.take('build', 'repo-b'), 'build');
+    s.stepAside('goal');
+    s.stepAside('goal');
+    await Promise.resolve();
+    expect([order, s.state(), s.here('repo-a').running]).toEqual([['goal', 'build'], { taken: 1, waiting: 0, limit: 1 }, 0]);
+    s.stepBack('goal');
+    s.stepBack('goal');
+    expect([s.state().taken, s.here('repo-a').running]).toEqual([2, 1]);
+    s.stepAside('goal');
+    s.release('repo-a', 'goal');
+    s.stepBack('goal');
+    expect(s.state().taken).toBe(1);
+  });
+
+  it('keeps its bytes booked, as its process is alive', async () => {
+    const { s, wait } = weighed(4, 1);
+    wait(s.take('goal'), 'goal');
+    s.stepAside('goal');
+    wait(s.take('build'), 'build');
+    expect([s.state().taken, s.blockedBy('build')]).toEqual([0, 'memory']);
+    s.release('', 'goal');
+    await Promise.resolve();
+    expect(s.state()).toMatchObject({ taken: 1, waiting: 0 });
+  });
+});
+
 describe('a bound on how many starts wait', () => {
   it('refuses a new build start at the bound, said why, and still queues every better rank and every kept start', async () => {
     const { s, order, wait } = boundedBy({ n: 2 });

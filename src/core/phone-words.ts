@@ -16,7 +16,7 @@ const HINTS: readonly (readonly [string, string])[] = [
   [' — ^A a, read it, Enter sends it', ' — read it at your Mac; Enter sends it'],
   [' — ^A a opens it again', ' — your words from here open it again'],
   [' — ^A a tries again', ' — your words from here try again'],
-  // Full-auto not switched on (`shadow.ts notSwitchedOn`): the switch is the person's own act at the Mac (`front.ts ONLY_YOU`).
+  // Full-auto not switched on (`shadow.ts notSwitchedOn`): the switch is the person's own act at the Mac (`front-doors.ts ONLY_YOU`).
   [' · /mode, then ↵ switches it on', ' · it is switched on at your Mac'],
 ];
 

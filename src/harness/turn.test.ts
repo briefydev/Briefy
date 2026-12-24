@@ -265,8 +265,10 @@ describe('a turn with pictures, and a turn stopped (2026-09-24)', () => {
     const { error, said } = await stoppedWith();
     expect(error).toMatch(new RegExp(`^${STOPPED}, \\d+ s in\\. Ran: no tool\\. It had said nothing yet\\.$`, 'u'));
     // The vendor's fault was about its own words; the person's stop says itself, with no "send it again" on it.
-    expect(said).toMatchObject({ type: 'turn.error', message: error });
+    expect(said).toMatchObject({ type: 'turn.error', message: error, stopped: true });
     expect(said).not.toHaveProperty('fault');
+    // A stop Briefy gives a reason for is not the person's.
+    expect((await stoppedWith('Briefy restarted')).said).not.toHaveProperty('stopped');
   });
 
   // Both vendors' own SDKs end a stream you stop with no error at all.

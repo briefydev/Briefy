@@ -63,7 +63,7 @@ export const roomsOn = async (answer: string, o: { readonly checks?: readonly { 
 export const handingOver = async (): Promise<Held> => {
   const capability = capabilityNamed('raw-ollama', 'plan');
   const other: WorkerAdapter = { capability, spawn: () => { throw new Error('a room spawns no worker'); }, room: standInDoor(await tempDir(), capability) };
-  return roomsOn('go on in raw-ollama', { also: [other] });
+  return roomsOn('go on in raw-ollama (this machine)', { also: [other] });
 };
 
 /** Its CLI says it is out of quota, and the card carries it on in `raw-ollama` (`handingOver`, task row 113): whether

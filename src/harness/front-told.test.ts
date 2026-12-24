@@ -5,7 +5,7 @@ import { withinStop } from '../core/abort.js';
 import { createBus, type EventBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { offlineCandidate } from '../providers/offline.js';
-import type { ToolAnswer } from '../providers/types.js';
+import type { Launch, ToolAnswer } from '../providers/types.js';
 import { createTold } from './front-told.js';
 import { createWake } from './front-wake.js';
 import { noTasks } from './fixture.js';
@@ -16,13 +16,14 @@ const landed = (): Promise<void> => new Promise((done) => { setImmediate(() => {
 
 /** The news as the front keeps it, on a bus, with a chat whose thread a test can change. */
 const chat = (bus: EventBus = createBus()) => {
-  let thread = offlineCandidate().open();
-  const told = createTold(() => thread);
-  createWake({ bus, by: told.by, push: (input, routine, _news, by) => { told.lands({ lines: input.slice('event: '.length).split('\n'), routine, by }); return Promise.resolve(); } });
+  let thread = offlineCandidate().open(), on: Launch = 'sandbox';
+  const yours = {}, told = createTold((launch) => (launch === 'yours' ? yours : thread), () => on);
+  createWake({ bus, by: told.by, push: (_input, routine, _news, each) => { for (const { line, about, by } of each) told.lands({ lines: line.split('\n'), routine, about, by }); return Promise.resolve(); } });
   return {
     bus, told,
     fails: async (taskId: string): Promise<void> => { bus.emit({ type: 'task.failed', taskId, message: 'verifier: red' }); await landed(); },
     call: (work: (callId: string) => Promise<Result<unknown, string>> = () => Promise.resolve(ok('found')), id = 'c1'): Promise<ToolAnswer> => told.through({ call: (callId) => work(callId) }).call(id, 'act', {}),
+    sits: (launch: Launch): void => { on = launch; },
     moves: (): void => { thread = offlineCandidate().open(); },
   };
 };
@@ -81,6 +82,42 @@ describe('the news beside a call’s answer', () => {
     expect(c.told.unheard()).toEqual([]);
     c.moves();
     expect(c.told.unheard()).toHaveLength(2);
+  });
+});
+
+describe('a chat of two sessions', () => {
+  it('tells each of them the news once, whichever heard it first', async () => {
+    const c = chat(), boxed = c.told.turn(live(), { bare: false });
+    await c.fails('7');
+    expect(heard(await c.call())).toEqual(['7']);
+    boxed.ended({ ok: true });
+    c.sits('yours');
+    const own = c.told.turn(live(), { bare: false });
+    expect(own.opening).toHaveLength(1);
+    own.ended({ ok: true });
+    expect([c.told.unheard('sandbox'), c.told.unheard('yours')]).toEqual([[], []]);
+  });
+
+  it('tells a turn about some work of that work alone, as it begins and beside its calls', async () => {
+    const c = chat();
+    c.sits('yours');
+    await c.fails('5');
+    await c.fails('6');
+    const turn = c.told.turn(live(), { bare: false, of: (id) => id === '5' || id === '7' });
+    expect(turn.opening).toEqual([expect.stringContaining('task #5 failed')]);
+    await c.fails('8');
+    expect(heard(await c.call())).toEqual([]);
+    await c.fails('7');
+    expect(heard(await c.call())).toEqual(['7']);
+    turn.ended({ ok: true });
+    expect(c.told.unheard('yours').map((n) => n.about?.[0]?.taskId)).toEqual(['6', '8']);
+  });
+
+  it('counts a session as answered on after a turn of the model that went well, and no other', () => {
+    const c = chat(), took = (how: { readonly bare?: true; readonly ok: boolean }): boolean => { c.told.turn(live(), { bare: how.bare === true }).ended(how); return c.told.answered('yours'); };
+    expect([took({ ok: true }), c.told.answered('sandbox')]).toEqual([false, true]);
+    c.sits('yours');
+    expect([took({ ok: false }), took({ bare: true, ok: true }), took({ ok: true })]).toEqual([false, false, true]);
   });
 });
 

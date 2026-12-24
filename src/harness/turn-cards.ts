@@ -52,7 +52,7 @@ export const heldByCards = (t: { readonly bus: EventBus; readonly dispatcher: Di
       }
       const ended = (r: Came): void => {
         out.delete(call.id);
-        came.push(`${EVENT_PREFIX}the user answered the card your ${call.name} call waited on. It came to: ${r.ok ? toolText(r.value) : r.error}`);
+        came.push(`${EVENT_PREFIX}the card your ${call.name} call waited on has closed. The call came to: ${r.ok ? toolText(r.value) : r.error}`);
       };
       out.set(call.id, result.then(ended, (e: unknown) => { ended(err(e instanceof Error ? e.message : String(e))); }));
       return STILL_WAITS;

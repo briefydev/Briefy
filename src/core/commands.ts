@@ -13,19 +13,25 @@ type Group = (typeof GROUPS)[number];
 
 /** One word after a command's name, by what it may be: a task (its number, `#7` or `g3`, or a worker's name on the
  *  board), a number, one of a closed list of words, any one word (a name, a path, an address), or `text`, the rest of
- *  the line, where a command takes free words by design. */
-type Slot = { readonly is: 'task' | 'number' | 'word' | 'text' } | { readonly is: 'one'; readonly of: readonly string[] };
+ *  the line, where a command takes free words by design. `model` is the rest of the line too, and only where the whole
+ *  of it is a name or an id in the model list: a shown name can hold a space, and a sentence is never one. */
+type Slot = { readonly is: 'task' | 'number' | 'word' | 'text' | 'model' } | { readonly is: 'one'; readonly of: readonly string[] };
 
-/** One way a command's line reads: its words in order. `text` comes last. Words left out are the handler's to ask for. */
+/** One way a command's line reads: its words in order. `text` and `model` come last. Words left out are the handler's to ask for. */
 export type Form = readonly Slot[];
 
-const TASK: Slot = { is: 'task' }, NUMBER: Slot = { is: 'number' }, WORD: Slot = { is: 'word' }, TEXT: Slot = { is: 'text' };
+const TASK: Slot = { is: 'task' }, NUMBER: Slot = { is: 'number' }, WORD: Slot = { is: 'word' }, TEXT: Slot = { is: 'text' }, MODEL: Slot = { is: 'model' };
 const one = (...of: readonly string[]): Slot => ({ is: 'one', of });
 const ON_OFF = one('on', 'off'), VISIBILITY = one('public', 'private');
 /** A command that reads no word, one that reads a task, and one that reads a task or every open one. */
 const BARE: readonly Form[] = [[]], ONE_TASK: readonly Form[] = [[TASK]], TASK_OR_ALL: readonly Form[] = [[TASK], [one('all')]];
 /** `/drive`, and `/room`, its old name: a CLI to open, or one of its own words and what that word reads. */
 const DRIVE: readonly Form[] = [[WORD], [one('login'), WORD], [one('keys', 'revoke'), TASK], [one('revoke'), one('all')], [one('race'), WORD, WORD, TEXT], [one('spec'), WORD, TEXT], [one('resume')], [WORD, one('resume'), WORD]];
+
+/** The word `/role` takes to remove a role's saved choice, and the line that does, as the table, the handler and every
+ *  message that sends you to it say them. */
+export const CLEAR = 'clear';
+export const clearRole = (role: string): string => `/role ${role} ${CLEAR}`;
 
 export type Command = {
   readonly name: string;
@@ -122,10 +128,10 @@ export const COMMANDS: readonly Command[] = [
   // Typed, and off the menu (`menu: false`). The relay and a script have no dialogs, so the typed form stays a
   // handler for every one of them; what the menu does not list is a choice about the **menu**, which is a list of things
   // to do and not a list of everything that answers. `/help all` still lists them, and `/help` does not offer one.
-  { name: '/use', args: '<id>', takes: [[WORD]], help: 'Switch the chat model and keep it' , group: 'model', menu: false },
-  { name: '/role', args: '<role> [model|clear]', takes: [[one(...ROLES), WORD]], help: 'Choose the model for a role', more: '/role <role>: show the choice.\n/role <role> <model>: set it. The worker also takes opus, sonnet or haiku.\n/role <role> clear: clear it, for example /role reviewer clear.' , group: 'model', menu: false },
+  { name: '/use', args: '<id>', takes: [[WORD], [MODEL]], help: 'Switch the chat model and keep it' , group: 'model', menu: false },
+  { name: '/role', args: `<role> [model|${CLEAR}]`, takes: [[one(...ROLES), WORD], [one(...ROLES), MODEL]], help: 'Choose the model for a role', more: `/role <role>: show the choice.\n/role <role> <model>: set it. The worker also takes opus, sonnet or haiku.\n${clearRole('<role>')}: clear it, for example ${clearRole('reviewer')}.` , group: 'model', menu: false },
   { name: '/models', args: '', takes: BARE, help: 'List every model and what a turn costs', more: 'Also each role’s model, with the rule that chose it.' , group: 'model', menu: false },
-  { name: '/pin', args: '[task|repo] [adapter]', takes: [[one('repo'), WORD], [TASK, WORD]], help: 'Always use one model for a task or repo', more: 'With no adapter, it clears the pin.' , group: 'model', menu: false },
+  { name: '/pin', args: '[task|repo] [adapter]', takes: [[one('repo'), WORD], [TASK, WORD], [one('repo'), MODEL], [TASK, MODEL]], help: 'Always use one model for a task or repo', more: 'With no adapter, it clears the pin.' , group: 'model', menu: false },
   { name: '/room', args: '[cli|login|race|keys|revoke]', takes: DRIVE, help: 'Old name for /drive' , group: 'work', menu: false },
   { name: '/remove', args: '<task>', takes: ONE_TASK, help: 'Remove a finished or stopped task from the board', more: 'Planned work waiting on it continues, and /report and /diff still find it. The row menu’s “remove from the crew” and ^A X do the same.' , group: 'work', menu: false },
   { name: '/theme', args: '[clay|paper]', takes: [[one(...THEMES)]], help: 'Choose the colour theme', more: 'clay: dark. paper: light. Alone, it shows the current theme.' , group: 'system', menu: false },
@@ -165,7 +171,7 @@ export const requiredArgs = (c: Command): readonly string[] => [...c.args.replac
 export const commandNamed = (name: string): Command | null => COMMANDS.find((c) => c.name === name) ?? null;
 
 /** What a line's words are read against where a slot's set lives outside the table: the names workers go by now. */
-export type Known = { readonly workers: () => readonly string[] };
+export type Known = { readonly workers: () => readonly string[]; /** Whether words are, whole, a name or an id in the model list. */ readonly models?: (said: string) => boolean };
 export const NOBODY: Known = { workers: () => [] };
 
 /** `3`, `2.50`, and the marks a number is typed with: `#3`, `$5`. */
@@ -176,13 +182,13 @@ const fitsSlot = (slot: Slot, word: string, known: Known): boolean => {
   return slot.is !== 'number' || NUMERIC.test(word);
 };
 
-/** The slot a word stands in: the form's own at that place, or its closing `text`, which takes the rest of the line. */
-const slotAt = (form: Form, at: number): Slot | undefined => form[at] ?? (form.at(-1)?.is === 'text' ? form.at(-1) : undefined);
+/** The slot a word stands in: the form's own at that place, or its closing `text` or `model`, which takes the rest of the line. */
+const slotAt = (form: Form, at: number): Slot | undefined => form[at] ?? (form.at(-1)?.is === 'text' || form.at(-1)?.is === 'model' ? form.at(-1) : undefined);
 
 /** The way of a command's these words read as, or null where they fit none: each word given stands in a slot that
  *  takes it. Whether a line is the command's or a sentence is this and nothing else. */
 export const formOf = (c: Command, words: readonly string[], known: Known = NOBODY): Form | null =>
-  c.takes.find((form) => words.every((word, at) => { const slot = slotAt(form, at); return slot !== undefined && fitsSlot(slot, word, known); })) ?? null;
+  c.takes.find((form) => words.every((word, at) => { const slot = slotAt(form, at); return slot !== undefined && (slot.is === 'model' ? known.models?.(words.slice(form.length - 1).join(' ')) === true : fitsSlot(slot, word, known)); })) ?? null;
 
 /** A server of yours as `/model add` takes it (D18): a name of one word with no colon — the middle of every model id it
  *  yields — an address a request can be made to, and the **name** of the variable holding its key, if any: a key typed

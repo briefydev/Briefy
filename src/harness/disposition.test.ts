@@ -265,6 +265,15 @@ describe('what a restart picks up again', () => {
       store.close();
     }
   });
+  it('says nothing of a review that ends after its task was stopped, and leaves the row its reason', async () => {
+    const { store, cwd, id } = await finishedAt(), why = 'stopped by Briefy: its work landed without it';
+    expect(store.updateTask(id, { state: 'failed', summary: why, stopReason: why, lastAction: '' }).ok).toBe(true);
+    const merge = vi.fn(() => Promise.resolve(ok('merged')));
+    try {
+      await booted(store, cwd, { merge, beside: (bus) => { bus.emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [] }); return { stop: () => undefined }; } });
+      expect([merge.mock.calls.length, taskIn(store, id)?.lastAction, store.events(id, 10, ['task.alert'])]).toEqual([0, '', ok([])]);
+    } finally { store.close(); }
+  });
   // A task that ends asks for its own newest verdict: where that one's round went is read off the board, not every one's.
   it('lists the board no more often for the many verdicts stored than for one', async () => {
     const listed = async (others: number): Promise<number> => {
@@ -374,7 +383,7 @@ describe('what a restart picks up again', () => {
     gitSync(cwd, ['checkout', '-q', 'main']);
     await commitFiles(cwd, { [c.main]: 'main moved\n' }, 'main moved');
     const id = await finishedReviewed(store, cwd);
-    const tasks = { start: vi.fn(), join: vi.fn() };
+    const tasks = { start: vi.fn(), join: vi.fn(), kill: vi.fn() };
     // Real git outlasts two turns: a boot ends once every tip read and merge it started has answered.
     const pending: Promise<unknown>[] = [];
     const tracked = <T>(p: Promise<T>): Promise<T> => {
@@ -486,6 +495,12 @@ const reviewedClear = async (h: ReturnType<typeof recordedHarness>, taskId: stri
 /** What the take said of one task it held, as it reads now. */
 const noTakeOf = (h: ReturnType<typeof recordedHarness>, id: string) => (): string =>
   h.seen.flatMap((e) => (e.type === 'task.alert' && e.kind === 'no-take' && e.taskId === id ? [e.detail] : [])).join('');
+
+/** `id` reviewed clear and not taken, `said` being what the take says of it. */
+const heldSaying = async ({ h, id, cwd }: { readonly h: ReturnType<typeof recordedHarness>; readonly id: string; readonly cwd: string }, said: unknown): Promise<void> => {
+  await reviewedClear(h, id, cwd);
+  await vi.waitFor(() => { expect(noTakeOf(h, id)()).toEqual(said); });
+};
 
 const takenClear = async (s: Awaited<ReturnType<typeof fullAuto>>, id: string): Promise<readonly unknown[]> => {
   await reviewedClear(s.h, id, s.cwd);
@@ -627,15 +642,21 @@ describe('a verdict no check ran', () => {
     expect(merged).toEqual([]);
   });
 
+  it('neither merges nor publishes work whose branch changes nothing, though a review read it', async () => {
+    const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' });
+    const id = filedTask(h, 'nothing to do', { state: 'done', branch: 'briefy/task-empty', adapter: 'codex', model: 'm1' });
+    h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '', empty: true }] });
+    await heldSaying({ h, id, cwd }, expect.stringContaining('it changed nothing, so there is nothing to merge'));
+    expect(merged).toEqual([]);
+  });
+
   // A red that was there before the work is not sent back to the worker, but it is still red: full-auto does not merge it.
   it('holds a verdict whose every red was already red on the base, said still red, as before', async () => {
     const { h, merged, cwd } = await fullAuto({ name: 'test', run: 'true' });
     const id = filedTask(h, 'the work, red only where main is', { state: 'done', branch: 'briefy/task-base', adapter: 'codex', model: 'm1' });
     h.bus.emit({ type: 'task.verified', taskId: id, passed: false, checks: [{ name: 'test', ok: false, evidence: '4 failed', rule: '' }] });
     h.bus.emit({ type: 'task.alert', taskId: id, kind: 'declared', detail: 'still red, as before: 4 tests already failing on main — the verifier: red on the base too', onBase: { tests: 4, branch: 'main' } });
-    await reviewedClear(h, id, cwd);
-    const held = noTakeOf(h, id);
-    await vi.waitFor(() => { expect(held()).toBe(`not taken — still red, as before: 4 tests already failing on main — yours to /merge ${id} or /drop ${id}`); });
+    await heldSaying({ h, id, cwd }, `not taken — still red, as before: 4 tests already failing on main — yours to /merge ${id} or /drop ${id}`);
     expect(merged).toEqual([]);
   });
 });
@@ -981,7 +1002,7 @@ describe('where the work stands when nothing more will happen to it', () => {
   it.each([
     { why: 'quiet', note: 'nothing read this: its branch changes no file a review reads' },
     { why: 'waived', note: 'not reviewed: the judge saw the task line and the report, not the diff, and asked for no review' },
-    { why: 'unread', note: 'review could not be read: it read nothing, and once more when asked again' },
+    { why: 'unread', note: 'not reviewed: its review gave no verdict, and none when asked again' },
   ] as const)('takes a finished task nobody read on full-auto, with why as a note on its merge ($why)', async ({ why, note }) => {
     const s = await nobodyRead(why);
     await vi.waitFor(() => { expect(s.merged).toEqual([s.of]); });
