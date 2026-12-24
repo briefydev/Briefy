@@ -194,6 +194,10 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     for (const { questionId, options } of [...(d.asker.pending?.() ?? [])]) if (questionId.startsWith(`${cardsOf(taskId)}:`) && options.includes(ANY)) d.asker.answer?.(questionId, ANY);
     return ONCE;
   };
+  /** An `ALWAYS` is the yes of every card up that it covers: the chat's, which wait on no worker's card (`site-cards.ts`). */
+  const settleGranted = (): void => {
+    for (const { questionId, site } of [...(d.asker.pending?.() ?? [])]) if (site?.repo === d.repo && siteGranted(d.store, site)) d.asker.answer?.(questionId, 'y');
+  };
   /** The card for one worker, site and port, asked once however many connections — and hosts of it — wait on it. */
   const ask = async (host: string, site: string, o: Requester & { readonly gone: Gone; readonly key: string }): Promise<string> => {
     const { workerId, taskId } = o;
@@ -209,7 +213,10 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     if (taskId !== null && answer === LAPSED) { attempt(() => d.asker.withdraw(o.key)); nobodys({ site, destination, port: o.port, taskId, check: o.check }); }
     if (any && answer === ANY) return openTo(taskId, { host, site, port: o.port, workerId, check: o.check });
     const now = Date.now();
-    if (answer === ALWAYS) d.store.grant({ repo: d.repo, tool: EGRESS_GRANT, target: siteTarget(site, o.port), createdAt: now, expiresAt: now + GRANT.ttlMs, source: `egress:${workerId}` });
+    if (answer === ALWAYS) {
+      d.store.grant({ repo: d.repo, tool: EGRESS_GRANT, target: siteTarget(site, o.port), createdAt: now, expiresAt: now + GRANT.ttlMs, source: `egress:${workerId}` });
+      settleGranted();
+    }
     return answer;
   };
   /** Let through with no card, and said: a grant of the repo's, or your `ANY` for the task. */

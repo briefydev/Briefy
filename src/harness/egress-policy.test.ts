@@ -17,6 +17,8 @@ import { filedTask } from './fixture.js';
 import { announce, pausedOutcome } from './legs.js';
 import { permissionGate } from './permissions.js';
 import { requestTaskStop } from './task-stop.js';
+import { siteCards } from '../tools/site-cards.js';
+import { toolCtx } from '../tools/fixture.js';
 
 const REPO = '/repo';
 
@@ -504,6 +506,44 @@ describe('a site card across workers and dials', () => {
     expect(p.cards).toHaveLength(1);
     await askedOnResume(p, taskId, 'w-2');
   }));
+});
+
+describe('a chat’s card up when a worker’s is answered', () => {
+  /** The chat of a repo reaching a site, its card on the asker every repo's cards are listed on. */
+  const chatOf = (p: Proxied, repo = REPO) => siteCards(() => ({ ...toolCtx(repo, { store: p.store, bus: p.bus, curator: createCurator(p.store, p.bus, repo) }), ask: p.asker.ask }), () => []).reach;
+  const sites = (p: Proxied): readonly string[] => p.asker.pending().map((q) => `${q.site?.repo ?? 'a worker'} ${q.site?.host ?? ''}:${String(q.site?.port ?? '')}`);
+
+  it('takes the yes of an “always for this repo” that covers its site, and no other card does', async () => {
+    const p = proxied();
+    p.running('w-1');
+    const worker = p.reach('w-1', 'example.com'), chat = chatOf(p);
+    const covered = [chat({ host: 'example.com', port: 443 }), chat({ host: 'feeds.example.com', port: 443 })];
+    void chat({ host: 'example.com', port: 8080 });
+    void chat({ host: 'other.org', port: 443 });
+    void chatOf(p, '/other')({ host: 'example.com', port: 443 });
+    expect(p.up()).toHaveLength(6);
+    expect(await p.answered(ALWAYS, worker, ...covered)).toEqual([true, true, true]);
+    expect(sites(p)).toEqual([`${REPO} example.com:8080`, `${REPO} other.org:443`, '/other example.com:443']);
+  });
+
+  it.each([ONCE, ANY, 'no'])('stays up where the worker’s was answered “%s”', async (word) => {
+    const p = proxied();
+    p.running('w-1');
+    const worker = p.reach('w-1', 'example.com');
+    void chatOf(p)({ host: 'example.com', port: 443 });
+    await p.answered(word, worker);
+    expect(sites(p)).toEqual([`${REPO} example.com:443`]);
+  });
+
+  it('stays up where the store could not keep the grant', async () => {
+    const p = proxied();
+    p.running('w-1');
+    const worker = p.reach('w-1', 'example.com');
+    void chatOf(p)({ host: 'example.com', port: 443 });
+    vi.spyOn(p.store, 'grant').mockReturnValue(err(new Error('disk is full')));
+    await p.answered(ALWAYS, worker);
+    expect(sites(p)).toEqual([`${REPO} example.com:443`]);
+  });
 });
 
 describe('a card answered “any site for this task”', () => {

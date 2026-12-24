@@ -1,6 +1,7 @@
 // **A site off the list is a card of the chat's**, as a worker's is (`harness/egress-policy.ts`), asked once a site in a
-// turn, and not at all where an "always for this repo" covers it. Nothing reads what passes there, so the card says a yes
-// lets the command write there too: a code host reached by its address, or one of the person's own, takes a push on it.
+// turn, and not at all where an "always for this repo" covers it: one given while the card is up is its yes. Nothing
+// reads what passes there, so the card says a yes lets the command write there too: a code host reached by its address,
+// or one of the person's own, takes a push on it.
 import { siteGranted, siteTarget } from '../memory/grants.js';
 import type { OwnCall } from '../providers/types.js';
 import type { ToolContext } from './types.js';
@@ -45,7 +46,7 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
       const ctx = context(), site = siteTarget(host, port);
       if (ctx.turnId !== turn) { said.clear(); waits = []; turn = ctx.turnId; }
       if (siteGranted(ctx.store, { repo: ctx.repo, host, port })) return true;
-      const answer = said.get(site) ?? ctx.ask(cardOf(site, running()), ['y', 'n']);
+      const answer = said.get(site) ?? ctx.ask(cardOf(site, running()), ['y', 'n'], { site: { repo: ctx.repo, host, port } });
       said.set(site, answer);
       waitsOn(site, answer);
       return await answer === 'y';
