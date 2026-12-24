@@ -13,7 +13,7 @@ import { fixesOf } from './review.js'; import { mustFixLine, unfixedIn } from '.
 import { FILED_READ, filedEvent } from './filed-word.js';
 import { namesWork } from '../ui/links.js';
 import { REVIEW_UNREAD } from './reviewed.js';
-import { TESTS_CUT } from './test-files.js'; import { PROVEN } from './verify.js';
+import { TEST_FILES_NAMES } from './test-files.js'; import { PROVEN } from './verify.js';
 import { shortened } from '../core/phrase.js';
 import { titledText, wholeTitleOf } from '../ui/work-title.js';
 
@@ -27,7 +27,7 @@ const MARKDOWN_PAIR = 2;
 
 /** The verifier's own checks (`verify.ts`), with the names an older verdict gave them: Briefy's contract with its worker, not the repo's — a reviewer reads
  *  `test ✓ · lint ✓`, never `brief ✓ · committed ✓`. */
-const OWN_CHECKS: ReadonlySet<string> = new Set(['brief', 'committed', 'summary', 'checks', TESTS_CUT, 'suite held', 'assertions', 'constraints']);
+const OWN_CHECKS: ReadonlySet<string> = new Set(['brief', 'committed', 'summary', 'checks', ...TEST_FILES_NAMES, 'suite held', 'assertions', 'constraints']);
 
 /** What ran on this machine, from the last verdict the verifier gave: `test ✓ · lint ✓`. */
 const checksRan = (store: Store, id: string): string => {

@@ -10,8 +10,8 @@ export const isTestFile = (path: string): boolean => TEST_PATH.test(path) || TES
 /** Whether git answered no — exited 1, as `merge-base --is-ancestor` says it — rather than failed to answer. */
 export const saidNo = (r: Result<string, Error>): boolean => !r.ok && 'code' in r.error && r.error.code === 1;
 
-/** The verdict's check on them, by name. */
-export const TESTS_CUT = 'tests cut';
+/** The verdict's check on them, by a name that is true whether lines went in or out; then the one an older verdict gave it. */
+export const TEST_FILES = 'test files', TEST_FILES_NAMES: readonly string[] = [TEST_FILES, 'tests cut'];
 
 /** `git diff --numstat -z` read as one line a file: `added⇥removed⇥path`, or for a moved file `added⇥removed⇥` and then
  *  its two paths. A binary file has `-` for both counts. */
@@ -24,7 +24,7 @@ const countedIn = (out: string): readonly string[] => [...out.matchAll(COUNTED)]
 /** **Every test file the base had that the change touched**, from git's own facts and no reading of what the lines
  *  say: each one deleted, moved, or modified at all, with its line counts. `touched` holds both names of a moved file
  *  (`verify.ts touchedIn`); '' where there are none. Read through Briefy's own record of the checkout's git dir. */
-export const testsCut = async (cwd: string, base: string, touched: readonly string[]): Promise<string> => {
+export const testsTouched = async (cwd: string, base: string, touched: readonly string[]): Promise<string> => {
   const files = touched.filter(isTestFile);
   if (files.length === 0) return '';
   const at = (args: readonly string[]): ReturnType<typeof daemonGit> => daemonGit(cwd, ['diff', '--no-ext-diff', '--no-textconv', '-M', '-z', ...args, base, 'HEAD', '--', ...files.map((f) => `:(top,literal)${f}`)], { raw: true });
@@ -35,4 +35,4 @@ export const testsCut = async (cwd: string, base: string, touched: readonly stri
 
 /** What a verdict said of the tests that a reviewer weighs (`review-session.ts reviewLineOf`), '' where it said nothing. */
 export const testsSaid = (checks: readonly { readonly name: string; readonly evidence: string; readonly warning?: boolean | undefined }[]): string =>
-  checks.filter((c) => c.name === TESTS_CUT && c.warning === true).map((c) => c.evidence).join(' · ');
+  checks.filter((c) => TEST_FILES_NAMES.includes(c.name) && c.warning === true).map((c) => c.evidence).join(' · ');
