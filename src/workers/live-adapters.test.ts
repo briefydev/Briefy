@@ -117,6 +117,9 @@ const RAW: EveryCall = {
   fetch: NO_SUCH_CALL, mcpTool: NO_SUCH_CALL, subAgent: NO_SUCH_CALL, question: NO_SUCH_CALL, outsideCommand: NO_SUCH_CALL,
 };
 type Spawned = Parameters<typeof import('node:child_process').spawn>;
+/** What a key's CLI is started with in the key's place; no forwarder listens there. */
+const KEY_ENV = { ANTHROPIC_API_KEY: 'briefy-masked', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' };
+vi.mock('./claude-key.js', async (real) => ({ ...await real<typeof import('./claude-key.js')>(), claudeOnKey: () => ({ env: KEY_ENV, forget: () => undefined }) }));
 vi.mock('node:child_process', async (real) => {
   const actual = await real<typeof import('node:child_process')>();
   return { ...actual, spawn: (...call: Spawned) => standInFor(call[1], call[2]) ?? actual.spawn(...call) };
@@ -137,15 +140,19 @@ const cliTold = (tool: string, input: unknown): Told => (adapter, o) => onCli(ad
   const said = [await run.hooked({ tool, input }, 'worker-0-0'), await run.answers({ subtype: 'can_use_tool', tool_name: tool, input, tool_use_id: 'u1' })].map((told) => JSON.stringify(told));
   return said.find((told) => !told.includes(MOVED_CALL)) ?? said.join('\n');
 });
-/** What a command answers that the CLI starts as it does each: by the prefix it was given, in its own environment. */
-const CLI_RUNS: Ran = (adapter, o, command) => onCli(adapter, o, ({ options: { env } }) => Promise.resolve(execFileSync(env?.['CLAUDE_CODE_SHELL_PREFIX'] ?? '', [command], { env, encoding: 'utf8' })));
+/** What a command answers that the CLI starts as it does each: by the prefix it was given, in its own environment, which
+ *  has the CLI's `login`. */
+const cliRuns = (login: Readonly<Record<string, string>>): Ran => (adapter, o, command) => onCli(adapter, o, ({ options: { env } }) => {
+  expect(env).toMatchObject(login);
+  return Promise.resolve(execFileSync(env?.['CLAUDE_CODE_SHELL_PREFIX'] ?? '', [command], { env, encoding: 'utf8' }));
+});
 const CLAUDE: EveryCall = {
   shell: cliTold('Bash', LS), fileEdit: cliTold('Write', { file_path: 'a.txt', content: 'x' }), fetch: cliTold('WebFetch', { url: 'https://example.com', prompt: 'read it' }),
   mcpTool: cliTold('mcp__docs__search', { query: 'x' }), subAgent: cliTold('Agent', { description: 'look', prompt: 'look' }), briefyTool: cliTold('mcp__briefy__browser_do', { goal: 'open the page' }),
   question: cliTold('AskUserQuestion', { questions: [{ question: 'Which name?', header: 'Name', multiSelect: false, options: [{ label: 'old', description: '' }, { label: 'new', description: '' }] }] }),
   outsideCommand: cliTold('mcp__briefy__outside', LS),
 };
-const AFTER_MOVE: Partial<Readonly<Record<AdapterId, EveryCall>>> = { 'claude-code': CLAUDE, 'raw-openai': RAW, 'raw-anthropic': RAW, 'raw-ollama': RAW };
+const AFTER_MOVE: Partial<Readonly<Record<AdapterId, EveryCall>>> = { 'claude-code': CLAUDE, 'claude-code-key': CLAUDE, 'raw-openai': RAW, 'raw-anthropic': RAW, 'raw-ollama': RAW };
 /** What the gate makes of a command of the administrator's from an open worker of `adapter`: the cards on auto-edits, and what
  *  full-auto parks. `now`: the CLI's own mode decides the call. */
 const adminAsked = async (adapter: WorkerAdapter, now: Pick<PermissionRequest, 'cliDecidesNow'>): Promise<readonly (readonly number[])[]> => {
@@ -165,7 +172,7 @@ const adminAsked = async (adapter: WorkerAdapter, now: Pick<PermissionRequest, '
 };
 const RAW_RUNS: Ran = (adapter, o, command) => rawTold('bash', { command })(adapter, o);
 /** An adapter that declares `mayOpen` shows here how a command of its worker runs. */
-const RUNS: Partial<Readonly<Record<AdapterId, Ran>>> = { 'claude-code': CLI_RUNS, 'raw-openai': RAW_RUNS, 'raw-anthropic': RAW_RUNS, 'raw-ollama': RAW_RUNS };
+const RUNS: Partial<Readonly<Record<AdapterId, Ran>>> = { 'claude-code': cliRuns({}), 'claude-code-key': cliRuns(KEY_ENV), 'raw-openai': RAW_RUNS, 'raw-anthropic': RAW_RUNS, 'raw-ollama': RAW_RUNS };
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -189,10 +196,10 @@ describe('the worker on your API key', () => {
     const said = (o: { readonly codexLogin: boolean }) => [ids({ ...NOTHING_SIGNED_IN, ...o }).includes('codex'), signedOutWorkers({ ...NOTHING_SIGNED_IN, ...o }).map((w) => w.id)];
     expect([said({ codexLogin: false }), said({ codexLogin: true })]).toEqual([[false, ['codex']], [true, []]]);
   });
-  it('lets the plan’s own CLI and the workers whose model calls the daemon makes start open, and no other yet', () => {
+  it('lets the vendor’s own CLI, on a plan or a key, and the workers whose model calls the daemon makes start open, and no other yet', () => {
     const all = everyWorker();
     expect(all.map((a) => a.capability.id)).toEqual(expect.arrayContaining(['claude-code', 'claude-code-key', 'codex', 'codex-native', 'raw-ollama', 'raw-openai', 'raw-anthropic']));
-    expect(all.filter((a) => a.capability.mayOpen !== undefined).map((a) => a.capability.id)).toEqual(['claude-code', 'raw-openai', 'raw-anthropic', 'raw-ollama']);
+    expect(all.filter((a) => a.capability.mayOpen !== undefined).map((a) => a.capability.id)).toEqual(['claude-code', 'claude-code-key', 'raw-openai', 'raw-anthropic', 'raw-ollama']);
   });
   it('lets only a worker open whose every call after the move to the sandbox is refused', () => onMoved(async (o) => {
     for (const adapter of everyWorker().filter((a) => a.capability.mayOpen !== undefined)) {
@@ -223,7 +230,7 @@ describe('the worker on your API key', () => {
     // Where no mode of a CLI decides: a card on auto-edits, and parked on full-auto. Where one does, on full-auto: neither, or parked all the same.
     const asked = [[1, 0], [0, 1]], left = { asked, decided: [0, 0] }, never = { asked, decided: [0, 1] }, told: (readonly [string, unknown])[] = [];
     for (const adapter of everyWorker().filter((a) => a.capability.mayOpen !== undefined)) told.push([adapter.capability.id, { asked: await adminAsked(adapter, {}), decided: (await adminAsked(adapter, { cliDecidesNow: true }))[1] }]);
-    expect(Object.fromEntries(told)).toEqual({ 'claude-code': left, 'raw-openai': never, 'raw-anthropic': never, 'raw-ollama': never });
+    expect(Object.fromEntries(told)).toEqual({ 'claude-code': left, 'claude-code-key': left, 'raw-openai': never, 'raw-anthropic': never, 'raw-ollama': never });
   });
   // The native route takes no task over from another one.
   it('keeps work open through a move to a worker whose commands run in another shell, where git asks in both', () => onDaemon(async ({ adapters, started, start }) => {

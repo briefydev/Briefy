@@ -79,7 +79,7 @@ const capabilityOn = (id: 'claude-code' | 'claude-code-key', quota: 'plan' | 'ap
   network: 'self',
   screen: 'stream', attach: true,
   // With no sandbox its own permission mode decides each call, and Briefy asks first at its hard limits (`claude-open.ts`).
-  ...(quota === 'plan' ? { mayOpen: '$SHELL' as const, cliDecides: true as const } : {}),
+  mayOpen: '$SHELL', cliDecides: true,
   hostsTools: true,
   // Read when asked, not fixed at boot: the login's own catalog lands behind the boot (`catalog.ts`), and a model chosen
   // on the picker must be one this adapter declares, or the role row says it fell back. Each dated slot is the vendor's
