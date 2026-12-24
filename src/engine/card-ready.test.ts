@@ -22,7 +22,9 @@ const comes = (m: Mounted, card: Parameters<Mounted['fake']['emit']>[0]): void =
 const rowOf = (m: Mounted, words: string): number => m.app.frame().findIndex((r) => r.includes(words));
 /** A press on what is drawn now, with nothing brought to rest first. */
 const press = (m: Mounted, words: string): void => { const row = rowOf(m, words); click(m, (m.app.frame()[row] ?? '').indexOf(words), row, { unflushed: true }); };
-const alwaysTaken = (m: Mounted): void => { m.term.feed('a'); expect(answers(m)).toEqual(['always']); };
+/** A letter's answer: sent once the next key of a word would have come, with no other key pressed. */
+const lettered = (m: Mounted, letter: string): void => { m.term.feed(letter); vi.advanceTimersByTime(PAUSE_MS); };
+const alwaysTaken = (m: Mounted): void => { lettered(m, 'a'); expect(answers(m)).toEqual(['always']); };
 const entered = (m: Mounted): readonly unknown[] => { m.term.feed(ENTER); return answers(m); };
 const paused = (): void => { vi.advanceTimersByTime(PAUSE_MS + FRAME); };
 const ASKS = 'Do you want to proceed?';
@@ -98,6 +100,61 @@ describe('a card and the keys typed as it comes', () => {
     expect(shown).toContain('draft kept');
     expect(shown).toContain('Enter answers after');
     expect(m.app.frame().every((r) => r.length <= cols)).toBe(true);
+  });
+
+  describe('a letter that is one of a card’s keys', () => {
+    const LONG = 10_000;
+    const up = (card: Parameters<Mounted['fake']['emit']>[0] = PERMISSION): void => { comes(m, card); vi.advanceTimersByTime(LONG); };
+
+    it.each(['add a test', 'yes, and lint it', 'now fix it', 'so what is left', 'every test', 'very slow', '?why', 'aardvark'])('is text at the start of %j, however long the card has been up', (line) => {
+      up(asStamped({ type: 'permission.request', requestId: 'p1', taskId: '5', workerId: 'w110', tool: 'Bash', what: 'ls', blastRadius: 'this worktree', reversible: true, input: { command: 'ls' } }, { seq: 30, at: 30, repo: '/r/triage' }));
+      keys(m, line, 200);
+      vi.advanceTimersByTime(LONG);
+      expect(answers(m)).toEqual([]);
+      expect(m.app.state().aside?.draft.text).toBe(line);
+      expect(m.app.state().ui).toMatchObject({ choice: 0, detail: false, focus: 'input' });
+    });
+
+    it('answers alone, shows its row at once, and answers once however often it repeats', () => {
+      up();
+      m.term.feed('n');
+      vi.advanceTimersByTime(FRAME);
+      expect(screen(m)).toMatch(/❯ ?3\. No, nothing runs/u);
+      for (let i = 0; i < 5; i += 1) { m.term.feed('n'); vi.advanceTimersByTime(FRAME); }
+      expect(answers(m)).toEqual([]);
+      vi.advanceTimersByTime(PAUSE_MS);
+      expect(answers(m)).toEqual(['deny']);
+    });
+
+    it('is sent at once by Enter, and taken back by Backspace', () => {
+      up();
+      m.term.feed('n');
+      m.term.feed('\u007f');
+      vi.advanceTimersByTime(LONG);
+      expect(answers(m)).toEqual([]);
+      m.term.feed('n');
+      expect(entered(m)).toEqual(['deny']);
+    });
+
+    it('answers no other card than the one it was pressed at', () => {
+      up();
+      m.term.feed('a');
+      m.fake.emit(asStamped({ type: 'question.answered', questionId: 'p1', answer: 'deny' }, { seq: 31, at: 31, repo: '/r/triage' }));
+      comes(m, permission('p2'));
+      vi.advanceTimersByTime(LONG);
+      expect(answers(m)).toEqual([]);
+      alwaysTaken(m);
+    });
+
+    it('goes to your line with a paste after it, and leaves a digit, an arrow and Enter immediate', () => {
+      up({ type: 'question.asked', questionId: 'q1', text: 'run it?', options: ['y', 'n'], seq: 1, at: 1 });
+      m.term.feed('n');
+      m.term.feed('\u001b[200~o way\u001b[201~');
+      vi.advanceTimersByTime(LONG);
+      expect([answers(m), m.app.state().aside?.draft.text]).toEqual([[], 'no way']);
+      m.term.feed('2');
+      expect(answers(m)).toEqual(['n']);
+    });
   });
 
   it('is no answer on an Enter that lands as the card is drawn, and one on the next', () => {
@@ -245,7 +302,7 @@ describe('a card and the keys typed as it comes', () => {
 
     it('still answers on its own letter, and on Enter where no words came', () => {
       up();
-      m.term.feed('n');
+      lettered(m, 'n');
       expect(answers(m)).toEqual(['n']);
       comes(m, { ...YES_NO, questionId: 'q2' });
       vi.advanceTimersByTime(TYPED_LATELY_MS);

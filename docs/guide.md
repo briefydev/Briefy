@@ -1063,7 +1063,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   and Enter then answers only after an arrow, too; pressed before one, it says so. A card with set answers only, such as
   yes or no, has no such row: words and pictures you paste there go to your line as well. A key pressed in the first
   quarter second of a card, or within half a second of the key before it, is no answer to it, so one press never answers
-  two cards. After that, with no line begun, a word whose first letter is one of a card's keys still answers it.
+  two cards. A letter that is one of a card's keys moves the bar to its answer at once and is sent half a second later, or
+  at once on Enter. When another letter follows first, it was the start of a word, and the whole word goes to your line.
 - **A long conversation stays small.** On an API key, at 60% of the model's window, or at 120,000 tokens where the
   window is not known, the chat stops sending its oldest tool results and goes on. At 85%, or at the same 120,000, it
   starts again: from its own summary, its newest turns as they were with all they read, up to 15% of the window, and a few

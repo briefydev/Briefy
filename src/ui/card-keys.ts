@@ -260,4 +260,21 @@ const loginKey = (c: KeyContext, input: string): Command[] | null => {
   return input === 'n' ? [{ type: 'dismiss-login' }] : null;
 };
 
+/** The row a letter answers with, or -1. */
+export const rowOfAnswer = (q: Question | null, input: string): number => {
+  const answer = q === null ? null : answerFor(q, input);
+  return q === null || answer === null ? -1 : walkable(q).findIndex((ch) => ch.answer === answer);
+};
+
+/** **A letter that is a card's key may also begin a word**, so it waits for the next key (`engine/inputs.ts`): an answer,
+ *  the row for your words, what a card only shows, or what brings a hidden one back. A digit or a blank never waits. */
+export const letterHeld = (c: KeyContext): boolean => c.focus === 'card' && c.input.length === 1 && c.input !== ' ' && !OPTION_DIGITS.includes(c.input) && readsLetter(c);
+
+const readsLetter = (c: KeyContext): boolean => {
+  const q = c.question;
+  if (q === null) return loginKey(c, c.input) !== null;
+  if (c.ui.cardHidden === q.questionId) return (hidden(c)?.length ?? 0) > 0;
+  return c.ui.draftHeld !== true && !addressedCard(c.ui, q) && cardReads(q, c.input);
+};
+
 const cardAnswer = (c: KeyContext, input: string): Command[] | null => loginKey(c, input) ?? cardKey(c, input);

@@ -500,6 +500,7 @@ describe('createReconnect', () => {
       expect(m.frame().join('\n')).toContain(OLDER);
       m.term.feed('R');
       m.term.feed('R');
+      m.app.flush();
       if (reloads === 0) m.app.quit();
       expect(reloads).toBe(1);
       await m.app.done;

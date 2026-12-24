@@ -45,7 +45,7 @@ import { createTour } from './tour.js';
 import { cornerAnswered, cornerNamed, cornerSaid, createCall, createSay, type Say } from './say.js';
 import { modalScroller } from './modal.js';
 import { decodeStream } from './decode-stream.js'; import type { Input } from './input.js';
-import { paste } from './pty-input.js';
+import { createInputs } from './inputs.js';
 import { createEffects } from './effects.js';
 import { clientStallWatch, inputWord, LAG_SAMPLE_MS, timedClient } from './stalls.js';
 import { alone, applied, survive } from './survive.js';
@@ -312,20 +312,15 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     const line = away.changed(focused);
     if (line !== null) actions.say(line);
   };
+  const inputs = createInputs(s, { ...actions, ready, settle: () => { alone(settle); } });
   const handle = (i: Input): void => {
     watch.input(inputWord(i));
     boardRestInput(s, i.kind);
     // The machine's folder picker is modal: while it is out nothing you do reaches the cockpit but Esc (§C11).
     if (actions.pickerHolds(i)) return;
-    if (i.kind === 'key') {
-      if (i.input.length > 1) {
-        ready.burst(i.input);
-        if (actions.insertDrop(i.input)) return;
-      }
-      ready.key(i);
-      actions.apply(i.input, i);
-    } else if (i.kind === 'paste') { ready.pasted(i.text); paste(s, i.text, actions); }
-    else if (i.kind === 'mouse') actions.onMouse(i.report);
+    if (i.kind === 'key') inputs.key(i);
+    else if (i.kind === 'paste') inputs.pasted(i.text);
+    else if (i.kind === 'mouse') inputs.mouse(i.report);
     else if (i.kind === 'focus') focusChanged({ focused: i.focused });
     else { painter.reply(i.text); ready.reply(i.text); trace?.reply(i.text); }
   };
@@ -366,7 +361,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     trace?.stop();
     stopClock();
     keys.stop();
-    ready.stop();
+    inputs.stop();
     for (const off of offs) off();
     batch.stop();
   });
@@ -376,7 +371,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     flush: () => {
       batch.stop();
       settle();
-      ready.rest();
+      inputs.rest();
       settle();
       atRest(s, nowOf(s.props));
       painter.paintNow();

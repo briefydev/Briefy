@@ -29,8 +29,8 @@ export const BEGUN_MS = 1000;
 const ANSWER_WITHIN_MS = 1000;
 
 export type CardReady = {
-  /** A key is about to be routed. */
-  readonly key: (i: Extract<Input, { kind: 'key' }>) => void;
+  /** A key is about to be routed; `at`: when it was pressed, where that was before now. */
+  readonly key: (i: Extract<Input, { kind: 'key' }>, at?: number) => void;
   /** Text is about to be pasted. */
   readonly pasted: (text: string) => void;
   /** Several characters came as one key, without a paste's marks. */
@@ -166,10 +166,11 @@ export const createCardReady = (s: Session, o: { readonly write: (bytes: string)
   const more = (): void => { if (s.state().ui.movedTo !== undefined) s.patch({ movedTo: undefined }); };
 
   return {
-    key: (i) => {
+    key: (i, at) => {
+      if (!types(i)) return;
       const { ui } = s.state();
-      if (types(i)) pressedAt = now();
-      if (!types(i) || holdingKeys(ui) || (i.key.return && !begun())) return;
+      pressedAt = at ?? now();
+      if (holdingKeys(ui) || (i.key.return && !begun())) return;
       if (!i.key.return) more();
       if (forLine(i)) { if (!over(i.input)) stepBack(); }
       else if (wordsAt(s.derived().question, i.input)) over(i.input);
