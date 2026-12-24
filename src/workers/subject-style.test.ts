@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { commitFiles, tempDir, tempRepo } from './fixture.js';
-import { cased, recentSubjects, styleOf } from './subject-style.js';
+import { cased, recentSubjects, styleOf, typedAs } from './subject-style.js';
 
 describe('the commit subject style a repo keeps', () => {
   it('reads Conventional Commits where most subjects are, past git’s own merge and revert lines', () => {
@@ -24,6 +24,16 @@ describe('the commit subject style a repo keeps', () => {
     }
   });
 
+  it('types a title as its branch is named, only where the repo types its subjects and the title has none', () => {
+    const typed = styleOf(['feat: add a route', 'fix: keep the order']);
+    expect(typedAs('Keep the login redirect', 'fix/login-redirect', typed)).toBe('fix: Keep the login redirect');
+    expect(typedAs('docs: name the flag', 'feat/name-the-flag', typed)).toBe('docs: name the flag');
+    // A branch somebody else named says no type.
+    for (const branch of ['someone/login', 'login', 'constructor/x']) expect(typedAs('Keep the login redirect', branch, typed)).toBe('Keep the login redirect');
+    for (const none of [['Add the parser', 'Keep the order'], []]) expect(typedAs('Keep the login redirect', 'fix/login-redirect', styleOf(none))).toBe('Keep the login redirect');
+    expect(typedAs('', 'fix/login-redirect', typed)).toBe('');
+  });
+
   it('knows nothing from no subjects, blank ones or only git’s own', () => {
     for (const none of [[], ['', '  '], ['Merge branch main into x']]) expect(styleOf(none)).toEqual({ kind: 'unknown' });
   });
@@ -33,6 +43,7 @@ describe('the commit subject style a repo keeps', () => {
     await commitFiles(dir, { 'a.txt': 'a\n' }, 'feat: add a');
     await commitFiles(dir, { 'b.txt': 'b\n' }, 'fix: keep b');
     expect(await recentSubjects(dir)).toEqual(['fix: keep b', 'feat: add a', 'init']);
+    expect(await recentSubjects(dir, 'HEAD~1')).toEqual(['feat: add a', 'init']);
     expect(await recentSubjects(await tempDir())).toEqual([]);
   });
 });

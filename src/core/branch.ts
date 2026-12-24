@@ -121,3 +121,8 @@ export const uniqueBranch = (want: string, taken: readonly string[]): string => 
  *  commit. `''` for a name with no slash in it, which is never one of ours. */
 export const refRootOf = (branch: string): string => (branch.includes('/') ? (branch.split('/')[0] ?? '') : '');
 
+/** The type a branch is named by (`branchOf`); '' for one named otherwise, whose first segment says no kind of change. */
+export const branchTypeOf = (branch: string): BranchType | '' => {
+  const root = refRootOf(branch);
+  return Object.hasOwn(TYPES, root) ? TYPES[root] ?? '' : '';
+};

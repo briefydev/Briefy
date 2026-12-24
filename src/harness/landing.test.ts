@@ -17,6 +17,7 @@ import { pausedOutcome } from './legs.js';
 import { worded } from './merge-way.js';
 import { reviewable } from './review-session.js';
 import { git } from './results.js';
+import { landingTitleOf } from '../ui/work-title.js';
 import { ownerPaused } from './park.js';
 import { fakeDone, fakeGoalDone } from './completion-fixture.js';
 import { recordExistingGoalParts } from './accepted-goal-fixture.js';
@@ -48,7 +49,7 @@ const landingOf = (repo: string, store: ReturnType<typeof freshStore>, fixes: st
     fixes.push(id);
     return ok(id);
   };
-  return { seen, landing: createLanding({ ...(alone === undefined ? {} : { alone }), bus, rowsOf: () => taskRows(store).filter((r) => r.goalId === 'g1'), stateOf: (r) => r.state, fileTask, credit: (message) => Promise.resolve({ message, omitted: '' }), worded: (message, at) => worded(git, repo, { message, ...at }), ...(landsOn === undefined ? {} : { landsOn }) }) };
+  return { seen, landing: createLanding({ ...(alone === undefined ? {} : { alone }), bus, rowsOf: () => taskRows(store).filter((r) => r.goalId === 'g1'), stateOf: (r) => r.state, fileTask, titleOf: (row) => landingTitleOf(row, store), credit: (message) => Promise.resolve({ message, omitted: '' }), worded: (message, at) => worded(git, repo, { message, ...at }), ...(landsOn === undefined ? {} : { landsOn }) }) };
 };
 /** Completed fixture work reopens before it can be parked or blocked, as the persisted lifecycle requires. */
 const interrupt = (store: ReturnType<typeof freshStore>, id: string, state: string): void => {
@@ -70,6 +71,43 @@ const interruptedRows = (store: ReturnType<typeof freshStore>, state: string): v
   expect(store.updateTask('3', { state: 'queued' }).ok).toBe(true);
   expect(fakeDone(store, '3', { mode: 'review' }).ok).toBe(true);
 };
+
+/** Goal g1 open in a repo, and a task of it in `state` whose branch holds two commits past the goal's tip. */
+const twoCommits = async (state: 'done' | 'failed') => {
+  const repo = await tempRepo(), store = freshStore();
+  const goal = await openGoal(repo, 'migrate the server', NO_RULES);
+  if (!goal.ok) throw goal.error;
+  const at = join(await tempDir(), 'w');
+  gitSync(repo, ['worktree', 'add', '-q', '-b', 'feat/migrate', at, goal.value.branch]);
+  for (const [file, subject] of [['api.test.ts', 'pin the HTTP API'], ['api.ts', 'replace the router']] as const) {
+    writeFileSync(join(at, file), `export const said = '${subject}';\n`);
+    commitAll(at, subject);
+  }
+  const id = filedTask({ store }, 'Migrate the HTTP layer to Fastify. Keep the API.', { state, branch: 'feat/migrate', goalId: 'g1' });
+  /** What the goal's branch was last landed with, once every finished task is on it. */
+  const landed = async (): Promise<readonly string[]> => {
+    await landingOf(repo, store).landing.land('g1', goal.value);
+    return gitSync(repo, ['log', '-1', '--format=%B', goal.value.branch]).trim().split('\n\n');
+  };
+  return { repo, store, goal: goal.value, id, landed };
+};
+
+describe('a task of several commits landing on its goal’s branch', () => {
+  it('is titled by the task, its commits listed under it', async () => {
+    const t = await twoCommits('done');
+    expect(await t.landed()).toEqual(['Merge: Migrate the HTTP layer to Fastify', '- pin the HTTP API\n- replace the router', `Briefy-Task: ${t.id}`]);
+    t.store.close();
+  });
+
+  it('brought in by the fix of its conflict, which has no commit of its own: titled by the task it brings', async () => {
+    const t = await twoCommits('failed'), at = join(await tempDir(), 'fix');
+    gitSync(t.repo, ['worktree', 'add', '-q', '-b', 'fix/migrate', at, t.goal.branch]);
+    gitSync(at, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'merge', '-q', '--no-ff', '-m', 'Bring the work in', 'feat/migrate']);
+    filedTask({ store: t.store }, 'Resolve the conflict', { state: 'done', branch: 'fix/migrate', goalId: 'g1' }, { kind: 'merge-fix', ref: t.id, facts: { files: ['api.ts'] } });
+    expect((await t.landed()).slice(0, 2)).toEqual(['Merge: Migrate the HTTP layer to Fastify', '- pin the HTTP API\n- replace the router']);
+    t.store.close();
+  });
+});
 
 describe('interrupted work landing', () => {
   it.each(['failed', 'blocked', 'paused'])('leaves %s work unlanded, and running and review branches too', async (state) => {

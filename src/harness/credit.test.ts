@@ -18,6 +18,7 @@ import { openGoal } from './integrate.js';
 import { createLanding } from './landing.js';
 import { worded } from './merge-way.js';
 import { git as inRepo, mergeTask } from './results.js';
+import { landingTitleOf } from '../ui/work-title.js';
 import { commitMore, git, readyTask, roomDoneAt, type Ready } from './task-fixture.js';
 import { reportJson } from './fixture.js';
 
@@ -203,7 +204,7 @@ const goalLanded = async (o: Setting): Promise<{ readonly messages: readonly str
   if (o.refused === true) refusingCoauthor(repo);
   if (o.own === true) writeHook(repo, OWN_HOOK);
   const { bus, said } = listening((e) => (e.type === 'goal.landed' ? `${e.outcome}: ${e.detail}` : null));
-  const landing = createLanding({ bus, rowsOf: () => taskRows(store), stateOf: (r) => r.state, fileTask: () => err('no fix task here'), credit: (m) => creditedWhereTaken({ git: inRepo, store, repo, inShort: true }, m), worded: (m, at) => worded(inRepo, repo, { message: m, ...at }) });
+  const landing = createLanding({ bus, rowsOf: () => taskRows(store), stateOf: (r) => r.state, fileTask: () => err('no fix task here'), titleOf: (row) => landingTitleOf(row, store), credit: (m) => creditedWhereTaken({ git: inRepo, store, repo, inShort: true }, m), worded: (m, at) => worded(inRepo, repo, { message: m, ...at }) });
   await landing.land('g1', goal.value);
   const messages = git(repo, ['log', '--merges', '--format=%B%x00', goal.value.branch]).split('\0').map((m) => m.trim()).filter((m) => m !== '');
   return { messages, said, repo, branch: goal.value.branch };

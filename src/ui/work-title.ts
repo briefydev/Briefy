@@ -13,6 +13,7 @@ import { isGoalId } from '../core/goal.js';
 import { parseBriefLine, withoutOneTask } from '../core/intent.js';
 import { shortened, withoutAsides } from '../core/phrase.js';
 import type { Result } from '../core/result.js';
+import { untitled } from '../core/task-name.js';
 import { ID_REF } from './links.js';
 import { c, widthOf, type Cell, type Ink } from './paint/model.js';
 import type { Store, TaskRow } from '../memory/store.js';
@@ -269,4 +270,21 @@ export const titledCells = (cells: readonly Cell[], titled: Lookup, o: { readonl
 const idIn = (text: string): Said | null => {
   const m = ID_REF.exec(text);
   return m === null ? null : { id: m[1] ?? m[2] ?? '', from: m.index, to: m.index + m[0].length };
+};
+
+/** The doors that file a task only to bring another task's branch in. */
+const BRINGS: ReadonlySet<string> = new Set(['land', 'merge-fix']);
+/** The task whose branch `row` was filed to bring in; undefined where it does work of its own, or brings in a goal's. */
+const broughtBy = (row: Pick<TaskRow, 'origin'>, store: StoredTitles): TaskRow | undefined => {
+  const { origin } = row;
+  if (origin === undefined || !BRINGS.has(origin.kind) || isGoalId(origin.ref)) return undefined;
+  const work = store.task(origin.ref);
+  return work.ok ? work.value ?? undefined : undefined;
+};
+/** **What the landing of several commits is called**: the task by its title; one Briefy filed to bring another task's
+ *  branch in, by that task, whose work it lands. '' for a row no prompt has named yet. */
+export const landingTitleOf = (row: Pick<TaskRow, 'id' | 'brief' | 'origin'>, store: StoredTitles): string => {
+  const work = broughtBy(row, store);
+  if (work !== undefined) return landingTitleOf(work, store);
+  return untitled(row.brief) ? '' : wholeTitleOf(row.id, store);
 };

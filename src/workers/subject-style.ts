@@ -1,5 +1,6 @@
 // How this repo writes its commit subjects, read off its own history rather than assumed (`rules-files.ts committing`):
 // a worker told "Conventional Commits" in a repo whose log is plain sentences wrote the one subject that stood out.
+import { branchTypeOf } from '../core/branch.js';
 import { daemonGit } from './daemon-git.js';
 
 /** The longest subject Briefy writes itself (`harness/salvage.ts reportSubject`): past it a one-line log wraps on a
@@ -32,6 +33,12 @@ export const styleOf = (subjects: readonly string[]): SubjectStyle => {
  *  repo keeps it (`rules-files.ts subjectSaid`); any other history, or none, takes any. */
 export const subjectFits = (subject: string, style: SubjectStyle): boolean => style.kind !== 'conventional' || CONVENTIONAL.test(subject);
 
+/** `title` as the style asks: where the repo types its subjects and the title has no type, the one `branch` is named by. */
+export const typedAs = (title: string, branch: string, style: SubjectStyle): string => {
+  const type = branchTypeOf(branch);
+  return title === '' || type === '' || subjectFits(title, style) ? title : `${type}: ${title}`;
+};
+
 /** A word of letters written lower, or with its one capital first: the only kind whose first letter is a style's to set. */
 const PLAIN_WORD = /^\p{L}\p{Ll}*$/u;
 /** **A headline's first letter as the repo writes its subjects — where its first word is a plain word** (the first-run
@@ -45,8 +52,8 @@ export const cased = (headline: string, style: { readonly capital: boolean }): s
   return `${style.capital ? head.toUpperCase() : head.toLowerCase()}${headline.slice(1)}`;
 };
 
-/** The checkout's last subjects, newest first, merges left out; none where git cannot read a history. */
-export const recentSubjects = async (dir: string): Promise<readonly string[]> => {
-  const log = await daemonGit(dir, ['log', '--no-merges', `-n${String(READ)}`, '--format=%s']);
+/** The last subjects of `ref`, newest first, merges left out; none where git cannot read a history. */
+export const recentSubjects = async (dir: string, ref = 'HEAD'): Promise<readonly string[]> => {
+  const log = await daemonGit(dir, ['log', '--no-merges', `-n${String(READ)}`, '--format=%s', ref, '--']);
   return log.ok ? log.value.split('\n') : [];
 };

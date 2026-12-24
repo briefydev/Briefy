@@ -134,3 +134,16 @@ describe('a merge keeps as final what its checks kept, in the project’s Export
     expect(existsSync(join(late.repo, 'Exports', 'Final'))).toBe(false);
   });
 });
+
+describe('the title a task of several commits is squashed under', () => {
+  it.each([
+    ['typed as its branch is, where the repo types its subjects', ['feat: add a list', 'fix: keep the order'], 'feat: add a file'],
+    ['the task’s own words, where the repo does not', ['Add a list', 'Keep the order'], 'add a file'],
+  ] as const)('%s', async (_, history, title) => {
+    const r = await readyTask({ before: (repo) => { history.forEach((subject) => git(repo, ['commit', '-q', '--allow-empty', '-m', subject])); } });
+    commitMore(r.path);
+    const merged = await mergeTask({ store: r.store, bus: recording().bus }, r.repo, r.id);
+    expect(merged.ok, merged.ok ? '' : merged.error).toBe(true);
+    expect(git(r.repo, ['log', '-1', '--format=%B']).trim().split('\n\n').slice(0, 2)).toEqual([title, '- work\n- more']);
+  });
+});

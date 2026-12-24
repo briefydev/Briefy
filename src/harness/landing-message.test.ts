@@ -147,6 +147,12 @@ describe('a landing is titled by its own first commit, never by one it was cut f
     expect(await landedTitle(repo, { branch: 'fix/update', base: tip })).toBe(EDIT);
   });
 
+  it('an update from main that brings several commits: the title it is given, over each of them', async () => {
+    const { repo, tip } = await movedOn('feat/edit', [EDIT, 'cover the edit command']);
+    const message = await messageFor((args) => inRepo(repo, args), { id: '21', brief: 'Bring main into this work.', branch: 'fix/update', base: tip }, 'main', { title: 'Edit links in place' });
+    expect(message).toBe(`Edit links in place\n\n- ${EDIT}\n- cover the edit command\n\nBriefy-Task: 21`);
+  });
+
   it('the work and a review-fix leg: the work', async () => {
     const { repo, root } = await movedOn('feat/edit', [EDIT, 'fix the review: keep tags when the url changes']);
     expect(await landedTitle(repo, { branch: 'feat/edit', base: root })).toBe(EDIT);

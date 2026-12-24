@@ -71,18 +71,17 @@ type Read = (args: readonly string[]) => Promise<{ readonly ok: true; readonly v
 
 /** **A task's landing is titled by the work, never by a leg's story**: a report is a leg's account, git keeps the work.
  *  One commit of its own is the whole work, its subject the title. Of several none speaks for the rest: a landing given
- *  the task's `title` says it, over a list of them, as a squash keeps none; one given none says the first, oldest first.
+ *  the task's `title` says it, over a list of them; one given none says the first, oldest first.
  *  Its own: on its branch and on none of `past` (the branch it lands on, and where that lands) nor its base, so neither
- *  work it was cut from nor what a merge brought in titles it. Where that leaves none, an update's branch, the first it
+ *  work it was cut from nor what a merge brought in titles it. Where that leaves none, an update's branch, what it
  *  brings past `past`; '' where it brings none, so the landing says what the task was asked (`landingMessage`). */
 const workSubject = async (read: Read, row: { readonly base?: string | null; readonly branch: string }, past: readonly string[], title: string): Promise<string> => {
   const subjects = async (left: readonly string[]): Promise<readonly string[]> => {
     const own = await read(['log', '--no-merges', '--reverse', '--format=%s', row.branch, ...left.filter((ref) => ref !== '').map((ref) => `^${ref}`), '--']);
     return own.ok ? own.value.split('\n').map((s) => s.trim()).filter((s) => s !== '') : [];
   };
-  const own = await subjects([row.base ?? '', ...past]);
-  if (own.length > 1 && title !== '') return [title, ...own.map((s) => `- ${s}`)].join('\n');
-  return own[0] ?? (await subjects(past))[0] ?? '';
+  const own = await subjects([row.base ?? '', ...past]), brought = own.length > 0 ? own : await subjects(past);
+  return brought.length > 1 && title !== '' ? [title, ...brought.map((s) => `- ${s}`)].join('\n') : brought[0] ?? '';
 };
 
 /** **What a goal landed, a line a task** (the third walk: a goal's merge body listed its reviews' verdicts — "…no defect is
