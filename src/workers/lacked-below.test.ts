@@ -53,6 +53,11 @@ describe('packages below the top that a checkout has not got', () => {
     await install(join(repo, 'packages/pricing'), 'vitest');
     await install(join(repo, 'apps/web'), '@scope/runner');
   });
+  /** A checkout of the project with `packages/pricing` its only folder that has packages of its own. */
+  const cutWithPricing = async (): Promise<Worktree> => {
+    await rm(join(repo, 'apps/web/node_modules'), { recursive: true });
+    return cut(repo);
+  };
 
   it('are named to the worker, on the start line and as the checks start, and the user’s own tree is left as it was', async () => {
     const before = treeOf(repo);
@@ -94,8 +99,7 @@ describe('packages below the top that a checkout has not got', () => {
   });
 
   it('are named where both checkouts have the package, at two versions', async () => {
-    await rm(join(repo, 'apps/web/node_modules'), { recursive: true });
-    const w = await cut(repo);
+    const w = await cutWithPricing();
     await install(join(w.path, 'packages/pricing'), 'vitest', '3.0.0');
     expect(await said(w)).toBe(`warning: the checks started on ${OTHER}packages/pricing (vitest 3.0.0, there 3.2.7)`);
   });
@@ -133,8 +137,7 @@ describe('packages below the top that a checkout has not got', () => {
   });
 
   it('are looked for again when a spare is claimed, so a folder installed since is named', async () => {
-    await rm(join(repo, 'apps/web/node_modules'), { recursive: true });
-    const w = await cut(repo);
+    const w = await cutWithPricing();
     await install(join(repo, 'client'), 'vitest');
     const claimed = await renameBranch(w, 'feat/claimed', NO_RULES, { fresh: true });
     if (!claimed.ok) throw claimed.error;
