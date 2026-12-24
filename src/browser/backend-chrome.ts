@@ -4,8 +4,9 @@
 // the user logs in once and stays logged in across daemon restarts, headed or headless as the caller says, spoken
 // to over its debugging pipe and no port (security pass, 2026-09-25). Nothing above knows which backend it is on:
 // `backend.ts` picks. One tab per caller (T42), as the extension keeps them in Briefy's window. It quits once no page
-// is open in it (`inUse`), and with the daemon: the pipe closes when the daemon goes, however it went — so the next
-// call launches it again (the logins stay in the profile; the tabs do not), and a Chrome some earlier daemon left on
+// is open in it, and with the daemon: the pipe closes when the daemon goes, however it went — so the next
+// call launches it again (the logins stay in the profile, and those a site keeps for the browser's life go along;
+// the tabs do not), and a Chrome some earlier daemon left on
 // a port is closed first. The recorder (T7) is the extension's — a page of Briefy's own is not the user's
 // browsing — and says so. Its window never comes to the front (T50): the launch opens no window of its own —
 // on macOS that first window activates the app and takes the keyboard — and every tab is made in the
@@ -27,6 +28,7 @@ import { toggleOn, type LiveProfile } from './chrome-find.js';
 import { bodyWords, pageScripts, type Scripts } from './page-scripts.js';
 import { CALL_TIMEOUT_MS, NUMBERS, type Answer, type Asked, type Call } from './protocol.js';
 import { replayOnCdp } from './cdp-replay.js';
+import { restoreCookies, sessionCookies, type SessionCookie } from './session-cookies.js';
 
 export type OwnDeps = {
   /** The binary, read at the launch: null on a machine with none. */
@@ -67,7 +69,7 @@ export type OwnChrome = {
   readonly stop: () => Promise<void>;
 };
 
-type Live = { readonly up: Launched; readonly scripts: Scripts; readonly words: (type: string, body: string) => string; readonly tabs: Map<number, CdpTab>; readonly browser: string; /** Each caller's tab (T42). */ readonly readers: Map<string, CdpTab>; /** Nobody can see its pages. */ readonly headless: boolean; /** The files its pages are saving now. */ readonly saving: Set<string>; /** Tabs a tab of ours opened, numbered and said at once, still attaching. */ readonly coming: Map<number, Promise<unknown>> };
+type Live = { readonly up: Launched; readonly scripts: Scripts; readonly words: (type: string, body: string) => string; readonly tabs: Map<number, CdpTab>; readonly browser: string; /** Each caller's tab (T42). */ readonly readers: Map<string, CdpTab>; /** The files its pages are saving now. */ readonly saving: Set<string>; /** Tabs a tab of ours opened, numbered and said at once, still attaching. */ readonly coming: Map<number, Promise<unknown>> };
 
 /** Where a backend's browser comes from: the own Chrome launched, the person's adopted through its
  *  door. `adoptBlank`: whether a blank tab the browser already has may serve as the reader — the own Chrome's
@@ -97,11 +99,6 @@ const noneToClose = (o: Pick<Extract<Call, { type: 'close' }>, 'tabId' | 'caller
 /** The recorder's calls are the extension's (T7): a page of Briefy's own Chrome is not the user's browsing. */
 const NOT_HERE: Answer = { of: 'error', code: 'not here', text: 'recording is the extension\'s: a page of Briefy\'s own Chrome is not your browsing' };
 const NO_CHROME = 'browser: no Chrome on this machine to open — /browser pair says the one step that loads the extension into yours';
-
-/** Whether anything still uses the browser, by what is open in it. A caller's tab is that caller's until it closes it,
- *  whatever it shows. In a window any other page may be the person's, so it counts; headless, nobody can be at one. */
-export const inUse = (o: { readonly headless: boolean; readonly callers: number; readonly pages: readonly string[]; readonly saving: number }): boolean =>
-  o.saving > 0 || o.callers > 0 || (!o.headless && o.pages.some((url) => url !== BLANK));
 
 /** The page targets the browser has now. */
 const pageTargets = async (cdp: Cdp): Promise<readonly { readonly targetId: string; readonly url: string }[]> => {
@@ -180,6 +177,8 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
   let calling = 0, opened = false;
   /** Tab numbers go on from one browser to the next, so a number from before never names another caller's tab. */
   let numbered = 0;
+  /** The sign-ins that would go with a browser let go unasked, for the next one. */
+  let carried: readonly SessionCookie[] = [];
 
   const gone = (why: string): void => {
     if (live === null) return;
@@ -203,9 +202,13 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     const l = live;
     const free = (): boolean => live === l && calling === 0 && !opened;
     if (l === null || !src.quits || !free()) return;
-    const used = async (): Promise<boolean> => inUse({ headless: l.headless, callers: [...l.readers.keys()].filter((who) => who !== REPLAYING).length, pages: l.headless ? [] : (await pageTargets(l.up.cdp)).map((t) => t.url), saving: l.saving.size });
-    const looked = await tryCatch(used);
-    if (!looked.ok || looked.value || !free()) return;
+    // Every page counts, a blank one or a popup nobody asked for too: it may be the person's, or a sign-in's.
+    const looked = await tryCatch(async () => (await pageTargets(l.up.cdp)).some((t) => t.targetId !== l.readers.get(REPLAYING)?.targetId) || l.saving.size > 0);
+    if (!looked.ok || looked.value) return;
+    // One whose cookies cannot be read stays up, rather than lose a sign-in.
+    const cookies = await tryCatch(() => sessionCookies(l.up.cdp));
+    if (!cookies.ok || !free()) return;
+    carried = cookies.value;
     d.log(`browser: ${l.browser} closed — no page is open in it`);
     await letGo(l);
   };
@@ -217,7 +220,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     if (!words.ok) return words;
     const up = await src.bringUp(o);
     if (!up.ok) return up;
-    const now: Live = { up: up.value.up, scripts: scripts.value, words: words.value, tabs: new Map(), browser: up.value.browser, readers: new Map(), headless: o.headless ?? false, saving: new Set(), coming: new Map() };
+    const now: Live = { up: up.value.up, scripts: scripts.value, words: words.value, tabs: new Map(), browser: up.value.browser, readers: new Map(), saving: new Set(), coming: new Map() };
     await now.up.cdp.call('Target.setDiscoverTargets', { discover: true });
     now.up.cdp.onClose(() => {
       gone(`${up.value.browser} — the connection closed`);
@@ -231,6 +234,9 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     });
     // A tab a tab of ours opened is ours too, and a file a page saves is said (`cdp-opened.ts`).
     await watchOpened({ cdp: now.up.cdp, tabs: () => now.tabs, adopt: (targetId) => adoptSoon(now, targetId), pushed: (tabId, fact) => { calls.pushed(tabId, fact); }, saving: now.saving, saved: useEnded });
+    const refused = await restoreCookies(now.up.cdp, carried);
+    carried = [];
+    if (refused > 0) d.log(`browser: ${String(refused)} cookies of the last browser were not taken back — a site may ask to sign in again`);
     live = now;
     d.log(`browser: ${up.value.said}`);
     d.changed?.();
@@ -357,6 +363,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
     wire: () => live?.up.cdp ?? null,
     browser: () => live?.browser ?? '',
     stop: async () => {
+      carried = [];
       await (live === null ? leaving : letGo(live));
     },
   };

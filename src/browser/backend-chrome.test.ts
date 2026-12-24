@@ -7,7 +7,7 @@ import { DEFAULT_CONFIG } from '../core/config.js';
 import { createBus } from '../core/events.js';
 import { createBrowsers } from '../workers/browsers.js';
 import { startBackends } from './backend.js';
-import { answeredOrClosed, createOwnChrome, inUse, type OwnChrome } from './backend-chrome.js';
+import { answeredOrClosed, createOwnChrome, type OwnChrome } from './backend-chrome.js';
 import { ownChrome, playwrightBuilds, systemChromes } from './chrome-find.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -52,23 +52,19 @@ describe('our own Chrome with no browser work', () => {
   });
 });
 
-describe('whether our own Chrome is still in use', () => {
-  const idle = { headless: false, callers: 0, pages: ['about:blank'], saving: 0 };
-  it.each([
-    ['a blank page is nobody’s', idle, false],
-    ['a caller’s tab is, though it shows nothing yet', { ...idle, headless: true, callers: 1 }, true],
-    ['a page in a window may be the person’s', { ...idle, pages: ['chrome://newtab/'] }, true],
-    ['a page left headless is nobody’s', { ...idle, headless: true, pages: ['https://a'] }, false],
-    ['a file still being saved is', { ...idle, headless: true, saving: 1 }, true],
-  ])('%s', (_what, o, used) => {
-    expect(inUse(o)).toBe(used);
-  });
-});
-
 /** Our own Chrome beside a site of one page, both gone after. */
-const withOwn = async (run: (o: { readonly own: OwnChrome; readonly origin: string; readonly looked: ReturnType<typeof vi.fn>; readonly said: readonly string[] }) => Promise<void>): Promise<void> => {
-  const server = createServer((_req, res) => {
-    res.writeHead(200, { 'content-type': 'text/html' });
+const withOwn = async (run: (o: { readonly own: OwnChrome; readonly origin: string; readonly looked: ReturnType<typeof vi.fn>; readonly said: readonly string[]; /** The cookie each page was asked for with. */ readonly cookies: readonly string[]; /** Ends the file `/file` is still sending. */ readonly finishFile: () => void }) => Promise<void>): Promise<void> => {
+  const cookies: string[] = [];
+  let finish = (): void => undefined;
+  const server = createServer((req, res) => {
+    if (req.url === '/file') {
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="a.bin"' });
+      res.write('half');
+      finish = () => { res.end('whole'); };
+      return;
+    }
+    cookies.push(req.headers.cookie ?? '');
+    res.writeHead(200, { 'content-type': 'text/html', ...(req.url === '/signin' ? { 'set-cookie': 'sid=kept; HttpOnly' } : {}) });
     res.end('<p>a page</p>');
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -78,7 +74,7 @@ const withOwn = async (run: (o: { readonly own: OwnChrome; readonly origin: stri
   const looked = vi.fn(() => Promise.resolve(binary)), said: string[] = [];
   const own = createOwnChrome({ binary: looked, profile: join(dir, 'chrome'), log: (line) => said.push(line) });
   try {
-    await run({ own, origin, looked, said });
+    await run({ own, origin, looked, said, cookies, finishFile: () => { finish(); } });
   } finally {
     await own.stop();
     server.close();
@@ -123,5 +119,39 @@ describe.skipIf(binary === '')('a tab of our own Chrome', () => {
     // A tab number from the browser before names no tab in this one.
     const old = first.ok && first.value.of === 'navigate' ? first.value.tabId : 0;
     expect(await own.ask({ type: 'get_text', tabId: old })).toMatchObject({ ok: true, value: { of: 'error', code: 'no tab' } });
+  }), TEST_MS);
+
+  onHost('keeps a sign-in that lasts for the browser’s life when it closes by itself, and forgets it when it was told to close', () => withOwn(async ({ own, origin, cookies }) => {
+    const goTo = (path: string): ReturnType<OwnChrome['ask']> => own.ask({ type: 'navigate', url: `${origin}${path}`, caller: 'a' }, { headless: true });
+    expect((await chromeStarted(() => goTo('/signin'), write)).ok).toBe(true);
+    await own.ask({ type: 'close', caller: 'a' });
+    await vi.waitFor(() => { expect(own.wire()).toBeNull(); }, WAIT_MS);
+    expect((await goTo('/after')).ok).toBe(true);
+    expect(cookies.at(-1)).toBe('sid=kept');
+    await own.stop();
+    expect((await goTo('/told')).ok).toBe(true);
+    expect(cookies.at(-1)).toBe('');
+  }), TEST_MS);
+
+  onHost('stays while any page is open, a blank one or one no caller has, and while a file is still being saved', () => withOwn(async ({ own, origin, finishFile }) => {
+    const goTo = (path: string): ReturnType<OwnChrome['ask']> => own.ask({ type: 'navigate', url: `${origin}${path}`, caller: 'a' }, { headless: true });
+    expect((await chromeStarted(() => goTo('/a'), write)).ok).toBe(true);
+    const wire = own.wire();
+    if (wire === null) throw new Error('the browser is not up');
+    /** Whether it is still up after it has answered often enough to have been let go. */
+    const stays = async (): Promise<boolean> => { for (let i = 0; i < 20; i += 1) await wire.call('Target.getTargets'); return own.wire() === wire; };
+    const others = await Promise.all(['about:blank', `${origin}/popup`].map((url) => wire.call('Target.createTarget', { url })));
+    await own.ask({ type: 'close', caller: 'a' });
+    expect(await stays()).toBe(true);
+    await wire.call('Target.closeTarget', { targetId: others[0]?.['targetId'] });
+    expect(await stays()).toBe(true);
+    const saving = new Promise<void>((resolve) => { wire.on((method) => { if (method === 'Browser.downloadWillBegin') resolve(); }); });
+    await goTo('/file');
+    await saving;
+    await own.ask({ type: 'close', caller: 'a' });
+    await wire.call('Target.closeTarget', { targetId: others[1]?.['targetId'] });
+    expect(await stays()).toBe(true);
+    finishFile();
+    await vi.waitFor(() => { expect(own.wire()).toBeNull(); }, WAIT_MS);
   }), TEST_MS);
 });
