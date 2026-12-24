@@ -103,7 +103,7 @@ describe('the gate on the merged tree', () => {
       await installBelow(repo);
       const sha = gitIn(repo, ['rev-parse', 'HEAD']);
       const ran = await ranIn(git, repo, { sha, from: gitIn(repo, ['rev-parse', 'main']), checks: [{ name: 'guard', run: 'sh guard.sh' }] });
-      expect(checksLine(ran)).toBe('guard ✓ · nested packages △ (client)');
+      expect(checksLine(ran)).toBe('guard ✓ · nested packages △ (client) · the checks ran on the main checkout\'s node_modules, which may not be the one this work names');
       expect((await gatedRecord(git, repo, { sha, contractAt: sha, ran }))?.checks).toEqual([{ name: 'guard', verdict: 'pass' }]);
     } finally {
       vi.unstubAllEnvs();
