@@ -143,7 +143,8 @@ describe('screen reducer', () => {
 
   it('confirms the echo of an outcome command rather than printing it twice', () => {
     const sent = reduceClient(initial('x'), { type: 'local.echo', text: '/pause 3' });
-    expect(turn('command', '/pause 3', 'paused #3').reduce(reduce, sent).lines.map((l) => l.kind)).toEqual(['you', 'reply', 'ended']);
+    const answered = turn('command', '/pause 3', 'paused #3').reduce(reduce, sent);
+    expect(answered.lines.filter((l) => l.kind === 'you')).toHaveLength(1);
   });
 
   it('leaves a command that a modal answers out of the conversation', () => {

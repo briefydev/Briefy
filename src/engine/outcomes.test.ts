@@ -115,7 +115,6 @@ describe('an outcome is a toast, and stays in the conversation', () => {
     expect([paused.filter((r) => r.includes('❯ /pause 3')).length, paused.filter((r) => r.includes('paused #3')).length]).toEqual([1, 1]);
     answered(m, { kind: 'command', input: '/merge 4', text: `/merge 4 ${TAKEN}` });
     const taken = m.frame();
-    process.stdout.write(`\n${taken.join('\n')}\n`);
     expect([taken.filter((r) => r.includes('❯ /merge 4')).length, taken.filter((r) => r.includes('/merge 4 accepted')).length]).toEqual([1, 1]);
   });
 
