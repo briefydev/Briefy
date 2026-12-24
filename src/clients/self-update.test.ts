@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { launcherOf, layoutOf, type Layout } from '../core/versions.js';
 import { tempDir } from '../workers/fixture.js';
 import { onHost } from '../workers/jail-fixture.js';
-import { installed, releaseKey, releaseOf, sayingVersion, sha256Of, type ReleaseKey } from './release-fixture.js';
+import { installed, releaseKey, releaseOf, sayingVersion, sha256Of, type ReleaseKey } from '../harness/release-fixture.js';
 import { latestRelease, newestRelease } from '../core/latest-release.js';
 import { linked, updateTo } from './self-update.js';
 

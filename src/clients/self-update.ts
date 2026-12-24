@@ -1,12 +1,8 @@
-// **Briefy updates itself, as agent CLIs do** (the owner, 2026-10-13). The release says what is newest in one signed
-// file, `latest.json` beside `install.sh` on briefy.sh: the version, and per platform the binary's url and sha256
-// (`core/latest-release.ts`: believed on its signature alone). Here: the binary fetched, gzipped where the release
-// has it so (`core/resumed-download.ts`: no clock on the whole, and a broken download goes on where it stopped), its
-// sha256 matched, run once in a folder of its own to say its version, then put in place by a rename —
-// `versions/<v>/briefy` (`core/versions.ts`) — and the link on the PATH moved to it by another. The last three
-// versions are kept, and the one the link names. Only a copy the install laid out updates itself: a checkout pulls,
-// and an npm install is told npm's own line, never this one's — which would lay a second copy beside npm's
-// (`install.ts installedAs`). What restarts the daemon onto it is the caller's (`update-notice.ts`, `briefy update`).
+// **Briefy updates itself**: the newest release's binary is fetched, matched to the sha256 in the signed `latest.json`
+// (`core/latest-release.ts`), run once to say its version, and put in place by a rename, then the link on the PATH moves to
+// it by another, so no step leaves half a program. Only a copy the install laid out does this: a checkout pulls, and an npm
+// install is told npm's own line, since a second copy beside npm's would hide it (`harness/install.ts installedAs`).
+// The caller restarts the daemon onto it (`update-notice.ts`, `briefy update`).
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readlinkSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, symlink } from 'node:fs/promises';
