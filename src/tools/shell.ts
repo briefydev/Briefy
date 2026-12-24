@@ -61,7 +61,7 @@ export const shell = measuring(defineTool({
     const repos = await reposOf(box, input.command, ctx);
     // A line left running is settled a beat after its start: later, the copy would take the person's own edits back too.
     const run = background ? startedOn : ran;
-    return kept(noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box?.storeShut), snap, input.command, ctx);
+    return kept(noted(await run(input.command, ctx, { box, asked: askedIn(where), pushes, repos }), noteOf(where), box), snap, input.command, ctx);
   },
 }));
 
@@ -103,9 +103,14 @@ const noteOf = (where: Where | null): string | null => {
   const shut = boxOf(where)?.shut ?? null;
   return shut === null ? null : `Briefy’s sandbox kept this folder read-only: ${shut}. A change here runs with outside: true, on the user’s yes.`;
 };
-/** …and, on a line that failed, a git store the sandbox kept read-only (`Sandbox.storeShut`): what git wrote there failed. */
-const noted = (answer: Result<string, string>, note: string | null, storeShut?: string): Result<string, string> => {
-  const told = answer.ok || storeShut === undefined ? answer : err(`${answer.error}\nBriefy’s sandbox kept the git store read-only: ${storeShut}. Commit, stash, switch and the like with the git tool.`);
+/** …and, on a line that failed, what may have failed it: a git store the sandbox kept read-only (`Sandbox.storeShut`), and
+ *  what a folder that did not answer in time left closed (`Sandbox.late`). */
+const failedNotes = (box: Pick<Sandbox, 'storeShut' | 'late'> | undefined): readonly string[] => [
+  ...(box?.storeShut === undefined ? [] : [`Briefy’s sandbox kept the git store read-only: ${box.storeShut}. Commit, stash, switch and the like with the git tool.`]),
+  ...((box?.late ?? '') === '' ? [] : [box?.late ?? '']),
+];
+const noted = (answer: Result<string, string>, note: string | null, box?: Pick<Sandbox, 'storeShut' | 'late'>): Result<string, string> => {
+  const told = answer.ok ? answer : err([answer.error, ...failedNotes(box)].join('\n'));
   if (note === null) return told;
   return told.ok ? toolOk(`${told.value}\n${note}`) : err(`${told.error}\n${note}`);
 };

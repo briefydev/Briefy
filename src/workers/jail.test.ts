@@ -11,7 +11,7 @@ import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
 import { bwrapArgs, chatReads, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type Jailed, type JailSpec } from './jail.js';
 import { browserInstalled } from './browser.js';
-import { seeCacheLogins } from './cache-logins.js';
+import { cachesLate, seeCacheLogins } from './cache-logins.js';
 import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
@@ -1273,9 +1273,9 @@ describe("the home's line", () => {
       writeFileSync(join(bin, 'find'), `#!/bin/sh\nuntil [ -e '${go}' ]; do sleep 0.05; done\nexec /usr/bin/find "$@"\n`, { mode: 0o755 });
       vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
       await seeCacheLogins(home);
-      expect(whole()).toBe(true);
+      expect([whole(), cachesLate(home)]).toEqual([true, 'A folder of packages you downloaded did not answer when Briefy last looked there for logins, so your download folders are closed: a build that needs them offline may fail.']);
       writeFileSync(go, '');
-      await vi.waitFor(() => { expect(whole()).toBe(false); }, { timeout: 10_000 });
+      await vi.waitFor(() => { expect([whole(), cachesLate(home)]).toEqual([false, '']); }, { timeout: 10_000 });
     } finally { writeFileSync(go, ''); vi.unstubAllEnvs(); }
   });
 

@@ -61,16 +61,20 @@ const look = async (root: string, closed: ReadonlySet<string>): Promise<Installe
 };
 
 const looks = boundedLook<Installed>('your user data folder', (last = NONE) =>
-  last.found === 0 ? 'without the programs in it' : `with the ${plural(last.found, 'program')} last found in it`);
+  last.found === 0 ? 'without the programs in it' : `with the ${plural(last.found, 'program')} last found in it`,
+  'Your user data folder did not answer when Briefy last looked there for programs: a tool that reads as missing may be installed.');
 /** **Looks for them**, but in the `closed` places, which hold logins. */
 export const lookForInstalled = async (home: string, closed: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<void> =>
-  looks.look(home, async () => { const at = dataFolder(home, env); return at === null ? NONE : look(at.root, new Set([...at.closed, ...closed])); });
+  looks.look(home, async () => { const at = dataFolder(home, env); return at === null ? NONE : look(at.root, new Set([...at.closed, ...closed])); },
+    () => [dataFolder(home, env)?.root ?? home, '-maxdepth', String(INSTALLED_PROGRAMS.depth), '-perm', '-111']);
 /** **The programs in your data folder**, as last found: the disk is not asked. */
 export const installedPrograms = (home: string): Installed => looks.last(home) ?? NONE;
 
+/** What a worker and its task are told where the last look was late. '' where it was not. */
+export const installedLate = looks.said;
 /** What a worker's rules say where the last look was late, or a budget ended it. '' where neither. */
 export const unreachedSaid = (home: string): string => {
   const { found, cut } = installedPrograms(home);
-  if (looks.late(home)) return 'Your user data folder did not answer when Briefy last looked there for programs: a tool that reads as missing may be installed.';
+  if (looks.late(home)) return installedLate(home);
   return cut ? `Your sandbox opens ${String(found)} programs from the user data folder, and Briefy stopped looking there at its limit: a tool that reads as missing may be installed.` : '';
 };
