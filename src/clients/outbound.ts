@@ -7,6 +7,7 @@ import { pausedLine } from '../core/words.js';
 import type { Stamped } from '../core/events.js';
 import { writtenLine } from '../memory/rules.js';
 import type { Client } from '../ui/client.js';
+import { repoCalled } from '../ui/repo-name.js';
 import { clipWords } from '../ui/paint/lay.js';
 import { faultOf } from '../harness/fault.js';
 import { HEADLINE_CHARS, headlineOf } from '../workers/report.js';
@@ -25,8 +26,9 @@ const withCosts = (text: string, costs: Readonly<Record<string, string>> | undef
  *  reattach (T10): the same text and the same answers either way (R29). The buttons carry a label and nothing
  *  else, so what each answer costs goes in the message — a card that names its consequences must name them
  *  wherever it can be answered. */
-export const card = (q: { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly consequences?: Readonly<Record<string, string>> | undefined; readonly secret?: true | undefined }): Outbound => {
-  const text = withCosts(q.text, q.consequences);
+export const card = (q: { readonly questionId: string; readonly text: string; readonly options: readonly string[]; readonly consequences?: Readonly<Record<string, string>> | undefined; readonly secret?: true | undefined; readonly repo?: string | undefined }): Outbound => {
+  const repo = repoCalled(q.repo);
+  const text = withCosts(repo === '' ? q.text : `${repo}: ${q.text}`, q.consequences);
   if (q.secret !== true && q.options.length > 0) return { text, options: q.options, questionId: q.questionId };
   return { text: `${text}\n${q.secret === true ? CARD_SECRET : CARD_IN_WORDS}`, questionId: q.questionId };
 };

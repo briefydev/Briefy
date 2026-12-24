@@ -11,6 +11,7 @@ import { taskFailed } from '../harness/fault.js';
 import { saidOnTheBus, type Client } from '../ui/client.js';
 import type { Painter } from './paint.js';
 import { FAILED, type Tell } from '../ui/live.js';
+import { isHere, repoCalled } from '../ui/repo-name.js';
 import { nowOf, type Session } from './session.js';
 
 /** `quiet` is for the one case where the conversation **already** has this news: a daemon command that answered
@@ -79,10 +80,11 @@ export const cornerSaid = (s: Session, e: Stamped, o: { readonly say: Say; reado
  *  never keeps saying what Esc put away — and a failure's message, which has no other corner. The message goes
  *  whole: the failure's glass card reads it into what, why and what to do, and keeps itself short (task row 117,
  *  `fault-card.ts`); a message cut at sixty characters was one no reading could make sense of. Null for every
- *  other event. */
-export const attentionLine = (e: Stamped): { readonly text: string; readonly note: 'fail' | 'info'; readonly fault?: Fault | undefined; /** The card it names. */ readonly card?: string; readonly short?: string } | null => {
-  if (e.type === 'question.asked' && e.taskId !== undefined) return { text: `#${e.taskId} asks a question`, short: `#${e.taskId} asks`, note: 'info', card: e.questionId };
-  if (e.type === 'permission.request') return { text: `#${e.taskId} asks for permission`, short: `#${e.taskId} asks`, note: 'info', card: e.requestId };
+ *  other event. `from`: the repo that asks, where it is not the one this window is on. */
+export const attentionLine = (e: Stamped, from = ''): { readonly text: string; readonly note: 'fail' | 'info'; readonly fault?: Fault | undefined; /** The card it names. */ readonly card?: string; readonly short?: string } | null => {
+  const by = from === '' ? '' : ` in ${from}`;
+  if (e.type === 'question.asked' && e.taskId !== undefined) return { text: `#${e.taskId}${by} asks a question`, short: `#${e.taskId}${by} asks`, note: 'info', card: e.questionId };
+  if (e.type === 'permission.request') return { text: `#${e.taskId}${by} asks for permission`, short: `#${e.taskId}${by} asks`, note: 'info', card: e.requestId };
   // A stop you made is no failure (T66 row 2): what you did answers in its own words, and the row says `stopped` — a red
   // `✕ failed · killed by you` sat over a switch's own answer (the owner's "3 vertical ugly errors", task row 113).
   return e.type === 'task.failed' && stoppedBy(e.message) === null ? { text: taskFailed(e.taskId, e.message), note: 'fail', fault: e.fault } : null;
@@ -95,9 +97,10 @@ const keptColours = (n: number): string => (n === 1 ? '1 running agent keeps its
  *  failing (T18 row 5) while its pane pulses (`motion.ts moved`) — quiet, because the card is its own surface
  *  and the failure is already the row's line. And the agents a theme switch leaves on their old colours (row 90),
  *  said in both places: the corner, and the conversation that keeps it. */
-export const cornerNamed = (e: Stamped, say: Say): void => {
+export const cornerNamed = (s: Pick<Session, 'state'>, e: Stamped, say: Say): void => {
   if (e.type === 'task.alert' && e.kind === 'misfiled') say(`#${e.taskId} ${e.detail}`);
-  const named = attentionLine(e);
+  const { attached, extra } = s.state();
+  const named = attentionLine(e, isHere(attached.folder, e.repo) ? '' : repoCalled(e.repo, extra.repos));
   if (named !== null) say(named.text, '', { quiet: true, note: named.note, fault: named.fault, card: named.card, short: named.short });
   if (e.type === 'theme.changed' && e.kept !== undefined) say(keptColours(e.kept));
 };

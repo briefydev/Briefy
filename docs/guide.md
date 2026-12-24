@@ -108,7 +108,9 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
 4. **Watch it work.** Workers on the left, sorted by what needs you; the chat in the middle; the board on the right
    with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. A
    goal's tasks land on the goal's own branch first: **Done today** marks them `on goal` until the goal is merged. Below
-   full-auto, a card asks before most risky steps.
+   full-auto, a card asks before most risky steps. A card opens only in a window on the repo it is for, or in the chat
+   that raised it; a window on another repo names that repo under **Needs you** and in the sidebar, and Enter on its
+   board row goes there.
 5. **Land it.** For **Add rate limiting to the upload route** (#3), use `/diff 3` to read it, `/merge 3` to merge it,
    or `/pr 3` for a pull request (needs `gh`).
 

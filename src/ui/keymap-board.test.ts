@@ -123,7 +123,7 @@ const sessionHere = (): ReturnType<typeof createSession> => createSession({
 
 it('answers and opens words for the selected pending plan beyond the hidden oldest card', () => {
   const oldest = { questionId: 'q-old', kind: 'plan' as const, text: 'plan for "oldest"', options: ['approve', 'cancel'], input: { tasks: [] } };
-  const selected = { ...oldest, questionId: 'q-selected', text: 'plan for "selected"', repo: '/other' };
+  const selected = { ...oldest, questionId: 'q-selected', text: 'plan for "selected"', repo: '/project' };
   const session = sessionHere();
   for (const [seq, question] of [oldest, selected].entries()) session.event({ ...question, type: 'question.asked', seq: seq + 1, at: seq + 1 });
   session.patch({ cockpit: onBoard, boardAt: selected.questionId, cardHidden: oldest.questionId });
@@ -131,7 +131,7 @@ it('answers and opens words for the selected pending plan beyond the hidden olde
   const digit = session.keyContext('1', NO_KEYS);
   expect(digit.question?.questionId).toBe(oldest.questionId);
   expect(digit.board?.find((row) => row.key === selected.questionId)?.answers).toEqual(['approve', 'cancel']);
-  expect(routeKey(digit)).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'q-selected', answer: 'approve', repo: '/other' }, said: 'briefy · approve' });
+  expect(routeKey(digit)).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'q-selected', answer: 'approve', repo: '/project' }, said: 'briefy · approve' });
   expect(routeKey({ ...digit, questions: [oldest] })).toEqual([{ type: 'say', text: 'that question is no longer available' }]);
   expect(routeKey({ ...digit, input: 't', questions: [oldest] })).toEqual([{ type: 'say', text: 'that question is no longer available' }]);
   expect(routeKey({ ...digit, questions: [oldest, { ...selected, options: ['new choice'] }] })).toEqual([{ type: 'say', text: 'that answer is no longer available' }]);
@@ -419,6 +419,11 @@ describe('the board’s keys', () => {
   it('give the keys to the chat for a row that is no task yet, where its card and its planning line are', () => {
     const board: readonly BoardKey[] = [...ROWS, { key: 'qp', chips: [], opens: '', loud: true }];
     expect(patchOf(press('', { return: true }, { boardAt: 'qp', board }))?.cockpit).toEqual(focusPane(onBoard, DOCK_PANE));
+  });
+
+  it('move this window to the repo of a row that is another repo’s', () => {
+    const board: readonly BoardKey[] = [...ROWS, { key: '/w/kanban', repo: '/w/kanban', kind: 'elsewhere', chips: [], opens: '', loud: true }];
+    expect(press('', { return: true }, { boardAt: '/w/kanban', board })).toEqual([{ type: 'line', text: '/repo /w/kanban' }]);
   });
 
   it('open one of your own agents on its own tab, as a click on its row does (task row 65)', () => {

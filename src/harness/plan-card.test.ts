@@ -52,7 +52,7 @@ it('keeps live and restored plan cards visible on the worker tab and attributed 
     expect(h.asker.waitedOn('g1')).toEqual([]);
     const live = reduce(initial('front'), event).questions[0];
     if (live === undefined) throw new Error('live plan was not restored');
-    for (const question of [live, questionOf({ ...pending, options: [...pending.options] }, '')]) {
+    for (const question of [live, questionOf({ ...pending, options: [...pending.options] })]) {
       const base = withWorker(wideFrame(), '57');
       const frame = { ...base, question, conversation: { ...base.conversation, screen: { ...base.conversation.screen, busy: true, questions: [question] } } };
       expect(cardHere([question], frame.ui)).toBe(question);

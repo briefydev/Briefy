@@ -17,7 +17,7 @@ import { open, thought, type Thinking } from './thinking.js';
 import { openedBy, type OpenTurns } from './open-turns.js';
 import { planningLast, replanned } from './planning-lines.js';
 import { blockNear, pastLine } from './ack-lines.js';
-import { cardKept, cardSent, deferCard, timedWaits, workedOf, type Wait } from './card-queue.js';
+import { cardKept, cardSent, deferCard, restoreQuestions, timedWaits, withQuestion, without, workedOf, type Wait } from './card-queue.js';
 import { answeredBy, heldFrom, intoReply, opened, saidOnce, settledBy, settledOf } from './said-once.js';
 
 /** What the conversation is made of (UITodo C, the flow map): your turns on a spine, the block a line compiled
@@ -88,7 +88,7 @@ export type Question = {
    *  The card is still the owner's and their answer is still what happens; this is the line they read before
    *  giving it, and the two are compared afterwards. */
   readonly shadow?: string;
-  /** The repo that asked (17.1): a card from another repo is drawn with its name and answered there. */
+  /** The repo that asked: its windows open the card, and every other names the repo. Absent on the machine's own. */
   readonly repo?: string;
   /** The front's call the card asks leave for (task row 100): that call's row says it waits on you. */
   readonly callId?: string;
@@ -112,8 +112,12 @@ export type Screen = Named & {
    *  ends: what it writes from there is held where it could say its answer again (`said-once.ts`). */
   readonly recorded?: string | null;
   readonly login: Login | null;
-  /** Every open question, oldest first; the head is rendered. */
+  /** The folder this window is on: whose cards open here. Absent, every card is this window's. */
+  readonly folder?: string;
+  /** This repo's open questions and the machine's own, oldest first; the head is rendered. */
   readonly questions: readonly Question[];
+  /** The cards other repos wait on you with: named on the sidebar and the board, never opened here. */
+  readonly elsewhere: readonly Question[];
   /** **When each of the chat's own cards was up** (no `taskId`: a worker's card does not hold the chat's turn): from
    *  when it came to when it left, `to` null while it is still up. A turn's worked time leaves these out, so a turn that
    *  sat an hour on an unanswered card does not say it worked an hour (owner, 2026-12-04, "Worked for 58m35s"). */
@@ -197,7 +201,7 @@ export type Retrying = Omit<Extract<Stamped, { type: 'turn.retry' }>, 'type' | '
 /** `since`: when the model began writing this call. */
 type Calling = { readonly turnId: string; readonly callId: string; readonly name: string; readonly input: Readonly<Record<string, string>>; readonly lines: number; readonly since: number };
 
-export const initial = (candidate: string, asks?: Parameters<typeof askedNames>[1]): Screen => askedNames<Screen>({ lines: [], turn: null, acking: null, login: null, questions: [], closing: [], pictures: [], nextSeq: 0, candidate, busy: false, open: [], tokens: { input: 0, output: 0, cacheRead: 0 }, held: null, window: null, served: null, lastTtftMs: null, contextPolicy: null, relay: false, browser: null, settings: 0, quiet: null, proved: {}, estimate: null, retry: null, doing: null, thinking: null, calling: null, guess: null }, asks);
+export const initial = (candidate: string, asks?: Parameters<typeof askedNames>[1]): Screen => askedNames<Screen>({ lines: [], turn: null, acking: null, login: null, questions: [], elsewhere: [], closing: [], pictures: [], nextSeq: 0, candidate, busy: false, open: [], tokens: { input: 0, output: 0, cacheRead: 0 }, held: null, window: null, served: null, lastTtftMs: null, contextPolicy: null, relay: false, browser: null, settings: 0, quiet: null, proved: {}, estimate: null, retry: null, doing: null, thinking: null, calling: null, guess: null }, asks);
 
 const cap = (lines: readonly Keyed[]): readonly Keyed[] => (lines.length > MAX_TRANSCRIPT_LINES ? lines.slice(-MAX_TRANSCRIPT_LINES) : lines);
 
@@ -408,18 +412,6 @@ type PermissionEvent = Extract<Stamped, { type: 'permission.request' | 'permissi
 const PERMISSION_TYPES: ReadonlySet<string> = new Set(['permission.request', 'permission.decision']);
 const isPermissionEvent = (e: Stamped): e is PermissionEvent => PERMISSION_TYPES.has(e.type);
 
-/** A card is its id: the permission request and the question that answers it are one card, so the second one to
- *  arrive must not double it — the request carries the fuller text, so it wins (R27 session), and the question carries
- *  the answers the gate takes, so its options win. */
-const withQuestion = (s: Screen, q: Question, onSeen: 'replace' | 'keep'): Screen => {
-  const seen = s.questions.find((x) => x.questionId === q.questionId);
-  const card = seen === undefined ? q : onSeen === 'keep' ? { ...seen, options: q.options } : { ...q, options: seen.options };
-  return { ...s, questions: seen === undefined ? [...s.questions, card] : s.questions.map((x) => (x === seen ? card : x)) };
-};
-
-/** The card is settled: gone from the open list and from the closing one alike, whichever it was on. */
-const without = (s: Screen, questionId: string): Screen => ({ ...s, questions: s.questions.filter((q) => q.questionId !== questionId), closing: s.closing.filter((q) => q.questionId !== questionId) });
-
 /** The card an event is about, wherever it stands: a permission you refused is drawn as a refusal from its own
  *  words, and this client had already closed it when it sent the answer. */
 const cardOf = (s: Screen, questionId: string): Question | undefined => s.questions.find((q) => q.questionId === questionId) ?? s.closing.find((q) => q.questionId === questionId);
@@ -580,7 +572,3 @@ const note = (s: Screen, text: string, failed = false): Screen => {
   const guess = failed ? fixGuess(text, { turnId: s.turn ?? '', again: null }) : null;
   return push(guess === null ? s : { ...s, guess }, { kind: failed ? 'failed' : 'note', text });
 };
-
-/** Questions restored from `status` on connect, so a client that reconnects can still answer. The daemon's list
- *  is the whole truth of what is open, so nothing is left closing: a card it still names is open again. */
-const restoreQuestions = (s: Screen, questions: readonly Question[]): Screen => ({ ...s, questions: [...questions], closing: [] });

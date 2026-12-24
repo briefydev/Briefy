@@ -82,6 +82,8 @@ export type Repo = {
    *  then the second line carries it after the branch: `main · ~/Desktop` (§P4). Two rows reading `f2` with the
    *  same branch under both are two rows you cannot tell apart, and one of them is a project you are not in. */
   readonly parent?: string;
+  /** A card of its waits on you: its second line says so. */
+  readonly asks?: true;
   readonly ahead?: number;
   readonly behind?: number;
   readonly state: State;
@@ -243,7 +245,9 @@ const branchCells = (r: Repo): readonly Cell[] => {
   // (the owner, 2026-09-17: "not matching with the design system").
   const branch = said === null ? c(r.focused === true || r.selected === true ? inkOf('subtext0') : inkOf('overlay0'), r.branch) : c(inkOf('overlay0'), NO_BRANCH[said]);
   const tracked = trackedOf(r);
-  return [c('plain', ' '.repeat(INDENT)), branch, ...parentCells(r), ...(tracked.length === 0 ? [] : [c('plain', ' '), ...tracked])];
+  // First, so a narrow sidebar cuts the branch and never the news.
+  const asks = r.asks === true ? [c(inkOf(STATE_WORD_INK.blocked), STATE_WORD.blocked), c(inkOf('overlay0'), ' · ')] : [];
+  return [c('plain', ' '.repeat(INDENT)), ...asks, branch, ...parentCells(r), ...(tracked.length === 0 ? [] : [c('plain', ' '), ...tracked])];
 };
 
 /** A repo sits on the sidebar's own ground whatever it is (the owner, 2026-12-13): the one you are on is told by its

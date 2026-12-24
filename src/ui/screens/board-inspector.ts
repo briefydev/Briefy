@@ -125,7 +125,7 @@ const stepLines = (steps: readonly PlanItem[], w: number): readonly Line[] => pa
 const KEY_WORDS: Readonly<Record<string, string>> = { m: 'merge', d: 'changes', r: 'try again', p: 'pause' };
 const KEY_ORDER: Readonly<Partial<Record<BoardKind, readonly string[]>>> = {
   working: ['t', '␣', 'd', 'p'], failed: ['r', 't', 'd'], merge: ['m', 'd', '␣'], ready: ['m', 'd'],
-  answer: ['␣', 'd'], asks: ['␣', 'd'], card: ['␣', 'd'],
+  answer: ['␣', 'd'], asks: ['␣', 'd'], card: ['␣', 'd'], elsewhere: ['o'],
 };
 const keysOf = (r: BoardRow, w: number): readonly Line[] => {
   const labels = new Map(r.chips.map((chip) => [chip.key, chip.label === 'Report' ? 'report' : KEY_WORDS[chip.key] ?? chip.label.toLowerCase()]));

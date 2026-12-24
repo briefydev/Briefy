@@ -20,7 +20,7 @@ import type { BoardSection } from './screens/board-types.js';
 
 /** What the keys need of a board row: what it is remembered by, what it offers, the task ⏎ opens, and whether it waits
  *  on you. */
-export type BoardKey = { readonly key: string; readonly chips: readonly Chip[]; readonly opens: string; readonly loud: boolean; readonly kind?: string; readonly section?: BoardSection; readonly answers?: readonly string[] };
+export type BoardKey = { readonly key: string; readonly chips: readonly Chip[]; readonly opens: string; readonly loud: boolean; readonly kind?: string; readonly section?: BoardSection; readonly answers?: readonly string[]; readonly repo?: string };
 
 /** **A row that waits on you, opened, is in your hands** (task row 80): the board lets go of its light, so the way back —
  *  `ctrl+q`, `‹ board`, the Briefy tab's chip — finds the first row, what needs you next. One opened to watch stays lit. */
@@ -39,6 +39,7 @@ export const toChat = (c: Pick<KeyContext, 'ui'>): Extract<Command, { type: 'pat
  *  on its own tab with your keys (task row 65), a task of Briefy's own on the worker tab you were last on: the
  *  selection moves, and the Briefy tab gives the screen to that tab (`showIn`). */
 const opened = (c: KeyContext, row: BoardKey): Command[] => {
+  if (row.repo !== undefined) return [{ type: 'line', text: `/repo ${row.repo}` }];
   // What is no task yet — a card no row carries, a goal being planned (`board-goals.ts`) — is in the chat.
   if (row.opens === '') return [toChat(c)];
   return c.rows.some((r) => r.taskId === row.opens && r.room === true) ? [...(row.loud ? [{ type: 'patch' as const, patch: openedFrom(row) }] : []), { type: 'go-room', taskId: row.opens }] : [{ type: 'patch', patch: { selected: row.opens, ...openedFrom(row) } }];

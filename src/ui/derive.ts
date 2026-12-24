@@ -4,6 +4,7 @@ import { addressedCard, blankDraft, cardTakes, takesWords } from './card-model.j
 import { DEFAULT_WIDTH } from './screens/layout.js';
 import { DOCK_DEFAULT } from './screens/cockpit-dock.js';
 import { pausedLine } from '../core/words.js';
+import { repoCalled } from './repo-name.js';
 import { featureWord } from '../core/features.js';
 import type { Stamped } from '../core/events.js';
 import type { Profile } from '../harness/modes.js';
@@ -45,7 +46,7 @@ const NOTICE_CHARS = 60;
 
 /** Away from the terminal: a bell and a desktop notice when a session needs you or ends. */
 const noticeText = (e: Stamped): string | null => {
-  if (e.type === 'question.asked') return `briefy needs you: ${e.text.slice(0, NOTICE_CHARS)}`;
+  if (e.type === 'question.asked') return `${repoCalled(e.repo) || 'briefy'} needs you: ${e.text.slice(0, NOTICE_CHARS)}`;
   if (e.type === 'task.done') return `briefy: task #${e.taskId} done`;
   if (e.type === 'task.paused') return `briefy: task #${e.taskId} ${pausedLine(e.why, e.lift)}`;
   return e.type === 'task.failed' ? `briefy: task #${e.taskId} failed` : null;

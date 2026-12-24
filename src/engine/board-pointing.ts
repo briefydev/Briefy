@@ -38,16 +38,18 @@ const applyBoard = (s: Session, commands: readonly Extract<Command, { readonly t
 };
 
 /** First press lights a task; a second opens its tab. A lane's heading folds or opens the lane. */
-export const boardPressed = (s: Session, target: Extract<Target, { kind: 'paneRow' }>, attach: () => void, say: (text: string) => void): boolean => {
+export const boardPressed = (s: Session, target: Extract<Target, { kind: 'paneRow' }>, o: { readonly attach: () => void; readonly attachRepo: (path: string) => void; readonly say: (text: string) => void }): boolean => {
   const { hit, pane } = target;
   const cockpit = s.state().ui.cockpit;
-  if (hit.kind === 'board-details') return applyBoard(s, boardDetails(s.keyContext('', NO_KEYS), hit.key), say);
-  if (hit.kind === 'board-lane') return applyBoard(s, boardFold(s.keyContext('', NO_KEYS), hit.section), say);
+  if (hit.kind === 'board-details') return applyBoard(s, boardDetails(s.keyContext('', NO_KEYS), hit.key), o.say);
+  if (hit.kind === 'board-lane') return applyBoard(s, boardFold(s.keyContext('', NO_KEYS), hit.section), o.say);
   if (hit.kind !== 'board') return false;
   if (!hit.lit || tabOf(cockpit).focused !== pane) {
     s.patch({ boardAt: hit.key, cockpit: focusPane(cockpit, pane) });
     return true;
   }
   s.patch(openedFrom(hit));
-  return openTask(s, attach, hit.opens);
+  if (hit.repo === undefined) return openTask(s, o.attach, hit.opens);
+  o.attachRepo(hit.repo);
+  return true;
 };
