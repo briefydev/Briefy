@@ -151,20 +151,21 @@ describe('a review still out holds the task it reads', () => {
 
   // The run that ends first lets go of its own hold alone, however many read the one task.
   it('keeps a task in hand while one of two overlapping reviews still runs', async () => {
-    const depth = Promise.withResolvers<'none'>(), sized = vi.fn(() => depth.promise);
-    const { h, repo, id, review, let_go, finish } = await reviewed({ judge: { ...judgeSaying({}).judge, depth: sized } });
+    const read = Promise.withResolvers<undefined>();
+    const reads = vi.spyOn(branchDiff, 'diffRead').mockImplementationOnce(async () => { await read.promise; return err('its diff could not be read'); });
+    const { h, repo, id, review, let_go, finish } = await reviewed({ judge: judgeSaying({ depth: 'none' }).judge });
     h.store.updateTask(id, { repo });
     const inHand = (): boolean => { const row = taskIn(h.store, id); return row !== undefined && boardRowOf(row, undefined).inHand === true; };
     try {
       finish();
-      expect(await until(() => sized.mock.calls.length === 1, WAIT_MS)).toBe(true);
+      expect(await until(() => reads.mock.calls.length === 1, WAIT_MS)).toBe(true);
       expect((await review.review(id)).ok).toBe(true);
       expect(await until(() => let_go.length === 1, WAIT_MS)).toBe(true);
       expect([h.seen.filter((e) => e.type === 'review.priced').length, review.reviewing(id), inHand()]).toEqual([1, true, true]);
-      depth.resolve('none');
+      read.resolve(undefined);
       expect(await until(() => let_go.length === 2, WAIT_MS)).toBe(true);
       expect([review.reviewing(id), inHand()]).toEqual([false, false]);
-    } finally { depth.resolve('none'); await review.drain(); h.store.close(); }
+    } finally { read.resolve(undefined); await review.drain(); h.store.close(); }
   });
 
   // Main's full CI, 2026-11-17: with own calls on, the road waits on its reviewer job (`review-session.ts inSession`), whose

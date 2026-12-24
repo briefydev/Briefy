@@ -73,10 +73,9 @@ describe('a task Briefy has in hand', () => {
   it('is said as it is taken and let go where it is finished, and never where it is not', async () => {
     const h = hearing();
     try {
-      for (const [id, state] of [['7', 'done'], ['8', 'merged']] as const) {
-        h.store.ensureTask(id, 'the work', 'implement');
-        h.store.updateTask(id, { repo: REPO, state });
-      }
+      for (const id of ['7', '8']) h.store.ensureTask(id, 'the work', 'implement');
+      expect(fakeDone(h.store, '7', { repo: REPO }).ok).toBe(true);
+      expect(h.store.updateTask('8', { repo: REPO, state: 'merged' }).ok).toBe(true);
       await holding(h, ['7', '8'], () => Promise.resolve());
       expect(h.heard.map((e) => (e.type === 'task.row' ? [e.taskId, e.row?.inHand] : []))).toEqual([['7', true], ['7', undefined]]);
     } finally { h.store.close(); }
