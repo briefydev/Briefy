@@ -184,35 +184,12 @@ const target = (raw: string, protocol: 'http:' | 'https:'): URL | null => {
 /** The host as the list, the doors and the card name it: brackets off, and the root's trailing dot, the same host. */
 const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/gu, '').replace(/\.$/u, '');
 
-/** Aborted once this answer's caller is gone. */
-const closedOf = (res: ServerResponse): AbortSignal => {
-  const gone = new AbortController();
-  res.once('close', () => { gone.abort(); });
+/** Aborted once this caller hangs up. Its socket is neither read nor paused meanwhile: whoever takes it next must find it
+ *  as it came, or a TLS door waits for a hello that never reaches it. */
+const leftBy = (caller: Socket | ServerResponse): AbortSignal => {
+  const gone = new AbortController(), leave = (): void => { gone.abort(); };
+  caller.once('end', leave).once('close', leave);
   return gone.signal;
-};
-/** What a caller may send before its tunnel opens, kept for it: past this it is read no further until it does. */
-const EARLY_BYTES = 65_536;
-/** **Whether a tunnel's caller hangs up while it waits.** A socket nobody reads never says so: it is read meanwhile, and
- *  what came early is put back (`done`) for whoever takes the socket next. */
-const followed = (client: Socket): { readonly left: AbortSignal; readonly done: () => void } => {
-  const gone = new AbortController(), early: Buffer[] = [];
-  const leave = (): void => { gone.abort(); };
-  const keep = (part: Buffer): void => {
-    early.push(part);
-    if (early.reduce((n, b) => n + b.length, 0) >= EARLY_BYTES) client.pause();
-  };
-  client.on('data', keep).once('end', leave).once('close', leave);
-  return { left: gone.signal, done: () => {
-    client.off('data', keep).off('end', leave).off('close', leave).pause();
-    if (early.length > 0) client.unshift(Buffer.concat(early));
-  } };
-};
-
-/** The policy's word on a tunnel, its caller followed meanwhile where the proxy follows any. */
-const tunnelAllowed = async (ways: Ways, client: Socket, { host, who }: { readonly host: string; readonly who: Who }): Promise<boolean> => {
-  if (!ways.follows) return allowed(ways, host, who, {});
-  const { left, done } = followed(client);
-  return allowed(ways, host, who, { left }).finally(done);
 };
 
 /** An https tunnel, opened only where the policy lets the host through. */
@@ -230,7 +207,7 @@ const tunnel = async (ways: Ways, req: IncomingMessage, client: Socket, head: Bu
     client.end(ASK_LOGIN);
     return;
   }
-  if (port !== HTTPS || !(await tunnelAllowed(ways, client, { host, who }))) {
+  if (port !== HTTPS || !(await allowed(ways, host, who, { left: ways.follows ? leftBy(client) : undefined }))) {
     ways.refused(host);
     client.end(REFUSED);
     return;
@@ -268,7 +245,7 @@ const carry = async (ways: Ways, req: IncomingMessage, res: ServerResponse): Pro
     return;
   }
   // A host any door answers as is reached over https alone, whoever asks.
-  if (ways.doorOf(host, who.workerId) !== null || !(await allowed(ways, host, who, { port, left: ways.follows ? closedOf(res) : undefined }))) {
+  if (ways.doorOf(host, who.workerId) !== null || !(await allowed(ways, host, who, { port, left: ways.follows ? leftBy(res) : undefined }))) {
     ways.refused(host);
     res.writeHead(FORBIDDEN).end();
     return;
