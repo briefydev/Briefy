@@ -28,6 +28,7 @@ import { SEEN } from '../harness/show-file.js';
 import { recording } from '../harness/fixture.js';
 import { AS_YOU } from './as-you.js';
 import { askedOf, asksFirst } from './weighed.js';
+import { NO_CLIENT } from '../harness/ask.js';
 import { chatCaches, chatSandbox, STORE_SHUT } from './sandbox.js';
 import { toolCaches } from '../harness/typed-reach.js';
 import { chatPictures } from '../workers/scratch.js';
@@ -175,6 +176,9 @@ describe('the shell tool', () => {
       expect(await shell.invoke({ command: 'npm test' }, ctx)).toEqual({ ok: true, value: 'done' });
       expect(await shell.invoke({ command: 'npm publish' }, ctx)).toEqual({ ok: true, value: 'done' });
       expect(await shell.invoke({ command: 'npm publish', outside: true }, ctx)).toEqual({ ok: false, error: 'denied by user: shell' });
+      // A card nobody answered is no word of the user's.
+      const nobody = await shell.invoke({ command: 'npm publish', outside: true }, { ...ctx, ask: () => Promise.resolve(NO_CLIENT) });
+      expect(nobody.ok ? '' : nobody.error).toMatch(/^not allowed: shell\. Its card closed with/u);
       expect(await shell.invoke({ command: 'npm publish', outside: true }, { ...ctx, ask: () => Promise.resolve('y') })).toEqual({ ok: true, value: 'done' });
       // Outside it, what the reading finds is named first, as a line with no sandbox has it.
       expect(asked).toEqual([`It publishes; and ${OUTSIDE.charAt(0).toLowerCase()}${OUTSIDE.slice(1)}. Run “npm publish”?`]);
@@ -554,6 +558,9 @@ describe('a push in a line run as the person, decided as git starts it', () => {
     try {
       const refused = await shell.invoke({ command: './ship.sh' }, ctx);
       expect([refused.ok, branchesIn(remote)]).toEqual([false, '']);
+      expect(JSON.stringify(refused)).toContain('not pushed: the user said no');
+      const nobody = await shell.invoke({ command: './ship.sh' }, { ...ctx, ask: () => Promise.resolve(NO_CLIENT) });
+      expect([nobody.ok, branchesIn(remote), JSON.stringify(nobody).includes('not pushed: nobody said yes')]).toEqual([false, '', true]);
       expect(asked).toEqual([askedOf('./ship.sh', `it publishes: git sends HEAD to refs/heads/main to origin (${remote})`)]);
       expect((await shell.invoke({ command: 'git push -q origin HEAD:main' }, ctx)).ok).toBe(true);
       expect([asked.length, branchesIn(remote)]).toEqual([2, 'main']);

@@ -9,6 +9,7 @@ import { err, tryCatch, type Result } from '../core/result.js';
 import { defineTool, toolOk, type Permission, type ToolContext } from './types.js';
 import type { UndoableEdit } from '../harness/dispatch.js';
 import { quoted } from '../core/shell.js';
+import { cardRefused } from '../core/words.js';
 import { checkoutLine } from '../harness/checkout-now.js';
 import { nobodyAskedFor } from '../harness/never.js';
 import { settleSnap, takeSnap } from '../harness/snapshot.js';
@@ -347,10 +348,11 @@ const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[
   const line = commands.map((args) => `git ${args.join(' ')}`).join(' && ');
   const snap = await takeSnap(ctx.cwd).then((kept) => (kept.ok ? kept.value : null));
   const unkept = commands.some((args) => verbOf(args).verb === 'clean') || (snap === null && commands.some(discards) && !(await allCommitted(ctx.repo)));
-  if (unkept && nobodyAskedFor(ctx.tasks.profile()) && (await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n'])) !== 'y') return err('denied by user: git');
-  const said = await run();
+  const said = unkept && nobodyAskedFor(ctx.tasks.profile()) ? await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n']) : 'y';
+  if (said !== 'y') return err(cardRefused(said, 'git'));
+  const ran = await run();
   const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);
-  return toolOk(changed === 0 ? said : `${said}\n^Z takes it back: ${String(changed)} kept as they were`);
+  return toolOk(changed === 0 ? ran : `${ran}\n^Z takes it back: ${String(changed)} kept as they were`);
 };
 
 /** **A config that reads a file a shell line writes is refused** before any git of this tool runs (`git-shut.ts`). */
