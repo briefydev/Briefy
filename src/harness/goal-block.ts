@@ -196,7 +196,7 @@ const promptFor = (o: Options, goal: GoalRow, row: TaskRow): string => [
   'Return only JSON: {"kind":"settled","answer":"what holds, why, and the evidence"} or {"kind":"question","question":"one owner question","choices":["first choice","second choice"]}.',
   `Goal ${goal.id}:\n${goal.line}`,
   `Owner’s words:\n${goal.owner}`,
-  `Repository rules:\n${o.rules().rules}`,
+  `Repository rules:\n${o.rules(goal.id).rules}`,
   `Task #${row.id}:\n${row.brief}`,
   `Conflict:\n${row.summary}`,
   `Task report:\n${row.report ?? 'none stored'}`,

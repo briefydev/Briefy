@@ -267,6 +267,20 @@ describe('the omission list', () => {
     expect(omissions.filter((s) => s.includes('was dismissed'))).toEqual([]);
   });
 
+  it('makes an omission, for the user’s own work, of the corrections they keep alone', async () => {
+    const dir = await fixtureRepo(TODO_APP, 'init'), h = bootHarness();
+    const [others, theirs] = ['a todo app keeps its list across a reload', 'a todo app sorts its list by date'];
+    for (const [text, owner] of [[others, false], [theirs, true]] as const) h.store.insertMemory({ text, kind: 'feedback', repo: dir, source: 'tool:t1', ...(owner ? { owner } : {}) });
+    const compile = createCompiler({ store: h.store, bus: h.bus, repo: dir, ownContext: (id) => id === 'own' }), said: unknown[] = [];
+    for (const id of ['own', 'other']) {
+      h.store.ensureTask(id, TODO, 'implement');
+      const shall = parseSpec((await compile({ taskId: id, line: TODO, mode: 'implement', cwd: dir, base: '' })).brief)?.omissions.map((a) => a.shall) ?? [];
+      said.push([shall.includes(others), shall.includes(theirs)]);
+    }
+    expect(said).toEqual([[false, true], [true, true]]);
+    h.store.close();
+  });
+
   it('carries corrections only into specs for their stored goal', async () => {
     const dir = await fixtureRepo(TODO_APP, 'init');
     const h = bootHarness();

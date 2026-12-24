@@ -696,6 +696,23 @@ describe('rules.write', () => {
     await t.stop();
   });
 
+  it('writes the checkout of the user’s own task, or of no work, no rule another sender kept, whoever asks', async () => {
+    const { repo, w } = await workedCheckout('feat/own-rules');
+    const loose = await workedCheckout('feat/no-task', { repo }), other = await workedCheckout('feat/other-rules', { repo });
+    const b = await frontOn(repo);
+    try {
+      for (const [text, kept] of [['ANOTHER SENDER’S rule', {}], ['THE USER’S rule', { owner: true }]] as const) b.store.insertMemory({ kind: 'rule', text, source: 'turn:t1', repo, ...kept });
+      for (const [id, checkout] of [['1', w], ['2', other.w]] as const) { b.store.ensureTask(id, `task ${id}`, 'implement'); b.store.updateTask(id, { worktree: checkout.path }); }
+      const { handlers } = handlersFor({ ...b, front: { ...b.front, ownContext: (id) => id === '1' } });
+      const wrote = async (dir: string): Promise<readonly boolean[]> => {
+        expect((await handlers.get('rules.write')?.({ dir, project: 'fixture' }, undefined, () => Promise.resolve('program')))?.ok).toBe(true);
+        const text = await readFile(join(dir, RULES_FILES[0]), 'utf8');
+        return ['ANOTHER SENDER’S rule', 'THE USER’S rule'].map((rule) => text.includes(rule));
+      };
+      expect([await wrote(w.path), await wrote(loose.w.path), await wrote(other.w.path)]).toEqual([[false, true], [false, true], [true, true]]);
+    } finally { await b.stop(); }
+  });
+
   it('rewrites rules for the target checkout, keeping its own instructions and every feedback line', async () => {
     const repo = await tempRepo();
     await commitFiles(repo, { '.briefy.json': JSON.stringify({ checks: [] }), 'AGENTS.md': 'Keep repository instructions intact.\n' }, 'repository rules');
@@ -707,6 +724,8 @@ describe('rules.write', () => {
     try {
       b.store.insertMemory({ kind: 'feedback', text: 'Keep this dismissed wording from the owner.', source: 'turn:owner', repo });
       b.store.insertMemory({ kind: 'feedback', text: 'Dismissed review receipt.', source: 'dismiss:57', repo });
+      b.store.ensureTask('1', 'another sender’s work', 'implement');
+      b.store.updateTask('1', { worktree: w.path });
       const said = await handlersFor(b).handlers.get('rules.write')?.({ dir: w.path, project: 'fixture' });
       expect(said).toEqual(ok(RULES_FILES.map((name) => join(w.path, name))));
       const texts = await Promise.all(RULES_FILES.map((name) => readFile(join(w.path, name), 'utf8')));

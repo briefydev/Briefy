@@ -95,8 +95,9 @@ export type OwnWork = {
   readonly restsOn: (id: string, on: string) => boolean;
   /** **Whether what its workers are told is the person's alone** (`OriginFacts.mayOpen`): every root it leads back to was filed
    *  as theirs and able to open, and nobody else's words are known to be taken since. The same for all its workers, a
-   *  sandboxed one included. Words on their way change nothing yet, nor do those a daemon stopped on, which its row says
-   *  are coming and not whether they came: its workers are sandboxed then (`traced`), and told no more than before. */
+   *  sandboxed one included, and so where a row that could say otherwise cannot be read. Words on their way change
+   *  nothing yet, nor do those a daemon stopped on, which its row says are coming and not whether they came: its workers
+   *  are sandboxed then (`traced`), and told no more than before. */
   readonly ownContext: (id: string) => boolean;
   /** **Words for a task or a goal from anybody but the person here**: once they were taken, and not where they were refused, it
    *  is no longer theirs alone, which is kept with it and said once. */
@@ -106,11 +107,11 @@ export type OwnWork = {
 };
 /** **Whose work it is, read to its root.** Work of any other root — an issue, a pull request's comment, a schedule, a line of
  *  another's — is not the person's, and neither is work whose origin is not known, work another sender said something to
- *  (`others`), or any part of a goal that holds such work. `tasks`: a goal's, null where they cannot be read. `keep`:
+ *  (`others`), or any part of a goal that holds such work. `row`, `tasks`: null where they cannot be read. `keep`:
  *  whether that somebody else spoke to it is kept with the row. `coming`, `refused`: such words are on their way to it, and it took none of
  *  them, kept too, so a daemon that stops in between leaves it nobody's. `say`: hears it once, as the person reads it. `moves`:
  *  puts running work that is no longer theirs in the sandbox, answering what it moved of the work the words were for; each row is told by it (`workers/sandbox-move.ts`). */
-export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void; readonly moves?: ((on: string, why: (taskId: string) => string) => readonly string[]) | undefined }): OwnWork => {
+export const ownWork = (o: { readonly row: (id: string) => Kept | null | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void; readonly moves?: ((on: string, why: (taskId: string) => string) => readonly string[]) | undefined }): OwnWork => {
   const whys = new Map<string, string>();
   /** Work words are on their way to: nobody's until it is known. */
   const unsure: string[] = [];
@@ -126,21 +127,22 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
   /** Whether another sender's words reached it, or may have. */
   const spokenTo = (id: string, facts: OriginFacts | undefined): boolean => facts?.others === true || (facts?.coming === true && !marked.has(id));
   /** Whether every root a row leads back to is one of `is.root`, with no row on the way that `is.not`. */
-  const leadsTo = (is: { readonly root: (origin: Origin) => boolean; readonly not: (id: string, facts: OriginFacts | undefined) => boolean }): ((id: string) => boolean) => {
+  const leadsTo = (is: { /** What a row that cannot be read answers. */ readonly unread: boolean; readonly root: (origin: Origin) => boolean; readonly not: (id: string, facts: OriginFacts | undefined) => boolean }): ((id: string) => boolean) => {
     const root = (id: string, seen: ReadonlySet<string>): boolean => {
-      const origin = id === '' || seen.has(id) ? undefined : o.row(id)?.origin;
+      const row = id === '' || seen.has(id) ? undefined : o.row(id), origin = row?.origin;
+      if (row === null) return is.unread;
       if (origin === undefined || is.not(id, origin.facts)) return false;
       return FOR_WORK.has(origin.kind) ? root(origin.ref, new Set([...seen, id])) : is.root(origin);
     };
     // A chain that has a root ends there, so the work each row was filed for is followed no further than it.
     const all = (id: string): boolean => {
       const origin = o.row(id)?.origin;
-      return root(id, new Set()) && beside(id)?.every((each) => root(each, new Set())) === true && (origin === undefined || !FOR_WORK.has(origin.kind) || all(origin.ref));
+      return root(id, new Set()) && (beside(id)?.every((each) => root(each, new Set())) ?? is.unread) && (origin === undefined || !FOR_WORK.has(origin.kind) || all(origin.ref));
     };
     return all;
   };
-  const traced = leadsTo({ root: begun, not: (id, facts) => lost.has(id) || unsure.includes(id) || spokenTo(id, facts) });
-  const ownContext = leadsTo({ root: (origin) => begun(origin) && origin.facts?.mayOpen === true, not: (id, facts) => lost.has(id) || facts?.others === true });
+  const traced = leadsTo({ unread: false, root: begun, not: (id, facts) => lost.has(id) || unsure.includes(id) || spokenTo(id, facts) });
+  const ownContext = leadsTo({ unread: true, root: (origin) => begun(origin) && origin.facts?.mayOpen === true, not: (id, facts) => lost.has(id) || facts?.others === true });
   /** A piece of work, then what each was filed for, as far back as the rows say. */
   const chain = (id: string, seen: readonly string[] = []): readonly string[] => {
     if (id === '' || seen.includes(id)) return seen;

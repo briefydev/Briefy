@@ -262,5 +262,9 @@ describe('what a quick review is told the repo decided', () => {
     const said = decidedBlock({ store: h.store, repo: '/r' }, row);
     expect(said).toContain('- decided: PITCH = 3 over PITCH = 2 — why: pitch 2 fails 22 of 27 captures');
     expect(said).not.toContain('PITCH = 5');
+    // A review of the user's own work is told of the decisions they keep, and not of another sender's.
+    h.store.insertMemory({ text: 'PITCH = 7 over PITCH = 6', kind: 'decision', source: 'turn:t1', repo: '/r', owner: true });
+    const ofOwn = decidedBlock({ store: h.store, repo: '/r', ownContext: (each) => each === id }, row);
+    expect([ofOwn.includes('PITCH = 7'), ofOwn.includes('PITCH = 3')]).toEqual([true, false]);
   });
 });

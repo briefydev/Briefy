@@ -11,12 +11,12 @@ import type { CompletionRef } from '../core/completion.js';
 import { parseBriefLine, type Mode } from '../core/intent.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { faulted, faultIn, tryAgain, withCause, withFault, type Cause, type Fault } from '../core/fault.js';
-import { board, moveTask, rowSaved } from './task-row.js'; import { waiting } from './row-news.js';
+import { board, moveTask, rowSaved } from './task-row.js'; import { sayLeftOut, waiting } from './row-news.js';
 export { board } from './task-row.js'; export { waiting, requeue } from './row-news.js';
 import { commitsSeparate } from '../memory/task-filing.js';
 import { wayFor } from './merge-way.js';
 import type { Semaphore } from '../core/semaphore.js';
-import type { Curator } from '../memory/curator.js';
+import type { Curator } from '../memory/curator.js'; import { toldFor } from '../memory/store-repo.js';
 import { taskIn, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
 import { cachedInputRatio } from '../providers/models.js';
 import { vendorClosed } from '../providers/retry.js';
@@ -87,6 +87,7 @@ export type TaskRunnerOptions = Pick<GateOptions, 'holds' | 'slowed' | 'doors'> 
   readonly quota: Quota;
   /** The repo these tasks belong to: no brief and no answer may carry another repo's memory (A7, A8). */
   readonly repo: string;
+  /** Whether what this work's workers are told is the user's own words alone (`work-origin.ts ownContext`). */ readonly ownContext?: (id: string) => boolean; /** Whether it is known to be the user's own alone. */ readonly traced?: (id: string) => boolean;
   /** This repo's limits as they stand (P14): what the fan-out line promises and what a day may cost. Read at every use, so a number the owner changes holds from the next spawn. */
   readonly limits: () => Limits;
   /** One task line → a spec of six parts, once, before the first leg (M17 E1). Absent in an eval and on a
@@ -382,7 +383,7 @@ const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ re
   await lapseChanged(o.store, { repo: o.repo, cwd: repo, base });
   // Asked for and not overridden: only then is it a fact of how this work lands.
   const separate = p.mode === 'implement' && commitsSeparate(o.store, p.taskId).separate && (await wayFor(o.repo, { kind: 'task', separate: true })) !== 'squash';
-  return { separate, siblings: siblingsOf(o.store, p.taskId), checks: (await declaredChecks(path, base)).checks.map(checkSaid) };
+  return { separate, siblings: siblingsOf(o.store, p.taskId, p.lease.open === true || o.ownContext?.(p.taskId) === true ? (id) => o.traced?.(id) === true : undefined), checks: (await declaredChecks(path, base)).checks.map(checkSaid) };
 };
 /** A declared check as the worker reads it: its command, and the files it covers where the repo says. */
 const checkSaid = (c: DeclaredCheck): string => `- ${c.name}: \`${c.run}\`${c.covers === undefined ? '' : ` · covers ${c.covers.join(', ')}`}`;
@@ -392,8 +393,8 @@ const checkSaid = (c: DeclaredCheck): string => `- ${c.name}: \`${c.run}\`${c.co
  *  `queued`: the tells this leg hands over in `## from the user` instead, read once the brief is built — a tell said
  *  while it was being built is queued too — so a tell to the run reaches its worker once, never in a brief as well. */
 export const briefFor = async (o: TaskRunnerOptions, p: Progress, queued: () => readonly string[] = () => []): Promise<string> => {
-  const context = await generatedContext(o, p);
-  const brief = buildBrief(o.store, { ...context, line: p.line, handoff: p.handoffText, mode: p.mode, repo: o.repo, taskId: p.taskId, queued: queued(), host: hostOf(p.lease), rulesLoaded: p.lease.worker.capability.rulesLoaded === true });
+  const context = await generatedContext(o, p); sayLeftOut(o, p.taskId);
+  const brief = buildBrief(toldFor(o, p.taskId, p.lease), { ...context, line: p.line, handoff: p.handoffText, mode: p.mode, repo: o.repo, taskId: p.taskId, queued: queued(), host: hostOf(p.lease), rulesLoaded: p.lease.worker.capability.rulesLoaded === true });
   // A rule that did not fit the cap never reaches the worker, and until this said so it was indistinguishable
   // from one the worker read and obeyed — the oldest dropping first, silently (A3). This is the moment it is
   // true: the brief is being handed over. The names travel with the event, not just the count (R29).

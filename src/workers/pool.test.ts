@@ -149,7 +149,7 @@ const capabilityFor = (o: Pick<WorkerAdapter['capability'], 'roomOnly' | 'mayOpe
   ...capabilityNamed(o.adapter ?? 'codex', 'plan', [MODEL, OTHER]), ...(o.roomOnly === undefined ? {} : { roomOnly: o.roomOnly }), ...(o.mayOpen === undefined ? {} : { mayOpen: o.mayOpen }), ...(o.bin === undefined ? {} : { bin: o.bin }),
 });
 
-const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly alsoNative?: true; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly bin?: () => string | null; readonly given?: Pick<WorkerAdapter, 'setup'>; readonly onClose?: () => void } & Daemonish): Promise<PoolStand> => {
+const poolOn = async (o: { readonly spareModel: () => string | null; readonly adapter?: AdapterId; readonly alsoNative?: true; readonly on?: string; readonly profile?: Profile; readonly roomOnly?: true; readonly context?: PoolOptions['context']; readonly rules?: (taskId: string | null) => string; readonly bin?: () => string | null; readonly given?: Pick<WorkerAdapter, 'setup'>; readonly onClose?: () => void } & Daemonish): Promise<PoolStand> => {
   const spawned: Spawned[] = [];
   const askedBy: WorkerRef[] = [];
   const told: string[] = [];
@@ -189,7 +189,7 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
     repo: await repoForPool(o.on),
     adapters: adaptersForPool(adapter, o.alsoNative),
     browsers: createBrowsers({ taskOf: () => null, shotsFor: () => '', installed: () => Promise.resolve(false) }),
-    rules: () => ({ rules: '', card: '', feedback: '', profile: '', settings: '', dropped: {} }),
+    rules: (taskId) => ({ rules: o.rules?.(taskId) ?? '', card: '', feedback: '', profile: '', settings: '', dropped: {} }),
     profile: () => o.profile ?? 'auto-edits',
     size: o.size ?? (() => 1),
     fanOut: () => KILL.fanOut,
@@ -706,6 +706,22 @@ describe('the warm pool', () => {
     expect(got.ok && got.value.worker.id === spawned[0]?.id).toBe(false);
     expect(spawned[0]?.context).toEqual(['code']);
     expect(spawned[1]?.context).toEqual(['code', 'hosted']);
+    await pool.close();
+  });
+
+  it('respawns a spare booted beside other rules than its task is told, and keeps one booted beside the same', async () => {
+    // One spare is warmed for each claim and none after it, so a spawn counted is the claim's own.
+    let size = 1;
+    const { pool, spawned } = await poolOn({ spareModel: () => MODEL, size: () => size, rules: (taskId) => (taskId === '2' ? 'the user’s own rules' : 'every rule') });
+    const spawnsFor = async (taskId: string): Promise<number> => {
+      size = 1;
+      await pool.warm();
+      size = 0;
+      const before = spawned.length;
+      expect((await pool.acquire({ adapter: 'codex', taskId, mode: 'implement', model: MODEL, branch: `feat/rules-${taskId}` })).ok).toBe(true);
+      return spawned.length - before;
+    };
+    expect([await spawnsFor('1'), await spawnsFor('2')]).toEqual([0, 1]);
     await pool.close();
   });
 

@@ -47,9 +47,9 @@ export type GoalsOptions = {
   readonly profile: () => Profile;
   /** Set the dial when a plan is approved: the answer to the card says how much its crew may do (§12 phase 3). */
   readonly setProfile: TaskControls['setProfile']; readonly dialMoves: TaskControls['dialMoves'];
-  /** The repo this goal integrates in, and the rules its checkout carries. */
+  /** The repo this goal integrates in, and the rules a goal's checkout carries. */
   readonly repo: string;
-  readonly rules: () => Compiled;
+  readonly rules: (goalId: string) => Compiled;
   /** A plan may name the model for a task; that is a pin, honoured like one you typed (A6). */
   readonly pin: (target: string, adapter: string) => Result<string, string>;
   /** The boundary the goal branch is verified inside (M11.1). */
@@ -260,7 +260,7 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
    *  A branch that could not be made is said out loud, here and in the goal's report (R20 review). */
   const openBranch = async (goalId: string, expected: string): Promise<void> => {
     if (o.repo === '' || checkoutOf(goalId) !== null) return;
-    const opened = await openGoalBranch({ store: o.store, repo: o.repo, rules: o.rules(), fresh: { bus: o.bus, asker: o.asker, dial: o.profile, goalId } }, goalRow(goalId)?.line ?? goalId);
+    const opened = await openGoalBranch({ store: o.store, repo: o.repo, rules: o.rules(goalId), fresh: { bus: o.bus, asker: o.asker, dial: o.profile, goalId } }, goalRow(goalId)?.line ?? goalId);
     if (!stillAccepted(goalId, expected)) return;
     if (opened.ok) {
       o.store.updateGoal(goalId, { worktree: opened.value.path, branch: opened.value.branch, base: opened.value.base });

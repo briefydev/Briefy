@@ -1132,7 +1132,8 @@ sandbox too:
     A turn the chat takes by itself as you reads only work that is still yours; other cards are only counted.
   - **Your session reads only what you had Briefy remember.** A rule or fact kept from a phone, a script, a program or
     a worker, or learned by a browser or app goal, is not read there; the sandbox's session and the workers read it as
-    before, and a browser or app goal you start is planned with what earlier goals learned. `/memory` names those lines.
+    before. A browser or app goal of your own work filed where it may run without Briefy's sandbox is planned without
+    the facts earlier goals learned; any other goal is planned with them. `/memory` names those lines.
     When you ask the chat to undo the forgetting of one, or to take back a line or a command that was not
     yours, the card quotes it and your session is told only that it was not, and what goes back. To
     have one read, say it yourself in a terminal on this machine. What you keep with
@@ -1140,7 +1141,10 @@ sandbox too:
     the same, and a line says they do not count as yours yet. A review finding you dismiss quotes the reviewer, so what is
     kept of it does not count. Your session reads what was kept before this version as yours, and `/import` lists those
     lines on a card of their own, each with what recorded it, so that one answer at a terminal on this machine records
-    them as yours. Lines learned from a pull request or a review are not listed there.
+    them as yours. Lines learned from a pull request or a review are not listed there. Your own work filed where it may
+    run without Briefy's sandbox is told only the lines that are yours or that the repo's own files state; the first
+    task of it says on its row how many lines it was not told, how many of those `/import` can make yours, and which
+    tasks of others run beside it.
   - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
     and the card goes on waiting. So is a permission prompt of a worker that runs your own work without Briefy's sandbox.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved

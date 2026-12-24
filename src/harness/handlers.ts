@@ -18,7 +18,7 @@ import { removeRow } from './crew.js';
 import { restoreLine } from './repo-leave.js';
 import { chatBack, sinceStart } from './chat-start.js';
 import { renewUndo } from './renew.js';
-import { asKind, listMemories } from '../memory/view.js';
+import { asKind, listMemories } from '../memory/view.js'; import { toldIn } from '../memory/store-repo.js';
 import { ONE_FACT } from '../memory/kinds.js';
 import { readConfig, rolesIn } from '../core/config.js';
 import { MEMORY, WORKER } from '../core/budgets.js';
@@ -225,16 +225,13 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   }));
   handlers.set('task.resume', taking(taskParams, 'task.resume needs {taskId}', (p) => b.tasks.resume(p.taskId, undefined, undefined, true)));
   handlers.set('task.events', taking(taskEventsParams, 'task.events needs {taskId}', (p) => mapErr(store.events(p.taskId, TASK_EVENT_LIMIT, p.types, p.before), (e) => e.message)));
-  // "only under <worktrees>" was a test on a string nobody had resolved: `resolve` normalises `..`, it does not
-  // follow a link, so a symlink planted at `<worktrees>/escape` passed the guard and all three rules files
-  // landed on whatever it pointed at — while the reply named the in-worktrees paths, so nothing on
-  // screen said where the writes had gone (driven 2026-09-05, bugs.md). The kernel resolves it now, and the
-  // resolved directory is the one written into: what was checked is what is written to (R17).
+  // The kernel resolves the directory, and the resolved one is written into: what was checked is what is written to. What
+  // it is told is what the work it is for is told.
   handlers.set('rules.write', taking(rulesParams, 'rules.write needs {dir, project}', async (p) => {
     const dir = await realDirIn(paths.worktrees, p.dir);
     if (dir === '') return err(`rules.write only writes under ${paths.worktrees}`);
     // `writeRulesFiles` opens O_NOFOLLOW: a rules file that is a symlink is refused with ELOOP, said in words.
-    return mapErr(await writeRulesFiles(compileMemory(store, b.repo), dir, p.project.replace(/[\r\n]+/gu, ' ')), (e) => (e.message.startsWith('ELOOP') ? 'a rules file in that worktree is a symlink; Briefy writes only its own files there, so it left it alone' : e.message));
+    return mapErr(await writeRulesFiles(compileMemory(toldIn({ store, repo: b.repo, ownContext: b.front.ownContext }, dir), b.repo), dir, p.project.replace(/[\r\n]+/gu, ' ')), (e) => (e.message.startsWith('ELOOP') ? 'a rules file in that worktree is a symlink; Briefy writes only its own files there, so it left it alone' : e.message));
   }));
   // `^Z` (`undo-door.ts`), and the one inverse that is a door of its own: a line you sent, taken back whole.
   handlers.set('undo', undoHandler(b, handlers));

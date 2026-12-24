@@ -5,7 +5,7 @@ import { reachingAs } from '../workers/check-door.js';
 import { cleanupHeld, cleanupHold, WorkerCleanupError } from '../workers/cleanup.js'; import { asMode, type Mode } from '../core/intent.js'; import { NO_WORKER, type AssignTask, type Placement } from './assign.js';
 import { err, ok, toError, tryCatch, type Result } from '../core/result.js'; import { BY_A_RESTART, OWN_FAULT, STOPPED_BY_BRIEFY, stopWords, taskWord } from '../core/words.js';
 import { taskIn, type TaskRow } from '../memory/store.js';
-import { firstUngated } from '../memory/first-ungated.js';
+import { firstUngated } from '../memory/first-ungated.js'; import { toldFor } from '../memory/store-repo.js';
 import type { AdapterId, SteeredLine, WorkerScreen } from '../workers/adapter.js'; import { attachControls, keptScreens, screenOfLease } from './screen.js'; import { handoff } from '../workers/handoff.js';
 import { WARM_PREFIX, WARMING, type Leased } from '../workers/pool.js'; import { untestedOn, type Untested } from '../workers/route-versions.js'; import { BY_YOU, type TaskControls } from '../tools/types.js';
 import { emptyCheckpoint, type Checkpoint, type Report } from '../workers/report.js'; import { splitSpec } from './spec.js';
@@ -329,7 +329,7 @@ export const createTaskRunner = (options: TaskRunnerOptions): TaskRunner => {
     // (R29): said on the bus, this is the last step of the wait a client watches from `queued` to `started`.
     warming(s);
     const was = rowOf(s.taskId);
-    const stamped = projectionAfterMetadata(o.store, s.taskId, { source: s.options.projection, update: () => identify({ store: o.store, repo: o.repo }, { taskId: s.taskId, line: s.line, mode: s.mode, from: s.options.from }, was) }); if (!stamped.ok) { starting.delete(s.taskId); return { outcome: err(stamped.error.message), touched: false, refused: true }; } const { value: id, basis: projection } = stamped.value;
+    const stamped = projectionAfterMetadata(o.store, s.taskId, { source: s.options.projection, update: () => identify({ store: toldFor(o, s.taskId), repo: o.repo }, { taskId: s.taskId, line: s.line, mode: s.mode, from: s.options.from }, was) }); if (!stamped.ok) { starting.delete(s.taskId); return { outcome: err(stamped.error.message), touched: false, refused: true }; } const { value: id, basis: projection } = stamped.value;
     // An empty branch leaves the list when its task stops (`setAsideSpent`): a resume has it back before it is checked out, and it stays though the task lands meanwhile.
     const fresh = freshBranch(was), acquired = await takingUp(o.repo, { ...was, id: s.taskId }, { back: (row) => putBack(git, o.repo, row), cut: () => withQuota(s.taskId, s.pick.adapter, async () => leaseFor(s, id, { fresh, ...(await leasedCredit(o, s.taskId)) }), (r) => r.ok ? null : { error: r.error, cause: causeIn(r) }) });
     starting.delete(s.taskId);
