@@ -744,7 +744,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
 - **Work that arrives by itself.** `/every night <line>` runs a line on a clock, once you say yes on its card; `/linear` turns labelled Linear issues
   into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
   task while Briefy runs there: it looks every two minutes, at every open issue under the label, files the issue, posts
-  "On it" on it under your login, and its pull request closes it. An issue's words past 4,000 characters are not in the
+  "On it" on it under your login, and its pull request closes it. A GitHub Enterprise host whose name does not say
+  GitHub is looked at once `gh` is signed in to it; any other host is not asked, which `briefy doctor` says. An issue's words past 4,000 characters are not in the
   task's brief: the brief ends with a line saying how much of the issue is shown and where the rest is. A card or an
   answer longer than one Slack or Telegram message arrives as several, nothing left out. A photo sent in Telegram, or a
   JPEG or PNG sent as a file, goes to the chat with its caption; any other kind of message there is answered with why it

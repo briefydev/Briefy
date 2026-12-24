@@ -37,6 +37,9 @@ import { capsLine, capsOf } from '../ui/caps.js';
 import { foldRow } from '../ui/markdown.js';
 import { FIRST_COMMIT_NEXT, folderState, repoRoot } from '../core/repo.js';
 import { placeSaid, STARTS_HERE } from '../core/refuse-init.js';
+import { addressesIn, otherHosts } from '../core/git-host.js';
+import { gh as ownGh, type Gh } from './gh.js';
+import { git } from './landed.js';
 import { repoKey, folderKey } from '../core/same-path.js';
 import { workerSetupCheck } from '../workers/worker-setup.js';
 import { assignmentInput, type Outcomes } from './assign.js';
@@ -249,10 +252,12 @@ export const worktreesCheck = async (at = paths.worktrees): Promise<Check> => {
   return { name: 'worktrees', ok: true, detail: `${String(count)} repo${count === 1 ? '' : 's'} under ${at}` };
 };
 
-const prCheck = async (): Promise<Check> => {
-  const gh = await tryCatch(() => run('gh', ['--version']));
-  if (!gh.ok) return { name: 'gh', ok: true, detail: 'not installed — /pr needs it; everything else works without it' };
-  return { name: 'gh', ok: true, detail: gh.value.stdout.split('\n')[0] ?? 'installed' };
+/** The GitHub login, and why this repo's GitHub issues are not read, where its remotes are on hosts `gh` does not know. */
+export const prCheck = async (cwd: string, gh: Gh = ownGh): Promise<Check> => {
+  const version = await gh(cwd, ['--version']);
+  if (!version.ok) return { name: 'gh', ok: true, detail: 'not installed — /pr needs it; everything else works without it' };
+  const remotes = await git(cwd, ['remote', '-v']), others = remotes.ok ? await otherHosts((args) => gh(cwd, args), addressesIn(remotes.value)) : [];
+  return { name: 'gh', ok: true, detail: version.value.split('\n')[0] ?? 'installed', ...(others.length === 0 ? {} : { more: [`no GitHub issues are read for this repo: its remote is on ${others.join(', ')}, and gh is not signed in there`, `if that is GitHub Enterprise: gh auth login --hostname ${others[0] ?? ''}`] }) };
 };
 
 /** `briefy --host` reaches another machine's daemon through your own ssh (`host.ts`); `ssh -V` answers on stderr. */
@@ -328,7 +333,7 @@ export const footprintCheck = async (table: () => Promise<Result<readonly Held[]
 
 /** Every check, in the order a developer would ask them. */
 export const doctor = async (cwd: string): Promise<readonly Check[]> => {
-  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await workerSetupCheck(cwd), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(), await sshCheck(), await configCheck(), ...await variablesCheck()];
+  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await workerSetupCheck(cwd), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(cwd), await sshCheck(), await configCheck(), ...await variablesCheck()];
 };
 
 /** The mark, the name and the detail; then any `more`, indented to where the detail starts. */

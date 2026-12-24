@@ -194,7 +194,7 @@ const worded = (input: RowInput): Pick<BoardRow, 'word' | 'wordDue' | 'time' | '
 };
 
 type RowInput = {
-  readonly task: InspectorTask & Pick<TaskNode, 'brief' | 'state' | 'summary' | 'lastAction' | 'stage' | 'checks' | 'landsOn' | 'goal' | 'review' | 'mode'>;
+  readonly task: InspectorTask & Pick<TaskNode, 'brief' | 'state' | 'summary' | 'lastAction' | 'stage' | 'checks' | 'landsOn' | 'goal' | 'review' | 'mode' | 'change'>;
   readonly inspector: InspectorInput;
   readonly kind: Kind;
   readonly placement: Pick<BoardRow, 'section' | 'kind' | 'loud'>;
@@ -232,7 +232,7 @@ const rowInput = (f: FrameInput, t: TaskNode, kind: Kind, w: WorkerNode | undefi
   const worker = w ?? lastWorkerOf(f.live.tree, t.taskId) ?? undefined;
   return {
     task: { taskId: t.taskId, startedAt: t.startedAt, endedAt: t.endedAt, paused: t.paused, inQueue: t.inQueue,
-      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...(t.review === undefined ? {} : { review: t.review }) },
+      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...(t.review === undefined ? {} : { review: t.review }), ...(t.change === undefined ? {} : { change: t.change }) },
     inspector: inspectorInput(f, t, worker), kind, placement: placement(t, kind), facts: boardFacts(f, t),
     // Your name, then what you asked; unnamed, its title (`work-title.ts boardTitle`).
     title: boardTitle(t.taskId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names }), word: wordText(t, kind, worker),
