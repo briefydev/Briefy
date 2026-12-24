@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBus, LIVE_EVENTS, type EventBus, type Stamped } from '../core/events.js';
 import { formOf } from '../ui/forms.js';
 import { commitAll, commitFiles, fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
-import { createAsker, NO_CLIENT, WITHDRAWN } from './ask.js';
+import { createAsker, NO_CLIENT } from './ask.js';
 import { WORKER } from '../core/budgets.js';
 import { bootFront } from './boot.js';
 import { COMMANDS } from '../core/commands.js';
@@ -19,6 +19,7 @@ import { NO_AUTH } from '../evals/scripted.js';
 import { createFront, type Front, type FrontOptions } from './front.js';
 import { bootHarness, recordedHarness, noTasks, turnText, reportDone } from './fixture.js';
 import { chatChoice, liveConfig, roleChooser } from './choices.js';
+import { modelRowsText } from './front-self.js';
 import { DEFAULT_CONFIG, readConfig, writeConfig } from '../core/config.js';
 import { DEFAULT_LIMITS } from '../core/limits.js';
 import { DEFAULT_THEME } from '../core/theme.js';
@@ -140,6 +141,22 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(turnText(await front.run('add a README', { as: 'task', ref: 'failed-tool' }))).toContain('request intake failed');
     expect(requests).toHaveLength(0);
     expect(h.store.tasks()).toEqual(before);
+  });
+
+  it('takes the picker’s name for a row in /use and /role front, and /model says of it what /use does', async () => {
+    const { front, settings } = choosing();
+    const row = (id: string, name: string, quota: providers.Candidate['quota']): providers.Candidate => ({ ...offlineCandidate(), id, model: name, short: name, quota, open: () => model([]) });
+    const both = ['codex-thread:gpt-5.6-luna', 'openai-api:gpt-5.6-luna'] as const;
+    vi.mocked(providers.candidates).mockReturnValue([row('ollama:qwen3:8b', 'qwen3:8b', 'local'), row(both[0], 'gpt-5.6-luna', 'plan'), row(both[1], 'gpt-5.6-luna', 'api')]);
+    const asked = (word: string): string => modelRowsText({ tasks: noTasks }, front, word);
+    expect(asked('qwen3:8b')).toBe('/model only shows what answers · /use qwen3:8b changes the chat’s model');
+    for (const line of ['/use', '/role front']) {
+      const several = turnText(await front.run(`${line} gpt-5.6-luna`));
+      for (const id of both) expect(several, line).toContain(id);
+      expect(asked('gpt-5.6-luna'), line).toBe(several.trim());
+      expect(turnText(await front.run(`${line} qwen3:8b`)), line).toMatch(/^Chat model(?: is now|:) qwen3:8b · this machine/u);
+      expect([front.candidate, settings.config().roles['/a']], line).toEqual(['ollama:qwen3:8b', { front: 'ollama:qwen3:8b' }]);
+    }
   });
 
   it('holds a line with an API key in it before it is stored, steered or sent, and sends it only on your word', async () => {
@@ -474,7 +491,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(timed).toHaveBeenCalledWith(WORKER.askTimeoutMs);
     clock.abort();
     expect(turnText(await phoned)).toBe('went on');
-    expect([h.asker.pending(), came]).toEqual([[], [ok({ answer: 'a' }), ok({ answer: WITHDRAWN })]]);
+    expect([h.asker.pending(), came]).toEqual([[], [ok({ answer: 'a' }), ok({ unanswered: 'the user has not answered: the card closed before they did.' })]]);
   });
 
   it('routes a scripted day without resolving or calling the supervisor', async () => {

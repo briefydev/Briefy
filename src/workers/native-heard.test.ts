@@ -145,3 +145,19 @@ it('shows a running command’s last lines as the CLI streams them, from a recor
   // Its answer comes once, after its last lines.
   expect(out.filter((o) => o.e.type === 'result')).toHaveLength(1);
 });
+
+it('marks a command and a change the CLI ended as declined as refused, from recorded notices, and no call that only failed', async () => {
+  const turn = turnOpened();
+  // As app-server 0.166.0 and 0.177.1 sent them; the scratch folder replaced by /repo.
+  const items = [
+    { type: 'commandExecution', id: 'call_2', pluginId: null, scriptPath: null, command: "/bin/zsh -lc 'git switch main'", cwd: '/repo', processId: null, source: 'agent', status: 'declined', commandActions: [{ type: 'unknown', command: 'git switch main' }], aggregatedOutput: null, exitCode: null, durationMs: null, startedAtMs: 1798111738685, completedAtMs: 1798111738687 },
+    { type: 'fileChange', id: 'call_6', changes: [{ path: '/repo/a.txt', kind: { type: 'add' }, diff: 'hi\n' }], status: 'declined', startedAtMs: 1798111738709, completedAtMs: 1798111738710 },
+    { type: 'mcpToolCall', id: 'call_5', server: 'probe', environmentId: null, tool: 'deploy', status: 'failed', arguments: {}, appContext: null, mcpAppUi: null, pluginId: null, readOnlyHint: null, result: null, error: { message: 'user rejected MCP tool call' }, durationMs: 0, startedAtMs: 1798111738697, completedAtMs: 1798111738698 },
+  ];
+  for (const item of items) {
+    turn.inbox.push({ method: 'item/started', params: { item: { ...item, status: 'inProgress' } } });
+    turn.inbox.push({ method: 'item/completed', params: { item } });
+  }
+  const results = (await ended(turn)).flatMap((e) => (e.type === 'result' ? [[e.id, e.ok, e.refused]] : []));
+  expect(results).toEqual([['call_2', false, true], ['call_6', false, true], ['call_5', false, undefined]]);
+});

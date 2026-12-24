@@ -6,7 +6,7 @@ import { wrapPlain, type Line } from '../markdown.js';
 import { textOf, type Row } from '../paint/model.js';
 import { repoCalled } from '../repo-name.js';
 import type { FrameInput, Painted } from './frame.js';
-import { asRead, enterOff, secretTakes, typedHint, walkable } from '../card-model.js';
+import { enterOff, secretTakes, typedHint, walkable } from '../card-model.js';
 import { OPTION_DIGITS } from '../keys.js';
 import { taskModelPicker } from '../task-setup.js';
 import { keyOffers, LOCAL_OFFER, localOffered, pickerBar, pickTarget } from '../derive.js'; import { spawns } from '../../harness/roles.js';
@@ -80,11 +80,11 @@ const listLines = (title: string, items: readonly { readonly label: string; read
  *  draws them (`asking.ts`, E62): numbered in the order the arrows walk them, the words row among them, with
  *  the letter that also answers in brackets — `1. Yes, once (y)` — so a reader hears the same keys a sighted
  *  reader sees. While letters are a held line's, none is read out, and Space is one of them. */
-const cardLine = (f: Pick<FrameInput, 'ui' | 'extra'>, given: Question): string => {
-  const { ui } = f, repo = repoCalled(given.repo, f.extra.repos), q = asRead(ui, given), lettersOff = ui.draftHeld === true;
+const cardLine = (f: Pick<FrameInput, 'ui' | 'extra'>, q: Question): string => {
+  const { ui } = f, repo = repoCalled(q.repo, f.extra.repos), lettersOff = ui.draftHeld === true;
   const walk = walkable(q);
   const answers = walk.map((x, i) => `${String(i + 1)}. ${x.label}${!lettersOff && x.answer !== '' && x.key !== '' && !OPTION_DIGITS.includes(x.key) ? ` (${x.key})` : ''}`).join(', ');
-  const typed = enterOff(ui, q) ? 'a number answers, or an arrow and then Enter' : lettersOff ? '' : typedHint(q);
+  const typed = enterOff(ui, q) ? 'a number answers, or an arrow and then Enter' : lettersOff ? '' : [walk.some((x) => x.answer !== '' && x.key !== '' && !OPTION_DIGITS.includes(x.key)) ? 'a letter goes to its answer and Enter takes it' : '', typedHint(q)].filter((x) => x !== '').join(', ');
   // What each answer costs, spoken with it: on screen it is a line under the row you are on, and a reader that
   // dropped it would ask for an irreversible yes while saying least about it of any surface (R29, E62).
   const costs = walk.filter((x) => x.cost !== undefined && x.cost !== '').map((x) => `${x.label}: ${String(x.cost)}`);

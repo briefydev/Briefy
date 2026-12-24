@@ -7,7 +7,7 @@ import { otherCopy, runningFrom, runningVersion, upgradeWith } from './install.j
 import { newer } from '../core/update-check.js';
 import { runtimeName } from '../core/runtime.js';
 import { browserInstalled } from '../workers/browser.js';
-import { access, readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { PUBLISHING_SAID, publishingDoor, readConfig, rolesIn, type Config } from '../core/config.js';
 import { NO_PUSH_SIGNAL, runsConfigHooks } from '../tools/push-ask.js';
@@ -28,6 +28,7 @@ import { catalogPath, loadDiscovered } from './discovery.js';
 import { pricesPath } from './pricing.js';
 import { detectJailBackend, refusedFolders } from '../workers/jail.js';
 import { workerGit } from '../workers/env.js';
+import { variablesCheck } from '../workers/variables-check.js';
 import { isOurDaemon, living } from '../pid.js';
 import { declaredChecks, LOOP_REMOVED } from './checks.js';
 import { countStalls, STALL_WINDOW_MS } from '../core/stalls.js';
@@ -244,12 +245,11 @@ export const repositoryChecks = async (cwd: string): Promise<readonly Check[]> =
   return git.ok ? [{ name: 'git', ok: true, detail: `${git.value.file} · ${git.value.version}`, ...unasked }, await repoCheck(cwd, git.value.file), ...await checksCheck(cwd), await publishCheck(cwd)] : [{ name: 'git', ok: false, detail: git.error }];
 };
 
-const worktreesCheck = async (): Promise<Check> => {
-  const there = await tryCatch(() => access(paths.worktrees));
-  if (!there.ok) return { name: 'worktrees', ok: true, detail: 'none yet' };
-  const dirs = await tryCatch(() => readdir(paths.worktrees));
-  const count = dirs.ok ? dirs.value.length : 0;
-  return { name: 'worktrees', ok: true, detail: `${String(count)} repo${count === 1 ? '' : 's'} under ${paths.worktrees}` };
+export const worktreesCheck = async (at = paths.worktrees): Promise<Check> => {
+  const dirs = await tryCatch(() => readdir(at));
+  if (!dirs.ok) return { name: 'worktrees', ...('code' in dirs.error && dirs.error.code === 'ENOENT' ? { ok: true, detail: 'none yet' } : { ok: false, detail: `${at} could not be read: ${dirs.error.message}` }) };
+  const count = dirs.value.length;
+  return { name: 'worktrees', ok: true, detail: `${String(count)} repo${count === 1 ? '' : 's'} under ${at}` };
 };
 
 /** The GitHub login, and why this repo's GitHub issues are not read, where its remotes are on hosts `gh` does not know. */
@@ -333,7 +333,7 @@ export const footprintCheck = async (table: () => Promise<Result<readonly Held[]
 
 /** Every check, in the order a developer would ask them. */
 export const doctor = async (cwd: string): Promise<readonly Check[]> => {
-  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await workerSetupCheck(cwd), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(cwd), await sshCheck(), await configCheck()];
+  return [runtimeCheck(), await installCheck(cwd), await loginsCheck(cwd), jailCheck(), await workerSetupCheck(cwd), await browserCheck(), await daemonCheck(), await footprintCheck(), await terminalCheck(), await stallsCheck(), storeCheck(), ...await repositoryChecks(cwd), await worktreesCheck(), await prCheck(cwd), await sshCheck(), await configCheck(), ...await variablesCheck()];
 };
 
 /** The mark, the name and the detail; then any `more`, indented to where the detail starts. */

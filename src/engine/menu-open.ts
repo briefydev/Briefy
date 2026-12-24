@@ -30,7 +30,11 @@ const stateOf = (s: Session, taskId: string | undefined): string | undefined => 
 /** A board row's menu, on the kind the board draws it as now; a row the board no longer has opens nothing. */
 const boardMenu = (s: Session, key: string, spot: { readonly x: number; readonly y: number; readonly at: number }): Partial<Ui> | null => {
   const of = boardKindOf(s, key);
-  return of === undefined ? null : { rowMenu: { ...spot, kind: 'board', key, of }, boardAt: key };
+  if (of === undefined) return null;
+  const st = s.state();
+  // Hidden only where the daemon said there is none: a repo not read yet keeps the entry.
+  const noOrigin = st.extra.repos.find((r) => r.repo === st.attached.folder)?.origin === false;
+  return { rowMenu: { ...spot, kind: 'board', key, of, ...(noOrigin ? { noOrigin } : {}) }, boardAt: key };
 };
 
 /** The board's lit row's menu, from the keys (`.`): read off the frame that was drawn — the row whose hit says it is

@@ -68,7 +68,7 @@ describe('which environment variables hold a secret, asked of the chat model by 
     expect(keys.keyVariables(['GOPROXY', 'DEPLOY_TOKEN'])).toEqual(['DEPLOY_TOKEN']);
     expect(store.envNamesJudged()).toEqual(ok(new Map([['GOPROXY', false], ['DEPLOY_TOKEN', true]])));
     // It holds nothing of the person's, so it is the log's to keep and no news to them.
-    expect([logged[0]?.includes('GOPROXY holds a setting, not a secret'), logged[0]?.includes('"envSecrets": {"GOPROXY":true}'), logged[0]?.includes('DEPLOY_TOKEN'), chat.closed()]).toEqual([true, true, false, 1]);
+    expect([logged[0]?.includes('GOPROXY holds a setting, not a secret'), logged[0]?.includes('put "GOPROXY": true inside "envSecrets"'), logged[0]?.includes('DEPLOY_TOKEN'), chat.closed()]).toEqual([true, true, false, 1]);
     ['GOPROXY', 'DEPLOY_TOKEN'].forEach(kept.secretHeld);
     expect(said).toEqual([]);
   });
@@ -168,7 +168,7 @@ describe('which environment variables hold a secret, asked of the chat model by 
     ['GOPROXY', 'GOPROXY'].forEach(kept.secretHeld);
     expect([said.length, said[0]?.includes('GOPROXY may hold a secret, and acp:cursor is not asked which variables do (the chat’s model (acp:cursor) has no tool-free door to ask through)')]).toEqual([1, true]);
     // The line to paste keeps it a secret as it stands, so pasted unread it gives nothing away.
-    expect(said[0]).toContain('"envSecrets": {"GOPROXY":true}');
+    expect(said[0]).toContain('put "GOPROXY": true inside "envSecrets"');
     expect(await kept.takeShellEnv({ ...SHELL, OTHER_TOKEN: 'Zx81-Qp02-Lm77-Rt45-Kd19' })).toEqual(ok(1));
     await new Promise((resolve) => setImmediate(resolve));
     expect([said.length, agent.asked]).toEqual([1, []]);
