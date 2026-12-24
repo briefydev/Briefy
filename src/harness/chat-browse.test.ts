@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { GOAL } from '../core/budgets.js';
+import { admission } from '../core/pressure.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { workerDrive } from '../drive/worker.js';
 import { SCRIPTED } from '../evals/scripted.js';
@@ -22,6 +23,8 @@ import { nativeSessionRevision } from './native-authority.js';
 import { git } from './task-fixture.js';
 
 const replyText = (reply: BrowserReply | undefined): string => reply?.content.flatMap((p) => p.type === 'text' ? [p.text] : []).join('\n') ?? '';
+
+const WEEK_MS = 604_800_000;
 
 /** A worker that answers each decision of a drive, and the pool, slots and browser tool a chat borrows it through. */
 const browseRig = (o: { readonly capability: Partial<Worker['capability']> & Pick<Worker['capability'], 'id'> }) => {
@@ -238,29 +241,29 @@ describe('a chat drive on the browse lease', () => {
     queue.release('/repo', 'occupied');
   });
 
-  /** A chat goal behind a plan whose pace leaves one worker's place, and that place taken. */
-  const heldByPlan = async () => {
+  /** A chat goal on a machine whose memory holds one worker, and that one at work. */
+  const heldByMemory = async () => {
     const r = browseRig({ capability: { id: 'codex' } });
-    const slots = createSemaphore({ all: () => 1, here: () => 4 });
+    const slots = createSemaphore({ all: () => 4, here: () => 4, memory: { budget: () => 1, cost: () => 1 } });
     await slots.take('4', '/repo');
-    const plan = { used: 88 };
-    const env = { ...r.env, slots, limits: { holds: () => 8, slowed: () => `plan ${String(plan.used)}% used` } };
+    const memory = { free: 21 };
+    const env = { ...r.env, slots, limits: { holds: () => 8, slowed: () => `memory ${String(memory.free)}% free` } };
     const said: string[] = [];
     const drive = chatBrowseOn({ repo: '/repo', store: r.store }, env)({ turnId: 'held-chat', signal: new AbortController().signal });
-    return { r, slots, plan, said, start: (work: Parameters<typeof drive<number | undefined>>[0]) => drive(work, (line) => { said.push(line); }) };
+    return { r, slots, memory, said, start: (work: Parameters<typeof drive<number | undefined>>[0]) => drive(work, (line) => { said.push(line); }) };
   };
 
   it('says what holds a waiting goal, again when that changes, and that it starts', async () => {
-    const h = await heldByPlan();
+    const h = await heldByMemory();
     const asked = Date.now();
     const result = h.start((drive) => Promise.resolve(ok(drive.asked)));
-    expect(h.said).toEqual(['queued · next for a slot · slowed: plan 88% used']);
+    expect(h.said).toEqual(['queued · next for a slot · slowed: memory 21% free']);
     const moved = (): void => { h.r.bus.emit({ type: 'wip.changed', taken: 1, waiting: 1, limit: 1 }); };
     moved();
     expect(h.said).toHaveLength(1);
-    h.plan.used = 89;
+    h.memory.free = 20;
     moved();
-    expect(h.said.slice(1)).toEqual(['queued · next for a slot · slowed: plan 89% used']);
+    expect(h.said.slice(1)).toEqual(['queued · next for a slot · slowed: memory 20% free']);
     h.slots.release('/repo', '4');
     const got = await result;
     expect(got.ok && (got.value ?? 0) >= asked).toBe(true);
@@ -269,16 +272,31 @@ describe('a chat drive on the browse lease', () => {
     expect(h.said).toHaveLength(3);
   });
 
+  it('starts at once where a spent plan leaves tasks one place and that place is taken', async () => {
+    const r = browseRig({ capability: { id: 'codex' } });
+    const now = Date.now();
+    const quota = [{ adapter: 'codex', status: 'allowed', utilization: 0.9, resetsAt: now + WEEK_MS, window: 'seven_day', heardAt: now }] as const;
+    const slots = createSemaphore({ all: (start) => admission(4, { quota, now }, start).cap, here: () => 4 });
+    await slots.take('4', '/other', 'build', () => ({ adapter: 'codex' }));
+    const task = slots.take('5', '/repo', 'build', () => ({ adapter: 'codex' }));
+    const said: string[] = [];
+    const goal = chatBrowseOn({ repo: '/repo', store: r.store }, { ...r.env, slots })({ turnId: 'asked-chat' });
+    expect(await goal(() => Promise.resolve(ok(slots.state().taken)), (line) => { said.push(line); })).toEqual(ok(2));
+    expect([said, slots.state().taken, slots.positionOf('5')]).toEqual([[], 1, 1]);
+    slots.release('/other', '4');
+    await task;
+  });
+
   it('ends a goal still waiting when the whole goal’s time is spent, and names what held it', async () => {
     vi.useFakeTimers();
     onTestFinished(() => { vi.useRealTimers(); });
-    const h = await heldByPlan();
+    const h = await heldByMemory();
     const work = vi.fn(() => Promise.resolve(ok(1)));
     const result = h.start(work);
     await vi.advanceTimersByTimeAsync(GOAL.mostMs - 1);
     expect(h.slots.state().waiting).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
-    expect(await result).toEqual(err('the goal never started: the most time a goal may take (600 s) is spent — queued · next for a slot · slowed: plan 88% used'));
+    expect(await result).toEqual(err('the goal never started: the most time a goal may take (600 s) is spent — queued · next for a slot · slowed: memory 21% free'));
     expect([h.slots.state().waiting, h.slots.state().taken]).toEqual([0, 1]);
     expect([work.mock.calls.length, h.r.env.pool.acquire.mock.calls.length]).toEqual([0, 0]);
   });

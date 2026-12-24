@@ -5,7 +5,7 @@ import { access } from 'node:fs/promises';
 import type { EventBus } from '../core/events.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Semaphore } from '../core/semaphore.js';
-import { waitAloud } from '../core/slot-wait.js';
+import { takeAloud } from '../core/slot-wait.js';
 import { startsInTime, type Unstarted } from '../drive/allowance.js';
 import { driveInSession, type DriveRoute, type WorkerDrive } from '../drive/worker.js';
 import type { Store } from '../memory/store.js';
@@ -153,15 +153,10 @@ const runChat = async <T>({ d, o, turn, goal, work }: Omit<ChatJob<T>, 'id' | 'p
   const pick = chatPick(o, id);
   if (pick === undefined) return err('no browse worker that can receive screenshots and drive continuations is available');
   const slot = `chat-browse:${id}`;
-  const stopWaiting = (): void => { o.slots.cancel(slot); };
-  turn.signal?.addEventListener('abort', stopWaiting, { once: true });
   try {
-    if (chatStopped(turn)) return err(stopLine);
-    await waitAloud(o, { id: slot, group: d.repo, taken: o.slots.take(slot, d.repo, 'review') }, (line) => { goal.waits(line); tell(line); });
+    await takeAloud(o, { id: slot, group: d.repo, start: { ...pick, asked: true }, signal: turn.signal }, (line) => { goal.waits(line); tell(line); });
   } catch (error) {
     return err(chatStopped(turn) ? stopLine : `cannot start a chat drive: ${error instanceof Error ? error.message : String(error)}`);
-  } finally {
-    turn.signal?.removeEventListener('abort', stopWaiting);
   }
   try {
     const run = () => chatOnLease({ d, o, turn, id, pick, goal, work });
