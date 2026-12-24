@@ -98,8 +98,14 @@ bun scripts/blocks.mts     # stops Briefy itself causes; include in every PR
 
 - Commit subject: at most 60 characters, describing the change. Body: what behavior changed and how it was validated.
 - The hooks in `.githooks/` check messages and staged files. Read the hook when one refuses a commit.
-- A pull request states the implementation, the checks run with their results, the `bun scripts/blocks.mts` output,
-  and what is left, as separate facts.
+- A pull request description has these sections, in this order: Summary (the user-visible problem and what the change
+  does), Root cause (for a fix: the defect, with its file and function), Changes (by component), Testing (what ran, with
+  results, what was verified by hand, and what was not run; it ends with the `bun scripts/blocks.mts` summary line), and
+  Limitations and follow-ups.
+- Write descriptions, commit messages and comments as professional engineering text for readers outside the project:
+  exact terms and identifiers, present tense, no first person, no narrative of how the change came about. The person
+  using Briefy is "the user". A security change states what is protected, never how a protection could be bypassed.
+- A pull request title is imperative and specific, at most 72 characters, and names the behavior that changes.
 - Private notes and plans stay out of Git. Maintainer preferences for one machine go in `DEVELOPMENT.local.md`, which
   Git ignores; read it when it exists.
 - Put work evidence in pull requests, not in log or handoff files. Remove stale plans and helper files.
