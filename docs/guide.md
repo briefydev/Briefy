@@ -138,7 +138,7 @@ daily ceiling, and the fullest limit of the plan it runs on, with the time it re
 narrow window shows fewer of them. Click any of them to open the usage card. It is about the model you are on and nothing
 else, one bar a row: how full its context is, each limit of its plan with the time it resets, and what was billed in
 the last 24 hours against your daily ceiling. The last row says how many workers run. The plan's limits are what the
-CLI itself last said while it worked; a reading half an hour old or more says when it was taken. On an API key or a
+CLI itself last said while it worked, in the chat or in a worker on the same plan; a reading half an hour old or more says when it was taken. On an API key or a
 local model there are no plan rows. What nobody reported says **not reported**.
 Context means the messages, files and instructions the AI is working with. Press <kbd>w</kbd> for the
 workers running now, each with its model, context and cost (plan work marked ≈, as below), and <kbd>Esc</kbd> to go back. Press <kbd>m</kbd> for
