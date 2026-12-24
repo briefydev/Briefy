@@ -27,6 +27,11 @@ const BARE: readonly Form[] = [[]], ONE_TASK: readonly Form[] = [[TASK]], TASK_O
 /** `/drive`, and `/room`, its old name: a CLI to open, or one of its own words and what that word reads. */
 const DRIVE: readonly Form[] = [[WORD], [one('login'), WORD], [one('keys', 'revoke'), TASK], [one('revoke'), one('all')], [one('race'), WORD, WORD, TEXT], [one('spec'), WORD, TEXT], [one('resume')], [WORD, one('resume'), WORD]];
 
+/** The word `/role` takes to remove a role's saved choice, and the line that does, as the table, the handler and every
+ *  message that sends you to it say them. */
+export const CLEAR = 'clear';
+export const clearRole = (role: string): string => `/role ${role} ${CLEAR}`;
+
 export type Command = {
   readonly name: string;
   readonly args: string;
@@ -123,7 +128,7 @@ export const COMMANDS: readonly Command[] = [
   // handler for every one of them; what the menu does not list is a choice about the **menu**, which is a list of things
   // to do and not a list of everything that answers. `/help all` still lists them, and `/help` does not offer one.
   { name: '/use', args: '<id>', takes: [[WORD]], help: 'Switch the chat model and keep it' , group: 'model', menu: false },
-  { name: '/role', args: '<role> [model|clear]', takes: [[one(...ROLES), WORD]], help: 'Choose the model for a role', more: '/role <role>: show the choice.\n/role <role> <model>: set it. The worker also takes opus, sonnet or haiku.\n/role <role> clear: clear it, for example /role reviewer clear.' , group: 'model', menu: false },
+  { name: '/role', args: `<role> [model|${CLEAR}]`, takes: [[one(...ROLES), WORD]], help: 'Choose the model for a role', more: `/role <role>: show the choice.\n/role <role> <model>: set it. The worker also takes opus, sonnet or haiku.\n${clearRole('<role>')}: clear it, for example ${clearRole('reviewer')}.` , group: 'model', menu: false },
   { name: '/models', args: '', takes: BARE, help: 'List every model and what a turn costs', more: 'Also each role’s model, with the rule that chose it.' , group: 'model', menu: false },
   { name: '/pin', args: '[task|repo] [adapter]', takes: [[one('repo'), WORD], [TASK, WORD]], help: 'Always use one model for a task or repo', more: 'With no adapter, it clears the pin.' , group: 'model', menu: false },
   { name: '/room', args: '[cli|login|race|keys|revoke]', takes: DRIVE, help: 'Old name for /drive' , group: 'work', menu: false },
