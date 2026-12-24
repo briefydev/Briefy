@@ -7,6 +7,7 @@
 // browser's cookies, storage or network.
 import type { Answer } from '../src/browser/protocol.js';
 import { hasDebugger } from './can.js';
+import { earFor } from './heard.js';
 import { attachFor } from './trusted.js';
 
 /** `CDP_DOMAINS` in `protocol.ts`, which the worker cannot import: the contract test holds the two the same. */
@@ -15,21 +16,18 @@ const DOMAINS: readonly string[] = ['Input', 'DOM', 'Page', 'Runtime'];
 type Params = Record<string, unknown>;
 const isRecord = (v: unknown): v is Params => typeof v === 'object' && v !== null;
 
-/** The event named on the tab, or null past `ms`: listening from the moment this is called. */
-const heard = (tabId: number, event: string, ms: number): Promise<Params | null> =>
-  new Promise((resolve) => {
+/** The event a command asked to wait for on the tab, listened for from the moment this is called; none asked, none heard. */
+const heard = (tabId: number, wait: { readonly event: string; readonly ms: number } | undefined): { readonly event: () => Promise<Params | null>; readonly end: () => void } => {
+  if (wait === undefined) return { event: () => Promise.resolve(null), end: () => undefined };
+  const ear = earFor<Params>((hear) => {
     const l = (source: chrome.debugger.Debuggee, method: string, params?: object): void => {
-      if (source.tabId !== tabId || method !== event) return;
-      done(isRecord(params) ? params : {});
-    };
-    const timer = setTimeout(() => { done(null); }, ms);
-    const done = (p: Params | null): void => {
-      clearTimeout(timer);
-      chrome.debugger.onEvent.removeListener(l);
-      resolve(p);
+      if (source.tabId === tabId && method === wait.event) hear(isRecord(params) ? params : {});
     };
     chrome.debugger.onEvent.addListener(l);
+    return () => { chrome.debugger.onEvent.removeListener(l); };
   });
+  return { event: () => ear.within(wait.ms), end: ear.end };
+};
 
 /** One command on the tab's debugger, and the event waited for with it. */
 export const debugCall = async (tabId: number, method: string, params: Params, wait: { readonly event: string; readonly ms: number } | undefined): Promise<Answer> => {
@@ -38,11 +36,12 @@ export const debugCall = async (tabId: number, method: string, params: Params, w
   if (!hasDebugger()) return { of: 'error', code: 'no debugger', text: 'this browser has no debugger for Briefy\'s hands — the Chrome family has' };
   const failed = await attachFor(tabId);
   if (failed !== '') return { of: 'error', code: 'no debugger', text: failed };
-  const event = wait === undefined ? Promise.resolve(null) : heard(tabId, wait.event, wait.ms);
+  const ear = heard(tabId, wait);
   try {
     const result: unknown = await chrome.debugger.sendCommand({ tabId }, method, params);
-    return { of: 'cdp', result: isRecord(result) ? result : {}, event: await event };
+    return { of: 'cdp', result: isRecord(result) ? result : {}, event: await ear.event() };
   } catch (e: unknown) {
+    ear.end();
     return { of: 'error', code: 'cdp', text: e instanceof Error ? e.message : String(e) };
   }
 };
