@@ -258,7 +258,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
   const onEvent = (e: Stamped): void => {
     // An outcome command's answer, said in the corner rather than pushed into the conversation (pass 4 §2).
     // Before the reducers, and why, in `say.ts`.
-    cornerSaid(s, e, { say: actions.say, reader: props.caps.reader });
+    cornerSaid(s, e, actions.say);
     live(e);
     repoEvent(e);
     cornerNamed(s, e, actions.say);
