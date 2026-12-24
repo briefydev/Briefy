@@ -96,8 +96,9 @@ export type OwnDoor = {
   /** A call about to run, before it runs: drawn in the chat as Briefy's own tools' rows are — `shown` in Briefy's
    *  words (shell, read_file, edit, search), never the vendor's — and a file it edits is kept as it was, for `^Z`. */
   readonly seen: (id: string, call: OwnCall, shown: { readonly name: string; readonly input: unknown }) => void;
-  /** …and its answer: an edit that went through is one `^Z` can take back; one that failed leaves nothing to undo. */
-  readonly said: (id: string, output: unknown, failed: boolean) => void;
+  /** …and its answer: an edit that went through is one `^Z` can take back; one that failed leaves nothing to undo.
+   *  `refused`: the harness says it never ran, so its error is no run's failure. */
+  readonly said: (id: string, output: unknown, failed: boolean, refused?: boolean) => void;
   /** An edit that went through, measured (`harness/made-here.ts`): one line of facts for the model's answer, or null. */
   readonly measured?: (id: string) => Promise<string | null>;
   /** What a command's model is told of a card for a site that held it (`tools/site-cards.ts`), or null. */

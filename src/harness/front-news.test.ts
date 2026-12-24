@@ -13,6 +13,7 @@ import { taskIn, type Store } from '../memory/store.js';
 import { withRetryOwner } from './retry-fixture.js';
 import { keepRefusals } from './retry-limits.js';
 import type { Stamped } from '../core/events.js';
+import { FRONT_ONLY, stopResumes } from '../core/words.js';
 import { transcriptLines } from '../ui/conversation.js';
 import { initial, reduce } from '../ui/state.js';
 
@@ -78,6 +79,32 @@ describe('the front on a model, woken by news', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain('task #3 merged · /report 3 has the details');
     expect(sent[0]).toContain('task #4 failed — verifier: test failed');
+    await b.stop();
+  });
+
+  it('tells the chat alone how a task you stopped goes on, and says nothing of it where its goal was dropped', async () => {
+    const b = await chatOn(await tempRepo(), MODEL);
+    const goals = ['ship search', 'ship export'].map((words) => {
+      const goal = b.store.addGoalFrom({ kind: 'typed', ref: 't0' }, words);
+      if (!goal.ok) throw goal.error;
+      return goal.value;
+    });
+    for (const [k, goalId] of goals.entries()) {
+      const taskId = String(k + 7);
+      b.store.ensureTask(taskId, 'add the index', 'implement');
+      expect(b.store.updateTask(taskId, { goalId, state: 'failed' }).ok).toBe(true);
+    }
+    expect(b.store.updateGoal(goals[1] ?? '', { state: 'dropped' }).ok).toBe(true);
+    let drawn = '';
+    b.bus.subscribe((e) => { if (e.type === 'turn.delta') drawn += e.text; });
+    sent.length = 0;
+    for (const taskId of ['7', '8']) b.bus.emit({ type: 'task.failed', taskId, message: 'killed by you: stopped from the board' });
+    await until(() => drawn.includes('task #8 stopped by you'), WAIT_MS);
+    await b.front.idle();
+    expect(drawn).not.toContain(FRONT_ONLY);
+    await b.front.run('what now?');
+    expect(sent).toHaveLength(1);
+    expect(['task #7 stopped by you', 'task #8 stopped by you', ...['7', '8'].map((id) => `${FRONT_ONLY}${stopResumes(id)}`)].map((said) => sent[0]?.includes(said))).toEqual([true, true, true, false]);
     await b.stop();
   });
 

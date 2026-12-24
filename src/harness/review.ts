@@ -20,7 +20,7 @@ import type { Stamped } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { taskIn, taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { RowReview } from '../core/board-row.js'; import { latestCompletion } from '../memory/task-completion.js';
-import { reachingAs } from '../workers/check-door.js';
+import { reachingAs, refusedFor } from '../workers/check-door.js';
 import { arbiterOn, type Arbiter } from './arbiter.js';
 import { reviewPriced } from './estimate.js';
 import { diffRead, type DiffRead } from './branch-diff.js';
@@ -245,13 +245,12 @@ export const createReview = (o: ReviewOptions): Review => {
 
   const conclude = async (review: TaskRow): Promise<void> => {
     const reviewed = review.reviewOf === null ? null : rowOf(review.reviewOf);
-    if (reviewed === null) return;
-    if (verdictsOf(reviewed.id).some((e) => e.reviewTaskId === review.id)) return;
+    if (reviewed === null || verdictsOf(reviewed.id).some((e) => e.reviewTaskId === review.id)) return;
     // **A review that could not read the change is no verdict of a clean one**: "I could not read it" is never "nothing was found".
     const answer = answerIn(reportOf(review));
     if (!answer.ok) { sayNoReview(reviewed.id, review.id, answer.error); return; }
-    const { findings: found, ...said } = answer.value, read = review.base ?? '';
-    if (said.unread !== undefined && !fullReads.has(readKey(reviewed, read))) { fullRead(reviewed, read, answer.value); return; }
+    const { findings: found, sites, ...said } = answer.value, read = review.base ?? '';
+    if (said.unread !== undefined && !fullReads.has(readKey(reviewed, read)) && !refusedFor(o.repo, review.id, sites)) { fullRead(reviewed, read, answer.value); return; }
     warnings.after(reviewed, review);
     // The review's checkout was cut at the reviewed branch's head (`worktree.ts` forks it there): its base is the head it
     // read, and a branch that has moved on since is newer work this verdict never read, so it cannot settle it.
@@ -273,8 +272,8 @@ export const createReview = (o: ReviewOptions): Review => {
     o.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail });
     start(row, said);
   };
-  /** **A review that could not read the change is retried once a commit**, by a full review told why. The second is the
-   *  last: the work goes on, said as not reviewed. */
+  /** **A review that could not read the change is retried once a commit**, by a full review told why, but not where all it
+   *  missed was for sites you said no to. The second is the last: the work goes on, said as not reviewed. */
   const fullReads = new Set<string>(), readKey = (row: TaskRow, head: string): string => `${row.id} ${head}`;
   const fullRead = (row: TaskRow, head: string, said: Handed): void => {
     fullReads.add(readKey(row, head));
