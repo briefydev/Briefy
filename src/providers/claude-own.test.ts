@@ -162,6 +162,14 @@ describe('wholeHarness', () => {
     expect(h.said).toEqual(['u1 "Permission denied.\\nIt deletes a branch." true', 'u2 "Permission denied. Reason: It deletes a branch." true', 'u3 "Permission denied." true']);
   });
 
+  it('hears a command left running end, by the call that started it', () => {
+    const { door } = heardDoor(), over: string[] = [], { heard } = wholeHarness({ ...door, over: (id) => { over.push(id); } }, '', '/repo');
+    const ends = (call: object): void => { heard({ type: 'system', subtype: 'task_notification', task_id: 't', status: 'completed', output_file: '', summary: '', ...call } as unknown as Parameters<typeof heard>[0]); };
+    ends({ tool_use_id: 'u1' });
+    ends({});
+    expect(over).toEqual(['u1']);
+  });
+
   it('binds the never-rules on every call before it runs, and shows each in Briefy’s words but Briefy’s own', async () => {
     const { h, door } = heardDoor();
     const [forbid, , seen] = wholeHarness(door, '', '/repo').options.hooks?.PreToolUse?.[0]?.hooks ?? [];

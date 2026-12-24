@@ -42,7 +42,8 @@ const sandboxedRuns = (backend: ReturnType<typeof boundary.detectJailBackend> = 
   return vi.spyOn(runner, 'runShell').mockImplementation((_cwd, command) => Promise.resolve({ command, ok: true, output: 'done' }));
 };
 import * as snapshots from '../harness/snapshot.js';
-import type { Stamped } from '../core/events.js';
+import { createBus, type Stamped } from '../core/events.js';
+import { createAsker } from '../harness/ask.js';
 import { lastUndo } from '../core/undo.js';
 import { factOf } from '../ui/fact.js';
 import { createOwnDoor } from '../harness/own-door.js';
@@ -509,6 +510,16 @@ describe('a publish from the chat’s own shell', () => {
     try {
       await at.gate.call('s', 'shell', { command: 'curl -s https://www.example.invalid/; curl -s https://example.invalid/; curl -s http://example.invalid:8080/' });
       expect(at.asked).toEqual([expect.stringContaining('wants to reach example.invalid:8080')]);
+    } finally { await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  inSandbox('takes a site’s card down with the line that wanted it, and says no answer came', async () => {
+    const dir = await folder(), at = behindTheGate(dir, 'n', dialAt('full-auto')), asker = createAsker(createBus());
+    Object.assign(at.ctx, { ask: asker.ask });
+    try {
+      const said = JSON.stringify(await at.gate.call('s', 'shell', { command: 'curl -s --max-time 2 https://example.invalid/; echo went on' }));
+      expect([asker.pending(), said.includes('went on')]).toEqual([[], true]);
+      expect(said).toContain('No answer came while it ran: running it again asks again.');
     } finally { await endTurn(dir, 't1'); }
   }, 60_000);
 

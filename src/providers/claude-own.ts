@@ -228,12 +228,18 @@ const wroteIn = (m: SDKMessage, calls: Calls): void => {
   for (const block of m.message.content) if (block.type === 'tool_use') calls.written.set(block.id, { tool: block.name, input: isObject(block.input) ? block.input : {} });
 };
 
+/** What the CLI says of a call beside its answer: a refusal's reason, and the end of a command left running. */
+const heardOf = (own: OwnDoor, calls: Calls, m: Extract<SDKMessage, { type: 'system' }>): void => {
+  if (m.subtype === 'permission_denied') calls.denied.set(m.tool_use_id, plainWords(m.decision_reason));
+  if (m.subtype === 'task_notification' && m.tool_use_id !== undefined) own.over?.(m.tool_use_id);
+};
+
 /** The session's answers to its own calls, as they come back in the stream: each one's words, and whether it failed —
  *  a card said no, a rule forbade it, the command failed, the CLI refused its input. A helper agent's calls are rows
  *  as well: its hook showed them, so their answers close them. One answer to a message carries its structured twin, which the row reads its fact from; a refusal keeps its words. */
 const heardFrom = (own: OwnDoor, calls: Calls, callOf: CallOf) => (m: SDKMessage): void => {
   wroteIn(m, calls);
-  if (m.type === 'system' && m.subtype === 'permission_denied') calls.denied.set(m.tool_use_id, plainWords(m.decision_reason));
+  if (m.type === 'system') heardOf(own, calls, m);
   if (m.type !== 'user' || !Array.isArray(m.message.content)) return;
   const answers = m.message.content.filter((b) => isObject(b) && b.type === 'tool_result');
   const fact = answers.length === 1 ? factOfOwn(m.tool_use_result) : null;

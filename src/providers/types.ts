@@ -101,6 +101,8 @@ export type OwnDoor = {
   readonly measured?: (id: string) => Promise<string | null>;
   /** What a command's model is told of a card for a site that held it (`tools/site-cards.ts`), or null. */
   readonly waited?: (id: string) => string | null;
+  /** A command left running past its answer has ended. */
+  readonly over?: (id: string) => void;
 };
 
 export type ToolCall = { readonly id: string; readonly name: string; readonly input: unknown };
