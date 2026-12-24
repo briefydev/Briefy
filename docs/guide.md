@@ -407,6 +407,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   left out and counted: `2 items this version cannot show`, with the way to get the new window.
 - **A report with a field missing or wrong keeps the rest.** The agent is asked once for that field, by name. A summary
   still left out reads `no headline: the report had no summary`, and the report's notes name what was missing.
+- **A task that wrote no report still has something to say.** `/report 12` on one that was stopped or failed says its
+  state and why, which files it left uncommitted and where they are, its branch, and its worker's last words.
 - **A report says where its work came from.** Under `filed`, `/report 12` names the door the work was filed through
   (your own line, the chat's hand-over of a line, an issue, a schedule, a fix Briefy filed for a conflict) and whose
   words its done-when and limits are. Briefy keeps this when the work is filed and never reads it off the brief, so a

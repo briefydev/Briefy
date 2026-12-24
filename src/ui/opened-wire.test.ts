@@ -213,6 +213,17 @@ describe('the report', () => {
     const bad = await openedView(answering({ 'board.report': '{ not json', 'board.list': [{ ...ROW, id: '4', report: '{ not json' }] }), { kind: 'report', arg: '4', at: 0 }, at);
     expect(bad?.kind === 'report' && bad.report.summary).toBe('Added the retry.');
   });
+
+  it('opens a stopped task on what there is of it: its state, what it left and where, and its last words', async () => {
+    const lines = ['#1 is stopped — it has written no report', 'killed by you while running', '#1 left 2 changed files uncommitted, on no branch: src/a.ts, src/b.ts — kept in /w/task-1 — /resume 1 goes on from there', 'branch: briefy/task-1', 'its worker’s last words:', 'The parser is written.'];
+    const row = { ...ROW, state: 'failed', summary: 'killed by you while running' };
+    const rows = await reportRows(answering({ 'board.list': [row], 'board.report': null, 'task.report': lines.join('\n') }));
+    const screen = rows.map((r) => r.trim()).join(' ');
+    expect(lines.filter((line) => !screen.includes(line))).toEqual([]);
+    expect(screen.split('briefy/task-1')).toHaveLength(2);
+    // A daemon that has no such words leaves the row's own.
+    expect((await reportRows(answering({ 'board.list': [row], 'board.report': null }))).join('\n')).toContain('killed by you while running');
+  });
 });
 
 describe('memory', () => {

@@ -66,6 +66,8 @@ export type Report = {
   /** The reviewer's own verdict, its mark first and the model that read it last (`opened-wire.ts reviewFor`); '' or
    *  absent where no review has spoken. */
   readonly review?: string;
+  /** What there is of a task that wrote no report, in the daemon's own lines (`tools/unreported.ts`). */
+  readonly unreported?: readonly string[];
   /** The worker's own decisions and lessons: memory's (`/decisions`, `/memory`), never the face's. */
   readonly decisions: readonly string[];
   readonly lessons: readonly string[];
@@ -236,6 +238,7 @@ export const reportScreen = (v: Report, width?: number, o: { readonly full?: boo
       // and a review of the task is its own line because it is its own task with its own row and its own money.
       ...head('', v.cost.split, 't4', room),
       ...v.cost.reviews.flatMap((line) => head('', line, 't4', room)),
+      ...section('What there is', (v.unreported ?? []).flatMap((line) => plainRows(line, room)), room),
       ...changedSection(v, room),
       // **A line that does not apply is not proved** (first-time walk, 2026-11-28): the worker lists only the lines it
       // did not meet or that do not apply, so "Proved" held the spec's template Omission lines — "WHEN the new path

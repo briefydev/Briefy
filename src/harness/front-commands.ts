@@ -27,7 +27,7 @@ import { asEffort, EFFORTS, effortLine, FAST_WORDS, fastWordOf, OWN_EFFORT } fro
 import { asSuggestMode, SUGGEST_MODES, SUGGEST_SAID, suggestLine } from './suggest-mode.js';
 import { marksSaid, settingsCommand } from './settings-said.js'; import { githubSaid, publishingDoor } from '../core/config.js';
 import { publishRepo } from './publish-repo.js';
-import { mergeTask, reportOf } from './results.js';
+import { mergeTask } from './results.js'; import { reportSaid } from '../tools/unreported.js';
 import { dropTask } from './drop-work.js';
 import { removeRow } from './crew.js';
 import { diffOf } from './branch-diff.js';
@@ -268,7 +268,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   '/race': (o, _front, rest) => startRace({ store: o.store, bus: o.bus, tasks: o.tasks, parentRequest: o.parentRequest, ask: carded(o) }, rest.join(' ')),
   '/pr': (o, _front, rest) => prTask({ store: o.store, asker: o.asker, bus: o.bus }, o.cwd, rest[0] ?? ''),
   '/publish': (o, _front, rest) => publishRepo({ ask: carded(o) }, o.cwd, rest),
-  '/report': (o, _front, rest) => reportOf(o.store, rest[0] ?? ''),
+  '/report': (o, _front, rest) => reportSaid(o.store, rest[0] ?? ''),
   '/done': (o, _front, rest) => o.tasks.done(taskWord(rest[0])),
   // A room's turn ledger (task row 6): a turn is its number, after the room's task; none is the one room open.
   '/turns': (o, _front, rest) => o.tasks.turns(taskWord(rest[0]), rest[1] ?? ''),
