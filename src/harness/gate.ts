@@ -90,7 +90,7 @@ export type Gate = {
    *  a resume, a wait carried over a restart, a goal's own answer — which the queue's bound never refuses
    *  (`Semaphore.rejoin`); a new build start past it rejects in the bound's words (`QUEUE_FULL`). */
   readonly slotFor: (task: AssignTask, rank?: Rank, expectedStopRevision?: number, place?: { readonly kept: boolean }) => Promise<void>;
-  /** The slot a parked task gave back, taken again ahead of new builds, its row saying what holds it. Rejects when cut. */
+  /** The slot a parked task gave back, taken again at once: only the machine can hold it, and its row says so. */
   readonly slotAgain: (taskId: string) => Promise<void>;
   /** The task is over: its slot goes back, and every row behind it is re-read. */
   readonly freeSlot: (taskId: string) => void;
@@ -316,7 +316,7 @@ export const createGate = (o: GateOptions): Gate => {
       const had = ours.gave(taskId);
       if (had === undefined) return;
       starts.set(taskId, had.start);
-      const again = ours.rejoin(taskId, had, 'review');
+      const again = ours.back(taskId, had);
       waiting.add(taskId);
       restamp();
       try {

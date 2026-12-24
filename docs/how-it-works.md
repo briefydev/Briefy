@@ -1224,8 +1224,9 @@ When you open a CLI yourself, more of it is yours:
   told to agents as text and sets nothing. The dialog once kept these as rule lines; each such line it wrote moves to its setting once, at the next start.
 - **A task that waits on you holds no slot.** Once a worker has waited on your card long enough for Briefy to end its
   process, the row says `waiting on you · parked` and its slot goes to the next task, in any repo. Once you
-  answer, the task takes the next free slot, ahead of new build work, and the same session goes on. Until one is free
-  its row says what it waits for. While the process is still there, the slot stays taken.
+  answer, the task goes on in the same session at once, ahead of everything waiting, even where that makes one more
+  than your limit. Its new process needs memory and cores as any start does: where the machine has none left, its row
+  says so until it has. While the process is still there, the slot stays taken.
 - **The queue goes by need.** Of the waiting tasks that can start now, a freed slot goes first to one you put ahead
   with `/first`, then to a review or a review's fix, filed as its own task or sent back into the task's own session,
   then to build work. A review waits only behind other reviews, for a review place:

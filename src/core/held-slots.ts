@@ -13,9 +13,11 @@ export type HeldSlots<S> = {
   readonly giveBack: (id: string) => boolean;
   /** How the slot this task gave back was taken; undefined where it gave none. */
   readonly gave: (id: string) => Holding<S> | undefined;
-  /** Asks for a slot again as `had` was taken, in `rank` or the one it started in, and kept: a full queue never strands
-   *  started work. `took` follows once it is granted. */
-  readonly rejoin: (id: string, had: Holding<S>, rank?: Rank) => Promise<void>;
+  /** Asks for a slot again as `had` was taken, in the rank it started in, and kept: a full queue never strands started
+   *  work. `took` follows once it is granted. */
+  readonly rejoin: (id: string, had: Holding<S>) => Promise<void>;
+  /** The same once a person has answered (`Semaphore.back`): at once, whatever the counts say. */
+  readonly back: (id: string, had: Holding<S>) => Promise<void>;
   /** The task is over: its slot freed, unless it is already given back. */
   readonly free: (id: string) => void;
 };
@@ -37,7 +39,8 @@ export const heldSlots = <S extends Start>(o: { readonly slots: Pick<Semaphore, 
       return true;
     },
     gave: (id) => given.get(id),
-    rejoin: (id, had, rank) => o.slots.lane(had.lane).rejoin(id, o.group, rank ?? o.rank(id, had.asked), had.start),
+    rejoin: (id, had) => o.slots.lane(had.lane).rejoin(id, o.group, o.rank(id, had.asked), had.start),
+    back: (id, had) => o.slots.lane(had.lane).back(id, o.group, had.start),
     free: (id) => {
       holding.delete(id);
       if (!given.delete(id)) o.slots.release(o.group, id);
