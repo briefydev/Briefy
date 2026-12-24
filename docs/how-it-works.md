@@ -815,9 +815,9 @@ back to Codex's own sandbox, and the native Codex session does not start.
   commands it runs do, and the agent itself does not: the other vendor's CLI runs outside it, the native session's
   shared Codex server holds Briefy's Codex login outside it, and a key or local model's loop is Briefy's own.
 - **Egress**: `proxied` means every process reaches the network only through Briefy's egress proxy or a login
-  forwarder, and a host not on the list is asked on a card. A host on the list, or one an "always for this repo"
-  covers, goes through without a card but not unrecorded: each worker's first reach of each site and port is a task
-  alert, a grant's shown in the conversation and the list's kept in the trace. A process that calls the proxy without
+  forwarder, and a host not on the list is asked on a card. A host on the list, or one an "always for this repo" or
+  an "any site for this task" covers, goes through without a card but not unrecorded: each worker's first reach of each site and port is a task
+  alert, one your answer covers shown in the conversation and the list's kept in the trace. A process that calls the proxy without
   its worker's password reaches the list alone, nothing a card or a grant gives; it is not refused there, and its first
   reach of each site and port is kept in the trace the same way, as a caller without its worker's password, on no task.
   While the store cannot be written, a reach is said in the daemon's log and written at a later reach once it can be;
@@ -892,7 +892,7 @@ measured.
 | Web fetch | untrusted input and a way out (the URL carries data) | Codex worker: the proxy's card. The other vendor's CLI worker, headless: the same egress policy is asked in its hook (the list, a grant for this repo, or a card). Its attach terminal: you are at it, and the CLI's own prompts are yours |
 | Context servers (`/context add`) | untrusted input and a way out (its queries reach its server) | Allowed without a card. A server started by command runs in the jail on every route (on the other vendor's CLI through its command prefix, `jail-prefix.ts`), so a new site is the proxy's card. A server named by URL is reached at that URL alone, which you chose when you added it; on the other vendor's CLI routes that call leaves outside the proxy |
 | Hosts on the egress list, and hosts allowed always for this repo | a way out | The list is never asked: model APIs, package registries and code hosts are on it. An "always for this repo" answer lasts 7 days or until you revoke it, then the host is asked again; the card says so before you answer |
-| Any other host, on every dial, full-auto too | a way out | A card: allow once, always for this repo, or no. Moving the dial to full-auto leaves a card up. A host's card nobody answers for 3 minutes while it heads the queue closes as not answered: the worker goes on without that host, nothing pauses, the row says so, and the task's next resume asks again |
+| Any other host, on every dial, full-auto too | a way out | A card: allow once, always for this repo, no, or, on a task's card, any site for this task. That last lets through every site the task asks for by name, its other waiting cards with it, until the task ends, reads a secret, or Briefy restarts; it is never saved, the task could send project files to any of those sites, and each one reached this way is said in the conversation. An address by number, or a name with no dot, still asks. Moving the dial to full-auto leaves a card up. A host's card nobody answers for 3 minutes while it heads the queue closes as not answered: the worker goes on without that host, nothing pauses, the row says so, and the task's next resume asks again |
 
 ## What each route keeps of the CLI you know
 

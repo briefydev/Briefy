@@ -33,6 +33,8 @@ type Deps = {
   readonly dial?: () => Profile;
   /** The workers run with no wall (`BRIEFY_JAIL=off`): a command and a file tool are read as a run outside it is. */
   readonly unfenced?: () => boolean;
+  /** What each task has read that is a secret, where another reader shares it (`egress-policy.ts`); fed here. */
+  readonly taint?: Taint;
 };
 
 const OPTIONS: readonly string[] = ['allow', 'deny', 'always'];
@@ -239,7 +241,7 @@ const nobodyHere = (deps: Deps): boolean => nobodyAskedFor(deps.dial?.() ?? deps
 export const permissionGate = (deps: Deps): ((ref: WorkerRef, req: PermissionRequest, signal?: AbortSignal) => Promise<Decision>) => {
   // The grants already said, by task and target (`sayGranted`).
   const granted = new Set<string>();
-  const taint = createTaint();
+  const taint = deps.taint ?? createTaint();
   const there = thereFor(deps.store);
   // **Where taint arms**: this gate is the vendor's ask surface, and a plain `Read` of `.env` resolves to allow and
   // never reaches it. So `worker.tool`, the call every adapter announces before any permission, feeds the same
