@@ -106,7 +106,7 @@ const entered = async (root: string, folders: readonly string[], stores: readonl
 
 /** **What a submodule verb runs with**: git's options that shut the drivers of every submodule it enters, or why it may
  *  not run. `rest`, the verb's words. */
-export const submodulesShut = async (repo: string, rest: readonly string[]): Promise<Result<readonly string[], string>> => {
+const submodulesShut = async (repo: string, rest: readonly string[]): Promise<Result<readonly string[], string>> => {
   const [folders, git, root] = await Promise.all([submoduleFolders(repo), gitPlaces(repo), realOf(repo)]);
   if (!folders.ok || !git.ok) return err('not run: git could not list this repo’s submodules');
   const own = await Promise.all([git.value.common, git.value.gitdir].map(realOf)), stores = own.map((store) => join(store, 'modules'));
@@ -122,4 +122,19 @@ export const submodulesShut = async (repo: string, rest: readonly string[]): Pro
     options.push(...shut.value);
   }
   return ok(options);
+};
+
+/** What git runs for a line, and what its answer adds. */
+export type Shut = { readonly args: readonly string[]; readonly note: string };
+/** **A submodule line as the tool runs it.** One that only `reads` always answers: where git may not enter a submodule,
+ *  from this repo alone, with the reason. */
+export const submoduleRun = async (repo: string, { args, rest, reads }: { readonly args: readonly string[]; readonly rest: readonly string[]; readonly reads: boolean }): Promise<Result<Shut, string>> => {
+  const shut = await submodulesShut(repo, rest);
+  if (shut.ok) return ok({ args: [...shut.value, ...args], note: '' });
+  const folders = reads ? await submoduleFolders(repo) : shut;
+  if (!folders.ok || folders.value.length === 0) return shut;
+  return ok({
+    args: ['--literal-pathspecs', 'ls-files', '--stage', '--', ...folders.value.map((folder) => relative(repo, folder))],
+    note: `\nThis is the commit this repo records for each submodule, not what is checked out in it: git did not enter them (${shut.error}).`,
+  });
 };

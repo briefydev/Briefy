@@ -19,7 +19,7 @@ import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/gi
 import { gitPlaces } from './held-places.js';
 import { pushSaid } from './git-push-said.js';
 import { pushHeld } from './push-secrets.js';
-import { submodulesShut } from './submodule-held.js';
+import { submoduleRun, type Shut } from './submodule-held.js';
 
 const OUTPUT_CHARS = 12_000;
 
@@ -254,18 +254,20 @@ const prTail = (input: Chain): string | null => {
 const RANK: readonly Permission[] = ['read', 'ask', 'write', 'outward'];
 const chainPermission = (input: Chain): Permission =>
   commandsIn(input).map(gitPermission).reduce((was, p) => (RANK.indexOf(p) > RANK.indexOf(was) ? p : was), 'read');
-/** git's options for the line past the closed ones, or why it must not run: a push of a secret (`push-secrets.ts`), or a
+/** The line as git runs it, or why it must not run: a push of a secret (`push-secrets.ts`), or a
  *  submodule verb that would run what a shell line may have written (`submodule-held.ts`). */
-const heldLine = async (repo: string, args: readonly string[]): Promise<Result<readonly string[], string>> => {
+const heldLine = async (repo: string, args: readonly string[]): Promise<Result<Shut, string>> => {
   const line = verbOf(args);
-  if (line.verb === 'submodule') return submodulesShut(repo, line.rest);
+  if (line.verb === 'submodule') return submoduleRun(repo, { args, rest: line.rest, reads: gitPermission(args) === 'read' });
   const held = line.verb === 'push' ? await pushHeld(repo, line) : null;
-  return held === null ? ok([]) : err(`not pushed: ${held}`);
+  return held === null ? ok({ args, note: '' }) : err(`not pushed: ${held}`);
 };
 /** git as this tool runs it: only a line nothing holds. */
 const ranGit = async (repo: string, args: readonly string[]): ReturnType<typeof shutGit> => {
   const held = await heldLine(repo, args);
-  return held.ok ? shutGit(repo, [...held.value, ...args]) : err(new Error(held.error));
+  if (!held.ok) return err(new Error(held.error));
+  const ran = await shutGit(repo, held.value.args);
+  return ran.ok ? ok(`${ran.value}${held.value.note}`) : ran;
 };
 /** The hooks git would have run for a verb, by its own names for them (`git help hooks`). */
 const HOOKS_OF: ReadonlyMap<string, readonly string[]> = new Map([
@@ -319,10 +321,10 @@ const ranSaid = async (repo: string, args: readonly string[], { more, from }: { 
   if (!held.ok) return held.error;
   const lfs = await lfsFirst(repo, verb, rest);
   if (lfs !== null) return lfs;
-  const ran = await shutGit(repo, [...held.value, ...args]);
+  const ran = await shutGit(repo, held.value.args);
   const read = gitPermission(args) === 'read';
   const said = ran.ok ? (ran.value.trim() === '' ? 'ok (no output)' : clip(ran.value, { from, again: read })) : clip(ran.error.message);
-  if (read) return said;
+  if (read) return `${said}${held.value.note}`;
   const then = ran.ok && more !== undefined ? `\n${await more()}` : '';
   return `${said}${ran.ok ? await hooksPassed(repo, args) : ''}${then}\n${await afterIt(repo)}`;
 };

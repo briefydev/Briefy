@@ -156,7 +156,7 @@ describe('a submodule', () => {
   const OTHER = 'holds a git repository whose store is not among this repo’s own submodules';
 
   it('is added and pinned to a tag’s commit in one call, and committed, in a linked worktree too', async () => {
-    const { source, first } = await sourced(), repo = await tempRepo(), linked = join(await tempDir(), 'linked');
+    const { source, first } = await sourced(), repo = await tempRepo(homeFolder()), linked = join(homeFolder(), 'linked');
     await commitFiles(repo, { 'a.txt': 'a\n' }, 'base');
     gitSync(repo, ['worktree', 'add', '-q', linked]);
     for (const at of [repo, linked]) {
@@ -173,7 +173,10 @@ describe('a submodule', () => {
     await writeFile(join(pointer, 'sub', '.git'), `gitdir: ${join(away, '.git')}\n`);
     await symlink(join(away, '.git'), join(link, 'sub', '.git'));
     for (const [repo, held] of [[folder, 'sub'], [nested, 'sub/deep'], [pointer, 'sub'], [link, 'sub']] as const) {
-      for (const args of [['submodule', 'status'], ['submodule', 'update', '--recursive', 'sub']]) expect(await ran(repo, args), args.join(' ')).toContain(`not run: ${held} ${OTHER}`);
+      expect(await ran(repo, ['submodule', 'update', '--recursive', 'sub'])).toMatch(new RegExp(`^not run: ${held} ${OTHER}`, 'u'));
+      // A line that only reads answers from this repo, alone or in a batch, and says why it is no more.
+      const recorded = gitSync(repo, ['rev-parse', 'HEAD:sub']);
+      for (const said of [await ran(repo, ['submodule', 'status']), await ran(repo, ['submodule', 'status'], [['log', '-1']])]) expect([said.includes(`160000 ${recorded} 0\tsub`), said.includes(`${held} ${OTHER}`)], said).toEqual([true, true]);
     }
   });
 
