@@ -96,7 +96,7 @@ describe('screen reducer', () => {
       let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'write the vault', seq: 1, at: 0, repo: '/r' });
       const add = (e: Parameters<typeof reduce>[1]): void => { s = reduce(s, e); };
       add({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: {}, seq: 2, at: 5 * SECOND, repo: '/r' });
-      add({ type: 'question.asked', questionId: 'q1', text: 'allow it?', options: ['y', 'n'], seq: 3, at: 10 * SECOND, repo: '/r' });
+      add({ type: 'question.asked', questionId: 'q1', text: 'allow it?', options: ['y', 'n'], turnId: 't1', seq: 3, at: 10 * SECOND, repo: '/r' });
       beside(add);
       add({ type: 'turn.delta', turnId: 't1', text: 'Built.', seq: 90, at: 1599 * SECOND, repo: '/r' });
       add({ type: 'turn.done', turnId: 't1', usage, ttftMs: 1, totalMs: 1600 * SECOND, seq: 91, at: 1600 * SECOND, repo: '/r' });
