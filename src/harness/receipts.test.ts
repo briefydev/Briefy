@@ -1434,6 +1434,33 @@ describe('a check that passed on the exact same tree is not run again', () => {
     } finally { off(); }
   });
 
+  it('is not given to another asking the same meanwhile, where an answer was given while it ran', async () => {
+    const { dir, c } = await watched();
+    const answers = new Map<string, string>(), off = checksReachBy(dir, (work) => ({ allows: () => Promise.resolve(false), answers: () => answers.get(work) ?? 'none' }));
+    const asWork = (work: string, run: typeof c.run): Promise<Check> => reachingAs(dir, work, () => ask(dir, { run }));
+    /** Two tasks asking the same, the second while the first's run is on; `then` is what happens before that run ends. */
+    const meanwhile = async (then: () => void): Promise<void> => {
+      const second: Promise<Check>[] = [];
+      await asWork('4', async () => {
+        second.push(asWork('5', c.run));
+        // Long enough for the second to have read its key and joined.
+        await new Promise((r) => setTimeout(r, 1_000));
+        then();
+        return c.run();
+      });
+      await Promise.all(second);
+    };
+    try {
+      await meanwhile(() => { answers.set('4', 'a site'); });
+      expect(c.runs()).toBe(2);
+      // Nothing answered while it ran: the one run stands for both.
+      answers.clear();
+      useReceipts(freshStore());
+      await meanwhile(() => undefined);
+      expect(c.runs()).toBe(3);
+    } finally { off(); }
+  });
+
   it('reuses it in another checkout of the same commit or another commit of its tree, and runs it again on a new tree', async () => {
     useReceipts(freshStore());
     const dir = await tempRepo();

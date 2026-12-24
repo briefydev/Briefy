@@ -30,7 +30,7 @@ import type { Entry } from './login-mask-tls.js';
 /** Who asks to reach which host. */
 export type EgressAsk = { readonly host: string; /** '' for no one: a caller without its worker's password, told for the record alone. */ readonly workerId: string; /** Plain HTTP always names its port; a CONNECT to 443 omits it. */ readonly port?: number };
 /** Whether that worker may reach that host — the policy's to answer, and it may ask you first. */
-export type EgressPolicy = (ask: EgressAsk) => Promise<boolean>;
+export type EgressPolicy = (ask: EgressAsk, /** Aborted when the caller hangs up first, for a proxy that follows its callers (`Follows`). */ left?: AbortSignal) => Promise<boolean>;
 /** What takes a worker's connection to a host, where a door answers as it; else null, and it is tunnelled. */
 export type DoorOf = (host: string, workerId: string) => Entry | null;
 /** How the proxy holds each worker to its own: a password per worker in its address (`tokens`), and the tunnels it may
@@ -40,10 +40,12 @@ export type EgressRules = { readonly tokens: boolean; readonly tunnels: number; 
    *  list, and is asked for its password (407) — the chat's sandbox's proxy (`tools/sandbox.ts`) lets its own lines
    *  through alone. */ readonly strict?: boolean };
 /** What the proxy decides by: the policy, the door that answers as a host, and who a request comes from. */
-type Ways = { readonly policy: EgressPolicy; readonly doorOf: DoorOf; readonly who: (req: IncomingMessage) => Who; readonly strict: boolean; readonly refused: Refused };
+type Ways = { readonly policy: EgressPolicy; readonly doorOf: DoorOf; readonly who: (req: IncomingMessage) => Who; readonly strict: boolean; readonly refused: Refused; readonly follows: boolean };
 /** Told each host the proxy turned a caller away from: how a check's own door knows what its run tried to reach
  *  (`check-door.ts`). Apart from the rules, which cross to the egress thread as values. */
 type Refused = (host: string) => void;
+/** A check's own door: told of each host refused, and its policy of each caller that hangs up while it is asked. */
+type Follows = { readonly refused?: Refused };
 /** Who a request comes from: a worker the proxy knows by its password, or no one (`known` false), who reaches the list
  *  alone. Where passwords are off, every named worker is known, as before. */
 type Who = { readonly workerId: string; readonly known: boolean };
@@ -156,9 +158,9 @@ const whoIn =
 
 /** The policy for one request: the whole policy for a worker the proxy knows; for no one, the list — told to the policy
  *  too, as no one (''), to be recorded as a worker's first reach is, and never waited on: it decides nothing for no one. */
-const allowed = (ways: Ways, host: string, who: Who, port?: number): Promise<boolean> => {
+const allowed = (ways: Ways, host: string, who: Who, { port, left }: { readonly port?: number; readonly left?: AbortSignal | undefined }): Promise<boolean> => {
   const ask = { host, workerId: who.known ? who.workerId : '', ...(port === undefined ? {} : { port }) };
-  if (who.known) return ways.policy(ask);
+  if (who.known) return ways.policy(ask, left);
   const listed = onList(host, port);
   if (listed) void ways.policy(ask).catch(() => false);
   return Promise.resolve(listed);
@@ -180,6 +182,37 @@ const target = (raw: string, protocol: 'http:' | 'https:'): URL | null => {
 /** The host as the list, the doors and the card name it: brackets off, and the root's trailing dot, the same host. */
 const hostOf = (url: URL): string => url.hostname.replace(/^\[|\]$/gu, '').replace(/\.$/u, '');
 
+/** Aborted once this answer's caller is gone. */
+const closedOf = (res: ServerResponse): AbortSignal => {
+  const gone = new AbortController();
+  res.once('close', () => { gone.abort(); });
+  return gone.signal;
+};
+/** What a caller may send before its tunnel opens, kept for it: past this it is read no further until it does. */
+const EARLY_BYTES = 65_536;
+/** **Whether a tunnel's caller hangs up while it waits.** A socket nobody reads never says so: it is read meanwhile, and
+ *  what came early is put back (`done`) for whoever takes the socket next. */
+const followed = (client: Socket): { readonly left: AbortSignal; readonly done: () => void } => {
+  const gone = new AbortController(), early: Buffer[] = [];
+  const leave = (): void => { gone.abort(); };
+  const keep = (part: Buffer): void => {
+    early.push(part);
+    if (early.reduce((n, b) => n + b.length, 0) >= EARLY_BYTES) client.pause();
+  };
+  client.on('data', keep).once('end', leave).once('close', leave);
+  return { left: gone.signal, done: () => {
+    client.off('data', keep).off('end', leave).off('close', leave).pause();
+    if (early.length > 0) client.unshift(Buffer.concat(early));
+  } };
+};
+
+/** The policy's word on a tunnel, its caller followed meanwhile where the proxy follows any. */
+const tunnelAllowed = async (ways: Ways, client: Socket, { host, who }: { readonly host: string; readonly who: Who }): Promise<boolean> => {
+  if (!ways.follows) return allowed(ways, host, who, {});
+  const { left, done } = followed(client);
+  return allowed(ways, host, who, { left }).finally(done);
+};
+
 /** An https tunnel, opened only where the policy lets the host through. */
 const tunnel = async (ways: Ways, req: IncomingMessage, client: Socket, head: Buffer): Promise<void> => {
   client.on('error', () => client.destroy());
@@ -195,7 +228,7 @@ const tunnel = async (ways: Ways, req: IncomingMessage, client: Socket, head: Bu
     client.end(ASK_LOGIN);
     return;
   }
-  if (port !== HTTPS || !(await allowed(ways, host, who))) {
+  if (port !== HTTPS || !(await tunnelAllowed(ways, client, { host, who }))) {
     ways.refused(host);
     client.end(REFUSED);
     return;
@@ -233,7 +266,7 @@ const carry = async (ways: Ways, req: IncomingMessage, res: ServerResponse): Pro
     return;
   }
   // A host any door answers as is reached over https alone, whoever asks.
-  if (ways.doorOf(host, who.workerId) !== null || !(await allowed(ways, host, who, port))) {
+  if (ways.doorOf(host, who.workerId) !== null || !(await allowed(ways, host, who, { port, left: ways.follows ? closedOf(res) : undefined }))) {
     ways.refused(host);
     res.writeHead(FORBIDDEN).end();
     return;
@@ -277,10 +310,10 @@ export const proxyEnv = (workerId: string, password: string, port: number): Read
 export const NO_PASSWORD = 'x';
 
 /** `at`, the port to listen on where it is free: the same port again for a proxy made again (`egress-link.ts`). */
-export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rules: EgressRules & { readonly refused?: Refused } = EGRESS_RULES, at = 0): Egress => {
+export const createEgress = (policy: EgressPolicy, doorOf: DoorOf = doorFor, rules: EgressRules & Follows = EGRESS_RULES, at = 0): Egress => {
   const passwords = new Map<string, string>();
   const owners = new WeakMap<object, string | null>();
-  const ways: Ways = { policy, doorOf, who: whoIn(rules, passwords, owners), strict: rules.strict === true, refused: rules.refused ?? (() => undefined) };
+  const ways: Ways = { policy, doorOf, who: whoIn(rules, passwords, owners), strict: rules.strict === true, refused: rules.refused ?? (() => undefined), follows: rules.refused !== undefined };
   const tunnels = new Set<Socket>();
   const held = tunnelCount(rules.tunnels);
   const server = createServer((req, res) => {

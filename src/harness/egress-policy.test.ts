@@ -631,6 +631,26 @@ describe('what the checks of a task’s work may reach', () => {
     expect(await p.answered('no', after)).toEqual([false]);
   });
 
+  it('is refused after three minutes of a card nobody answers, even one behind another’s', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = proxied(), id = p.running('w-1');
+      p.running('w-2');
+      void p.reach('w-2', 'first.example');
+      await vi.advanceTimersByTimeAsync(0);
+      const answers: boolean[] = [];
+      void check(id, 'cdn.example').then((said) => { answers.push(said); });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(p.up()).toHaveLength(2);
+      // Time enough for one card shown after another to lapse only once: this one counted its own from the start.
+      for (let i = 0; i < 37; i += 1) await vi.advanceTimersByTimeAsync(5_000);
+      expect(answers).toEqual([false]);
+      // And a run whose time for cards is spent is let through to what is allowed, and raises none for the rest.
+      const up = p.up().length, unasked = (host: string): Promise<boolean> => link.checks(id).allows({ host, unasked: true });
+      expect([await unasked('registry.npmjs.org'), await unasked('new.example'), p.up().length]).toEqual([true, false, up]);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('asks nobody for work that is over, or that is nobody’s', async () => {
     const p = proxied(), id = p.running('w-1');
     expect(await p.answered(ONCE, p.reach('w-1', 'solc.example'))).toEqual([true]);

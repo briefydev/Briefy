@@ -81,7 +81,8 @@ export const egressOutside = (port: number): (() => void) => {
   });
   server.listen(b.socket);
   server.unref();
-  return () => { server.close(() => { rmSync(b.dir, { recursive: true, force: true }); }); };
+  // Gone at once, never once its last caller is: the port may be another door's by then, with this same folder.
+  return () => { server.close(); rmSync(b.dir, { recursive: true, force: true }); };
 };
 
 /** A caller and the other end, joined both ways; either side's error ends both. */

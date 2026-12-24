@@ -4,7 +4,8 @@ import { homedir, networkInterfaces } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { command, type Check } from '../harness/verify.js';
 import { connectVia } from './mask-fixture.js';
-import { atCheckDoor, checksReachBy, reachingAs, type CheckReach } from './check-door.js';
+import { KILL } from '../core/budgets.js';
+import { atCheckDoor, checksReachBy, reachingAs, steadily, type CheckReach } from './check-door.js';
 import { listenLocal } from './env.js';
 import { tempDir } from './fixture.js';
 import { jailFor, unjailed, type Jail, type Jailed } from './jail.js';
@@ -12,6 +13,17 @@ import { hostBackend, onHost } from './jail-fixture.js';
 
 // Its doors are of the tests' own block, which no running daemon holds.
 await vi.hoisted(async () => (await import('./door-fixture.js')).testDoorBlock());
+
+/** A code host stood in for, by the port it listens on; and whether every door of the block is taken. */
+const at = vi.hoisted(() => ({ codeHost: 0, noDoor: false }));
+vi.mock('./code-host-door.js', async (real) => {
+  const own = await real<typeof import('./code-host-door.js')>();
+  return { ...own, codeHostDoor: (authority: Parameters<typeof own.codeHostDoor>[0]) => own.codeHostDoor(authority, ...(at.codeHost === 0 ? [] : [() => ({ host: '127.0.0.1', port: at.codeHost, secure: false })])) };
+});
+vi.mock('./egress.js', async (real) => {
+  const own = await real<typeof import('./egress.js')>();
+  return { ...own, createEgress: (...made: Parameters<typeof own.createEgress>) => ({ ...own.createEgress(...made), ...(at.noDoor ? { listening: () => Promise.resolve(0) } : {}) }) };
+});
 
 const COMMAND: Jailed = { file: 'true', args: [] };
 /** A command offered a door, as a check's jail offers one. */
@@ -58,6 +70,36 @@ describe('the door of one run of a check', () => {
     } finally { server.close(); }
   });
 
+  /** Whether a site is let through at the door of the run it is told about. */
+  const tried = (told: Readonly<Record<string, string>>, site: string): Promise<string> => {
+    const url = new URL(told['HTTPS_PROXY'] ?? '');
+    return connectVia(Number(url.port), site, `${url.username}:${url.password}`);
+  };
+
+  onHost.each([
+    ['throws', () => { throw new Error('the store is gone'); }],
+    ['rejects', () => Promise.reject(new Error('the store is gone'))],
+  ] as const)('refuses a site whose policy %s, names it, and goes on', async (_how, allows) => {
+    const unheard: unknown[] = [], hear = (e: unknown): void => { unheard.push(e); };
+    process.on('unhandledRejection', hear);
+    policy(allows);
+    try {
+      const ran = await reachingAs(REPO, '4', () => atCheckDoor(offered, async (_at, told) => ({ lines: [await tried(told, 'one.example:443'), await tried(told, 'two.example:443')] })));
+      expect([ran.lines.map((line) => line.split(' ')[1]), ran.refused, unheard]).toEqual([['403', '403'], ['one.example', 'two.example'], []]);
+    } finally { process.off('unhandledRejection', hear); }
+  });
+
+  onHost('says a run went by more than the answers it began with, though the new one was taken back before it ended', async () => {
+    let answers = 'none';
+    off.push(checksReachBy(REPO, () => ({ allows: () => { answers = 'one'; return Promise.resolve(true); }, answers: () => answers })));
+    const run = (site: string | null) => reachingAs(REPO, '4', () => steadily(() => atCheckDoor(offered, async (_at, told) => {
+      if (site !== null) await tried(told, site);
+      answers = 'none';
+      return {};
+    })));
+    expect([(await run(null)).steady, (await run('127.0.0.1:443')).steady]).toEqual([true, false]);
+  });
+
   it('is offered by a check’s jail alone, and runs any other command as it is', async () => {
     const jail = jailFor({ backend: 'seatbelt', worktree: '/wt/task-1', writable: [], net: 'proxied', proxy: 5000, home: '/Users/dev', denied: [], guarded: [], vendor: [] });
     expect([jail, jail.forChecks(), unjailed().forChecks()].map((j) => j.wrap('/bin/true', []).through !== undefined)).toEqual([false, true, false]);
@@ -88,6 +130,28 @@ describe('a check in its jail', () => {
     expect(login.evidence).toContain('Briefy refused a PUT to /a-package on registry.npmjs.org');
   });
 
+  onHost('reads a code host without the login the run sends', async () => {
+    const seen: string[] = [];
+    const host = createServer((req, res) => { seen.push(`${req.method ?? ''} ${req.url ?? ''} ${req.headers.authorization ?? 'no login'}`); res.end('its refs'); }).unref();
+    at.codeHost = await listenLocal(host);
+    policy(() => Promise.resolve(true));
+    try {
+      const read = await reachingAs(REPO, '4', () => checked('curl -sS --fail --max-time 10 -H "authorization: token planted" "https://github.com/o/r.git/info/refs?service=git-upload-pack"'));
+      expect([read.ok, read.evidence, seen]).toEqual([true, 'its refs', ['GET /o/r.git/info/refs?service=git-upload-pack no login']]);
+    } finally { at.codeHost = 0; host.close(); }
+  });
+
+  onHost('reaches this machine alone where no door is free, and a red one says so', async () => {
+    at.noDoor = true;
+    let asked = 0;
+    policy(() => { asked += 1; return Promise.resolve(true); });
+    try {
+      const red = await reachingAs(REPO, '4', () => checked('curl -sS --max-time 10 https://github.com/'));
+      expect([red.ok, red.refused, asked]).toEqual([false, ['every site (no door of Briefy’s was free)'], 0]);
+      expect((await reachingAs(REPO, '4', () => checked('echo fine'))).ok).toBe(true);
+    } finally { at.noDoor = false; }
+  });
+
   // The jail has always let a check dial the machine it runs on; on Linux its network holds this machine's address nowhere.
   onHost('dials this machine by its own address as before, and asks about any other machine’s', async () => {
     const asked: string[] = [];
@@ -110,6 +174,27 @@ describe('a check in its jail', () => {
     const dir = await tempDir();
     const ran = await reachingAs(REPO, '4', () => command(dir, 'unit', checksJail(dir).wrap('/bin/sh', ['-c', 'curl -sS --max-time 20 https://site.example/; echo went on']), { ms: 2_000 }));
     expect([ran.ok, ran.timedOut, ran.evidence.includes('went on')]).toEqual([true, undefined, true]);
+  });
+
+  const never = (): Promise<boolean> => new Promise(() => undefined);
+  const capped = async (line: string): Promise<Check> => {
+    const dir = await tempDir();
+    return reachingAs(REPO, '4', () => command(dir, 'unit', checksJail(dir).wrap('/bin/sh', ['-c', line]), { ms: 2_000 }));
+  };
+  onHost('is cut at its time limit once the tool that asked has given up, though nobody answers', async () => {
+    policy(never);
+    const ran = await capped('curl -sS --max-time 1 https://site.example/; exec sleep 60');
+    expect([ran.ok, ran.timedOut, ran.refused]).toEqual([false, true, ['site.example']]);
+  });
+
+  onHost('waits for answers no longer than all one run may, then is refused, and asks for nothing more', async () => {
+    const asked: string[] = [], whole = KILL.checkCardMs;
+    policy(({ host, unasked }) => { asked.push(`${host} ${unasked === true ? 'unasked' : 'may ask'}`); return never(); });
+    Object.assign(KILL, { checkCardMs: 1_000 });
+    try {
+      const ran = await capped('for s in one two; do curl -sS --max-time 20 https://$s.example/; done; exit 1');
+      expect([ran.ok, ran.timedOut, ran.refused, asked]).toEqual([false, undefined, ['one.example', 'two.example'], ['one.example may ask', 'two.example unasked']]);
+    } finally { Object.assign(KILL, { checkCardMs: whole }); }
   });
 
   onHost('reaches nothing around its door, and what it serves itself as before', async () => {

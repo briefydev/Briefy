@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { paths } from '../core/paths.js';
 import { freePort } from './env.js';
 import { tempDir } from './fixture.js';
-import { bridgeFor, egressScript, forwardsOn, insideScript, type Bridge } from './forward.js';
+import { bridgeFor, egressBridgeFor, egressOutside, egressScript, forwardsOn, insideScript, type Bridge } from './forward.js';
 import { onHost } from './jail-fixture.js';
 
 const waitFor = async (ready: () => boolean, ms = 5000): Promise<boolean> => {
@@ -112,5 +112,22 @@ describe('the forward (T12)', () => {
     expect(existsSync(b.dir)).toBe(true);
     f.drop('next');
     expect(await waitFor(() => !existsSync(b.dir))).toBe(true);
+  });
+
+  onHost('a door closed with a caller on it leaves the next door of its port its own way in', async () => {
+    const door = createServer((c) => { c.pipe(c); }), port = await freePort();
+    await listening(door, port);
+    const at = egressBridgeFor(port), shut = egressOutside(port);
+    expect(await waitFor(() => existsSync(at.socket))).toBe(true);
+    const held = connect(at.socket);
+    await new Promise((r) => { held.once('connect', r); });
+    shut();
+    const shutNext = egressOutside(port);
+    try {
+      held.destroy();
+      await new Promise((r) => setTimeout(r, 200));
+      expect(existsSync(at.socket)).toBe(true);
+    } finally { shutNext(); door.close(); }
+    expect(existsSync(at.dir)).toBe(false);
   });
 });

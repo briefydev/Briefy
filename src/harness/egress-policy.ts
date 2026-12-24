@@ -158,14 +158,15 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
   const isLapsed = (taskId: string | null, at: string): boolean => taskId !== null && lapsed.get(taskId)?.has(at) === true;
   /** **A site's card, on a clock that counts only while it is shown** (the skeptic's r1 cards-7): the head of the cards
    *  waiting here, which every client draws first. Past `SITE_CARD_MS` of that it lapses. A client cannot yet say
-   *  which card it shows, so a card behind another counts none of its wait. */
-  const clockOf = (id: string, gone: Gone): (() => void) => {
+   *  which card it shows, so a card behind another counts none of its wait — but for a check's, which holds a lane every
+   *  repo's checks share: it counts from the start, whatever stands before it. */
+  const clockOf = (id: string, { gone, check }: Pick<Requester, 'check'> & { readonly gone: Gone }): (() => void) => {
     let shown = 0;
     let last = Date.now();
     const timer = setInterval(() => {
       const now = Date.now();
       const head = d.asker.pending?.()[0]?.questionId;
-      if (head === undefined || head === id) shown += now - last;
+      if (check !== undefined || head === undefined || head === id) shown += now - last;
       last = now;
       if (shown >= SITE_CARD_MS) gone.lapse();
     }, SHOWN_TICK_MS);
@@ -206,7 +207,7 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     const leave = taskId === null ? undefined : d.bus.subscribe((e) => { if (endsTask(e, taskId)) takeDown(o.key, o.gone, isKill(e) ? 'stopped' : undefined); });
     const id = `${o.key}:card`;
     const card = d.asker.ask(text, Object.keys(covers), { ...(taskId === null ? {} : { id, taskId, stopsWithTurn: o.key }), consequences: covers, outcomes: covers });
-    const stop = taskId === null ? () => undefined : clockOf(id, o.gone);
+    const stop = taskId === null ? () => undefined : clockOf(id, o);
     const answer = await Promise.race([card, o.gone.ended]).finally(() => { leave?.(); stop(); });
     // Answered as its task ended: nothing is left to let through, and no grant is made.
     if (over(taskId)) return WITHDRAWN;
@@ -297,6 +298,8 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     const each = rows.map((r) => [...said].flatMap(([key, yes]) => { const [worker, at] = key.split('\u0000'); return yes && worker === r.workerId && at !== undefined ? [at] : []; }));
     return (each[0] ?? []).filter((at) => each.every((of) => of.includes(at)));
   };
+  /** Whether `work` is this task itself, with a worker and unfinished: one whose card may still ask. */
+  const isLive = (work: string, row: TaskRow): boolean => row.id === work && (row.workerId ?? '') !== '' && !over(work);
   /** **What the checks of one task's or goal's work may reach** (`workers/check-door.ts`): what its worker may. An
    *  unfinished task's check asks on that task's card. Nobody is asked for work that is over, nor for a goal's branch: there the
    *  list, the repo's grants and a site every task of it was let through to once are all of it. */
@@ -304,11 +307,11 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
     allows: async (ask) => {
       const rows = workOf(work), last = rows.at(-1);
       if (last === undefined) return false;
-      const check = { taskId: last.id, work }, workerId = last.workerId ?? '';
-      if (last.id === work && workerId !== '' && !over(work)) return decided({ ...ask, workerId }, check);
+      const check = { taskId: last.id, work }, workerId = last.workerId ?? '', live = isLive(work, last);
+      if (live && ask.unasked !== true) return decided({ ...ask, workerId }, check);
       const { host } = ask, port = ask.port ?? HTTPS, site = siteOf(host), reach = { host, site, port, workerId, check };
       if (onList(host, ask.port)) return through({ ...reach, why: LIST_WHY });
-      if (granted(site, host, port)) return through({ ...reach, why: GRANT_WHY });
+      if (passes({ ...reach, taskId: live ? work : null }) === true) return true;
       return onceOfAll(rows).includes(destinationOf(site, port)) && through({ ...reach, why: ONCE_WHY });
     },
     answers: () => {
