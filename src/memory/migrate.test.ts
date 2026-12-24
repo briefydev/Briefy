@@ -132,10 +132,10 @@ describe('migrations forever', () => {
   });
 
   it('reads every fact kept before whose it is was asked as the person’s, and none written since', async () => {
-    const path = join(await tempDir(), 'v72.sqlite');
+    const path = join(await tempDir(), 'v73.sqlite');
     seedStore([], path).close();
     const db = openDb(path);
-    rewind(db, 72);
+    rewind(db, 73);
     db.exec("INSERT INTO memories (rowid, text, tags, kind, source, at, confirmed) VALUES (1, 'an old rule', '', 'rule', 'you', 123, 1)");
     db.close();
     const store = openedAt(path);
@@ -153,15 +153,15 @@ describe('migrations forever', () => {
     const path = join(await tempDir(), 'cut.sqlite');
     seedStore([], path).close();
     const db = openDb(path);
-    rewind(db, 72);
+    rewind(db, 73);
     for (const [id, text] of [[1, 'an old rule'], [2, 'another old rule']] as const) db.prepare("INSERT INTO memories (rowid, text, tags, kind, source, at, confirmed) VALUES (?, ?, '', 'rule', 'you', 123, 1)").run(id, text);
     // The first fact is marked and the second is where it is cut.
     db.exec(`${MEMORY_OWNER_SCHEMA}; CREATE TRIGGER cut BEFORE INSERT ON memory_owner WHEN new.memory_id = 2 BEGIN SELECT RAISE(ABORT, 'cut'); END`);
     const marked = (): readonly unknown[] => [Number(db.prepare('PRAGMA user_version').get()?.['user_version']), db.prepare('SELECT memory_id FROM memory_owner ORDER BY memory_id').all().map((r) => Number(r['memory_id']))];
-    expect([openStore(path).ok, marked()]).toEqual([false, [72, []]]);
+    expect([openStore(path).ok, marked()]).toEqual([false, [73, []]]);
     db.exec('DROP TRIGGER cut');
     // The second time as a store whose version was not yet written: the same step over what it did already.
-    for (const version of [72, 72]) {
+    for (const version of [73, 73]) {
       db.exec(`PRAGMA user_version = ${String(version)}`);
       openedAt(path).close();
       expect(marked()).toEqual([SCHEMA_VERSION, [1, 2]]);
