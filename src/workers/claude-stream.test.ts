@@ -112,6 +112,31 @@ describe('a headless turn, off the vendor’s own stream', () => {
     return { ...answered, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(o.error === true ? { is_error: true } : {}) }] }, ...(o.twin === undefined ? {} : { tool_use_result: o.twin }) };
   };
 
+  // As CLI 2.1.325 sent them: a deny rule, a folder it may not read, and a command that ran and failed.
+  it('tells a call the CLI refused from one that ran and failed, with the CLI’s own reason', () => {
+    const decided = (m: SDKMessage, id: string, decision: 'accept' | 'reject'): SDKMessage => Object.assign({}, m, { tool_result_meta: [{ id, permission_decision: { decision, source: 'config', reason_type: 'rule' } }] });
+    const denied = (id: string, more: Readonly<Record<string, unknown>> = {}): SDKMessage => {
+      const said = { type: 'system', subtype: 'permission_denied', tool_name: 'Bash', tool_use_id: id, message: 'denied', uuid: randomUUID(), session_id: SESSION_ID, ...more };
+      if (!isSdkMessage(said)) throw new Error('not a message');
+      return said;
+    };
+    const marks: Marks = { costSoFar: 0, sessionId: '', context: null };
+    const words = 'Permission to use Bash with command touch a has been denied.';
+    expect(fromMessage(denied('t1', { decision_reason: 'your settings deny touch' }), marks)).toEqual([]);
+    expect(fromMessage(answerWith('t1', words, { error: true }), marks)).toMatchObject([{ type: 'result', id: 't1', ok: false, refused: true, lines: [`${words} — your settings deny touch`] }]);
+    const folder = 'File is in a directory that is denied by your permission settings.';
+    expect(fromMessage(decided(answerWith('t2', `<tool_use_error>${folder}</tool_use_error>`, { error: true }), 't2', 'reject'), marks)).toMatchObject([{ ok: false, refused: true, lines: [folder] }]);
+    const [ran] = fromMessage(decided(answerWith('t3', 'Exit code 1', { error: true }), 't3', 'accept'), marks);
+    expect(ran).toMatchObject({ ok: false, lines: ['Exit code 1'] });
+    expect(ran).not.toHaveProperty('refused');
+    // A refusal whose result never comes, and one that names no call, are still said.
+    expect(fromMessage(denied('t4'), marks)).toEqual([]);
+    const end = HEADLESS_TURN.find((m) => m.type === 'result');
+    if (end === undefined) throw new Error('the recorded turn has no end');
+    expect(fromMessage(end, marks)).toContainEqual(expect.objectContaining({ type: 'unmodeled', kind: 'system/permission_denied' }));
+    expect(fromMessage(denied('t5', { tool_use_id: undefined }), marks)).toMatchObject([{ type: 'unmodeled', kind: 'system/permission_denied' }]);
+  });
+
   it('carries the test run a call’s whole output was, read before its lines are cut (design #286 slice 9)', () => {
     const ran = answerWith('toolu_vt', VITEST_FAIL, { error: true });
     const [result] = fromMessage(ran, { costSoFar: 0, sessionId: '', context: null });

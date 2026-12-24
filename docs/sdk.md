@@ -375,7 +375,7 @@ Every event has `type`, `seq` and `at`, and `repo` unless it is the daemon's own
   them each time), `worker.thinking` (a stretch of thought opening, what it is about, the vendor's running estimate of
   its tokens, 0 where it gives none, its end; live only), `worker.calling` (the call the model is writing, from its first byte: its tool, its
   input as far as it is whole, the lines of a change so far; live only), `worker.progress` (a running call's latest
-  output lines; live only), `worker.tool`, `worker.result`, `worker.usage` (its `model` names the model that served the
+  output lines; live only), `worker.tool`, `worker.result` (`refused` where the call was refused before it ran), `worker.usage` (its `model` names the model that served the
   call, or `null` when its vendor named none, never the model asked for; after a live switch it may still name the previous model, without changing the task's
   chosen model; `asked` is what the session was set to run on, where its vendor named none and Briefy chose none), `worker.meter`, `worker.rotated`, `worker.retargeted` (the worker's chosen `model` and `effort`), `worker.parked`,
   `worker.resuming`, `worker.ended` (a chat browse's worker gave its process back for good and leaves the
