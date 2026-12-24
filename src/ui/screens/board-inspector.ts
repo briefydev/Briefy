@@ -251,8 +251,7 @@ const batchLines = (b: Board, w: number, shape: InspectorShape): readonly Line[]
   const index = boardIndex(rows);
   const ready = marked.reduce((n, key) => n + Number(rows[index.positions.get(key)?.pos ?? -1]?.kind === 'merge'), 0);
   // Only IDs that can fit the head are read; thousands of marks do not build a head thousands of cells long.
-  const red = marked.reduce((n, key) => n + Number(rows[index.positions.get(key)?.pos ?? -1]?.redOnMerge === true), 0);
-  const head = batchHead(marked, ready - red, w);
+  const head = batchHead(marked, ready, w);
   const hints = batchHints(ready, marked.length, w);
   const lines = [...(shape.air ? [[]] : []), head, [], ...hints.map((line) => [p(' '.repeat(PAD)), ...line]), ...(shape.air ? [[]] : [])];
   batches.set(marked, { rows, key, lines });
