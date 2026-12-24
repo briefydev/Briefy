@@ -88,6 +88,8 @@ const NO_TAB = -1;
 const NO_WINDOW: readonly string[] = ['--no-startup-window'];
 /** The launch's switches: no window, and what the launch itself adds. */
 const launchArgs = (o: Launch): readonly string[] => [...NO_WINDOW, ...(o.args ?? [])];
+/** A close with no such tab to shut. */
+const noneToClose = (o: Pick<Extract<Call, { type: 'close' }>, 'tabId' | 'caller'>, where: string): Answer => ({ of: 'error', code: 'no tab', text: `no tab of Briefy's for ${o.caller ?? `tab ${String(o.tabId ?? NO_TAB)}`} in ${where}` });
 /** The recorder's calls are the extension's (T7): a page of Briefy's own Chrome is not the user's browsing. */
 const NOT_HERE: Answer = { of: 'error', code: 'not here', text: 'recording is the extension\'s: a page of Briefy\'s own Chrome is not your browsing' };
 const NO_CHROME = 'browser: no Chrome on this machine to open — /browser pair says the one step that loads the extension into yours';
@@ -270,7 +272,7 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
   const named = (l: Live, o: Pick<Extract<Call, { type: 'close' }>, 'tabId' | 'caller'>): CdpTab | null => (o.tabId === undefined ? l.readers.get(o.caller ?? '') : tabOf(l, o.tabId)) ?? null;
   const closed = async (l: Live, o: Pick<Extract<Call, { type: 'close' }>, 'tabId' | 'caller'>): Promise<Answer> => {
     const tab = named(l, o);
-    if (tab === null) return { of: 'error', code: 'no tab', text: `no tab of Briefy's for ${o.caller ?? `tab ${String(o.tabId ?? NO_TAB)}`} in ${l.browser}` };
+    if (tab === null) return noneToClose(o, l.browser);
     await tab.close();
     l.tabs.delete(tab.tabId);
     for (const [who, t] of l.readers) if (t === tab) l.readers.delete(who);
@@ -292,6 +294,8 @@ const chromeOn = (src: Source, d: { readonly log: (line: string) => void; readon
   };
   return {
     ask: async (call, o = {}) => {
+      // Closing a tab needs the Chrome that holds it, never a new one: every task's end sends a close.
+      if (call.type === 'close' && live === null && starting === null) return ok(noneToClose(call, 'a browser that is not up'));
       const l = await ensure(o);
       if (!l.ok) return l;
       return calls.ask((m) => { void handle(l.value, m).then((a) => { calls.answered(m.id, a); }); }, call, CALL_TIMEOUT_MS + (o.extraMs ?? 0));

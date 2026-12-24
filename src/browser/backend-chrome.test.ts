@@ -2,7 +2,11 @@
 // took the daemon down twice. It answers now, as a tab that is not there answers. And a tab closed just after it was
 // sent somewhere (row 21, 2026-09-30): Chrome answered the close with success and kept the tab — nobody's, never used
 // or closed again until the daemon quit; a real Chrome, skipped on a machine with none.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CONFIG } from '../core/config.js';
+import { createBus } from '../core/events.js';
+import { createBrowsers } from '../workers/browsers.js';
+import { startBackends } from './backend.js';
 import { answeredOrClosed, createOwnChrome } from './backend-chrome.js';
 import { ownChrome, playwrightBuilds, systemChromes } from './chrome-find.js';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -27,6 +31,23 @@ describe('a call on a tab of our own Chrome', () => {
 
   it('answers that the tab closed when it closed under the call, and throws nothing', async () => {
     expect(await answeredOrClosed(() => Promise.reject(new Error('tab 2 closed')))).toEqual({ of: 'error', code: 'tab closed', text: 'tab 2 closed' });
+  });
+});
+
+describe('our own Chrome with no browser work', () => {
+  it('is not started when a task ends, nor by any other close', async () => {
+    const looked = vi.fn(() => Promise.resolve(null)), said: string[] = [];
+    const own = createOwnChrome({ binary: looked, profile: join(tmpdir(), 'own-never-started'), log: (line) => said.push(line) });
+    const b = startBackends({ extension: () => null, own, door: null, config: () => DEFAULT_CONFIG, save: () => Promise.resolve() });
+    const bus = createBus();
+    createBrowsers({ taskOf: () => ({ brief: 'x', mode: 'implement' }), shotsFor: () => '', bus });
+    bus.emit({ type: 'task.done', taskId: '1', workerId: 'w1', summary: 'done', confidence: null, kept: { facts: 0, decisions: 0 }, branch: 'work', firstDone: true, reviewOf: null });
+    expect(await b.for({ choose: null, profile: null }).ask({ type: 'close', caller: 'task:1' })).toMatchObject({ ok: true, value: { of: 'error', code: 'no tab' } });
+    expect(looked).not.toHaveBeenCalled();
+    expect(said).toEqual([]);
+    // A page to read still brings it up.
+    await b.for({ choose: null, profile: null }).ask({ type: 'navigate', url: 'https://x' });
+    expect(looked).toHaveBeenCalledTimes(1);
   });
 });
 

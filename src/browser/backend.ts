@@ -191,6 +191,17 @@ const backendsOn = (d: BackendDeps): Backends => {
   };
   /** Whether the door is looked at before any question: unless another door is kept. */
   const doorFirst = (): boolean => kept() !== 'extension' && kept() !== 'own';
+  /** A caller's tab shut wherever it is: every browser connected or up is asked, none is waited for and none opened —
+   *  the picker below may launch one or ask the person for theirs, and every task's end sends a close. */
+  const shut = async (call: Asked): Promise<Result<Answer, string>> => {
+    let last: Result<Answer, string> = ok({ of: 'error', code: 'no tab', text: 'no browser is open' });
+    for (const at of [connected(), d.door?.chrome, d.own]) {
+      if (at === null || at === undefined) continue;
+      last = await at.ask(call);
+      if (last.ok && last.value.of === 'closed') return last;
+    }
+    return last;
+  };
   return {
     for: (caller) => {
       let where = '';
@@ -217,6 +228,8 @@ const backendsOn = (d: BackendDeps): Backends => {
         ask: async (call, o = {}) => {
           // A queued call or a late connection must not act after its turn was stopped.
           if (stopped()) return err(STOPPED);
+          // A tab's number is one browser's own, so only a close by caller is asked of them all.
+          if (call.type === 'close' && call.tabId === undefined) return shut(call);
           const picked = await pick();
           if (stopped()) return err(STOPPED);
           if (!picked.ok) return picked;
