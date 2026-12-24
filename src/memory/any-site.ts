@@ -3,7 +3,7 @@
 // it is merely done, at the task's first read of a secret, or when you revoke it. A row found at a start is taken up only where the task's own log shows none of those since. A room's
 // is kept in this process alone: what its CLI reads is not in that log.
 import type { Taint } from '../tools/taint.js';
-import { ANY_SITE_GRANT, NO_DATE } from './grants.js';
+import { ANY_SITE_GRANT, NO_DATE, type Grant } from './grants.js';
 import type { Store } from './store.js';
 import { closedSince, isClosed } from './task-end.js';
 
@@ -28,7 +28,7 @@ type AnySite = {
 const RETRY_MS = 60_000;
 const targetOf = (taskId: string): string => `#${taskId}`;
 
-export const anySiteAnswers = (o: { readonly store: Pick<Store, 'grant' | 'grants' | 'matchGrant' | 'revokeGrant' | 'task' | 'events'>; readonly repo: string; readonly taint?: Pick<Taint, 'recall' | 'state' | 'watch'> | undefined }): AnySite => {
+export const anySiteAnswers = (o: { readonly store: Pick<Store, 'grant' | 'grants' | 'matchGrant' | 'revokeGrant' | 'task' | 'events' | 'onRow'>; readonly repo: string; readonly taint?: Pick<Taint, 'recall' | 'state' | 'watch'> | undefined }): AnySite => {
   const { store, repo, taint } = o;
   /** Each task's answer: its row (null: none, in this process alone), and whether it is held back while a read is in question. */
   const said = new Map<string, { readonly row: number | null; readonly held: boolean }>();
@@ -52,7 +52,15 @@ export const anySiteAnswers = (o: { readonly store: Pick<Store, 'grant' | 'grant
     const row = store.task(taskId);
     return row.ok && row.value?.room === '';
   };
+  /** The rows of this kind not revoked, of one task or of all. */
+  const live = (taskId?: string): readonly Grant[] => {
+    const rows = store.grants(repo);
+    return rows.ok ? rows.value.filter((g) => g.repo === repo && g.tool === ANY_SITE_GRANT && g.revokedAt === null && (taskId === undefined || g.target === targetOf(taskId))) : [];
+  };
   const say = (taskId: string, workerId: string): void => {
+    // One row a task: an older one that a failed read left behind would outlive your revoking of this one.
+    for (const { id } of live(taskId)) owed.add(id);
+    settle();
     const kept = headless(taskId) ? store.grant({ repo, tool: ANY_SITE_GRANT, target: targetOf(taskId), createdAt: Date.now(), expiresAt: NO_DATE, source: `egress:${workerId}` }) : null;
     said.set(taskId, { row: kept?.ok === true ? kept.value : null, held: false });
   };
@@ -81,8 +89,9 @@ export const anySiteAnswers = (o: { readonly store: Pick<Store, 'grant' | 'grant
     else if (how === 'asked' && !at.held) hold(taskId, at.row);
     else if (how === 'clear' && at.held) unhold(taskId, at.row);
   });
-  const kept = store.grants(repo);
-  for (const g of kept.ok ? kept.value.filter((row) => row.repo === repo && row.tool === ANY_SITE_GRANT && row.revokedAt === null) : []) {
+  // Work can be closed by its row alone, with no event of its own: a goal's task when the goal lands, a fix when its task does.
+  const offRow = store.onRow((taskId) => { if (said.has(taskId) && isClosed(store, taskId)) end(taskId); });
+  for (const g of live()) {
     const taskId = g.target.slice(1);
     if (!said.has(taskId) && headless(taskId) && !isClosed(store, taskId) && !closedSince(store, taskId, g.createdAt)) said.set(taskId, { row: g.id, held: false });
     else owed.add(g.id);
@@ -106,6 +115,7 @@ export const anySiteAnswers = (o: { readonly store: Pick<Store, 'grant' | 'grant
     tasks: () => [...said.keys()],
     stop: () => {
       unwatch?.();
+      offRow();
       settle();
       clearTimeout(again);
     },

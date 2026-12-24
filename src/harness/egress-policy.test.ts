@@ -16,6 +16,7 @@ import { closedLine, createAsker } from './ask.js';
 import { fakeDone } from './completion-fixture.js';
 import { ALWAYS, ANY, egressOn, egressPolicy, ONCE } from './egress-policy.js';
 import { filedTask } from './fixture.js';
+import { goalTasksMerged } from './goal-tasks.js';
 import { announce, pausedOutcome } from './legs.js';
 import { permissionGate, thereFor } from './permissions.js';
 import { requestTaskStop } from './task-stop.js';
@@ -685,7 +686,7 @@ describe('a card answered “any site for this task”', () => {
     expect(await p.reach('w-1', 'later.org')).toBe(true);
     expect(p.up()).toEqual([site(other, 'example.net (c.example.net)')]);
     expect(said).toEqual(['b.org', 'later.org'].map((at) => `${id} ${REACHED(at)}`));
-    expect(p.kept()).toEqual([`#${id} until its work lands`]);
+    expect([p.kept(), p.grants()]).toEqual([[`#${id} until its work lands`], [`#${id}`]]);
     expect(await p.answered('no', theirs)).toEqual([false]);
   });
 
@@ -775,11 +776,46 @@ describe('a card answered “any site for this task”', () => {
     asksAgain(restarted(p), id, 'offered');
   });
 
-  it('is ended at a restart that finds the task over, its end never heard', async () => {
+  // Neither landing says an event of the task's own: its row alone reads merged.
+  it.each<readonly [string, (p: Proxied, id: string) => Promise<unknown>]>([
+    ['its goal', async (p, id) => {
+      const goal = p.store.addGoal('ship it', 'owner');
+      if (!goal.ok) throw goal.error;
+      p.move(id, { goalId: goal.value, branch: 'briefy/task' });
+      expect(await goalTasksMerged(p.store, () => Promise.resolve({ ok: true, value: '' }), REPO, { id: goal.value, branch: 'briefy/goal' })).toEqual([id]);
+    }],
+    ['the task it fixes', (p, id) => { p.move(id, { state: 'merged' }); return Promise.resolve(); }],
+  ])('is over once its work landed with %s: the same task at work again asks, after a restart too', async (_, lands) => {
+    const { p, id } = await anySaid(), done = fakeDone(p.store, id, {}, p.bus);
+    if (!done.ok) throw done.error;
+    await lands(p, id);
+    expect(p.kept()).toEqual([`#${id} revoked`]);
+    atWorkAgain(p, id);
+    asksAgain(p, id, 'offered');
+    asksAgain(restarted(p), id, 'offered');
+  });
+
+  it('leaves no older row of its task to stand once you revoke the newer one', async () => {
     const { p, id } = await anySaid();
-    p.move(id, { state: 'failed' });
-    const next = restarted(p);
-    expect(next.kept()).toEqual([`#${id} revoked`]);
+    p.close();
+    const unread = vi.spyOn(p.store, 'grants').mockReturnValue(err(new Error('disk I/O error'))), next = proxied(p.store);
+    unread.mockRestore();
+    expect(next.kept()).toEqual([`#${id} until its work lands`]);
+    expect(await next.answered(ANY, next.reach('w-1', 'later.org'))).toEqual([true]);
+    expect(next.kept()).toEqual([`#${id} until its work lands`, `#${id} revoked`]);
+    expect(revokes(next)).toEqual({ ok: true, value: true });
+    asksAgain(restarted(next), id, 'offered');
+  });
+
+  it.each<readonly [string, Parameters<Proxied['move']>[1]]>([
+    ['over', { state: 'failed' }],
+    ['with its stop saved and its row still running', { stopReason: 'stopped from the board', stopRevision: 1 }],
+  ])('is ended at a restart that finds the task %s, its end never heard', async (_, patch) => {
+    const { p, id } = await anySaid();
+    p.close();
+    p.move(id, patch);
+    const next = proxied(p.store);
+    expect([await next.reach('w-1', 'later.org'), next.up(), next.kept()]).toEqual([false, [], [`#${id} revoked`]]);
     atWorkAgain(next, id);
     asksAgain(next, id, 'offered');
   });
@@ -897,13 +933,6 @@ describe('a card answered “any site for this task”', () => {
     asksAgain(proxied(p.store), id, 'not offered');
   });
 
-  it('is ended at a restart that finds the task’s stop saved and its row still running', async () => {
-    const { p, id } = await anySaid();
-    p.move(id, { stopReason: 'stopped from the board', stopRevision: 1 });
-    const next = restarted(p);
-    expect([await next.reach('w-1', 'later.org'), next.up(), next.kept()]).toEqual([false, [], [`#${id} revoked`]]);
-  });
-
   it('follows its repo’s rows to their new folder, and stays with none at the old one', async () => {
     const { p, id } = await anySaid();
     p.close();
@@ -977,7 +1006,7 @@ describe('what the checks of a task’s work may reach', () => {
     const { p, id } = await toLand(), said = onItsRow(p);
     expect([await check(id, 'a.org'), await check(id, 'later.org'), await check(id, '10.0.0.7'), await check(id, 'intranet')]).toEqual([true, true, false, false]);
     expect(said).toEqual(['a.org', 'later.org'].map((at) => `${id} a check of ${id} reached ${at}:443 without asking — your "any site for this task" covers it`));
-    expect([p.up(), p.kept()]).toEqual([[], [`#${id} until its work lands`]]);
+    expect([p.up(), p.kept(), p.grants()]).toEqual([[], [`#${id} until its work lands`], [`#${id}`]]);
   });
 
   it('is, under that answer, no other finished task’s and no goal’s branch', async () => {
