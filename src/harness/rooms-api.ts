@@ -12,6 +12,7 @@ import { copyIncluded } from '../workers/worktree-include.js';
 import type { Leased } from '../workers/pool.js';
 import type { RoomState } from '../workers/room-signals.js';
 import { turnLedger, type Room, type TurnLedger } from './room-ledger.js';
+import type { Opens } from './room-device-login.js';
 import type { RoomWay } from './room-login.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
 import type { AsPerson, ByPhone } from '../memory/work-origin.js';
@@ -235,7 +236,7 @@ export type Rooms = {
   readonly gate: (cli: AdapterId, key: string | undefined) => Promise<Result<RoomWay | null, string>>;
   /** An opening from a client with no terminal to hand a login to: its CLI signs in from a card where it can, the room
    *  opening on its own once it has (`then`) — always a refusal now, saying how (`room-login.ts`). */
-  readonly device: (cli: AdapterId, way: RoomWay, then: () => void) => Promise<Result<string, string>>;
+  readonly device: (cli: AdapterId, way: RoomWay, then: Opens) => Promise<Result<string, string>>;
   /** You signed in for a room whose CLI showed its login screen: its program again on its session, on the login. */
   readonly signedIn: (taskId: string) => Promise<Result<string, string>>;
   /** What a room of this CLI says as it opens where it will ask you to sign in, or nothing (`room-login.ts`). */
