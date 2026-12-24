@@ -16,7 +16,7 @@
 // inside the folder run without asking, an edit in @
 import type { CanUseTool, HookCallback, Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
-import { stat } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { log } from '../core/log.js';
 import { attempt, tryCatch } from '../core/result.js';
@@ -67,7 +67,7 @@ const HARNESS = [
  *  Measured on 2.1.355 against a stand-in API: a Bash and a Monitor call, a SessionStart and a PreToolUse hook and a
  *  stdio server each ran through the prefix. The CLI itself runs as the person, on their login. A call of its shell is
  *  then `jailed`, so the door reads no publish off its words: the code-host door refuses one at the request. */
-type Sandboxed = { jailed: boolean; done: () => void; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string; /** Opens that folder to a command about to run (`opensTo`). */ opens: (call: OwnCall) => Promise<void> };
+type Sandboxed = { jailed: boolean; done: () => void; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string; /** Opens that folder, and no other session's, to what the CLI starts (`opensTo`). */ opens: (saved: string | undefined) => Promise<void> };
 /** **Where the CLI keeps the `rm` it puts first on its commands' PATH**, a guard over the system's (read from 2.1.358): in
  *  its home, which is closed to them whole, so `rm` did not run. Opened to read and run, never to write; the login and
  *  settings beside it stay closed, and so does what a link in it names. */
@@ -87,18 +87,19 @@ export type Shell = { readonly env: Readonly<Record<string, string>>; readonly s
 /** **The session's own long outputs, opened to its commands**: the CLI names their folder on each call, and makes it with
  *  the first one, both after the sandbox is drawn. So it is drawn again with that one folder to read, never to write,
  *  before the first command that finds it there: `redrawn` writes the prefix the CLI already runs. Everything else in the
- *  CLI's home stays closed, and so does what a link in the folder names. */
+ *  CLI's home stays closed, and so does what a link names, the folder's own included. Once the session has no such folder
+ *  the first drawing is back: another session's is never left open, and bubblewrap stops on a folder that is gone. */
 const opensTo = (jail: Jail, redrawn: (jail: Jail) => void): Sandboxed['opens'] => {
   const spec = jailSpecOf(jail);
   let open = '';
-  return async (call) => {
-    const folder = call.kind === 'shell' ? call.saved : undefined;
-    if (spec === null || folder === undefined || folder === open) return;
-    const there = await tryCatch(() => stat(folder));
-    if (!there.ok || !there.value.isDirectory()) return;
-    const drawn = attempt(() => { redrawn(jailFor({ ...spec, shared: [...(spec.shared ?? []), folder] })); });
+  return async (saved) => {
+    if (spec === null || saved === undefined) return;
+    const there = await tryCatch(() => lstat(saved));
+    const folder = there.ok && there.value.isDirectory() ? saved : '';
+    if (folder === open) return;
+    const drawn = attempt(() => { redrawn(folder === '' ? jail : jailFor({ ...spec, shared: [...(spec.shared ?? []), folder] })); });
     if (drawn.ok) open = folder;
-    else log(`the chat's saved outputs stay closed to its commands: ${drawn.error.message}`);
+    else log(`the chat's sandbox could not be drawn again for its saved outputs, and is tried at its next call: ${drawn.error.message}`);
   };
 };
 const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> => {
@@ -173,7 +174,7 @@ const asksHook =
     if (input.transcript_path !== '') state.saved = savedOutputs(input.transcript_path);
     const args = isObject(input.tool_input) ? input.tool_input : {};
     const call = callOf(input.tool_name, args);
-    await state.opens(call);
+    await state.opens(state.saved);
     // Its own plan mode asks for every edit but the plan file it writes; asked here, that file would be refused too.
     if (call.kind === 'edit' && input.permission_mode === 'plan') return {};
     const asks = await own.asks?.(input.tool_name, args, call);
