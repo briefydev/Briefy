@@ -22,7 +22,7 @@ import { bridgeFor, egressBridgeFor, egressScript, insideScript, READY, type Bri
 import { withPrograms, type Program, type Programs } from './agent-homes.js';
 import { namedFolders, refusedFolders, withNamed, type Named } from './named-folders.js'; import { shutPaths, shutRule, type ShutChats } from './jail-shut.js'; import { containerPaths } from './jail-containers.js';
 import { pinnedDirs } from './daemon-git.js';
-import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches } from './scratch.js';
+import { chatPictures, inScratch, jailTemps, NPM_CONTENT, PNPM_STORE, readyCaches, trustBundle } from './scratch.js';
 import { viewingOf } from './jail-view.js';
 import { recordWritten } from './worker-places.js';
 import { carriedIn, checkWrap, literals, noDoor, sbNet, sbString, subpaths } from './jail-net.js';
@@ -275,8 +275,9 @@ const linesOf = (s: JailSpec): { readonly hidden: readonly string[]; readonly se
  *  Briefy's home, which is closed, so a worker asked to look at a screenshot could not open it (2026-12-13). Read as it
  *  stands at the spawn: one dropped later lands in the same folder. */
 const dropsIn = (): readonly string[] => [join(paths.home, 'drops')];
-/** What the person dropped, and the files of Briefy's home a jail reads (`JailSpec.reads`), bound read-only. */
-const readMounts = (s: JailSpec): readonly string[] => reals(existing([...dropsIn(), ...(s.reads ?? [])]).filter(notLink)).flatMap((d) => ['--ro-bind', d, d]);
+/** What the person dropped, the files of Briefy's home a jail reads (`JailSpec.reads`), and the certificates its commands are
+ *  told to trust, bound read-only. */
+const readMounts = (s: JailSpec): readonly string[] => reals(existing([...dropsIn(), trustBundle(), ...(s.reads ?? [])]).filter(notLink)).flatMap((d) => ['--ro-bind', d, d]);
 /** The daemon's answers to this jail's hooks, where it has any: read like a kept home, and never written (task row 116). */
 const answersIn = (s: JailSpec): readonly string[] => (s.answers === undefined ? [] : [s.answers]);
 /** What a process of the jail never writes: the guarded paths, and the answers, spelled as the disk has them so far — a

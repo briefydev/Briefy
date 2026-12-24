@@ -9,6 +9,7 @@ import { lastWorkerOf, type WorkerNode } from '../tree.js';
 import type { FrameInput } from './frame.js';
 import type { FrontListResult } from '../../core/rpc.js';
 import type { Modal } from './cockpit.js';
+import { faceSaid, paidOn } from './worker-name.js';
 import type { Key } from './dialog.js';
 import { GLASS_SIDE } from './glass.js';
 import { telemetryRows } from './usage-facts.js';
@@ -114,8 +115,7 @@ const plansSeen = (f: FrameInput, about: About, width: number): Rows => {
   const own = missingRows(f, about).length > 0 ? chatFront(f)?.allowanceAdapter : undefined, said = new Set<string>();
   return seen.flatMap(({ worker, meter }): Rows => {
     limitsDue(meter, now);
-    const face = f.fronts?.workers?.find((x) => x.id === worker.adapter);
-    const name = face === undefined ? worker.adapter : `${face.mark} ${face.name}${face.paid === '' ? '' : ` · ${face.paid}`}`;
+    const name = faceSaid(f, worker);
     if (openLimits(meter, now).length > 0) return [[c('t2', clipWords(name, width))], [c('t3', `Reported by task #${worker.taskId}`)], ...planRows(meter, now, width)];
     if (said.has(name) || worker.adapter === own) return [];
     said.add(name);
@@ -197,7 +197,7 @@ export const usageSwitchAllowed = (f: FrameInput): boolean => {
 /** The model the card is about, what pays for it, and the task it runs. */
 const titleOf = (f: FrameInput, a: About): Title => {
   if (a.taskId === null) return { model: f.status.model, paid: chatFront(f)?.paid ?? '', task: '' };
-  return a.w === null ? { model: `#${a.taskId}`, paid: '', task: '' } : { model: workerName(a.w), paid: f.fronts?.workers?.find((x) => x.id === a.w?.adapter)?.paid ?? '', task: `task #${a.taskId}` };
+  return a.w === null ? { model: `#${a.taskId}`, paid: '', task: '' } : { model: workerName(a.w), paid: paidOn(f, a.w), task: `task #${a.taskId}` };
 };
 
 /** What is used now: only the model you are on and the plan it runs on. */

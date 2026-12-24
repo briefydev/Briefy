@@ -11,18 +11,19 @@ import { workerEye } from '../device/eye.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import type { ScreenRead } from '../device/read.js';
 import type { Outcome } from '../drive/drive.js';
+import { chatPictures } from '../workers/scratch.js';
 import { chatHands, handsSeed } from './hands.js';
 import { defineTool, type ToolContext } from './types.js';
 
 const ONE_OF = 'device takes one of read, do or check';
 
 /** The goals, on the front's own hands (`hands.ts`), on the one booted target. */
-const phoneFor = (ctx: ToolContext, worker?: WorkerDrive): DeviceGoals => deviceGoalsOn({ ...handsSeed(ctx, worker), ...(worker === undefined ? {} : { eye: workerEye(worker.zoom) }) });
+const phoneFor = (ctx: ToolContext, worker?: WorkerDrive): DeviceGoals => deviceGoalsOn({ ...handsSeed(ctx, worker), pictures: chatPictures(), ...(worker === undefined ? {} : { eye: workerEye(worker.zoom) }) });
 
 export const device = defineTool({
   name: 'device',
   description:
-    'The phone simulator or emulator booted on this machine. read: the screen in front — its controls, one line each (role, name, what a field holds). do: a goal in an app (“add a row named Ada and save”), with app where to start — a bundle id or a package — else the app in front; answers one line, whether it was done, and findings; never the taps. check: a claim about a screen (“the home screen lists three rows”) — holds or does not, with why. Use it for the app a task builds for the phone, or anything the user could open on the simulator; never guess what a screen shows. Taps go through the simulator’s own door, never the Mac’s mouse. NOT for: a web page or a site (browser) · this repo’s code (delegate).',
+    'The phone simulator or emulator booted here. read: the screen in front — its controls, one line each (role, name, what a field holds). do: a goal in an app (“add a row named Ada and save”), with app where to start — a bundle id or a package — else the app in front; answers one line, whether it was done, findings and `pictures` (files); never the taps. check: a claim about a screen (“the home screen lists three rows”) — holds or does not, with why. Use it for the app a task builds for the phone, or anything the user could open on it; never guess what a screen shows. Taps go through the simulator’s own door, never the Mac’s mouse. NOT for: a web page or a site (browser) · this repo’s code (delegate).',
   schema: z.object({ read: z.boolean().optional().describe('read the screen in front'), do: z.string().min(1).optional().describe('the goal to reach'), check: z.string().min(1).optional().describe('the claim to check'), app: z.string().min(1).optional().describe('the app: a bundle id (dev.example.app) or a package; else the one in front') }),
   permission: 'write',
   permissionOf: (input) => (input.read === true ? 'read' : 'write'),

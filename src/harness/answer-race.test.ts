@@ -50,6 +50,9 @@ describe('a card listed in every repo', () => {
     void daemon.asker.ask('sign in again?', ['y', 'n']);
     expect(new Set(a.asker.pending().map((q) => q.repo))).toEqual(new Set(['/a', '/b', '/c', undefined]));
     expect(bare.asker.pending().map((q) => q.repo)).toEqual(['/b', undefined]);
+    // Each chat is told of its own folder's cards and the machine's, and of no other repo's.
+    expect(a.asker.here().map((q) => q.repo)).toEqual(['/a', undefined]);
+    expect(bare.asker.here().map((q) => q.repo)).toEqual(['/b', undefined]);
     // The bare folder's asker is the machine's as that attachment holds it (`shadow.ts stop`); a repo's never is.
     expect([bare.machine === bare.asker, a.machine === a.asker]).toEqual([true, false]);
     // The 17-job matrix: the bare folder's card reached every window unnamed. Each card's event says its folder.

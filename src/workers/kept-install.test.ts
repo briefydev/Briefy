@@ -2,14 +2,16 @@
 // a project's main checkout had no packages, every new checkout was told they were installed, and a room's checks said
 // `tsc: command not found`.
 import { afterEach, describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, mkdtemp, readdir, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { err } from '../core/result.js';
 import { installedIn, installInto, MADE_FROM, sharedRule, withShared, type Git, type Installed } from './deps.js';
 import { rulesEditedIn, writeRulesFiles } from './rules-files.js';
 import { diskClones } from './fixture.js';
+import { onHost } from './jail-fixture.js';
 import { ONE_RULE as compiled } from '../memory/fixture.js';
 import { freshenedFor, installsWith, providedFor } from './kept-install.js';
 import { readOnlyInside } from './unremovable-fixture.js';
@@ -212,6 +214,27 @@ describe('the packages a task’s own checks run on', () => {
     expect([install.ran, existsSync(join(c.worktree, 'node_modules', 'typescript')), existsSync(join(c.worktree, 'node_modules', 'read-only'))]).toEqual([[c.worktree], true, false]);
   });
 
+  // Whatever stands in the mark's place, the look ends, and the packages beside it are taken for no lockfile's.
+  const afreshOver = async (place: (mark: string, was: { readonly key: string; readonly repo: string }) => unknown): Promise<void> => {
+    const c = await cut('lock 1'), install = installing();
+    installsWith(install.run);
+    await provide(c);
+    const mark = join(c.worktree, 'node_modules', MADE_FROM), key = await readFile(mark, 'utf8');
+    await rm(c.kept, { recursive: true, force: true });
+    await rm(mark);
+    await place(mark, { key, repo: c.repo });
+    expect(await freshen(c)).toEqual({ said: `node_modules did not match ${LOCK}, so it was installed afresh from it before the checks`, stops: 1 });
+    expect([install.ran.length, (await lstat(mark)).isFile(), await readFile(mark, 'utf8')]).toEqual([2, true, key]);
+    expect((await freshen(c)).stops).toBe(0);
+  };
+  onHost('are installed afresh where the mark Briefy left is a pipe', () => afreshOver((mark) => execFileSync('mkfifo', [mark])));
+  it('are installed afresh where the mark Briefy left is a link', () => afreshOver(async (mark, { key, repo }) => {
+    await writeFile(join(repo, 'key'), key);
+    await symlink(join(repo, 'key'), mark);
+  }));
+  it('are installed afresh where the mark Briefy left is empty', () => afreshOver((mark) => writeFile(mark, '')));
+  it('are installed afresh where the mark Briefy left holds more than a mark', () => afreshOver((mark, { key }) => writeFile(mark, `${key}${' '.repeat(100)}`)));
+
   it('install nothing and stop nothing where the lockfile did not change', async () => {
     const install = installing(), { c } = await linkedOn('lock 1', install.run);
     expect([await freshen(c), install.ran.length]).toEqual([{ said: '', stops: 0 }, 0]);
@@ -225,6 +248,16 @@ describe('the packages a task’s own checks run on', () => {
     expect((await freshen(c)).said).toBe(`node_modules did not match ${LOCK}, and a clean install from it failed: the checks ran on the packages the checkout had`);
     expect([(await freshen(c)).said, ran]).toEqual([`node_modules did not match ${LOCK}, and a clean install from it failed in the last ten minutes, so it was not tried again: the checks ran on the packages the checkout had`, 1]);
     expect(existsSync(join(c.worktree, 'node_modules', 'left-pad'))).toBe(true);
+    // With no packages to begin with, there is nothing that did not match and nothing the checks ran on.
+    const bare = await cut('lock 4');
+    installsWith(() => Promise.resolve(false));
+    expect([(await freshen(bare)).said, (await freshen(bare)).said]).toEqual([
+      `node_modules was missing beside ${LOCK}, and a clean install from it failed: the checks ran without them`,
+      `node_modules was missing beside ${LOCK}, and a clean install from it failed in the last ten minutes, so it was not tried again: the checks ran without them`,
+    ]);
+    const empty = await cut('lock 5');
+    installsWith(installing().run);
+    expect(await freshen(empty)).toEqual({ said: `node_modules was missing beside ${LOCK}, so it was installed afresh from it before the checks`, stops: 1 });
     // Where the folder beside the kept installs is a file, what the checkout holds cannot be moved aside.
     const { c: stuck } = await linkedOn('lock 1', installing().run);
     await writeFile(join(stuck.worktree, LOCK), 'lock 3');

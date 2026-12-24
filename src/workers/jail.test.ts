@@ -11,7 +11,7 @@ import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
 import { bwrapArgs, chatReads, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type Jailed, type JailSpec } from './jail.js';
 import { browserInstalled } from './browser.js';
-import { seeCacheLogins } from './cache-logins.js';
+import { cachesLate, seeCacheLogins } from './cache-logins.js';
 import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
@@ -664,6 +664,33 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
     expect(args.indexOf(`--tmpfs ${dirname(at)}`)).toBeLessThan(args.indexOf(`--bind ${at} ${at}`));
   });
 
+  it.each(['seatbelt', 'bwrap'] as const)('starts a CLI whose transcripts are closed to its commands (%s)', async (backend) => {
+    const vendor = realpathSync(await tempDir()), worktree = realpathSync(await tempDir());
+    const folder = join(vendor, 'projects'), outputs = join(folder, 'outputs');
+    mkdirSync(outputs, { recursive: true });
+    const jail = jailFor(spec({ backend, worktree, writable: [], vendor: [vendor] })).forCli([], { folder, but: [outputs] });
+    const words = jail.wrap('/bin/sh', ['-c', 'ls']).args.join(' ');
+    expect(words).toContain(backend === 'bwrap' ? `--remount-ro ${folder}` : folder);
+    expect(words).toContain('/bin/sh -c ls');
+  });
+
+  onHost('runs a command in the jail that closes a room’s transcripts, which reads its long outputs and no transcript', () => {
+    const cli = join(paths.home, 'vendor', `closed-${String(process.pid)}`), folder = join(cli, 'projects', 'room'), outputs = join(folder, 'tool-results');
+    mkdirSync(outputs, { recursive: true });
+    try {
+      const chat = join(folder, 'old.jsonl'), output = join(outputs, 'a.txt');
+      writeFileSync(chat, 'OLDWORDS');
+      writeFileSync(output, 'long output');
+      const worktree = realpathSync(mkdtempSync(join(cli, 'wt-')));
+      const jail = jailFor(spec({ backend: hostBackend(), worktree, writable: [], home: homedir(), vendor: [cli] })).forCli([], { folder, but: [outputs] });
+      const read = (path: string) => { const w = jail.wrap('/bin/cat', [path]); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', timeout: RUN_MS }); };
+      const [open, shut] = [read(output), read(chat)];
+      expect([open.status, open.stdout], open.stderr).toEqual([0, 'long output']);
+      expect(shut.status).not.toBe(0);
+      expect(shut.stdout).toBe('');
+    } finally { rmSync(cli, { recursive: true, force: true }); }
+  });
+
   it('escapes a path a profile string could be broken by', () => {
     expect(seatbeltProfile(spec({ worktree: '/wt/a"b' }))).toContain('"/wt/a\\"b"');
   });
@@ -1273,9 +1300,9 @@ describe("the home's line", () => {
       writeFileSync(join(bin, 'find'), `#!/bin/sh\nuntil [ -e '${go}' ]; do sleep 0.05; done\nexec /usr/bin/find "$@"\n`, { mode: 0o755 });
       vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
       await seeCacheLogins(home);
-      expect(whole()).toBe(true);
+      expect([whole(), cachesLate(home)]).toEqual([true, 'A folder of packages you downloaded did not answer when Briefy last looked there for logins, so your download folders are closed: a build that needs them offline may fail.']);
       writeFileSync(go, '');
-      await vi.waitFor(() => { expect(whole()).toBe(false); }, { timeout: 10_000 });
+      await vi.waitFor(() => { expect([whole(), cachesLate(home)]).toEqual([false, '']); }, { timeout: 10_000 });
     } finally { writeFileSync(go, ''); vi.unstubAllEnvs(); }
   });
 

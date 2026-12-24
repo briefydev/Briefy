@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { nightlyDecision } from '../scripts/ci-nightly.mjs';
 import { err, ok } from './core/result.js';
 import type { Gh } from './harness/gh.js';
@@ -130,9 +131,9 @@ describe('the workflows', () => {
     }
   });
 
-  it('batch full CI on changed main, preserve quick checks and restore landings with one switch', () => {
+  it('leave the whole suite to the queue, run macOS weekly on changed main, and restore full landings with one switch', () => {
     const { top, jobs } = jobsOf(text('ci.yml'));
-    expect([...top.matchAll(/^ {4}- cron: "([^"]+)"$/gmu)].map((match) => match[1])).toEqual(['0 */2 * * *', '0 22 * * 6']);
+    expect([...top.matchAll(/^ {4}- cron: "([^"]+)"$/gmu)].map((match) => match[1])).toEqual(['0 22 * * 6']);
     expect(top).toMatch(/^ {2}workflow_dispatch:/mu);
     const cases = [
       ['push', '', 'false', false, false, ['gates']],
@@ -146,7 +147,7 @@ describe('the workflows', () => {
       ['workflow_call', '', 'false', false, false, ['gates', 'tests', 'evals']],
       ['pull_request', '', 'false', false, false, ['gates', 'near', 'landable']],
       ['pull_request', '', 'false', true, false, ['gates', 'near', 'tests', 'landable']],
-      // The queue's commit is the one main gets: everything a full run has, whatever the batch's switch says.
+      // The queue's commit is the one main gets: everything a full run has, whatever the landings' switch says.
       ['merge_group', '', 'false', false, false, ['gates', 'tests', 'evals', 'landable']],
       ['merge_group', 'true', 'true', false, true, ['gates', 'tests', 'evals', 'landable']],
     ] as const;
@@ -464,8 +465,8 @@ jobs:
     expect(text('ci.yml')).toMatch(/^ {2}workflow_dispatch:/mu);
   });
 
-  // A pull request runs static gates and its nearest tests; main runs the whole suite and evals in a batch.
-  // Red main names its suspects so they are reverted first. A pull request that changes how
+  // A pull request runs static gates and its nearest tests; the merge queue runs the whole suite and evals.
+  // A red weekly run names its suspects so they are reverted first. A pull request that changes how
   // the suite is built or picked runs the whole suite. macOS runs on its weekly cron, or on demand beside Linux.
   // Machines: GitHub's own, or the one CI_RUNNER names.
   it('land on main only what one always-run check saw pass whole: the gates, the suite and the evals of the queue’s own commit', () => {
@@ -503,13 +504,59 @@ jobs:
     for (const name of ['gates', 'tests', 'evals']) expect(jobs.get(name)).toContain('ref: "${{ inputs.ref }}"');
   });
 
+  it('test the queue in batches: one build at a time and the newest waiting kept, asking for no more than the release grants', () => {
+    const { top, jobs } = jobsOf(text('ci.yml'));
+    const group = (/^ {2}group: "ci-\$\{\{ (.+) \}\}"$/mu.exec(top)?.[1] ?? '');
+    const groupOf = (github: Readonly<Record<string, unknown>>): unknown => runInNewContext(group, { github: { event: { pull_request: {} }, ...github } });
+    // Every first build of the queue shares one group; a build started again, and anything else, has its own.
+    expect(groupOf({ event_name: 'merge_group', run_attempt: 1, run_id: 7 })).toBe('merge-queue');
+    expect(groupOf({ event_name: 'merge_group', run_attempt: 2, run_id: 7 })).toBe(7);
+    expect(groupOf({ event_name: 'pull_request', run_attempt: 1, run_id: 7, event: { pull_request: { number: 12 } } })).toBe(12);
+    expect(groupOf({ event_name: 'push', run_attempt: 1, run_id: 7, ref: 'refs/heads/main' })).toBe('refs/heads/main');
+    expect(groupOf({ event_name: 'workflow_dispatch', run_attempt: 1, run_id: 7 })).toBe(7);
+    // A waiting queue build gives way only to a newer one: a running one is never cut short.
+    expect(top).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+    // The release calls this workflow and a called one cannot ask for more than it is given: no job here asks for more.
+    const given = /^ {4}permissions: (\{.+\})$/mu.exec(jobsOf(text('release.yml')).jobs.get('ci') ?? '')?.[1] ?? '';
+    expect(given).toBe('{ contents: read, actions: read }');
+    const grants = new Set([...given.matchAll(/(\S+): read/gu)].map((m) => m[1] ?? ''));
+    const asks = [top, ...jobs.values()].flatMap((body) => [...body.matchAll(/^ *permissions: \{(.*)\}$/gmu)].flatMap((m) => (m[1] ?? '').split(',').map((one) => one.trim()).filter((one) => one !== '')));
+    expect(asks.length).toBeGreaterThan(0);
+    // Every `permissions` of the workflow is read here: one written another way would go unseen.
+    expect(text('ci.yml').match(/permissions:/gu)).toHaveLength([...text('ci.yml').matchAll(/^ *permissions: \{.*\}$/gmu)].length);
+    for (const ask of asks) {
+      const [scope = '', level = ''] = ask.split(': ');
+      expect([grants.has(scope), level], ask).toEqual([true, 'read']);
+    }
+  });
+
+  it('start a left-out queue build again from a workflow of its own, which holds the one write and runs no code of the repository', () => {
+    const { jobs, writers } = granted('queue-retry.yml', /: write/u);
+    expect(text('queue-retry.yml')).toMatch(/^on:\n {2}workflow_run:\n {4}workflows: \[ci\]\n {4}types: \[completed\]$/mu);
+    expect(writers.map(([name]) => name)).toEqual(['retry']);
+    const retry = jobs.get('retry') ?? '';
+    expect(retry).toContain("if: github.event.workflow_run.event == 'merge_group'");
+    expect(retry).toContain('permissions: { actions: write, contents: read }');
+    expect(retry).not.toContain('uses:');
+    // What the event says reaches the script as variables, never as text of the script.
+    expect(retry.split('steps:')[1] ?? '').not.toContain('${{');
+    // A failed read stops the job: it never reads as "nothing was left out".
+    expect(retry).toContain('set -euo pipefail');
+    // One read of the queue's branches, whatever the number of builds.
+    expect(retry.match(/gh api /gu)).toHaveLength(1);
+    expect(retry).toContain('git/matching-refs/heads/gh-readonly-queue/');
+    // Only a first attempt that was cancelled and whose branch the queue still holds.
+    expect(retry).toContain('select(.status == "completed" and .conclusion == "cancelled" and .attempt == 1)');
+    expect(retry).toContain('grep -qxF "$branch" <<< "$live"');
+  });
+
   it('preserve PR nearest tests, full-run platforms, Linux setup and concurrency', () => {
     const { top, jobs } = jobsOf(text('ci.yml'));
     expect(top).toMatch(/^ {2}push: \{ branches: \[main\] \}$/mu);
     const weekly = [...top.matchAll(/^ {4}- cron: "([^"]+)"$/gmu)].map((match) => match[1] ?? '').find((cron) => /^\d+ \d+ \* \* [0-6]$/u.test(cron)) ?? '';
     expect(weekly).not.toBe('');
     expect(top).toMatch(/^ {6}macos: \{ type: boolean, default: false/mu);
-    expect(top).toContain(`group: "ci-\${{ github.event.pull_request.number || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"`);
+    expect(top).toContain(`group: "ci-\${{ github.event.pull_request.number || (github.event_name == 'merge_group' && github.run_attempt == 1 && 'merge-queue') || ((github.event_name == 'push' || github.event_name == 'schedule') && github.ref) || github.run_id }}"`);
     expect(top).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
     // A fork's pull request goes to GitHub's own machine whatever CI_RUNNER names: never a stranger's code on the owner's machine.
     const runner = "github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.CI_RUNNER || 'ubuntu-24.04'";
@@ -557,6 +604,90 @@ const stepRun = (job: string, id: string): string => {
   const step = job.split(/^ {6}- /mu).find((part) => part.startsWith(`id: ${id}\n`)) ?? '';
   return (/run: \|\n((?: {10}.*\n|\n)+)/u.exec(step)?.[1] ?? '').replace(/^ {10}/gmu, '');
 };
+
+/** A folder of stand-in programs to put first on the PATH, removed when `use` is done, and the last line a run said. */
+const standIns = <T>(use: (bin: string) => T): T => {
+  const bin = mkdtempSync(join(tmpdir(), 'briefy-bin-'));
+  try { return use(bin); } finally { rmSync(bin, { recursive: true, force: true }); }
+};
+const lastLine = (said: string): string => said.trim().split('\n').at(-1) ?? '';
+
+describe('the step that starts a left-out queue build again, run against a stand-in gh', () => {
+  type Build = { readonly id: number; readonly branch: string; readonly ended?: 'cancelled' | 'failure' | 'success'; readonly attempt?: number };
+  type Queue = { readonly conclusion: string; readonly branch: string; readonly live: readonly string[]; readonly builds: readonly Build[]; readonly refused?: boolean; readonly attemptNow?: number; readonly unread?: boolean };
+  /** The step as the runner hands it to the shell: the builds it asked to start again, in order, how it ended and its last line. */
+  const retried = (q: Queue): { readonly again: readonly string[]; readonly status: number | null; readonly last: string } => standIns((bin) => {
+    // Oldest first, as the queue made them; one with no end is still waiting or running.
+    const runs = q.builds.map((b, k) => ({ databaseId: b.id, headBranch: b.branch, attempt: b.attempt ?? 1, status: b.ended === undefined ? 'in_progress' : 'completed', conclusion: b.ended ?? '', createdAt: `2026-01-01T00:00:${String(k).padStart(2, '0')}Z` }));
+    writeFileSync(join(bin, 'live'), q.live.map((branch) => `${branch}\n`).join(''));
+    writeFileSync(join(bin, 'runs'), JSON.stringify(runs));
+    writeFileSync(join(bin, 'asked'), '');
+    const gh = ['#!/bin/sh', 'case "$1 $2" in', `  "api "*) ${q.unread === true ? 'exit 1' : 'cat "$FAKE/live"'} ;;`, '  "run list") cat "$FAKE/runs" ;;', `  "run rerun") echo "$3" >> "$FAKE/asked"; ${q.refused === true ? 'exit 1' : 'exit 0'} ;;`, `  "run view") echo ${String(q.attemptNow ?? 1)} ;;`, '  *) exit 2 ;;', 'esac', ''];
+    writeFileSync(join(bin, 'gh'), gh.join('\n'), { mode: 0o755 });
+    // The step's waits are the queue's to need, not the test's.
+    writeFileSync(join(bin, 'sleep'), '#!/bin/sh\n', { mode: 0o755 });
+    const run = spawnSync('bash', ['-c', stepRun(jobsOf(text('queue-retry.yml')).jobs.get('retry') ?? '', 'retry')], {
+      encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, FAKE: bin, GITHUB_REPOSITORY: 'o/r', CONCLUSION: q.conclusion, BRANCH: q.branch },
+    });
+    return { again: readFileSync(join(bin, 'asked'), 'utf8').split('\n').filter((id) => id !== ''), status: run.status, last: lastLine(run.stdout) };
+  });
+  // Four entries: the builds of the first three were left out for the fourth's, which holds them all.
+  const batch = (last: Build): readonly Build[] => [{ id: 1, branch: 'q/1', ended: 'cancelled' }, { id: 2, branch: 'q/2', ended: 'cancelled' }, { id: 3, branch: 'q/3', ended: 'cancelled' }, last];
+
+  onHost('starts every build left out after a red one the queue still holds, and none whose entry is gone or that was started before', () => {
+    const builds = [...batch({ id: 4, branch: 'q/4', ended: 'failure' }), { id: 5, branch: 'q/2', ended: 'cancelled', attempt: 2 } as const];
+    expect(retried({ conclusion: 'failure', branch: 'q/4', live: ['q/1', 'q/2', 'q/4'], builds })).toEqual({ again: ['2', '1'], status: 0, last: 'starting again: run 1' });
+  });
+
+  onHost('starts the newest build left out when nothing is waiting or running, after a green build and after a red one whose entry is gone', () => {
+    const live = ['q/2', 'q/3'];
+    for (const ended of ['success', 'failure'] as const) {
+      expect(retried({ conclusion: ended, branch: 'q/4', live, builds: batch({ id: 4, branch: 'q/4', ended }) }), ended).toEqual({ again: ['3'], status: 0, last: 'starting again: run 3' });
+    }
+    // The build of an entry taken out of the queue while it ran is cancelled, and speaks for nothing either.
+    expect(retried({ conclusion: 'cancelled', branch: 'q/4', live, builds: batch({ id: 4, branch: 'q/4', ended: 'cancelled' }) }).again).toEqual(['3']);
+  });
+
+  onHost('starts nothing while a queue build is waiting or running, or where no build left out is still held', () => {
+    const rebuilt = [...batch({ id: 4, branch: 'q/4', ended: 'failure' }), { id: 5, branch: 'q/5' }];
+    expect(retried({ conclusion: 'failure', branch: 'q/4', live: ['q/1', 'q/5'], builds: rebuilt })).toEqual({ again: [], status: 0, last: '1 queue build(s) waiting or running' });
+    expect(retried({ conclusion: 'success', branch: 'q/4', live: [], builds: batch({ id: 4, branch: 'q/4', ended: 'success' }) })).toEqual({ again: [], status: 0, last: 'no build was left out' });
+  });
+
+  onHost('asks again for a start that was refused, ends red when it stays refused, and counts one another run made as done', () => {
+    const idle = { conclusion: 'success', branch: 'q/4', live: ['q/3'], builds: batch({ id: 4, branch: 'q/4', ended: 'success' }) };
+    expect(retried({ ...idle, refused: true })).toEqual({ again: ['3', '3', '3'], status: 1, last: '::error::run 3 was not started again' });
+    expect(retried({ ...idle, refused: true, attemptNow: 2 })).toEqual({ again: ['3'], status: 0, last: 'starting again: run 3' });
+  });
+
+  onHost('ends red, and starts nothing, where the queue could not be read', () => {
+    const r = retried({ conclusion: 'failure', branch: 'q/4', live: ['q/1', 'q/4'], builds: batch({ id: 4, branch: 'q/4', ended: 'failure' }), unread: true });
+    expect([r.again, r.status === 0]).toEqual([[], false]);
+  });
+});
+
+describe('the static checks', () => {
+  /** The checks run with an npm that fails the ones in `red`: what it was asked to run, and how the run ended. */
+  const ran = (names: readonly string[], red: readonly string[]): { readonly asked: readonly string[]; readonly status: number | null; readonly last: string } => {
+    return standIns((bin) => {
+      writeFileSync(join(bin, 'npm'), `#!/bin/sh\necho "asked $2"\ncase " ${red.join(' ')} " in *" $2 "*) exit 1 ;; esac\n`, { mode: 0o755 });
+      const r = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'each-check.mts'), ...names], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}` } });
+      return { asked: [...r.stdout.matchAll(/^asked (.+)$/gmu)].map((m) => m[1] ?? ''), status: r.status, last: lastLine(`${r.stdout}${r.stderr}`) };
+    });
+  };
+
+  it('run every one after a red one, name each that failed, and pass only when all do', () => {
+    const names = ['typecheck', 'dup', 'knip'];
+    expect(ran(names, ['typecheck', 'knip'])).toEqual({ asked: names, status: 1, last: 'failed: typecheck, knip (2 of 3 checks)' });
+    expect(ran(names, [])).toEqual({ asked: names, status: 0, last: 'all 3 checks passed' });
+    expect(ran([], []).status).toBe(1);
+  });
+
+  it('hold every static check the package has', () => {
+    const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8')));
+    expect(scripts['check:static']).toBe('bun scripts/each-check.mts typecheck lint dup knip knip:product skills:check tests:policy rules:size');
+  });
+});
 
 describe('the daily SDK job\'s push, run on a local origin', () => {
   const JOB = 'sdks@briefy.local', OWNER = 'owner@example.com';
@@ -697,7 +828,7 @@ describe('scheduled CI on unchanged main (ported from bec49d06)', () => {
     expect(reader).toHaveBeenCalledTimes(2);
   });
 
-  it('runs changed main using the older full green as the entire batch boundary', async () => {
+  it('runs changed main from the older full green on', async () => {
     const older = 'a'.repeat(40);
     for (const event of ['push', 'schedule', 'workflow_dispatch', 'workflow_call']) {
       const reader = ciReader([
@@ -723,6 +854,13 @@ describe('scheduled CI on unchanged main (ported from bec49d06)', () => {
       const reader = ciReader([previousRun()], { 1: completeJobs(platform) });
       expect(await nightlyDecision(reader, '.', { ...NIGHTLY, CI_NIGHTLY_OS: 'macos-latest' })).toMatchObject(ok({ run: !skip }));
     }
+  });
+
+  it('reads no landing for macOS, which no landing runs, and finds the green weekly run behind them', async () => {
+    const landings = Array.from({ length: 5 }, (_, i) => ({ ...previousRun(9 - i), event: 'push' }));
+    const reader = ciReader([...landings, previousRun(1)], { 1: completeJobs('macos-latest') });
+    expect(await nightlyDecision(reader, '.', { ...NIGHTLY, CI_NIGHTLY_OS: 'macos-latest' })).toMatchObject(ok({ green: MAIN }));
+    expect(reader).toHaveBeenCalledTimes(2);
   });
 
   it('rejects missing, red, skipped, running, duplicate or different-commit checks as green receipts', async () => {

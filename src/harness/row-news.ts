@@ -8,16 +8,18 @@
 // off git at a report or after its writes settle — never when a listing reads it — and how far its worker's plan has got. Both are written
 // on the row, so `board.list` and the `task.row` above read them off the kept row (`task-state.ts keep`): no body
 // parsed and no git asked, on a board of any length.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { resumeTaskRow } from './task-stop.js';
 import type { RowPlan } from '../core/board-row.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { tryCatch, type Result } from '../core/result.js';
+import { characters } from '../core/retained.js';
 import { oneAtATime } from '../core/serialize.js';
-import { handedPlan, planned, type PlanItem, type Plans } from '../core/worker-plan.js';
+import { handedPlan, planCounts, planned, type Plans } from '../core/worker-plan.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { TaskPatch, TaskRow } from '../memory/store-tasks.js';
-import { boardRowOf } from './board-list.js';
+import { boardRowOf, hands } from './board-list.js';
 import { changeOf } from './branch-diff.js';
 import { parseCheckpoint, type TaskRunnerOptions } from './legs.js';
 import type { WorkerRef } from '../workers/adapter.js';
@@ -64,10 +66,27 @@ const rowTold = (bus: EventBus, row: TaskRow): void => {
 };
 
 /** A row said again though nothing on it was written: its review has let go of it, after the verdict's own write
- *  (`review-flight.ts`), and a wait on the task reads the board on it (`review-out.ts`). */
+ *  (`review-flight.ts`), and a wait on the task reads the board on it (`review-out.ts`); or Briefy took it in hand or let
+ *  go of it (`holding`). Only a finished row shows either. */
 export const rowAgain = (store: Store, bus: EventBus, taskId: string): void => {
   const row = taskIn(store, taskId);
-  if (row !== undefined) rowTold(bus, row);
+  if (row?.state === 'done') rowTold(bus, row);
+};
+
+type Said = { readonly store: Store; readonly bus: EventBus };
+/** The run of `holding` under way here: the key its tasks are held by, its own, so two runs on one task hold it apart. */
+const run = new AsyncLocalStorage<object>();
+/** Lets go of these before their run is over, and says each row nothing holds any more. */
+export const letGo = (o: Said, ids: readonly string[], key: unknown = run.getStore()): void => {
+  for (const id of ids.filter((held) => hands.drop(held, key))) rowAgain(o.store, o.bus, id);
+};
+/** Holds these finished tasks in Briefy's hands for as long as `work` runs, however it ends. */
+export const holding = async <T>(o: Said, ids: readonly string[], work: () => Promise<T>): Promise<T> => {
+  const key = {};
+  try {
+    for (const id of ids.filter((free) => hands.take(free, key))) rowAgain(o.store, o.bus, id);
+    return await run.run(key, work);
+  } finally { letGo(o, ids, key); }
 };
 
 /** Says each changed row once per turn of the loop while `on` holds; returns the store listener's removal. */
@@ -87,14 +106,11 @@ export const rowNews = (store: Pick<Store, 'onRow'>, bus: EventBus, on: () => bo
   });
 };
 
-/** A plan as its board row counts it: the steps done of all it holds. */
-const planOf = (items: readonly PlanItem[]): RowPlan => ({ done: items.filter((item) => item.state === 'done').length, total: items.length });
-
 /** The plan a saved checkpoint hands the next leg, as the worker's pane takes it (`live-worker.ts`): null where it
  *  names no step. */
 const checkpointPlan = (checkpoint: string | null): RowPlan | null => {
   const cp = parseCheckpoint(checkpoint);
-  const plan = cp === null ? null : planOf(handedPlan(cp.done, cp.remaining));
+  const plan = cp === null ? null : planCounts(handedPlan(cp.done, cp.remaining));
   return plan !== null && plan.total > 0 ? plan : null;
 };
 
@@ -111,15 +127,6 @@ const countable = (row: TaskRow | undefined, at: CountAt): boolean => row?.repo 
 const moved = (patch: TaskPatch): boolean => [patch.ownerRevision, patch.ownerToken, patch.repo, patch.state, patch.branch, patch.base, patch.landsOn, patch.worktree, patch.report].some((field) => field !== undefined && field !== null);
 
 const ownerExpected = (row: TaskRow): Pick<TaskPatch, 'expectedOwnerRevision' | 'expectedOwnerToken'> => ({ expectedOwnerRevision: row.ownerRevision ?? 0, expectedOwnerToken: row.ownerToken ?? '' });
-
-/** Counts retained text, not elapsed time. */
-const characters = (value: unknown): number => {
-  if (typeof value === 'string') return value.length;
-  if (value instanceof Map || value instanceof Set) return characters([...value]);
-  if (Array.isArray(value)) return value.reduce<number>((n, field: unknown) => n + characters(field), 0);
-  if (typeof value !== 'object' || value === null) return 0;
-  return Object.entries(value).reduce((n, [key, field]) => n + key.length + characters(field), 0);
-};
 
 /** Counts reports once per turn and writes once per quiet moment. Only running tasks keep worker state; reporting
  *  tickets live until their read finishes. Pending moments hold ids and flags, never rows or report bodies. */
@@ -254,7 +261,7 @@ export const rowFacts = (store: Store, bus: EventBus): (() => void) & { readonly
     const items = next?.[e.taskId]?.items ?? [];
     if (next === null || (items.length === 0 && live.plans[e.taskId] === undefined)) return;
     live.plans = next;
-    keepPlan(e.taskId, planOf(items));
+    keepPlan(e.taskId, planCounts(items));
   };
   const offPlan = bus.subscribe((e) => {
     if (e.type === 'worker.tool') listOn(e);

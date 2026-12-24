@@ -121,3 +121,9 @@ export const uniqueBranch = (want: string, taken: readonly string[]): string => 
  *  commit. `''` for a name with no slash in it, which is never one of ours. */
 export const refRootOf = (branch: string): string => (branch.includes('/') ? (branch.split('/')[0] ?? '') : '');
 
+/** **The kind of change a branch states**, '' where it states none: one named otherwise, and `feat`, which names the work
+ *  nobody gave a kind too (`typeOf`), so a commit typed by it would claim a feature nobody said. */
+export const statedType = (branch: string): BranchType | '' => {
+  const root = refRootOf(branch);
+  return root !== 'feat' && Object.hasOwn(TYPES, root) ? TYPES[root] ?? '' : '';
+};
