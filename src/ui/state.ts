@@ -67,6 +67,8 @@ export type Keyed = Line & { readonly seq: number };
 export type Question = {
   readonly questionId: string;
   readonly text: string;
+  /** When it was raised; absent from an older daemon. */
+  readonly at?: number;
   /** The same said without a letter to press, for while letters are a held line's (`CardHeld.draftHeld`). */
   readonly unlettered?: string;
   readonly options: readonly string[];
@@ -476,7 +478,7 @@ const wordsOf = (e: Extract<Rest, { type: 'question.asked' }>): Pick<Question, '
 /** A question is a card kept until it is answered; answered, it closes — no `answered always` orphan (UITodo C). */
 const reduceQuestion = (s: Screen, e: Extract<Rest, { type: 'question.asked' | 'question.answered' }>): Screen =>
   e.type === 'question.asked'
-    ? withQuestion(s, { questionId: e.questionId, text: e.text, options: e.options, ...(e.input === undefined ? {} : { input: e.input }), ...(e.taskId === undefined || e.taskId === '' ? {} : { taskId: e.taskId }), ...(e.kind === undefined ? {} : { kind: e.kind }), ...wordsOf(e), ...(e.shadow === undefined ? {} : { shadow: e.shadow }), ...(e.repo === undefined ? {} : { repo: e.repo }), ...(e.callId === undefined ? {} : { callId: e.callId }) }, 'keep')
+    ? withQuestion(s, { questionId: e.questionId, at: e.at, text: e.text, options: e.options, ...(e.input === undefined ? {} : { input: e.input }), ...(e.taskId === undefined || e.taskId === '' ? {} : { taskId: e.taskId }), ...(e.kind === undefined ? {} : { kind: e.kind }), ...wordsOf(e), ...(e.shadow === undefined ? {} : { shadow: e.shadow }), ...(e.repo === undefined ? {} : { repo: e.repo }), ...(e.callId === undefined ? {} : { callId: e.callId }) }, 'keep')
     : answered(s, e);
 
 /** The card you answered closes — and a permission you **refused** leaves one row in the fail ink where it stood

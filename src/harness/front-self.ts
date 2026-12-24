@@ -82,7 +82,6 @@ const costOf = (c: ReturnType<Front['list']>[number]): string => {
 const roleLine = (front: Front, r: RoleRow, rows: readonly RoleRow[]): string =>
   r.role === 'front' ? `${ROLE_LABEL.front}: ${chatName(front)} — /use changes it` : roleRunsSaid(r, rows);
 
-
 /** One role's row with when it runs: the reviewer by `/review` —
  *  and Briefy's own row says it plans: workers and code rules do the supervisor's work, so it has no row. */
 const rowOf = (o: FrontOptions, front: Front, r: RoleRow, at: { readonly rows: readonly RoleRow[] }): string => {
@@ -105,15 +104,16 @@ export const modelsText = (o: FrontOptions, front: Front): string => {
   return [...roles, ...endpoints, ...eye, ...rows, ...none, '/use <id> changes Briefy’s model · /role <role> <id> chooses for one role · /model add <name> <url> [KEY_ENV] names an endpoint of yours'].join('\n');
 };
 
-/** **`/model` and `/model <role>` say the role asked about, one row each** (walk 3, 2026-11-28, the owner: "show only
- *  whats needed"): bare, the chat, the worker and the reviewer; `/model worker` the worker alone. It used to repeat
- *  `/status`'s whole "tasks run on … but not in this folder yet" sentence above them; where tasks run is `/status`'s. */
+const noRole = (front: Front, asked: string): string =>
+  front.list().some((c) => c.id === asked) ? `/model only shows what answers · /use ${asked} changes the chat’s model` : `“${asked}” is not a model in the list · /models lists them · /model worker, /model reviewer or /model chat shows one role`;
+
+/** `/model` says the chat, the worker and the reviewer, one row each; `/model worker` the worker alone. */
 export const modelRowsText = (o: FrontOptions, front: Front, asked = ''): string => {
   const rows = o.tasks.roles();
   const chat = asked === '' || asked === 'chat' || asked === ROLE_LABEL.front || asked === 'front' ? [`chat: ${chatName(front)} — /use changes it`] : [];
   const roles = rows.filter((r) => r.role !== 'front' && (asked === '' ? r.role === 'worker' || r.role === 'reviewer' : r.role === asked));
   const said = [...chat, ...roles.map((r) => roleLine(front, r, rows))];
-  return said.length > 0 ? said.join('\n') : `no such role: ${asked} — /model worker, /model reviewer or /model chat names one · /models lists every model`;
+  return said.length > 0 ? said.join('\n') : noRole(front, asked);
 };
 
 /** What is running, in one line: a question about the work is not a request for the board — and, since pass 4

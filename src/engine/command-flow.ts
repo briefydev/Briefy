@@ -33,7 +33,8 @@ const nothingReady = (s: Session, spec: CommandSpec): boolean => spec.operations
 /** A command's own form, opened — unless it would list nothing (`nothingReady`), when the line goes on as typed. */
 const openSpec = (s: Session, spec: CommandSpec, changed: () => void, run: CommandDeps | undefined): boolean => {
   if (nothingReady(s, spec)) return false;
-  open(s, spec, changed, run === undefined ? {} : { run });
+  const index = workerOfTab(s.state().ui.cockpit) === null ? undefined : spec.onTask;
+  open(s, spec, changed, { ...(index === undefined ? {} : { index }), ...(run === undefined ? {} : { run }) });
   return true;
 };
 /** Nothing left for the form to ask once the task is chosen: every other field is optional. */

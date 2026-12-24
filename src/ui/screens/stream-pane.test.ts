@@ -169,8 +169,8 @@ describe('a worker pane, with the worker running headless', () => {
       const lines = Array.from({ length: 5 }, (_, n) => `built ${String(n + 1)}`);
       const printing: readonly Stamped[] = [...python, { type: 'worker.progress', taskId: TASK, workerId: WORKER, id: 'p1', lines, seq: 6, at: at + 6, repo: '' }];
       expect(pane(printing, { room: 6 }).living).toMatch(/^\S 0m05s/u);
-      expect(pane(printing, { room: 5 }).living).toMatch(/^\S Running python3… \(0m05s/u);
-      expect(pane(python, { room: 2, back: 1 }).living).toMatch(/^\S Running python3… \(0m05s/u);
+      expect(pane(printing, { room: 5 }).living).toMatch(/^\S Running python3 build\.py… \(0m05s/u);
+      expect(pane(python, { room: 2, back: 1 }).living).toMatch(/^\S Running python3 build\.py… \(0m05s/u);
       expect(pane(python, { room: 20, back: 9 }).living).toMatch(/^\S 0m05s/u);
     });
 
@@ -179,15 +179,15 @@ describe('a worker pane, with the worker running headless', () => {
       const events = [created, start, ...earlier, out('p1', 'Bash', { command: 'python3 build.py' }, 100)];
       const screen = (back: number): readonly string[] => {
         const view = cockpitFrom(paneOnWorker({ events, taskId: TASK, now: at + 5_000, back, diffOff: true }));
-        expect(view.sidebar.workers[0]?.label).toBe('Running python3…');
+        expect(view.sidebar.workers[0]?.label).toBe('Running python3 build.py…');
         return [...view.panes.flatMap((p) => (p.living === undefined ? [] : [words(p.living)])), rowTexts(cockpitScreen(view)).join('\n')];
       };
       const [line, drawn] = screen(0);
       expect(line).toMatch(/^\S 0m05s/u);
-      expect(drawn).toMatch(/Running python3 ▸/u);
+      expect(drawn).toMatch(/Running python3 build\.py ▸/u);
       const [readBack, above] = screen(20);
-      expect(readBack).toMatch(/^\S Running python3… \(0m05s/u);
-      expect(above).not.toMatch(/Running python3 ▸/u);
+      expect(readBack).toMatch(/^\S Running python3 build\.py… \(0m05s/u);
+      expect(above).not.toMatch(/Running python3 build\.py ▸/u);
     });
   });
 

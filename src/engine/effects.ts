@@ -26,7 +26,7 @@ import { agentTabsToKeep } from '../ui/agent-tabs.js';
 import { closedRoom, openRoom } from '../ui/tree.js';
 import { KEY } from '../ui/keys.js';
 import { transcriptLines } from '../ui/conversation.js';
-import { WELCOME } from '../ui/screens/welcome.js';
+import { welcomeShown } from '../ui/screens/welcome.js';
 import { paneRoomsOf } from '../ui/screens/cockpit-live.js';
 import type { Notifier } from '../ui/notify.js';
 import { repoLines, repoStateSchema } from '../ui/repo-wire.js';
@@ -244,7 +244,7 @@ export const createEffects = (s: Session, o: { readonly bell: Notifier; readonly
       const events = eventsOf(r.value);
       if (events.length === 0) return;
       const older = Array.isArray(r.value) && r.value.length > TRANSCRIPT.limit;
-      s.set({ paged: transcriptLines({ ...events.slice(older ? 1 : 0).reduce(reduce, initial(s.props.candidate)), ...(older ? { older } : {}) }, Math.max(1, st.size.cols - GUTTERS - TRANSCRIPT.margin), WELCOME, { look: { depth: s.props.caps.depth, theme: st.theme }, verbose: true }) });
+      s.set({ paged: transcriptLines({ ...events.slice(older ? 1 : 0).reduce(reduce, initial(s.props.candidate)), ...(older ? { older } : {}) }, Math.max(1, st.size.cols - GUTTERS - TRANSCRIPT.margin), welcomeShown(null, { question: null, popup: null, ui: st.ui, fronts: null }).lines, { look: { depth: s.props.caps.depth, theme: st.theme }, verbose: true }) });
       o.changed();
     });
   };

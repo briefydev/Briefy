@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GRANT, WORKER } from '../core/budgets.js';
 import { createBus, type Stamped } from '../core/events.js';
+import { statusResult } from '../core/rpc.js';
 import type { Store } from '../memory/store.js';
 import { denialOf, type Decision, type PermissionRequest, type WorkerRef } from '../workers/adapter.js';
 import { describePermission, describeSession, UNJAILED, worldChangeReach } from '../workers/describe.js';
@@ -239,9 +240,11 @@ describe('a card nobody answered in time', () => {
     const first = g.ask(REF);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs);
     await nobodyAnswered(g, first);
-    const second = g.ask(REF, OTHER), card = up(g);
+    const raised = Date.now(), second = g.ask(REF, OTHER), card = up(g);
     await vi.advanceTimersByTimeAsync(WORKER.askTimeoutMs * 100);
     expect([g.asker.denyAll(), up(g), g.decisions()]).toEqual([0, card, ['unanswered']]);
+    // A client that comes back counts its wait from when it was raised, as `status` hands it the card.
+    expect(statusResult.shape.pending.parse(g.asker.pending()).map((q) => q.at)).toEqual([raised]);
     expect(g.asker.answer(card[0] ?? '', 'allow', 'owner')).toBe(true);
     expect(await second).toBe('allow');
   });

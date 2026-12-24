@@ -3,6 +3,7 @@
 // happened. Kept apart from `conversation.ts`, which only places them.
 import { wrapPlain } from '../markdown.js';
 import { c, p, row, type Cell, type Ink, type Row } from '../paint/model.js';
+import type { Ui } from '../keymap.js';
 import type { Screen } from '../state.js';
 import { topModal, type Facts } from '../modal-stack.js';
 import { rowName } from './model-words.js';
@@ -23,7 +24,11 @@ export const WELCOME: readonly Welcome[] = [
 /** What the first open says of the dial a new folder starts on (`shadow.ts DEFAULT_PROFILE`, README "Get started"), and
  *  the key that turns it. One row of the 49 columns an 80x24 pane has: its first form took three, and the card's
  *  greeting and `ready:` went off the top of a new user's pane with nothing installed (e163, 2026-12-11). */
-export const FULL_AUTO = 'full-auto (⇧⇥) · asks before its first push';
+export const FULL_AUTO = 'full-auto (⇧⇥) merges by itself · first push asks';
+
+/** The same for someone past their first run, in a folder where full-auto is in force: nothing else on the pane says that
+ *  finished work merges with no word from them. */
+const MERGES_ITSELF: Welcome = { text: 'This folder is on full-auto: finished work merges by itself. ⇧⇥ changes that.' };
 
 /** The welcome card (Zellij's rule: one question, Enter takes the default): what is already ready, and the one
  *  choice — watch the dry run, or skip it. Nothing is asked that a default can answer. Its two keys are offered only
@@ -54,14 +59,17 @@ export const quietRoom = (lines: Screen['lines']): boolean => {
   return lines.every((l) => l.kind === 'note' || ((l.kind === 'reply' || l.kind === 'ended') && news.has(l.turnId)));
 };
 
-/** The empty pane's lines, for whichever it is — the card while it is offered, the three quiet lines after — and
+const quietLines = (ui: Pick<Ui, 'profile' | 'shadow'>): { readonly lines: readonly Welcome[]; readonly key: string } =>
+  ui.profile === 'full-auto' && ui.shadow.state !== 'shadow' ? { lines: [...WELCOME, MERGES_ITSELF], key: 'merges' } : { lines: WELCOME, key: '' };
+
+/** The empty pane's lines, for whichever it is — the card while it is offered, the quiet lines after — and
  *  their memo key: the same facts draw the same rows. The card holds its keys while a dialog is on top of the stack,
  *  which the keys reach first (`modal-stack.ts topModal`, the one order the frame and the router share, R7). */
-export const welcomeShown = (offer: { readonly found: readonly string[] } | null, f: Facts): { readonly lines: readonly Welcome[]; readonly key: string } => {
+export const welcomeShown = (offer: { readonly found: readonly string[] } | null, f: Facts & { readonly ui: Pick<Ui, 'profile' | 'shadow'> }): { readonly lines: readonly Welcome[]; readonly key: string } => {
   const held = offer !== null && topModal(f) !== null;
   const on = f.fronts?.fronts.find((x) => x.selected);
   const signedOut = on?.login?.signedIn === false ? rowName(on) : undefined;
-  return offer === null ? { lines: WELCOME, key: '' } : { lines: welcomeCard(offer.found, { held, ...(signedOut === undefined ? {} : { signedOut }) }), key: `${offer.found.join('|')}|${String(held)}|${signedOut ?? ''}` };
+  return offer === null ? quietLines(f.ui) : { lines: welcomeCard(offer.found, { held, ...(signedOut === undefined ? {} : { signedOut }) }), key: `${offer.found.join('|')}|${String(held)}|${signedOut ?? ''}` };
 };
 
 const KEY_WIDTH = 5;
