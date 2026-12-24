@@ -5,7 +5,7 @@ import { BORN } from '../workers/owner-mark.js';
 import { inForce } from '../harness/shadow.js';
 import type { AsYou } from '../providers/types.js';
 import { replacedBy } from './named-push.js';
-import { ownTool, secretRead } from './own.js';
+import { onOwnDial, ownTool, secretRead } from './own.js';
 import type { ownCommands } from './own-shell.js';
 import { NO_PUSH_SIGNAL, pushAsks, pushSaid, runsConfigHooks, type Push } from './push-ask.js';
 import { pushedSecret } from './push-secrets.js';
@@ -30,7 +30,7 @@ export const ownLaunch = (o: Launching): AsYou => ({
     // Marked as every process the daemon starts.
     return { env: { ...env, [BORN]: '1' }, done: () => { void close(); } };
   },
-  dial: () => { const { tasks } = o.context(); return inForce(tasks.profile(), tasks.shadow().state); },
+  dial: () => { const { tasks } = onOwnDial(o.context()); return inForce(tasks.profile(), tasks.shadow().state); },
   turn: o.turn ?? (() => o.context().turnId),
   first: async (id, call, drifted) => {
     const ctx = o.context();

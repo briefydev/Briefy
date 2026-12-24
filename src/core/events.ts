@@ -262,7 +262,7 @@ const eventSchema = z.discriminatedUnion('type', [
    *  the wire, or the digest and the dial dialog would come to print different numbers about one run (R7). It
    *  rides with the dial moving, with the owner confirming, and with each card answered in shadow, because all
    *  three change what the dialog should say. */
-  z.object({ type: z.literal('shadow.changed'), state: wireEnum(['off', 'shadow', 'live']), line: z.string().default(''), mayConfirm: z.boolean().default(false) }),
+  z.object({ type: z.literal('shadow.changed'), state: wireEnum(['off', 'shadow', 'live']), line: z.string().default(''), mayConfirm: z.boolean().default(false), elsewhere: z.literal(true).optional() }),
   z.object({ type: z.literal('shadow.compared'), taskId: z.string(), question: z.string(), owner: z.string(), supervisor: z.string(), verdict: wireEnum(['agreed', 'differed', 'unclear']), rules: z.string().default('') }),
   z.object({ type: z.literal('front.selected'), candidate: z.string(), reason: z.string() }),
   /** The id the chat's CLI (`by`, `Candidate.saves`) saves this folder's conversation under: what the next daemon, or

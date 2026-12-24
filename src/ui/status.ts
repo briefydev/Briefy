@@ -17,6 +17,7 @@ import { adapterSaid, ON_KEY, ON_KEY_BAR, onKey } from '../core/on-key.js';
 import { lastWorkerOf, taskSpend, type Tree, type WorkerNode } from './tree.js';
 import { modelOf } from './worker-model.js';
 import { DIAL_MARK, type Profile } from '../harness/modes.js';
+import { ownDial } from '../core/profile.js';
 import type { Extra } from './live.js';
 import { kOf, moneyOf, spanWords, usd } from './paint/units.js';
 import { movingSpan } from './paint/moving.js';
@@ -89,6 +90,8 @@ export type StatusInput = {
   readonly day?: Extra['day'];
   /** The dial reads full-auto and it is not switched on here (`shadow.ts`): it merges nothing itself. */
   readonly shadowed?: boolean;
+  /** The position was not last set at the daemon's machine, so a turn that ran as you reads `ownDial`'s. */
+  readonly elsewhere?: true | undefined;
   readonly live: LiveInput;
   readonly screen: Screen;
   readonly fronts: FrontListResult | null;
@@ -366,8 +369,9 @@ const workerModel = (w: WorkerNode): string => (w.model === '' ? adapterSaid(w.a
  *  finished goal waited for a /merge). */
 export const SHADOW_WORD = 'full-auto · not on';
 const dialOf = (i: StatusInput): NonNullable<StatusLine['dial']> => {
-  if (i.profile === 'full-auto' && i.shadowed === true) return { mark: DIAL_MARK['auto-edits'], word: SHADOW_WORD, key: KEY.cycle };
-  return { mark: DIAL_MARK[i.profile], word: i.screen.launch === 'yours' ? asYouWord(i.profile) : i.profile, key: KEY.cycle };
+  const own = i.screen.launch === 'yours', read = own ? ownDial(i.profile, { here: i.elsewhere !== true }) : i.profile;
+  if (read === 'full-auto' && i.shadowed === true) return { mark: DIAL_MARK['auto-edits'], word: SHADOW_WORD, key: KEY.cycle };
+  return { mark: DIAL_MARK[read], word: own ? asYouWord(read) : read, key: KEY.cycle };
 };
 
 export const statusOf = (i: StatusInput): StatusLine => {

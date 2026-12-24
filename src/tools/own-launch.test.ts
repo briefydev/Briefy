@@ -8,18 +8,20 @@ import type { OwnCall } from '../providers/types.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { askingPermits } from '../harness/dispatch.js';
 import { lastUndo } from '../core/undo.js';
-import type { Profile } from '../core/profile.js';
+import { NOT_DIALLED_HERE, type Profile } from '../core/profile.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 const line = (command: string): OwnCall => ({ kind: 'shell', command, asYou: true });
+/** The reason as a prompt says it, whether or not it opens a sentence. */
+const WHY = NOT_DIALLED_HERE.slice(1);
 const NO_COMMANDS = { first: () => Promise.resolve(false), pushNamed: () => Promise.resolve(false) };
 /** The door on `ctx`, a checked terminal's turn on full-auto, every card kept and answered `y`. */
 const doorOn = (ctx: ToolContext, over: Partial<ToolContext> = {}) => {
   const cards: string[] = [], at = { turn: ctx.turnId };
-  const turn: ToolContext = { ...ctx, turnHere: true, turnLine: 'go on', tasks: { ...ctx.tasks, profile: (): Profile => 'full-auto' }, ask: (text) => { cards.push(text); return Promise.resolve('y'); }, ...over };
+  const turn: ToolContext = { ...ctx, turnHere: true, turnLine: 'go on', tasks: { ...ctx.tasks, profile: (): Profile => 'full-auto', dialledHere: () => true }, ask: (text) => { cards.push(text); return Promise.resolve('y'); }, ...over };
   const door = createOwnDoor({ permits: askingPermits, context: () => ({ ...turn, turnId: at.turn }) });
   if (door.asYou === undefined) throw new Error('the door has no launch of the person’s own');
   return { cards, door, asYou: door.asYou, at };
@@ -48,7 +50,37 @@ describe('the person’s own launch', () => {
 
   it.each(['full-auto', 'auto-edits', 'manual', 'plan'] as const)('has the CLI check as %s says', (dial) => {
     const { ctx } = watchedCtx('own-launch');
-    expect(doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => dial } }).asYou.dial()).toBe(dial);
+    expect(doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => dial, dialledHere: () => true } }).asYou.dial()).toBe(dial);
+  });
+
+  it('has the CLI ask at each call from when another client moves the dial, a turn that is running included, until it is set at this machine', async () => {
+    const { ctx } = watchedCtx('own-launch'), dial: { profile: Profile; here: boolean } = { profile: 'full-auto', here: true };
+    const { asYou, door, cards } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => dial.profile, dialledHere: () => dial.here } });
+    const session = door.apart?.(() => true, 'yours'), edit = { kind: 'edit', path: 'a.ts' } as const, handed = { reason: '', person: true };
+    if (session === undefined) throw new Error('the door has no session of its own');
+    // What the CLI hands back is the user's to answer on every dial; only the reason differs.
+    const says = async (): Promise<readonly unknown[]> => { cards.length = 0; await session.permit(edit, undefined, 'u1', handed); return [asYou.dial(), cards.map((card) => card.includes(WHY))]; };
+    expect(await says()).toEqual(['full-auto', [false]]);
+    dial.here = false;
+    expect(await says()).toEqual(['manual', [true]]);
+    // The same position, set again at this machine.
+    dial.here = true;
+    expect(await says()).toEqual(['full-auto', [false]]);
+    Object.assign(dial, { profile: 'plan', here: false });
+    expect(asYou.dial()).toBe('plan');
+  });
+
+  it('gives that reason only where the position in force would have let the call through', async () => {
+    const { ctx } = watchedCtx('own-launch'), { door, cards } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => 'full-auto', dialledHere: () => false, shadow: () => ({ state: 'shadow', line: '', mayConfirm: true }) } });
+    const session = door.apart?.(() => true, 'yours'), handed = { reason: 'it may write', person: true };
+    for (const call of [line('npm test'), { kind: 'edit', path: 'a.ts' } as const]) await session?.permit(call, undefined, 'u1', handed);
+    expect(cards.map((card) => card.includes(WHY))).toEqual([false, true]);
+  });
+
+  it('says why a call the CLI’s own check hands over is asked, where the dial was set elsewhere', async () => {
+    const { ctx } = watchedCtx('own-launch'), { door, cards } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => 'full-auto', dialledHere: () => false } });
+    await door.apart?.(() => true, 'yours').permit(line('npm test'), undefined, 'u1', { reason: 'it may write', person: true });
+    expect(cards).toEqual([expect.stringContaining(WHY)]);
   });
 
   it('asks before the CLI’s check at a publish and a secret, and leaves every other call to it', async () => {
@@ -63,7 +95,7 @@ describe('the person’s own launch', () => {
   });
 
   it('asks about all but a look on plan', async () => {
-    const { ctx } = watchedCtx('own-launch'), { asYou } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => 'plan' } });
+    const { ctx } = watchedCtx('own-launch'), { asYou } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => 'plan', dialledHere: () => true } });
     expect([await asYou.first('u1', line('ls'), false), await asYou.first('u1', line('npm test'), false)]).toEqual([false, true]);
   });
 

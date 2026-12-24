@@ -262,7 +262,7 @@ export const noTasks: TaskControls = {
   effort: () => null,
   setEffort: (e) => Promise.resolve(`effort ${e ?? 'own'}`),
   setFast: (word) => Promise.resolve(`fast mode ${word}`),
-  profile: () => 'auto-edits',
+  profile: () => 'auto-edits', dialledHere: () => false, dialMoves: () => 0,
   capabilities: () => Promise.resolve({ browser: false }), billedStart: () => false,
   setProfile: () => undefined,
   shadow: () => ({ state: 'off', line: '', mayConfirm: false }),
@@ -283,7 +283,7 @@ export type GoalSession = { readonly h: TestHarness; readonly started: readonly 
  *  right about it (R7). */
 /** A test's y or n on a plan card, as the card's own rows take it. */
 const PLAN_ROW: Readonly<Record<string, string>> = { y: '1', n: '3' };
-export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'running' | 'whenIdle'> & { readonly plan: string | null; readonly answer: string | null; readonly repo?: string; readonly profile?: Profile; readonly reviewing?: (taskId: string) => boolean; readonly tasks?: GoalsOptions['tasks'] }): GoalSession => {
+export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'running' | 'whenIdle'> & Partial<Pick<GoalsOptions, 'setProfile' | 'dialMoves'>> & { readonly plan: string | null; readonly answer: string | null; readonly repo?: string; readonly profile?: Profile; readonly reviewing?: (taskId: string) => boolean; readonly tasks?: GoalsOptions['tasks'] }): GoalSession => {
   const started: Started[] = [];
   h.bus.subscribe((e) => {
     if (e.type === 'question.asked' && o.answer !== null) h.asker.answer(e.questionId, e.kind === 'plan' ? PLAN_ROW[o.answer] ?? o.answer : o.answer);
@@ -294,7 +294,7 @@ export const goalRunnerOn = (h: TestHarness, o: Pick<GoalsOptions, 'worker' | 'r
     store: h.store, bus: h.bus, asker: h.asker,
     start: (taskId, line, _mode, opts) => started.push({ taskId, line, ...(Object.keys(opts ?? {}).length === 0 ? {} : { opts }) }),
     profile: () => o.profile ?? 'auto-edits',
-    setProfile: () => undefined,
+    setProfile: o.setProfile ?? (() => undefined), dialMoves: o.dialMoves ?? (() => 0),
     repo: o.repo ?? '',
     rules: () => NO_RULES,
     pin: () => ok('no pins in this test'),

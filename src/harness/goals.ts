@@ -32,7 +32,7 @@ import { blockBehind, createGoalConflicts, handedOn, heldBy, heldToday, leftOn, 
 import { createGoalRest } from './goal-rest.js'; import { goalCheckout, goalFolder } from './goal-folder.js';
 import { outOfCrew } from './crew.js';
 import { afterRow, STARTING_ROW, taskOutcome } from '../core/words.js';
-import { pausedByOwner, pausedByParks } from './park.js'; import { nobodyAskedFor } from './never.js'; import { landingTitleOf } from '../ui/work-title.js';
+import type { TaskControls } from '../tools/types.js'; import { pausedByOwner, pausedByParks } from './park.js'; import { nobodyAskedFor } from './never.js'; import { landingTitleOf } from '../ui/work-title.js';
 import { backToGoal, goalShut, goalStarts, says, startsWithout, withPredecessors } from './goal-waits.js';
 import { planParentGoal, discardGoalPlan, filePlanTasks } from './goal-planning.js';
 import { goalInputs, planWithInputs } from './goal-external-files.js';
@@ -46,7 +46,7 @@ export type GoalsOptions = {
   readonly start: (taskId: string, line: string, mode: Mode, opts?: { readonly from?: string }) => void;
   readonly profile: () => Profile;
   /** Set the dial when a plan is approved: the answer to the card says how much its crew may do (§12 phase 3). */
-  readonly setProfile: (p: Profile) => void;
+  readonly setProfile: TaskControls['setProfile']; readonly dialMoves: TaskControls['dialMoves'];
   /** The repo this goal integrates in, and the rules its checkout carries. */
   readonly repo: string;
   readonly rules: () => Compiled;
@@ -101,7 +101,7 @@ const landingNotes = (g: { readonly problems: readonly string[]; readonly noBran
 
 export const createGoals = (input: GoalsOptions): Goals => { const shutdown = goalShutdown(input), o = shutdown.options;
   const fail = (goalId: string, reason: string): void => { const row = goalRow(goalId); if (stopped || goalShut(row) !== null) return; rowSaved(o.bus, goalId, o.store.writeRowEvent({ kind: 'goal', id: goalId, patch: { state: 'failed', fromStates: ['planning', 'awaiting', 'running', 'failed'], summary: reason } }, { type: 'goal.dropped', goalId, state: 'failed', reason, repo: row?.repo ?? '', at: Date.now() }, o.bus.inject)); };
-  const card = createCard({ store: o.store, bus: o.bus, asker: o.asker, dial: o.profile, stopped: () => stopped });
+  const card = createCard({ store: o.store, bus: o.bus, asker: o.asker, dial: o.profile, dialMoves: o.dialMoves, stopped: () => stopped });
   // What the bus already said about a task, so a dependent never waits on a board row written a tick later.
   const outcome = new Map<string, 'done' | 'failed'>(); const started = new Set<string>(); let stopped = false;
   /** A goal asks about its ceiling once: a card per step would be worse than no ceiling at all. */
@@ -277,14 +277,14 @@ export const createGoals = (input: GoalsOptions): Goals => { const shutdown = go
   const planHeld = (id: string): boolean => { const g = goalRow(id); return stopped || goalShut(g) !== null || (g !== null && pausedByOwner(g)); };
   /** The approval still stands: the goal is as the card showed it, and nothing has stopped, dropped or paused it. */
   const stillAccepted = (goalId: string, expected: string): boolean => { const g = goalRow(goalId); return g !== null && !planHeld(goalId) && goalApprovalBasis(o.store, g) === expected; };
-  const approve = async (goalId: string, { plan: shown, profile, acceptance }: Approved): Promise<void> => {
+  const approve = async (goalId: string, { plan: shown, profile, here, acceptance }: Approved): Promise<void> => {
     // A plan approved after its goal was dropped, before or while its branch opens, files nothing and fails nothing (`goalShut`).
     const g = goalRow(goalId); if (g === null || acceptance?.plan !== JSON.stringify(shown) || !stillAccepted(goalId, acceptance.expected)) return;
     const { expected } = acceptance, accepted = structuredClone(shown), inputs = await goalInputs(o, goalId, [g.line, g.owner], 'again');
     if (!stillAccepted(goalId, expected)) return;
     if (!inputs.ok) { fail(goalId, inputs.error); return; }
     const plan = planWithInputs(accepted, inputs.value);
-    o.setProfile(profile); await openBranch(goalId, expected);
+    o.setProfile(profile, { here: here === o.dialMoves() }); await openBranch(goalId, expected);
     if (planHeld(goalId)) return;
     const filed = filePlanTasks({ ...o, approval: { expected, accepted } }, goalId, plan);
     if (filed.ok) advance(goalId); else if (stillAccepted(goalId, expected)) fail(goalId, filed.error);

@@ -294,6 +294,7 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     const turns: NonNullable<typeof seated> = seated = [];
     const b = await chatOn(await tempRepo(), MODEL), ids: string[] = [];
     vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+    b.tasks.setProfile(b.tasks.profile(), { here: true });
     turns.length = 0;
     for (const [line, here] of lines) {
       const ran = await b.front.run(line, here ? { here } : { from: 'a program' });
