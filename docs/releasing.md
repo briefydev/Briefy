@@ -44,8 +44,8 @@ is refused is asked again, and the job ends red when it stays refused: start tha
 copy of that file on `main`.
 
 A build whose queue branch is gone decides nothing: its entry landed, left the queue or was built again. The same workflow
-ends those still going, and one that gets a machine only later stops at its first step, so a red run saying "the queue no
-longer holds this build" needs nothing done.
+force-cancels those still going, and one that gets a machine only later stops at its first step, so a red run saying "the
+queue no longer holds this build" needs nothing done.
 
 Require no other check by name. A check that does not run for `merge_group` — the CLA bot's, a single test shard —
 would leave every queued pull request waiting for it.
