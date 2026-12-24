@@ -118,6 +118,11 @@ it conflicted on, a restart on full-auto neither merges the task again nor adds 
 It is tried again once either tip moves, the task is set to land on another branch, or that conflict's fix lands on
 the branch the task lands on, even with both tips where they were.
 
+When the task lands without its fix (you resolved the conflict yourself, or its pull request merged), the fix ends: a
+running one is stopped, a finished one no longer waits on a merge, and its row says which task landed. Its branch is
+kept, so `/diff` and `/report` still open it, and `/resume` takes it up again. A fix that is merging, waits in the merge
+queue or has an open pull request of its own is left alone.
+
 ## Reports
 
 At a task's report, whatever it was filed to do, Briefy first commits its uncommitted work under the repository's Git identity and the
