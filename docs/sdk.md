@@ -210,7 +210,7 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | `profile.set` | `profile` | moves the dial |
 | `profile.confirm` | — | switches full-auto on for the repo: the person's own act (↵ on full-auto in the dial), with no card |
 | `daemon.held` | — | every task holding a worker or a program on this daemon now, in every repo: `[{id, repo, doing, since?}]` — what a stop would cut. `doing` is `running`, `running its checks`, `waiting on your answer` (parked on a card mid-step) or `agent tab, <state>`; an agent tab whose program is closed holds nothing. `since` is when its worker took it |
-| `daemon.stop` | optional `again: true` | stops the daemon, and says how many Briefy windows are open. Without `again` it first leaves a record in the home (`daemon.stopped`, taken away by the next daemon that listens), which every window reads when its knock finds no daemon: those windows stay stopped until you press S there, and a window over `--host` asks `briefy socket --knock`, which starts none while the record stands; `again` (a restart that starts the next daemon itself) leaves none, and the windows reconnect by themselves |
+| `daemon.stop` | optional `again: true` | stops the daemon, and says how many Briefy windows are open. Without `again` it first leaves a record in the home (`daemon.stopped`, taken away by the next daemon that listens), which every window reads when its knock finds no daemon: those windows stay stopped until you say so there, and a window over `--host` asks `briefy socket --knock`, which starts none while the record stands; `again` (a restart that starts the next daemon itself) leaves none, and the windows reconnect by themselves |
 
 ### Work
 
