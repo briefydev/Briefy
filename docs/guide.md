@@ -399,6 +399,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   settings give it, a worker on an API key or a local model keeps the model's own, and `/effort own` goes back to that. `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
+  It stays on the task's own CLI where that offers the model. Where several others do and one runs on a key of yours, or
+  Briefy cannot tell what it bills, it moves nothing and lists each with what pays for it, and `/switch 3 <cli>:<model>`
+  picks one. The answer says so when the task lands on a key.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
   keeps its full original brief and your steering. A message counts as taken only once a worker answers the input
   that carried it. Until then it is saved: a leg whose worker never answered hands it to the next leg or the next
