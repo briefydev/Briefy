@@ -356,11 +356,11 @@ export const ownPaths = async (path: string): Promise<readonly string[]> => [...
  *  commit has it, which git is told to leave alone and never names (`unfaithful.ts`). */
 export const uncommittedWork = async (path: string, o: { readonly eachNew?: true } = {}): Promise<Result<string, Error>> => {
   const tracked = await keepRulesOut(path);
-  return withUnfaithfulEdits(path, await daemonGit(path, ['status', '--porcelain', ...(o.eachNew === true ? ['--untracked-files=all'] : []), '--', '.', ...(await ownPaths(path)).filter((p) => !tracked.includes(p)).map((p) => `:!${p}`)], { raw: true }));
+  return withUnfaithfulEdits(path, await daemonGit(path, [...(o.eachNew === true ? ['--no-optional-locks'] : []), 'status', '--porcelain', ...(o.eachNew === true ? ['--untracked-files=all'] : []), '--', '.', ...(await ownPaths(path)).filter((p) => !tracked.includes(p)).map((p) => `:!${p}`)], { raw: true }));
 };
 
 /** The files of a checkout that hold the worker's uncommitted work: a new folder is named by its files, which git's status
- *  names as one line. */
+ *  names as one line. A look, asked on a pane's beat: it leaves the index unwritten, whose move is what reads a pane again. */
 export const uncommittedFiles = async (path: string): Promise<Result<readonly string[], Error>> => {
   const work = await uncommittedWork(path, { eachNew: true });
   return work.ok ? ok(work.value.split('\n').filter((line) => line !== '').map((line) => line.slice(' M '.length).split(' -> ').at(-1) ?? line)) : work;
