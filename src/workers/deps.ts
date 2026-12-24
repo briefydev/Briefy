@@ -250,10 +250,13 @@ export const withShared = (c: Compiled, installed: Installed): Compiled => {
 };
 
 /** The folder cloned, copy-on-write, or false where this disk (or this platform's `cp`) cannot: nothing half made
- *  is left behind for a link to trip over. `full`: copied whole where it cannot be cloned, as macOS's `cp` does anyway. A link given is followed (`-H`): a copy of the link is the owner's folder. */
+ *  is left behind for a link to trip over. A link given is followed (`-H`): a copy of the link is the owner's folder.
+ *  `full`: copied whole where it cannot be cloned, as macOS's `cp` does anyway, and a folder alone, never a link. */
 export const cloned = async (from: string, to: string, o: { readonly full?: true } = {}): Promise<boolean> => {
-  const args = platform() === 'darwin' ? ['-c', '-H', '-R', from, to] : ['-H', '-R', `--reflink=${o.full === true ? 'auto' : 'always'}`, from, to];
-  if ((await tryCatch(() => run('cp', args))).ok) return true;
+  const full = o.full === true, follow = full ? [] : ['-H'];
+  const args = platform() === 'darwin' ? ['-c', ...follow, '-R', from, to] : [...follow, '-R', `--reflink=${full ? 'auto' : 'always'}`, from, to];
+  const made = await tryCatch(async () => { await run('cp', args); return !full || (await lstat(to)).isDirectory(); });
+  if (made.ok && made.value) return true;
   await outOfTheWay(to, basename(to));
   return false;
 };

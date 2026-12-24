@@ -31,6 +31,7 @@ import * as integration from './integrate.js';
 import * as results from './results.js';
 import * as verification from './verify.js';
 import * as throwaway from './throwaway.js';
+import * as mergeAfter from './merge-after.js';
 import * as diffBase from './diff-base.js';
 import { evidenceBriefOf } from './merge-queue.js';
 import { cleanReviewRecord, recordCleanVerdict } from './review-fixture.js';
@@ -203,6 +204,13 @@ describe('work lands on the branch your setting names, past your checkout (row 9
       return landed.ok ? landed.value.line : landed.error;
     };
     expect([await lineOf({ own: true }), await lineOf({ own: false })]).toEqual(['guard ✓ · checked with the packages this task installed; Briefy could not install them itself', `guard ✓ · ${without}`]);
+  });
+  it('calls a check that could not run for any other reason red, as ever', async () => {
+    const repo = await repoWith({ 'y.txt': 'y\n' }), red = vi.fn();
+    const ran = vi.spyOn(mergeAfter, 'ranIn').mockResolvedValue([{ name: 'guard', ok: false, unrun: true, notChecked: true, evidence: 'not run' }]);
+    onTestFinished(() => { ran.mockRestore(); });
+    expect(await landElsewhere(git, repo, { ...landing(), onRed: red })).toEqual({ ok: false, error: 'task #1 did not merge into dev: red on the merged tree — guard ✗ (not run); nothing landed' });
+    expect(red.mock.calls).toEqual([['dev', ['guard']]]);
   });
   onHost('calls a failure on the task’s own packages red', async () => {
     const repo = await repoWith({ 'work.sh': 'exit 1\n' }), red = vi.fn();

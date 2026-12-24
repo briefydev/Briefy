@@ -5,7 +5,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { paths } from '../core/paths.js';
+import { paths, toolHome } from '../core/paths.js';
 import { daemonGit, SIGNPOST_MOVED, workerTree } from '../workers/daemon-git.js';
 import { commitAll, gitIn, tempRepo } from '../workers/fixture.js';
 import { git } from './results.js';
@@ -13,6 +13,7 @@ import { checkoutAt, freshIn, reinstallIn } from './throwaway.js';
 import { onHost } from '../workers/jail-fixture.js';
 import * as verifier from './verify.js';
 import * as jail from '../workers/jail.js';
+import * as spawnOff from '../workers/spawn-off.js';
 import { keptInstalls } from '../workers/worktree.js';
 import { mainCheckoutOf } from '../core/repo.js';
 import { installsFor, keyOf, MADE_FROM } from '../workers/deps.js';
@@ -224,26 +225,56 @@ describe('a throwaway checkout', () => {
     expect(out.value.has.without).toBe(true);
   });
 
-  it('installs pnpm’s packages for a check from a store kept for checks, and a work folder’s as before', async () => {
+  it.each([
+    ['package-lock.json', ['npm_config_cache="$0/npm"', 'XDG_CACHE_HOME="$0/cache"', 'TMPDIR="$0/tmp"']],
+    ['pnpm-lock.yaml', ['npm_config_cache="$0/npm"', 'XDG_CACHE_HOME="$0/cache"', '--store-dir "$0/pnpm"']],
+    ['yarn.lock', ['npm_config_cache="$0/npm"', 'XDG_CACHE_HOME="$0/cache"', 'YARN_CACHE_FOLDER="$0/yarn"', '--cache-folder "$0/yarn"']],
+    ['bun.lock', ['npm_config_cache="$0/npm"', 'XDG_CACHE_HOME="$0/cache"', 'BUN_INSTALL_CACHE_DIR="$0/bun"']],
+  ] as const)('installs for a check from %s with caches of its own alone, and a work folder’s as before', async (lock, named) => {
     const repo = await tempRepo();
-    const commit = (text: string): string => { writeFileSync(join(repo, 'pnpm-lock.yaml'), text); commitAll(repo, text); return gitIn(repo, ['rev-parse', 'HEAD']).trim(); };
-    const landed = commit('lock 1'), work = commit('a longer lock 2'), stores: (string | undefined)[] = [], opened: boolean[] = [];
+    const commit = (text: string): string => { writeFileSync(join(repo, lock), text); commitAll(repo, text); return gitIn(repo, ['rev-parse', 'HEAD']).trim(); };
+    const landed = commit('lock 1'), work = commit('a longer lock 2'), asked: { readonly caches: string; readonly there: boolean; readonly line: string }[] = [];
     const jails = vi.spyOn(jail, 'jailFor');
-    const pnpm = vi.spyOn(verifier, 'command').mockImplementation(async (dir, name, jailed) => {
+    const manager = vi.spyOn(verifier, 'command').mockImplementation(async (dir, name, jailed) => {
       await mkdir(join(dir, 'node_modules'), { recursive: true });
-      writeFileSync(join(dir, 'node_modules', '.modules.yaml'), '{}');
-      const store = jailed.args.at(-2)?.includes(' --store-dir "$0"') === true ? jailed.args.at(-1) : undefined;
-      stores.push(store);
-      opened.push(store !== undefined && existsSync(store) && jails.mock.lastCall?.[0].writable.includes(store) === true);
+      writeFileSync(join(dir, 'node_modules', '.package-lock.json'), '{}');
+      const caches = jailed.args.at(-1) ?? '';
+      asked.push({ caches, there: existsSync(caches), line: jailed.args.at(-2) ?? '' });
       return { name, ok: true, evidence: 'a stand-in' };
     });
-    onTestFinished(() => { pnpm.mockRestore(); jails.mockRestore(); });
+    onTestFinished(() => { manager.mockRestore(); jails.mockRestore(); });
     await packagesAt(repo, landed, landed);
     await packagesAt(repo, work, landed);
+    const specs = jails.mock.calls.map(([spec]) => spec);
     await freshIn(repo);
-    const [kept, once = '', shared] = stores;
-    expect([kept, dirname(once), existsSync(once), shared]).toEqual([`${keptInstalls(mainCheckoutOf(repo))}.store`, paths.checks, false, undefined]);
-    expect(opened).toEqual([true, true, false]);
+    const checks = asked.slice(0, 2), shut = [join(toolHome(), 'npm'), join(toolHome(), 'bun'), '/tmp/briefy-cache.a1/cache'];
+    expect(checks.map((one) => [one.there, existsSync(one.caches)])).toEqual([[true, true], [true, false]]);
+    expect([checks[0]?.caches, checks.slice(1).map((one) => dirname(one.caches))]).toEqual([`${keptInstalls(mainCheckoutOf(repo))}.caches`, [paths.checks]]);
+    expect(checks.map((one) => named.filter((part) => !one.line.includes(part)))).toEqual([[], []]);
+    expect(specs.map((spec, i) => [join(checks[i]?.caches ?? '', 'npm'), ...shut].map(jail.jailRules(spec).writes))).toEqual([[true, false, false, false], [true, false, false, false]]);
+    expect([asked.at(-1)?.line, jails.mock.lastCall?.[0].temps]).toEqual(['-c', undefined]);
+  });
+
+  it('installs again for another version of what runs the install', async () => {
+    const { repo, first } = await locked(), installs = installing(), run = spawnOff.execOff;
+    let version = 'v24.0.0';
+    const asked = vi.spyOn(spawnOff, 'execOff').mockImplementation((file, args, o) => (file === 'node' ? Promise.resolve({ stdout: `${version}\n`, stderr: '' }) : run(file, args, o)));
+    onTestFinished(() => { asked.mockRestore(); });
+    await packagesAt(repo, first, first);
+    await packagesAt(repo, first, first);
+    expect(installs.length).toBe(1);
+    version = 'v26.0.0';
+    await packagesAt(repo, first, first);
+    expect(installs.length).toBe(2);
+  });
+
+  it('installs itself where a file the main checkout’s install read was written after it', async () => {
+    const { repo, commit } = await locked(), head = commit({ 'package.json': '{}' }), later = Date.now() / 1000 + 60;
+    installing();
+    installedInMain(repo);
+    expect(await packagesAt(repo, head, head)).toEqual(['the main checkout', '']);
+    utimesSync(join(repo, 'package.json'), later, later);
+    expect(await packagesAt(repo, head, head)).toEqual(['lock 1', '']);
   });
 
   it('installs again where an install wrote past its packages’ folder, which a copy of that folder would lack', async () => {

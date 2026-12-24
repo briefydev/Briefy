@@ -8,7 +8,7 @@
 //  · `landed`: made from a commit work lands on;
 //  · `tried`: one for a tree, made from work that has not landed, and given to that same tree alone. It becomes a landed
 //    one once its tree is the one work lands on.
-import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, sep } from 'node:path';
 import { removeTree } from '../core/files.js';
 import { log } from '../core/log.js';
@@ -19,6 +19,7 @@ import { LOCK_FILES } from '../core/changes.js';
 import { cloned, INSTALLED_FROM, installsFor, keyOf, linkInto, lockOf, madeFor, markOf, SPREAD, type Git, type Lock } from './deps.js';
 import { real } from './jail.js';
 import { failedLately, failedNow, keep, lockIn, ownFolder, prune, there } from './kept-install.js';
+import { execOff } from './spawn-off.js';
 import { keptInstalls } from './worktree.js';
 
 /** What a repo installs and never commits. */
@@ -35,6 +36,10 @@ const READ: readonly string[] = [
 /** What a checkout was given: `said` is what a reader of its checks is told of it, '' where its packages are the ones its
  *  lockfile names; `without` where it needs packages and has none, so a check that fails there says nothing of the project. */
 export type Packages = { readonly said: string; readonly without: boolean };
+/** What a pass on them may stand for (`harness/receipts.ts`): `checks`, Briefy's or the main checkout's own; `borrowed`, none. */
+export const stoodOn = (has: Packages): 'checks' | 'borrowed' => (has.said === '' ? 'checks' : 'borrowed');
+/** A check that failed with no packages to run on: the one kind of not checked no repair can mend. */
+export const lacking = (c: { readonly notChecked?: true; readonly packages?: string }): boolean => c.notChecked === true && c.packages !== undefined;
 /** A check's row, with what its packages were. */
 export const onPackages = <C extends { readonly ok: boolean; readonly evidence: string; readonly packages?: string; readonly notChecked?: true }>(row: C, has: Packages): C => {
   if (has.said === '' || row.packages !== undefined || row.notChecked === true) return row;
@@ -54,8 +59,8 @@ type At = {
   readonly dir: string;
   /** The checkout of the work itself, where it has one. */
   readonly own?: string | null | undefined;
-  /** A clean install of a checkout from its own lockfile, pnpm's with the store it is to use. */
-  readonly install: (dir: string, store?: string) => Promise<boolean>;
+  /** A clean install of a checkout from its own lockfile, with the caches it is to use. */
+  readonly install: (dir: string, caches: string) => Promise<boolean>;
   /** For a checkout just cut, which holds its commit and nothing else: only its install is kept. `base` is the commit its
    *  work lands on; `cut` makes one more checkout, with no packages. */
   readonly fresh?: { readonly base?: string | undefined; readonly cut: (ref: string) => Promise<Result<Cut, string>> };
@@ -82,12 +87,11 @@ const takenFrom = async (at: At, from: string, name: string): Promise<boolean> =
 const mains = (at: At, name: string): Promise<boolean> => takenFrom(at, at.repo, name);
 const works = async (at: At, name: string): Promise<boolean> => typeof at.own === 'string' && at.own !== at.repo && takenFrom(at, at.own, name);
 
-/** An install for checks, pnpm's from a store kept for them: `kept`, for work that landed, else one that goes with it. */
-const installed = async (at: At, dir: string, lock: Lock, kept?: string): Promise<boolean> => {
-  if (basename(lock.file) !== 'pnpm-lock.yaml') return at.install(dir);
+/** An install for checks, with package caches kept for them: `kept`, for work that landed, else ones that go with it. */
+const installed = async (at: At, dir: string, kept?: string): Promise<boolean> => {
   await mkdir(kept ?? paths.checks, { recursive: true });
-  const store = kept ?? await mkdtemp(join(paths.checks, 'briefy-checkout-store-'));
-  try { return await at.install(dir, store); } finally { if (kept === undefined) await removeTree(store); }
+  const caches = kept ?? await mkdtemp(join(paths.checks, 'briefy-checkout-caches-'));
+  try { return await at.install(dir, caches); } finally { if (kept === undefined) await removeTree(caches); }
 };
 
 const idOf = async (at: At, name: string): Promise<string | null> => {
@@ -101,10 +105,19 @@ const readsSame = async (at: At, dir: string, args: readonly string[]): Promise<
   return moved.ok && moved.value.trim() === '';
 };
 
+/** Whether nothing the main checkout's install read was written since it finished. */
+const sinceRead = async (at: At): Promise<boolean> => {
+  const read = await at.git(at.repo, ['ls-files', '-z', '--', ...READ]), mark = markOf(at.repo, SPREAD);
+  if (!read.ok || mark === null) return false;
+  const files = read.value.split('\0').map((file) => file.trim()).filter((file) => file !== '');
+  const written = await Promise.all(files.map((file) => tryCatch(() => lstat(join(at.repo, file)))));
+  return written.every((file) => file.ok && file.value.mtimeMs <= mark);
+};
+
 /** Whether the main checkout's packages are the ones this tree installs. */
 const current = async (at: At, lock: Lock): Promise<boolean> => {
   const head = await idOf(at, 'HEAD');
-  return head !== null && (await madeFor(at.repo, SPREAD, lock)) && readsSame(at, at.repo, ['diff', '--name-only', '--no-ext-diff', '--no-renames', head]);
+  return head !== null && (await madeFor(at.repo, SPREAD, lock)) && (await sinceRead(at)) && readsSame(at, at.repo, ['diff', '--name-only', '--no-ext-diff', '--no-renames', head]);
 };
 
 /** The install in `dir` kept at `entry`. One that wrote anywhere past the packages' folder is not: a copy of that folder
@@ -134,37 +147,37 @@ const promoted = async (from: string, entry: string): Promise<boolean> => {
 };
 
 /** An install made in one more checkout of `base`, kept at `entry`; one that fails is not tried for that tree at once, `tried`. */
-const madeAt = async (at: At, lock: Lock, base: string, o: { readonly entry: string; readonly tried: string }): Promise<boolean> => {
+const madeAt = async (at: At, base: string, o: { readonly entry: string; readonly tried: string }): Promise<boolean> => {
   const cut = await at.fresh?.cut(base);
   if (cut?.ok !== true) return false;
   try {
-    if (await installed(at, cut.value.dir, lock, `${keptInstalls(at.repo)}.store`)) return await keptAt(at, o.entry, cut.value.dir);
+    if (await installed(at, cut.value.dir, `${keptInstalls(at.repo)}.caches`)) return await keptAt(at, o.entry, cut.value.dir);
     failedNow(o.tried);
     return false;
   } finally { await cut.value.drop(); }
 };
 
 /** Whether `landed` holds the entry, made first where the commit work lands on installs the same. */
-const landedAt = (at: At, lock: Lock, o: { readonly entry: string; readonly tried: string }): Promise<boolean> => oneAtATime(`install:${o.entry}`, async () => {
+const landedAt = (at: At, o: { readonly entry: string; readonly tried: string }): Promise<boolean> => oneAtATime(`install:${o.entry}`, async () => {
   if (await there(o.entry)) return true;
   const on = await landing(at);
   if (on === null) return false;
   if (await promoted(`${o.tried}-${on.tree}`, o.entry)) return true;
   if (failedLately(o.entry)) return false;
-  const made = await madeAt(at, lock, on.base, { entry: o.entry, tried: `${o.tried}-${on.tree}` });
+  const made = await madeAt(at, on.base, { entry: o.entry, tried: `${o.tried}-${on.tree}` });
   if (!made) failedNow(o.entry);
   return made;
 });
 
 /** A clean install in the checkout itself, or a copy of the one made for this same tree. */
-const triedFor = async (at: At, lock: Lock, tried: string): Promise<boolean> => {
+const triedFor = async (at: At, tried: string): Promise<boolean> => {
   const tree = at.fresh === undefined ? null : await idOf(at, 'HEAD^{tree}');
-  if (tree === null) return installed(at, at.dir, lock);
+  if (tree === null) return installed(at, at.dir);
   const entry = `${tried}-${tree}`;
   return oneAtATime(`install:${entry}`, async () => {
     if ((await there(entry)) && (await cloned(entry, join(at.dir, SPREAD), { full: true }))) return true;
     if (failedLately(entry)) return false;
-    if (!(await installed(at, at.dir, lock))) {
+    if (!(await installed(at, at.dir))) {
       failedNow(entry);
       return false;
     }
@@ -173,10 +186,17 @@ const triedFor = async (at: At, lock: Lock, tried: string): Promise<boolean> => 
   });
 };
 
+/** The version of what runs an install's scripts, and what they build for: asked where the user's own shell stands. */
+const runtime = async (at: At, lock: Lock): Promise<string> => {
+  const tools = basename(lock.file) === 'bun.lock' ? ['node', 'bun'] : ['node'];
+  const said = await Promise.all(tools.map((tool) => tryCatch(() => execOff(tool, ['--version'], { cwd: at.repo }))));
+  return said.map((one) => (one.ok ? one.value.stdout.trim() : '')).join(' ');
+};
+
 /** What an install of the checkout is known by. Unread, it is this checkout's alone. */
 const keyFor = async (at: At, lock: Lock): Promise<string> => {
   const read = await at.git(at.dir, ['ls-files', '--stage', '--', ...READ]);
-  return keyOf({ file: lock.file, text: `${lock.text}\n${read.ok ? read.value : at.dir}` });
+  return keyOf({ file: lock.file, text: `${lock.text}\n${read.ok ? read.value : at.dir}\n${await runtime(at, lock)}` });
 };
 
 /** The packages `lock` names, into the checkout; what is said where they could not be had. */
@@ -186,8 +206,8 @@ const named = async (at: At, lock: Lock): Promise<Given> => {
   // Half a folder a link left would be copied into, not over.
   await rm(spread, { recursive: true, force: true });
   const tried = join(`${stores}.tried`, key), entry = join(`${stores}.landed`, key);
-  if ((await landedAt(at, lock, { entry, tried })) && (await cloned(entry, spread, { full: true }))) return RIGHT;
-  if (await triedFor(at, lock, tried)) return RIGHT;
+  if ((await landedAt(at, { entry, tried })) && (await cloned(entry, spread, { full: true }))) return RIGHT;
+  if (await triedFor(at, tried)) return RIGHT;
   await rm(spread, { recursive: true, force: true });
   const why = `a clean install from ${basename(lock.file)} failed`;
   if (await mains(at, SPREAD)) return { said: `${why}: the checks ran on the main checkout's packages, which may not be the ones it names`, got: true };

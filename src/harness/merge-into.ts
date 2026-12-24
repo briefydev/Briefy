@@ -20,6 +20,7 @@ import { DECLARATION, declaredChecks } from './checks.js';
 import { creditOf, uncredited, withCredit, withTrailers } from './credit.js';
 import { checksLine, gatedRecord, ranIn, type Gated } from './merge-after.js';
 import { toQueue } from './merge-queue.js';
+import { lacking } from '../workers/check-packages.js';
 import { checkoutAt } from './throwaway.js';
 import { writeTaskBriefAt } from '../workers/rules-files.js';
 import { secretLanding } from '../workers/landed-secrets.js';
@@ -70,7 +71,7 @@ const gated = async (git: Git, repo: string, g: { readonly id: string; readonly 
   const contract = g.queued ? null : await declaredChecks(repo, g.tip);
   const ran = contract === null || contract.checks.length === 0 ? [] : await reachingAs(repo, g.id, () => ranIn(git, repo, { sha: g.sha, from: g.tip, checks: contract.checks, own: g.own }));
   // Only the checks the project declared run here, and one that did not pass holds the merge back.
-  const failed = ran.filter((c) => !c.ok), red = failed.filter((c) => c.notChecked !== true).map((c) => c.name);
+  const failed = ran.filter((c) => !c.ok), red = failed.filter((c) => !lacking(c)).map((c) => c.name);
   if (red.length > 0) g.onRed?.(g.into, red);
   if (failed.length > 0) return err(`${g.label} did not merge into ${g.into}: ${redOr(red)} on the merged tree — ${checksLine(ran)}; nothing landed`);
   const held = await g.still(g.sha);

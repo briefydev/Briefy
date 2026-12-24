@@ -1034,14 +1034,11 @@ When you open a CLI yourself, more of it is yours:
   installs of a repo are kept. A repo that tracks its packages, or has no such lockfile, is left as it was. Briefy
   never installs into your own folder: after a merge that changes the lockfile, run your package manager there. The
   checks of a merge run on your main folder's install where it is current, else on one Briefy made for checks alone.
-  Briefy makes a new one when the lockfile, a `package.json`, a package manager's settings file or a patch changes;
-  another file that an install script reads does not count. For checks, pnpm downloads into a store of its own under
-  Briefy's home, so the first such install downloads its packages again and takes disk. Where Briefy cannot make the
-  install (it failed, the project has no such lockfile, or the folder is a `.venv`), the checks run on your main
-  folder's packages, else on the ones in the work's own folder, and the line with their results says which. They never
-  use another task's. A pass counts and a failure is the project's own. Only where there are no packages at all does a
-  failed check read `not checked`, for want of packages: the merge waits, and no repair starts. A failed install is
-  tried again after ten minutes.
+  The first install for checks downloads its packages again and takes disk under Briefy's home. The line with the
+  results of a check names the packages it ran on: your main folder's, or the ones the task installed. Where a check
+  fails with no packages to run on, the line reads `not checked`, for want of packages: the merge waits, and no repair
+  starts. A failed install is tried again after ten minutes. A merge, a pull request and a finished goal are checked on
+  Briefy's own run: a check that passed while the task worked runs once more there.
 - **Cleanup counts forced stops.** The daemon log's `ignored the ask and were killed` count includes processes killed
   together as a group.
 - **One closing report per worker run.** The pane combines structured report deliveries and their streamed echoes,

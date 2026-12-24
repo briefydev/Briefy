@@ -25,12 +25,13 @@ type Git = Runner<string>;
 
 /** A clean install from a checkout's own lockfile, jailed as a worker's is, the package managers' caches warm and writable.
  *  Also what gives a task's or a room's new checkout its packages, where none is kept for it (`workers/kept-install.ts`,
- *  set as the daemon boots); `store`, pnpm's alone, for the checks' (`check-packages.ts`). */
-export const freshIn = async (dir: string, store?: string): Promise<boolean> => {
+ *  set as the daemon boots); `caches`, for the checks' (`check-packages.ts`): the one
+ *  place beside the checkout it writes. */
+export const freshIn = async (dir: string, caches?: string): Promise<boolean> => {
   const lock = PACKAGE_LOCKS.find((l) => existsSync(join(dir, l))), backend = detectJailBackend(), git = gitWritableOf(dir);
   if (lock === undefined || !backend.ok) return false;
-  const jail = jailFor({ backend: backend.value, worktree: dir, ...git, writable: [...git.writable, ...(store === undefined ? [] : [store])], net: 'https', home: homedir(), denied: [], vendor: [] });
-  return (await command(dir, 'install', jail.wrap('/bin/sh', installArgs(lock, store)))).ok;
+  const jail = jailFor({ backend: backend.value, worktree: dir, ...git, ...(caches === undefined ? {} : { writable: [...git.writable, caches], temps: [caches] }), net: 'https', home: homedir(), denied: [], vendor: [] });
+  return (await command(dir, 'install', jail.wrap('/bin/sh', installArgs(lock, caches)))).ok;
 };
 
 /** **A goal's branch checked with the packages its own lockfile names** (proof run 22, 2026-09-30). The goal's checkout

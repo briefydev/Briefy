@@ -26,7 +26,7 @@ import { gitWritableOf } from '../workers/checkout-common.js';
 import { checkoutAt } from './throwaway.js';
 import { clean, command, touchedIn, type Check } from './verify.js';
 import { ownChangedAt, pinnedCheck } from '../workers/check-files.js';
-import { onPackages, type Packages } from '../workers/check-packages.js';
+import { lacking, onPackages, stoodOn, type Packages } from '../workers/check-packages.js';
 import { keeping } from './kept.js';
 import { probeIn } from './kept-probe.js';
 import { gateRecorder, receiptsFor, type GateProof } from './receipts.js';
@@ -74,7 +74,7 @@ export const verdictSaid = (v: { readonly passed: boolean; readonly checks: read
 const beside = (c: Check): string => { const said = refusedSaid(c); return said === '' ? '' : `${said}; `; };
 /** One check on the line. A flaky one says so, with what its red run said (task row 105). */
 const checkWords = (c: Check): string => {
-  if (c.notChecked === true) return `${c.name} not checked (${lastWords(c.evidence)})`;
+  if (lacking(c)) return `${c.name} not checked (${lastWords(c.evidence)})`;
   if (!c.ok) {
     const reached = c.timedOut === true ? c.evidence.split('\n').findLast((line) => line.startsWith('· reached test files: ')) : undefined;
     const failing = (c.failing ?? []).length === 0 ? '' : `failing test files: ${(c.failing ?? []).join(', ')}; `;
@@ -105,9 +105,6 @@ const secondOf = (red: Check, next: Check | undefined): Check => {
   return next.ok ? flakyOf(red, next) : next;
 };
 
-/** A pass on packages that may not be the lockfile's vouches for no other run. */
-const vouching = (how: { readonly receipted?: true }, said: string): { readonly receipted?: true } => (how.receipted === true && said === '' ? { receipted: true } : {});
-
 const ranOnce = async (git: Git, repo: string, o: { readonly sha: string; readonly from: string; readonly checks: readonly DeclaredCheck[]; readonly timed?: Timed; readonly own?: string | null | undefined }, how: { readonly receipted?: true; readonly scope?: MergeScope | null }): Promise<{ readonly ran: readonly Check[]; readonly scope: MergeScope | null }> => {
   const out = await checkoutAt(git, repo, o.sha, { base: o.from, own: o.own });
   if (!out.ok) return { ran: [{ name: 'checkout', ok: false, evidence: out.error }], scope: null };
@@ -115,14 +112,13 @@ const ranOnce = async (git: Git, repo: string, o: { readonly sha: string; readon
     const { dir, has } = out.value;
     const boundary = detectJailBackend();
     if (!boundary.ok) return { ran: [{ name: 'jail', ok: false, evidence: boundary.error }], scope: null };
-    const where = { cwd: dir, boundary: { backend: boundary.value, net: 'local' as const }, tidy: () => clean(dir, undefined), checks: o.checks };
+    const where = { cwd: dir, boundary: { backend: boundary.value, net: 'local' as const }, tidy: () => clean(dir, undefined), checks: o.checks, packages: stoodOn(has) };
     const scope = how.scope === undefined ? await mergeScope(git, { ...where, sha: o.sha }) : how.scope;
     const keep = await gateRecorder({ ...where, kind: scope === null ? 'full' : 'merge', ...(scope === null ? {} : { baseline: scope }) });
-    const kept = vouching(how, has.said);
-    const run = runnerIn(dir, { ...kept, scope, ...(o.timed === undefined ? {} : { timed: o.timed }) });
+    const run = runnerIn(dir, { ...how, packages: where.packages, scope, ...(o.timed === undefined ? {} : { timed: o.timed }) });
     // One after another, each in the time its repo gives it (`core/series.ts`): side by side, main read red on a loaded machine.
     const ran = run.ok ? await inSeries(o.checks, async (c) => { const paths = await ownChangedAt(c, { cwd: repo, from: o.from, to: () => Promise.resolve(o.sha) }, () => touchedIn(repo, `${o.from}..${o.sha}`)); return paths?.length === 0 ? run.value(c) : pinnedWhole(git, c, { cwd: repo, own: o.own, ref: o.sha, from: o.from, paths, asLeft: () => run.value(c) }); }) : [{ name: 'jail', ok: false, evidence: run.error }];
-    const proof = kept.receipted === true && ran.every((c) => c.packages === undefined) ? await keep(ran) : null;
+    const proof = how.receipted === true && ran.every((c) => c.packages === undefined) ? await keep(ran) : null;
     return { ran: ran.map((c) => onPackages({ ...c, ...(proof?.proof === undefined ? {} : { proof: proof.proof }) }, has)), scope };
   } finally {
     await out.value.drop();
@@ -151,11 +147,11 @@ export const checkJail = (dir: string): Result<Jail, string> => detectedJail({ w
 /** A check run in a throwaway checkout the way a task's gate runs it (`checkJail`). `whole`: each check's evidence is
  *  all it printed (`verify.ts command`). `receipted`: a check that passed this same request on this exact tree before is
  *  not run again (`receipts.ts`) — the merge's gate, where a red is run twice. */
-export const runnerIn = (dir: string, o: { readonly whole?: true; readonly receipted?: true; readonly scope?: MergeScope | null; readonly timed?: Timed } = {}): Result<(c: DeclaredCheck) => Promise<Check>, string> => {
+export const runnerIn = (dir: string, o: { readonly whole?: true; readonly receipted?: true; readonly packages?: 'checks' | 'borrowed'; readonly scope?: MergeScope | null; readonly timed?: Timed } = {}): Result<(c: DeclaredCheck) => Promise<Check>, string> => {
   const held = checkJail(dir);
   if (!held.ok) return held;
   const one = (c: DeclaredCheck, line = c.run, whole = o.whole === true): Promise<Check> => command(dir, c.name, held.value.wrap('/bin/sh', ['-c', line]), { ms: checkLimitMs(c), timed: (_stdout, run) => o.timed?.(c.name, run), ...(whole ? { whole: true } : {}) });
-  const receipt = receiptsFor({ cwd: dir, boundary: held.value, tidy: () => clean(dir, undefined) });
+  const receipt = receiptsFor({ cwd: dir, boundary: held.value, tidy: () => clean(dir, undefined), packages: o.packages });
   return ok(async (c) => {
     const scope = o.scope ?? null;
     if (scope !== null && !covered(c, scope.files)) return { name: c.name, ok: true, reused: true, evidence: `covered by green baseline ${scope.sha}` };

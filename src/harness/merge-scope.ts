@@ -13,7 +13,7 @@ export type MergeScope = {
   readonly proof: GateProof;
   readonly files: readonly string[];
 };
-type Where = { readonly cwd: string; readonly boundary: Pick<Jail, 'backend' | 'net'>; readonly tidy: () => Promise<Check>; readonly checks: readonly DeclaredCheck[] };
+type Where = { readonly cwd: string; readonly boundary: Pick<Jail, 'backend' | 'net'>; readonly tidy: () => Promise<Check>; readonly packages?: 'checks' | 'borrowed'; readonly checks: readonly DeclaredCheck[] };
 
 /** Squashes have no source parent. Only a live tip whose merge reproduces this exact tree can supply its line. */
 const sourcesOf = async (git: Git, o: { readonly cwd: string; readonly sha: string; readonly tree: string; readonly parents: readonly string[] }, known: ReadonlySet<string>): Promise<readonly string[]> => {

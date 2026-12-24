@@ -145,12 +145,14 @@ const repairRed = async (d: PrWatchDeps, pr: PrRow, checks: PrView['checks']): P
 };
 
 /** Green with its base: use the same bounded repair as GitHub's red checks. */
-const greenTogether = async (d: PrWatchDeps, pr: PrRow): Promise<boolean> => {
-  const red = await reachingAs(d.cwd, pr.workId, () => gateMerge(git, d.cwd, pr, taskIn(d.store, pr.workId)?.worktree));
-  if (red.length === 0) return true;
-  for (const c of red) if (c.state === 'pending') sayPr(d, pr.workId, `${n(pr)}: ${c.name} ${c.tail ?? ''} · ${pr.url}`);
-  await repairRed(d, pr, red);
-  return false;
+const greenTogether = async (d: PrWatchDeps, pr: PrRow, view: PrView): Promise<boolean> => {
+  const rows = await reachingAs(d.cwd, pr.workId, () => gateMerge(git, d.cwd, pr, taskIn(d.store, pr.workId)?.worktree));
+  const said = (state: 'pass' | 'pending'): string => rows.filter((c) => c.state === state).map((c) => `${c.name}: ${c.tail ?? ''}`).join(' · ');
+  if (said('pass') !== '') sayPr(d, pr.workId, `${n(pr)}: ${said('pass')} · ${pr.url}`);
+  await repairRed(d, pr, rows);
+  // No repair gives it packages: the same merge is not checked or asked for again, until its base or its head moves.
+  if (said('pending') !== '' && rows.every((c) => c.state !== 'fail')) sayPrState(d, pr, { state: 'waiting', fromStates: ['open', 'waiting'], seen: [...(rowNow(d, pr) ?? pr).seen, refusedMark(view), waitsMark(pr.pushed, 'no packages')] }, `${n(pr)} waits — ${said('pending')} · ${pr.url}`);
+  return rows.every((c) => c.state === 'pass');
 };
 
 /** Never called green on nothing: a head no GitHub check ran on says so. */
@@ -196,7 +198,7 @@ const ready = async (d: Watching, pr: PrRow, view: PrView): Promise<boolean> => 
     return true;
   }
   const permission: OwnPermission = { current: () => (d.auto() === automatic ? mayBriefy(by, 'merge') : err('delivery authorization changed: the automation dial moved')) };
-  if (!(await greenTogether(d, pr))) return false;
+  if (!(await greenTogether(d, pr, view))) return false;
   return sendMerge(d, pr, permission);
 };
 

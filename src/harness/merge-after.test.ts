@@ -110,12 +110,11 @@ describe('the gate on the merged tree', () => {
       await writeFile(join(repo, '.briefy.json'), `${JSON.stringify({ checks })}\n`);
       commitAll(repo, 'declare checks');
       gitIn(repo, ['checkout', '-q', '-b', 'briefy/task-1']);
-      const room = { ...unjailed(), forChecks: () => ({ ...unjailed(), net: 'local' as const }) };
       const worker = async (text: string): Promise<void> => {
         gitIn(repo, ['checkout', '-q', 'briefy/task-1']);
         await writeFile(join(repo, `src/task-${text.trim()}.ts`), text);
         commitAll(repo, 'worker change');
-        const verified = await repoChecks(repo, 'HEAD', room);
+        const tip = gitIn(repo, ['rev-parse', 'HEAD']).trim(), verified = await ranIn(git, repo, { sha: tip, from: tip, checks });
         expect(verified.map((c) => c.ok), JSON.stringify(verified)).toEqual([true, true, true, true]);
         gitIn(repo, ['checkout', '-q', 'main']);
       };
@@ -349,9 +348,9 @@ describe('a check run in a throwaway checkout', () => {
     expect([(await dial(door)).ok, (await dial(past)).ok]).toEqual([false, true]);
   }, 60_000);
 
-  // The review of #899: nothing showed the merge or the room's gate reuse a pass. `BRIEFY_JAIL=off` stands the merge's
-  // jail down, so this runs inside one too; the room's gate is asked on the same boundary the merge's is.
-  it('runs no check the room’s gate or an earlier merge passed on its tree again, a red twice each time', async () => {
+  // `BRIEFY_JAIL=off` stands the merge's jail down, so this runs inside one too; the room's gate is asked on the same
+  // boundary the merge's is, and still its pass is the room's alone.
+  it('runs no check an earlier merge passed on its tree again, one only the room’s gate passed once more, and a red twice each time', async () => {
     vi.stubEnv('BRIEFY_JAIL', 'off');
     useReceipts(freshStore());
     try {
@@ -370,11 +369,11 @@ describe('a check run in a throwaway checkout', () => {
       gitIn(repo, ['commit', '-q', '--allow-empty', '-m', 'Merge task #1']);
       const sha = gitIn(repo, ['rev-parse', 'HEAD']).trim();
       const first = await ranIn(git, repo, { sha, from: sha, checks });
-      expect(first.map((c) => [c.name, c.ok, c.reused === true, isFlaky(c)])).toEqual([['steady', true, true, false], ['broken', false, false, false], ['flaky', true, false, true]]);
-      expect(timesRan()).toEqual([1, 2, 2]);
+      expect(first.map((c) => [c.name, c.ok, c.reused === true, isFlaky(c)])).toEqual([['steady', true, false, false], ['broken', false, false, false], ['flaky', true, false, true]]);
+      expect(timesRan()).toEqual([2, 2, 2]);
       // The flaky check's green second run kept no receipt, so the next merge runs it; a red is run twice again.
       await ranIn(git, repo, { sha, from: sha, checks });
-      expect(timesRan()).toEqual([1, 4, 3]);
+      expect(timesRan()).toEqual([2, 4, 3]);
     } finally {
       useReceipts();
       vi.unstubAllEnvs();

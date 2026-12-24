@@ -36,11 +36,17 @@ const FRESH: Readonly<Record<PackageLock, string>> = {
   'yarn.lock': 'yarn install --frozen-lockfile --prefer-offline',
   'bun.lock': 'bun install --frozen-lockfile',
 };
-/** With a store of its own, pnpm copies or links its files out of it and never links the packages' folder into it. */
-const OWN_STORE = 'PNPM_CONFIG_VIRTUAL_STORE_TYPE=project PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE=false npm_config_enable_global_virtual_store=false';
-/** The shell's arguments for a clean install from `lock`; `store`, pnpm's alone. */
-export const installArgs = (lock: PackageLock, store?: string): readonly string[] =>
-  store === undefined ? ['-c', FRESH[lock]] : ['-c', `${OWN_STORE} ${FRESH[lock]} --store-dir "$0"`, store];
+/** Where each package manager, and what its install scripts run, keeps what it downloads, all under `$0`. pnpm links the
+ *  packages' files out of its store, never their folder into it. */
+const OWN_CACHES = [
+  'mkdir -p "$0/tmp"',
+  'export TMPDIR="$0/tmp" TMP="$0/tmp" TEMP="$0/tmp" XDG_CACHE_HOME="$0/cache" npm_config_cache="$0/npm" YARN_CACHE_FOLDER="$0/yarn" YARN_GLOBAL_FOLDER="$0/berry" BUN_INSTALL_CACHE_DIR="$0/bun"',
+  'export npm_config_store_dir="$0/pnpm" PNPM_CONFIG_STORE_DIR="$0/pnpm" PNPM_CONFIG_VIRTUAL_STORE_TYPE=project PNPM_CONFIG_ENABLE_GLOBAL_VIRTUAL_STORE=false npm_config_enable_global_virtual_store=false',
+].join(' && ');
+const NAMED: Partial<Readonly<Record<PackageLock, string>>> = { 'pnpm-lock.yaml': ' --store-dir "$0/pnpm"', 'yarn.lock': ' --cache-folder "$0/yarn"' };
+/** The shell's arguments for a clean install from `lock`; `caches`, the one folder it downloads to, for the checks'. */
+export const installArgs = (lock: PackageLock, caches?: string): readonly string[] =>
+  caches === undefined ? ['-c', FRESH[lock]] : ['-c', `${OWN_CACHES} && ${FRESH[lock]}${NAMED[lock] ?? ''}`, caches];
 
 /** A clean install of a checkout from its own lockfile, jailed as a worker's is: true where it finished. */
 type Install = (dir: string) => Promise<boolean>;

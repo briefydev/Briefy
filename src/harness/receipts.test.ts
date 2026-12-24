@@ -1516,6 +1516,18 @@ describe('a check that passed on the exact same tree is not run again', () => {
     expect(c.runs()).toBe(3 + differs.length);
   });
 
+  it('keeps a pass of a task’s own gate for a task’s, one on a check’s packages for a check’s, and one on borrowed packages for none', async () => {
+    useReceipts(freshStore());
+    const dir = await tempRepo(), c = counted();
+    const on = async (packages?: 'checks' | 'borrowed'): Promise<readonly [boolean, number]> => {
+      const ran = await receipted({ cwd: dir, request: REQUEST, boundary: LOCAL, tidy: () => clean(dir, undefined), packages }, c.run);
+      return [ran.reused === true, c.runs()];
+    };
+    expect([await on(), await on()]).toEqual([[false, 1], [true, 1]]);
+    expect([await on('checks'), await on('checks')]).toEqual([[false, 2], [true, 2]]);
+    expect([await on('borrowed'), await on('borrowed'), await on()]).toEqual([[false, 3], [false, 4], [true, 4]]);
+  });
+
   it('runs again once the install it ran on is reinstalled', async () => {
     useReceipts(freshStore());
     const dir = await tempRepo();
