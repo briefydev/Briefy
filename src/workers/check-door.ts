@@ -22,6 +22,8 @@ export type CheckReach = {
   readonly allows: (ask: Omit<EgressAsk, 'workerId'> & { readonly unasked?: () => boolean }) => Promise<boolean | null>;
   /** The answers it goes by now, as one string: a saved result stands only while they do (`receipts.ts`). */
   readonly answers: () => string;
+  /** Whether you said no to this site for the work's own worker. A card nobody answered is no such answer. */
+  readonly refused?: (host: string) => boolean;
 };
 type ReachOf = (work: string) => CheckReach;
 const policies = new Map<string, ReachOf>();
@@ -52,6 +54,11 @@ export const checksReachBy = (repo: string, policy: ReachOf): (() => void) => {
 };
 /** `run`, its checks reaching what `work` — a task's id or a goal's — may; nothing where the repo has no policy. */
 export const reachingAs = <T>(repo: string, work: string, run: () => Promise<T>): Promise<T> => running.run(scopeOf(reachOf(repo, work)), run);
+/** Whether you said no to each of these sites for `work`'s own worker: false where none is named or it cannot be told. */
+export const refusedFor = (repo: string, work: string, sites: readonly string[]): boolean => {
+  const said = attempt(() => { const reach = reachOf(repo, work); return sites.length > 0 && sites.every((site) => reach?.refused?.(site) === true); });
+  return said.ok && said.value;
+};
 /** The answers a check started here goes by; '' where it reaches nothing. */
 export const reachNow = (): string => answersOf(running.getStore());
 /** Whether every site let through here was let through under these `answers`: false for one that was given in between,

@@ -141,9 +141,9 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
     return seed === null ? null : goalsOnBackend(pictures === undefined ? seed : { ...seed, pictures });
   };
   /** The phone's goals for a task (T22): the same seed and cards, the target chosen through the worker's question. */
-  const deviceFor = (taskId: string, channels: Channels, signal?: AbortSignal): DeviceGoals | null => {
+  const deviceFor = (taskId: string, channels: Channels, { signal, pictures }: { readonly signal: AbortSignal | undefined; readonly pictures: string | undefined }): DeviceGoals | null => {
     const seed = seedFor(taskId, channels, signal);
-    return seed === null ? null : deviceGoalsOn({ ...seed, eye: workerEye(seed.zoom) });
+    return seed === null ? null : deviceGoalsOn({ ...seed, pictures, eye: workerEye(seed.zoom) });
   };
   return {
     offered: installed,
@@ -161,7 +161,7 @@ export const createBrowsers = (o: BrowsersOptions): Browsers => {
       },
       session: () => { const taskId = taskOf(); return taskId === null ? Promise.resolve(null) : forTask(taskId); },
       goals: (signal) => { const taskId = taskOf(); return taskId === null ? null : goalsFor(taskId, channels, { signal, pictures }); },
-      device: (signal) => { const taskId = taskOf(); return taskId === null ? null : deviceFor(taskId, channels, signal); },
+      device: (signal) => { const taskId = taskOf(); return taskId === null ? null : deviceFor(taskId, channels, { signal, pictures }); },
       gate: (signal) => { const taskId = taskOf(); return taskId === null ? null : gateFor(taskId, channels, signal); },
       pairedScreenshot: () => {
         const taskId = taskOf();

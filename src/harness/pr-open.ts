@@ -10,6 +10,7 @@ import { err, ok, type Result } from '../core/result.js';
 import type { EventBus } from '../core/events.js';
 import { hashOf } from '../core/prefix.js';
 import { taskIn, taskRows, type PrRow } from '../memory/store.js';
+import { takenBack } from './merge-wait.js';
 import { mayBriefy, type OwnDeps } from './own-delivery.js';
 import { gh as realGh, type Gh } from './gh.js';
 import { git, withBranch } from './results.js';
@@ -205,6 +206,12 @@ const handedBack = (d: PrDeps, pr: PrRow, said: string): Result<string, string> 
   return back.ok ? ok(line) : err(`${said} — still stopped: ${back.error.message}`);
 };
 
+/** Whether this push may go, and unasked never for work whose merge you undid. */
+const mayPublish = (d: PrDeps, id: string): ReturnType<typeof mayBriefy> => {
+  const undone = d.unattended === true ? takenBack(d.store, id) : null;
+  return undone === null ? mayBriefy(d, 'push') : err(`${undone} — /pr ${id} publishes it`);
+};
+
 /** Push and open (or update) once per work. Recovery and live calls share the same lock and reread the kept PR. */
 const prOnce = (d: PrDeps, repo: string, id: string): Promise<Result<string, string>> =>
   oneAtATime(`pr:${repoKey(repo)}:${id}`, () => withBranch(d.store, id, async (row) => {
@@ -212,7 +219,7 @@ const prOnce = (d: PrDeps, repo: string, id: string): Promise<Result<string, str
     const live = liveOf(d, row);
     if (!live.ok) return live;
     // Opening a PR or updating one pushes first, so the push is what an unattended hold names.
-    const may = mayBriefy(d, 'push');
+    const may = mayPublish(d, id);
     if (!may.ok) return may;
     return live.value === null ? initial(d, repo, row) : again(d, repo, row, live.value);
   })).then((r) => r.ok ? r : faulted(r.error.replace(/^(?:no )?(?:goal g\d+|task #\d+)/u, (ref) => titledText(ref, (workId) => titleOf(workId, d.store)).text), { cause: causeIn(r) }));

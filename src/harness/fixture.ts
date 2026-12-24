@@ -201,12 +201,9 @@ export const keepRule = (h: Pick<TestHarness, 'store'>, text: string, repo: stri
   if (!kept.ok) throw new Error(kept.error);
 };
 
-export const bootHarness = (repo = ''): TestHarness => {
-  const store = openStore(':memory:');
-  if (!store.ok) throw store.error;
-  const { bus, seen } = recording();
-  return { store: store.value, bus, curator: createCurator(store.value, bus, repo), asker: createAsker(bus), seen, repo };
-};
+const harnessOn = (store: Store, { bus, seen }: ReturnType<typeof recording>, repo: string): TestHarness => ({ store, bus, curator: createCurator(store, bus, repo), asker: createAsker(bus), seen, repo });
+
+export const bootHarness = (repo = ''): TestHarness => harnessOn(freshStore(), recording(), repo);
 
 /** The front's door as an issue intake needs it: a task row filed with its issue in one write, and the ack. `filed`: each
  *  line with what closes its issue. */
@@ -216,9 +213,11 @@ export const issueDoor = (h: Pick<TestHarness, 'store'>, filed: string[]): FileI
   return Promise.resolve(made.ok ? `→ implement #${made.value.id}` : `could not file the task: ${made.error.message}`);
 };
 
-/** A harness whose bus is written to its store, the way `boot.ts` records it: for what reads the log back. */
+/** A harness whose bus is written to its store, the way `boot.ts` records it: for what reads the log back. The store
+ *  numbers each event, or one it wrote with a row would sort after a later one of the bus. */
 export const recordedHarness = (): TestHarness => {
-  const h = bootHarness();
+  const store = freshStore();
+  const h = harnessOn(store, recording({ nextSeq: (event) => store.nextSeq(event, { persist: false }) }), '');
   h.bus.subscribe((e) => void h.store.appendEvent(e));
   return h;
 };
