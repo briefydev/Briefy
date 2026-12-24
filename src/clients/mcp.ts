@@ -19,7 +19,7 @@ import { onAbort, withAbort } from '../core/abort.js';
 import { paths } from '../core/paths.js';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { HOST } from '../core/budgets.js';
-import { boardResult, frontToolsAnswer, frontToolsResult, lineSplitter, prsResult, statusResult, type BoardRow } from '../core/rpc.js';
+import { boardResult, frontToolsResult, lineSplitter, prsResult, statusResult, type BoardRow } from '../core/rpc.js';
 import { isObject, toJsonSchema } from '../core/schema.js';
 import { attachFolder } from '../engine/attach.js';
 import { holderOf, type Holder } from '../engine/reconnect.js';
@@ -177,12 +177,13 @@ const NO_TURN = 'no chat turn is running in this folder';
 /** An owner file names nobody between turns, or goes with its turn: a call that comes then belongs to none. */
 const lateSaid = (e: Error): string => ('code' in e && e.code === 'ENOENT' ? NO_TURN : e.message);
 
-type Answered = { readonly value?: unknown; readonly news?: string | undefined };
+const besideAnswer = z.object({ value: z.unknown().optional(), news: z.string().optional() });
+type Answered = z.infer<typeof besideAnswer>;
 /** A call of a turn's tool, asking for Briefy's news beside its answer where the daemon can say it. */
 const answered = async (c: Holder, { news }: { readonly news?: true | undefined }, call: Record<string, unknown>): Promise<Result<Answered, string>> => {
   const r = await c.call('front.tools', { ...call, ...(news === undefined ? {} : { news }) });
   if (!r.ok) return r;
-  return ok(news === undefined ? { value: r.value } : frontToolsAnswer.parse(r.value));
+  return ok(news === undefined ? { value: r.value } : besideAnswer.parse(r.value));
 };
 const withNews = (r: Result<Answered, string>): ToolAnswer => {
   if (!r.ok) return r;

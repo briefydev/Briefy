@@ -777,9 +777,9 @@ const WAYS: Readonly<Record<string, () => Promise<Way>>> = {
     return { room, ends: () => undefined, over: () => Promise.resolve(), probe: async (_id, input = {}) => z.object({ contentItems: z.array(z.object({ type: z.literal('inputText'), text: z.string() })) }).parse(await answers('item/tool/call', { tool: 'probe', arguments: input })).contentItems.map((c) => c.text) };
   },
   'ACP, over briefy mcp': async () => {
-    const asked = channel<unknown>(), cli = acpAgent((m) => { asked.push(m.id); }), room = chatRoom('/r', false, { open: openAcp });
+    const asked = channel<unknown>(), cli = acpAgent((m) => { asked.push(m.id); }), room = chatRoom('/r', false, { open: openAcp }), prompts = asked[Symbol.asyncIterator]();
     await room.start();
-    const ends = async (): Promise<void> => { const next = await asked[Symbol.asyncIterator]().next(); cli.send({ jsonrpc: '2.0', id: next.value, result: { stopReason: 'end_turn' } }); };
+    const ends = async (): Promise<void> => { const next = await prompts.next(); cli.send({ jsonrpc: '2.0', id: next.done === true ? null : next.value, result: { stopReason: 'end_turn' } }); };
     return { room, ends, ...(await bridged(room)) };
   },
 };
@@ -813,7 +813,10 @@ describe('news of the work, while a chat whose program runs its own tools is ans
       await way.ends();
       expect(await room.finish()).toMatchObject({ ok: true });
       // The next turn's own message says what no call carried, and nothing a call did.
-      expect(vi.mocked(stateNow).mock.calls.map((c) => c[2])).toEqual([[expect.stringContaining('#22') as unknown]]);
+      const [told, ...again] = vi.mocked(stateNow).mock.calls.map((c) => c[2]);
+      expect(again).toEqual([]);
+      expect(told).toHaveLength(1);
+      expect(told?.[0]).toContain('#22');
     } finally { room.front.cancel(); await way.over(); await room.close(); }
   });
 });
