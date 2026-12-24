@@ -142,9 +142,11 @@ describe('work Briefy commits in a repo that types its subjects', () => {
     const { b } = await observe(worker, repo);
     await unattended(b);
     await runOne(b, '1', 'make dbl double its number');
+    const row = b.store.task('1');
     await b.stop();
-    const branch = b.store.task('1');
-    return { asked: inputs.slice(1), subjects: gitIn(repo, ['log', '--format=%s', `HEAD..${branch.ok ? branch.value?.branch ?? '' : ''}`]).split('\n') };
+    const branch = row.ok ? row.value?.branch ?? '' : '';
+    if (branch === '') throw new Error('the task has no branch');
+    return { asked: inputs.slice(1), subjects: gitIn(repo, ['log', '--format=%s', `HEAD..${branch}`]).split('\n') };
   };
 
   it('is asked once which kind of change it is, and its commit takes the worker’s words', async () => {
