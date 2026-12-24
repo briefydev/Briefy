@@ -112,7 +112,7 @@ describe('an install updates itself, as agent CLIs do (2026-10-13)', () => {
   });
 
   it('believes a release any key it carries signed, the backup as the release key, and no third key', async () => {
-    const [key, backup, third] = [await releaseKey(), await releaseKey(), await releaseKey()];
+    const key = await releaseKey(), backup = await releaseKey(), third = await releaseKey();
     /** What a binary carrying the release key and its backup reads of a release `signer` signed. */
     const read = async (signer: ReleaseKey): Promise<string> => {
       const signed = await releaseOf({ version: '0.2.0', binary: await sayingVersion('0.2.0'), key: signer });
