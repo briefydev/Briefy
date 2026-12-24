@@ -23,7 +23,8 @@ import { turnBegan } from '../harness/turn-scratch.js';
 import { sends } from '../harness/typed-reach.js';
 import { describePermission } from '../workers/describe.js';
 import { agentShared } from '../workers/agent-homes.js';
-import { chatReads, ownHome, secretPlace } from '../workers/jail.js';
+import { chatReads, liesIn, ownHome, secretPlace } from '../workers/jail.js';
+import type { OwnCall } from '../providers/types.js';
 import { inQuestion, namesAnswered, secretHeld } from '../workers/kept-out.js';
 import type { ToolContext } from './types.js';
 import { takenSaid, takesYours } from './yours.js';
@@ -73,11 +74,11 @@ export const AT_ONCE: Readonly<Record<string, string>> = {
 /** One reading of a line in code: why it always takes the card, or nothing. */
 /** `there`: whether a path the line names is on disk, read before (`placesThere`). */
 export type Place = Pick<ToolContext, 'store' | 'repo' | 'cwd'>;
-type At = { readonly ctx: Place; readonly there: (path: string) => boolean; /** The line runs behind the code-host door (`chatSandbox`): a write there is refused at the request, so no word of one is read. */ readonly door: boolean };
+type At = { readonly ctx: Place; readonly there: (path: string) => boolean; /** The line runs behind the code-host door (`chatSandbox`): a write there is refused at the request, so no word of one is read. */ readonly door: boolean; /** The one folder of the CLI's home that sandbox opens: this session's own long outputs. */ readonly saved: string | undefined };
 type Limit = (command: string, at: At) => string | undefined;
 // No word of a line shows that it pays, so none is read for it: the site a line reaches is the sandbox door's to ask
 // (`egress-policy.ts`).
-const secretOf: Limit = (command, { ctx, there }) => {
+const secretOf: Limit = (command, { ctx, there, saved }) => {
   const req = describePermission('Bash', { command }, ctx.cwd);
   const secret = secretReadIn(req, there);
   if (secret !== null) {
@@ -86,7 +87,7 @@ const secretOf: Limit = (command, { ctx, there }) => {
     return READS_SECRET;
   }
   // A file the line opens in a folder of keys, never one it only names (`floors.ts opened`): `ls ~/.ssh` asks nothing.
-  return placesOf(ctx.cwd, opened(command)).some((p) => secretPlace(p) && !agentShared(p)) ? KEYS : undefined;
+  return placesOf(ctx.cwd, opened(command)).some((p) => secretPlace(p) && !agentShared(p) && (saved === undefined || !liesIn(p, [saved]))) ? KEYS : undefined;
 };
 
 /** **One program the line runs, and why it asks** (2026-12-16): read of what runs, with its words. Read of the line's
@@ -153,10 +154,11 @@ const opensOwnHome = (cwd: string, command: string): boolean => linesIn(command)
  *  asked. The chat's commands and a worker's run outside the sandbox (`permissions.ts`) are read here alike. `temp`: the
  *  scratch folder whose files are the line's to delete. `since`: a file born later is the line's own. `jailed`: the line
  *  runs in the chat's sandbox (`sandbox.ts`), where Briefy's own home takes no write and a code host or registry no
- *  write at all, so neither is read off its words. `signal` ends its wait on the names being asked about. */
-export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
+ *  write at all, so neither is read off its words. `saved`: the session's own long outputs, given for a line `jailed`
+ *  alone, since there the sandbox holds what is beside them. `signal` ends its wait on the names being asked about. */
+export const lineLimit = async (command: string, ctx: Place, o: { readonly temp: string | null; readonly since: number; readonly jailed?: boolean; readonly saved?: string | undefined; readonly signal?: AbortSignal | undefined }): Promise<string | null> => {
   const door = o.jailed === true;
-  const at = { ctx, there: await placesThere(ctx.cwd, command), door };
+  const at = { ctx, there: await placesThere(ctx.cwd, command), door, saved: o.saved };
   let said = limitOf(command, at);
   if (said === READS_ASKED) {
     await namesAnswered(o.signal);
@@ -173,6 +175,6 @@ export const lineLimit = async (command: string, ctx: Place, o: { readonly temp:
   return null;
 };
 
-/** **Why a line of the chat's asks first**, or null (`lineLimit`). */
-export const hardLimit = (command: string, ctx: ToolContext, temp: string | null, jailed = false): Promise<string | null> =>
-  lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), jailed, signal: ctx.signal });
+/** **Why a line of the chat's asks first**, or null (`lineLimit`). `run`: how its call runs it. */
+export const hardLimit = (command: string, ctx: ToolContext, temp: string | null, run: Pick<Extract<OwnCall, { readonly kind: 'shell' }>, 'jailed' | 'saved'> = {}): Promise<string | null> =>
+  lineLimit(command, ctx, { temp, since: turnBegan(ctx.cwd, ctx.turnId), jailed: run.jailed === true, saved: run.jailed === true ? run.saved : undefined, signal: ctx.signal });

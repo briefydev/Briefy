@@ -16,11 +16,15 @@
 // inside the folder run without asking, an edit in @
 import type { CanUseTool, HookCallback, Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { randomUUID } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { log } from '../core/log.js';
+import { attempt, tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { taken } from '../core/taken.js';
 import { forbidHook } from '../workers/claude-stream.js';
 import type { Names } from '../workers/env.js';
+import { jailFor, jailSpecOf, type Jail } from '../workers/jail.js';
 import { jailedCommands } from '../workers/jail-prefix.js';
 import { savedOutputs } from '../workers/own-chats.js';
 import { deltaIn, linesIn } from './calling.js';
@@ -63,7 +67,7 @@ const HARNESS = [
  *  Measured on 2.1.355 against a stand-in API: a Bash and a Monitor call, a SessionStart and a PreToolUse hook and a
  *  stdio server each ran through the prefix. The CLI itself runs as the person, on their login. A call of its shell is
  *  then `jailed`, so the door reads no publish off its words: the code-host door refuses one at the request. */
-type Sandboxed = { jailed: boolean; done: () => void; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string };
+type Sandboxed = { jailed: boolean; done: () => void; /** Where the CLI keeps this session's long outputs, as its hook last named its log. */ saved?: string; /** Opens that folder to a command about to run (`opensTo`). */ opens: (call: OwnCall) => Promise<void> };
 /** **Where the CLI keeps the `rm` it puts first on its commands' PATH**, a guard over the system's (read from 2.1.358): in
  *  its home, which is closed to them whole, so `rm` did not run. Opened to read and run, never to write; the login and
  *  settings beside it stay closed, and so does what a link in it names. */
@@ -80,6 +84,23 @@ export const CLI_OWN: Names = {
 };
 /** The environment the CLI is started with, and what the chat is told of it. */
 export type Shell = { readonly env: Readonly<Record<string, string>>; readonly said: string };
+/** **The session's own long outputs, opened to its commands**: the CLI names their folder on each call, and makes it with
+ *  the first one, both after the sandbox is drawn. So it is drawn again with that one folder to read, never to write,
+ *  before the first command that finds it there: `redrawn` writes the prefix the CLI already runs. Everything else in the
+ *  CLI's home stays closed, and so does what a link in the folder names. */
+const opensTo = (jail: Jail, redrawn: (jail: Jail) => void): Sandboxed['opens'] => {
+  const spec = jailSpecOf(jail);
+  let open = '';
+  return async (call) => {
+    const folder = call.kind === 'shell' ? call.saved : undefined;
+    if (spec === null || folder === undefined || folder === open) return;
+    const there = await tryCatch(() => stat(folder));
+    if (!there.ok || !there.value.isDirectory()) return;
+    const drawn = attempt(() => { redrawn(jailFor({ ...spec, shared: [...(spec.shared ?? []), folder] })); });
+    if (drawn.ok) open = folder;
+    else log(`the chat's saved outputs stay closed to its commands: ${drawn.error.message}`);
+  };
+};
 const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> => {
   const box = await own.sandbox?.({ programs: [rmGuard()] });
   if (box === undefined) return { env: {}, said: '' };
@@ -88,17 +109,20 @@ const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> =
   state.jailed = true;
   state.done = box.value.done;
   // The CLI runs on the daemon's whole environment and its settings'; its commands get a worker's, the proxy over it.
-  return { env: jailedCommands(box.value.jail, `chat-${randomUUID()}`, { env: box.value.env, keep: CLI_OWN }), said };
+  const who = `chat-${randomUUID()}`, prefixed = (jail: Jail) => jailedCommands(jail, who, { env: box.value.env, keep: CLI_OWN });
+  state.opens = opensTo(box.value.jail, prefixed);
+  return { env: prefixed(box.value.jail), said };
 };
 /** How the CLI names a server's tool: the user's own, asked about as their CLI's settings say. */
 const SERVER_TOOL = 'mcp__';
-/** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is, and a read with the
- *  folder of the session's own saved outputs. */
+/** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is, and that and a read
+ *  with the folder of the session's own saved outputs. */
 const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
   const call = ownCallOf(tool, input);
   if (call.kind === 'other' && tool !== QUESTION_TOOL && !PLAN_TOOLS.has(tool) && !LOOKS.has(tool) && !tool.startsWith(SERVER_TOOL)) return { ...call, unknown: true };
-  if (call.kind === 'read' && state.saved !== undefined) return { ...call, saved: state.saved };
-  return call.kind === 'shell' && state.jailed ? { ...call, jailed: true } : call;
+  const saved = state.saved === undefined ? {} : { saved: state.saved };
+  if (call.kind === 'read') return { ...call, ...saved };
+  return call.kind === 'shell' && state.jailed ? { ...call, jailed: true, ...saved } : call;
 };
 
 /** Only the host can register an SDK server; names and missing provenance grant no ownership. */
@@ -149,6 +173,7 @@ const asksHook =
     if (input.transcript_path !== '') state.saved = savedOutputs(input.transcript_path);
     const args = isObject(input.tool_input) ? input.tool_input : {};
     const call = callOf(input.tool_name, args);
+    await state.opens(call);
     // Its own plan mode asks for every edit but the plan file it writes; asked here, that file would be refused too.
     if (call.kind === 'edit' && input.permission_mode === 'plan') return {};
     const asks = await own.asks?.(input.tool_name, args, call);
@@ -253,7 +278,7 @@ export type Harness = { readonly options: Partial<Options>; readonly heard: (m: 
 
 export const wholeHarness = (own: OwnDoor, prefix: string, cwd: string): Harness => {
   const calls: Calls = { written: new Map(), shown: new Set(), planning: new Set(), denied: new Map(), cwd };
-  const state: Sandboxed = { jailed: false, done: () => undefined };
+  const state: Sandboxed = { jailed: false, done: () => undefined, opens: () => Promise.resolve() };
   const callOf = callIn(state);
   return {
     options: {

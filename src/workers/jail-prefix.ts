@@ -13,7 +13,7 @@
 //
 // The CLI hands the script its whole shell line as `$1` ("including environment setup": it sources its shell snapshot
 // first), so the script runs `$1` with the shell the CLI wrote it for.
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { paths } from '../core/paths.js';
 import { quoted } from '../core/shell.js';
@@ -21,7 +21,7 @@ import { BE_BUN } from '../core/runtime.js';
 import { isObject } from '../core/schema.js';
 import type { Jail, Jailed } from './jail.js';
 import { spawnEnv, WORKER_NAMES, type Names } from './env.js';
-import { wholeWritten } from './jail-written.js';
+import { pendingOf, wholeWritten } from './jail-written.js';
 
 /** The shells the CLI writes its lines for: bash and zsh alone ("Other shells such as fish are not supported"). */
 const SHELLS: readonly string[] = ['zsh', 'bash'];
@@ -129,7 +129,8 @@ const keptOnly = (also: Names): string => {
 
 /** **A one-line script that enters the jail** — a CLI's own (`codex.ts`), or the prefix for a CLI's commands — under
  *  Briefy's home, which the jail hides: `exec` of the jailed command, `tail` after it ("$@", or "$1"). One that keeps
- *  only some names takes the line alone, as `$1`. */
+ *  only some names takes the line alone, as `$1`. Written again under its name, it is replaced whole: a command starting
+ *  meanwhile runs the old script or the new one, never half of one. */
 export const jailScript = (name: string, jailed: Jailed, tail: string, options: ScriptOptions = {}): string => {
   const { note = '', session = false, env = {}, keep } = options;
   const dir = join(paths.home, 'jails');
@@ -141,8 +142,9 @@ export const jailScript = (name: string, jailed: Jailed, tail: string, options: 
   const start = keep === undefined ? `${prefix}exec ` : `${keptOnly(keep)}exec env -i "$@" ${prefix}`;
   const run = session ? sessionCommand(jailed) : jailed;
   const command = [run.file, ...run.args];
-  writeFileSync(script, `#!/bin/sh\n${note === '' ? '' : `# ${note}\n`}${start}${command.map(quoted).join(' ')} ${keep === undefined ? tail : '"$line"'}\n`, { mode: OWNER_RUNS });
-  chmodSync(script, OWNER_RUNS);
+  const pending = pendingOf(script);
+  writeFileSync(pending, `#!/bin/sh\n${note === '' ? '' : `# ${note}\n`}${start}${command.map(quoted).join(' ')} ${keep === undefined ? tail : '"$line"'}\n`, { flag: 'wx', mode: OWNER_RUNS });
+  renameSync(pending, script);
   return script;
 };
 

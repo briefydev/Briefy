@@ -12,7 +12,7 @@ import { notFromAPhone } from '../core/relay.js';
 import { riskOf } from '../core/secrets.js';
 import type { HarnessAsk, OwnCall } from '../providers/types.js';
 import { agentShared } from '../workers/agent-homes.js';
-import { keptSecret, secretPlace } from '../workers/jail.js';
+import { keptSecret, liesIn, secretPlace } from '../workers/jail.js';
 import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
 import { heldPlaces } from './held-places.js';
 import { calledAs, defineTool, inWords, type Permission, type Tool, type ToolContext } from './types.js';
@@ -66,7 +66,7 @@ const read = defineTool({ name: 'read_file', description: 'a read', schema: onPa
 /** A read of a login or a key (`jail.ts secretPlace`, but for an agent CLI's skills, commands and the like:
  *  `agentShared`): what is read goes to the model's vendor, so it
  *  is a card on every dial. No worker may read these at all. */
-const readSecret = defineTool({ name: 'read_file', description: 'a read of a secret', schema: onPath, permission: 'outward', cost: 'io', asked: (i) => `read ${i.path}? It holds secrets.`, handler: never });
+const readSecret = defineTool({ name: 'read_file', description: 'a read of a secret', schema: onPath.extend({ why: z.string() }), permission: 'outward', cost: 'io', asked: (i) => `read ${i.path}? It ${i.why}.`, handler: never });
 
 /** How much of another tool's input its card shows. */
 const SHOWN_CHARS = 160;
@@ -151,12 +151,17 @@ const editTool = async ({ path, change }: Extract<OwnCall, { readonly kind: 'edi
   return { tool: (await freeEdit(cwd, path)) ? edit : editAsked, input: { path: relative(cwd, resolve(cwd, path)), ...shown } };
 };
 
-/** A read that holds a secret: a login or a key under the home, but for an agent CLI's skills and the like, and a
+const HOLDS = 'holds secrets';
+/** Said of a file closed for where it lies, whose name is no key's or login's: what is in it is not known. */
+const BESIDE = 'is kept where logins and keys are';
+/** Why a read asks first, or null. One that holds a secret does: a login or a key under the home, but for an agent CLI's skills and the like, and a
  *  project's own (`.env`, a key), as a command that reads one is. Briefy's own records are no secret to read, nor is a
  *  long output of this session's own calls, by where the disk has it: a link there to a login is the login. */
-export const secretRead = (cwd: string, { path: named, saved }: Extract<OwnCall, { readonly kind: 'read' }>): boolean => {
-  const path = resolve(cwd, named), given = saved !== undefined && within(onDiskSoFar(saved), onDiskSoFar(path));
-  return (secretPlace(path) && !given && !agentShared(path)) || riskOf(path) === 'secret';
+export const secretRead = (cwd: string, { path: named, saved }: Extract<OwnCall, { readonly kind: 'read' }>): string | null => {
+  const path = resolve(cwd, named), given = saved !== undefined && liesIn(path, [saved]);
+  if (riskOf(path) === 'secret') return HOLDS;
+  if (!secretPlace(path) || given || agentShared(path)) return null;
+  return riskOf(onDiskSoFar(path)) === 'secret' ? HOLDS : BESIDE;
 };
 
 /** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. A
@@ -165,8 +170,10 @@ export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>
   switch (call.kind) {
     case 'edit':
       return editTool(call, cwd, o);
-    case 'read':
-      return secretRead(cwd, call) ? { tool: readSecret, input: { path: resolve(cwd, call.path) } } : { tool: read, input: { path: call.path } };
+    case 'read': {
+      const why = secretRead(cwd, call);
+      return why === null ? { tool: read, input: { path: call.path } } : { tool: readSecret, input: { path: resolve(cwd, call.path), why } };
+    }
     case 'other':
       return { tool: call.unknown === true ? otherOwn : other, input: { name: call.name, input: call.input } };
   }

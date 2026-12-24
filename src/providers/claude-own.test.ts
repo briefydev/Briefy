@@ -87,7 +87,9 @@ describe('wholeHarness', () => {
       return said?.behavior === 'deny' ? said.message : 'read';
     };
     expect(await read(files.output)).toBe('read');
-    for (const file of [files.link, files.key, files.other, files.log, files.login, join(homedir(), '.ssh', 'id_rsa')]) expect(await read(file), file).toContain('holds secrets, and on full-auto nobody is asked');
+    for (const file of [files.link, files.key, files.login, join(homedir(), '.ssh', 'id_rsa')]) expect(await read(file), file).toContain('holds secrets, and on full-auto nobody is asked');
+    // Closed for where it lies: what is in it is not known, and not said.
+    for (const file of [files.other, files.log]) expect(await read(file), file).toContain(`${file} is kept where logins and keys are, and on full-auto nobody is asked`);
   });
 
   it('carries CLI ownership into the existing gate and rejects malformed provenance', async () => {
@@ -439,6 +441,13 @@ const onBwrap = ((here) => here.ok && here.value === 'bwrap')(detectJailBackend(
 // where the code-host door refuses a publish at the request. So the door reads no publish off its words, and a push
 // goes through Briefy's git tool, on a card.
 describe('the chat’s own commands', () => {
+  /** A line as the CLI hands its prefix one, and all it said: never a blocking spawn, since the proxy answers on this process. */
+  const lineRun = (prefix: string, cwd: string) => (line: string): Promise<string> => new Promise((resolve) => { execFile(prefix, [line], { cwd, encoding: 'utf8' }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); }); });
+  /** The hooks before a command of the session whose log this is. */
+  const hooked = async ({ options }: ReturnType<typeof wholeHarness>, command: string, log: string): Promise<void> => {
+    for (const hook of options.hooks?.PreToolUse?.[0]?.hooks ?? []) await run(hook, { ...pre('Bash', { command }, 'b1'), transcript_path: log });
+  };
+
   inSandbox('run in Briefy’s sandbox for the whole session: a push refused at the door with no card, git’s config, the CLI’s settings and servers unwritten, the daemon’s keys unset', async () => {
     const dir = await fixtureRepo({ 'a.txt': 'one\n', '.mcp.json': '{"mcpServers":{}}' }, 'base');
     const asked: string[] = [];
@@ -500,7 +509,7 @@ describe('the chat’s own commands', () => {
     const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => toolCtx(dir) }), '', dir);
     const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
     vi.unstubAllEnvs();
-    const run = (line: string): Promise<string> => new Promise((resolve) => { execFile(prefix, [line], { cwd: dir, encoding: 'utf8' }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); }); });
+    const run = lineRun(prefix, dir);
     try {
       expect([await run(`PATH="${guard}:$PATH" && rm gone.txt`), existsSync(join(dir, 'gone.txt'))]).toEqual(['guarded\n', false]);
       expect(await run('nice -n 5 echo ran')).toBe('ran\n');
@@ -508,6 +517,42 @@ describe('the chat’s own commands', () => {
       expect((await run(refused.map((file) => `cat "${file}"`).join('; '))).includes('held')).toBe(false);
       await run(`echo x >> "${join(guard, 'rm')}"; echo x > "${join(guard, 'new')}"`);
       expect([readFileSync(join(guard, 'rm'), 'utf8').endsWith('"$@"\n'), existsSync(join(guard, 'new'))]).toEqual([true, false]);
+    } finally { harness.done?.(); await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  // The CLI makes the folder with its first long output, after the sandbox is drawn, and names it on every call.
+  inSandbox('read a long output of their own session back, and nothing else of the CLI’s home', async () => {
+    const dir = await fixtureRepo({ 'a.txt': 'one\n' }, 'base'), home = realpathSync(await tempDir()), project = join(home, 'projects', 'p'), saved = join(project, 's1', 'tool-results'), other = join(project, 's2', 'tool-results');
+    mkdirSync(other, { recursive: true });
+    const log = join(project, 's1.jsonl'), closed = [log, join(project, 's2.jsonl'), join(other, 'b2.txt'), join(home, '.credentials.json'), join(home, 'settings.json')];
+    for (const file of closed) writeFileSync(file, 'held');
+    vi.stubEnv('CLAUDE_CONFIG_DIR', home);
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    const ctx = toolCtx(dir);
+    const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => 'full-auto' } }) }), '', dir);
+    const line = lineRun((await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '', dir);
+    /** A command as the CLI runs one: its hooks, its question, then the line; or why it was refused. */
+    const bash = async (command: string): Promise<string> => {
+      await hooked(harness, command, log);
+      const said = await harness.options.canUseTool?.('Bash', { command }, ask);
+      return said?.behavior === 'deny' ? said.message : line(command);
+    };
+    try {
+      expect(await bash('echo ran')).toBe('ran\n');
+      const output = join(saved, 'b1.txt'), link = join(saved, 'link.txt');
+      mkdirSync(saved, { recursive: true });
+      writeFileSync(output, 'first\nneedle\nlast\n');
+      symlinkSync(join(home, '.credentials.json'), link);
+      expect([await bash(`grep -n needle "${output}"`), await bash(`tail -n 1 "${output}"`)]).toEqual(['2:needle\n', 'last\n']);
+      for (const file of [...closed, link]) {
+        expect(await bash(`cat "${file}"`), file).toContain('not run: it opens a folder where keys and logins are kept');
+        expect(await line(`cat "${file}"`), file).not.toContain('held');
+      }
+      await line(`echo x >> "${output}"; echo x > "${join(saved, 'new')}"`);
+      expect([readFileSync(output, 'utf8'), existsSync(join(saved, 'new'))]).toEqual(['first\nneedle\nlast\n', false]);
+      // Another session's call opens its own outputs and closes these.
+      await hooked(harness, 'ls', join(project, 's2.jsonl'));
+      expect([await line(`cat "${join(other, 'b2.txt')}"`), (await line(`cat "${output}"`)).includes('needle')]).toEqual(['held', false]);
     } finally { harness.done?.(); await endTurn(dir, 't1'); }
   }, 60_000);
 

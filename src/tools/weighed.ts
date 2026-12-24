@@ -30,7 +30,7 @@ const dialOf = (ctx: ToolContext): 'auto-edits' | 'full-auto' | null => {
 export const weighed = async (call: Command, ctx: ToolContext): Promise<{ readonly why: string | null; readonly snap: Snap | null }> => {
   const { command } = call;
   const dial = dialOf(ctx);
-  const limit = await hardLimit(command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call.jailed === true);
+  const limit = await hardLimit(command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call);
   if (limit !== null) return { why: limit, snap: null };
   const req = describePermission('Bash', { command }, ctx.cwd);
   if (plainlyLooks(req)) return { why: null, snap: null };
@@ -47,8 +47,8 @@ export const weighed = async (call: Command, ctx: ToolContext): Promise<{ readon
 export const asksFirst = async (call: OwnCall, ctx: ToolContext): Promise<boolean> => {
   const planning = ctx.tasks.profile() === 'plan';
   if (call.kind === 'edit') return planning;
-  if (call.kind !== 'shell') return call.kind === 'read' && secretRead(ctx.cwd, call);
-  if ((await hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call.jailed === true)) !== null) return true;
+  if (call.kind !== 'shell') return call.kind === 'read' && secretRead(ctx.cwd, call) !== null;
+  if ((await hardLimit(call.command, ctx, await turnScratch(ctx.cwd, ctx.turnId), call)) !== null) return true;
   return (planning || dialOf(ctx) !== null) && !plainlyLooks(describePermission('Bash', { command: call.command }, ctx.cwd));
 };
 
@@ -59,8 +59,10 @@ export const skipped = (why: string | null, ctx: ToolContext): string | null => 
   return how === undefined || !nobodyAskedFor(ctx.tasks.profile()) ? null : `not run: ${why ?? ''}, and on full-auto nobody is asked. ${how} Say so once in your answer and carry on with the rest.`;
 };
 /** The same for a file of secrets the model's own harness would read (`own.ts secretRead`). */
-export const skippedRead = (call: Extract<OwnCall, { readonly kind: 'read' }>, ctx: ToolContext): string | null =>
-  secretRead(ctx.cwd, call) && nobodyAskedFor(ctx.tasks.profile()) ? `not read: ${call.path} holds secrets, and on full-auto nobody is asked. The user can open it themselves. Say so once in your answer and carry on with the rest.` : null;
+export const skippedRead = (call: Extract<OwnCall, { readonly kind: 'read' }>, ctx: ToolContext): string | null => {
+  const why = secretRead(ctx.cwd, call);
+  return why !== null && nobodyAskedFor(ctx.tasks.profile()) ? `not read: ${call.path} ${why}, and on full-auto nobody is asked. The user can open it themselves. Say so once in your answer and carry on with the rest.` : null;
+};
 
 /** The card's question: why it asks first, then the whole command, since the yes is to every word of it. */
 export const askedOf = (command: string, why: string | null): string =>
