@@ -17,7 +17,7 @@ import { notOnGithub } from '../harness/pr-publication.js';
 import { pushedOnly } from '../harness/pr-publication-remote.js';
 import { lfsFirst, NESTED, plantedConfig, shutEnv, shutGit } from '../harness/git-shut.js';
 import { gitPlaces } from './held-places.js';
-import { programSaid, settingSaid } from './git-program-said.js';
+import { optionSaid, programSaid } from './git-program-said.js';
 import { pushSaid } from './git-push-said.js';
 import { pushHeld } from './push-secrets.js';
 
@@ -112,11 +112,12 @@ const configKey = (rest: readonly string[]): string => {
   }
   return (names[0] === 'set' ? names[1] : names[0]) ?? '';
 };
-/** The option or the key by which a `config` line sets what could name a program; undefined where it sets none. */
+/** The option or the key by which a `config` line sets what could name a program, '' where it names neither (`config -e`);
+ *  undefined where it sets none. */
 const configSetsAProgram = (rest: readonly string[]): string | undefined => {
   if (listing('config', rest)) return undefined;
   const key = configKey(rest);
-  return rest.find((a) => CONFIG_ELSEWHERE.test(a)) ?? (rest.some((a) => CONFIG_REMOVES.test(a)) || PLAIN_KEY.test(key) ? undefined : key === '' ? rest[0] : key);
+  return rest.find((a) => CONFIG_ELSEWHERE.test(a)) ?? (rest.some((a) => CONFIG_REMOVES.test(a)) || PLAIN_KEY.test(key) ? undefined : key);
 };
 
 /** **A line that hands git a program** (security pass 2026-09-25, measured on git 2.50): `grep -O<cmd>`, `rebase -x
@@ -125,7 +126,7 @@ const configSetsAProgram = (rest: readonly string[]): string | undefined => {
  *  leave the machine, and full-auto was never consent to that (§13). Never a phone's, whose `!` line is refused for
  *  the same reason. Only look-only options may come before the verb: `-c`, `--config-env`, `--exec-path` name one. */
 const PROGRAM_VERBS: ReadonlySet<string> = new Set(['difftool', 'mergetool', 'filter-branch']);
-/** By verb, the word of the line that does it. */
+/** By verb, the word of the line that does it; '' where the verb alone does. */
 const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => string | undefined> = new Map<string, (rest: readonly string[]) => string | undefined>([
   ['grep', (rest) => rest.find(grepPager)],
   ['rebase', (rest) => rest.find((a) => /^-[a-zA-Z]*x/u.test(a) || spells(a, '--exec', '--ex'))],
@@ -138,7 +139,7 @@ const PROGRAM_FLAGS: ReadonlyMap<string, (rest: readonly string[]) => string | u
  *  asked about for this always says so. */
 const programIn = ({ verb, lead, rest }: Line): string | null => {
   const at = lead.findIndex((a) => !LOOKS.has(a));
-  if (at !== -1) return settingSaid(lead.slice(at));
+  if (at !== -1) return optionSaid(lead.slice(at));
   const word = PROGRAM_VERBS.has(verb) ? '' : PROGRAM_FLAGS.get(verb)?.(rest);
   return word === undefined ? null : programSaid(verb, word);
 };

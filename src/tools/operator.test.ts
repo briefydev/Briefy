@@ -446,9 +446,12 @@ describe('the git tool (know and act)', () => {
 
   it.each([
     [['switch', '-c', 'x'], ['-c', 'protocol.file.allow=always', 'submodule', 'add', '../lib', 'lib'], '“-c protocol.file.allow” gives git a setting, and a setting can name a program for git to run outside the sandbox. Run “git switch -c x && git -c protocol.file.allow=always submodule add ../lib lib” in this checkout?'],
-    [['--no-pager', '--exec-path=/tmp', 'log'], null, '“--exec-path” gives git a setting, and a setting can name a program for git to run outside the sandbox. Run “git --no-pager --exec-path=/tmp log” in this checkout?'],
-    [['config', '--global', 'core.pager', 'less'], null, '“git config core.pager” gives git a setting, and a setting can name a program for git to run outside the sandbox. Run “git config --global core.pager less” in this checkout?'],
-    [['config', '-e'], null, '“git config -e” gives git a setting, and a setting can name a program for git to run outside the sandbox. Run “git config -e” in this checkout?'],
+    [['--no-pager', '--exec-path=/tmp', 'log'], null, 'Briefy does not know that “--exec-path” only changes how git’s output looks, and an option before the git command can have git run another program, outside the sandbox. Run “git --no-pager --exec-path=/tmp log” in this checkout?'],
+    [['config', '--global', 'core.pager', 'less'], null, '“git config core.pager” changes git’s settings, and a setting can name a program for git to run outside the sandbox. Run “git config --global core.pager less” in this checkout?'],
+    [['--version'], null, 'Briefy does not know that “--version” only changes how git’s output looks, and an option before the git command can have git run another program, outside the sandbox. Run “git --version” in this checkout?'],
+    [['--config-env=diff.external=EDITOR', 'diff'], null, '“--config-env diff.external” gives git a setting, and a setting can name a program for git to run outside the sandbox. Run “git --config-env=diff.external=EDITOR diff” in this checkout?'],
+    [['config', '--global', 'set', 'core.pager', 'less'], null, '“git config core.pager” changes git’s settings, and a setting can name a program for git to run outside the sandbox. Run “git config --global set core.pager less” in this checkout?'],
+    [['config', '--global', '-e'], null, '“git config” changes git’s settings, and a setting can name a program for git to run outside the sandbox. Run “git config --global -e” in this checkout?'],
     [['rebase', '--exec=make', 'main'], null, '“git rebase --exec” can have git run another program, outside the sandbox. Run “git rebase --exec=make main” in this checkout?'],
     [['submodule', 'foreach', 'ls'], null, '“git submodule foreach” can have git run another program, outside the sandbox. Run “git submodule foreach ls” in this checkout?'],
     [['difftool', 'HEAD'], null, '“git difftool” can have git run another program, outside the sandbox. Run “git difftool HEAD” in this checkout?'],
