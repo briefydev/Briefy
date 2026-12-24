@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { lastUndo, lineBack, type Undo } from '../core/undo.js';
 import { err, ok } from '../core/result.js';
 import type { Booted } from './boot.js';
-import type { Handler } from './taking.js';
+import { taking, type Handler } from './taking.js';
 import type { UndoAsk } from '../tools/types.js';
 import { bornBack, copiedBack, madeBack } from './made-back.js';
 
@@ -77,13 +77,11 @@ const ofTasks = (b: Pick<Booted, 'store'>, tasks: readonly string[], field: 'wor
  *  the line goes too, only what Briefy made (`made-back.ts`), and a safety net set up for it — or each stays, and why is
  *  said. Its folder is on `line.undone`, so its next birth asks (cards2-10). **What it takes is read from the log**
  *  (`lineBack`), never from the request: only the line's key is taken from that. */
-export const lineUndo = (b: Pick<Booted, 'bus' | 'tasks' | 'store'>): Handler => async (params) => {
-  const p = lineParams.safeParse(params);
-  if (!p.success) return err('line.undo needs {line}');
+export const lineUndo = (b: Pick<Booted, 'bus' | 'tasks' | 'store'>): Handler => taking(lineParams, 'line.undo needs {line}', async (p) => {
   const tail = b.store.recent(UNDOABLE, UNDO_TAIL);
-  const line = lineBack(tail.ok ? tail.value : [], p.data.line);
+  const line = lineBack(tail.ok ? tail.value : [], p.line);
   const stopped = line.tasks.filter((id) => b.tasks.kill(id).ok);
-  b.bus.emit({ type: 'line.undone', line: p.data.line, tasks: [...line.tasks], ...(line.born === undefined ? {} : { folder: line.born.folder }) });
+  b.bus.emit({ type: 'line.undone', line: p.line, tasks: [...line.tasks], ...(line.born === undefined ? {} : { folder: line.born.folder }) });
   const own = ofTasks(b, line.tasks, 'worktree');
   // Newest first: a later copy's commit is on top of an earlier one's.
   const copies: string[] = [];
@@ -94,4 +92,4 @@ export const lineUndo = (b: Pick<Booted, 'bus' | 'tasks' | 'store'>): Handler =>
   const back = [...copies, ...(line.made === undefined ? [] : [await madeBack(line.made, own, keep)]), ...(line.born === undefined ? [] : [await bornBack(line.born, own, keep)])];
   // The stops are already said by the undo itself (`core/undo.ts lineInverse` says); this adds only what it did not say.
   return ok([...(stopped.length === 0 && line.tasks.length > 0 ? ['nothing was running'] : []), ...back, ...kept.filter((k) => ![...back, ...kept].some((b) => b !== k && b.includes(k)))].join(' · '));
-};
+});

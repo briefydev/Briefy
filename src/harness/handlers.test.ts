@@ -335,7 +335,7 @@ describe('the person’s own terminal, connected', () => {
     await b.stop();
   });
 
-  it('is the one whose words leave a task the person’s alone, said to it or answered on its card', async () => {
+  it('is the one whose words leave a task the person’s alone, said to it or typed on its card', async () => {
     const b = await frontOn(await tempDir()), { handlers } = handlersFor(b);
     vi.spyOn(b.tasks, 'tell').mockReturnValue(ok('told'));
     vi.spyOn(b.tasks, 'keys').mockReturnValue(ok('typed'));
@@ -345,19 +345,34 @@ describe('the person’s own terminal, connected', () => {
       const as = (): Promise<typeof who> => Promise.resolve(who);
       await handlers.get('task.tell')?.({ taskId: `1${n}`, text: 'words' }, undefined, as);
       await handlers.get('task.keys')?.({ taskId: `2${n}`, bytes: 'words' }, undefined, as);
-      const answered = b.asker.ask('which?', ['a', 'b'], { taskId: `3${n}` });
-      await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'a' }, undefined, as);
-      await answered;
+      // One of the card's own answers, picked, is nobody's words; what is typed there is.
+      for (const [task, answer] of [['4', 'a'], ['3', 'neither']] as const) {
+        const answered = b.asker.ask('which?', ['a', 'b'], { taskId: `${task}${n}` });
+        await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer }, undefined, as);
+        await answered;
+      }
     };
     await said('here', '0');
     expect(marked).toEqual([]);
     await said('window', '1');
     await said('program', '2');
     expect(marked).toEqual(['11', '21', '31', '12', '22', '32']);
-    // Words that cannot be kept as another's are not passed on.
-    vi.spyOn(b.store, 'heardOthers').mockReturnValue(err(new Error('locked')));
-    vi.mocked(b.tasks.tell).mockClear();
-    expect([await handlers.get('task.tell')?.({ taskId: '1', text: 'words' }), vi.mocked(b.tasks.tell).mock.calls.length]).toEqual([err('not passed on: locked'), 0]);
+    // Words that were refused reached nobody.
+    vi.mocked(b.tasks.tell).mockReturnValue(err('it has ended'));
+    expect([await handlers.get('task.tell')?.({ taskId: '1', text: 'words' }), marked.length]).toEqual([err('it has ended'), 6]);
+    await b.stop();
+  });
+
+  it('is the one whose name for a task leaves it the person’s alone, and a name that was refused leaves it as it was', async () => {
+    const b = await frontOn(await tempRepo()), { handlers } = handlersFor(b), marked: string[] = [];
+    vi.spyOn(b.store, 'heardOthers').mockImplementation((id) => { marked.push(id); return ok(undefined); });
+    const filed = b.store.addTask('fix the flaky timer test', 'implement'), taskId = filed.ok ? filed.value : '';
+    const seen: number[] = [];
+    for (const [who, name] of [['here', 'mine'], ['program', '42'], ['program', 'theirs']] as const) {
+      await handlers.get('task.rename')?.({ taskId, name }, undefined, () => Promise.resolve(who));
+      seen.push(marked.length);
+    }
+    expect(seen).toEqual([0, 0, 1]);
     await b.stop();
   });
 });

@@ -2,7 +2,8 @@ import { openDb, type Db } from './db.js';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { tempDir } from '../workers/fixture.js';
-import { openedAt, rewind, seedStore } from './fixture.js';
+import { openedAt, rewind, seedStore, valueOf } from './fixture.js';
+import { keptHere } from './store-repo.js';
 import { BASE_VERSION, EVENTS_SCHEMA, openStore, SCHEMA_VERSION, USAGE_SCHEMA } from './store.js';
 import { MEMORIES_SCHEMA, MEMORY_SCOPE_V13 } from './store-memories.js';
 import { GOALS_V10, GOALS_V14, GOALS_V9 } from './store-goals.js';
@@ -128,6 +129,24 @@ describe('migrations forever', () => {
       opened.value.close();
       db.close();
     }
+  });
+
+  it('reads every fact kept before whose it is was asked as the person’s, and none written since', async () => {
+    const path = join(await tempDir(), 'v72.sqlite');
+    seedStore([], path).close();
+    const db = openDb(path);
+    rewind(db, 72);
+    db.exec("INSERT INTO memories (rowid, text, tags, kind, source, at, confirmed) VALUES (1, 'an old rule', '', 'rule', 'you', 123, 1)");
+    db.close();
+    const store = openedAt(path);
+    expect(store.insertMemory({ text: 'a rule since', kind: 'rule', source: 'turn:t1' }).ok).toBe(true);
+    const texts = (from: typeof store): readonly string[] => valueOf(from.byKind('rule')).map((m) => m.text).sort();
+    expect([texts(keptHere(store)), texts(store)]).toEqual([['an old rule'], ['a rule since', 'an old rule']]);
+    store.close();
+    // The next start marks nothing more.
+    const again = openedAt(path);
+    expect(texts(keptHere(again))).toEqual(['an old rule']);
+    again.close();
   });
 
   it('upgrades a main v54 store without losing task exits or goal instructions', async () => {

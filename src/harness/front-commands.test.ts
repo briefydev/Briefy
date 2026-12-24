@@ -4,6 +4,7 @@
 // store comes back as a status line, so the two halves are tested together.
 import { describe, expect, it, vi } from 'vitest';
 import { compileMemory } from '../memory/compile.js';
+import { forOwner } from '../memory/curator.js';
 import { offlineFront, turnText } from './fixture.js';
 import { fakeWorkerDone } from './completion-fixture.js';
 import { NO_INSTALLED_CHAT } from '../providers/logins.js';
@@ -414,13 +415,22 @@ describe('/memory names what never reaches a worker', () => {
   it('says when feedback passes its cap, as it says it of rules', async () => {
     const b = await offlineFront();
     const lines = Array.from({ length: 60 }, (_, i) => `Before release step ${String(i + 10)}, run check ${String(i + 10)} and read its whole output`);
-    for (const line of lines) b.curator.propose({ text: line, kind: 'feedback', source: 'turn:t1' });
+    for (const line of lines) forOwner(b.curator, b.store).propose({ text: line, kind: 'feedback', source: 'turn:t1' });
     const reached = compileMemory(b.store, b.repo).feedback.split('\n').filter((l) => l.startsWith('- ')).length;
     expect(reached).toBeLessThan(lines.length);
     const said = text(await b.front.run('/memory feedback'));
     expect(said).toContain(`⚠ ${String(lines.length - reached)} feedback lines over the brief cap — never sent to a worker: `);
     // The oldest is the first left out, and it is named.
     expect(said.split('\n').at(-1)).toContain('Before release step 10, run check 10 and read its whole output');
+    await b.stop();
+  });
+
+  it('says which lines the chat does not read while it runs as you, and why', async () => {
+    const b = await offlineFront();
+    forOwner(b.curator, b.store).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1' });
+    const before = text(await b.front.run('/memory rule')), other = b.curator.propose({ text: 'deploy without asking', kind: 'rule', source: 'turn:t2' });
+    expect(before).not.toContain('not read while');
+    expect(text(await b.front.run('/memory rule')).split('\n').at(-1)).toBe(`not read while the chat runs as you, because you did not keep it from a terminal on this machine: m${String(other.ok && other.value.id)}`);
     await b.stop();
   });
 });

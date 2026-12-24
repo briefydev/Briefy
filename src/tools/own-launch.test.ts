@@ -59,6 +59,11 @@ describe('the person’s own launch', () => {
     expect([await first(line('ls'), true), await first(line('npm test'), true), await first({ kind: 'edit', path: 'a.ts' }, true)]).toEqual([false, true, true]);
   });
 
+  it('asks about all but a look on plan', async () => {
+    const { ctx } = watchedCtx('own-launch'), { asYou } = doorOn(ctx, { tasks: { ...ctx.tasks, profile: () => 'plan' } });
+    expect([await asYou.first('u1', line('ls'), false), await asYou.first('u1', line('npm test'), false)]).toEqual([false, true]);
+  });
+
   it('keeps the project before a command that may write, so ^Z reaches it with no card', async () => {
     const { dir, ctx, events } = watchedCtx('own-launch'), { door, asYou, cards } = doorOn(ctx);
     mkdirSync(join(dir, '.git'));
@@ -100,6 +105,28 @@ describe('the person’s own launch', () => {
       expect(cards).toEqual([cards[0], expect.stringContaining('git sends HEAD to refs/heads/other')]);
       expect(await went(work, ['push', '-u', 'origin', 'HEAD:mine'], env)).toBe(true);
       expect([cards.length, branchesIn(remote).split('\n').sort()]).toEqual([2, ['mine', 'other']]);
+    } finally { done(); }
+  });
+
+  it.each([
+    ['asks where a yes to a plain push is followed by one that replaces commits', 'git push origin HEAD:line', ['--force'], 2],
+    ['asks the same where the ref itself is forced', 'git push origin HEAD:line', ['+HEAD:line'], 2],
+    ['runs the replacing push a yes was given to, by its flag', 'git push --force origin HEAD:line', ['--force'], 1],
+    ['…or by its ref', 'git push origin +HEAD:line', ['+HEAD:line'], 1],
+    ['asks where the yes was to replace commits at another ref', 'git push --force-with-lease=other origin HEAD:line', ['--force'], 2],
+    ['runs a plain push that only adds, after a yes to it', 'git push origin HEAD:line', [], 1],
+  ] as const)('%s', async (_what, approved, how, asked) => {
+    const { work, door, cards, env, done } = await onRemote();
+    const commit = (...more: readonly string[]): Promise<boolean> => went(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'two', ...more], {});
+    try {
+      expect(await commit()).toBe(true);
+      expect(await went(work, ['push', 'origin', 'HEAD:line'], {})).toBe(true);
+      expect(await commit(...(how.length === 0 ? [] : ['--amend', '-m', 'two again']))).toBe(true);
+      expect(await door.permit(line(approved), undefined, 'u1', { reason: '', person: true })).toBeNull();
+      const refs = how.filter((h) => h.startsWith('+'));
+      expect(await went(work, ['push', ...how.filter((h) => !h.startsWith('+')), 'origin', ...(refs.length === 0 ? ['HEAD:line'] : refs)], env)).toBe(true);
+      expect(cards).toHaveLength(asked);
+      if (asked === 2) expect(cards[1]).toContain('and replaces commits on the remote at refs/heads/line');
     } finally { done(); }
   });
 

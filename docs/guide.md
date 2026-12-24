@@ -1022,9 +1022,14 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     side panel or a `--host` window, a turn about work that did not begin with you, and every worker. The side panel
     and `--host` windows are yours too, but use the sandbox for now. You signed in over ssh with a terminal counts as
     you at this machine.
-  - **Work stays yours while only you speak to it.** Once anyone else says something to a task (from a phone, a script or
-    another window) or adds a task to its goal, the chat goes on with that task and its whole goal in the sandbox, for
-    good. A turn the chat takes by itself as you reads only work that is still yours; other cards are only counted.
+  - **Work stays yours while only you speak to it.** Once anyone else types something to a task (from a phone, a script or
+    another window; a new name counts) or adds a task to its goal, the chat goes on with that task and its whole goal in
+    the sandbox, for good. Typed words are said once, on the task and in the chat, with where they came from. Picking one
+    of a card's own answers changes nothing, wherever it is picked. A fix that quotes comments on a pull request is
+    others' work from the start. A turn the chat takes by itself as you reads only work that is still yours; other cards are only counted.
+  - **Your session reads only what you had Briefy remember.** A rule or fact kept from a phone, a script, a program or
+    a worker is not read there; the sandbox's session and the workers read it as before. `/memory` names those lines. To
+    have one read, say it yourself in a terminal on this machine. What was kept before this version counts as yours.
   - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
     and the card goes on waiting.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
@@ -1036,7 +1041,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     row gives the CLI's own reason), its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so). After
     Briefy restarts, or you change the chat's model or key, the chat takes no turn as you until your next line.
   - **What still asks first**: every git push, asked by git itself and read for secrets (your yes is for that one push,
-    to that place, and no other), and a publish, a secret or a
+    to that place, and no other; a push that replaces commits on the remote asks again and says so, unless the command you
+    said yes to asked for that), and a publish, a secret or a
     delete past the project that Briefy reads in the command. `^Z` puts back the files a command changed; where no copy
     can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.
   - **What is weaker there than in the sandbox**: a script can read your environment and the hidden folders where logins

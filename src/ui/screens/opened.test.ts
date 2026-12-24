@@ -355,6 +355,10 @@ describe('the memory surface', () => {
     expect(text(memoryScreen({ ...MEMORY, at: 1 }).rows)).toContain('scan (scan)');
   });
 
+  it('says which lines the chat does not read while it runs as you', () => {
+    expect(text(memoryScreen({ ...MEMORY, notRead: ['not read while the chat runs as you: m2'] }).rows)).toContain('not read while the chat runs as you: m2');
+  });
+
   it('keeps the bar inside the list however far past the end it is asked to go', () => {
     expect(() => memoryScreen({ ...MEMORY, at: 99 })).not.toThrow();
     expect(text(memoryScreen({ ...MEMORY, at: 99 }).rows)).toContain('npm test');

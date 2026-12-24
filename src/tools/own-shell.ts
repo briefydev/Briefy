@@ -11,7 +11,7 @@ import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import { takeSnap } from '../harness/snapshot.js';
 import { PUBLISHING } from './hard-limit.js';
-import { pushNamed, pushStarted } from './named-push.js';
+import { isPush, pushNamed, type Named } from './named-push.js';
 import type { Push } from './push-ask.js';
 import { askedOf, limitOn, onlyLooks, skipped, weighed, type Command, type Snap } from './weighed.js';
 
@@ -34,8 +34,9 @@ type Commands = {
   /** Whether Briefy asks before the CLI's own check sees this command (`own-launch.ts`). One it does not ask about, and
    *  that may write, has the project kept first; where no copy can be, that is said once and the check still decides. */
   readonly first: (id: string, call: Command, ctx: ToolContext) => Promise<boolean>;
-  /** Whether the push git starts now is the very one a command's yes was given to (`named-push.ts`). Spent by asking. */
-  readonly pushNamed: (push: Push) => Promise<boolean>;
+  /** Whether the push git starts now, and what it replaces, is the very one a command's yes was given to (`named-push.ts`).
+   *  Spent by asking. */
+  readonly pushNamed: (push: Push, replaced: readonly string[]) => Promise<boolean>;
   /** What the model is told of the copy kept before this command, or null where there is none. */
   readonly kept: (id: string) => string | null;
   /** The command's answer came back: what it changed is what `^Z` puts back. */
@@ -46,7 +47,7 @@ type Commands = {
 export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: HarnessAsk) => Promise<string | null>): Commands => {
   const snaps = new Map<string, { readonly snap: Snap; readonly command: string }>();
   /** The push each command in hand was given a yes for, by the command's call. */
-  const named = new Map<string, string>(), unkept = new Set<string>();
+  const named = new Map<string, Named>(), unkept = new Set<string>();
   const names = async (callId: string | undefined, command: string, cwd: string): Promise<void> => {
     const push = await pushNamed(command, cwd);
     if (push !== null && callId !== undefined) named.set(callId, push);
@@ -63,8 +64,8 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
       }
       return false;
     },
-    pushNamed: async (push) => {
-      const started = await pushStarted(push), id = [...named].find(([, one]) => one === started)?.[0];
+    pushNamed: async (push, replaced) => {
+      const is = await isPush(push, replaced), id = [...named].find(([, one]) => is(one))?.[0];
       return id !== undefined && named.delete(id);
     },
     permit: async (call, ctx, { callId, asked }) => {

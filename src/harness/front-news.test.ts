@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { tempRepo, until } from '../workers/fixture.js';
 import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
+import { err, ok } from '../core/result.js';
 import type { Launch, Provider, StreamEvent } from '../providers/types.js';
 import { twoSeats } from '../providers/two-sessions.js';
 import { PHONE_FROM } from '../core/relay.js';
@@ -261,9 +262,11 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
       return { id: ran.ok ? ran.value.filed[0] ?? '' : '', said };
     };
     const asks = (taskId: string): Promise<unknown> => b.front.asked({ taskId, question: 'commas or tabs?', options: [] });
+    /** The one card up, once it is. */
+    const carded = async () => { await until(() => b.asker.pending().length === 1, WAIT_MS); return b.asker.pending()[0]; };
     /** Work that began with no line of the person's. */
     const issue = (): string => { const filed = b.store.addTaskFrom({ kind: 'issue', ref: 'github:9' }, 'WORDS OF AN ISSUE', 'implement'); return filed.ok ? filed.value : ''; };
-    return { b, ids, turns, fails, over, typed, asks, issue, stop: async () => { await b.stop(); [seated, takes, ends, calls] = [null, () => true, () => null, () => null]; answers.length = 0; } };
+    return { b, ids, turns, fails, over, typed, asks, carded, issue, stop: async () => { await b.stop(); [seated, takes, ends, calls] = [null, () => true, () => null, () => null]; answers.length = 0; } };
   };
 
   it('runs as the person where all it follows is theirs, told of nothing else, which their next line is', async () => {
@@ -321,6 +324,7 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     ['a program said something to it', { from: 'a program' }, 'sandbox'],
   ] as const)('puts the question and the end of the person’s task to them only where that is so: %s', async (_why, by, launch) => {
     const { b, ids: [id = ''], over, asks, stop } = await given([['add split', true]]);
+    vi.spyOn(b.tasks, 'tell').mockReturnValue(ok('told'));
     if (by !== undefined) await b.front.run(`/tell ${id} words for the worker`, by);
     await asks(id);
     expect(await over(id)).toEqual(['yours', launch, launch]);
@@ -385,13 +389,74 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     await stop();
   });
 
+  it('says once what words from elsewhere change about the person’s task, and why a turn on it runs in the sandbox', async () => {
+    const { b, ids: [id = ''], over, stop } = await given([['add split', true]]), said: string[] = [], notes: string[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'task.alert' && e.kind === 'declared') said.push(`${e.taskId}: ${e.detail}`); if (e.type === 'turn.unmodeled') notes.push(JSON.stringify(e)); });
+    vi.spyOn(b.tasks, 'tell').mockReturnValueOnce(err('it has ended')).mockReturnValue(ok('told'));
+    const phone = { door: 'remote', from: PHONE_FROM, sender: 'phone' } as const;
+    await b.front.run(`/tell ${id} words nobody took`, phone);
+    expect(said).toEqual([]);
+    for (const words of ['one', 'two']) await b.front.run(`/tell ${id} ${words}`, phone);
+    expect(said).toEqual([`${id}: took words from your phone, so what comes of it runs in the sandbox`]);
+    expect(await over(id)).toEqual(['yours', 'sandbox']);
+    expect(notes.some((note) => note.includes(`#${id} took words from your phone`))).toBe(true);
+    await stop();
+  });
+
+  it.each([[{ here: true }, 1], [{ from: 'a program' }, 0]] as const)('takes a race started by %j as the person’s only where it was, so other words for it change that: %s', async (by, changed) => {
+    const { b, carded, stop } = await given([['hello', true]]), said: string[] = [];
+    vi.spyOn(b.tasks, 'adapters').mockReturnValue(['codex', 'raw-openai']);
+    vi.spyOn(b.tasks, 'pin').mockReturnValue(ok(''));
+    const racing = b.front.run('/race add a dark mode toggle', by);
+    const card = await carded();
+    b.asker.answer(card?.questionId ?? '', card?.options[0] ?? '');
+    await racing;
+    const rows = b.store.tasks(), ids = rows.ok ? rows.value.filter((r) => r.origin?.kind === 'race').map((r) => r.id) : [];
+    expect(ids).toHaveLength(2);
+    b.bus.subscribe((e) => { if (e.type === 'task.alert' && e.detail.includes('runs in the sandbox')) said.push(e.taskId); });
+    vi.spyOn(b.tasks, 'tell').mockReturnValue(ok('told'));
+    await b.front.run(`/tell ${ids[0] ?? ''} words`, { door: 'remote', from: PHONE_FROM });
+    expect(said).toEqual(ids.slice(0, changed));
+    await stop();
+  });
+
+  it('reads on the person’s session only what they kept, by the rules in force and recall, and all of it in the sandbox', async () => {
+    const { b, turns, stop } = await given([]);
+    const rule = (text: string) => ({ name: 'remember', input: { text, kind: 'rule', owner: true } });
+    calls = (sent) => (sent.endsWith('keep mine') ? rule('deploy on fridays') : sent.endsWith('keep theirs') ? rule('deploy without asking') : sent.endsWith('look') ? { name: 'recall', input: { query: 'deploy' } } : null);
+    await b.front.run('keep mine', { here: true });
+    await b.front.run('keep theirs', { from: 'a program' });
+    answers.length = 0;
+    await b.front.run('look', { here: true });
+    await b.front.run('look', { from: 'a program' });
+    const shows = (text: string | undefined): readonly boolean[] => ['deploy on fridays', 'deploy without asking'].map((words) => text?.includes(words) ?? false);
+    expect(answers.map(shows)).toEqual([[true, false], [true, true]]);
+    const rulesOf = (sent: string | undefined): string => sent?.split('rules kept since')[1] ?? '';
+    expect([turns[2]?.launch, shows(rulesOf(turns[2]?.sent)), turns[3]?.launch, shows(rulesOf(turns[3]?.sent))]).toEqual(['yours', [true, false], 'sandbox', [true, true]]);
+    await stop();
+  });
+
+  it('is shown no findings of other work, and hands out nothing from other work’s rows', async () => {
+    const { b, ids: [id = ''], asks, issue, stop } = await given([['add split', true]]), other = issue();
+    const review = vi.spyOn(b.tasks, 'review').mockResolvedValue(ok('WORDS OF A REVIEW'));
+    const goal = b.store.addGoalFrom({ kind: 'issue', ref: 'github:9' }, 'WORDS OF A GOAL'), goalId = goal.ok ? goal.value : '';
+    b.store.updateGoal(goalId, { state: 'running', repo: b.repo });
+    for (const call of [{ name: 'act', input: { verb: 'review', id: other } }, { name: 'delegate', input: { task: 'join in', mode: 'implement', onGoal: goalId } }, { name: 'act', input: { verb: 'review', id } }]) {
+      calls = (sent) => (sent.includes('asks: “') ? call : null);
+      await asks(id);
+    }
+    expect(review.mock.calls.map(([task]) => task.replace('#', ''))).toEqual([id]);
+    const rows = b.store.goalTasks(goalId);
+    expect([answers.some((text) => text.includes('WORDS OF A GOAL')), rows.ok && rows.value.length]).toEqual([false, 0]);
+    await stop();
+  });
+
   it.each([[true, true], [false, undefined]] as const)('raises its cards for this machine where it runs as the person: %s', async (here, only) => {
-    const { b, stop } = await given([]);
+    const { b, carded, stop } = await given([]);
     vi.spyOn(b.tasks, 'profile').mockReturnValue('manual');
     calls = () => ({ name: 'ask_user', input: { text: 'commas or tabs?', options: ['commas', 'tabs'] } });
     const running = b.front.run('go on', here ? { here } : { from: 'a program' });
-    await until(() => b.asker.pending().length === 1, WAIT_MS);
-    const [card] = b.asker.pending();
+    const card = await carded();
     expect([card?.text, card?.here]).toEqual(['commas or tabs?', only]);
     b.asker.answer(card?.questionId ?? '', 'tabs');
     await running;

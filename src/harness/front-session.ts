@@ -5,7 +5,7 @@ import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { accountingParent } from './accounting-parent.js';
 import { invocationProvider } from './invocation-stream.js';
 import { carriedTurn } from './front-input.js';
-import { RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, carriedTo, answeredIn, RECAP_ROWS, TURN_ROWS, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
+import { FRONT, RAW } from '../core/budgets.js'; import { ACCOUNT_ASK, accountRoom, carriedTo, answeredIn, RECAP_ROWS, TURN_ROWS, type Carried, carriedInWords, carriedOver, letsGoAt, restartsAt } from '../providers/thread-carry.js';
 import { roundRoom } from '../providers/models.js'; import { sameAgain, searchOf, searchOpens, toldFirst, type SearchAllowance } from '../providers/search.js'; import { spentToday } from './spend.js';
 import { givenBack, modelTurn as takeModel } from '../providers/model-turns.js';
 import { cancellationSignal, createCancellation, onAbort } from '../core/abort.js';
@@ -304,6 +304,7 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
     heardBack(s.candidate.id);
     keep(result.value.messages);
     s.recent.push({ asked: t.input, said: result.value.text, at, from: t.from, launch: t.launch, ...(t.bare !== undefined || t.kind === 'event' ? { unasked: true } : {}) });
+    s.recent.splice(0, s.recent.length - FRONT.recapTurns);
     await eased(s, result.value, parent.value);
     return result;
   } finally { givenBack(turn); }

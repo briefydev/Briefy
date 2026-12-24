@@ -277,7 +277,7 @@ export type Provider = {
   readonly tune?: (effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max') => Promise<void>;
   /** **Which launch the next turn runs on**, on a path that has two: `yours` only where the turn is the person's own
    *  (`mine`) and the CLI took the dial's mode. `holds`: that launch's conversation holds its turns already. */
-  readonly sits?: (turn: { readonly mine: boolean }, signal: AbortSignal) => Promise<{ readonly launch: Launch; readonly holds: boolean }>;
+  readonly sits?: (turn: { readonly mine: boolean; /** Why a turn the chat takes by itself is not, where something said to its work is. */ readonly why?: string | undefined }, signal: AbortSignal) => Promise<{ readonly launch: Launch; readonly holds: boolean }>;
   /** …and the launch the turn running now was given: the sandbox where it was given none. */
   readonly seat?: () => Launch;
   /** …opened ahead of the first line: the person's own terminal is here. */

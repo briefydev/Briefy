@@ -21,6 +21,13 @@ const racing = async (h: ReturnType<typeof bootHarness>, adapters: readonly Adap
   return { pins, started, cards, said: await startRace({ store: h.store, bus: h.bus, tasks, ask }, 'add a dark mode toggle') };
 };
 
+it('keeps the person’s own turn it was started on with every attempt', async () => {
+  const h = bootHarness(), tasks = { ...noTasks, adapters: (): readonly AdapterId[] => ['codex', 'raw-openai'], pin: () => ok(''), start: () => undefined };
+  await startRace({ store: h.store, bus: h.bus, tasks, turn: 't1', ask: () => Promise.resolve('race') }, 'add a dark mode toggle');
+  const rows = h.store.tasks();
+  expect(rows.ok && rows.value.map((r) => [r.origin?.kind, r.origin?.facts?.turn])).toEqual([['race', 't1'], ['race', 't1']]);
+});
+
 const lastWord = (seen: readonly Stamped[], id: string): string => seen.filter((e): e is Extract<Stamped, { type: 'task.alert' }> => e.type === 'task.alert' && e.taskId === id).at(-1)?.detail ?? '';
 
 const reviewed = (h: ReturnType<typeof bootHarness>, id: string, blocking: number): void => {

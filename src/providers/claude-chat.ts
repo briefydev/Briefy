@@ -136,7 +136,7 @@ export const claudeBinaryCandidates = (ctx: CandidateContext, transport?: Transp
   const row = { mark: '✳', effort: 'none', cacheMinTokens: null, quota: 'plan', priced: false, saves: 'claude', sealed: null, signIn: { command: 'claude', args: ['auth', 'login'] } } as const;
   const seat = (model: string, on: OpenedOn | undefined, own = ctx.own, launch: Launch = 'sandbox'): Seat => claudeChatSeat({
     ...ctx, ...(on === undefined ? {} : { on }), planChat: UNSWITCHED, binary, model, effort: 'none', thinks: true,
-    ...(own === undefined ? {} : { harness: wholeHarness(own, ctx.prefix, ctx.cwd, launch) }),
+    ...(own === undefined ? {} : { harness: wholeHarness(own, ctx.prefixFor?.(launch) ?? ctx.prefix, ctx.cwd, launch) }),
   }, transport);
   // The chat has two sessions of it, the person's own lines' and every other's; an aside is one, in the sandbox.
   const open = (model: string) => (on?: OpenedOn): Provider => {

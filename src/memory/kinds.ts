@@ -85,6 +85,8 @@ export const proposalSchema = z.object({
    *  repo's own files. False: where its kind puts it (`SCOPED_KINDS`) — a row put back where it was. Left out: a new
    *  line, which the person's `fresh` setting places (`curator.ts placed`), whoever proposed it. */
   here: z.boolean().optional(),
+  /** The person kept it, in a turn or a command of theirs at this machine's own terminal (`store-memories.ts Memory.owner`). */
+  owner: z.literal(true).optional(),
 });
 /** A proposal as the curator files it: its place decided. */
 export type Proposal = z.infer<typeof proposalSchema> & { readonly here: boolean };

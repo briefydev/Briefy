@@ -97,3 +97,19 @@ export const onlyWork = (store: Store, of: (id: string) => boolean): Store => {
     recent: (...asked) => { const read = store.recent(...asked); return read.ok ? ok(read.value.filter(about)) : read; },
   };
 };
+
+const views = new WeakMap<Store, Store>();
+/** **The same store, showing only the memories the person kept** (`store-memories.ts Memory.owner`): all the chat reads of
+ *  them while it runs as the person. One view a store, so what is compiled from it is kept (`compile.ts`). */
+export const keptHere = (store: Store): Store => {
+  const made = views.get(store);
+  if (made !== undefined) return made;
+  const view: Store = {
+    ...store,
+    byKind: (...asked) => { const read = store.byKind(...asked); return read.ok ? ok(read.value.filter((m) => m.owner === true)) : read; },
+    memoryById: (id) => { const read = store.memoryById(id); return read.ok && read.value?.owner !== true ? ok(null) : read; },
+    recall: (query, limit, repo, scope) => store.recall(query, limit, repo, { ...scope, owner: true }),
+  };
+  views.set(store, view);
+  return view;
+};

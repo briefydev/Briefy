@@ -1,6 +1,7 @@
 // Where work came from is kept by the door that files it and read off the row, never off the words of its brief.
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { err, ok } from '../core/result.js';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
 import { openedAt as opened, valueOf as value } from './fixture.js';
@@ -175,11 +176,42 @@ describe('the door, in words', () => {
 });
 
 describe('whose work it is', () => {
-  const at = (rows: Readonly<Record<string, Origin & { readonly goalId?: string }>>) => {
-    const own = ownWork({ row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: row, goalId: row.goalId ?? null }; }, tasks: (goalId) => Object.keys(rows).filter((id) => rows[id]?.goalId === goalId) });
+  const ownIn = (rows: Readonly<Record<string, Origin & { readonly goalId?: string }>>, keep: (id: string) => boolean = () => true) => {
+    const said: string[] = [], own = ownWork({ keep, say: (id, words) => { said.push(`${id} ${words}`); }, row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: row, goalId: row.goalId ?? null }; }, tasks: (goalId) => Object.keys(rows).filter((id) => rows[id]?.goalId === goalId) });
     own.add('t1');
-    return own.traced;
+    return { ...own, said };
   };
+  const at = (rows: Parameters<typeof ownIn>[0]) => ownIn(rows).traced;
+
+  it('is the person’s for a race they started, and nobody else’s race', () => {
+    const traced = at({ 1: { kind: 'race', ref: 'r1', facts: { turn: 't1' } }, 2: { kind: 'race', ref: 'r2', facts: { turn: 't2' } }, 3: { kind: 'race', ref: 'r3' }, 4: { kind: 'merge-fix', ref: '1' } });
+    expect(['1', '2', '3', '4'].filter(traced)).toEqual(['1', '4']);
+  });
+
+  it('is not from when another’s words were taken, is said once, and stays the person’s where they were refused', async () => {
+    const kept = new Set<string>(), rows: Parameters<typeof ownIn>[0] = { g1: { kind: 'typed', ref: 't1' }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'typed', ref: 't1' } };
+    const own = ownWork({
+      row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: { ...row, facts: { others: kept.has(id) } }, goalId: row.goalId ?? null }; },
+      tasks: () => ['1'], keep: (id) => { kept.add(id); return true; }, say: (id, words) => { said.push(`${id} ${words}`); },
+    }), said: string[] = [];
+    own.add('t1');
+    expect(own.heard('phone')('1', () => err('it has ended'))).toEqual(err('it has ended'));
+    expect([own.traced('1'), own.traced('2'), said]).toEqual([true, true, []]);
+    const sending = own.heard('phone')('#1', () => Promise.resolve(ok('told')));
+    // On their way they may have been read already.
+    expect([own.traced('1'), said]).toEqual([false, []]);
+    await sending;
+    own.heard('slack')('1', () => ok('told'));
+    own.heard('slack')('g1', () => ok('told'));
+    expect([own.traced('1'), own.traced('g1'), own.traced('2'), own.why('g1')]).toEqual([false, false, true, '#1 took words from your phone']);
+    expect(said).toEqual(['1 took words from your phone, so what comes of it and of g1 runs in the sandbox']);
+  });
+
+  it('is nobody’s where that another spoke to it could not be kept', () => {
+    const own = ownIn({ 1: { kind: 'typed', ref: 't1' } }, () => false);
+    own.heard('program')('1', () => ok('told'));
+    expect([own.traced('1'), own.said]).toEqual([false, ['1 took words from another program on this machine, so what comes of it runs in the sandbox']]);
+  });
 
   it('is the person’s where every door leads back to a turn that ran as them', () => {
     const traced = at({

@@ -19,7 +19,7 @@ import { sessionPlanNow, keyNow, planNow } from './keys.js';
 import { planSaid } from './plan-limits.js';
 import { offlineCandidate } from './offline.js';
 import { OPENAI_URL, openaiProvider } from './openai.js';
-import type { Billing, CliTurnOptions, Dispatch, Effort, ManagedTool, OpenedOn, OwnDoor, Provider, Usage } from './types.js';
+import type { Billing, CliTurnOptions, Dispatch, Effort, Launch, ManagedTool, OpenedOn, OwnDoor, Provider, Usage } from './types.js';
 
 export type Candidate = {
   readonly id: string;
@@ -62,6 +62,8 @@ export type Candidate = {
 
 export type CandidateContext = CliTurnOptions & {
   readonly prefix: string;
+  /** …as one of the chat's two sessions opens on it, where they are not told the same. */
+  readonly prefixFor?: (launch: Launch) => string;
   readonly cwd: string;
   readonly tools: readonly ManagedTool[];
   readonly dispatch: Dispatch;

@@ -54,7 +54,7 @@ export const keepNow = (path: string): Copy | undefined => {
 /** Whose turn a call is on. The line is spent as its turn ends: a turn the CLI starts itself after it is nobody's. */
 const onTurn = (ctx: ToolContext): Parameters<typeof ownRefusal>[1] => ({ remote: ctx.turnDoor === 'remote', typed: personTyped(ctx) && (ctx.turnLine ?? '') !== '' });
 
-export const createOwnDoor = (o: { readonly permits: Permits; readonly context: () => ToolContext }): OwnDoor => {
+export const createOwnDoor = (o: { readonly permits: Permits; readonly context: () => ToolContext; readonly turn?: () => string }): OwnDoor => {
   const open = new Map<string, Open>();
   /** The files this turn has kept already: `^Z` goes back to before the turn's first edit of each. */
   const keptIn = new Map<string, Set<string>>();
@@ -79,9 +79,11 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
     const decision = await (asked.person ? carded : o.permits)(askedBy(tool, asked), input, ctx);
     return decision === 'allow' ? null : decision.refused;
   };
+  /** What a read or an edit is told with nobody asked. */
+  const unasked = (call: OwnCall, ctx: ToolContext): string | null => (call.kind === 'edit' && ctx.tasks.profile() === 'plan' ? PLANNED : call.kind === 'read' ? skippedRead(call, ctx) : null);
   const commands = ownCommands(dialled);
   return {
-    asYou: ownLaunch({ context: o.context, commands }),
+    asYou: ownLaunch({ context: o.context, commands, turn: o.turn }),
     apart: (mine, launch) => createOwnDoor({ ...o, context: () => sessionTurn(o.context(), { mine: mine(), launch }) }),
     measured: async (id) => {
       const kept = commands.kept(id);
@@ -94,9 +96,8 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
     permit: async (call, _signal, callId, asked = { reason: '', person: false }) => {
       const ctx = await plannedTurn(call, callId === undefined ? o.context() : forCall(o.context(), callId), asked);
       if (typeof ctx === 'string') return ctx;
-      if (call.kind === 'edit' && ctx.tasks.profile() === 'plan' && !asked.person) return PLANNED;
       if (call.kind === 'shell') return ownRefusal(call, onTurn(ctx)) ?? commands.permit(call, ctx, { callId, asked });
-      return (call.kind === 'read' && !asked.person ? skippedRead(call, ctx) : null) ?? dialled(await ownTool(call, ctx.cwd), ctx, asked);
+      return (asked.person ? null : unasked(call, ctx)) ?? dialled(await ownTool(call, ctx.cwd), ctx, asked);
     },
     asks: async (tool, _input, call) => !tool.startsWith('mcp__briefy__') && asksFirst(call, o.context()),
     question: (text, options, signal) => askPerson(text, options, { ctx: o.context(), signal }),

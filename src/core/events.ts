@@ -29,7 +29,7 @@ const replacedRow = z.object({
   text: z.string(),
   at: z.number(),
   // The row as it was, which a take-back writes into the store again: one this build cannot read whole is none to put back.
-  was: z.object({ kind: knownKind, source: z.string(), provenance, confidence: z.number(), expiresAt: z.number().nullable(), why: z.string(), tags: z.array(z.string()).readonly(), repo: z.string().nullable() }).optional().catch(undefined),
+  was: z.object({ kind: knownKind, source: z.string(), provenance, confidence: z.number(), expiresAt: z.number().nullable(), why: z.string(), tags: z.array(z.string()).readonly(), repo: z.string().nullable(), owner: z.literal(true).optional() }).optional().catch(undefined),
 });
 
 /** **A test run, read off what a command printed** (design #286 slice 9, block 5): its counts, how long it took where

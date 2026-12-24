@@ -95,10 +95,11 @@ export const answeredIn = (rows: readonly Stamped[]): Carried[] => {
 /** **What one of the chat's two sessions was not told of the other's turns**: all since the last line it answered itself,
  *  or every one where its conversation holds none (`holds`). Null where there is none. */
 const besides = (turns: readonly Carried[], { launch, holds }: { readonly launch: Launch; readonly holds: boolean }): string | null => {
-  const missed = turns.slice(holds ? turns.findLastIndex((t) => t.launch === launch && t.unasked !== true) + 1 : 0).filter((t) => !holds || (t.launch === 'yours') !== (launch === 'yours'));
+  const from = holds ? turns.findLastIndex((t) => t.launch === launch && t.unasked !== true) + 1 : 0;
+  const missed = turns.slice(from).filter((t) => !holds || (t.launch === 'yours') !== (launch === 'yours'));
   if (missed.length === 0) return null;
   const said = inWords(missed, FRONT.carryTokens), left = missed.length - said.length;
-  return ['This chat also answered these lines, in its other session. Oldest first, for context only:', ...(left === 0 ? [] : [`(${String(left)} older left out: the user has them on screen)`]), ...said].join('\n');
+  return ['This chat also answered these lines, in its other session. Oldest first, for context only:', ...(left > 0 ? [`(${String(left)} older left out: the user has them on screen)`] : from === 0 && turns.length >= FRONT.recapTurns ? ['(any older ones are left out: the user has them on screen)'] : []), ...said].join('\n');
 };
 
 /** What goes in front of a line: a new thread's recap, or what this session was not told of the other's turns. A turn the

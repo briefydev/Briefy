@@ -21,7 +21,7 @@ type Sat = Awaited<ReturnType<NonNullable<Provider['sits']>>>;
 const BOXED: Sat = { launch: 'sandbox', holds: true };
 
 /** Which session a turn runs on, on a path that has two; nothing where it has one. */
-export const satOn = async (provider: Provider, turn: { readonly mine: boolean }, signal: AbortSignal): Promise<Partial<Sat>> => (await provider.sits?.(turn, signal)) ?? {};
+export const satOn = async (provider: Provider, turn: Parameters<NonNullable<Provider['sits']>>[0], signal: AbortSignal): Promise<Partial<Sat>> => (await provider.sits?.(turn, signal)) ?? {};
 
 /** What the chat opens on, off the newest row a CLI's saved conversation left: both sessions', where it had two. */
 export const openedOn = (row: Stamped | undefined, by: string | undefined): OpenedOn => {
@@ -124,7 +124,8 @@ export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
     said.clear();
     return sat.value;
   };
-  const sits = async ({ mine }: { readonly mine: boolean }, signal: AbortSignal): Promise<Sat> => {
+  const sits: NonNullable<Provider['sits']> = async ({ mine, why }, signal) => {
+    if (!mine && why !== undefined) noted(boxedFor(why));
     const turn = o.turn(), sat = mine && !closed ? await seated(signal) : BOXED;
     last = { launch: sat.launch, turn };
     return sat;

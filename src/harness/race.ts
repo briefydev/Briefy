@@ -34,7 +34,7 @@ export const raceOf = (row: { readonly origin?: TaskRow['origin'] }): string | n
 /** The next race's name: one more than the races this store has seen. */
 const nextRace = (rows: readonly TaskRow[]): string => `r${String(rows.filter((r) => raceOf(r) !== null).length + 1)}`;
 
-type Racing = { readonly store: Store; readonly bus: EventBus; readonly tasks: TaskControls; readonly parentRequest?: RequestIdentity | undefined; /** The card a race is agreed to on: it spends once per attempt. */ readonly ask: Pick };
+type Racing = { readonly store: Store; readonly bus: EventBus; readonly tasks: TaskControls; readonly parentRequest?: RequestIdentity | undefined; /** The person's own turn it is started on: its attempts are theirs. */ readonly turn?: string | undefined; /** The card a race is agreed to on: it spends once per attempt. */ readonly ask: Pick };
 /** Every attempt of one race spends one request: the line's, or else the first attempt's (`accounting-parent.ts`). */
 const attemptFiled = (d: Racing, file: () => Result<string, Error>, first: string | undefined): Result<string, Error> => {
   const asked = d.parentRequest;
@@ -61,7 +61,7 @@ export const startRace = async (d: Racing, line: string): Promise<Result<string,
   let first: string | undefined;
   const brief = briefLine(intent);
   for (const adapter of adapters) {
-    const task = attemptFiled(d, () => d.store.addTaskFrom({ kind: 'race', ref: id, facts: { attempts: adapters.length, by: adapter } }, brief, intent.mode), first);
+    const task = attemptFiled(d, () => d.store.addTaskFrom({ kind: 'race', ref: id, facts: { attempts: adapters.length, by: adapter, ...(d.turn === undefined ? {} : { turn: d.turn }) } }, brief, intent.mode), first);
     if (!task.ok) continue;
     first ??= task.value;
     d.tasks.pin(task.value, adapter);

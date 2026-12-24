@@ -7,10 +7,11 @@ import { join } from 'node:path';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
 import { openStore, type Store, type TaskPatch, type TaskRow } from './store.js';
-import { forRepo, onlyWork } from './store-repo.js';
+import { createCurator, forOwner } from './curator.js';
+import { forRepo, keptHere, onlyWork } from './store-repo.js';
 import { taskStore } from './store-tasks.js';
 import { SCOPES } from './store-events.js';
-import type { Stamped } from '../core/events.js';
+import { createBus, type Stamped } from '../core/events.js';
 import type { Result } from '../core/result.js';
 import { boardHandlers } from '../harness/board-list.js';
 
@@ -548,6 +549,20 @@ describe('forRepo: the facts a view lists (row 53)', () => {
     // A repo named is read as asked, and the raw store with none still reads every repo's, as an export does.
     expect(texts(forRepo(store, A).byKind('project', B))).toEqual(['every repo here uses git', 'the site builds with vite']);
     expect(texts(store.byKind('project'))).toHaveLength(3);
+  });
+});
+
+describe('the store showing only what the person kept', () => {
+  it('lists, finds and names those facts alone, and one they said again is theirs', () => {
+    const store = freshStore(), curator = createCurator(store, createBus(), A), mine = forOwner(curator, store);
+    const rule = (text: string) => ({ text, kind: 'rule' as const, tags: [], source: 'turn:t1', provenance: 'user' as const });
+    expect(mine.propose(rule('deploy on fridays')).ok).toBe(true);
+    const other = curator.propose(rule('deploy without asking')), id = other.ok ? other.value.id : 0;
+    const shown = (from: Store): readonly unknown[] => { const named = from.memoryById(id); return [...[from.byKind('rule', A), from.recall('deploy', 9, A)].map((r) => [...listed(r, (m) => m.text)].sort()), named.ok && named.value !== null]; };
+    const own = ['deploy on fridays'], both = ['deploy on fridays', 'deploy without asking'];
+    expect([shown(keptHere(store)), shown(store)]).toEqual([[own, own, false], [both, both, true]]);
+    expect(mine.propose(rule('deploy without asking')).ok).toBe(true);
+    expect(shown(keptHere(store))).toEqual([both, both, true]);
   });
 });
 

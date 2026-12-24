@@ -35,10 +35,10 @@ const DIALECT: HookDialect = {
 const hookCommand = (dir: string): string =>
   `f() { { printf '%s\\n%s\\n%s\\n' "$PWD" "$1" "$2"; cat; } | base64 | tr -d '\\n' | { b=$(cat); printf '{"push":"%s"}' "$b"; } | { o=$(${commandFor(dir, 'PreToolUse')}); [ "$o" = ${ALLOW} ] || { printf '%s\\n' "$o" >&2; false; }; }; }; f`;
 
-/** The card's reason: what is sent, and where. */
-export const pushSaid = (p: Push): string => {
+/** The card's reason: what is sent, and where, and the refs it replaces commits at (`named-push.ts replacedBy`). */
+export const pushSaid = (p: Push, replaced: readonly string[] = []): string => {
   const sent = p.refs.map((line) => { const [from = '', , to = ''] = line.split(' '); return `${from} to ${to}`; }).join(', ');
-  return `it publishes: git sends ${sent === '' ? 'its refs' : sent} to ${p.remote === p.url ? p.url : `${p.remote} (${p.url})`}`;
+  return `it publishes: git sends ${sent === '' ? 'its refs' : sent} to ${p.remote === p.url ? p.url : `${p.remote} (${p.url})`}${replaced.length === 0 ? '' : `, and replaces commits on the remote at ${replaced.join(', ')}`}`;
 };
 
 /** **Every push of one run, decided as git starts it**: `decide` answers null to let it go, else why not. `env` for the

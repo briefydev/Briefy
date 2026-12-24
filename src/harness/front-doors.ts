@@ -1,0 +1,27 @@
+// The front's doors as one turn or one command is given them: which work they show, and whose words pass through them.
+import { err } from '../core/result.js';
+import { forOwner } from '../memory/curator.js';
+import { onlyWork } from '../memory/store-repo.js';
+import type { Heard } from '../memory/work-origin.js';
+import type { FrontOptions } from './front-options.js';
+
+const elsewhere = (what: string): string => `no ${what} in the work this turn is about`;
+/** The same doors on the work `of` says yes to: other work is not read, joined or shown, and its cards are only counted. */
+export const aboutOnly = (via: FrontOptions, of: ((id: string) => boolean) | undefined): FrontOptions => (of === undefined ? via : {
+  ...via, store: onlyWork(via.store, of),
+  tasks: { ...via.tasks, join: (goalId, ...rest) => (of(goalId) ? via.tasks.join(goalId, ...rest) : err(elsewhere(goalId))), review: (id, again) => (of(id.replace(/^#/u, '')) ? via.tasks.review(id, again) : Promise.resolve(err(elsewhere(`task ${id}`)))) },
+  asker: { ...via.asker, pending: () => via.asker.pending().map((q) => (of(q.taskId ?? '') ? q : { questionId: q.questionId, text: 'a card about other work', options: [] })) },
+});
+
+/** **Only the person switches full-auto on**: a line typed at their own composer, with no sender mark. The chat's own act,
+ *  an agent's `say` and a script's line only move the dial, and hear first what that changed, so it never reads as a refusal. */
+const ONLY_YOU = 'the dial now points at full-auto; it is not on until you press ↵ on full-auto in the dial, or type /mode full-auto at Briefy';
+const onlyYou = ({ person }: { readonly person: boolean }, tasks: FrontOptions['tasks']): Pick<FrontOptions['tasks'], 'confirmFullAuto'> => (person ? { confirmFullAuto: tasks.confirmFullAuto } : { confirmFullAuto: () => Promise.resolve(err(ONLY_YOU)) });
+/** A slash command's doors: what it says to a task goes through `heard`, and on a turn of the person's (`typedOn`) what it keeps and files is theirs. */
+export const commandDoors = (via: FrontOptions, o: { readonly heard: Heard; readonly typedOn: string | undefined; readonly ownerResume: boolean; readonly typed: boolean }): FrontOptions => ({
+  ...via, heard: o.heard, ...(o.typedOn === undefined ? {} : { typedOn: o.typedOn, curator: forOwner(via.curator, via.store) }),
+  tasks: { ...via.tasks, tell: (id, text, by) => o.heard(id, () => via.tasks.tell(id, text, by)), ...onlyYou({ person: o.ownerResume && o.typed }, via.tasks), resume: (id, settled, by) => {
+    const goOn = (): ReturnType<typeof via.tasks.resume> => via.tasks.resume(id, settled, by, o.ownerResume ? true : undefined);
+    return settled === undefined || settled === '' ? goOn() : o.heard(id, goOn);
+  } },
+});
