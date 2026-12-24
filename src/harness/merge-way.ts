@@ -1,9 +1,5 @@
-// How a finished branch lands, in the way the repo asked for (§5, `.briefy.json` `merge`) — and what landed.
-//
-// The default is per unit, not per repo. A **task** squashes: that is what GitHub defaults to, and one task is
-// one commit on the developer's branch saying what it did. A **goal** keeps `--no-ff`, so the goal stays one
-// node in the history with its tasks' commits under it, which is the whole shape `/merge <goal>` exists to
-// preserve. A repo that wants something else says so once, in a file its whole team shares.
+// How a finished branch lands (`wayFor`), and what landed. By default a **task** squashes: one commit saying what it did.
+// A **goal** keeps `--no-ff`, so it stays one node in the history with its tasks' commits under it.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -14,6 +10,8 @@ import { withRulesAside } from '../workers/rules-files.js';
 import { BRIEFY_COAUTHOR, sameTrailer, taskTrace, tracedId } from '../workers/coauthor.js';
 import { isGoalId } from '../core/goal.js';
 import { DECLARATION, declaredIdentity } from './checks.js';
+import { commitsSeparate } from './filed-word.js';
+import { settingIn } from '../core/setting.js';
 import type { MergeWay } from '../core/prefer.js';
 import { loosens, movedBy, putBack, type Ratchet } from './declared-ratchet.js';
 import { settleDocs } from './docs-append.js';
@@ -22,7 +20,7 @@ import { worktreesPruned } from '../workers/daemon-git.js';
 
 /** Enough of a row to land it: which branch, the checkout to replay in where it still has one, and what to call it
  *  in a sentence the developer reads. */
-export type Landable = { readonly branch: string; readonly worktree: string | null; readonly kind: 'task' | 'goal'; readonly label: string };
+export type Landable = { readonly branch: string; readonly worktree: string | null; readonly kind: 'task' | 'goal'; readonly label: string; /** Separate commits were asked for (`delegate` `commits`). */ readonly separate?: boolean };
 
 type Git = (cwd: string, args: readonly string[]) => Promise<Result<string, string>>;
 /** git in the developer's repo, and git in the task's own checkout — the worker's directory, whose git is the
@@ -64,7 +62,6 @@ const subjectLine = (line: string, o: { readonly merging: boolean }): { readonly
   const said = shortened(`${lead}${line}`, SUBJECT_COLS, hookWidth);
   return { said, whole: said === `${lead}${line}` ? '' : line };
 };
-
 
 /** git, read: its output, or no word where it failed. */
 type Read = (args: readonly string[]) => Promise<{ readonly ok: true; readonly value: string } | { readonly ok: false }>;
@@ -346,10 +343,26 @@ const reworded = async (git: Gits, repo: string, way: MergeWay, o: { readonly ro
   return again.ok ? asked : err(again.error);
 };
 
-/** **How this branch lands** (§5, task row 93): the team's word in `.briefy.json`, then your `way` setting, then the
- *  unit's own default: a task squashes, a goal keeps its merge commit. */
-export const wayFor = async (repo: string, row: Pick<Landable, 'kind'>, preferred: MergeWay | null): Promise<MergeWay> =>
-  (await declaredIdentity(repo)).merge ?? preferred ?? (row.kind === 'goal' ? 'merge' : 'squash');
+type Way = { readonly way: MergeWay; readonly by: 'repo' | 'asked' | 'setting' | 'default' };
+/** **How this branch lands, and what decides it**: the team's word in `.briefy.json`, then separate commits asked for this
+ *  work, then your `way` setting, then the unit's own default: a task squashes, a goal keeps its merge commit. */
+const decided = async (repo: string, row: Pick<Landable, 'kind' | 'separate'>, preferred: MergeWay | null): Promise<Way> => {
+  const { merge } = await declaredIdentity(repo);
+  if (merge !== null) return { way: merge, by: 'repo' };
+  if (row.separate === true) return { way: 'merge', by: 'asked' };
+  return preferred === null ? { way: row.kind === 'goal' ? 'merge' : 'squash', by: 'default' } : { way: preferred, by: 'setting' };
+};
+export const wayFor = async (...at: Parameters<typeof decided>): Promise<MergeWay> => (await decided(...at)).way;
+
+const LANDS: Readonly<Record<MergeWay, string>> = { squash: 'as one squashed commit', merge: 'as separate commits under a merge commit', rebase: 'as separate commits replayed onto the branch, with no merge commit' };
+const DECIDED: Readonly<Record<Way['by'], string>> = { repo: `set by \`merge\` in this repository’s ${DECLARATION}`, asked: 'as the user asked', setting: 'the user’s Merge method setting; a pull request merged on GitHub does not use it', default: 'Briefy’s default' };
+/** How work will land, said as it is filed and decided as its landing decides it, an overridden request named. A task
+ *  joined to a goal lands as that goal does. */
+export const landingSaid = async (o: { readonly store: Parameters<typeof commitsSeparate>[0]; readonly repo: string }, work: { readonly plan: boolean; readonly goal: string | null; readonly commits: 'separate' | undefined }): Promise<string> => {
+  const separate = work.commits === 'separate' || (work.goal !== null && commitsSeparate(o.store, work.goal));
+  const { way, by: decider } = await decided(o.repo, { kind: work.plan || work.goal !== null ? 'goal' : 'task', separate }, settingIn('way', o.repo)?.value ?? null);
+  return `lands ${LANDS[way]} (${DECIDED[decider]})${separate && way === 'squash' ? ' — this overrides the separate commits the user asked for' : ''}`;
+};
 
 /** What landed: its paths, which way it moved the declaration, and — where yours was kept — the worker's own tip,
  *  whose version is then offered (`declared-offer.ts`); '' where nothing was kept. `dropped`, `why` and `own`: the lines the

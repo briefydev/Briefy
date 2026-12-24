@@ -25,6 +25,7 @@ import { idsOf, TERMINAL } from './landing.js';
 import { finishedForMerge, label, markMerged, sweptOnto, tipOf, whileMerging, workOf, type Landable, type Work } from './landed.js';
 import { ABORTED } from './merge-into.js';
 import { wayFor } from './merge-way.js';
+import { commitsSeparate } from './filed-word.js';
 import { rowSaved } from './task-row.js';
 import { fileChild } from './accounting-parent.js';
 import { saveFinal } from './kept-saved.js';
@@ -88,7 +89,7 @@ export const refusedLanding = async (deps: { readonly store: Store; readonly bus
   const work = workOf(deps.store, row.id);
   if (work === null || !tipBound(files, said)) return said;
   // What is left naming no path is a merge git aborted: yours.
-  const yours = files.length === 0 || (await wayFor(repo, row, settingIn('way', repo)?.value ?? null)) === 'rebase';
+  const yours = files.length === 0 || (await wayFor(repo, { kind: row.kind, separate: commitsSeparate(deps.store, row.id) }, settingIn('way', repo)?.value ?? null)) === 'rebase';
   const [tip, from] = await Promise.all([tipOf(repo, onto), tipOf(repo, row.branch)]);
   // Kept on a rebase too: a boot with both tips unchanged waits on it, never merging and saying it again.
   deps.bus.emit({ type: 'merge.conflicted', workId: row.id, into: onto, files: [...files], tip, from, ...(yours ? { yours: true as const } : {}) });

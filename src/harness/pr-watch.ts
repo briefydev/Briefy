@@ -7,7 +7,7 @@
 //
 // Full-auto does every step on its own and logs it; every other dial asks one card per step. The owner's own
 // words win over both, through the same judge every act of Briefy's goes through (P11).
-import { declaredIdentity } from './checks.js'; import type { PublishingDoor } from '../core/config.js';
+import { wayFor } from './merge-way.js'; import { commitsSeparate } from './filed-word.js'; import type { PublishingDoor } from '../core/config.js';
 import type { PrPatch } from '../memory/store-prs.js';
 import type { PrRow } from '../memory/store.js';
 import { mayBriefy, type OwnDeps } from './own-delivery.js';
@@ -27,7 +27,8 @@ import { closedOutside, mergedOutside, readStopped, readsDue, readUnderCard, WAT
 import { gateMerge } from './pr-gate.js';
 import { git } from './results.js';
 import { viaQueue } from './merge-queue.js';
-import { taskIn } from '../memory/store.js';
+import { isGoalId } from '../core/goal.js';
+import { heldWorkId } from './landed.js';
 import { carriedTrailers } from './merge-into.js';
 import { shortened } from '../core/phrase.js';
 import { createPrRecovery } from './pr-recovery.js';
@@ -104,19 +105,17 @@ const rememberRead = (d: PrWatchDeps, pr: PrRow, view: Result<PrView, string>): 
 const sayPrState = (d: PrWatchDeps, pr: PrRow, patch: PrPatch, line: string): boolean =>
   rowSaved(d.bus, pr.workId, savePrState(d, pr, patch, line));
 
-/** A goal's task merges with a merge commit, never squashed (2026-09-25, one PR per task): the next task's branch
- *  was cut from the goal branch and carries this task's own commits, so a squash would show them again in its PR. */
-const wayOf = (d: PrWatchDeps, pr: PrRow): 'merge' | 'squash' => {
-  if (pr.workId.startsWith('g')) return 'merge';
-  return (taskIn(d.store, pr.workId)?.goalId ?? null) === null ? 'squash' : 'merge';
-};
+/** How its PR merges: a goal's task as its goal does, by a merge commit, since the next task's branch carries this one's
+ *  own commits and a squash would show them again in its PR. The Merge method setting is for merges made here, not on GitHub. */
+const wayOf = (d: PrWatchDeps, pr: PrRow): ReturnType<typeof wayFor> =>
+  wayFor(d.cwd, { kind: isGoalId(heldWorkId(d.store, pr.workId)) ? 'goal' : 'task', separate: commitsSeparate(d.store, pr.workId) }, null);
 
 /** Nothing was sent: whatever stopped it is said, and the next read may try again. */
 const unsent = (said: string): Result<never, MergeRefusal> => err({ said, sent: false });
 
 /** GitHub's merge commit says what the PR changed and keeps the trailers of the exact head we merge. */
 const mergePr = async (d: PrWatchDeps, pr: PrRow, target: string, permission: OwnPermission): Promise<Result<string, MergeRefusal>> => {
-  const way = (await declaredIdentity(d.cwd)).merge ?? wayOf(d, pr);
+  const way = await wayOf(d, pr);
   const args = ['pr', 'merge', String(pr.number), `--${way}`, '--match-head-commit', pr.pushed, '--repo', target];
   if (way !== 'merge') return checkedMerge(d, pr, permission, args);
   const [title, carried] = await Promise.all([

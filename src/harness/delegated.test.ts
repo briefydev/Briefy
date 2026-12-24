@@ -18,6 +18,7 @@ import { rulingUnder } from './modes.js';
 import { worldChangeReach } from '../workers/describe.js';
 import * as checks from './checks.js';
 import { NONE_DECLARED } from '../core/prefer.js';
+import { holdSettings } from '../core/setting.js';
 import { PREPARING_ROW, PREPARING_SAID } from '../core/words.js';
 import { commitFiles, until } from '../workers/fixture.js';
 import { taskRows } from '../memory/store.js';
@@ -272,6 +273,8 @@ describe('a filing whose turn was stopped', () => {
 // paid-per-call route keeps one start card. "done build yet" (meant "dont", 2026-10-13) is answered by `/kill`.
 describe('work the chat chose starts at once', () => {
   const said = { waits: true, spec: { doneWhen: ['arrow keys steer it'], constraints: ['plain JS, no build step'] } } as const;
+  /** How a task lands with nothing said about it. */
+  const SQUASHED = 'lands as one squashed commit (Briefy’s default)';
   /** The door with its first worker billing a key per call. */
   const billed = (o: Filing): Filing => ({ ...o, tasks: { ...o.tasks, billedStart: () => true } });
 
@@ -283,7 +286,7 @@ describe('work the chat chose starts at once', () => {
       acks.push(await delegated(f.o, brief, said));
     }
     expect([f.asked.length, f.started.length]).toEqual([0, 4]);
-    expect(acks.filter((ack, i) => ack.endsWith(` · /kill ${f.started[i] ?? ''} stops it\n${NONE_DECLARED}`))).toHaveLength(4);
+    expect(acks.filter((ack, i) => ack.endsWith(` · /kill ${f.started[i] ?? ''} stops it\n${SQUASHED}\n${NONE_DECLARED}`))).toHaveLength(4);
     await f.stop();
   });
 
@@ -299,6 +302,31 @@ describe('work the chat chose starts at once', () => {
     expect(await told('add a LICENSE', { person: true })).toBe(false);
     await commitFiles(f.o.repo, { [checks.DECLARATION]: checks.declarationText([{ name: 'test', run: 'true' }]) }, 'declare a check');
     expect(await told('add a CHANGELOG', said)).toBe(false);
+    await f.stop();
+  });
+
+  it('tells the chat how the work will land, as its landing decides it, and keeps the request on the task', async () => {
+    const f = await repoFiling();
+    onTestFinished(() => { holdSettings({}); });
+    const kept: (string | undefined)[] = [];
+    f.o.bus.subscribe((e) => { if (e.type === 'task.created') kept.push(e.commits); });
+    const lands = async (line: string, how: Partial<Said> = {}): Promise<readonly string[]> => (await delegated(f.o, line, { ...said, ...how })).split('\n').filter((l) => l.startsWith('lands '));
+    const asked = { commits: 'separate' } as const;
+    const apart = 'lands as separate commits under a merge commit';
+    const pieces: Plan = { tasks: [{ line: 'add the api', mode: 'implement', depends_on: [], adapter: null }, { line: 'add its page', mode: 'implement', depends_on: [0], adapter: null }] };
+    expect(await lands('add a README')).toEqual([SQUASHED]);
+    expect(await lands('add a LICENSE', asked)).toEqual([`${apart} (as the user asked)`]);
+    expect(kept).toEqual([undefined, 'separate']);
+    expect(await lands('add an api and its page', { plan: pieces })).toEqual([`${apart} (Briefy’s default)`]);
+    // Nothing of an investigation lands, a line the person typed is told nothing, and a line filed before starts nothing.
+    expect(await lands('why is it slow', { ...asked, mode: 'investigate' })).toEqual([]);
+    expect(await lands('add a NOTICE', { waits: false })).toEqual([]);
+    expect(await lands('add a README', asked)).toEqual([]);
+    holdSettings({ [f.o.repo]: { way: 'rebase' } });
+    expect(await lands('add a CHANGELOG')).toEqual(['lands as separate commits replayed onto the branch, with no merge commit (the user’s Merge method setting; a pull request merged on GitHub does not use it)']);
+    expect(await lands('add a CONTRIBUTING', asked)).toEqual([`${apart} (as the user asked)`]);
+    await commitFiles(f.o.repo, { [checks.DECLARATION]: JSON.stringify({ checks: [], merge: 'squash' }) }, 'land by squash');
+    expect(await lands('add a SECURITY', asked)).toEqual(['lands as one squashed commit (set by `merge` in this repository’s .briefy.json) — this overrides the separate commits the user asked for']);
     await f.stop();
   });
 
@@ -319,7 +347,7 @@ describe('work the chat chose starts at once', () => {
     // One line on its start, naming no second way to start it; then that no check is declared here.
     const [first, ...rest] = ack.split('\n');
     expect(first).toMatch(/^→ implement #\d+ · waits for your start on its card$/u);
-    expect(rest).toEqual([NONE_DECLARED]);
+    expect(rest).toEqual([SQUASHED, NONE_DECLARED]);
     expect(f.asked.map((c) => c.options)).toEqual([['start', 'not yet']]);
     // Each item on its own line under its label (the owner, 2026-10-14: the `·`-joined card was one dense block).
     expect(f.asked[0]?.text.split('\n')).toEqual(['#1 runs on your API key, which is paid per call.', 'build a snake game in plain HTML and JS', 'Done when:', '· arrow keys steer it', 'Limits:', '· plain JS, no build step', 'Briefy’s chat wrote these, not you.', 'Start it?']);

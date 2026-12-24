@@ -445,6 +445,32 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
 
 In depth — merges and conflicts, processes, context and memory: [docs/how-it-works.md](how-it-works.md).
 
+### How work merges
+
+There are three ways to merge finished work:
+
+| Value | What lands on your branch |
+| --- | --- |
+| `squash` | one commit that holds the whole change |
+| `merge` | every commit as it was made, under a merge commit |
+| `rebase` | every commit replayed onto the branch, with no merge commit |
+
+Briefy uses the first of these that applies:
+
+1. The repository's `.briefy.json`, where the team sets one way for everyone: `"merge": "squash"`, `"merge": "merge"` or
+   `"merge": "rebase"`. Any other value is ignored. It is read from the last commit, so commit the change.
+2. Separate commits you asked for. Ask the chat for them on a task or on planned work ("one commit per helper"), and it
+   merges by `merge`. Commits the worker made to correct its own work are kept too.
+3. **Merge method** in `/settings`: `squash`, `merge commit` or `rebase`, for this repository or for every one.
+4. The default, `standard` in `/settings`: a task is squashed, and planned work keeps a merge commit.
+
+The chat is told how work will land when it files it, before the work starts. Where `.briefy.json` says `squash` and you
+asked for separate commits, that answer says so.
+
+Pull requests that Briefy merges on GitHub follow the same order without the Merge method setting, and GitHub must allow
+the way chosen. A `rebase` needs your checkout to be on the branch the work lands on. Only the final result is checked,
+so a commit in the middle may not pass the checks on its own.
+
 ## Your agents
 
 Sixteen agent CLIs open inside Briefy, each on its own real screen, in its own worktree, with every command it runs
@@ -601,7 +627,7 @@ remember: answer in plain words and say the result first
 The chat's model keeps a rule when you ask it to, in your words. Every rule is pinned, as you wrote it, into each brief
 it applies to and into the chat's own instructions. Briefy never reads a rule's words to refuse, hold or allow
 anything. What must hold is a check declared in `.briefy.json`, which the gate runs. What Briefy itself does (the branch
-work lands on, how it merges, how many workers run, what work may spend) is a setting in `/settings` and `/budget`.
+work lands on, [how it merges](#how-work-merges), how many workers run, what work may spend) is a setting in `/settings` and `/budget`.
 Whatever is kept new — a rule, a note on how you like things, a fact about you, a reviewer's line you keep from a pull
 request, a lesson you say yes to — applies to this repo, or to every repo if `/settings` says so; a note stays a note,
 and is never turned into a rule. A team's rules are the `ask` lines of its committed

@@ -100,7 +100,7 @@ const link = (o: PlanFiling, at: Links): void => {
   at.plan.tasks.forEach((task, index) => {
     const id = at.ids[index] ?? '';
     const saved = moveTask({ store: o.store, bus: { inject: at.publish } }, id, { goalId: at.goalId, ...(at.repo === undefined ? {} : { repo: at.repo }), dependsOn: mapped(task.depends_on), ...(task.shares_on === undefined ? {} : { sharesOn: mapped(task.shares_on) }), ...o.starting },
-      { type: 'task.created', ...partMetadata(at, index, task), brief: briefFor(task), compiled: null, ...plannedFiles(task), ...(at.plan.review === undefined ? {} : { review: at.plan.review }) });
+      { type: 'task.created', ...partMetadata(at, index, task), brief: briefFor(task), compiled: null, ...plannedFiles(task), review: at.plan.review, commits: at.plan.commits });
     if (!saved.ok) throw saved.error;
   });
 };

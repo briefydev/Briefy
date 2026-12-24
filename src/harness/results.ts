@@ -39,6 +39,7 @@ import { putBack, readThrough, setAsideMerged } from './set-aside.js';
 import type { RowReview } from '../core/board-row.js';
 import { rowSaved } from './task-row.js';
 import { saveFinal } from './kept-saved.js';
+import { commitsSeparate } from './filed-word.js';
 import { exportsWritten } from './exports-guard.js';
 import { reportText } from './report-text.js';
 import { untitled } from '../core/task-name.js';
@@ -277,7 +278,7 @@ export const mergeTask = (deps: MergeDeps & { readonly bus: EventBus }, repo: st
     // squashes, a goal keeps `--no-ff` — and the paths it landed come back with it, with the commit and the repo's own
     // gate on the merged tree (T72), run on a trial of the merge before the branch moves (S121): a red check, or a blocker
     // filed meanwhile (`still`), leaves the branch where it was and the row `done`, the state a second `/merge` needs.
-    const landed = await landWhere({ gits: { repo: git, checkout: inCheckout }, repo, into, still, queue: queue.ref, onRed: (on, checks) => { deps.bus.emit({ type: 'merge.red', workId: row.id, into: on, checks: [...checks] }); }, message: await messageFor((args) => git(repo, args), row, landing.value, { title: untitled(row.brief) ? '' : wholeTitleOf(row.id, deps.store) }) }, { ...row, label: label(row), brief: evidenceBriefOf(deps.store, row) });
+    const landed = await landWhere({ gits: { repo: git, checkout: inCheckout }, repo, into, still, queue: queue.ref, onRed: (on, checks) => { deps.bus.emit({ type: 'merge.red', workId: row.id, into: on, checks: [...checks] }); }, message: await messageFor((args) => git(repo, args), row, landing.value, { title: untitled(row.brief) ? '' : wholeTitleOf(row.id, deps.store) }) }, { ...row, label: label(row), separate: commitsSeparate(deps.store, row.id), brief: evidenceBriefOf(deps.store, row) });
     // What the card set aside goes back as soon as the merge is over, landed or not (S20): nothing touched your checkout
     // before the fast-forward, so it goes back on whatever the merge left.
     const back = await putAsideBack(git, repo, cleared.stash);

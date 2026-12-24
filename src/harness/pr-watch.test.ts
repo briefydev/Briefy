@@ -31,7 +31,8 @@ import { REVIEW } from '../core/budgets.js';
 import * as prFix from './pr-fix.js';
 import * as goalTasks from './goal-tasks.js';
 import * as baseSync from './base-sync.js';
-import { settled } from './fixture.js';
+import { recording, settled } from './fixture.js';
+import { holdSettings } from '../core/setting.js';
 import * as logging from '../core/log.js';
 import * as results from './results.js';
 import { recordExistingGoalParts } from './accepted-goal-fixture.js';
@@ -1387,6 +1388,24 @@ describe('the PR watch, on full-auto', () => {
     await fixLands(s, s.started[0] ?? '', ['check lint (merged with main): npm run lint', 'check lint: npm ci && npm run lint']);
     expect(s.said.at(-1)).not.toContain('now runs before every PR');
     void s.watch.stop();
+  });
+
+  it('merges the PR of work asked for as separate commits by a merge commit, whatever the setting, and by the repository’s own way where it names one', async () => {
+    onTestFinished(() => { holdSettings({}); });
+    for (const [declared, way] of [[undefined, '--merge'], ['squash', '--squash']] as const) {
+      const s = await stand({ beforePr: (r) => {
+        recording(r.store).bus.emit({ type: 'task.created', taskId: r.id, brief: 'add a file', compiled: null, commits: 'separate' });
+        if (declared === undefined) return;
+        writeFileSync(join(r.repo, '.briefy.json'), JSON.stringify({ checks: [], merge: declared }));
+        git(r.repo, ['commit', '-q', '-am', 'land by squash']);
+      } });
+      holdSettings({ [s.repo]: { way: 'squash' } });
+      try {
+        expect((await mergeOnGreen(s))[3]).toBe(way);
+      } finally {
+        closeStand(s);
+      }
+    }
   });
 
   it('red CI → fix → pushed candidate → green → merged without inventing a gate command', async () => {

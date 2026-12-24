@@ -350,11 +350,7 @@ const teamHolds = async (cwd: string, head: Listed): Promise<{ readonly listed: 
   return { listed: together([head, landing, await folderAsk(cwd)]), landsOn };
 };
 
-/** How a finished branch lands (§5, `core/prefer.ts MERGE_WAYS`). `squash` is what GitHub defaults to and what a task
- *  wants: one commit on the developer's branch saying what the task did. `merge` keeps every commit under a merge
- *  commit, which is what a *goal* wants — the goal stays one node with its tasks under it — so the default is per unit,
- *  not per repo. `rebase` replays the commits and leaves no merge commit at all. A word the repo declared, narrowed to
- *  the three; anything else is `null` and the caller's default stands. */
+/** The repo's `merge` as one of the three ways (`merge-way.ts wayFor`); any other word is `null`, as if none were declared. */
 const asMergeWay = (word: string): MergeWay | null => MERGE_WAYS.find((w) => w === word) ?? null;
 
 /** Whether a worker's commits carry lines of Briefy's. `none` is the default (task row 107, rooms too): a trailer nobody

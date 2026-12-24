@@ -609,6 +609,23 @@ describe('buildBrief', () => {
     });
   });
 
+  it('tells the worker its work lands as separate commits only where they were asked for and the repository keeps them', async () => {
+    const h = bootHarness('/r');
+    const held = answerLease(async function* () { yield await Promise.resolve(reportEvent('unused')); });
+    const told = async (repo: string, commits?: 'separate'): Promise<boolean> => {
+      const filed = h.store.addTask('add a route', 'implement');
+      if (!filed.ok) throw filed.error;
+      h.bus.emit({ type: 'task.created', taskId: filed.value, brief: 'add a route', compiled: null, commits });
+      const lease = { ...held, mode: 'implement' as const, taskId: filed.value, worktree: { ...held.worktree, path: repo, base: 'HEAD' } };
+      return (await briefFor({ ...answerRunner(h, lease).options, repo }, { ...legProgress(filed.value, lease), line: 'add a route' })).includes('This work lands as separate commits.');
+    };
+    const plain = await fixtureRepo({ 'a.txt': 'a\n' }, 'first');
+    const squashes = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [], merge: 'squash' }) }, 'land by squash');
+    await withLegReads(h, async () => {
+      expect([await told(plain, 'separate'), await told(plain), await told(squashes, 'separate')]).toEqual([true, false, false]);
+    });
+  });
+
   // A rule memory's own cap left out was never said to the worker, and a cut hand-over was counted, not kept.
   it('keeps every line it has no room for in one file of the worker’s own, and says which parts and where', async () => {
     const scratch = await tempDir(), h = bootHarness('/r');

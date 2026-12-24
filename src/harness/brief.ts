@@ -150,7 +150,7 @@ const taskRules = (store: Store, line: string, context: MemoryContext): { items:
  *  `queued`: its tells the next leg hands over instead (`answers.ts ownersWord`). `host`: the machine and jail the
  *  worker runs on, told it in the house rules; without one it is told to read them itself. `rulesLoaded`: the worker's
  *  route loads the rules file as its CLI's own instructions (`Capability.rulesLoaded`), so the brief does not point at it. */
-export type BriefInput = { readonly line: string; readonly handoff?: string; readonly siblings?: readonly string[]; /** The repo's declared checks, one line each: how and where its tests run. */ readonly checks?: readonly string[]; readonly mode?: Mode; readonly repo?: string; readonly taskId?: string; readonly queued?: readonly string[]; readonly host?: HostEvidence; readonly rulesLoaded?: boolean };
+export type BriefInput = { readonly line: string; readonly handoff?: string; readonly siblings?: readonly string[]; /** The repo's declared checks, one line each: how and where its tests run. */ readonly checks?: readonly string[]; /** It lands as separate commits, as the person asked. */ readonly separate?: boolean; readonly mode?: Mode; readonly repo?: string; readonly taskId?: string; readonly queued?: readonly string[]; readonly host?: HostEvidence; readonly rulesLoaded?: boolean };
 
 /** **The owner's word above the brief** (S97): a worker resumed or handed over read the owner's card answers and
  *  `/resume` words below the brief's literal line, kept to the line, and undid what they had decided — task #215's
@@ -185,6 +185,7 @@ const keptWhole = (text: string): string => {
   return `${text.slice(0, half)}\n[Cut for size: ${String(cut)} characters of the owner's text]\n${text.slice(-half)}`;
 };
 
+const landsSaid = ({ separate }: BriefInput): readonly string[] => (separate === true ? ['This work lands as separate commits.'] : []);
 export const buildBrief = (store: Store, input: BriefInput): Brief => {
   const { line, spec: whole } = splitSpec(input.line);
   const { spec, review } = specAndReview(whole);
@@ -204,7 +205,7 @@ export const buildBrief = (store: Store, input: BriefInput): Brief => {
     { name: 'checks', cap: WHOLE, items: (input.checks ?? []).map((text, i) => ({ text, priority: TASK_PRIORITY - i })), stable: true },
     // Before the task; protected from global shrinking, with whole-item overflow reported in `droppedItems`.
     { name: OWNERS_SEGMENT, cap: WHOLE, items: ownersWordOf(forRepo(store, repo), input.taskId, input.queued, { goal: scope.words, carried }) },
-    { name: 'task', cap: WHOLE, items: [{ text: keptWhole([line, ...writtenBy(taskIn(store, input.taskId ?? '')?.origin, parseBriefLine(line))].join('\n')), priority: TASK_PRIORITY }] },
+    { name: 'task', cap: WHOLE, items: [{ text: keptWhole([line, ...writtenBy(taskIn(store, input.taskId ?? '')?.origin, parseBriefLine(line)), ...landsSaid(input)].join('\n')), priority: TASK_PRIORITY }] },
     { name: 'spec', cap: WHOLE, items: lines(readersSpec(spec), SPEC_PRIORITY) },
     // The review job after the spec (`spec.ts REVIEW_HEAD`), one item and uncapped here: it is capped at source.
     ...(review === '' ? [] : [{ name: REVIEW_SEGMENT, cap: Number.POSITIVE_INFINITY, items: [{ text: review, priority: SPEC_PRIORITY }] }]),
