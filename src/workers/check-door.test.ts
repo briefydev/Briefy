@@ -7,6 +7,7 @@ import { gateRecorder, greenGateAt, receipted, useReceipts } from '../harness/re
 import { clean, command, type Check } from '../harness/verify.js';
 import { connectVia, unheardIn } from './mask-fixture.js';
 import { KILL } from '../core/budgets.js';
+import { directWatch } from './check-direct.js';
 import { atCheckDoor, checksReachBy, reachingAs, refusedSaid, steadily, type CheckReach } from './check-door.js';
 import { listenLocal } from './env.js';
 import { gitSync, tempDir, tempRepo } from './fixture.js';
@@ -21,6 +22,11 @@ const at = vi.hoisted(() => ({ codeHost: 0, noDoor: false }));
 vi.mock('./code-host-door.js', async (real) => {
   const own = await real<typeof import('./code-host-door.js')>();
   return { ...own, codeHostDoor: (authority: Parameters<typeof own.codeHostDoor>[0]) => own.codeHostDoor(authority, ...(at.codeHost === 0 ? [] : [() => ({ host: '127.0.0.1', port: at.codeHost, secure: false })])) };
+});
+/** Each run's watch as it is, with how often it was asked what the run tried. */
+vi.mock('./check-direct.js', async (real) => {
+  const own = await real<typeof import('./check-direct.js')>();
+  return { ...own, directWatch: vi.fn((door: number) => { const watch = own.directWatch(door), kept = { ...watch, asked: 0, said: (signal?: AbortSignal) => { kept.asked += 1; return watch.said(signal); } }; return kept; }) };
 });
 vi.mock('./egress.js', async (real) => {
   const own = await real<typeof import('./egress.js')>();
@@ -265,12 +271,21 @@ describe('a check in its jail', () => {
     } finally { Object.assign(KILL, { checkCardMs: whole }); }
   });
 
+  onHost('looks into no run that was stopped', async () => {
+    const stop = new AbortController(), ran = await atCheckDoor(offered, () => { stop.abort(); return Promise.resolve({ exit: null }); }, stop.signal);
+    expect([ran.direct, vi.mocked(directWatch).mock.results.at(-1)?.value]).toEqual([undefined, expect.objectContaining({ asked: 0 })]);
+    await atCheckDoor(offered, () => Promise.resolve({ exit: 1 }));
+    expect(vi.mocked(directWatch).mock.results.at(-1)?.value).toMatchObject({ asked: 1 });
+  });
+
+  const RECORDED = { timeout: 40_000, interval: 500 } as const;
   onHost('reaches nothing around its door, and what it serves itself as before', async () => {
     const around = await checked('curl -sS --noproxy "*" --max-time 10 https://github.com/');
     expect([around.ok, around.refused]).toEqual([false, undefined]);
-    expect(refusedSaid(around)).toContain('this check had no direct network here, only Briefy’s proxy, and ');
-    const byAddress = await checked('curl -sS --noproxy "*" --max-time 10 http://192.0.2.7:8080/');
-    expect(byAddress.direct).toBe(process.platform === 'darwin' ? 'it tried to connect to another machine directly, on port 8080' : 'it tried to reach another machine directly 1×');
+    // The system log on macOS may hold a run's record only a moment after the run: asked until it does.
+    await vi.waitFor(async () => { expect(refusedSaid(await checked('curl -sS --noproxy "*" --max-time 10 https://github.com/'))).toContain('this check had no direct network here, only Briefy’s proxy, and '); }, RECORDED);
+    const words = process.platform === 'darwin' ? 'it tried to connect to another machine directly, on port 8080' : 'it tried to reach an address outside its own network directly';
+    await vi.waitFor(async () => { expect((await checked('curl -sS --noproxy "*" --max-time 10 http://192.0.2.7:8080/')).direct).toBe(words); }, RECORDED);
     // Words alone are no try, and a green run says nothing of one.
     expect((await checked('echo "could not connect to 192.0.2.7:8080"; exit 1')).direct).toBeUndefined();
     expect((await checked('curl -sS --noproxy "*" --max-time 10 http://192.0.2.7:8080/; exit 0')).direct).toBeUndefined();

@@ -12,8 +12,9 @@ import { attempt, tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { directMark, RESOLVER_SOCKET } from './jail-net.js';
 
-/** `started`: the run's first process. `said`: what it tried, in words that follow "and"; null for nothing known. */
-export type DirectWatch = { readonly started: (pid: number) => void; readonly said: () => Promise<string | null>; readonly off: () => Promise<void> };
+/** `started`: the run's first process. `said`: what it tried, in words that follow "and", no count among them, as a
+ *  failure is told from the last by its words; null for nothing known, and once `signal` stops the read. */
+export type DirectWatch = { readonly started: (pid: number) => void; readonly said: (signal?: AbortSignal) => Promise<string | null>; readonly off: () => Promise<void> };
 
 const run = promisify(execFile);
 /** The longest a red check waits for the system log: some seconds of it are read for each half hour the check ran. */
@@ -26,7 +27,7 @@ const refusedTo = (line: string): string => {
 };
 /** What the marked refusals in the log's `lines` come to. This machine is never refused, so an address is another's. */
 export const triedOnMac = (lines: string): string | null => {
-  const to = lines.split('\n').map(refusedTo), ports = [...new Set(to.filter((t) => t.startsWith('remote:')).map((t) => t.slice(t.lastIndexOf(':') + 1)))];
+  const to = lines.split('\n').map(refusedTo), ports = [...new Set(to.filter((t) => t.startsWith('remote:')).map((t) => t.slice(t.lastIndexOf(':') + 1)))].sort((a, b) => Number(a) - Number(b));
   if (ports.length > 0) return `it tried to connect to another machine directly, on port ${ports.join(', ')}`;
   return to.includes(RESOLVER_SOCKET) ? 'a name look-up it made itself was refused (one of localhost counts)' : null;
 };
@@ -36,9 +37,9 @@ const onMac = (door: number): DirectWatch => {
   const since = Math.floor(Date.now() / SECOND_MS);
   return {
     started: () => undefined,
-    said: async () => {
-      const read = await tryCatch(() => run('/usr/bin/log', ['show', '--start', `@${String(since)}`, '--style', 'ndjson', '--predicate', `process == "kernel" AND sender == "Sandbox" AND eventMessage CONTAINS "${directMark(door)}"`], LOG_READ));
-      if (!read.ok) log(`egress: the system log did not say whether a check tried the network directly: ${read.error.message}`);
+    said: async (signal) => {
+      const read = await tryCatch(() => run('/usr/bin/log', ['show', '--start', `@${String(since)}`, '--style', 'ndjson', '--predicate', `process == "kernel" AND sender == "Sandbox" AND eventMessage CONTAINS "${directMark(door)}"`], { ...LOG_READ, ...(signal === undefined ? {} : { signal }) }));
+      if (!read.ok && signal?.aborted !== true) log(`egress: the system log did not say whether a check tried the network directly: ${read.error.message}`);
       return read.ok ? triedOnMac(read.value.stdout) : null;
     },
     off: () => Promise.resolve(),
@@ -52,8 +53,7 @@ const counted = (text: string, group: string, name: string): number => {
 };
 /** What a run's counters come to. A resolver on this machine is out of its reach too, and leaves no other trace. */
 export const triedOnLinux = (counters: string, resolvers: string): string | null => {
-  const away = counted(counters, 'Ip', 'OutNoRoutes');
-  if (away > 0) return `it tried to reach another machine directly ${String(away)}×`;
+  if (counted(counters, 'Ip', 'OutNoRoutes') > 0) return 'it tried to reach an address outside its own network directly';
   return counted(counters, 'Udp', 'NoPorts') > 0 && resolvers.split('\n').some((line) => line.startsWith('nameserver 127.'))
     ? 'it sent a local datagram nothing received, as a name look-up it makes itself does' : null;
 };

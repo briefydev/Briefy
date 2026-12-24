@@ -298,7 +298,7 @@ export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Prom
   const o = signal === undefined ? asked : { ...asked, signal: asked.signal === undefined ? signal : AbortSignal.any([signal, asked.signal]) };
   return inLane(cwd, async () => {
     const start = minuteLoad();
-    const ran = await atCheckDoor(jailed, async (at, door, waited, started) => grouped(cwd, at, o, { told: { ...door, PORT: String(await freePort()) }, waited, started }));
+    const ran = await atCheckDoor(jailed, async (at, door, waited, started) => grouped(cwd, at, o, { told: { ...door, PORT: String(await freePort()) }, waited, started }), o.signal);
     if (ran.peakBytes > 0) weigher(ran.peakBytes);
     return { ...ran, load: { start, end: minuteLoad() } };
   }, o.signal);

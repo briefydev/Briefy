@@ -10,7 +10,7 @@ import { KILL } from '../core/budgets.js';
 import { log } from '../core/log.js';
 import { attempt, tryCatch } from '../core/result.js';
 import { pathId } from '../core/same-path.js';
-import { directWatch } from './check-direct.js';
+import { directWatch, type DirectWatch } from './check-direct.js';
 import { codeHostDoor, codeHostReady, codeHostSealed, codeHostTrust, unguardedCodeHost } from './code-host-door.js';
 import { createEgress, TUNNELS_PER_WORKER, type DoorOf, type EgressAsk, type EgressPolicy } from './egress.js';
 import type { Jailed } from './jail.js';
@@ -140,12 +140,16 @@ const trustFor = async ({ open }: { readonly open: boolean }): Promise<Readonly<
 };
 
 type Run<T> = (at: Jailed, told: Readonly<Record<string, string>>, waited: () => number, started?: (pid: number) => void) => Promise<T>;
-/** Whether a run ended red; one that carries no exit says nothing of it. */
-const isRed = (ran: object): boolean => 'exit' in ran && ran.exit !== 0;
+/** What a red run tried around its door: nothing for one that carries no exit, or that `signal` stopped, as nobody waits
+ *  for why. */
+const triedIn = async (ran: object, watch: DirectWatch, signal: AbortSignal | undefined): Promise<Pick<RefusedHosts, 'direct'>> => {
+  const direct = 'exit' in ran && ran.exit !== 0 && signal?.aborted !== true ? await watch.said(signal) : null;
+  return direct === null ? {} : { direct };
+};
 /** One run of a check with its door, shut again when the run ends. `run` is handed the command, wrapped in the jail that
  *  opens that door alone, the variables naming it, the time spent waiting on an answer, and what to tell its process to.
  *  A command whose jail offers no door runs as it is. */
-export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>): Promise<T & RefusedHosts> => {
+export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>, signal?: AbortSignal): Promise<T & RefusedHosts> => {
   if (jailed.through === undefined) return run(jailed, {}, () => 0);
   const scope = running.getStore(), open = (scope?.reach ?? null) !== null, hosts = new Set<string>(), clock = waitClock();
   // A site still asked for as the run ends was never let through, though its refusal has not been answered yet.
@@ -164,8 +168,8 @@ export const atCheckDoor = async <T extends object>(jailed: Jailed, run: Run<T>)
     const watch = directWatch(port);
     try {
       const ran = await run(jailed.through(port, open), { ...door.env(CHECK), NO_PROXY: own, no_proxy: own, ...trust }, clock.waited, watch.started);
-      const direct = isRed(ran) ? await watch.said() : null;
-      return refusing(direct === null ? ran : { ...ran, direct }, [...new Set([...hosts, ...[...waiting].map((ask) => ask.host)])]);
+      const direct = await triedIn(ran, watch, signal);
+      return refusing({ ...ran, ...direct }, [...new Set([...hosts, ...[...waiting].map((ask) => ask.host)])]);
     } finally { await watch.off(); }
   } finally {
     door.close?.();

@@ -6,8 +6,8 @@ const logged = (...said: readonly string[]): string => [...said.map((m) => JSON.
 const counters = (noRoutes: number, noPorts: number): string => ['Ip: Forwarding OutNoRoutes ReasmOKs', `Ip: 2 ${String(noRoutes)} 0`, 'Udp: InDatagrams NoPorts', `Udp: 4 ${String(noPorts)}`, ''].join('\n');
 
 describe('what a check tried around its door', () => {
-  it('is each port of another machine the macOS sandbox refused, once', () => {
-    expect(triedOnMac(logged('Sandbox: curl(1) deny(1) network-outbound /private/var/run/mDNSResponder', 'Sandbox: curl(1) deny(1) network-outbound remote:*:80', '2 duplicate reports for Sandbox: curl(1) deny(1) network-outbound remote:*:80', 'Sandbox: curl(2) deny(1) network-outbound remote:*:443')))
+  it('is each port of another machine the macOS sandbox refused, once, in order', () => {
+    expect(triedOnMac(logged('Sandbox: curl(1) deny(1) network-outbound /private/var/run/mDNSResponder', 'Sandbox: curl(1) deny(1) network-outbound remote:*:443', '2 duplicate reports for Sandbox: curl(1) deny(1) network-outbound remote:*:443', 'Sandbox: curl(2) deny(1) network-outbound remote:*:80')))
       .toBe('it tried to connect to another machine directly, on port 80, 443');
   });
 
@@ -18,8 +18,10 @@ describe('what a check tried around its door', () => {
 
   it('is what found no route in the run’s own network on Linux, or a look-up at a resolver of this machine', () => {
     const local = 'nameserver 127.0.0.53\n', other = 'nameserver 10.0.0.2\n';
-    expect(triedOnLinux(counters(3, 1), local)).toBe('it tried to reach another machine directly 3×');
+    expect(triedOnLinux(counters(3, 1), local)).toBe('it tried to reach an address outside its own network directly');
     expect(triedOnLinux(counters(0, 2), local)).toBe('it sent a local datagram nothing received, as a name look-up it makes itself does');
+    // How often is not said: a failure is told from the last by its words.
+    expect(triedOnLinux(counters(9, 0), local)).toBe(triedOnLinux(counters(3, 1), local));
     expect([triedOnLinux(counters(0, 2), other), triedOnLinux(counters(0, 0), local), triedOnLinux('', local)]).toEqual([null, null, null]);
   });
 });
