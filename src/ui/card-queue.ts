@@ -1,5 +1,6 @@
 // The cards this client walks, closes and takes back before the daemon has said anything (drive row 10). Moved out of
 // `state.ts`, which is held to three hundred lines, unchanged.
+import type { Stamped } from '../core/events.js';
 import { isHere } from './repo-name.js';
 import type { Question, Screen } from './state.js';
 
@@ -56,7 +57,8 @@ export const cardKept = (s: Screen, questionId: string): Screen => {
 
 // **How long the chat's own cards waited on you** (owner's walk, 2026-12-04): a turn that sat an hour on an unanswered
 // git card ended "✻ Worked for 58m35s". The screen times each of the chat's cards from the event that put it up to the
-// one that took it down, whatever path did either, and a turn's worked time leaves that out (`state.ts ended`).
+// one that took it down, whatever path did either, and a turn's worked time leaves that out (`state.ts ended`). A turn
+// that goes on working beside an open card is not waiting on it, so its wait is what follows its last sign of work.
 
 /** What this reads of a screen: its open cards, and the waits kept so far. */
 type Card = { readonly questionId: string; readonly taskId?: string } & Raised;
@@ -65,7 +67,16 @@ type Waiting = { readonly questions: readonly Card[]; readonly elsewhere: readon
 type Raised = { readonly repo?: string; readonly callId?: string; readonly turnId?: string };
 
 /** One of the chat's cards, up from `from` until `to` (null: still up). */
-export type Wait = Raised & { readonly id: string; readonly from: number; readonly to: number | null };
+export type Wait = Raised & { readonly id: string; readonly from: number; readonly to: number | null; /** Each turn's last sign of work while the card was up (`turnOf`). */ readonly worked?: Readonly<Record<string, number>> };
+/** A turn's name here: turn ids are each repo's own. */
+const turnOf = (e: { readonly turnId: string; readonly repo?: string | undefined }): string => `${e.repo ?? ''}\u0000${e.turnId}`;
+/** What a turn says only while it works: a call goes out or comes back, or the model thinks or writes. */
+const WORK: ReadonlySet<string> = new Set(['tool.called', 'tool.result', 'turn.delta', 'turn.thinking', 'turn.calling']);
+const workedOn = <S extends Waiting>(s: S, e: Stamped): S => {
+  if (!WORK.has(e.type) || !('turnId' in e) || typeof e.turnId !== 'string' || s.waits?.some((w) => w.to === null) !== true) return s;
+  const turn = turnOf({ turnId: e.turnId, repo: e.repo });
+  return { ...s, waits: s.waits.map((w) => (w.to === null ? { ...w, worked: { ...w.worked, [turn]: e.at } } : w)) };
+};
 /** How long, between `from` and `to`, at least one of the chat's cards was up: overlapping cards count once. */
 const waitedIn = (waits: readonly Wait[], from: number, to: number): number => {
   const spans = waits.map((w) => [Math.max(from, w.from), Math.min(to, w.to ?? to)] as const).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
@@ -80,8 +91,9 @@ const waitedIn = (waits: readonly Wait[], from: number, to: number): number => {
 /** How many closed waits are kept: enough for any turn still open, never a growing list. */
 const KEPT_WAITS = 32;
 /** The chat's cards that came or went with this event, timed by it: whatever path put a card up or took it down. */
-export const timedWaits = <S extends Waiting>(was: S, now: S, at: number): S => {
-  if (was.questions === now.questions && was.elsewhere === now.elsewhere) return now;
+export const timedWaits = <S extends Waiting>(was: S, now: S, e: Stamped): S => {
+  if (was.questions === now.questions && was.elsewhere === now.elsewhere) return workedOn(now, e);
+  const { at } = e;
   const up = new Map(openCards<Card>(now).filter((q) => q.taskId === undefined).map((q) => [q.questionId, q]));
   const kept = was.waits ?? [];
   const closed = kept.map((w) => (w.to === null && !up.has(w.id) ? { ...w, to: at } : w));
@@ -102,6 +114,7 @@ export const workedOf = (s: Pick<Screen, 'lines' | 'waits'>, e: { readonly turnI
   const own = (w: Wait): boolean => (w.turnId === e.turnId && w.repo === e.repo) || (w.callId !== undefined && calls.has(w.callId));
   // Only cards put up during the turn: one left open from an earlier turn, or from before a restart, is not this turn
   // waiting on you, and counted, it leaves every later turn no worked time.
-  const waited = Math.min(e.totalMs, waitedIn((s.waits ?? []).filter((w) => w.from >= start && own(w)), start, e.at));
+  const idle = (s.waits ?? []).filter((w) => w.from >= start && own(w)).map((w) => ({ ...w, from: Math.max(w.from, w.worked?.[turnOf(e)] ?? w.from) }));
+  const waited = Math.min(e.totalMs, waitedIn(idle, start, e.at));
   return { ms: e.totalMs - waited, ...(waited > 0 ? { waited } : {}) };
 };

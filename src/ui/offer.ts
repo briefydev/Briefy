@@ -11,6 +11,7 @@
 //
 // The chips are the latest reply's and only its. A chip's task is the one Briefy's own news named, or the board row
 // selected; no reply's or person's words name it.
+import { commandNamed } from '../core/commands.js';
 import { route } from '../core/router.js';
 import { resumeLift, stoppedByYou } from '../core/words.js';
 import type { Keyed } from './state.js';
@@ -221,3 +222,8 @@ export const offerOnOf = (ui: { readonly offerOn?: { readonly at: number; readon
  *  back with a sentence (`engine/tour.ts`), so no letter is the start of one; with the step-on rule alone `d` was typed
  *  into the composer and the run stopped at its own caption (E163, 2026-11-13). Enter still waits for `↓`; a number takes its option at once. */
 export const offerLettersOf = (ui: Parameters<typeof offerOnOf>[0] & { readonly tour: object | null }, chips: readonly Chip[]): boolean => offerOnOf(ui, chips) !== null || ui.tour !== null;
+
+/** Whether an offered line starts something no key takes back: a command the table declares as spending, publishing
+ *  or deleting, or words for the model, which start paid work. One reading for its number and for the card's line of
+ *  keys (R7). */
+export const weighty = (line: string): boolean => route(line).kind !== 'command' || commandNamed(line.trim().split(/\s+/u)[0] ?? '')?.weighs !== undefined;

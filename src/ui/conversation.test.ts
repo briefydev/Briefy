@@ -198,7 +198,7 @@ describe('chat reflow on resize', () => {
                                ││                                                                                           │ 
                                ││     1. Resume                                                                             │ 
                                ││     2. Not now   esc                                                                      │ 
-                               ││     press a number to choose                                                              │ 
+                               ││     press a number to choose, twice for 1                                                 │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
                                ││╭─────────────────────────────────────────────────────────────────────────────────────────╮│ 
@@ -238,7 +238,7 @@ describe('chat reflow on resize', () => {
                                ││                                                                                                         ││                                                                 │
                                ││     1. Resume                                                                                           ││                                                                 │
                                ││     2. Not now   esc                                                                                    ││                                                                 │
-                               ││     press a number to choose                                                                            ││                                                                 │
+                               ││     press a number to choose, twice for 1                                                               ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││╭───────────────────────────────────────────────────────────────────────────────────────────────────────╮││                                                                 │
@@ -278,7 +278,7 @@ describe('chat reflow on resize', () => {
                                ││                                                   │ 
                                ││     1. Resume                                     │ 
                                ││     2. Not now   esc                              │ 
-                               ││     press a number to choose                      │ 
+                               ││     press a number to choose, twice for 1         │ 
                                ││                                                   │ 
                                ││                                                   │ 
                                ││╭─────────────────────────────────────────────────╮│ 
@@ -1038,7 +1038,7 @@ describe('chat reflow on resize', () => {
                                ││     1. Resume Research and design only; attend to the complete retry and recovery         │ 
                                ││        behavior in every client                                                           │ 
                                ││     2. Not now                                                                       esc  │ 
-                               ││     press a number to choose                                                              │ 
+                               ││     press a number to choose, twice for 1                                                 │ 
                                ││                                                                                           │ 
                                ││                                                                                           │ 
                                ││╭─────────────────────────────────────────────────────────────────────────────────────────╮│ 
@@ -1078,7 +1078,7 @@ describe('chat reflow on resize', () => {
                                ││     1. Resume Research and design only; attend to the complete retry and recovery behavior in           ││                                                                 │
                                ││        every client                                                                                     ││                                                                 │
                                ││     2. Not now                                                                                     esc  ││                                                                 │
-                               ││     press a number to choose                                                                            ││                                                                 │
+                               ││     press a number to choose, twice for 1                                                               ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││                                                                                                         ││                                                                 │
                                ││╭───────────────────────────────────────────────────────────────────────────────────────────────────────╮││                                                                 │
@@ -1118,7 +1118,7 @@ describe('chat reflow on resize', () => {
                                ││        attend to the complete retry and           │ 
                                ││        recovery behavior in every client          │ 
                                ││     2. Not now                               esc  │ 
-                               ││     press a number to choose                      │ 
+                               ││     press a number to choose, twice for 1         │ 
                                ││                                                   │ 
                                ││                                                   │ 
                                ││╭─────────────────────────────────────────────────╮│ 
@@ -2263,10 +2263,9 @@ describe('the next move under the latest reply (T19 row 2)', () => {
     const rows = text(transcriptLines(s, 80, [], { look, offer: chips }));
     const at = rows.indexOf('⏺ answer 2');
     // The owner, 2026-11-12: the line you type on is yours, so an offer wears no `→` until `↓` steps onto it, and says so.
-    expect(rows.slice(at, at + 9)).toEqual(['⏺ answer 2', '', `  ${'─'.repeat(78)}`, '  2 findings. Fix them?', '', '    1. Fix them', '    2. Diff', '    3. Not now    esc', '    press a number to choose']);
+    expect(rows.slice(at, at + 9)).toEqual(['⏺ answer 2', '', `  ${'─'.repeat(78)}`, '  2 findings. Fix them?', '', '    1. Fix them', '    2. Diff', '    3. Not now    esc', '    press a number to choose, twice for 1']);
     const stood = text(transcriptLines(s, 80, [], { look, offer: chips, offerOn: 0 }));
-    expect(stood.slice(at + 5, at + 8)).toEqual(['  → 1. Fix them   y', '    2. Diff       d', '    3. Not now    esc']);
-    expect(stood.some((r) => r.includes('to choose'))).toBe(false);
+    expect(stood.slice(at + 5, at + 9)).toEqual(['  → 1. Fix them   y', '    2. Diff       d', '    3. Not now    esc', '    press 1 or ↵ to choose · ↑↓ to move']);
     expect(rows.filter((r) => r.includes('Not now'))).toHaveLength(1);
     const merge = [{ key: 'm', label: 'Merge into main?', line: '/merge 23' }, { key: 'd', label: 'Diff', line: '/diff 23' }];
     expect(text(transcriptLines(s, 80, [], { look, offer: merge }))).toContain('  Merge #23 into main?');
@@ -2281,7 +2280,7 @@ describe('the next move under the latest reply (T19 row 2)', () => {
     expect(plain.at(-1)).toBe('  Report   ↓ to choose');
     expect(text(transcriptLines(s, 80, [], { look, offer: [{ key: 'd', label: 'Report', line: '/report 23' }], offerOn: 0 })).at(-1)).toBe('→ Report d');
     // The dry run's letters run before you step on (`offer.ts offerLettersOf`), so its card draws them, with no `→`.
-    expect(text(transcriptLines(s, 80, [], { look, offer: chips, offerLetters: true })).slice(at + 5, at + 9)).toEqual(['    1. Fix them   y', '    2. Diff       d', '    3. Not now    esc', '    press a number to choose']);
+    expect(text(transcriptLines(s, 80, [], { look, offer: chips, offerLetters: true })).slice(at + 5, at + 9)).toEqual(['    1. Fix them   y', '    2. Diff       d', '    3. Not now    esc', '    press a number to choose, twice for 1']);
   });
   // The design's facts row (2026-10-22: `42 files · +1029 −274 · review ✓ no blockers`): only what was read and said.
   it('says what a decision is about: the change as the diff pane counts it, then the review’s own verdict', () => {

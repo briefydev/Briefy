@@ -89,6 +89,29 @@ describe('screen reducer', () => {
     expect(asked('another chat’s')).toEqual([0, 1, undefined]);
     expect(asked()).toEqual([0, 1, undefined]);
   });
+  it('counts a card’s wait only from the turn’s last sign of work beside it', () => {
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, SECOND = 1000;
+    /** A command's card up from second 10, then `beside` while it is up, and the turn over at 1600: worked and waited, in seconds. */
+    const footer = (beside: (add: (e: Parameters<typeof reduce>[1]) => void) => void): unknown => {
+      let s = reduce(initial('x'), { type: 'turn.started', turnId: 't1', kind: 'chat', input: 'write the vault', seq: 1, at: 0, repo: '/r' });
+      const add = (e: Parameters<typeof reduce>[1]): void => { s = reduce(s, e); };
+      add({ type: 'tool.called', turnId: 't1', callId: 'c1', name: 'shell', input: {}, seq: 2, at: 5 * SECOND, repo: '/r' });
+      add({ type: 'question.asked', questionId: 'q1', text: 'allow it?', options: ['y', 'n'], seq: 3, at: 10 * SECOND, repo: '/r' });
+      beside(add);
+      add({ type: 'turn.delta', turnId: 't1', text: 'Built.', seq: 90, at: 1599 * SECOND, repo: '/r' });
+      add({ type: 'turn.done', turnId: 't1', usage, ttftMs: 1, totalMs: 1600 * SECOND, seq: 91, at: 1600 * SECOND, repo: '/r' });
+      return s.lines.flatMap((l) => (l.kind === 'ended' ? [[l.ms / SECOND, (l.waited ?? 0) / SECOND]] : []));
+    };
+    const result = (at: number, turnId = 't1', repo = '/r'): Parameters<typeof reduce>[1] => ({ type: 'tool.result', turnId, callId: 'c2', name: 'read_file', output: 'ok', ms: 1, seq: 10, at: at * SECOND, repo });
+    const answered = (at: number): Parameters<typeof reduce>[1] => ({ type: 'question.answered', questionId: 'q1', answer: 'y', seq: 20, at: at * SECOND, repo: '/r' });
+    // The card went with its command, and the turn worked on.
+    expect(footer((add) => { add(answered(125)); add(result(125)); })).toEqual([[1485, 115]]);
+    // The card stood while the turn worked on beside it, to the end or until its last call came back.
+    expect(footer((add) => { add(result(125)); })).toEqual([[1599, 1]]);
+    expect(footer((add) => { add(result(60)); add(answered(660)); })).toEqual([[1000, 600]]);
+    // Another turn's work beside the card is none of this one's.
+    expect(footer((add) => { add(result(60, 't2')); add(result(70, 't1', '/other')); add(answered(110)); })).toEqual([[1500, 100]]);
+  });
   it('times a turn as worked, not waited, when the only card up was left open before it began', () => {
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     let s = reduce(initial('x'), { type: 'question.asked', questionId: 'old', text: 'run soffice as you?', options: ['y', 'n'], seq: 1, at: 1000, repo: '' });
