@@ -4,6 +4,7 @@
 // pushed to the ledger the validator reads, and a `screen` fact makes every ref from before it stale
 // (`tree.ts`), never guessed at; what the app logs to Metro, when Metro is up, is a fact too (`metro.ts`). The
 // app stays in front when the hands close — a phone keeps its apps open.
+import { pictureInto } from '../browser/pixels.js';
 import { GOAL } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { countedCalls } from '../drive/clock.js';
@@ -27,6 +28,8 @@ export type Reader = {
   readonly platform: Platform;
   readonly refs: Refs;
   readonly eye: Eye;
+  /** The screen as it is now, kept as a file and said. */
+  readonly picture: () => Promise<Result<string, string>>;
   readonly heard: readonly DeviceFact[];
   readonly push: (f: DeviceFact) => void;
   readonly read: () => Promise<Result<Read, string>>;
@@ -38,7 +41,7 @@ export type Reader = {
   readonly settled: (ms: number) => Promise<Result<boolean, string>>;
 };
 
-export type OpenDeps = { readonly device: Device; readonly platform: Platform; readonly app: string; readonly eye: Eye; readonly log: (line: string) => void };
+export type OpenDeps = { readonly device: Device; readonly platform: Platform; readonly app: string; readonly eye: Eye; /** Where the pictures this caller's goals take are kept. */ readonly pictures?: string | undefined; readonly log: (line: string) => void };
 
 const ID = 1;
 
@@ -98,7 +101,12 @@ const readerOn = (d: OpenDeps, began: number): Reader => {
     }
     return ok(false);
   };
-  return { device: d.device, app: d.app, platform: d.platform, refs, eye: d.eye, heard, push, read, fresh, touched, settled };
+  const picture = async (): Promise<Result<string, string>> => {
+    const kept = await pictureInto(d.pictures, async () => { const shot = await d.platform.screenshot(); return shot.ok ? ok({ mediaType: 'image/png', data: shot.value.toString('base64') }) : shot; });
+    if (kept.ok) push({ kind: 'picture', data: { path: kept.value } });
+    return kept;
+  };
+  return { device: d.device, app: d.app, platform: d.platform, refs, eye: d.eye, picture, heard, push, read, fresh, touched, settled };
 };
 
 /** The launched app still, and in front: a screen can be still and another app's — the launcher's, for the
@@ -146,6 +154,7 @@ export const openApp = async (o: OpenDeps): Promise<Result<Hands, string>> => {
     look,
     run: (steps) => runSteps(r, steps),
     facts: () => r.heard.map(factSaid),
+    pictures: () => r.heard.flatMap((f) => (f.kind === 'picture' ? [f.data.path] : [])),
     calls: () => made,
     close: quiet,
   });

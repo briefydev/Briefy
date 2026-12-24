@@ -152,13 +152,15 @@ export const frontPaid = (c: { readonly id: string; readonly quota: Billing }): 
 /** What pays for a chat model in the words `paysFor` uses. `frontPaid`'s own stay: a phone's pick is checked by them. */
 export const frontPays = (c: Parameters<typeof frontPaid>[0]): string => inWords(frontPaid(c));
 
+const PLAN_FRONTS: Readonly<Record<string, string>> = { 'claude-session:': 'claude-code', 'claude-binary:': 'claude-code', 'codex-thread:': 'codex' };
 /** These fronts use the same default connection as their CLI rooms. Per-room keys stay separate. */
 export const frontAllowance = (c: { readonly id: string; readonly quota: Billing }): { readonly allowanceAdapter?: string; readonly heard?: readonly HeardLimit[] } => {
   if (c.quota !== 'plan') return {};
-  const heard = planSaid('claude-code');
   // The installed CLI's rows and the plan session run on the one login its workers do.
-  if (c.id.startsWith('claude-session:') || c.id.startsWith('claude-binary:')) return { allowanceAdapter: 'claude-code', ...(heard.length === 0 ? {} : { heard }) };
-  return c.id.startsWith('codex-thread:') ? { allowanceAdapter: 'codex' } : {};
+  const allowanceAdapter = Object.entries(PLAN_FRONTS).find(([front]) => c.id.startsWith(front))?.[1];
+  if (allowanceAdapter === undefined) return {};
+  const heard = planSaid(allowanceAdapter);
+  return { allowanceAdapter, ...(heard.length === 0 ? {} : { heard }) };
 };
 
 export const workerFaces = (): readonly WorkerFace[] => [
