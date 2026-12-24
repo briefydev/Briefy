@@ -5,7 +5,7 @@
 import { gitCallCommands } from '../core/git-calls.js';
 import { remembered } from '../core/remembered.js';
 import { isObject } from '../core/schema.js';
-import { bodiless, inlineProgramOf, outerStagesOf, outerWordsOf, stagesOf, writesAFile, writtenBy } from '../harness/shell-line.js';
+import { bodiless, inlineProgramOf, outerStagesOf, outerWordsOf, runsWithin, stagesOf, writesAFile, writtenBy } from '../harness/shell-line.js';
 import type { CommandAction } from '../providers/command-actions.js';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -227,12 +227,26 @@ const ranOn = (program: string, stage: string): string => {
 /** A stage that runs nothing worth naming: a setup program, or only assignments and comments. */
 const onlyReadies = (words: readonly string[]): boolean => words.every((word) => ASSIGNS.test(word)) || SETUP.has(commandProgram(words));
 
+/** The stage a line is named by: the first that does something, never one that only makes ready for it — `chmod +x
+ *  soak.sh && time ./soak.sh` runs the script. */
+const namedStage = (stages: readonly string[]): string | undefined => stages.find((one) => !onlyReadies(outerWordsOf(one))) ?? stages[0];
+
+/** Whether a line's failure is its named command's: only the last command's exit code is the line's, so a command with
+ *  another after it may have passed. A comment is no command. */
+const endsOnNamed = (command: string): boolean => {
+  const stages = outerStagesOf(command).filter((one) => outerWordsOf(one).length > 0);
+  const named = namedStage(stages) ?? '';
+  const inner = inlineProgramOf(named);
+  return stages.indexOf(named) === stages.length - 1 && (inner === null || endsOnNamed(inner));
+};
+
+/** What a failed call's row says where its running words name one command of several and the failure may be another's. */
+export const failedDoing = (name: string, input: unknown): string | undefined =>
+  name === 'shell' && isObject(input) && !endsOnNamed(text(input['command'])) ? 'commands did not all succeed' : undefined;
+
 /** A command's subject, without its flags. The original stays on the call's disclosure. */
 const commandSubject: (command: string) => string = remembered((command) => {
-  // **Named by the first stage that does something**, never by one that only makes ready for it: `chmod +x soak.sh &&
-  // time ./soak.sh` ran the script for six seconds under `Running chmod…` (2026-11-27).
-  const stages = outerStagesOf(command);
-  const stage = stages.find((one) => !onlyReadies(outerWordsOf(one))) ?? stages[0] ?? command;
+  const stage = namedStage(outerStagesOf(command)) ?? command;
   const inner = inlineProgramOf(stage);
   if (inner !== null) return commandSubject(inner);
   const words = outerWordsOf(stage);
@@ -398,8 +412,10 @@ const stageLook = (stage: string): Looked | null => {
 
 const joinLooks = (looks: readonly Looked[]): Looked => looks.reduce<Looked>((all, l) => ({ reads: [...all.reads, ...l.reads], searched: [...all.searched, ...l.searched], listed: [...all.listed, ...l.listed] }), NOTHING_LOOKED);
 
-/** A whole command as a look: every stage of it looks or passes text on, and one of them looks. */
+/** A whole command as a look: every stage of it looks or passes text on, and one of them looks. One that runs another
+ *  command inside a word is none: `X=$(rm -rf a) cat b` does more than read `b`. */
 const commandLook = (command: string): Looked | null => {
+  if (runsWithin(command)) return null;
   const inner = inlineProgramOf(command);
   if (inner !== null) return commandLook(inner);
   const looks = stagesOf(command).map(stageLook);
