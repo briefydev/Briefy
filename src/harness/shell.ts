@@ -218,9 +218,9 @@ export const segmentLoses = async (cwd: string, all: readonly string[]): Promise
   const loses = LOSES_BY[programOf(words[0] ?? '')];
   return loses === undefined ? false : loses(cwd, words.slice(1));
 };
-/** A command run in the read-only jail: the project's own check, after the chat's change. */
-export const lookFirst = async (cwd: string, command: string, signal?: AbortSignal): Promise<ShellRun> => {
-  const jail = await shellJail(cwd);
+/** The project's own check, after the chat's change: in the read-only jail, or `held`, a throwaway's own. */
+export const lookFirst = async (cwd: string, command: string, signal?: AbortSignal, held?: Result<Jail, string>): Promise<ShellRun> => {
+  const jail = held ?? await shellJail(cwd);
   if (!jail.ok) return { command, output: jail.error, ok: false };
   return lookOf(command, await runCommand(cwd, command, jail.value, { env: { ...workerEnv(), ...LOOK_ENV }, signal }));
 };
