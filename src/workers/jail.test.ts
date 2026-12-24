@@ -1241,7 +1241,41 @@ describe("the home's line", () => {
       // A search there would read them with the rest.
       expect(['.cargo/registry', '.bun/install/cache/a1.git'].map((dir) => rules.searches(join(home, dir)))).toEqual([false, false]);
       expect(run('echo x >> "$h/$f"', DOWNLOADED)).toEqual([]);
+      // A clone's config is seen to be there and nothing more: not read, written, copied, linked or taken elsewhere.
+      const configs = AMONG.filter((file) => file.endsWith('/config'));
+      expect(run('[ -e "$h/$f" ]', configs)).toEqual(configs);
+      for (const line of ['head -c 1 "$h/$f"', 'echo x >> "$h/$f"', 'rm -f "$h/$f"', 'cp "$h/$f" "${TMPDIR:-/tmp}/copied.$$"', 'ln "$h/$f" "${TMPDIR:-/tmp}/linked.$$"', 'mv "$h/$f" "${TMPDIR:-/tmp}/moved.$$"', 'mv "$(dirname "$h/$f")" "${TMPDIR:-/tmp}/taken.$$"', 'git config -f "$h/$f" -l']) expect(run(line, configs), line).toEqual([]);
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  onHost('builds offline with a git dependency Cargo already downloaded, whose clone’s config stays closed', async (ctx) => {
+    needs(ctx, { cargo: spawnSync('cargo', ['--version']).status === 0 });
+    const root = realpathSync(outsideScratch()), home = join(root, 'home'), dep = join(root, 'dep'), app = join(root, 'app'), cargoHome = join(home, '.cargo');
+    const env = { ...process.env, HOME: home, CARGO_HOME: cargoHome, RUSTUP_HOME: process.env['RUSTUP_HOME'] ?? join(homedir(), '.rustup') };
+    onPath(home);
+    try {
+      for (const dir of [dep, app]) mkdirSync(join(dir, 'src'), { recursive: true });
+      const named = (name: string): string => `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2021"\n`;
+      writeFileSync(join(dep, 'Cargo.toml'), named('dep'));
+      writeFileSync(join(dep, 'src', 'lib.rs'), 'pub fn seven() -> u8 { 7 }\n');
+      execFileSync('git', ['-C', dep, 'init', '-q', '-b', 'main']);
+      commitAll(dep, 'init');
+      writeFileSync(join(app, 'Cargo.toml'), `${named('app')}[dependencies]\ndep = { git = "file://${dep}" }\n`);
+      writeFileSync(join(app, 'src', 'main.rs'), 'fn main() { println!("{}", dep::seven()); }\n');
+      mkdirSync(cargoHome, { recursive: true });
+      execFileSync('cargo', ['fetch'], { cwd: app, env, stdio: 'ignore' });
+      await seeCacheLogins(home);
+      const { wrap } = jailFor({ ...spec({ home, worktree: app, writable: [], guarded: [], vendor: [], net: 'none' }), backend: hostBackend() });
+      const inJail = (file: string, args: readonly string[]): { readonly status: number | null; readonly stdout: string; readonly stderr: string } => {
+        const j = wrap(file, args);
+        return spawnSync(j.file, [...j.args], { cwd: app, env, encoding: 'utf8', timeout: RUN_MS });
+      };
+      const built = inJail('cargo', ['run', '--offline']);
+      expect([built.status, built.stdout], built.stderr).toEqual([0, '7\n']);
+      const configs = execFileSync('find', [join(cargoHome, 'git'), '-name', 'config', '-type', 'f'], { encoding: 'utf8' }).trim().split('\n');
+      expect(configs).toHaveLength(2);
+      expect(configs.map((file) => inJail('/bin/cat', [file]).stdout)).toEqual(['', '']);
+    } finally { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true }); }
   });
 
   const plantDownloads = (home: string): void => {

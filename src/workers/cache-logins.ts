@@ -16,29 +16,40 @@ const literally = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu,
 const CLONED = '[^/]*\\.git/((modules|worktrees)/.+/)?config(\\.worktree)?';
 
 type Cache = ReturnType<typeof installedCaches>[number];
-/** The patterns of one cache, below its folder as written and as the disk has it. A tool's own `stores` hold clones named
- *  otherwise, and Go's keep each one's address in a file beside it. */
-const patternsOf = ({ dir, stores }: Cache): readonly string[] =>
-  [...new Set([dir, real(dir)])].flatMap((root) => [
-    `^${literally(root)}/(.+/)?(${NAMES.map(literally).join('|')}|${CLONED})$`,
-    ...(stores === undefined ? [] : [`^${literally(root)}/${literally(stores)}/[^/]+(/config|\\.info)$`]),
-  ]);
-const patterns = (home: string): readonly string[] => installedCaches(home).flatMap(patternsOf);
+type Closed = { readonly logins: readonly string[]; readonly configs: readonly string[] };
+/** The patterns of one cache, below its folder as written and as the disk has it: the files a login lies in, and its clones'
+ *  configs. A tool's own `stores` hold clones named otherwise, and Go's keep each one's address in a file beside it. */
+const patternsOf = ({ dir, stores }: Cache): Closed => {
+  const roots = [...new Set([dir, real(dir)])].map((root) => `^${literally(root)}/`);
+  const stored = stores === undefined ? [] : roots.map((root) => `${root}${literally(stores)}/[^/]+`);
+  return {
+    logins: [...roots.map((root) => `${root}(.+/)?(${NAMES.map(literally).join('|')})$`), ...stored.map((clone) => `${clone}\\.info$`)],
+    configs: [...roots.map((root) => `${root}(.+/)?${CLONED}$`), ...stored.map((clone) => `${clone}/config$`)],
+  };
+};
+const patterns = (home: string): Closed => {
+  const each = installedCaches(home).map(patternsOf);
+  return { logins: each.flatMap((c) => c.logins), configs: each.flatMap((c) => c.configs) };
+};
 
 /** Whether `path`, as the disk has it, is one of them: asked with the caches read once. */
 export const cacheLogin = (home: string): ((path: string) => boolean) => {
-  const closed = patterns(home).map((p) => new RegExp(p, 'u'));
+  const { logins, configs } = patterns(home), closed = [...logins, ...configs].map((p) => new RegExp(p, 'u'));
   return (path) => closed.some((p) => p.test(path));
 };
 
 /** **On seatbelt**: files alone, since a package's source has folders by those names; and no folder of a clone moved, which
- *  would take its config from under the pattern. */
+ *  would take its config from under the pattern. A config can be seen to be there, as bubblewrap shows it, and not what it
+ *  holds: Cargo opens a clone it has without its config, and takes one it may not even look at for no clone at all. */
 export const cacheLoginRules = (home: string): readonly string[] => {
-  const closed = patterns(home);
-  if (closed.length === 0) return [];
+  const { logins, configs } = patterns(home);
+  if (logins.length === 0) return [];
   const roots = [...new Set(installedCaches(home).flatMap(({ dir }) => [dir, real(dir)]))];
-  const some = (list: readonly string[]): string => `(require-any ${list.map((p) => `(regex #"${p}")`).join(' ')})`;
-  return [`(deny file-read* file-write* (require-all (require-not (vnode-type DIRECTORY)) ${some(closed)}))`, `(deny file-write* ${roots.map((r) => `(regex #"^${literally(r)}/(.+/)?[^/]*\\.git$")`).join(' ')})`];
+  const files = (list: readonly string[]): string => `(require-all (require-not (vnode-type DIRECTORY)) (require-any ${list.map((p) => `(regex #"${p}")`).join(' ')}))`;
+  return [
+    `(deny file-read* file-write* ${files(logins)})`, `(deny file-read-data file-read-xattr file-write* ${files(configs)})`,
+    `(deny file-write* ${roots.map((r) => `(regex #"^${literally(r)}/(.+/)?[^/]*\\.git$")`).join(' ')})`,
+  ];
 };
 
 /** The folders of downloads, as the disk has them: a search in one reads every file there, so it is closed to one whole. */
