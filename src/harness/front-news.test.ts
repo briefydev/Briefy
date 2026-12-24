@@ -150,6 +150,25 @@ describe('the front on a model, woken by news', () => {
     handsOut = false;
   });
 
+  it('writes the closing words of work you stopped, was told of, and resumed', async () => {
+    handsOut = true;
+    const { b, id } = await handedOn('full-auto'), before = sent.length;
+    const turns = async (n: number): Promise<void> => { await until(() => sent.length >= before + n, WAIT_MS); await b.front.idle(); };
+    const message = 'killed by you: stopped from the board';
+    for (const patch of [{ state: 'running' }, { state: 'failed', summary: message }]) expect(b.store.updateTask(id, patch).ok).toBe(true);
+    b.bus.emit({ type: 'task.failed', taskId: id, message });
+    await turns(1);
+    expect(b.store.updateTask(id, { state: 'queued' }).ok).toBe(true);
+    b.bus.emit({ type: 'task.resumed', taskId: id });
+    // Nothing the chat reads lands between the resume and the merge.
+    for (const state of ['running', 'merged']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
+    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+    await turns(2);
+    expect(sent.slice(before).map((line) => [line.includes(`handed out has ended — #${id}: failed`), line.includes(`handed out has ended — #${id}: merged`)])).toEqual([[true, false], [false, true]]);
+    await b.stop();
+    handsOut = false;
+  });
+
   /** A chat that filed one task on `dial`, and what it does with the turn a worker's question takes. */
   const asked = async (dial: 'full-auto' | 'manual', does: 'tells' | 'says'): ReturnType<typeof handedOn> => {
     handsOut = true;

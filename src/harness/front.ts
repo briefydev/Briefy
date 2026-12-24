@@ -264,6 +264,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   };
   const wake = createWake({ bus: o.bus, push: (input, routine, news) => front.wake(input, { routine, news }), taskOf: (id) => taskIn(o.store, id) ?? null, stands: (id) => standsOf(rowsNamed(o.store, id).at(-1), { takes: fullAutoOn(o.tasks) }) });
   const handed = handedOut({ store: { task: (id) => o.store.task(id), goal: (id) => o.store.goal(id), workFrom: (ref) => o.store.workFrom(ref) } });
+  const unresumed = o.bus.subscribe((e) => { if (e.type === 'task.resumed') handed.resumed(e.taskId); if (e.type === 'goal.resumed') handed.resumed(e.goalId); });
   /** A turn on the model, and its own again once the work it handed out has come to rest (`front-follow.ts`), off the first one's stop. */
   const answered = async (caller: Parameters<typeof lane.line>[0], said: Parameters<typeof lane.line>[2], turn: () => Promise<Result<TurnResult, string>>): Promise<Result<TurnResult & Filing, string>> => {
     // What follows the line's own turn, whatever answered it, is no terminal's.
@@ -399,7 +400,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       // The turn's tools hear the front close: a model's `shell` line stops with the `!` lines.
       toolStop?.abort();
       await shells.close();
-      unheld(); unkeyed(); unshut();
+      unheld(); unkeyed(); unshut(); unresumed();
       // A line still waiting its turn starts now, sees the stop, and says so: before the store closes, not after it.
       await lane.drained();
       await session.provider.close();
