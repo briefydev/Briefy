@@ -8,6 +8,7 @@
 // off git at a report or after its writes settle — never when a listing reads it — and how far its worker's plan has got. Both are written
 // on the row, so `board.list` and the `task.row` above read them off the kept row (`task-state.ts keep`): no body
 // parsed and no git asked, on a board of any length.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { resumeTaskRow } from './task-stop.js';
 import type { RowPlan } from '../core/board-row.js';
@@ -65,21 +66,27 @@ const rowTold = (bus: EventBus, row: TaskRow): void => {
 };
 
 /** A row said again though nothing on it was written: its review has let go of it, after the verdict's own write
- *  (`review-flight.ts`), and a wait on the task reads the board on it (`review-out.ts`). */
+ *  (`review-flight.ts`), and a wait on the task reads the board on it (`review-out.ts`); or Briefy took it in hand or let
+ *  go of it (`holding`). Only a finished row shows either. */
 export const rowAgain = (store: Store, bus: EventBus, taskId: string): void => {
   const row = taskIn(store, taskId);
-  if (row !== undefined) rowTold(bus, row);
+  if (row?.state === 'done') rowTold(bus, row);
 };
 
 type Said = { readonly store: Store; readonly bus: EventBus };
-/** Lets go of finished tasks Briefy had in hand under `key` (`board-list.ts hands`), and says each row it no longer holds. */
-export const letGo = (o: Said, ids: readonly string[], key: unknown): void => {
-  for (const id of ids) if (hands.drop(id, key)) rowAgain(o.store, o.bus, id);
+/** The run of `holding` under way here: the key its tasks are held by, its own, so two runs on one task hold it apart. */
+const run = new AsyncLocalStorage<object>();
+/** Lets go of these before their run is over, and says each row nothing holds any more. */
+export const letGo = (o: Said, ids: readonly string[], key: unknown = run.getStore()): void => {
+  for (const id of ids.filter((held) => hands.drop(held, key))) rowAgain(o.store, o.bus, id);
 };
-/** Holds them for as long as `work` runs, however it ends, and says each row it takes. */
-export const holding = async <T>(o: Said, ids: readonly string[], work: () => Promise<T>, key: unknown = {}): Promise<T> => {
-  for (const id of ids) if (hands.take(id, key)) rowAgain(o.store, o.bus, id);
-  try { return await work(); } finally { letGo(o, ids, key); }
+/** Holds these finished tasks in Briefy's hands for as long as `work` runs, however it ends. */
+export const holding = async <T>(o: Said, ids: readonly string[], work: () => Promise<T>): Promise<T> => {
+  const key = {};
+  try {
+    for (const id of ids.filter((free) => hands.take(free, key))) rowAgain(o.store, o.bus, id);
+    return await run.run(key, work);
+  } finally { letGo(o, ids, key); }
 };
 
 /** Says each changed row once per turn of the loop while `on` holds; returns the store listener's removal. */

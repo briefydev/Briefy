@@ -68,15 +68,16 @@ export const resumeRoom = async (holder: Holder, s: Session, m: Marks): Promise<
   marked(m, missed.events);
   // A turn whose daemon went under it: nothing read says its end, and nothing will.
   for (const e of endings(s.state().screen.open, missed.status, { seq: m.seq, at: m.at, repo: folder })) s.event(e, { replayed: true });
+  // The rows read stand before what the socket said meanwhile, which is newer.
+  const at = Date.now();
+  s.set({ tree: handsAsked(s.state().tree) });
+  for (const row of missed.rows) s.event({ type: 'task.row', taskId: row.id, row, seq: m.seq, at });
+  for (const id of Object.keys(s.state().tree.tasks)) if (!missed.ids.has(id)) s.event({ type: 'task.row', taskId: id, row: null, seq: m.seq, at });
   // What the socket said while this was read goes on now, after it and in its order, less what the read drew: heard
   // ahead of the read it put an answer above its question, and drawn from both it was there twice (2026-10-24).
   // An answer that ended under the read is in it as one packed row, so its pieces up to what was read are drawn too.
   const seqs = new Set(drawn.map((e) => e.seq));
   holder.release((e) => seqs.has(e.seq) || (e.type === 'turn.delta' && e.seq <= m.seq));
-  const at = Date.now();
-  s.set({ tree: handsAsked(s.state().tree) });
-  for (const row of missed.rows) s.event({ type: 'task.row', taskId: row.id, row, seq: m.seq, at });
-  for (const id of Object.keys(s.state().tree.tasks)) if (!missed.ids.has(id)) s.event({ type: 'task.row', taskId: id, row: null, seq: m.seq, at });
   // The cards up are the daemon's to say, as on a whole read (`switch.ts landed`): a restarted daemon's own, never the
   // ones the last one held — those went with it.
   s.setExtra((x) => ({ ...x, day: missed.status.day ?? null }));

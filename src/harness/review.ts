@@ -59,8 +59,6 @@ const verdictFact = (findings: readonly Finding[], v: { readonly confidence?: nu
   const fact = reviewFact(findings, { confidence: v.confidence ?? null, upTo: v.upTo ?? '' });
   return v.unread === undefined ? fact : reviewFailed(fact);
 };
-/** What a review's road holds its task by until the review is filed (`board-list.ts hands`). */
-const READING = 'review';
 /** A fresh verdict retires the failed review's retry hint; standing blockers supply their own action. */
 const reviewAction = (review: TaskRow['review']): { readonly lastAction?: string } => review?.state === 'failed' ? { lastAction: '' } : {};
 
@@ -116,7 +114,7 @@ export const createReview = (o: ReviewOptions): Review => {
   /** A review filed, said on the task it reads: what it is expected to cost, where that is known. */
   const priced = (taskId: string, reviewTaskId: string, price = { ms: 0, costUsd: 0, tokens: 0 }): void => {
     o.bus.emit({ type: 'review.priced', taskId, reviewTaskId, ms: price.ms, costUsd: price.costUsd, tokens: price.tokens });
-    letGo(o, [taskId], READING); // the review's own row says from here whether it reads or waits
+    letGo(o, [taskId]); // the review's own row says from here whether it reads or waits
   };
   const file = (brief: string, taskMode: Mode, of: TaskRow, { price, ...opts }: { readonly from?: string; readonly against?: string; readonly price?: ReturnType<typeof reviewPriced> }): Result<string, string> =>
     stopped ? err('the review loop is stopped') : fileReviewTask(o, brief, taskMode, { ...opts, of, ...(taskMode === 'review' ? { persist: true as const, onFiled: (id: string) => { priced(of.id, id, price); } } : {}) });
@@ -350,7 +348,7 @@ export const createReview = (o: ReviewOptions): Review => {
    *  a review concludes, work the developer asked for is judged, a fix round ends with its checks run, and the dial being
    *  off is the other ending that produces no review. A review row speaks through its verdict. */
   const { fly: flown, track, reviewing, dispatch, stop: stopFlights, drain } = createFlight(o.settled);
-  const fly: typeof flown = (ids, road) => { flown(ids, () => holding(o, ids, road, READING)); };
+  const fly: typeof flown = (ids, road) => { flown(ids, () => holding(o, ids, road)); };
 
   const routeDone = (row: TaskRow): void => {
     if (asMode(row.mode) === 'review') {

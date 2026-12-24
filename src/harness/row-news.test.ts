@@ -22,12 +22,12 @@ import { commitFiles, fixtureRepo, gitSync, headSha, until } from '../workers/fi
 import { unjailed } from '../workers/jail.js';
 import { emptyCheckpoint, emptyReport } from '../workers/report.js';
 import * as checkout from '../workers/daemon-git.js';
-import { boardHandlers } from './board-list.js';
+import { boardHandlers, hands } from './board-list.js';
 import { freshStore, held } from './fixture.js';
 import { relayed } from './task-fixture.js';
 import { hears } from './hello.js';
 import { resumeHandlers } from './resume.js';
-import { rowFacts, rowNews } from './row-news.js';
+import { holding, rowFacts, rowNews } from './row-news.js';
 import { watchProgress } from './progress.js';
 import { reviewFact } from './severity.js';
 import * as work from './work-now.js';
@@ -68,6 +68,28 @@ const hearing = (): { readonly store: Store; readonly bus: EventBus; readonly he
 /** Tool calls through the real leg relay, with an in-process worker and no checkout or git. */
 const relayPlan = (h: ReturnType<typeof hearing>, calls: readonly WorkerEvent[], workerId = 'w'): Promise<void> =>
   relayed(h, '7', calls, { adapter: 'raw-openai', input: 'keep the plan', workerId });
+
+describe('a task Briefy has in hand', () => {
+  it('is said as it is taken and let go where it is finished, and never where it is not', async () => {
+    const h = hearing();
+    try {
+      for (const [id, state] of [['7', 'done'], ['8', 'merged']] as const) {
+        h.store.ensureTask(id, 'the work', 'implement');
+        h.store.updateTask(id, { repo: REPO, state });
+      }
+      await holding(h, ['7', '8'], () => Promise.resolve());
+      expect(h.heard.map((e) => (e.type === 'task.row' ? [e.taskId, e.row?.inHand] : []))).toEqual([['7', true], ['7', undefined]]);
+    } finally { h.store.close(); }
+  });
+
+  it('is let go of where saying its row threw', async () => {
+    const h = hearing(), work = vi.fn(() => Promise.resolve());
+    const store: Store = { ...h.store, task: () => { throw new Error('the store is shut'); } };
+    await expect(holding({ store, bus: h.bus }, ['7', '8'], work)).rejects.toThrow('the store is shut');
+    expect([hands.has('7'), hands.has('8'), work.mock.calls.length]).toEqual([false, false, 0]);
+    h.store.close();
+  });
+});
 
 describe('plan counts from the worker relay', () => {
   const call = (name: string, input: unknown): WorkerEvent => ({ type: 'tool', id: 'p', name, input, parent: null });
