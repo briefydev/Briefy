@@ -37,7 +37,7 @@ export const ANY = 'any site for this task';
 const NO = 'no';
 const HTTPS = 443;
 
-export type EgressDeps = { readonly store: Pick<Store, 'grant' | 'grants' | 'grantHolds' | 'matchGrant' | 'revokeGrant' | 'events' | 'task' | 'tasks' | 'goalTasks'>; readonly asker: Pick<Asker, 'ask' | 'withdraw'> & Partial<Pick<Asker, 'pending' | 'answer'>>; /** What a task has read that is a secret; absent, `ANY` is never offered. */ readonly taint?: Pick<Taint, 'recall' | 'state' | 'watch'>; readonly bus: Pick<EventBus, 'emit' | 'subscribe'>; readonly repo: string; /** How the proxy holds each worker to its own (`egressRulesOf`); absent, Briefy's own. */ readonly rules?: EgressRules };
+export type EgressDeps = { readonly store: Pick<Store, 'grant' | 'grants' | 'matchGrant' | 'revokeGrant' | 'events' | 'task' | 'tasks' | 'goalTasks'>; readonly asker: Pick<Asker, 'ask' | 'withdraw'> & Partial<Pick<Asker, 'pending' | 'answer'>>; /** What a task has read that is a secret; absent, `ANY` is never offered. */ readonly taint?: Pick<Taint, 'recall' | 'state' | 'watch'>; readonly bus: Pick<EventBus, 'emit' | 'subscribe'>; readonly repo: string; /** How the proxy holds each worker to its own (`egressRulesOf`); absent, Briefy's own. */ readonly rules?: EgressRules };
 /** A check that asks: the task its reach is said on, and the task or goal whose work it runs. */
 type ByCheck = { readonly taskId: string; readonly work: string; /** Its run waits on no card any more. */ readonly unasked?: (() => boolean) | undefined };
 type Requester = { readonly workerId: string; readonly taskId: string | null; readonly port: number; readonly plain: boolean; readonly check?: ByCheck | undefined };

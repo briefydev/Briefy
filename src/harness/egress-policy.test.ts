@@ -524,6 +524,32 @@ describe('a card answered “any site for this task”', () => {
   };
   const readsASecret = (p: Proxied, id: string): void => { p.bus.emit({ type: 'worker.tool', taskId: id, workerId: 'w-1', name: 'Bash', input: { command: 'cat .env' }, parent: null, id: '' }); };
 
+  /** The store refusing every revocation until it is told to take them. */
+  const refusing = (p: Proxied): { readonly mockRestore: () => void } => vi.spyOn(p.store, 'revokeGrant').mockReturnValue(err(new Error('database is locked')));
+  /** The next Briefy's first card for a new site of the task's, and whether it offers the answer again. */
+  const asksAgain = (next: Proxied, id: string, any: 'offered' | 'not offered'): void => {
+    void next.reach('w-1', 'later.org');
+    expect(next.asker.pending().map((q) => [q.text, q.options.includes(ANY)])).toEqual([[site(id, 'later.org'), any === 'offered']]);
+  };
+  const echoesSetting = (p: Proxied, id: string): void => { p.bus.emit({ type: 'worker.tool', taskId: id, workerId: 'w-1', name: 'Bash', input: { command: `echo $${SETTING}` }, parent: null, id: '' }); };
+  /** An ended task taken up again: its row runs once more. */
+  const atWorkAgain = (p: Proxied, id: string): void => {
+    p.move(id, { state: 'queued', stopReason: '', stopRevision: 2 });
+    p.move(id, { state: 'running', workerId: 'w-1' });
+  };
+  /** You revoke the newest grant. */
+  const revokes = (p: Proxied): unknown => {
+    const rows = p.store.grants(REPO);
+    if (!rows.ok) throw rows.error;
+    return p.store.revokeGrant(rows.value[0]?.id ?? 0, Date.now());
+  };
+  /** The rows once the names in question are answered. */
+  const settled = async (p: Proxied, id: string, answer: () => void): Promise<unknown> => {
+    answer();
+    await p.taint.of(id);
+    return p.kept();
+  };
+
   it('lets the task’s other waiting sites and its later ones through, each said on its row, and no other task’s', async () => {
     const p = proxied();
     const [id, other] = [p.running('w-1'), p.running('w-2')];
@@ -570,8 +596,7 @@ describe('a card answered “any site for this task”', () => {
   it.each(ENDS.slice(1, 4))('is over when the task %s: the same task at work again asks', async (_, end) => {
     const { p, id } = await anySaid();
     end(p, id);
-    p.move(id, { state: 'queued', stopReason: '', stopRevision: 2 });
-    p.move(id, { state: 'running', workerId: 'w-1' });
+    atWorkAgain(p, id);
     void p.reach('w-1');
     void p.reach('w-1', 'later.org');
     expect(p.up()).toEqual([asksFor(id), site(id, 'later.org')]);
@@ -628,11 +653,8 @@ describe('a card answered “any site for this task”', () => {
   it.each(ENDS.slice(1, 4))('is not taken up by a restart once the task %s, though the task is at work again', async (_, end) => {
     const { p, id } = await anySaid();
     end(p, id);
-    p.move(id, { state: 'queued', stopReason: '', stopRevision: 2 });
-    p.move(id, { state: 'running', workerId: 'w-1' });
-    const next = restarted(p);
-    void next.reach('w-1', 'later.org');
-    expect(next.up()).toEqual([site(id, 'later.org')]);
+    atWorkAgain(p, id);
+    asksAgain(restarted(p), id, 'offered');
   });
 
   it('is ended at a restart that finds the task over, its end never heard', async () => {
@@ -640,18 +662,14 @@ describe('a card answered “any site for this task”', () => {
     p.move(id, { state: 'failed' });
     const next = restarted(p);
     expect(next.kept()).toEqual([`#${id} revoked`]);
-    next.move(id, { state: 'queued' });
-    next.move(id, { state: 'running', workerId: 'w-1' });
-    void next.reach('w-1', 'later.org');
-    expect(next.up()).toEqual([site(id, 'later.org')]);
+    atWorkAgain(next, id);
+    asksAgain(next, id, 'offered');
   });
 
   it('is not taken up by a restart once the task has read a secret, before it or after', async () => {
     const { p, id } = await anySaid();
     readsASecret(p, id);
-    const next = restarted(p);
-    void next.reach('w-1', 'later.org');
-    expect(next.up()).toEqual([site(id, 'later.org')]);
+    asksAgain(restarted(p), id, 'not offered');
     const b = await anySaid();
     const after = restarted(b.p);
     expect(await after.reach('w-1', 'later.org')).toBe(true);
@@ -663,32 +681,24 @@ describe('a card answered “any site for this task”', () => {
   it('is left to no restart while a call may have read a secret, and kept again once it had not', async () => {
     const { answer } = await namesBeingAsked('openai-api:any-site');
     const { p, id } = await anySaid();
-    const echoes = (name: string): void => { p.bus.emit({ type: 'worker.tool', taskId: id, workerId: 'w-1', name: 'Bash', input: { command: `echo $${name}` }, parent: null, id: '' }); };
-    echoes(SETTING);
+    echoesSetting(p, id);
     expect(p.kept()).toEqual([`#${id} revoked`]);
-    answer();
-    await p.taint.of(id);
-    expect(p.kept()).toEqual([`#${id} until its task ends`, `#${id} revoked`]);
+    expect(await settled(p, id, answer)).toEqual([`#${id} until its task ends`, `#${id} revoked`]);
     expect(await restarted(p).reach('w-1', 'later.org')).toBe(true);
   });
 
   it('ends when you revoke it, in this Briefy and the next', async () => {
     const { p, id } = await anySaid();
-    const rows = p.store.grants(REPO);
-    if (!rows.ok) throw rows.error;
-    p.store.revokeGrant(rows.value[0]?.id ?? 0, Date.now());
-    void p.reach('w-1', 'later.org');
-    expect(p.up()).toEqual([site(id, 'later.org')]);
-    const next = restarted(p);
-    void next.reach('w-1', 'later.org');
-    expect(next.up()).toEqual([site(id, 'later.org')]);
+    revokes(p);
+    asksAgain(p, id, 'offered');
+    asksAgain(restarted(p), id, 'offered');
   });
 
   it('ends at once where the store refuses the write, which is tried again until it lands', async () => {
     vi.useFakeTimers();
     try {
       const { p, id } = await anySaid();
-      const refused = vi.spyOn(p.store, 'revokeGrant').mockReturnValue(err(new Error('database is locked')));
+      const refused = refusing(p);
       readsASecret(p, id);
       void p.reach('w-1', 'later.org');
       expect([p.up(), p.kept()]).toEqual([[site(id, 'later.org')], [`#${id} until its task ends`]]);
@@ -698,22 +708,12 @@ describe('a card answered “any site for this task”', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  /** The store refusing every revocation until it is told to take them. */
-  const refusing = (p: Proxied): { readonly mockRestore: () => void } => vi.spyOn(p.store, 'revokeGrant').mockReturnValue(err(new Error('database is locked')));
-  /** The next Briefy's first card for a new site of the task's, and whether it offers the answer again. */
-  const asksAgain = (next: Proxied, id: string, any: 'offered' | 'not offered'): void => {
-    void next.reach('w-1', 'later.org');
-    expect(next.asker.pending().map((q) => [q.text, q.options.includes(ANY)])).toEqual([[site(id, 'later.org'), any === 'offered']]);
-  };
-  const echoesSetting = (p: Proxied, id: string): void => { p.bus.emit({ type: 'worker.tool', taskId: id, workerId: 'w-1', name: 'Bash', input: { command: `echo $${SETTING}` }, parent: null, id: '' }); };
-
   it('is ended by what the log shows, where its end could not be written before a restart', async () => {
     const read = await anySaid(), ended = await anySaid();
     const refused = [refusing(read.p), refusing(ended.p)];
     readsASecret(read.p, read.id);
     ended.p.ends(ended.id, 'its checks are red');
-    ended.p.move(ended.id, { state: 'queued' });
-    ended.p.move(ended.id, { state: 'running', workerId: 'w-1' });
+    atWorkAgain(ended.p, ended.id);
     for (const { p } of [read, ended]) p.close();
     for (const r of refused) r.mockRestore();
     asksAgain(proxied(read.p.store), read.id, 'not offered');
@@ -739,9 +739,8 @@ describe('a card answered “any site for this task”', () => {
 
   it('is not taken up where the task’s log cannot be read, nor used where its row cannot', async () => {
     const { p, id } = await anySaid();
-    const row = vi.spyOn(p.store, 'grantHolds').mockReturnValue(err(new Error('disk I/O error')));
-    void p.reach('w-1', 'later.org');
-    expect(p.up()).toEqual([site(id, 'later.org')]);
+    const row = vi.spyOn(p.store, 'grants').mockReturnValue(err(new Error('disk I/O error')));
+    asksAgain(p, id, 'offered');
     row.mockRestore();
     vi.spyOn(p.store, 'events').mockReturnValue(err(new Error('disk I/O error')));
     asksAgain(restarted(p), id, 'not offered');
@@ -763,15 +762,11 @@ describe('a card answered “any site for this task”', () => {
   it('is not written again where you revoked it while a read was in question', async () => {
     const { answer } = await namesBeingAsked('openai-api:any-site-revoked');
     const { p, id } = await anySaid();
-    const rows = p.store.grants(REPO);
-    if (!rows.ok) throw rows.error;
     const refused = refusing(p);
     echoesSetting(p, id);
     refused.mockRestore();
-    expect(p.store.revokeGrant(rows.value[0]?.id ?? 0, Date.now())).toEqual({ ok: true, value: true });
-    answer();
-    await p.taint.of(id);
-    expect(p.kept()).toEqual([`#${id} revoked`]);
+    expect(revokes(p)).toEqual({ ok: true, value: true });
+    expect(await settled(p, id, answer)).toEqual([`#${id} revoked`]);
     asksAgain(p, id, 'offered');
   });
 

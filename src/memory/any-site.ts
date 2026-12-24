@@ -28,7 +28,7 @@ type AnySite = {
 const RETRY_MS = 60_000;
 const targetOf = (taskId: string): string => `#${taskId}`;
 
-export const anySiteAnswers = (o: { readonly store: Pick<Store, 'grant' | 'grants' | 'grantHolds' | 'matchGrant' | 'revokeGrant' | 'task' | 'events'>; readonly repo: string; readonly taint?: Pick<Taint, 'recall' | 'state' | 'watch'> | undefined }): AnySite => {
+export const anySiteAnswers = (o: { readonly store: Pick<Store, 'grant' | 'grants' | 'matchGrant' | 'revokeGrant' | 'task' | 'events'>; readonly repo: string; readonly taint?: Pick<Taint, 'recall' | 'state' | 'watch'> | undefined }): AnySite => {
   const { store, repo, taint } = o;
   /** Each task's answer: its row (null: none, in this process alone), and whether it is held back while a read is in question. */
   const said = new Map<string, { readonly row: number | null; readonly held: boolean }>();
@@ -94,8 +94,10 @@ export const anySiteAnswers = (o: { readonly store: Pick<Store, 'grant' | 'grant
     stands: (taskId) => {
       const at = said.get(taskId);
       if (at === undefined || at.held) return false;
-      const holds = at.row === null ? null : store.grantHolds(at.row);
-      return holds === null || (holds.ok && holds.value);
+      if (at.row === null) return true;
+      // Read alone: a use is written once a site, never at every connection.
+      const rows = store.grants(repo);
+      return rows.ok && rows.value.some((g) => g.id === at.row && g.revokedAt === null);
     },
     used: (taskId) => { if ((said.get(taskId)?.row ?? null) !== null) store.matchGrant({ repo, tool: ANY_SITE_GRANT, target: targetOf(taskId), now: Date.now() }); },
     end,
