@@ -6,6 +6,7 @@
 import { inSeries } from '../core/series.js';
 import { tryCatch, type Result } from '../core/result.js';
 import { taskRows, type Store, type TaskRow } from '../memory/store.js';
+import { reachingAs } from '../workers/check-door.js';
 import { loadedRunOf, unclocked } from './check-words.js';
 import { taskChecks, taskDiffBase, type DeclaredCheck } from './checks.js';
 import { runnerIn } from './merge-after.js';
@@ -84,7 +85,7 @@ export const baseRedOn = (store: Pick<Store, 'tasks' | 'goal'>, runs: Runs = jai
     const runner = runs(out.value.dir);
     if (!runner.ok) return NONE;
     const each = await inSeries(ask.asked, async ({ check, run }) => {
-      const ran = await tryCatch(() => runner.value(run));
+      const ran = await tryCatch(() => reachingAs(row.repo ?? '', taskId, () => runner.value(run)));
       const tests = ran.ok ? sameRed({ check, dir: cwd }, { check: ran.value, dir: out.value.dir }) : null;
       return tests === null ? [] : [{ name: check.name, run: run.run, tests }];
     });

@@ -1,7 +1,6 @@
-// The machine's one queue for heavy checks (goal brief, 2026-10-18; S196): eslint alone held 650 MB while four workers
-// ran, each check as if it had the machine to itself. The daemon keeps one semaphore of lanes (`checkLanes`) on its
-// shared boot, so every repo's checks wait in the same line. A check waits for a lane before it starts and never
-// after: nothing running is ever stopped or held.
+// The machine's one queue for heavy checks, each of which would run as if it had the machine to itself. The daemon
+// keeps one semaphore of lanes (`checkLanes`) on its shared boot, so every repo's checks wait in the same line. A check
+// waits for a lane before it starts and never after: nothing running is ever stopped or held.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +12,9 @@ import { paths, writeWhole } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { createSemaphore, type Rank, type Semaphore } from '../core/semaphore.js';
 import { endedGroupIn, endedState } from '../pid.js';
+import { atCheckDoor, type RefusedHosts } from '../workers/check-door.js';
 import { checkEnv, freePort } from '../workers/env.js';
+import type { Jailed } from '../workers/jail.js';
 import { psLines } from '../workers/owned.js';
 import { treeBytes } from '../workers/weigh.js';
 import { groupGone, killGroup } from './kill-group.js';
@@ -23,8 +24,7 @@ import type { Ran } from './nothing-ran.js';
 import { cancellationIO } from '../core/abort.js';
 
 /** Where the daemon says how many checks wait in its queue, `<waiting> <pid>`, gone while none does. The machine's
- *  full run (`scripts/gate.sh --full`) holds its next step while one waits for a lane (2026-10-22): as TAP runs
- *  presubmit before postsubmit, a waiting check goes before the next step; nothing running is stopped. */
+ *  full run (`scripts/gate.sh --full`) holds its next step while one waits for a lane; nothing running is stopped. */
 const CHECKS_WAITING = join(paths.home, 'checks-waiting');
 let told: { readonly queue: Semaphore; readonly file: string; said: number; written: Promise<unknown> } | null = null;
 /** Said only when the count moves, whole (a rename), and never thrown into a take: a write that failed holds no step.
@@ -43,12 +43,8 @@ const tell = (queue: Semaphore): void => {
 
 /** The daemon's queue: as many heavy checks at once as the machine has lanes (`checkLanes`), each running check's
  *  weighed bytes booked in the daemon's one memory budget (`inLane`); the semaphore decides whose turn it is, across
- *  every repo. The one-minute load no longer admits (S253 had it hold every check from half the cores): the full run's
- *  steps run at nice 15, below a check's nice 10 (`WORKER.niceness`), and give it the CPU, yet their load held room at
- *  0 while every lane sat free, a median 10.7 min before 55 builds' checks started (11.5 h, 2026-10-27), and macOS
- *  counts no niced time apart (`os.cpus()` nice is 0). Bazel and Ninja admit local jobs by slots and memory, never
- *  load, and so does this. Each take that joins or leaves the line, granted, stopped or refused, says the count
- *  (`CHECKS_WAITING`). */
+ *  every repo. The machine's load never admits: niced work raises it while every lane sits free. Each take that joins or
+ *  leaves the line, granted, stopped or refused, says the count (`CHECKS_WAITING`). */
 export const checkQueue = (cores: () => number = () => cpus().length): Semaphore => {
   const room = (): number => checkLanes(cores());
   const queue = createSemaphore({ all: room, here: room });
@@ -70,11 +66,9 @@ export const checkQueue = (cores: () => number = () => cpus().length): Semaphore
 type Waiting = { readonly say: (line: string) => void; pending: number };
 const waiting = new AsyncLocalStorage<Waiting>();
 /** The task row hears only its own checks' waits, including selection, rules and isolated retries.
- *  **A verifier's checks wait ahead of the progress watch's** (phase over budget, 2026-10-29: task checks of 3.8, 8.0
- *  and 10.2 min against 3). The watch runs a test check 2 s after every running worker's writes (`progress.ts`), and
- *  the verifier's dozen checks, one after another, each gave its lane back and joined the line behind those again.
- *  So they wait in the review rank (`core/semaphore.ts`): the verdict a merge waits on, before a row's reading, which
- *  ages up past them and is never held for ever. A landing's checks still go first (`mergeChecks`). */
+ *  **A verifier's checks wait ahead of the progress watch's**, in the review rank (`core/semaphore.ts`): the verdict a
+ *  merge waits on, before a row's reading, which ages up past them and is never held for ever. A landing's checks still
+ *  go first (`mergeChecks`). */
 export const withCheckWaiting = <T>(say: (line: string) => void, run: () => Promise<T>): Promise<T> => waiting.run({ say, pending: 0 }, run);
 
 /** A free lane says nothing. A host hears its own place when the daemon's mirror arrives; parallel waits share one
@@ -180,7 +174,7 @@ export type RunLoad = { readonly start: number; readonly end: number };
 /** A check's run, whether its time cap killed it, and the most its whole process tree held resident while it ran
  *  (0: it ended before it was first weighed). `load`: the machine's load around it (`runCheck`).
  *  `cut`: ended by its `until`, as its words said it was done (`CheckOptions`), never by its cap. */
-export type CheckRun = Ran & { readonly timedOut: boolean; readonly peakBytes: number; readonly ranMs: number; readonly cut?: true; readonly load?: RunLoad };
+export type CheckRun = Ran & RefusedHosts & { readonly timedOut: boolean; readonly peakBytes: number; readonly ranMs: number; readonly cut?: true; readonly load?: RunLoad };
 const minuteLoad = (): number => loadavg()[0] ?? 0;
 const MAX_BUFFER = 4_000_000;
 /** How long a check's pipes may stay open after it exited before it is settled without them. */
@@ -208,18 +202,17 @@ const refusedCheckGroup = async (child: ChildProcess, error: Error): Promise<str
 };
 
 /** One run in a process group of its own, killed as a group at `ms` or when `signal` aborts, and settled only once that
- *  group is gone. Spawned, never execFile'd: execFile hands spawn a short list of its options and `detached` is not on
- *  it, so no group was ever made, the cap killed sh alone, and the runner under it held the pipes until it ended on its
- *  own — `probe ✓⧖ timed out`, a `sleep 30` under sh read 30 s late (2026-10-15). What sh left running when it ended
+ *  group is gone. Spawned, never execFile'd: execFile passes on no `detached`, so no group is made and the cap would
+ *  kill sh alone, its runner holding the pipes. What sh left running when it ended
  *  goes as it ends. A run that never started (no shell, no directory) printed nothing, so what stopped it is what it
  *  said; so is a run cut off for printing past MAX_BUFFER. */
-const grouped = (cwd: string, jailed: Jailed, o: CheckOptions, port: number): Promise<CheckRun> =>
+const grouped = (cwd: string, jailed: Jailed, o: CheckOptions, { told, waited }: { readonly told: Readonly<Record<string, string>>; readonly waited: () => number }): Promise<CheckRun> =>
   new Promise<CheckRun>((resolve) => {
     o.signal?.throwIfAborted();
     const started = Date.now();
     const cap: { hit: boolean; timer?: NodeJS.Timeout; weighing?: NodeJS.Timeout; grace?: NodeJS.Timeout } = { hit: false };
     const said = { stdout: '', stderr: '', why: '', done: false, peakBytes: 0, cut: false };
-    const child = spawn(jailed.file, [...jailed.args], { cwd, detached: true, env: { ...checkEnv(), PORT: String(port) } });
+    const child = spawn(jailed.file, [...jailed.args], { cwd, detached: true, env: { ...checkEnv(), ...told } });
     const signals: Promise<void>[] = [];
     const kill = (): void => {
       signals.push(tryCatch(() => killGroup(child, 'SIGKILL')).then(async (sent) => {
@@ -243,7 +236,7 @@ const grouped = (cwd: string, jailed: Jailed, o: CheckOptions, port: number): Pr
       child.stderr.destroy();
       void Promise.all(signals).then(async () => {
         if (child.pid !== undefined) await groupGone(child.pid);
-        resolve({ exit: said.why === '' ? code : null, stdout: said.stdout, stderr: [said.stderr, said.why].filter((s) => s !== '').join('\n'), timedOut: cap.hit, peakBytes: said.peakBytes, ranMs: Date.now() - started, ...(said.cut && !cap.hit ? { cut: true as const } : {}) });
+        resolve({ exit: said.why === '' ? code : null, stdout: said.stdout, stderr: [said.stderr, said.why].filter((s) => s !== '').join('\n'), timedOut: cap.hit, peakBytes: said.peakBytes, ranMs: Date.now() - started - waited(), ...(said.cut && !cap.hit ? { cut: true as const } : {}) });
       });
     };
     for (const name of ['stdout', 'stderr'] as const) {
@@ -279,15 +272,17 @@ const grouped = (cwd: string, jailed: Jailed, o: CheckOptions, port: number): Pr
         void treeBytes(root).then((bytes) => { said.peakBytes = Math.max(said.peakBytes, bytes); });
       }, WEIGH_MS);
     }
-    cap.timer = setTimeout(() => {
+    // The time a run waited on your answer to a site's card is given back to it.
+    const capIn = (ms: number): NodeJS.Timeout => setTimeout(() => {
+      const left = started + o.ms + waited() - Date.now();
+      if (left > 0) { cap.timer = capIn(Math.max(left, WEIGH_MS)); return; }
       cap.hit = true;
       kill();
-    }, o.ms);
+    }, ms);
+    cap.timer = capIn(o.ms);
   });
 
-/** What a check runs: a file and its arguments, already wrapped in the check's jail. */
-export type Jailed = { readonly file: string; readonly args: readonly string[] };
-/** `ms`: the cap it is killed at, counted from its start, never from its wait. `signal`: stops it waiting or running.
+/** `ms`: the cap it is killed at, counted from its start, never from its wait for a lane or for your answer. `signal`: stops it waiting or running.
  *  `until`: read with each stream's whole text as it grows; true ends the run there, its group killed and its words
  *  kept — a runner that said it is done and then sat silent is not waited on to its cap (`verify.ts command`). */
 export type CheckOptions = { readonly ms: number; readonly signal?: AbortSignal; readonly until?: (said: string) => boolean };
@@ -296,14 +291,13 @@ export type CheckOptions = { readonly ms: number; readonly signal?: AbortSignal;
  *  the machine's one queue, runs with `checkEnv`'s capped heap and threads, which every process under it inherits, and
  *  gives its lane back only once its whole group is gone, so the next check never starts beside a runner still dying.
  *  Stopped while it waits, it rejects with STOPPED_WAITING and never runs. It is given a free `$PORT` of its own, taken
- *  once it has its lane, as the worker was (`workers/env.ts spawnEnv`), whose brief says a server listens there: a
- *  server that read `$PORT` passed the worker's tests and threw "PORT must be an integer" in the gate's (#1514,
- *  2026-10-23). Never in `checkEnv` itself, which a receipt's key reads (`receipts.ts`). */
+ *  once it has its lane, as the worker was (`workers/env.ts spawnEnv`), whose brief says a server listens there.
+ *  Never in `checkEnv` itself, which a receipt's key reads (`receipts.ts`). */
 export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Promise<CheckRun> => cancellationIO(async (signal) => {
   const o = signal === undefined ? asked : { ...asked, signal: asked.signal === undefined ? signal : AbortSignal.any([signal, asked.signal]) };
   return inLane(cwd, async () => {
     const start = minuteLoad();
-    const ran = await grouped(cwd, jailed, o, await freePort());
+    const ran = await atCheckDoor(jailed, async (at, door, waited) => grouped(cwd, at, o, { told: { ...door, PORT: String(await freePort()) }, waited }));
     if (ran.peakBytes > 0) weigher(ran.peakBytes);
     return { ...ran, load: { start, end: minuteLoad() } };
   }, o.signal);
@@ -311,5 +305,5 @@ export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Prom
 
 /** A run as the words that read it see it, without its colours (`check-words.ts failedBy`): killed at its cap, or cut by its `until`. */
 export const ranOf = (r: CheckRun): Ran & { readonly killed: boolean; readonly cut?: true } => ({ exit: r.exit, stdout: withoutAnsi(r.stdout), stderr: withoutAnsi(r.stderr), killed: r.timedOut, ...(r.cut === true ? { cut: true as const } : {}) });
-/** What a run tells a cap kill apart from a slow file, load or a hang by: how long it ran, and the load around it. */
-export const runFacts = (run: CheckRun): { readonly ranMs: number; readonly load?: RunLoad } => ({ ranMs: run.ranMs, ...(run.load === undefined ? {} : { load: run.load }) });
+/** What a run tells a cap kill apart from a slow file, load or a hang by: how long it ran, and the load around it; and the hosts it was refused. */
+export const runFacts = (run: CheckRun): { readonly ranMs: number; readonly load?: RunLoad } & RefusedHosts => ({ ranMs: run.ranMs, ...(run.refused === undefined ? {} : { refused: run.refused }), ...(run.load === undefined ? {} : { load: run.load }) });
