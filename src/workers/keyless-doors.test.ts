@@ -1,6 +1,6 @@
 // Keyless rooms (task row 26): a door that masks its login hands the room a placeholder and the daemon's forwarder, and
 // never the key you gave its rooms — in no variable it is started with, and in no file of the room's home.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
@@ -10,7 +10,7 @@ import { ampHome } from './amp-room.js';
 import { codexBilling, codexOnToken, configFlags, openaiMasks, useOpenaiToken } from './openai-plan.js';
 import { copilotHome } from './copilot-room.js';
 import { cursorHome } from './cursor-room.js';
-import { tempDir } from './fixture.js';
+import { rawSpawn, tempDir } from './fixture.js';
 import { geminiHome } from './gemini-room.js';
 import { opencodeHome } from './opencode-room.js';
 import { kiloHome } from './kilo-room.js';
@@ -22,7 +22,12 @@ import { grokHome } from './grok-room.js';
 import { crushHome } from './crush-room.js';
 import { gooseHome } from './goose-room.js';
 import type { Masked } from './login-mask.js';
-import type { Readied } from './room-door.js';
+import { capabilityNamed } from '../evals/kit.js';
+import { authoritiesOf, onwardOf, sendOnward } from './onward.js';
+import { variablesOf } from './pty.js';
+import { roomAuthority } from './room-authority.js';
+import { asGiven, bundleLogin, doorLogin, roomDoor, type Readied } from './room-door.js';
+import * as terminal from './room-terminal.js';
 
 const SEALED = 'the-sealed-key-0123456789abcdef';
 const MASKED: Masked = { url: 'http://127.0.0.1:4100', placeholder: 'briefy-masked-0123', forget: () => undefined };
@@ -104,6 +109,23 @@ describe('a door that masks its login', () => {
     expect(bundle.endsWith(CA)).toBe(true);
     expect(bundle.startsWith(rootCertificates[0] ?? 'none')).toBe(true);
     holdsNoKey(env, r.home);
+  });
+
+  it.each([['NODE_EXTRA_CA_CERTS', doorLogin], ['SSL_CERT_FILE', bundleLogin]] as const)('gives an open session the user’s own authorities beside the room’s, in %s', async (name, login) => {
+    const yours = roomAuthority(['corp.test'], 'yours').pem.trim(), file = join(await tempDir(), 'corp.pem'), started = vi.spyOn(terminal, 'roomTerminal').mockImplementation(() => { throw new Error('nothing is started here'); });
+    writeFileSync(file, yours);
+    const masks = { ready: () => Promise.resolve(), mask: () => ({ ...MASKED, ca: CA }), leases: () => [], revoke: () => 0 };
+    const door = roomDoor({ cli: 'stand-in', versions: { oldest: '1.0.0', proven: '1.0.0' }, update: '', home: (r) => login(r, 'A_KEY'), args: () => [], titles: null, floor: 'ask', masked: asGiven(masks) })(capabilityNamed('amp', 'api', []));
+    const trusted = async (workerId: string): Promise<string> => {
+      const cwd = await tempDir();
+      expect(() => door.open({ ...rawSpawn({ cwd, onPermission: () => Promise.resolve('deny') }), workerId, vendorHome }, { session: '', resume: false, cli: { file: '/stand-in', version: '1.0.0', note: '' }, token: SEALED, told: () => undefined })).toThrow('nothing is started');
+      return readFileSync(variablesOf(started.mock.lastCall?.[0].env ?? {})[name] ?? '', 'utf8');
+    };
+    const vendorHome = await tempDir(), stop = sendOnward('w-open', onwardOf({}, await authoritiesOf({ REQUESTS_CA_BUNDLE: file }, '/')));
+    try {
+      expect(await trusted('w-open')).toContain(`${yours}\n${CA}`);
+      expect(await trusted('w-sandboxed')).not.toContain(yours);
+    } finally { stop(); started.mockRestore(); }
   });
 
   it('starts Goose on a placeholder and the forwarder as its Anthropic host', async () => {

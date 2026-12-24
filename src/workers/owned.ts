@@ -16,6 +16,7 @@ import { execFile } from 'node:child_process';
 import { readFile, readdir, realpath } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { promisify } from 'node:util';
+import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
 import { sleep } from '../core/time.js';
 import { megabytes } from '../core/words.js';
@@ -55,6 +56,10 @@ export const ownerOf = (mark: string): Owner | null => {
  *  `RUNNER_TRACKING_ID` lets GitHub Actions end a job's orphans. Each call is a new leg of this process. */
 let legs = 0;
 export const legMark = (): string => `${markOf(thisOwner())}.${String((legs += 1))}`;
+
+/** **What an open session starts is found by its task**: by this home and the session's id, which a reopened session keeps, so
+ *  a program or a holder that is gone changes nothing. It names no owner, so no sweep of strays reads it. */
+export const sessionMark = (workerId: string): string => `${workerId} ${paths.home}`;
 
 const NAME_WORDS = 2;
 /** A short name for a person: the program, and the script or verb after it. */

@@ -1,12 +1,31 @@
 // Serialize room creation, and return the terminal's actual answers rather than optimistic acknowledgements.
 import { z } from 'zod';
-import { err, ok, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { frameParams } from '../core/rpc.js';
 import type { Worker } from './adapter.js';
 import { keeperNews, keeperOpen, keeperSize, type KeeperOpen } from './keeper-wire.js';
 
-export type HeldRoom = { readonly worker: Worker; readonly data: KeeperOpen; readonly news: Map<string, z.infer<typeof keeperNews>>; readonly closeProxy: () => void };
+export type HeldRoom = { readonly worker: Worker; readonly data: KeeperOpen; readonly news: Map<string, z.infer<typeof keeperNews>>;
+  /** Whether it runs with no sandbox. */
+  readonly open: boolean;
+  /** What its row was told once. */
+  readonly told: Set<string>;
+  /** Closes it and its proxy, once however often it is called. It takes no more input from the moment this is called. */
+  readonly end: () => Promise<void>; readonly ending: () => boolean };
+/** A session's end: its program closed, then its proxy. What the program left running goes on, as it does when a terminal
+ *  closes. An end that failed is tried again by the next call. */
+export const endOf = (worker: Pick<Worker, 'close'>, closeProxy: () => void): Pick<HeldRoom, 'end' | 'ending'> => {
+  let began = false, running: Promise<void> | null = null;
+  const close = async (): Promise<void> => { try { await worker.close(); } catch (e) { running = null; throw e; } finally { closeProxy(); } };
+  return { ending: () => began, end: () => { began = true; return running ??= close(); } };
+};
+/** Ends a session and forgets it, but not another opened under its id meanwhile. */
+export const endRoom = async (rooms: Map<string, HeldRoom>, workerId: string, h: HeldRoom): Promise<void> => {
+  await h.end();
+  if (rooms.get(workerId) === h) rooms.delete(workerId);
+};
 type Answer = Result<unknown, string>;
+const INPUT: ReadonlySet<string> = new Set(['keys', 'type', 'draft']);
 type Input = { readonly workerId: string; readonly value?: unknown };
 type Operation = (h: HeldRoom, input: Input) => Promise<Answer>;
 const screenCall = async (method: string, h: HeldRoom, value: unknown): Promise<Answer> => {
@@ -19,26 +38,28 @@ const screenCall = async (method: string, h: HeldRoom, value: unknown): Promise<
   if (method === 'resize') return ok(screen.resize(keeperSize.parse(value)));
   return err('unknown room holder operation');
 };
-export const keeperOperations = (rooms: Map<string, HeldRoom>, open: (s: KeeperOpen) => Promise<Answer>): ((method: string, value: unknown) => Promise<Answer>) => {
+export const keeperOperations = (rooms: Map<string, HeldRoom>, open: (s: KeeperOpen) => Promise<Answer>, closed: (workerId: string) => void): ((method: string, value: unknown) => Promise<Answer>) => {
   const opening = new Map<string, Promise<Answer>>();
   const operations: Readonly<Record<string, Operation>> = {
-    close: async (h, input) => { await h.worker.close(); h.closeProxy(); rooms.delete(input.workerId); return ok('closed'); },
+    close: async (h, input) => { await endRoom(rooms, input.workerId, h); return ok('closed'); },
     draft: async (h, input) => ok(await h.worker.draft?.(z.object({ ask: z.string(), evidence: z.string() }).parse(input.value)) ?? false),
   };
+  /** After the open asked before it, whatever became of that one: its own caller hears it. Its place is taken at once, so
+   *  two asked together are not both started. */
   const openOne = async (s: KeeperOpen): Promise<Answer> => {
     const previous = opening.get(s.workerId);
-    if (previous !== undefined) await previous;
-    const work = open(s);
+    const work = previous === undefined ? open(s) : tryCatch(() => previous).then(() => open(s));
     opening.set(s.workerId, work);
     try { return await work; } finally { if (opening.get(s.workerId) === work) opening.delete(s.workerId); }
   };
   return async (method, value) => {
     if (method === 'open') return openOne(keeperOpen.parse(value));
     const input = z.object({ workerId: z.string(), value: z.unknown().optional() }).parse(value);
-    const pending = opening.get(input.workerId);
-    if (pending !== undefined) await pending;
+    for (let pending = opening.get(input.workerId); pending !== undefined; pending = opening.get(input.workerId)) await tryCatch(() => pending);
+    if (method === 'close') closed(input.workerId);
     const h = rooms.get(input.workerId);
     if (h === undefined) return err('this room is not held');
+    if (INPUT.has(method) && h.ending()) return err('this session is closing');
     const operation = operations[method];
     return operation === undefined ? screenCall(method, h, input.value) : operation(h, input);
   };

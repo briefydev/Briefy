@@ -22,11 +22,16 @@ import type { Size } from '../core/cell.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import type { Jail } from './jail.js';
 
+type Variables = Readonly<Record<string, string>>;
+/** What a program starts with: read when it starts, so a terminal that stays open keeps no copy of what is given as a function. */
+export type StartsWith = Variables | (() => Variables);
+export const variablesOf = (env: StartsWith): Variables => (typeof env === 'function' ? env() : env);
+
 export type PtyOptions = {
   readonly file: string;
   readonly args: readonly string[];
   readonly cwd: string;
-  readonly env: Readonly<Record<string, string>>;
+  readonly env: StartsWith;
   readonly jail: Jail;
   readonly size: Size;
   /** The bytes the program wrote to its terminal, as they arrive. */
@@ -129,7 +134,7 @@ export const spawnPty = (o: PtyOptions): Result<Pty, string> => {
   const spawned = attempt(() =>
     Bun.spawn([jailed.file, ...jailed.args], {
       cwd: o.cwd,
-      env: { ...o.env },
+      env: { ...variablesOf(o.env) },
       terminal: {
         cols: o.size.cols,
         rows: o.size.rows,

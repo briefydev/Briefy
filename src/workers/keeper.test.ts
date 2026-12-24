@@ -9,10 +9,9 @@ import { createBus } from '../core/events.js';
 import { describe, expect, it, vi } from 'vitest';
 import { basename, join } from 'node:path';
 import { ok } from '../core/result.js';
-import { self } from '../core/runtime.js';
 import { screenResult } from '../core/rpc.js';
 import { keeperPeer, type KeeperPeer } from './keeper-peer.js';
-import { cliPid, endRooms, holderAt, keeperOwner } from './keeper-fixture.js';
+import { claimed, cliPid, endRooms, holderAt, keeperOwner, runAs } from './keeper-fixture.js';
 import { keeperPacket } from './keeper-packet.js';
 import { claimOf, GENERATION, placeOf, PROTOCOL, type Place } from './keeper-place.js';
 import { holderCommand } from './keeper-snapshot.js';
@@ -35,21 +34,6 @@ const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
 
 const WAIT_MS = 15_000;
 const STEP_MS = 20;
-const runAs = (verb: 'keeper' | 'daemon'): { readonly file: string; readonly args: readonly string[] } => {
-  const command = self(verb);
-  const binary = process.env['BRIEFY_KEEPER_BINARY'];
-  return binary === undefined ? command : { file: binary, args: [verb] };
-};
-/** A claim on `home`'s holder, as `claim` says it — the daemon's, by default — and what the holder answered. */
-const claimed = (home: string, forbidden: () => string | null, claim?: Readonly<Record<string, unknown>>): Promise<{ readonly peer: KeeperPeer; readonly ok: boolean }> => new Promise((resolve, reject) => {
-  const place = placeOf(PROTOCOL, home);
-  const socket = createConnection(place.socket);
-  socket.once('error', reject);
-  socket.once('connect', () => {
-    const peer = keeperPeer(socket, (method) => Promise.resolve(ok(method === 'token' ? { token: null, held: false, lapsed: false } : method === 'judge' ? forbidden() : null)), () => undefined);
-    void peer.call('claim', claim ?? claimOf(PROTOCOL, readFileSync(place.token, 'utf8'))).then((answer) => { resolve({ peer, ok: answer.ok }); });
-  });
-});
 /** A holder over the checkout, or from a bundle made under `holders` — and that bundle's folder. */
 const holderFrom = async (from: 'checkout' | 'bundle', holders: string): Promise<{ readonly command: { readonly file: string; readonly args: readonly string[] }; readonly bundle: string | null }> => {
   if (from === 'checkout') return { command: runAs('keeper'), bundle: null };
@@ -129,7 +113,7 @@ describe('resident room containment', () => {
       if (!backend.ok) throw new Error(backend.error);
       const jail = { backend: backend.value, worktree: cwd, home, writable: [], guarded: [], denied: [], vendor: [join(home, 'vendor', 'room-1')], net: 'proxied' as const, doors: [21001] };
       const options = { ...rawSpawn({ cwd, onPermission: () => Promise.resolve('deny') }), workerId: 'room-1', bus: createBus(), vendorHome: join(home, 'vendor', 'room-1'), jail: jailFor(jail) };
-      const packet = keeperPacket(options, { session: 'the-session', resume: false, cli: { file: cli, version: '2.1.296', note: '' }, token: null, first: 'write allowed.txt first', told: () => undefined }, { adapter: 'claude-code', jail });
+      const packet = keeperPacket(options, { session: 'the-session', resume: false, cli: { file: cli, version: '2.1.296', note: '' }, token: null, first: 'write allowed.txt first', told: () => undefined }, { adapter: 'claude-code', jail, protocol: PROTOCOL });
       const record = join(cwd, 'login-record.json');
       const maskedHome = join(home, 'vendor', 'room-2');
       // Written beside it and renamed: the test reads the record the instant its name exists.

@@ -227,6 +227,14 @@ describe('a room', () => {
     await room.close();
   });
 
+  onHost('drops a draft still waiting for a still screen once a close begins', async () => {
+    // It draws on after it is asked to stop, and keeps what it hears, until the close ends it for good.
+    const { room, log } = await bareRoom((heard) => `process.on('SIGTERM',()=>{});process.stdout.write('\\x1b[?2004h> ');process.stdin.setRawMode(true);const t=setInterval(()=>process.stdout.write('.'),40);setTimeout(()=>clearInterval(t),500);process.stdin.on('data',(d)=>{require('node:fs').writeFileSync(${heard},JSON.stringify(String(d)));});`);
+    expect(await until(() => room.draft?.({ ask: 'continue', evidence: '' }) === true, WAIT_MS)).toBe(true);
+    await room.close();
+    expect(existsSync(log)).toBe(false);
+  });
+
   onHost('types a draft only once the screen is still: a CLI still redrawing does not get it mid-draw', async () => {
     // Bracketed paste on, then a fixed run of dots, one each 40 ms; how many it had drawn when it heard the draft is kept.
     const { room, log } = await bareRoom((heard) => `process.stdout.write('\\x1b[?2004h> ');let drawn=0;const t=setInterval(()=>{process.stdout.write('.');drawn+=1;if(drawn===${String(DOTS)})clearInterval(t);},40);process.stdin.setRawMode(true);process.stdin.on('data',()=>{require('node:fs').writeFileSync(${heard},JSON.stringify({drawn}));});setTimeout(()=>process.exit(0),3000);`);

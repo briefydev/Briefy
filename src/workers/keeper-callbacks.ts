@@ -5,7 +5,8 @@ import { stampedSchema } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import type { RoomSpawn, SpawnOptions } from './adapter.js';
 import { answerAsk, askSchema } from './browser-asks.js';
-import { keeperLimit, keeperNews } from './keeper-wire.js';
+import { keeperLimit, keeperNews, keeperPush } from './keeper-wire.js';
+import { PUSH_NOT_ASKED } from './keeper-push.js';
 import { openaiPlanState, openaiToken } from './openai-plan.js';
 import { PROTOCOL } from './keeper-place.js';
 
@@ -34,6 +35,11 @@ const handles: Readonly<Record<string, Handle>> = {
   permission: async (value, at, signal) => {
     const call = z.object({ req: permissionShape }).parse(value);
     return ok(at.room.permit === undefined ? null : await at.room.permit(call.req, signal ?? new AbortController().signal));
+  },
+  // A push of a session with no sandbox: null lets it go, else why it did not.
+  push: async (value, at) => {
+    const call = z.object({ push: keeperPush }).parse(value);
+    return ok(at.room.push === undefined ? PUSH_NOT_ASKED : await at.room.push(call.push));
   },
   news: async (value, at) => {
     const call = z.object({ news: keeperNews }).parse(value);

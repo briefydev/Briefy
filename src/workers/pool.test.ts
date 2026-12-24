@@ -1573,6 +1573,22 @@ describe('supervised native pool ownership admission', () => {
     } finally { await stand.pool.close(); }
   });
 
+  it('tells the permission gate that a session is open only once its holder has answered so', async () => {
+    const stand = await onNative(), runs = { open: false }, capability = capabilityNamed('codex-native', 'plan', [MODEL]);
+    const scripted = adapterOf(() => async function* (): AsyncGenerator<WorkerEvent> { await Promise.resolve(); }, capability);
+    const asks: SpawnOptions['onPermission'][] = [];
+    const door = { ...standInDoor(await tempDir(), capability), open: (s: SpawnOptions) => { asks.push(s.onPermission); return { ...scripted.spawn(s), open: () => runs.open }; } };
+    try {
+      const got = await stand.pool.acquire({ adapter: 'codex-native', taskId: 'room', mode: 'implement', branch: 'feat/open-room', room: { door, spawn: { session: 'room-session', resume: false, cli: { file: '/stand-in', version: '1', note: '' }, told: () => undefined, token: null } } });
+      expect(got.ok).toBe(true);
+      const request = { tool: 'Bash', input: {}, what: 'ls', blastRadius: '', reversible: true };
+      await asks[0]?.(request);
+      runs.open = true;
+      await asks[0]?.(request);
+      expect(stand.askedBy.map((ref) => ref.open)).toEqual([undefined, true]);
+    } finally { await stand.finish(); }
+  });
+
   it('leaves an injected CLI room outside supervised native ownership', async () => {
     const claim = vi.fn(() => err('rooms have no supervised task owner'));
     const stand = await onNative({ nativeOwner: claim });

@@ -6,12 +6,13 @@
 // answer on, the frames go both ways untouched, until the lease is cut (`hold`). A handshake with no placeholder of a room's, or on a path left out,
 // is refused, as a call is.
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
-import { connect as tcpConnect } from 'node:net';
+import { connect as tcpConnect, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { connect as tlsConnect } from 'node:tls';
 import { refusalBody, refusesLogin, vetted, type Found, type Lookup, type Said, type Witness } from './login-mask-h2.js';
 import type { Paths } from './login-mask.js';
 import type { Bound } from './login-mask-tls.js';
+import { dial, dialSecure, onwardFor } from './onward.js';
 
 /** `rawHeaders` holds each header as a name and then its value. */
 const PAIR = 2;
@@ -45,22 +46,37 @@ export const wsLane =
       return;
     }
     const { host, port, secure } = upstream;
-    const up = secure ? tlsConnect({ host, port, servername: host, ALPNProtocols: ['http/1.1'] }) : tcpConnect({ host, port });
+    const way = onwardFor(passed.found.who);
+    let up: Socket | null = null;
     const close = (): void => {
       release();
-      up.destroy();
+      up?.destroy();
       socket.destroy();
     };
     const release = o.hold(passed.found.placeholder, close);
-    for (const end of [up, socket]) end.once('error', close).once('close', close);
-    up.once(secure ? 'secureConnect' : 'connect', () => {
-      up.write(handshake(req, passed.path, { carriers: o.carriers, found: passed.found, host }));
-      if (head.length > 0) up.write(head);
+    socket.once('error', close).once('close', close);
+    const carried = (to: Socket): void => {
+      up = to;
+      to.once('error', close).once('close', close);
+      if (socket.destroyed) to.destroy();
+    };
+    const go = (to: Socket) => (): void => {
+      to.write(handshake(req, passed.path, { carriers: o.carriers, found: passed.found, host }));
+      if (head.length > 0) to.write(head);
       // A handshake whose login the vendor turned away has that login read again, as a call's has (task row 49).
-      up.once('data', (first: Buffer) => {
+      to.once('data', (first: Buffer) => {
         if (refusesLogin(statusOf(first))) passed.found.again();
       });
-      up.pipe(socket);
-      socket.pipe(up);
-    });
+      to.pipe(socket);
+      socket.pipe(to);
+    };
+    if (way === null) {
+      const to = secure ? tlsConnect({ host, port, servername: host, ALPNProtocols: ['http/1.1'] }) : tcpConnect({ host, port });
+      carried(to);
+      to.once(secure ? 'secureConnect' : 'connect', go(to));
+      return;
+    }
+    const to = await (secure ? dialSecure(way, upstream, 'http/1.1') : dial(way, upstream));
+    carried(to);
+    if (!to.destroyed) go(to)();
   };

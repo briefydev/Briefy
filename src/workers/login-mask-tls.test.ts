@@ -13,7 +13,8 @@ import { createEgress, type Egress } from './egress.js';
 import { until } from './fixture.js';
 import { revokeLeases } from './egress-link.js';
 import { doorFor, type Masked, type Profile, type Upstream } from './login-mask.js';
-import { maskedRoom, portOf, renewingLogin } from './mask-fixture.js';
+import { maskedRoom, portOf, proxyStandIn, renewingLogin } from './mask-fixture.js';
+import { onwardOf, sendOnward } from './onward.js';
 import { roomAuthority } from './room-authority.js';
 import { insideJail } from './jail-fixture.js';
 
@@ -26,7 +27,7 @@ const SERIALS = 300;
 /** A stand-in for the vendor, a room masked before it behind the door — GitHub's, with a WebSocket path where
  *  `withWs`, or the one `profileOf` makes — and the jail's proxy. With a `login` that renews, the vendor turns a
  *  revoked token's handshake away. */
-const doorFixture = async (who: string, o: { readonly withWs?: boolean; readonly profileOf?: (reach: () => Upstream) => Profile; readonly login?: ReturnType<typeof renewingLogin> } = {}): Promise<{ readonly seen: string[]; readonly m: Masked; readonly proxy: Egress }> => {
+const doorFixture = async (who: string, o: { readonly withWs?: boolean; readonly vendorAt?: string; readonly profileOf?: (reach: () => Upstream) => Profile; readonly login?: ReturnType<typeof renewingLogin> } = {}): Promise<{ readonly seen: string[]; readonly m: Masked; readonly proxy: Egress; readonly port: number }> => {
   const seen: string[] = [];
   const api = createServer((req, res) => {
     seen.push(`${req.url ?? ''} ${req.headers.authorization ?? ''}`);
@@ -43,12 +44,12 @@ const doorFixture = async (who: string, o: { readonly withWs?: boolean; readonly
     socket.pipe(socket);
   });
   const port = await portOf(api);
-  const reach = (): Upstream => ({ host: '127.0.0.1', port, secure: false });
+  const reach = (): Upstream => ({ host: o.vendorAt ?? '127.0.0.1', port, secure: false });
   const door = { hosts: [{ host: /^api\.github\.com$/u, paths: { allow: ['/copilot_internal/user'] }, ...(o.withWs === true ? { upgrades: { allow: ['/ws'] } } : {}) }], permitted: ['github.com'], reach };
   const m = await maskedRoom(o.profileOf?.(reach) ?? { upstream: { host: HOST, port: 443, secure: true }, paths: { allow: [] }, door }, o.login?.real ?? REAL, { who, source: 'a test' });
   const egress = createEgress(() => Promise.resolve(true));
   await until(() => egress.port() > 0, WAIT_MS);
-  return { seen, m, proxy: egress };
+  return { seen, m, proxy: egress, port };
 };
 
 /** A TLS connection to `HOST` through the proxy as `who` — with the address the proxy tells it — trusting `ca` alone. */
@@ -112,6 +113,20 @@ describe.skipIf(insideJail())('the TLS door', () => {
     expect(revokeLeases(['w-door-2'])).toBe(1);
     expect(await callOn(await tunnel(f.proxy, 'w-door-2', ca), '/copilot_internal/user', f.m.placeholder)).toBe(403);
     expect(f.seen).toEqual([]);
+  });
+
+  it('sends an open session’s call and WebSocket on through its own proxy, and nobody else’s', async () => {
+    const f = await doorFixture('w-door-open', { withWs: true, vendorAt: 'vendor.test' }), at = `vendor.test:${String(f.port)}`;
+    const user = await proxyStandIn({ [at]: f.port });
+    const stop = sendOnward('w-door-open', onwardOf({ HTTPS_PROXY: `http://me:pw@127.0.0.1:${String(user.port)}` }));
+    const ca = f.m.ca ?? '';
+    expect(await callOn(await tunnel(f.proxy, 'w-door-open', ca), '/copilot_internal/user', f.m.placeholder)).toBe(200);
+    expect(await wsOn(await tunnel(f.proxy, 'w-door-open', ca), '/ws', f.m.placeholder)).toContain('a frame');
+    expect(f.seen).toEqual([`/copilot_internal/user token ${REAL}`, `ws /ws Bearer ${REAL}`]);
+    stop();
+    // The vendor's name reaches nothing without that proxy.
+    expect(await callOn(await tunnel(f.proxy, 'w-door-open', ca), '/copilot_internal/user', f.m.placeholder)).toBe(0);
+    expect(user.asked).toEqual([`CONNECT ${at} me:pw`, `CONNECT ${at} me:pw`]);
   });
 
   it('refuses a WebSocket by closing it', async () => {

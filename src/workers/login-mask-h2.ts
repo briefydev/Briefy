@@ -6,10 +6,11 @@
 import { connect, constants, createServer, type ClientHttp2Session, type Http2Server, type Http2Stream, type IncomingHttpHeaders, type OutgoingHttpHeaders, type ServerHttp2Stream } from 'node:http2';
 import { attempt } from '../core/result.js';
 import type { Upstream } from './login-mask.js';
+import { dial, dialSecure, onwardFor, type Onward } from './onward.js';
 
 /** A room's placeholder found in a call's headers, the real token it stands for now, what reads the login again where
  *  the vendor turns that token away (`refusesLogin`), and what tells the room its vendor said it is out of quota. */
-export type Found = { readonly placeholder: string; readonly token: string; readonly again: () => void; readonly outOfQuota: (words: string) => void };
+export type Found = { /** The worker or session the placeholder is for. */ readonly who: string; readonly placeholder: string; readonly token: string; readonly again: () => void; readonly outOfQuota: (words: string) => void };
 
 /** Why a call is refused, as the witness says it. */
 export type Refused = { readonly refused: string };
@@ -120,16 +121,36 @@ const answered = (headers: IncomingHttpHeaders): OutgoingHttpHeaders => ({ ':sta
  *  preface — and the one session it keeps to the vendor. */
 export const h2Lane = (o: { readonly upstream: Upstream; readonly carriers: readonly string[]; readonly vet: Vet; readonly witness: Witness; /** A refusal's reason as the room is told it. */ readonly words: (why: string) => string }): Http2Server => {
   let session: ClientHttp2Session | null = null;
+  const address = `${o.upstream.secure ? 'https' : 'http'}://${o.upstream.host}:${String(o.upstream.port)}`;
+  const kept = (made: ClientHttp2Session): ClientHttp2Session => {
+    made.on('error', () => {
+      made.destroy();
+    });
+    made.unref();
+    return made;
+  };
   const vendor = (): ClientHttp2Session => {
-    if (session === null || session.closed || session.destroyed) {
-      const made = connect(`${o.upstream.secure ? 'https' : 'http'}://${o.upstream.host}:${String(o.upstream.port)}`);
-      made.on('error', () => {
-        made.destroy();
-      });
-      made.unref();
-      session = made;
-    }
+    if (session === null || session.closed || session.destroyed) session = kept(connect(address));
     return session;
+  };
+  // An open session's calls go out its own way, so its connection is no other session's.
+  const own = new WeakMap<Onward, Promise<ClientHttp2Session>>();
+  const vendorBy = async (way: Onward): Promise<ClientHttp2Session> => {
+    const before = own.get(way), up = await before;
+    if (up !== undefined && !up.closed && !up.destroyed) return up;
+    // Another stream may have made the next one meanwhile.
+    return own.get(way) === before ? madeBy(way) : vendorBy(way);
+  };
+  const madeBy = (way: Onward): Promise<ClientHttp2Session> => {
+    const made = (o.upstream.secure ? dialSecure(way, o.upstream, 'h2') : dial(way, o.upstream)).then((socket) => {
+      const up = kept(connect(address, { createConnection: () => socket }));
+      up.once('close', forget);
+      return up;
+    });
+    const forget = (): void => { if (own.get(way) === made) own.delete(way); };
+    own.set(way, made);
+    made.catch(forget);
+    return made;
   };
   const carry = async (stream: ServerHttp2Stream, headers: IncomingHttpHeaders, failed: (cause: unknown) => void): Promise<void> => {
     const passed = await vetted(o, { method: headers[':method'] ?? '', url: headers[':path'] ?? '/', headers });
@@ -142,7 +163,9 @@ export const h2Lane = (o: { readonly upstream: Upstream; readonly carriers: read
       return;
     }
     const { said, path, found } = passed;
-    const up = vendor().request({ ...onward(headers, o.carriers, found), ':path': path });
+    const way = onwardFor(found.who), over = way === null ? vendor() : await vendorBy(way);
+    if (gone()) return;
+    const up = over.request({ ...onward(headers, o.carriers, found), ':path': path });
     stream.once('close', () => { if (!up.closed) up.close(constants.NGHTTP2_CANCEL); });
     /** A write to the room's stream from a listener, where a throw is no rejection of `carry`'s. */
     const written = (write: () => void): void => {
