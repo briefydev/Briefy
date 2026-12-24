@@ -5,7 +5,7 @@ import { rm } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import type { EventBus, Stamped } from './core/events.js';
 import { homeUnusable, makeHome, paths, socketAnswers, socketTooLong } from './core/paths.js';
-import { homeSocketTooLong } from './workers/scratch.js'; import { judgeEnvNames, learnKeptOut } from './workers/kept-out.js'; import { seeYours } from './workers/pool-shared.js';
+import { homeSocketTooLong } from './workers/scratch.js'; import { nameFolders } from './workers/named-folders.js'; import { judgeEnvNames, learnKeptOut } from './workers/kept-out.js'; import { seeYours } from './workers/pool-shared.js';
 import { ok, type Result } from './core/result.js';
 import { claimHome } from './claim.js';
 import { isOurDaemon, living } from './pid.js';
@@ -127,14 +127,15 @@ const start = async (standing: (folder: string) => number, windows: () => number
   // A settings file set aside is said in the log at once, and to the person once there is a bus to say it on.
   const aside: string[] = [];
   let sayAside = (line: string): void => { aside.push(line); };
-  onConfigNote((line) => { log(line); sayAside(line); });
+  const noted = (line: string): void => { log(line); sayAside(line); }; onConfigNote(noted);
   const shared = await bootShared({ cwd, db: paths.db, workers: 'cold', load: machineLoad, memory: machineMemory });
   if (!shared.ok) return shared;
   // The daemon's checks wait in the machine's one line and are weighed into its one budget (`check-lane.ts`).
   ownCheckLane(shared.value); const { bus, asker } = shared.value;
   logTasks(bus, log);
   sayAside = (detail) => { bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); };
-  aside.forEach(sayAside);
+  // And the folders you named for workers to read, before any jail is built: one refused is said, and stays closed.
+  aside.forEach(sayAside); nameFolders((await readConfig(paths.config)).workerReads).forEach(noted);
   // Which of those values are settings: the chat model's kept answers and your word, then the names not yet answered asked.
   await judgeEnvNames({ store: shared.value.store, yours: async () => (await readConfig(paths.config)).envSecrets, said: (detail) => { log(detail); bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); } });
   // Cached lists and, on first native activation, its verified local catalog before any front attaches.

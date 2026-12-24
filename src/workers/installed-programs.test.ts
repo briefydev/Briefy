@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { spawnSync } from 'node:child_process';
 import { delimiter, dirname, join } from 'node:path';
 import { INSTALLED_PROGRAMS } from '../core/budgets.js';
 import { installedPrograms, lookForInstalled, unreachedSaid } from './installed-programs.js';
 import { seeInstalled } from './jail-home.js';
 import { preparedFor, seeYours } from './pool-shared.js';
-import { hostBackend, onHost } from './jail-fixture.js';
-import { bwrapArgs, jailFor, jailRules, seatbeltProfile, type JailSpec } from './jail.js';
+import { hostBackend, onHost, plainSpec, shellIn } from './jail-fixture.js';
+import { bwrapArgs, jailFor, jailRules, seatbeltProfile } from './jail.js';
 import { tempDir } from './fixture.js';
 
 const DATA = process.platform === 'darwin' ? 'Library/Application Support' : '.local/share';
@@ -27,7 +26,6 @@ vi.mock('node:fs/promises', async (real) => {
 });
 
 const PROGRAM = '#!/bin/sh\necho it runs\n';
-const RUN_MS = 20_000;
 
 const put = (path: string, mode: number, text = PROGRAM): string => {
   mkdirSync(dirname(path), { recursive: true });
@@ -44,7 +42,6 @@ const homeWith = async (at?: string): Promise<{ readonly home: string; readonly 
   put(join(data, 'app', 'profile', 'cookies'), 0o600, 'secret');
   return { home, data };
 };
-const spec = (home: string, over: Partial<JailSpec> = {}): JailSpec => ({ backend: 'seatbelt', worktree: join(home, 'wt'), writable: [], net: 'none', home, denied: [], guarded: [], vendor: [], ...over });
 
 /** Such a home as your own, and the log's lines that hold some words. */
 const livedIn = async () => {
@@ -61,14 +58,14 @@ describe('the programs your tools keep in your data folder', () => {
     vi.stubEnv('XDG_DATA_HOME', undefined);
     const { home, data } = await homeWith();
     await seeInstalled(home);
-    const rules = jailRules(spec(home));
+    const rules = jailRules(plainSpec(home));
     expect(['run', 'notes', 'login'].map((f) => rules.reads(join(data, 'tool', '1.0', f)))).toEqual([true, false, false]);
     // A tool finds its versions by listing its own folder; the data folder and an app's stay unlisted.
     expect(['', 'tool', 'tool/1.0', 'app', 'app/profile'].map((d) => rules.reads(join(data, d)))).toEqual([false, true, true, false, false]);
-    const args = bwrapArgs({ ...spec(home), backend: 'bwrap' }).join(' ');
+    const args = bwrapArgs({ ...plainSpec(home), backend: 'bwrap' }).join(' ');
     expect(args).toContain(`--ro-bind ${join(data, 'tool', '1.0', 'run')} `);
     for (const closed of ['tool/1.0/notes', 'tool/1.0/login', 'app']) expect(args, closed).not.toContain(join(data, closed));
-    expect(seatbeltProfile(spec(home))).toContain(`(require-not (subpath "${join(data, 'tool', '1.0', 'run')}"))`);
+    expect(seatbeltProfile(plainSpec(home))).toContain(`(require-not (subpath "${join(data, 'tool', '1.0', 'run')}"))`);
   });
 
   it('stay closed in a secret place, which closes last', async () => {
@@ -77,10 +74,10 @@ describe('the programs your tools keep in your data folder', () => {
     vi.stubEnv('XDG_DATA_HOME', undefined);
     vi.stubEnv('CODEX_HOME', secret);
     await seeInstalled(home);
-    const rules = jailRules(spec(home));
+    const rules = jailRules(plainSpec(home));
     expect([rules.reads(join(data, 'tool', '1.0', 'run')), rules.reads(join(secret, 'bin', 'run')), rules.reads(secret)]).toEqual([true, false, false]);
     // One a jail hides itself is closed over what the scan found in it.
-    const denied = jailRules(spec(home, { denied: [join(data, 'tool')] }));
+    const denied = jailRules(plainSpec(home, { denied: [join(data, 'tool')] }));
     expect(denied.reads(join(data, 'tool', '1.0', 'run'))).toBe(false);
   });
 
@@ -91,7 +88,7 @@ describe('the programs your tools keep in your data folder', () => {
     symlinkSync(elsewhere, join(data, 'linked'));
     symlinkSync(join(elsewhere, 'mine'), join(data, 'tool', '1.0', 'linked'));
     await seeInstalled(home);
-    const rules = jailRules(spec(home));
+    const rules = jailRules(plainSpec(home));
     expect([join(data, 'tool', '1.0', 'run'), join(data, 'linked', 'mine'), join(data, 'tool', '1.0', 'linked'), join(elsewhere, 'mine')].map(rules.reads)).toEqual([true, false, false, false]);
   });
 
@@ -106,7 +103,7 @@ describe('the programs your tools keep in your data folder', () => {
     symlinkSync(join(data, 'tool', '1.0', 'run'), join(shims, 'run'));
     vi.stubEnv('PATH', [shims, process.env['PATH'] ?? ''].join(delimiter));
     await seeInstalled(home);
-    expect(jailRules(spec(home)).reads(join(data, 'tool', '1.0', 'notes'))).toBe(true);
+    expect(jailRules(plainSpec(home)).reads(join(data, 'tool', '1.0', 'notes'))).toBe(true);
   });
 
   it('follow XDG_DATA_HOME where the platform’s tools read it, and open no home named by it', async () => {
@@ -149,10 +146,10 @@ describe('the programs your tools keep in your data folder', () => {
       await seeInstalled(home);
       rmSync(join(data, replaced), { recursive: true });
       symlinkSync(replaced === 'tool/1.0/run' ? join(elsewhere, 'run') : elsewhere, join(data, replaced));
-      const rules = jailRules(spec(home));
+      const rules = jailRules(plainSpec(home));
       expect(['', 'run', '1.0/run'].map((f) => rules.reads(join(elsewhere, f))), replaced).toEqual([false, false, false]);
       expect(rules.reads(join(data, 'tool', '1.0', 'run')), replaced).toBe(false);
-      const args = bwrapArgs({ ...spec(home), backend: 'bwrap' }).join(' ');
+      const args = bwrapArgs({ ...plainSpec(home), backend: 'bwrap' }).join(' ');
       for (const bound of [join(data, 'tool', '1.0', 'run'), elsewhere]) expect(args, replaced).not.toContain(`--ro-bind ${bound}`);
     }
   });
@@ -201,8 +198,7 @@ describe('the programs your tools keep in your data folder', () => {
     const { home, data } = await homeWith(mkdtempSync(join(dirname(tmpdir()), 'programs-'))), worktree = await tempDir();
     try {
       await seeInstalled(home);
-      const jail = jailFor(spec(home, { backend: hostBackend(), worktree }));
-      const run = (line: string) => { const w = jail.wrap('/bin/sh', ['-c', line]); return spawnSync(w.file, [...w.args], { cwd: worktree, encoding: 'utf8', env: { ...process.env, HOME: home }, timeout: RUN_MS }); };
+      const run = shellIn(jailFor(plainSpec(home, { backend: hostBackend(), worktree })), { cwd: worktree, home });
       const tool = join(data, 'tool', '1.0'), ran = run(`'${join(tool, 'run')}'`);
       expect(ran.stdout, ran.stderr).toBe('it runs\n');
       expect(run(`ls '${join(data, 'tool')}'`).stdout).toBe('1.0\n');

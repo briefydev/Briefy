@@ -93,7 +93,7 @@ const gitReads = (home: string): readonly string[] => {
 };
 
 const entriesOf = (dir: string): readonly string[] => { try { return readdirSync(dir); } catch { return []; } };
-const isDir = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+export const isDir = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 
 /** Where `XDG_CONFIG_HOME` moves `.config` to, closed the same way: absolute, and neither the default, the home nor the root. */
 const movedConfig = (home: string): string | null => {
@@ -105,13 +105,13 @@ const movedConfig = (home: string): string | null => {
  *  home, your temp folder, Briefy's own program, the checkout a look reads — followed through every link. `written`: the
  *  roots a worker writes, and may replace with a link, resolved beside themselves (`realBeside`) as their write rules
  *  are, so the next jail opens the link and never what it names. `exact`: spelled as the disk has them already, below a
- *  root resolved once (`deps.ts linkedOf`), and never resolved again: a folder of the repo's tree may be a link a
- *  landed commit made. A folder a room shares is none of these: it is opened after the secrets. */
+ *  root resolved once (`deps.ts linkedOf`) or resolved as the daemon starts (`named-folders.ts`), and never resolved
+ *  again: a folder of the repo's tree may be a link a landed commit made. A folder a room shares is none of these: it is opened after the secrets. */
 export type Owned = { readonly vouched: readonly string[]; readonly written?: readonly string[]; readonly exact?: readonly string[] };
 const ownedBy = (s: JailSpec): Owned => ({
   vouched: [paths.home, ...(s.readOnly === undefined ? [] : [s.readOnly.root]), ...(s.closed ?? []), ...(s.cache === undefined ? [] : [s.cache]), ...jailTemps(s, () => []).own.filter((t) => s.temps?.includes(t) !== true)],
   written: [s.worktree, ...s.writable, ...s.guarded, ...s.vendor, ...(s.temps ?? []), ...[s.scratch, s.goalFiles].filter((p) => p !== undefined)],
-  exact: s.linked ?? [],
+  exact: [...(s.linked ?? []), ...(s.named ?? [])],
 });
 
 /** **The line drawn through the home**: the `entries` of `homes`, and every entry of a moved `.config`, closed but `open`

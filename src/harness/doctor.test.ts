@@ -3,7 +3,7 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { briefLines, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, repositoryChecks, storeCheck } from './doctor.js';
+import { briefLines, configCheck, daemonCheck, doctorLines, footprintCheck, installCheck, loginsCheck, repositoryChecks, storeCheck } from './doctor.js';
 import { HOST } from '../core/budgets.js';
 import { socketTooLong } from '../core/paths.js';
 import { refusedPlace, STARTS_HERE } from '../core/refuse-init.js';
@@ -338,4 +338,15 @@ describe('the doctor folded to a terminal', () => {
   it('keeps each row whole where there is no terminal width (a pipe, a file)', () => {
     expect(doctorLines([check])).toEqual([`✓ browser    ${check.detail}`, `${' '.repeat(13)}${check.more[0] ?? ''}`]);
   });
+});
+
+it('names under the settings row each folder you named that workers cannot read', async () => {
+  const saved = vi.spyOn(config, 'readConfig').mockResolvedValue({ ...DEFAULT_CONFIG, workerReads: ['~/.ssh'] });
+  try {
+    const check = await configCheck();
+    expect(check.ok).toBe(false);
+    expect(check.more?.map((line) => line.split(' — ')[0])).toEqual(['~/.ssh']);
+    saved.mockResolvedValue(DEFAULT_CONFIG);
+    expect(await configCheck()).toMatchObject({ ok: true });
+  } finally { vi.restoreAllMocks(); }
 });

@@ -1,12 +1,13 @@
 // A test inside one of Briefy's own jails (2026-10-13): a goal's check and a worker's own test run both run this suite
 // in one, and the jail marks what it runs (`jail-backend.ts JAILED`), as Codex marks its own (`CODEX_SANDBOX`).
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess, type SpawnSyncReturns } from 'node:child_process';
+import { join } from 'node:path';
 import { it, type TestContext } from 'vitest';
 import type { z } from 'zod';
 import { attempt } from '../core/result.js';
 import { ended as unreaped } from '../pid.js';
 import { detectJailBackend, JAILED, socketScratch } from './jail-backend.js';
-import type { JailBackend } from './jail.js';
+import type { Jail, JailBackend, JailSpec } from './jail.js';
 
 /** Whether this run is inside a Briefy jail: the mark it set, whichever backend. */
 export const insideJail = (env: NodeJS.ProcessEnv = process.env): boolean => (env[JAILED] ?? '') !== '';
@@ -22,6 +23,17 @@ export const hostBackend = (): JailBackend => {
   const backend = detectJailBackend({});
   if (!backend.ok || backend.value === 'off') throw new Error('this test needs the host jail');
   return backend.value;
+};
+
+/** A worker's jail on `home` with nothing of its own but a checkout there: what is opened beyond that, `over` or the home's
+ *  line opens. */
+export const plainSpec = (home: string, over: Partial<JailSpec> = {}): JailSpec => ({ backend: 'seatbelt', worktree: join(home, 'wt'), writable: [], net: 'none', home, denied: [], guarded: [], vendor: [], ...over });
+
+const SHELL_MS = 20_000;
+/** One shell line run in `jail`, for an `onHost` case. */
+export const shellIn = (jail: Jail, at: { readonly cwd: string; readonly home: string }) => (line: string): SpawnSyncReturns<string> => {
+  const w = jail.wrap('/bin/sh', ['-c', line]);
+  return spawnSync(w.file, [...w.args], { cwd: at.cwd, encoding: 'utf8', env: { ...process.env, HOME: at.home }, timeout: SHELL_MS });
 };
 
 /** Whether this machine builds Briefy's sandbox: a backend, and not turned off. */

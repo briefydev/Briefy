@@ -176,6 +176,9 @@ const schema = z.object({
   /** Your word on which of your environment's variables hold a secret (`workers/kept-out.ts`): `{ "GOPROXY": false,
    *  "DEPLOY_TOKEN": true }`. It stands over the chat model's answer; a name in neither is a secret. */
   envSecrets: z.record(z.string(), z.boolean()).default({}),
+  /** Folders of yours every worker may read, whole and never written (`workers/named-folders.ts`): `["~/sdks/kit"]`. Your
+   *  hand alone writes it. */
+  workerReads: z.array(z.string()).default([]),
   /** API refusals survive a restart: reset times only; null waits for an explicit provider fix. */
   keyLimits: z.record(z.string(), z.number().int().positive().nullable()).default({}),
   /** What you said once to do when a plan or a credit runs out (task row 125): `<vendor>.plan` → `key`, `<vendor>.credit` → `plan`. */
