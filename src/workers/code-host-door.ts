@@ -9,7 +9,7 @@
 // rides through: a token the worker found authenticates nothing here, a read included. The worker
 // trusts that authority through the bundle its environment names (`codeHostTrust`): the Mozilla roots Node carries,
 // and this one. `BRIEFY_CODE_HOST_DOOR=0` turns the door off: the hosts are tunnelled as before.
-import { readdir, rm, writeFile } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { request as plain } from 'node:http';
 import { request as secure } from 'node:https';
 import { tmpdir } from 'node:os';
@@ -21,6 +21,7 @@ import { javaTold, javaTrust, javaTrusts } from './java-trust.js';
 import type { Upstream } from './login-mask.js';
 import { roomAuthority, type Authority, type Sealed } from './room-authority.js';
 import { trustBundles } from './scratch.js';
+import { writeWhole } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { pidThere } from '../pid.js';
 
@@ -81,7 +82,7 @@ export const codeHostReady = (): Promise<void> => {
   written ??= (async () => {
     await sweepBundles();
     const trusted = [...rootCertificates, authority.pem], { pem, java } = trustBundles();
-    await Promise.all([writeFile(pem, trusted.join('\n')), writeFile(java, javaTrust(trusted))]);
+    await Promise.all([writeWhole(pem, trusted.join('\n')), writeWhole(java, javaTrust(trusted))]);
   })();
   return written;
 };
