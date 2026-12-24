@@ -155,10 +155,11 @@ const capped = (base: Record<string, string>): Record<string, string> => {
 
 /** What every check runs with — the gate's, a room's quiet one, the row's progress watch, and detection asking whether
  *  a runner is here: the scrubbed environment, `CI` so no tool stops to ask, no bytecode in the checkout, no terminal,
- *  a capped heap and few threads. */
-export const checkEnv = (): Record<string, string> => {
+ *  a capped heap and few threads. `alone`: the check has the machine to itself (`harness/check-lane.ts`), so its heap and
+ *  its pools are what its own tools choose, as in your terminal. */
+export const checkEnv = (alone = false): Record<string, string> => {
   const base = workerEnv();
-  return { ...base, CI: '1', ...NO_BYTECODE, ...NO_TERMINAL, ...capped(base) };
+  return { ...base, CI: '1', ...NO_BYTECODE, ...NO_TERMINAL, ...(alone ? {} : capped(base)) };
 };
 
 /** Names in `base` that a worker would have seen without the scrub — what E8 counts. */

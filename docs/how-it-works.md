@@ -422,8 +422,9 @@ passed on the same committed tree before is not run again, and still says what t
   it lands on has them, and the chat's turn-end check runs in your checkout, then in a throwaway of it as it stands, those files
   as `HEAD` has them and a new, untracked file among them taken away. The merge line and the reviewer are told which files changed, and the reviewer reads that part
   of the diff.
-- A task adds three checks at most, the first three it declares, and each runs no longer than the longest of the
-  project's own checks may (its `minutes`, or five where it gives none). The line says how many more were not run:
+- A task adds three checks at most, the first three it declares, and each runs for the `minutes` it declares, or five
+  where it gives none. One that may run longer than any of the project's own checks says so on the line,
+  `emulator (may run 90 min)`. The line says how many more were not run:
   `; it declared 2 more, not run: a task adds 3 checks at most`. It says each name on one line, 40 characters at most.
 - A task's own check only adds proof: a red one refuses the work, and a green one keeps its files, but it never vouches
   for the work. What it says is kept apart from the project's checks, in the verdict's `own` list, so nothing that
@@ -901,7 +902,7 @@ measured.
 | Browser `type` or `select` on a page not on this machine | a way out (a page can send as you type) | Judged before it acts, as a press is: it asks on a card; full-auto refuses it |
 | Web fetch | untrusted input and a way out (the URL carries data) | Codex worker: the proxy's card. The other vendor's CLI worker, headless: the same egress policy is asked in its hook (the list, a grant for this repo, or a card). Its attach terminal: you are at it, and the CLI's own prompts are yours |
 | Context servers (`/context add`) | untrusted input and a way out (its queries reach its server) | Allowed without a card. A server started by command runs in the jail on every route (on the other vendor's CLI through its command prefix, `jail-prefix.ts`), so a new site is the proxy's card. A server named by URL is reached at that URL alone, which you chose when you added it; on the other vendor's CLI routes that call leaves outside the proxy |
-| Hosts on the egress list, and hosts allowed always for this repo | a way out | The list is never asked: model APIs, package registries and code hosts are on it. An "always for this repo" answer lasts 7 days or until you revoke it, then the host is asked again; the card says so before you answer |
+| Hosts on the egress list, and hosts allowed always for this repo | a way out | The list is never asked: model APIs, package registries and code hosts are on it. An "always for this repo" answer lasts 7 days or until you revoke it, then the host is asked again; the card says so before you answer. It also answers yes on a card of the chat's already open for that site in the same repo |
 | Any other host, on every dial, full-auto too | a way out | A card: allow once (for this worker's life, and for the checks of its work), always for this repo, no, or, on a task's card, any site for this task. That last lets through every site the task asks for by name, its other waiting cards with it, until the task ends, reads a secret, or Briefy restarts; it is never saved, the task could send project files to any of those sites, and each one reached this way is said in the conversation. An address by number, or a name with no dot, still asks. Moving the dial to full-auto leaves a card up. A host's card nobody answers for 3 minutes while it heads the queue (a check's: from when it was raised, and for the task's checks alone; also behind a card that has been up for more than 10 minutes, which no clock will close) closes as not answered: the worker is told that nobody answered and goes on without that host, nothing pauses, the row says so, and the worker's next command that wants the host asks again (a check's: the task's next resume) |
 | A site a declared check reaches | a way out | What its task may reach, through a proxy of the run's own: the two rows above, the new-site card on an unfinished task included. A goal's branch and finished work raise no card: a site not already allowed is refused, and named where the check is red |
 
@@ -1038,6 +1039,10 @@ When you open a CLI yourself, more of it is yours:
   later checkout on the same lockfile a copy that takes no disk until something is written into it. The three newest
   installs of a repo are kept. A repo that tracks its packages, or has no such lockfile, is left as it was. Briefy
   never installs into your own folder: after a merge that changes the lockfile, run your package manager there.
+  Only the packages at the top of the repo are given, so a command run in a folder below it (a workspace member, a
+  nested project) can get another version than in your main folder. Briefy looks up each such folder's packages in both
+  and names the folder and the two versions in the worker's rules, on the task's start line, and on the verdict as
+  `△ nested packages`; the merge's checks and a goal's say it too. It is a note and holds nothing back.
 - **Cleanup counts forced stops.** The daemon log's `ignored the ask and were killed` count includes processes killed
   together as a group.
 - **One closing report per worker run.** The pane combines structured report deliveries and their streamed echoes,
@@ -1258,7 +1263,11 @@ When you open a CLI yourself, more of it is yours:
   one. A new heavy check waits for a free lane; running checks continue. The load average does not hold a check. During
   verification, a task with a queued check says `checks waiting for room in the machine’s check queue`; a free lane
   says nothing, and the message clears after that task's last parallel wait ends. Waiting uses none of the check's
-  execution timeout or its remaining related-pass budget. This queues checks; your answers do not wait on machine
+  execution timeout or its remaining related-pass budget. A check runs for the `minutes` it declares, from 1 to 1440
+  (a day), or five where it gives none. One that runs beside other work of Briefy's gets two threads and a 2 GB Node.js
+  heap, so several fit on the machine; one that starts with no other checkout's check and no other worker running has
+  neither limit. A check that always needs more says so in its own command, which wins over both:
+  `"run": "NODE_OPTIONS=--max-old-space-size=8192 GOMAXPROCS=8 make check"`. This queues checks; your answers do not wait on machine
   load. Workers' own test-run load constraints remain worker instructions.
 - **Timed-out cases get a run alone.** When a completed verification batch names only
   test-case timeouts, those cases run alone directly, without repeating the batch. Every named failing file gets
@@ -1562,7 +1571,7 @@ A finished change gets one review, started once its checks have passed. A small 
 
 A review that could not finish says so on its task: `review: task #26 gave no verdict — …`, with the command that asks for another. It is never shown as a review that found nothing, and it never holds the work.
 
-A reviewer that could not read part of the change, such as a binary file, names that part in its report. Briefy then asks once more for a full review, which is told what could not be read. Where that one cannot read it either, the work goes on, and the chat, the board, `/report`, the merge's note and the pull request say `not reviewed: the reviewer could not read …`. It is never counted as reviewed or as having no blockers; what the reviewer did find in the rest is handled as any finding is. Where a restart cut a review off, the next start asks it again from the work as it stands, for work that finished within the last day; a review you paused waits for its `/resume`. The reviewer is shown what the repo decided, with its numbers.
+A reviewer that could not read part of the change, such as a binary file, names that part in its report. Briefy then asks once more for a full review, which is told what could not be read. It does not where everything missed was for sites the reviewer names and you said no to on that review's card: a second one would only ask you again. A card nobody answered is no such no. Where that one cannot read it either, the work goes on, and the chat, the board, `/report`, the merge's note and the pull request say `not reviewed: the reviewer could not read …`. It is never counted as reviewed or as having no blockers; what the reviewer did find in the rest is handled as any finding is. Where a restart cut a review off, the next start asks it again from the work as it stands, for work that finished within the last day; a review you paused waits for its `/resume`. The reviewer is shown what the repo decided, with its numbers.
 
 Request diagnostics accompany `/failures days`. The denominator is unique retained original front requests currently bound to work in this repository, using the existing request reference and creation time. It excludes chat-only requests, deleted work with no remaining binding, and legacy/unbound work; it is not a lifetime request success rate. Failure, correction and owner-needed observations overlap. Owner-needed counts only observed waiting review holds, not all owner interventions. Failed goal settlement or planning events count alongside task failures; a completed crew alone does not establish goal success. A waiting review decision establishes a review hold; a retry grant records a correction only after its durable charge. Labels use a fixed MAST-derived vocabulary. Verification labels identify an observed failed-check correction, not a human-validated root cause; other runtime failures remain unknown. Sampled independent human agreement is still required before treating these labels as validated.
 

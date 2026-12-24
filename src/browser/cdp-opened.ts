@@ -4,6 +4,7 @@
 // page saves, allowed into the Downloads folder, said as it starts and where it went once it is done.
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { tryCatch } from '../core/result.js';
 import { isRecord, text, type Cdp } from './cdp.js';
 import type { CdpTab } from './cdp-tab.js';
 import type { Fact } from './protocol.js';
@@ -63,9 +64,15 @@ const ended = (d: Deps, going: Going, p: Record<string, unknown>): void => {
   d.pushed(at.tabId, { kind: 'download', data: { url: at.url, name: at.name, state: done ? 'done' : 'failed', ...(done ? { path: join(DOWNLOADS, at.name) } : {}) } });
 };
 
-export const watchOpened = async (d: Deps): Promise<() => void> => {
+/** Has the browser save what a page downloads, and say so: '' once it will, else why not. Asked with a page open and before
+ *  it goes anywhere: Chrome answers on its pipe before its profile is loaded, and refuses this until it is. */
+export const allowDownloads = async (cdp: Cdp): Promise<string> => {
+  const allowed = await tryCatch(() => cdp.call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DOWNLOADS, eventsEnabled: true }));
+  return allowed.ok ? '' : allowed.error.message;
+};
+
+export const watchOpened = (d: Deps): (() => void) => {
   const going: Going = new Map();
-  await d.cdp.call('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: DOWNLOADS, eventsEnabled: true }).catch(() => undefined);
   const asked: { readonly tabId: number; readonly at: number }[] = [];
   return d.cdp.on((method, p, session) => {
     const opener = method === 'Page.windowOpen' ? tabOfSession(d, session) : null;

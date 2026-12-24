@@ -8,6 +8,7 @@ import { unjailed, type Jail } from '../workers/jail.js';
 import { ended, onHost } from '../workers/jail-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { bentCheckout, branchedRepo, commitAll, commitFiles, fixtureRepo, gitSync, headSha, NO_RULES, tempDir, tempRepo } from '../workers/fixture.js';
+import { nestedCheckout } from '../workers/nested-fixture.js';
 import { bootHarness, freshStore } from './fixture.js';
 import { greenGateAt, greenGateHeads, useReceipts } from './receipts.js';
 import { createWorktree, uncommittedWork } from '../workers/worktree.js';
@@ -146,6 +147,23 @@ describe('verifier gate', () => {
     const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: report(['a.txt']) });
     expect(v.passed).toBe(false);
     expect(verifierPrompt(v)).toBe('The verifier rejected the report. Fix these and report again:\n- committed: uncommitted:\n?? c.txt\nAlso, said and not refused — fix it with the rest:\n- summary: report omits: b.txt');
+  });
+  it('notes the packages below the top that the checkout lacks, refusing nothing and asking no repair of the next leg', async () => {
+    useReceipts(freshStore());
+    try {
+      const { path: cwd, repo, base } = await nestedCheckout({ [DECLARATION]: declarationText([{ name: 'test', run: 'true' }]) });
+      await commitFiles(cwd, { 'a.txt': 'work' }, 'the work');
+      const input = { jail: unjailed(), cwd, repo, base, mode: 'implement', report: report(['a.txt']), full: true } as const;
+      const v = await verifyWorktree(input);
+      expect([v.passed, v.checks.at(-1)]).toEqual([true, { name: 'nested packages', ok: true, warning: true, evidence: 'warning: the checks started on other package versions than the main checkout in client (vitest 4.1.12, there 3.2.7)' }]);
+      // The proof of the checks is still kept, so a merge of this tree does not run them all again.
+      expect(await greenGateHeads(cwd)).toEqual([headSha(cwd)]);
+      await writeFile(join(cwd, 'left.txt'), 'uncommitted');
+      const refused = await verifyWorktree(input);
+      expect([refused.passed, verifierPrompt(refused).includes('client')]).toEqual([false, false]);
+    } finally {
+      useReceipts();
+    }
   });
   // A clipped evidence begins at a line, never inside one (2026-09-18): cut mid-number, two rounds of the one
   // failure keyed as two (`arbiter.ts failureKey`) and the same check ran a third time.
@@ -468,13 +486,12 @@ describe('a task’s own new checks run beside the project’s', () => {
     expect(verifiedRows(v).own?.map((c) => [c.name, c.refused])).toEqual([['fetches', ['site.example']], ['smoke', undefined]]);
   });
 
-  // A worker's declaration never decides how long the gate holds the machine's one check queue (the read of the first
-  // build: one branch added 40 checks of an hour each).
-  it('adds the first three checks a branch declares, each in the project’s longest time, and says how many it left out', async () => {
-    const slow = Array.from({ length: 5 }, (_, i) => ({ name: `slow-${String(i)}`, run: 'sleep 3599', minutes: 60 }));
-    expect(await addedBy([{ ...render, minutes: 10 }], slow)).toEqual([[['slow-0', 10], ['slow-1', 10], ['slow-2', 10]], '.briefy.json: render · the branch added slow-0 · slow-1 · slow-2, run as the task’s own: no gate until it lands; it declared 2 more, not run: a task adds 3 checks at most']);
-    // A project check that gives no minutes runs in the verifier's five, and so does each check a branch adds there.
-    expect((await addedBy([render], slow.slice(0, 1)))[0]).toEqual([['slow-0', 5]]);
+  // A branch's first declaration of a long build was cut to five minutes, and the cut run then refused the work.
+  it('adds the first three checks a branch declares, each for the minutes it declares, and says a long one and how many it left out', async () => {
+    const slow = Array.from({ length: 5 }, (_, i) => ({ name: `slow-${String(i)}`, run: 'sleep 3599', minutes: i === 0 ? 90 : 10 }));
+    expect(await addedBy([{ ...render, minutes: 10 }], slow)).toEqual([[['slow-0', 90], ['slow-1', 10], ['slow-2', 10]], '.briefy.json: render · the branch added slow-0 (may run 90 min) · slow-1 · slow-2, run as the task’s own: no gate until it lands; it declared 2 more, not run: a task adds 3 checks at most']);
+    // The base declares none: the branch's first declaration keeps its minutes too, and one that gives none has the default.
+    expect((await addedBy([], [...slow.slice(0, 1), { name: 'lint', run: 'true' }]))[0]).toEqual([['slow-0', 90], ['lint', undefined]]);
   });
 
   // A name is the worker's own words, and it reaches every surface's checks line: one line, and cut.
