@@ -28,6 +28,13 @@ const captureCancellation = (signals: AbortSignal[]): void => {
   signals.push(signal);
 };
 
+it('names no two chats’ managed calls alike, so a card says whose call raised it', async () => {
+  const ids: string[] = [];
+  const chat = (): ReturnType<typeof managedDoor> => managedDoor({ call: (callId) => { ids.push(callId); return Promise.resolve(ok('ran')); } }, () => false);
+  for (const dispatch of [chat(), chat()]) for (const name of ['board', 'delegate']) await dispatch(name, {});
+  expect(new Set(ids).size).toBe(4);
+});
+
 describe('managed call cancellation', () => {
   it('does not admit a call whose connection is already stopped', async () => {
     let calls = 0;

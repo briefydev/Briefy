@@ -319,7 +319,7 @@ export const createPointing = (s: Session, painter: Painter, o: { readonly say: 
 
   /** A row whose press acts: what it does, by where it is drawn and what it stands for. */
   const rowActed = (t: Extract<Target, { kind: 'paneRow' }>, c: Cockpit): boolean => {
-    if (boardPressed(s, t, o.attach, o.say)) return true;
+    if (boardPressed(s, t, o)) return true;
     if (boardFile(t, c)) return true;
     if (wholeDiffRow(t, c)) return diffRowPressed(t.hit);
     if (t.pane === DOCK_PANE) return dockRowPressed(s, t.hit, { copy, attach: o.attach, run: o.runLine, picture: o.picture });

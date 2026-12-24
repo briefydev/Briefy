@@ -32,8 +32,8 @@ const $=s=>document.querySelector(s);const esc=t=>String(t).replace(/[&<>"]/g,c=
 const WORDS_NOTE=${JSON.stringify(CARD_IN_WORDS)};const SECRET_NOTE=${JSON.stringify(CARD_SECRET)};
 const st={cards:new Map(),tasks:new Map(),away:0,replies:'',said:''};
 const GROUP={queued:'queued',running:'working',verifying:'working',done:'ready',merged:'done',failed:'failed'};
-const apply=e=>{if(e.type==='question.asked')st.cards.set(e.questionId,{text:e.text,options:e.secret||!e.options.length?[]:e.options,note:e.secret?SECRET_NOTE:e.options.length?'':WORDS_NOTE,costs:e.consequences||{}});
-if(e.type==='permission.request')st.cards.set(e.requestId,{text:e.workerId+': '+e.what+' · '+e.blastRadius,options:['allow','deny','always']});
+const of=e=>e.repo?e.repo.split('/').pop()+': ':'';const apply=e=>{if(e.type==='question.asked')st.cards.set(e.questionId,{text:of(e)+e.text,options:e.secret||!e.options.length?[]:e.options,note:e.secret?SECRET_NOTE:e.options.length?'':WORDS_NOTE,costs:e.consequences||{}});
+if(e.type==='permission.request')st.cards.set(e.requestId,{text:of(e)+e.workerId+': '+e.what+' · '+e.blastRadius,options:['allow','deny','always']});
 if(e.type==='question.answered')st.cards.delete(e.questionId);if(e.type==='permission.decision')st.cards.delete(e.requestId);
 if(e.type==='task.created')st.tasks.set(e.taskId,{brief:e.brief,state:'queued',summary:''});
 const t=st.tasks.get(e.taskId);if(t){if(e.type==='task.started')t.state='running';if(e.type==='task.done'){t.state='done';t.summary=e.summary}if(e.type==='task.failed'){t.state='failed';t.summary=e.message}if(e.type==='task.paused'){t.state='paused';t.summary='paused '+e.why+' — '+e.lift}if(e.type==='task.merged')t.state='merged'}

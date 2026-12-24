@@ -345,7 +345,7 @@ export const serve = (socket: Duplex, route: Route, wire: Wire, bounds: Bounds =
 };
 
 /** The events that reach a client whatever repo it is attached to: a card needs the developer wherever they are
- *  (17.1: a card from another repo is drawn with that repo's name and answered from there), and the theme is the
+ *  (17.1: a window on its repo opens it, and any other says that repo waits, by name), and the theme is the
  *  developer's, not a repo's (17.0 carried it here). Everything else — a worker's words, a task's rows — is the
  *  attached repo's only, or the tree would fill with another repo's work.
  *

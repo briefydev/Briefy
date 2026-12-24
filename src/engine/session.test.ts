@@ -12,12 +12,17 @@ import { liveTasks } from '../ui/screens/live.js';
 import { tasksScreen } from '../ui/screens/tasks.js';
 import { textOf, widthOf } from '../ui/paint/model.js';
 import { UI } from '../core/budgets.js';
-import type { Attachment } from './attach.js';
+import { questionOf, type Attachment } from './attach.js';
+import { askHere, dropHere } from './local-card.js';
+import { hereRepo } from '../ui/live.js';
+import { boardOf, needsYou } from '../ui/screens/board-model.js';
+import { sidebarOf } from '../ui/screens/live-sidebar.js';
 import { fakeClient, frontList, TEST_CAPS, workerStarted } from '../evals/frame-fixture.js';
 import { reduceEditor, type Editor, type EditorAction } from '../ui/editor.js';
 import { updateDraft } from './card-line.js';
-import { landed } from './switch.js';
-import { restoreClient, takeUpdate, type ReloadState } from './reload.js';
+import { landed, restored } from './switch.js';
+import { restoreClient, takeUpdate, updateCard, type ReloadState } from './reload.js';
+import { carriedFrom } from '../ui/card-queue.js';
 import type { Question } from '../ui/state.js';
 import { NO_KEYS } from '../ui/key-flags.js';
 
@@ -52,15 +57,73 @@ const booted = (fake = fakeClient(() => null), over: Partial<ClientProps> = {}) 
 const attachment = (repo: string, candidate: string): Attachment => ({ repo, candidate, adapters: ['raw-openai'], pending: [], fronts: null, board: [], profile: 'auto-edits', tail: [] });
 
 describe('session.event across repos', () => {
-  it('lets a foreign card into the room and keeps a foreign worker out of the tree; the shared WIP count crosses', () => {
+  it('keeps a foreign card and a foreign worker out of the room; the shared WIP count crosses', () => {
     const s = booted();
     s.event({ type: 'permission.request', requestId: 'r1', taskId: '9', workerId: 'w9', tool: 'bash', what: 'git push', blastRadius: 'outside', reversible: true, input: {}, seq: 1, at: 1, repo: '/home/dev/p-limit' });
-    expect(s.state().screen.questions.map((q) => [q.questionId, q.repo])).toEqual([['r1', '/home/dev/p-limit']]);
+    expect([s.state().screen.questions, s.state().screen.elsewhere.map((q) => [q.questionId, q.repo])]).toEqual([[], [['r1', '/home/dev/p-limit']]]);
     expect(Object.keys(s.state().tree.workers)).toEqual([]);
     s.event({ type: 'wip.changed', taken: 4, waiting: 1, limit: 6, seq: 2, at: 2, repo: '/home/dev/p-limit' });
     expect(s.state().tree.wip).toEqual({ taken: 4, waiting: 1, limit: 6 });
     s.event({ type: 'permission.decision', requestId: 'r1', decision: 'deny', seq: 3, at: 3, repo: '/home/dev/p-limit' });
-    expect(s.state().screen.questions).toEqual([]);
+    expect(s.state().screen.elsewhere).toEqual([]);
+  });
+
+  // Every kind of card takes one road, live or read off `status` by a window opened later.
+  it.each(['permission', 'question', 'plan'] as const)('opens a %s card only in its own repo’s window, and says elsewhere who waits', (kind) => {
+    const wire = { questionId: 'q1', text: 'reach unpkg.com?', options: ['once', 'no'], kind, repo: '/w/kanban' };
+    const live = (repo: string): Session => { const s = booted(undefined, attachment(repo, 'fake:one')); s.event({ type: 'question.asked', ...wire, seq: 1, at: 1 }); return s; };
+    const later = (repo: string): Session => { const s = booted(undefined, attachment(repo, 'fake:one')); restored(s, { pending: [questionOf(wire)], repo }); return s; };
+    const seen = (s: Session): unknown => {
+      const board = boardOf(s.frame(), { focused: false });
+      return { card: s.derived().question?.questionId, needs: needsYou(board), goes: board.rows.flatMap((r) => (r.repo === undefined ? [] : [[r.title, ...r.chips.map((c) => c.line)]])) };
+    };
+    for (const open of [live, later]) {
+      expect(seen(open('/w/checker'))).toEqual({ card: undefined, needs: 1, goes: [['kanban', '/repo /w/kanban']] });
+      expect(seen(open('/w/kanban'))).toMatchObject({ card: 'q1', goes: [] });
+    }
+    const s = live('/w/checker');
+    s.setExtra((x) => ({ ...x, repos: [...hereRepo('/w/checker'), ...hereRepo('/w/kanban')] }));
+    expect(sidebarOf(s.frame()).repos.map((r) => [r.name, r.state, r.asks])).toEqual([['checker', 'idle', undefined], ['kanban', 'blocked', true]]);
+    s.event({ type: 'question.answered', questionId: 'q1', answer: 'no', seq: 2, at: 2, repo: '/w/kanban' });
+    expect(seen(s)).toEqual({ card: undefined, needs: 0, goes: [] });
+  });
+
+  /** A window on one repo, while another's card is up. */
+  const besideKanban = (): Session => {
+    const s = booted(undefined, attachment('/w/checker', 'fake:one'));
+    s.event({ type: 'question.asked', questionId: 'q1', text: 'reach unpkg.com?', options: ['once', 'no'], seq: 1, at: 1, repo: '/w/kanban' });
+    return s;
+  };
+
+  it('opens a card once you go to its repo, and leaves it open there when you come away', () => {
+    const s = besideKanban();
+    landed(s, attachment('/w/kanban', 'fake:one'), carriedFrom(s.state().screen));
+    expect(s.derived().question?.questionId).toBe('q1');
+    expect(s.restore('/w/checker')).toBe(true);
+    expect([s.derived().question, s.state().screen.elsewhere.length]).toEqual([null, 1]);
+    // Answered in its own window meanwhile: going back does not bring it up again.
+    s.event({ type: 'question.answered', questionId: 'q1', answer: 'no', seq: 2, at: 2, repo: '/w/kanban' });
+    expect(s.restore('/w/kanban')).toBe(true);
+    expect(s.derived().question).toBeNull();
+  });
+
+  it('gives back the chat’s own card about a folder with no window yet, on a reconnect after its turn ended', () => {
+    const card = questionOf({ questionId: 'q1', text: 'set up git?', options: ['y', 'n'], repo: '/w/new', callId: 'c1' });
+    const tail = [
+      { type: 'tool.called' as const, turnId: 't1', callId: 'c1', name: 'delegate', input: {}, seq: 1, at: 1, repo: '/w/checker' },
+      { type: 'turn.started' as const, turnId: 't2', kind: 'chat' as const, input: 'and then?', seq: 2, at: 2, repo: '/w/checker' },
+    ];
+    const s = booted(undefined, attachment('/w/checker', 'fake:one'));
+    landed(s, { ...attachment('/w/checker', 'fake:one'), pending: [card], tail }, []);
+    expect(s.derived().question?.questionId).toBe('q1');
+  });
+
+  it('keeps what other repos wait on when a card of this window’s own goes up and down', () => {
+    const s = besideKanban();
+    askHere(s, { questionId: 'mine', text: 'sign in?', options: ['yes'] }, () => undefined);
+    updateCard(s);
+    dropHere(s, 'mine');
+    expect(s.state().screen.elsewhere.map((q) => q.questionId)).toEqual(['q1']);
   });
 
   it('draws the review places the daemon says beside the workers’ on the board, and nothing for an idle review lane', () => {

@@ -16,6 +16,8 @@ import { momentOf } from './live.js';
 import { boardMark } from './board-cells.js';
 import { boardClock } from './board-inspector.js';
 import { cardShown, viewShown } from '../modal-stack.js';
+import { repoCalled } from '../repo-name.js';
+import { plural } from '../../core/words.js';
 
 const SEP = ' · ';
 /** A card's title: its first line — a plan's card its goal's own words, out of `plan for "…"`, so the row never reads
@@ -108,9 +110,24 @@ const readyRow = (f: FrameInput, g: ReadyGoal): BoardRow => {
   };
 };
 
+/** **Another repo waits on you**: one row for each, by its name, so `Needs you` is true of the person and not of this repo
+ *  alone. Its cards are its own windows' to open: the row is the way there. */
+const elsewhereRows = (f: FrameInput): readonly BoardRow[] => {
+  const counts = new Map<string, number>();
+  for (const { repo } of f.conversation.screen.elsewhere) if (repo !== undefined) counts.set(repo, (counts.get(repo) ?? 0) + 1);
+  return [...counts].map(([repo, n]) => {
+    const name = repoCalled(repo, f.extra.repos);
+    return {
+      key: repo, repo, section: 'needs you', kind: 'elsewhere', mark: boardMark('elsewhere', undefined, momentOf(f.live), markOf('blocked', f.ui.marks)),
+      id: 'repo', title: name, word: c('warn', 'asks you'), head: [bold(c(inkOf('text'), name)), c(inkOf('overlay1'), `${SEP}asks you`)],
+      body: `${plural(n, 'card')} open in ${name}: go there to answer`, chips: [{ key: 'o', label: 'Go there', line: `/repo ${repo}` }], opens: '', loud: true,
+    };
+  });
+};
+
 /** The rows of what is no task yet: the loose cards and the goals ready to merge first among what needs you, the goals
  *  being planned among what runs. */
 export const goalRows = (f: FrameInput): { readonly cards: readonly BoardRow[]; readonly planning: readonly BoardRow[] } => ({
-  cards: [...cardRows(f, goalCardOnTop(f)), ...Object.values(f.watched.ready ?? {}).map((g) => readyRow(f, g))],
+  cards: [...cardRows(f, goalCardOnTop(f)), ...Object.values(f.watched.ready ?? {}).map((g) => readyRow(f, g)), ...elsewhereRows(f)],
   planning: Object.values(f.watched.goals ?? {}).map((g) => planningRow(f, g)),
 });

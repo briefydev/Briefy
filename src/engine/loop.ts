@@ -261,7 +261,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     cornerSaid(s, e, { say: actions.say, reader: props.caps.reader });
     live(e);
     repoEvent(e);
-    cornerNamed(e, actions.say);
+    cornerNamed(s, e, actions.say);
     cornerAnswered(s, e);
     // A row removed from the crew lets the selection, the keys and its tabs go with it (`room-open.ts agentLeft`).
     // An agent of yours that was stopped, or never opened, has no terminal left to show: its tab goes the same way.
@@ -273,7 +273,7 @@ export const runClient = (raw: ClientProps, term: Term): Client & Pick<Session, 
     if (e.type === 'models.discovered' && e.moved !== undefined) s.dispatch({ type: 'local.note', text: e.moved });
     actions.turnHeard(e);
     if (takesKeys(e, s.state().ui)) s.patch({ attached: null, focus: 'input' });
-    if (s.alive) s.set({ motion: moved(s.state().motion, e) });
+    if (s.alive) s.set({ motion: moved(s.state().motion, e, s.state().attached.folder) });
     const view = screenFromEvent(e);
     if (view !== null) s.patch({ screen: view });
     else if (closesScreen(e, s.state().ui.screen)) s.patch({ screen: null, surface: null });
