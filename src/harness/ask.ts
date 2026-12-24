@@ -30,8 +30,7 @@ type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; read
  *  not wait on it (`safe-update.ts`). Never on the event: it is the daemon's own fact about the card. */
 type AskedAgain = { readonly kept?: true };
 /** The folder a card is about, as its attachment is keyed: every repo lists every repo's cards, so each says whose it
- *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. `raisedIn`: the folder whose chat raised it,
- *  where the card is about another — a project it is making. */
+ *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. `raisedIn`: whose chat asked. */
 type Placed = { readonly repo?: string; readonly raisedIn?: string };
 
 
@@ -47,8 +46,7 @@ export type Asker = {
    *  itself leaves it out, so its words are never taken as yours (`delivery.ts`). */
   readonly answer: (questionId: string, answer: string, by?: 'owner') => boolean;
   readonly pending: () => readonly PendingQuestion[];
-  /** The open cards that are this folder's own to speak of, as its windows open them (`card-queue.ts opensHere`): what its
-   *  chat is told. `pending` lists every repo's, for the clients that sort them. */
+  /** The open cards this folder's chat is told of, as its windows open them (`opensHere`); `pending` has every repo's. */
   readonly here: () => readonly PendingQuestion[];
   /** When no client is left to answer, every open question is a "no": a blocked turn must end, not wait forever. One
    *  that `stands` stays up: its worker was already told once that nobody answered. */
