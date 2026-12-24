@@ -30,6 +30,14 @@ const spare: number[] = [];
 
 export const isMine = (tabId: number): boolean => mine.has(tabId);
 
+/** The tabs and popups opened from one of Briefy's, however many steps from it. */
+const led = new Set<number>();
+/** Whether what happens in a tab is Briefy's doing: its own tabs, and those opened from them. */
+export const isBriefys = (tabId: number): boolean => mine.has(tabId) || led.has(tabId);
+export const openedFrom = (sourceTabId: number, tabId: number): void => {
+  if (isBriefys(sourceTabId)) led.add(tabId);
+};
+
 const alive = async (tabId: number | null | undefined): Promise<boolean> => tabId !== null && tabId !== undefined && (await chrome.tabs.get(tabId).catch(() => null)) !== null;
 
 /** A window of Briefy's, behind the user's: for a Chrome with no normal window to hold the group, and for a tab
@@ -139,5 +147,6 @@ export const closeTab = async (o: { readonly tabId?: number | undefined; readonl
 /** A tab gone — closed by us or by the user: no caller holds it any more. */
 export const forgetOurs = (tabId: number): void => {
   mine.delete(tabId);
+  led.delete(tabId);
   for (const [who, id] of readers) if (id === tabId) readers.delete(who);
 };
