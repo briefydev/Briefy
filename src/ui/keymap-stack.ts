@@ -139,12 +139,8 @@ const lineBegun = (c: KeyContext, top: ModalId): readonly Command[] | null => {
   return action === null ? null : [patch({ ...shut, ...(c.focus === 'pty' ? {} : { focus: 'input' as const }) }), { type: 'edit', action }];
 };
 
-/** Whether the dialog on top, one with no box, took this letter as a key of its own. `/` and what follows it are its search. */
-export const usedByDialog = (c: KeyContext, commands: readonly Command[]): boolean => {
-  const top = topModal(c);
-  if (top === null || UNBOXED[top] === undefined || !types(c) || taskModelPicker(c.ui)) return false;
-  return commands.length > 0 && c.input !== '/' && (c.ui.pickQuery ?? null) === null && !commands.some((cmd) => cmd.type === 'edit' && cmd.action.type === 'insert');
-};
+/** Whether a dialog with no box to type in is on top. */
+export const unboxed = (top: ModalId | null): boolean => top !== null && UNBOXED[top] !== undefined;
 
 const beforeComposer = (c: KeyContext, top: ModalId | null): readonly Command[] | null => {
   if (top === null) return lineKeys(c);
