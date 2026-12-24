@@ -545,6 +545,16 @@ describe('a verdict no check ran', () => {
     expect(noted.get(id)).toContain('not reviewed');
   });
 
+  it('takes work its reviewer could not read, and its merge says what was not read, never that it was reviewed', async () => {
+    const { h, merged, cwd, noted } = await fullAuto({ name: 'test', run: 'true' });
+    const id = filedTask(h, 'the workbook', { state: 'done', branch: 'briefy/task-blind', adapter: 'codex', model: 'm1', review: { state: 'failed', blocking: 0, other: 0, confidence: null, upTo: '' } });
+    await reviewableProse(h.store, cwd, id);
+    h.bus.emit({ type: 'task.reviewed', taskId: id, reviewTaskId: '', adapter: 'raw-openai', blockers: 0, blocking: 0, fixTaskId: '', findings: [], unread: 'book.xlsx' });
+    await vi.waitFor(() => { expect(merged).toEqual([id]); });
+    expect(noted.get(id)).toBe('not reviewed: the reviewer could not read book.xlsx');
+    expect(disposeOf({ ...takeable, unread: true })).toMatchObject({ take: true, why: 'verified · not reviewed · checks declared' });
+  });
+
   // Owner, 2026-12-05: a run that ran nothing is no red of the project's own check — a note on the merge, never a hold.
   it('is taken under full-auto, with what ran nothing said as a note on its merge', async () => {
     const { h, merged, cwd, noted } = await fullAuto({ name: 'pytest', run: 'python3 -m pytest' });

@@ -232,7 +232,7 @@ const independent = (i: RoleInput, role: Role, against: string): RoleRow => {
   if (pick !== null) return { role, model: identityOf(fam.id, pick.model), by: 'follows the model you chose', why: `${WANTS[role]} — ${pick.how}` };
   // One model in the family: it grades itself. Name that model rather than the bare adapter, or `collide` cannot
   // see the overlap it exists to report and `/models` withholds the warning on the machine that needs it most.
-  return { role, model: identityOf(fam.id, fam.models[0] ?? (wrote.adapter === fam.id ? wrote.model : null)), by: 'follows the model you chose', why: `this family has one model, so it ${doing} — not independent; /role ${role} <adapter:model> crosses` };
+  return { role, model: identityOf(fam.id, fam.models[0] ?? (wrote.adapter === fam.id ? wrote.model : null)), by: 'follows the model you chose', why: `the same model as the worker, so it ${doing} — not independent; /role ${role} <adapter:model> crosses` };
 };
 
 const decided = (i: RoleInput, role: Role, against: string): RoleRow => {
@@ -324,7 +324,7 @@ export const reasonOf = (row: RoleRow, rows: readonly RoleRow[]): string => {
   if (LOST_BY.has(row.by)) return row.why;
   if (row.role === 'front') return '/use changes it';
   if (apart === undefined || row.by !== 'follows the model you chose') return PLAIN_BY[row.by] ?? row.why;
-  return collapses(rows).includes(row.role) ? `this CLI has one model, so it ${INDEPENDENT[row.role] ?? ''} — /role ${row.role} <model> names another` : apart;
+  return collapses(rows).includes(row.role) ? `the same model as the worker, so it ${INDEPENDENT[row.role] ?? ''} — /role ${row.role} <model> names another` : apart;
 };
 
 /** What a role runs, and why (`reasonOf`): `reviewer: sonnet-5-5 — never the writer's model`. */

@@ -14,7 +14,7 @@ import { confidenceOf, tickOf, type Report, type Tick } from '../workers/report.
 import { nameSaid } from './checks.js';
 import { foundLines } from './findings.js';
 import { newestVerdict } from './nothing-ran.js';
-import { REVIEW_UNREAD } from './reviewed.js';
+import { unreadSaid } from './reviewed.js';
 
 /** How much of a check's own words a line keeps: its first line, cut. */
 const EVIDENCE_CHARS = 120;
@@ -52,7 +52,7 @@ export const reportText = (store: Pick<Store, 'events' | 'tasks'>, row: { readon
     `${row.label} · confidence ${confidenceOf(r.confidence, (n) => n.toFixed(1))}`,
     r.summary,
     ...section('pull request', publishedOf(store, row.id)),
-    ...section('review', row.review?.state === 'failed' ? [REVIEW_UNREAD] : []),
+    ...section('review', [unreadSaid(store, row) ?? []].flat()),
     ...section('the review found', foundLines(o.reviewed)),
     ...section('checks', checks.project),
     ...section('the task’s own checks', checks.own),

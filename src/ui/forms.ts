@@ -17,6 +17,7 @@ import { backForWork, renewedLine } from '../core/repo.js';
 import { submodulesSaid } from '../core/submodules.js';
 import { STOPPED_BY_BRIEFY, plural, stoppedBy, WAITS_FOR_START } from '../core/words.js';
 import { blockingOf, mustFixLine } from '../harness/severity.js';
+import { couldNotRead } from '../harness/reviewed.js';
 import { IMPORTED } from '../memory/kinds.js';
 import { memoryRef, writtenLine } from '../memory/rules.js';
 import { faultOf, taskFailed } from '../harness/fault.js';
@@ -144,7 +145,7 @@ const reviewed = (e: Extract<Stamped, { type: 'task.reviewed' }>): Pair =>
 
 /** **A review's verdict in the words every surface says it in** — the review row, the decision to merge
  *  (`offer-card.ts`) and `/report`'s **Review** (walk 2, 2026-11-28): read off the reviewer's own `task.reviewed`. */
-export const verdictSaid = (e: Pick<Extract<Stamped, { type: 'task.reviewed' }>, 'blocking' | 'blockers' | 'findings' | 'fixTaskId' | 'inSession'>): string => {
+export const verdictSaid = (e: Pick<Extract<Stamped, { type: 'task.reviewed' }>, 'blocking' | 'blockers' | 'findings' | 'fixTaskId' | 'inSession' | 'unread'>): string => {
   // The blocking set, not the fix-task count: a `must-fix` the reviewer raised stands in the way whether or not
   // a fix task took it, and this row said `no blockers` over four of them (T57 row 1).
   const blocking = blockingOf(e);
@@ -153,7 +154,8 @@ export const verdictSaid = (e: Pick<Extract<Stamped, { type: 'task.reviewed' }>,
   // into the writer's own session (`inSession`, the sixth walk, 2026-11-29) no fix task is filed and none is yours, and
   // the session's own line says where they went (`fix-line.ts fixInSession`): said here too, it was said twice.
   const takes = e.inSession === true ? '' : e.fixTaskId === '' ? ' → yours to fix · the round is spent' : ` → #${e.fixTaskId} takes them`;
-  const verdict = blocking === 0 ? NO_BLOCKERS : `${mustFixLine(blocking)}${takes}`;
+  const unread = e.unread === undefined ? [] : [couldNotRead(e.unread)];
+  const verdict = [...unread, ...(blocking > 0 ? [`${mustFixLine(blocking)}${takes}`] : unread.length > 0 ? [] : [NO_BLOCKERS])].join(' · ');
   return `${verdict}${nits > 0 ? ` · ${plural(nits, 'note')}` : ''}`;
 };
 

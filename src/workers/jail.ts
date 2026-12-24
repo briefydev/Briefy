@@ -296,11 +296,12 @@ export const seatbeltProfile = (s: JailSpec): string => {
   return [
     '(version 1)',
     '(deny default)',
-    // A signal to any process was allowed: a worker could kill the daemon (R20 review). Its own tree only.
+    // A signal to any process was allowed: a worker could kill the daemon (R20 review). Its own tree only, and so is a
+    // priority: `nice` and `renice` lower its own, and the system lets none raise one.
     '(allow process-exec* process-fork sysctl-read ipc-posix-shm)',
     // The system services a jailed process may reach, and no other (`SERVICES`).
     `(allow mach-lookup ${SERVICES.map((name) => `(global-name ${sbString(name)})`).join(' ')})`,
-    '(allow signal (target same-sandbox))',
+    '(allow signal (target same-sandbox))', '(allow system-sched (target same-sandbox))',
     // A worker's real terminal (M17 17.2): the program sizes and reads its own tty with ioctls, and only its own —
     // `wrapOnTty` writes the name in. Every other tty the developer owns stays as it was (R20 review: an ioctl
     // allowance on all of /dev let a worker resize and lock the developer's other windows).

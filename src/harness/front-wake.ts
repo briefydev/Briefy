@@ -23,6 +23,7 @@ import { verdictGate } from './nothing-ran.js';
 import { EVENT_PREFIX } from './front-state.js';
 import { clip } from './landing.js';
 import { blockingOf, mustFixLine } from './severity.js';
+import { couldNotRead } from './reviewed.js';
 import { STARTUP_HOLD } from './silence.js';
 import { onRow } from './stuck.js';
 
@@ -99,16 +100,15 @@ const mergedLine = (e: Of<'task.merged'>): string => `task #${e.taskId} merged${
 const leftOpen = (e: Of<'goal.done'>): string => (e.open === undefined || e.open.length === 0 ? '' : ` · its reviews left ${plural(e.open.length, 'finding')} open\n${FRONT_ONLY}those findings, each in full at /report <task>: ${clip(e.open.join(' · '), NOTES_CHARS)}`);
 const goalMergedLine = (e: Of<'goal.merged'>): string => `goal ${e.goalId} merged${e.into === undefined ? '' : ` into ${e.into}`}${e.sha === undefined || e.sha === '' ? '' : ' — it landed in the checkout'}${e.note === undefined ? '' : ` · note: ${e.note}`}${submodulesNote(e.submodules)}`;
 
-/** **Never "clean" while one stands** (T57 row 3). This line read the verdict's `blockers`, which counted
- *  `severity === 'blocker'` alone — so a review that found four `must-fix` woke the front with "0 blockers" and
- *  the front, reasonably, said *"merge 1 to land it"*. It says the count in the one vocabulary every screen uses
- *  and names the command that reads them, so the front's next sentence can offer that instead. */
+/** **Never "clean" while one stands**: the count in the one vocabulary every screen uses, and the command that reads them,
+ *  so the front's next sentence can offer that. Never "no must-fix" of a change its reviewer could not read. */
 const reviewedLine = (e: Of<'task.reviewed'>): string => {
   const blocking = blockingOf(e);
   const notes = e.findings.length === 0 ? '' : ` · ${plural(e.findings.length, 'note')}`;
+  const unread = e.unread === undefined ? '' : `#${e.taskId} is ${couldNotRead(e.unread)}`, of = `${unread === '' ? '' : `${unread} · `}review of #${e.taskId}`;
   return blocking === 0
-    ? `review of #${e.taskId}: no must-fix${notes} — /report ${e.taskId} has the details`
-    : `review of #${e.taskId}: ${mustFixLine(blocking)} — /review ${e.taskId} reads them${e.inSession === true ? ` · ${OWN_SESSION}` : e.fixTaskId === '' ? '' : ` · fix task #${e.fixTaskId} filed`}`;
+    ? `${unread === '' ? `${of}: no must-fix` : unread}${notes} — /report ${e.taskId} has the details`
+    : `${of}: ${mustFixLine(blocking)} — /review ${e.taskId} reads them${e.inSession === true ? ` · ${OWN_SESSION}` : e.fixTaskId === '' ? '' : ` · fix task #${e.fixTaskId} filed`}`;
 };
 
 /** A park says why and waits on a person; the gate's own waits (a queue position) are not news.

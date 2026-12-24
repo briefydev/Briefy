@@ -95,19 +95,22 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    touched. <kbd>Esc</kbd> skips it; `/tour` runs it any time.
 3. **Say what you want**, in your own words: `add rate limiting to the upload route`. One piece of work runs as one
    task; for several, the chat lists them as linked tasks on one goal and shows the list before anything runs. Chat runs in a coding
-   CLI installed and signed in on its own login, or on your own API key: your first line asks which CLI answers, and no
-   switch stands before it. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
-   and no CLI, your first line asks which of its models answers. With neither, the welcome card,
+   CLI installed and signed in on its own login, or on your own API key: a folder with no chat
+   model yet opens the picker as you enter it, by starting Briefy there or by moving to it, and a line you type
+   there is sent once you pick. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
+   and no CLI, the picker lists its models. With neither, the welcome card,
    your first line and `briefy doctor` say so and give the ways on: install a CLI and sign in with it, add a key with
    `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your
-   CLIs. With a ChatGPT plan in Briefy as your chat, your first line asks first whether to keep that chat. Each new
-   folder asks once which model answers there; a model of your own you chose in another folder is offered first, and
+   CLIs. With a ChatGPT plan in Briefy as your chat, your first line asks first whether to keep that chat. A new
+   folder takes the chat model your other folders share; where they differ, or none has one, it asks once, and
    the answer is kept for that folder. Under each reply, the chat names the model that answered it, as its vendor
    reported it. Where the vendor names none, it says the model Briefy asked for, followed by `(asked for)`; the
    status line, the board, a task's screen and a report's usage say it the same way.
 4. **Watch it work.** Workers on the left, sorted by what needs you; the chat in the middle; the board on the right
    with **Needs you**, **Working**, **Landing**, **Pull requests** and **Done today**. A
-   goal's tasks land on the goal's own branch first: **Done today** marks them `on goal` until the goal is merged. Below
+   goal's tasks land on the goal's own branch first: **Done today** marks them `on goal` until the goal is merged. A finished task whose review is
+   still out reads `reviewing` under **Working**: it needs you once the verdict is in. Code the chat changed itself gets
+   no review, and the line under that turn says `not reviewed`. Below
    full-auto, a card asks before most risky steps. A card opens only in a window on the repo it is for, or in the chat
    that raised it; a window on another repo names that repo under **Needs you** and in the sidebar, and Enter on its
    board row goes there.
@@ -408,6 +411,8 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   left out and counted: `2 items this version cannot show`, with the way to get the new window.
 - **A report with a field missing or wrong keeps the rest.** The agent is asked once for that field, by name. A summary
   still left out reads `no headline: the report had no summary`, and the report's notes name what was missing.
+- **A task that wrote no report still has something to say.** `/report 12` on one that was stopped or failed says its
+  state and why, which files it left uncommitted and where they are, its branch, and its worker's last words.
 - **A report says where its work came from.** Under `filed`, `/report 12` names the door the work was filed through
   (your own line, the chat's hand-over of a line, an issue, a schedule, a fix Briefy filed for a conflict) and whose
   words its done-when and limits are. Briefy keeps this when the work is filed and never reads it off the brief, so a
@@ -673,6 +678,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   A saved flow remembers whether its goal pays and asks again before it runs. One saved before that was recorded is
   planned once more.
   Reaching a URL alone is not proof of success, including when a flow worked before.
+  Briefy never runs the same acts twice on a screen they did not change. A goal that stops there is judged on what the
+  screen shows: done where it is met, else the line says what is still missing.
   Every answer, a saved flow's included, brings back the words the page showed, to the chat and to agents.
   A goal that asks for a picture of the page can bring it back as a file: the visible part of the page, drawn in the
   chat under the call. Only the one that asked can read the file, the chat or that task's agent, and no other task's
@@ -859,7 +866,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   (`~/.local/share/pnpm`), only its store is written. pnpm 10 keeps the other pnpm versions a project's
   `packageManager` asks for beside the store, so run `pnpm` once in that project yourself first; pnpm 11 keeps them in the store.
 - **What Briefy itself calls out to, and how to stop it.** No telemetry. Beside the models and CLIs you chose (a key
-  you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out, and an
+  you gave is asked for its vendor's model list): each time you open a window, and every hour, it asks `briefy.sh` whether a newer release is out (`briefy update` and `/update` ask GitHub first, then `briefy.sh` where GitHub does not answer), and an
   install made with the one-line installer then updates itself between agent turns; and once a day it fetches a public
   price list (models.dev, else LiteLLM's file on GitHub, about 5 MB) so a key's models can show a price. In
   `~/.briefy/config.json`, `"update": { "check": false }` stops the first, `"auto": false` makes it a notice instead of
@@ -886,13 +893,18 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   (npm's, Bun's, Cargo's and Go's, and on macOS pip's, Poetry's, Yarn's and pnpm's in `~/Library/Caches`) and Briefy's
   tool home, where Go, Cargo, pip, uv, Bun and Yarn keep their homes as on a worker's, and reach the web through the proxy on a worker's
   terms. A site off the list, a git host or registry of your own or an address by number among them, is a card, once a
-  site in a turn; nothing reads what passes there, so the card says a yes lets the command write there too. A code
+  site in a turn, unless you allowed the site always for this repo on a worker's card; the card names the command, or
+  each it may be where that CLI runs several, and nothing reads what passes there, so it says a yes lets the command
+  write there too. The wait for your answer, up to three minutes, does not count against the time limit of Briefy's own
+  chat shell; a limit the command or that CLI sets itself does run, and the chat's model is told that it waited on you. A code
   host's or registry's write is refused at the request whatever script, alias or program makes it, and no login rides
   there, so a private repo is not fetched either; with the door off (`BRIEFY_CODE_HOST_DOOR=0`) those hosts are cards
   too. Nothing your own git or that CLI runs later is the command's to write: git's settings and every file they
   include, its hooks, the files that point git at another store, a submodule's store, any repo below the project, made
   later too, and what that CLI loads from the folder (its settings folder, whole, and the servers `.mcp.json`
-  names). A repo a line of Briefy's own chat shell still leaves below the project (one a folder renamed into the
+  names). Of that CLI's own home a command reads and runs one folder, where the CLI keeps the `rm` it puts in front of the
+  system's; its login, settings and history stay closed. A command can lower its own priority (`nice`), never another
+  program's. A repo a line of Briefy's own chat shell still leaves below the project (one a folder renamed into the
   project brings, or on Linux one it makes there) is moved after the line into `~/.briefy/set-aside`, never deleted,
   and the line's answer and a row of yours in the chat say where; one that could not be moved is named on that row,
   in red, with why. A `.git` you had before the line stays as it is, wherever the line moves the folder that holds it.
@@ -905,6 +917,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   sandbox, ask first for those same files, on every dial,
   full-auto too, and on a disk that ignores case (the macOS default) also for those names spelled in another case. Of
   Briefy's own home it reads the logs alone; your home's dot-files and your logins are closed to it.
+  With its file tool, the chat on your plan's own CLI can also read back the long outputs its own session saved in that CLI's home.
   Its environment is a worker's: only the names a worker keeps, and on that CLI the names it sets for what it starts
   (git's editor, its session, Bun's options), never one shaped like a key or token, whether Briefy's environment or
   that CLI's settings set it. On that CLI the same holds for its hooks and the servers it starts: a server's own `env`
@@ -930,7 +943,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   typed yourself runs as you, as it would in your terminal.
   Any chat whose commands run as you says so once, on a `no sandbox` row before the first one.
   A card also comes first, on every dial, for a command Briefy reads as one that reads a secret, deletes or replaces a
-  file past the project, runs as the administrator, changes the machine's settings or reaches another machine. No
+  file past the project (the card names each file, or says that Briefy cannot tell which and names those it may be), runs as the administrator, changes the machine's settings or reaches another machine. No
   command is read as one that pays: nothing on a line shows that it does, and a URL that says *pay* is no proof. A command only reads where each program it runs has no way to write a file or run another (`cat`, `grep`,
   `ls`, `diff`; not `sed`, `sort`, `find`, `rg`, `printf` or git, which can, whatever their flags). The git tool only reads
   in git's own reading forms: `log`, `diff`, `status` and the like, or a branch, tag, stash or remote listed; a file named

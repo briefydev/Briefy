@@ -141,7 +141,7 @@ describe('the egress proxy', () => {
       ]);
       const covers = {
         'allow once': "example.com and its hosts on port 8080 for this worker's life, and for the checks of its work",
-        'always for this repo': 'example.com and its hosts on port 8080 for every worker of this repo, for 7 days or until you revoke it',
+        'always for this repo': 'example.com and its hosts on port 8080 for this repo’s workers and chat, for 7 days or until you revoke it',
         no: 'refused — its request fails',
       };
       // The same words before the answer is taken and after.

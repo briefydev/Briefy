@@ -75,15 +75,16 @@ export const startRace = async (d: Racing, line: string): Promise<Result<string,
 /** `passed`: how many finished attempts' tests this attempt passes, its own included (`race-cross.ts`), of `of`. */
 type Standing = { readonly row: TaskRow; readonly blocking: number; readonly passed: number; readonly of: number };
 
-/** Evidence, best first: done beats failed; then the most attempts' tests passed; then fewest must-fix; then faster; then
- *  cheaper. Running before reading: a review is one model's opinion of a diff, a test is the code answering. Time
- *  before money: across vendors a price is not always known — a plan's own usage reads $0.00 — and the first live
- *  race went to the attempt whose cost was unknown, not the better one (2026-09-26). */
+/** Evidence, best first: done beats failed; then the most attempts' tests passed, since a test is the code answering; then a
+ *  review that read it; then fewest must-fix; then faster; then cheaper, last because a price is not always known. */
 const better = (a: Standing, b: Standing): number =>
-  Number(b.row.state === 'done') - Number(a.row.state === 'done') || b.passed - a.passed || a.blocking - b.blocking || a.row.updatedAt - a.row.at - (b.row.updatedAt - b.row.at) || a.row.costUsd - b.row.costUsd;
+  Number(b.row.state === 'done') - Number(a.row.state === 'done') || b.passed - a.passed || Number(notReviewed(a)) - Number(notReviewed(b)) || a.blocking - b.blocking || a.row.updatedAt - a.row.at - (b.row.updatedAt - b.row.at) || a.row.costUsd - b.row.costUsd;
 
+/** An attempt whose review could not read it: its count of must-fix is no evidence. */
+const notReviewed = (s: Standing): boolean => s.row.review?.state === 'failed';
+const leftSaid = (s: Standing): string => (notReviewed(s) ? 'not reviewed' : `${String(s.blocking)} must-fix left`);
 const crossSaid = (s: Standing): string => (s.of === 0 ? '' : `passed ${String(s.passed)} of ${String(s.of)} attempts' tests · `);
-const why = (s: Standing): string => (s.row.state !== 'done' ? `it ${s.row.state}` : `${crossSaid(s)}${String(s.blocking)} must-fix left · $${s.row.costUsd.toFixed(USD_DECIMALS)} · ${String(Math.round((s.row.updatedAt - s.row.at) / MS_PER_S))} s`);
+const why = (s: Standing): string => (s.row.state !== 'done' ? `it ${s.row.state}` : `${crossSaid(s)}${leftSaid(s)} · $${s.row.costUsd.toFixed(USD_DECIMALS)} · ${String(Math.round((s.row.updatedAt - s.row.at) / MS_PER_S))} s`);
 
 /** The must-fix an attempt's ending leaves, null where it ended on none: one with no change to read is never evidence to win on. */
 const mustFixLeft = (e: Stamped): number | null => {
@@ -132,7 +133,7 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
    *  Never on full-auto, which asks nobody: there the evidence decides, as it always has. */
   const yours = async (race: string, done: readonly Standing[]): Promise<{ readonly asked: boolean; readonly picked: string }> => {
     // Who made each is the worker its attempt was filed for.
-    const each = done.map((s) => ({ taskId: s.row.id, by: s.row.origin?.facts?.by ?? 'a worker', looks: looksOf(d.store, s.row.id), note: `${String(s.blocking)} must-fix left` }));
+    const each = done.map((s) => ({ taskId: s.row.id, by: s.row.origin?.facts?.by ?? 'a worker', looks: looksOf(d.store, s.row.id), note: leftSaid(s) }));
     if (d.pick === undefined || d.profile?.() === 'full-auto' || each.length < MIN_ATTEMPTS || each.some((one) => one.looks.length === 0)) return { asked: false, picked: '' };
     const card = pickCard(race, each);
     return { asked: true, picked: card.picked(await d.pick(card.text, card.options).catch(() => '')) ?? '' };
@@ -164,25 +165,18 @@ export const createRaces = (d: { readonly store: Store; readonly bus: EventBus; 
     if (decided.has(race) || !settledIn(attempts)) return;
     decided.add(race);
     const ranked = (await standings(attempts)).sort(better);
-    // While the rivals' tests ran, a review may have sent an attempt back into its own session: it is running again,
-    // and the race waits for it (seen live, 2026-11-29: the race named a winner 40 ms after an attempt was told its
-    // review's must-fix, and that attempt then ran on for nothing).
+    // While the rivals' tests ran, a review may have sent an attempt back into its own session: the race waits for it.
     if (!settledIn(attemptsOf(race))) { decided.delete(race); return; }
     await decide(race, ranked);
   };
-  /** **What can settle a race**: an attempt read, failed, let go unread; and two things a review's must-fix brings now
-   *  that it goes back into the attempt's own session with no fix task (`fix-line.ts fixInSession`). The attempt done
-   *  again: where it changed nothing no review follows, and a race that heard only reviews never decided (seen live,
-   *  2026-11-29: both attempts done, no word). And the word that its session could not be continued, or was stopped:
-   *  nothing else follows that either. */
+  /** **What can settle a race**: an attempt read, failed or let go unread; one done again, since where it changed nothing no
+   *  review follows; and the word that its session could not be continued, or was stopped. */
   const ended = (e: Stamped): string => {
     if (e.type === 'task.reviewed' || e.type === 'task.failed' || e.type === 'task.unreviewed' || e.type === 'task.done') return e.taskId;
     return e.type === 'task.alert' && e.detail.startsWith(REVIEW_FEEDBACK) ? e.taskId : '';
   };
-  /** **Whether an attempt done again is one its review has not read**: it ended on another commit than the one that
-   *  review read (`review.upTo`). Its must-fix count is then of work that is gone, and a fresh review is due
-   *  (`reclaim.ts reviewDue`): the race forgets the count and waits for that review. On the same commit the session
-   *  changed nothing, no review comes, and the count stands (seen live: "No deck change needed", and no review after). */
+  /** **Whether an attempt done again is one its review has not read**: it ended on another commit than that review read, so
+   *  its count is of work that is gone and a fresh review is due (`reclaim.ts reviewDue`). On the same commit it stands. */
   const unread = (row: TaskRow, e: Stamped): boolean => e.type === 'task.done' && e.completion !== undefined && e.completion.head !== (row.review?.upTo ?? '');
   const heard = (e: Stamped): void => {
     const id = ended(e);

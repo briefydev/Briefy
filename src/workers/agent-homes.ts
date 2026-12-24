@@ -8,6 +8,7 @@ import { within } from '../core/files.js';
 import { paths } from '../core/paths.js';
 import { tryCatch } from '../core/result.js';
 import { riskOf } from '../core/secrets.js';
+import { boundedLook } from './bounded-look.js';
 import { besideItself, foundOnDisk, onDiskSoFar, under } from './jail-paths.js';
 
 /** Under the home: each agent CLI's own folder. */
@@ -87,19 +88,14 @@ const movedPrograms = async (home: string): Promise<readonly Program[]> => {
   return [...new Map(programs.flat().map((p) => [`${p.real}\0${p.named}`, p])).values()];
 };
 
-/** What was last found, by home, and which look found it: one begun earlier never replaces a later one's. */
-const seen = new Map<string, { readonly look: number; readonly programs: readonly Program[] }>();
-let looks = 0;
+const looks = boundedLook<readonly Program[]>('a folder you moved an agent CLI to, or one on your PATH,', (last = []) =>
+  last.length === 0 ? 'without the programs kept in it' : 'with the programs last found in it');
 /** **Looks for them**, as the daemon starts and before each worker: every link of your PATH is read, which a jail being
  *  made would hold the daemon up for. */
-export const seePrograms = async (home: string = homedir()): Promise<void> => {
-  looks += 1;
-  const look = looks, programs = await movedPrograms(home);
-  if ((seen.get(home)?.look ?? 0) < look) seen.set(home, { look, programs });
-};
+export const seePrograms = (home: string = homedir()): Promise<void> => looks.look(home, () => movedPrograms(home));
 /** A jail's spec with the programs last found for its home, unless it names its own. */
 export const withPrograms = <S extends Programs & { readonly home: string }>(spec: S): S => {
-  const programs = spec.programs ?? seen.get(spec.home)?.programs ?? [];
+  const programs = spec.programs ?? looks.last(spec.home) ?? [];
   return programs.length === 0 ? spec : { ...spec, programs };
 };
 

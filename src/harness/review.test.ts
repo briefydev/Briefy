@@ -38,6 +38,8 @@ import { reportDone } from './fixture.js';
 import { taskCost } from './spend.js';
 import type { StartTask } from '../tools/types.js';
 import { proofBody } from './pr-body.js';
+import { wakeLine } from './front-wake.js';
+import { verdictSaid } from '../ui/forms.js';
 import { diffRead } from './branch-diff.js';
 import * as branchDiff from './branch-diff.js';
 import { onHost } from '../workers/jail-fixture.js';
@@ -1314,8 +1316,25 @@ describe('one call with the diff on the other model (fix 4)', () => {
     const { h, id, started, review } = await reviewedWith({ answer: replying('{"findings":[],"session":true}') });
     review.stop();
     expect(started).toHaveLength(1);
-    expect(started[0]).not.toContain('A quick reviewer');
+    expect(started[0]).not.toContain('The reviewer before you');
     expect(h.seen.some((e) => e.type === 'task.alert' && e.taskId === id && e.detail === 'review: full · the quick reviewer asked for a session — a reviewer reads the branch')).toBe(true);
+  });
+
+  // The report's own field: a request put there was read nowhere, and the change was called reviewed.
+  it('starts a reviewer session where the report itself asks for one', async () => {
+    const { h, started, review } = await reviewedWith({ answer: replying(JSON.stringify(emptyReport({ session: true }))) });
+    review.stop();
+    expect([started.length, h.seen.some((e) => e.type === 'task.reviewed')]).toEqual([1, false]);
+  });
+
+  it('gives a change the quick reviewer could not read a full review, told what that was and what it had found', async () => {
+    const nit = { path: 'book.xlsx', line: 0, severity: 'nit' as const, claim: 'no line of it is shown' };
+    const { h, id, started, review } = await reviewedWith({ answer: replying(JSON.stringify(emptyReport({ confidence: 0.4, findings: [nit], unread: ['book.xlsx, a binary file'] }))) });
+    expect(started[0]).toContain('The reviewer before you could not read book.xlsx, a binary file.');
+    expect(started[0]).toContain('- nit book.xlsx — no line of it is shown');
+    expect(h.seen.flatMap((e) => (e.type === 'task.alert' && e.taskId === id ? [e.detail] : []))).toContain('review: full · the reviewer could not read book.xlsx, a binary file — a reviewer reads the branch');
+    expect([started.length, h.seen.some((e) => e.type === 'task.reviewed')]).toEqual([1, false]);
+    review.stop();
   });
 
   it('hands that session what the quick reviewer had already found, to check against the branch', async () => {
@@ -1475,6 +1494,42 @@ describe('a review that could not read the change (row 4)', () => {
   it('files the review again once when nobody is asked, and on a watched dial does not', async () => {
     const [auto, watched] = [await ended(null, done, undefined, { unattended: true }), await ended(null, done)];
     expect([auto.started.length, auto.unread, watched.started.length, watched.unread]).toEqual([1, 0, 0, 0]);
+  });
+
+  it.each([
+    { found: [], chat: '', row: ' · /review' },
+    { found: [{ path: 'src/cart.cjs', line: 1, severity: 'nit' as const, claim: 'name it' }], chat: ' · 1 note', row: ' · /review' },
+  ])('reads a change once more in full where a review could not, then goes on saying it is not reviewed: $found.length found', async ({ found, chat, row }) => {
+    const h = recordedHarness(), started: string[] = [];
+    const { repo, base } = await branchedRepo({ files: { 'src/cart.cjs': 'exports.total = 0;\n' }, branch: BRANCH, then: { 'src/cart.cjs': 'exports.total = 1;\n' } });
+    gitSync(repo, ['checkout', '-q', BRANCH]);
+    const review = reviewing(h, started, { repo, judge: judgeSaying({ depth: 'session' }).judge });
+    const id = filedTask(h, 'keep the total', { repo, branch: BRANCH, base, state: 'done', adapter: 'vendor-cli', model: 'model-a', report: JSON.stringify(emptyReport({ summary: 'the change' })) });
+    const report = JSON.stringify(emptyReport({ summary: 'nothing wrong seen', confidence: 0.9, findings: found, unread: ['book.xlsx, a binary file'] }));
+    const answers = async (reviewId: string): Promise<void> => {
+      h.store.updateTask(reviewId, { adapter: 'other-cli', model: 'model-b', base: headSha(repo), report });
+      reportDone(h, reviewId);
+      expect(await until(() => !review.reviewing(id), 10_000)).toBe(true);
+    };
+    try {
+      await answers(filedTask(h, 'review it', { mode: 'review', reviewOf: id, branch: BRANCH }));
+      expect([started.length, h.seen.some((e) => e.type === 'task.reviewed')]).toEqual([1, false]);
+      expect(started[0]).toContain('could not read book.xlsx, a binary file');
+      await answers(taskRows(h.store).find((r) => r.reviewOf === id && r.state === 'queued')?.id ?? '');
+      const said = 'not reviewed: the reviewer could not read book.xlsx, a binary file';
+      const verdict = h.seen.find((e): e is Extract<Stamped, { type: 'task.reviewed' }> => e.type === 'task.reviewed');
+      if (verdict === undefined) throw new Error('the work never went on');
+      expect(started).toHaveLength(1);
+      // The chat's news, the review's line, the row, what `/review` and `/report` answer, and the pull request.
+      expect(wakeLine(verdict)).toBe(`#${id} is ${said}${chat} — /report ${id} has the details`);
+      expect(verdictSaid(verdict)).toBe(`${said}${chat}`);
+      expect(taskIn(h.store, id)?.lastAction).toBe(`${said}${row} ${id} again buys another`);
+      expect(taskIn(h.store, id)?.review?.state).toBe('failed');
+      expect(reviewOnRecord(h.store, id)).toContain(`#${id} is ${said}`);
+      const printed = reportOf(h.store, id);
+      expect(printed.ok ? printed.value : '').toContain(said);
+      expect(proofBody(h.store, { id, brief: 'the task', summary: 'done' })).toContain(`review: ${said}`);
+    } finally { await review.drain(); h.store.close(); }
   });
 
   it.each(['verifier: read the change failed', 'review ran past its 15-minute limit'])('keeps one action on the reviewed card when its review fails: %s', async (message) => {

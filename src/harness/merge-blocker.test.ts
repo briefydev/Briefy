@@ -160,13 +160,14 @@ describe('/merge never asks about a must-fix its own fix has landed (S215)', () 
 describe('the decision is read again before the branch moves (S117)', () => {
   it.each([
     { pending: 'none', unread: false, questions: [], answer: 'allow', refusal: 'not reviewed' },
-    { pending: 'unread review', unread: true, questions: ['is not reviewed'], answer: 'merge anyway', refusal: 'found a must-fix while it was checked' },
+    { pending: 'unread review', unread: true, questions: ['is not reviewed: the reviewer could not read book.xlsx'], answer: 'merge anyway', refusal: 'found a must-fix while it was checked' },
   ])('refuses a clear chain whose newest fix advances, pending: $pending', async (o) => {
     const { r, first } = await fixedOnce('found');
     const head = git(r.repo, ['rev-parse', branchOf(r)]).trim();
     r.store.updateTask(r.id, { reviewFindings: JSON.stringify([{ ...MUST_FIX[0], fix: first }]), review: { state: o.unread ? 'failed' : 'reviewed', blocking: 1, other: 0, confidence: 1, upTo: head } });
     const clearFix = (): void => { r.store.updateTask(first, { reviewFindings: '[]', review: { state: 'reviewed', blocking: 0, other: 0, confidence: 1, upTo: head } }); };
     if (!o.unread) clearFix();
+    else r.store.nextSeq({ type: 'task.reviewed', taskId: r.id, reviewTaskId: '', adapter: 'raw-openai', blockers: 1, blocking: 1, fixTaskId: '', findings: [], unread: 'book.xlsx', at: 1 });
     if (o.pending === 'none') commitMore(r.path);
     const bus = createBus();
     const asker = createAsker(bus);

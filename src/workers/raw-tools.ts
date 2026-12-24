@@ -15,6 +15,7 @@ import { hiddenOver, knownSaidHidden } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
 import type { ToolSpec } from '../providers/types.js';
 import { denialOf, type Decision, type PermissionRequest, type SpawnOptions } from './adapter.js';
+import { commandClock, type CommandClock } from './command-clock.js';
 import { daemonGit } from './daemon-git.js';
 import { describePermission } from './describe.js';
 import { spawnEnv, workerEnv } from './env.js';
@@ -198,7 +199,7 @@ export const TIMED_OUT = 'stopped at its time limit';
 /** …and of one whose turn was stopped while it ran (`signal`). */
 const TURN_STOPPED = 'stopped with its turn';
 
-export const runCommand = (cwd: string, command: string, jail: Jail, o: { readonly env?: Readonly<Record<string, string>>; readonly own?: (child: ChildProcess) => Owned; readonly ms?: number; readonly signal?: AbortSignal | undefined; /** The output as its reader is shown it; absent, filtered and cut. */ readonly shown?: (output: string) => Promise<string> } = {}): Promise<Result<string, string>> => new Promise((resolve) => {
+export const runCommand = (cwd: string, command: string, jail: Jail, o: { readonly env?: Readonly<Record<string, string>>; readonly own?: (child: ChildProcess) => Owned; readonly ms?: number; /** The clock `ms` runs on, for a caller that holds it. */ readonly clock?: CommandClock; readonly signal?: AbortSignal | undefined; /** The output as its reader is shown it; absent, filtered and cut. */ readonly shown?: (output: string) => Promise<string> } = {}): Promise<Result<string, string>> => new Promise((resolve) => {
   const { file, args } = jail.wrap('/bin/sh', ['-c', command]);
   const child = spawn(file, [...args], { cwd, env: { ...(o.env ?? workerEnv()) }, detached: true });
   const owned = o.own?.(child);
@@ -217,10 +218,10 @@ export const runCommand = (cwd: string, command: string, jail: Jail, o: { readon
       }
     });
   };
-  const cap = setTimeout(() => {
+  const uncap = (o.clock ?? commandClock()).start(o.ms ?? RAW.toolTimeoutMs, () => {
     why = TIMED_OUT;
     stop();
-  }, o.ms ?? RAW.toolTimeoutMs);
+  });
   const detach = onAbort(o.signal, () => { why = TURN_STOPPED; stop(); });
   child.once('exit', () => {
     if (owned === undefined) stop();
@@ -229,7 +230,7 @@ export const runCommand = (cwd: string, command: string, jail: Jail, o: { readon
   const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
     if (finished) return;
     finished = true;
-    clearTimeout(cap);
+    uncap();
     detach();
     void stopping.then(async () => {
       const closed = await tryCatch(async () => owned?.close());

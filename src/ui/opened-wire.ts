@@ -136,6 +136,14 @@ const noReport = (row: Board[number], text: Result<string | null, string>): stri
   return row.summary === '' ? `#${row.id} is ${row.state} — nothing reported yet` : row.summary;
 };
 
+/** The view of a task with no report to draw. One that wrote none is told by the daemon, its first line the title and
+ *  its branch among the rest; a daemon that cannot leaves the row's own words. */
+const withoutReport = async (client: Asking, row: Board[number], text: Result<string | null, string>): Promise<Pick<Report, 'summary' | 'unreported'> & { readonly branch?: string }> => {
+  const said = text.ok && (text.value ?? '') === '' ? parsed(await client.call('task.report', { taskId: row.id }), z.string()) : null;
+  const [first = '', ...rest] = (said ?? '').split('\n');
+  return first === '' ? { summary: noReport(row, text) } : { summary: first, unreported: rest, branch: '' };
+};
+
 /** **What the review found is not on the board row.** The row's `report` column is the *worker's own* report, so
  *  a modal built from it alone drew 13 green ticks and no findings section at all while three `must-fix` stood
  *  against the branch (2026-09-22 drive, row 2). `task.findings` is the review's list, off the daemon's one
@@ -187,7 +195,7 @@ const reportOf = async (client: Asking, arg: string): Promise<Opened> => {
   // Asked for even where the report cannot be read: a review's findings are the reviewer's, and they stand
   // whether or not the worker wrote a report a schema recognises.
   const findings = await findingsFor(client, id, body);
-  if (body === null) return { kind: 'report', report: { ...head, summary: noReport(named, text), ...EMPTY, cost: head.cost, findings, keys: BACK } };
+  if (body === null) return { kind: 'report', report: { ...head, ...(await withoutReport(client, named, text)), ...EMPTY, cost: head.cost, findings, keys: BACK } };
   const changed = await changesFor(client, id, body.changes);
   return { kind: 'report', report: { ...head, summary: body.summary, ...changed, doneWhen: body.done_when, decisions: body.decisions, lessons: body.lessons, needsAnswer: body.needs_answer, openQuestions: body.open_questions, risks: body.risks, findings, keys: reportKeys(named) } };
 };

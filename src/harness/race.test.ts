@@ -83,6 +83,16 @@ describe('a race', () => {
     expect(lastWord(h.seen, '2')).toContain('race r1: won — 0 must-fix left');
   });
 
+  it('ranks an attempt its reviewer could not read below one that was read, and never as 0 must-fix', async () => {
+    const { h, merged } = await raced((h) => {
+      for (const id of ['1', '2']) expect(fakeDone(h.store, id, { costUsd: 0.2 }).ok).toBe(true);
+      h.store.updateTask('1', { review: { state: 'failed', blocking: 0, other: 0, confidence: null, upTo: '' } });
+      reviewed(h, '1', 0);
+      reviewed(h, '2', 1);
+    });
+    expect([merged, lastWord(h.seen, '1').split(' · ')[0]]).toEqual([['2'], 'race r1: lost to #2 — not reviewed']);
+  });
+
   // Task row 32, lever 7: running beats reading — the attempts' tests passed outrank a review's count.
   it('ranks the attempt that passes more attempts’ tests above the one its review liked better', async () => {
     const { h, merged } = await raced((h) => {

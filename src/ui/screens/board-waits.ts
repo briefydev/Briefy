@@ -11,6 +11,9 @@ export const landsElsewhere = (t: TaskNode): boolean => t.mode === 'investigate'
 /** **Its review is out** (`stage` `review`, from `review.priced` until the verdict, or the board's own word): what the
  *  review finds is not in yet, so nothing says it is ready to merge — the offer (`offer.ts`) and the card alike. */
 export const reviewOut = (t: Pick<TaskNode, 'stage'>): boolean => t.stage === 'review';
+/** A finished row is Briefy's own work while its review is out or the merge queue lands it (`tree.ts inQueue`); else it waits
+ *  on your merge. */
+export const readyKind = (t: Pick<TaskNode, 'stage' | 'inQueue'>): 'working' | 'landing' | 'merge' => (t.inQueue > 0 ? 'landing' : reviewOut(t) ? 'working' : 'merge');
 export const nothingOfYours = (t: TaskNode): boolean => taskWord(t) === 'stopped' || taskWord(t) === 'closed' || t.summary === LEFT_BEHIND || t.summary === ASKED_AGAIN;
 
 /** **A fix follows the work it fixes** (the owner, 2026-11-26: "Needs you 187"; 2026-12-16: "An item whose cause is gone

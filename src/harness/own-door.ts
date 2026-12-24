@@ -20,6 +20,7 @@ import { saidAsYou } from '../tools/as-you.js';
 import { ownCommands } from '../tools/own-shell.js';
 import { asksFirst, skippedRead } from '../tools/weighed.js';
 import { sessionSandbox } from '../tools/sandbox.js';
+import { harnessCards } from '../tools/site-cards.js';
 import type { ToolContext } from '../tools/types.js';
 import { carded, forCall, personTyped, PLANNED, type Permits } from './dispatch.js';
 import { editMeasured } from './made-here.js';
@@ -67,6 +68,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
     if (copy !== null) turn.add(path);
     return copy;
   };
+  const cards = harnessCards(o.context);
   /** The edits whose answers have not been measured yet: the file, and whether the edit made it. */
   const edits = new Map<string, { readonly path: string; readonly made: boolean; readonly turnId: string }>();
   /** Each edit's measured line, kept for its row: the CLI's hook measures before the answer comes back. */
@@ -102,7 +104,8 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
     question: (text, options, signal) => askPerson(text, options, { ctx: o.context(), signal }),
     held: (tool, input) => heldInPlan(tool, input, o.context()),
     plan: (plan, file) => askPlan(plan, file, o.context()),
-    sandbox: (also) => sessionSandbox(o.context, also),
+    waited: cards.waited,
+    sandbox: (also) => sessionSandbox(o.context, cards, also),
     forbid: (tool, _input, call) => (tool.startsWith('mcp__briefy__') || call === undefined ? null : ownRefusal(call, onTurn(o.context()))),
     seen: (id, call, shown) => {
       const ctx = o.context();
@@ -111,6 +114,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       for (const [was, left] of open) if (left.turnId !== ctx.turnId) open.delete(was);
       for (const [was, left] of edits) if (left.turnId !== ctx.turnId) edits.delete(was);
       for (const was of lines.keys()) if (!open.has(was)) lines.delete(was);
+      cards.started(id, call);
       if (call.kind === 'shell') saidAsYou(ctx, { jailed: call.jailed === true });
       const copy = copyFor(ctx.turnId, call, ctx.cwd);
       open.set(id, { at: performance.now(), name: shown.name, turnId: ctx.turnId, copy });
@@ -120,6 +124,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
     said: (id, answer, failed) => {
       const call = taken(open, id);
       if (call === undefined) return;
+      cards.ended(id, failed);
       const ctx = o.context(), output = picturesApart({ bus: ctx.bus, turnId: call.turnId, callId: id }, answer);
       const line = taken(lines, id);
       commands.settle(id, { bus: ctx.bus, turnId: call.turnId });
