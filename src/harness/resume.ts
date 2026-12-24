@@ -6,9 +6,8 @@
 import { boardSinceParams, REPLAYED_EVENTS, transcriptSinceParams } from '../core/rpc.js';
 import { err, mapErr, ok, type Result } from '../core/result.js';
 import type { Store } from '../memory/store.js';
-import { boardRowOf } from './board-list.js';
+import { boardRowOf, hands } from './board-list.js';
 import { sinceStart } from './chat-start.js';
-import { inHand } from './in-hand.js';
 import { taking, type Handler } from './taking.js';
 
 /** How far back of a seq the row it stands in is looked for: the read stays this small however long the log. */
@@ -47,7 +46,7 @@ const boardSince = (store: Pick<Store, 'tasksIn'>, repo: string): Handler =>
   taking(boardSinceParams, 'board.since needs {at}', ({ at }) => {
     const all = store.tasksIn(repo);
     if (!all.ok) return err(all.error.message);
-    return ok({ rows: all.value.rows.filter((r) => r.updatedAt > at || inHand(r.id)).map((r) => ({ ...boardRowOf(r, undefined), report: null })), ids: all.value.rows.map((r) => r.id) });
+    return ok({ rows: all.value.rows.filter((r) => r.updatedAt > at || hands.has(r.id)).map((r) => ({ ...boardRowOf(r, undefined), report: null })), ids: all.value.rows.map((r) => r.id) });
   });
 
 /** The resumes, registered with the board's handlers (`handlers.ts`). */

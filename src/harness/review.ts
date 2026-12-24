@@ -34,7 +34,7 @@ import { createFlight } from './review-flight.js';
 import { findingsOf as storedFindings, reviewOnRecord, reviewStands, runningReview, supersededKept } from './findings.js';
 import { clip, fixedIn, fixesIn, fixInSession, fixLineOf, owedBy, reviewAt, reviewTarget, fixOwnerRefusal, noFix, backInSession, reviewedTip, reviewBefore, continueReviewFeedback, type FixAttempt, type ReviewFeedback } from './fix-line.js';
 import { feedbackOwed } from './kept-session.js';
-import { handled, holding } from './row-news.js';
+import { holding, letGo } from './row-news.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { Asker } from './ask.js';
 import { reviewWarnings } from './review-warnings.js';
@@ -59,7 +59,7 @@ const verdictFact = (findings: readonly Finding[], v: { readonly confidence?: nu
   const fact = reviewFact(findings, { confidence: v.confidence ?? null, upTo: v.upTo ?? '' });
   return v.unread === undefined ? fact : reviewFailed(fact);
 };
-/** What a review's road holds its task by until the review is filed (`in-hand.ts`). */
+/** What a review's road holds its task by until the review is filed (`board-list.ts hands`). */
 const READING = 'review';
 /** A fresh verdict retires the failed review's retry hint; standing blockers supply their own action. */
 const reviewAction = (review: TaskRow['review']): { readonly lastAction?: string } => review?.state === 'failed' ? { lastAction: '' } : {};
@@ -116,7 +116,7 @@ export const createReview = (o: ReviewOptions): Review => {
   /** A review filed, said on the task it reads: what it is expected to cost, where that is known. */
   const priced = (taskId: string, reviewTaskId: string, price = { ms: 0, costUsd: 0, tokens: 0 }): void => {
     o.bus.emit({ type: 'review.priced', taskId, reviewTaskId, ms: price.ms, costUsd: price.costUsd, tokens: price.tokens });
-    handled(o, [taskId], { key: READING, on: false }); // the review's own row says from here whether it reads or waits
+    letGo(o, [taskId], READING); // the review's own row says from here whether it reads or waits
   };
   const file = (brief: string, taskMode: Mode, of: TaskRow, { price, ...opts }: { readonly from?: string; readonly against?: string; readonly price?: ReturnType<typeof reviewPriced> }): Result<string, string> =>
     stopped ? err('the review loop is stopped') : fileReviewTask(o, brief, taskMode, { ...opts, of, ...(taskMode === 'review' ? { persist: true as const, onFiled: (id: string) => { priced(of.id, id, price); } } : {}) });
