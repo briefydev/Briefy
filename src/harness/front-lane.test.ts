@@ -48,3 +48,41 @@ describe('the tasks a line names (row 41)', () => {
     expect([ran, lane.waiting()]).toEqual([2, []]);
   });
 });
+
+describe('a waiting line and the turns Briefy starts by itself', () => {
+  it('runs a line before every turn of Briefy’s own still waiting, and those then in their order', async () => {
+    const lane = createLane(createBus());
+    const ahead = Promise.withResolvers<undefined>();
+    const ran: string[] = [];
+    const turn = (name: string) => () => { ran.push(name); return Promise.resolve(ok({})); };
+    const first = lane.byItself(async () => { ran.push('running'); await ahead.promise; return ok({}); });
+    const own = ['news 1', 'news 2', 'news 3'].map((name) => lane.byItself(turn(name)));
+    const line = lane.line(undefined, turn('why does 4 need me?'), { input: 'why does 4 need me?' });
+    const late = lane.byItself(turn('news 4'));
+    const second = lane.line(undefined, turn('and 5?'), { input: 'and 5?' });
+    ahead.resolve(undefined);
+    await Promise.all([first, ...own, line, late, second]);
+    expect(ran).toEqual(['running', 'why does 4 need me?', 'and 5?', 'news 1', 'news 2', 'news 3', 'news 4']);
+  });
+
+  it('keeps a line behind what the front does between turns: a new conversation asked for first comes first', async () => {
+    const lane = createLane(createBus());
+    const ahead = Promise.withResolvers<undefined>();
+    const ran: string[] = [];
+    void lane.run(() => ahead.promise);
+    void lane.byItself(() => { ran.push('news'); return Promise.resolve(ok({})); });
+    void lane.run(() => { ran.push('clear'); return Promise.resolve(); });
+    void lane.line(undefined, () => { ran.push('line'); return Promise.resolve(ok({})); }, { input: 'line' });
+    ahead.resolve(undefined);
+    await lane.drained();
+    expect(ran).toEqual(['clear', 'line', 'news']);
+  });
+
+  it('goes on after a job that threw', async () => {
+    const lane = createLane(createBus());
+    const broke = lane.run(() => Promise.reject(new Error('no session')));
+    const line = lane.line(undefined, () => Promise.resolve(ok({})), { input: 'hi' });
+    await expect(broke).rejects.toThrow('no session');
+    expect((await line).ok).toBe(true);
+  });
+});
