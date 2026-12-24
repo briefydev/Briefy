@@ -5,10 +5,11 @@
 // 300-line rule.
 import { trayFullIn } from '../ui/screens/cockpit-dialog.js';
 import { cockpitFrom } from '../ui/screens/cockpit-live.js';
-import { advance, closed, inFlight, trayRows, turned } from './motion.js';
+import { advance, closed, inFlight, trayRows, turned, wheelOwes } from './motion.js';
 import type { Modal } from '../ui/screens/cockpit.js';
 import type { Session } from './session.js';
-import { release } from './wheel.js';
+import { FRAME_MS } from '../ui/coalesce.js';
+import { release, WHEEL_MS } from './wheel.js';
 
 export const turnsAt = (s: Pick<Session, 'alive' | 'state' | 'set' | 'frame' | 'targets'>, now: number): void => {
   if (!s.alive) return;
@@ -17,10 +18,25 @@ export const turnsAt = (s: Pick<Session, 'alive' | 'state' | 'set' | 'frame' | '
   trayHeld(s);
 };
 
-/** One tick of the clock: every moving value on its way, and the wheel's debt a frame's worth paid (`wheel.ts`). */
-export const stepped = (s: Session, now: number): void => {
-  s.set({ now, motion: s.alive ? advance(s.state().motion, s.targets(), now) : s.state().motion });
-  release(s, now);
+/** How often the clock ticks for what is on its way; null while nothing is. */
+export const motionPace = (s: Pick<Session, 'alive' | 'state' | 'targets'>): number | null => {
+  if (!s.alive) return null;
+  const { motion } = s.state();
+  if (wheelOwes(motion)) return WHEEL_MS;
+  return inFlight(motion, s.targets()) ? FRAME_MS : null;
+};
+
+/** One tick of the clock: the wheel's debt a frame's worth paid (`wheel.ts`), and every other moving value on its way.
+ *  Those count frames, and the clock runs twice as fast while the wheel owes rows (`WHEEL_MS`), so then they move on
+ *  every other tick and take as long as ever. */
+export const createStepper = (s: Session): ((now: number) => void) => {
+  let between = false;
+  return (now) => {
+    const { motion } = s.state();
+    between = wheelOwes(motion) && !between;
+    s.set({ now, motion: s.alive && !between ? advance(motion, s.targets(), now) : motion });
+    release(s, now);
+  };
 };
 
 /** More frames than any tween needs to arrive: a flush never spins. */
