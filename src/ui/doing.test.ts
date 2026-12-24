@@ -213,6 +213,8 @@ describe('a tool in the words a person uses', () => {
     ['bash', 'python3 tools/gen notes.md', 'done', 'Ran python3 gen'],
     ['bash', 'bash -x ./build', 'done', 'Ran bash'],
     ['bash', 'bash < build', 'done', 'Ran bash'],
+    ['bash', 'bash $(which x)', 'done', 'Ran bash'],
+    ['bash', 'sh $SCRIPT', 'done', 'Ran sh'],
     ['bash', 'python3 -u tools/gen.py --out=x.json 2> err.log', 'running', 'Running python3 gen.py'],
     ['bash', "cat > src/app.py <<'EOF'\nimport os.path\nprint(1) > old.txt\nEOF", 'running', 'Running cat > app.py'],
     ['bash', "python3 - <<'EOF'\nopen('notes.md')\nEOF", 'running', 'Running python3'],
@@ -225,6 +227,17 @@ describe('a tool in the words a person uses', () => {
     ['bash', 'chmod +x scripts/soak.sh && time ./scripts/soak.sh', 'running', 'Running soak.sh'],
     ['bash', 'cd /w && env CI=1 npm test', 'done', 'Ran tests'],
     ['bash', 'mkdir -p out', 'done', 'Ran mkdir'],
+    // A value set from a command, or with a blank in it, is one word: what runs is named by the command after it.
+    ['bash', 't=$(mktemp -d) && cp src/gen.py "$t/" && python3 "$t/gen.py" && cmp "$t/a.js" src/a.js && echo same; grep -c x src/a.js', 'done', 'Ran cp gen.py'],
+    ['bash', 'n=$(ls src | wc -l; echo ")") && npm test', 'done', 'Ran tests'],
+    ['bash', 'd=`git rev-parse --show-toplevel` npx eslint src', 'done', 'Ran lint checks'],
+    ['bash', 'NODE_OPTIONS="--a --b" npm test', 'done', 'Ran tests'],
+    ['bash', '# why; it matters\nnpm test', 'done', 'Ran tests'],
+    ['bash', '"$t/bin/gen.sh" --all', 'done', 'Ran gen.sh'],
+    // Where the line does not spell its program out, the row names none.
+    ['bash', 'version=$(node -p "1 + 1")', 'done', 'Ran a command'],
+    ['bash', '$(which node) x', 'done', 'Ran a command'],
+    ['bash', '(cd a && npm test)', 'done', 'Ran a command'],
     ['bash', 'npx jest src/a.test.ts', 'done', 'Ran tests · a.test.ts'],
     ['bash', 'cargo test', 'done', 'Ran tests'],
     // A check is said as what it did; how it came out is the row's dot (the design, 2026-10-22).

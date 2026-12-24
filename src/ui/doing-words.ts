@@ -5,7 +5,7 @@
 import { gitCallCommands } from '../core/git-calls.js';
 import { remembered } from '../core/remembered.js';
 import { isObject } from '../core/schema.js';
-import { bodiless, ENV_ASSIGN, inlineProgramOf, stagesOf, writesAFile, writtenBy } from '../harness/shell-line.js';
+import { bodiless, inlineProgramOf, outerStagesOf, outerWordsOf, stagesOf, writesAFile, writtenBy } from '../harness/shell-line.js';
 import type { CommandAction } from '../providers/command-actions.js';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -166,11 +166,18 @@ const INTERPRETERS: ReadonlySet<string> = new Set(['bash', 'sh', 'zsh', 'dash', 
 /** The stages that only make ready for the one after them: a mode set, a folder made, the shell moved. */
 const SETUP: ReadonlySet<string> = new Set(['cd', 'chmod', 'mkdir', 'export', 'set', 'source', '.', 'pushd', 'popd', 'touch', 'true']);
 
-/** The invoked program or package script — with its sub-command where it has one — never a word from its other arguments. */
+/** An assignment, whatever its value holds: `t=$(mktemp -d)` sets a name and is no program. */
+const ASSIGNS = /^[A-Za-z_]\w*=/u;
+/** A program word the line does not spell out: a flag, or an expansion, a group or a glob where the name goes. */
+const UNREAD = /^-|[\s$\x60(){}<>*?[\]!"'\\]/u;
+
+/** The invoked program or package script — with its sub-command where it has one — never a word from its other arguments;
+ *  '' where the line does not say which. */
 const commandProgram = (words: readonly string[]): string => {
-  const said = words.filter((word) => !ENV_ASSIGN.test(word));
+  const said = words.filter((word) => !ASSIGNS.test(word));
   const [first = '', ...args] = said.slice(Math.max(0, said.findIndex((word) => !WRAPPERS.has(word))));
   const runner = fileOf(first);
+  if (UNREAD.test(runner)) return '';
   // A flag first may take a value (`git -C dir log`, `npm --prefix test run`): the program alone, never that value.
   const [verb] = args;
   if (SUBCOMMANDS.has(runner)) return verb === undefined || verb.startsWith('-') ? runner : `${runner} ${verb}`;
@@ -193,22 +200,20 @@ const NAMED: Readonly<Record<string, string>> = { typecheck: 'type checks', esli
  *  runner is `node --test`: its row read `Ran node`, as a script run does (2026-11-27). */
 const TEST_RUNNER = /^(?:vitest(?:\.[cm]?js)?|pytest|jest|mocha|test|go test|cargo test)$/u;
 
-/** A stage's words as written, quotes taken off. */
-const wordsIn = (stage: string): readonly string[] => (stage.match(/"[^"]*"|'[^']*'|[^\s;&|]+/gu) ?? []).map((word) => word.replace(/^["']|["']$/gu, ''));
-
 /** The script an interpreter was given, whatever its name ends in: `./build` of `bash ./build`. None behind a flag, which
- *  may take the word after it, nor where its program comes on its input. */
+ *  may take the word after it, where the program comes on its input, or where the line does not spell the name out. */
 const scriptGiven = (program: string, words: readonly string[]): string | undefined => {
   const given = INTERPRETERS.has(program) ? words[words.findIndex((word) => fileOf(word) === program) + 1] : undefined;
-  return given === undefined || /^(?:-|\d*[<>])/u.test(given) ? undefined : given;
+  return given === undefined || /^(?:-|\d*[<>])/u.test(given) || UNREAD.test(fileOf(given)) ? undefined : given;
 };
 
 /** **The file a stage is about, by its name**: the one its output goes to (`cat > app.py`), else the script its program
- *  was given, else the first of its words that is written as a file (`python3 -u gen.py`). A here-document's body is what is written, not a word of the command. */
+ *  was given, else the first of its words that is written as a file (`python3 -u gen.py`). A here-document's body is
+ *  what is written, not a word of the command. */
 const fileNamed = (program: string, stage: string): string => {
   const written = writtenBy(stage);
   if (written !== '') return ` > ${fileOf(written)}`;
-  const words = wordsIn(bodiless(stage));
+  const words = outerWordsOf(bodiless(stage));
   const file = scriptGiven(program, words) ?? words.slice(1).find((word) => /^[^\s=:-][^\s=:]*\.[a-z]\w*$/iu.test(word));
   return file === undefined ? '' : ` ${fileOf(file)}`;
 };
@@ -219,15 +224,18 @@ const ranOn = (program: string, stage: string): string => {
   return file.trim() === program ? program : `${program}${file}`;
 };
 
+/** A stage that runs nothing worth naming: a setup program, or only assignments and comments. */
+const onlyReadies = (words: readonly string[]): boolean => words.every((word) => ASSIGNS.test(word)) || SETUP.has(commandProgram(words));
+
 /** A command's subject, without its flags. The original stays on the call's disclosure. */
 const commandSubject: (command: string) => string = remembered((command) => {
   // **Named by the first stage that does something**, never by one that only makes ready for it: `chmod +x soak.sh &&
   // time ./soak.sh` ran the script for six seconds under `Running chmod…` (2026-11-27).
-  const stages = stagesOf(command);
-  const stage = stages.find((one) => !SETUP.has(commandProgram(wordsIn(one)))) ?? stages[0] ?? command;
+  const stages = outerStagesOf(command);
+  const stage = stages.find((one) => !onlyReadies(outerWordsOf(one))) ?? stages[0] ?? command;
   const inner = inlineProgramOf(stage);
   if (inner !== null) return commandSubject(inner);
-  const words = wordsIn(stage);
+  const words = outerWordsOf(stage);
   const program = commandProgram(words);
   if (TEST_RUNNER.test(program) || (program === 'node' && words.includes('--test'))) {
     const test = words.find((word) => /\.(?:test|spec)\.[cm]?[jt]sx?$|^test_\w+\.py$|_test\.(?:py|go)$/u.test(fileOf(word)));
@@ -354,7 +362,7 @@ const fileArgs = (stage: string, program: string): readonly string[] => {
 };
 
 /** A stage's words, quotes taken off. */
-const stageWords = (stage: string): readonly string[] => wordsIn(stage).filter((word) => !ENV_ASSIGN.test(word));
+const stageWords = (stage: string): readonly string[] => outerWordsOf(stage).filter((word) => !ASSIGNS.test(word));
 
 /** Flags whose next word is their value, not the pattern or the place: `grep -A 3 x`, `rg -g '*.ts' x`. */
 const VALUED = /^-(?:[ABCmegt]|-(?:glob|type|max-count|context|after-context|before-context|regexp|max-depth|name|iname|path))$/u;
