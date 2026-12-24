@@ -8,7 +8,9 @@ import { describe, expect, it } from 'vitest';
 import { pointerStand, rectsIn, taskStarted } from './loop-fixture.js';
 import { regionUnder } from './pointing.js';
 import { FRAME_MS } from '../ui/coalesce.js';
-import { BOOST, NO_GESTURE, paceOf, release, rowsOwed, stepAt, STREAM_MS, type Gesture } from './wheel.js';
+import { BOOST, NO_GESTURE, paceOf, release, rowsOwed, stepAt, STREAM_MS, WHEEL_MS, type Gesture } from './wheel.js';
+import { createStepper } from './motion-settle.js';
+import { FLASH_FRAMES, flashed } from './motion.js';
 import { GLOW, glowKey } from '../ui/screens/scroll.js';
 import { boardLocalTo, BOARD_PANE, DIFF_PANE, DOCK_PANE, drawnTree, panesIn, selectBoardTab, selectedIn, tabOf } from '../ui/cockpit-tree.js';
 import { foldKey } from '../ui/screens/diff.js';
@@ -125,6 +127,39 @@ describe('the wheel over a pane', () => {
     }
     expect(paid).toEqual([4, 3, 1]);
     expect(w.back()).toBe(UI.wheelLines + (CHUNK - 1));
+  });
+
+  it('reads one picture for a burst, however many reports it is and however long the conversation', () => {
+    const w = wheelStand();
+    const { s } = w.stand;
+    w.spin();
+    const [frame, rooms, plan] = [s.frame(), s.rooms(), s.plan()];
+    for (let i = 1; i < LINES; i += 1) {
+      w.spin();
+      expect(s.frame()).toBe(frame);
+    }
+    expect(s.rooms()).toBe(rooms);
+    expect(s.plan()).toBe(plan);
+    expect(w.owed()).toBe(LINES - 1);
+    // Paid, the pane has moved, and that is a picture of its own.
+    w.frame(WHEEL_MS);
+    expect(w.back()).toBeGreaterThan(UI.wheelLines);
+    expect(s.plan()).not.toBe(plan);
+  });
+
+  it('is paid on every tick while it owes, and the other moving values keep the frames they last', () => {
+    const w = wheelStand();
+    const { s } = w.stand;
+    const step = createStepper(s);
+    for (let i = 0; i < LINES; i += 1) w.spin();
+    s.set({ motion: flashed(s.state().motion, 'row', 'ok') });
+    const TICKS = 4;
+    for (let i = 1; i <= TICKS; i += 1) {
+      const owed = w.owed();
+      step(i * WHEEL_MS);
+      expect(w.owed()).toBeLessThan(owed);
+    }
+    expect(s.state().motion.flashes['row']?.left).toBe(FLASH_FRAMES - TICKS / 2);
   });
 
   it('lights the scroll mark of the region it moved, and of none it could not move', () => {
