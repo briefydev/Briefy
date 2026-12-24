@@ -47,8 +47,6 @@ export type TurnOptions = {
   readonly signal?: AbortSignal;
   /** The lines said to this turn while it runs, each handed over once: taken between rounds, where Briefy runs the tools. */
   readonly inbox?: () => readonly string[];
-  /** …and what landed on the work it handed out, as the model reads it. */
-  readonly landed?: () => readonly string[];
   /** Whether the turn filed any work, off the rows it is kept on, for the receipt (`turn-checked.ts`). */
   readonly filed?: () => boolean;
   /** How many of the thread's oldest tool outputs it no longer sends: the thread's own count, raised here once it is full. */
@@ -336,9 +334,9 @@ const saidSince = (t: TurnOptions): readonly ChatMessage[] => (t.signal?.aborted
   t.bus.emit({ type: 'turn.steered', turnId: t.turnId, input: content });
   return { role: 'user', content };
 });
-/** **What the model hears between two rounds**: what a card it left behind came to, what landed, and what was said. */
+/** **What the model hears between two rounds**: what its calls brought beside their answers, and what was said. */
 const heardSince = (t: TurnOptions, cards: HeldByCards): readonly ChatMessage[] =>
-  t.provider.toolMode !== 'dispatch' ? [] : [...[...cards.since(), ...(t.landed?.() ?? [])].map((content) => ({ role: 'user' as const, content })), ...saidSince(t)];
+  t.provider.toolMode !== 'dispatch' ? [] : [...cards.since().map((content) => ({ role: 'user' as const, content })), ...saidSince(t)];
 /** The turn going on past an answer, what it said and then what it is told; null where it is told nothing. */
 const goingOn = (r: Round, messages: readonly ChatMessage[], lines: readonly ChatMessage[]): ChatMessage[] | null => lines.length === 0 ? null : [...messages, ...(r.text.trim() === '' ? [] : [{ role: 'assistant' as const, content: r.text, toolCalls: [] }]), ...lines];
 /** The messages of the round after one that made no call, or null where the turn ends there. A call still waiting on its

@@ -76,9 +76,15 @@ const chatQuery = (o: ChatOptions, inbox: Channel<SDKUserMessage>, transport: Tr
     if (mine === null) return Promise.resolve(err(ENDED));
     return o.frontTools.tools(mine.owner).turn !== mine.turn ? Promise.resolve(err(ENDED)) : o.frontTools.callTool({ action: 'call', ...mine, name, input });
   };
-  const server = (mine: Lease | null, signal?: AbortSignal): Served => ({ tools, name: 'briefy', eras: 'both', rawArguments: true, result: textResult, dispatch: (name, input) =>
-    signal?.aborted === true ? Promise.resolve(err(ENDED)) : call(mine, name, input),
-  });
+  const server = (mine: Lease | null, signal?: AbortSignal): Served => {
+    const over = (): boolean => signal?.aborted === true;
+    return { tools, name: 'briefy', eras: 'both', rawArguments: true, result: textResult, dispatch: async (name, input) => {
+      if (over()) return err(ENDED);
+      const r = await call(mine, name, input);
+      // Once it is cancelled its reply is never sent, so no news may ride on it.
+      return over() ? err(ENDED) : r;
+    } };
+  };
   return claudeWorkerQuery(inbox, (observer) => {
     const driver = claudeBinaryDriver({ ...(o.binary === undefined ? {} : { binary: o.binary }), cwd: o.cwd, ...savedOn(o), observer, controls: {
       ...claudeControls(o.harness?.options ?? {}),

@@ -8,11 +8,12 @@ import { isObject } from '../core/schema.js';
 import { randomBytes } from 'node:crypto';
 import type { FrontToolsCall } from '../core/rpc.js';
 import { err, type Result } from '../core/result.js';
-import type { Dispatch, ToolSpec } from './types.js';
+import { beside } from '../core/tool-text.js';
+import type { Dispatch, ToolAnswer, ToolSpec } from './types.js';
 
 export type FrontTools = {
   readonly tools: (owner?: string) => { readonly tools: readonly ToolSpec[]; readonly turn: string | null; readonly mcpResults?: true };
-  readonly callTool: (call: FrontToolsCall, signal?: AbortSignal) => Promise<Result<unknown, string>>;
+  readonly callTool: (call: FrontToolsCall, signal?: AbortSignal) => Promise<ToolAnswer>;
 };
 
 /** A worker's MCP capability belongs to its first task lease, across all turns of that task. */
@@ -143,8 +144,9 @@ const called = async (s: Served, params: unknown): Promise<Record<string, unknow
   const name = isObject(params) && typeof params['name'] === 'string' ? params['name'] : '';
   if (!s.tools.some((t) => t.name === name)) return { content: [{ type: 'text', text: `no tool named ${name}` }], isError: true };
   const r = await s.dispatch(name, argumentsOf(s, params));
-  if (r.ok && s.result !== undefined) return s.result(r.value);
-  return { content: [{ type: 'text', text: r.ok ? JSON.stringify(r.value) : r.error }], isError: !r.ok };
+  const said = r.ok && s.result !== undefined ? s.result(r.value) : { content: [{ type: 'text', text: r.ok ? JSON.stringify(r.value) : r.error }], isError: !r.ok };
+  const extra = beside(r).map((text) => ({ type: 'text', text })), own: unknown = said['content'];
+  return extra.length === 0 ? said : { ...said, content: (Array.isArray(own) ? own : []).concat(extra) };
 };
 
 const listed = (s: Served): Record<string, unknown> => ({ tools: s.tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) });

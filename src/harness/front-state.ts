@@ -2,7 +2,7 @@
 // began, and the news since the last turn. It rides the **message**, not the prefix, which stays the same bytes across
 // turns and so stays cached.
 import type { TabContext } from '../browser/protocol.js';
-import { FRONT } from '../core/budgets.js'; import type { Launch } from '../providers/types.js';
+import { FRONT } from '../core/budgets.js';
 import type { NewsAbout } from '../core/events.js';
 import { sharedWithin } from '../core/time.js';
 import { CHECKOUT_UNREAD, FRONT_ONLY } from '../core/words.js';
@@ -102,32 +102,22 @@ const boardNow = ({ store, tasks }: Pick<Facts, 'store' | 'tasks'>): readonly st
 export const stateText = (o: Facts, context?: TabContext | null, news: readonly string[] = []): string =>
   [HEAD, ...tabText(context), ...boardNow(o), ...cards(o), ...rulesText(o), ...notesText(o), ...(o.repo === undefined || o.repo === '' ? foldersText(o) : []), ...checkoutText(o), nowText(), ...newsText(news, o)].join('\n');
 
-/** **The news the next typed turn reads**: the newest `FRONT.newsLines`, each with whether it was routine and with the
+/** **The news the chat has yet to read**: the newest `FRONT.newsLines`, each with whether it was routine and with the
  *  front's own line under it, which takes no place of its own. Over the bound a routine line goes first, oldest first; a
  *  line that wants judgment goes only when nothing routine is left to drop. */
-export type Digest = readonly { readonly line: string; readonly routine: boolean; /** What it is about, where its event said. */ readonly about?: readonly NewsAbout[] | undefined }[];
-export const digested = (was: Digest, said: { readonly lines: readonly string[]; readonly routine: boolean; readonly about?: readonly NewsAbout[] | undefined }): Digest => {
+export type Digest = readonly { readonly line: string; readonly routine: boolean; /** What it is about, where its event said. */ readonly about?: readonly NewsAbout[] | undefined; readonly by?: Act | undefined; /** The chat's sessions that have heard it. */ readonly told: WeakSet<object> }[];
+/** One call of the chat's own: the work its command names, whether it has answered, and the sessions its answer went to. */
+export type Act = { readonly names: Set<string>; over: boolean; readonly told: WeakSet<object> };
+/** `by`: the chat's own call these lines say the doing of, where they are one's (`front-told.ts`). */
+export const digested = (was: Digest, said: { readonly lines: readonly string[]; readonly routine: boolean; readonly about?: readonly NewsAbout[] | undefined; readonly by?: Act | undefined }): Digest => {
   const items = said.lines.reduce<readonly string[]>((out, line) => (line.startsWith(FRONT_ONLY) && out.length > 0 ? [...out.slice(0, -1), `${out.at(-1) ?? ''}\n${line}`] : [...out, line]), []);
-  let kept: Digest = [...was, ...items.map((line) => ({ line, routine: said.routine, ...(said.about === undefined ? {} : { about: said.about }) }))];
+  let kept: Digest = [...was, ...items.map((line) => ({ line, routine: said.routine, about: said.about, by: said.by, told: new WeakSet() }))];
   while (kept.length > FRONT.newsLines) {
     const drop = Math.max(0, kept.findIndex((n) => n.routine));
     kept = kept.filter((_, k) => k !== drop);
   }
   return kept;
 };
-/** **The news lately landed, and what each of the chat's sessions was told of it**: once, and again to a new one or after
- *  a turn that failed. `of`: only what is about that work alone; a line that names no work is not. */
-export const createNews = (threadOf: (launch?: Launch) => object): { readonly lands: (said: Parameters<typeof digested>[1]) => void; readonly unheard: (launch?: Launch, of?: (id: string) => boolean) => Digest; readonly hears: (launch: Launch | undefined, told: Digest, by?: { readonly bare?: string }) => void; readonly told: (launch: Launch) => boolean } => {
-  let news: Digest = [];
-  const heard = new WeakMap<object, Digest>();
-  return {
-    lands: (said) => { news = digested(news, said); },
-    unheard: (launch, of) => news.filter((line) => heard.get(threadOf(launch))?.includes(line) !== true && (of === undefined || (line.about?.length !== 0 && line.about?.every((a) => of(a.taskId ?? a.goalId ?? '')) === true))),
-    hears: (launch, told, by) => { if (by?.bare === undefined) heard.set(threadOf(launch), [...(heard.get(threadOf(launch)) ?? []), ...told].filter((line) => news.includes(line))); },
-    told: (launch) => heard.has(threadOf(launch)),
-  };
-};
-
 /** Lines sent while git is awaited share one read, so none adds to git's queue. */
 const checkoutIn = sharedWithin(checkoutLine, FRONT.checkout);
 /** `slow` hears that git is still awaited. A checkout not read in time is said as unread, never left out. */

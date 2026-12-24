@@ -1158,6 +1158,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   paused or waits on you gets such a turn too, told so, and one more once it has gone on and ended. So does work
   that was stopped or failed, once you resume it and it ends. A restart of Briefy in between changes none of this.
   Below full-auto the news is shown, and the chat reads it with your next line. `Esc` in that turn stops it.
+  What happens while the chat is answering reaches it with the result of its next Briefy tool call, marked as Briefy's
+  own words; news no such call carried waits for the next turn.
 - **A card holds only the call that raised it.** On an API key, a card you have not answered in 20 seconds leaves the rest
   of the answer free to go on; what the call came to is told to the chat once you answer.
 - **A task's branch is named from its line.** It is `<type>/<the line's first words>`: `feat` for work that changes

@@ -6,6 +6,7 @@ import { GRANT } from '../core/budgets.js';
 import { err, ok, type Result } from '../core/result.js';
 import { knownHidden, knownSaidHidden } from '../core/secrets.js';
 import { secretsKnown } from '../providers/keys.js';
+import type { ToolAnswer } from '../providers/types.js';
 import { drawOpened } from '../providers/tool-pictures.js';
 import type { Registry } from '../tools/registry.js';
 import { atPlan, calledAs, shownOn, type Permission, type Tool, type ToolContext } from '../tools/types.js';
@@ -135,7 +136,7 @@ export type DispatchOptions = {
 };
 
 export type Dispatcher = {
-  readonly call: (callId: string, name: string, input: unknown, parent?: RequestIdentity) => Promise<Result<unknown, string>>;
+  readonly call: (callId: string, name: string, input: unknown, parent?: RequestIdentity) => Promise<ToolAnswer>;
   /** Whether this call of this turn was run here — one of Briefy's own tools — and never by a CLI itself, whose own
    *  Grep and Read are shown under Briefy's names for them (`turn.ts ranOf`). By its id, never its name. */
   readonly dispatched?: (turnId: string, callId: string) => boolean;

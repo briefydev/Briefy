@@ -252,7 +252,7 @@ describe('the daemon’s front tool door', () => {
       if (!r.ok) throw new Error(r.error);
       return frontToolsResult.parse(r.value);
     };
-    expect(await read()).toEqual({ tools, turn: null, mcpResults: true });
+    expect(await read()).toEqual({ tools, turn: null, mcpResults: true, news: true });
     lease.bind('task-a');
     const { turn } = await read();
     if (turn === null) throw new Error('task lease has no token');
@@ -281,7 +281,7 @@ describe('the daemon’s front tool door', () => {
       callTool: vi.fn(() => Promise.resolve(err('turn refused'))),
     };
     const handler = frontToolsHandler({ front });
-    expect(await handler({ action: 'list' })).toEqual(ok({ tools: [], turn: null }));
+    expect(await handler({ action: 'list' })).toEqual(ok({ tools: [], turn: null, news: true }));
     expect(front.tools).toHaveBeenCalledTimes(1);
     const call = { action: 'call', turn: 'owner', name: 'board', input: {} };
     expect(await handler({ ...call, answer: 'y' })).toEqual(err('front.tools needs {action: list} or {action: call, turn, name, input}'));
@@ -311,7 +311,7 @@ describe('the daemon’s front tool door', () => {
     const handler = frontToolsHandler({ front });
     const call = { action: 'call', owner, turn: 't1', name: 'board', input: { repo: 'tool argument', answer: 'y' } };
     const params = action === 'list' ? { action, owner } : call;
-    expect(await handler({ repo: '/attached', ...params })).toEqual(ok(action === 'list' ? listed : { rows: [] }));
+    expect(await handler({ repo: '/attached', ...params })).toEqual(ok(action === 'list' ? { ...listed, news: true } : { rows: [] }));
     if (action === 'list') {
       expect(front.tools).toHaveBeenCalledExactlyOnceWith(owner);
       expect(front.callTool).toHaveBeenCalledTimes(0);

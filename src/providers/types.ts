@@ -31,7 +31,10 @@ export type ToolSpec = { readonly name: string; readonly description: string; re
 /** What a vendor-managed tool loop needs to host our tools itself (MCP): the zod shape and a way back into our dispatcher. */
 export type ManagedTool = ToolSpec & { readonly shape: z.ZodRawShape };
 
-export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => Promise<Result<unknown, string>>;
+/** `news`: Briefy's own words for the model, to go beside the answer in a block of their own (`core/tool-text.ts beside`). Read
+ *  only as the answer is handed back: reading it marks it said. */
+export type ToolAnswer = Result<unknown, string> & { readonly news?: () => string | undefined };
+export type Dispatch = (name: string, input: unknown, signal?: AbortSignal) => Promise<ToolAnswer>;
 
 /** **One of the model's own tools, where its maker's harness runs it** (task row 99): the vendor's CLI reads, edits and
  *  runs commands itself, and Briefy only decides whether each call may run and shows it. Said the same way on every

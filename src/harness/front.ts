@@ -30,7 +30,8 @@ import { createShellTurns } from './shell.js';
 import { SHUT_UNDER, type TurnResult } from './turn.js';
 import { asideFor, chatOn, managed, managedDoor, modelTurn, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import { createOwnDoor } from './own-door.js';
-import { createNews, EVENT_PREFIX } from './front-state.js';
+import { EVENT_PREFIX } from './front-state.js';
+import { createTold } from './front-told.js';
 import { createWake, shownNews, standsOf, type SaidNews } from './front-wake.js'; import { goalShut } from './goal-waits.js';
 import { planShut } from './front-offline.js';
 import { createActions, createLater, endedNews, forcedKind, holds, isAction, later, type Taken } from './front-actions.js';
@@ -169,13 +170,14 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const context = (parent?: RequestIdentity): ToolContext => {
     const signals = [cancellationSignal(), toolStop?.signal].filter((signal) => signal !== undefined);
     const stopping = signals.length === 0 ? {} : { signal: AbortSignal.any(signals) };
-    const at: ToolContext = { cwd: o.cwd, repo: o.repo, bus: o.bus, store: seen(o).store, goalStore: o.store, curator: seat() === 'yours' ? forOwner(o.curator, o.store, { typed: typedBy('delegated') }) : o.curator, tasks: o.tasks, run, turnId, turnKind, turnLine, turnDoor, answering: questions.waits, ...(turnFrom.from === undefined ? {} : { turnFrom: turnFrom.from }), ...(turnHere ? { turnHere } : {}), ...(seat() === 'yours' ? { asYou: true } : {}), ask: (text, options, extra) => asker.ask(text, options, { ...extra, ...hereCard(), turnId, stopsWithTurn: turnKey(turnId), ...cardStop({ kind: turnKind, door: turnDoor, from: turnFrom.from }, stopping, extra?.signal) }), ...stopping, ...(o.chatDrive === undefined ? {} : { drive: o.chatDrive({ turnId, line: turnLine, ...(parent === undefined ? {} : { parentRequest: parent }), ...stopping }) }), file: (line, said) => { const own = lane.own(), ref = turnRef(run, parent, turnId), origin = { kind: 'delegated', ref } as const, asPerson = seat() === 'yours' ? mine.asPerson : undefined; handed.by(ref); return withinStop(stopping.signal, () => delegated(growingDoor(() => owned(ownWork(doors()), own, parent), o.growth, stopping.signal), line, { ...said, waits: true, person: true, origin: asPerson?.(origin) ?? origin, ...turnFrom, ...sentLine(run, parent, turnId, turnLine) })); }, command: (line, said) => Promise.resolve(commandOn(owned(raisedBy({ ...seen(doors()), unasked: turnKind === 'event' && fullAutoOn(turn.tasks) }, { turnId, ...(said?.callId === undefined ? {} : { callId: said.callId }) }), undefined, parent), line, turnDoor, { ownerResume: false, here: seat() === 'yours', sender: 'delegated', turn: turnId })).then(saidIn), ...undoFor(o.undo, () => ({ ...hereCard(), own: mine.traced })) };
+    const at: ToolContext = { cwd: o.cwd, repo: o.repo, bus: o.bus, store: seen(o).store, goalStore: o.store, curator: seat() === 'yours' ? forOwner(o.curator, o.store, { typed: typedBy('delegated') }) : o.curator, tasks: o.tasks, run, turnId, turnKind, turnLine, turnDoor, answering: questions.waits, ...(turnFrom.from === undefined ? {} : { turnFrom: turnFrom.from }), ...(turnHere ? { turnHere } : {}), ...(seat() === 'yours' ? { asYou: true } : {}), ask: (text, options, extra) => asker.ask(text, options, { ...extra, ...hereCard(), turnId, stopsWithTurn: turnKey(turnId), ...cardStop({ kind: turnKind, door: turnDoor, from: turnFrom.from }, stopping, extra?.signal) }), ...stopping, ...(o.chatDrive === undefined ? {} : { drive: o.chatDrive({ turnId, line: turnLine, ...(parent === undefined ? {} : { parentRequest: parent }), ...stopping }) }), file: (line, said) => { const own = lane.own(), ref = turnRef(run, parent, turnId), origin = { kind: 'delegated', ref } as const, asPerson = seat() === 'yours' ? mine.asPerson : undefined; handed.by(ref); return withinStop(stopping.signal, () => delegated(growingDoor(() => owned(ownWork(doors()), own, parent), o.growth, stopping.signal), line, { ...said, waits: true, person: true, origin: asPerson?.(origin) ?? origin, ...turnFrom, ...sentLine(run, parent, turnId, turnLine) })); }, command: (line, said) => Promise.resolve(commandOn(owned(told.doing(raisedBy({ ...seen(doors()), unasked: turnKind === 'event' && fullAutoOn(turn.tasks) }, { turnId, ...(said?.callId === undefined ? {} : { callId: said.callId }) }), said?.callId, line), undefined, parent), line, turnDoor, { ownerResume: false, here: seat() === 'yours', sender: 'delegated', turn: turnId })).then(saidIn), ...undoFor(o.undo, () => ({ ...hereCard(), own: mine.traced })) };
     const turn = seat() === 'yours' ? onOwnDial(at) : at;
     return turn;
   };
   /** A slash command on this turn: a phone's runs only what a phone may (`phoneRefusal`). `here`: its words, and what it keeps and files, are the person's. */
   const commandOn = (via: FrontOptions, line: string, door: Door = turnDoor, { ownerResume = true, from, here, sender = 'typed', turn }: { readonly ownerResume?: boolean; readonly from?: string | undefined; readonly here?: boolean | undefined; readonly sender?: Speaker | undefined; readonly turn?: string } = {}): Promise<Answer> | Answer => { const asPerson = here === true && turn !== undefined ? mine.asPerson : undefined, scoped = commandDoors(via, { heard: here === true ? asItIs : mine.heard(sender), asPerson, ownerResume, typed: typedHere({ door, from }), asked: typedBy(sender) }); return door === 'remote' ? (phoneRefusal(line, via.tasks.profile()) ?? command(scoped, front, line)) : command(scoped, front, line); };
-  const permits = askingPermits, dispatcher = createDispatcher({ registry: o.registry, bus: o.bus, permits, context, ready: grownFirst(o.growth, () => toolStop?.signal) }), dispatch = showing(managedDoor(dispatcher, () => session.accounting === true, () => turnParent), () => session.provider);
+  const told = createTold((launch) => session.provider.threadOf?.(launch) ?? session.provider, seat);
+  const permits = askingPermits, dispatcher = told.through(createDispatcher({ registry: o.registry, bus: o.bus, permits, context, ready: grownFirst(o.growth, () => toolStop?.signal) })), dispatch = showing(managedDoor(dispatcher, () => session.accounting === true, () => turnParent), () => session.provider);
   const frontTools = createFrontTools({ tools: managed(o.registry), dispatch, folder: o.cwd, turn: () => toolStop === null || toolStop.signal.aborted ? null : { id: turnId, ...(toolOwner === undefined ? {} : { owner: toolOwner }) } });
   // Read each time it is asked, never once at boot: what each sign-in offers lands behind the boot (`discovery.ts`).
   // The model's own harness asks through the same dial and shows its calls as these do (task row 99).
@@ -217,8 +219,6 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const { held, stop: unshut } = planShut(o.bus, () => session.candidate.id);
   /** `! cmd` runs with no turn of the model, which hears of it with your next line. It starts as typed: only that replaces the client's echo. */
   const shells = createShellTurns(o);
-  // The news lately landed, for the state (`front-state.ts`): an event turn is not in the thread (T67 row 2).
-  const news = createNews((launch) => session.provider.threadOf?.(launch) ?? session.provider);
   const slashes = cliCommands(() => ({ cli: calledOf(session.candidate), commands: session.provider.commands }));
   const onModel = async (kind: Turn['kind'], input: string, context: ModelInput = {}): Promise<Result<TurnResult, string>> => {
     inFlight = new AbortController();
@@ -230,13 +230,8 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       return local(o, turnId, { kind: 'command', input, ...turnFrom, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
     }
     const sat = await satOn(session.provider, { mine: turnHere, why: turnWhy }, stop.signal);
-    const told = news.unheard(seat(), only()), bare = await slashes.line(input, { kind, door: turnDoor, ...turnFrom });
-    const t = await frontInput({ options: seen(o), news: told.map((line) => line.line) }, { ...sat, here: turnHere, turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, filed: handed.filed(turnRef(run, context.parent, turnId)), landed: () => {
-      // …and what lands while it answers, between two of its rounds.
-      const fresh = news.unheard(seat(), only()).filter((line) => !told.includes(line));
-      news.hears(seat(), fresh);
-      return fresh.length === 0 ? [] : [`${EVENT_PREFIX}${fresh.map((line) => line.line).join('\n')}`];
-    } }, context);
+    const bare = await slashes.line(input, { kind, door: turnDoor, ...turnFrom }), telling = told.turn(stop.signal, { bare: bare !== null, of: only() });
+    const t = await frontInput({ options: seen(o), news: telling.opening }, { ...sat, here: turnHere, turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, filed: handed.filed(turnRef(run, context.parent, turnId)) }, context);
     turnParent = t.parentRequest;
     const ended = turnId;
     // The turn's scratch folder goes with it (`turn-scratch.ts`).
@@ -245,23 +240,23 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       if (turnId === ended) { turnLine = ''; turnHere = false; } };
     // Tools and cards live on through a tooled path's recovery; elsewhere they end before it, which gets a fresh signal.
     const keeps = session.provider.toolMode !== 'none';
-    let acted = false;
-    const offActed = o.bus.subscribe((e) => { if ((e.type === 'tool.called' || e.type === 'turn.delta') && e.turnId === t.turnId) acted = true; });
+    let acted = false, answered = false;
+    const offActed = o.bus.subscribe((e) => { if ((e.type === 'tool.called' || e.type === 'turn.delta') && e.turnId === t.turnId) { acted = true; telling.wentOn(); } });
     try {
       const attempted = await tryCatch(() => modelTurn(session, t));
       const cancelled = t.signal.aborted;
       if (!keeps) finish();
       const after = await settled(session, available(), keeps ? t : { ...t, signal: new AbortController().signal }, { attempted, cancelled, held: held(), acted });
-      if (after.ok) news.hears(seat(), told, t); // the thread that answered: a recovered turn's is new
+      answered = after.ok;
       return after;
-    } finally { offActed(); if (toolStop === stop) finish(); }
+    } finally { offActed(); telling.ended({ ok: answered }); if (toolStop === stop) finish(); }
   };
   /** A new turn: its id, whose it is, the line it answers and where it was typed — set together (row 1). */
   const begin = (kind: TurnKind, line: string, door: Door, by: { readonly owner?: string | undefined; readonly from?: string | undefined; readonly here?: boolean | undefined; /** Why a turn of the chat's own is not the person's (`ownWork why`). */ readonly why?: string | undefined } = {}): void => {
     turnId = `t${String(n += 1)}`;
     [turnKind, turnLine, turnDoor, toolOwner, turnFrom, turnHere, turnWhy] = [kind, line, door, by.owner ?? randomUUID(), by.from === undefined ? {} : { from: by.from }, by.here === true, by.why];
   };
-  const wake = createWake({ bus: o.bus, push: (input, routine, news, each) => front.wake(input, { routine, news, each }), taskOf: (id) => taskIn(o.store, id) ?? null, stands: (id) => { const rows = rowsNamed(o.store, id); return standsOf(rows.at(-1), { takes: fullAutoOn(o.tasks), shut: goalShut(rows[0]) !== null }); } });
+  const wake = createWake({ bus: o.bus, push: (input, routine, news, each) => front.wake(input, { routine, news, each }), by: told.by, taskOf: (id) => taskIn(o.store, id) ?? null, stands: (id) => { const rows = rowsNamed(o.store, id); return standsOf(rows.at(-1), { takes: fullAutoOn(o.tasks), shut: goalShut(rows[0]) !== null }); } });
   const handed = handedOut({ bus: o.bus, store: { task: (id) => o.store.task(id), goal: (id) => o.store.goal(id), tasks: () => o.store.tasks(), goals: () => o.store.goals(), workFrom: (ref) => o.store.workFrom(ref), recent: (...read) => o.store.recent(...read) } });
   /** A turn on the model, and its own again once the work it handed out has come to rest (`front-follow.ts`), off the first one's stop. */
   const answered = async (take: typeof lane.byItself, turn: () => Promise<Result<TurnResult, string>>): Promise<Result<TurnResult & Filing, string>> => {
@@ -275,7 +270,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   /** A turn of the chat's own, on what `says` gives by the time the lane reaches it, unless that is null. It runs as the
    *  person only where all the work it is about is theirs, on a chat a line of theirs was answered on: one opened since takes none. */
   const ownTurn = (about: () => readonly string[], says: (here: boolean) => string | null, said?: () => void): Promise<unknown> => withoutCancellation(() => answered(lane.byItself, () => {
-    const ids = about(), here = session.provider.sits !== undefined && news.told('yours') && ids.length > 0 && ids.every(mine.traced), line = says(here);
+    const ids = about(), here = session.provider.sits !== undefined && told.answered('yours') && ids.length > 0 && ids.every(mine.traced), line = says(here);
     if (line === null) return Promise.resolve(err('nothing to go on with'));
     begin('event', '', 'here', { here, why: here ? undefined : ids.flatMap((id) => mine.why(id) ?? [])[0] });
     return onModel('event', line).then((r) => { if (r.ok) said?.(); return r; });
@@ -283,7 +278,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   // A worker waits on this one, on every dial: it goes ahead of the work coming to rest.
   const questions = chatAnswers({ store: { task: (id) => o.store.task(id), goal: (id) => o.store.goal(id) }, turn: (line, begun, taskId) => ownTurn(() => [taskId], () => (awake() && begun() ? line : null)) });
   const follow = (): void => {
-    if (handed.any() && alone()) void ownTurn(handed.all, (here) => (alone() ? handed.rested({ news: news.unheard(here ? 'yours' : undefined, here ? mine.traced : undefined).length > 0 }) : null), () => { o.bus.emit({ type: 'chat.followed', work: [...handed.told()] }); });
+    if (handed.any() && alone()) void ownTurn(handed.all, (here) => (alone() ? handed.rested({ news: told.unheard(here ? 'yours' : undefined, here ? mine.traced : undefined).length > 0 }) : null), () => { o.bus.emit({ type: 'chat.followed', work: [...handed.told()] }); });
   };
   const requests = keptLines({ get store() { return o.store; }, get repo() { return o.repo; } }, frontRequestAnswer, frontRequestValue);
   const proved = async (c: Candidate): Promise<void> => {
@@ -324,9 +319,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       });
     })),
     // **News holds no line up**: it is said as it is, with no model, each line naming its next command. The answer in flight
-    // reads it between two rounds, the next line typed carries it, and on full-auto it can be a turn (`front-follow.ts`).
+    // reads it beside its next call's answer, else the next line typed carries it, and on full-auto it can be a turn (`front-follow.ts`).
     wake: (input, how) => {
-      for (const { line, about } of how?.each ?? [{ line: input.slice(EVENT_PREFIX.length), about: undefined }]) news.lands({ lines: line.split('\n'), routine: how?.routine === true, about });
+      for (const { line, about, by } of how?.each ?? [{ line: input.slice(EVENT_PREFIX.length), about: undefined, by: undefined }]) told.lands({ lines: line.split('\n'), routine: how?.routine === true, about, by });
       return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, ...(how?.news === undefined ? {} : { news: how.news }), answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(); if (!r.ok) throw new Error(r.error); });
     },
     asked: questions.ask, heard: mine.heard, traced: mine.traced, restsOn: mine.restsOn,

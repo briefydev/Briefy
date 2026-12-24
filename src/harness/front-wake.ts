@@ -21,7 +21,7 @@ import { UNGATED_HERE } from '../core/prefer.js';
 import { waitShort } from './goal-block.js';
 import { isGoalId } from '../core/goal.js';
 import { verdictGate } from './nothing-ran.js';
-import { EVENT_PREFIX } from './front-state.js';
+import { EVENT_PREFIX, type Act } from './front-state.js';
 import { clip } from './landing.js';
 import { blockingOf, mustFixLine } from './severity.js';
 import { couldNotRead } from './reviewed.js';
@@ -177,7 +177,7 @@ const waitingLine = (e: Of<'goal.waiting'>): string =>
 /** **Routine news needs no model** (task row 62, 2026-10-04: of the owner's week, 69 event turns went to a model for ~78
  *  output tokens each, p50 3.6 s, a third of the front's turns, and 12 of the 14 read only re-worded the line). News of a
  *  landing that went as meant — done, merged, paused, reviewed with no must-fix, a goal done with nothing failed — is
- *  said as it landed, free, and the model reads it in the next typed turn's news. What wants judgment — a failure, a
+ *  said as it landed, free, and the model reads it beside its next call's answer or in the next typed turn. What wants judgment — a failure, a
  *  hold, a park, a must-fix, a goal dropped, failed or with review findings left open (developer drive, 2026-12-10), a race
  *  — goes to the model. Read off the event, never off the words: the line is for a reader, the event is the fact. */
 const SAID_AS_IS: ReadonlySet<string> = new Set(['task.done', 'task.merged', 'goal.merged', 'task.paused', 'task.review-accepted']);
@@ -189,7 +189,7 @@ const routine = (e: Stamped): boolean => {
 };
 
 /** One line of the front's news, made as it is said — work moves on while its line waits — and whether it is routine (`routine`). */
-type News = { readonly line: () => string; readonly routine: boolean; readonly about: readonly NewsAbout[] };
+type News = { readonly line: () => string; readonly routine: boolean; readonly about: readonly NewsAbout[]; /** The chat's own call that did it. */ readonly by?: Act | undefined };
 /** …and as it was said. */
 export type SaidNews = Omit<News, 'line'> & { readonly line: string };
 
@@ -214,7 +214,7 @@ export type Wake = { readonly stop: () => void };
 /** `push` runs one turn on the front with the lines as its input and resolves when it is over; the wake never
  *  runs two at once, and lines that land during one wait for it. `routine`: every line of the batch is, so the front
  *  says it without its model (`routine`); one line that is not sends the whole batch to the model. */
-export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean, news: readonly NewsAbout[], /** The same, line by line. */ each: readonly SaidNews[]) => Promise<void>; readonly taskOf?: TaskOf; readonly stands?: Stands };
+export type WakeOptions = { readonly bus: EventBus; readonly push: (input: string, routine: boolean, news: readonly NewsAbout[], /** The same, line by line. */ each: readonly SaidNews[]) => Promise<void>; readonly taskOf?: TaskOf; readonly stands?: Stands; /** The chat's call an event says the doing of (`front-told.ts`). */ readonly by?: (e: Stamped) => Act | undefined };
 
 /** A race's news: while it runs its rooms' checks and reviews are not news and no merge is offered (2026-09-30: "merge it
  *  with /merge 5" over a room still racing); as it settles, the winner. */
@@ -324,7 +324,8 @@ export const createWake = (o: WakeOptions): Wake => {
   const off = o.bus.subscribe((e) => {
     if (e.type === 'task.verified') heardVerdict(gates, e);
     heardAfter(gates, e);
-    const news = reviews.heard(e, newsOf(e, races.heard(e), gates, stands));
+    const said = newsOf(e, races.heard(e), gates, stands);
+    const news = reviews.heard(e, said === null ? null : { ...said, by: o.by?.(e) });
     if (e.type === 'task.done') gates.delete(e.taskId);
     if (news !== null) land(news);
   });
