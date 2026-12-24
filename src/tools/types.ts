@@ -193,8 +193,8 @@ export type TaskControls = Pick<Assign, 'pin' | 'pins' | 'roles'> & Pick<Review,
 
 /** The chat's one confirm on an undo (`act undo`): what it takes back, and the key's own confirm words or ''. */
 export type UndoAsk = (undo: { readonly says: string; readonly confirm: string }) => Promise<boolean>;
-/** Who asks it: `here`, the person's own session; `own`, whether a turn ran as the person. */
-export type UndoBy = { readonly here?: true; readonly own?: (turn: string) => boolean };
+/** Who asks it: `here`, the person's own session; `own`, whether a task is the person's own work. */
+export type UndoBy = { readonly here?: true; readonly own?: (id: string) => boolean };
 
 export type ToolContext = {
   /** The repo the front serves. `list_files` and `search` never leave it; `read_file` may — a person dropping

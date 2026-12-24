@@ -25,7 +25,7 @@ const racing = async (h: ReturnType<typeof bootHarness>, adapters: readonly Adap
 it('says of every attempt that it was filed as the person, where it was started on a turn of theirs', async () => {
   const h = bootHarness(), tasks = { ...noTasks, adapters: (): readonly AdapterId[] => ['codex', 'raw-openai'], pin: () => ok(''), start: () => undefined };
   const own = ownWorkIn(() => h.store, () => undefined);
-  await startRace({ store: h.store, bus: h.bus, tasks, asPerson: own.add('t1'), ask: () => Promise.resolve('race') }, 'add a dark mode toggle');
+  await startRace({ store: h.store, bus: h.bus, tasks, asPerson: own.asPerson, ask: () => Promise.resolve('race') }, 'add a dark mode toggle');
   const rows = h.store.tasks();
   expect(rows.ok && rows.value.map((r) => r.origin)).toEqual([{ kind: 'race', ref: 'r1', facts: { attempts: 2, by: 'codex', ranAsPerson: true } }, { kind: 'race', ref: 'r1', facts: { attempts: 2, by: 'raw-openai', ranAsPerson: true } }]);
 });

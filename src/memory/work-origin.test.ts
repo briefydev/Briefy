@@ -262,11 +262,11 @@ describe('whose work it is, once the daemon that filed it is gone', () => {
   const started = (store: Store) => ownWorkIn(() => store, () => undefined);
   const task = (store: Store, origin: Origin): string => value(store.addTaskFrom(origin, 'add the box', 'implement'));
   /** A daemon on a store of its own, which ran `t1` as the person. */
-  const running = () => { const store = opened(), own = started(store); return { store, own, asPerson: own.add('t1') }; };
+  const running = () => { const store = opened(), own = started(store); return { store, own, asPerson: own.asPerson }; };
 
   it.each(['typed', 'delegated'] as const)('stays the person’s where it was filed %s on a turn that ran as them, on a store opened again', async (kind) => {
     const { path, store } = await newStore(), before = started(store);
-    const [mine, other] = [task(store, before.add('t1')({ kind, ref: 't1' })), task(store, { kind, ref: 't2' })];
+    const [mine, other] = [task(store, before.asPerson({ kind, ref: 't1' })), task(store, { kind, ref: 't2' })];
     const fix = task(store, { kind: 'merge-fix', ref: mine });
     expect([mine, other, fix].map(before.traced)).toEqual([true, false, true]);
     store.close();
@@ -368,7 +368,7 @@ describe('whose work it is, once the daemon that filed it is gone', () => {
 
   it('is nobody’s where the daemon stopped with words on their way through a front of another repo, which cannot read it', () => {
     const shared = opened(), [there, here] = [forRepo(shared, '/r/api'), forRepo(shared, '/r/site')];
-    const id = task(here, started(here).add('t1')({ kind: 'typed', ref: 't1' }));
+    const id = task(here, started(here).asPerson({ kind: 'typed', ref: 't1' }));
     expect([value(there.task(id)), started(here).traced(id)]).toEqual([null, true]);
     void started(there).heard('phone')(id, () => new Promise<ReturnType<typeof ok<string>>>(() => undefined));
     expect(started(here).traced(id)).toBe(false);

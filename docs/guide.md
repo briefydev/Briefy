@@ -1065,8 +1065,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     back the files a command changed; where no copy can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.
   - **What is weaker there than in the sandbox**: a script can read your environment and the hidden folders where logins
     are kept; a program that publishes some other way than git is checked only by the CLI's own check; a shell
-    command can write git's hooks and settings, and Briefy's own home. Use another dial, or give the work to a worker,
-    where that matters.
+    command can write git's hooks and settings, and Briefy's own home, so Briefy cannot always tell what such a command
+    does from what you do. Use another dial, or give the work to a worker, where that matters.
 - The chat on your plan's own CLI (not the Codex chat) has the tools that CLI gives by default. What that CLI runs without
   asking, runs here without asking; what it asks leave for, your permission mode answers. The ones that may act later
   or elsewhere, such as a schedule, a workflow or a message to another session, run only on a line you type at your own

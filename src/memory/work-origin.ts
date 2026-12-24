@@ -79,11 +79,9 @@ const begun = ({ kind, facts }: Origin): boolean => TURN_KINDS.has(kind) && fact
 export type AsPerson = (origin: Origin) => Origin;
 
 type OwnWork = {
-  /** A turn that runs as the person, asked for by the door that sees it run so: only what it gives files work as theirs. */
-  readonly add: (turn: string) => AsPerson;
-  /** Whether a turn is one of them. */
-  readonly ran: (turn: string) => boolean;
-  /** Whether a task or a goal leads back to one of them, door by door. */
+  /** For the door that sees a turn run as the person: only this files work as theirs. */
+  readonly asPerson: AsPerson;
+  /** Whether a task or a goal leads back to a turn that ran as the person, door by door. */
   readonly traced: (id: string) => boolean;
   /** **Words for a task or a goal from anybody but the person here**: once they were taken, and not where they were refused, it
    *  is no longer theirs alone, which is kept with it and said once. */
@@ -97,7 +95,7 @@ type OwnWork = {
  *  whether that somebody else spoke to it is kept with the row. `coming`, `refused`: such words are on their way to it, and it took none of
  *  them, kept too, so a daemon that stops in between leaves it nobody's. `say`: hears it once, as the person reads it. */
 export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; readonly tasks: (goalId: string) => readonly string[] | null; readonly keep: (id: string) => boolean; readonly coming: (id: string) => boolean; readonly refused: (id: string) => void; readonly say: (id: string, line: string) => void }): OwnWork => {
-  const turns = new Set<string>(), whys = new Map<string, string>();
+  const whys = new Map<string, string>();
   /** Work words are on their way to, or that could not be kept as another's: nobody's until it is known. */
   const unsure: string[] = [];
   /** Work marked `coming` here, where `unsure` says how it stands: any other mark is another daemon's or another front's. */
@@ -140,7 +138,7 @@ export const ownWork = (o: { readonly row: (id: string) => Kept | undefined; rea
     if (said instanceof Promise) void said.then(over, () => undefined); else over(said);
     return said;
   };
-  return { add: (turn) => { turns.add(turn); return (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } }); }, ran: (turn) => turns.has(turn), traced, heard, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
+  return { asPerson: (origin) => ({ ...origin, facts: { ...origin.facts, ranAsPerson: true } }), traced, heard, why: (id) => [id, ...(beside(id) ?? [])].flatMap((each) => whys.get(each) ?? [])[0] };
 };
 
 /** Each door in words, and whose words the done-when and limits of a brief filed there are: a line somebody sent is

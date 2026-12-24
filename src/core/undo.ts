@@ -165,11 +165,11 @@ const forgetInverse = (e: Extract<Stamped, { type: 'memory.forgotten' }>): Undo 
   ...(e.owner === true ? {} : { unquoted: `remember m${String(e.id)} again, a line that is not the user’s own` }),
 });
 
-/** Whether the line an undo takes back was sent on a turn that ran as the person, as the asker's `own` knows it. */
-const isOwn = (f: unknown): f is (turn: string) => boolean => typeof f === 'function';
+/** Whether everything the line an undo takes back filed is the person's own work, as the asker's `own` knows it. */
+const isOwn = (f: unknown): f is (id: string) => boolean => typeof f === 'function';
 const ownLine = (undo: Extract<Undo, { kind: 'call' }>, params: unknown): boolean => {
-  const own = typeof params === 'object' && params !== null && 'own' in params ? params.own : undefined, line = undo.params['line'];
-  return undo.method === 'line.undo' && typeof line === 'string' && isOwn(own) && own(line);
+  const own = typeof params === 'object' && params !== null && 'own' in params ? params.own : undefined, tasks: unknown = undo.params['tasks'];
+  return undo.method === 'line.undo' && isOwn(own) && Array.isArray(tasks) && tasks.length > 0 && tasks.every((id: unknown) => typeof id === 'string' && own(id));
 };
 /** What an undo says to the chat that asked: in the person's own session (`here`), a line or command not known to be theirs by a reference alone. */
 export const saysTo = async (undo: Undo, params: unknown, who: (() => Promise<string>) | undefined): Promise<string> =>

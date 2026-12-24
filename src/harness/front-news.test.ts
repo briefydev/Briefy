@@ -521,6 +521,18 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     await stop();
   });
 
+  it('names a line another sender sent by its tasks alone to the person’s session, whatever id it was sent under', async () => {
+    const chat = await given([['add split', true]]), { b, ids: [id = ''], over, stop } = chat;
+    calls = (words) => (words.includes('the work you handed out has ended') ? { name: 'delegate', input: { task: 'trim the rows', mode: 'implement' } } : null);
+    await over(id);
+    const rows = b.store.tasks(), ref = rows.ok ? rows.value[1]?.origin?.ref : undefined;
+    await handlersFor(b).handlers.get('turn.run')?.({ input: 'add join', ref }, undefined, () => Promise.resolve('program'));
+    vi.spyOn(b.tasks, 'kill').mockReturnValue(ok('stopped'));
+    const { told } = await undone(chat);
+    expect(told.map((text) => [text.includes('take back a line not known to be the user’s own: #'), text.includes('add join')])).toEqual([[true, false], [true, false]]);
+    await stop();
+  });
+
   it.each([
     ['as one not known to be theirs, where another session ran it', {}, 'take back a command not known to be the user’s own: '],
     ['in its words, where theirs ran it', { asYou: true }, 'take back “rm notes.md”: '],

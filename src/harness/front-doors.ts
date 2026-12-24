@@ -28,5 +28,5 @@ export const commandDoors = (via: FrontOptions, o: { readonly heard: Heard; read
     return settled === undefined || settled === '' ? goOn() : Promise.resolve(o.heard(id, goOn));
   } },
 });
-/** The chat's undo, told where it is the person's own session that asks, and which turns ran as them: a memory of theirs comes back as theirs. */
+/** The chat's undo, told where it is the person's own session that asks, and which work is theirs: a memory of theirs comes back as theirs. */
 export const undoFor = (undo: FrontOptions['undo'], by: () => UndoBy): Pick<ToolContext, 'undo'> => (undo === undefined ? {} : { undo: (ask) => undo(ask, by()) });
