@@ -189,12 +189,12 @@ describe('a conflict’s fix whose work landed without it', () => {
     expect(board(r.store, '2')?.state).toBe('done');
   });
 
-  it.each(['merging', 'in the merge queue', 'on a pull request'] as const)('is left alone while it is %s itself, and ends once it is not', async (how) => {
+  it.each(['merging', 'in the merge queue', 'on an open pull request', 'on a stopped pull request'] as const)('is left alone while it is %s itself, and ends once it is not', async (how) => {
     const r = await clashing();
     const { bus } = fixing(r);
     await fixDone(r, bus);
     if (how === 'in the merge queue') r.store.updateTask('2', { landed: 'queued-commit' });
-    if (how === 'on a pull request') expect(r.store.keepPr('2', { repo: r.repo, number: 7, url: 'https://example.test/7', base: 'main', branch: 'fix/bring-main-in', pushed: 'head', state: 'open' }).ok).toBe(true);
+    if (how.endsWith('pull request')) expect(r.store.keepPr('2', { repo: r.repo, number: 7, url: 'https://example.test/7', base: 'main', branch: 'fix/bring-main-in', pushed: 'head', state: how === 'on a stopped pull request' ? 'stopped' : 'open' }).ok).toBe(true);
     settledByHand(r);
     const landed = async (): Promise<void> => {
       expect(await refusal(r, bus)).toMatch(/^merged: /u);
@@ -203,7 +203,7 @@ describe('a conflict’s fix whose work landed without it', () => {
     };
     await (how === 'merging' ? whileMerging('2', landed) : landed());
     if (how === 'in the merge queue') r.store.updateTask('2', { landed: '' });
-    if (how === 'on a pull request') expect(r.store.keepPr('2', { state: 'closed' }).ok).toBe(true);
+    if (how.endsWith('pull request')) expect(r.store.keepPr('2', { state: 'closed' }).ok).toBe(true);
     await afterTurn(r, bus);
     expect(board(r.store, '2')?.state).toBe('failed');
   });

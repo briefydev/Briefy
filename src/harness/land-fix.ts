@@ -159,7 +159,7 @@ const carried = async (d: LandFixDeps, e: Of<'task.merged'>): Promise<void> => {
 /** Whether the fix is landing itself: merging, in the merge queue or on an open pull request — or the store cannot say. */
 const landing = (store: Store, fix: TaskRow): boolean => {
   const pr = store.prOf(fix.id);
-  return stillMerging(fix.id) || rowWait(fix)?.kind === 'evidence' || !pr.ok || WATCHED.has(pr.value?.state ?? '');
+  return stillMerging(fix.id) || rowWait(fix)?.kind === 'evidence' || !pr.ok || WATCHED.has(pr.value?.state ?? '') || pr.value?.state === 'stopped';
 };
 
 /** A work's own fix not over yet, and not asked to stop. A goal's fix is the goal's. */
