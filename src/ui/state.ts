@@ -333,7 +333,7 @@ const heard = (s: Screen, e: News): Screen => {
     case 'turn.retry':
       return { ...s, retry: { turnId: e.turnId, attempt: e.attempt, of: e.of, inMs: e.inMs, reason: e.reason, at: e.at } };
     case 'turn.doing':
-      return { ...s, doing: { turnId: e.turnId, text: e.text } };
+      return { ...s, doing: e.text === '' ? null : { turnId: e.turnId, text: e.text } };
     case 'turn.thinking':
       // Words from before a stretch opened are not what it is about: a wait for the model is over once the model thinks.
       return { ...s, retry: null, calling: null, doing: e.ended || open(s.thinking) ? s.doing : null, thinking: thought(s.thinking, { key: e.turnId, at: e.at, tokens: e.tokens, ended: e.ended }) };

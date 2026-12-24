@@ -31,8 +31,8 @@ export const FRONT = {
   carryTokens: 8_000,
   newsLines: 6, // of the daemon's news the state carries, newest: an event turn is not in the thread (T67 row 2)
   // A turn's read of where the checkout stands waits behind every other git command on the repository: said on the row
-  // after the first, and the turn goes on without it at the second.
-  checkout: { saidMs: 1_000, ms: 10_000 },
+  // after the first, and the turn goes on without it once the second has passed too.
+  checkout: { saidMs: 1_000, moreMs: 9_000 },
   answerMs: 120_000, // a worker's question waits this long on the chat before it goes to the person (`front-follow.ts chatAnswers`)
   reviewHoldMs: 600_000, // a task's done news waits this long for its review to land with it (`front-wake.ts reviewing`)
   // A line sent while another turn answers waits its turn, first come first served (row 41: ten `briefy say` at

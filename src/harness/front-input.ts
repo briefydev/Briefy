@@ -13,7 +13,11 @@ export const frontInput = async (o: { readonly options: Pick<FrontOptions, 'cwd'
   // The turn's own scratch folder (`turn-scratch.ts`): made at its first shell line, and its TMPDIR.
   turnFolder(o.options.cwd, turn.turnId);
   if (turn.bare !== undefined) return { ...turn, content: turn.bare, ...(context.parent === undefined ? {} : { parentRequest: context.parent }) };
-  const [seen, state] = await Promise.all([pictured(turn.input, o.options.cwd), stateNow(o.options, context.tab, o.news, () => { o.options.bus.emit({ type: 'turn.doing', turnId: turn.turnId, text: WAITS_FOR_GIT, before: true }); })]);
+  let waits = '';
+  const says = (text: string): void => { waits = text; o.options.bus.emit({ type: 'turn.doing', turnId: turn.turnId, text, before: true }); };
+  const [seen, state] = await Promise.all([pictured(turn.input, o.options.cwd), stateNow(o.options, context.tab, o.news, () => { says(WAITS_FOR_GIT); })]);
+  // Taken back here, as a turn can end before it starts and would leave the words for the next line.
+  if (waits !== '') says('');
   drawPictures({ bus: o.options.bus, turnId: turn.turnId }, seen.images);
   return { ...turn, ...(context.parent === undefined ? {} : { parentRequest: context.parent }), content: withState(state, `${context.lead?.() ?? ''}${seen.text}`), images: seen.images };
 };

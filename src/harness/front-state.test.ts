@@ -8,7 +8,14 @@ import { tempRepo } from '../workers/fixture.js';
 import { inGitTurn } from '../workers/worktree.js';
 import { frontInput } from './front-input.js';
 import { digested, nowText, stateText, tabText, withState } from './front-state.js';
+import { checkoutLine } from './checkout-now.js';
 import { segments } from './prefix-segments.js';
+
+// The real read, counted.
+vi.mock('./checkout-now.js', async (real) => {
+  const actual = await real<typeof import('./checkout-now.js')>();
+  return { ...actual, checkoutLine: vi.fn(actual.checkoutLine) };
+});
 
 describe('tabText', () => {
   it('says nothing when no tab was named', () => {
@@ -34,7 +41,7 @@ describe('tabText', () => {
 });
 
 describe('a line whose repository is busy with another git command', () => {
-  it('says so before its turn, and goes on with the checkout said as unread once its time is spent', async () => {
+  it('says so before its turn, goes on with the checkout said as unread, and shares the read still waiting', async () => {
     const b = await offlineFront();
     const repo = await tempRepo();
     const other = Promise.withResolvers<undefined>();
@@ -44,16 +51,28 @@ describe('a line whose repository is busy with another git command', () => {
     const bus = createBus();
     const said: unknown[] = [];
     bus.subscribe((e) => { if (e.type === 'turn.doing') said.push([e.turnId, e.text, e.before]); });
-    const input = frontInput({ options: { store: b.store, asker: b.asker, cwd: repo, repo, bus }, news: [] }, { turnId: 't1', kind: 'chat', input: 'why does 4 need me?', signal: new AbortController().signal }, {});
+    const typed = (turnId: string, input: string): ReturnType<typeof frontInput> => frontInput({ options: { store: b.store, asker: b.asker, cwd: repo, repo, bus }, news: [] }, { turnId, kind: 'chat', input, signal: new AbortController().signal }, {});
+    vi.mocked(checkoutLine).mockClear();
+    const input = typed('t1', 'why does 4 need me?');
     await vi.advanceTimersByTimeAsync(FRONT.checkout.saidMs - 1);
     expect(said).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(said).toEqual([['t1', WAITS_FOR_GIT, true]]);
-    await vi.advanceTimersByTimeAsync(FRONT.checkout.ms - FRONT.checkout.saidMs);
+    await vi.advanceTimersByTimeAsync(FRONT.checkout.moreMs);
     const { content } = await input;
-    expect(content).toContain(CHECKOUT_UNREAD);
+    expect(content).toContain(`your checkout, ${CHECKOUT_UNREAD}`);
     expect(content?.endsWith('\n\nwhy does 4 need me?')).toBe(true);
-    expect(said).toHaveLength(1);
+    // The words are taken back before the turn, whatever becomes of it.
+    expect(said).toEqual([['t1', WAITS_FOR_GIT, true], ['t1', '', true]]);
+    const second = typed('t2', 'and 5?');
+    await vi.advanceTimersByTimeAsync(FRONT.checkout.saidMs);
+    expect(checkoutLine).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+    other.resolve(undefined);
+    // Git answers the read both lines asked for; the next line reads for itself.
+    expect((await second).content).toContain('read at this turn: main at');
+    expect((await typed('t3', 'and 6?')).content).toContain('read at this turn: main at');
+    expect(checkoutLine).toHaveBeenCalledTimes(2);
   });
 });
 

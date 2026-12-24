@@ -40,6 +40,8 @@ describe('the status row before a turn', () => {
     const git = reduce(initial('x'), ev({ type: 'turn.doing', turnId: 't1', text: 'waiting for git in this repository', before: true }));
     expect(rows({ screen: git })).toEqual(['✳ Waiting for git in this repository… (2s)']);
     expect(rows({ screen: reduce(git, ev({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'is anything failing?' })) })).toEqual(['✳ Thinking… (3s)']);
+    // Taken back, as for a turn that ends before it starts: the next line does not show them.
+    expect(rows({ screen: reduce(git, ev({ type: 'turn.doing', turnId: 't1', text: '', before: true })) })).toEqual(['✳ Getting your line ready… (2s)']);
     // Words of a turn that is over hold nothing.
     expect(rows({ screen: reduce(initial('x'), ev({ type: 'turn.doing', turnId: 't0', text: 'checking the board' })) })).toEqual(['✳ Getting your line ready… (2s)']);
   });
