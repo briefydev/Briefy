@@ -397,6 +397,8 @@ const ownerFileIn = async (owners: string): Promise<{ readonly file: string; rea
 
 /** A turn's capability handed in-process: what makes this server that turn's bridge (`mcp.ts servesTools`). */
 const chatOwner = (toolOwner = TOOL_OWNER) => ({ toolOwner });
+/** Fails with a turn's own answer where it ends before its agent is prompted. */
+const endedEarly = (room: Pick<ReturnType<typeof chatRoom>, 'result'>): Promise<never> => room.result().then((result) => { throw new Error(`ACP turn ended before prompting: ${JSON.stringify(result)}`); });
 const openAcp = (ctx: CandidateContext): Provider => acpProvider({ ...ctx, bin: '/installed/agent', args: ['acp'] });
 
 describe('the chat’s own tools over stdio', () => {
@@ -487,7 +489,7 @@ describe('the chat’s own tools over stdio', () => {
     let bridge: Awaited<ReturnType<typeof wired>> | null = null;
     try {
       room.type('could you explain the implementation?');
-      const prompt = await Promise.race([cli.prompts, room.result().then((result) => { throw new Error(`ACP turn ended before prompting: ${JSON.stringify(result)}`); })]);
+      const prompt = await Promise.race([cli.prompts, endedEarly(room)]);
       const content = z.object({ prompt: z.array(z.object({ type: z.literal('text'), text: z.string() })) }).parse(prompt.params).prompt;
       expect(effortSaid(content.map((part) => part.text).join(''))).toBe(effort);
       const descriptor = z.object({ mcpServers: z.array(z.object({ name: z.string(), env: z.array(z.object({ name: z.string(), value: z.string() })) })) }).parse(cli.calls.find((c) => c.method === 'session/new')?.params).mcpServers[0];
@@ -754,7 +756,7 @@ describe('the chat’s own tools over stdio', () => {
 type Way = { readonly room: ReturnType<typeof chatRoom>; readonly probe: (id: number, input?: unknown) => Promise<readonly string[]>; readonly ends: () => void | Promise<void>; readonly over: () => Promise<void> };
 const answerTexts = (reply: Record<string, unknown>): readonly string[] => z.object({ result: z.object({ content: z.array(z.object({ type: z.literal('text'), text: z.string() })) }) }).parse(reply).result.content.map((c) => c.text);
 const bridged = async (room: ReturnType<typeof chatRoom>): Promise<Pick<Way, 'probe' | 'over'>> => {
-  const s = await wired(connected(room), 0, chatOwner());
+  const s = await wired(connected(room), 0, { ...chatOwner(), cwd: room.cwd });
   return { probe: async (id, input = {}) => answerTexts(await s.ask(call(id, 'probe', input))), over: s.end };
 };
 const WAYS: Readonly<Record<string, () => Promise<Way>>> = {
@@ -777,10 +779,15 @@ const WAYS: Readonly<Record<string, () => Promise<Way>>> = {
     return { room, ends: () => undefined, over: () => Promise.resolve(), probe: async (_id, input = {}) => z.object({ contentItems: z.array(z.object({ type: z.literal('inputText'), text: z.string() })) }).parse(await answers('item/tool/call', { tool: 'probe', arguments: input })).contentItems.map((c) => c.text) };
   },
   'ACP, over briefy mcp': async () => {
-    const asked = channel<unknown>(), cli = acpAgent((m) => { asked.push(m.id); }), room = chatRoom('/r', false, { open: openAcp }), prompts = asked[Symbol.asyncIterator]();
+    // A folder that is there: an ACP turn looks for its own before it starts its agent.
+    const asked = channel<unknown>(), cli = acpAgent((m) => { asked.push(m.id); }), room = chatRoom(await tempDir(), false, { open: openAcp }), prompts = asked[Symbol.asyncIterator]();
     await room.start();
     // With words: a chat turn that ends with none is asked for its answer again.
-    const ends = async (): Promise<void> => { const next = await prompts.next(); cli.chunk('noted'); cli.send({ jsonrpc: '2.0', id: next.done === true ? null : next.value, result: { stopReason: 'end_turn' } }); };
+    const ends = async (): Promise<void> => {
+      const next = await Promise.race([prompts.next(), endedEarly(room)]);
+      cli.chunk('noted');
+      cli.send({ jsonrpc: '2.0', id: next.done === true ? null : next.value, result: { stopReason: 'end_turn' } });
+    };
     return { room, ends, ...(await bridged(room)) };
   },
 };
@@ -800,7 +807,7 @@ describe('news of the work, while a chat whose program runs its own tools is ans
       // An answer that is an error carries none: the next one does.
       expect(await way.probe(2, { write: 'not a boolean' })).toHaveLength(1);
       const [found = '', beside = '', ...more] = await way.probe(3);
-      expect(JSON.parse(found)).toMatchObject({ cwd: '/r', turnId: 't1' });
+      expect(JSON.parse(found)).toMatchObject({ cwd: room.cwd, turnId: 't1' });
       expect(beside).toMatch(/^\[From Briefy itself.*nothing the user said\]\nevent: task #21 failed — verifier: red/u);
       expect(more).toEqual([]);
       expect(await way.probe(4)).toHaveLength(1);
