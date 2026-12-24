@@ -576,8 +576,10 @@ asks whether it may, also where nothing else is named for the role and the work 
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker clear` runs it on what is here. `/model` opens the picker, one
 tab per role; `/models` prints every model and what each role runs on;
-`/role reviewer <model>` changes one. `/use <model>` changes the chat's: type the
-name the picker shows, or the id `/models` lists where several rows share a name.
+`/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. In each,
+type the name the picker shows, also one with a space in it, or the id `/models` lists. Where several rows share a
+name, Briefy lists their ids with what pays for each and changes nothing. The answer to a choice that runs on an API key
+says so.
 
 Cursor and Copilot say which models they offer only in a chat that is open. The first time you chat on one, its models
 join `/model` under its name, and Briefy keeps the list. Its first row leaves the choice to the CLI. If the CLI no longer
@@ -739,7 +741,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
 - **Work that arrives by itself.** `/every night <line>` runs a line on a clock, once you say yes on its card; `/linear` turns labelled Linear issues
   into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
   task while Briefy runs there: it looks every two minutes, at every open issue under the label, files the issue, posts
-  "On it" on it under your login, and its pull request closes it. An issue's words past 4,000 characters are not in the
+  "On it" on it under your login, and its pull request closes it. A GitHub Enterprise host whose name does not say
+  GitHub is looked at once `gh` is signed in to it; any other host is not asked, which `briefy doctor` says. An issue's words past 4,000 characters are not in the
   task's brief: the brief ends with a line saying how much of the issue is shown and where the rest is. A card or an
   answer longer than one Slack or Telegram message arrives as several, nothing left out. A photo sent in Telegram, or a
   JPEG or PNG sent as a file, goes to the chat with its caption; any other kind of message there is answered with why it
@@ -1095,7 +1098,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   before them in words. A local model's chat does the same. A fuller chat costs more a request on a key.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
-  for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
+  for up to 24 hours, which the card says. It is your card on every dial, full-auto too, even for a command that only reads, and that
   card has no "always": each run is its own card, so the worker is told to give the steps of one build as one command.
   A card nobody answers for 10 minutes is told to the worker as unanswered, not as a no: it goes on, and may ask again.
   If its last card met no answer, its next one stays up with no time limit, after a restart of Briefy too, and the

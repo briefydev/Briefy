@@ -524,7 +524,7 @@ describe('installed ACP chat', () => {
     expect(forbid.mock.calls.map(([tool]) => tool)).toEqual(['shell', 'git']);
     forbid.mockReturnValueOnce('never read .env');
     expect(await allowed('e', 'briefy-shell', 'execute')).toEqual(no);
-    expect(said).toHaveBeenCalledExactlyOnceWith('e', 'never read .env', true);
+    expect(said).toHaveBeenCalledExactlyOnceWith('e', 'never read .env', true, true);
     expect([permit.mock.calls.length, seen.mock.calls.length]).toEqual([0, 1]);
     // Another server's tool, and a command that only bears the name, are asked of as before.
     expect([await allowed('c', 'other-git', 'other'), await allowed('d', 'briefy-git', 'execute', 'execute')]).toEqual([no, no]);
