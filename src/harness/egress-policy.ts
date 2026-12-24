@@ -13,7 +13,7 @@
 // no: nothing is kept, and a task waiting behind the card is asked on its own. A pause, a hand-over and a restart end nothing.
 // **The card comes on every dial, full-auto too** (the owner, 2026-12-16, in place of their 2026-11-29 choice): a command
 // runs with no word of it read, so the site it reaches is where a deploy or a post is met.
-import { GRANT } from '../core/budgets.js';
+import { GRANT, GRANT_LASTS } from '../core/budgets.js';
 import type { Config } from '../core/config.js';
 import type { EventBus, Stamped } from '../core/events.js';
 import { LIFECYCLE } from '../core/lifecycle.js';
@@ -86,13 +86,13 @@ const verdictOf = (answer: string): Verdict => {
   return answer === ONCE || answer === ALWAYS || (ownAnswer(answer) ? false : null);
 };
 
-/** A site's card as it reads: who wants it, where, and what each answer lets through. */
-const cardOf = (host: string, site: string, o: Requester): { readonly text: string; readonly outcomes: Readonly<Record<string, string>>; readonly destination: string } => {
+/** A site's card as it reads: who wants it, where, and what each answer lets through, said before it is taken and after. */
+const cardOf = (host: string, site: string, o: Requester): { readonly text: string; readonly covers: Readonly<Record<string, string>>; readonly destination: string } => {
   const who = o.taskId === null ? 'a worker' : `#${o.taskId}`;
   const destination = o.plain ? destinationOf(host, o.port) : host;
   const reach = site === host ? destination : `${site} (${destination})`;
   const scope = `${site} and its hosts on port ${String(o.port)}`;
-  return { text: `${who} wants to reach ${reach}`, destination, outcomes: { [ONCE]: `${scope} for this worker's life`, [ALWAYS]: `${scope} for every worker of this repo, until you revoke it`, [NO]: 'refused — its request fails' } };
+  return { text: `${who} wants to reach ${reach}`, destination, covers: { [ONCE]: `${scope} for this worker's life`, [ALWAYS]: `${scope} for every worker of this repo, ${GRANT_LASTS} or until you revoke it`, [NO]: 'refused — its request fails' } };
 };
 
 /** Why a host went through without a card, in the trace's words, and the alert each is kept as. */
@@ -179,10 +179,10 @@ export const egressPolicy = (d: EgressDeps): EgressPolicy & { readonly released:
   /** The card for one worker, site and port, asked once however many connections — and hosts of it — wait on it. */
   const ask = async (host: string, site: string, o: Requester & { readonly gone: Gone; readonly key: string }): Promise<string> => {
     const { workerId, taskId } = o;
-    const { text, outcomes, destination } = cardOf(host, site, o);
+    const { text, covers, destination } = cardOf(host, site, o);
     const leave = taskId === null ? undefined : d.bus.subscribe((e) => { if (endsTask(e, taskId)) takeDown(o.key, o.gone, isKill(e) ? 'stopped' : undefined); });
     const id = `${o.key}:card`;
-    const card = d.asker.ask(text, [ONCE, ALWAYS, NO], { ...(taskId === null ? {} : { id, taskId, stopsWithTurn: o.key }), outcomes });
+    const card = d.asker.ask(text, [ONCE, ALWAYS, NO], { ...(taskId === null ? {} : { id, taskId, stopsWithTurn: o.key }), consequences: covers, outcomes: covers });
     const stop = taskId === null ? () => undefined : clockOf(id, o.gone);
     const answer = await Promise.race([card, o.gone.ended]).finally(() => { leave?.(); stop(); });
     // Answered as its task ended: nothing is left to let through, and no grant is made.
