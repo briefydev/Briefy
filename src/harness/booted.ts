@@ -25,7 +25,7 @@ import type { Curator } from '../memory/curator.js';
 import type { Store } from '../memory/store.js';
 import type { Config } from '../core/config.js';
 import type { Result } from '../core/result.js';
-import { compileMemory } from '../memory/compile.js';
+import { compileMemory } from '../memory/compile.js'; import { toldFor } from '../memory/store-repo.js';
 import { createGoals, type Goals } from './goals.js';
 import type { Asker } from './ask.js';
 import type { Front } from './front.js';
@@ -173,7 +173,7 @@ export type RoleDeps = Required<RoleReads>;
 
 /** What `boot.ts bootWorkers` is handed: the repo's own store, bus and asker, the daemon's shared limits, and the boxes
  *  through which it reaches a front that is built after it. Here rather than beside it for the reason this file gives. */
-export type WorkerDeps = { store: Store; config: () => Config; bus: EventBus; /** Whether a task is the user's own work (`front.ts`). */ traced: (id: string) => boolean; restsOn: (id: string, on: string) => boolean; movers: Set<Mover>; /** The model the judge asks: the chat's own (`front.ts aside`), or a test's. */ judgeModel: JudgeModel; asker: Asker; curator: Curator; profile: () => Profile; /** The colours the panes are painted in, told to a program on a worker's real terminal (`vt-talk.ts`). */ ground: () => Ground; /** The effort chosen here, or null for none: every leg reads it as it starts, and the pool reads fast mode off it at a spawn. */ effort: () => Effort | null; /** Whether a spawn goes in fast mode now: the dial at `low` and the owner's yes (`effort.ts wantsFast`). */ fast: () => boolean; /** The developer's code-context servers (`/context`), read at each spawn. */ context: () => readonly ContextServer[]; repo: string; slots: Semaphore; limits: Fleet; warmth: Warmth; saved: { policy: Policy; pin: string }; save: (patch: { policy?: Policy; pin?: string }) => Promise<void>; /** The live config's own save, for the owner's model-fallback and plan-move answers (`capacity.ts`, `plan-move.ts`). */ keep: (patch: ConfigPatch) => Promise<void>; roles: RoleDeps; /** The proxy's rules for this repo's workers, from the config (scale step 2): read when the pool is made. */ egress?: EgressRules; /** A graceful stop lets the holder's rooms run on (`scale.releaseRooms`), read at the stop. */ keepRooms?: () => boolean; /** Where this repo stands with full-auto (part E item 3, split 3). The gate and the pool read `inForce` off it — full-auto asked for is not full-auto in force. Whether anyone is asked is not read off it: that is the dial as asked for (`never.ts nobodyAskedFor`). */ shadow: () => ShadowState };
+export type WorkerDeps = { store: Store; config: () => Config; bus: EventBus; /** Whether a task is the user's own work, and whether its workers are told the user's own words alone (`front.ts`). */ traced: (id: string) => boolean; ownContext: (id: string) => boolean; restsOn: (id: string, on: string) => boolean; movers: Set<Mover>; /** The model the judge asks: the chat's own (`front.ts aside`), or a test's. */ judgeModel: JudgeModel; asker: Asker; curator: Curator; profile: () => Profile; /** The colours the panes are painted in, told to a program on a worker's real terminal (`vt-talk.ts`). */ ground: () => Ground; /** The effort chosen here, or null for none: every leg reads it as it starts, and the pool reads fast mode off it at a spawn. */ effort: () => Effort | null; /** Whether a spawn goes in fast mode now: the dial at `low` and the owner's yes (`effort.ts wantsFast`). */ fast: () => boolean; /** The developer's code-context servers (`/context`), read at each spawn. */ context: () => readonly ContextServer[]; repo: string; slots: Semaphore; limits: Fleet; warmth: Warmth; saved: { policy: Policy; pin: string }; save: (patch: { policy?: Policy; pin?: string }) => Promise<void>; /** The live config's own save, for the owner's model-fallback and plan-move answers (`capacity.ts`, `plan-move.ts`). */ keep: (patch: ConfigPatch) => Promise<void>; roles: RoleDeps; /** The proxy's rules for this repo's workers, from the config (scale step 2): read when the pool is made. */ egress?: EgressRules; /** A graceful stop lets the holder's rooms run on (`scale.releaseRooms`), read at the stop. */ keepRooms?: () => boolean; /** Where this repo stands with full-auto (part E item 3, split 3). The gate and the pool read `inForce` off it — full-auto asked for is not full-auto in force. Whether anyone is asked is not read off it: that is the dial as asked for (`never.ts nobodyAskedFor`). */ shadow: () => ShadowState };
 
 /** What a folder that is not a repo is told, by the pool and by every repo call (`handlers.ts`): one sentence. It names
  *  `/init`, as the README, the doctor and the git card do, and not a bare `git init`: `/init` also writes the
@@ -226,7 +226,7 @@ export const fromWorkers = (w: Workers): WorkerSide => (w === null ? NO_WORKERS 
 
 /** The goal runner needs the controls (to start what the plan approves) and the workers (to answer its conflicts). */
 type GoalWorkers = Pick<NonNullable<Workers>, 'assign' | 'offers'> & { readonly runner: Pick<TaskRunner, 'run' | 'running' | 'whenIdle' | 'tell' | 'resume'> };
-export const goalsOf = (deps: { readonly store: Store; readonly bus: EventBus; readonly asker: Asker; readonly tasks: TaskControls; readonly dial: { readonly profile: Profile }; readonly repo: string; readonly jail: JailBackend; readonly setProfile: TaskControls['setProfile']; readonly workers: GoalWorkers | null; readonly movers: ReadonlySet<Mover> }): Goals => {
+export const goalsOf = (deps: { readonly store: Store; readonly bus: EventBus; readonly asker: Asker; readonly tasks: TaskControls; readonly dial: { readonly profile: Profile }; readonly repo: string; readonly jail: JailBackend; readonly setProfile: TaskControls['setProfile']; readonly ownContext: (id: string) => boolean; readonly workers: GoalWorkers | null; readonly movers: ReadonlySet<Mover> }): Goals => {
   const w = deps.workers;
   const worker = answerInWorker({ store: deps.store, bus: deps.bus, runner: w?.runner ?? null, ...(w === null ? {} : { reviewer: { assign: w.assign, offers: w.offers } }) });
   return createGoals({
@@ -244,7 +244,7 @@ export const goalsOf = (deps: { readonly store: Store; readonly bus: EventBus; r
     // folder that is '', which is the one word `openBranch` reads to run the goal's tasks with no branch; the raw
     // folder read as a repo there, and every goal on one opened with `no goal branch: … not a git project yet`.
     repo: deps.repo,
-    rules: () => compileMemory(deps.store, deps.repo),
+    rules: (goalId) => compileMemory(toldFor(deps, goalId), deps.repo),
     pin: deps.tasks.pin,
   });
 };

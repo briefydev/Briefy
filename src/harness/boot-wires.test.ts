@@ -351,7 +351,7 @@ describe('goal feedback controls', () => {
     try {
       b.store.insertMemory({ kind: 'feedback', text: 'keep the active owner correction', source: 'turn:owner' });
       b.store.insertMemory({ kind: 'feedback', text: 'an old review receipt', source: 'dismiss:57' });
-      const feedback = workerRules?.().feedback;
+      const feedback = workerRules?.(null).feedback;
       expect(feedback).toContain('- keep the active owner correction');
       expect(feedback).toContain('- an old review receipt');
     } finally { await b.stop(); }
@@ -518,6 +518,17 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
   // decide whether anyone is asked, or one raises a card the other would not. It was the shadow state; it is the
   // dial as asked for now, so full-auto asks nobody in shadow either.
   // Handed anything else — the dial in force, which reads auto-edits in shadow — the gate puts the push on a card.
+  it('has the pool write a worker of the user’s own work the rules they or the repo’s files say, and any other every one', async () => {
+    vi.stubEnv('BRIEFY_JAIL', '');
+    const b = await booted();
+    try {
+      holdSettings({ [b.repo]: { ownWork: 'open' } });
+      for (const [text, own] of [['deploy on fridays', { owner: true }], ['deploy by hand', {}]] as const) b.store.insertMemory({ text, kind: 'rule', source: 'turn:t1', repo: b.repo, ...own });
+      const ids = [{ ranAsPerson: true } as const, {}].map((facts) => b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement')).map((id) => (id.ok ? id.value : ''));
+      expect([...ids, null].map((id) => ['deploy on fridays', 'deploy by hand'].map((text) => workerRules?.(id).rules.includes(text)))).toEqual([[true, false], [true, true], [true, true]]);
+    } finally { await b.stop(); holdSettings({}); vi.unstubAllEnvs(); }
+  });
+
   it('hands the pool whose work a task is, and the gate which workers no sandbox holds', async () => {
     const b = await booted(), filed = (facts: { readonly ranAsPerson?: true }): string => {
       const id = b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement');

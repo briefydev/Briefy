@@ -6,6 +6,7 @@ import { sitesFor } from '../browser/sites.js';
 import { workflowsOn } from '../browser/workflows.js';
 import { log } from '../core/log.js';
 import type { Profile } from '../core/profile.js';
+import { toldFor } from '../memory/store-repo.js';
 import type { SpawnOptions, WorkerRef } from '../workers/adapter.js';
 import { taskShots } from '../workers/scratch.js';
 import { createBrowsers, type Browsers, type GoalSeed } from '../workers/browsers.js';
@@ -66,16 +67,12 @@ export const browseChecksOn = (browsers: Browsers, channelsFor: (ref: WorkerRef)
   };
 
 /** The daemon's dial, memories, site modules, workflows and ledger: the model doors are each task's worker's. */
-const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator'>, profile: () => Profile): GoalSeed => ({
-  ...storeSeed(d.store, d.repo, Date.now()),
-  ...learnSeed(d.curator),
-  sites: sitesFor({ curator: d.curator }),
-  workflows: workflowsOn({ store: d.store, curator: d.curator }),
-  profile,
-  log,
-});
+const seedOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'curator' | 'ownContext'>, profile: () => Profile): ((taskId: string) => GoalSeed) => {
+  const since = Date.now(), sites = sitesFor({ curator: d.curator });
+  return (taskId) => { const store = toldFor(d, taskId); return { ...storeSeed(store, d.repo, since), ...learnSeed(d.curator), sites, workflows: workflowsOn({ store, curator: d.curator }), profile, log }; };
+};
 
-export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator'>, profile: () => Profile): Browsers =>
+export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curator' | 'ownContext'>, profile: () => Profile): Browsers =>
   createBrowsers({
     bus: d.bus,
     taskOf: (taskId) => {

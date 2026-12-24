@@ -35,7 +35,18 @@ const installedBrowser = { shotsFor: () => '', installed: () => Promise.resolve(
 
 const ALLOWS = { onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve('') };
 /** The daemon's own browsers over a fresh harness. */
-const hosted = (h: ReturnType<typeof bootHarness>): ReturnType<typeof browsersOn> => browsersOn(h, () => 'auto-edits');
+const hosted = (h: ReturnType<typeof bootHarness>, own: readonly string[] = []): ReturnType<typeof browsersOn> => browsersOn({ ...h, ownContext: (id) => own.includes(id) }, () => 'auto-edits');
+
+it('tells a browser goal of the user’s own work only what they or the repo’s files say of the site, and any other every row', () => {
+  const h = bootHarness('/r'), origin = 'https://app.example.com', told: (readonly string[])[] = [];
+  const seeds = vi.spyOn(browserGoals, 'goalsFor').mockImplementation(({ memory, ...seed }) => (told.push(memory(origin)), browserGoals.goalsOn({ ...seed, memory, link: () => null })));
+  onTestFinished(() => { seeds.mockRestore(); h.store.close(); });
+  for (const [text, owner] of [['app.example.com: ANOTHER’S', false], ['app.example.com: the user’s', true]] as const) h.store.insertMemory({ text, kind: 'rule', source: 'turn:t1', repo: '/r', ...(owner ? { owner } : {}) });
+  for (const id of ['own', 'other']) h.store.ensureTask(id, 'Inspect app.example.com', 'browse');
+  const browsers = hosted(h, ['own']);
+  for (const id of ['own', 'other']) browsers.accessFor(() => id, ALLOWS).goals();
+  expect(told.map((lines) => [...lines].sort())).toEqual([['app.example.com: the user’s'], ['app.example.com: ANOTHER’S', 'app.example.com: the user’s']]);
+});
 
 // The mode is the filer's word: no words of the brief give a page or take one away.
 it('hands a page to a task by its mode, whatever its words', () => {

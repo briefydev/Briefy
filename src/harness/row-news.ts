@@ -13,12 +13,14 @@ import { randomUUID } from 'node:crypto';
 import { resumeTaskRow } from './task-stop.js';
 import type { RowPlan } from '../core/board-row.js';
 import type { EventBus, Stamped } from '../core/events.js';
-import { tryCatch, type Result } from '../core/result.js';
-import { characters } from '../core/retained.js';
+import { ok, tryCatch, type Result } from '../core/result.js';
+import { characters } from '../core/retained.js'; import { plural } from '../core/words.js';
 import { oneAtATime } from '../core/serialize.js';
 import { handedPlan, planCounts, planned, type Plans } from '../core/worker-plan.js';
 import { taskIn, type Store } from '../memory/store.js';
 import type { TaskPatch, TaskRow } from '../memory/store-tasks.js';
+import { keptBefore, notTold } from '../memory/keep.js';
+import { liveBeside } from './brief.js';
 import { boardRowOf, hands } from './board-list.js';
 import { changeOf } from './branch-diff.js';
 import { parseCheckpoint, type TaskRunnerOptions } from './legs.js';
@@ -34,14 +36,34 @@ export const waiting = (o: { readonly store: Pick<Store, 'updateTask'>; readonly
   o.bus.emit({ type: 'task.alert', taskId, kind: 'no-start', detail: line, ...(more.wait === undefined ? {} : { wait: more.wait }), ...(more.why === undefined ? {} : { why: more.why }), ...(more.dropped === undefined ? {} : { dropped: more.dropped }), ...(more.routeHold === undefined ? {} : { routeHold: more.routeHold }) });
 };
 
-/** **A resume taken is work about to start again, from that moment** (row 41): `queued`, as a filed task waits, with
- *  nothing said on the row yet — its stop is over — and the same said on the bus. It wrote nothing until a worker took
- *  it, a slot, a compile and a boot later, so the board, every client and the wait `briefy say --wait` and `briefy mcp`
- *  share read it as paused, or stranded, in between. */
+/** **A resume taken is work about to start again, from that moment**: `queued` on the row and on the bus, or the board and
+ *  every client that waits on it read it as paused until a worker takes it. */
 export const requeue = (o: Pick<TaskRunnerOptions, 'store' | 'bus'>, taskId: string, permittedStopRevision?: number, expectedRevision?: number): Result<void, Error> => resumeTaskRow(o, taskId, permittedStopRevision, expectedRevision);
 
 const bridgeEnd = (exit: ExecutorExit): string =>
   exit.bridge === undefined ? '' : ` · bridge closed by ${exit.bridge.by === 'server' ? 'Briefy' : 'the owner'} (${exit.bridge.code === null ? 'no code' : `code ${String(exit.bridge.code)}`})`;
+
+const NOT_TOLD = 'This work is not told of ';
+const saidLeftOut = (store: Store, taskId: string): boolean => {
+  const read = store.events(taskId, Number.MAX_SAFE_INTEGER, ['task.alert']);
+  return read.ok && read.value.some((e) => e.type === 'task.alert' && e.detail.startsWith(NOT_TOLD));
+};
+/** What this work is not told of, and what changes that; '' where it is told everything. */
+const leftOutOf = (o: Pick<TaskRunnerOptions, 'store' | 'repo' | 'traced'>, row: TaskRow): string => {
+  const rows = notTold(o.store, o.repo, row.goalId), old = new Set(keptBefore(o.store, o.repo).map(({ id }) => id)), before = rows.filter(({ id }) => old.has(id)).length;
+  const others = liveBeside(o.store, row.id, (id) => o.traced?.(id) !== true).map(({ id }) => `#${id}`);
+  const what = [...(rows.length === 0 ? [] : [`${plural(rows.length, 'line')} of memory not recorded as yours`]), ...(others.length === 0 ? [] : [`${others.join(', ')}, running beside it for others, which may change the same files`])];
+  const then = [...(before === 0 ? [] : [`\`/import\` at this machine’s own terminal makes ${String(before)} of the lines yours`]), ...(rows.length === before ? [] : ['a line you say at this machine is used'])];
+  return [...(what.length === 0 ? [] : [what.join(', nor of ')]), ...(then.length === 0 ? [] : [then.join('; ')])].join('. ');
+};
+/** What the user's own work is not told, said once for a task, or for all of a goal's; a review is told by the work it reads. */
+export const sayLeftOut = (o: Pick<TaskRunnerOptions, 'store' | 'bus' | 'repo' | 'ownContext' | 'traced'>, taskId: string): void => {
+  const row = o.ownContext?.(taskId) === true ? taskIn(o.store, taskId) : undefined;
+  if (row?.reviewOf !== null) return;
+  const beside = row.goalId === null ? ok([row]) : o.store.goalTasks(row.goalId), left = leftOutOf(o, row);
+  if (left === '' || (beside.ok ? beside.value : [row]).some(({ id }) => saidLeftOut(o.store, id))) return;
+  o.bus.emit({ type: 'task.alert', taskId, kind: 'declared', detail: `${NOT_TOLD}${left}` });
+};
 
 /** Ends Briefy or the owner asked for: a parked lease, the owner's end, its own caller. Kept on the row only, never a
  *  chat line: every parked worker ends this way, minutes after its task is done (never noisier). */

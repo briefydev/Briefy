@@ -81,6 +81,7 @@ export type Review = {
 
 export type ReviewOptions = ReviewFeedback & {
   readonly start: StartTask;
+  readonly ownContext?: (id: string) => boolean;
   /** What would answer as the reviewer against this identity — asked *before* the review is filed, so a review
    *  that cannot be independent says so before it spends (the owner, 2026-09-03: $0.33 to learn it afterwards). */
   readonly reviewerFor: (against: string) => string;

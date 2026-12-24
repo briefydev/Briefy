@@ -125,3 +125,17 @@ export const keptHere = (store: Store, openIn?: string): Store => {
   views.set(store, made.set(openIn, view));
   return view;
 };
+
+/** **The memories work is told**: those of `keptHere` for its repo where what it reads is the person's alone
+ *  (`work-origin.ts ownContext`), and every one the repo has for any other. `id`: a task or a goal. `lease`: the worker told,
+ *  which gets the first of them while it runs open, whatever its work has become. */
+export const toldFor = (o: { readonly store: Store; readonly repo: string; readonly ownContext?: ((id: string) => boolean) | undefined }, id: string, lease?: { readonly open?: true }): Store =>
+  lease?.open === true || o.ownContext?.(id) === true ? keptHere(o.store, o.repo) : o.store;
+
+/** **The memories a checkout's rules are written from**: every one only where work holds it and none of that work is the
+ *  user's own alone. */
+export const toldIn = (o: Parameters<typeof toldFor>[0], dir: string): Store => {
+  const tasks = o.store.tasks(), goals = o.store.goals();
+  const held = [...(tasks.ok ? tasks.value : []), ...(goals.ok ? goals.value : [])].filter((w) => w.worktree === dir);
+  return held.length > 0 && held.every(({ id }) => o.ownContext?.(id) !== true) ? o.store : keptHere(o.store, o.repo);
+};

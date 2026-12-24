@@ -4,6 +4,7 @@ import { normalise, type Curator } from './curator.js';
 import { memoryRef } from './rules.js';
 import { dismissed, GITHUB, IMPORTED, MEMORY_KINDS, type MemoryKind, type Provenance } from './kinds.js';
 import type { Memory, Store } from './store.js';
+import { keptHere } from './store-repo.js';
 
 /** The mark the docs give a rule typed in the chat; no other opening word is taken off a fact. */
 const MARK = /^remember:\s*/iu;
@@ -29,9 +30,9 @@ export const keep = (curator: Curator, o: Line): string => {
   return r.value.kept ? r.value.ack : `already known (${memoryRef(r.value.id)})`;
 };
 
-const everyRow = (store: Pick<Store, 'byKind'>, repo: string): readonly Memory[] =>
+const everyRow = (store: Pick<Store, 'byKind'>, repo: string, goalId?: string | null): readonly Memory[] =>
   MEMORY_KINDS.flatMap((kind) => {
-    const rows = store.byKind(kind, repo);
+    const rows = store.byKind(kind, repo, goalId);
     if (!rows.ok) throw rows.error;
     return rows.value;
   });
@@ -45,3 +46,11 @@ export const leftTheirFiles = (store: Pick<Store, 'byKind'>, repo: string, o: { 
  *  or review taught it, and no file of this repo says it: `/import` shows these rows, and one yes to it at this machine's own terminal makes them the person's. */
 export const keptBefore = (store: Pick<Store, 'byKind'>, repo: string): readonly Memory[] =>
   everyRow(store, repo).filter((m) => m.before === true && m.declaredIn?.includes(repo) !== true && (m.provenance === 'user' || m.provenance === 'chat') && !dismissed(m) && !m.source.startsWith(GITHUB));
+
+/** **What the user's own work goes without** (`store-repo.ts toldFor`): the lines any other work of that goal, or of none,
+ *  would be told. A fact or a decision a worker noted is told to no work,
+ *  and a workflow is counted nowhere: its steps are read from the flows, which are told to all work. */
+export const notTold = (store: Store, repo: string, goalId: string | null): readonly Memory[] => {
+  const told = new Set(everyRow(keptHere(store, repo), repo, goalId).map(({ id }) => id));
+  return everyRow(store, repo, goalId).filter((m) => !told.has(m.id) && m.kind !== 'workflow' && (m.provenance !== 'worker' || (m.kind !== 'project' && m.kind !== 'decision')));
+};

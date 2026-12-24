@@ -335,6 +335,19 @@ describe('whether what a task’s workers are told is the person’s alone', () 
     store.close();
   });
 
+  it('is held to be so where a row or a goal’s tasks cannot be read, which is not traced, unless another row says otherwise', () => {
+    const store = opened(), own = open(store), goal = value(store.addGoalFrom(own.asPerson({ kind: 'typed', ref: 't1' }), 'ship search'));
+    const part = task(store, { kind: 'goal', ref: goal }, goal), other = task(store, { kind: 'issue', ref: 'github:9' }), fix = task(store, { kind: 'merge-fix', ref: other });
+    const unread = err(new Error('the disk is full')), held = (): readonly unknown[] => [part, fix].map((id) => [own.ownContext(id), own.traced(id)]);
+    const rows = vi.spyOn(store, 'goalTasks').mockReturnValue(unread);
+    expect(held()).toEqual([[true, false], [false, false]]);
+    rows.mockRestore();
+    const real = store.task.bind(store);
+    vi.spyOn(store, 'task').mockImplementation((id) => (id === part ? unread : real(id)));
+    expect(held()).toEqual([[true, false], [false, false]]);
+    store.close();
+  });
+
   it('is not once words were passed on by a call that threw or was rejected, which its row keeps', async () => {
     const store = opened(), own = open(store), ids = ['t1', 't2'].map((ref) => task(store, own.asPerson({ kind: 'typed', ref })));
     const failed = new Error('the line dropped');

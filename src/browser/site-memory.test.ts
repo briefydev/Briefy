@@ -39,7 +39,7 @@ describe('site memory', () => {
       const seed = storeSeed(store, REPO, 0);
       const browsers = createBrowsers({
         taskOf: () => ({ brief: 'Inspect app.example.com', mode: 'browse' }), shotsFor: () => '',
-        seed: { ...seed, profile: () => 'full-auto', sites: null, workflows: null, log: () => undefined },
+        seed: () => ({ ...seed, profile: () => 'full-auto', sites: null, workflows: null, log: () => undefined }),
       });
       for (const taskId of ['other', 'alone', 'foreign', 'missing', 'own']) {
         browsers.accessFor(() => taskId, { onPermission: () => Promise.resolve('allow'), onAsk: () => Promise.resolve('') }).goals();
