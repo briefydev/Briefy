@@ -155,7 +155,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const heldOn = heldOffer((folder, by) => o.offer(folder, by), () => turnId);
   const doors = (): FrontOptions => ({ ...o, offer: (folder, by) => heldOn(folder, { ...by, ...hereCard() }), asker: { ...o.asker, ask: (text, options, extra) => o.asker.ask(text, options, { ...extra, ...hereCard() }) }, tasks: ownedPlans(markedTells(questions.heard(o.tasks), () => turnLine), () => turnLine) });
   const filed = filingIn({ task: (id) => o.store.task(id) });
-  // **One turn at a time, in the order things happened** (`front-lane.ts`): a typed line and the daemon's news alike.
+  // **One turn at a time** (`front-lane.ts`): lines in the order they came, a turn of Briefy's own when none waits.
   const lane = createLane(o.bus, filed);
   // …and every line no model answers takes none of it: an action answers at once, after earlier actions on its task
   // and the checkout alone (`front-actions.ts`, front-door E1) — one taken for later is kept until it ends (`createLater`).
@@ -262,9 +262,9 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const wake = createWake({ bus: o.bus, push: (input, routine, news, each) => front.wake(input, { routine, news, each }), taskOf: (id) => taskIn(o.store, id) ?? null, stands: (id) => standsOf(rowsNamed(o.store, id).at(-1), { takes: fullAutoOn(o.tasks) }) });
   const handed = handedOut({ store: { task: (id) => o.store.task(id), goal: (id) => o.store.goal(id), workFrom: (ref) => o.store.workFrom(ref) } });
   /** A turn on the model, and its own again once the work it handed out has come to rest (`front-follow.ts`), off the first one's stop. */
-  const answered = async (caller: Parameters<typeof lane.line>[0], said: Parameters<typeof lane.line>[2], turn: () => Promise<Result<TurnResult, string>>): Promise<Result<TurnResult & Filing, string>> => {
+  const answered = async (take: typeof lane.byItself, turn: () => Promise<Result<TurnResult, string>>): Promise<Result<TurnResult & Filing, string>> => {
     // What follows the line's own turn, whatever answered it, is no terminal's.
-    const r = await lane.line(caller, () => turn().finally(() => { turnHere = false; }), said);
+    const r = await take(() => turn().finally(() => { turnHere = false; }));
     if (r.ok) { handed.add(r.value.filed); follow(); }
     return r;
   };
@@ -272,7 +272,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
   const alone = (): boolean => awake() && fullAutoOn(o.tasks);
   /** A turn of the chat's own, on what `says` gives by the time the lane reaches it, unless that is null. It runs as the
    *  person only where all the work it is about is theirs, on a chat a line of theirs was answered on: one opened since takes none. */
-  const ownTurn = (about: () => readonly string[], says: (here: boolean) => string | null): Promise<unknown> => withoutCancellation(() => answered(undefined, undefined, () => {
+  const ownTurn = (about: () => readonly string[], says: (here: boolean) => string | null): Promise<unknown> => withoutCancellation(() => answered(lane.byItself, () => {
     const ids = about(), here = session.provider.sits !== undefined && news.told('yours') && ids.length > 0 && ids.every(mine.traced), line = says(here);
     if (line === null) return Promise.resolve(err('nothing to go on with'));
     begin('event', '', 'here', { here, why: here ? undefined : ids.flatMap((id) => mine.why(id) ?? [])[0] });
@@ -314,7 +314,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
           return boxes.line(id, (signal) => local(o, id, { kind: 'task', ...by, answer: () => delegated(growingDoor(() => ({ ...owned(o, own, caller.request), news: (line) => front.wake(`${EVENT_PREFIX}${line}`) }), o.growth, signal), input, { person: true, origin: { kind: opts.sender ?? 'typed', ref: turnRef(run, caller.request, id) }, ...(opts.from === undefined ? {} : { from: opts.from }), ...sentLine(run, caller.request, id, input) }) }));
         }, input);
       }
-      return answered(opts.signal, { input, from: opts.from }, async () => {
+      return answered((turn) => lane.line(opts.signal, turn, { input, from: opts.from }), async () => {
         begin(kind, input, doorOf(opts), { owner: opts.toolOwner, from: opts.from, here: opts.here });
         if (input.startsWith('!')) return shells.run({ turnId, input, door: turnDoor, ...turnFrom });
         if (kind === 'command') return local(o, turnId, { kind, input, ...turnFrom, answer: () => commandOn(owned(o, undefined, caller.request), input, turnDoor, { here: turnHere, sender: opts.sender, turn: turnId }) });
