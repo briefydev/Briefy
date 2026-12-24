@@ -810,7 +810,7 @@ describe('work landed on its goal’s branch', () => {
     const words = boardOf(mixed, { focused: false }).rows.map((r) => `${r.key} ${r.section} ${r.word.text}`);
     expect(words.slice(1)).toEqual(['21 done today landed', '1 done today on goal']);
     const open = { ...mixed, ui: { ...mixed.ui, cockpit: { ...mixed.ui.cockpit, boardView: { folded: { 'done today': false } } } } };
-    expect(drawn(open, 70).filter((line) => line.startsWith('✓ task'))).toEqual([expect.stringMatching(/^✓ task 21: .* landed /u), expect.stringMatching(/^✓ task 1: .* on goal /u)]);
+    expect(drawn(open, 70).filter((line) => /^✓ (?:1 )?task /u.test(line))).toEqual([expect.stringMatching(/^✓ task 21: .* landed /u), expect.stringMatching(/^✓ 1 task 1: .* on goal /u)]);
     const merged = part(0, { state: 'merged', mergedAt: now, goalLandedAt: undefined });
     const tree = reduceTree(mixed.live.tree, ev({ type: 'task.row', taskId: '1', row: merged }));
     expect(calm({ ...mixed, live: { ...mixed.live, tree } }, 70)).toBe('1 working · 2 landed today, the last one 0 min ago');
