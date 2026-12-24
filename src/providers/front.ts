@@ -97,9 +97,9 @@ const selectedReady = (selected: Result<string, string>): Result<void, string> =
 const selections = new WeakMap<Selection['keep'], { readonly id: string; readonly done: Promise<Result<string, string>>; readonly durable: () => boolean }>();
 
 /** What a name several rows carry is answered with: each row's id, which names it alone, and what pays for it.
- *  `pick`: the command that takes one of them. */
-export const severalCalled = (word: string, rows: readonly Pick<Candidate, 'id' | 'quota'>[], pick = '/use <id>'): string =>
-  `${String(rows.length)} models are called ${word}: ${rows.map((c) => `${c.id} (${frontPaid(c)})`).join(', ')} · ${pick} picks one`;
+ *  `pick`: the command that takes one of them. `paid`: said by the caller, for a row that is no chat model. */
+export const severalCalled = (word: string, rows: readonly (Pick<Candidate, 'id' | 'quota'> | { readonly id: string; readonly paid: string })[], pick = '/use <id>'): string =>
+  `${String(rows.length)} models are called ${word}: ${rows.map((c) => `${c.id} (${'paid' in c ? c.paid : frontPaid(c)})`).join(', ')} · ${pick} picks one`;
 
 /** The id of the row a typed word names for a role that spawns, or the word itself where it names none. An adapter or its
  *  identity is that word, whatever a row is called. Read off the rows that run a worker, as the role's picker lists them;

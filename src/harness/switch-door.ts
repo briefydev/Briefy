@@ -4,7 +4,8 @@
 import { err, ok, type Result } from '../core/result.js';
 import type { SwitchTo } from '../core/rpc.js';
 import { factsOf } from '../providers/catalog.js';
-import { cliFace } from '../providers/index.js';
+import { severalCalled } from '../providers/front.js';
+import { cliFace, paysFor } from '../providers/index.js';
 import { planElsewhere } from '../providers/logins.js';
 import { bareModel, shortOf } from '../providers/models.js';
 import { asAdapterId, type AdapterId, type WorkerAdapter } from '../workers/adapter.js';
@@ -84,13 +85,12 @@ export const switchDoor = (workers: Moving, noPool: string): Pick<TaskControls, 
 /** Words that are an effort level, as some provider says them; `default` is the dial's again. */
 const EFFORT_WORDS: ReadonlySet<string> = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'default']);
 
-/** `<adapter>`, `<adapter>:<model>` or a model alone — found among the offers by its full, bare or short name. */
-const targetOf = (offers: readonly RoomCliOffer[], word: string): { readonly adapter: string; readonly model?: string } | null => {
+/** `<adapter>`, `<adapter>:<model>`, or a model alone: every CLI that offers it by its full, bare or short name. */
+const targetsOf = (offers: readonly RoomCliOffer[], word: string): readonly { readonly adapter: string; readonly model?: string }[] => {
   const [head = '', ...tail] = word.split(':');
-  if (tail.length > 0 && offers.some((o) => o.id === head)) return { adapter: head, model: tail.join(':') };
-  if (offers.some((o) => o.id === word)) return { adapter: word };
-  const hit = offers.flatMap((o) => o.models.map((m) => ({ adapter: o.id, model: m.model }))).find((m) => m.model === word || bareModel(m.model) === bareModel(word) || shortOf(m.model) === word);
-  return hit ?? null;
+  if (tail.length > 0 && offers.some((o) => o.id === head)) return [{ adapter: head, model: tail.join(':') }];
+  if (offers.some((o) => o.id === word)) return [{ adapter: word }];
+  return offers.flatMap((o) => o.models.filter((m) => m.model === word || bareModel(m.model) === bareModel(word) || shortOf(m.model) === word).slice(0, 1).map((m) => ({ adapter: o.id, model: m.model })));
 };
 
 /** What `/switch #N` alone says: where the task can go. */
@@ -114,8 +114,10 @@ export const switchSaid = async (tasks: Pick<TaskControls, 'switch' | 'switchOff
   if (taskId === '') return '/switch <task> <model|cli> [effort] [a line for it]';
   const offers = tasks.switchOffers(taskId);
   const said = words[WORD.target];
-  const target = said === undefined ? null : targetOf(offers, said);
-  if (target === null) return said === undefined ? choices(taskId, offers) : `no model or CLI called ${said} — ${choices(taskId, offers)}`;
+  const [target, ...others] = said === undefined ? [] : targetsOf(offers, said);
+  if (said === undefined || target === undefined) return said === undefined ? choices(taskId, offers) : `no model or CLI called ${said} — ${choices(taskId, offers)}`;
+  // Each CLI is paid for apart, so which one takes the task is the person's to say.
+  if (others.length > 0) return severalCalled(said, [target, ...others].map((t) => ({ id: `${t.adapter}:${t.model ?? ''}`, paid: paysFor(t.adapter) || 'what pays is not known here' })), `/switch ${taskId} <id>`);
   const r = await tasks.switch(taskId, { ...target, ...effortAndLine(words.slice(WORD.effort)) });
   return r.ok ? r.value : r.error;
 };

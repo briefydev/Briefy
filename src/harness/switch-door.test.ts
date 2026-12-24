@@ -12,11 +12,11 @@ const OFFERS: readonly RoomCliOffer[] = [
 ];
 
 /** The controls `/switch` reaches, keeping what it was asked. */
-const tasks = () => {
+const tasks = (offers = OFFERS) => {
   const asked: { taskId: string; to: SwitchTo }[] = [];
   return {
     asked,
-    switchOffers: () => OFFERS,
+    switchOffers: () => offers,
     switch: (taskId: string, to: SwitchTo) => {
       asked.push({ taskId, to });
       return Promise.resolve(to.adapter === 'nope' ? err('refused') : ok(`#${taskId} moved`));
@@ -73,6 +73,16 @@ describe('/switch (task row 50)', () => {
     await switchSaid(t, ['4', 'codex']);
     await switchSaid(t, ['4', 'raw-openai:gpt-5.5', 'default']);
     expect(t.asked.map((a) => a.to)).toEqual([{ adapter: 'codex' }, { adapter: 'raw-openai', model: 'gpt-5.5', effort: '' }]);
+  });
+
+  it('moves nothing onto a model several CLIs offer: it lists each with what pays, and the id picks one', async () => {
+    const t = tasks([...OFFERS, { id: 'codex-native', models: [{ model: 'gpt-5.5-2026-04-23', efforts: [] }] }]);
+    const several = '2 models are called gpt-5.5: raw-openai:gpt-5.5 (your API key), codex-native:gpt-5.5-2026-04-23 (your ChatGPT plan) · /switch 4 <id> picks one';
+    expect(await switchSaid(t, ['#4', 'gpt-5.5', 'high', 'keep', 'going'])).toBe(several);
+    expect(t.asked).toEqual([]);
+    await switchSaid(t, ['4', 'codex-native:gpt-5.5-2026-04-23']);
+    await switchSaid(t, ['4', 'gpt-5-nano']);
+    expect(t.asked.map((a) => a.to)).toEqual([{ adapter: 'codex-native', model: 'gpt-5.5-2026-04-23' }, { adapter: 'raw-openai', model: 'gpt-5-nano' }]);
   });
 
   it('lists where a task can go when it names none or one that is not here', async () => {
