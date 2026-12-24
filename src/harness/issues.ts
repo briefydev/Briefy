@@ -84,16 +84,17 @@ const github = (gh: Gh, cwd: string): Tracker<Issue> => ({
 const intakeOn = async (path: string, folder: string): Promise<boolean> => { const config = await heldConfig(path); return featureOn(config, 'issues') && !config.issuesOff.includes(folder); };
 
 /** Whether git names a place that may be GitHub: a folder that is no repo, or one with no remote but folders of this
- *  computer or other hosts, has no issues to read. Read at each look, so a remote added later is found; where git cannot tell, GitHub is asked. */
-const mayBeOnGithub = async (gh: Gh, cwd: string): Promise<boolean> => {
+ *  computer or other hosts, has no issues to read. Read at each look, so a remote added later is found; where git cannot tell, GitHub is asked.
+ *  `known`: what each address was found to be, asked once, since the answer starts `ssh` and `gh`. */
+const mayBeOnGithub = async (gh: Gh, cwd: string, known: Map<string, Promise<boolean>>): Promise<boolean> => {
   const remotes = await git(cwd, ['remote', '-v']);
   if (!remotes.ok) { const root = await repoRoot(cwd); return !root.ok || root.value !== ''; }
   const addresses = new Set(remotes.value.split('\n').filter((line) => line !== '').map((line) => line.split('\t')[1]?.split(' (')[0] ?? ''));
-  return (await Promise.all([...addresses].map((at) => githubAt((args) => gh(cwd, args), at)))).includes(true);
+  return (await Promise.all([...addresses].map((at) => { const found = known.get(at) ?? githubAt((args) => gh(cwd, args), at); known.set(at, found); return found; }))).includes(true);
 };
 
 /** `file` is the front's door; absent — no front up — nothing is taken. The config is read at each look. */
-export const takeIssues = (d: Intake & { readonly gh: Gh; readonly cwd: string; readonly file: () => FileIssue | null; readonly everyMs?: number; readonly config?: string }): Looks => everyLook(async (away) => {
+export const takeIssues = (d: Intake & { readonly gh: Gh; readonly cwd: string; readonly file: () => FileIssue | null; readonly everyMs?: number; readonly config?: string }, known = new Map<string, Promise<boolean>>()): Looks => everyLook(async (away) => {
   const file = d.file();
-  if (file !== null && (await away(intakeOn(d.config ?? paths.config, repoKey(d.cwd)))) && (await away(mayBeOnGithub(d.gh, d.cwd)))) await takeFrom(d, github(d.gh, d.cwd), file, away);
+  if (file !== null && (await away(intakeOn(d.config ?? paths.config, repoKey(d.cwd)))) && (await away(mayBeOnGithub(d.gh, d.cwd, known)))) await takeFrom(d, github(d.gh, d.cwd), file, away);
 }, d.everyMs ?? EVERY_MS, 'issues');

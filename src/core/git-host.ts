@@ -6,8 +6,10 @@ import { attempt, tryCatch, type Result } from './result.js';
 
 const exec = promisify(execFile);
 
+/** An address ssh takes as git writes it, `[user@]host:path`: its first colon comes before any slash. */
+const SCP = /^(?:[^/:@]+@)?([^/:@]+):(?!\/\/)/u;
 /** The host an address names; '' where it names none. */
-export const hostOf = (origin: string): string => (/^git@([\w.-]+):/u.exec(origin)?.[1] ?? (URL.canParse(origin) ? new URL(origin).hostname : '')).toLowerCase();
+export const hostOf = (origin: string): string => (SCP.exec(origin)?.[1] ?? (URL.canParse(origin) ? new URL(origin).hostname : '')).toLowerCase();
 /** **Where origin is, read off its address alone**: a folder on this computer, a GitHub host (GitHub Enterprise's too, by
  *  name), or another host. What the offer says before anything is asked (`lands-on.ts sayLanding`), and the first half of
  *  `pr-publication.ts notOnGithub`, which asks `gh` of another host before it says no pull request can open there. */
@@ -26,6 +28,14 @@ const sshHostOf = async (host: string): Promise<string> => {
   return (read.ok ? /^hostname (\S+)$/mu.exec(read.value.stdout)?.[1] : undefined) ?? host;
 };
 
+/** The host an address reaches: only ssh reads an alias. */
+const reached = (origin: string): Promise<string> => (SCP.test(origin) || origin.startsWith('ssh://') ? sshHostOf(hostOf(origin)) : Promise.resolve(hostOf(origin)));
+/** `originPlace`, an ssh alias read as the host it stands for. */
+export const placeOf = async (origin: string): Promise<OriginPlace> => {
+  const place = originPlace(origin);
+  return place === 'host' ? originPlace(`https://${await reached(origin)}`) : place;
+};
+
 /** `gh` with these arguments, in the repo's folder. */
 type AskGh = (args: readonly string[]) => Promise<Result<string, string>>;
 const signedIn = z.object({ hosts: z.record(z.string(), z.unknown()) });
@@ -37,10 +47,10 @@ const ghHolds = async (gh: AskGh, host: string): Promise<boolean> => {
   return read.ok && Object.keys(read.value.hosts).length > 0;
 };
 /** Whether a remote's address may be GitHub's: by its host's name, or, for any other host, by the hosts `gh` is signed in
- *  to, as a GitHub Enterprise host's name tells nothing. An ssh alias counts as the host it stands for. */
+ *  to, as a GitHub Enterprise host's name tells nothing. */
 export const githubAt = async (gh: AskGh, remote: string): Promise<boolean> => {
-  const place = originPlace(remote);
+  const place = await placeOf(remote);
   if (place !== 'host') return place === 'github';
-  const named = hostOf(remote), real = await sshHostOf(named);
-  return originPlace(`https://${real}`) === 'github' || (await ghHolds(gh, named)) || (real !== named && (await ghHolds(gh, real)));
+  const named = hostOf(remote), real = await reached(remote);
+  return (await ghHolds(gh, named)) || (real !== named && (await ghHolds(gh, real)));
 };

@@ -138,6 +138,8 @@ describe('an issue labelled briefy', () => {
   const unread = (t: Taken): readonly boolean[] => t.alerts().map((said) => said.includes('the open issues could not be read'));
   it.each([
     ['another host gh is not signed in to: nothing is asked, nothing said', 'https://code.example.com/o/r.git', signedInTo([]), []],
+    ['another host by ssh with no user named', 'gitlab.com:o/r.git', signedInTo([]), []],
+    ['another host by ssh as a user of its own', 'gitlab@code.example.com:o/r.git', signedInTo([]), []],
     ['a GitHub Enterprise host gh is signed in to: asked, and its failure said', 'git@code.example.com:o/r.git', signedInTo(['code.example.com']), [true]],
     ['the same through a gh with no JSON of its hosts', 'https://code.example.com/o/r.git', signedInTo(['code.example.com'], true), [true]],
     ['another host through that gh', 'https://code.example.com/o/r.git', signedInTo([], true), []],
@@ -149,15 +151,29 @@ describe('an issue labelled briefy', () => {
     expect(unread(t)).toEqual(said);
   });
 
-  it('is looked for where an ssh alias stands for GitHub', async () => {
+  it('asks gh about a remote’s host once, and again only for a new address', async () => {
+    const cwd = await fixtureRepo({ 'a.md': 'x\n' }, 'base'), hub = signedInTo([]), asked: string[] = [];
+    gitIn(cwd, ['remote', 'add', 'origin', 'https://code.example.com/o/r.git']);
+    const t = intake({ ...hub, gh: (at, args, o) => { asked.push(args[args.indexOf('--hostname') + 1] ?? ''); return hub.gh(at, args, o); } }, { cwd });
+    await t.look();
+    await t.look();
+    gitIn(cwd, ['remote', 'set-url', 'origin', 'https://git.example.com/o/r.git']);
+    await t.look();
+    expect(asked).toEqual(['code.example.com', 'git.example.com']);
+  });
+
+  it('is looked for where an ssh alias stands for GitHub, and an https address has no alias', async () => {
     const cwd = await fixtureRepo({ 'a.md': 'x\n' }, 'base'), bin = await tempDir(), path = process.env['PATH'];
     gitIn(cwd, ['remote', 'add', 'origin', 'git@work:o/r.git']);
     await writeFile(join(bin, 'ssh'), '#!/bin/sh\nprintf "user git\\nhostname github.com\\n"\n', { mode: 0o755 });
     process.env['PATH'] = `${bin}:${path ?? ''}`;
     try {
-      const t = intake(signedInTo([]), { cwd });
-      await t.look();
-      expect(unread(t)).toEqual([true]);
+      for (const [remote, said] of [['git@work:o/r.git', [true]], ['work:o/r.git', [true]], ['https://work/o/r.git', []]] as const) {
+        gitIn(cwd, ['remote', 'set-url', 'origin', remote]);
+        const t = intake(signedInTo([]), { cwd });
+        await t.look();
+        expect(unread(t), remote).toEqual(said);
+      }
     } finally { process.env['PATH'] = path; }
   });
 
