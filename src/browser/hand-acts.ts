@@ -51,10 +51,8 @@ const nativeDrag = async (debug: Debug, path: readonly At[], button: string): Pr
   if (first === undefined) return ok(false);
   const taken = await debug('Input.dispatchMouseEvent', { type: 'mouseMoved', x: first.x, y: first.y, button, buttons: BUTTONS[button] ?? 1 }, { event: 'Input.dragIntercepted', ms: DRAG_MS });
   const data = taken.ok ? taken.value.event?.['data'] : undefined;
-  if (data === undefined) {
-    await debug('Input.setInterceptDrags', { enabled: false });
-    return ok(false);
-  }
+  // Not taken up in time: the interception stays on, so a drag the browser begins late is never a real one.
+  if (data === undefined) return ok(false);
   await debug('Input.dispatchDragEvent', { type: 'dragEnter', x: first.x, y: first.y, data });
   for (const p of moves) await debug('Input.dispatchDragEvent', { type: 'dragOver', x: p.x, y: p.y, data });
   const end = path.at(-1) ?? first;
@@ -62,6 +60,21 @@ const nativeDrag = async (debug: Debug, path: readonly At[], button: string): Pr
   await mouse(debug, 'mouseReleased', end, { button, held: false });
   await debug('Input.setInterceptDrags', { enabled: false });
   return ok(true);
+};
+
+/** The pointer carried along the path with the button held, and let go at its end: where that was. */
+const carried = async (debug: Debug, start: At, path: readonly At[], button: string): Promise<At> => {
+  for (const p of along(path)) await mouse(debug, 'mouseMoved', p, { button, held: true });
+  const end = path.at(-1) ?? start;
+  await mouse(debug, 'mouseReleased', end, { button, held: false });
+  return end;
+};
+
+/** A drag the browser began too late to be taken up, ended where the pointer was let go, and the interception with
+ *  it: one left open keeps every later press, click and wheel from the page. */
+const ended = async (debug: Debug, at: At): Promise<void> => {
+  await debug('Input.dispatchDragEvent', { type: 'dragCancel', x: at.x, y: at.y, data: { items: [], dragOperationsMask: 0 } });
+  await debug('Input.setInterceptDrags', { enabled: false });
 };
 
 /** A real click at one point, `count` times over: a double-click at two, as the browser counts them. */
@@ -88,8 +101,8 @@ export const pointerAct = async (debug: Debug, path: readonly At[], o: { readonl
     const dragged = await nativeDrag(debug, path, o.button);
     if (dragged.ok && dragged.value) return ok('');
   }
-  for (const p of along(path)) await mouse(debug, 'mouseMoved', p, { button: o.button, held: true });
-  await mouse(debug, 'mouseReleased', path.at(-1) ?? start, { button: o.button, held: false });
+  const end = await carried(debug, start, path, o.button);
+  if (native) await ended(debug, end);
   return ok('');
 };
 

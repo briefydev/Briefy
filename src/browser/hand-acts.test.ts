@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
@@ -16,6 +16,7 @@ import { onStand } from '../evals/browser-stand.js';
 import { onOwnChrome } from '../evals/own-stand.js';
 import { e150Cases } from '../evals/shared/browser-hands/cases.js';
 import { serveFixture } from '../evals/shared/browser-hands/pages.js';
+import { earFor } from '../../extension/heard.js';
 
 type Sent = { readonly method: string; readonly params: Record<string, unknown>; readonly wait?: string };
 /** A debugger that keeps every command and answers from a table: a method's answer, and an event for a wait. */
@@ -27,6 +28,12 @@ const recorder = (o: { readonly results?: Record<string, Record<string, unknown>
     return Promise.resolve(answer);
   };
   return { debug, sent };
+};
+/** Every command of a pointer carried from one of the page's own draggables, the browser handing its drag over (`events`) or not. */
+const fromDraggable = async (events: Record<string, Record<string, unknown> | null>): Promise<readonly Sent[]> => {
+  const r = recorder({ results: { 'Runtime.evaluate': { result: { value: true } } }, events });
+  await pointerAct(r.debug, [{ x: 0, y: 0 }, { x: 50, y: 50 }], { button: 'left', count: 1 });
+  return r.sent;
 };
 const types = (sent: readonly Sent[]): string[] => sent.map((s) => `${s.method}${typeof s.params['type'] === 'string' ? `:${s.params['type']}` : ''}`);
 
@@ -72,12 +79,49 @@ describe('the browser\'s own hands (2026-09-24: "it should be able to do anythin
   });
 
   it('drags the page\'s own draggable as the browser drags it: taken up, carried over, dropped', async () => {
-    const r = recorder({ results: { 'Runtime.evaluate': { result: { value: true } } }, events: { 'Input.dragIntercepted': { data: { items: [], dragOperationsMask: 1 } } } });
-    await pointerAct(r.debug, [{ x: 0, y: 0 }, { x: 50, y: 50 }], { button: 'left', count: 1 });
-    const t = types(r.sent);
+    const t = types(await fromDraggable({ 'Input.dragIntercepted': { data: { items: [], dragOperationsMask: 1 } } }));
     expect(t).toContain('Input.setInterceptDrags');
     expect(t).toContain('Input.dispatchDragEvent:drop');
     expect(t.at(-1)).toBe('Input.setInterceptDrags');
+  });
+
+  it('ends a drag the browser did not hand over in time, so the page still hears the pointer after it', async () => {
+    const sent = await fromDraggable({});
+    const t = types(sent);
+    // Still carried with the button held: what a page with no drag of its own answers to.
+    expect(t.filter((x) => x === 'Input.dispatchMouseEvent:mouseMoved').length).toBeGreaterThan(2);
+    // The interception stays on until the pointer is let go, so a late drag is the browser's to end, and is ended.
+    expect(sent.filter((s) => s.method === 'Input.setInterceptDrags').map((s) => s.params['enabled'])).toEqual([true, false]);
+    expect(t.slice(-3)).toEqual(['Input.dispatchMouseEvent:mouseReleased', 'Input.dispatchDragEvent:dragCancel', 'Input.setInterceptDrags']);
+  });
+
+  it('gives an event a command leads to its whole wait from the command\'s answer, however slow the command', async () => {
+    vi.useFakeTimers();
+    try {
+      let hear: (event: string) => void = () => undefined;
+      let stopped = 0;
+      const ear = earFor<string>((h) => { hear = h; return () => { stopped += 1; }; });
+      // The command takes longer than the event's wait, which has not begun.
+      await vi.advanceTimersByTimeAsync(1000);
+      const event = ear.within(400);
+      await vi.advanceTimersByTimeAsync(399);
+      hear('taken up');
+      expect(await event).toBe('taken up');
+      expect(stopped).toBe(1);
+      // One heard before the answer is kept for it.
+      const early = earFor<string>((h) => { h('early'); return () => { stopped += 1; }; });
+      expect(await early.within(0)).toBe('early');
+      // None in time is null, and a command that failed stops the listening.
+      const none = earFor<string>(() => () => { stopped += 1; });
+      const late = none.within(400);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(await late).toBeNull();
+      earFor<string>(() => () => { stopped += 1; }).end();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stopped).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('puts files into the picker a press opens, by the node it opened for, and says when none opened', async () => {
