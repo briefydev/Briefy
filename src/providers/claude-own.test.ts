@@ -16,12 +16,14 @@ import { toolCtx, watchedCtx } from '../tools/fixture.js';
 import { STORE_SHUT } from '../tools/sandbox.js';
 import { fixtureRepo, gitIn, tempDir } from '../workers/fixture.js';
 import { insideJail, sandboxBuilt } from '../workers/jail-fixture.js';
+import { answeringOn, dialling } from '../workers/jail-net-fixture.js';
+import { paths } from '../core/paths.js';
 import { detectJailBackend } from '../workers/jail.js';
 import { ownCallOf, shownOf } from './claude-calls.js';
 import { wholeHarness } from './claude-own.js';
 import { checkoutDoor, heardDoor } from './own-fixture.js';
 import { claudeControls } from './claude-controls.js';
-import type { OwnSandbox } from './types.js';
+import type { AsYou, OwnSandbox } from './types.js';
 
 const ask: Parameters<CanUseTool>[2] = { signal: new AbortController().signal, toolUseID: 'u0' } as Parameters<CanUseTool>[2];
 const pre = (tool: string, input: Record<string, unknown>, id: string): HookInput => ({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, tool_use_id: id, session_id: 's', transcript_path: '', cwd: '/repo' });
@@ -88,6 +90,10 @@ describe('wholeHarness', () => {
     };
     expect(await read(files.output)).toBe('read');
     for (const file of [files.link, files.key, files.other, files.log, files.login, join(homedir(), '.ssh', 'id_rsa')]) expect(await read(file), file).toContain('holds secrets, and on full-auto nobody is asked');
+    // Where the chat runs as the person, the same output is no question, and a secret is one.
+    const first = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir, 'yours').options.hooks?.PreToolUse?.[0]?.hooks[1];
+    const asks = async (path: string): Promise<boolean> => JSON.stringify(await run(first, { ...pre('Read', { file_path: path }, 'r2'), transcript_path: files.log })).includes('"ask"');
+    expect([await asks(files.output), await asks(files.login)]).toEqual([false, true]);
   });
 
   it('carries CLI ownership into the existing gate and rejects malformed provenance', async () => {
@@ -534,7 +540,8 @@ describe('the chat’s own commands', () => {
     const harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => toolCtx(dir) }), '', dir);
     const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '';
     vi.unstubAllEnvs();
-    const run = (line: string): Promise<string> => new Promise((resolve) => { execFile(prefix, [line], { cwd: dir, encoding: 'utf8' }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); }); });
+    // Its input is no socket: bash reads the home's `.bashrc` where it is one, and says so where that is closed.
+    const run = (line: string): Promise<string> => new Promise((resolve) => { execFile('/bin/sh', ['-c', 'exec "$0" "$1" </dev/null', prefix, line], { cwd: dir, encoding: 'utf8' }, (_error, stdout, stderr) => { resolve(`${stdout}${stderr}`); }); });
     try {
       expect([await run(`PATH="${guard}:$PATH" && rm gone.txt`), existsSync(join(dir, 'gone.txt'))]).toEqual(['guarded\n', false]);
       expect(await run('nice -n 5 echo ran')).toBe('ran\n');
@@ -543,6 +550,17 @@ describe('the chat’s own commands', () => {
       await run(`echo x >> "${join(guard, 'rm')}"; echo x > "${join(guard, 'new')}"`);
       expect([readFileSync(join(guard, 'rm'), 'utf8').endsWith('"$@"\n'), existsSync(join(guard, 'new'))]).toEqual([true, false]);
     } finally { harness.done?.(); await endTurn(dir, 't1'); }
+  }, 60_000);
+
+  inSandbox('are kept from the daemon’s own socket, where it answers, by the launch the chat really gets', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.txt': 'one\n' }, 'base')), harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', ctx.cwd);
+    const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '', line = dialling(paths.socket).map((word) => `'${word}'`).join(' ');
+    try {
+      await answeringOn(paths.socket, async () => {
+        const said = await new Promise((resolve) => { execFile(prefix, [line], { cwd: ctx.cwd, encoding: 'utf8' }, (_error, stdout) => { resolve(stdout); }); });
+        expect(said).toBe('refused\n');
+      });
+    } finally { harness.done?.(); await endTurn(ctx.cwd, 't1'); }
   }, 60_000);
 
   // A call its own CLI refuses early never reaches a hook, and is shown from its answer: it is marked too.
@@ -564,5 +582,42 @@ describe('the chat’s own commands', () => {
     expect(await harness.shell?.()).toEqual({ env: {}, said: 'Your Bash commands run as the user, outside any sandbox: no jail here.' });
     await harness.options.canUseTool?.('Bash', { command: 'git push' }, ask);
     expect(h.permitted).toEqual([{ kind: 'shell', command: 'git push' }]);
+  });
+});
+
+// The person's own line: the CLI's permission mode decides what runs unasked, so whatever it asks about is theirs.
+describe('the launch the person’s own line gets', () => {
+  const asYou = (over: Partial<AsYou> = {}): AsYou => ({ start: () => Promise.resolve({ env: { MARK: '1' }, done: () => undefined }), dial: () => 'full-auto', turn: () => 't1', first: () => Promise.resolve(false), ...over });
+  const harnessOf = (over: Partial<AsYou> = {}) => { const { h, door } = heardDoor(); return { h, harness: wholeHarness({ ...door, asYou: asYou(over) }, '', '/repo', 'yours') }; };
+
+  it('is told where its commands run, never of a sandbox, and carries the CLI’s mode for the dial', async () => {
+    const shell = await harnessOf().harness.shell?.();
+    expect([shell?.env, shell?.mode, shell?.said.includes('outside any sandbox'), shell?.said.includes('run in Briefy’s sandbox')]).toEqual([{ MARK: '1' }, 'auto', true, false]);
+  });
+
+  it('is refused by a door that has none, never opened in its place', () => {
+    expect(() => wholeHarness(heardDoor().door, '', '/repo', 'yours')).toThrow('no launch outside the sandbox');
+  });
+
+  it.each(['full-auto', 'auto-edits', 'manual'] as const)('puts each call the CLI’s check asks about on a card, on %s, and never answers it itself', async (dial) => {
+    const { dir, ctx } = watchedCtx('as-you'), cards: string[] = [];
+    const turn = { ...ctx, tasks: { ...ctx.tasks, profile: (): Profile => dial }, ask: (text: string) => { cards.push(text); return Promise.resolve('n'); } };
+    const { options } = wholeHarness({ ...createOwnDoor({ permits: askingPermits, context: () => turn }), asYou: asYou() }, '', dir, 'yours');
+    for (const [tool, input] of [['Bash', { command: 'npm test' }], ['Edit', { file_path: join(dir, 'a.txt'), old_string: '', new_string: 'x' }], ['SomeNewTool', {}]] as const)
+      expect(await options.canUseTool?.(tool, input, ask), tool).toMatchObject({ behavior: 'deny' });
+    expect(cards).toHaveLength(3);
+    expect(await options.canUseTool?.('mcp__briefy__board', {}, { ...ask, mcpServer: { name: 'briefy', source: 'sdk' } })).toMatchObject({ behavior: 'allow' });
+  });
+
+  it('asks first where Briefy must, where it could not weigh the call, and where the CLI is in another mode than the dial’s', async () => {
+    const drifts: boolean[] = [];
+    const says = async (over: Partial<AsYou>, input: Readonly<Record<string, unknown>> = {}, tool = 'Bash'): Promise<unknown> => run(harnessOf(over).harness.options.hooks?.PreToolUse?.[0]?.hooks[1], { ...pre(tool, { command: 'ls' }, 'u1'), permission_mode: 'auto', ...input });
+    const asks = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } };
+    expect([await says({}), await says({ first: () => Promise.resolve(true) }), await says({ first: () => Promise.reject(new Error('unread')) })]).toEqual([{}, asks, asks]);
+    // A call that names no mode is not known to be in the dial's.
+    for (const permission_mode of ['auto', 'default', 'plan', undefined]) await says({ first: (_id, _call, drifted) => { drifts.push(drifted); return Promise.resolve(false); } }, { permission_mode });
+    expect(drifts).toEqual([false, true, false, true]);
+    // Briefy's own tools ask by themselves.
+    expect(await says({ first: () => Promise.resolve(true) }, {}, 'mcp__briefy__git')).toEqual({});
   });
 });

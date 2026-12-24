@@ -43,7 +43,8 @@ jobs:
             if [ -z "$id" ]; then continue; fi
             if grep -qxF "$branch" <<< "$live"; then busy=$((busy + 1)); continue; fi
             echo "ending: run $id, its branch is gone"
-            gh run cancel "$id" -R "$GITHUB_REPOSITORY" || echo "::warning::run $id was not ended"
+            # A plain cancel leaves `landable`, which always runs, waiting for a machine, and the run in the queue's way until then.
+            gh run cancel "$id" --force -R "$GITHUB_REPOSITORY" || echo "::warning::run $id was not ended"
           done <<< "$(jq -r '.[] | select(.status != "completed") | "\(.databaseId) \(.headBranch)"' <<< "$runs")"
           # Newest first: the build of the last entry holds all the others.
           left=$(jq -r 'sort_by(.createdAt) | reverse | .[] | select(.status == "completed" and .conclusion == "cancelled" and .attempt == 1) | "\(.databaseId) \(.headBranch)"' <<< "$runs")

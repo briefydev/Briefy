@@ -19,7 +19,7 @@ import { prTask } from './pr-open.js';
 import type { Gh } from './gh.js';
 import { OWN_MARK, readFailure, readFailures, type PrCheck, type PrSaid } from './pr-read.js';
 import { sweptOnto } from './landed.js';
-import type { PrRow, Store, TaskRow } from '../memory/store.js';
+import { taskIn, type PrRow, type Store, type TaskRow } from '../memory/store.js';
 import { seedStore } from '../memory/fixture.js';
 import { shownPrs } from '../memory/store-prs.js';
 import { prsResult } from '../core/rpc.js';
@@ -1499,12 +1499,19 @@ describe('the PR watch, on full-auto', () => {
   it('a comment is fixed and answered, while its inferred lesson is kept nowhere', async () => {
     const s = await commentedOnce('name the flag in kebab-case');
     const fixId = s.started[0] ?? '';
+    expect(taskIn(s.store, fixId)?.origin).toMatchObject({ kind: 'pr-fix', ref: s.id, facts: { others: true } });
     await fixLands(s, fixId, ['name every CLI flag in kebab-case']);
     expect(s.h.calls.some((c) => c[1] === 'comment' && (c.at(-1) ?? '').startsWith('Fixed in'))).toBe(true);
     const kept = s.store.byKind('feedback', s.repo);
     expect(kept.ok ? kept.value.map((m) => m.text) : []).not.toContain('name every CLI flag in kebab-case');
     expect(candidateOf(s, 'name every CLI flag in kebab-case')).toBeUndefined();
     expect(s.cards).toEqual([]);
+    void s.watch.stop();
+  });
+
+  it('a fix of a red check alone quotes nobody, so it stays the work of whoever opened the PR', async () => {
+    const s = await redOnce();
+    expect(taskIn(s.store, s.started[0] ?? '')?.origin).toEqual({ kind: 'pr-fix', ref: s.id });
     void s.watch.stop();
   });
 
