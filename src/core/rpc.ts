@@ -444,7 +444,7 @@ export const foldersResult = z.array(folder);
 export type FolderWire = z.infer<typeof folder>;
 export type RepoSummaryWire = z.infer<typeof repoSummary>;
 /** Putting a forgotten memory back: the words it said and the kind it was (§12 phase 4). */
-export const restoreParams = z.object({ text: z.string().min(1).max(MEMORY.textMax), kind: z.string().default(''), here: z.boolean().default(false) });
+export const restoreParams = z.object({ text: z.string().min(1).max(MEMORY.textMax), kind: z.string().default(''), here: z.boolean().default(false), owner: z.literal(true).optional() });
 export const forgetParams = z.object({ id: z.number().int().positive() });
 
 /** The one repo a call is about, by its path — `repo.restore`, which `^Z` reaches after a project has left (E7).

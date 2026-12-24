@@ -40,7 +40,7 @@ export const unaskedBy = (by: 'dial' | 'moved' | 'line'): string => {
 };
 
 /** The front's call a card holds up, where a call filed the line, and the folder whose chat that is. */
-export const callOf = (by: Asked): Asked => ({ ...(by.callId === undefined ? {} : { callId: by.callId }), ...(by.raisedIn === undefined ? {} : { raisedIn: by.raisedIn }) });
+export const callOf = (by: Asked): Asked => ({ ...(by.callId === undefined ? {} : { callId: by.callId }), ...(by.here === true ? { here: true } : {}), ...(by.raisedIn === undefined ? {} : { raisedIn: by.raisedIn }) });
 /** An outcome known now: no card went up, and it is already settled. */
 export const settledNow = (r: Result<string, string>): Result<Raised, string> => (r.ok ? ok({ asked: false, settled: Promise.resolve(r) }) : r);
 

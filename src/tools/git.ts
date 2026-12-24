@@ -356,7 +356,7 @@ const keptRun = async (ctx: ToolContext, commands: readonly (readonly string[])[
   const said = unkept && nobodyAskedFor(ctx.tasks.profile()) ? await ctx.ask(`run “${line}”? ^Z cannot take all of it back.`, ['y', 'n']) : 'y';
   if (said !== 'y') return err(cardRefused(said, 'git'));
   const ran = await run();
-  const changed = snap === null ? 0 : await settleSnap(snap, line, ctx.bus, ctx.turnId);
+  const changed = snap === null ? 0 : await settleSnap(snap, line, ctx);
   return toolOk(changed === 0 ? ran : `${ran}\n^Z takes it back: ${String(changed)} kept as they were`);
 };
 

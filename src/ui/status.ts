@@ -12,6 +12,7 @@
 // amending slice 6a): while a CLI you drive, or a worker's terminal you attached to, holds the keys, the hint says the
 // key that gives them back — the one `keys.json` binds to leave, never a spelling of its own. A new user in a CLI had
 // nothing on screen that said how to get out. Every other key stays the `?` overlay's.
+import { asYouWord } from '../providers/two-sessions.js';
 import { adapterSaid, ON_KEY, ON_KEY_BAR, onKey } from '../core/on-key.js';
 import { lastWorkerOf, taskSpend, type Tree, type WorkerNode } from './tree.js';
 import { modelOf } from './worker-model.js';
@@ -364,9 +365,10 @@ const workerModel = (w: WorkerNode): string => (w.model === '' ? adapterSaid(w.a
  *  mark is the one that says you merge and its word says why (2026-10-28: the bar read `▸▸ full-auto` for hours while every
  *  finished goal waited for a /merge). */
 export const SHADOW_WORD = 'full-auto · not on';
-const dialOf = (i: StatusInput): NonNullable<StatusLine['dial']> => (i.shadowed === true && i.profile === 'full-auto'
-  ? { mark: DIAL_MARK['auto-edits'], word: SHADOW_WORD, key: KEY.cycle }
-  : { mark: DIAL_MARK[i.profile], word: i.profile, key: KEY.cycle });
+const dialOf = (i: StatusInput): NonNullable<StatusLine['dial']> => {
+  if (i.profile === 'full-auto' && i.shadowed === true) return { mark: DIAL_MARK['auto-edits'], word: SHADOW_WORD, key: KEY.cycle };
+  return { mark: DIAL_MARK[i.profile], word: i.screen.launch === 'yours' ? asYouWord(i.profile) : i.profile, key: KEY.cycle };
+};
 
 export const statusOf = (i: StatusInput): StatusLine => {
   const worker = i.subject === null ? null : lastWorkerOf(i.live.tree, i.subject);

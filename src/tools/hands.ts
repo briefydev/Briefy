@@ -35,10 +35,10 @@ export const chatHands = <T>(ctx: ToolContext, work: (drive: WorkerDrive) => Pro
 const NO_WORKER: WorkerDrive['once'] = () => Promise.resolve(err('a goal is planned by a browse worker, and this call has none'));
 
 export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGoalDeps, 'sh' | 'tools' | 'eye' | 'fetchApk'> & { readonly sites: Sites | null } & Pick<GoalDeps, 'zoom' | 'looks' | 'present' | 'signal'> => ({
-  ...storeSeed(ctx.store, ctx.repo, Date.now()),
+  ...storeSeed(ctx.goalStore ?? ctx.store, ctx.repo, Date.now()),
   ...learnSeed(ctx.curator),
   sites: sitesFor({ curator: ctx.curator }),
-  workflows: workflowsOn({ store: ctx.store, curator: ctx.curator }),
+  workflows: workflowsOn({ store: ctx.goalStore ?? ctx.store, curator: ctx.curator }),
   once: worker?.once ?? NO_WORKER,
   cheap: worker?.once ?? NO_WORKER,
   zoom: worker?.zoom ?? null,

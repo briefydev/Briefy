@@ -1,6 +1,7 @@
 // What a front is handed (`front.ts createFront`): out of `front.ts`, which is at its line cap. The attachment hands these
 // as live reads (`boot.ts`): what depends on the folder being a repo — its store, asker, offer, tasks — is read through
 // to the body it has now, so a folder grown into a repo answers through the same front (`attach-body.ts`).
+import type { AsPerson, Heard } from '../memory/work-origin.js';
 import type { FileIn } from './delegated.js';
 import type { ContextDeps } from './context-said.js';
 import type { EventBus } from '../core/events.js';
@@ -12,7 +13,7 @@ import type { Store } from '../memory/store.js';
 import type { AuthStatus, ConfiguredEndpoint } from '../providers/auth.js'; import type { Candidate } from '../providers/index.js';
 import type { KeyDoor } from './front-refit.js';
 import type { Registry } from '../tools/registry.js';
-import type { TaskControls, ToolContext } from '../tools/types.js';
+import type { TaskControls, ToolContext, UndoBy } from '../tools/types.js';
 import type { Asker } from './ask.js';
 import type { Offer } from './offer-init.js';
 import type { Elsewhere } from './repo-rows.js';
@@ -42,6 +43,10 @@ export type FrontOptions = {
   readonly tasks: TaskControls;
   /** A command the chat runs by itself on full-auto, on news nobody typed: its merge is an automatic one. */
   readonly unasked?: boolean;
+  /** What a command of anybody's but the person's here says to a task or a goal goes through (`memory/work-origin.ts`). */
+  readonly heard?: Heard;
+  /** On a turn of the person's own, how the work this command files says so. */
+  readonly asPerson?: AsPerson;
   /** The pooled continuation for a chat browser or phone goal, when workers are available. */
   readonly chatDrive?: ((turn: ChatTurn) => NonNullable<ToolContext['drive']>) | undefined;
   /** Prefix segments in their fixed order: profile, rules, project card (§3.2). */
@@ -80,5 +85,5 @@ export type FrontOptions = {
   /** The daemon's door into another folder (`boot.ts Shared.fileIn`): a line a project was made for is filed there. */
   readonly fileIn?: FileIn;
   /** `^Z`, as the key runs it (`undo-door.ts undoHandler`): the chat's `act undo`. Absent on a front no table serves. */
-  readonly undo?: ToolContext['undo'];
+  readonly undo?: (...asked: [...Parameters<NonNullable<ToolContext['undo']>>, by?: UndoBy]) => ReturnType<NonNullable<ToolContext['undo']>>;
 };

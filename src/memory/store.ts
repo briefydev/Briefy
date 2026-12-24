@@ -5,7 +5,7 @@ import { openDb, openDbReading, schemaChange, type Db } from './db.js'; import {
 import { EVENTS_BY_REPO, EVENTS_V32, eventLog, parseRows, SCOPES, type EventLog, type Scope, type EventWindow as From } from './store-events.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { GOALS_HIGH_V70, GOALS_V10, GOALS_V14, GOALS_V15, GOALS_V28, GOALS_V36, GOALS_V39, GOALS_V9, goalStore, type GoalStore } from './store-goals.js';
-import { MEMORIES_SCHEMA, MEMORY_HIGH_V40, MEMORY_SCOPE_V13, MEMORY_SCOPE_V55, MEMORY_SCOPE_V56, memoryStore, type Memory, type MemoryContext, type MemoryStore } from './store-memories.js';
+import { MEMORIES_SCHEMA, MEMORY_HIGH_V40, MEMORY_SCOPE_V13, MEMORY_SCOPE_V55, MEMORY_SCOPE_V56, MEMORY_OWNER_SCHEMA, MEMORY_OWNER_V74, memoryStore, type Memory, type MemoryContext, type MemoryStore } from './store-memories.js';
 import { GRANTS_V18, grantStore, type GrantStore } from './grants.js';
 import { MARKS_V21, markStore, type MarkStore } from './store-marks.js';
 import { FLOWS_V23, FLOWS_V31, FLOWS_V71, FLOWS_V72, FLOWS_V73, flowStore, type FlowStore } from './store-flows.js';
@@ -136,7 +136,7 @@ const RATCHET_V17: readonly string[] = [
   'CREATE TABLE IF NOT EXISTS memory_ratchet (memory_id INTEGER PRIMARY KEY, target TEXT NOT NULL, fired INTEGER NOT NULL DEFAULT 0, last_fired_at INTEGER, overrides INTEGER NOT NULL DEFAULT 0, pending_override INTEGER NOT NULL DEFAULT 0, last_override TEXT NOT NULL DEFAULT \'\', corrections TEXT NOT NULL DEFAULT \'[]\')',
 ];
 
-export const SCHEMA_VERSION = 73;
+export const SCHEMA_VERSION = 74;
 /** A store with no file: the tests' and the evals'. */
 const MEMORY = ':memory:';
 /** The login key's name beside the store's file (T43). */
@@ -199,6 +199,7 @@ const SCHEMA = `
   ${[...TASK_RETRIES_V62, ...REQUEST_USAGE_V65, ...SPEND_RESERVATIONS_V66, ...REQUEST_ALLOWANCE_V67, ...INVOCATIONS_V68, ...INVOCATIONS_V69].join(';\n  ')};
   ${[...TASKS_HIGH_V70, ...GOALS_HIGH_V70].join(';\n  ')};
   ${FLOWS_V71.join(';\n  ')};
+  ${MEMORY_OWNER_SCHEMA};
 `;
 
 
@@ -262,6 +263,7 @@ export const STEPS: readonly { readonly version: number; readonly sql: readonly 
   { version: 71, sql: FLOWS_V71 },
   { version: 72, sql: FLOWS_V72 },
   { version: 73, sql: FLOWS_V73 },
+  { version: 74, sql: MEMORY_OWNER_V74 },
 ];
 
 /** Each step is its own transaction and stamps its own version: a step that fails leaves the database at the

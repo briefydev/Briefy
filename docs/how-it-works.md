@@ -1533,7 +1533,7 @@ When you open a CLI yourself, more of it is yours:
   turns: as they were, with what they read, where Briefy keeps the conversation itself, and else in words, inside 8k tokens.
   The chat says so in one line: `new thread · the old one held 850k · carried the last 9 turns whole, 3 before them in
   words · older tool outputs were let go before that`. Asked what was said, the chat recalls every word said in this repo's chat, by words or by date, and quotes it
-  with its date and turn.
+  with its date, its turn and who sent it, or that the record does not say who.
 - **Memory is SQLite with full-text search**, one file, one writer (the curator). It keeps where every fact came from.
   The task store maintains board rows, repository counts and placement outcomes as tasks are written, moved or
   removed, so reading them does not rescan historical task bodies. It rebuilds that state when the store opens,
