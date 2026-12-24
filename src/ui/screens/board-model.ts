@@ -34,9 +34,9 @@ import { rowTitle } from '../work-title.js';
 export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent'> & {
   /** A6's PR interface for the details band: the same typed snapshot the one-line row reads. */
   readonly pr?: PrWire;
-  /** Known check news for the selected row's tabs; absent until a check speaks. Never resolves cells. */
-  readonly check?: 'passed' | 'failed' | 'running' | 'not run';
-  readonly redOnMerge?: true; // its last merge was held back by the project's checks
+  /** Known check news for the selected row's tabs; absent until a check speaks. Never resolves cells. `redOnMerge`:
+   *  its last merge was held back by the project's checks. */
+  readonly check?: 'passed' | 'failed' | 'running' | 'not run'; readonly redOnMerge?: true;
   /** Cheap, cached column widths; the pane never reads full offscreen words just to measure its grid. */
   readonly measure?: { readonly id: number; readonly word: number };
   /** Searchable facts, without resolving a row's presentation. */
