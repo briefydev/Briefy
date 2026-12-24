@@ -75,7 +75,7 @@ export type Front = FrontTools & Pick<Taken, 'again'> & {
   /** A worker's question, answered in a turn of the chat's own (`front-follow.ts chatAnswers`). */
   readonly asked: AskChat;
   /** What anybody but the person here says to a task or a goal goes through, by who said it (`memory/work-origin.ts`). */
-  readonly heard: (from: Speaker) => Heard;
+  readonly heard: (from: Speaker) => Heard; /** Whether a task or a goal is the user's own work. */ readonly traced: (id: string) => boolean;
   /** A task filed with its fields as fields — the delegate tool's door, opened to the daemon itself (T8: the
    *  sites repo's module tasks). No model on the path; the ack line back. */
   readonly file: (line: string, said: Said) => Promise<string>;
@@ -327,7 +327,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       for (const { line, about } of how?.each ?? [{ line: input.slice(EVENT_PREFIX.length), about: undefined }]) news.lands({ lines: line.split('\n'), routine: how?.routine === true, about });
       return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, ...(how?.news === undefined ? {} : { news: how.news }), answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(); if (!r.ok) throw new Error(r.error); });
     },
-    asked: questions.ask, heard: mine.heard,
+    asked: questions.ask, heard: mine.heard, traced: mine.traced,
     help: slashes.help, cliMenu: slashes.menu,
     file: (line, said) => delegated(growingDoor(() => ({ ...o }), o.growth), line, said), again: taken.again,
     chooseRole: async (role, model) => {

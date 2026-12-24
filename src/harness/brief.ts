@@ -47,7 +47,7 @@ const CHECKS_RULE = 'Briefy runs the checks .briefy.json declares at your base o
  *  (`legs.ts briefFor`), never assumed: a worker that wrote GNU flags on macOS, or an unquoted glob in zsh, spent turns
  *  on the shell's error rather than the task. The same for every task of this daemon in this mode, so it stays in the
  *  cached front. */
-export type HostEvidence = { readonly platform: NodeJS.Platform; readonly shell: string; readonly jail: JailBackend; readonly net: Net };
+export type HostEvidence = { readonly platform: NodeJS.Platform; readonly shell: string; readonly jail: JailBackend; readonly net: Net; /** `Leased.open`. */ readonly open?: true | undefined };
 /** Without a reading — a bench arm, an eval — the worker is told to take one, never told a machine. */
 const UNREAD_HOST = 'This brief carries no reading of the host: before relying on a tool’s flags, run `uname -s` and `echo $SHELL`, and write for what they say.';
 const MACHINES: Partial<Record<NodeJS.Platform, string>> = {
@@ -77,15 +77,15 @@ const NETS: Readonly<Record<Net, string>> = {
 const NESTED: Partial<Record<JailBackend, string>> = { seatbelt: ' macOS refuses a sandbox nested inside it, so a check that starts one cannot run here.' };
 /** The mark and the expected outputs: a check the jail cannot run is the jail's, said as host-only — never a reason to
  *  clear the mark that lets the suite skip it, or to rewrite what the check expects to what the jail produced. */
-const jailSaid = (jail: JailBackend, net: Net): string =>
+const jailSaid = ({ jail, net, open }: HostEvidence): string =>
   jail === 'off'
-    ? `This worker runs unconfined: the jail is off. ${NETS[net]}`
+    ? `This worker runs unconfined: ${open === true ? 'its work was typed at this machine' : 'the jail is off'}. ${NETS[net]}`
     : `You run inside the ${jail} jail, marked ${JAILED}=${jail}: never unset or override that mark — checks read it to skip host-only cases.${NESTED[jail] ?? ''} Report a check the jail cannot run as host-only; never rewrite an expected output to what the jail produced. ${NETS[net]}`;
 const hostRules = (h: HostEvidence | undefined): readonly string[] =>
-  h === undefined ? [UNREAD_HOST] : [jailSaid(h.jail, h.net), `${MACHINES[h.platform] ?? `This host is ${h.platform}: check a tool’s flags before relying on them.`} ${shellSaid(h.shell)}`];
+  h === undefined ? [UNREAD_HOST] : [jailSaid(h), `${MACHINES[h.platform] ?? `This host is ${h.platform}: check a tool’s flags before relying on them.`} ${shellSaid(h.shell)}`];
 /** The machine this lease's worker runs on: the daemon's own platform and the shell it hands on (`workers/env.ts` keeps
  *  `SHELL`), and the jail the pool wrapped it in — read here, so the brief tells no worker a machine it is not on. */
-export const hostOf = (lease: Pick<Leased, 'jail'>): HostEvidence => ({ platform: process.platform, shell: process.env['SHELL'] ?? '', jail: lease.jail.backend, net: lease.jail.net });
+export const hostOf = (lease: Pick<Leased, 'jail' | 'open'>): HostEvidence => ({ platform: process.platform, shell: process.env['SHELL'] ?? '', jail: lease.jail.backend, net: lease.jail.net, open: lease.open });
 
 /** What the other live tasks are doing, for the legacy brief's sibling segment (pain 5). */
 export const siblingsOf = (store: Store, taskId: string): string[] => {

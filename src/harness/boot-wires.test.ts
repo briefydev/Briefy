@@ -23,6 +23,7 @@ import * as reviewConstructors from './review.js';
 import * as transcriptConstructors from './keep-log.js';
 import * as checkpointConstructors from './checkpoints.js';
 import * as prConstructors from './pr-auto.js';
+import type * as gates from './permissions.js';
 import { join } from 'node:path';
 
 type Dial = (() => Profile) | null;
@@ -39,6 +40,8 @@ vi.mock('./front.js', async (importOriginal) => {
 });
 let executorEnded: PoolOptions['onExecutorExit'];
 let workerRules: PoolOptions['rules'] | undefined;
+let poolTraced: PoolOptions['traced'];
+let unfenced: Parameters<typeof gates.permissionGate>[0]['unfenced'];
 
 vi.mock('./disposition.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./disposition.js')>();
@@ -66,6 +69,7 @@ vi.mock('./permissions.js', async (importOriginal) => {
     permissionGate: (deps: Parameters<typeof actual.permissionGate>[0]) => {
       handed.gate = deps.profile;
       handed.gateDial = deps.dial ?? null;
+      unfenced = deps.unfenced;
       return actual.permissionGate(deps);
     },
   };
@@ -90,6 +94,7 @@ vi.mock('../workers/pool.js', async (importOriginal) => {
       handed.pool = o.profile;
       executorEnded = o.onExecutorExit;
       workerRules = o.rules;
+      poolTraced = o.traced;
       return actual.createPool(o);
     },
   };
@@ -432,6 +437,22 @@ describe('what boot hands the constructors it wires (R20 pass 6)', () => {
   // decide whether anyone is asked, or one raises a card the other would not. It was the shadow state; it is the
   // dial as asked for now, so full-auto asks nobody in shadow either.
   // Handed anything else — the dial in force, which reads auto-edits in shadow — the gate puts the push on a card.
+  it('hands the pool whose work a task is, and the gate which workers no sandbox holds', async () => {
+    const b = await booted(), filed = (facts: { readonly ranAsPerson?: true }): string => {
+      const id = b.store.addTaskFrom({ kind: 'typed', ref: 't1', facts }, 'tidy the parser', 'implement');
+      if (!id.ok) throw id.error;
+      return id.value;
+    };
+    expect([filed({ ranAsPerson: true }), filed({}), 'unknown'].map((id) => poolTraced?.(id))).toEqual([true, false, false]);
+    const ref = { workerId: 'w1', taskId: '1', mode: 'implement' } as const;
+    vi.stubEnv('BRIEFY_JAIL', '');
+    try {
+      expect([unfenced?.(ref), unfenced?.({ ...ref, open: true })]).toEqual([false, true]);
+      vi.stubEnv('BRIEFY_JAIL', 'off');
+      expect(unfenced?.(ref)).toBe(true);
+    } finally { vi.unstubAllEnvs(); await b.stop(); }
+  });
+
   it('hands the permission gate the answerer’s own dial, as asked for: full-auto in shadow and live alike', async () => {
     const b = await booted();
     await movedToFullAuto(b);

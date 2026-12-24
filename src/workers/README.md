@@ -12,7 +12,7 @@ it is not an integration diary, a build plan or a performance claim.
 | Worker reports | [report.ts](report.ts) |
 | Native terminal execution | [pty-worker.ts](pty-worker.ts), [pty.ts](pty.ts), [hooks.ts](hooks.ts) |
 | API and local model execution | [raw.ts](raw.ts) |
-| Sandbox and network boundary | [jail.ts](jail.ts), [egress.ts](egress.ts) |
+| Sandbox and network boundary | [sandbox-for.ts](sandbox-for.ts), [jail.ts](jail.ts), [egress.ts](egress.ts) |
 | Model/provider integration | [providers](../providers/) |
 | Task orchestration and verification | [harness](../harness/) |
 
