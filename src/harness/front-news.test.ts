@@ -99,6 +99,12 @@ describe('the front on a model, woken by news', () => {
     return { b, id: (ran.ok ? ran.value.filed[0] : undefined) ?? '' };
   };
 
+  /** The job goes on from where it waited, and merges. */
+  const goesOnToMerge = (b: Awaited<ReturnType<typeof chatOn>>, id: string): void => {
+    for (const state of ['queued', 'running', 'merged']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
+    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+  };
+
   /** On full-auto and on manual: the front hands out one job, now running; `news` lands on its bus — first what must not
    *  wake it, then what may — and `said` is checked against what the model was sent after, on full-auto alone. */
   const onBothDials = async (news: (b: Awaited<ReturnType<typeof chatOn>>, id: string) => { readonly quiet: () => void; readonly landed: () => void }, said: (line: string, id: string) => boolean): Promise<void> => {
@@ -139,8 +145,7 @@ describe('the front on a model, woken by news', () => {
     for (const state of ['running', 'paused']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
     b.bus.emit({ type: 'task.paused', taskId: id, why: 'its plan is spent', lift: `/resume ${id}` });
     await turns(1);
-    for (const state of ['queued', 'running', 'merged']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
-    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+    goesOnToMerge(b, id);
     await turns(2);
     // …in its own words alone: the lines it was given are no part of any turn a screen, a phone or a transcript reads.
     expect(JSON.stringify(heard)).toContain(MODEL_SAID);
@@ -171,8 +176,7 @@ describe('the front on a model, woken by news', () => {
     // Another task's news says nothing new of this one.
     b.bus.emit({ type: 'task.failed', taskId: '99', message: 'verifier: test failed' });
     await b.front.idle();
-    for (const state of ['queued', 'running', 'merged']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
-    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+    goesOnToMerge(b, id);
     await until(() => sent.length > had, WAIT_MS);
     await b.front.idle();
     b.bus.emit({ type: 'task.failed', taskId: '98', message: 'verifier: test failed' });
