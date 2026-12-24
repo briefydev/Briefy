@@ -366,15 +366,18 @@ describe('migrations forever', () => {
     expect(shapeOf(path).version).toBe(SCHEMA_VERSION);
   });
 
-  it('has each browser flow from before a goal could take a picture planned once more, and leaves a phone’s', async () => {
-    const { path, db } = await rewound(71);
+  it.each([
+    ['a browser’s and a phone’s, from before either could', 71, [[null, 3], [null, 3]]],
+    ['a phone’s alone, from before it could', 72, [[false, 3], [null, 3]]],
+  ])('has each flow kept before its goal could take a picture planned once more: %s', async (_what, from, kept) => {
+    const { path, db } = await rewound(from);
     const row = db.prepare("INSERT INTO flows (at, hands, origin, goal_key, goal, start, steps, fingerprint, requests, ok_runs, pays) VALUES (1, ?, 'o', 'g', 'g', 'o', '[]', '[]', '[]', 3, 0)");
     for (const hands of ['browser', 'device']) row.run(hands);
     db.close();
     const store = openedAt(path);
     const flows = ['browser', 'device'].map((hands) => store.flowOf(hands, 'o', 'g'));
     store.close();
-    expect(flows.map((f) => (f.ok ? [f.value?.pays, f.value?.okRuns] : f.error))).toEqual([[null, 3], [false, 3]]);
+    expect(flows.map((f) => (f.ok ? [f.value?.pays, f.value?.okRuns] : f.error))).toEqual(kept);
   });
 
   it('refuses a store a newer Briefy wrote instead of downgrading it', async () => {

@@ -152,7 +152,7 @@ export const taskPatch = (r: BoardRow): Partial<TaskNode> => ({
   dismissed: r.dismissedAt > 0,
   // A review still out on the board's own word is the stage `review.priced` set on the live path: a client that opened
   // mid-review offered the merge the review had not yet let through (the first-time walk, 2026-11-28).
-  stage: r.reviewing === true ? 'review' : stageOf(r.state),
+  stage: r.reviewing === true ? 'review' : stageOf(r.state), inHand: r.inHand === true,
   checks: [],
   costUsd: r.costUsd, listUsd: r.listUsd,
   room: r.room !== '',
@@ -172,7 +172,7 @@ export const livePatch = (was: TaskNode, r: BoardRow): Partial<TaskNode> => {
   return {
     // A known full brief is kept: the board's wire title is deliberately bounded.
     brief: was.brief === '' ? r.brief : was.brief,
-    state, dismissed: r.dismissedAt > 0, summary: r.summary, name: r.name, costUsd: r.costUsd, listUsd: r.listUsd,
+    state, inHand: r.inHand === true, dismissed: r.dismissedAt > 0, summary: r.summary, name: r.name, costUsd: r.costUsd, listUsd: r.listUsd,
     // A full row replaces its facts too: omission is unknown, not the previous head's counts.
     change: r.change, review: r.review, plan: r.plan, mergedAt: r.mergedAt, goalLandedAt: r.goalLandedAt, tokensSpent: r.tokensSpent,
     branch: r.branch ?? was.branch, landsOn: r.landsOn ?? was.landsOn,
@@ -240,6 +240,18 @@ export const reviewPatch = (e: Extract<Stamped, { type: 'review.priced' | 'task.
   ...(e.type === 'task.reviewed' ? { ...standingRow({ ...e, room: was?.room === true }), fixedBy: e.fixTaskId } : {}),
   ...(e.type === 'task.review-accepted' ? { lastAction: e.noted ?? `Owner accepted open findings; follow-up tasks ${e.followups}` } : {}),
 });
+
+const repatched = (t: Tree, task: TaskNode): Tree => ({ ...t, tasks: replaceTask(t.tasks, task.taskId, task) });
+
+/** **A paused review reads nothing**: the work it was to read is yours until the review goes on (`harness/review-out.ts`). */
+export const readerMoved = (t: Tree, e: Stamped): Tree => {
+  if (e.type !== 'task.paused' && e.type !== 'task.resumed') return t;
+  const reader = t.tasks[e.taskId], of = reader?.mode === 'review' ? t.tasks[reader.reviewOf ?? ''] : undefined;
+  return of?.state === 'done' ? repatched(t, { ...of, stage: e.type === 'task.resumed' ? 'review' : '' }) : t;
+};
+
+/** What Briefy had in hand is asked afresh after a gap: the rows read then say what it still holds. */
+export const handsAsked = (t: Tree): Tree => Object.values(t.tasks).filter((task) => task.inHand).reduce((acc, task) => repatched(acc, { ...task, inHand: false }), t);
 
 /** The places `wip.changed` says: the workers', and the reviews' where the record carries them (older ones do not). */
 export const slotsPatch = (t: Pick<Tree, 'reviews'>, e: Extract<Stamped, { type: 'wip.changed' }>): Pick<Tree, 'wip' | 'reviews'> =>

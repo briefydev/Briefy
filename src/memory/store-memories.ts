@@ -181,10 +181,10 @@ export const MEMORY_SCOPE_V56: readonly string[] = [
   INDEX_GOAL_SCOPE,
 ];
 
-/** v73: whose each fact is. The store's upgrade says it once of every fact kept before anybody asked, all of them read as
+/** v74: whose each fact is. The store's upgrade says it once of every fact kept before anybody asked, all of them read as
  *  the person's until then; a fact written since is theirs only where its writer said so. */
 export const MEMORY_OWNER_SCHEMA = 'CREATE TABLE IF NOT EXISTS memory_owner (memory_id INTEGER PRIMARY KEY)';
-export const MEMORY_OWNER_V73: readonly string[] = [MEMORY_OWNER_SCHEMA, 'INSERT OR IGNORE INTO memory_owner (memory_id) SELECT rowid FROM memories'];
+export const MEMORY_OWNER_V74: readonly string[] = [MEMORY_OWNER_SCHEMA, 'INSERT OR IGNORE INTO memory_owner (memory_id) SELECT rowid FROM memories'];
 
 export const MEMORIES_SCHEMA =
   "CREATE VIRTUAL TABLE memories USING fts5(text, tags, kind UNINDEXED, source UNINDEXED, at UNINDEXED, provenance UNINDEXED, confidence UNINDEXED, expires_at UNINDEXED, why UNINDEXED, confirmed UNINDEXED, tokenize = 'porter unicode61');";

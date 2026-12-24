@@ -187,7 +187,7 @@ describe('a folder grown into a repo in place, heard by the client standing in i
 });
 
 describe('the chat’s plan, as its CLI says it', () => {
-  it('is kept with the chat it belongs to and asks the daemon for nothing; a worker’s or a room’s word is not the chat’s', () => {
+  it('is kept with the chat it belongs to and asks the daemon for nothing; a room’s refusal, which names no reset, is not the plan’s', () => {
     const front = { id: 'fake:a', model: 'a', mark: '', short: '', quota: 'plan' as const, selected: true, priced: true, allowanceAdapter: 'agent-x' };
     const s = createSession({ ...props, fronts: { chosen: true, fronts: [front, { ...front, id: 'fake:b', allowanceAdapter: 'agent-y' }], roles: [] } }, { cols: 100, rows: 30 });
     const on = repoEvents(s, { say: () => undefined, switchRepo: () => Promise.resolve(), sentHere: () => false, afterTurn: () => undefined, reposChanged: () => undefined, rechat: () => undefined, listed: here });

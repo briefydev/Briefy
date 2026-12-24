@@ -20,11 +20,11 @@ import { mergeTask } from './results.js';
 import { legProgress } from './task-fixture.js';
 
 /** A real detached task checkout and leg, with only the worker's stream scripted. No helper commits its report. */
-const reportedTask = async (o: { readonly mode?: Mode; readonly answer?: true; readonly attribution?: string; readonly subject?: string; readonly files?: Readonly<Record<string, string>>; readonly capability?: Capability } = {}) => {
+const reportedTask = async (o: { readonly mode?: Mode; readonly answer?: true; readonly attribution?: string; readonly subject?: string; readonly branch?: string; readonly files?: Readonly<Record<string, string>>; readonly capability?: Capability } = {}) => {
   const repo = await fixtureRepo({ ...o.files, 'a.txt': 'before\n', 'gone.txt': 'remove\n', 'from.txt': 'rename\n', 'AGENTS.md': 'Keep the public API.\n', '.briefy.json': JSON.stringify({ checks: [], attribution: o.attribution ?? 'none', identity: 'Project Helper <helper@example.test>' }) }, o.subject ?? 'Keep the base');
   gitIn(repo, ['config', 'user.name', 'Project Owner']);
   gitIn(repo, ['config', 'user.email', 'owner@example.test']);
-  const { w } = await workedCheckout('fix/report-save', { repo });
+  const { w } = await workedCheckout(o.branch ?? 'fix/report-save', { repo });
   const h = bootHarness(repo), mode = o.mode ?? 'implement';
   onTestFinished(() => { h.store.close(); });
   h.store.ensureTask('7', 'Update a.txt', mode);
@@ -153,6 +153,11 @@ it('takes a subject only as the repo’s history writes them: a plain one never 
   const t = await reportedTask({ subject: 'chore: keep the base' });
   expect(await committedAs(t, 'Update the note\n\nRefs: SHOP-41')).toBe('fix: Keep the update');
   expect(await committedAs(t, 'fix(notes): update the note\n\nRefs: SHOP-41')).toBe('fix(notes): update the note\n\nRefs: SHOP-41');
+});
+
+it('words the headline with no type where nobody said the kind of change', async () => {
+  const t = await reportedTask({ subject: 'chore: keep the base', branch: 'feat/report-save' });
+  expect(await committedAs(t, 'Update the note')).toBe('Keep the update');
 });
 
 it('accepts worker-created commits and repeated reports without adding empty commits', async () => {

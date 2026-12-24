@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { BRANCH_CHARS, branchOf, goalBranchOf, refRootOf, slugOf, typeOf, uniqueBranch } from './branch.js';
+import { BRANCH_CHARS, branchOf, goalBranchOf, refRootOf, slugOf, statedType, typeOf, uniqueBranch } from './branch.js';
 
 describe('a branch a person recognises', () => {
   it('is <type>/<slug>, the type from the mode, the filer or the line’s own conventional prefix', () => {
@@ -86,5 +86,10 @@ describe('a branch a person recognises', () => {
     expect(refRootOf('briefy/slot-1-ab-1')).toBe('briefy');
     // A name with no slash has no root: `refs/heads` itself is never handed to a worker.
     expect(refRootOf('main')).toBe('');
+  });
+
+  it('reads the kind of change a branch states, and none from the name work of no stated kind gets', () => {
+    expect(['fix/login', 'docs/flags', 'chore/review'].map(statedType)).toEqual(['fix', 'docs', 'chore']);
+    for (const branch of [branchOf({ mode: 'implement', line: 'the total is wrong' }), 'someone/login', 'constructor/x', 'main']) expect(statedType(branch)).toBe('');
   });
 });

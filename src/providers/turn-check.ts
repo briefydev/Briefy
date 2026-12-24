@@ -4,7 +4,7 @@
 // Briefy guesses none), Briefy runs the check itself, in the chat shell's read-only look jail (`harness/shell.ts
 // lookFirst`), bounded by the shell's own time. A red there may be the jail's doing, such as a script that removes and
 // rebuilds its output folder, so it is run again in a throwaway of the same files, which it may write, and that run
-// decides. What changed is read from git, never from the calls: the folder's files as
+// decides, unless the throwaway lacks ignored files the folder has and the files from before the turn fail in one too. What changed is read from git, never from the calls: the folder's files as
 // a tree when the turn began against the tree now, so a change made by a shell line counts as an edit does. Passed: the
 // turn ends, with the run drawn as one shell row and its fact. Failed: the model is told once, with the failing output, so
 // it fixes it (`harness/turn.ts`). Failed the same way on the tree the turn began with: drawn, not sent back. A check
@@ -40,12 +40,13 @@ const checkFor = (fit: readonly DeclaredCheck[]): DeclaredCheck | undefined => f
 
 /** A run's end: passed or not, what it printed, and what a pass says beside its count. Null where it could not say: no
  *  jail here, or the jail did not start. `stopped`: it met its time limit, so it says nothing of the code. `unrun`: why it
- *  could not be run where it may write what it needs, so its red says nothing of the code either. */
-export type Ran = { readonly ok: boolean; readonly output: string; readonly note?: string; readonly stopped?: true; readonly unrun?: string };
+ *  could not be run where it may write what it needs, so its red says nothing of the code either. `lacks`: the ignored
+ *  files of the folder its copy had not, by name alone, where the check did not pass in such a copy before the change either. */
+export type Ran = { readonly ok: boolean; readonly output: string; readonly note?: string; readonly stopped?: true; readonly unrun?: string; readonly lacks?: readonly string[] };
 /** Whether a run ended without a word on the code: neither passed nor failed. */
-const silent = (r: Ran): boolean => r.stopped === true || r.unrun !== undefined;
+const silent = (r: Ran): boolean => r.stopped === true || r.unrun !== undefined || r.lacks !== undefined;
 /** What a run is made on: the folder as it stands, or `tree`, its files as they were; `signal` ends it with its turn. */
-type On = { readonly tree?: string; /** When the turn began: an ignored file changed since is the turn's. */ readonly since?: number; readonly signal?: AbortSignal | undefined };
+type On = { readonly tree?: string; /** The files as the turn began with them, as a tree; HEAD's where it is not known. */ readonly began?: string; /** When the turn began: an ignored file changed since is the turn's. */ readonly since?: number; readonly signal?: AbortSignal | undefined };
 /** `files`: the folder's files now, as a tree. */
 export type Checking = { readonly run: (cwd: string, check: DeclaredCheck, on: On) => Promise<Ran | null>; readonly files: (cwd: string) => Promise<Result<string, string>> };
 
@@ -80,9 +81,47 @@ const lookIn = async (cwd: string, dir: string, command: string, signal: AbortSi
   return ran === null ? null : { ...ran, output: ran.output.replaceAll(real(at), cwd).replaceAll(at, cwd) };
 };
 
+/** The ignored files and folders of the checkout `cwd` is in that the copy at `dir` has not, by the names git gives them: a
+ *  folder ignored whole is one name, and one the check made again there is not missing. Never read, never copied: a
+ *  secret stays where you keep it. `but`: those left out on purpose. None where git could not say. */
+const lackedAt = async (cwd: string, dir: string, but: readonly string[] = []): Promise<readonly string[]> => {
+  const top = await daemonGit(cwd, ['rev-parse', '--show-toplevel']);
+  const said = top.ok ? await daemonGit(top.value.trim(), ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory'], { raw: true }) : top;
+  const names = said.ok ? said.value.split('\0').filter((name) => name !== '' && !but.includes(name)) : [];
+  const there = await Promise.all(names.map((name) => tryCatch(() => lstat(join(dir, name)))));
+  return names.filter((_, i) => there[i]?.ok !== true);
+};
+
+type InCopy = { readonly ran: Ran; /** What the copy had not of the folder's ignored files, where the run is red. */ readonly lacks: readonly string[] };
+/** The check run in a throwaway holding `tree`, or why it could not be. */
+const treeLook = async (cwd: string, c: DeclaredCheck, tree: Result<string, string>, signal: AbortSignal | undefined): Promise<Result<InCopy, string>> => {
+  const head = await daemonGit(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']);
+  const out = head.ok ? await laidAt(cwd, head.value.trim(), tree) : err(head.error.message);
+  if (!out.ok) return out;
+  try {
+    const ran = await lookIn(cwd, out.value.dir, c.run, signal);
+    return ran === null ? err('its sandbox did not start') : ok({ ran, lacks: ran.ok ? [] : await lackedAt(cwd, out.value.dir) });
+  } finally {
+    await out.value.drop();
+  }
+};
+
+/** **Whether a copy's red may be for want of ignored files**: `lacks`, unless the check passes on `before`, the files from
+ *  before the change, in a copy that lacks them too. It needs none of them then, and the red is the change's. */
+const inDoubt = async (cwd: string, c: DeclaredCheck, lacks: readonly string[], o: { readonly before: string; readonly signal: AbortSignal | undefined }): Promise<Pick<Ran, 'lacks'>> => {
+  const then = lacks.length === 0 ? null : await treeLook(cwd, c, ok(o.before), o.signal);
+  return then === null || (then.ok && then.value.ran.ok) ? {} : { lacks };
+};
+const HEAD_FILES = 'HEAD^{tree}';
+
 /** What a check's own files are read and run on: those the turn changed (null where git could not say), the folder's files
  *  as a tree, and the run on them as they stand. */
 type Pinned = { readonly paths: readonly string[] | null; readonly tree: () => Promise<Result<string, string>>; readonly left: () => Promise<Ran | null>; readonly signal: AbortSignal | undefined };
+/** A run with a check's own files as HEAD has them, its red read beside what its copy lacks (`inDoubt`). */
+const pinnedRed = async (cwd: string, c: DeclaredCheck, ran: Ran | null, o: Pinned & { readonly dir: string }): Promise<Ran | null> => {
+  if (ran === null || ran.ok || silent(ran)) return ran;
+  return { ...ran, ...(await inDoubt(cwd, c, await lackedAt(cwd, o.dir, o.paths ?? []), { before: HEAD_FILES, signal: o.signal })) };
+};
 /** **The check with its own files as HEAD has them**, where the checkout changed one (`workers/check-files.ts`): run as
  *  the checkout stands, then in a throwaway of its files with those laid back as HEAD has them; the owner's checkout is
  *  never written. A pass says it ran so; a red is the check's own, said the same way. */
@@ -92,23 +131,10 @@ const pinnedLook = async (cwd: string, c: DeclaredCheck, o: Pinned): Promise<Ran
     last.ran = ran;
     return { name: c.name, ok: ran?.ok === true, evidence: ran?.output ?? '', said: ran !== null };
   };
-  const row = await pinnedCheck({ name: c.name, cwd, ref: 'HEAD', from: 'HEAD', paths: o.paths, cut: async (head) => laidAt(cwd, head, await o.tree()), asLeft: async () => rowOf(await o.left()) }, async (dir) => rowOf(await lookIn(cwd, dir, c.run, o.signal)));
+  const row = await pinnedCheck({ name: c.name, cwd, ref: 'HEAD', from: 'HEAD', paths: o.paths, cut: async (head) => laidAt(cwd, head, await o.tree()), asLeft: async () => rowOf(await o.left()) }, async (dir) => rowOf(await pinnedRed(cwd, c, await lookIn(cwd, dir, c.run, o.signal), { ...o, dir })));
   if ('unrun' in row) return { ok: false, output: '', unrun: row.evidence };
   if (!row.said) return null;
   return row.ok ? { ok: true, output: row.evidence, note: row.evidence.split('\n', 1).join('') } : { ...last.ran, ok: false, output: row.evidence };
-};
-
-/** The check run in a throwaway holding `tree`, or why it could not be. */
-const treeLook = async (cwd: string, c: DeclaredCheck, tree: Result<string, string>, signal: AbortSignal | undefined): Promise<Result<Ran, string>> => {
-  const head = await daemonGit(cwd, ['rev-parse', '--verify', 'HEAD^{commit}']);
-  const out = head.ok ? await laidAt(cwd, head.value.trim(), tree) : err(head.error.message);
-  if (!out.ok) return out;
-  try {
-    const ran = await lookIn(cwd, out.value.dir, c.run, signal);
-    return ran === null ? err('its sandbox did not start') : ok(ran);
-  } finally {
-    await out.value.drop();
-  }
 };
 
 /** The last of a long output, from a line's start: what a failing run's reason carries. */
@@ -122,18 +148,23 @@ const tailOf = (output: string, chars = TAIL_CHARS): string => {
 };
 
 const HERE = 'in your folder, where Briefy lets a check write only ignored build folders';
+/** A red in the folder and one in a copy of it that are not the same red, each run's output said. */
+const twoReds = (here: Ran, there: Ran): Ran => ({
+  ok: false, output: [`The end of what it printed ${HERE}:`, tailOf(here.output, EACH_CHARS), 'The end of what it printed in a copy of your files, where it may write:', tailOf(there.output, EACH_CHARS)].join('\n'),
+});
 /** **The check on the folder as it stands**, and a red once more where the script may write whatever it does: the folder's
  *  jail refuses writes a project's own script may need, and no word it prints proves that. A pass there is the
- *  answer; red both ways is a red, each run's output said where they differ. */
-const standing = async (cwd: string, c: DeclaredCheck, tree: () => Promise<Result<string, string>>, signal: AbortSignal | undefined): Promise<Ran | null> => {
+ *  answer; red both ways is a red, each run's output said where they differ. But where they differ and the copy lacks
+ *  ignored files the check may need (`inDoubt`), the check could not be made here. */
+const standing = async (cwd: string, c: DeclaredCheck, tree: () => Promise<Result<string, string>>, { before, signal }: { readonly before: string; readonly signal: AbortSignal | undefined }): Promise<Ran | null> => {
   const here = ranOf(await lookFirst(cwd, c.run, signal));
   if (here === null || here.ok || silent(here) || signal?.aborted === true) return here;
   const copy = await treeLook(cwd, c, await tree(), signal);
   if (!copy.ok) return { ...here, unrun: `it failed ${HERE}, and it could not be run in a copy of your files: ${copy.error}` };
-  const there = copy.value;
+  const there = copy.value.ran;
   if (there.ok) return { ...there, note: `· it passed in a copy of your files; it did not ${HERE}` };
   if (silent(there) || sameRed({ check: { ok: false, evidence: here.output }, dir: cwd }, { check: { ok: false, evidence: there.output }, dir: cwd }) !== null) return there;
-  return { ok: false, output: [`The end of what it printed ${HERE}:`, tailOf(here.output, EACH_CHARS), 'The end of what it printed in a copy of your files, where it may write:', tailOf(there.output, EACH_CHARS)].join('\n') };
+  return { ...twoReds(here, there), ...(await inDoubt(cwd, c, copy.value.lacks, { before, signal })) };
 };
 
 /** The paths that differ between trees, or a tree and the checkout, as git names them; null where git could not say. */
@@ -152,7 +183,7 @@ const leftSince = async (cwd: string, globs: readonly string[], since: number): 
   return left.filter((_, i) => { const at = changed[i]; return at?.ok === true && at.value.ctimeMs >= since; });
 };
 
-const jailedRun: Checking['run'] = async (cwd, check, { tree: past, since, signal }) => {
+const jailedRun: Checking['run'] = async (cwd, check, { tree: past, began = HEAD_FILES, since, signal }) => {
   if (!(await shellJail(cwd)).ok) return null;
   // One tree of the files, new ones too: read for what changed, and laid into the throwaway.
   let read: Promise<Result<string, string>> | undefined;
@@ -163,9 +194,9 @@ const jailedRun: Checking['run'] = async (cwd, check, { tree: past, since, signa
     return made === null || wrote === null ? null : [...new Set([...made, ...wrote])];
   });
   const left = async (): Promise<Ran | null> => {
-    if (past === undefined) return standing(cwd, check, tree, signal);
+    if (past === undefined) return standing(cwd, check, tree, { before: began, signal });
     const ran = await treeLook(cwd, check, ok(past), signal);
-    return ran.ok ? ran.value : null;
+    return ran.ok ? ran.value.ran : null;
   };
   return paths?.length === 0 ? left() : pinnedLook(cwd, check, { paths, tree, left, signal });
 };
@@ -179,12 +210,23 @@ export const factOf = (check: Pick<DeclaredCheck, 'name' | 'run'>, ran: Ran): st
 const endOf = (ran: Ran): string => {
   if (ran.ok) return 'passed';
   if (ran.stopped === true) return 'stopped at its time limit, so this change is not checked';
+  if (ran.lacks !== undefined) return 'could not be checked here, so this change is not checked';
   return ran.unrun === undefined ? 'failed' : 'could not run, so this change is not checked';
 };
+/** The most missing names a row lists; the rest are counted, with the command that lists them. */
+const NAMED = 10;
+/** Why a run says nothing of the code, on a line of its own. */
+const whyOf = ({ unrun, lacks = [] }: Ran): readonly string[] => {
+  if (unrun !== undefined) return [unrun];
+  const more = lacks.length > NAMED ? `, and ${String(lacks.length - NAMED)} more (git status --ignored lists them)` : '';
+  return lacks.length === 0 ? [] : [`it was run in a copy of your files, which does not have the ignored files in your folder: ${lacks.slice(0, NAMED).join(', ')}${more}. It did not pass in such a copy before this change either, so its failure there does not show that the change is wrong`];
+};
 
-/** What the model reads when its turn goes on. */
-const failedReason = (check: DeclaredCheck, output: string): string =>
-  [`Briefy ran this project's declared check ${check.name} after your change, and it failed:`, `$ ${check.run}`, tailOf(output), 'Fix the cause, then finish.'].join('\n');
+/** What the model reads when its turn goes on. A red in doubt (`lacks`) is told as one, for it to judge. */
+const failedReason = (check: DeclaredCheck, r: Ran): string => {
+  const [head, end] = r.lacks === undefined ? ['and it failed:', ['Fix the cause, then finish.']] : ['and could not tell whether the change passes:', [...whyOf(r), 'Those missing files may be the cause, or your change may be. Judge by the output: fix what is yours, then finish.']];
+  return [`Briefy ran this project's declared check ${check.name} after your change, ${head}`, `$ ${check.run}`, tailOf(r.output), ...end].join('\n');
+};
 
 const commandOf = (input: unknown): string | null => (isObject(input) && typeof input['command'] === 'string' && input['background'] !== true ? input['command'].trim() : null);
 
@@ -219,7 +261,7 @@ export const turnCheck = ({ bus, turnId, cwd, checks }: Watched, checking: Check
     }
   };
   const drawn = (check: DeclaredCheck, r: Ran, ms: number): void => {
-    const callId = `${CHECKED_ID}${randomUUID()}`, said = [factOf(check, r), ...(r.unrun === undefined ? [] : [r.unrun]), ...(r.ok || r.stopped === true || r.output === '' ? [] : [tailOf(r.output)]), ...(r.note === undefined ? [] : [r.note])].join('\n');
+    const callId = `${CHECKED_ID}${randomUUID()}`, said = [factOf(check, r), ...whyOf(r), ...(r.ok || r.stopped === true || r.output === '' ? [] : [tailOf(r.output)]), ...(r.note === undefined ? [] : [r.note])].join('\n');
     bus.emit({ type: 'tool.called', turnId, callId, name: 'shell', input: { command: check.run } });
     bus.emit({ type: 'tool.result', turnId, callId, name: 'shell', output: r.ok ? said : { error: said, ...(silent(r) ? { stopped: true } : {}) }, ms });
   };
@@ -244,14 +286,19 @@ export const turnCheck = ({ bus, turnId, cwd, checks }: Watched, checking: Check
   const ended = (due: { readonly check: DeclaredCheck; readonly tree: string }, now: Ran, o: { readonly before: boolean; readonly ms: number }): string | null => {
     ran.set(due.check.run.trim(), Promise.resolve(due.tree));
     drawn(due.check, { ...now, ...(o.before ? { note: '· it failed before this turn’s change too, so it is not sent back' } : {}) }, o.ms);
-    if (now.ok || silent(now) || sent || o.before) return null;
+    if (now.ok || (silent(now) && now.lacks === undefined) || sent || o.before) return null;
     sent = true;
-    return failedReason(due.check, now.output);
+    return failedReason(due.check, now);
+  };
+  /** The check run on the folder as the turn leaves it. */
+  const checked = async (check: DeclaredCheck, signal: AbortSignal | undefined): Promise<Ran | null> => {
+    const tree = await began;
+    return checking.run(cwd, check, { since, signal, ...(tree === null ? {} : { began: tree }) });
   };
   const settled = async (signal: AbortSignal | undefined): Promise<string | null> => {
     const over = (): boolean => signal?.aborted === true;
     const due = await owed(), started = performance.now();
-    const now = due === null || over() ? null : await checking.run(cwd, due.check, { since, signal });
+    const now = due === null || over() ? null : await checked(due.check, signal);
     // A turn the person stopped while its check ran is over: nothing more is run for it, or said on it.
     if (due === null || now === null || over()) return null;
     const before = !now.ok && !silent(now) && !sent && (await redBefore(due.check, now, signal));

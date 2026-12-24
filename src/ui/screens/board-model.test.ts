@@ -417,6 +417,11 @@ it('keeps check news on cheap row entries and refreshes the selected row’s tab
   expect(title(retry)).toBe('Board   Changes   Review   Checks ●');
   const refused = advance(retry, ev({ type: 'task.verified', taskId: '84', passed: false, checks: [{ name: 'test', ok: false, rule: '', evidence: 'broken' }] }));
   expect(title(refused)).toBe('Board   Changes   Review   Checks ✗');
+  // Red once and green again on the quick checks, then returned by the verdict: the older green is not the last word.
+  const again = advance(red, ev({ type: 'task.progress', taskId: '84', check: 'test', ok: true, ms: 10, runs: 3 }));
+  expect(title(again)).toBe('Board   Changes   Review   Checks ✓');
+  const once = advance(again, ev({ type: 'task.verified', taskId: '84', passed: false, checks: [{ name: 'committed', ok: false, rule: '', evidence: 'uncommitted: ?? c.txt', once: true }] }));
+  expect([title(once), title(advance(once, started('84')))]).toEqual(['Board   Changes   Review   Checks ✗', 'Board   Changes   Review   Checks ✗']);
   const renewed = advance(advance(refused, started('84')), ev({ type: 'task.progress', taskId: '84', check: 'test', ok: true, ms: 10, runs: 3 }));
   expect(title(renewed)).toBe('Board   Changes   Review   Checks ✓');
 });
@@ -621,6 +626,23 @@ describe('the board’s rows', () => {
     const back = board([priced, ev({ type: 'task.reviewed', taskId: '83', reviewTaskId: '90', adapter: 'x', blockers: 0, blocking: 0, fixTaskId: '', findings: [], unread: 'book.xlsx' })]);
     expect([row(back)?.section, needsYou(back)]).toEqual(['needs you', before]);
     expect(row(back)?.body).toContain('not reviewed: the reviewer could not read book.xlsx');
+  });
+
+  it.each([24, 40, 70])('draws a finished task Briefy still has in hand under Working, %i columns wide, live and restored alike', (width) => {
+    const base = frameOf(), wire = { ...boardRow(82, 'done'), brief: 'build a react app with vite', summary: 'the app runs', inHand: true };
+    const said = (by: { readonly inHand: boolean }): Stamped => ev({ type: 'task.row', taskId: '83', row: { ...wire, ...by } });
+    const drawn = (tree: FrameInput['live']['tree']) => {
+      const board = boardOf({ ...base, question: null, live: { ...base.live, waiting: new Set(), tree } }, { focused: false });
+      return { board, text: boardPane(board, { x: 0, y: 0, w: width, h: 14 }).lines.slice(0, 14).map((cells) => cells.map((cell) => cell.text).join('').trimEnd()) };
+    };
+    const finished = run('83', 'build a react app with vite').reduce(reduceTree, emptyTree());
+    for (const tree of [reduceTree(finished, said({ inHand: true })), restoreTree([wire])]) {
+      const { board, text } = drawn(tree), row = board.rows.find((r) => r.key === '83');
+      expect([row?.section, row?.word.text, row?.body, needsYou(board)]).toEqual(['running', 'finishing', 'the app runs', 0]);
+      expect(text.findIndex((l) => /Working\s+1/u.test(l))).toBeGreaterThan(text.findIndex((l) => /Needs you\s+0/u.test(l)));
+    }
+    const back = drawn(reduceTree(reduceTree(finished, said({ inHand: true })), said({ inHand: false })));
+    expect([back.board.rows.find((r) => r.key === '83')?.section, needsYou(back.board)]).toEqual(['needs you', 1]);
   });
 
   // 2026-11-26: the owner's board said "Needs you 187"; 60 of those rows were fixes of work that had merged days before.
