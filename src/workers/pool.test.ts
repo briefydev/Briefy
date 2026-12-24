@@ -76,7 +76,7 @@ const withHomeScratch = async (run: () => Promise<void>): Promise<void> => {
 
 /** A pool over one scripted adapter, recording the model every spawn was given. `on` puts a second pool over a
  *  repo the first one already used, which is the only way to write down what a daemon restart does to it. */
-type Spawned = { readonly id: string; readonly home: string | null; readonly model: string | null; readonly profile: string; readonly context: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly toolOwner: string | undefined; readonly forbid: SpawnOptions['forbid']; readonly textOnly: true | undefined; readonly asks: SpawnOptions['onPermission']; readonly asYou: SpawnOptions['asYou']; readonly allowHost: SpawnOptions['allowHost'] };
+type Spawned = { readonly id: string; readonly home: string | null; readonly model: string | null; readonly profile: string; readonly context: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly toolOwner: string | undefined; readonly forbid: SpawnOptions['forbid']; readonly textOnly: true | undefined; readonly asks: SpawnOptions['onPermission']; readonly asYou: SpawnOptions['asYou']; readonly allowHost: SpawnOptions['allowHost']; /** Whether it is offered a run outside the sandbox. */ readonly outside: boolean };
 const envOf = (spawned: readonly Spawned[], id: string): Spawned['env'] => {
   const seen = spawned.findLast((s) => s.id === id);
   if (seen === undefined) throw new Error(`no spawn for ${id}`);
@@ -180,7 +180,7 @@ const poolOn = async (o: { readonly spareModel: () => string | null; readonly ad
   bus.subscribe((e) => events.push(e));
   const scripted = adapterOf((s) => {
     const lease = s.toolBridge?.register([{ name: 'browser', description: 'Task browser', inputSchema: { type: 'object' } }], () => Promise.resolve(ok('task browser')));
-    spawned.push({ id: s.workerId, home: s.vendorHome, model: s.model ?? null, profile: s.profile, context: (s.context ?? []).map((c) => c.name), env: spawnEnv(s), toolOwner: lease?.owner, forbid: s.forbid, textOnly: s.textOnly, asks: s.onPermission, asYou: s.asYou, allowHost: s.allowHost });
+    spawned.push({ id: s.workerId, home: s.vendorHome, model: s.model ?? null, profile: s.profile, context: (s.context ?? []).map((c) => c.name), env: spawnEnv(s), toolOwner: lease?.owner, forbid: s.forbid, textOnly: s.textOnly, asks: s.onPermission, asYou: s.asYou, allowHost: s.allowHost, outside: s.browser?.outside !== undefined });
     // This pool test never runs a turn: the worker only has to exist, be identifiable and be closable.
     return async function* send(): AsyncGenerator<WorkerEvent> {
       await Promise.resolve();
@@ -862,11 +862,12 @@ describe('whose work a worker runs', () => {
   };
   const kind = (l: Leased): readonly [JailBackend, boolean] => [l.jail.backend, l.open === true];
 
-  it('opens the user’s own work alone, and tells the gate which of its workers is open', async () => {
+  it('opens the user’s own work alone, offers a run outside to the other alone, and tells the gate which of its workers is open', async () => {
     const { pool, spawned, askedBy } = await ownOn();
     try {
       const leases = [await start(pool, OWN), await start(pool, '2')];
       expect(leases.map(kind)).toEqual([['off', true], ['seatbelt', false]]);
+      expect(leases.map((l) => spawned.find((s) => s.id === l.worker.id)?.outside)).toEqual([false, true]);
       for (const l of leases) await spawned.find((s) => s.id === l.worker.id)?.asks(LOOK);
       expect(askedBy.map((ref) => [ref.taskId, ref.open])).toEqual([[OWN, true], ['2', undefined]]);
     } finally { await pool.close(); }

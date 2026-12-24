@@ -13,7 +13,7 @@ import { err, ok, tryCatch } from '../core/result.js';
 import type { WorkerAdapter } from './adapter.js';
 import type { WorkerGitResult } from './worker-git.js';
 import { tempDir } from './fixture.js';
-import { terminalWith } from './terminal-env-fixture.js';
+import { launchWith, terminalWith } from './terminal-env-fixture.js';
 import { couldOpen, opensOn } from './sandbox-for.js';
 import type { TerminalEnvironment } from './terminal-env.js';
 
@@ -168,7 +168,7 @@ describe('whether a worker starts open', () => {
   it('reads git for the checks of work as a whole in the shell checks run in, at each checkout of theirs', async () => {
     holdSettings({ [REPO]: { ownWork: 'open' } });
     const terminal = terminalWith({ SHELL: '/bin/bash' }), asked: (readonly string[])[] = [], said: string[] = [];
-    const open: typeof LAUNCH = { ...LAUNCH, launch: (_cwd, onPermission) => ({ onPermission, asYou: { start: () => Promise.reject(new Error('not started')), ended: () => undefined } }), unasked: (_git: string, { each }: { readonly each: readonly { readonly shell: string }[] }) => { asked.push(each.map((one) => one.shell)); return Promise.resolve(said.shift() ?? null); } };
+    const open: typeof LAUNCH = { ...LAUNCH, launch: (_cwd, onPermission) => ({ onPermission, asYou: launchWith({ start: () => Promise.reject(new Error('not started')) }) }), unasked: (_git: string, { each }: { readonly each: readonly { readonly shell: string }[] }) => { asked.push(each.map((one) => one.shell)); return Promise.resolve(said.shift() ?? null); } };
     const starts = opensOn({ ...POOL, open, terminalOf: () => terminal, sharedRun: () => ({ terminal }), onPermission: () => Promise.resolve('deny') });
     await starts.readGit({ ...START, adapter: { capability: { ...CLI, mayOpen: '$SHELL' } } }, reads());
     const held: unknown = expect.objectContaining({ terminal }), opens: unknown = expect.objectContaining({ opened: held });

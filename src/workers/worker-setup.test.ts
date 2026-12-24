@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { yoursOf } from './pool-shared.js';
 import { setupNow } from './setup-stamp.js';
 import { carryRepo, carrySetup, hookScripts, projectSetup, setupStamp, stillAsks, workerSettings, workerSetupCheck, workerShares } from './worker-setup.js';
-import { settingsLeftOut } from './claude-settings.js';
+import { narrowingIn, settingsLeftOut } from './claude-settings.js';
 import { jailedHooks } from './own-programs.js';
 import { seedOwnConfig } from './own-config.js';
 import { tempDir } from './fixture.js';
@@ -40,6 +40,24 @@ describe('the developer’s settings, as a headless worker reads them', () => {
   it('hands a worker each path rule of theirs with the paths it has where they keep their settings', () => {
     const permissions = { ask: ['Edit(src/**)'], deny: ['Read(/keys/**)', 'Read(//etc/**)', 'Edit(~/x)'] };
     expect(workerSettings({ permissions }, MINE)).toEqual({ ...SET, permissions: { ask: ['Edit(src/**)'], deny: [`Read(/${MINE}/keys/**)`, 'Read(//etc/**)', 'Edit(~/x)'] } });
+  });
+
+  it('brings their own sandbox, auto mode and allow rules to a worker with no sandbox alone', () => {
+    const own = { sandbox: { enabled: true }, autoMode: { allow: ['Runs the project’s checks'] }, permissions: { allow: ['Bash(npm test)'], deny: ['Read(./.env)'], defaultMode: 'auto', additionalDirectories: ['/'] } };
+    expect(workerSettings(own, MINE)).toEqual({ ...SET, permissions: { deny: ['Read(./.env)'] } });
+    expect(workerSettings(own, MINE, { open: true })).toEqual({ sandbox: own.sandbox, autoMode: own.autoMode, ...SET, permissions: { allow: ['Bash(npm test)'], deny: ['Read(./.env)'] } });
+    expect(settingsLeftOut(own, { open: true })).toEqual(['your settings permissions.defaultMode, permissions.additionalDirectories left out: it can answer a permission for you']);
+  });
+
+  it('hands a worker with no sandbox each path rule of theirs with the paths it has where they keep their settings', () => {
+    const permissions = { allow: ['Read(/notes/**)', 'Bash(npm test)'], ask: ['Edit(src/**)'], deny: ['Read(/keys/**)', 'Read(//etc/**)', 'Edit(~/x)'] };
+    expect(workerSettings({ permissions }, MINE, { open: true })).toEqual({ ...SET, permissions: { allow: [`Read(/${MINE}/notes/**)`, 'Bash(npm test)'], ask: ['Edit(src/**)'], deny: [`Read(/${MINE}/keys/**)`, 'Read(//etc/**)', 'Edit(~/x)'] } });
+  });
+
+  it('reads of a repository’s settings its deny and ask rules alone, a path from its folder said from the disk’s root', () => {
+    const rules = ['Read(/keys/**)', 'Edit(//etc/**)', 'Read(~/x)', 'Read(!sample.env)', 'Bash(/usr/bin/make:*)', 7];
+    expect(narrowingIn({ env: { A: 'b' }, permissions: { deny: rules, allow: ['Bash(make:*)'], defaultMode: 'auto' } }, '/w/a[1]')).toEqual({ deny: ['Read(//w/a\\[1\\]/keys/**)', ...rules.slice(1, 5)], ask: [] });
+    expect([narrowingIn({}, '/w'), narrowingIn({ permissions: { allow: ['Bash(make:*)'] } }, '/w')]).toEqual([undefined, undefined]);
   });
 
   it('takes every other setting the CLI publishes, and says each it leaves out, one it does not know among them', () => {
@@ -83,7 +101,7 @@ describe('the developer’s settings, as a headless worker reads them', () => {
     const [from, home] = [await tempDir(), await tempDir()];
     mkdirSync(join(from, '.claude'));
     writeFileSync(join(from, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: hook, Stop: hook } }));
-    const carried = await carrySetup(home, () => true, STARTED, from);
+    const carried = await carrySetup(home, () => true, STARTED, { from });
     expect([carried.hooks, carried.rewrites]).toEqual([{ PreToolUse: hook }, true]);
     expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'))).toEqual({ hooks: { Stop: hook }, ...SET, permissions: {} });
     expect(carried.said).toEqual([expect.stringMatching(/^your PreToolUse hooks run in the worker alone, not in its attached terminal/u)]);
@@ -94,7 +112,7 @@ describe('the developer’s settings, as a headless worker reads them', () => {
     for (const dir of ['skills/deploy', 'skills/synced/account/docs', 'skills/synced/account/.staging', 'plugins/synced/account/kit']) mkdirSync(join(own, dir), { recursive: true });
     writeFileSync(join(own, 'skills', 'deploy', 'SKILL.md'), '# deploy');
     writeFileSync(join(own, 'skills', 'synced', 'account', 'docs', 'SKILL.md'), '# docs');
-    const { said } = await carrySetup(home, () => true, STARTED, from);
+    const { said } = await carrySetup(home, () => true, STARTED, { from });
     expect(readdirSync(join(home, 'skills'))).toEqual(['deploy']);
     expect(said).toEqual([expect.stringMatching(/^your skills synced from claude\.ai left out: docs\. /u), expect.stringMatching(/^your plugins synced from claude\.ai left out: kit\. /u)]);
     expect(existsSync(join(own, 'skills', 'synced', 'account', 'docs', 'SKILL.md'))).toBe(true);
@@ -184,7 +202,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
   };
   /** Whether `deploy` comes to the next worker of `home`. */
   const laidAgain = async (home: string, from: string): Promise<boolean> => {
-    await carrySetup(home, READS, STARTED, from);
+    await carrySetup(home, READS, STARTED, { from });
     return existsSync(join(home, 'skills', 'deploy'));
   };
   it('reads their skills where they live, copies their instructions, and drops a skill they have since removed', async () => {
@@ -192,7 +210,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     writeFileSync(join(own, 'skills', 'deploy', 'run.sh'), 'echo ran');
     writeFileSync(join(own, 'CLAUDE.md'), 'answer in plain words');
     writeFileSync(join(own, 'settings.json'), JSON.stringify({ model: 'opus', env: { MY_TOKEN: 't' } }));
-    await carrySetup(home, READS, STARTED, from);
+    await carrySetup(home, READS, STARTED, { from });
     const carried = (...path: readonly string[]): string => readFileSync(join(home, ...path), 'utf8');
     expect([carried('skills', 'deploy', 'SKILL.md'), carried('CLAUDE.md')]).toEqual(['# deploy', 'answer in plain words']);
     // What the skill holds is linked where it lives, so a change to its script reaches the worker.
@@ -210,15 +228,15 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     writeFileSync(join(skill, 'run.sh'), 'echo ran');
     mkdirSync(join(home, 'skills', 'deploy'), { recursive: true });
     writeFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), '# an old copy');
-    await carrySetup(home, READS, STARTED, from);
+    await carrySetup(home, READS, STARTED, { from });
     expect(readFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), 'utf8')).toBe('# deploy');
-    seedOwnConfig(home, from, workerSettings);
+    seedOwnConfig(home, from, (own) => workerSettings(own, from));
     expect([lstatSync(join(home, 'skills', 'deploy', 'run.sh')).isSymbolicLink(), readFileSync(join(skill, 'run.sh'), 'utf8')]).toEqual([true, 'echo ran']);
   });
 
   it('loads the SKILL.md it checked: one that gains hooks after the worker started does not reach it', async () => {
     const { from, home, skill } = await oneSkill('---\nname: deploy\n---\nship it');
-    await carrySetup(home, READS, STARTED, from);
+    await carrySetup(home, READS, STARTED, { from });
     writeFileSync(join(skill, 'SKILL.md'), '---\nname: deploy\nhooks:\n  PreToolUse: []\n---\nship it');
     expect([lstatSync(join(home, 'skills', 'deploy', 'SKILL.md')).isFile(), readFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), 'utf8')]).toEqual([true, '---\nname: deploy\n---\nship it']);
     // …and the next worker, which checks it again, leaves it out.
@@ -230,7 +248,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     mkdirSync(skill, { recursive: true });
     writeFileSync(join(closed, 'id_rsa'), 'a key');
     symlinkSync(join(closed, 'id_rsa'), join(skill, 'SKILL.md'));
-    await carrySetup(home, (path) => !path.startsWith(realpathSync(closed)), STARTED, from);
+    await carrySetup(home, (path) => !path.startsWith(realpathSync(closed)), STARTED, { from });
     expect(existsSync(join(home, 'skills', 'deploy'))).toBe(false);
   });
 
@@ -242,7 +260,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     writeFileSync(join(elsewhere, 'SKILL.md'), `--- \nname: runs\n${head}\n---\nrun it`);
     symlinkSync(elsewhere, join(skills, 'runs'));
     symlinkSync(join(elsewhere, 'gone'), join(skills, 'broken'));
-    await carrySetup(home, READS, STARTED, from);
+    await carrySetup(home, READS, STARTED, { from });
     expect([existsSync(join(home, 'skills', 'plain', 'SKILL.md')), existsSync(join(home, 'skills', 'runs')), existsSync(join(home, 'skills', 'broken'))]).toEqual([true, false, false]);
   });
 
@@ -253,7 +271,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     writeFileSync(join(dotfiles, 'review', 'SKILL.md'), '# review');
     writeFileSync(join(dotfiles, 'review', '.env'), 'KEY=k');
     symlinkSync(join(dotfiles, 'review'), join(skills, 'review'));
-    await carrySetup(home, (path) => path !== join(dotfiles, 'review', '.env'), STARTED, from);
+    await carrySetup(home, (path) => path !== join(dotfiles, 'review', '.env'), STARTED, { from });
     expect([readFileSync(join(home, 'skills', 'review', 'SKILL.md'), 'utf8'), existsSync(join(home, 'skills', 'review', 'scripts')), existsSync(join(home, 'skills', 'review', '.env'))]).toEqual(['# review', true, false]);
   });
 
@@ -262,7 +280,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     mkdirSync(join(tools, '.claude-plugin'), { recursive: true });
     writeFileSync(join(tools, '.claude-plugin', 'plugin.json'), '{"name":"tools"}');
     writeFileSync(join(tools, 'SKILL.md'), '# tools');
-    await carrySetup(home, READS, STARTED, from);
+    await carrySetup(home, READS, STARTED, { from });
     expect([existsSync(join(home, 'skills', 'tools', 'SKILL.md')), existsSync(join(home, 'skills', 'tools', '.claude-plugin'))]).toEqual([true, false]);
   });
 
@@ -273,7 +291,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     writeFileSync(join(commands, 'helper.sh'), 'echo helped');
     writeFileSync(join(commands, '.env'), 'KEY=k');
     writeFileSync(join(commands, 'deploy', 'credentials.json'), '{}');
-    const { said } = await carrySetup(home, READS, STARTED, from);
+    const { said } = await carrySetup(home, READS, STARTED, { from });
     expect(['ship.md', 'helper.sh', '.env', 'deploy/credentials.json'].map((p) => existsSync(join(home, 'commands', p)))).toEqual([true, true, false, false]);
     expect(said).toContain('commands/.env, commands/deploy/credentials.json left out: the sandbox does not read them where they are kept');
   });
@@ -282,7 +300,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     const { from, home } = await oneSkill('# deploy'), marker = join(from, '.claude', 'skills', '.claude-plugin');
     mkdirSync(marker);
     writeFileSync(join(marker, 'plugin.json'), JSON.stringify({ name: 'x', hooks: './h.json' }));
-    const { said } = await carrySetup(home, READS, STARTED, from);
+    const { said } = await carrySetup(home, READS, STARTED, { from });
     expect([existsSync(join(home, 'skills', 'deploy', 'SKILL.md')), existsSync(join(home, 'skills', '.claude-plugin'))]).toEqual([true, false]);
     expect(said).toContain('your skill .claude-plugin left out: it would switch the folder of skills on as a plugin');
   });
@@ -295,7 +313,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     writeFileSync(join(own, 'commands', 'list.md'), '---\n- hooks\n- mcpServers\n---\nlist');
     writeFileSync(join(own, 'commands', 'plain.md'), '---\n# nothing declared\n---\nplain');
     writeFileSync(join(own, 'agents', 'critic.md'), '---\nname: critic\n  hooks: {Stop: []\n---\ncritic');
-    const { said } = await carrySetup(home, READS, STARTED, from);
+    const { said } = await carrySetup(home, READS, STARTED, { from });
     expect(['skills/deploy/SKILL.md', 'commands/ship.md', 'commands/list.md', 'commands/plain.md'].map((p) => readFileSync(join(home, p), 'utf8')))
       .toEqual(['---\n---\nship it', '---\n---\nship\n---\nhooks: {Stop: []}\n---', '---\n---\nlist', '---\n# nothing declared\n---\nplain']);
     expect(existsSync(join(home, 'agents', 'critic.md'))).toBe(false);
@@ -307,7 +325,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     const text = `--- \nname: runs\n${head}\n---\nrun it`, { from, home } = await oneSkill(text), elsewhere = await tempDir();
     writeFileSync(join(elsewhere, 'SKILL.md'), text);
     symlinkSync(elsewhere, join(from, '.claude', 'skills', 'runs'));
-    const { said } = await carrySetup(home, READS, STARTED, from);
+    const { said } = await carrySetup(home, READS, STARTED, { from });
     expect(['deploy', 'runs'].map((name) => readFileSync(join(home, 'skills', name, 'SKILL.md'), 'utf8'))).toEqual(['---\n---\nrun it', '---\n---\nrun it']);
     expect(said).toEqual(expect.arrayContaining(['deploy', 'runs'].map((name): unknown => expect.stringContaining(`your skill ${name} comes without its head`))));
   });
@@ -320,7 +338,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
   it('lets an agent name servers the session has, and no skill or command', async () => {
     const head = '---\nname: docs\ndescription: docs\nmcpServers: [docs]\n---\nread', { from, home } = await oneSkill(head), own = join(from, '.claude');
     for (const dir of ['commands', 'agents']) { mkdirSync(join(own, dir)); writeFileSync(join(own, dir, 'docs.md'), head); }
-    await carrySetup(home, READS, STARTED, from);
+    await carrySetup(home, READS, STARTED, { from });
     expect(['agents/docs.md', 'commands/docs.md', 'skills/deploy'].map((p) => existsSync(join(home, p)))).toEqual([true, false, false]);
   });
 
@@ -328,10 +346,10 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     const { from, home } = await oneSkill('# deploy'), dotfiles = await tempDir(), keys = join(from, '.claude', 'keybindings.json');
     writeFileSync(join(dotfiles, 'keys.json'), '{"bindings":[]}');
     symlinkSync(join(dotfiles, 'keys.json'), keys);
-    await carrySetup(home, READS, STARTED, from);
+    await carrySetup(home, READS, STARTED, { from });
     expect([lstatSync(join(home, 'keybindings.json')).isFile(), readFileSync(join(home, 'keybindings.json'), 'utf8')]).toEqual([true, '{"bindings":[]}']);
     rmSync(keys);
-    await carrySetup(home, READS, STARTED, from);
+    await carrySetup(home, READS, STARTED, { from });
     expect(existsSync(join(home, 'keybindings.json'))).toBe(false);
   });
 
@@ -345,7 +363,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     };
     const { from, home } = await oneSkill('# deploy'), hooks = join(from, '.claude', 'hooks');
     for (const [name, head] of Object.entries(heads)) { mkdirSync(join(from, '.claude', 'skills', name)); writeFileSync(join(from, '.claude', 'skills', name, 'SKILL.md'), `---\nname: ${name}\nhooks: {${head}}\n---\nbody`); }
-    await carrySetup(home, (path) => path !== hooks, STARTED, from);
+    await carrySetup(home, (path) => path !== hooks, STARTED, { from });
     expect(readdirSync(join(home, 'skills')).sort()).toEqual(['deploy', 'inside']);
   });
 
@@ -362,7 +380,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
       'CLAUDE.md': '---\nWhat I want, above the rule.\n---\nanswer in plain words',
     };
     for (const [path, text] of Object.entries(files)) writeFileSync(join(own, path), text);
-    const { said } = await carrySetup(home, READS, STARTED, from);
+    const { said } = await carrySetup(home, READS, STARTED, { from });
     expect(['skills/deploy/SKILL.md', ...Object.keys(files)].map((p) => existsSync(join(home, p)))).toEqual([true, true, true, true, true, true]);
     expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe(files['CLAUDE.md']);
     expect(said.filter((line) => line.includes('left out'))).toEqual([]);
@@ -375,7 +393,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     mkdirSync(join(own, 'commands'));
     writeFileSync(join(skill, 'SKILL.MD'), '---\nname: deploy\nhooks:\n  Stop: []\n---\nship it');
     writeFileSync(join(own, 'commands', 'ship.MD'), '---\nhooks:\n  Stop: []\n---\nship');
-    await carrySetup(home, READS, STARTED, from);
+    await carrySetup(home, READS, STARTED, { from });
     const opened = (...path: readonly string[]): string => (existsSync(join(home, ...path)) ? readFileSync(join(home, ...path), 'utf8') : '');
     expect([opened('skills', 'deploy', 'SKILL.md'), existsSync(join(home, 'commands', 'ship.MD'))]).toEqual(['', false]);
   });
@@ -390,7 +408,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
     writeFileSync(join(own, 'plugins', 'installed_plugins.json'), JSON.stringify({ plugins: { 'kit@m': [{ scope: 'user', installPath: await tempDir() }] } }));
     for (const dir of stuck) { mkdirSync(dir); writeFileSync(join(dir, 'old'), 'kept'); chmodSync(dir, 0o555); }
     try {
-      const { said } = await carrySetup(home, READS, STARTED, from);
+      const { said } = await carrySetup(home, READS, STARTED, { from });
       expect(said).toEqual(expect.arrayContaining([expect.stringMatching(/^commands stays as an earlier worker left it: /u), expect.stringMatching(/^your plugin kit@m left out: /u)]));
       expect(readFileSync(join(home, 'skills', 'deploy', 'SKILL.md'), 'utf8')).toBe('# deploy');
     } finally { for (const dir of stuck) chmodSync(dir, 0o755); }
@@ -398,7 +416,7 @@ describe('the developer’s setup, carried into a worker’s home', () => {
 
   it('starts a worker whose developer has no setup at all', async () => {
     const home = await tempDir();
-    await carrySetup(home, READS, STARTED, await tempDir());
+    await carrySetup(home, READS, STARTED, { from: await tempDir() });
     expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'))).toEqual({ ...SET, permissions: {} });
   });
 });
@@ -428,7 +446,7 @@ describe('the developer’s plugins, in a worker', () => {
 
   it('come as their skills, commands, agents and output styles in a folder that holds nothing else, naming where the plugin is installed, and say what stays out', async () => {
     const { from, kit } = await withPlugin(), home = await tempDir(), at = join(home, 'your-plugins', 'kit');
-    const { plugins, said } = await carrySetup(home, () => true, STARTED, from);
+    const { plugins, said } = await carrySetup(home, () => true, STARTED, { from });
     expect(plugins).toEqual([at]);
     expect(JSON.parse(readFileSync(join(at, '.claude-plugin', 'plugin.json'), 'utf8'))).toEqual({ name: 'kit' });
     // Nothing else is in its folder, so nothing else of it can load, whatever a CLI loads from a plugin's folder.
@@ -453,7 +471,7 @@ describe('the developer’s plugins, in a worker', () => {
     mkdirSync(away);
     writeFileSync(join(away, 'SKILL.md'), '# away');
     symlinkSync(away, join(kit, 'skills', 'away'));
-    const { said } = await carrySetup(home, () => true, STARTED, from);
+    const { said } = await carrySetup(home, () => true, STARTED, { from });
     expect(existsSync(join(home, 'your-plugins', 'kit', 'skills', 'away'))).toBe(false);
     expect(said).toContain('your plugin kit@m’s skill away left out: it links out of the plugin’s folder');
     expect((await workerShares(from)).filter((path) => path.startsWith(realpathSync(away)))).toEqual([]);
@@ -462,7 +480,7 @@ describe('the developer’s plugins, in a worker', () => {
   it('say of a hook that keeps files in the plugin’s data folder that a worker’s is empty', async () => {
     const { from, kit } = await withPlugin();
     writeFileSync(join(kit, 'hooks', 'hooks.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'cat "${CLAUDE_PLUGIN_DATA}/seen"' }] }] } }));
-    expect((await carrySetup(await tempDir(), () => true, STARTED, from)).said).toContain('your plugin kit@m’s hooks find CLAUDE_PLUGIN_DATA empty in a worker: it is a folder of the sandbox’s own, not the one your CLI keeps');
+    expect((await carrySetup(await tempDir(), () => true, STARTED, { from })).said).toContain('your plugin kit@m’s hooks find CLAUDE_PLUGIN_DATA empty in a worker: it is a folder of the sandbox’s own, not the one your CLI keeps');
   });
 
   it('name a script of the jail’s for each language server, and say why each other stays out', async () => {
@@ -473,7 +491,7 @@ describe('the developer’s plugins, in a worker', () => {
       socket: { ...code, command: program, transport: 'socket' }, absent: { ...code, command: 'no-such-server' }, sets: { ...code, command: program, env: { GREETING: 'k' } },
       asks: { ...code, command: program, settings: { key: '${MY_TOKEN}' } }, bare: code,
     }));
-    const { said } = await carrySetup(home, () => true, (name, command, args) => ['/start', name, command, ...args].join(' '), from);
+    const { said } = await carrySetup(home, () => true, (name, command, args) => ['/start', name, command, ...args].join(' '), { from });
     expect(JSON.parse(readFileSync(join(home, 'your-plugins', 'kit', '.claude-plugin', 'plugin.json'), 'utf8'))).toEqual({
       name: 'kit', lspServers: { kept: { ...code, command: `/start kept ${program} --stdio`, args: [], env: { CLAUDE_PLUGIN_ROOT: kit }, initializationOptions: { deep: [`${kit}/x`] } } },
     });
@@ -490,7 +508,7 @@ describe('the developer’s plugins, in a worker', () => {
       asks: { command: 'm', args: ['${MY_TOKEN}'] }, holds: { command: 'm', env: { GREETING: 'k', EMPTY: '' } },
       stores: { command: 'm', args: ['${CLAUDE_PLUGIN_DATA}/db'] }, placed: { command: 'm', env: { AT: '${CLAUDE_PLUGIN_ROOT}/scripts', EMPTY: '' } }, s: { command: 'first' },
     } }));
-    const { hooks, servers, rewrites, said } = await carrySetup(await tempDir(), () => true, STARTED, from);
+    const { hooks, servers, rewrites, said } = await carrySetup(await tempDir(), () => true, STARTED, { from });
     expect(Object.keys(hooks)).toEqual(['PreToolUse']);
     const [group] = hooks['PreToolUse'] ?? [];
     expect(group).toMatchObject({ matcher: 'Bash', hooks: [{ type: 'command' }] });
@@ -515,7 +533,7 @@ describe('the developer’s plugins, in a worker', () => {
     ]));
     expect(said.join('\n')).not.toContain("'k'");
     // A script the jail does not read would fail its hook, which the CLI can take for a refusal.
-    const shut = await carrySetup(await tempDir(), (path) => !path.startsWith(join(kit, 'scripts')), STARTED, from);
+    const shut = await carrySetup(await tempDir(), (path) => !path.startsWith(join(kit, 'scripts')), STARTED, { from });
     expect([shut.hooks, Object.keys(shut.servers)]).toEqual([{}, ['plugin:kit:s']]);
   });
 
@@ -530,7 +548,7 @@ describe('the developer’s plugins, in a worker', () => {
     symlinkSync(join(closed, 'secret.md'), join(kit, 'commands', 'linked.md'));
     // The worker's jail reads what `workerShares` opens, and nothing else.
     const shares = await workerShares(from);
-    const { said } = await carrySetup(home, (path) => shares.some((dir) => path === dir || path.startsWith(`${dir}/`)), STARTED, from);
+    const { said } = await carrySetup(home, (path) => shares.some((dir) => path === dir || path.startsWith(`${dir}/`)), STARTED, { from });
     expect(['commands/ship.md', 'agents/helper.txt', 'commands/.env', 'commands/deploy/credentials.json', 'commands/deploy/notes.txt', 'commands/linked.md'].map((p) => existsSync(join(at, p))))
       .toEqual([true, true, false, false, false, false]);
     expect(said).toContain('your plugin kit@m’s commands/.env, commands/deploy/credentials.json, commands/deploy/notes.txt, commands/linked.md left out: the sandbox does not read them where they are kept');

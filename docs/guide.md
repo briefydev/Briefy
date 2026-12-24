@@ -918,7 +918,8 @@ sandbox too:
   ([the table](how-it-works.md#what-briefy-can-control-on-each-route) says which). A command reads and writes the terminal it
   runs on, and none of your others.
 - **A push from a worker with no sandbox.** Where a task's worker runs outside the sandbox, a git push asks where git runs
-  its pre-push hook from that worker: Briefy reads what it sends for secrets, then it is a card, or held on full-auto. One
+  its pre-push hook from that worker: Briefy reads what it sends for secrets, then it is a card. On
+  full-auto it is held, or a card where the agent's own permission mode decides its calls. One
   with nothing to send asks nothing. A push the command itself names asks once, on that command's card. No
   push has an "always": each one asks. Where the workers' git does not run that hook, in the shell their commands run in, the task stays in the
   sandbox and its row says why. The asks cover a push that git makes with its hooks on; the sandbox is what holds a program.

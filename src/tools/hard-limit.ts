@@ -93,7 +93,7 @@ export const AT_ONCE: Readonly<Record<string, string>> = {
 
 /** One reading of a line in code: why it always takes the card, or nothing. */
 /** `there`: whether a path the line names is on disk, read before (`placesThere`). */
-export type Place = Pick<ToolContext, 'store' | 'repo' | 'cwd'>;
+type Place = Pick<ToolContext, 'cwd'>;
 type At = { readonly ctx: Place; /** `foldersOf` the whole line, and each line inside it. */ readonly from: readonly string[]; readonly there: (path: string) => boolean; /** The line runs behind the code-host door (`chatSandbox`): a write there is refused at the request, so no word of one is read. */ readonly door: boolean; /** It runs in the person's own launch, where the CLI's own check decides the rest. */ readonly asYou: boolean; /** The one folder of the CLI's home the line may read: this session's own long outputs. */ readonly saved: string | undefined };
 type Limit = (command: string, at: At) => string | undefined;
 // No word of a line shows that it pays, so none is read for it: the site a line reaches is the sandbox door's to ask

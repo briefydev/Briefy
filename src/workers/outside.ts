@@ -60,7 +60,7 @@ export const calledIn = (calling: NonNullable<BrowserAccess['calling']>, outside
 
 const NOT_RUN = 'not run outside the sandbox: ';
 const RAN = 'ran outside the sandbox';
-export const NO_OUTSIDE = `${NOT_RUN}this worker holds no task folder to run it in`;
+export const NO_OUTSIDE = `${NOT_RUN}this worker is given no such run; one with no sandbox runs the command in its own shell`;
 
 /** The worker's stop ends the command's whole group; a command that ends by itself takes its group with it. */
 const stoppedBy = (signal: AbortSignal) => (child: ChildProcess): Owned => {

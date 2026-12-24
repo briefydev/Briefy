@@ -217,14 +217,14 @@ const wayOf = async (first: OnPath | undefined, env: NodeJS.ProcessEnv): Promise
 /** The same of the git that a run in `folder` finds first. */
 export const firstWay = async (from: From): Promise<Result<Way, string>> => wayOf((await gitsOn(from))[0], from.env);
 
-/** The same of a worker's commands, in each shell given: a shell's startup may change git's environment. Thrown where none
- *  says that it would go unasked and one gave no answer. */
+/** The same of a worker's commands, in each shell given: a shell's startup may change git's environment, and which
+ *  git answers to its name. Thrown where none says that it would go unasked and one gave no answer. */
 export const workersUnasked = async (git: string, { env, each }: WorkerShells, limit = GIT_PROBE_MS): Promise<string | null> => {
   if (each.length === 0) return configUnasked(git, env, { limit });
-  const said = await Promise.allSettled(each.map((shell) => configUnasked(git, env, {
+  const said = await Promise.allSettled(each.flatMap((shell) => [git, 'git'].map((name) => configUnasked(name, env, {
     limit,
     started: (file, args, o) => withAbort(shell.run([file, ...args].map(quoted).join(' '), Object.fromEntries(Object.entries(o.env).filter((e): e is [string, string] => e[1] !== undefined))), o.signal),
-  })));
+  }))));
   const why = said.find((one) => one.status === 'fulfilled' && one.value !== null) ?? said.find((one) => one.status === 'rejected');
   if (why?.status === 'rejected') throw why.reason;
   return why?.value ?? null;

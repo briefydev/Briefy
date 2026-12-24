@@ -11,6 +11,7 @@ import { withCause, withFault, type Cause, type Fault } from '../core/fault.js';
 import { addUsage, answered, type ChatMessage, type ChatRequest, type Effort, EMPTY_USAGE, type Finish, type Provider, type Reading, type ReplayBlock, type StreamEvent, type ToolCall, type Usage } from '../providers/types.js';
 import type { CommandClock } from './command-clock.js';
 import { rateLimited, type AdapterId, type Capability, type SpawnOptions, type WorkerAdapter, type WorkerEvent, type SendOptions } from './adapter.js';
+import { startedOnce } from './open-env.js';
 import { callRawTool, RAW_TOOLS, REPORT_TOOL } from './raw-tools.js';
 import { answerOf } from './filter.js';
 import { fuller, shownLess } from './mask.js';
@@ -184,18 +185,11 @@ const finalOutput = (r: Round, report: ReportContext | undefined): WorkerEvent |
 /** `wait.cut`: set while the leg waits its turn on a local model, or its first word (`model-turns.ts`). The wait holds the
  *  leg's clocks as a card does, and `interrupt` ends it. `thinks.at`: the effort chosen for it (`Worker.tune`), read each round.
  *  `hidden`: how many of the oldest tool outputs its requests let go (`mask.ts`). */
-/** What an open worker's commands run with (`SpawnOptions.asYou`): started at the first one, tried again at the next where
- *  that failed, and let go with the worker. */
+/** What an open worker's commands run with, a command's clock held while a push of its waits for its answer. */
 const ownEnvOf = ({ start }: NonNullable<SpawnOptions['asYou']>) => {
-  let started: ReturnType<typeof start> | undefined, clock: CommandClock | undefined;
-  return {
-    env: async (now: CommandClock, over: Readonly<Record<string, string>>): Promise<Readonly<Record<string, string>>> => {
-      clock = now;
-      started ??= start(over, { asking: { waits: (answer) => { clock?.hold(answer); } } }).catch((e: unknown) => { started = undefined; throw e; });
-      return (await started).env;
-    },
-    done: async (): Promise<void> => { await started?.then(({ done }) => { done(); }, () => undefined); },
-  };
+  let clock: CommandClock | undefined;
+  const { env, done } = startedOnce((over) => start(over, { asking: { waits: (answer) => { clock?.hold(answer); } } }));
+  return { env: (now: CommandClock, over: Readonly<Record<string, string>>): ReturnType<typeof env> => { clock = now; return env(over); }, done };
 };
 
 type Session = { readonly own: ReturnType<typeof ownEnvOf> | undefined; readonly spec: RawSpec; readonly provider: Provider; readonly o: SpawnOptions; readonly history: ChatMessage[]; readonly wait: { cut: AbortController | null }; readonly thinks: { at: Effort | undefined }; readonly hidden: { count: number } };

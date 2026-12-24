@@ -10,14 +10,14 @@ import { gateRecorder, greenGateAt, receipted, useReceipts } from '../harness/re
 import { clean, command, type Check } from '../harness/verify.js';
 import { connectVia, unheardIn } from './mask-fixture.js';
 import { KILL } from '../core/budgets.js';
-import type { PushAsking } from './adapter.js';
+import type { PushAsking } from './open-launch.js';
 import { directWatch } from './check-direct.js';
 import { atCheckDoor, checksReachBy, lookedInto, reachingAs, refusedSaid, steadily, type CheckReach } from './check-door.js';
 import { listenLocal } from './env.js';
 import { gitSync, tempDir, tempRepo } from './fixture.js';
 import { jailFor, unjailed, type Jail, type Jailed } from './jail.js';
 import type { Opened } from './sandbox-for.js';
-import { terminalWith } from './terminal-env-fixture.js';
+import { launchWith, terminalWith } from './terminal-env-fixture.js';
 import { hostBackend, onHost } from './jail-fixture.js';
 
 // Its doors are of the tests' own block, which no running daemon holds.
@@ -205,7 +205,7 @@ describe('the door of one run of a check', () => {
   /** An open command whose launch does `then`, and how many launches it has ended. */
   const launching = (then: (asking: PushAsking) => void): { readonly opened: Opened; readonly ended: () => number } => {
     let ended = 0;
-    return { ended: () => ended, opened: { terminal: terminalWith(), asYou: { start: (_over, { asking } = {}) => { if (asking !== undefined) then(asking); return Promise.resolve({ env: {}, done: () => { ended += 1; } }); }, ended: () => undefined } } };
+    return { ended: () => ended, opened: { terminal: terminalWith(), asYou: launchWith({ start: (_over, { asking } = {}) => { if (asking !== undefined) then(asking); return Promise.resolve({ env: {}, done: () => { ended += 1; } }); } }) } };
   };
 
   it('runs a command whose work left while its launch was made as the sandbox has it, and ends that launch', async () => {

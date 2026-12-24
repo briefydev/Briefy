@@ -9,7 +9,9 @@ import { createBus } from '../core/events.js';
 import { holdSettings } from '../core/setting.js';
 import { quoted } from '../core/shell.js';
 import { capabilityNamed } from '../evals/kit.js';
-import { denialOf, SHOWN_AS_COMMAND, type Decision, type PermissionRequest, type PushAsking, type SpawnOptions } from '../workers/adapter.js';
+import type { OwnCall } from '../providers/types.js';
+import { denialOf, SHOWN_AS_COMMAND, type Decision, type PermissionRequest, type SpawnOptions } from '../workers/adapter.js';
+import type { PushAsking } from '../workers/open-launch.js';
 import { describePermission, isUnjailed } from '../workers/describe.js';
 import { workerEnv } from '../workers/env.js';
 import { gitIn, tempDir } from '../workers/fixture.js';
@@ -20,7 +22,7 @@ import { terminalUnasked } from '../workers/worker-git.js';
 import { opensOn } from '../workers/sandbox-for.js';
 import { callKey } from '../workers/waits.js';
 import { branchesIn, remotePair, went } from './fixture.js';
-import { openRun as ran } from './open-run-fixture.js';
+import { openGate, openRun as ran } from './open-run-fixture.js';
 import { workersUnasked } from './push-ask.js';
 import { workerLaunch } from './worker-launch.js';
 
@@ -181,11 +183,68 @@ describe('a push from an open worker', () => {
 });
 
 /** The launch of an open worker in `work`, on `gate`. */
-const launched = (work: string, gate: SpawnOptions['onPermission']) => {
-  const { asYou, onPermission } = workerLaunch.launch(work, gate);
+const launched = (work: string, gate: SpawnOptions['onPermission'], run?: Parameters<typeof workerLaunch.launch>[2]) => {
+  const { asYou, onPermission } = workerLaunch.launch(work, gate, run);
   if (asYou === undefined) throw new Error('an open worker was given no launch');
   return { asYou, onPermission };
 };
+type OpenLaunched = ReturnType<typeof launched>['asYou'];
+/** Whether a push goes out as one a script makes, in commands started with `o`. */
+const scripted = async (asYou: OpenLaunched, work: string, o?: Parameters<OpenLaunched['start']>[1]): Promise<boolean> => {
+  const { env, done } = await asYou.start({}, o);
+  try { return await went(work, ['push', 'origin', 'HEAD:main'], env); } finally { done(); }
+};
+const shell = (command: string): OwnCall => ({ kind: 'shell', command });
+
+describe('an open worker’s launch, for a CLI whose own mode decides its calls', () => {
+  const NAMED = 'git push origin HEAD:main', CLI_DECIDES = { cliDecides: true } as const;
+  /** A repo with a remote, and a `.env` that holds a key. */
+  const keyed = async (): Promise<string> => {
+    const { work } = await remotePair();
+    writeFileSync(join(work, '.env'), 'SERVICE_KEY=held\n');
+    return work;
+  };
+
+  it('puts what the CLI asks, and a script’s push, to the person on full-auto, and parks a read of a secret', async () => {
+    const work = await keyed();
+    const { cards, parked, gate, close } = openGate(work, { dial: 'full-auto', reply: 'deny', ...CLI_DECIDES }), { asYou, onPermission } = launched(work, gate, CLI_DECIDES);
+    const put = async (tool: string, input: Readonly<Record<string, unknown>>, call: OwnCall): Promise<unknown> => onPermission(await asYou.asked(call, { ...describePermission(tool, input, work), cliDecidesNow: true }));
+    try {
+      await put('Bash', { command: 'make tidy' }, shell('make tidy'));
+      await put('Bash', { command: NAMED }, shell(NAMED));
+      expect(await scripted(asYou, work, { person: true })).toBe(false);
+      expect([cards.length, parked.length]).toEqual([3, 0]);
+      await put('Bash', { command: 'cat .env' }, shell('cat .env'));
+      await put('Read', { file_path: join(work, '.env') }, { kind: 'read', path: join(work, '.env') });
+      expect([cards.length, parked.length]).toEqual([3, 2]);
+    } finally { close(); }
+  });
+
+  it('asks first at a publish, a secret and a file outside the project, and of the rest only while the CLI’s mode is not the dial’s', async () => {
+    const work = await keyed();
+    const { asYou } = launched(work, () => Promise.resolve('allow'), CLI_DECIDES);
+    const firsts = (calls: readonly OwnCall[], { drifted }: { readonly drifted: boolean }): Promise<readonly boolean[]> => Promise.all(calls.map((call) => asYou.first('u1', call, drifted)));
+    const looks: readonly OwnCall[] = [shell('ls'), { kind: 'read', path: join(work, 'a.ts') }];
+    const works: readonly OwnCall[] = [shell('npm test'), { kind: 'edit', path: join(work, 'a.ts') }, { kind: 'other', name: 'SomeNewTool', input: {} }];
+    expect(await firsts([shell(NAMED), shell('cat .env'), { kind: 'read', path: join(work, '.env') }, { kind: 'edit', path: '/etc/hosts' }], { drifted: false })).toEqual([true, true, true, true]);
+    expect(await firsts([...looks, ...works], { drifted: false })).toEqual([false, false, false, false, false]);
+    expect(await firsts([...looks, ...works], { drifted: true })).toEqual([false, false, true, true, true]);
+  });
+
+  it('leaves the administrator’s commands to a CLI’s own mode while that mode decides, and asks at them where Briefy’s dial is the one check', async () => {
+    const work = await keyed(), ADMIN = 'sudo ls', req = describePermission('Bash', { command: ADMIN }, work);
+    const { asYou } = launched(work, () => Promise.resolve('allow'), CLI_DECIDES), theirs = openGate(work, { dial: 'full-auto', ...CLI_DECIDES });
+    try {
+      expect([await asYou.first('u1', shell(ADMIN), false), await theirs.gate({ ...req, cliDecidesNow: true })]).toEqual([false, 'allow']);
+      expect([theirs.cards.length, theirs.parked.length]).toEqual([0, 0]);
+      expect([await asYou.first('u1', shell(ADMIN), true), denialOf(await theirs.gate(req))]).toEqual([true, expect.stringContaining('it runs as the administrator')]);
+      expect([theirs.cards.length, theirs.parked.length]).toEqual([0, 1]);
+      expect((await asYou.asked(shell(ADMIN), req)).what).toContain('it runs as the administrator');
+    } finally { theirs.close(); }
+    const asks = await ran([ADMIN], { reply: 'deny' }), nobody = await ran([ADMIN], { dial: 'full-auto' });
+    expect([asks, nobody].map(({ cards, parked }) => [cards.length, parked.length])).toEqual([[1, 0], [0, 1]]);
+  });
+});
 
 describe('an open worker’s launch', () => {
   afterEach(() => { holdSettings({}); });
@@ -282,10 +341,7 @@ describe('an open worker’s launch', () => {
 
   it('marks a push as the person’s to answer on every dial where it is started so, and no other', async () => {
     const { work } = await remotePair(), asked: PermissionRequest[] = [], { asYou } = launched(work, (req) => { asked.push(req); return Promise.resolve('deny'); });
-    for (const o of [{ person: true }, {}] as const) {
-      const { env, done } = await asYou.start({}, o);
-      try { expect(await went(work, ['push', 'origin', 'HEAD:main'], env)).toBe(false); } finally { done(); }
-    }
+    for (const o of [{ person: true }, {}] as const) expect(await scripted(asYou, work, o)).toBe(false);
     expect(asked.map(isUnjailed)).toEqual([true, false]);
   });
 
@@ -297,8 +353,7 @@ describe('an open worker’s launch', () => {
     const { work } = await remotePair(), asked: string[] = [], { asYou, onPermission } = launched(work, (req) => { asked.push(req.what); return Promise.resolve('allow'); });
     await onPermission({ ...describePermission('Bash', { command: 'git push origin HEAD:main' }, work), callId: 'one' });
     asYou.ended(over);
-    const { env, done } = await asYou.start({});
-    try { expect(await went(work, ['push', 'origin', 'HEAD:main'], env)).toBe(true); } finally { done(); }
+    expect(await scripted(asYou, work)).toBe(true);
     expect(asked).toHaveLength(cards);
   });
 
@@ -306,10 +361,7 @@ describe('an open worker’s launch', () => {
     const { work } = await remotePair(), asked: PermissionRequest[] = [], waits = (): void => undefined;
     let reply: Decision = 'deny';
     const { asYou, onPermission } = launched(work, (req) => { asked.push(req); return Promise.resolve(reply); });
-    const pushedBy = async (asking?: PushAsking): Promise<boolean> => {
-      const { env, done } = await asYou.start({}, asking === undefined ? {} : { asking });
-      try { return await went(work, ['push', 'origin', 'HEAD:main'], env); } finally { done(); }
-    };
+    const pushedBy = (asking?: PushAsking): Promise<boolean> => scripted(asYou, work, asking === undefined ? {} : { asking });
     for (const asking of [{ waits, apart: true }, { waits, apart: true }, undefined, undefined] as const) expect(await pushedBy(asking)).toBe(false);
     const [one, two, worker, again] = asked.map(callKey);
     expect([new Set([one, two, worker]).size, worker === again]).toEqual([3, true]);

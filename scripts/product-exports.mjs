@@ -40,6 +40,7 @@ const TEST_ONLY = {
   'src/workers/codex-home-fixture.ts': 'makes an empty home with a Codex home in it, so a skills test never reads this machine\'s own; the product reads the person\'s home',
   'src/workers/native-fixture.ts': 'scripts native server replies, executor streams and lifetime fences for protocol tests; production uses installed native processes',
   'src/workers/native-usage-fixture.ts': 'builds synthetic token snapshots for native accounting regressions; production reads vendor observations',
+  'src/workers/plan-cli-fixture.ts': 'the installed CLI of a plan worker, stood in for by its streams; the product starts the real one',
   'src/workers/piped-process-fixture.ts': 'constructs in-memory child-process pipes for protocol tests; production spawns real binaries',
   'src/browser/payment-fixture.ts': 'ordinary checkout, shop and settings pages with the presses held as payments on each, read by the tests of both browsers; the product reads the pages a person opens',
   'src/workers/nested-fixture.ts': 'makes a project with packages of its own below its top and a task\'s checkout of it, for the tests of what a checkout is told it lacks; the product reads the person\'s own projects',

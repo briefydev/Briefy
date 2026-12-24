@@ -179,10 +179,11 @@ const heldPage = (req: PermissionRequest): Held | null => {
   return origin === null ? null : { because: 'outward', why: `it changes ${origin}`, lift: OFF_THE_DIAL };
 };
 
-/** A command with no wall around it, by the same reading the chat's own commands get (`hard-limit.ts lineLimit`). */
+/** A command with no wall around it, by the same reading the chat's own commands get (`hard-limit.ts lineLimit`): as those of
+ *  the chat's own session where its CLI decides this one. */
 const heldLine = async (deps: Deps, at: At, tainted: string | null): Promise<Held | null> => {
   const task = taskIn(deps.store, at.id), cwd = task?.worktree ?? '';
-  const why = await lineLimit(commandOf(at.req), { store: deps.store, repo: deps.repo, cwd: cwd === '' ? deps.repo : cwd }, { temp: null, since: at.now, signal: at.signal });
+  const why = await lineLimit(commandOf(at.req), { cwd: cwd === '' ? deps.repo : cwd }, { temp: null, since: at.now, asYou: at.ref.cliDecides === true && at.req.cliDecidesNow === true, signal: at.signal });
   // The line itself before what the task read earlier: a line that reads a secret is that read, not one after it.
   if (why === null) {
     if (tainted === null) return null;

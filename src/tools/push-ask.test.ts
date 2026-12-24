@@ -367,10 +367,10 @@ describe('whether a git runs the push signal', () => {
     const platform = process.platform;
     /** The workers' environment names a shell of its own whose startup changes git's environment, as where Briefy prepares
      *  none: what `ask` makes of the shells handed to it. */
-    const shellNamed = async (name: string, ask: (git: string, shells: WorkerShells) => Promise<string | null>) => {
+    const shellNamed = async (name: string, ask: (git: string, shells: WorkerShells) => Promise<string | null>, startup = 'export GIT_CONFIG_COUNT=0') => {
       const bin = await tempDir(), shell = join(bin, name), git = await onPathAsync('git') ?? '';
       // What it prints is no reason of git's.
-      writeFileSync(shell, `#!/bin/sh\necho "error: welcome"\nexport GIT_CONFIG_COUNT=0\n[ "$1" = -lc ] && echo "git version 0" && exec echo ${JSON.stringify(git)}\nexec /bin/sh "$@"\n`, { mode: 0o755 });
+      writeFileSync(shell, `#!/bin/sh\necho "error: welcome"\n${startup}\n[ "$1" = -lc ] && echo "git version 0" && exec echo ${JSON.stringify(git)}\nexec /bin/sh "$@"\n`, { mode: 0o755 });
       vi.stubEnv('SHELL', shell);
       vi.stubEnv('BRIEFY_WORKER_SHELL', undefined);
       Object.defineProperty(process, 'platform', { value: 'linux' });
@@ -385,6 +385,12 @@ describe('whether a git runs the push signal', () => {
       const said = await shellNamed('bash', inOnly('$SHELL'));
       expect(said).toContain('did not run a hook set in config');
       expect(said).not.toContain('welcome');
+    });
+
+    it('reads the git a command finds by name there, too', async () => {
+      const bin = await tempDir();
+      writeFileSync(join(bin, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      expect(await shellNamed('bash', inOnly('$SHELL'), `PATH=${JSON.stringify(bin)}:$PATH`)).toMatch(/^git did not run a hook set in config/u);
     });
 
     it('reads a bash or a zsh of the PATH where the environment names another shell', async () => {

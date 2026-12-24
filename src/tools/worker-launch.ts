@@ -3,18 +3,22 @@
 // decides it as it decides one the worker names: a card, or parked on full-auto.
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { plainlyLooks } from '../harness/modes.js';
 import { NOT_SHOWN, shownAddress, signInsBack, signInsHidden } from '../core/git-address.js';
+import { tryCatch } from '../core/result.js';
 import { isObject } from '../core/schema.js';
 import { quoted } from '../core/shell.js';
+import type { OwnCall } from '../providers/types.js';
 import { denialOf, SHOWN_AS_COMMAND, type Decision, type PermissionRequest, type SpawnOptions } from '../workers/adapter.js';
 import { describePermission, isUnjailed, UNJAILED } from '../workers/describe.js';
 import { workerEnv } from '../workers/env.js';
 import { onDiskSoFar } from '../workers/jail-paths.js';
 import type { OpenLaunch } from '../workers/sandbox-for.js';
 import { terminalEnv } from '../workers/terminal-env.js';
+import { AT_ONCE, lineLimit } from './hard-limit.js';
 import { forcedSaid, pushNamed, sendsWork, spends, type Named } from './named-push.js';
 import { pushed, startedAsking } from './own-launch.js';
-import { secretRead } from './own.js';
+import { ownTool, secretRead } from './own.js';
 import { othersKept, pushSaid, workersUnasked, type Push } from './push-ask.js';
 
 /** How git names the local side of a ref it deletes (`githooks(5)`, pre-push). */
@@ -27,8 +31,6 @@ const lineOf = ({ url, refs }: Push, replaced: readonly string[]): string => {
 /** `run`: what a run apart is told from every other by, or null; an answer kept for its push is then used by none of theirs. */
 const requestOf = (push: Push, { replaced, run }: { readonly replaced: readonly string[]; readonly run: string | null }): PermissionRequest =>
   ({ ...describePermission('Bash', { command: lineOf(push, replaced) }, push.at), what: `a command it ran pushes: ${pushSaid(push, replaced)}`, exact: digestOf(push.to, run) });
-/** A request that is the person's to answer on every dial. */
-const personal = (req: PermissionRequest): PermissionRequest => ({ ...req, blastRadius: `${UNJAILED}: ${req.blastRadius}` });
 
 const allowed = (d: Decision): boolean => d === 'allow' || d === 'always';
 const commandIn = ({ input }: PermissionRequest): string | null => (isObject(input) && typeof input['command'] === 'string' ? input['command'] : null);
@@ -70,13 +72,33 @@ const askedAsRead = (onPermission: SpawnOptions['onPermission'], cwd: string): S
 /** The call of a command whose request names none: the next such command ends the one before it. */
 const ONE_AT_A_TIME = '';
 
+/** What a CLI whose own check decides asks for: the person's to answer on every dial, with why Briefy asks where it does. */
+const personal = (req: PermissionRequest, why = ''): PermissionRequest => ({ ...req, blastRadius: `${UNJAILED}: ${req.blastRadius}`, what: why === '' ? req.what : `${req.what}: ${why}` });
+type Now = Pick<PermissionRequest, 'cliDecidesNow'>;
+type Weighed = { readonly why: string; readonly secret: boolean };
+
 export const workerLaunch: OpenLaunch = {
   unasked: (git, shells) => workersUnasked(git, shells),
   others: (folder, terminal) => othersKept({ env: terminal === undefined ? workerEnv() : terminalEnv(terminal), folder }),
-  launch: (cwd, onPermission) => {
+  launch: (cwd, onPermission, run) => {
     /** The push each command in hand was allowed to make, by the command's call: asked once, on that command's own card. It is
      *  known by its folder, its remote and address, and the names of its refs, never by the commits they hold. */
     const named = new Map<string, Named>();
+    const since = Date.now();
+    /** `now`: whether the CLI's own check decides this call; without it Briefy's reading is the one there is, and reads it whole. */
+    const lineOver = (command: string, now: Now): Promise<string | null> => lineLimit(command, { cwd }, { temp: null, since, asYou: run?.cliDecides === true && now.cliDecidesNow === true });
+    /** Why Briefy asks about a call whatever the CLI's own check makes of it, or null: what it asks the chat's user about
+     *  (`own-launch.ts`). */
+    const weigh = async (call: OwnCall, now: Now): Promise<Weighed | null> => {
+      if (call.kind === 'other') return null;
+      if (call.kind === 'read') return secretRead(cwd, call) ? { why: 'it reads a secret', secret: true } : null;
+      if (call.kind === 'shell') {
+        const why = await lineOver(call.command, now);
+        return why === null ? null : { why, secret: why in AT_ONCE };
+      }
+      const { tool, input } = await ownTool(call, cwd);
+      return (await tool.permissionOf(input, { cwd })) === 'outward' ? { why: 'it changes a file Briefy asks about first', secret: false } : null;
+    };
     return {
       onPermission: async (req, signal) => {
         const command = commandIn(req), id = req.callId ?? ONE_AT_A_TIME;
@@ -88,6 +110,15 @@ export const workerLaunch: OpenLaunch = {
         return editBack(decision, command);
       },
       asYou: {
+        first: async (_id, call, drifted, made) => (await weigh(call, drifted ? {} : { cliDecidesNow: true })) !== null
+          || (drifted && call.kind !== 'read' && !(call.kind === 'shell' && plainlyLooks(describePermission('Bash', { command: made ?? call.command }, cwd)))),
+        asked: async (call, req) => {
+          const read = await tryCatch(() => weigh(call, req)), weighed = read.ok ? read.value : null;
+          if (weighed?.secret !== true) return personal(req, weighed?.why);
+          if (call.kind !== 'read') return req;
+          const line = readAs(call.path, cwd);
+          return await lineOver(commandIn(line) ?? '', req) === null ? personal(req, weighed.why) : { ...line, what: req.what };
+        },
         ended: (callId) => { if (callId === undefined) named.clear(); else named.delete(callId); },
         start: (over, { asking, person } = {}) => {
           const run = asking?.apart === true ? randomUUID() : null;

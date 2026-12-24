@@ -21,7 +21,7 @@ export type OpenLaunch = {
   readonly unasked: (git: string, shells: WorkerShells) => Promise<string | null>;
   /** What the user is told of the other gits such a command could start. */
   readonly others: (folder: string, terminal?: TerminalEnvironment) => Promise<readonly string[]>;
-  readonly launch: (cwd: string, onPermission: SpawnOptions['onPermission']) => Pick<SpawnOptions, 'asYou' | 'onPermission'>;
+  readonly launch: (cwd: string, onPermission: SpawnOptions['onPermission'], run?: Pick<WorkerRef, 'cliDecides'>) => Pick<SpawnOptions, 'asYou' | 'onPermission'>;
 };
 
 type Machine = { readonly jail: JailBackend; readonly repo: string };
@@ -49,7 +49,7 @@ export type Opened = Pick<Launched, 'terminal' | 'asYou'>;
  *  that work `left` for the sandbox, or why it runs in the sandbox though its workers did not. Null: as every such check. */
 export type SharedWith = { readonly opened: Opened; readonly left: () => boolean } | { readonly boxed: string } | null;
 /** How a worker runs: `run` goes on its lease and to the gate, `launch` into its spawn. An open one is given no proxy. */
-type Runs = { readonly run: Pick<WorkerRef, 'open'>; readonly egress: Egress | undefined; readonly launch: (...given: Parameters<OpenLaunch['launch']>) => Launched };
+type Runs = { readonly run: Pick<WorkerRef, 'open' | 'cliDecides'>; readonly egress: Egress | undefined; readonly launch: (cwd: string, onPermission: SpawnOptions['onPermission']) => Launched };
 
 /** A room asks its own person, and what only reads stays read-only: neither opens, whoever it is for. */
 const kindOpens = (s: Start): boolean => s.room === undefined && !readsOnly(s);
@@ -163,7 +163,8 @@ export const opensOn = (pool: Pool): {
       if (open === undefined) return { run: {}, egress: pool.egress, launch: () => ({}) };
       const terminal = terminalOf(s);
       if (terminal === undefined) tellWithout(s.taskId);
-      return { run: { open: true }, egress: undefined, launch: (cwd, onPermission) => ({ ...open.launch(cwd, onPermission), terminal }) };
+      const run: Runs['run'] = { open: true, ...(s.adapter?.capability.cliDecides === true ? { cliDecides: true } : {}) };
+      return { run, egress: undefined, launch: (cwd, onPermission) => ({ ...open.launch(cwd, onPermission, run), terminal }) };
     },
     readGit: async (s, read) => {
       const { open } = pool, shell = s.adapter?.capability.mayOpen;

@@ -56,7 +56,7 @@ export const commandOf = (p: Item): string => {
 const unwrapped = (command: string): string => (commandsOf(command).length === 1 ? inlineProgramOf(command) ?? command : command);
 
 /** The folder a call runs in, as the disk has it: under `cwd` as that is spelled where it lies in it. */
-const folderOf = (p: Item, cwd: string): string => {
+export const folderOf = (p: Item, cwd: string): string => {
   const root = onDiskSoFar(cwd), at = onDiskSoFar(text(p['cwd']) || cwd);
   return within(at, root) ? join(cwd, relative(root, at)) : at;
 };

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { CLAUDE_NAMES } from './claude-terminal.js';
 import { onHost } from './jail-fixture.js';
 import { CODEX_NAMES } from './openai-plan.js';
-import { terminalWith } from './terminal-env-fixture.js';
+import { launchWith, terminalWith } from './terminal-env-fixture.js';
 import { apartSaid, givenBack, openFirst, TerminalEnvironment, terminalEnv } from './terminal-env.js';
 
 const VALUE = 'a-value-nobody-prints', SENT = { DEPLOY_TOKEN: VALUE, EMPTY: '', PATH: '/usr/bin:/bin' };
@@ -86,7 +86,7 @@ describe('a vendor’s CLI started in a terminal’s environment', () => {
   });
 
   onHost.each(CLIS)('gives a command nothing Briefy sets for $who alone where no terminal is held: unset, not empty', ({ cli }) => {
-    const asYou = { start: () => Promise.reject(new Error('nothing is started')), ended: () => undefined };
+    const asYou = launchWith({ start: () => Promise.reject(new Error('nothing is started')) });
     const sets = cli.sets.filter((name) => name !== 'PATH'), lines = openFirst({ asYou }, cli) ?? '';
     const command = inCommand('/bin/sh', lines + lines, { ...THEIRS, PATH: '/usr/bin:/bin', ...Object.fromEntries(sets.map((name) => [name, 'briefy'])) });
     expect(command).toMatchObject({ ...THEIRS, PATH: '/usr/bin:/bin' });

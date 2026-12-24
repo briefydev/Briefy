@@ -29,6 +29,8 @@ const afterCall = (matchers: Matchers): NonNullable<BinaryControls['hooks']> => 
 
 /** A permission mode as the CLI says it back, in an answer or on a hook: `manual` is its `default`. */
 export const modeSaid = (mode: string): string => (mode === 'manual' ? 'default' : mode);
+/** Said for a CLI Briefy cannot put in a mode. */
+export const TAKES_NONE = 'it takes none from Briefy';
 /** Null where an open CLI took `mode`, by its own answer; else why not, in its own words. It throws where the CLI does not run. */
 export const takesMode = async (protocol: Pick<ClaudeProtocol, 'control' | 'alive'>, mode: string): Promise<string | null> => {
   const said = await tryCatch(() => protocol.control({ subtype: 'set_permission_mode', mode }));

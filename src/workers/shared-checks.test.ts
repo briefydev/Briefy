@@ -31,13 +31,13 @@ import { emptyReport } from './report.js';
 import { opensOn, type OpenLaunch } from './sandbox-for.js';
 import { checksFollow } from './sandbox-move.js';
 import { sharedChecksBy } from './shared-checks.js';
-import { terminalWith } from './terminal-env-fixture.js';
+import { launchWith, terminalWith } from './terminal-env-fixture.js';
 
 const TYPED = 'as typed there';
 const SEES = `test "$TYPED" = '${TYPED}'`;
 const LAUNCH: OpenLaunch = {
   unasked: () => Promise.resolve(null), others: () => Promise.resolve([]),
-  launch: (_cwd, onPermission) => ({ onPermission, asYou: { start: () => Promise.resolve({ env: {}, done: () => undefined }), ended: () => undefined } }),
+  launch: (_cwd, onPermission) => ({ onPermission, asYou: launchWith() }),
 };
 
 const stops: (() => void)[] = [];
@@ -182,7 +182,7 @@ describe('every other check that stands for work', () => {
     mixed.own.started(mixed.part(), 'sandboxed');
     expect([await mixed.before({ open: true }), await mixed.before({})]).toEqual([0, 1]);
     // Its work leaves for the sandbox while the run on the base is being launched.
-    const leaves: OpenLaunch = { ...LAUNCH, launch: (_cwd, onPermission) => ({ onPermission, asYou: { start: () => { left.own.started(left.id, 'sandboxed'); return Promise.resolve({ env: {}, done: () => undefined }); }, ended: () => undefined } }) };
+    const leaves: OpenLaunch = { ...LAUNCH, launch: (_cwd, onPermission) => ({ onPermission, asYou: launchWith({ start: () => { left.own.started(left.id, 'sandboxed'); return Promise.resolve({ env: {}, done: () => undefined }); } }) }) };
     const left = await redBefore(TYPED, leaves);
     expect(await left.before({ open: true })).toBe(0);
   });

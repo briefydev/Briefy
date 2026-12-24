@@ -100,13 +100,21 @@ const FORCED: Readonly<Record<string, unknown>> = {
 export const NO_SYNC = { syncClaudeAiSkills: false, syncClaudeAiPlugins: false } as const;
 const rulings: ReadonlyMap<string, string> = new Map(Object.entries(RULED));
 const UNKNOWN = 'Briefy does not know what it does';
-const rulingOn = (key: string, value: unknown): string => {
+/** The CLI's own sandbox, and what its auto mode is told: taken whole by a worker with no sandbox of Briefy's, where the
+ *  CLI's own check decides each call as the person set it up. */
+export type Open = { readonly open: boolean };
+const BOXED: Open = { open: false };
+const OPENS: ReadonlySet<string> = new Set<Published>(['sandbox', 'autoMode']);
+const rulingOn = (key: string, value: unknown, { open }: Open): string => {
+  if (open && OPENS.has(key)) return COMES;
   if (key in FORCED && value === FORCED[key]) return APART;
   return SWITCHES.has(key) && value !== SWITCHES.get(key) ? TURNS_ON : rulings.get(key) ?? UNKNOWN;
 };
 
 /** The rules of yours that only narrow what a worker may do. */
 const NARROWS: ReadonlySet<string> = new Set(['deny', 'ask']);
+/** …and, with no sandbox of Briefy's, the ones that allow. */
+const ruleTaken = (key: string, { open }: Open): boolean => NARROWS.has(key) || (open && key === 'allow');
 
 /** A path rule from the folder its settings are kept in, and what a path means as a pattern. */
 const FROM_FOLDER = /^(Read|Edit)\(\/(?!\/)/u, PATTERN = /[\\*?[\]]/gu;
@@ -116,17 +124,27 @@ const rootedIn = (folder: string) => (rule: string): string => rule.replace(FROM
 export const permissionsFrom = (permissions: unknown, folder: string): Readonly<Record<string, unknown>> =>
   Object.fromEntries(Object.entries(isObject(permissions) ? permissions : {}).map(([key, value]) => [key, Array.isArray(value) ? value.map((rule: unknown) => (typeof rule === 'string' ? rootedIn(folder)(rule) : rule)) : value]));
 
+const textsIn = (list: unknown): readonly string[] => (Array.isArray(list) ? list.filter((rule): rule is string => typeof rule === 'string') : []);
+/** The rules of a repository's own settings that a worker with no sandbox is held to, as its user's terminal is there. */
+export type Narrowing = { readonly deny: readonly string[]; readonly ask: readonly string[] };
+export const narrowingIn = (settings: Readonly<Record<string, unknown>>, folder: string): Narrowing | undefined => {
+  const permissions = permissionsFrom(settings['permissions'], folder), rules = (key: string): readonly string[] => textsIn(permissions[key]);
+  const deny = rules('deny'), ask = rules('ask');
+  return deny.length + ask.length === 0 ? undefined : { deny, ask };
+};
+
 /** Your settings as a worker reads them, less your hooks (`own-programs.ts`): the ones that come, your deny and ask rules,
- *  and what Briefy sets itself. `folder`: where your settings are kept, so a path rule holds for the paths it does there. */
-export const settingsCarried = (own: Readonly<Record<string, unknown>>, folder: string): Readonly<Record<string, unknown>> => ({
-  ...Object.fromEntries(Object.entries(own).filter(([key, value]) => rulingOn(key, value) === COMES)),
+ *  and what Briefy sets itself. `open`: for a worker with no sandbox; `folder`: where your settings are
+ *  kept, so a path rule holds for the paths it does there. */
+export const settingsCarried = (own: Readonly<Record<string, unknown>>, open: Open, folder: string): Readonly<Record<string, unknown>> => ({
+  ...Object.fromEntries(Object.entries(own).filter(([key, value]) => rulingOn(key, value, open) === COMES)),
   ...FORCED,
-  permissions: Object.fromEntries(Object.entries(permissionsFrom(own['permissions'], folder)).filter(([key]) => NARROWS.has(key))),
+  permissions: Object.fromEntries(Object.entries(permissionsFrom(own['permissions'], folder)).filter(([key]) => ruleTaken(key, open))),
 });
 
 /** A line for each reason a setting of yours stays out, naming every one it holds back. */
-export const settingsLeftOut = (own: Readonly<Record<string, unknown>>): readonly string[] => {
-  const permissions = isObject(own['permissions']) ? Object.keys(own['permissions']).filter((key) => !NARROWS.has(key)).map((key) => [`permissions.${key}`, ANSWERS] as const) : [];
-  const out = [...Object.entries(own).map(([key, value]) => [key, rulingOn(key, value)] as const).filter(([, why]) => why !== COMES && why !== APART), ...permissions];
+export const settingsLeftOut = (own: Readonly<Record<string, unknown>>, open = BOXED): readonly string[] => {
+  const permissions = isObject(own['permissions']) ? Object.keys(own['permissions']).filter((key) => !ruleTaken(key, open)).map((key) => [`permissions.${key}`, ANSWERS] as const) : [];
+  const out = [...Object.entries(own).map(([key, value]) => [key, rulingOn(key, value, open)] as const).filter(([, why]) => why !== COMES && why !== APART), ...permissions];
   return [...new Set(out.map(([, why]) => why))].map((why) => `your settings ${out.filter(([, w]) => w === why).map(([key]) => key).join(', ')} left out: ${why}`);
 };

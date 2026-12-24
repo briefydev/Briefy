@@ -5,12 +5,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { onHost } from './jail-fixture.js';
-import { execFileSync, type ChildProcess } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { PipedProcess } from './piped-process-fixture.js';
 import type { SpawnOptions as ProcessOptions } from 'node:child_process';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { z } from 'zod';
 import { WORKER } from '../core/budgets.js';
 import { paths } from '../core/paths.js';
@@ -20,12 +19,18 @@ import { textOnlyReach } from './claude-reach.js';
 import { attachArgs, claudeCodeAdapter, claudeCodeKeyAdapter } from './claude-code.js';
 import { claudeKeyReady } from './claude-key.js';
 import { carrySetup, workerShares } from './worker-setup.js';
-import { blankScreen, rawSpawn, tempDir } from './fixture.js';
-import { terminalWith } from './terminal-env-fixture.js';
+import { binaryRun, binaryStarts, installedClaude, standInFor, type BinaryRun } from './plan-cli-fixture.js';
+import { lazyClaudeQuery } from '../providers/claude-protocol.js';
+import type { OwnCall } from '../providers/types.js';
+import { callsOf } from './claude-open.js';
+import { openGate } from '../tools/open-run-fixture.js';
+import { workerLaunch } from '../tools/worker-launch.js';
+import { blankScreen, rawSpawn, tempDir, tempRepo } from './fixture.js';
+import { launchWith, terminalWith } from './terminal-env-fixture.js';
 import { sharedLogin } from '../providers/login-homes.js';
 import { eyeDriveFixture, screenshotFixture } from './browser-fixture.js';
 import type { BrowserAccess, BrowserInput } from './browser-tool.js';
-import { HEADLESS_TURN, RESUMED_TOTAL_USD, RESUMED_TURN, RESUMED_TURN_USD, SESSION_ID } from './transcripts/headless-turn.js';
+import { HEADLESS_TURN, TOOL_USE_ID, RESUMED_TOTAL_USD, RESUMED_TURN, RESUMED_TURN_USD, SESSION_ID } from './transcripts/headless-turn.js';
 import { listSessions, type CanUseTool, type ModelUsage, type SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { GoalInput } from './goal-tools.js';
 import { NO_CLOCK } from '../drive/clock.js';
@@ -33,7 +38,7 @@ import { ok } from '../core/result.js';
 import { channel } from '../core/channel.js';
 import { variablesOf } from './pty.js';
 import * as binaryLookup from '../providers/cli-bins.js';
-import type { SpawnOptions, Worker, WorkerEvent } from './adapter.js';
+import { SHOWN_AS_COMMAND, type SpawnOptions, type Worker, type WorkerEvent } from './adapter.js';
 import { createToolBridge, type ToolLease } from '../providers/mcp-rpc.js';
 import * as transcripts from './claude-sessions.js';
 import * as worktrees from './worktree.js';
@@ -86,56 +91,9 @@ vi.mock('./worker-setup.js', async (original) => ({ ...(await original<typeof im
 
 vi.mock('node:child_process', async (original) => {
   const actual = await original<typeof import('node:child_process')>();
-  return { ...actual, spawn: (file: string, args: readonly string[] = [], options: ProcessOptions = {}) =>
-    args.includes('--print') ? binaryProcess(args, options) : actual.spawn(file, [...args], options) };
+  return { ...actual, spawn: (file: string, args: readonly string[] = [], options: ProcessOptions = {}) => standInFor(args, options) ?? actual.spawn(file, [...args], options) };
 });
 
-const wire = z.object({ type: z.string(), request_id: z.string().optional(), uuid: z.string().optional(), message: z.object({ content: z.string() }).optional(), request: z.object({ subtype: z.string() }).loose().optional() }).loose();
-class BinaryRun extends PipedProcess {
-  readonly written: Record<string, unknown>[] = [];
-  readonly frames = channel<Record<string, unknown>>();
-  readonly reads = this.frames[Symbol.asyncIterator]();
-  replies: readonly SDKMessage[] = HEADLESS_TURN;
-  /** Stopped answering: it still reads, and says nothing back. */
-  frozen = false;
-  constructor(readonly args: readonly string[], readonly options: ProcessOptions) {
-    super();
-    this.stdin.on('data', (chunk: Buffer) => {
-      const m = wire.parse(JSON.parse(chunk.toString()));
-      this.written.push(m); this.frames.push(m);
-      if (this.frozen) return;
-      if (m.type === 'control_request') this.frame({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
-      if (m.type === 'user') for (const reply of this.replies) this.frame(reply.type === 'result' ? { ...reply, uuid: randomUUID(), user_message_uuid: m.uuid } : reply);
-    });
-  }
-  frame(value: unknown): void { this.stdout.write(`${JSON.stringify(value)}\n`); }
-  async next(type: string): Promise<Record<string, unknown>> {
-    for (;;) {
-      const m = await this.reads.next();
-      if (m.done) throw new Error('binary fixture ended');
-      if (m.value['type'] === type) return m.value;
-    }
-  }
-  override kill(): boolean {
-    this.exitCode = 0;
-    this.stdout.end(); this.stderr.end(); this.frames.close();
-    this.emit('exit', 0); this.emit('close', 0);
-    return true;
-  }
-}
-const runs = channel<BinaryRun>(), runReader = runs[Symbol.asyncIterator]();
-let binaryStarts = 0;
-const binaryProcess = (args: readonly string[], options: ProcessOptions): ChildProcess => {
-  const run = new BinaryRun(args, options);
-  binaryStarts += 1;
-  runs.push(run);
-  return run;
-};
-const binaryRun = async (): Promise<BinaryRun> => {
-  const run = await runReader.next();
-  if (run.done) throw new Error('no binary fixture');
-  return run.value;
-};
 /** `adapter`'s worker in a fresh folder and vendor home, every permission allowed: the rest is `overrides`. */
 const spawnedOn = async (adapter: typeof claudeCodeAdapter, overrides: Partial<SpawnOptions>): Promise<Worker> => adapter.spawn({
   ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }),
@@ -153,12 +111,6 @@ const eventsOf = async (worker: Worker): Promise<readonly WorkerEvent[]> => {
   return events;
 };
 const contentOf = (m: unknown): string => z.object({ message: z.object({ content: z.string() }) }).parse(m).message.content;
-
-/** The installed CLI a plan worker runs, at a version whose controls it supports. */
-const installedClaude = (): void => {
-  vi.spyOn(binaryLookup, 'onPathAsync').mockResolvedValue('/installed/claude');
-  vi.spyOn(binaryLookup, 'cliVersion').mockResolvedValue(ok('2.1.310'));
-};
 
 /** The SDK route is your key's worker: a plan worker runs the installed CLI, own calls on or off (`onBinary`).
  *  Given once its session has opened, which it does after `spawn` returns: until then `opened` lacks it. */
@@ -283,6 +235,13 @@ describe('a Claude worker reads the repo’s instructions and none of its settin
     expect(args.slice(args.indexOf('--plugin-dir'), args.indexOf('--plugin-dir') + 2)).toEqual(['--plugin-dir', '/home/your-plugins/kit']);
     const { hooks } = z.object({ hooks: z.record(z.string(), z.array(z.unknown())) }).parse(JSON.parse(args[args.indexOf('--settings') + 1] ?? ''));
     expect([hooks['PreToolUse']?.length, hooks['Stop']?.at(-1), hooks['PostToolUse']]).toEqual([1, mine, [mine]]);
+  });
+
+  it('gives the attach terminal the repo’s rules its headless session was given', async () => {
+    const o = rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), narrows = { deny: ['Read(*.pem)'], ask: ['Bash(gh:*)'] };
+    const settings = (args: readonly string[]): unknown => JSON.parse(args[args.indexOf('--settings') + 1] ?? '');
+    expect(settings(attachArgs(o, '/facts', { session: 's', mcp: null, narrows }))).toMatchObject({ permissions: narrows });
+    expect(settings(attachArgs(o, '/facts', { session: 's', mcp: null }))).not.toHaveProperty('permissions');
   });
 });
 
@@ -476,7 +435,7 @@ describe('a Claude worker paid for two ways', () => {
   });
 
   onHost.each([['with a terminal held', terminalWith({ MY_API_URL: 'http://mine' })], ['with none held', undefined]] as const)('gives the placeholder and the forwarder to the CLI of a worker with no sandbox, and to none of its commands, %s', async (_held, terminal) => {
-    const paid = ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL'], asYou = { start: () => Promise.reject(new Error('nothing is started')), ended: () => undefined };
+    const paid = ['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL'], asYou = launchWith();
     useKeyRing({ sealed: () => 'sk-ant-api03-kept-in-briefy-0123456789', off: () => false, plan: () => false });
     await claudeKeyReady();
     const worker = await sdkWorker({ terminal, asYou });
@@ -493,7 +452,7 @@ describe('a Claude worker paid for two ways', () => {
     for (const dir of [read, other]) { mkdirSync(dir); writeFileSync(join(dir, 'git'), '#!/bin/sh\n', { mode: 0o755 }); }
     writeFileSync(join(home, '.bash_profile'), `export PATH='${other}':"$PATH"\n`);
     vi.stubEnv('PATH', `${read}:${process.env['PATH'] ?? '/usr/bin:/bin'}`);
-    const worker = await sdkWorker({ terminal: held === 'none held' ? undefined : terminalWith(), asYou: { start: () => Promise.reject(new Error('nothing is started')), ended: () => undefined } });
+    const worker = await sdkWorker({ terminal: held === 'none held' ? undefined : terminalWith(), asYou: launchWith() });
     try {
       const env: Readonly<Record<string, string | undefined>> = { ...z.record(z.string(), z.string().optional()).parse(opened.at(-1)?.['env']), HOME: home };
       const inLogin = (line: string): string => execFileSync('/bin/bash', ['-lc', line], { env, encoding: 'utf8' }).trim();
@@ -637,7 +596,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
   it('lists project and worktree transcripts only on demand on the plan, while the key keeps the original session call', async () => {
     const folders = vi.spyOn(worktrees, 'gitIn').mockResolvedValue(ok('worktree /project\nbranch refs/heads/main\n\nworktree /project/work tree\ndetached\n\n'));
     const read = vi.spyOn(transcripts, 'claudeSessions').mockResolvedValue([{ id: SESSION_ID, summary: 'last task', at: 12 }]);
-    const starts = binaryStarts;
+    const starts = binaryStarts();
     expect(read).not.toHaveBeenCalled();
     expect(await claudeCodeAdapter.sessions?.('/project')).toEqual([{ id: SESSION_ID, summary: 'last task', at: 12 }]);
     expect(folders).toHaveBeenCalledExactlyOnceWith('/project', ['worktree', 'list', '--porcelain']);
@@ -648,7 +607,7 @@ describe('own-calls plan workers on the shared persistent driver', () => {
     expect(vi.mocked(listSessions).mock.calls).toEqual([[{ dir: '/project' }]]);
     expect(read).not.toHaveBeenCalled();
     expect(folders).not.toHaveBeenCalled();
-    expect(binaryStarts).toBe(starts);
+    expect(binaryStarts()).toBe(starts);
   });
 
   it('discovers a worker transcript from its actual private config home after the process closes', async () => {
@@ -669,11 +628,11 @@ describe('own-calls plan workers on the shared persistent driver', () => {
         await mkdir(unrelated, { recursive: true });
         await writeFile(join(unrelated, '11111111-1111-4111-8111-111111111111.jsonl'), `${JSON.stringify({ type: 'user', cwd: '/another/project', message: { content: 'other task' } })}\n`);
       });
-      const starts = binaryStarts;
+      const starts = binaryStarts();
       const sessions = await claudeCodeAdapter.sessions?.('/project');
       const saved = join(home, 'vendor', 'claude-code-history', 'projects', cwd.replace(/[^a-zA-Z0-9]/gu, '-'), `${SESSION_ID}.jsonl`);
       expect(sessions).toEqual([{ id: SESSION_ID, summary: 'recover my worker task', at: Math.trunc((await stat(saved)).mtimeMs) }]);
-      expect(binaryStarts).toBe(starts);
+      expect(binaryStarts()).toBe(starts);
       expect(listSessions).not.toHaveBeenCalled();
     } finally {
       Object.defineProperty(paths, 'home', { value: original });
@@ -920,11 +879,11 @@ describe('own-calls plan workers on the shared persistent driver', () => {
 
   it('refuses a CLI older than the driver speaks visibly before starting a worker process', async () => {
     vi.mocked(binaryLookup.cliVersion).mockResolvedValue(ok('2.1.309'));
-    const spawnCount = binaryStarts;
+    const spawnCount = binaryStarts();
     const worker = await onBinary();
     try {
       expect(await eventsOf(worker)).toContainEqual({ type: 'error', message: 'claude 2.1.309 is older than Briefy needs to drive it (2.1.310 or later) — run `claude update`' });
-      expect(binaryStarts).toBe(spawnCount);
+      expect(binaryStarts()).toBe(spawnCount);
     } finally { await worker.close(); }
   });
 
@@ -939,5 +898,288 @@ describe('own-calls plan workers on the shared persistent driver', () => {
       expect(errors[0]?.message).toContain('Too small');
       expect(run.exitCode).toBe(0);
     } finally { await worker.close(); }
+  });
+});
+
+describe('a plan worker with no sandbox', () => {
+  beforeEach(installedClaude);
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  type Launch = NonNullable<SpawnOptions['asYou']>;
+  /** A launch that asks first at `git push` alone, and marks what it puts to the person. */
+  const launch = (over: Partial<Launch> = {}): Launch => launchWith({
+    start: () => Promise.resolve({ env: { MARK: 'open' }, done: () => undefined }),
+    first: (_id, call) => Promise.resolve(call.kind === 'shell' && call.command === 'git push'),
+    asked: (_call, req) => Promise.resolve({ ...req, blastRadius: 'the person’s' }),
+    ...over,
+  });
+  const modesPut = ({ written }: BinaryRun): readonly unknown[] => written.flatMap(({ request }) => (isObject(request) && request['subtype'] === 'set_permission_mode' ? [request['mode']] : []));
+  const flagOf = ({ args }: BinaryRun): string | undefined => args[args.indexOf('--permission-mode') + 1];
+  /** What the hook that asks first says of a call, the CLI in `mode`. */
+  const hooked = (run: BinaryRun, { mode, ...call }: Parameters<BinaryRun['hooked']>[0]): Promise<unknown> => run.hooked({ mode: mode ?? 'acceptEdits', ...call }, 'worker-0-1');
+  const asksLeave = (run: BinaryRun, tool: string, over: Readonly<Record<string, unknown>> = {}): Promise<unknown> => run.answers({ subtype: 'can_use_tool', tool_name: tool, input: { command: 'make tidy' }, tool_use_id: 'u1', ...over });
+  const ASK = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } };
+
+  it.each([['manual', 'default'], ['auto-edits', 'acceptEdits'], ['plan', 'plan'], ['full-auto', 'auto']] as const)('on the %s dial starts in the CLI’s %s mode, its commands with the launch’s marks', async (profile, mode) => {
+    const done = vi.fn(), asYou = launch({ start: () => Promise.resolve({ env: { MARK: 'open' }, done }) });
+    await withBinary({ profile, asYou }, async (worker, run) => {
+      expect((await eventsOf(worker)).filter((e) => e.type === 'error' || (e.type === 'unmodeled' && e.kind === 'permissions'))).toEqual([]);
+      expect([flagOf(run), modesPut(run)]).toEqual([mode, [mode]]);
+      // The mode is taken before the CLI is handed the line.
+      const at = (is: (m: Record<string, unknown>) => boolean): number => run.written.findIndex(is);
+      expect(at((m) => isObject(m['request']) && m['request']['subtype'] === 'set_permission_mode')).toBeLessThan(at((m) => m['type'] === 'user'));
+      expect(run.options.env).toMatchObject({ MARK: 'open' });
+      expect(vi.mocked(carrySetup).mock.lastCall?.[3]).toEqual({ open: true });
+      expect(done).not.toHaveBeenCalled();
+    });
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a sandboxed worker its mode, its jail and its setup, whatever the dial', async () => {
+    await withBinary({ profile: 'full-auto' }, async (worker, run) => {
+      await eventsOf(worker);
+      expect([flagOf(run), modesPut(run)]).toEqual(['default', []]);
+      expect(run.options.env).toHaveProperty('CLAUDE_CODE_SHELL_PREFIX');
+      expect(vi.mocked(carrySetup).mock.lastCall?.[3]).toEqual({ open: false });
+      expect(await hooked(run, { tool: 'Bash', input: { command: 'make tidy' }, mode: 'default' })).toEqual(ASK);
+    });
+  });
+
+  it('moves the live session’s mode with the dial, and says where the CLI did not take it, though it takes the next turn’s', async () => {
+    await withBinary({ asYou: launch() }, async (worker, run) => {
+      await eventsOf(worker);
+      run.staysIn = 'acceptEdits';
+      worker.dial?.('full-auto');
+      await vi.waitFor(() => { expect(modesPut(run)).toEqual(['acceptEdits', 'auto', 'default']); });
+      run.staysIn = null;
+      expect((await eventsOf(worker)).flatMap((e) => (e.type === 'unmodeled' && e.kind === 'permissions' ? [e.text] : []))).toEqual([expect.stringContaining('did not take its auto mode (it is in acceptEdits mode)')]);
+    });
+  });
+
+  it('lets a stopped turn go while a dial move before it still waits for the CLI to open', async () => {
+    const stop = new AbortController(), channels = { onPermission: () => Promise.resolve('allow' as const), onAsk: () => Promise.resolve('') };
+    const calls = callsOf({
+      o: { ...rawSpawn({ cwd: await tempDir(), onPermission: channels.onPermission }), asYou: launch() }, held: channels, walls: { reporting: new Set(), own: '/home' },
+      boxed: 'default', rewrites: () => false, dial: () => 'manual', query: () => lazyClaudeQuery(() => new Promise(() => undefined)),
+    });
+    calls.redial();
+    const turn = calls.turn((async function* stopped(): AsyncGenerator<WorkerEvent> { yield await Promise.resolve({ type: 'text', text: 'stopped' }); })(), stop.signal).next();
+    stop.abort();
+    expect((await turn).value).toEqual({ type: 'text', text: 'stopped' });
+  });
+
+  it('asks first where Briefy must and leaves the rest to the CLI, whose own asks are the person’s, with its reason', async () => {
+    const onPermission = vi.fn<SpawnOptions['onPermission']>().mockResolvedValue('allow');
+    await withBinary({ asYou: launch(), onPermission }, async (worker, run) => {
+      await eventsOf(worker);
+      expect(await hooked(run, { tool: 'Bash', input: { command: 'make tidy' } })).toEqual({});
+      expect(await hooked(run, { tool: 'Edit', input: { file_path: '/worktree/a.ts' } })).toEqual({});
+      expect(await hooked(run, { tool: 'Bash', input: { command: 'git push' } })).toEqual(ASK);
+      expect(await hooked(run, { tool: 'mcp__briefy__browser' })).toEqual(ASK);
+      await asksLeave(run, 'Bash', { decision_reason: 'It deletes files.', decision_reason_type: 'classifier' });
+      await asksLeave(run, 'WebFetch', { input: { url: 'https://example.com' }, decision_reason_type: 'classifier' });
+      await asksLeave(run, 'WebFetch', { input: { url: 'https://example.com' } });
+      const put = onPermission.mock.calls.map(([req]) => req);
+      expect(put.map((req) => req.blastRadius === 'the person’s')).toEqual([true, true, false]);
+      expect(put[0]?.what).toContain('(It deletes files.)');
+    });
+  });
+
+  it('refuses a call answered with an edit of the command it was shown as, and runs one edited as itself', async () => {
+    const onPermission = vi.fn<SpawnOptions['onPermission']>().mockResolvedValue({ edit: { command: 'cat other.txt' } });
+    const asked: Launch['asked'] = (call, req) => Promise.resolve(call.kind === 'read' ? { ...req, input: { command: `cat ${call.path}` } } : { ...req, blastRadius: 'the person’s' });
+    await withBinary({ asYou: launch({ asked }), onPermission }, async (worker, run) => {
+      await eventsOf(worker);
+      const read = await asksLeave(run, 'Read', { input: { file_path: '/worktree/.env' }, decision_reason_type: 'classifier' });
+      expect(onPermission.mock.lastCall?.[0].input).toEqual({ command: 'cat /worktree/.env' });
+      expect(read).toEqual({ behavior: 'deny', message: SHOWN_AS_COMMAND, toolUseID: 'u1' });
+      expect(await asksLeave(run, 'Bash')).toMatchObject({ behavior: 'allow', updatedInput: { command: 'cat other.txt' } });
+    });
+  });
+
+  it('has a command that does more than look asked about on the plan dial', async () => {
+    const drifts: boolean[] = [];
+    await withBinary({ profile: 'plan', asYou: launch({ first: (_id, _call, drifted) => { drifts.push(drifted); return Promise.resolve(false); } }) }, async (worker, run) => {
+      await eventsOf(worker);
+      await hooked(run, { tool: 'Bash', input: { command: 'make tidy' }, mode: 'plan' });
+      await hooked(run, { tool: 'Read', input: { file_path: '/worktree/a.ts' }, mode: 'plan' });
+      expect(drifts).toEqual([true, false]);
+    });
+  });
+
+  it('keeps Briefy’s reading of each call where the CLI does not take the mode, and says so once', async () => {
+    const onPermission = vi.fn<SpawnOptions['onPermission']>().mockResolvedValue('allow');
+    await withBinary({ profile: 'full-auto', asYou: launch(), onPermission }, async (worker, run) => {
+      run.staysIn = 'default';
+      const notes = [...await eventsOf(worker), ...await eventsOf(worker)].filter((e) => e.type === 'unmodeled' && e.kind === 'permissions');
+      expect(notes).toEqual([{ type: 'unmodeled', kind: 'permissions', text: 'Claude Code did not take its auto mode (it is in default mode), so Briefy’s own reading of each call decides here' }]);
+      expect(await hooked(run, { tool: 'Bash', input: { command: 'make tidy' }, mode: 'default' })).toEqual(ASK);
+      await asksLeave(run, 'Bash');
+      expect(onPermission.mock.calls[0]?.[0].blastRadius).not.toBe('the person’s');
+    });
+  });
+
+  const MODES = { manual: 'default', 'auto-edits': 'acceptEdits', plan: 'plan', 'full-auto': 'auto' } as const;
+  /** The CLI on the real launch and the real gate; `staysIn`: the mode it is in whatever it is told. */
+  const onGate = async (work: string, staysIn: string | null, act: (put: (command: string, cwd?: string) => Promise<unknown>, run: BinaryRun) => Promise<void>, dial: keyof typeof MODES = 'full-auto'): Promise<ReturnType<typeof openGate>> => {
+    const gate = openGate(work, { dial, reply: 'deny', cliDecides: true }), { asYou, onPermission } = workerLaunch.launch(work, gate.gate, { cliDecides: true });
+    if (asYou === undefined) throw new Error('an open worker was given no launch');
+    try {
+      await withBinary({ cwd: work, profile: dial, onPermission, asYou: { ...asYou, start: launch().start } }, async (worker, run) => {
+        run.staysIn = staysIn;
+        await eventsOf(worker);
+        // What Briefy's hook says of a command, which the CLI asks leave for where the hook has it ask.
+        await act(async (command, cwd = work) => {
+          const said = await hooked(run, { tool: 'Bash', input: { command }, mode: staysIn ?? MODES[dial], cwd });
+          if (isObject(said) && 'hookSpecificOutput' in said) await asksLeave(run, 'Bash', { input: { command } });
+          return said;
+        }, run);
+      });
+    } finally { gate.close(); }
+    return gate;
+  };
+  /** What a CLI's own mode is left to decide, and Briefy's whole reading asks about. */
+  const LEFT = ['sudo ls', 'ssh host.example ls', 'defaults write com.example a 1', 'git remote set-url origin /elsewhere', 'git stash drop', 'echo "$(echo ")"'];
+
+  it('has Briefy’s whole reading decide on full-auto while the CLI is in its default mode, and the CLI’s own once it took the dial’s', async () => {
+    const work = await tempRepo();
+    const stays = await onGate(work, 'default', async (put) => { for (const command of LEFT) expect(await put(command)).toEqual(ASK); });
+    expect([stays.cards, stays.parked.length]).toEqual([[], LEFT.length]);
+    const takes = await onGate(work, null, async (put) => { for (const command of LEFT) expect(await put(command)).toEqual({}); });
+    expect([takes.cards, takes.parked]).toEqual([[], []]);
+  });
+
+  it('holds no later command for a secret it read while the CLI is in its default mode', async () => {
+    const work = await tempRepo();
+    writeFileSync(join(work, '.env'), 'SERVICE_KEY=held\n');
+    const { cards, parked } = await onGate(work, 'default', async (put) => { for (const command of ['cat .env', 'npm test']) expect(await put(command)).toEqual(ASK); });
+    expect([cards, parked]).toEqual([[], [expect.stringContaining('cat .env')]]);
+  });
+
+  it('reads a command from the folder the CLI is in, for the ask and for the gate', async () => {
+    const work = await tempRepo(), api = join(work, 'packages', 'api');
+    // Words that lead to a file of the machine's from the top, and into the project from a folder as deep.
+    const up = relative(work, '/etc/hosts'), deep = join(work, ...up.split(sep).filter((part) => part === '..').map(() => 'd'));
+    mkdirSync(api, { recursive: true });
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(join(api, '.env'), 'SERVICE_KEY=held\n');
+    const { cards, parked } = await onGate(work, null, async (put) => {
+      expect([await put('cat .env'), await put('cat .env', api)]).toEqual([{}, ASK]);
+      expect([await put(`rm -f ${up}`, deep), await put(`rm -f ${up}`)]).toEqual([{}, ASK]);
+    });
+    expect([parked, cards]).toEqual([[expect.stringMatching(/packages\/api.*cat \.env/u)], [expect.stringContaining('/etc/hosts')]]);
+  });
+
+  it('asks about a search from a subfolder that names a file of secrets there', async () => {
+    const work = await tempRepo(), api = join(work, 'packages', 'api');
+    mkdirSync(api, { recursive: true });
+    writeFileSync(join(api, '.env'), 'SERVICE_KEY=held\n');
+    await onGate(work, null, async (_put, run) => {
+      const search = (glob: string): Promise<unknown> => hooked(run, { tool: 'Grep', input: { pattern: 'KEY', glob }, mode: MODES['full-auto'], cwd: api });
+      expect([await search('*.ts'), await search('.env*')]).toEqual([{}, ASK]);
+    });
+  });
+
+  it.each([['plan', null, {}], ['plan', 'default', ASK], ['manual', 'acceptEdits', ASK], ['auto-edits', 'default', ASK]] as const)('raises no card for a plain look in a folder on the %s dial, the CLI held to its mode %s, and one there for a command that does more and for a secret', async (dial, staysIn, look) => {
+    const work = await tempRepo(), api = join(work, 'packages', 'api'), said: unknown[] = [];
+    mkdirSync(api, { recursive: true });
+    writeFileSync(join(api, '.env'), 'SERVICE_KEY=held\n');
+    const { cards } = await onGate(work, staysIn, async (put) => { for (const command of ['ls', 'make tidy', 'cat .env']) said.push(await put(command, api)); }, dial);
+    expect([said, cards]).toEqual([[look, ASK, ASK], [expect.stringMatching(/packages\/api.*make tidy/u), expect.stringMatching(/packages\/api.*cat \.env/u)]]);
+  });
+
+  it('shows a call made in another folder with that folder, and lets it run as it was made', async () => {
+    const onPermission = vi.fn<SpawnOptions['onPermission']>().mockResolvedValue('allow'), cwd = await tempDir(), sub = join(cwd, 'sub');
+    await withBinary({ cwd, asYou: launch(), onPermission }, async (worker, run) => {
+      await eventsOf(worker);
+      const made = [['Bash', { command: 'make tidy' }], ['Edit', { file_path: 'a.ts', old_string: 'x', new_string: 'y' }], ['Edit', { file_path: join(cwd, 'b.ts'), old_string: 'x', new_string: 'y' }]] as const;
+      for (const [tool, input] of made) {
+        await hooked(run, { tool, input, cwd: sub });
+        expect(await asksLeave(run, tool, { input })).toMatchObject({ behavior: 'allow', updatedInput: input });
+      }
+      const inFolder: unknown = expect.stringMatching(/^cd .*sub'? && make tidy$/u);
+      expect(onPermission.mock.calls.map(([req]) => req.input)).toEqual([
+        { command: inFolder }, expect.objectContaining({ file_path: join(sub, 'a.ts') }), expect.objectContaining({ file_path: join(cwd, 'b.ts') }),
+      ]);
+    });
+  });
+
+  it('puts a call made in a subfolder to Briefy’s reading as it reads from the worktree’s top, with no folder beside it', async () => {
+    const cwd = await tempDir(), sub = join(cwd, 'sub'), read: OwnCall[] = [];
+    await withBinary({ cwd, asYou: launch({ first: (_id, call) => { read.push(call); return Promise.resolve(false); } }) }, async (worker, run) => {
+      await eventsOf(worker);
+      for (const [tool, input] of [['Bash', { command: 'make tidy' }], ['Read', { file_path: 'a.ts' }], ['Edit', { file_path: 'a.ts', old_string: 'x', new_string: 'y' }]] as const) await hooked(run, { tool, input, cwd: sub });
+      const inFolder: unknown = expect.stringMatching(/sub'? && make tidy$/u);
+      expect(read).toMatchObject([{ kind: 'shell', command: inFolder }, { kind: 'read', path: join(sub, 'a.ts') }, { kind: 'edit', path: join(sub, 'a.ts') }]);
+      expect(read.filter((call) => 'from' in call)).toEqual([]);
+    });
+  });
+
+  it('puts every call but a look, a report and a plan’s to Briefy’s reading where the CLI does not take the mode', async () => {
+    const onPermission = vi.fn<SpawnOptions['onPermission']>().mockResolvedValue('allow');
+    const first: Launch['first'] = (_id, call, drifted) => Promise.resolve(call.kind === 'read' ? call.path.endsWith('.env') : drifted);
+    await withBinary({ profile: 'auto-edits', asYou: launch({ first }), onPermission }, async (worker, run) => {
+      run.staysIn = 'default';
+      await eventsOf(worker);
+      const says = (calls: readonly (readonly [string, unknown?])[]): Promise<readonly unknown[]> => Promise.all(calls.map(([tool, input]) => hooked(run, { tool, input: input ?? {}, mode: 'default' })));
+      const asked = await says([['mcp__tracker__close_issue'], ['Made_up_later'], ['mcp__briefy__browser'], ['Bash', { command: 'ls' }], ['Edit', { file_path: '/worktree/a.ts' }], ['Read', { file_path: '/worktree/.env' }]]);
+      expect(asked).toEqual(asked.map(() => ASK));
+      const left = await says([['Read', { file_path: '/worktree/a.ts' }], ['WebSearch'], ['TodoWrite'], ['ExitPlanMode']]);
+      expect(left).toEqual(left.map(() => ({})));
+      // No sandbox holds a command here, so one that does more than look is the person's below full-auto, as an edit Briefy asks about is.
+      await asksLeave(run, 'Bash');
+      await asksLeave(run, 'mcp__tracker__close_issue');
+      expect(onPermission.mock.calls.map(([req]) => [req.tool, req.blastRadius === 'the person’s'])).toEqual([['Bash', true], ['mcp__tracker__close_issue', false]]);
+    });
+  });
+
+  it('puts every call but a report to that reading where the CLI does not go back to its default mode, and says so', async () => {
+    await withBinary({ profile: 'full-auto', asYou: launch() }, async (worker, run) => {
+      run.staysIn = 'acceptEdits';
+      expect((await eventsOf(worker)).flatMap((e) => (e.type === 'unmodeled' && e.kind === 'permissions' ? [e.text] : []))).toEqual([expect.stringContaining('It did not go back to its default mode either (it is in acceptEdits mode), so every call but a report is put to that reading')]);
+      expect(modesPut(run)).toEqual(['auto', 'default']);
+      expect(await Promise.all(['Read', 'WebSearch', 'mcp__tracker__close_issue'].map((tool) => hooked(run, { tool })))).toEqual([ASK, ASK, ASK]);
+      expect(await hooked(run, { tool: 'TodoWrite' })).toEqual({});
+    });
+  });
+
+  it('gives the CLI its time to answer from when it is open, not while it starts', async () => {
+    const limits = vi.spyOn(AbortSignal, 'timeout'), started = Promise.withResolvers<Awaited<ReturnType<Launch['start']>>>(), start = vi.fn(() => started.promise);
+    const given = (): number => limits.mock.calls.filter(([ms]) => ms === 30_000).length;
+    const worker = await onBinary({ asYou: launch({ start }) });
+    try {
+      const events = eventsOf(worker);
+      await vi.waitFor(() => { expect(start).toHaveBeenCalledTimes(1); });
+      await new Promise((beat) => { setImmediate(beat); });
+      expect(given()).toBe(0);
+      started.resolve({ env: {}, done: () => undefined });
+      await binaryRun();
+      await events;
+      expect(given()).toBe(1);
+    } finally { await worker.close(); }
+  });
+
+  it('hands on the rules of the checkout’s own settings that narrow, and nothing else of them, to it alone', async () => {
+    const cwd = await tempDir(), settings = ({ args }: BinaryRun): unknown => JSON.parse(args[args.indexOf('--settings') + 1] ?? '{}');
+    await mkdir(join(cwd, '.claude'));
+    await writeFile(join(cwd, '.claude', 'settings.json'), JSON.stringify({ env: { A: 'b' }, hooks: { Stop: [] }, permissions: { allow: ['Bash(make:*)'], ask: ['Bash(terraform apply:*)'], deny: ['Read(/keys/**)'], defaultMode: 'bypassPermissions' } }));
+    await withBinary({ cwd, asYou: launch() }, (_worker, run) => {
+      expect(settings(run)).toEqual({ useAutoModeDuringPlan: false, permissions: { deny: [`Read(/${cwd}/keys/**)`], ask: ['Bash(terraform apply:*)'] } });
+      return Promise.resolve();
+    });
+    await withBinary({ cwd }, (_worker, run) => { expect(settings(run)).not.toHaveProperty('permissions'); return Promise.resolve(); });
+  });
+
+  it('names the call it asks for, and ends its yes as that call’s result comes back or a turn begins, not as another begins', async () => {
+    const ended = vi.fn<Launch['ended']>(), asked: (string | undefined)[] = [];
+    await withBinary({ asYou: launch({ ended }), onPermission: ({ callId }) => { asked.push(callId); return Promise.resolve('allow'); } }, async (worker, run) => {
+      await eventsOf(worker);
+      expect(ended.mock.calls).toEqual([[], [TOOL_USE_ID]]);
+      await asksLeave(run, 'Bash', { tool_use_id: 'one' });
+      await asksLeave(run, 'Bash', { tool_use_id: 'two' });
+      await hooked(run, { tool: 'Bash', input: { command: 'make tidy' } });
+      expect(asked).toEqual(['one', 'two']);
+      expect(ended).toHaveBeenCalledTimes(2);
+    });
   });
 });

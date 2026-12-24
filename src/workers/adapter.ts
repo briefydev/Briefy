@@ -6,8 +6,9 @@ import type { Ground } from '../core/vt-talk.js';
 import type { EventBus, TestRun } from '../core/events.js'; import type { Meter } from '../core/meter.js'; import type { Cause, Fault } from '../core/fault.js'; import type { Mode } from '../core/intent.js';
 import type { BrowserAccess } from './browser-tool.js'; import type { Profile } from '../core/profile.js'; import type { Result } from '../core/result.js';
 import { bareModel } from '../providers/models.js';
-import type { AsYou, StreamEvent, Usage } from '../providers/types.js';
-import type { Jail, WorkerNetwork } from './jail.js'; import type { ReportContext, WorkerOutput } from './report.js'; import type { Render } from './render.js'; import type { RoomState } from './room-signals.js';
+import type { StreamEvent, Usage } from '../providers/types.js';
+import type { Jail, WorkerNetwork } from './jail.js'; import type { LaunchAsYou } from './open-launch.js';
+import type { ReportContext, WorkerOutput } from './report.js'; import type { Render } from './render.js'; import type { RoomState } from './room-signals.js';
 import type { ToolBridge } from '../providers/mcp-rpc.js'; import type { Push } from '../tools/push-ask.js'; import type { TerminalEnvironment } from './terminal-env.js';
 
 export type AdapterId = 'claude-code' | 'claude-code-key' | 'codex' | 'codex-native' | 'raw-openai' | 'raw-anthropic' | 'raw-ollama' | RoomOnlyId | 'dry-run';
@@ -209,6 +210,9 @@ export type Capability = {
    *  must keep from it, so it is no worse off than the vendor's plain CLI in the user's terminal. It names the
    *  shell those commands run in, where git is asked whether it asks at a push. Absent, always sandboxed. */
   readonly mayOpen?: CommandShell;
+  /** With no sandbox its CLI may decide its own asks, by its permission mode as the user has it: each request says whether
+   *  it does (`PermissionRequest.cliDecidesNow`). Absent where Briefy's dial is the one check a call meets. */
+  readonly cliDecides?: true;
   /** Measured boot, so the pool knows how far ahead to warm. */
   readonly bootMs: number;
   /** Who makes the model calls — the daemon, or the worker process itself (a vendor CLI): decides its network (jail). */
@@ -253,6 +257,9 @@ export type PermissionRequest = {
   readonly callId?: string;
   /** A digest of the call as it was made, where the rest holds less of it: two that are shown alike stay two. */
   readonly exact?: string;
+  /** The CLI's own mode decides this call, which is then read as one of the chat's own session where the worker's CLI may
+   *  decide (`WorkerRef.cliDecides`). Absent where it does not, or nobody knows: Briefy then reads the whole of it. */
+  readonly cliDecidesNow?: true;
 };
 
 /** edit: allow, but with the input the user rewrote on the card (`e`). deny-with-words: the user typed what to do
@@ -296,11 +303,6 @@ export const UNANSWERED_CALL = 'nobody answered the card, so this was not run. I
 export type AskSaid = string | { readonly answer: string };
 export const wordsOf = (said: AskSaid): string => (typeof said === 'string' ? said : said.answer);
 export const UNANSWERED_ASK = 'no answer yet: take the safer option, keep the question in needs_answer, continue';
-
-/** What the run a push belongs to hears of it. `waits`: its answer is awaited, and `refuse` ends that wait as a no, with why,
- *  and takes its card down. `refused`: it was not let go. `apart`: the run is no command of the worker's, so its pushes spend no yes
- *  one was given, and a yes to one of them ends with the run. */
-export type PushAsking = { readonly waits: (answer: Promise<unknown>, refuse: (why: string) => void) => void; readonly refused?: () => void; readonly apart?: true };
 
 export type SpawnOptions = {
   readonly workerId: string;
@@ -350,14 +352,8 @@ export type SpawnOptions = {
   readonly kept?: KeptSession;
   /** The boundary every process this worker starts runs inside (M11-A): built per worktree by the pool. */
   readonly jail: Jail;
-  /** What an open worker's commands start with, so git's pre-push hook asks at a push of theirs (`sandbox-for.ts OpenLaunch`). `over`:
-   *  the environment it is laid over, whose git config stays. `asking` hears of each push; `person`: a push is the person's to
-   *  answer on every dial. Absent on a sandboxed worker, and where `BRIEFY_JAIL=off` confines none. */
-  readonly asYou?: {
-    readonly start: (over: Readonly<Record<string, string>>, o?: { readonly asking?: PushAsking; readonly person?: true }) => ReturnType<AsYou['start']>;
-    /** The call whose id a request carried is over, or every call where none is given: a yes to one covers no later push. */
-    readonly ended: (callId?: string) => void;
-  };
+  /** What an open worker is given in place of its sandbox. Absent on a sandboxed worker, and where `BRIEFY_JAIL=off` confines none. */
+  readonly asYou?: LaunchAsYou;
   /** The environment of the terminal an open worker's task was typed in, for each process it starts (`terminal-env.ts terminalEnv`).
    *  Absent on a sandboxed worker, and on an open one whose terminal's is no longer held. */
   readonly terminal?: TerminalEnvironment | undefined;
@@ -409,8 +405,9 @@ export type SessionInfo = { readonly id: string; readonly summary: string; reado
  *  code from a checkpoint: 1.7B of 2.66B tokens in two days went to resumed tasks. */
 export type KeptSession = { readonly home: string; readonly cwd: string; readonly session: string };
 
-/** `open`: this worker runs with no sandbox, as the user's own work does by their setting (`sandbox-for.ts`). */
-export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode; readonly open?: true };
+/** `open`: this worker runs with no sandbox, as the user's own work does by their setting (`sandbox-for.ts`).
+ *  `cliDecides`: its CLI may decide its own asks (`Capability.cliDecides`); each request says whether it does. */
+export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode; readonly open?: true; readonly cliDecides?: true };
 
 /** The status an API answers with when it takes no more requests for now, and the window a route it shut is named by. */
 const TOO_MANY_REQUESTS = 429;

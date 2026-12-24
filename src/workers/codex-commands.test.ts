@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { WorkerEvent } from './adapter.js';
 import { workerEvents } from './codex.js';
 import { codexCommands, type CodexCommands } from './codex-commands.js';
-import { terminalWith } from './terminal-env-fixture.js';
+import { launchWith, terminalWith } from './terminal-env-fixture.js';
 
 const REPORTED: ThreadEvent = { type: 'item.completed', item: { id: 'm', type: 'agent_message', text: 'done' } };
 /** What a turn that ran `commands`, each as Codex says it, shows. */
@@ -46,7 +46,7 @@ describe('the commands of an open Codex worker', () => {
   });
 
   it('are not given what Briefy sets for the CLI alone where no terminal’s environment is held', () => {
-    const none = codexCommands({ workerId: 'w3', terminal: undefined, asYou: { start: () => Promise.reject(new Error('nothing is started')), ended: () => undefined } });
+    const none = codexCommands({ workerId: 'w3', terminal: undefined, asYou: launchWith({ start: () => Promise.reject(new Error('nothing is started')) }) });
     expect(readFileSync((none.first ?? '').slice(2).trimEnd(), 'utf8')).toMatch(/^unset .*\bBRIEFY_OPENAI_TOKEN\b/mu);
     expect(none.said({})).toEqual([]);
   });

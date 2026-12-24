@@ -144,7 +144,7 @@ it('starts what an open worker’s commands run with at the first of them, again
   const outputs: string[] = [], ECHO = 'echo "$MARK"';
   const done = vi.fn(), start = vi.fn(() => Promise.resolve({ env: { MARK: 'open' }, done })).mockRejectedValueOnce(new Error('no folder for its asks'));
   const worker = rawAdapter({ id: 'raw-ollama', model: 'stand-in', window: 100_000, quota: 'plan', open: () => commandsThenReport([ECHO, ECHO, ECHO], outputs) })
-    .spawn({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), asYou: { start, ended: () => undefined } });
+    .spawn({ ...rawSpawn({ cwd: await tempDir(), onPermission: () => Promise.resolve('allow') }), asYou: { start, first: () => Promise.resolve(false), asked: (_call, req) => Promise.resolve(req), ended: () => undefined } });
   expect(start).not.toHaveBeenCalled();
   for await (const e of worker.send('do a thing')) expect(e.type).not.toBe('error');
   expect(outputs).toEqual(['not run: no folder for its asks', 'open', 'open']);

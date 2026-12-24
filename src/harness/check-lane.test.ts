@@ -22,7 +22,7 @@ import * as time from '../core/time.js';
 import { groupGone, killGroup } from './kill-group.js';
 import * as groups from './kill-group.js';
 import * as owned from '../workers/owned.js';
-import { terminalWith } from '../workers/terminal-env-fixture.js';
+import { launchWith, terminalWith } from '../workers/terminal-env-fixture.js';
 import { createCancellation } from '../core/abort.js';
 
 /** The machine as busy as the full run keeps it (load 7–10 on ten cores, 2026-10-27): its steps run niced, so they
@@ -403,7 +403,7 @@ describe('the machine’s one check queue', () => {
   });
 
   it('says why a check with no sandbox could not be launched, as one that did not run', async () => {
-    const opened = { terminal: terminalWith(), asYou: { start: () => Promise.reject(new Error('no folder to ask in')), ended: () => undefined } }, dir = await tempDir();
+    const opened = { terminal: terminalWith(), asYou: launchWith({ start: () => Promise.reject(new Error('no folder to ask in')) }) }, dir = await tempDir();
     const c = await command(dir, 'lint', { file: '/bin/sh', args: ['-c', 'touch ran'], opened });
     expect([c.ok, c.notChecked, c.evidence, readdirSync(dir)]).toEqual([false, true, 'did not run: no folder to ask in', []]);
   });

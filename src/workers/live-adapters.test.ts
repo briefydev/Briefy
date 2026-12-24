@@ -1,10 +1,12 @@
 // Workers on your API key, live (task row 109): a key given while the daemon runs is a worker for the next task, one switched
 // off takes none, and the worker offers every model the key lists, strongest first — it ran Haiku 4.5 alone. Claude Code's
 // whole harness runs on your Claude key too, beside Briefy's own light worker (task row 126).
+import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { onHost } from './jail-fixture.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { createBus } from '../core/events.js';
 import { ok } from '../core/result.js';
 import { holdSettings } from '../core/setting.js';
 import { MOVED_CALL } from '../core/words.js';
@@ -15,16 +17,21 @@ import { openPool } from '../harness/rooms-fixture.js';
 import { NOTHING_SIGNED_IN, type AuthStatus } from '../providers/auth.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
 import { useKeyRing, type KeyVendor } from '../providers/keys.js';
-import type { AdapterId, SpawnOptions, WorkerAdapter } from './adapter.js';
+import type { AdapterId, PermissionRequest, SpawnOptions, WorkerAdapter } from './adapter.js';
+import { binaryRun, installedClaude, standInFor, type BinaryRun } from './plan-cli-fixture.js';
 import { forbidHook } from './claude-stream.js';
 import { heldRefusal } from './codex-hooks.js';
+import { describePermission } from './describe.js';
 import { rawSpawn, tempDir, tempRepo } from './fixture.js';
 import { adaptersFor, signedOutWorkers } from './index.js';
 import type { Leased, Pool } from './pool.js';
 import { model, noModel } from './raw-model-fixture.js';
 import { callRawTool } from './raw-tools.js';
+import { opensOn } from './sandbox-for.js';
 import { terminalWith } from './terminal-env-fixture.js';
+import { openGate } from '../tools/open-run-fixture.js';
 import { workerLaunch } from '../tools/worker-launch.js';
+import * as setups from './worker-setup.js';
 
 const CLAUDE_KEY = 'sk-ant-api03-kept-in-briefy-0123456789';
 const LIVE: AuthStatus = { ...NOTHING_SIGNED_IN, live: true };
@@ -88,6 +95,8 @@ const onMoved = async (body: (o: SpawnOptions) => Promise<void>): Promise<void> 
 const NO_SUCH_CALL = 'its CLI has no such call';
 /** What a session of the adapter's own, on these options, is told of one call. */
 type Told = (adapter: WorkerAdapter, o: SpawnOptions) => Promise<string>;
+/** What a command of its worker answers. */
+type Ran = (adapter: WorkerAdapter, o: SpawnOptions, command: string) => Promise<string>;
 type EveryCall = Readonly<Record<'shell' | 'fileEdit' | 'fetch' | 'mcpTool' | 'subAgent' | 'question' | 'briefyTool' | 'outsideCommand', Told | typeof NO_SUCH_CALL>>;
 /** An adapter that declares `mayOpen` shows here that each kind of call its CLI makes is refused after a move:
  *  its tools and commands, its permission prompts and its questions. */
@@ -107,16 +116,61 @@ const RAW: EveryCall = {
   shell: rawTold('bash', LS), fileEdit: rawTold('write_file', { path: 'a.txt', content: 'x' }), briefyTool: rawTold('browser_do', { goal: 'open the page' }),
   fetch: NO_SUCH_CALL, mcpTool: NO_SUCH_CALL, subAgent: NO_SUCH_CALL, question: NO_SUCH_CALL, outsideCommand: NO_SUCH_CALL,
 };
-const AFTER_MOVE: Partial<Readonly<Record<AdapterId, EveryCall>>> = { 'raw-openai': RAW, 'raw-anthropic': RAW, 'raw-ollama': RAW };
-/** What a command of the adapter's worker answers. */
-type Ran = (adapter: WorkerAdapter, o: SpawnOptions, command: string) => Promise<string>;
+type Spawned = Parameters<typeof import('node:child_process').spawn>;
+vi.mock('node:child_process', async (real) => {
+  const actual = await real<typeof import('node:child_process')>();
+  return { ...actual, spawn: (...call: Spawned) => standInFor(call[1], call[2]) ?? actual.spawn(...call) };
+});
+/** `read` of the CLI the adapter's worker started, after a turn of it. */
+const onCli = async (adapter: WorkerAdapter, o: SpawnOptions, read: (run: BinaryRun) => Promise<string>): Promise<string> => {
+  installedClaude();
+  // Nothing of the user's own setup is read here.
+  vi.spyOn(setups, 'carrySetup').mockResolvedValue({ plugins: [], said: [], hooks: {}, servers: {} });
+  const worker = adapter.spawn(o);
+  try {
+    for await (const e of worker.send('go on')) if (e.type === 'error') throw new Error(e.message);
+    return await read(await binaryRun());
+  } finally { await worker.close(); }
+};
+/** What the installed CLI is told of one call: by the hook it runs before every call, and where it asks leave for one. */
+const cliTold = (tool: string, input: unknown): Told => (adapter, o) => onCli(adapter, o, async (run) => {
+  const said = [await run.hooked({ tool, input }, 'worker-0-0'), await run.answers({ subtype: 'can_use_tool', tool_name: tool, input, tool_use_id: 'u1' })].map((told) => JSON.stringify(told));
+  return said.find((told) => !told.includes(MOVED_CALL)) ?? said.join('\n');
+});
+/** What a command answers that the CLI starts as it does each: by the prefix it was given, in its own environment. */
+const CLI_RUNS: Ran = (adapter, o, command) => onCli(adapter, o, ({ options: { env } }) => Promise.resolve(execFileSync(env?.['CLAUDE_CODE_SHELL_PREFIX'] ?? '', [command], { env, encoding: 'utf8' })));
+const CLAUDE: EveryCall = {
+  shell: cliTold('Bash', LS), fileEdit: cliTold('Write', { file_path: 'a.txt', content: 'x' }), fetch: cliTold('WebFetch', { url: 'https://example.com', prompt: 'read it' }),
+  mcpTool: cliTold('mcp__docs__search', { query: 'x' }), subAgent: cliTold('Agent', { description: 'look', prompt: 'look' }), briefyTool: cliTold('mcp__briefy__browser_do', { goal: 'open the page' }),
+  question: cliTold('AskUserQuestion', { questions: [{ question: 'Which name?', header: 'Name', multiSelect: false, options: [{ label: 'old', description: '' }, { label: 'new', description: '' }] }] }),
+  outsideCommand: cliTold('mcp__briefy__outside', LS),
+};
+const AFTER_MOVE: Partial<Readonly<Record<AdapterId, EveryCall>>> = { 'claude-code': CLAUDE, 'raw-openai': RAW, 'raw-anthropic': RAW, 'raw-ollama': RAW };
+/** What the gate makes of a command of the administrator's from an open worker of `adapter`: the cards on auto-edits, and what
+ *  full-auto parks. `now`: the CLI's own mode decides the call. */
+const adminAsked = async (adapter: WorkerAdapter, now: Pick<PermissionRequest, 'cliDecidesNow'>): Promise<readonly (readonly number[])[]> => {
+  const work = await tempRepo(), command = 'sudo ls', start = { adapter, taskId: '1', mode: 'implement' } as const;
+  holdSettings({ [work]: { ownWork: 'open' } });
+  const starts = opensOn({ jail: 'seatbelt', repo: work, bus: createBus(), traced: () => true, open: { ...workerLaunch, unasked: () => Promise.resolve(null), others: () => Promise.resolve([]) } });
+  await starts.readGit(start, async (asks) => ({ ok: true, value: { file: 'git', version: '', unasked: await asks?.('git', { env: {}, each: [] }) ?? null } }));
+  const { run, launch } = starts.runsOf(start), told: (readonly number[])[] = [];
+  for (const dial of ['auto-edits', 'full-auto'] as const) {
+    const { cards, parked, gate, close } = openGate(work, { dial, reply: 'deny', ...run }), { onPermission } = launch(work, gate);
+    try {
+      await onPermission?.({ ...describePermission('Bash', { command }, work), ...now });
+      told.push([cards.length, parked.length]);
+    } finally { close(); }
+  }
+  return told;
+};
 const RAW_RUNS: Ran = (adapter, o, command) => rawTold('bash', { command })(adapter, o);
 /** An adapter that declares `mayOpen` shows here how a command of its worker runs. */
-const RUNS: Partial<Readonly<Record<AdapterId, Ran>>> = { 'raw-openai': RAW_RUNS, 'raw-anthropic': RAW_RUNS, 'raw-ollama': RAW_RUNS };
+const RUNS: Partial<Readonly<Record<AdapterId, Ran>>> = { 'claude-code': CLI_RUNS, 'raw-openai': RAW_RUNS, 'raw-anthropic': RAW_RUNS, 'raw-ollama': RAW_RUNS };
 
 afterEach(() => {
   vi.restoreAllMocks();
   noModel();
+  holdSettings({});
   sealed.clear();
   off = [];
   useKeyRing(null);
@@ -135,10 +189,10 @@ describe('the worker on your API key', () => {
     const said = (o: { readonly codexLogin: boolean }) => [ids({ ...NOTHING_SIGNED_IN, ...o }).includes('codex'), signedOutWorkers({ ...NOTHING_SIGNED_IN, ...o }).map((w) => w.id)];
     expect([said({ codexLogin: false }), said({ codexLogin: true })]).toEqual([[false, ['codex']], [true, []]]);
   });
-  it('lets the workers whose model calls the daemon makes start open, and no other yet', () => {
+  it('lets the plan’s own CLI and the workers whose model calls the daemon makes start open, and no other yet', () => {
     const all = everyWorker();
     expect(all.map((a) => a.capability.id)).toEqual(expect.arrayContaining(['claude-code', 'claude-code-key', 'codex', 'codex-native', 'raw-ollama', 'raw-openai', 'raw-anthropic']));
-    expect(all.filter((a) => a.capability.mayOpen !== undefined).map((a) => a.capability.id)).toEqual(['raw-openai', 'raw-anthropic', 'raw-ollama']);
+    expect(all.filter((a) => a.capability.mayOpen !== undefined).map((a) => a.capability.id)).toEqual(['claude-code', 'raw-openai', 'raw-anthropic', 'raw-ollama']);
   });
   it('lets only a worker open whose every call after the move to the sandbox is refused', () => onMoved(async (o) => {
     for (const adapter of everyWorker().filter((a) => a.capability.mayOpen !== undefined)) {
@@ -163,6 +217,21 @@ describe('the worker on your API key', () => {
       if (o === undefined) throw new Error('no worker was started');
       const rules = await readFile(join(o.cwd, rulesFile), 'utf8');
       expect([id, open, o.asYou !== undefined, o.profile, o.terminal?.variables()['JAVA_HOME'], o.context?.map((s) => s.name), ['deploy on fridays', 'deploy by hand'].map((text) => rules.includes(text))]).toEqual([id, true, true, 'manual', '/opt/jdk', ['mine'], [true, false]]);
+    }
+  }));
+  it('leaves the administrator’s commands to a CLI’s own mode only while that mode decides, and asks at them on every worker where it does not', async () => {
+    // Where no mode of a CLI decides: a card on auto-edits, and parked on full-auto. Where one does, on full-auto: neither, or parked all the same.
+    const asked = [[1, 0], [0, 1]], left = { asked, decided: [0, 0] }, never = { asked, decided: [0, 1] }, told: (readonly [string, unknown])[] = [];
+    for (const adapter of everyWorker().filter((a) => a.capability.mayOpen !== undefined)) told.push([adapter.capability.id, { asked: await adminAsked(adapter, {}), decided: (await adminAsked(adapter, { cliDecidesNow: true }))[1] }]);
+    expect(Object.fromEntries(told)).toEqual({ 'claude-code': left, 'raw-openai': never, 'raw-anthropic': never, 'raw-ollama': never });
+  });
+  // The native route takes no task over from another one.
+  it('keeps work open through a move to a worker whose commands run in another shell, where git asks in both', () => onDaemon(async ({ adapters, started, start }) => {
+    const all = adapters.map((a) => a.capability), moves = all.flatMap((from) => all.flatMap((to) => (from.mayOpen === to.mayOpen || [from.id, to.id].includes('codex-native') ? [] : [[from.id, to.id] as const])));
+    expect(moves.length).toBeGreaterThan(0);
+    for (const [from, to] of moves) {
+      const moved = await daemon.pool?.rotate(await start(from), to);
+      expect([from, to, moved?.ok === true && moved.value.open, started.at(-1)?.asYou !== undefined]).toEqual([from, to, true, true]);
     }
   }));
   it('lets no worker open on work a worker did in the sandbox', () => onDaemon(async ({ b, adapters, started, file, start }) => {
