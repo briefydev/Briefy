@@ -39,7 +39,7 @@ import { putBack, readThrough, setAsideMerged } from './set-aside.js';
 import type { RowReview } from '../core/board-row.js';
 import { rowSaved } from './task-row.js';
 import { saveFinal } from './kept-saved.js';
-import { commitsSeparate } from '../memory/filed-word.js';
+import { commitsSeparate } from '../memory/task-filing.js';
 import { exportsWritten } from './exports-guard.js';
 import { reportText } from './report-text.js';
 import { untitled } from '../core/task-name.js';

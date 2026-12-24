@@ -10,7 +10,7 @@ import { parseWorkerOutput } from '../workers/report.js';
 import type { Finding } from '../core/hunks.js';
 import { findingsOf, foundLines } from './findings.js';
 import { fixesOf } from './review.js'; import { mustFixLine, unfixedIn } from './severity.js';
-import { FILED_READ, filedEvent } from '../memory/filed-word.js';
+import { filedEvent } from '../memory/task-filing.js';
 import { namesWork } from '../ui/links.js';
 import { unreadSaid } from './reviewed.js';
 import { TEST_FILES_NAMES } from './test-files.js'; import { PROVEN } from './verify.js';
@@ -241,7 +241,7 @@ const FOOTER = '<sub>Opened by Briefy</sub>';
 const closing = (store: Store, taskId: string): readonly string[] => {
   const kept = store.taskIssue(taskId);
   if (!kept.ok) throw kept.error;
-  const closes = kept.value?.closes ?? filedEvent(store, taskId, FILED_READ)?.closes; return closes === undefined ? [] : [closes, ''];
+  const closes = kept.value?.closes ?? filedEvent(store, taskId)?.closes; return closes === undefined ? [] : [closes, ''];
 };
 
 /** The whole body: the summary, the changes, the testing, a video it already carried, and one line at the foot. */

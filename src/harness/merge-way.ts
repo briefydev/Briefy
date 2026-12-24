@@ -10,7 +10,7 @@ import { withRulesAside } from '../workers/rules-files.js';
 import { BRIEFY_COAUTHOR, sameTrailer, taskTrace, tracedId } from '../workers/coauthor.js';
 import { isGoalId } from '../core/goal.js';
 import { DECLARATION, declaredIdentity } from './checks.js';
-import { commitsSeparate } from '../memory/filed-word.js';
+import { commitsSeparate } from '../memory/task-filing.js';
 import { settingIn } from '../core/setting.js';
 import type { MergeWay } from '../core/prefer.js';
 import { loosens, movedBy, putBack, type Ratchet } from './declared-ratchet.js';
@@ -345,12 +345,14 @@ const reworded = async (git: Gits, repo: string, way: MergeWay, o: { readonly ro
 
 type Way = { readonly way: MergeWay; readonly by: 'repo' | 'asked' | 'setting' | 'default' };
 /** **How this branch lands, and what decides it**: the team's word in `.briefy.json`, then separate commits asked for this
- *  work, then your `way` setting, then the unit's own default: a task squashes, a goal keeps its merge commit. */
-const decided = async (repo: string, row: Pick<Landable, 'kind' | 'separate'>, preferred: MergeWay | null): Promise<Way> => {
+ *  work, then your `way` setting, which is for merges made here and not on GitHub, then the unit's own default: a task
+ *  squashes, a goal keeps its merge commit. */
+const decided = async (repo: string, row: Pick<Landable, 'kind' | 'separate'>, o: { readonly onGitHub?: true } = {}): Promise<Way> => {
   const { merge } = await declaredIdentity(repo);
   if (merge !== null) return { way: merge, by: 'repo' };
   if (row.separate === true) return { way: 'merge', by: 'asked' };
-  return preferred === null ? { way: row.kind === 'goal' ? 'merge' : 'squash', by: 'default' } : { way: preferred, by: 'setting' };
+  const set = o.onGitHub === true ? null : settingIn('way', repo);
+  return set === null ? { way: row.kind === 'goal' ? 'merge' : 'squash', by: 'default' } : { way: set.value, by: 'setting' };
 };
 export const wayFor = async (...at: Parameters<typeof decided>): Promise<MergeWay> => (await decided(...at)).way;
 
@@ -360,7 +362,7 @@ const DECIDED: Readonly<Record<Way['by'], string>> = { repo: `set by \`merge\` i
  *  joined to a goal lands as that goal does. */
 export const landingSaid = async (o: { readonly store: Parameters<typeof commitsSeparate>[0]; readonly repo: string }, work: { readonly plan: boolean; readonly goal: string | null; readonly commits: 'separate' | undefined }): Promise<string> => {
   const separate = work.commits === 'separate' || (work.goal !== null && commitsSeparate(o.store, work.goal));
-  const { way, by: decider } = await decided(o.repo, { kind: work.plan || work.goal !== null ? 'goal' : 'task', separate }, settingIn('way', o.repo)?.value ?? null);
+  const { way, by: decider } = await decided(o.repo, { kind: work.plan || work.goal !== null ? 'goal' : 'task', separate });
   return `lands ${LANDS[way]} (${DECIDED[decider]})${separate && way === 'squash' ? ' — this overrides the separate commits the user asked for' : ''}`;
 };
 
@@ -373,9 +375,9 @@ export type Landed = { readonly files: readonly string[]; readonly moved: Ratche
  *  took: `ORIG_HEAD` is the commit the checkout was on for every one of the three — `HEAD^1` is a worker's commit
  *  after a rebase of more than one — which is what makes one reading serve them all. Read before the caller emits
  *  its event, so the event carries them too (R29). */
-export const landWork = async (git: Gits, repo: string, row: Landable, how: { readonly message: string; readonly preferred?: MergeWay | null }): Promise<Result<Landed, string>> => {
+export const landWork = async (git: Gits, repo: string, row: Landable, how: { readonly message: string; /** As it was decided for the repo itself, where `repo` is a trial of it. */ readonly way?: MergeWay }): Promise<Result<Landed, string>> => {
   const { message } = how;
-  const way = await wayFor(repo, row, how.preferred ?? null);
+  const way = how.way ?? await wayFor(repo, row);
   const moved = await movedBy(git.repo, repo, row.branch);
   const keep = loosens(moved);
   const theirs = keep ? await git.repo(repo, ['rev-parse', row.branch]) : ok('');

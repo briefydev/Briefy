@@ -1408,6 +1408,17 @@ describe('the PR watch, on full-auto', () => {
     }
   });
 
+  it('leaves the Merge method setting out of a pull request nobody asked to land as separate commits', async () => {
+    onTestFinished(() => { holdSettings({}); });
+    const s = await stand();
+    holdSettings({ [s.repo]: { way: 'merge' } });
+    try {
+      expect((await mergeOnGreen(s))[3]).toBe('--squash');
+    } finally {
+      closeStand(s);
+    }
+  });
+
   it('red CI → fix → pushed candidate → green → merged without inventing a gate command', async () => {
     const s = await lintRed();
     const configBefore = readFileSync(join(s.repo, '.briefy.json'), 'utf8');

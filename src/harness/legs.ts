@@ -13,7 +13,8 @@ import { err, ok, tryCatch, type Result } from '../core/result.js';
 import { faulted, faultIn, tryAgain, withCause, withFault, type Cause, type Fault } from '../core/fault.js';
 import { board, moveTask, rowSaved } from './task-row.js'; import { waiting } from './row-news.js';
 export { board } from './task-row.js'; export { waiting, requeue } from './row-news.js';
-import { commitsSeparate } from '../memory/filed-word.js'; import { wayFor } from './merge-way.js';
+import { commitsSeparate } from '../memory/task-filing.js';
+import { wayFor } from './merge-way.js';
 import type { Semaphore } from '../core/semaphore.js';
 import type { Curator } from '../memory/curator.js';
 import { taskIn, type Store, type TaskPatch, type TaskRow } from '../memory/store.js';
@@ -378,7 +379,7 @@ const generatedContext = async (o: TaskRunnerOptions, p: Progress): Promise<{ re
   const { repo, base, path } = p.lease.worktree;
   await lapseChanged(o.store, { repo: o.repo, cwd: repo, base });
   // Asked for and not overridden: only then is it a fact of how this work lands.
-  const separate = p.mode === 'implement' && commitsSeparate(o.store, p.taskId) && (await wayFor(o.repo, { kind: 'task', separate: true }, null)) !== 'squash';
+  const separate = p.mode === 'implement' && commitsSeparate(o.store, p.taskId) && (await wayFor(o.repo, { kind: 'task', separate: true })) !== 'squash';
   return { separate, siblings: siblingsOf(o.store, p.taskId), checks: (await declaredChecks(path, base)).checks.map(checkSaid) };
 };
 /** A declared check as the worker reads it: its command, and the files it covers where the repo says. */

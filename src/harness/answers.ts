@@ -11,7 +11,7 @@ import type { Profile } from './modes.js';
 import { nobodyAskedFor } from './never.js';
 import { decided, tellAnswers, SAFEST, SUPERVISED, type Answer, type Ask, type Supervisor } from './answerer.js';
 import type { Result } from '../core/result.js';
-import { filedWord } from '../memory/filed-word.js';
+import { filedEvent } from '../memory/task-filing.js';
 import type { AskChat } from './front-follow.js';
 import { secretsHidden } from '../providers/keys.js';
 
@@ -263,6 +263,17 @@ export const steeringAtInput = (event: Stamped | undefined, input: string): stri
   return input.includes(whole) ? '' : whole;
 };
 
+/** How the typed line is said above a task filed from it — said to the chat, as it was: "you typed" told its worker it had said "do not edit it yourself", which it obeyed (2026-12-12) — and what the task under it is beside it. */
+const FILED_FROM = 'When this task was filed, the owner typed this to Briefy’s chat:';
+const FILED_NOTE = 'The chat, which had read the conversation before it, wrote the task below from that line for a worker. Where the task goes against the line, the line wins. What the line asks beyond the task is other work, not this task’s.';
+/** Whole, as a goal's words are, since it is the request itself, read off the filing event; left out where it looks
+ *  like a secret, because the owner's word is repeated into every later brief and review. '' for a task
+ *  nobody typed a line for. */
+const filedWord = (store: Pick<Store, 'events' | 'task'>, taskId: string): string => {
+  const typed = (filedEvent(store, taskId)?.owner ?? '').trim();
+  return typed === '' ? '' : `${FILED_FROM}\n${secretsHidden(typed)}\n${FILED_NOTE}`;
+};
+
 /** The stored words of this task's actual goal, whole: local history's caps must not erase a settled goal decision.
  *  Use the same secret guard as events, and never inherit a goal from another repo, even through an unscoped store. */
 const goalWord = (store: Pick<Store, 'task' | 'goal'>, taskId: string): string => {
@@ -290,7 +301,7 @@ export const ownersWord = (store: Pick<Store, 'events' | 'task' | 'goal'>, taskI
     said.delete(own.key);
     said.set(own.key, own.line);
   }
-  return [inherited, filedWord(store, taskId, { limit: OWNERS_READ, hide: secretsHidden }), notCarried(rows.value), ...said.values()].filter((line) => line !== '').join('\n');
+  return [inherited, filedWord(store, taskId), notCarried(rows.value), ...said.values()].filter((line) => line !== '').join('\n');
 };
 /** Where the newest `OWNERS_READ` were not all a task held, a line saying what is not carried. */
 const notCarried = (rows: readonly Stamped[]): string => (rows.length < OWNERS_READ ? '' : `- (Anything you said to this task before ${localMinute(rows[0]?.at ?? 0)} is not carried here: only its newest ${String(OWNERS_READ)} answers and messages are read.)`);
