@@ -9,7 +9,7 @@ import { statedType } from '../core/branch.js';
 import { BRIEFY_COAUTHOR } from './coauthor.js';
 import type { Compiled } from '../memory/compile.js';
 import { daemonGit, pinnedGitdir } from './daemon-git.js';
-import { recentSubjects, styleOf, UNKNOWN_STYLE, type SubjectStyle } from './subject-style.js';
+import { recentSubjects, styleOf, TYPES_SAID, UNKNOWN_STYLE, type SubjectStyle } from './subject-style.js';
 import { shortWritten, wholeWritten } from './jail-written.js';
 
 /** Written into every worktree at spawn — Briefy's own file, or Briefy's block in the repo's own — and never committed:
@@ -146,7 +146,7 @@ const trailersOf = (c: CommitRules): readonly string[] => {
 
 /** The convention's word for this branch — or the words to pick from where it states none, as in a room, which opens before
  *  anything names its work. */
-const typeSaid = (c: CommitRules): string => (c.driven === true || c.type === '' ? '<feat|fix|refactor|docs|test|chore>' : c.type);
+const typeSaid = (c: CommitRules): string => (c.driven === true || c.type === '' ? TYPES_SAID : c.type);
 
 /** The subject's form, only where the repo's own log keeps Conventional Commits (`subject-style.ts`): the report's
  *  `commit` is taken as the worker wrote it only where it reads so there (`harness/salvage.ts ownWording`). */

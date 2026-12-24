@@ -45,6 +45,20 @@ export const typedAs = (title: string, style: SubjectStyle, of: { readonly branc
   return title === '' || type === '' || subjectFits(title, style) ? title : `${type}: ${title}`;
 };
 
+/** The kinds of change a worker picks from. */
+export const TYPES_SAID = '<feat|fix|refactor|docs|test|chore>';
+/** What a worker is told of a commit Briefy had to leave untyped, in a repo that types its subjects (`report-again.ts`). */
+export const TYPE_WANTED = `commit: this repo types its commit subjects, and neither the request nor your report says what kind of change this is, so a commit hook here may refuse it. Send \`commit\` with the subject \`${TYPES_SAID}: <summary>\`, the type your change is.`;
+/** `to` as the words of the commit at HEAD, where they are `from` still: one Briefy made, that nothing was built on. */
+export const reworded = async (dir: string, from: string, to: string): Promise<void> => {
+  if (from !== '' && from !== to && (await wordsAt(dir)) === from.trim()) await daemonGit(dir, ['commit', '-q', '--amend', '--only', '-m', to]);
+};
+/** The message of the commit at HEAD; '' where git cannot say. */
+export const wordsAt = async (dir: string): Promise<string> => {
+  const at = await daemonGit(dir, ['log', '-1', '--format=%B']);
+  return at.ok ? at.value.trim() : '';
+};
+
 /** A word of letters written lower, or with its one capital first: the only kind whose first letter is a style's to set. */
 const PLAIN_WORD = /^\p{L}\p{Ll}*$/u;
 /** **A headline's first letter as the repo writes its subjects — where its first word is a plain word** (the first-run

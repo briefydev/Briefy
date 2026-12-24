@@ -1,10 +1,12 @@
 // A summary is a headline (`readied.ts`): a story, or one too long, is cut here and never sent back.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { commitFiles, fixtureRepo } from '../workers/fixture.js';
+import { commitFiles, fixtureRepo, gitIn } from '../workers/fixture.js';
 import { adapterOf, observe, readIn, reportWith, runOne } from '../evals/kit.js';
 import { unattended } from '../evals/scripted.js';
 import type { WorkerEvent } from '../workers/adapter.js';
-import { HEADLINE_CHARS, headlineOf, NO_REPORT_ERROR, parseWorkerOutput, type Report } from '../workers/report.js';
+import { emptyReport, HEADLINE_CHARS, headlineOf, NO_REPORT_ERROR, parseWorkerOutput, type Report } from '../workers/report.js';
 import { DECLARATION, declarationText } from './checks.js';
 
 const BUILT = 'export const dbl = (x) => x * 2;\n';
@@ -124,5 +126,40 @@ describe('a report with a field missing or wrong', () => {
     expect(r.asked[0]).toContain('findings: ');
     expect(r.report).toMatchObject({ confidence: 0.9, findings: [placed, { claim: 'no place' }] });
     expect(r.report).not.toHaveProperty('findingsSourceValid');
+  }, 60_000);
+});
+
+describe('work Briefy commits in a repo that types its subjects', () => {
+  /** A worker that leaves its work uncommitted and sends `commits` in turn: what it was asked past its brief, and the subjects on its branch. */
+  const committing = async (commits: readonly string[]): Promise<{ readonly asked: readonly string[]; readonly subjects: readonly string[] }> => {
+    const inputs: string[] = [];
+    const worker = adapterOf((o) => async function* builder(input) {
+      const commit = commits[inputs.push(input) - 1] ?? '';
+      await writeFile(join(o.cwd, 'dbl.mjs'), BUILT);
+      yield { type: 'output', output: emptyReport({ summary: HEADLINE, changes: [{ path: 'dbl.mjs', kind: 'modified', note: 'doubles' }], commit }) };
+    });
+    const repo = await fixtureRepo({ 'dbl.mjs': 'export const dbl = () => 0;\n', [DECLARATION]: declarationText([{ name: 'ran', run: 'true' }]) }, 'chore: base');
+    const { b } = await observe(worker, repo);
+    await unattended(b);
+    await runOne(b, '1', 'make dbl double its number');
+    await b.stop();
+    const branch = b.store.task('1');
+    return { asked: inputs.slice(1), subjects: gitIn(repo, ['log', '--format=%s', `HEAD..${branch.ok ? branch.value?.branch ?? '' : ''}`]).split('\n') };
+  };
+
+  it('is asked once which kind of change it is, and its commit takes the worker’s words', async () => {
+    const r = await committing(['', 'fix: double the number']);
+    expect(r.asked).toHaveLength(1);
+    expect(r.asked[0]).toContain('commit: this repo types its commit subjects');
+    expect(r.subjects).toEqual(['fix: double the number']);
+  }, 60_000);
+
+  it('keeps the headline, with no type, where the worker still names none', async () => {
+    const r = await committing(['', '']);
+    expect(r).toMatchObject({ asked: { length: 1 }, subjects: [HEADLINE] });
+  }, 60_000);
+
+  it('is asked nothing where the worker’s commit message has a type', async () => {
+    expect(await committing(['fix: double the number'])).toEqual({ asked: [], subjects: ['fix: double the number'] });
   }, 60_000);
 });
