@@ -702,11 +702,11 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
   });
   /** The folder declares these checks: a shell line that is exactly one's command is that check's run. */
   const DECLARED = [{ name: 'test', run: 'npm test' }, { name: 'unit', run: 'npx vitest run' }, { name: 'cargo', run: 'cargo test' }, { name: 'lint', run: 'npm run -s lint' }];
-  const doneOf = async (provider: (bus: EventBus) => Provider, input: string, declared = DECLARED, cwd = '/repo'): Promise<Stamped | undefined> => {
+  const doneOf = async (provider: (bus: EventBus) => Provider, input: string, declared = DECLARED, { cwd = '/repo', filed = () => true }: { readonly cwd?: string; readonly filed?: () => boolean } = {}): Promise<Stamped | undefined> => {
     const { bus, events, dispatcher } = stand();
     const read = vi.spyOn(checks, 'declaredChecks').mockResolvedValue({ checks: declared, source: 'declared', note: '' });
     try {
-      await runTurn({ turnId: 't1', kind: 'chat', input, provider: provider(bus), request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, cwd });
+      await runTurn({ turnId: 't1', kind: 'chat', input, provider: provider(bus), request: { model: 'm', prefix: '', tools: [], maxOutputTokens: 100, effort: 'none' }, history: [], dispatcher, bus, cwd, filed });
     } finally { read.mockRestore(); }
     return events.find((e) => e.type === 'turn.done');
   };
@@ -722,7 +722,7 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     // Another folder's turn of the same id has measured a file, and has not ended.
     await madeLines('/work', [{ path: '/work/cut.mp4', made: true }], { probe: film, turnId: 't1' });
     expect(await doneOf(acting([], '/repo'), 'make a reel')).toMatchObject({ receipt: 'checked: made reel.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
-    expect(await doneOf(acting([]), 'and the cut?', DECLARED, '/work')).toMatchObject({ receipt: 'checked: made cut.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
+    expect(await doneOf(acting([]), 'and the cut?', DECLARED, { cwd: '/work' })).toMatchObject({ receipt: 'checked: made cut.mp4 (12.4 s, 1080×1920, 30 fps, sound: yes)' });
   });
 
   it('says a failing run as failed, and nothing where it saw no declared check run after the last change', async () => {
@@ -776,9 +776,9 @@ describe('a turn ends with a receipt of what Briefy itself checked', () => {
     expect(await doneOf(acting([edit, cargo]), 'fix it')).toMatchObject({ receipt: 'checked: cargo passed' });
   });
 
-  it('says plainly that nothing was filed where every delegate call was refused', async () => {
+  it('says plainly that nothing was filed where no delegate call filed any work', async () => {
     const refused = (n: number): Step => ({ name: 'delegate', input: { task: 'add a search command', onGoal: `g${String(n)}` }, output: `not filed: no goal g${String(n)}` });
-    expect(await doneOf(acting([1, 2, 3, 4, 5, 6, 7].map(refused)), 'add a search command')).toMatchObject({ receipt: 'checked: nothing was filed: delegate was refused 7 times' });
+    expect(await doneOf(acting([1, 2, 3, 4, 5, 6, 7].map(refused)), 'add a search command', DECLARED, { filed: () => false })).toMatchObject({ receipt: 'checked: nothing was filed: delegate was called 7 times' });
     const filed: Step = { name: 'delegate', input: { task: 'add a search command' }, output: '→ implement #1', during: { type: 'task.created', taskId: '1', brief: 'add a search command', compiled: null } };
     expect(await doneOf(acting([refused(1), filed]), 'add a search command')).not.toHaveProperty('receipt');
   });
