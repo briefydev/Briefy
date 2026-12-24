@@ -8,7 +8,7 @@ import { err, ok } from '../core/result.js';
 import { goalIn, type Origin, type Store } from '../memory/store.js';
 import { reviewRef } from './review-fixture.js';
 import { freshStore, settled } from './fixture.js';
-import { createDisposition, type Verdict } from './disposition.js';
+import { createDisposition, disposeOf, type Verdict } from './disposition.js';
 import { ownerPaused } from './park.js';
 import { sweptOnto } from './landed.js';
 import { DECLARATION } from '../core/prefer.js';
@@ -88,6 +88,12 @@ describe('disposeGoal', () => {
     const v = disposeGoal({ ...takeable, tasks: [{ id: '1', verdict: took }, { id: '2', verdict: { ...took, notes: [note] } }] });
     expect([v.take, v.note]).toEqual([true, `task #2: ${note}`]);
     expect(v.why).toBe(`every task verified and reviewed · the goal branch passes .briefy.json · note: task #2: ${note}`);
+  });
+
+  it('never calls a goal reviewed where a task of it was not: it counts them, and its note names what', () => {
+    const blind = disposeOf({ profile: 'full-auto', state: 'done', blocking: 0, wroteIt: ['codex'], reviewedBy: 'raw-openai', declaredChecks: 2, goalId: null, unread: true, notes: ['not reviewed: the reviewer could not read book.xlsx'] });
+    const v = disposeGoal({ ...takeable, tasks: [{ id: '1', verdict: took }, { id: '2', verdict: blind }] });
+    expect([v.take, v.why]).toEqual([true, 'every task verified · 1 of 2 not reviewed · the goal branch passes .briefy.json · note: task #2: not reviewed: the reviewer could not read book.xlsx']);
   });
 
   it('says a fact its tasks share once, with how many or which share it', () => {

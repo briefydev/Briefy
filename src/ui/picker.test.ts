@@ -92,7 +92,7 @@ describe('what the picker’s tick means', () => {
   // said "never the worker's model" of a reviewer that `/role` said reviews itself.
   it('says the reason the daemon sent for a role, word for word, and its rule only where an older daemon sent none', () => {
     const base = frontList({ worker: 'v:big', by: 'measured in this repo', said: 'it has finished the most work here' });
-    const itself = 'this CLI has one model, so it reviews itself — /role reviewer <model> names another';
+    const itself = 'the same model as the worker, so it reviews itself — /role reviewer <model> names another';
     const reviewer = (said?: string): FrontListResult => ({ ...base, roles: base.roles.map((r) => (r.role === 'reviewer' ? { role: r.role, model: r.model, by: 'follows the model you chose', why: r.why, front: r.front, ...(said === undefined ? {} : { said }) } : r)) });
     expect(opts(picker(tab('worker'), base))[1]).toMatch(/✔\s+it has finished the most work here$/u);
     expect(opts(picker(tab('reviewer'), reviewer('never the writer\'s model')))[1]).toMatch(/✔\s+never the writer's model$/u);

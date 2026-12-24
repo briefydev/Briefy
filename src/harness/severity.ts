@@ -4,6 +4,7 @@
 import type { RowReview } from '../core/board-row.js';
 import { REVIEW } from '../core/budgets.js';
 import { claimAt, type Finding } from '../core/hunks.js';
+import { couldNotRead, saysUnread } from './reviewed.js';
 
 /** The words a reviewer may answer with, worst first. `review-call.ts` offers exactly these to the model, so
  *  the vocabulary the readers below judge by is the vocabulary the reviewer was actually given. */
@@ -64,19 +65,21 @@ export const blockingOf = (e: { readonly blocking: number; readonly blockers: nu
 /** `3 must-fix` — the count in the word every screen says it in. `must-fix` takes no `s`. */
 export const mustFixLine = (n: number): string => `${String(n)} must-fix`;
 
-/** **A must-fix no fix task took is said on its row at once, on every dial** (S137): a re-check put one on #391 and
- *  filed no fix, and nothing on the row said so until `/merge 395` asked "merge anyway?". Full-auto's closing word
- *  (`disposition.ts standsAt`) still takes the row after it; the watched dials had no word on the row at all. */
+/** **A must-fix no fix task took is said on its row at once, on every dial**, until full-auto's closing word
+ *  (`disposition.ts standsAt`) takes the row after it. */
 const STANDING = ' standing, no fix task — ';
 const standingLine = (taskId: string, n: number, why: string | undefined): string => `${mustFixLine(n)}${STANDING}${why === undefined ? '' : `${why} · `}/review ${taskId} reads them`;
 
-/** Whether a row says must-fix stand that no fix task took — what a done row's detail says above its summary. */
-export const saysStanding = (lastAction: string): boolean => lastAction.includes(STANDING);
+/** Whether a row says must-fix stand that no fix task took, or that nobody could read the change — what a done row's detail says above its summary. */
+export const saysStanding = (lastAction: string): boolean => lastAction.includes(STANDING) || saysUnread(lastAction);
 
 /** What a verdict puts on its row: the standing line where must-fix stand that no fix task took, nor the writer's own
  *  session (`inSession`, whose own line goes on the row as it starts, `fix-line.ts fixInSession`) — never over a room's
  *  head word (`core/words.ts roomHead`) — and nothing otherwise, so the row keeps what it said. Both the stored row
  *  (`review.ts`) and the live one (`ui/tree.ts`) read it here. `why`: what the line says of them before its command —
  *  a finished leg that left the reviewed commit as it was says so (`review-size.ts standsUnchanged`). */
-export const standingRow = (e: { readonly taskId: string; readonly blocking: number; readonly blockers: number; readonly fixTaskId: string; readonly room: boolean; readonly why?: string; readonly inSession?: true | undefined }): { readonly lastAction?: string } =>
-  blockingOf(e) > 0 && e.fixTaskId === '' && e.inSession !== true && !e.room ? { lastAction: standingLine(e.taskId, blockingOf(e), e.why) } : {};
+export const standingRow = (e: { readonly taskId: string; readonly blocking: number; readonly blockers: number; readonly fixTaskId: string; readonly room: boolean; readonly why?: string; readonly inSession?: true | undefined; readonly unread?: string | undefined }): { readonly lastAction?: string } => {
+  if (e.fixTaskId !== '' || e.inSession === true || e.room) return {};
+  const said = [...(e.unread === undefined ? [] : [couldNotRead(e.unread)]), ...(blockingOf(e) > 0 ? [standingLine(e.taskId, blockingOf(e), e.why)] : e.unread === undefined ? [] : [`/review ${e.taskId} again buys another`])];
+  return said.length === 0 ? {} : { lastAction: said.join(' · ') };
+};

@@ -39,6 +39,10 @@ const COMMIT_SAID = 'this work’s commit message, as this repo’s commit rules
 const NEEDS_ANSWER_SAID = 'the questions only the developer can settle, one entry each, every one put to them as a question; empty when there is none';
 const OPEN_QUESTIONS_SAID = 'what you assumed or left open that needs no answer, shown to the developer and asked of nobody';
 
+/** The two fields a reviewer answers with besides its findings, said the same in the schema and the prompts. */
+export const UNREAD_SAID = 'each part of the change under review you could not read, with why; empty when you read all of it';
+const SESSION_SAID = 'a quick reviewer’s alone: true asks for a reviewer session that reads the branch';
+
 /** Lists default to empty: strict vendors send null for what they leave out. Confidence left out is unknown, `null`
  *  (S80) — never a number the worker did not say: a 0.5 put in its place read on `/report` as the worker's own. */
 export const reportSchema = z.object({
@@ -55,6 +59,9 @@ export const reportSchema = z.object({
   confidence: z.number().min(0).max(CONFIDENCE_MAX).nullable().default(null),
   done_when: z.array(criterion).default([]),
   findings: z.array(finding).default([]),
+  /** What a reviewer could not read (`UNREAD_SAID`): a review with any is never counted as one (`harness/reviewed.ts`). */
+  unread: z.array(z.string()).optional(),
+  session: z.boolean().optional(),
   /** Internal provenance survives storage; a defaulted or filtered list is not an explicit empty verdict. */
   findingsSourceValid: z.literal(false).optional(),
   /** What its reader could not use of it, each part named with why (`report-salvage.ts`): never the worker's to say. */
@@ -133,6 +140,8 @@ const wireSchema = z.object({
   confidence: z.number().nullish(),
   done_when: z.array(criterion).nullish(),
   findings: z.array(finding).nullish(),
+  unread: z.array(z.string()).nullish().describe(UNREAD_SAID),
+  session: z.boolean().nullish().describe(SESSION_SAID),
   brief: z.string().nullish(),
   goal: z.string().nullish(),
   done: z.array(z.string()).nullish(),
@@ -469,7 +478,7 @@ export const CHECKPOINT_PROMPT = `Stop now and output kind "checkpoint" with eve
 export const FINDING_PLACED = 'Give each finding its file and line wherever one exists. Where the change does not do what the task asked, that is a finding too, at the changed line nearest to it. Only a finding no line fits has path "" and line 0: it is about the whole change.';
 
 export const REVIEW_PROMPT =
-  `You are reviewing, not fixing: change nothing. Read the diff against the base branch and the files it touches; output kind "report" whose findings list every defect as {path, line, severity: blocker|must-fix|nit, claim, check} with the evidence in the claim, and each blocker or must-fix with its check {file, content, run}. ${FINDING_PLACED} Summary is one sentence.`;
+  `You are reviewing, not fixing: change nothing. Read the diff against the base branch and the files it touches; output kind "report" whose findings list every defect as {path, line, severity: blocker|must-fix|nit, claim, check} with the evidence in the claim, and each blocker or must-fix with its check {file, content, run}. ${FINDING_PLACED} unread lists ${UNREAD_SAID}: work nobody could read is said as not reviewed, never as clean. Summary is one sentence.`;
 
 /** A checkpoint with nothing in it, and a report with nothing in it: the shapes callers fill one or two fields
  *  of (R7 — each literal had been written out by hand in the evals and the tests, so every new field on a
@@ -501,4 +510,4 @@ export const proseReport = (said: readonly string[]): Report | null => {
  *  cannot drift from the schema; `parseWorkerOutput` accepts both, which a test holds. */
 const REPORT_EXAMPLE: z.input<typeof reportSchema> = { kind: 'report', summary: 'one line saying what changed', changes: [{ path: 'src/a.ts', kind: 'modified', note: 'a few words' }], commit: COMMIT_SAID, brief: 'the brief id you were given', done_when: [{ criterion: '…', met: false, evidence: 'why it does not apply', applies: false }], needs_answer: [], open_questions: [], risks: [], decisions: ['…'], notes: 'your reasoning, for the trace', conflict: '', conflict_sides: [] };
 const CHECKPOINT_EXAMPLE: Checkpoint = { kind: 'checkpoint', goal: '…', done: ['…'], remaining: ['…'], decisions: [], files_touched: ['src/a.ts'], needs_answer: [], open_questions: [], failed_attempts: ['what did not work'], hypothesis: 'what to try next', done_when: [{ criterion: '…', met: false, evidence: '' }], found: [{ path: 'src/a.ts', line: 42, claim: 'what you established there' }] };
-export const outputShapesFor = (mode: Mode): string => `A report is ${JSON.stringify(mode === 'review' ? { ...REPORT_EXAMPLE, findings: [{ path: 'src/a.ts', line: 12, severity: 'must-fix', claim: 'what is wrong, with the evidence', check: REVIEW_CHECK_EXAMPLE }] } : REPORT_EXAMPLE)}; a field your task names beyond these goes beside them; a checkpoint is exactly ${JSON.stringify(CHECKPOINT_EXAMPLE)} — in these types; a change's kind is one of added, modified, deleted; a done_when line that does not apply to this change is applies: false and met: false with why in evidence — never a tick${mode === 'review' ? '; each blocker or must-fix carries check: source {file, content, run} for Briefy to execute after its one fix round, a test that fails while the defect is there' : ''}.`;
+export const outputShapesFor = (mode: Mode): string => `A report is ${JSON.stringify(mode === 'review' ? { ...REPORT_EXAMPLE, findings: [{ path: 'src/a.ts', line: 12, severity: 'must-fix', claim: 'what is wrong, with the evidence', check: REVIEW_CHECK_EXAMPLE }], unread: [] } : REPORT_EXAMPLE)}; a field your task names beyond these goes beside them; a checkpoint is exactly ${JSON.stringify(CHECKPOINT_EXAMPLE)} — in these types; a change's kind is one of added, modified, deleted; a done_when line that does not apply to this change is applies: false and met: false with why in evidence — never a tick${mode === 'review' ? '; each blocker or must-fix carries check: source {file, content, run} for Briefy to execute after its one fix round, a test that fails while the defect is there' : ''}.`;

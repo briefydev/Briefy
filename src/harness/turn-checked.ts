@@ -9,8 +9,8 @@ import { madeThisTurn, type MadeFact } from './made-here.js';
 export const CHECKED_ID = 'checked-';
 
 type Declared = { readonly name: string; readonly run: string };
-/** `ran`: each declared check run after the last code change, by name, with its own last exit, never a count read out of a runner's free text; `chat`: the chat's own call ran it, not Briefy. `unchecked`: the declared checks that cover the change and are not in `ran`. `unfiled`: the turn's delegate calls, where the turn filed nothing; 0 otherwise. */
-export type Receipt = { readonly ran: readonly { readonly name: string; readonly ok: boolean; readonly chat: boolean }[]; readonly unchecked?: readonly string[]; readonly made: readonly MadeFact[]; readonly unfiled?: number };
+/** `ran`: each declared check run after the last code change, by name, with its own last exit, never a count read out of a runner's free text; `chat`: the chat's own call ran it, not Briefy. `unchecked`: the declared checks that cover the change and are not in `ran`. `unfiled`: the turn's delegate calls, where the turn filed nothing; 0 otherwise. `changed`: the turn itself changed code, which no review reads. */
+export type Receipt = { readonly ran: readonly { readonly name: string; readonly ok: boolean; readonly chat: boolean }[]; readonly unchecked?: readonly string[]; readonly made: readonly MadeFact[]; readonly unfiled?: number; readonly changed?: boolean };
 
 /** The line's whole length on the event, but for a first fact longer than it alone: a screen clips it to its own width. */
 const RECEIPT_CHARS = 400;
@@ -59,7 +59,7 @@ export const receiptWatch = ({ bus, turnId, cwd = '', checks = Promise.resolve([
     if ('turnId' in e && e.turnId === turnId) ownEvent(w, e);
   });
   // A turn that ends in a failure takes nothing: what it measured goes with the watch.
-  return { take: () => ({ ran: ranIn(w.after, declared), made: madeThisTurn(cwd, turnId), unfiled: w.delegated > 0 && !filed() ? w.delegated : 0 }), off: () => { off(); madeThisTurn(cwd, turnId); } };
+  return { take: () => ({ ran: ranIn(w.after, declared), made: madeThisTurn(cwd, turnId), unfiled: w.delegated > 0 && !filed() ? w.delegated : 0, changed: w.codeChanged || w.after.some((s) => s.id.startsWith(CHECKED_ID)) }), off: () => { off(); madeThisTurn(cwd, turnId); } };
 };
 
 /** One fact a file, its first word kept: a file made and changed again is still made. */
@@ -75,11 +75,14 @@ const byPath = (made: readonly MadeFact[]): readonly MadeFact[] => {
 const ranSaid = (r: Receipt['ran'][number]): string => `${r.name} ${r.ok ? 'passed' : 'failed'}${r.chat ? ', run by the chat itself' : ''}`;
 const fileSaid = (f: MadeFact): string => `${f.verb} ${f.path} (${f.facts.split(' · ').join(', ')})`;
 const unfiledSaid = (n: number): string => `nothing was filed: delegate was called ${n === 1 ? 'once' : `${String(n)} times`}`;
+const uncheckedSaid = ({ ran, unchecked = [] }: Receipt): readonly string[] => (ran.length > 0 && unchecked.length > 0 ? [`not checked by Briefy: ${unchecked.join(', ')}`] : []);
+const NOT_REVIEWED = 'not reviewed';
 
 /** **The receipt's one line**, failed checks first, or null where Briefy measured nothing. It says nothing of what it did not see. */
 const receiptLine = (r: Receipt): string | null => {
-  const parts = [...r.ran.filter((c) => !c.ok).map(ranSaid), ...((r.unfiled ?? 0) > 0 ? [unfiledSaid(r.unfiled ?? 0)] : []), ...r.ran.filter((c) => c.ok).map(ranSaid), ...(r.ran.length > 0 && (r.unchecked ?? []).length > 0 ? [`not checked by Briefy: ${(r.unchecked ?? []).join(', ')}`] : []), ...byPath(r.made).map(fileSaid)];
+  const parts = [...r.ran.filter((c) => !c.ok).map(ranSaid), ...((r.unfiled ?? 0) > 0 ? [unfiledSaid(r.unfiled ?? 0)] : []), ...r.ran.filter((c) => c.ok).map(ranSaid), ...uncheckedSaid(r), ...(r.changed === true ? [NOT_REVIEWED] : []), ...byPath(r.made).map(fileSaid)];
   const first = (n: number): string => `checked: ${[...parts.slice(0, n), ...(n < parts.length ? [`+${String(parts.length - n)} more`] : [])].join(' · ')}`;
+  if (parts.length === 1 && r.changed === true) return NOT_REVIEWED;
   return parts.length === 0 ? null : parts.map((_, i) => first(parts.length - i)).find((said) => said.length <= RECEIPT_CHARS) ?? first(1);
 };
 

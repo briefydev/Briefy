@@ -13,6 +13,13 @@ describe('did this review read the change', () => {
     expect(reviewRan(said({ findings: [finding], confidence: 0.95, done_when: [{ criterion: 'the change is committed', met: false, evidence: 'HEAD == base' }] }))).toBe(true);
   });
 
+  it('no, when it names a part it could not read, whatever it found or how sure it is', () => {
+    const blind = said({ findings: [finding], confidence: 0.9, unread: ['book.xlsx, a binary file'] });
+    expect(reviewRan(blind)).toBe(false);
+    expect(notRead(blind)).toContain('it could not read book.xlsx, a binary file');
+    expect(reviewRan(said({ confidence: 0.9, unread: [] }))).toBe(true);
+  });
+
   it('yes, when it honestly found nothing — the three on record read 0.35, 0.7 and 0.95', () => {
     for (const confidence of [0.35, 0.7, 0.95]) expect(reviewRan(said({ confidence, summary: 'No actionable defects found.' }))).toBe(true);
     expect(reviewRan(said({ confidence: 0.95, done_when: [{ criterion: 'findings listed with file and line', met: true, evidence: 'two, below' }] }))).toBe(true);
