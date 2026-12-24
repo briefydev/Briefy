@@ -87,6 +87,9 @@ const hostRules = (h: HostEvidence | undefined): readonly string[] =>
  *  `SHELL`), and the jail the pool wrapped it in — read here, so the brief tells no worker a machine it is not on. */
 export const hostOf = (lease: Pick<Leased, 'jail' | 'open'>): HostEvidence => ({ platform: process.platform, shell: process.env['SHELL'] ?? '', jail: lease.jail.backend, net: lease.jail.net, open: lease.open });
 
+/** Said first to a session taken up again, whose brief told it that it ran open and which goes on in the sandbox. */
+export const sandboxedNow = (was: Pick<Leased, 'open'>, now: Leased): string => (was.open === true && now.open !== true ? `This task now goes on in the sandbox. ${jailSaid(hostOf(now))}\n` : '');
+
 /** What the other live tasks are doing, for the legacy brief's sibling segment (pain 5). */
 export const siblingsOf = (store: Store, taskId: string): string[] => {
   const rows = store.tasks();

@@ -210,6 +210,38 @@ describe('whose work it is', () => {
     expect(said).toEqual(['1 took words from your phone, so what comes of it and of g1 runs in the sandbox']);
   });
 
+  it('has its running work moved before the words are passed on, and the row told once', () => {
+    const order: string[] = [], said: string[] = [], rows: Parameters<typeof ownIn>[0] = { g1: { kind: 'typed', ref: 't1', facts: THEIRS }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'goal', ref: 'g1', goalId: 'g1' } };
+    const own: ReturnType<typeof ownWork> = ownWork({
+      row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: row, goalId: row.goalId ?? null }; },
+      tasks: () => ['1', '2'], keep: () => true, coming: () => true, refused: () => undefined, say: (id, words) => { said.push(`${id} ${words}`); },
+      moves: (_on, why) => { order.push(`moved ${String(own.traced('1') || own.traced('2'))}`); said.push(...['1', '2'].map((id) => `${id} ${why(id)}`)); return ['1', '2']; },
+    });
+    own.heard('phone')('1', () => { order.push('told'); return ok('told'); });
+    expect(order).toEqual(['moved false', 'told']);
+    expect(said).toEqual(['1 words came from your phone, so it goes on in the sandbox, and so does the rest of g1', '2 words for #1 came from your phone, so this goes on in the sandbox too']);
+  });
+
+  it('is no longer the person’s once its worker moved for words it then refused, and stays theirs where none did', () => {
+    const open = new Set(['1']), others = new Set<string>(), refused: string[] = [];
+    const own: ReturnType<typeof ownWork> = ownWork({
+      row: (id) => ({ origin: { kind: 'typed', ref: 't1', facts: { ...THEIRS, others: others.has(id) } }, goalId: null }),
+      tasks: () => [], keep: (id) => { others.add(id); return true; }, coming: () => true, refused: (id) => { refused.push(id); }, say: () => undefined,
+      moves: () => [...open].filter((id) => !own.traced(id)),
+    });
+    for (const id of ['2', '1']) expect(own.heard('phone')(id, () => err('its card has closed'))).toEqual(err('its card has closed'));
+    expect([own.traced('1'), own.traced('2'), [...others], refused]).toEqual([false, true, ['1'], ['2']]);
+  });
+
+  it('rests on its goal, that goal’s other work and what each was filed for, and on nothing else', () => {
+    const own = ownIn({
+      g1: { kind: 'typed', ref: 't1', facts: THEIRS }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'merge-fix', ref: '4', goalId: 'g1' }, 3: { kind: 'merge-fix', ref: '1' },
+      4: { kind: 'typed', ref: 't1', facts: THEIRS }, 5: { kind: 'typed', ref: 't1', facts: THEIRS },
+    });
+    const on = (id: string): readonly string[] => ['g1', '1', '2', '3', '4', '5'].filter((each) => own.restsOn(id, each));
+    expect(['1', '3', '4', 'unknown'].map(on)).toEqual([['g1', '1', '2', '4'], ['g1', '1', '2', '3', '4'], ['4'], []]);
+  });
+
   it('is nobody’s where that another spoke to it could not be kept', () => {
     const own = ownIn({ 1: { kind: 'typed', ref: 't1', facts: THEIRS } }, () => false);
     own.heard('program')('1', () => ok('told'));

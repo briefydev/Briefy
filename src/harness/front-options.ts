@@ -20,7 +20,7 @@ import type { Elsewhere } from './repo-rows.js';
 import type { FleetStatus } from './limits.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import type { ChatTurn } from './chat-browse-owner.js';
-import type { ChatChoice } from './choices.js';
+import type { ChatChoice } from './choices.js'; import type { MoveOpen } from '../workers/sandbox-move.js';
 
 /** A folder's growth into a repo, as the front waits on it (`boot.ts grow`): the one in flight, and the folder read again —
  *  joining the one in flight, where there is one. */
@@ -40,7 +40,7 @@ export type FrontOptions = {
   readonly asker: Asker;
   /** The offer to make this folder a repo — what `/init` runs, and what a task with no pool raises (§27.1 1.33). */
   readonly offer: Offer;
-  readonly tasks: TaskControls;
+  readonly tasks: TaskControls; /** Moves the workers open on work somebody else speaks to, in every attached repo (`workers/sandbox-move.ts`). */ readonly moves?: MoveOpen;
   /** A command the chat runs by itself on full-auto, on news nobody typed: its merge is an automatic one. */
   readonly unasked?: boolean;
   /** What a command of anybody's but the person's here says to a task or a goal goes through (`memory/work-origin.ts`). */
