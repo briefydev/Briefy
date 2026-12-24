@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { INSTALLED_PROGRAMS } from '../core/budgets.js';
+import { seePrograms, withPrograms } from './agent-homes.js';
 import { installedPrograms, lookForInstalled, unreachedSaid } from './installed-programs.js';
 import { seeInstalled } from './jail-home.js';
 import { preparedFor, seeYours } from './pool-shared.js';
@@ -51,7 +52,16 @@ const livedIn = async () => {
   return { ...made, logged: (words: string) => written.mock.calls.filter(([line]) => String(line).includes(words)) };
 };
 
-afterEach(() => { vi.unstubAllEnvs(); yours.at = ''; stuck.at = ''; stuck.letGo(); stuck.asked = 0; vi.restoreAllMocks(); });
+/** Four workers begun while the folder `at` does not answer, the last after the others; and the folder answering again. */
+const fourStartOn = async (at: string): Promise<void> => {
+  stuck.at = at;
+  const scratch = await tempDir();
+  await Promise.all([1, 2, 3].map(() => preparedFor(scratch, {})));
+  await preparedFor(scratch, {});
+};
+const answers = (): void => { stuck.at = ''; stuck.letGo(); };
+
+afterEach(() => { vi.unstubAllEnvs(); yours.at = ''; answers(); stuck.asked = 0; vi.restoreAllMocks(); });
 
 describe('the programs your tools keep in your data folder', () => {
   it('are read by a worker, and nothing else there is, on both backends', async () => {
@@ -158,16 +168,12 @@ describe('the programs your tools keep in your data folder', () => {
     const { home, data, logged } = await livedIn();
     await seeInstalled(home);
     put(join(data, 'tool', '2.0', 'run'), 0o755);
-    stuck.at = data;
-    const scratch = await tempDir();
-    await Promise.all([1, 2, 3].map(() => preparedFor(scratch, {})));
-    await preparedFor(scratch, {});
+    await fourStartOn(data);
     expect([stuck.asked, installedPrograms(home).found]).toEqual([1, 1]);
     expect(unreachedSaid(home)).toContain('did not answer');
     expect(logged('the 1 program last found in it')).toHaveLength(4);
     // Once it answers, the look left waiting is what the next worker starts on.
-    stuck.at = '';
-    stuck.letGo();
+    answers();
     await vi.waitFor(() => { expect(installedPrograms(home).found).toBe(2); });
     expect(unreachedSaid(home)).toBe('');
   });
@@ -179,6 +185,21 @@ describe('the programs your tools keep in your data folder', () => {
     await seeYours();
     expect([stuck.asked, installedPrograms(home).found]).toEqual([1, 0]);
     expect(logged('start without the programs in it')).toHaveLength(1);
+  });
+
+  it('hold no worker up either where they are an agent CLI’s, in a folder you moved that never answers', async () => {
+    const { home, logged } = await livedIn(), cli = realpathSync(await tempDir()), bin = await tempDir();
+    const linked = (name: string): string => { symlinkSync(put(join(cli, 'bin', name), 0o755), join(bin, name)); return join(cli, 'bin', name); };
+    const agent = linked('agent'), opens = (): readonly (string | undefined)[] => (withPrograms(plainSpec(home)).programs ?? []).map((p) => p.real);
+    for (const [name, value] of [['PATH', [bin, process.env['PATH'] ?? ''].join(delimiter)], ['CODEX_HOME', cli]] as const) vi.stubEnv(name, value);
+    await seePrograms(home);
+    expect(new Set(opens())).toEqual(new Set([agent]));
+    const added = linked('added');
+    await fourStartOn(bin);
+    expect([stuck.asked, new Set(opens())]).toEqual([1, new Set([agent])]);
+    expect(logged('workers start with the programs last found in it until it does')).toHaveLength(4);
+    answers();
+    await vi.waitFor(() => { expect(new Set(opens())).toEqual(new Set([agent, added])); });
   });
 
   it('are found as deep as the budget says, and a worker is told where the rest was not looked at', async () => {
