@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { DEFAULT_CONFIG, type Config } from '../core/config.js';
+import { DEFAULT_CONFIG, rolesIn, type Config } from '../core/config.js';
 import * as configFile from '../core/config.js';
 import { carriedFrom, chatChoice, choices, liveConfig, roleChooser, roleSaid, roleWord, type ConfigPatch } from './choices.js';
 import { workerModelOf } from './worker-model.js';
@@ -213,6 +213,18 @@ describe('the worker model, remembered', () => {
     expect(workerModelOf(shared.config(), '/r')).toBe('auto');
     await choose('worker', 'opus');
     expect(shared.config().roles['/r']).toEqual({});
+  });
+
+  // A worker chosen first in a new folder took away the chat it had just been told was ready, and the first line asked which CLI chats.
+  it.each([['worker', 'codex:x-model'], ['worker', 'opus'], ['reviewer', 'codex:x-model'], ['worker', '']] as const)('keeps the chat a new folder took from the others when its %s is set to "%s"', async (role, model) => {
+    const shared = kept();
+    await roleChooser(shared, '/other')('front', 'cli:x');
+    expect(rolesIn(shared.config(), '/r')['front']).toBe('cli:x');
+    await roleChooser(shared, '/r')(role, model);
+    expect(rolesIn(shared.config(), '/r')['front']).toBe('cli:x');
+    // A chat cleared on purpose stays cleared.
+    await roleChooser(shared, '/r')('front', '');
+    expect(rolesIn(shared.config(), '/r')['front']).toBeUndefined();
   });
 
   it('leaves another folder\'s worker model, and another role\'s choice, alone', async () => {

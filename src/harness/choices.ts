@@ -180,12 +180,12 @@ const bare = (chosen: string): boolean => chosen !== '' && splitIdentity(chosen)
  *  The worker's `opus`, `sonnet` or `haiku` is the worker model (`worker-model.ts`), not an identity: it is kept apart,
  *  and a named model and a line clear each other, so the last word you gave is the one in force — `auto` clears both.
  *  An adapter chosen without a model (`/role worker <key adapter>`) leaves the model to the line, so the two stand
- *  side by side (the owner, 2026-10-18). */
+ *  side by side (the owner, 2026-10-18). Written over what the folder runs on (`rolesIn`): its shared chat stays. */
 export const roleChooser = (shared: Keyed, folder: string) => (role: Role, model: string): Promise<void> => shared.save((config) => {
-  const now = config.roles;
+  const now = config.roles, here = rolesIn(config, folder);
   const line = role === 'worker' ? asWorkerModel(model) : null;
-  const bareHeld = bare(now[folder]?.[role] ?? '');
-  const kept = Object.entries(now[folder] ?? {}).filter(([name]) => name !== role || (line !== null && bareHeld));
+  const bareHeld = bare(here[role] ?? '');
+  const kept = Object.entries(here).filter(([name]) => name !== role || (line !== null && bareHeld));
   const mine = Object.fromEntries(model === '' || line !== null ? kept : [...kept, [role, model]]);
   const picks = Object.entries(config.workerModels).filter(([at]) => at !== folder || (line === null && bare(model)));
   const workerModels = role !== 'worker' ? {} : { workerModels: Object.fromEntries(line === null ? picks : [...picks, [folder, line]]) };
