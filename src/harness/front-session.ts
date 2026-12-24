@@ -203,7 +203,7 @@ const rejoined = async (s: Session, launch: Launch | undefined): Promise<void> =
   s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held: 0, carried: resumed(s), lost: true, decisions: 0, facts: 0, asks: 0 });
 };
 
-export type Turn = { /** A command of the CLI's own, sent alone: what stood in front of a line waits for the next one. */ readonly bare?: string; readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; /** What lands while it answers (`turn.ts heardSince`). */ readonly landed?: () => readonly string[]; /** Whether it filed any work (`turn.ts`). */ readonly filed?: () => boolean; /** Which of the chat's two sessions runs it, and whether that one's conversation holds its turns (`Provider.sits`). */ readonly launch?: Launch; readonly holds?: boolean };
+export type Turn = { /** A command of the CLI's own, sent alone: what stood in front of a line waits for the next one. */ readonly bare?: string; readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The turn is a checked terminal's own. */ readonly here?: boolean; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; /** What lands while it answers (`turn.ts heardSince`). */ readonly landed?: () => readonly string[]; /** Whether it filed any work (`turn.ts`). */ readonly filed?: () => boolean; /** Which of the chat's two sessions runs it, and whether that one's conversation holds its turns (`Provider.sits`). */ readonly launch?: Launch; readonly holds?: boolean };
 
 /** The vendor refused the login itself: never a plan whose usage is spent, which a fresh session cannot help. */
 const loginFailed = (r: Result<TurnResult, string>): boolean => causeIn(r)?.kind === 'login';
@@ -217,12 +217,12 @@ const effortOf = (s: Session): Effort => dialed(s) ?? (s.provider.ownEffort === 
 const dayLeft = (s: Session): number => (s.o.fleet?.().view.limits.dayUsd ?? 0) - spentToday(s.o.store, Date.now());
 
 /** What every turn on the session sends, whichever thread it runs on. */
-const shared = (s: Session, { turnId, kind, input, from, launch, content, images, signal, parentRequest }: Turn, noSearch = searchOpens(s, dayLeft(s))): Omit<TurnOptions, 'provider' | 'history'> => ({
+const shared = (s: Session, { turnId, kind, input, from, here, launch, content, images, signal, parentRequest }: Turn, noSearch = searchOpens(s, dayLeft(s))): Omit<TurnOptions, 'provider' | 'history'> => ({
   turnId,
   kind,
   input,
   ...(parentRequest === undefined ? {} : { parentRequest }),
-  ...(from === undefined ? {} : { from }),
+  ...(from === undefined ? {} : { from }), ...(here === undefined ? {} : { here }),
   ...(launch === undefined ? {} : { launch }),
   ...toldFirst(noSearch, { content, input }),
   ...(images === undefined ? {} : { images }),

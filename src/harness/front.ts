@@ -225,11 +225,11 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     const chosen = await transport();
     if (!chosen.ok || stop.signal.aborted) {
       stop.abort(); toolStop = null; inFlight = null;
-      return local(o, turnId, { kind: 'command', input, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
+      return local(o, turnId, { kind: 'command', input, ...turnFrom, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
     }
     const sat = await satOn(session.provider, { mine: turnHere, why: turnWhy }, stop.signal);
     const told = news.unheard(seat(), only()), bare = await slashes.line(input, { kind, door: turnDoor, ...turnFrom });
-    const t = await frontInput({ options: seen(o), news: told.map((line) => line.line) }, { ...sat, turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, filed: handed.filed(turnRef(run, context.parent, turnId)), landed: () => {
+    const t = await frontInput({ options: seen(o), news: told.map((line) => line.line) }, { ...sat, here: turnHere, turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, filed: handed.filed(turnRef(run, context.parent, turnId)), landed: () => {
       // …and what lands while it answers, between two of its rounds.
       const fresh = news.unheard(seat(), only()).filter((line) => !told.includes(line));
       news.hears(seat(), fresh);
@@ -300,7 +300,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     settings: { line: async (line) => saidIn(await command(o, front, line)), fleet: o.fleet },
     join: requests.join, expects: () => { if (!closed) session.provider.expects?.(); },
     holdsRequest: requests.holds,
-    run: (input, opts = {}) => keyGate(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }, (held) => local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)), () => requests.run({ ref: opts.ref ?? randomUUID(), input }, opts.signal, (caller) => {
+    run: (input, opts = {}) => keyGate(input, { ...(doorOf(opts) === 'remote' ? {} : { ask: (text, options, outcomes) => asker.ask(text, options, { kind: 'question', outcomes }) }), keep: (spec, key) => o.keys?.keep(spec, key) ?? Promise.resolve(err('API keys are the daemon’s to keep — this boot holds none')) }, (held) => local(o, `t${String(n += 1)}`, { kind: 'command', input: held.input, ...(opts.from === undefined ? {} : { from: opts.from }), answer: () => held.said }).then((r) => (r.ok ? ok({ ...r.value, filed: [] }) : r)), () => requests.run({ ref: opts.ref ?? randomUUID(), input }, opts.signal, (caller) => {
       opts = { ...opts, signal: caller };
       const kind = forcedKind(input, opts.as, knownTo(o));
       const here = kind === 'command' ? null : answeredHere(o, input);

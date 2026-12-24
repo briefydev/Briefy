@@ -31,7 +31,7 @@ export type TurnOptions = {
   readonly kind: TurnKind;
   readonly input: string;
   /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */
-  readonly from?: string; /** How the chat's CLI runs it, where it has two ways (`providers/two-sessions.ts`). */ readonly launch?: Launch;
+  readonly from?: string; /** The turn is a checked terminal's own. */ readonly here?: boolean; /** How the chat's CLI runs it, where it has two ways (`providers/two-sessions.ts`). */ readonly launch?: Launch;
   /** What the model is sent for this turn, when it is more than the line: the state in front of it
    *  (`front-state.ts`). The transcript and the history keep `input` — the line as typed — and only the model
    *  sees this. Absent, the line is the message. */

@@ -3,6 +3,8 @@
 // its next command (first token p50 2.3 s, the whole turn 3.6 s). This boots a front on a model and lands news on its
 // bus: a done task and a merge are said as they landed with nothing sent to the model, and a failure is still its.
 import { describe, expect, it, vi } from 'vitest';
+import { join } from 'node:path';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tempRepo, until } from '../workers/fixture.js';
 import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
@@ -21,6 +23,7 @@ import { learnSeed } from '../browser/goals.js';
 import { browser } from '../tools/browser.js';
 import { handsSeed } from '../tools/hands.js';
 import { handlersFor } from './handlers.js';
+import { settleSnap, takeSnap } from './snapshot.js';
 
 const WAIT_MS = 5_000;
 /** Every message the model was sent, one a turn. */
@@ -455,21 +458,49 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     await stop();
   });
 
-  it.each([
-    ['by its task alone, where another sender sent it', false, 'nothing was undone, the answer was no: take back a line not known to be the user’s own: #'],
-    ['in its words, where it is theirs', true, 'nothing was undone, the answer was no: take back your line “add split”: #'],
-  ] as const)('names the line an undo takes back to the person’s session %s, and quotes it on the card', async (_how, here, said) => {
-    const { b, ids: [id = ''], carded, stop } = await given([['add split', here]]);
+  /** The last step taken back by the chat, asked twice and answered no, then yes: each card's words, and each answer. */
+  const undone = async ({ b, carded }: Pick<Awaited<ReturnType<typeof given>>, 'b' | 'carded'>): Promise<{ readonly cards: readonly unknown[]; readonly told: readonly string[] }> => {
     handlersFor(b);
     calls = (sent) => (sent.endsWith('undo that') ? { name: 'act', input: { verb: 'undo' } } : null);
     answers.length = 0;
-    const running = b.front.run('undo that', { here: true });
-    const card = await carded();
-    expect(card?.text).toBe(`Take back your line “add split”? #${id} stops.`);
-    b.asker.answer(card?.questionId ?? '', 'n');
-    await running;
-    expect([answers, answers[0]?.includes('add split')]).toEqual([[expect.stringContaining(`${said}${id} stops`)], here]);
+    const cards: unknown[] = [];
+    for (const answer of ['n', 'y']) {
+      const running = b.front.run('undo that', { here: true }), card = await carded();
+      cards.push(card?.text);
+      b.asker.answer(card?.questionId ?? '', answer);
+      await running;
+    }
+    return { cards, told: [...answers] };
+  };
+
+  it.each([
+    ['by its task alone, where another sender sent it', false, 'take back a line not known to be the user’s own: #'],
+    ['in its words, where it is theirs', true, 'take back your line “add split”: #'],
+  ] as const)('names the line an undo takes back to the person’s session %s, on a no and on a yes, and quotes it on the card', async (_how, here, said) => {
+    const chat = await given([['add split', here]]), { b, ids: [id = ''], stop } = chat;
+    const kill = vi.spyOn(b.tasks, 'kill').mockReturnValue(ok('stopped')), quoted = `Take back your line “add split”? #${id} stops.`;
+    const { cards, told } = await undone(chat);
+    expect(cards).toEqual([quoted, quoted]);
+    expect(told).toEqual([expect.stringContaining(`nothing was undone, the answer was no: ${said}${id} stops`), expect.stringContaining(`undone: ${said}${id} stops`)]);
+    expect([told.map((text) => text.includes('add split')), kill.mock.calls.map(([task]) => task)]).toEqual([[here, here], [id]]);
     await stop();
+  });
+
+  it.each([
+    ['as one not known to be theirs, where another session ran it', {}, 'take back a command not known to be the user’s own: '],
+    ['in its words, where theirs ran it', { asYou: true }, 'take back “rm notes.md”: '],
+  ] as const)('names the command an undo takes back to the person’s session %s, and puts its file back on a yes', async (_how, by, said) => {
+    const chat = await given([]), root = await tempRepo(), notes = join(root, 'notes.md');
+    writeFileSync(notes, 'kept\n');
+    const snap = await takeSnap(root);
+    if (!snap.ok) throw new Error(snap.error);
+    rmSync(notes);
+    await settleSnap(snap.value, 'rm notes.md', { bus: chat.b.bus, turnId: 't1', ...by });
+    const { cards, told } = await undone(chat), goes = '1 file goes back as it was before it ran';
+    expect(cards).toEqual([expect.stringContaining('Take back “rm notes.md”?'), expect.stringContaining('Take back “rm notes.md”?')]);
+    expect(told).toEqual([expect.stringContaining(`nothing was undone, the answer was no: ${said}${goes}`), expect.stringContaining(`undone: ${said}${goes}`)]);
+    expect(readFileSync(notes, 'utf8')).toBe('kept\n');
+    await chat.stop();
   });
 
   it('keeps nothing as the person’s own on a turn of theirs that ran in the sandbox, or on one the chat took by itself', async () => {
