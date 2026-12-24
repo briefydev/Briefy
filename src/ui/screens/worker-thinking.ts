@@ -24,9 +24,13 @@ export const waitedOn = (s: Seen): boolean => isCall(s) && s.gave === undefined 
 /** The words of what a thought was about, on a line that already says how long it took. */
 const ABOUT = 48;
 
-/** A thought's row as the pane draws it: a quiet note, `Thought for 6s · <what about>`. The call itself, otherwise. */
+/** Said once on a pane read back from the store, where its worker thought and nothing kept it. */
+const NOT_KEPT = 'Reasoning is shown live and not kept';
+
+/** A thought's row as the pane draws it: a quiet note, `Thought for 6s · <what about>`, or that it was not kept, under the
+ *  same mark. The call itself, otherwise. */
 export const spoken = (s: Seen): Seen => {
-  if (s.thought === undefined) return s;
+  if (s.thought === undefined) return s.verb === THOUGHT ? { ...s, verb: '', thought: 0 } : s;
   const about = clipWords(s.subject.replace(/\s+/gu, ' ').trim(), ABOUT);
   return { ...s, verb: '', subject: `Thought for ${shortClock(s.thought)}${about === '' ? '' : ` · ${about}`}` };
 };
@@ -79,4 +83,16 @@ export const rethought = (had: readonly Seen[], read: readonly Seen[]): readonly
     out.push(s);
   }
   return [...out, ...thoughts.slice(next)];
+};
+
+/** `rows` read back from `events`, with the note over the newest thing its worker did after a thought this client did not
+ *  see: scrolling up from the end meets it first. `had`: the rows held before the read. One it saw has its row there,
+ *  begun between what the worker kept before it and what it kept after. */
+export const unkept = (rows: readonly Seen[], events: readonly Stamped[], had: readonly Seen[] = []): readonly Seen[] => {
+  const kept = events.filter((e) => e.type === 'worker.tool' || e.type === 'worker.text');
+  const seen = (from: number, to: number): boolean => had.some((s) => s.thought !== undefined && s.at >= from && s.at <= to);
+  const last = kept.findLast((e, i) => e.thought === true && !seen(kept[i - 1]?.at ?? 0, e.at));
+  if (last === undefined) return rows;
+  const next = rows.findIndex((s) => s.at >= last.at), at = next < 0 ? rows.length : next;
+  return [...rows.slice(0, at), { at: last.at, verb: THOUGHT, subject: NOT_KEPT, fact: { kind: 'none' }, ink: 't4' }, ...rows.slice(at)];
 };

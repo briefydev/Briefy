@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { commitFiles, tempDir, tempRepo } from './fixture.js';
-import { cased, recentSubjects, styleOf } from './subject-style.js';
+import { cased, recentSubjects, styleOf, typedAs } from './subject-style.js';
 
 describe('the commit subject style a repo keeps', () => {
   it('reads Conventional Commits where most subjects are, past git’s own merge and revert lines', () => {
@@ -24,6 +24,17 @@ describe('the commit subject style a repo keeps', () => {
     }
   });
 
+  it('types a title by what its branch states, else by what all its commits say, only where the repo types its subjects', () => {
+    const typed = styleOf(['feat: add a route', 'fix: keep the order']), title = 'Keep the login redirect';
+    expect(typedAs(title, typed, { branch: 'fix/login-redirect' })).toBe(`fix: ${title}`);
+    expect(typedAs(title, typed, { branch: 'feat/login-redirect', commits: ['fix: keep it', 'fix(login)!: cover it'] })).toBe(`fix: ${title}`);
+    expect(typedAs('docs: name the flag', typed, { branch: 'fix/name-the-flag' })).toBe('docs: name the flag');
+    // Nobody said the kind of change, and the commits do not agree on one: no type is made up.
+    for (const commits of [[], ['fix: keep it', 'test: cover it'], ['fix: keep it', 'cover it'], ['keep it', 'cover it']]) expect(typedAs(title, typed, { branch: 'feat/login-redirect', commits })).toBe(title);
+    for (const none of [['Add the parser', 'Keep the order'], []]) expect(typedAs(title, styleOf(none), { branch: 'fix/login-redirect' })).toBe(title);
+    expect(typedAs('', typed, { branch: 'fix/login-redirect' })).toBe('');
+  });
+
   it('knows nothing from no subjects, blank ones or only git’s own', () => {
     for (const none of [[], ['', '  '], ['Merge branch main into x']]) expect(styleOf(none)).toEqual({ kind: 'unknown' });
   });
@@ -33,6 +44,7 @@ describe('the commit subject style a repo keeps', () => {
     await commitFiles(dir, { 'a.txt': 'a\n' }, 'feat: add a');
     await commitFiles(dir, { 'b.txt': 'b\n' }, 'fix: keep b');
     expect(await recentSubjects(dir)).toEqual(['fix: keep b', 'feat: add a', 'init']);
+    expect(await recentSubjects(dir, 'HEAD~1')).toEqual(['feat: add a', 'init']);
     expect(await recentSubjects(await tempDir())).toEqual([]);
   });
 });

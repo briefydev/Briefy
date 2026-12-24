@@ -7,7 +7,7 @@
 # `ssh-keygen -Y verify` against the release key below, or its backup — the ones the binary carries too
 # (`src/core/release-sig.ts`) — then this platform's binary is fetched and its sha256 matched to the signed one. It is laid out as agent CLIs lay out their own (2026-10-13):
 # `~/.local/share/briefy/versions/<v>/briefy`, and `~/.local/bin/briefy` a link to it; from then on the binary
-# updates itself (`src/harness/self-update.ts`), which this script says, with what turns that off. Then
+# updates itself (`src/clients/self-update.ts`), which this script says, with what turns that off. Then
 # `briefy doctor --brief` runs once — so the first thing you read is what is ready and what is missing. Nothing else
 # is installed: no runtime, no package; the binary is both (D18).
 # `BRIEFY_BIN_DIR` and `BRIEFY_DATA_DIR` say where; `BRIEFY_RELEASE` names another release folder or a `file://`

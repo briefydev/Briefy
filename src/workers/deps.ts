@@ -36,7 +36,7 @@ import { reached } from './git-pins.js';
 import { real } from './jail-paths.js';
 import { attempt, tryCatch, type Result } from '../core/result.js';
 import type { Compiled } from '../memory/compile.js';
-import { shortWritten } from './jail-written.js';
+import { shortWritten, wholeWritten } from './jail-written.js';
 
 const run = promisify(execFile);
 
@@ -359,12 +359,18 @@ const lockOf = (dir: string): Lock | null => {
  *  without a guess — a clone keeps the time its install first finished, older than the lockfile of the checkout it is in. */
 export const MADE_FROM = '.briefy-lock';
 const KEY_CHARS = 16;
+/** The most a mark is read: a key, and room for a line's end. */
+const MARK_BYTES = 64;
 /** A lockfile as the name its install is kept under: which manager's, and its bytes. */
 export const keyOf = (lock: Lock): string => createHash('sha256').update(`${basename(lock.file)}\n${lock.text}`).digest('hex').slice(0, KEY_CHARS);
-/** The key Briefy marked the install in `dir/name` with; '' where it placed none there. */
-export const madeFrom = async (dir: string, name: string): Promise<string> => {
-  const read = await tryCatch(() => readFile(join(dir, name, MADE_FROM), 'utf8'));
-  return read.ok ? read.value.trim() : '';
+/** The key Briefy marked the install in `dir/name` with; '' where nothing stands in the mark's place. Null where what stands
+ *  there is not a short plain file with a key in it, or cannot be looked at: no lockfile is taken to name that install. */
+export const madeFrom = async (dir: string, name: string): Promise<string | null> => {
+  const mark = join(dir, name, MADE_FROM);
+  const there = await tryCatch(() => lstat(mark));
+  if (!there.ok) return 'code' in there.error && there.error.code === 'ENOENT' ? '' : null;
+  const read = await tryCatch(async () => String(await wholeWritten(mark, MARK_BYTES)).trim());
+  return read.ok && read.value !== '' ? read.value : null;
 };
 
 /** **Whether the install in `dir/name` is the one `lock` names**: Briefy's own placing for it, else one beside the same

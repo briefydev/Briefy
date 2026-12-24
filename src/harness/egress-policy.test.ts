@@ -17,6 +17,8 @@ import { filedTask } from './fixture.js';
 import { announce, pausedOutcome } from './legs.js';
 import { permissionGate } from './permissions.js';
 import { requestTaskStop } from './task-stop.js';
+import { siteCards } from '../tools/site-cards.js';
+import { toolCtx } from '../tools/fixture.js';
 
 const REPO = '/repo';
 
@@ -245,7 +247,7 @@ const proxied = () => {
     card: (): string => asker.pending()[0]?.questionId ?? '',
     up: () => asker.pending().map((q) => q.text),
     /** What the connections get once the one card up is answered. */
-    answered: (word: string, ...asks: readonly Promise<boolean>[]): Promise<readonly boolean[]> => {
+    answered: (word: string, ...asks: readonly Promise<boolean | null>[]): Promise<readonly (boolean | null)[]> => {
       if (!asker.answer(asker.pending()[0]?.questionId ?? '', word, 'owner')) throw new Error('no card is up');
       return Promise.all(asks);
     },
@@ -453,13 +455,55 @@ describe('a site card nobody answers', () => {
     expect(p.withdrawn).toEqual([]);
     p.up.shift();
     await vi.advanceTimersByTimeAsync(3 * 60_000);
-    expect(await waiting).toBe(false);
+    expect(await waiting).toBeNull();
     expect(p.withdrawn).toHaveLength(1);
-    expect(p.said.filter((e) => e.kind === 'skipped').map((e) => e.detail)).toEqual([`went on without bunny.net: nobody answered its card — /resume ${taskId} asks again`]);
-    // The same worker goes on without it, and no new card goes up.
-    expect(await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' })).toBe(false);
+    expect(p.said.filter((e) => e.kind === 'skipped').map((e) => e.detail)).toEqual([`went on without bunny.net: nobody answered its card — its next command that wants it asks again`]);
+    // The same command goes on without it, and no new card goes up.
+    expect(await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' })).toBeNull();
     expect(p.cards).toHaveLength(1);
     await askedOnResume(p, taskId, 'w-1');
+  }));
+
+  it('asks again for a later command of the worker that wants the site', () => onTimers(async (p) => {
+    const taskId = running(p, 'w-1');
+    void p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 5_000);
+    p.bus.emit({ type: 'worker.tool', taskId, workerId: 'w-1', name: 'Bash', input: { command: 'npm run build' }, parent: null, id: 'c2' });
+    const again = p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.cards).toHaveLength(2);
+    p.answers[1]?.(ONCE);
+    expect(await again).toBe(true);
+  }));
+
+  it('counts behind a card no clock takes down, once that has outlived every clock, and lapses', () => onTimers(async () => {
+    const p = proxied(), id = p.running('w-1'), got: (boolean | null)[] = [];
+    void p.asker.ask('w-9: rm -rf dist', ['yes', 'no'], { stands: true });
+    void p.reach('w-1').then((said) => { got.push(said); });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect([got, p.up()]).toEqual([[], ['w-9: rm -rf dist', asksFor(id)]]);
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 10_000);
+    expect([got, p.up()]).toEqual([[null], ['w-9: rm -rf dist']]);
+  }));
+
+  it('counts none behind another site’s card, however long that one has been up', () => onTimers(async () => {
+    const p = proxied(), said: string[] = [];
+    const wait = (minutes: number): Promise<unknown> => vi.advanceTimersByTimeAsync(minutes * 60_000);
+    ['w-1', 'w-2'].forEach((workerId) => p.running(workerId));
+    void p.asker.ask('first', ['yes'], { id: 'first' });
+    await wait(5);
+    void p.asker.ask('second', ['yes'], { id: 'second' });
+    void p.reach('w-1', 'a.example').then(() => { said.push('a'); });
+    void p.reach('w-2', 'b.example').then(() => { said.push('b'); });
+    await wait(4);
+    p.asker.answer('first', 'yes');
+    await wait(5);
+    p.asker.answer('second', 'yes');
+    // The first site's card heads the queue from here, and is over ten minutes old before its own three are out.
+    await wait(4.5);
+    expect(said).toEqual(['a']);
+    await wait(2.5);
+    expect(said).toEqual(['a', 'b']);
   }));
 
   it('is let through by an answer before the limit, and says no skip', () => onTimers(async (p) => {
@@ -489,21 +533,93 @@ describe('a site card across workers and dials', () => {
     const ids = [running(p, 'w-1'), running(p, 'w-2')];
     const both = ['w-1', 'w-2'].map((workerId) => p.allowed({ host: 'fonts.bunny.net', workerId }));
     await vi.advanceTimersByTimeAsync(3 * 60_000 + 5_000);
-    expect(await Promise.all(both)).toEqual([false, false]);
+    expect(await Promise.all(both)).toEqual([null, null]);
     expect([p.cards.length, p.withdrawn.length, p.said.filter((e) => e.kind === 'skipped').map((e) => e.taskId)]).toEqual([1, 1, ids]);
   }));
 
-  it('holds a lapse for every worker of the task until its resume', () => onTimers(async (p) => {
+  it('holds a lapse for every worker of the task until its next command or its resume', () => onTimers(async (p) => {
     const taskId = running(p, 'w-1');
     const first = p.allowed({ host: 'fonts.bunny.net', workerId: 'w-1' });
     await vi.advanceTimersByTimeAsync(3 * 60_000 + 5_000);
-    expect(await first).toBe(false);
+    expect(await first).toBeNull();
     // A rotation: the task runs on another worker now.
     p.store.updateTask(taskId, { state: 'running', workerId: 'w-2' });
-    expect(await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-2' })).toBe(false);
+    expect(await p.allowed({ host: 'fonts.bunny.net', workerId: 'w-2' })).toBeNull();
     expect(p.cards).toHaveLength(1);
     await askedOnResume(p, taskId, 'w-2');
   }));
+});
+
+describe('a chat’s card up when a worker’s is answered', () => {
+  /** The chat of a repo reaching a site, its card on the asker every repo's cards are listed on. */
+  const chatOf = (p: Proxied, repo = REPO) => siteCards(() => ({ ...toolCtx(repo, { store: p.store, bus: p.bus, curator: createCurator(p.store, p.bus, repo) }), ask: p.asker.ask }), () => []).reach;
+  const sites = (p: Proxied): readonly string[] => p.asker.pending().map((q) => `${q.sites?.repo ?? 'a worker'} ${(q.sites?.at ?? []).map((at) => `${at.host}:${String(at.port)}`).join(', ')}`);
+  const AT = { host: 'example.com', port: 443 };
+  /** A worker's card and the chat's, both up for one site. */
+  const both = () => {
+    const p = proxied(), chat = chatOf(p);
+    p.running('w-1');
+    return { p, chat, worker: p.reach('w-1', AT.host), chats: chat(AT) };
+  };
+
+  it('takes the yes of an “always for this repo” that covers its site, and no other card does', async () => {
+    const { p, chat, worker, chats } = both();
+    const covered = [chats, chat({ host: 'feeds.example.com', port: 443 })];
+    void chat({ host: 'example.com', port: 8080 });
+    void chat({ host: 'other.org', port: 443 });
+    void chatOf(p, '/other')({ host: 'example.com', port: 443 });
+    expect(p.up()).toHaveLength(6);
+    expect(await p.answered(ALWAYS, worker, ...covered)).toEqual([true, true, true]);
+    expect(sites(p)).toEqual([`${REPO} example.com:8080`, `${REPO} other.org:443`, '/other example.com:443']);
+  });
+
+  it.each([ONCE, ANY, 'no'])('stays up where the worker’s was answered “%s”', async (word) => {
+    const { p, worker } = both();
+    await p.answered(word, worker);
+    expect(sites(p)).toEqual([`${REPO} example.com:443`]);
+  });
+
+  it('stays up for a second site it names, until that is allowed too', async () => {
+    const p = proxied();
+    p.running('w-1');
+    const [first, second] = [p.reach('w-1', 'example.com'), p.reach('w-1', 'other.org')];
+    void p.asker.ask('two sites', ['y', 'n'], { sites: { repo: REPO, at: [{ host: 'example.com', port: 443 }, { host: 'other.org', port: 443 }] } });
+    void p.asker.ask('no site', ['y', 'n'], { sites: { repo: REPO, at: [] } });
+    await p.answered(ALWAYS, first);
+    expect(sites(p)).toEqual(['a worker ', `${REPO} example.com:443, other.org:443`, `${REPO} `]);
+    await p.answered(ALWAYS, second);
+    expect(sites(p)).toEqual([`${REPO} `]);
+  });
+
+  it('asks again in the same turn once the grant that answered it is revoked, and keeps your own yes', async () => {
+    const { p, chat, worker, chats } = both();
+    expect(await p.answered(ALWAYS, worker, chats)).toEqual([true, true]);
+    expect([await chat(AT), sites(p)]).toEqual([true, []]);
+    const rows = p.store.grants(REPO);
+    for (const g of rows.ok ? rows.value : []) p.store.revokeGrant(g.id, Date.now());
+    const again = chat(AT);
+    expect(sites(p)).toEqual([`${REPO} example.com:443`]);
+    expect(await p.answered('y', again)).toEqual([true]);
+    expect([await chat(AT), sites(p)]).toEqual([true, []]);
+  });
+
+  it('leaves the worker its yes where the chat’s card cannot be answered', async () => {
+    const { p, worker } = both();
+    const answer = p.asker.answer;
+    vi.spyOn(p.asker, 'answer').mockImplementation((id, said, by) => {
+      if (said === 'y') throw new Error('disk is full');
+      return answer(id, said, by);
+    });
+    expect(await p.answered(ALWAYS, worker)).toEqual([true]);
+    expect(sites(p)).toEqual([`${REPO} example.com:443`]);
+  });
+
+  it('stays up where the store could not keep the grant', async () => {
+    const { p, worker } = both();
+    vi.spyOn(p.store, 'grant').mockReturnValue(err(new Error('disk is full')));
+    await p.answered(ALWAYS, worker);
+    expect(sites(p)).toEqual([`${REPO} example.com:443`]);
+  });
 });
 
 describe('a card answered “any site for this task”', () => {
@@ -598,7 +714,7 @@ describe('a card answered “any site for this task”', () => {
 });
 
 describe('what the checks of a task’s work may reach', () => {
-  const check = (work: string, host: string): Promise<boolean> => link.checks(work).allows({ host });
+  const check = (work: string, host: string): Promise<boolean | null> => link.checks(work).allows({ host });
   const onItsRow = (p: Proxied): readonly string[] => { const said: string[] = []; p.bus.subscribe((e) => { if (e.type === 'task.alert') said.push(`${e.taskId} ${e.detail}`); }); return said; };
 
   it('is the site its worker was let through to once, and the list, each reach said; a new one asks on the task’s card', async () => {
@@ -638,15 +754,15 @@ describe('what the checks of a task’s work may reach', () => {
       p.running('w-2');
       void p.reach('w-2', 'first.example');
       await vi.advanceTimersByTimeAsync(0);
-      const answers: boolean[] = [];
+      const answers: (boolean | null)[] = [];
       void check(id, 'cdn.example').then((said) => { answers.push(said); });
       await vi.advanceTimersByTimeAsync(0);
       expect(p.up()).toHaveLength(2);
       // Time enough for one card shown after another to lapse only once: this one counted its own from the start.
       for (let i = 0; i < 37; i += 1) await vi.advanceTimersByTimeAsync(5_000);
-      expect(answers).toEqual([false]);
+      expect(answers).toEqual([null]);
       // And a run whose time for cards is spent is let through to what is allowed, and raises none for the rest.
-      const up = p.up().length, unasked = (host: string): Promise<boolean> => link.checks(id).allows({ host, unasked: () => true });
+      const up = p.up().length, unasked = (host: string): Promise<boolean | null> => link.checks(id).allows({ host, unasked: () => true });
       expect([await unasked('registry.npmjs.org'), await unasked('new.example'), p.up().length]).toEqual([true, false, up]);
     } finally { vi.useRealTimers(); }
   });
@@ -654,8 +770,8 @@ describe('what the checks of a task’s work may reach', () => {
   it('lapses for the checks alone: whoever else waited on the site is asked on a card of their own', async () => {
     vi.useFakeTimers();
     try {
-      const p = proxied(), id = p.running('w-1'), other = p.running('w-2'), answers = new Map<string, boolean>();
-      const kept = (name: string, answer: Promise<boolean>): void => { void answer.then((said) => { answers.set(name, said); }); };
+      const p = proxied(), id = p.running('w-1'), other = p.running('w-2'), answers = new Map<string, boolean | null>();
+      const kept = (name: string, answer: Promise<boolean | null>): void => { void answer.then((said) => { answers.set(name, said); }); };
       kept('check', check(id, 'cdn.example'));
       await vi.advanceTimersByTimeAsync(0);
       kept('other', p.reach('w-2', 'cdn.example'));
@@ -663,10 +779,10 @@ describe('what the checks of a task’s work may reach', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(p.up()).toEqual([`a check of #${id} wants to reach cdn.example`]);
       await vi.advanceTimersByTimeAsync(3 * 60_000 + 5_000);
-      expect([...answers]).toEqual([['check', false]]);
+      expect([...answers]).toEqual([['check', null]]);
       expect(p.up()).toEqual([`#${other} wants to reach cdn.example`]);
       // The task's next check is not asked about again; its own worker still is, once the other's card is answered.
-      expect(await check(id, 'cdn.example')).toBe(false);
+      expect(await check(id, 'cdn.example')).toBeNull();
       await p.answered('no', Promise.resolve(false));
       await vi.advanceTimersByTimeAsync(0);
       expect([answers.get('other'), p.up()]).toEqual([false, [`#${id} wants to reach cdn.example`]]);
@@ -690,6 +806,16 @@ describe('what the checks of a task’s work may reach', () => {
     expect(await p.answered(ONCE, asked)).toEqual([true]);
     expect(link.checks(id).answers()).not.toBe(before);
     expect(await p.reach('w-9', 'solc.example')).toBe(true);
+  });
+
+  it('is known as refused where you said no to it for that worker, once the work is over too; never where nobody answered', async () => {
+    const p = proxied(), id = p.running('w-1'), other = p.running('w-2'), no = (work: string): boolean | undefined => link.checks(work).refused?.('feeds.example');
+    const reached = p.reach('w-1', 'feeds.example');
+    expect(no(id)).toBe(false);
+    expect(await p.answered('no', reached)).toEqual([false]);
+    void p.reach('w-2', 'feeds.example');
+    p.move(id, { state: 'failed' });
+    expect([no(id), no(other), no('404'), link.checks(id).refused?.('other.example')]).toEqual([true, false, false, false]);
   });
 
   it('asks nobody for work that is over, or that is nobody’s', async () => {

@@ -15,8 +15,17 @@ describe('the line that says what a task’s checks said', () => {
 
   it('says what failed first, then what did not run, then what passed', () => {
     const red = check('test', { ok: false, evidence: 'tests: 2 failed, 9 passed\nAssertionError: expected 1 to be 2' });
-    const idle = check('build', { evidence: `${RAN_NOTHING}: no test files found` });
+    const idle = check('build', { ungated: true, evidence: `${RAN_NOTHING}: no test files found` });
     expect(checksLine(verdict([check('lint'), idle, red], false))).toBe('checks  ✗ test 2 failed, 9 passed · ○ build not run · ✓ lint');
+  });
+
+  // A check's output is its own: one that ran and printed these words first still passed, or still failed.
+  it('reads whether a check ran from the verdict’s fields, never from the words its output begins with', () => {
+    const said = ['not run: 3 optional suites', 'did not run 2 rules', 'not applicable — skipped 1', `${RAN_NOTHING} new`];
+    for (const evidence of said) {
+      expect(checksLine(verdict([check('lint', { evidence }), check('types', { ok: false, evidence })], false))).toBe('checks  ✗ types · ✓ lint');
+    }
+    expect(checksLine(verdict([check('a', { ungated: true, evidence: 'clean' }), check('b', { ok: false, notChecked: true, evidence: 'clean' })]))).toBe('checks  ○ a not run · ○ b not run');
   });
 
   it('marks a check that only noted something as a note, and counts it as no pass', () => {
@@ -29,7 +38,7 @@ describe('the line that says what a task’s checks said', () => {
     expect(checksLine(verdict([check('test', { warning: true, evidence: 'warning: flaky — red on run 1, green on run 2. Run 1 said:\nℹ pass 10\nℹ fail 1' })]))).toBe('checks  △ test noted');
     // One that failed or never ran is that first.
     expect(checksLine(verdict([{ ...note, ok: false }], false))).toBe('checks  ✗ proven');
-    expect(checksLine(verdict([check('build', { warning: true, evidence: `${RAN_NOTHING}: no files` })]))).toBe('checks  ○ build not run');
+    expect(checksLine(verdict([check('build', { warning: true, ungated: true, evidence: `${RAN_NOTHING}: no files` })]))).toBe('checks  ○ build not run');
     expect(evidenceCells('checks  △ proven noted').map((cell) => [cell.ink, cell.text])).toEqual([['t3', 'checks  '], ['warn', '△'], ['t3', ' proven noted']]);
   });
 

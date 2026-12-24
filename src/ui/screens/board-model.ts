@@ -29,7 +29,7 @@ import { boardAgent, boardTime, inspectorFacts, inspectorHead, inspectorInput, t
 import type { PlanItem } from '../../core/worker-plan.js';
 import { boardView } from './board-view.js';
 import { prRow } from './board-pr.js';
-import { rowTitle } from '../work-title.js';
+import { boardTitle } from '../work-title.js';
 
 export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent'> & {
   /** A6's PR interface for the details band: the same typed snapshot the one-line row reads. */
@@ -151,7 +151,7 @@ const queuedWord = (t: TaskNode): string => {
 
 const wordText = (t: TaskNode, kind: Kind, w: WorkerNode | undefined): string => {
   if (hasLanded(t, kind)) return t.state === 'merged' ? 'landed' : 'on goal';
-  if (kind === 'working') return t.stage === 'verify' ? 'testing' : reviewOut(t) ? 'reviewing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
+  if (kind === 'working') return t.stage === 'verify' ? 'testing' : reviewOut(t) ? 'reviewing' : t.state === 'done' ? 'finishing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
   return kind === 'queued' ? queuedWord(t) : WORDS[kind];
 };
 const wordInk = (kind: Kind): Ink => kind === 'answer' || kind === 'asks' ? 'warn' : kind === 'merge' ? 'ok' : kind === 'failed' ? 'fail' : 't3';
@@ -170,7 +170,7 @@ const SEP = ' · ';
 /** Gate, card and settled reasons retain priority over the worker's latest words. */
 const currentWords = (input: RowInput): string => {
   const { task: t, kind } = input;
-  if (kind === 'working' && stageOf({ tasks: { [t.taskId]: t } }, t.taskId) === null) return lastVerbOf({ calls: { [t.taskId]: input.calls ?? [] } }, t.taskId, input.spoken) ?? t.lastAction;
+  if (kind === 'working' && stageOf({ tasks: { [t.taskId]: t } }, t.taskId) === null) return t.state === 'done' ? t.summary : lastVerbOf({ calls: { [t.taskId]: input.calls ?? [] } }, t.taskId, input.spoken) ?? t.lastAction;
   return SAYS_NOW.has(kind) ? t.lastAction : t.summary;
 };
 
@@ -194,7 +194,7 @@ const worded = (input: RowInput): Pick<BoardRow, 'word' | 'wordDue' | 'time' | '
 };
 
 type RowInput = {
-  readonly task: InspectorTask & Pick<TaskNode, 'brief' | 'state' | 'summary' | 'lastAction' | 'stage' | 'checks' | 'landsOn' | 'goal' | 'review' | 'mode'>;
+  readonly task: InspectorTask & Pick<TaskNode, 'brief' | 'state' | 'summary' | 'lastAction' | 'stage' | 'checks' | 'landsOn' | 'goal' | 'review' | 'mode' | 'change'>;
   readonly inspector: InspectorInput;
   readonly kind: Kind;
   readonly placement: Pick<BoardRow, 'section' | 'kind' | 'loud'>;
@@ -232,10 +232,10 @@ const rowInput = (f: FrameInput, t: TaskNode, kind: Kind, w: WorkerNode | undefi
   const worker = w ?? lastWorkerOf(f.live.tree, t.taskId) ?? undefined;
   return {
     task: { taskId: t.taskId, startedAt: t.startedAt, endedAt: t.endedAt, paused: t.paused, inQueue: t.inQueue,
-      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...(t.review === undefined ? {} : { review: t.review }) },
+      brief: t.brief, state: t.state, summary: t.summary, lastAction: t.lastAction, stage: t.stage, checks: t.checks, landsOn: t.landsOn, goal: t.goal, mode: t.mode, ...(t.review === undefined ? {} : { review: t.review }), ...(t.change === undefined ? {} : { change: t.change }) },
     inspector: inspectorInput(f, t, worker), kind, placement: placement(t, kind), facts: boardFacts(f, t),
-    // Your name, then what you asked; unnamed, its title (`work-title.ts rowTitle`, 2026-10-29).
-    title: rowTitle(t.taskId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names }), word: wordText(t, kind, worker),
+    // Your name, then what you asked; unnamed, its title (`work-title.ts boardTitle`).
+    title: boardTitle(t.taskId, { tasks: f.live.tree.tasks, goals: f.conversation.screen.names }), word: wordText(t, kind, worker),
     calls: f.watched.calls[t.taskId], spoken: w?.now, question: f.question?.taskId === t.taskId ? f.question.text : undefined, marks: f.ui.marks, alive: f.live.alive === true, execution: executionFor(f.watched.verification, t.taskId, f.watched.made),
     search: `${t.taskId} ${t.name} ${t.brief} ${boardAgent(f, w)} ${w?.model ?? ''}`.toLowerCase(),
   };

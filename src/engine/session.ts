@@ -350,7 +350,7 @@ export const createSession = (props: ClientProps, size: Size): Session => {
       cwd: basename(st.attached.folder),
       repoPath: st.attached.folder, ...(props.there === undefined ? {} : { elsewhere: true }),
       live: liveInput(tick),
-      conversation: { screen: st.screen, width: width(), now: st.now, turnStartedAt: st.extra.turnStartedAt, queue: st.extra.queue, waiting: st.extra.waiting, sent: st.extra.sent, welcome: welcomeNow(d).lines, look: look(), alive: alive(), estimate: estimateOf(st), cardHidden: st.ui.cardHidden },
+      conversation: { screen: st.screen, loginPick: st.ui.loginPick, width: width(), now: st.now, turnStartedAt: st.extra.turnStartedAt, queue: st.extra.queue, waiting: st.extra.waiting, sent: st.extra.sent, welcome: welcomeNow(d).lines, look: look(), alive: alive(), estimate: estimateOf(st), cardHidden: st.ui.cardHidden },
       wrapped: d.wrapped,
       talk: paneLines(welcomeNow(d), d),
       ui: st.ui,

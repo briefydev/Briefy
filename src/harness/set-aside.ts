@@ -5,7 +5,7 @@
 // which `git branch` never lists and `git gc` keeps — and the branch goes. Those three read through the ref, and `^Z`
 // puts the branch back where the work can be merged again.
 import type { Result } from '../core/result.js'; import { unlessTaken } from '../workers/branch-hold.js'; import { givesNameBack } from '../workers/branch-names.js';
-import { WORK_OVER } from '../memory/store.js';
+import { WORK_OVER } from '../memory/store.js'; import { nothingToMerge, type RowChange } from '../core/board-row.js';
 
 type Git = (repo: string, args: readonly string[]) => Promise<Result<string, string>>;
 
@@ -35,13 +35,11 @@ export const readThrough = async (git: Git, row: { readonly id: string; readonly
 };
 
 /** A row as the sweep reads it. */
-type Spent = { readonly id: string; readonly kind: 'task' | 'goal'; readonly state: string; readonly mode?: string; readonly branch: string | null; readonly worktree: string | null; /** The branch its work lands on, where the row says one: a branch of yours, never set aside. */ readonly landsOn?: string | null };
-/** The modes that only read: a review, a plan, a goal's judge. Their branch never carries work of yours. */
-const READS: ReadonlySet<string> = new Set(['review', 'investigate']);
+type Spent = { readonly id: string; readonly kind: 'task' | 'goal'; readonly state: string; readonly mode?: string; readonly change?: RowChange | undefined; readonly branch: string | null; readonly worktree: string | null; /** The branch its work lands on, where the row says one: a branch of yours, never set aside. */ readonly landsOn?: string | null };
 /** Nothing can advance its branch again: its checkout is given back, and it is merged — a task, a goal's task, a goal —
- *  or it is a task that only read and is over. Work that is unmerged and yours (a stopped task with commits, a dropped goal) is not. */
+ *  or it is a task that only read (`board-row.ts nothingToMerge`) and is over. Work that is unmerged and yours (a stopped task with commits, a dropped goal) is not. */
 const spent = (r: Spent): boolean =>
-  (r.worktree === null || r.worktree === '') && (r.state === 'merged' || (r.kind === 'task' && READS.has(r.mode ?? '') && WORK_OVER.has(r.state)));
+  (r.worktree === null || r.worktree === '') && (r.state === 'merged' || (r.kind === 'task' && nothingToMerge(r) && WORK_OVER.has(r.state)));
 
 /** **A branch stays in your list only while it carries work that is nowhere else** (the first-run walk, 2026-11-28).
  *  Task row 107 took a merged task's branch out of `git branch`; a review's, a plan's, a goal's tasks' and the merged

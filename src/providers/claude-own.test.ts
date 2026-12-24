@@ -159,7 +159,30 @@ describe('wholeHarness', () => {
     refused('u1', 'Permission denied.', '\u001b[1mIt deletes a branch.\u001b[0m');
     refused('u2', 'Permission denied. Reason: It deletes a branch.', 'It deletes a branch.');
     refused('u3', 'Permission denied.');
-    expect(h.said).toEqual(['u1 "Permission denied.\\nIt deletes a branch." true', 'u2 "Permission denied. Reason: It deletes a branch." true', 'u3 "Permission denied." true']);
+    // One Briefy said no to comes with no notice, only the decision stamped beside its result; a run that failed has neither.
+    const stamped = (id: string, decision: string): void => {
+      heard(Object.assign({ type: 'user' as const, parent_tool_use_id: null, message: { role: 'user' as const, content: [{ type: 'tool_result' as const, tool_use_id: id, content: 'no', is_error: true }] } }, { tool_result_meta: [{ id, permission_decision: { decision } }] }));
+    };
+    stamped('u4', 'reject');
+    stamped('u5', 'accept');
+    expect(h.said).toEqual(['u1 "Permission denied.\\nIt deletes a branch." true refused', 'u2 "Permission denied. Reason: It deletes a branch." true refused', 'u3 "Permission denied." true refused', 'u4 "no" true refused', 'u5 "no" true']);
+  });
+
+  // The answers' shapes are Claude Code 2.1.358's own.
+  it('hears a command the CLI moved to the background as still running, before its answer, and no other', () => {
+    const { h, door } = heardDoor(), { heard } = wholeHarness({ ...door, left: (id) => { h.said.push(`${id} left`); } }, '', '/repo');
+    const answers = (id: string, result: object): void => { heard({ type: 'user', parent_tool_use_id: null, tool_use_result: { stdout: '', stderr: '', interrupted: false, isImage: false, noOutputExpected: false, ...result }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'out', is_error: false }] } } as unknown as Parameters<typeof heard>[0]); };
+    answers('u1', { backgroundTaskId: 'b078cbj1u', timedOutAfterMs: 3000 });
+    answers('u2', {});
+    expect(h.said).toEqual(['u1 left', 'u1 "out" false', 'u2 "out" false']);
+  });
+
+  it('hears a command left running end, by the call that started it', () => {
+    const { door } = heardDoor(), over: string[] = [], { heard } = wholeHarness({ ...door, over: (id) => { over.push(id); } }, '', '/repo');
+    const ends = (call: object): void => { heard({ type: 'system', subtype: 'task_notification', task_id: 't', status: 'completed', output_file: '', summary: '', ...call } as unknown as Parameters<typeof heard>[0]); };
+    ends({ tool_use_id: 'u1' });
+    ends({});
+    expect(over).toEqual(['u1']);
   });
 
   it('binds the never-rules on every call before it runs, and shows each in Briefy’s words but Briefy’s own', async () => {
@@ -190,10 +213,10 @@ describe('wholeHarness', () => {
   describe('the CLI’s own question tool', () => {
     const which = { question: 'Which store?', header: 'Store', multiSelect: false, options: [{ label: 'sqlite', description: 'one file' }, { label: 'postgres', description: 'a server', preview: 'docker run postgres' }] };
     const checks = { question: 'Which checks?', header: 'Checks', multiSelect: true, options: [{ label: 'lint', description: '' }, { label: 'types', description: '' }] };
-    const put = async (profile: Profile, input: Record<string, unknown>) => {
+    const put = async (profile: Profile, input: Record<string, unknown>, answers: readonly string[] = []) => {
       const { ctx, dir } = watchedCtx('own-question');
       const cards: { readonly text: string; readonly options: readonly string[] }[] = [];
-      const door = createOwnDoor({ permits: () => Promise.reject(new Error('a question is no permission')), context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => profile }, ask: (text, options) => { cards.push({ text, options }); return Promise.resolve(options[0] ?? ''); } }) });
+      const door = createOwnDoor({ permits: () => Promise.reject(new Error('a question is no permission')), context: () => ({ ...ctx, tasks: { ...ctx.tasks, profile: () => profile }, ask: (text, options) => { cards.push({ text, options }); return Promise.resolve(answers[cards.length - 1] ?? options[0] ?? ''); } }) });
       return { cards, said: await wholeHarness(door, '', dir).options.canUseTool?.('AskUserQuestion', input, ask) };
     };
 
@@ -206,10 +229,17 @@ describe('wholeHarness', () => {
       expect(said).toEqual({ behavior: 'allow', updatedInput: { questions: [which, checks], answers: { 'Which store?': 'sqlite', 'Which checks?': 'lint (the card takes one choice, so this is the only one they could pick; others may hold too)' } } });
     });
 
-    it('asks nobody on full-auto, in the words Briefy’s own question tool says it', async () => {
-      const { cards, said } = await put('full-auto', { questions: [which] });
+    // The CLI words whatever is in `answers` as the user's own, so what nobody said goes back as a refusal's message.
+    it('asks nobody on full-auto, and says once that Briefy’s setting decided it, never the user', async () => {
+      const { cards, said } = await put('full-auto', { questions: [which, checks] });
       expect(cards).toEqual([]);
-      expect(JSON.stringify(said)).toContain('nobody is asked on a card here (full-auto)');
+      expect(said).toEqual({ behavior: 'deny', message: expect.stringMatching(/^"Which store\?", "Which checks\?": Briefy did not put this question to the user, so this is not their answer: Briefy is set to full-auto.*Otherwise decide yourself/u) as unknown });
+    });
+
+    it.each([['the last client went', NO_CLIENT], ['the turn was stopped', WITHDRAWN], ['the dial reached full-auto', UNASKED]])('hands back only the answer the person gave where %s before the next', async (_why, closed) => {
+      const { cards, said } = await put('auto-edits', { questions: [which, checks] }, ['postgres', closed]);
+      expect(cards).toHaveLength(2);
+      expect(said).toEqual({ behavior: 'deny', message: expect.stringMatching(/^The user answered "Which store\?" with "postgres"\.\n"Which checks\?": the user has not answered: /u) as unknown });
     });
 
     it('says so where a question cannot be read, and never answers it empty', async () => {
@@ -273,6 +303,10 @@ describe('wholeHarness', () => {
       expect(await at('auto-edits', 'keep planning').done()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('keep planning') as unknown });
       expect(await at('manual', 'use sqlite').done()).toMatchObject({ behavior: 'deny', message: expect.stringContaining('They said: use sqlite') as unknown });
       expect(await yes.done({})).toMatchObject({ behavior: 'deny' });
+    });
+
+    it.each([NO_CLIENT, WITHDRAWN, UNASKED])('holds a plan whose card closed with “%s”, and never as the user’s words', async (closed) => {
+      expect(await at('auto-edits', closed).done()).toEqual({ behavior: 'deny', message: expect.stringMatching(/^the user has not answered: (?!.*They said)/u) as unknown });
     });
 
     it('offers no way past the dial at plan, and asks nobody on full-auto', async () => {

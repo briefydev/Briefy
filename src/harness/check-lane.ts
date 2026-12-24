@@ -92,7 +92,7 @@ const hearWait = (s: Semaphore, id: string): (() => void) => {
 };
 
 let lane: Semaphore | null = null;
-type CheckMemory = { readonly reserve: Semaphore['reserve']; readonly cost: () => number };
+type CheckMemory = { readonly reserve: Semaphore['reserve']; readonly cost: () => number; readonly workers: () => number };
 let memory: CheckMemory | undefined;
 const landing = new AsyncLocalStorage<true>();
 /** A landing's selectors and checks precede waiting worker checks in the machine's existing queue. */
@@ -102,6 +102,10 @@ const rankHere = (): Rank => {
   if (landing.getStore() === true) return 'first';
   return waiting.getStore() === undefined ? 'build' : 'review';
 };
+/** Whether a check that has its lane has the machine too, so nothing is held back for others (`checkEnv`): no other
+ *  checkout's check runs, none waits, and no worker but the one it judges. A reading beside a worker shares with it. */
+const alone = (cwd: string): boolean =>
+  lane?.state().waiting === 0 && lane.state().taken === lane.here(cwd).running && (memory?.workers() ?? 0) <= (rankHere() === 'build' ? 0 : 1);
 const UNWEIGHED = (): void => undefined;
 let weigher: (bytes: number) => void = UNWEIGHED;
 
@@ -120,8 +124,9 @@ export const weighChecksInto = (into?: (bytes: number) => void): void => {
 /** The daemon's own way in: its one queue, its one budget for each check's
  *  weight, and its store's receipts of checks that passed (`receipts.ts`) (`daemon.ts`, and E171's stand of it).
  *  Its queue's waiting count is said at `waitingAt`, at once too, so a count a daemon before it left is cleared. */
-export const ownCheckLane = (shared: { readonly checks?: Semaphore; readonly slots?: Pick<Semaphore, 'reserve'>; readonly limits: { readonly weighCheck: (bytes: number) => void; readonly checkBytes?: () => number | null }; readonly store: Parameters<typeof useReceipts>[0] }, waitingAt = CHECKS_WAITING): void => {
-  useCheckLane(shared.checks, shared.slots === undefined ? undefined : { reserve: shared.slots.reserve, cost: () => shared.limits.checkBytes?.() ?? CHECK_BYTES });
+export const ownCheckLane = (shared: { readonly checks?: Semaphore; readonly slots?: Pick<Semaphore, 'reserve' | 'state' | 'reviews'>; readonly limits: { readonly weighCheck: (bytes: number) => void; readonly checkBytes?: () => number | null }; readonly store: Parameters<typeof useReceipts>[0] }, waitingAt = CHECKS_WAITING): void => {
+  const { slots } = shared;
+  useCheckLane(shared.checks, slots === undefined ? undefined : { reserve: slots.reserve, cost: () => shared.limits.checkBytes?.() ?? CHECK_BYTES, workers: () => slots.state().taken + slots.reviews().taken });
   weighChecksInto(shared.limits.weighCheck);
   useReceipts(shared.store);
   told = shared.checks === undefined ? null : { queue: shared.checks, file: waitingAt, said: -1, written: Promise.resolve() };
@@ -206,13 +211,13 @@ const refusedCheckGroup = async (child: ChildProcess, error: Error): Promise<str
  *  kill sh alone, its runner holding the pipes. What sh left running when it ended
  *  goes as it ends. A run that never started (no shell, no directory) printed nothing, so what stopped it is what it
  *  said; so is a run cut off for printing past MAX_BUFFER. */
-const grouped = (cwd: string, jailed: Jailed, o: CheckOptions, { told, waited }: { readonly told: Readonly<Record<string, string>>; readonly waited: () => number }): Promise<CheckRun> =>
+const grouped = (cwd: string, jailed: Jailed, o: CheckOptions, { env, waited }: { readonly env: Readonly<Record<string, string>>; readonly waited: () => number }): Promise<CheckRun> =>
   new Promise<CheckRun>((resolve) => {
     o.signal?.throwIfAborted();
     const started = Date.now();
     const cap: { hit: boolean; timer?: NodeJS.Timeout; weighing?: NodeJS.Timeout; grace?: NodeJS.Timeout } = { hit: false };
     const said = { stdout: '', stderr: '', why: '', done: false, peakBytes: 0, cut: false };
-    const child = spawn(jailed.file, [...jailed.args], { cwd, detached: true, env: { ...checkEnv(), ...told } });
+    const child = spawn(jailed.file, [...jailed.args], { cwd, detached: true, env });
     const signals: Promise<void>[] = [];
     const kill = (): void => {
       signals.push(tryCatch(() => killGroup(child, 'SIGKILL')).then(async (sent) => {
@@ -288,7 +293,7 @@ const grouped = (cwd: string, jailed: Jailed, o: CheckOptions, { told, waited }:
 export type CheckOptions = { readonly ms: number; readonly signal?: AbortSignal; readonly until?: (said: string) => boolean };
 
 /** **A heavy check**, the one way any is run — the verifier's and the row's progress watch alike: it waits for a lane of
- *  the machine's one queue, runs with `checkEnv`'s capped heap and threads, which every process under it inherits, and
+ *  the machine's one queue, runs with `checkEnv`'s heap and threads, capped unless it is `alone`, for all under it, and
  *  gives its lane back only once its whole group is gone, so the next check never starts beside a runner still dying.
  *  Stopped while it waits, it rejects with STOPPED_WAITING and never runs. It is given a free `$PORT` of its own, taken
  *  once it has its lane, as the worker was (`workers/env.ts spawnEnv`), whose brief says a server listens there.
@@ -297,7 +302,7 @@ export const runCheck = (cwd: string, jailed: Jailed, asked: CheckOptions): Prom
   const o = signal === undefined ? asked : { ...asked, signal: asked.signal === undefined ? signal : AbortSignal.any([signal, asked.signal]) };
   return inLane(cwd, async () => {
     const start = minuteLoad();
-    const ran = await atCheckDoor(jailed, async (at, door, waited) => grouped(cwd, at, o, { told: { ...door, PORT: String(await freePort()) }, waited }));
+    const ran = await atCheckDoor(jailed, async (at, door, waited) => grouped(cwd, at, o, { env: { ...checkEnv(alone(cwd)), ...door, PORT: String(await freePort()) }, waited }));
     if (ran.peakBytes > 0) weigher(ran.peakBytes);
     return { ...ran, load: { start, end: minuteLoad() } };
   }, o.signal);

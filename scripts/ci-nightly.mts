@@ -1,4 +1,4 @@
-// Ported from bec49d06: one read-only decider for unchanged main and the last green full-run batch boundary.
+// One read-only decider: whether main moved since its last green full run, and which commit that was.
 import { appendFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,8 +64,9 @@ const checked = (jobs: readonly Job[], input: Input): boolean => {
   });
 };
 
-const candidate = (run: Run): boolean =>
-  run.head_branch === 'main' && ['push', 'schedule', 'workflow_dispatch', 'workflow_call'].includes(run.event) &&
+/** A run that can hold a full green one. No push runs macOS, and main has a push for every landing: they are not read for it. */
+const candidate = (run: Run, platform: Platform): boolean =>
+  !(platform === 'macos-latest' && run.event === 'push') && run.head_branch === 'main' && ['push', 'schedule', 'workflow_dispatch', 'workflow_call'].includes(run.event) &&
   run.status === 'completed' && run.conclusion === 'success';
 
 /** The same full-run receipt both skips unchanged main and supplies suspects' range; gates-only pushes never count. */
@@ -81,7 +82,7 @@ export const nightlyDecision = async (run: Gh, cwd: string, env: NodeJS.ProcessE
   const runs = list(history.value, isRunPage);
   if (!runs.ok) return runs;
   for (const previous of runs.value.flatMap((page) => page.workflow_runs)) {
-    if (!candidate(previous)) continue;
+    if (!candidate(previous, input.value.platform)) continue;
     const response = await run(cwd, ['api', `repos/${repo}/actions/runs/${previous.id}/jobs?filter=latest&per_page=100`, '--paginate', '--slurp'], { timeoutMs: 20_000 });
     if (!response.ok) return err(`cannot read CI run ${previous.id}: ${response.error}`);
     const pages = list(response.value, isJobPage);

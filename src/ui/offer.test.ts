@@ -38,6 +38,12 @@ describe('the next move as a chip (T19 row 2)', () => {
       expect(['done', 'running', 'failed'].map((state) => keysOf({ reply: 'task #12', said: '', tasks: [{ ...row('12', state), mode }], selected: '12' })), mode).toEqual([[], ['p'], ['r']]);
     }
   });
+  // An investigation's files are committed at its report, and `/merge` lands them: the count on its row is the same commits'.
+  it('offers the merge and the diff of an investigation whose branch changed files, and still none of a review', () => {
+    const of = (mode: string, files: number, goal = ''): readonly string[] =>
+      keysOf({ reply: 'task #7 done', said: '', tasks: [offerRow({ tasks: { 7: { state: 'done', summary: '', paused: { open: 0, since: null, ms: 0 }, landsOn: 'main', goal, mode, stage: '', change: { added: files, removed: 0, files } } } }, '7')], selected: '7' });
+    expect([of('investigate', 2), of('investigate', 0), of('investigate', 2, 'g1'), of('review', 2)]).toEqual([['m', 'd'], [], ['d'], []]);
+  });
   // The walk, 2026-11-30: the film's take stood only under the reply that spelt `#6`; the chat's next answer said `/drop 6`,
   // and the take was drawn nowhere — live and after a restart alike. The newest waiting take is what such an answer is about.
   // The owner, 2026-11-30: "show the offer only once" — the take then hung under every answer. Only the reply the room

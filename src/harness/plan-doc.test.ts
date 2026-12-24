@@ -50,6 +50,12 @@ describe('the plan document', () => {
     expect(back.ok && back.value.tasks[1]).toEqual({ line: 'a rewritten line', mode: 'implement', depends_on: [] });
   });
 
+  it('keeps the title of a task the file kept, and gives a new line none', () => {
+    const shown: Plan = { tasks: [{ line: 'port the lexer', title: 'Lexer', mode: 'implement', depends_on: [] }, { line: 'port the parser', title: 'Parser', mode: 'implement', depends_on: [] }] };
+    const back = rejoined(shown, planText('port the compiler', shown).replace('port the parser <!-- task 2 -->', 'write the docs'));
+    expect(back.ok && back.value.tasks.map((t) => [t.line, t.title])).toEqual([['port the lexer', 'Lexer'], ['write the docs', undefined]]);
+  });
+
   // The owner, 2026-12-05: a card shown again from the file kept the tasks and lost the planner's notes.
   it('keeps the plan’s notes when the file is read back', () => {
     const shown = { ...plan, notes: ['note: each task waits on the one before'] };
