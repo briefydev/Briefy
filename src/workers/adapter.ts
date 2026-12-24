@@ -210,6 +210,9 @@ export type Capability = {
    *  workers read AGENTS.md in their first call though the CLI had loaded it as CLAUDE.md. Absent: the brief names it. */
   readonly rulesLoaded?: true;
   readonly quota: 'plan' | 'api';
+  /** Its workers may run with no sandbox (`sandbox-for.ts`): nothing a command of theirs can reach is a credential Briefy
+   *  must keep from it, so it is no worse off than the vendor's plain CLI in the user's terminal. Absent, always sandboxed. */
+  readonly mayOpen?: true;
   /** Measured boot, so the pool knows how far ahead to warm. */
   readonly bootMs: number;
   /** Who makes the model calls — the daemon, or the worker process itself (a vendor CLI): decides its network (jail). */
@@ -381,7 +384,8 @@ export type SessionInfo = { readonly id: string; readonly summary: string; reado
  *  code from a checkpoint: 1.7B of 2.66B tokens in two days went to resumed tasks. */
 export type KeptSession = { readonly home: string; readonly cwd: string; readonly session: string };
 
-export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode };
+/** `open`: this worker runs with no sandbox, as the user's own work does by their setting (`sandbox-for.ts`). */
+export type WorkerRef = { readonly workerId: string; readonly taskId: string | null; readonly mode: Mode; readonly open?: true };
 
 /** The status an API answers with when it takes no more requests for now, and the window a route it shut is named by. */
 const TOO_MANY_REQUESTS = 429;

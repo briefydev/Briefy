@@ -14,3 +14,6 @@ const typedOf = (t: { readonly kind: Started['kind']; readonly from?: string | u
  *  it was: no other sender's line joins a turn that is `here` (`harness/front-steer.ts`). */
 export const startedOf = (t: Pick<Started, 'turnId' | 'kind' | 'input'> & { readonly from?: string | undefined; readonly here?: boolean | undefined; readonly launch?: Started['launch'] | undefined }): Started =>
   ({ type: 'turn.started', turnId: t.turnId, kind: t.kind, input: t.kind === 'event' ? shownNews(t.input) : t.input, ...(t.from === undefined ? {} : { from: t.from }), ...typedOf(t), ...(t.launch === undefined ? {} : { launch: t.launch }) });
+
+/** A stop of the person's: the one abort that carries no reason. */
+export const byStop = (signal: AbortSignal | undefined): { readonly stopped?: true } => (signal?.aborted === true && signal.reason instanceof DOMException ? { stopped: true } : {});
