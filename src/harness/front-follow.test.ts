@@ -3,6 +3,7 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { fakeDone } from './completion-fixture.js';
 import { freshStore } from './fixture.js';
 import { handedOut } from './front-follow.js';
+import { FRONT_ONLY } from '../core/words.js';
 import { taskIn, type Origin, type Store } from '../memory/store.js';
 
 const followed = (): { readonly store: Store; readonly handed: ReturnType<typeof handedOut> } => {
@@ -65,7 +66,7 @@ describe('the work a turn handed out', () => {
   };
 
   /** The turn's line, off the row's own state. */
-  const line = (stands: string, state: string): string => `the work you handed out ${stands} — #1: ${state} — go on with what the user asked for, or say in a few lines how it stands`;
+  const line = (stands: string, state: string): string => `${FRONT_ONLY}event: the work you handed out ${stands} — #1: ${state} — go on with what the user asked for, or say in a few lines how it stands`;
 
   it('is told once as it waits on you, and again at its end once it went on', () => {
     // More news while it waits says nothing new of it.

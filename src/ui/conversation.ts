@@ -191,7 +191,8 @@ const memoRows = (text: string, d: Draw): Row[] => wrapPlain(text, Math.max(1, d
 
 /** The client's own words, at the words' column and in the dim step: the reference CLI's summary line —
  *  `  Listed 1 directory` — is the shape a sentence of ours takes, and its count is bold the same way. */
-const noteRows = (text: string, d: Draw): Row[] => wrapPlain(text, d.width - INDENT).map((t) => row('base', [p(' '.repeat(INDENT)), ...counted(t, DIM)]));
+/** A turn of the chat's own answers a line that is the model's alone: an empty note, and nothing to draw. */
+const noteRows = (text: string, d: Draw): Row[] => text === '' ? [] : wrapPlain(text, d.width - INDENT).map((t) => row('base', [p(' '.repeat(INDENT)), ...counted(t, DIM)]));
 
 /** `✳ 8s · done 11:35` — the turn's end, in the dim step: the glyph that turned while it worked, still, and the
  *  working row's clock settled under the answer, in the place the working row stood (the reference CLI's own last

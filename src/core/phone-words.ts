@@ -2,7 +2,7 @@
 // exit 1 — ^A a tries again" on the phone, a key only the terminal has. The desk keeps its keys; everything that
 // leaves through the relay (`relay-dial.ts`) says instead what a phone can do — its words reopen a room (`/tell`,
 // the baton) — or that the act is the Mac's. One table, so a line the desk changes is changed here once.
-import { isObject } from '../core/schema.js';
+import { isObject } from './schema.js';
 
 /** Each desk hint, as its line ends, and what a phone reads in its place. Longest first: one hint is the head of
  *  another. */
@@ -25,6 +25,7 @@ const HINTS: readonly (readonly [string, string])[] = [
  *  another" (`merge-wait.ts`) — a command a phone has no road to. */
 const COMMANDS: readonly (readonly [RegExp, string])[] = [
   [/ · \/merge (\d+) lands it on (.+?), \/pr \1 opens a PR/gu, ' · its card takes it into $2 or opens a PR'],
+  [/ · \/merge \d+ lands it on ([^\n,]+)$/gmu, ' · its card takes it into $1'],
   [/\/review \d+ again buys another/gu, 'another review is yours to ask for'],
   [/\/review \d+ reads them/gu, 'its review lists them'],
   [/waits for your \/merge(?: \d+)?/gu, 'waits for you to take it'],

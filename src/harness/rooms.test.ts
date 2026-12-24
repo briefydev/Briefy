@@ -13,11 +13,12 @@ import type { RoomDoor, TakenChat } from '../workers/adapter.js';
 import * as roomFixture from '../workers/room-fixture.js';
 import { chosenFile, meterFile, standInDoor } from '../workers/room-fixture.js';
 import { EMPTY_CATALOG, setCatalog } from '../providers/catalog.js';
-import { BACK, fileRoomTask, roomDone, TAKE } from './room-done.js';
+import { BACK, fileRoomTask, roomDone, roomReady, TAKE } from './room-done.js';
 import { bootHarness, filedTask } from './fixture.js';
 import { answerEvents, answerLease } from './model-fixture.js';
 import * as verification from './verify.js';
 import { taskIn } from '../memory/store.js';
+import { emptyReport } from '../workers/report.js';
 
 it('keeps a room with failed cleanup closed to new work until a retry confirms it', async () => {
   const close = vi.fn<() => Promise<void>>().mockRejectedValue(new Error('room process is still running'));
@@ -31,6 +32,19 @@ it('keeps a room with failed cleanup closed to new work until a retry confirms i
   expect((await restRoom(room, '1', said)).ok).toBe(true);
   expect(room.phase).toBe('ended');
   expect(said).toHaveBeenCalledTimes(1);
+});
+
+it.each([['no remote', false], ['an origin', true]] as const)('offers a pull request for ready room work only where one can go: %s', async (_, origin) => {
+  const repo = await tempRepo(), h = bootHarness(repo);
+  if (origin) gitSync(repo, ['remote', 'add', 'origin', repo]);
+  const row = taskIn(h.store, filedTask(h, 'the room request', { state: 'done', repo, branch: 'fix/room' }));
+  if (row === undefined) throw new Error('missing room');
+  const said: string[] = [], offered: string[] = [];
+  const asker = { ...h.asker, ask: (_text: string, options: readonly string[]) => { offered.push(...options); return Promise.resolve(BACK); } };
+  const checked = { passed: true, checks: [], report: emptyReport({ summary: 'the room claim', confidence: 1 }), changed: [] };
+  await roomReady({ ...h, asker, repo, say: (_id, line) => said.push(line) }, row, { checked, read: { none: 'the dial is off' } }, () => Promise.resolve());
+  expect([said.some((line) => line.includes('/pr ')), offered.includes('open a PR'), offered.includes(TAKE)]).toEqual([origin, origin, true]);
+  h.store.close();
 });
 
 /** How often a test reads a room's screen while it waits on a line there. */
