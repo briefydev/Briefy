@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createBus } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { GOAL } from '../core/budgets.js';
-import { admission } from '../core/pressure.js';
+import { admission, type Start } from '../core/pressure.js';
 import { createSemaphore } from '../core/semaphore.js';
 import { workerDrive } from '../drive/worker.js';
 import { SCRIPTED } from '../evals/scripted.js';
@@ -272,19 +272,34 @@ describe('a chat drive on the browse lease', () => {
     expect(h.said).toHaveLength(3);
   });
 
-  it('starts at once where a spent plan leaves tasks one place and that place is taken', async () => {
+  /** A plan spent ahead of its week, which leaves tasks one place, and that place taken in another repository. */
+  const pacedPlan = async () => {
     const r = browseRig({ capability: { id: 'codex' } });
     const now = Date.now();
     const quota = [{ adapter: 'codex', status: 'allowed', utilization: 0.9, resetsAt: now + WEEK_MS, window: 'seven_day', heardAt: now }] as const;
-    const slots = createSemaphore({ all: (start) => admission(4, { quota, now }, start).cap, here: () => 4 });
+    const met = (start?: Start) => admission(4, { quota, now }, start);
+    const slots = createSemaphore({ all: (start) => met(start).cap, here: () => 4 });
     await slots.take('4', '/other', 'build', () => ({ adapter: 'codex' }));
-    const task = slots.take('5', '/repo', 'build', () => ({ adapter: 'codex' }));
     const said: string[] = [];
-    const goal = chatBrowseOn({ repo: '/repo', store: r.store }, { ...r.env, slots })({ turnId: 'asked-chat' });
-    expect(await goal(() => Promise.resolve(ok(slots.state().taken)), (line) => { said.push(line); })).toEqual(ok(2));
+    const goal = (line?: string) => chatBrowseOn({ repo: '/repo', store: r.store }, { ...r.env, slots, limits: { holds: () => 8, slowed: (start) => met(start).why } })({ turnId: 'paced-chat', ...(line === undefined ? {} : { line }) })(() => Promise.resolve(ok(slots.state().taken)), (words) => { said.push(words); });
+    return { slots, said, goal };
+  };
+
+  it('starts a goal of a line the user sent at once, past the plan’s pace that holds a task', async () => {
+    const { slots, said, goal } = await pacedPlan();
+    const task = slots.take('5', '/repo', 'build', () => ({ adapter: 'codex' }));
+    expect(await goal('open the pricing page')).toEqual(ok(2));
     expect([said, slots.state().taken, slots.positionOf('5')]).toEqual([[], 1, 1]);
     slots.release('/other', '4');
     await task;
+  });
+
+  it.each([['no line', undefined], ['an empty line', '']])('holds a goal of a turn Briefy started itself, with %s, to the plan’s pace', async (_, line) => {
+    const { slots, said, goal } = await pacedPlan();
+    const result = goal(line);
+    expect([said, slots.state().waiting]).toEqual([['queued · next for a slot · slowed: plan 90% used'], 1]);
+    slots.release('/other', '4');
+    expect(await result).toEqual(ok(1));
   });
 
   it('ends a goal still waiting when the whole goal’s time is spent, and names what held it', async () => {

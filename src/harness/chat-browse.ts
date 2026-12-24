@@ -154,7 +154,7 @@ const runChat = async <T>({ d, o, turn, goal, work }: Omit<ChatJob<T>, 'id' | 'p
   if (pick === undefined) return err('no browse worker that can receive screenshots and drive continuations is available');
   const slot = `chat-browse:${id}`;
   try {
-    await takeAloud(o, { id: slot, group: d.repo, start: { ...pick, asked: true }, signal: turn.signal }, (line) => { goal.waits(line); tell(line); });
+    await takeAloud(o, { id: slot, group: d.repo, start: (turn.line ?? '') === '' ? pick : { ...pick, asked: true }, signal: turn.signal }, (line) => { goal.waits(line); tell(line); });
   } catch (error) {
     return err(chatStopped(turn) ? stopLine : `cannot start a chat drive: ${error instanceof Error ? error.message : String(error)}`);
   }
