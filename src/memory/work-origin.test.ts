@@ -167,7 +167,9 @@ describe('the door, in words', () => {
   });
 
   it('names a line’s door by what its client said of itself', () => {
-    expect([lineSender({}), lineSender({ via: 'say' }), lineSender({ via: 'mcp' }), lineSender({ door: 'remote' }), lineSender({ door: 'remote', via: 'slack' }), lineSender({ door: 'remote', via: 'telegram' }), lineSender({ via: 'slack' })])
-      .toEqual(['typed', 'say', 'mcp', 'phone', 'slack', 'telegram', 'typed']);
+    const lines = [{}, { via: 'say' }, { via: 'mcp' }, { door: 'remote' }, { door: 'remote', via: 'slack' }, { door: 'remote', via: 'telegram' }, { via: 'slack' }] as const;
+    expect(lines.map((line) => lineSender(line, 'window'))).toEqual(['typed', 'say', 'mcp', 'phone', 'slack', 'telegram', 'typed']);
+    // From no window, only a line that would have read as typed changes.
+    expect(lines.map((line) => lineSender(line, 'program'))).toEqual(['program', 'say', 'mcp', 'phone', 'slack', 'telegram', 'program']);
   });
 });

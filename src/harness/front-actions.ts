@@ -5,7 +5,8 @@
 import { randomUUID } from 'node:crypto';
 import type { EventBus, TurnKind } from '../core/events.js';
 import { isGoalId } from '../core/goal.js';
-import { PHONE_FROM, VIA_FROM, type Door, type Via } from '../core/relay.js';
+import { atWindow, type Who } from '../core/hello.js';
+import { PHONE_FROM, PROGRAM_FROM, VIA_FROM, type Door, type Via } from '../core/relay.js';
 import { route } from '../core/router.js';
 import { sameKey } from '../core/same-path.js';
 import { TAKEN } from '../core/words.js';
@@ -36,14 +37,15 @@ export const isAction = (kind: TurnKind, input: string, here: string | null): bo
   !input.startsWith('!') && (kind !== 'chat' || here !== null) && !changesChat(input);
 
 /** **Who sent a line, when it is not the person at their own composer**: the label rides the line's `turn.started`, so a
- *  screen that replays the conversation draws it the same way; the composer's own lines carry none and stay `you`. */
-export const lineFrom = (p: { readonly door?: Door | undefined; readonly via?: Via | undefined }): { readonly from?: string } => {
-  const from = p.door === 'remote' ? PHONE_FROM : p.via === undefined ? undefined : VIA_FROM[p.via];
-  return from === undefined ? {} : { from };
+ *  screen that replays the conversation draws it the same way; the composer's own lines carry none and stay `you`, and say
+ *  so where the daemon checked their terminal is `here`. */
+export const lineFrom = (p: { readonly door?: Door | undefined; readonly via?: Via | undefined }, who: Who | undefined): { readonly from?: string; readonly here?: true } => {
+  const from = p.door === 'remote' ? PHONE_FROM : p.via !== undefined ? VIA_FROM[p.via] : atWindow(who) ? undefined : PROGRAM_FROM;
+  return from !== undefined ? { from } : who === 'here' ? { here: true } : {};
 };
 
 /** Whether a line's sender is a script or an agent rather than a person — at their composer or on their phone. */
-export const byMachine = (from: string | undefined): boolean => from === VIA_FROM.say || from === VIA_FROM.mcp;
+export const byMachine = (from: string | undefined): boolean => from === VIA_FROM.say || from === VIA_FROM.mcp || from === PROGRAM_FROM;
 
 const CHECKOUT = 'checkout';
 /** Commands known never to write the owner's checkout: each holds its task alone, or nothing. Every other command holds

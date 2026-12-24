@@ -16,6 +16,8 @@ import { cliPid, endRooms, holderAt, keeperOwner } from './keeper-fixture.js';
 import { keeperPacket } from './keeper-packet.js';
 import { claimOf, GENERATION, placeOf, PROTOCOL, type Place } from './keeper-place.js';
 import { holderCommand } from './keeper-snapshot.js';
+import { BORN } from './owner-mark.js';
+import { environmentsOf } from './process-env.js';
 import { contactKeeper } from './keeper-contact.js';
 import { workerEnv } from './env.js';
 import { rawSpawn, tempDir, until } from './fixture.js';
@@ -165,6 +167,8 @@ describe('resident room containment', () => {
       expect(firstHostPid).toBeGreaterThan(0); expect(maskedPid).toBeGreaterThan(0);
       const lost = new Promise<void>((resolve) => { owner?.once('exit', () => { resolve(); }); });
       owner.kill('SIGKILL'); await lost;
+      // The room says Briefy started it with no daemon left above it: in its own environment, or its holder's where that is kept back.
+      expect([...(await environmentsOf([firstHostPid, child.pid].filter((pid) => pid !== undefined), [BORN])).values()].some((said) => said.has(BORN))).toBe(true);
       // The CLI is driven directly while its authority is absent, as a still-running turn would be.
       const facts = join(home, 'vendor', 'room-1', 'briefy');
       offlineRequest(facts);

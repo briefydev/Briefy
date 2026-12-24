@@ -1,10 +1,14 @@
-import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { err, ok } from '../core/result.js';
 import { tempDir } from '../workers/fixture.js';
 import { act } from '../tools/act.js';
+import { BORN, OWNER, ownChildren } from '../workers/owner-mark.js';
 import { SEEN, showFile, type Shown } from './show-file.js';
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 /** A machine that records what it was asked to run, and answers as told: no program is started by these tests. */
 const machine = (platform: NodeJS.Platform, o: { readonly env?: NodeJS.ProcessEnv; readonly fails?: string } = {}): { readonly there: Shown; readonly ran: string[][] } => {
@@ -27,6 +31,17 @@ const project = async (): Promise<{ readonly root: string; readonly film: string
 // The owner, 2026-11-29: the chat ran `open -R` in its jailed shell, read exit 0 and said "Finder is open with the Reel
 // selected". Nothing had opened, and no tool of its could open anything.
 describe('a file of the project shown in the file manager', () => {
+  it('opens it as the person would: nothing started from there, a terminal in an editor, is taken for Briefy’s own', async () => {
+    const { root } = await project();
+    const bin = await tempDir(), said = join(bin, 'said');
+    for (const name of ['open', 'xdg-open']) await writeFile(join(bin, name), `#!/bin/sh\n/usr/bin/env > '${said}'\n`, { mode: 0o755 });
+    for (const [name, value] of [['PATH', `${bin}:${process.env['PATH'] ?? ''}`], ['BRIEFY_OPEN_PAGES', undefined], [OWNER, undefined], [BORN, undefined]] as const) vi.stubEnv(name, value);
+    ownChildren();
+    await showFile(root, 'Exports');
+    const names = readFileSync(said, 'utf8').split('\n').map((line) => line.split('=')[0]);
+    expect([names.includes('PATH'), names.includes(OWNER), names.includes(BORN)]).toEqual([true, false, false]);
+  });
+
   it('reveals the file in Finder on macOS, never opens it, and says what was asked — not that a window is open', async () => {
     const { root, film } = await project();
     const mac = machine('darwin');

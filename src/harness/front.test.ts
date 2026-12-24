@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { pngOf } from '../evals/png-fixture.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBus, LIVE_EVENTS, type EventBus, type Stamped } from '../core/events.js';
@@ -26,6 +27,7 @@ import { cancellationSignal } from '../core/abort.js';
 import { CANCELLED } from './dispatch.js';
 import { createElsewhere } from './repo-rows.js';
 import { createRegistry, type Registry } from '../tools/registry.js';
+import { defineTool } from '../tools/types.js';
 import { EMPTY_USAGE, type ChatRequest, type Provider } from '../providers/types.js';
 import { offlineCandidate } from '../providers/offline.js';
 import * as providers from '../providers/index.js';
@@ -147,7 +149,7 @@ describe('the repo’s explicit CLI chat choice', () => {
     const ask = vi.spyOn(h.asker, 'ask').mockResolvedValueOnce('Don’t send it').mockResolvedValueOnce('Send the line anyway');
     expect(turnText(await front.run(`use ${key} for the tests`))).toContain('Not sent');
     expect(turnText(await front.run(key, { door: 'remote' }))).toContain('Keys are kept at the terminal');
-    expect(await front.steer(key)).toBe(false);
+    expect(await front.steer(key)).toEqual({ ok: true, value: false });
     expect([requests.length, take.mock.calls.length, ask.mock.calls.length]).toEqual([0, 0, 1]);
     expect(JSON.stringify(h.seen)).not.toContain(key);
     await front.run(`use ${key} for the tests`);
@@ -558,7 +560,7 @@ describe('the repo’s explicit CLI chat choice', () => {
       if (!recovering || keeps) return;
       expect(h.asker.pending()).toEqual([]);
       expect(signal).not.toBe(failedSignal);
-      expect(await front.steer('keep the original request')).toBe(false);
+      expect(await front.steer('keep the original request')).toEqual({ ok: true, value: false });
       expect(steer).toHaveBeenCalledTimes(0);
       expect(front.cancel()).toBe(false);
       expect(signal?.aborted).toBe(false);
@@ -588,6 +590,38 @@ describe('the repo’s explicit CLI chat choice', () => {
     expect(requests.flatMap((req) => req.tools.map((t) => t.name)).filter((name) => name === 'record_ledger' || name === 'suggest_next')).toEqual([]);
     expect(h.seen.filter((e) => e.type === 'tool.called' || e.type === 'ledger.noted' || e.type === 'front.suggested')).toEqual([]);
     expect(h.seen.filter((e) => e.type === 'front.selected' && e.reason === 'reopened after a failed login')).toHaveLength(Number(recovering));
+  });
+
+  it('says a turn is a checked terminal’s for that turn alone, never for one its CLI starts by itself after it', async () => {
+    const id = 'acp:cursor:deep-2', seen: unknown[] = [];
+    const registry = createRegistry([defineTool({ name: 'probe', description: 'Reads whose turn it is.', schema: z.object({}), permission: 'read', cost: 'free', handler: (_input, ctx) => { seen.push(ctx.turnHere); return Promise.resolve(ok('')); } })]);
+    let own: () => Promise<unknown> = () => Promise.resolve();
+    installedCli();
+    vi.spyOn(providers, 'candidates').mockImplementation((_auth, ctx) => [scriptedCandidate(id, async function* (req) {
+      own = () => ctx.dispatch('probe', {});
+      await own();
+      yield* model([]).stream(req);
+    })]);
+    const { front } = chat(liveConfig({ ...DEFAULT_CONFIG, front: id, roles: { '/a': { front: id } } }, () => Promise.resolve()), '/a', registry);
+    for (const [line, by] of [['explain sqlite', { here: true }], ['explain sqlite', {}], ['explain sqlite', { here: true }], ['!true', { here: true }]] as const) await front.run(line, by);
+    await own();
+    expect(seen).toEqual([true, undefined, true, undefined]);
+  });
+
+  it('takes no other sender’s line into a turn typed at a checked terminal, and takes one into any other turn', async () => {
+    const id = 'acp:cursor:deep-2', heard: string[] = [], took: unknown[] = [];
+    const answers = model([]);
+    vi.spyOn(providers, 'candidates').mockImplementation(() => [{ ...offlineCandidate(), id, open: () => ({
+      ...answers, steer: (line) => { heard.push(line); return Promise.resolve(true); },
+      async *stream(req) {
+        for (const who of ['window', 'here'] as const) took.push(await front.steer(`from ${who}`, who));
+        yield* answers.stream(req);
+      },
+    }) }]);
+    const { front } = chat(liveConfig({ ...DEFAULT_CONFIG, front: id, roles: { '/a': { front: id } } }, () => Promise.resolve()), '/a');
+    expect((await front.run('explain sqlite', { here: true })).ok).toBe(true);
+    expect((await front.run('explain sqlite')).ok).toBe(true);
+    expect([took, heard]).toEqual([[ok(false), ok(true), ok(true), ok(true)], ['from here', 'from window', 'from here']]);
   });
 
   it.each([[true, 'none'], [undefined, 'medium']] as const)('tells a chat whose CLI holds its own level (%s) %s, with no effort chosen', async (ownEffort, effort) => {

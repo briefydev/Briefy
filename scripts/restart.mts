@@ -4,6 +4,7 @@
 //   BRIEFY_HOME=... bun <briefy>/scripts/restart.mts ask|answer "<line>"
 //   bun scripts/restart.mts crash — exactly 100 seeded kills/restarts of owned, offline fake-work daemons.
 import { connect } from '../src/ui/client.js';
+import { greet } from '../src/engine/greet.js';
 import { paths } from '../src/core/paths.js';
 import type { Result } from '../src/core/result.js';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -23,6 +24,8 @@ if (phase === 'crash') {
 const c = await connect(paths.socket);
 if (!c.ok) { console.log('no daemon:', c.error); process.exit(1); }
 const client = c.value;
+// A script, not a window: its lines read as a program's.
+await greet(client, { client: 'restart-script', capabilities: [] });
 const valueOf = (r: Result<unknown, string>): any => (r.ok ? r.value : null);
 const t0 = Date.now();
 const stamp = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`;

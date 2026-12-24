@@ -324,7 +324,8 @@ describe('worker environment', () => {
   // The owner, 2026-10-18 ("it should auto clean its mess"): what a worker starts is the daemon's, by the daemon's mark,
   // so the sweep finds it once the daemon is gone (`owned.ts`). The scrub dropped it, and with it every such process.
   it('keeps the owner mark through the scrub, so what a worker starts is found by the sweep', () => {
-    expect(workerEnv({ PATH: '/bin', BRIEFY_OWNER: '41.1792339780' })).toEqual({ PATH: '/bin', BRIEFY_OWNER: '41.1792339780' });
+    const marked = { PATH: '/bin', BRIEFY_OWNER: '41.1792339780', BRIEFY_BORN: '1' };
+    expect(workerEnv(marked)).toEqual(marked);
   });
 
   // The owner's #74 (2026-09-16): a worker served its build on 5000, the port macOS AirPlay holds, and read the

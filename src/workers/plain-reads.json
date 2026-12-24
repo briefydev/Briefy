@@ -24,9 +24,10 @@
     "src/workers/worktree-include.ts": 1
   },
   "the kernel's own tables": {
-    "src/workers/cpu.ts": 2,
+    "src/workers/cpu.ts": 1,
     "src/workers/footprint.ts": 1,
     "src/workers/owned.ts": 1,
+    "src/workers/process-env.ts": 1,
     "src/workers/reap.ts": 1,
     "src/workers/weigh.ts": 2
   },

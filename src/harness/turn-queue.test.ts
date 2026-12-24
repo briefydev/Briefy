@@ -19,7 +19,7 @@ import { tempDir, tempRepo, until } from '../workers/fixture.js';
 import { ended, onHost, signalPid } from '../workers/jail-fixture.js';
 import { bootFront, type Booted } from './boot.js';
 import { NO_AUTH } from '../evals/scripted.js';
-import { freshStore, offlineFront, recording } from './fixture.js';
+import { AT_WINDOW, freshStore, offlineFront, recording } from './fixture.js';
 import { handlersFor } from './handlers.js';
 import { cutFiled, keptLines, REF_CUT, REF_TAKEN, type KeptLines } from './turn-join.js';
 import { NO_REQUEST, requestHandlers } from './request-look.js';
@@ -41,7 +41,7 @@ type Held = { readonly input: string; readonly started: string; readonly go: () 
 /** One attachment's table, called as the socket calls it: the params off the wire, and the caller's lifetime. */
 const tableOf = (b: Booted): Table => {
   const { handlers } = handlersFor(b);
-  const call: Table['call'] = (method, params, signal) => handlers.get(method)?.(params, signal) ?? Promise.resolve(err(`unknown method: ${method}`));
+  const call: Table['call'] = (method, params, signal) => handlers.get(method)?.(params, signal, AT_WINDOW) ?? Promise.resolve(err(`unknown method: ${method}`));
   const busy = async (): Promise<boolean> => {
     const s = await call('status');
     return statusResult.parse(s.ok ? s.value : null).busy;
@@ -737,6 +737,8 @@ describe('turn.run while another turn answers', () => {
   it('runs a ref\'d line whose caller left while it waited, once its socket came back for it', async () => {
     const { b, t, started, first, running } = await answering();
     const waiting = leftBehind(t, { input: '!touch kept', ref: 'r2' });
+    // The join comes on another socket, so in a later turn of the loop than the line it asks about.
+    await sleep(0);
     const joined = t.call('turn.join', { ref: 'r2' });
     first.go();
     expect((await Promise.all([running, waiting, joined])).map(refusalOf)).toEqual(['', '', '']);

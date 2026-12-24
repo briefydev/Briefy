@@ -249,6 +249,16 @@ describe('panelDoor', () => {
     expect(last()).toEqual([5, undefined]);
   });
 
+  it('says hello before a line typed while its seat was still being taken', async () => {
+    const c = fakeClient({ status: STATUS, 'board.list': [], 'turn.run': { text: 'ok' } });
+    const seat = Promise.withResolvers<Result<Client, string>>();
+    const p = await seated(() => seat.promise);
+    p.speak({ type: 'turn', input: 'typed early' });
+    seat.resolve(ok(c.client));
+    await tick();
+    expect(c.calls.map((x) => x.method).slice(0, 2)).toEqual(['hello', 'turn.run']);
+  });
+
   it('a line typed is turn.run, a button is question.answer, an error comes back as a line', async () => {
     const c = fakeClient({ status: STATUS, 'board.list': [], 'turn.run': { text: 'ok' } });
     const p = await seated(() => Promise.resolve(ok(c.client)));

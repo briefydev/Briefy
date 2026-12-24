@@ -70,7 +70,7 @@ import { odiffOn } from './browser/pixels.js';
 import { closeSites, openSites } from './browser/sites.js';
 import { SITES_DIR } from './browser/sites-repo.js';
 import { reapEarlierLife, reapOnEnd, workingDaemon } from './workers/reap.js';
-import { sweepEvery } from './workers/owned.js';
+import { sweepEvery } from './workers/owned.js'; import { peerReader } from './workers/peer.js';
 import { ownChildren } from './workers/owner-mark.js';
 import type { Config } from './core/config.js';
 import { taskIn, type Store } from './memory/store.js';
@@ -374,7 +374,7 @@ const main = async (): Promise<void> => {
     log('another daemon is starting; exiting');
     return;
   }
-  const clients = new Map<Socket, Wire>();
+  const clients = new Map<Socket, Wire>(), peerOf = await peerReader();
   const started = await start((folder) => [...clients.values()].filter((w) => w.repo !== '' && sameKey(w.repo, folder)).length, () => [...clients.values()].filter((w) => w.hello?.client === TERMINAL_CLIENT).length);
   if (!started.ok) {
     log(started.error);
@@ -390,7 +390,7 @@ const main = async (): Promise<void> => {
   let orphaned: NodeJS.Timeout | null = null;
   const server = createServer((socket) => {
     // A client leaving a folder — moving on, or hanging up — starts that folder's idle clock over.
-    const wire: Wire = { repo: '', moved: touch, offers: started.value.offers, opened: started.value.opened, once: started.value.once };
+    const wire: Wire = { repo: '', peer: peerOf(socket), moved: touch, offers: started.value.offers, opened: started.value.opened, once: started.value.once };
     clients.set(socket, wire);
     if (orphaned) clearTimeout(orphaned);
     orphaned = null;

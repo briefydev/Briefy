@@ -24,7 +24,7 @@ import { defaultBrowser } from '../browser/default-browser.js';
 import { fromHost, HOST_NAME, toHost, type FromHost } from '../browser/protocol.js';
 import { DIST } from '../browser/page-scripts.js';
 import { compiled, self } from '../core/runtime.js';
-import { asLaunched } from '../workers/owner-mark.js';
+import { asOpened } from '../workers/owner-mark.js';
 import { HOST_PROGRAM_SOURCE } from './host-program.js';
 import { paths } from '../core/paths.js';
 import { attempt, err, ok, tryCatch, type Result } from '../core/result.js';
@@ -218,7 +218,7 @@ export const openSafariApp = (): string => {
 /** A program started and let go, as a person would start it — never the daemon's child to wait on, nor marked as one
  *  for its sweep (`workers/owned.ts`): your browser is yours; `name` said back. */
 const launched = (file: string, args: readonly string[], name: string): string => {
-  const child = spawn(file, [...args], { detached: true, stdio: 'ignore', env: asLaunched(process.env) });
+  const child = spawn(file, [...args], { detached: true, stdio: 'ignore', env: asOpened(process.env) });
   child.on('error', () => undefined);
   child.unref();
   return name;
