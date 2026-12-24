@@ -242,13 +242,15 @@ const sealedOf = (line: HomeLine, home: string, bound: readonly string[], config
  *  the file itself, so the file is what is denied; the services TLS verification asks stay open, and a vendor CLI
  *  that finds no keychain keeps its login in its private home instead. Linux's keyring files likewise. */
 const SECRET_DIRS: readonly string[] = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.azure', '.config/gh', '.config/gcloud', '.gem', '.terraform.d', '.cache/pre-commit', 'Library/Keychains', '.local/share/keyrings', NATIVE_PROFILES, ...CONTAINER_HOMES];
-/** Where browsers, Thunderbird and password apps keep sign-ins and saved passwords, and nothing that holds none: a folder
- *  that holds one of these is never opened whole. */
-const SIGN_IN_DIRS: readonly string[] = [
-  ...['Google/Chrome', 'Google/Chrome Beta', 'Google/Chrome Dev', 'Google/Chrome Canary', 'Chromium', 'Microsoft Edge', 'Microsoft Edge Beta', 'Microsoft Edge Dev', 'Microsoft Edge Canary', 'BraveSoftware', 'Arc', 'Vivaldi', 'com.operasoftware.Opera', 'com.operasoftware.OperaGX', 'Comet', 'Dia', 'Firefox', '1Password', 'Bitwarden', 'KeePassXC'].map((d) => `Library/Application Support/${d}`),
-  'Library/Cookies', 'Library/Thunderbird', ...['com.apple.Safari', 'com.bitwarden.desktop'].map((d) => `Library/Containers/${d}`), 'Library/Group Containers/2BUA8C4S2C.com.1password',
-  '.mozilla', '.thunderbird', ...['google-chrome', 'google-chrome-beta', 'google-chrome-unstable', 'chromium', 'microsoft-edge', 'microsoft-edge-beta', 'microsoft-edge-dev', 'BraveSoftware', 'vivaldi', 'opera', '1Password', 'Bitwarden', 'keepassxc'].map((d) => `.config/${d}`),
+/** The profiles and files browsers, Thunderbird and password apps keep sign-ins and saved passwords in, and nothing beside
+ *  them: you may name a folder that holds one, and all but these opens (`named-folders.ts`). */
+const SIGN_INS: readonly string[] = [
+  ...['Google/Chrome', 'Google/Chrome Beta', 'Google/Chrome Dev', 'Google/Chrome Canary', 'Chromium', 'Microsoft Edge', 'Microsoft Edge Beta', 'Microsoft Edge Dev', 'Microsoft Edge Canary', 'BraveSoftware/Brave-Browser', 'Arc/User Data', 'Dia/User Data', 'Comet', 'Vivaldi', 'com.operasoftware.Opera', 'com.operasoftware.OperaGX', 'Firefox/Profiles', 'Bitwarden/data.json'].map((d) => `Library/Application Support/${d}`),
+  'Library/Cookies', 'Library/Thunderbird/Profiles', 'Library/Containers/com.apple.Safari/Data/Library/Cookies', 'Library/Containers/com.bitwarden.desktop/Data/Library/Application Support/Bitwarden/data.json', 'Library/Group Containers/2BUA8C4S2C.com.1password',
+  '.mozilla/firefox', '.thunderbird', ...['google-chrome', 'google-chrome-beta', 'google-chrome-unstable', 'chromium', 'microsoft-edge', 'microsoft-edge-beta', 'microsoft-edge-dev', 'BraveSoftware/Brave-Browser', 'vivaldi', 'opera', '1Password', 'Bitwarden/data.json'].map((d) => `.config/${d}`),
 ];
+/** Those of `home`: closed in every jail with the rest (`secretsOf`). */
+export const signInsOf = (home: string): readonly string[] => under(home, SIGN_INS);
 /** `.config/git/credentials` is git's second credential store (`git help credential-store`), beside `.git-credentials`;
  *  the rest of `.config/git` — its config and ignore file — stays readable to the worker's own git. */
 const SECRET_FILES: readonly string[] = ['.netrc', '.npmrc', '.pypirc', '.git-credentials', '.config/git/credentials', '.cargo/credentials.toml', '.cargo/credentials', '.zshrc', '.bashrc', '.bash_profile', '.profile', '.zprofile', '.claude.json'];
@@ -259,7 +261,7 @@ const SECRET_FILES: readonly string[] = ['.netrc', '.npmrc', '.pypirc', '.git-cr
  *  names gh's folder outright, ahead of both (`gh help environment`), so where it is absolute — and not the home or the root — that folder is hidden too.
  *  The agent CLIs' folders follow their own variables (`agentHomes`). */
 export const secretsOf = (home: string): readonly string[] => {
-  const named = [...SECRET_DIRS, ...SIGN_IN_DIRS, ...SECRET_FILES], moved = process.env['XDG_CONFIG_HOME'] ?? '', gh = process.env['GH_CONFIG_DIR'] ?? '';
+  const named = [...SECRET_DIRS, ...SIGN_INS, ...SECRET_FILES], moved = process.env['XDG_CONFIG_HOME'] ?? '', gh = process.env['GH_CONFIG_DIR'] ?? '';
   return [...new Set([...under(home, named), ...agentHomes(home), ...(isAbsolute(moved) && resolve(moved) !== join(home, '.config') ? named.filter((n) => n.startsWith('.config/')).map((n) => join(moved, n.slice('.config/'.length))) : []), ...(isAbsolute(gh) && ![home, '/'].includes(resolve(gh)) ? [resolve(gh)] : [])])];
 };
 /** Whether the folder a jail was opened on is the home itself — the chat's look started there: its own folder is what

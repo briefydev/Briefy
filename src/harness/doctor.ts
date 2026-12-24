@@ -26,7 +26,7 @@ import { listed, loadCatalog } from '../providers/catalog.js';
 import { loadPrices } from '../providers/prices.js';
 import { catalogPath, loadDiscovered } from './discovery.js';
 import { pricesPath } from './pricing.js';
-import { detectJailBackend, refusedFolders } from '../workers/jail.js';
+import { detectJailBackend, ledFolders, refusedFolders } from '../workers/jail.js';
 import { workerGit } from '../workers/env.js';
 import { isOurDaemon, living } from '../pid.js';
 import { declaredChecks, LOOP_REMOVED } from './checks.js';
@@ -264,8 +264,8 @@ const sshCheck = async (): Promise<Check> => {
 
 /** The settings that change how work runs. The chat is the models row's to say. */
 export const configCheck = async (): Promise<Check> => {
-  const config = await readConfig(paths.config), more = refusedFolders(config.workerReads);
-  return { name: 'settings', ok: more.length === 0, detail: `policy: ${config.policy} · review: ${config.review}${config.pin === '' ? '' : ` · pinned to ${config.pin}`}`, ...(more.length === 0 ? {} : { more }) };
+  const config = await readConfig(paths.config), refused = refusedFolders(config.workerReads), more = [...refused, ...ledFolders(config.workerReads)];
+  return { name: 'settings', ok: refused.length === 0, detail: `policy: ${config.policy} · review: ${config.review}${config.pin === '' ? '' : ` · pinned to ${config.pin}`}`, ...(more.length === 0 ? {} : { more }) };
 };
 
 /** The boundary every worker runs inside (M11-A): its absence is the one ✗ that means "no task can run here". */

@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import * as config from '../core/config.js';
 import { DEFAULT_CONFIG, readConfig } from '../core/config.js';
 import { paths } from '../core/paths.js';
 import { hostBackend, onHost, plainSpec, shellIn } from './jail-fixture.js';
 import { bwrapArgs, jailFor, jailRules, jailSpecOf, type JailSpec } from './jail.js';
-import { nameFolders, refusedFolders } from './named-folders.js';
+import { namedFolders, nameFolders, refusedFolders, seeNamed } from './named-folders.js';
 import { tempDir } from './fixture.js';
 
 const put = (path: string): string => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, 'x'); return path; };
@@ -68,20 +69,39 @@ describe('the folders you name for workers and the chat to read', () => {
     for (const [whose, own] of WHOSE) expect(['sdks/kit/lib.a', 'other/x'].map((f) => jailRules(built(plainSpec(home, { worktree: repo, ...own }))).reads(join(home, f))), whose).toEqual([true, false]);
   });
 
-  it('are refused where the path leads through a link, by the folder’s own name', async () => {
+  it('open where a link leads, and say so, but never a secret place', async () => {
     const home = await homeWith();
     symlinkSync(join(home, 'other'), join(home, 'sdks', 'linked'));
-    const why = nameFolders(['~/sdks/linked', '~/sdks/kit'], home);
-    expect(why).toEqual([`~/sdks/linked — it stays closed to workers and the chat’s commands: on the disk it is ${join(home, 'other')}: name that folder`]);
-    expect(built(plainSpec(home, { chat: true })).named).toEqual([join(home, 'sdks/kit')]);
+    symlinkSync(join(home, '.aws'), join(home, 'sdks', 'cloud'));
+    const said = nameFolders(['~/sdks/linked', '~/sdks/kit', '~/sdks/cloud'], home);
+    expect(said).toEqual([expect.stringMatching(/^~\/sdks\/cloud — it stays closed/u), `~/sdks/linked — a link leads it to ${join(home, 'other')}, and that folder opens`]);
+    expect(built(plainSpec(home, { chat: true })).named).toEqual([join(home, 'other'), join(home, 'sdks/kit')]);
   });
 
-  it('are refused where one holds an app’s sign-ins, and not where it is one tool’s own data', async () => {
-    const home = await homeWith(), data = '~/Library/Application Support';
-    for (const dir of ['Google/Chrome', 'Firefox', 'kit']) put(join(home, 'Library/Application Support', dir, 'x'));
-    const holding = [data, `${data}/Google`, `${data}/Google/Chrome`, `${data}/Firefox`, '~/Library'];
-    expect(nameFolders([...holding, `${data}/kit`], home).map((line) => line.split(' — ')[0])).toEqual(holding);
-    for (const [whose, own] of WHOSE) expect(['kit', 'Firefox'].map((dir) => jailRules(built(plainSpec(home, own))).reads(join(home, 'Library/Application Support', dir, 'x'))), whose).toEqual([true, false]);
+  onHost.each(WHOSE)('open to %s around an app’s sign-ins, which stay closed in them', async (_whose, own) => {
+    const home = await homeWith(mkdtempSync(join(dirname(tmpdir()), 'named-'))), data = '~/Library/Application Support', at = (file: string): string => join(home, 'Library/Application Support', file);
+    onTestFinished(() => { rmSync(home, { recursive: true, force: true }); });
+    const open = ['Google/x', 'Firefox/x', 'kit/x'].map(at), closed = ['Google/Chrome/Default/Cookies', 'Firefox/Profiles/a/logins.json', 'Bitwarden/data.json'].map(at);
+    [...open, ...closed].forEach(put);
+    const wrong = [`${data}/Google/Chrome`, `${data}/Firefox/Profiles/a`];
+    expect(nameFolders([...wrong, data], home).map((line) => line.split(' — ')[0])).toEqual(wrong);
+    const worktree = await tempDir(), jail = jailFor(plainSpec(home, { backend: hostBackend(), worktree, ...own })), run = shellIn(jail, { cwd: worktree, home });
+    for (const [files, reads] of [[open, true], [closed, false]] as const) {
+      for (const file of files) expect([jail.rules.reads(file), run(`cat '${file}'`).stdout === 'x'], file).toEqual([reads, reads]);
+    }
+  });
+
+  it('follow your setting as it changes, with no restart, and each change is said once', async () => {
+    const home = await homeWith(), said: string[] = [], stop = config.onConfigNote((line) => { said.push(line.split(' — ')[0] ?? ''); });
+    const saved = vi.spyOn(config, 'heldConfig');
+    try {
+      for (const [list, opened] of [[['~/sdks', '~/.aws'], ['sdks']], [['~/sdks', '~/.aws'], ['sdks']], [['~/other'], ['other']], [[], []]] as const) {
+        saved.mockResolvedValue({ ...DEFAULT_CONFIG, workerReads: [...list] });
+        await seeNamed(home);
+        expect(namedFolders()).toEqual(opened.map((dir) => join(home, dir)));
+      }
+      expect(said).toEqual(['~/.aws']);
+    } finally { saved.mockRestore(); stop(); }
   });
 
   // A folder opens whole: what a tool reads there is not Briefy's to guess from a file's name.

@@ -5,7 +5,7 @@ import { rm } from 'node:fs/promises';
 import { createServer, type Socket } from 'node:net';
 import type { EventBus, Stamped } from './core/events.js';
 import { homeUnusable, makeHome, paths, socketAnswers, socketTooLong } from './core/paths.js';
-import { homeSocketTooLong } from './workers/scratch.js'; import { nameFolders } from './workers/named-folders.js'; import { judgeEnvNames, learnKeptOut } from './workers/kept-out.js'; import { seeYours } from './workers/pool-shared.js';
+import { homeSocketTooLong } from './workers/scratch.js'; import { seeNamed } from './workers/named-folders.js'; import { judgeEnvNames, learnKeptOut } from './workers/kept-out.js'; import { seeYours } from './workers/pool-shared.js';
 import { ok, type Result } from './core/result.js';
 import { claimHome } from './claim.js';
 import { isOurDaemon, living } from './pid.js';
@@ -135,7 +135,7 @@ const start = async (standing: (folder: string) => number, windows: () => number
   logTasks(bus, log);
   sayAside = (detail) => { bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); };
   // And the folders you named for workers to read, before any jail is built: one refused is said, and stays closed.
-  aside.forEach(sayAside); nameFolders((await readConfig(paths.config)).workerReads).forEach(noted);
+  aside.forEach(sayAside); await seeNamed();
   // Which of those values are settings: the chat model's kept answers and your word, then the names not yet answered asked.
   await judgeEnvNames({ store: shared.value.store, yours: async () => (await readConfig(paths.config)).envSecrets, said: (detail) => { log(detail); bus.emit({ type: 'task.alert', taskId: '', kind: 'declared', detail }); } });
   // Cached lists and, on first native activation, its verified local catalog before any front attaches.
