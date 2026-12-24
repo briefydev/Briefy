@@ -7,9 +7,11 @@ import { createCurator } from '../memory/curator.js';
 import { seedStore } from '../memory/fixture.js';
 import { openStore } from '../memory/store.js';
 import { err } from '../core/result.js';
+import { ANY_SITE_GRANT, grantState } from '../memory/grants.js';
 import { createTaint } from '../tools/taint.js';
 import type { CheckReach } from '../workers/check-door.js';
 import type { EgressPolicy } from '../workers/egress.js';
+import { namesBeingAsked, SETTING } from '../workers/kept-out-fixture.js';
 import { closedLine, createAsker } from './ask.js';
 import { fakeDone } from './completion-fixture.js';
 import { ALWAYS, ANY, egressOn, egressPolicy, ONCE } from './egress-policy.js';
@@ -214,23 +216,22 @@ describe('the egress policy', () => {
 });
 
 /** The policy as the daemon wires it, on the real asker and a store of its own. */
-const proxied = () => {
-  const store = seedStore([]);
+const proxied = (store = seedStore([]), repo = REPO) => {
   const bus = createBus();
   const asker = createAsker(bus);
   const raised: string[] = [];
   bus.subscribe((e) => { if (e.type === 'question.asked') raised.push(e.text); });
   const taint = createTaint();
   // The gate is what learns of a secret read, as the daemon wires the two.
-  permissionGate({ store, bus, asker, repo: REPO, profile: () => 'auto-edits', taint });
-  const { allows, release } = egressOn({ store, asker, bus, repo: REPO, taint });
-  if (allows === undefined || release === undefined) throw new Error('the proxy has no policy');
+  permissionGate({ store, bus, asker, repo, profile: () => 'auto-edits', taint });
+  const { allows, release, close } = egressOn({ store, asker, bus, repo, taint });
+  if (allows === undefined || release === undefined || close === undefined) throw new Error('the proxy has no policy');
   const move = (id: string, patch: Parameters<typeof store.updateTask>[1]): void => {
     const saved = store.updateTask(id, patch);
     if (!saved.ok) throw saved.error;
   };
   return {
-    store, bus, asker, raised, release, move,
+    store, bus, asker, raised, release, move, taint, close,
     reach: (workerId: string, host = 'docs.example.com') => allows({ host, workerId }),
     running: (workerId: string): string => filedTask({ store }, `read the docs on ${workerId}`, { state: 'running', workerId }),
     /** The runner's own word on a run's end: a failure, or a pause. */
@@ -249,10 +250,14 @@ const proxied = () => {
       if (!asker.answer(asker.pending()[0]?.questionId ?? '', word, 'owner')) throw new Error('no card is up');
       return Promise.all(asks);
     },
+    /** The answers kept for a task's life, newest first, as `/memory` lists them. */
+    kept: () => { const read = store.grants(repo); return read.ok ? read.value.filter((g) => g.tool === ANY_SITE_GRANT).map((g) => `${g.target} ${grantState(g, Date.now())}`) : []; },
     grants: () => { const read = store.grants(REPO); return read.ok ? read.value.map((g) => g.target) : read.error; },
   };
 };
 type Proxied = ReturnType<typeof proxied>;
+/** What the daemon after this one has: the store, and nothing this one held in memory. */
+const restarted = (p: Proxied, repo = REPO): Proxied => { p.close(); return proxied(p.store, repo); };
 /** One task running, and the card its worker's reach raised. */
 const asked = () => {
   const p = proxied();
@@ -531,7 +536,7 @@ describe('a card answered “any site for this task”', () => {
     expect(await p.reach('w-1', 'later.org')).toBe(true);
     expect(p.up()).toEqual([site(other, 'example.net (c.example.net)')]);
     expect(said).toEqual(['b.org', 'later.org'].map((at) => `${id} ${REACHED(at)}`));
-    expect(p.grants()).toEqual([]);
+    expect(p.kept()).toEqual([`#${id} until its task ends`]);
     expect(await p.answered('no', theirs)).toEqual([false]);
   });
 
@@ -594,6 +599,109 @@ describe('a card answered “any site for this task”', () => {
     expect(await p.answered(ANY, reached)).toEqual([true]);
     expect(p.up()).toEqual([site(id, 'b.org')]);
     expect(await p.answered('no', second)).toEqual([false]);
+  });
+
+  it('holds through a restart for its task, said on its row, and for no other task’s or repo’s', async () => {
+    const { p, id } = await anySaid();
+    const next = restarted(p);
+    const said: string[] = [];
+    next.bus.subscribe((e) => { if (e.type === 'task.alert') said.push(`${e.taskId} ${e.detail}`); });
+    next.move(id, { workerId: 'w-3' });
+    expect(await Promise.all(Array.from({ length: 16 }, (_, i) => next.reach('w-3', `s${String(i)}.org`)))).toEqual(Array(16).fill(true));
+    expect([next.up(), said]).toEqual([[], Array.from({ length: 16 }, (_, i) => `${id} ${REACHED(`s${String(i)}.org`)}`)]);
+    const other = next.running('w-4');
+    void next.reach('w-3', '10.0.0.7');
+    void next.reach('w-4', 'later.org');
+    expect(next.up()).toEqual([site(id, '10.0.0.7'), site(other, 'later.org')]);
+    const elsewhere = restarted(next, '/other');
+    void elsewhere.reach('w-3', 'later.org');
+    expect(elsewhere.up()).toEqual([site(id, 'later.org')]);
+  });
+
+  it.each(ENDS)('leaves nothing for a restart when the task %s', async (_, end) => {
+    const { p, id } = await anySaid();
+    end(p, id);
+    expect(p.kept()).toEqual([`#${id} revoked`]);
+  });
+
+  it.each(ENDS.slice(1, 4))('is not taken up by a restart once the task %s, though the task is at work again', async (_, end) => {
+    const { p, id } = await anySaid();
+    end(p, id);
+    p.move(id, { state: 'queued', stopReason: '', stopRevision: 2 });
+    p.move(id, { state: 'running', workerId: 'w-1' });
+    const next = restarted(p);
+    void next.reach('w-1', 'later.org');
+    expect(next.up()).toEqual([site(id, 'later.org')]);
+  });
+
+  it('is ended at a restart that finds the task over, its end never heard', async () => {
+    const { p, id } = await anySaid();
+    p.move(id, { state: 'failed' });
+    const next = restarted(p);
+    expect(next.kept()).toEqual([`#${id} revoked`]);
+    next.move(id, { state: 'queued' });
+    next.move(id, { state: 'running', workerId: 'w-1' });
+    void next.reach('w-1', 'later.org');
+    expect(next.up()).toEqual([site(id, 'later.org')]);
+  });
+
+  it('is not taken up by a restart once the task has read a secret, before it or after', async () => {
+    const { p, id } = await anySaid();
+    readsASecret(p, id);
+    const next = restarted(p);
+    void next.reach('w-1', 'later.org');
+    expect(next.up()).toEqual([site(id, 'later.org')]);
+    const b = await anySaid();
+    const after = restarted(b.p);
+    expect(await after.reach('w-1', 'later.org')).toBe(true);
+    after.bus.emit({ type: 'worker.result', taskId: b.id, workerId: 'w-1', id: 'c', tail: '', ok: true, lines: [], secret: '.env' });
+    void after.reach('w-1', 'last.org');
+    expect(after.up()).toEqual([site(b.id, 'last.org')]);
+  });
+
+  it('is left to no restart while a call may have read a secret, and kept again once it had not', async () => {
+    const { answer } = await namesBeingAsked('openai-api:any-site');
+    const { p, id } = await anySaid();
+    const echoes = (name: string): void => { p.bus.emit({ type: 'worker.tool', taskId: id, workerId: 'w-1', name: 'Bash', input: { command: `echo $${name}` }, parent: null, id: '' }); };
+    echoes(SETTING);
+    expect(p.kept()).toEqual([`#${id} revoked`]);
+    answer();
+    await p.taint.of(id);
+    expect(p.kept()).toEqual([`#${id} until its task ends`, `#${id} revoked`]);
+    expect(await restarted(p).reach('w-1', 'later.org')).toBe(true);
+  });
+
+  it('ends when you revoke it, in this Briefy and the next', async () => {
+    const { p, id } = await anySaid();
+    const rows = p.store.grants(REPO);
+    if (!rows.ok) throw rows.error;
+    p.store.revokeGrant(rows.value[0]?.id ?? 0, Date.now());
+    void p.reach('w-1', 'later.org');
+    expect(p.up()).toEqual([site(id, 'later.org')]);
+    const next = restarted(p);
+    void next.reach('w-1', 'later.org');
+    expect(next.up()).toEqual([site(id, 'later.org')]);
+  });
+
+  it('ends at once where the store refuses the write, which is tried again until it lands', async () => {
+    vi.useFakeTimers();
+    try {
+      const { p, id } = await anySaid();
+      const refused = vi.spyOn(p.store, 'revokeGrant').mockReturnValue(err(new Error('database is locked')));
+      readsASecret(p, id);
+      void p.reach('w-1', 'later.org');
+      expect([p.up(), p.kept()]).toEqual([[site(id, 'later.org')], [`#${id} until its task ends`]]);
+      refused.mockRestore();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(p.kept()).toEqual([`#${id} revoked`]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('holds in this Briefy where its row could not be written', async () => {
+    const { p, reached } = asked();
+    vi.spyOn(p.store, 'grant').mockReturnValue(err(new Error('disk is full')));
+    expect(await p.answered(ANY, reached)).toEqual([true]);
+    expect(await p.reach('w-1', 'later.org')).toBe(true);
   });
 });
 

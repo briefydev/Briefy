@@ -13,6 +13,8 @@ export type Taint = {
   /** The first secret the task has read, or null: at once, or once its calls that wait on an answer are read on it. Cut
    *  short by `signal`, what such a call named counts, the side to fail on. */
   readonly of: (taskId: string, signal?: AbortSignal) => string | null | Promise<string | null>;
+  /** Told each time what `of` answers for a task may have changed, before the call that changed it goes on. */
+  readonly watch: (changed: (taskId: string) => void) => () => void;
 };
 
 /** A call that waits on an answer: what it names as things stand, and when it has been read again. */
@@ -20,14 +22,22 @@ type Early = { readonly secret: string; readonly settled: Promise<void> };
 
 export const createTaint = (): Taint => {
   const first = new Map<string, string>(), early = new Map<string, readonly Early[]>();
-  const note = (taskId: string, secret: string): void => { if (!first.has(taskId)) first.set(taskId, secret); };
+  const watchers = new Set<(taskId: string) => void>();
+  const tell = (taskId: string): void => { for (const changed of watchers) changed(taskId); };
+  const note = (taskId: string, secret: string): void => {
+    if (first.has(taskId)) return;
+    first.set(taskId, secret);
+    tell(taskId);
+  };
   const drop = (taskId: string, call: Early): void => {
     const left = (early.get(taskId) ?? []).filter((c) => c !== call);
     if (left.length === 0) early.delete(taskId);
     else early.set(taskId, left);
+    tell(taskId);
   };
   return {
     note,
+    watch: (changed) => { watchers.add(changed); return () => { watchers.delete(changed); }; },
     read: (taskId, req, there) => {
       if (first.has(taskId)) return;
       const secret = secretReadIn(req, there);
@@ -42,6 +52,7 @@ export const createTaint = (): Taint => {
       });
       const call: Early = { secret, settled };
       early.set(taskId, [...(early.get(taskId) ?? []), call]);
+      tell(taskId);
     },
     of: (taskId, signal) => {
       const known = first.get(taskId), waiting = early.get(taskId);

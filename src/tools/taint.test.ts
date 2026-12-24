@@ -35,4 +35,19 @@ describe('a task’s taint', () => {
     answer();
     expect(await taint.of('1')).toBeNull();
   });
+
+  it('tells who watches of a first read, and of one in question once it is raised and once it is settled', async () => {
+    const { answer } = await namesBeingAsked('openai-api:watched'), taint = createTaint(), told: unknown[] = [];
+    const unwatch = taint.watch((taskId) => { const read = taint.of(taskId); told.push([taskId, read instanceof Promise ? 'in question' : read]); });
+    taint.read('1', command('cat .env'), there);
+    taint.read('1', command('cat .env'), there);
+    taint.read('2', command(`echo $${SETTING}`), there);
+    expect(told).toEqual([['1', '.env'], ['2', 'in question']]);
+    answer();
+    await taint.of('2');
+    expect(told.slice(2)).toEqual([['2', null]]);
+    unwatch();
+    taint.note('3', 'TOKEN');
+    expect(told).toHaveLength(3);
+  });
 });

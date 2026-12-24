@@ -83,6 +83,10 @@ export const grantStore = (db: Db): GrantStore => {
 
 /** The tool a site's grant is recorded under: its target is the site and port. */
 export const EGRESS_GRANT = 'egress';
+/** The tool an "any site for this task" is recorded under (`any-site.ts`): its target is the task. */
+export const ANY_SITE_GRANT = 'any-site';
+/** The end of a grant its task ends, not a date. */
+export const NO_DATE = Number.MAX_SAFE_INTEGER;
 export const siteTarget = (host: string, port: number): string => `${host.includes(':') ? `[${host}]` : host}:${String(port)}`;
 const HTTP = 80, HTTPS = 443;
 /** **Whether an "always for this repo" covers this host and port**, for a worker's reach and the chat's alike: given for
@@ -93,8 +97,8 @@ export const siteGranted = (store: Pick<GrantStore, 'matchGrant'>, { repo, host,
     return g.ok && g.value !== null;
   });
 
-/** Whether a grant still holds, in the three words a person needs: revoked by you, run out on its own, or good
- *  until a date. One owner, because `/grants` says it in a line and the memory modal says it in a column (R7). */
+/** Whether a grant still holds, in the few words a person needs: revoked, run out on its own, or good until a date or
+ *  its task's end. One owner, because `/grants` says it in a line and the memory modal says it in a column (R7). */
 export const grantState = (g: Grant, now: number): string =>
-  g.revokedAt !== null ? 'revoked' : g.expiresAt <= now ? 'expired' : `until ${localDate(g.expiresAt)}`;
+  g.revokedAt !== null ? 'revoked' : g.expiresAt === NO_DATE ? 'until its task ends' : g.expiresAt <= now ? 'expired' : `until ${localDate(g.expiresAt)}`;
 
