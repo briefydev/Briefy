@@ -146,6 +146,7 @@ export const PTY = {
   hookPlainS: 30, // a hook that answers nothing (a stop, a notification) is written and done
   roomPollS: '0.01', // a room's hook looks for its answer this often: the daemon answers at once, so each event pays about one look, not a card's 50 ms
   roomHookS: 5, // a room's hook ends itself before this, answered or not: with no answer a tool call is refused, and any other event goes on
+  askedHookS: 40, // the hook of a call that Briefy asks about in the CLI's own prompt: longer than the holder waits for the daemon (`keeper-peer.ts`), so its reason is heard
   draftQuietMs: 250, // a room's screen still this long before a draft is typed: a CLI redraws its prompt after its turn's last hook (Linux typed into that redraw, 2026-09-30)
   draftWaitMs: 3000, // …and a screen that never goes still takes the draft after this long all the same
   maskTokenMs: 60_000, // a masked room's forwarder reads your login's current token at most this often (`login-mask.ts`)

@@ -5,7 +5,7 @@ import { stampedSchema } from '../core/events.js';
 import { err, ok, type Result } from '../core/result.js';
 import { MOVED_CALL } from '../core/words.js';
 import type { RoomSpawn, SpawnOptions } from './adapter.js';
-import type { RoomPush, StartedPush } from './session-calls.js';
+import { ON_CARD, type RoomPush, type StartedPush } from './session-calls.js';
 import { answerAsk, askSchema } from './browser-asks.js';
 import { keeperLimit, keeperNews, keeperPush } from './keeper-wire.js';
 import { PUSH_NOT_ASKED } from './keeper-push.js';
@@ -30,14 +30,20 @@ const leftPush = (value: unknown, signal?: AbortSignal): ReturnType<LeftPush> =>
   return undefined;
 };
 type Handle = (value: unknown, at: Callbacks, signal?: AbortSignal) => Promise<Result<unknown, string>>;
+/** `call` comes with one of a session with no sandbox: a worker's rules are none of its, so it moves its HEAD as the user does. */
+const callShape = z.object({ id: z.string(), log: z.string() }), judged = z.object({ tool: z.string(), input: z.unknown() });
+const judge: Handle = async (value, at) => {
+  const { call, ...said } = judged.extend({ call: callShape.optional() }).parse(value);
+  if (call === undefined) return ok(at.options.forbid(said.tool, said.input));
+  // Its holder reads the call itself where nothing here does.
+  return at.room.asks === undefined ? err('the daemon does not read this session’s calls') : ok(await at.room.asks({ ...said, ...call }));
+};
+const onCard: Handle = async (value, at, signal) => {
+  const { call, ...said } = judged.extend({ call: callShape }).parse(value);
+  return at.room.card === undefined ? err('the daemon has no card for this session’s calls') : ok(await at.room.card({ ...said, ...call }, signal));
+};
 const handles = {
-  // `call` comes with one of a session with no sandbox: a worker's rules are none of its, so it moves its HEAD as the user does.
-  judge: async (value, at) => {
-    const { call, ...said } = z.object({ tool: z.string(), input: z.unknown(), call: z.object({ id: z.string(), log: z.string() }).optional() }).parse(value);
-    if (call === undefined) return ok(at.options.forbid(said.tool, said.input));
-    // Its holder reads the call itself where nothing here does.
-    return at.room.asks === undefined ? err('the daemon does not read this session’s calls') : ok(await at.room.asks({ ...said, ...call }));
-  },
+  judge, [ON_CARD]: onCard,
   egress: async (value, at) => {
     const call = z.object({ host: z.string(), workerId: z.string(), port: z.number().int().min(1).max(MAX_PORT).optional() }).parse(value);
     return ok(await at.options.allowHost?.({ host: call.host, workerId: call.workerId, ...(call.port === undefined ? {} : { port: call.port }) }) ?? false);
@@ -74,7 +80,7 @@ export type Callback = keyof typeof handles;
 const hasLeft = (at: Callbacks): boolean => at.room.leaves?.aborted === true;
 /** What each call of a session is answered once its task goes on in another program. `news` gives it nothing back, and `event` only says what happened. */
 const LEFT: Readonly<Record<Callback, Result<unknown, string> | 'goes on'>> = {
-  judge: err(MOVED_CALL), egress: ok(false), browser: err(MOVED_CALL), permission: ok(null), push: ok(MOVED_CALL), news: 'goes on', event: 'goes on',
+  judge: err(MOVED_CALL), [ON_CARD]: err(MOVED_CALL), egress: ok(false), browser: err(MOVED_CALL), permission: ok(null), push: ok(MOVED_CALL), news: 'goes on', event: 'goes on',
 };
 const isCallback = (method: string): method is Callback => Object.hasOwn(handles, method);
 /** One call of a session: given up as the session leaves, whatever it would have been answered. */

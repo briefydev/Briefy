@@ -178,9 +178,9 @@ describe('the hooks channel', () => {
     const asked = new Promise<void>((resolve) => {
       heard = resolve;
     });
-    const watch = watchHooks(dir, (_h, _at, signal) => new Promise((resolve) => {
+    const watch = watchHooks(dir, (_h, _at, waiting) => new Promise((resolve) => {
       heard();
-      signal?.addEventListener('abort', () => {
+      waiting?.signal.addEventListener('abort', () => {
         state.stopped = true;
         resolve(null);
       });

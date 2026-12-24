@@ -17,6 +17,7 @@ import { attempt, tryCatch } from '../core/result.js';
 import { quoted } from '../core/shell.js';
 import { foldersMade, jailWritten, pendingOf } from './jail-written.js';
 import { joinedHooks, type Hooks } from './own-programs.js';
+import { asksOnCard, type SessionReads, type Waiting } from './session-calls.js';
 
 const HOOK_EVENTS = ['SessionStart', 'PreToolUse', 'Stop', 'Notification'] as const;
 
@@ -89,6 +90,9 @@ const ANSWER = '.ans';
 const SEEN = '.seen';
 /** The request as the daemon judged it, beside its answer (task row 116). */
 export const JUDGED = '.judged';
+/** Beside them while a call waits that is asked about: no other call of a session with no sandbox waits long, or is refused
+ *  because no answer came. */
+const ASKED = '.asked';
 /** The refusal a hook says when it cannot stand behind an answer, in its CLI's words: written beside the answers when
  *  the daemon starts watching. */
 export const HELD = 'held';
@@ -133,6 +137,15 @@ const stillThere = ({ pid, seenS, gone }: Answerer): { readonly start: string; r
   };
 };
 
+type Quiet = { readonly heard: string; readonly lost: string; readonly late: string; readonly unsent: string; readonly clock: string };
+/** A wait that hears within `quietS` that its call is asked about (`ASKED`), after which the call is its CLI's to decide. One
+ *  that has not heard it (`w`) is never refused, whatever became of its request. */
+const quietly = (quietS: number, { waitS, fail, over }: { readonly waitS: number; readonly fail: string; readonly over: string }): Quiet => ({
+  heard: `[ -f "$a${ASKED}" ] && w=1; `, lost: `{ [ -n "$w" ] || exit 0; ${fail}; }`, unsent: 'exit 0',
+  // One that hears it as the clock ends goes on waiting.
+  late: `[ -f "$a${ASKED}" ] && w=1; if [ -z "$w" ]; then rm -f "$f${REQUEST}"; exit 0; elif [ $d -lt $l ]; then d=$l; else ${over}; fi`,
+  clock: `d=$(($(date +%s)+${String(quietS)})); w=; l=$((d+${String(waitS - quietS)}))`,
+});
 /** …and, for a hook the CLI waits on, the wait for the answer, printed. `poll`: how often it looks at first — a
  *  card's wait on a worker, a room's answer that is ready at once — for `QUICK_S`, then every `SLOW_S`: each look
  *  starts a `sleep`, and a card nobody has answered yet must not start one every 10 ms.
@@ -144,24 +157,28 @@ const stillThere = ({ pid, seenS, gone }: Answerer): { readonly start: string; r
  *
  *  **Only the answer to the request it wrote** (task row 116): the hook keeps its request, and prints an answer only
  *  where the daemon's copy of what it judged is that request; one taken from under it, or left unanswered, is
- *  `giveUp`. The answer is read before the request goes — its going is what tells the daemon to take the answer back. */
-const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: { readonly timeoutS: number; readonly ended?: true; readonly answerer?: Answerer }): string => {
+ *  `giveUp`. The answer is read before the request goes — its going is what tells the daemon to take the answer back.
+ *
+ *  `quietS`: how long it waits to hear that its call is asked about (`quietly`). */
+const waiting = (dir: string, event: Hook['hook_event_name'], poll: string, o: { readonly timeoutS: number; readonly quietS?: number | undefined; readonly ended?: true; readonly answerer?: Answerer }): string => {
   const quick = Math.max(1, Math.round(QUICK_S / Number(poll)));
   const answers = answersOf(dir);
   const there = o.answerer === undefined ? null : stillThere(o.answerer);
   // A request folder that is gone is a run that was closed.
   const fail = o.answerer === undefined ? giveUp(answers, event) : `{ [ -d ${quoted(dir)} ] && cat ${quoted(join(answers, HELD))} 2>/dev/null || printf '%s' ${quoted(o.answerer.gone)}; exit 0; }`;
-  const look = `${there?.look ?? ''}n=$((n+1)); [ "$(date +%s)" -lt $d ] || { rm -f "$f${REQUEST}"; ${fail}; }; if [ $n -gt ${String(quick)} ]; then sleep ${SLOW_S}; else sleep ${poll}; fi`;
+  const waitS = Math.max(1, o.timeoutS - BEFORE_S), over = `rm -f "$f${REQUEST}"; ${fail}`;
+  const { heard, lost, late, unsent, clock } = o.quietS === undefined ? { heard: '', lost: fail, late: over, unsent: fail, clock: `d=$(($(date +%s)+${String(waitS)}))` } : quietly(o.quietS, { waitS, fail, over });
+  const look = `${there?.look ?? ''}n=$((n+1)); [ "$(date +%s)" -lt $d ] || { ${late}; }; if [ $n -gt ${String(quick)} ]; then sleep ${SLOW_S}; else sleep ${poll}; fi`;
   return [
     // `ended`: a wait its CLI may end itself — its dialog answered at the Mac — takes its request back as it goes, so the
     // card it raised comes down at once (`watchHooks` hears the request go).
     ...(o.ended === true ? [`trap '[ -n "$f" ] && rm -f "$f${REQUEST}"; exit 1' TERM INT HUP`] : []),
-    `{ r=$(cat) && f=$(mktemp ${quoted(join(dir, `${event}.XXXXXX`))}) && printf '%s' "$r" >"$f" && mv "$f" "$f${REQUEST}"; }${there === null ? '' : ' 2>/dev/null'} || ${fail}`,
-    `a=${quoted(answers)}/\${f##*/}; n=0; d=$(($(date +%s)+${String(Math.max(1, o.timeoutS - BEFORE_S))}))`,
+    `{ r=$(cat) && f=$(mktemp ${quoted(join(dir, `${event}.XXXXXX`))}) && printf '%s' "$r" >"$f" && mv "$f" "$f${REQUEST}"; }${there === null ? '' : ' 2>/dev/null'} || ${unsent}`,
+    `a=${quoted(answers)}/\${f##*/}; n=0; ${clock}`,
     ...(there === null ? [] : [there.start]),
-    `while [ ! -f "$a${ANSWER}" ]; do [ -f "$f${REQUEST}" ] || ${fail}; ${look}; done`,
-    `o=$(cat "$a${ANSWER}"); j=$(cat "$a${JUDGED}"); rm -f "$f${REQUEST}"`,
-    `[ "$j" = "$r" ] || ${fail}`,
+    `while [ ! -f "$a${ANSWER}" ]; do ${heard}[ -f "$f${REQUEST}" ] || ${lost}; ${look}; done`,
+    `${heard}o=$(cat "$a${ANSWER}"); j=$(cat "$a${JUDGED}"); rm -f "$f${REQUEST}"`,
+    `[ "$j" = "$r" ] || ${lost}`,
     `printf '%s' "$o"`,
   ].join('; ');
 };
@@ -191,22 +208,22 @@ export const hookSettings = (dir: string, extra: Readonly<Record<string, unknown
 
 /** The command a room's hook runs for `event`, writing into `dir` and waiting on its answer — the one every CLI's
  *  room installs, however it installs its hooks (a flag for one, a file in its home for another). */
-export const roomHookCommand = (dir: string, event: Hook['hook_event_name']): string => waiting(dir, event, PTY.roomPollS, { timeoutS: PTY.roomHookS });
+export const roomHookCommand = (dir: string, event: Hook['hook_event_name'], o: RoomAsks = {}): string => waiting(dir, event, PTY.roomPollS, { timeoutS: roomWaitFor(event, o), ...(event === 'PreToolUse' && o.reads !== undefined ? { quietS: PTY.roomHookS - BEFORE_S } : {}), ...(asksOn(event, o) ? { ended: true as const } : {}) });
 
 /** How long a room's hook for `event` waits: a permission dialog a card may answer waits as long as a card does
  *  (`asks`), every other hook the moment a busy daemon is allowed. */
 /** A dialog a card may answer waits as long as a card does (`WORKER.askTimeoutMs`), plus the slack any card's hook has;
  *  its dialog stays answerable at the Mac all the while. */
 const ROOM_ASK_S = Math.ceil(WORKER.askTimeoutMs / MS_PER_S) + PTY.hookSlackS;
-const asksOn = (event: HookEvent, o: RoomAsks): boolean => o.asks === true && event === 'PermissionRequest';
-const roomWaitFor = (event: HookEvent, o: RoomAsks): number => (asksOn(event, o) ? ROOM_ASK_S : PTY.roomHookS);
+const asksOn = (event: Hook['hook_event_name'], o: RoomAsks): boolean => (o.asks === true && event === 'PermissionRequest') || (asksOnCard(o.reads) && event === 'PreToolUse');
+export const roomWaitFor = (event: Hook['hook_event_name'], o: RoomAsks): number => (asksOn(event, o) ? ROOM_ASK_S : event === 'PreToolUse' && o.reads !== undefined ? PTY.askedHookS : PTY.roomHookS);
 /** `asks`: its permission dialog is also a card (`PermissionAnswer`), for a CLI whose hook is proven to settle it. */
-type RoomAsks = { readonly asks?: boolean };
+export type RoomAsks = { readonly asks?: boolean; /** How its calls are read where it runs with no sandbox: one that is asked about may wait for a card of Briefy's, and the rest wait for nothing. */ readonly reads?: Pick<SessionReads, 'record'> | undefined };
 
 /** A room's hooks (`ROOM_EVENTS`) as the settings a flag carries — and the wall's beside the tool call's, as above.
  *  `o.asks`: its permission dialog is also a card (`RoomAsks`). */
 export const roomHookSettings = (dir: string, extra: Readonly<Record<string, unknown>> = {}, wall: readonly Handler[] = [], o: RoomAsks = {}): string =>
-  JSON.stringify({ ...extra, hooks: Object.fromEntries(ROOM_EVENTS.map((event) => [event, [{ hooks: handlersFor(event, commandHook(event, waiting(dir, event, PTY.roomPollS, { timeoutS: roomWaitFor(event, o), ...(asksOn(event, o) ? { ended: true as const } : {}) }), roomWaitFor(event, o)), wall) }]])) });
+  JSON.stringify({ ...extra, hooks: Object.fromEntries(ROOM_EVENTS.map((event) => [event, [{ hooks: handlersFor(event, commandHook(event, roomHookCommand(dir, event, o), roomWaitFor(event, o)), wall) }]])) });
 
 export type HookWatch = { readonly close: () => void };
 
@@ -281,8 +298,7 @@ const answerText = (answer: HookAnswer | HookContext | PermissionAnswer | null, 
   return 'context' in answer ? (dialect.context?.(answer.context) ?? '') : dialect.answer(answer);
 };
 
-/** `signal`: the request went before its answer — its hook gave up, or its CLI ended it — so nothing waits on it now. */
-export const watchHooks = (dir: string, on: (hook: Hook, at: number, signal?: AbortSignal) => Promise<HookAnswer | HookContext | PermissionAnswer | null>, unanswered: 'deny' | 'pass' = 'deny', dialect: HookDialect = OWN): HookWatch => {
+export const watchHooks = (dir: string, on: (hook: Hook, at: number, waiting?: Waiting) => Promise<HookAnswer | HookContext | PermissionAnswer | null>, unanswered: 'deny' | 'pass' = 'deny', dialect: HookDialect = OWN): HookWatch => {
   const answers = answersOf(dir);
   const requests = jailWritten(dir);
   foldersMade(dir);
@@ -295,7 +311,7 @@ export const watchHooks = (dir: string, on: (hook: Hook, at: number, signal?: Ab
   const takeBack = (name: string): void => {
     deciding.get(name)?.abort();
     deciding.delete(name);
-    for (const end of [ANSWER, JUDGED, SEEN]) rmSync(`${stemOf(name)}${end}`, { force: true });
+    for (const end of [ANSWER, JUDGED, SEEN, ASKED]) rmSync(`${stemOf(name)}${end}`, { force: true });
   };
   return watchNamed(
     dir,
@@ -314,7 +330,7 @@ export const watchHooks = (dir: string, on: (hook: Hook, at: number, signal?: Ab
       // reason, so the CLI's own prompt never fills the silence; anything else is dropped (R20 review).
       const decided = new AbortController();
       deciding.set(name, decided);
-      const answer = parsed !== null ? await on(parsed, read.value.stat.mtimeMs, decided.signal) : waits && unanswered === 'deny' ? { permissionDecision: 'deny' as const, permissionDecisionReason: 'the hook sent something briefy could not read' } : null;
+      const answer = parsed !== null ? await on(parsed, read.value.stat.mtimeMs, { signal: decided.signal, asked: () => { if (!decided.signal.aborted) writeWhole(`${stemOf(name)}${ASKED}`, ''); } }) : waits && unanswered === 'deny' ? { permissionDecision: 'deny' as const, permissionDecisionReason: 'the hook sent something briefy could not read' } : null;
       if (deciding.get(name) === decided) deciding.delete(name);
       if (!waits) {
         await requests.remove(name);

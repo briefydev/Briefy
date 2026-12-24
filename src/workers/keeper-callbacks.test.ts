@@ -17,6 +17,7 @@ type Row = { readonly value: object; /** What it is answered while the session r
 const refused = { ok: false, error: MOVED_CALL };
 const ROWS: Readonly<Record<Callback, Row>> = {
   judge: { value: { tool: 'Bash', input: { command: 'ls' } }, before: ok(null), after: refused },
+  judgeOnCard: { value: { tool: 'Bash', input: { command: 'cat .env' }, call: { id: 'c-1', log: '' } }, before: ok(null), after: refused },
   egress: { value: { host: 'host.test' }, before: ok(true), after: ok(false) },
   browser: { value: { ask: { kind: 'check', text: 'the page loads' } }, before: expect.objectContaining({ ok: true }), after: refused },
   permission: { value: { req: READ }, before: ok('allow'), after: ok(null) },
@@ -29,11 +30,11 @@ const ROWS: Readonly<Record<Callback, Row>> = {
 const methods = Object.keys(ROWS).filter((method): method is Callback => method in ROWS);
 
 type Session = { readonly ask: (method: Callback) => Promise<Result<unknown, string>>; readonly leaves: AbortController; readonly told: RoomNews[]; readonly permitted: unknown[]; readonly unregister: () => void };
-const session = ({ forbid = () => null, ...o }: Partial<Pick<RoomSpawn, 'permit' | 'push' | 'told' | 'asks'> & Pick<SpawnOptions, 'forbid'>> = {}): Session => {
+const session = ({ forbid = () => null, ...o }: Partial<Pick<RoomSpawn, 'permit' | 'push' | 'told' | 'asks' | 'card'> & Pick<SpawnOptions, 'forbid'>> = {}): Session => {
   const leaves = new AbortController(), told: RoomNews[] = [], permitted: unknown[] = [];
   const room: RoomSpawn = {
     session: 's', resume: false, cli: { file: '', version: '', note: '' }, token: null, told: (news) => { told.push(news); return news.kind === 'asked' ? Promise.resolve('it lands on main') : undefined; },
-    permit: (_req, _signal, how) => { permitted.push(how); return Promise.resolve('allow'); }, push: () => Promise.resolve(null), open: { environment: undefined }, leaves: leaves.signal, ...o,
+    permit: (_req, _signal, how) => { permitted.push(how); return Promise.resolve('allow'); }, push: () => Promise.resolve(null), card: () => Promise.resolve(null), open: { environment: undefined }, leaves: leaves.signal, ...o,
   };
   const { unregister } = registerKeeper({ ...rawSpawn({ cwd: '/repo', onPermission: () => Promise.resolve('deny') }), workerId: ID, bus: createBus(), forbid, allowHost: () => Promise.resolve(true) }, room, () => Promise.resolve(true));
   return { leaves, told, permitted, unregister, ask: (method) => hearKeeperOn(PROTOCOL)(method, { workerId: ID, ...ROWS[method].value }) };

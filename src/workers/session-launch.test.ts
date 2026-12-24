@@ -18,24 +18,31 @@ import { workerEnv } from './env.js';
 import { branchesIn, remotePair, went } from '../tools/fixture.js';
 import { sessionsHeld } from '../tools/session-held.js';
 import { openLaunch } from '../tools/session-launch.js';
+import type { SessionReads } from './session-calls.js';
 
 const PUSH = ['push', '-q', 'origin', 'HEAD:main'], COMMAND = 'git push -q origin HEAD:main';
 type Said = Awaited<ReturnType<RoomPermit>>;
+/** `recorded`: whether its CLI keeps a record of its prompt. `callsIn`: what it reads in each call. */
+type Kept = { readonly recorded: boolean; readonly callsIn?: SessionReads['callsIn'] };
+const readsFor = ({ recorded, callsIn }: Kept): SessionReads => {
+  const own = claudeCodeAdapter.room?.reads;
+  if (own === undefined) throw new Error('the CLI’s calls are not read');
+  return recorded ? own : { callsIn: callsIn ?? own.callsIn };
+};
 /** A session in a repo with a remote: what its cards said, each answered as `answers` has it, and its log. */
-const session = async (answers: readonly Said[] = []) => {
-  const { work, remote } = await remotePair(), log = join(work, '..', 'session.jsonl'), cards: { readonly req: PermissionRequest; readonly here: boolean }[] = [], reads = claudeCodeAdapter.room?.reads;
-  if (reads === undefined) throw new Error('the CLI’s calls are not read');
+const session = async (answers: readonly Said[] = [], kept: Kept = { recorded: true }) => {
+  const { work, remote } = await remotePair(), log = join(work, '..', 'session.jsonl'), cards: { readonly req: PermissionRequest; readonly here: boolean }[] = [], heard: string[] = [];
   await writeFile(log, '');
-  const calls = openLaunch.session({ cwd: work, reads, permit: (req, _signal, how) => { cards.push({ req, here: how?.here === true }); return Promise.resolve(answers[cards.length - 1] ?? null); } });
-  const { asks, push, permit } = calls;
-  if (asks === undefined || push === undefined || permit === undefined) throw new Error('the session was given no calls');
+  const calls = openLaunch.session({ cwd: work, reads: readsFor(kept), told: ({ kind }) => { heard.push(kind); return undefined; }, permit: (req, _signal, how) => { cards.push({ req, here: how?.here === true }); return Promise.resolve(answers[cards.length - 1] ?? null); } });
+  const { asks, card, push, permit, told } = calls;
+  if (asks === undefined || card === undefined || push === undefined || permit === undefined) throw new Error('the session was given no calls');
   let allowedCall: string | null = null;
   const { env, done } = await sessionsHeld.pushes((told, signal) => push({ ...told, allowed: allowedCall }, signal), workerEnv());
   const record = (line: object): Promise<void> => appendFile(log, `${JSON.stringify(line)}\n`);
   const session = {
-    work, remote, cards, done,
+    work, remote, cards, done, told, heard,
     /** The CLI asks its hook about a command, which its log then has. */
-    asks: async (id: string, command = COMMAND) => { const why = await asks({ tool: 'Bash', input: { command }, id, log }); await record({ type: 'assistant', message: { content: [{ type: 'tool_use', id }] } }); return why; },
+    asks: async (id: string, command = COMMAND) => { const call = { tool: 'Bash', input: { command }, id, log }, found = await asks(call), why = kept.recorded || found === null ? found : await card(call); await record({ type: 'assistant', message: { content: [{ type: 'tool_use', id }] } }); return why; },
     /** Its prompt for the command. Answered in the terminal, or no longer waited for, its card is taken down. */
     prompt: (where: 'card' | 'terminal') => permit(describePermission('Bash', { command: COMMAND }, work), where === 'card' ? new AbortController().signal : AbortSignal.abort(), { here: true }),
     /** The CLI says that the user allowed this call in its prompt. */
@@ -50,7 +57,7 @@ const session = async (answers: readonly Said[] = []) => {
   return { ...session, allowed };
 };
 type Session = Awaited<ReturnType<typeof session>>;
-const run = async (answers: readonly Said[], test: (s: Session) => Promise<void>): Promise<void> => { const s = await session(answers); try { await test(s); } finally { s.done(); } };
+const run = async (answers: readonly Said[], test: (s: Session) => Promise<void>, o?: Parameters<typeof session>[1]): Promise<void> => { const s = await session(answers, o); try { await test(s); } finally { s.done(); } };
 
 describe('a push of a session with no sandbox', () => {
   it('that no command names is asked about at this machine as git starts it, and goes on a yes alone', () => run(['deny', null, 'allow'], async (s) => {
@@ -182,4 +189,30 @@ describe('a call of a session with no sandbox', () => {
     expect([await s.asks('c-1', 'echo "open'), await s.asks('c-2', 'sudo ls'), s.cards.length]).toEqual([null, null, 0]);
     expect([await s.pushes(), s.cards.length]).toEqual([false, 1]);
   }));
+
+  const CARDS = { recorded: false } as const;
+  it('waits for a card at this machine where its CLI keeps no record of its prompt, and does not run without a yes', () => run(['allow', 'deny', null], async (s) => {
+    await writeFile(join(s.work, '.env'), 'SERVICE_KEY=held\n');
+    const asked = [await s.asks('c-1', 'cat .env'), await s.asks('c-2', 'cat .env'), await s.asks('c-3', 'cat .env'), await s.asks('c-4', 'npm test')];
+    expect(asked).toEqual([null, { refused: 'denied by user' }, { refused: 'not run: the question about it was not answered. Try it again to be asked again.' }, null]);
+    expect(s.cards.map(({ here, req }) => [here, req.lasts, req.what.endsWith(': it reads a secret')])).toEqual([[true, undefined, true], [true, undefined, true], [true, undefined, true]]);
+  }, CARDS));
+
+  it('shows on one card each thing its call does that is asked about', () => run(['allow'], async (s) => {
+    expect(await s.asks('c-1')).toBeNull();
+    const [card, ...more] = s.cards;
+    expect([more, card?.req.what.includes('.env'), card?.req.what.includes('it throws away stashed work')]).toEqual([[], true, true]);
+  }, { recorded: false, callsIn: () => [{ kind: 'read', path: '.env' }, { kind: 'read', path: 'notes.txt' }, { kind: 'shell', command: 'git stash clear' }] }));
+
+  it('lets the one push its command names go on that yes, until the next command or the end of the turn', () => run(['allow', 'deny', 'allow', 'deny', 'allow', 'deny'], async (s) => {
+    expect([await s.asks('c-1'), await s.pushes(), branchesIn(s.remote)]).toEqual([null, true, 'main']);
+    expect(await s.pushes(['push', '-q', 'origin', 'HEAD:other'])).toBe(false);
+    await s.asks('c-2');
+    await s.asks('c-3', 'ls');
+    expect(await s.pushes()).toBe(false);
+    await s.asks('c-4');
+    await s.told({ kind: 'ended', how: 'done' });
+    expect(await s.pushes()).toBe(false);
+    expect([s.cards.length, s.heard]).toEqual([6, ['ended']]);
+  }, CARDS));
 });

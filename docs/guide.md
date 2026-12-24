@@ -969,7 +969,9 @@ sandbox too:
   asked about. The question is that CLI's own prompt, with Briefy's reason. Everything else is decided by that CLI's
   own permission mode
   and rules, also a command that runs as the administrator or reaches another machine.
-  With Briefy closed, a publish and a read of a secret are refused, and say so.
+  With Briefy closed, a publish and a read of a secret are refused, and say so. Where a CLI does not say who answered its
+  prompt, the question is one card at this machine that lists each such thing the call does, and the call waits for it;
+  a no, no answer in ten minutes, and Briefy closed refuse it.
 - **A push from such a tab** asks where git runs its pre-push hook, whatever the command that started it looks like, and
   is read for secrets first. A push the command names asks once, in that CLI's own prompt; any other asks on a card at
   this machine, also one by a program that a closed tab left running. A card that nobody answers in ten minutes refuses

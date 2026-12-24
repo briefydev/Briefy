@@ -59,7 +59,7 @@ const addressed = (req: PermissionRequest, command: string, push: Named | null):
 };
 
 /** A read of a file as the gate reads one: the command it amounts to. */
-const readAs = (path: string, cwd: string): PermissionRequest => describePermission('Bash', { command: `cat ${quoted(resolve(cwd, path))}` }, cwd);
+export const readAs = (path: string, cwd: string): PermissionRequest => describePermission('Bash', { command: `cat ${quoted(resolve(cwd, path))}` }, cwd);
 /** The secret a file tool's read opens, by its name or by where a link leads, as the command it amounts to; else null. */
 const secretIn = ({ tool, input }: PermissionRequest, cwd: string): PermissionRequest | null => {
   if (tool !== 'Read' || !isObject(input) || typeof input['file_path'] !== 'string') return null;

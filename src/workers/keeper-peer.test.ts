@@ -6,6 +6,8 @@ import { paths } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
 import { keeperPeer } from './keeper-peer.js';
 import { onHost } from './jail-fixture.js';
+import type { OwnCall } from '../providers/types.js';
+import { ON_CARD, sessionCalls, type SessionReads } from './session-calls.js';
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -112,6 +114,23 @@ describe('resident call cancellation', () => {
       done.resolve(ok('allow'));
       expect(await pending).toEqual(ok('allow'));
     } finally { peers.caller.close(); }
+  });
+
+  it('lets a call wait for its card past the timeout and is answered without the daemon where the daemon does not say in time what it makes of it', async () => {
+    vi.useFakeTimers();
+    const done = Promise.withResolvers<Answer>(), call = { tool: 'Bash', input: { command: 'cat .env' }, id: 'c-1', log: '' };
+    const peers = pair((method) => (method === ON_CARD ? done.promise : Promise.resolve(ok('it reads a secret')))), silent = pair(() => new Promise(() => undefined));
+    const callsIn = (): readonly OwnCall[] => [{ kind: 'read', path: '.env' }], record = { runs: () => Promise.resolve(true), answers: () => Promise.resolve({ unheard: '' }) };
+    const by = ({ caller }: typeof peers, reads: SessionReads): ReturnType<typeof sessionCalls> => sessionCalls({ workerId: 'room-1', ask: caller.call, reads, weigh: () => Promise.resolve({ why: 'it reads a secret', held: true }), asks: () => undefined });
+    try {
+      const waits = by(peers, { callsIn })(call), others = [by(silent, { callsIn })(call), by(silent, { callsIn, record })(call)];
+      await vi.advanceTimersByTimeAsync(5 * 30_000);
+      const refused = { refused: 'it reads a secret, and Briefy could not be asked. Open Briefy, then try again.' };
+      expect(await Promise.all(others)).toEqual([refused, refused]);
+      expect([cancelled(peers.messages), cancelled(silent.messages)].map(({ length }) => length)).toEqual([0, 2]);
+      done.resolve(ok(null));
+      expect(await waits).toBeNull();
+    } finally { for (const { caller } of [peers, silent]) caller.close(); }
   });
 
   it('detaches a completed call and ignores late replies and cancellation for it', async () => {

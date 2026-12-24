@@ -112,6 +112,10 @@ const settingsOf = ({ own, shell, memory, statusLine }: Settled): Readonly<Recor
   ...(memory === undefined ? {} : { autoMemoryDirectory: memory }), ...(statusLine === undefined ? {} : { statusLine }),
 });
 
+/** A call of a session with no sandbox, as the chat's own launch reads one (`providers/claude-first.ts`). */
+const claudeCalls: SessionReads['callsIn'] = (tool, input, log) => (askedElsewhere(tool) ? [] : [callIn({ jailed: false, asYou: {}, cwd: '', ...(log === '' ? {} : { saved: savedOutputs(log) }) })(tool, isObject(input) ? input : {})]);
+const READS: SessionReads = { shell: '$SHELL', callsIn: claudeCalls, record: { runs: callRuns, answers: claudeAnswers } };
+
 /** The room's command line: the watching hooks, your own settings and servers, your memory for the repo where the
  *  room shares it, the worktree's instructions, and the session — begun on the id the room chose, with what the form
  *  chose, or taken up again at the effort it last ran at (`--resume` keeps the model, not the effort:
@@ -120,7 +124,7 @@ const settingsOf = ({ own, shell, memory, statusLine }: Settled): Readonly<Recor
 export const roomArgs = (o: Chosen & { readonly facts: string; readonly cwd: string; readonly session: string; readonly resume: boolean; readonly retune?: true | undefined; readonly mcp: string | null; readonly version: string; readonly first?: string | undefined; readonly memory?: string | undefined; /** What a session with no sandbox starts with. */ readonly own?: OwnStart | undefined; /** What its commands run through (`jailedCommands`), as flag settings too. */ readonly shell?: Readonly<Record<string, string>>; /** `--plugin-dir` flags for your plugins (`own-plugins.ts`). */ readonly plugins?: readonly string[]; /** The jail's wall as its own HTTP hook (`wall-hook.ts`). */ readonly wall?: readonly Readonly<Record<string, unknown>>[]; /** The status line that saves the CLI's own numbers and hands them to yours (`claude-meter.ts`, task row 115). */ readonly statusLine?: Readonly<Record<string, unknown>>; /** The room's word (`room-home.ts roomWord`): Briefy's browser alone where none is given. */ readonly word?: string; /** Its permission dialog is a card too (`hooks.ts PermissionAnswer`): its hook waits for one. */ readonly asks?: boolean }): readonly string[] => {
   const effort = newer(EFFORT_FROM, o.version) ? undefined : o.effort;
   return [
-    '--settings', roomHookSettings(o.facts, settingsOf(o), o.wall, { asks: o.asks === true }),
+    '--settings', roomHookSettings(o.facts, settingsOf(o), o.wall, { asks: o.asks === true, reads: o.own === undefined ? undefined : READS }),
     ...(o.own === undefined ? ['--setting-sources=user', '--add-dir', o.cwd, '--strict-mcp-config'] : openSources(o.own, o.cwd)),
     ...(o.mcp === null ? [] : ['--mcp-config', o.mcp]),
     ...(o.plugins ?? []),
@@ -159,9 +163,6 @@ const SIGN_IN: RoomSignIn = { command: CLI, args: ['auth', 'login'], screen: /Se
  *  turn's assistant record in its session log names the model and effort the turn ran on. */
 const chosenIn = (home: string, log: string): ChosenSources => ({ file: { path: join(home, 'settings.json'), read: settingsChosen }, turn: () => lastChosen(log) });
 
-/** A call of a session with no sandbox, as the chat's own launch reads one (`providers/claude-first.ts`). */
-const claudeCall: SessionReads['callOf'] = (tool, input, log) => (askedElsewhere(tool) ? null : callIn({ jailed: false, asYou: {}, cwd: '', ...(log === '' ? {} : { saved: savedOutputs(log) }) })(tool, isObject(input) ? input : {}));
-
 /** What holds its commands and its file tools to the sandbox: its shell's launcher, and a hook its CLI asks over HTTP, which
  *  nothing in the sandbox can answer for Briefy (`wall-hook.ts`). A session with no sandbox has neither. */
 type Launch = {
@@ -190,7 +191,7 @@ export const claudeRoom = (capability: Capability): RoomDoor => ({
   takesModel: true,
   // A switch to it is the same chat (task row 122): proven on 2.1.296, 2026-10-10 (`room-chat.ts`).
   chat: '2.1.296',
-  reads: { shell: '$SHELL', callOf: claudeCall, runs: callRuns, answers: claudeAnswers },
+  reads: READS,
   take: takeChat,
   memory: (checkout, cli) => (newer(MEMORY_FROM, cli.version) ? null : sharedMemoryOf(checkout)),
   own: ownStartOf,

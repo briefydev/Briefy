@@ -102,11 +102,11 @@ export const pushAsks = async (decide: Decide, run: Run): Promise<{ readonly env
     if (asked.ok) return asked.value;
     return isOver() ? GONE : `not pushed: ${asked.error.message}`;
   };
-  const watch = watchHooks(dir, async (hook, _at, signal) => {
+  const watch = watchHooks(dir, async (hook, _at, waiting) => {
     const push = hook.hook_event_name === 'PreToolUse' ? PUSH.safeParse(hook.tool_input) : null;
     // Git runs its hook with no ref where the remote has all of them already: nothing is sent, so nothing is asked.
     if (push?.success === true && push.data.refs.length === 0) return { permissionDecision: 'allow' };
-    const why = push?.success === true ? await decided(push.data, signal) : 'not pushed: git’s request could not be read';
+    const why = push?.success === true ? await decided(push.data, waiting?.signal) : 'not pushed: git’s request could not be read';
     return why === null ? { permissionDecision: 'allow' } : { permissionDecision: 'deny', permissionDecisionReason: why };
   }, 'pass', DIALECT);
   return {

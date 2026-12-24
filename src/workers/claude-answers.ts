@@ -82,7 +82,7 @@ const listening = async (): Promise<CallAnswers> => {
 
 const EACH = 'so each push from this session is asked about on a card at this machine';
 /** Telemetry that is set up already is left as it is. */
-export const claudeAnswers: SessionReads['answers'] = async (variables) => {
+export const claudeAnswers: NonNullable<SessionReads['record']>['answers'] = async (variables) => {
   if (await telemetrySet(variables)) return { unheard: `this CLI’s telemetry is already set up and is left as it is, ${EACH}` };
   const heard = await tryCatch(listening);
   return heard.ok ? heard.value : { unheard: `Briefy could not listen for this CLI’s answers (${heard.error.message}), ${EACH}` };

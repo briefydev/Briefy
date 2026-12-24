@@ -10,6 +10,7 @@ import { ROOM_VERSIONS } from './claude-room.js';
 import { rawSpawn, tempDir } from './fixture.js';
 import type { OwnStart } from './own-start.js';
 import { variablesOf } from './pty.js';
+import { roomHookCommand } from './hooks.js';
 import * as terminal from './room-terminal.js';
 import { keepLocal, keepTrust, localProject } from './saved-rules-fixture.js';
 
@@ -146,6 +147,7 @@ describe('its command line', () => {
     expect(args.join(' ')).not.toMatch(/--add-dir|--strict-mcp-config|--permission-mode|--dangerously/u);
     expect(settings).toMatchObject({ disableAllHooks: false, autoMemoryDirectory: memoryIn(home), permissions: { deny: ['Edit(//their/memory/**)'], ask: ['Bash(gh:*)'], allow: [] } });
     expect(settings).not.toHaveProperty('sandbox');
+    expect(settings).toMatchObject({ hooks: { PreToolUse: [{ hooks: [{ command: roomHookCommand(join(home, 'briefy'), 'PreToolUse', { reads: claudeCodeAdapter.room?.reads }) }] }] } });
     expect(env).not.toHaveProperty('CLAUDE_CODE_SHELL_PREFIX');
     expect(JSON.stringify(settings)).not.toContain('"type":"http"');
   });

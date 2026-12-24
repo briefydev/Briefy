@@ -29,7 +29,7 @@ import { TerminalEnvironment } from './terminal-env.js';
 const ID = 'room-1';
 const answer = z.object({ open: z.boolean(), news: z.array(z.object({ kind: z.string(), said: z.string().optional() })) });
 const OWN: OwnStart = { trusts: '/repo', hooks: true, rules: { deny: [], ask: [], allow: ['Bash(make:*)'] }, memory: '/memory', said: [] };
-const READS = { callOf: () => null, shell: '$SHELL', runs: () => Promise.resolve(false) } as const;
+const READS = { callsIn: () => [], shell: '$SHELL' } as const;
 const inTerminal = (variables: Readonly<Record<string, string>> = {}): { readonly environment: TerminalEnvironment | undefined; readonly joins?: boolean } => ({ environment: TerminalEnvironment.from(variables) });
 
 /** A holder of one session whose CLI is a stand-in: what it did in turn, and its operations as a daemon calls them.
@@ -167,7 +167,7 @@ describe('git’s ask at a push of an open session', () => {
 
 describe('the calls of a session', () => {
   onHost('are read as those of an open one only where it runs open', async () => {
-    const h = await holderOf({ reads: { ...READS, answers: () => Promise.resolve({ unheard: 'it cannot be heard' }) } });
+    const h = await holderOf({ reads: READS });
     try {
       await h.ask();
       await h.operate('close', { workerId: ID });
@@ -178,7 +178,7 @@ describe('the calls of a session', () => {
 
   onHost('say who answered them only where it runs open, for as long as it does, and its row says where they cannot', async () => {
     const starts: unknown[] = [], closed: string[] = [], heard = { env: { SAYS: 'who' }, byUser: () => Promise.resolve(true), close: () => { closed.push('closed'); } };
-    const h = await holderOf({ reads: { ...READS, answers: (variables) => { starts.push(variables); return Promise.resolve(starts.length === 1 ? heard : { unheard: 'it cannot be heard' }); } } });
+    const h = await holderOf({ reads: { ...READS, record: { runs: () => Promise.resolve(false), answers: (variables) => { starts.push(variables); return Promise.resolve(starts.length === 1 ? heard : { unheard: 'it cannot be heard' }); } } } });
     try {
       await h.ask();
       await h.operate('close', { workerId: ID });

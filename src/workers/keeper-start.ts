@@ -82,7 +82,7 @@ const openStart = async (s: Asked, { environment, held, push, left, reads, last 
   const variables = (): Readonly<Record<string, string>> => environment?.variables() ?? workerEnv(), unasked = await held.unasked(variables(), { cwd: s.cwd, shell: reads?.shell });
   if (unasked !== null) return sandboxed(s, [`runs in the sandbox: ${unasked}`]);
   const authorities = await authoritiesOf(variables(), s.cwd), asking = await held.pushes(push, variables()), over = new AbortController(), way = onwardOf(variables(), authorities, over.signal), stop = sendOnward(s.workerId, way);
-  const heard = await reads?.answers(variables()), answers = heard === undefined || 'unheard' in heard ? undefined : heard;
+  const heard = await reads?.record?.answers(variables()), answers = heard === undefined || 'unheard' in heard ? undefined : heard;
   if (answers !== undefined) last.hears(answers);
   return {
     open: true, pushes: { ...asking.env, ...answers?.env }, rules: { ...EGRESS_RULES, tunnels: 0, open: { way } }, policy: () => () => Promise.resolve(true),
