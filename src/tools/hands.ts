@@ -9,7 +9,7 @@ import { sitesFor } from '../browser/sites.js';
 import { workflowsOn } from '../browser/workflows.js';
 import { log } from '../core/log.js';
 import { err, type Result } from '../core/result.js';
-import { WITHDRAWN } from '../harness/ask.js';
+import { NO_CLIENT, WITHDRAWN } from '../harness/ask.js';
 import type { WorkerDrive } from '../drive/worker.js';
 import type { DeviceGoalDeps } from '../device/goals.js';
 import type { Sites } from '../drive/keep.js';
@@ -45,7 +45,10 @@ export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGo
   decided,
   profile: ctx.tasks.profile,
   mode: 'browse',
-  card: async (req) => (await ctx.ask(`${req.what} — ${req.blastRadius}`, [ALLOW, DENY])) === ALLOW,
+  card: async (req) => {
+    const said = await ctx.ask(`${req.what} — ${req.blastRadius}`, [ALLOW, DENY]);
+    return said === ALLOW ? 'allowed' : said === NO_CLIENT ? 'unanswered' : 'refused';
+  },
   // A card taken down with its turn (Esc, the next line) is nobody's answer: the goal stops, it never reads the
   // word as one.
   question: async (what) => {
