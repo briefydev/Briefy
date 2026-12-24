@@ -13,7 +13,7 @@ import { taken } from '../core/taken.js';
 import { putEach } from '../core/undo.js';
 import { picturesApart } from '../providers/tool-pictures.js';
 import type { HarnessAsk, OwnCall, OwnDoor } from '../providers/types.js';
-import { askedBy, ownRefusal, ownTool, sessionTurn, type OwnDecided } from '../tools/own.js';
+import { askedBy, askedElsewhere, ownRefusal, ownTool, sessionTurn, type OwnDecided } from '../tools/own.js';
 import { ownLaunch } from '../tools/own-launch.js';
 import { askPerson, askPlan } from '../tools/ask_user.js';
 import { heldInPlan, plannedTurn } from '../tools/planning.js';
@@ -76,7 +76,9 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
   const lines = new Map<string, string>();
   /** The dial's answer, or the person's on a card where the harness hands them the call. */
   const dialled = async ({ tool, input }: OwnDecided, ctx: ToolContext, asked: HarnessAsk): Promise<string | null> => {
-    const decision = await (asked.person ? carded : o.permits)(askedBy(tool, asked), input, ctx);
+    const why = tool.name === 'other' || (await tool.permissionOf(input, ctx)) === 'write' ? askedElsewhere(ctx, tool.name === 'edit' ? 'edit' : 'other') : '';
+    const reason = [asked.reason, why].filter((part) => part !== '').join('\n');
+    const decision = await (asked.person ? carded : o.permits)(askedBy(tool, { ...asked, reason }), input, ctx);
     return decision === 'allow' ? null : decision.refused;
   };
   /** What a read or an edit is told with nobody asked. */

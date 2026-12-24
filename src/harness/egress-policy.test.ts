@@ -807,17 +807,25 @@ describe('a card answered “any site for this task”', () => {
     asksAgain(restarted(next), id, 'offered');
   });
 
-  it.each<readonly [string, Parameters<Proxied['move']>[1]]>([
-    ['over', { state: 'failed' }],
-    ['with its stop saved and its row still running', { stopReason: 'stopped from the board', stopRevision: 1 }],
-  ])('is ended at a restart that finds the task %s, its end never heard', async (_, patch) => {
+  /** What the next Briefy has of an answer whose task's row changed with nobody there to hear it. */
+  const foundAfter = async (patch: Parameters<Proxied['move']>[1]): Promise<{ readonly next: Proxied; readonly id: string }> => {
     const { p, id } = await anySaid();
     p.close();
     p.move(id, patch);
     const next = proxied(p.store);
-    expect([await next.reach('w-1', 'later.org'), next.up(), next.kept()]).toEqual([false, [], [`#${id} revoked`]]);
+    expect(next.kept()).toEqual([`#${id} revoked`]);
+    return { next, id };
+  };
+
+  it('is ended at a restart that finds the task over, its end never heard', async () => {
+    const { next, id } = await foundAfter({ state: 'failed' });
     atWorkAgain(next, id);
     asksAgain(next, id, 'offered');
+  });
+
+  it('is ended at a restart that finds the task’s stop saved and its row still running', async () => {
+    const { next } = await foundAfter({ stopReason: 'stopped from the board', stopRevision: 1 });
+    expect([await next.reach('w-1', 'later.org'), next.up()]).toEqual([false, []]);
   });
 
   it('is not taken up by a restart once the task has read a secret, before it or after', async () => {

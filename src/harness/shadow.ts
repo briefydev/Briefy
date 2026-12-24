@@ -133,7 +133,7 @@ export const shadowDigestLine = (store: Pick<Store, 'recent'>, repo: string, sta
 
 /** What the client is told about this repo's run. The dial dialog draws it and the key that takes the switch reads it
  *  (`keymap-dialogs.ts`). */
-export type ShadowStatus = { readonly state: ShadowState; readonly line: string; readonly mayConfirm: boolean };
+export type ShadowStatus = { readonly state: ShadowState; readonly line: string; readonly mayConfirm: boolean; /** The position was not last set at this machine: work with no sandbox reads it as `ownDial` does. */ readonly elsewhere?: true | undefined };
 
 /** **The dial said in words**, with where this repo's full-auto stands, for `front-self.ts modeText` and `/mode
  *  <position>`: the word alone is the dial as asked for, and would read as full-auto in force in shadow. The dialog's
@@ -172,14 +172,16 @@ export const dialledIn = (o: {
   readonly repo: string;
   readonly profile: () => Profile;
   readonly state: () => ShadowState;
-  /** Write the one bit down. Everything else about the state is derived from it and the dial. */
-  readonly keep: () => Promise<void>;
+  /** Whether the user last set the position at this machine. */
+  readonly here: () => boolean;
+  /** Write the one bit down, and whether the user took the switch at this machine. */
+  readonly keep: (by: { readonly here: boolean }) => Promise<void>;
   /** Tell the worker pool the dial **in force**: a worker spawned in shadow is spawned under the position below,
    *  because the vendor CLI's own permission mode is set from it and a worker handed `full-auto` acts on it
    *  whatever briefy's own gate says afterwards. */
   readonly pool: (p: Profile) => void;
-}): { readonly status: () => ShadowStatus; readonly set: (p: Profile) => void; readonly confirm: () => Promise<Result<string, string>> } => {
-  const status = (): ShadowStatus => shadowStatus(o.store, o.repo, o.state());
+}): { readonly status: () => ShadowStatus; readonly set: (p: Profile) => void; readonly confirm: (by?: { readonly here: boolean }) => Promise<Result<string, string>> } => {
+  const status = (): ShadowStatus => ({ ...shadowStatus(o.store, o.repo, o.state()), ...(o.here() ? {} : { elsewhere: true }) });
   const said = (): void => {
     o.bus.emit({ type: 'shadow.changed', ...status() });
   };
@@ -189,10 +191,10 @@ export const dialledIn = (o: {
     o.bus.emit({ type: 'profile.changed', profile: p });
     said();
   };
-  const keep = async (): Promise<void> => {
-    await o.keep();
+  const keep = async (by: { readonly here: boolean }): Promise<void> => {
+    await o.keep(by);
     set(o.profile());
   };
-  const confirm = (): Promise<Result<string, string>> => takeSwitch({ state: o.state(), repo: o.repo, read: () => agreementIn(o.store, o.repo), keep });
+  const confirm = (by = { here: false }): Promise<Result<string, string>> => takeSwitch({ state: o.state(), repo: o.repo, read: () => agreementIn(o.store, o.repo), keep: () => keep(by) });
   return { status, set, confirm };
 };

@@ -8,7 +8,9 @@ import { quietWorker } from '../evals/kit.js';
 import type { Stamped } from '../core/events.js';
 import { offlineCandidate } from '../providers/offline.js';
 import { fixtureRepo, tempDir, tempRepo } from '../workers/fixture.js';
+import type { Result } from '../core/result.js';
 import { attachRepo, bootShared } from './boot.js';
+import { handlersFor } from './handlers.js';
 import type { FrontOptions } from './front.js';
 import * as bootedDeps from './booted.js';
 import * as goalConstructors from './goals.js';
@@ -109,6 +111,53 @@ const movedToFullAuto = async (b: Awaited<ReturnType<typeof mustBoot>>): Promise
   b.tasks.setProfile('full-auto');
   await vi.waitFor(() => { expect(b.tasks.shadow().state).toBe('shadow'); });
 };
+
+const valueOf = <T>(read: Result<T, string>): T => { if (!read.ok) throw new Error(read.error); return read.value; };
+it('holds the dial as set at this machine until another client moves it, back to the same position included, and across a restart', async () => {
+  const options = { cwd: await tempRepo(), db: ':memory:', auth: NO_AUTH, workers: 'cold' as const, adapters: [quietWorker()], preferred: 'unsealed:m' };
+  const shared = valueOf(await bootShared(options)), attached = async (): ReturnType<typeof mustBoot> => valueOf(await attachRepo(shared, options));
+  const restarted = async (b: Awaited<ReturnType<typeof mustBoot>>): ReturnType<typeof mustBoot> => { await shared.save({}); await b.stop(); return attached(); };
+  try {
+    let b = await attached();
+    const set = async (profile: Profile, who: 'here' | 'window' | 'program'): Promise<boolean | undefined> => { await handlersFor(b).handlers.get('profile.set')?.({ profile }, undefined, () => Promise.resolve(who)); return b.tasks.dialledHere(); };
+    // The position a folder starts on was set by nobody.
+    expect(b.tasks.dialledHere()).toBe(false);
+    const stands = (): readonly unknown[] => [b.tasks.profile(), b.tasks.dialledHere(), b.tasks.shadow().state, b.tasks.shadow().elsewhere];
+    const heard: unknown[] = [];
+    b.bus.subscribe((e) => { if (e.type === 'shadow.changed') heard.push(e.elsewhere); });
+    expect([await set('full-auto', 'here'), await set('full-auto', 'program')]).toEqual([true, true]);
+    // Confirmed, not moved: full-auto stays switched on, and every client hears that the position counts here.
+    await shared.save({});
+    expect([stands(), heard]).toEqual([['full-auto', true, 'live', undefined], [undefined]]);
+    b = await restarted(b);
+    expect(stands()).toEqual(['full-auto', true, 'live', undefined]);
+    expect([await set('manual', 'program'), await set('full-auto', 'window')]).toEqual([false, false]);
+    b = await restarted(b);
+    expect([b.tasks.profile(), b.tasks.dialledHere()]).toEqual(['full-auto', false]);
+    // A line typed at this terminal sets it; one sent there by a program only moves it.
+    await b.front.run('/mode manual', { sender: 'typed', here: true });
+    expect(b.tasks.dialledHere()).toBe(true);
+    await b.front.run('/mode auto-edits', { sender: 'program', from: 'a program' });
+    expect([b.tasks.profile(), b.tasks.dialledHere()]).toEqual(['auto-edits', false]);
+    // Moved away and back while the connection is checked: the position stands, and it is not the one set here.
+    const checked = Promise.withResolvers<'here'>(), setting = handlersFor(b).handlers.get('profile.set')?.({ profile: 'manual' }, undefined, () => checked.promise);
+    await set('plan', 'program');
+    await set('manual', 'program');
+    checked.resolve('here');
+    await setting;
+    expect([b.tasks.profile(), b.tasks.dialledHere()]).toEqual(['manual', false]);
+    // Full-auto set here and not switched on is what the user confirmed; switched on from elsewhere, it is not.
+    const confirm = (who: 'here' | 'program'): Promise<unknown> => Promise.resolve(handlersFor(b).handlers.get('profile.confirm')?.({}, undefined, () => Promise.resolve(who)));
+    await set('full-auto', 'here');
+    await shared.save({});
+    expect(stands()).toEqual(['full-auto', true, 'shadow', undefined]);
+    await confirm('program');
+    expect(stands()).toEqual(['full-auto', false, 'live', true]);
+    b = await restarted(b);
+    expect(stands()).toEqual(['full-auto', false, 'live', true]);
+    await b.stop();
+  } finally { await shared.close(); }
+});
 
 it('delivers a bare folder task failure to that folder and records the same scope', async () => {
   const options = { cwd: await tempDir(), db: ':memory:', auth: NO_AUTH, workers: 'none' as const, preferred: 'unsealed:m' };

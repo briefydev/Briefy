@@ -101,34 +101,34 @@ const queueState = async (git: Git, repo: string, o: { readonly ref: string; rea
   return (await git(repo, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${o.ref}`])).ok ? 'waiting' : 'out';
 };
 
-/** Sent back: the commit off the row, and said, so a later `/merge` queues the work again. */
-const markOut = (deps: { readonly store: Store; readonly bus: EventBus }, row: Work, why: string, evidence?: string): void => {
+type Held = { readonly row: Work; readonly label: string; readonly branch: string; readonly ref: string; readonly sha: string; readonly onto: string };
+/** Sent back: the commit off the row, and said, so a later `/merge` queues the work again. The suite was red on the merged
+ *  tree, the same fact a merge checked here leaves (`merge.red`). */
+const sentBack = async (deps: { readonly store: Store; readonly bus: EventBus }, w: Held): Promise<Result<string, string>> => {
+  // With the runner's own words and red lines, the task goes back to work on them (`queue-out.ts`, front-door E5).
+  const evidence = await sentBackWhy({ entry: w.ref.replace(/^queue\//u, ''), sha: w.sha });
+  const detail = `the merge queue sent ${w.label} back: the whole suite did not pass on ${w.onto} with it, so ${w.onto} never had it — ${evidence === null ? `it stays done; /merge ${w.row.id} queues it again` : 'Briefy resumes it with the queue\'s red lines, or asks you on a card first'}`;
   // '' and never null: a patch's null leaves the column as it was.
-  if (row.kind === 'goal') deps.store.updateGoal(row.id, { landed: '' });
-  else deps.store.updateTask(row.id, { landed: '' });
+  if (w.row.kind === 'goal') deps.store.updateGoal(w.row.id, { landed: '' });
+  else deps.store.updateTask(w.row.id, { landed: '' });
+  deps.bus.emit({ type: 'merge.red', taskId: w.row.id, into: w.onto, checks: ['the whole suite'] });
   // Full host failure evidence asks disposition to resume the task; the queue's ordinary send-back stays done.
-  deps.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'queue-out', detail: why, ...(evidence === undefined ? {} : { why: evidence }) });
+  deps.bus.emit({ type: 'task.alert', taskId: w.row.id, kind: 'queue-out', detail, ...(evidence === null ? {} : { why: evidence }) });
+  return err(detail);
 };
 
 /** **Work the queue holds**, read off origin: still waiting; sent back — said, and off the queue, so the next `/merge`
  *  queues it again, as a red gate leaves work today; or in `onto` — the row merged as a merge marks it (`merged`, the
  *  results loop's own), and your checkout moved up to it. */
-export const fromQueue = async (deps: { readonly store: Store; readonly bus: EventBus; readonly git: Git }, repo: string, w: { readonly row: Work; readonly label: string; readonly branch: string; readonly ref: string; readonly sha: string; readonly onto: string }, merged: (files: readonly string[], sha: string) => Promise<Result<void, string>>): Promise<Result<string, string>> => {
+export const fromQueue = async (deps: { readonly store: Store; readonly bus: EventBus; readonly git: Git }, repo: string, w: Held, merged: (files: readonly string[], sha: string) => Promise<Result<void, string>>): Promise<Result<string, string>> => {
   const state = await queueState(deps.git, repo, w);
   if (state === 'waiting') return ok(`${w.label} waits in the merge queue as ${w.ref}: main moves to it once the whole suite passes with it`);
-  if (state === 'out') {
-    // With the runner's own words and red lines, the task goes back to work on them (`queue-out.ts`, front-door E5).
-    const evidence = await sentBackWhy({ entry: w.ref.replace(/^queue\//u, ''), sha: w.sha });
-    const why = `the merge queue sent ${w.label} back: the whole suite did not pass on ${w.onto} with it, so ${w.onto} never had it — ${evidence === null ? `it stays done; /merge ${w.row.id} queues it again` : 'Briefy resumes it with the queue\'s red lines, or asks you on a card first'}`;
-    markOut(deps, w.row, why, evidence ?? undefined);
-    return err(why);
-  }
+  if (state === 'out') return sentBack(deps, w);
   const behind = await caughtUp(deps.git, repo, { onto: w.onto, queued: true });
   const changed = await deps.git(repo, ['diff', '--name-only', `${w.sha}^1`, w.sha]);
   const files = changed.ok ? changed.value.split('\n').filter((f) => f !== '') : [];
   const saved = await merged(files, w.sha);
-  if (!saved.ok) return saved;
-  return ok(`merged ${w.label} (${w.branch}) into ${w.onto} through the merge queue${landedLine(files)}${said(behind)}`);
+  return saved.ok ? ok(`merged ${w.label} (${w.branch}) into ${w.onto} through the merge queue${landedLine(files)}${said(behind)}`) : saved;
 };
 
 /** **Your checkout follows origin's main**: up to it, fast-forward only — where it stands on `onto`, its working tree

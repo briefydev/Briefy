@@ -1038,7 +1038,13 @@ When you open a CLI yourself, more of it is yours:
   the package manager's own clean install, inside the sandbox, keeps that install under its home, and gives every
   later checkout on the same lockfile a copy that takes no disk until something is written into it. The three newest
   installs of a repo are kept. A repo that tracks its packages, or has no such lockfile, is left as it was. Briefy
-  never installs into your own folder: after a merge that changes the lockfile, run your package manager there.
+  never installs into your own folder: after a merge that changes the lockfile, run your package manager there. The
+  checks of a merge run on your main folder's install where it is current, else on one Briefy made for checks alone.
+  The first install for checks downloads its packages again and takes disk under Briefy's home. The line with the
+  results of a check names the packages it ran on: your main folder's, or the ones the task installed. Where a check
+  fails with no packages to run on, the line reads `not checked`, for want of packages: the merge waits, and no repair
+  starts. A failed install is tried again after ten minutes. A merge, a pull request and a finished goal are checked on
+  Briefy's own run: a check that passed while the task worked runs once more there.
   Only the packages at the top of the repo are given, so a command run in a folder below it (a workspace member, a
   nested project) can get another version than in your main folder. Briefy looks up each such folder's packages in both
   and names the folder and the two versions in the worker's rules, on the task's start line, and on the verdict as

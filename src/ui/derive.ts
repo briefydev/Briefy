@@ -71,7 +71,7 @@ export const uiMoved = (e: Stamped, asProfile: (word: string) => Profile | null)
   const moved = e.type === 'profile.changed' ? asProfile(e.profile) : null;
   if (moved !== null) return { profile: moved };
   if (e.type === 'room.away') return { away: { taskId: e.taskId, lines: e.lines } };
-  return e.type === 'shadow.changed' ? { shadow: { state: isUnknown(e.state) ? 'off' : e.state, line: e.line, mayConfirm: e.mayConfirm } } : null;
+  return e.type === 'shadow.changed' ? { shadow: { state: isUnknown(e.state) ? 'off' : e.state, line: e.line, mayConfirm: e.mayConfirm, elsewhere: e.elsewhere } } : null;
 };
 
 /** A repo nobody has said is in shadow. */

@@ -175,7 +175,7 @@ export const createMade = (d: MadeDeps): Made => {
     const full = await filled(folder, want);
     if (!full.ok) return full;
     const where = finderWords(folder, d.home);
-    const birth = await d.born(folder, full.value.what, { state: 'fresh', unasked: 'line', made: madeOf(want, { place: where, full: full.value }), drops: full.value.copies, from: want.cwd });
+    const birth = await d.born(folder, full.value.what, { state: 'fresh', unasked: 'line', made: madeOf(want, { place: where, full: full.value }), drops: full.value.copies, from: want.cwd, own: want.by.own });
     if (!birth.ok) return err(`${birth.error} — ${await givenBack(folder, full.value, where)}`);
     want.by.made?.({ folder, place: where, takeBack: () => givenBack(folder, full.value, where) });
     const copies = full.value.placed.length === 0 ? '' : ` and copied your ${whatOf(full.value.placed)} (${sizeOf(full.value.placed)}) into its ${FILES_FOLDER} folder. Your originals stay where they are`;
