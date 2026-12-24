@@ -4,6 +4,7 @@
 // (§12). A grant is none of those things: it is one tool, one exact target, one repo, until a date — and, for the
 // one card that covers a whole session rather than a call, one machine (`EVERY_REPO`, T61).
 import type { Db } from './db.js';
+import { siteOf } from '../core/site.js';
 import { localDate } from '../core/time.js';
 import { attempt, type Result } from '../core/result.js';
 
@@ -79,6 +80,18 @@ export const grantStore = (db: Db): GrantStore => {
     revokeGrant: (id, now) => attempt(() => revoke.run(now, id).changes > 0),
   };
 };
+
+/** The tool a site's grant is recorded under: its target is the site and port. */
+export const EGRESS_GRANT = 'egress';
+export const siteTarget = (host: string, port: number): string => `${host.includes(':') ? `[${host}]` : host}:${String(port)}`;
+const HTTP = 80, HTTPS = 443;
+/** **Whether an "always for this repo" covers this host and port**, for a worker's reach and the chat's alike: given for
+ *  its site, which takes in its hosts. An old grant that names no port covers the web's own ports, never another. */
+export const siteGranted = (store: Pick<GrantStore, 'matchGrant'>, { repo, host, port }: { readonly repo: string; readonly host: string; readonly port: number }): boolean =>
+  [...new Set([siteOf(host), host].flatMap((at) => [siteTarget(at, port), ...(port === HTTP || port === HTTPS ? [at] : [])]))].some((target) => {
+    const g = store.matchGrant({ repo, tool: EGRESS_GRANT, target, now: Date.now() });
+    return g.ok && g.value !== null;
+  });
 
 /** Whether a grant still holds, in the three words a person needs: revoked by you, run out on its own, or good
  *  until a date. One owner, because `/grants` says it in a line and the memory modal says it in a column (R7). */
