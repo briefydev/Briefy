@@ -1041,8 +1041,9 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is
-  paused or waits on you gets such a turn too, told so, and one more once it has gone on and ended. Below
-  full-auto the news is shown, and the chat reads it with your next line. `Esc` in that turn stops it.
+  paused or waits on you gets such a turn too, told so, and one more once it has gone on and ended. A restart
+  of Briefy in between changes none of this. Below full-auto the news is shown, and the chat reads it with your next
+  line. `Esc` in that turn stops it.
 - **A card holds only the call that raised it.** On an API key, a card you have not answered in 20 seconds leaves the rest
   of the answer free to go on; what the call came to is told to the chat once you answer.
 - **A task's branch is named from its line.** It is `<type>/<the line's first words>`: `feat` for work that changes

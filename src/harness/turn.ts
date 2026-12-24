@@ -1,6 +1,6 @@
 // One turn on the hot path (§3): stream first, dispatch tools between rounds, emit every step, never block the first token.
 import { toolText } from '../core/tool-text.js';
-import { startedOf } from '../core/turn-started.js';
+import { byStop, startedOf } from '../core/turn-started.js';
 import { picturesOpened } from '../providers/picture.js';
 import type { RequestIdentity } from '../memory/invocation-usage.js';
 import { z } from 'zod';
@@ -258,7 +258,7 @@ const failed = (t: TurnOptions, { error, fault, cause }: { readonly error: strin
   const moved = MOVED.safeParse(reason);
   const message = moved.success ? moved.data.moved : cutOr(t, reason, error, so);
   if (!moved.success) keepCut(t, at, message);
-  t.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...(moved.success ? { moved: true } : message === error && fault !== undefined ? { fault } : {}) });
+  t.bus.emit({ type: 'turn.error', turnId: t.turnId, message, ...byStop(t.signal), ...(moved.success ? { moved: true } : message === error && fault !== undefined ? { fault } : {}) });
   return message === error ? faulted(message, { fault, cause }) : err(message);
 };
 const MOVED = z.object({ moved: z.string() });

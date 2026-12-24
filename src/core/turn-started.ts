@@ -8,3 +8,6 @@ type Started = Extract<Event, { type: 'turn.started' }>;
  *  transcript; `from` says who sent the line where that is not the person's own composer. */
 export const startedOf = (t: Pick<Started, 'turnId' | 'kind' | 'input'> & { readonly from?: string | undefined }): Started =>
   ({ type: 'turn.started', turnId: t.turnId, kind: t.kind, input: t.kind === 'event' ? shownNews(t.input) : t.input, ...(t.from === undefined ? {} : { from: t.from }) });
+
+/** A stop of the person's: the one abort that carries no reason. */
+export const byStop = (signal: AbortSignal | undefined): { readonly stopped?: true } => (signal?.aborted === true && signal.reason instanceof DOMException ? { stopped: true } : {});

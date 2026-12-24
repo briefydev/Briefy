@@ -3,7 +3,8 @@
 // its next command (first token p50 2.3 s, the whole turn 3.6 s). This boots a front on a model and lands news on its
 // bus: a done task and a merge are said as they landed with nothing sent to the model, and a failure is still its.
 import { describe, expect, it, vi } from 'vitest';
-import { tempRepo, until } from '../workers/fixture.js';
+import { join } from 'node:path';
+import { tempDir, tempRepo, until } from '../workers/fixture.js';
 import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
 import type { Provider, StreamEvent } from '../providers/types.js';
@@ -87,8 +88,8 @@ describe('the front on a model, woken by news', () => {
   };
 
   /** A chat on `dial` that has handed out one job, and that job's id. */
-  const handedOn = async (dial: 'full-auto' | 'manual'): Promise<{ readonly b: Awaited<ReturnType<typeof chatOn>>; readonly id: string }> => {
-    const b = await chatOn(await tempRepo(), MODEL);
+  const handedOn = async (dial: 'full-auto' | 'manual', at?: { readonly repo: string; readonly db: string }): Promise<{ readonly b: Awaited<ReturnType<typeof chatOn>>; readonly id: string }> => {
+    const b = await chatOn(at?.repo ?? await tempRepo(), MODEL, at?.db);
     // With no workers a job fails as it starts, and that news could wake the chat before the test's own does.
     vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
     sent.length = 0;
@@ -146,6 +147,37 @@ describe('the front on a model, woken by news', () => {
     expect(JSON.stringify(heard)).not.toMatch(/handed out|not to say/u);
     expect(transcriptLines(heard.reduce(reduce, initial(MODEL)), 80, [], { look: { depth: 'truecolor', theme: 'clay' } }).map((l) => l.map((s) => s.text).join('')).join('\n')).not.toMatch(/handed out|not to say|event:/u);
     expect(sent.slice(before).map((line) => [line.includes(`handed out has stopped before its end — #${id}: paused`), line.includes(`handed out has ended — #${id}: merged`), line.includes(`task #${id} merged by Briefy`)])).toEqual([[true, false, false], [false, true, true]]);
+    await b.stop();
+    handsOut = false;
+  });
+
+  it.each([
+    ['running', []],
+    ['paused, and the chat had said so', ['paused']],
+  ] as const)('writes the closing words of work that was %s when Briefy restarted, once', async (_how, before) => {
+    handsOut = true;
+    const at = { repo: await tempRepo(), db: join(await tempDir(), 'chat.db') }, first = await handedOn('full-auto', at), { id } = first;
+    expect(first.b.store.updateTask(id, { state: 'running' }).ok).toBe(true);
+    for (const state of before) {
+      const had = sent.length;
+      expect(first.b.store.updateTask(id, { state }).ok).toBe(true);
+      first.b.bus.emit({ type: 'task.paused', taskId: id, why: 'its plan is spent', lift: `/resume ${id}` });
+      await until(() => sent.length > had, WAIT_MS);
+      await first.b.front.idle();
+    }
+    await first.b.stop();
+    const b = await chatOn(at.repo, MODEL, at.db), had = sent.length;
+    vi.spyOn(b.tasks, 'start').mockReturnValue(undefined);
+    // Another task's news says nothing new of this one.
+    b.bus.emit({ type: 'task.failed', taskId: '99', message: 'verifier: test failed' });
+    await b.front.idle();
+    for (const state of ['queued', 'running', 'merged']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
+    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+    await until(() => sent.length > had, WAIT_MS);
+    await b.front.idle();
+    b.bus.emit({ type: 'task.failed', taskId: '98', message: 'verifier: test failed' });
+    await b.front.idle();
+    expect(sent.slice(had).map((line) => line.includes(`handed out has ended — #${id}: merged`))).toEqual([true]);
     await b.stop();
     handsOut = false;
   });

@@ -1,5 +1,6 @@
 // What the chat handed out is read off the rows its turn filed, so it is followed whatever the turn's own answer listed.
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { createBus, type Event } from '../core/events.js';
 import { fakeDone } from './completion-fixture.js';
 import { freshStore } from './fixture.js';
 import { handedOut } from './front-follow.js';
@@ -82,6 +83,27 @@ describe('the work a turn handed out', () => {
 
   it('is still going while it is being checked', () => {
     expect(dueOver(['running', 'verifying', 'done']).due).toEqual([null, null, line('has ended', 'done')]);
+  });
+
+  /** A task turn t1 filed, running, then what the chat said of it, and whether a Briefy started after that follows it. */
+  const followedAfter = (said: readonly Event[]): boolean => {
+    const { store } = followed(), bus = createBus((e) => store.nextSeq(e));
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const task = store.addTaskFrom({ kind: 'delegated', ref: 'r1:t1' }, 'work', 'implement');
+    if (!task.ok || !store.updateTask(task.value, { state: 'running' }).ok) throw new Error('not filed');
+    vi.advanceTimersByTime(5);
+    for (const e of said) bus.emit(e);
+    return handedOut({ store }).any();
+  };
+
+  it.each([
+    ['nothing more', [], true],
+    ['that a turn failed', [{ type: 'turn.error', turnId: 't2', message: 'the vendor is down' }], true],
+    ['that the person stopped it', [{ type: 'turn.error', turnId: 't2', message: 'stopped', stopped: true }], false],
+    ['that it was cleared', [{ type: 'chat.cleared' }], false],
+  ] satisfies readonly (readonly [string, readonly Event[], boolean])[])('is followed by the next Briefy where the chat last said %s', (_said, events, follows) => {
+    expect(followedAfter(events)).toBe(follows);
   });
 
   it('says what of a goal is done and what waits, each state once', () => {
