@@ -231,7 +231,7 @@ export const handlersFor = (b: Booted): { handlers: Map<string, Handler>; isBusy
   handlers.set('task.dismiss', taking(dismissParams, 'task.dismiss needs {taskId, at, why}', (p) => ok(dismissFinding({ store, curator: b.curator }, p.taskId, p.at, p.why))));
   handlers.set('memory.restore', taking(restoreParams, `memory.restore needs {text, kind}, and text under ${String(MEMORY.textMax)} bytes — ${ONE_FACT}`, async (p, who) => {
     // Only what was the person's own is again, and only where they put it back themselves.
-    return mapOk((p.owner === true && await who?.() === 'here' ? forOwner(b.curator, store) : b.curator).propose({ text: p.text, kind: asKind(p.kind) ?? 'project', tags: [], source: 'undo', here: p.here }), () => `remembered again: ${p.text}`);
+    return mapOk((p.owner === true && await who?.() === 'here' ? forOwner(b.curator, store) : b.curator).propose({ text: p.text, kind: asKind(p.kind) ?? 'project', tags: [], source: 'undo', here: p.here, theirs: true }), () => `remembered again: ${p.text}`);
   }));
   handlers.set('task.resume', taking(taskParams, 'task.resume needs {taskId}', (p) => b.tasks.resume(p.taskId, undefined, undefined, true)));
   handlers.set('task.events', taking(taskEventsParams, 'task.events needs {taskId}', (p) => mapErr(store.events(p.taskId, TASK_EVENT_LIMIT, p.types, p.before), (e) => e.message)));

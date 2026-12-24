@@ -9,7 +9,7 @@ import type { Stamped } from './events.js';
 import { err, ok, type Result } from './result.js';
 
 export type Undo =
-  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string }
+  | { readonly kind: 'call'; readonly method: string; readonly params: Record<string, unknown>; readonly says: string; readonly confirm: string; /** `says` for the person's own session, where it quotes a line that is not theirs. */ readonly unquoted?: string }
   | { readonly kind: 'none'; readonly says: string };
 
 /** A repo's rows set aside because its folder turned out to hold a different repo (`renew.ts`): the inverse is
@@ -159,15 +159,24 @@ const ranInverse = (e: Extract<Stamped, { type: 'chat.ran' }>): Undo => {
   return { kind: 'call', method: 'chat.unrun', params: { id: e.id }, says, confirm: `Take back ${quoted(e.command)}? ${n} back as ${e.changed === 1 ? 'it was' : 'they were'} before it ran; anything changed in ${e.changed === 1 ? 'it' : 'them'} since is lost too.` };
 };
 
+/** The curator is the only writer, so putting a memory back is proposing it again — with what it said. */
+const forgetInverse = (e: Extract<Stamped, { type: 'memory.forgotten' }>): Undo => ({
+  kind: 'call', method: 'memory.restore', params: { text: e.text, kind: e.kind, here: e.here, ...(e.owner === undefined ? {} : { owner: e.owner }) }, says: `remember "${e.text}" again`, confirm: '',
+  ...(e.owner === true ? {} : { unquoted: `remember m${String(e.id)} again, a line that is not the user’s own` }),
+});
+
+/** What an undo says to the chat that asked: in the person's own session (`here`), a line not theirs by its number alone. */
+export const saysTo = async (undo: Undo, who: (() => Promise<string>) | undefined): Promise<string> =>
+  (undo.kind === 'call' && undo.unquoted !== undefined && await who?.() === 'here' ? undo.unquoted : undo.says);
+
 const inverseOf = (e: Stamped, lines: Lines): Undo | null => {
   if (e.type === 'repo.renewed') return renewInverse(e);
   if (e.type === 'chat.edited') return editInverse(e);
   if (e.type === 'chat.ran') return ranInverse(e);
   const task = taskInverse(e, lines);
   if (task !== null) return task;
-  // The curator is the only writer, so putting a memory back is proposing it again — with what it said.
   if (e.type === 'memory.forgotten') {
-    return { kind: 'call', method: 'memory.restore', params: { text: e.text, kind: e.kind, here: e.here, ...(e.owner === undefined ? {} : { owner: e.owner }) }, says: `remember "${e.text}" again`, confirm: '' };
+    return forgetInverse(e);
   }
   // A project that left briefy (E7). The row and the chat leaving started again are the whole of what leaving did, so
   // putting both back is the whole of the inverse (task row 104) — and where `remove` also gave briefy's own checkouts

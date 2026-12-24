@@ -42,13 +42,15 @@ type Commands = {
   readonly kept: (id: string) => string | null;
   /** The command's answer came back: what it changed is what `^Z` puts back. */
   readonly settle: (id: string, turn: { readonly bus: EventBus; readonly turnId: string }) => void;
+  /** A call of `turnId` began: a yes given in any other turn went with its command, answered or stopped. */
+  readonly began: (turnId: string) => void;
 };
 
 /** A harness's own commands, put to `decide`, each with the project kept before it where it may lose a file. */
 export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: HarnessAsk) => Promise<string | null>): Commands => {
   const snaps = new Map<string, { readonly snap: Snap; readonly command: string }>();
-  /** The push each command in hand was given a yes for, by the command's call. */
-  const named = new Map<string, Named>(), unkept = new Set<string>();
+  /** The push each command in hand was given a yes for, and in which turn, by the command's call. */
+  const named = new Map<string, Named & { readonly turnId: string }>(), unkept = new Set<string>();
   return {
     first: async (id, call, ctx) => {
       if ((await limitOn(call, ctx)) !== null) return true;
@@ -69,9 +71,10 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
       const { tool, input, snap, why, push } = await nativeCommand(call, ctx);
       const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input }, ctx, asked);
       if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
-      if (refused === null && push !== null && callId !== undefined) named.set(callId, push);
+      if (refused === null && push !== null && callId !== undefined) named.set(callId, { ...push, turnId: ctx.turnId });
       return refused;
     },
+    began: (turnId) => { for (const [id, given] of named) if (given.turnId !== turnId) named.delete(id); },
     kept: (id) => (snaps.has(id) ? KEPT_SAID : null),
     settle: (id, { bus, turnId }) => {
       named.delete(id);

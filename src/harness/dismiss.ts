@@ -38,7 +38,7 @@ const dismissal =(d: DismissDeps, id: string, at: number, why: string): Result<s
   d.store.updateTask(id, { reviewFindings: JSON.stringify(next), review: afterDismissal(next, had) });
   // For this repo alone: it names the repo's own file and code, and every project's briefs read it (2026-11-24).
   // It quotes the reviewer, so it is not kept as the person's own words, whoever dismissed.
-  const kept = d.curator.propose({ text: `Reviewing ${placeOf({ ...finding, line: 0 })}: "${finding.claim}" was dismissed — ${why}`, kind: 'feedback', tags: [], source: `${DISMISS}${id}`, here: true, owner: undefined });
+  const kept = d.curator.propose({ text: `Reviewing ${placeOf({ ...finding, line: 0 })}: "${finding.claim}" was dismissed — ${why}`, kind: 'feedback', tags: [], source: `${DISMISS}${id}`, here: true });
   return kept.ok ? ok(`dismissed: ${finding.claim} — kept as feedback so it stops coming back`) : err(kept.error);
 };
 

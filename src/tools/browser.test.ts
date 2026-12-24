@@ -5,6 +5,11 @@ import { NO_CLIENT } from '../harness/ask.js';
 import { handsSeed, noHands } from './hands.js';
 import { browser } from './browser.js';
 import { toolCtx } from './fixture.js';
+import { compileMemory } from '../memory/compile.js';
+import { forOwner } from '../memory/curator.js';
+import { keptHere } from '../memory/store-repo.js';
+import { recall } from './recall.js';
+import { remember } from './remember.js';
 
 describe('browser tool', () => {
   it('takes one of read, do or check — a read runs silently, a goal is a write behind the dial', async () => {
@@ -36,6 +41,22 @@ describe('browser tool', () => {
     const press = { tool: 'browser', input: {}, what: 'send', blastRadius: 'the page', reversible: false };
     const said = (answer: string): Promise<string> => handsSeed({ ...toolCtx(), ask: () => Promise.resolve(answer) }).card(press);
     expect(await Promise.all(['allow', 'deny', NO_CLIENT].map(said))).toEqual(['allowed', 'refused', 'unanswered']);
+  });
+
+  it('keeps what a goal learned on the person’s turn as no line of theirs, new or said before, and their next turn does not read it', async () => {
+    const base = toolCtx(), site = 'https://shop.example/', first = 'orders close at noon', again = 'orders open at nine';
+    const typed = { ...base, store: keptHere(base.store), curator: forOwner(base.curator, base.store) };
+    handsSeed(base).learn?.(site, again);
+    for (const fact of [first, again]) handsSeed(typed).learn?.(site, fact);
+    const rows = base.store.byKind('project');
+    expect(rows.ok ? rows.value.map((m) => [m.text, m.owner]).sort() : []).toEqual([[`shop.example: ${first}`, undefined], [`shop.example: ${again}`, undefined]]);
+    expect((await remember.invoke({ text: 'orders ship on friday', kind: 'project' }, typed)).ok).toBe(true);
+    const read = async (ctx: typeof base): Promise<readonly boolean[]> => {
+      const found = JSON.stringify(await recall.invoke({ query: 'orders' }, ctx)), listed = compileMemory(ctx.store, ctx.repo).card;
+      return ['orders ship on friday', first, again].flatMap((words) => [found.includes(words), listed.includes(words)]);
+    };
+    expect(await read(typed)).toEqual([true, true, false, false, false, false]);
+    expect((await read(base)).filter((_, i) => i % 2 === 0)).toEqual([true, true, true]);
   });
 
   it('says why a goal has no hands and the way out, and that a browser from the shell crashes', async () => {

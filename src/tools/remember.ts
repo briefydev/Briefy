@@ -39,6 +39,6 @@ export const remember = defineTool({
     if (unreasoned(input)) return Promise.resolve(err(NO_REASON));
     const tags = tagsOf(input, ctx), corrects = replaces === undefined ? null : memoryIdOf(replaces);
     if (!tags.ok) return Promise.resolve(tags);
-    return Promise.resolve(toolOk(keep(ctx.curator, { ...input, tags: tags.value, ...(input.onGoal === undefined ? {} : { here: true }), source: `turn:${ctx.turnId}`, provenance: 'chat', ...(corrects === null ? {} : { replaces: corrects }) })));
+    return Promise.resolve(toolOk(keep(ctx.curator, { ...input, tags: tags.value, ...(input.onGoal === undefined ? {} : { here: true }), source: `turn:${ctx.turnId}`, provenance: 'chat', theirs: true, ...(corrects === null ? {} : { replaces: corrects }) })));
   },
 });

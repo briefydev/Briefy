@@ -113,6 +113,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
       for (const [was, left] of open) if (left.turnId !== ctx.turnId) open.delete(was);
       for (const [was, left] of edits) if (left.turnId !== ctx.turnId) edits.delete(was);
       for (const was of lines.keys()) if (!open.has(was)) lines.delete(was);
+      commands.began(ctx.turnId);
       cards.started(id, call);
       if (call.kind === 'shell') saidAsYou(ctx, { jailed: call.jailed === true, checked: call.asYou === true });
       const copy = copyFor(ctx.turnId, call, ctx.cwd);

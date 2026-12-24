@@ -1032,7 +1032,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     of a card's own answers changes nothing, wherever it is picked. A fix that quotes comments on a pull request is
     others' work from the start. A turn the chat takes by itself as you reads only work that is still yours; other cards are only counted.
   - **Your session reads only what you had Briefy remember.** A rule or fact kept from a phone, a script, a program or
-    a worker is not read there; the sandbox's session and the workers read it as before. `/memory` names those lines. To
+    a worker, or learned by a browser or app goal, is not read there; the sandbox's session and the workers read it as
+    before. `/memory` names those lines, and undoing the forgetting of one names it to your session by its number. To
     have one read, say it yourself in a terminal on this machine. What you keep with
     `/import` counts as yours where you typed it and answered its card there. Answered elsewhere, the lines are kept all
     the same, and a line says they do not count as yours yet. A review finding you dismiss quotes the reviewer, so what is
@@ -1048,7 +1049,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
     row gives the CLI's own reason), its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so). After
     Briefy restarts, or you change the chat's model or key, the chat takes no turn as you until your next line.
   - **What still asks first**: every git push, asked by git itself and read for secrets (your yes is for that one push,
-    to that place, and no other; a push that replaces commits on the remote asks again and says so, unless the command you
+    to that place, and no other, with the commits the branch holds when git starts it, and never in a later turn; a push
+    that replaces commits on the remote asks again and says so, unless the command you
     said yes to asked for that and the remote still holds there the commit its card named; deleting a branch always asks
     again), and a publish, a secret or a delete past the project that Briefy reads in the command. `^Z` puts
     back the files a command changed; where no copy can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.

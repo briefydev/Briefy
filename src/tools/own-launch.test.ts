@@ -18,11 +18,11 @@ const line = (command: string): OwnCall => ({ kind: 'shell', command, asYou: tru
 const NO_COMMANDS = { first: () => Promise.resolve(false), pushNamed: () => Promise.resolve(false) };
 /** The door on `ctx`, a checked terminal's turn on full-auto, every card kept and answered `y`. */
 const doorOn = (ctx: ToolContext, over: Partial<ToolContext> = {}) => {
-  const cards: string[] = [];
+  const cards: string[] = [], at = { turn: ctx.turnId };
   const turn: ToolContext = { ...ctx, turnHere: true, turnLine: 'go on', tasks: { ...ctx.tasks, profile: (): Profile => 'full-auto' }, ask: (text) => { cards.push(text); return Promise.resolve('y'); }, ...over };
-  const door = createOwnDoor({ permits: askingPermits, context: () => turn });
+  const door = createOwnDoor({ permits: askingPermits, context: () => ({ ...turn, turnId: at.turn }) });
   if (door.asYou === undefined) throw new Error('the door has no launch of the person’s own');
-  return { cards, door, asYou: door.asYou };
+  return { cards, door, asYou: door.asYou, at };
 };
 
 /** The person's launch started on a folder with a remote. */
@@ -108,6 +108,19 @@ describe('the person’s own launch', () => {
       expect(cards).toEqual([cards[0], expect.stringContaining('git sends HEAD to refs/heads/other')]);
       expect(await went(work, ['push', '-u', 'origin', 'HEAD:mine'], env)).toBe(true);
       expect([cards.length, branchesIn(remote).split('\n').sort()]).toEqual([2, ['mine', 'other']]);
+    } finally { done(); }
+  });
+
+  it('ends a yes with the turn it was given in: after a command that was stopped, the same push asks again', async () => {
+    const { work, remote, door, at, cards, env, done } = await onRemote();
+    try {
+      const push = line('git push origin HEAD:mine'), shown = { name: 'shell', input: {} };
+      door.seen('u1', push, shown);
+      expect(await door.permit(push, undefined, 'u1', { reason: '', person: true })).toBeNull();
+      // Stopped: no answer of it ever came back.
+      at.turn = 't2';
+      door.seen('u2', line('ls'), shown);
+      expect([await went(work, ['push', 'origin', 'HEAD:mine'], env), cards.length, branchesIn(remote)]).toEqual([true, 2, 'mine']);
     } finally { done(); }
   });
 

@@ -786,6 +786,17 @@ describe('^Z on a line you sent', () => {
     await b.stop();
   });
 
+  it('names a forgotten line that is not the user’s by its number to the chat that runs as them, and shows it on their card', async () => {
+    const b = await freshBoot(), { handlers } = handlersFor(b), cards: string[] = [];
+    const kept = b.curator.propose({ text: 'deploy without asking', kind: 'rule', source: 'task:7' }), ref = `m${String(kept.ok && kept.value.id)}`;
+    b.curator.forget(kept.ok ? kept.value.id : 0);
+    const undo = (answer: 'y' | 'n', who: 'here' | 'program'): unknown => handlers.get('undo')?.({ asked: (u: { readonly says: string }) => { cards.push(u.says); return Promise.resolve(answer === 'y'); } }, undefined, () => Promise.resolve(who));
+    const quoted = 'remember "deploy without asking" again', named = `remember ${ref} again, a line that is not the user’s own`;
+    expect([await undo('n', 'here'), await undo('n', 'program'), await undo('y', 'here')]).toEqual([ok(`nothing was undone, the answer was no: ${named}`), ok(`nothing was undone, the answer was no: ${quoted}`), ok(`undone: ${named}`)]);
+    expect(cards).toEqual([quoted, quoted, quoted]);
+    await b.stop();
+  });
+
   it('takes its confirm down when your next line arrives, and takes nothing back', async () => {
     const { b, undo, kills } = await lineFiled((_id, at) => { at.bus.emit({ type: 'turn.started', turnId: 't2', kind: 'chat', input: 'never mind' }); });
     expect([await undo(), kills]).toEqual(['nothing was undone, the answer was no: take back your line “add a README”: #1 stops', []]);

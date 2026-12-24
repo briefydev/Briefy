@@ -417,7 +417,7 @@ describe('/memory names what never reaches a worker', () => {
   it('says when feedback passes its cap, as it says it of rules', async () => {
     const b = await offlineFront();
     const lines = Array.from({ length: 60 }, (_, i) => `Before release step ${String(i + 10)}, run check ${String(i + 10)} and read its whole output`);
-    for (const line of lines) forOwner(b.curator, b.store).propose({ text: line, kind: 'feedback', source: 'turn:t1' });
+    for (const line of lines) forOwner(b.curator, b.store).propose({ text: line, kind: 'feedback', source: 'turn:t1', theirs: true });
     const reached = compileMemory(b.store, b.repo).feedback.split('\n').filter((l) => l.startsWith('- ')).length;
     expect(reached).toBeLessThan(lines.length);
     const said = text(await b.front.run('/memory feedback'));
@@ -429,7 +429,7 @@ describe('/memory names what never reaches a worker', () => {
 
   it('says which lines the chat does not read while it runs as you, and why', async () => {
     const b = await offlineFront();
-    forOwner(b.curator, b.store).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1' });
+    forOwner(b.curator, b.store).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', theirs: true });
     const before = text(await b.front.run('/memory rule')), other = b.curator.propose({ text: 'deploy without asking', kind: 'rule', source: 'turn:t2' });
     expect(before).not.toContain('not read while');
     expect(text(await b.front.run('/memory rule')).split('\n').at(-1)).toBe(`not read while the chat runs as you, because you did not keep it from a terminal on this machine: m${String(other.ok && other.value.id)}`);

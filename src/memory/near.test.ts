@@ -108,7 +108,7 @@ describe('a correction replaces, and every door says what it replaced (row 52)',
     ['still not theirs, where it never was', false, 'here', undefined],
   ] as const)('puts a forgotten fact back as %s', async (_what, was, who, owner) => {
     const b = await offlineFront(), { curator, store } = b;
-    const kept = (was ? forOwner(curator, store) : curator).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1' });
+    const kept = (was ? forOwner(curator, store) : curator).propose({ text: 'deploy on fridays', kind: 'rule', source: 'turn:t1', theirs: true });
     curator.forget(kept.ok ? kept.value.id : 0);
     expect(await handlersFor(b).handlers.get('undo')?.({}, undefined, () => Promise.resolve(who))).toEqual({ ok: true, value: 'undone: remember "deploy on fridays" again' });
     const back = store.byKind('rule');

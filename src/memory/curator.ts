@@ -229,11 +229,11 @@ export const createCurator = (store: Store, bus: EventBus, repo = ''): Curator =
 };
 
 /** The curator as the person's own session has it: it says back no words of a line that is not theirs, and what it keeps on a
- *  turn or command they `typed` is theirs, but for a proposal whose `owner` is given as undefined, which quotes others. */
+ *  turn or command they `typed` is theirs where the proposal says so (`theirs`). What a goal learned or a review said is not. */
 export const forOwner = (curator: Curator, store: Pick<Store, 'memoryById'>, { typed = true }: { readonly typed?: boolean } = {}): Curator => ({
   ...curator,
   propose: (p) => {
-    if (typed) return curator.propose({ owner: true, ...p });
+    if (typed && p.theirs === true) return curator.propose({ ...p, owner: true });
     const kept = curator.propose(p);
     return kept.ok && kept.value.replaced.some((r) => r.was?.owner !== true) ? ok({ ...kept.value, ack: keptAs(kept.value.id, []) }) : kept;
   },

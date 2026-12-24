@@ -167,7 +167,6 @@ export const importSaid = async (d: ImportDeps): Promise<string> => {
   const answer = await d.asker.ask(cardText(d.repo, lines, { left: found.left, gone }), [IMPORT, NOT_NOW], { kind: 'question', consequences, answeredHere: () => { at.here = true; } });
   if (answer !== IMPORT) return 'nothing was kept — what you taught stays only where you wrote it';
   // A yes from elsewhere imports the same, but only one at this machine's own terminal makes the lines the person's own.
-  const curator: Curator = at.here ? d.curator : { ...d.curator, propose: (p) => d.curator.propose({ ...p, owner: undefined }) };
-  const came = lines.map((line) => ({ line, result: proposeLine(curator, { text: line.text, kind: line.kind, source: `${IMPORTED}${line.file}`, tags: ['import'], here: line.here }) }));
+  const came = lines.map((line) => ({ line, result: proposeLine(d.curator, { text: line.text, kind: line.kind, source: `${IMPORTED}${line.file}`, tags: ['import'], here: line.here, ...(at.here ? { theirs: true } : {}) }) }));
   return [saidOf(came, importedReach(d.store, d.repo)), ...forgetLeft(d.curator, gone), ...unowned(d.store, came)].join('\n');
 };

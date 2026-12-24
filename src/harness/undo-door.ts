@@ -2,7 +2,7 @@
 // said what it will do. Refuses rather than guesses. Out of `handlers.ts`, which is at its line cap, with the one
 // inverse that is a door of its own: a line you sent, taken back whole (the owner, 2026-11-30).
 import { z } from 'zod';
-import { lastUndo, lineBack, type Undo } from '../core/undo.js';
+import { lastUndo, lineBack, saysTo, type Undo } from '../core/undo.js';
 import { err, ok } from '../core/result.js';
 import type { Booted } from './boot.js';
 import { taking, type Handler } from './taking.js';
@@ -43,22 +43,22 @@ const confirmed = async (b: Pick<Booted, 'asker' | 'bus'>, confirm: string): Pro
 const alsoSaid = (method: string, value: unknown): string => ((method === 'line.undo' || method === 'chat.unrun') && typeof value === 'string' && value !== '' ? ` · ${value}` : '');
 
 /** **The chat's own confirm** (`act undo`, the owner, 2026-11-30): asked on its turn of every undo, in place of the key's —
- *  a function, so it never comes over the wire, where `^Z` asks as it always has. */
+ *  a function, so it never comes over the wire, where `^Z` asks as it always has. What it reads back: `core/undo.ts saysTo`. */
 const isAsk = (f: unknown): f is UndoAsk => typeof f === 'function';
 const askedOf = (params: unknown): UndoAsk | undefined => (typeof params === 'object' && params !== null && 'asked' in params && isAsk(params.asked) ? params.asked : undefined);
 
 export const undoHandler = (b: Pick<Booted, 'asker' | 'bus' | 'store'>, handlers: ReadonlyMap<string, Handler>): Handler => async (params, signal, who) => {
   const undo = lastOf(b);
   if (undo.kind === 'none') return ok(undo.says);
-  const asked = askedOf(params);
+  const asked = askedOf(params), says = asked === undefined ? undo.says : await saysTo(undo, who);
   if (asked !== undefined || undo.confirm !== '') {
-    if (!(await (asked === undefined ? confirmed(b, undo.confirm) : asked(undo)))) return ok(`nothing was undone, the answer was no: ${undo.says}`);
+    if (!(await (asked === undefined ? confirmed(b, undo.confirm) : asked(undo)))) return ok(`nothing was undone, the answer was no: ${says}`);
     if (JSON.stringify(lastOf(b)) !== JSON.stringify(undo)) return ok(NEWER);
   }
   const run = handlers.get(undo.method);
-  if (!run) return err(`nothing here can ${undo.says}`);
+  if (!run) return err(`nothing here can ${says}`);
   const done = await run(undo.params, signal, who);
-  return done.ok ? ok(`undone: ${undo.says}${alsoSaid(undo.method, done.value)}`) : done;
+  return done.ok ? ok(`undone: ${says}${alsoSaid(undo.method, done.value)}`) : done;
 };
 
 const lineParams = z.object({ line: z.string().min(1) });

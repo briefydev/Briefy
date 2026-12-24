@@ -85,13 +85,15 @@ export const proposalSchema = z.object({
    *  repo's own files. False: where its kind puts it (`SCOPED_KINDS`) — a row put back where it was. Left out: a new
    *  line, which the person's `fresh` setting places (`curator.ts placed`), whoever proposed it. */
   here: z.boolean().optional(),
-  /** The person kept it, in a turn or a command of theirs at this machine's own terminal (`store-memories.ts Memory.owner`). */
+  /** The person kept it, in a turn or a command of theirs at this machine's own terminal (`store-memories.ts Memory.owner`).
+   *  Set by `curator.ts forOwner` alone. */
   owner: z.literal(true).optional(),
 });
 /** A proposal as the curator files it: its place decided. */
 export type Proposal = z.infer<typeof proposalSchema> & { readonly here: boolean };
-/** What callers pass: every field beyond the text may be left to its default. */
-export type ProposalInput = z.input<typeof proposalSchema>;
+/** What callers pass: every field beyond the text may be left to its default. `theirs`: the caller carries what the person had
+ *  kept, so it is their own where their session keeps it (`curator.ts forOwner`); left out, it never is. */
+export type ProposalInput = z.input<typeof proposalSchema> & { readonly theirs?: true };
 
 /** What the source of a dismissal's reason opens with, before its task. The row is `user` feedback because the owner
  *  said it, and it is the next review's to read: never a correction a later task is judged by (`spec-expand.ts
