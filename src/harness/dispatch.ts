@@ -27,15 +27,20 @@ export type Permits = (tool: Tool, input: unknown, ctx: ToolContext) => Promise<
  *  full-auto runs as auto-edits, so the chat never widens its own reach. */
 const nobodyTyped = (ctx: ToolContext): boolean => ctx.turnKind === 'event' && !fullAutoOn(ctx.tasks);
 
-/** **Behind the dial**: a `write` is a card, unless nobody is asked on the dial (`never.ts nobodyAskedFor`). An `outward`
- *  act is a card on every dial, unless the line typed this turn named that very act (`ToolDef.named`): full-auto is no
- *  consent to leave the machine. A `yours` act is the typed line made real: no card, and refused where there was no line. */
-/** The typed line was the yes: a card on top would be a second ask. */
+/** **Behind the dial** (tasks 2026-09-17 row 1): a `write` is a card — unless the dial as asked for says nobody is
+ *  asked (`never.ts nobodyAskedFor`), which is the one reading every card in the product is decided by (R7). An
+ *  `outward` act is a card on every dial: full-auto was never consent to leave the machine (§13) — unless the line
+ *  typed this turn named that very act (`ToolDef.named`). A `yours` act is
+ *  the developer's own line made real, so it raises no card at all — and is refused outright where there was no
+ *  line (2026-09-22 row 1). */
+/** The typed line was the yes: a `yours` act always, an `outward` one where the line named that very act — a
+ *  card on top would be a second ask. */
 const lineAsked = (tool: Tool, input: unknown, ctx: ToolContext, permission: Permission): boolean =>
   permission === 'yours' || (permission === 'outward' && tool.namedBy?.(input, ctx.turnLine ?? '') === true);
 
-/** **A change `^Z` takes back**: the chat's own edit of a file in its folder, kept as it was before the turn's first change
- *  (`own-door.ts keepNow`). From auto-edits up it runs unasked; at manual it is a card, as every write is. */
+/** **A change `^Z` takes back** (the owner, 2026-11-30, D1/D2): the chat's own edit of a file in its folder, kept as it
+ *  was before the turn's first change (`own-door.ts keepNow`). Auto-edits is the dial's word for edits with no card, so
+ *  from auto-edits up it runs unasked; at manual it is a card, as every write is; plan changes nothing. */
 export type UndoableEdit = Tool & { readonly undoable: (raw: unknown, cwd: string) => boolean | Promise<boolean> };
 /** Whether this call is such an edit: the tool says so of the place it changes (`tools/own.ts freeEdit`). */
 const marked = (tool: Tool): tool is UndoableEdit => 'undoable' in tool && typeof tool.undoable === 'function';
@@ -46,15 +51,17 @@ export const personTyped = (ctx: ToolContext): boolean => typedHere({ kind: ctx.
 /** What an edit hears at plan: the dial's own word, and how it moves. */
 export const PLANNED = 'the dial is at plan, so nothing is changed: say what you would change, and the user moves the dial to have it done.';
 
-/** **A phone's turn runs no program here**, and hears so before any card: the card could only have ended in this refusal. */
+/** **A phone's turn runs no program here** (security pass 2026-09-25), and hears so before any card: a card answered
+ *  on the phone could only have ended in this refusal (task row 84). */
 const fromAPhone = (tool: Tool, input: unknown, ctx: ToolContext): Decision | null => {
   const program = ctx.turnDoor === 'remote' ? (tool.programOf?.(input) ?? null) : null;
   return program === null ? null : { refused: notFromAPhone(program) };
 };
 
-/** **Briefy recovers its own work**: a resume on a turn nobody typed carries on work the user already approved, so on
- *  full-auto it runs, and below it the user answers one card. Never a task the user stopped, and never past two tries.
- *  Null: not a recovery. */
+/** **Briefy recovers its own work** (plan step 3, 2026-10-13: "it finds the cause, then waits for you — type /resume
+ *  166"). A resume the front makes on a turn nobody typed carries on work the user already approved, so it is not
+ *  refused there as every other act is: on full-auto it runs, below it the user answers one card. Never a task the user
+ *  stopped, and never past two tries: a task that failed three times waits for the user. Null: not a recovery. */
 const TRIES = 2;
 const FAILURES_READ = 500;
 /** Each time this task failed or its worker never started, oldest first, in the words it ended with. */
@@ -99,7 +106,8 @@ const dialPermits: Permits = async (tool, input, ctx) => {
   return (await recovering(tool, input, ctx)) ?? dialed(tool, input, ctx, permission);
 };
 
-/** Past a recovery: a card on a turn nobody typed, allowed on the line's word or where nobody is asked, else a card. */
+/** Past a recovery: a card on a turn nobody typed (2026-12-16: it was refused, and the person never got to say yes),
+ *  allowed on the line's word or where nobody is asked, else a card. */
 const dialed = async (tool: Tool, input: unknown, ctx: ToolContext, permission: Permission): Promise<Decision> => {
   const news = nobodyTyped(ctx);
   if (marked(tool) && ctx.tasks.profile() === 'plan' && (news || permission === 'write')) return { refused: PLANNED };

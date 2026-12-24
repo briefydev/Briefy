@@ -87,7 +87,7 @@ const stand = (): { readonly bus: EventBus; readonly events: Stamped[]; readonly
 };
 
 /** One `which node?` turn on a tool-using path, and everything it said on the bus. */
-const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Dispatcher, more: Pick<TurnOptions, 'inbox' | 'cut' | 'signal' | 'landed' | 'hidden'> & { readonly history?: readonly ChatMessage[] } = {}): Promise<{ readonly result: Awaited<ReturnType<typeof runTurn>>; readonly events: readonly Stamped[] }> => {
+const asked = async (provider: Provider, held?: (u: Usage) => number, calls?: Dispatcher, more: Pick<TurnOptions, 'inbox' | 'cut' | 'signal' | 'hidden'> & { readonly history?: readonly ChatMessage[] } = {}): Promise<{ readonly result: Awaited<ReturnType<typeof runTurn>>; readonly events: readonly Stamped[] }> => {
   const { bus, events, registry, dispatcher: own } = stand();
   const dispatcher = calls ?? own;
   const result = await runTurn({
@@ -480,8 +480,9 @@ describe('a line said while the answer works, and an answer with no words (2026-
   });
 
   it('hears what landed between two rounds, as news and never as the person’s line', async () => {
-    const sent: ChatRequest[] = [], news = [['event: task #3 done']];
-    const { events } = await asked(rounds([recalling(0), [{ type: 'delta', text: 'and #3 is done.' }]], sent), undefined, undefined, { landed: () => news.shift() ?? [] });
+    const sent: ChatRequest[] = [], calls: Dispatcher = { call: () => Promise.resolve({ ...ok('found'), news: () => 'event: task #3 done' }) };
+    const { events } = await asked(rounds([recalling(0), [{ type: 'delta', text: 'and #3 is done.' }]], sent), undefined, calls);
+    expect(sent.at(-1)?.messages.at(-2)).toMatchObject({ role: 'tool', output: 'found' });
     expect(sent.at(-1)?.messages.at(-1)).toEqual({ role: 'user', content: 'event: task #3 done' });
     expect(events.some((e) => e.type === 'turn.steered')).toBe(false);
   });

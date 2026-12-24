@@ -220,7 +220,7 @@ const rejoined = async (s: Session): Promise<void> => {
   s.o.bus.emit({ type: 'front.restarted', candidate: s.candidate.id, held: 0, carried: resumed(s), lost: true, decisions: 0, facts: 0, asks: 0 });
 };
 
-export type Turn = { /** A command of the CLI's own, sent alone: what stood in front of a line waits for the next one. */ readonly bare?: string; readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; /** What lands while it answers (`turn.ts heardSince`). */ readonly landed?: () => readonly string[]; /** Whether it filed any work (`turn.ts`). */ readonly filed?: () => boolean };
+export type Turn = { /** A command of the CLI's own, sent alone: what stood in front of a line waits for the next one. */ readonly bare?: string; readonly parentRequest?: RequestIdentity; readonly turnId: string; readonly kind: TurnKind; readonly input: string; /** Who sent the line, when not the person's own composer (`front-actions.ts lineFrom`). */ readonly from?: string; /** The state in front of the line, for the model only (`front-state.ts`). */ readonly content?: string; /** The pictures the line dropped in (`front-images.ts`). */ readonly images?: readonly Image[]; readonly signal: AbortSignal; /** Whether it filed any work (`turn.ts`). */ readonly filed?: () => boolean };
 
 /** The vendor refused the login itself: never a plan whose usage is spent, which a fresh session cannot help. */
 const loginFailed = (r: Result<TurnResult, string>): boolean => causeIn(r)?.kind === 'login';
@@ -312,7 +312,7 @@ const putTurn = async (s: Session, t: Turn): Promise<Result<TurnResult, string>>
   const keep = (messages: readonly ChatMessage[]): void => { if (t.bare === undefined) s.carry = null; (s.starts ??= []).push(at); s.history = kept(s.provider, opened(messages, s.history.length, s.provider.toolMode === 'dispatch' ? null : carry)); };
   const turn = takeModel(s.provider, s.candidate.model, base.signal);
   try {
-    const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.landed === undefined ? {} : { landed: t.landed }), ...(t.filed === undefined ? {} : { filed: t.filed }), ...(s.provider.keepsHistory ? {} : { cut: keep }), turn });
+    const result = await runTurn({ ...carriedTurn(base, t, carry, held), provider, history: s.history, inbox: () => s.inbox.splice(0), hidden: s.hidden, ...(t.filed === undefined ? {} : { filed: t.filed }), ...(s.provider.keepsHistory ? {} : { cut: keep }), turn });
     // A line it never took is still in the client's queue, and is the next turn.
     s.inbox.length = 0;
     if (!result.ok) return result;

@@ -31,7 +31,8 @@ import { createShellTurns } from './shell.js';
 import { SHUT_UNDER, type TurnResult } from './turn.js';
 import { asideFor, chatOn, managed, managedDoor, modelTurn, open, readied, reopen, resumed, settled, type Session, type Turn } from './front-session.js';
 import { createOwnDoor } from './own-door.js';
-import { EVENT_PREFIX, type Act } from './front-state.js'; import { createTold } from './front-told.js';
+import { EVENT_PREFIX, type Act } from './front-state.js';
+import { createTold } from './front-told.js';
 import { createWake, shownNews, standsOf } from './front-wake.js';
 import { planShut } from './front-offline.js';
 import { createActions, createLater, endedNews, forcedKind, holds, isAction, later, type Taken } from './front-actions.js';
@@ -225,7 +226,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       return local(o, turnId, { kind: 'command', input, answer: () => err(chosen.ok ? 'Chat choice cancelled' : chosen.error) });
     }
     const bare = await slashes.line(input, { kind, door: turnDoor, ...turnFrom }), telling = told.turn(stop.signal, { bare: bare !== null });
-    const t = await frontInput({ options: o, news: telling.opening }, { turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, filed: handed.filed(turnRef(run, context.parent, turnId)), landed: telling.landed }, context);
+    const t = await frontInput({ options: o, news: telling.opening }, { turnId, kind, input, ...(bare === null ? {} : { bare }), ...turnFrom, signal: inFlight.signal, filed: handed.filed(turnRef(run, context.parent, turnId)) }, context);
     turnParent = t.parentRequest;
     const ended = turnId;
     // The turn's scratch folder goes with it (`turn-scratch.ts`).
@@ -235,7 +236,11 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
     // Tools and cards live on through a tooled path's recovery; elsewhere they end before it, which gets a fresh signal.
     const keeps = session.provider.toolMode !== 'none';
     let acted = false, answered = false;
-    const offActed = o.bus.subscribe((e) => { if ((e.type === 'tool.called' || e.type === 'turn.delta') && e.turnId === t.turnId) { acted = true; telling.wentOn(); } });
+    const offActed = o.bus.subscribe((e) => {
+      if ((e.type !== 'tool.called' && e.type !== 'turn.delta') || e.turnId !== t.turnId) return;
+      acted = true;
+      telling.wentOn();
+    });
     try {
       const attempted = await tryCatch(() => modelTurn(session, t));
       const cancelled = t.signal.aborted;
@@ -311,8 +316,7 @@ export const createFront = (o: FrontOptions): Result<Front, string> => {
       });
     })),
     // **News holds no line up**: it is said as it is, with no model, each line naming its next command. The answer in flight
-    // reads it between two rounds or beside its next call's answer, else the next line typed carries it, and on full-auto it
-    // can be a turn (`front-follow.ts`).
+    // reads it beside its next call's answer, else the next line typed carries it, and on full-auto it can be a turn (`front-follow.ts`).
     wake: (input, how) => {
       told.lands({ lines: input.slice(EVENT_PREFIX.length).split('\n'), routine: how?.routine === true, by: how?.by });
       return local(o, how?.turnId ?? `t${String(n += 1)}`, { kind: 'event', input, ...(how?.news === undefined ? {} : { news: how.news }), answer: () => shownNews(input.slice(EVENT_PREFIX.length)) }).then((r) => { follow(); if (!r.ok) throw new Error(r.error); });
