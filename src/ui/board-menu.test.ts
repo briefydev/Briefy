@@ -25,7 +25,7 @@ const item = (of: BoardKind, label: string): number => BOARD_MENU[of].findIndex(
 const act = (of: BoardKind, label: string, key = '141'): RowMenuAct | null => rowMenuAct(on(of, key), item(of, label), FROM);
 
 const task = (over: Partial<TaskNode> = {}): TaskNode => ({
-  taskId: '141', brief: 'add a login page', state: 'running', workers: [], summary: '', startedAt: 0, endedAt: null, loaded: '', goal: '', lastAction: '', branch: 'briefy/141-login', reviewOf: null, mode: '', paused: { open: 0, since: null, ms: 0 }, dismissed: false, stage: '', checks: [], costUsd: 0, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, ...over,
+  taskId: '141', brief: 'add a login page', state: 'running', workers: [], summary: '', startedAt: 0, endedAt: null, loaded: '', goal: '', lastAction: '', branch: 'briefy/141-login', reviewOf: null, mode: '', paused: { open: 0, since: null, ms: 0 }, dismissed: false, stage: '', checks: [], costUsd: 0, estimateUsd: 0, room: false, name: '', headAt: 0, landsOn: '', inQueue: 0, inHand: false, ...over,
 });
 const box = (a: RowMenuAct | null, t: TaskNode, auto = false): ReturnType<typeof confirmOf> => (a === null ? null : confirmOf(a, { tasks: { 141: t }, auto }));
 
