@@ -3,6 +3,9 @@
 // nothing at all — no field opened, no answer went, the card stayed, and the task waited behind it with no
 // worker in the crew for as long as the card was up.
 import { describe, expect, it } from 'vitest';
+import { cardOf } from '../tools/site-cards.js';
+import { askedOf } from '../tools/weighed.js';
+import { takenSaid } from '../tools/yours.js';
 import { askedFor, mount, typeLine, type Mounted } from './drive-fixture.js';
 
 /** The escape byte, for a bracketed paste fed the way a terminal sends one. */
@@ -62,15 +65,28 @@ describe('a card that takes only words', () => {
 });
 
 describe('a card with the CLI’s own reason over its question', () => {
+  const carded = (text: string, size: { readonly cols: number; readonly rows: number }): string => {
+    const m = mount({ size });
+    m.fake.emit({ type: 'question.asked', questionId: 'q1', text, options: ['y', 'n'], kind: 'permission', seq: 1, at: 1 });
+    m.app.flush();
+    return m.frame().join('\n');
+  };
   const why = `The CLI asks first: ${Array.from({ length: 90 }, (_, i) => `reason${String(i)}`).join(' ')}`;
   it.each([[160, 44, 'Run “git push origin main”?'], [60, 24, '9 more below']])('keeps both answers under a long one at %i columns, and drops nothing unsaid', (cols, rows, end) => {
-    const m = mount({ size: { cols, rows } });
-    m.fake.emit({ type: 'question.asked', questionId: 'q1', text: `${why}\nIt publishes. Run “git push origin main”?`, options: ['y', 'n'], kind: 'permission', seq: 1, at: 1 });
-    m.app.flush();
-    const shown = m.frame().join('\n');
+    const shown = carded(`${why}\nIt publishes. Run “git push origin main”?`, { cols, rows });
     expect(shown).toContain('The CLI asks first: reason0');
     expect(shown).toMatch(/❯ 1\. .*\n.* 2\. /u);
     expect(shown).toContain(end);
+  });
+
+  it('shows what a long command would delete, and the site one wants, above the command on a narrow screen', () => {
+    const command = Array.from({ length: 40 }, (_, i) => `line ${String(i)}`).join('\n');
+    const why = takenSaid({ names: ['~/notes/a.txt', '~/notes/b.txt'], unsure: false });
+    for (const [text, says] of [[askedOf(command, why), ['~/notes/a.txt', '~/notes/b.txt']], [cardOf('example.com:443', [{ id: 'l', command }]), ['example.com:443', 'Allow it?']]] as const) {
+      const shown = carded(text, { cols: 60, rows: 30 });
+      for (const word of [...says, 'line 0', 'more below']) expect(shown).toContain(word);
+      expect(shown).toMatch(/❯ 1\. .*\n.* 2\. /u);
+    }
   });
 });
 

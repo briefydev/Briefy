@@ -32,7 +32,7 @@ import { heldWorkId, tipOf, workOf, type Work } from './landed.js';
 import { isFrom } from '../memory/work-origin.js';
 import { queueOf } from './merge-queue.js';
 import { timedOutOnly } from './verify-scope.js';
-import { REVIEW_UNREAD } from './reviewed.js';
+import { unreadSaid } from './reviewed.js';
 import { dialStill, roundOf, roundOver, retryOver, type AutoMerge } from './merge-wait.js';
 import { watchClean } from './merge-card.js';
 import { heldInShadow } from './shadow.js';
@@ -56,10 +56,11 @@ export type DispositionInput = {
   readonly soleModel?: readonly string[];
   /** How many checks the repo's contract declares right now: zero is a note on the take, never a hold (owner, 2026-12-05). */
   readonly declaredChecks: number; /** What the take notes of its checks: none of its declared ones ran; absent, the plain sentence where none are declared. */ readonly notes?: readonly string[];
+  /** Its review did not read the change: a note on the take, never a hold. */ readonly unread?: boolean;
   readonly goalId: string | null; /** Briefy's one retry of the must-fix is over (`merge-wait.ts retryOver`): on full-auto a note on the take. */ readonly over?: boolean; /** The must-fix the take leaves unfixed, as its note names them (`severity.ts openSaid`). */ readonly open?: string;
 };
 
-export type Verdict = { readonly take: boolean; readonly why: string; /** A take's notes, said on its merge line; `notes`, one a fact, on its goal's. */ readonly note?: string; readonly notes?: readonly string[]; /** Briefy's one retry of its must-fix was over (`retryOver`). */ readonly over?: boolean };
+export type Verdict = { readonly take: boolean; readonly why: string; /** Its review did not read the change, for its goal's count. */ readonly unread?: true; /** A take's notes, said on its merge line; `notes`, one a fact, on its goal's. */ readonly note?: string; readonly notes?: readonly string[]; /** Briefy's one retry of its must-fix was over (`retryOver`). */ readonly over?: boolean };
 
 /** **A review on a model that wrote part of this** (decided 2026-11-16, on the plan's "a fresh session can use the same
  *  subscription. Another model is optional"). Where the owner's roles give that writer no other reviewer, a review in a
@@ -80,14 +81,18 @@ export const disposeOf = (i: DispositionInput): Verdict => {
   return placed(i);
 };
 
+const readBy = (i: DispositionInput): { readonly how: string; readonly who: string } => {
+  if (i.unread === true) return { how: 'not reviewed', who: '' };
+  const { shared, who } = sameModelOf(i);
+  return { who, how: who !== '' ? 'reviewed' : shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed' };
+};
 /** **How the review was placed, and what checked it, said on the take**: `done` is verified work and only a red of the
  *  project's own declared check holds, so a review that is not independent, and a project with no checks or none that ran,
  *  are notes on the merge, never a hold (owner, 2026-12-05). Every model that touched the diff counts (R20 review). */
 const placed = (i: DispositionInput): Verdict => {
-  const same = sameModelOf(i), how = same.shared ? 'reviewed in a fresh session of the only model set up' : 'independently reviewed';
-  const { who } = same, left = i.open ?? (i.blocking === 0 ? '' : `${mustFixLine(i.blocking)} stand unfixed`), said = left === '' ? 'no blockers' : 'must-fix noted';
-  const notes = [who, ...(i.notes ?? []), left].filter((n) => n !== '');
-  return takeNoted(`verified · ${who === '' ? how : 'reviewed'} · ${said} · ${i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'}`, notes);
+  const left = i.open ?? (i.blocking === 0 ? '' : `${mustFixLine(i.blocking)} stand unfixed`);
+  const { how, who } = readBy(i), said = left !== '' ? ['must-fix noted'] : i.unread === true ? [] : ['no blockers'];
+  return { ...takeNoted(['verified', how, ...said, i.declaredChecks === 0 ? 'no checks declared' : 'checks declared'].join(' · '), [who, ...(i.notes ?? []), left].filter((n) => n !== '')), ...(i.unread === true ? { unread: true as const } : {}) };
 };
 
 /** The writers, known to their model, whose reviewer in the owner's roles collides with them: their own model is the
@@ -97,10 +102,8 @@ const soleModels = (wroteIt: readonly string[], reviewerFor: ((against: string) 
 
 export type Disposition = { readonly stop: () => void };
 
-/** **A verdict where no check ran vouches for nothing** (row 41, 2026-10-01): a pytest that collected no tests is
- *  `ungated` on the task's row, and a take on the checks the contract *names* would have merged it as a pass — nor one
- *  where only the task's own checks ran (`saysUngated`). **Nor one taken over red checks**, the judge's or red as before on
- *  the base. Held only where the policy would otherwise take it. */
+/** **A verdict where no check ran vouches for nothing**, nor one where only the task's own checks ran (`saysUngated`), nor
+ *  one taken over red checks. Held only where the policy would otherwise take it. */
 const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean }): string | null => {
   const verdict = newestVerdict(store, taskId);
   // **A check that only ran past its time vouches nothing either way, and where the merge queue takes the merge its
@@ -113,8 +116,6 @@ const gateHold = (store: Store, taskId: string, o: { readonly queued: boolean })
   return `${gate}${onBase === undefined ? ', and the judge took it anyway' : ''} — yours to /merge ${work} or /drop ${work}`;
 };
 const heldOn = (v: Verdict, hold: string | null): Verdict => (v.take && hold !== null ? { take: false, why: hold } : v);
-/** A review that did not read the change: a note on the take, never a hold. */
-const unreadNote = (row: TaskRow): string | null => row.review?.state === 'failed' ? REVIEW_UNREAD : null;
 
 /** What a review says of a task, as the disposition reads it. */
 type Reviewed = { readonly type: 'task.reviewed' | 'task.review-accepted'; readonly taskId: string; readonly adapter: string; readonly blockers: number; readonly blocking: number; readonly reviewTaskId: string; readonly fixTaskId: string; readonly inSession?: true | undefined };
@@ -154,19 +155,10 @@ export type DispositionOptions = {
   readonly repo?: string;
 };
 
-/** Which identities actually ran this task, from the usage the ledger already keeps: one row per leg, and a
- *  worker's id is `<adapter>-<n>`, so the set falls out of it without a schema change. `row.adapter` alone is
- *  "who ran it last" — rotation overwrites it (`tasks.ts:89`), which is how a self-review slipped through the
- *  first version of this gate.
- *
- *  **`row.model` is the same trap and was very nearly the second version's.** It is overwritten by every usage
- *  event, so it is the *last* leg's model; pairing it with each adapter that ran would stamp one leg's model
- *  onto another leg's adapter and invent an identity that never existed — and an invented identity does not
- *  collide, so full-auto would merge a genuine self-review (R20 review, and the same blocker twice).
- *
- *  So the model is only used where it is known to belong: the adapter that ran *last* is the one `row.model`
- *  describes. Every other adapter that touched this task is named without a model, which fails closed — a bare
- *  adapter collides with any identity of that adapter, which is exactly the old, safe behaviour. */
+/** Which identities actually ran this task, from the ledger: one usage row per leg, whose worker id is `<adapter>-<n>`.
+ *  `row.adapter` and `row.model` are only the last leg's, so the model is paired with that adapter alone: pairing it with
+ *  another would invent an identity that never ran, collides with nothing, and lets a self-review through. Every other
+ *  adapter is named without a model, which fails closed (`collide`). */
 const ranOn = (store: Store, row: TaskRow): readonly string[] => {
   // A finished fix is taken into the task it fixes (`round-check.ts`), so whoever wrote the fix wrote this diff too.
   const fixes = fixesOf(store, row.id);
@@ -284,7 +276,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
   /** The policy's verdict on `row` as `e` reviewed it, with the holds the policy's inputs do not carry. */
   const verdictOn = async (row: TaskRow, e: Reviewed): Promise<Verdict> => {
     const { declared: vouching, added } = await vouchingFor(o.cwd, row.branch), newest = newestVerdict(o.store, row.id), ran = verdictGate(newest, onBaseOf(o.store, row.id));
-    const hold = gateHold(o.store, row.id, { queued: await queueTakes(row.id) }), unread = unreadNote(row), wroteIt = ranOn(o.store, row);
+    const hold = gateHold(o.store, row.id, { queued: await queueTakes(row.id) }), unread = unreadSaid(o.store, row), wroteIt = ranOn(o.store, row);
     const input = {
       profile: o.profile(),
       state: row.state,
@@ -292,7 +284,7 @@ export const createDisposition = (o: DispositionOptions): Disposition => {
       wroteIt,
       reviewedBy: reviewerIdentity(o.store, e.reviewTaskId, e.adapter),
       soleModel: soleModels(wroteIt, o.reviewerFor),
-      open: openSaid(findingsOf(o.store, row.id)), declaredChecks: vouching, notes: [vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`, pinnedNote(newest?.checks ?? [])],
+      unread: unread !== null, open: openSaid(findingsOf(o.store, row.id)), declaredChecks: vouching, notes: [vouching === 0 || ran === null ? '' : saysUngated(ran) ? `${ran} on it` : ran, unread ?? '', added.length === 0 ? '' : `checks this task added itself, not counted as declared: ${added.join(', ')}`, pinnedNote(newest?.checks ?? [])],
     };
     if (row.goalId !== null) wouldTake.set(row.id, heldOn(disposeOf({ ...input, goalId: null }), hold));
     return { ...heldOn(disposeOf({ ...input, goalId: row.goalId }), hold), over: input.over };

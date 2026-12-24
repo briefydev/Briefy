@@ -26,7 +26,7 @@ import { reviewPriced } from './estimate.js';
 import { diffRead, type DiffRead } from './branch-diff.js';
 import { touchedFiles } from './review-files.js';
 import { reviewInOneCall, type CallInput } from './review-call.js';
-import { notRead, reviewMissing, reviewRan } from './reviewed.js';
+import { reviewMissing } from './reviewed.js';
 import { blockingIn, firstNamed, mustFixLine, reviewFact, reviewFailed, standingRow } from './severity.js';
 import { depthOf, landedAlready, reviewWork, startWithChanges, resumeFiledReview, endUnreviewed, readsAgain, unreadOn, type Unread, shownSince, standsUnchanged, waivedTrivial } from './review-size.js';
 import { atOnce, roundLine, roundNotes, sentTo, takeFix, unstartedNotes, whyDown } from './round-check.js';
@@ -37,7 +37,7 @@ import { feedbackOwed } from './kept-session.js';
 import { DEFAULT_CONFIG, type Config } from '../core/config.js';
 import type { Asker } from './ask.js';
 import { reviewWarnings } from './review-warnings.js';
-import { billedReview, fileReviewTask, reportOf, reviewable, reviewerUnavailable, reviewFindings, reviewLineOf, shortReview, refusedReview, verifiedPins, verifiedRed, verifiedTests, type ReviewAt, type ReviewerJob } from './review-session.js';
+import { answerIn, billedReview, fileReviewTask, reportOf, reviewable, reviewerUnavailable, reviewLineOf, shortReview, refusedReview, verifiedPins, verifiedRed, verifiedTests, type ReviewAt, type ReviewerJob } from './review-session.js';
 export { independentReviewAssignments } from './review-session.js';
 
 /** on: every task you asked for is reviewed when it finishes · off: only `/review <task>` does. */
@@ -52,10 +52,14 @@ const unheld = (read: Result<DiffRead, string>): string | null =>
 
 export const asReviewMode = (text: string): ReviewMode | null => (text === 'on' || text === 'off' ? text : null);
 
-/** A fresh verdict retires the failed review's retry hint; standing blockers supply their own action. */
+/** What one reviewer leaves the next: what it found, and what it could not read. */
+type Handed = { readonly findings: readonly Finding[]; readonly unread?: string };
 /** A verdict's own fact on the board row: what it counted, how sure it was, and the commit it read. */
-const verdictFact = (findings: readonly Finding[], v: { readonly confidence?: number | null | undefined; readonly upTo: string | null }): RowReview =>
-  reviewFact(findings, { confidence: v.confidence ?? null, upTo: v.upTo ?? '' });
+const verdictFact = (findings: readonly Finding[], v: { readonly confidence?: number | null | undefined; readonly upTo: string | null; readonly unread?: string | undefined }): RowReview => {
+  const fact = reviewFact(findings, { confidence: v.confidence ?? null, upTo: v.upTo ?? '' });
+  return v.unread === undefined ? fact : reviewFailed(fact);
+};
+/** A fresh verdict retires the failed review's retry hint; standing blockers supply their own action. */
 const reviewAction = (review: TaskRow['review']): { readonly lastAction?: string } => review?.state === 'failed' ? { lastAction: '' } : {};
 
 export type Review = {
@@ -117,7 +121,7 @@ export const createReview = (o: ReviewOptions): Review => {
   const warnings = reviewWarnings(o);
   const pricedSummary = (id: string, line: string): void => { if (rowOf(id)?.state !== 'paused') o.store.updateTask(id, { summary: line }); };
 
-  const start = (row: TaskRow, quick: readonly Finding[] = []): Result<string, string> => {
+  const start = (row: TaskRow, before: Handed = { findings: [] }): Result<string, string> => {
     if (stopped) return err('the review loop is stopped');
     if (!row.branch) return err(`task #${row.id} has no branch to review`);
     // A merge can land while the diff was read.
@@ -132,7 +136,7 @@ export const createReview = (o: ReviewOptions): Review => {
     const listed = o.store.tasks();
     const price = reviewPriced(listed.ok ? listed.value : []);
     warnings.before(row);
-    const filed = file(reviewLineOf(row, 'git', { ...at(row), quick }), 'review', row, { ...(independent ? reviewAt(row, row.branch) : { from: row.branch }), price });
+    const filed = file(reviewLineOf(row, 'git', { ...at(row), quick: before.findings, ...(before.unread === undefined ? {} : { unread: before.unread }) }), 'review', row, { ...(independent ? reviewAt(row, row.branch) : { from: row.branch }), price });
     if (!filed.ok) sayNoReview(row.id, '', filed.error);
     else pricedSummary(filed.value, `review of #${row.id} · ${price.line}`);
     return filed;
@@ -164,7 +168,7 @@ export const createReview = (o: ReviewOptions): Review => {
    *
    *  `confidence` and `upTo` (the head it read) go on the board row's review where the review knows them. */
   const effectiveFindings = (row: TaskRow, found: readonly Finding[]): readonly Finding[] => supersededKept(storedFindings(o.store, row.id), found);
-  const verdict = (reviewed: TaskRow, v: { readonly found: readonly Finding[]; readonly by: string; readonly reviewTaskId: string; readonly of: TaskRow; readonly confidence?: number | null | undefined; readonly upTo: string | null }): void => {
+  const verdict = (reviewed: TaskRow, v: { readonly found: readonly Finding[]; readonly by: string; readonly reviewTaskId: string; readonly of: TaskRow; readonly confidence?: number | null | undefined; readonly upTo: string | null; /** What it could not read: the row and every line say the work is not reviewed. */ readonly unread?: string | undefined }): void => {
     // What the owner overruled stays so, restated or not (S146), before anything else reads the list.
     const found = effectiveFindings(reviewed, v.found);
     const spent = roundSpent(reviewed), send = spent ? [] : blockingIn(found);
@@ -178,7 +182,7 @@ export const createReview = (o: ReviewOptions): Review => {
     // `/report N` and `/dismiss` each read an empty list while four `must-fix` stood. The event carries the same
     // list in the same commit (R29).
     // Where the must-fix go is decided once, here, and carried on the event: every line about them reads it (`fix-line.ts`).
-    const said = { taskId: reviewed.id, blockers: sent.length, blocking: blockingIn(findings).length, fixTaskId: filed, ...(sent.length === 0 ? {} : session) };
+    const said = { taskId: reviewed.id, blockers: sent.length, blocking: blockingIn(findings).length, fixTaskId: filed, ...(sent.length === 0 ? {} : session), ...(v.unread === undefined ? {} : { unread: v.unread }) };
     o.store.updateTask(reviewed.id, { reviewFindings: JSON.stringify(findings), review: verdictFact(findings, v), ...reviewAction(reviewed.review), ...standingRow({ ...said, room: reviewed.room !== '' }), ...line });
     o.bus.emit({ type: 'task.reviewed', reviewTaskId: v.reviewTaskId, adapter: v.by, ...said, findings: findings.slice(0, REVIEW.findingsShown).map((f) => ({ path: f.path, line: f.line, severity: f.severity, claim: clip(f.claim) })) });
     // Where the session takes nothing, its kept checkout goes back.
@@ -194,7 +198,7 @@ export const createReview = (o: ReviewOptions): Review => {
   /** What a round settled, set down on the work as a note: its row, and the word the disposition takes the work on. */
   const noted = (of: TaskRow, findings: readonly Finding[], at: { readonly upTo: string; readonly line: string; readonly took: readonly Finding[] }): void => {
     const now = rowOf(of.id) ?? of, last = verdictsOf(of.id).at(-1);
-    o.store.updateTask(of.id, { reviewFindings: JSON.stringify(findings), review: reviewFact(findings, { confidence: now.review?.confidence ?? null, upTo: at.upTo }), lastAction: at.line });
+    o.store.updateTask(of.id, { reviewFindings: JSON.stringify(findings), review: verdictFact(findings, { confidence: now.review?.confidence, upTo: at.upTo, unread: last?.unread }), lastAction: at.line });
     o.bus.emit({ type: 'task.review-accepted', taskId: of.id, reviewTaskId: last?.reviewTaskId ?? '', adapter: last?.adapter ?? '', upTo: at.upTo, followups: '', noted: at.line, findings: at.took.map((f) => ({ path: f.path, line: f.line, severity: f.severity, claim: clip(f.claim) })) });
   };
   /** A round that could not start — its session not reopened, or not delivered after a restart: what it was to take is a note. */
@@ -220,9 +224,8 @@ export const createReview = (o: ReviewOptions): Review => {
   const owedFeedback = (): void => { rows().filter((r) => r.reviewOf === null && feedbackOwed(r)).forEach(sessionRound); };
   queueMicrotask(() => { if (!feedback.signal.aborted) owedFeedback(); });
 
-  /** What the reviewed task is told when its review did not happen: the row it was on, the reviewer's own
-   *  reason, and the door back. Said once, from both endings a review has (`task.done` with a report that read
-   *  nothing, and `task.failed`), because to the task being reviewed they are the same fact — nobody read it. */
+  /** What the reviewed task is told when its review did not happen: the row it was on, the reason, and the door back. Said
+   *  once, from every ending that leaves no answer. */
   const sayNoReview = (reviewedId: string, reviewTaskId: string, why: string): void => {
     const detail = reviewMissing({ taskId: reviewedId, reviewTaskId, why });
     if (rowOf(reviewedId)?.lastAction !== detail) { o.store.updateTask(reviewedId, { review: reviewFailed(rowOf(reviewedId)?.review), lastAction: detail }); o.bus.emit({ type: 'task.alert', taskId: reviewedId, kind: 'declared', detail }); }
@@ -245,21 +248,15 @@ export const createReview = (o: ReviewOptions): Review => {
     const reviewed = review.reviewOf === null ? null : rowOf(review.reviewOf);
     if (reviewed === null) return;
     if (verdictsOf(reviewed.id).some((e) => e.reviewTaskId === review.id)) return;
-    const report = reportOf(review);
-    // **A review that could not read the change files no verdict**: "I could not read it" is never "nothing was found", and earlier findings stand.
-    if (report === null || !reviewRan(report)) {
-      sayNoReview(reviewed.id, review.id, report === null ? 'the review left no readable report' : notRead(report));
-      return;
-    }
-    const found = reviewFindings(report);
-    if (!found.ok) {
-      sayNoReview(reviewed.id, review.id, found.error);
-      return;
-    }
+    // **A review that could not read the change is no verdict of a clean one**: "I could not read it" is never "nothing was found".
+    const answer = answerIn(reportOf(review));
+    if (!answer.ok) { sayNoReview(reviewed.id, review.id, answer.error); return; }
+    const { findings: found, ...said } = answer.value, read = review.base ?? '';
+    if (said.unread !== undefined && !fullReads.has(readKey(reviewed, read))) { fullRead(reviewed, read, answer.value); return; }
     warnings.after(reviewed, review);
     // The review's checkout was cut at the reviewed branch's head (`worktree.ts` forks it there): its base is the head it
     // read, and a branch that has moved on since is newer work this verdict never read, so it cannot settle it.
-    await pinnedVerdict(reviewed, { found: found.value, by: review.adapter ?? '', reviewTaskId: review.id, of: review, confidence: report.confidence, upTo: review.base });
+    await pinnedVerdict(reviewed, { found, by: review.adapter ?? '', reviewTaskId: review.id, of: review, ...said, upTo: review.base });
   };
 
   /** A quick review's bounded job: filed on its own row, its own spend, its filing said on the task it reads. */
@@ -270,12 +267,19 @@ export const createReview = (o: ReviewOptions): Review => {
 
   /** One call with the diff on the other model, or in a fresh session of the writer's own where the owner's roles give
    *  no other (`review-state.ts quickReviewer`), concluded as a session would be. A call that cannot be made, or that
-   *  asks for a session, is the session review instead, which is handed what the call `found`. */
-  const missedCall = (row: TaskRow, why: string, detail = `review: one call could not be made — ${why} · a reviewer session reads it instead`, found: readonly Finding[] = []): void => {
+   *  asks for a session, is the session review instead, which is handed what the call `said`. */
+  const missedCall = (row: TaskRow, why: string, detail = `review: one call could not be made — ${why} · a reviewer session reads it instead`, said: Handed = { findings: [] }): void => {
     if (!reviewCurrent(row)) return;
     if (why.startsWith(REVIEW_REFUSAL)) { sayNoReview(row.id, '', why); return; }
     o.bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail });
-    start(row, found);
+    start(row, said);
+  };
+  /** **A review that could not read the change is retried once a commit**, by a full review told why. The second is the
+   *  last: the work goes on, said as not reviewed. */
+  const fullReads = new Set<string>(), readKey = (row: TaskRow, head: string): string => `${row.id} ${head}`;
+  const fullRead = (row: TaskRow, head: string, said: Handed): void => {
+    fullReads.add(readKey(row, head));
+    missedCall(row, '', `review: full · ${said.unread === undefined ? 'the quick reviewer asked for a session' : `the reviewer could not read ${said.unread}`} — a reviewer reads the branch`, said);
   };
   /** The one call's question for this row as it stands, or why there is none: the diff unread, or too big for one call. */
   const callFor = async (row: TaskRow): Promise<{ readonly read: Result<DiffRead, string>; readonly whole: string | null; readonly input?: CallInput }> => {
@@ -295,7 +299,7 @@ export const createReview = (o: ReviewOptions): Review => {
     // unattributed aside its cost reached no row, no `/report` and no sum of what the task cost.
     billedReview(o, row);
     if (!called.ok) { missedCall(row, called.error); return; }
-    if (called.value.session === true) { missedCall(row, '', 'review: full · the quick reviewer asked for a session — a reviewer reads the branch', called.value.findings); return; }
+    if (called.value.session === true) { fullRead(row, read.ok ? read.value.head : '', called.value); return; }
     await pinnedVerdict(row, { found: called.value.findings, by: called.value.by, reviewTaskId: '', of: row, upTo: read.ok ? read.value.head : '' });
   };
 
@@ -304,14 +308,8 @@ export const createReview = (o: ReviewOptions): Review => {
   const fixedBy = (fix: TaskRow): TaskRow | null => (reviewing(fix.id) ? null : owedBy(o.store, fix));
   const wanted = (row: TaskRow): boolean => mode === 'on' && reviewable(o.store, row);
 
-  /** **An ending that produces no review is still an ending** (2026-09-22 drive, row 5, second half). The loop
-   *  closes at the two moments a *review* produces — a verdict with no fix coming, and a fix round ending
-   *  (`disposition.ts standsAt`) — and two endings produce no review at all: the judge reading a change as its
-   *  own review, which is the drive's own task #3, and `/review off`. Nothing was listening for either, so
-   *  under full-auto they were neither taken nor mentioned, exactly as #8 was not.
-   *
-   *  This loop is the one place that knows which of them a task had. A task with nothing on a branch has
-   *  nothing standing anywhere, so it closes nothing. */
+  /** **An ending that produces no review is still an ending**: a change waived or `/review off` closes the loop too
+   *  (`disposition.ts nobodyRead`), and only this loop knows which a task had. Nothing on a branch closes nothing. */
   const unreviewed = (row: TaskRow, why: Unread): void => { endUnreviewed(o.bus, row, why); };
 
   /** **How much review the change is worth** (fix 3 gate c; measured since task row 60, `review-size.ts`): a session for

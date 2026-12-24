@@ -189,12 +189,8 @@ export const unreadOn = async (d: Pick<WorkDeps, 'repo'>, row: TaskRow): Promise
   return changed.ok && changed.value.length === 0 ? 'quiet' : null;
 };
 
-/** A finished task nothing will read (`review.ts unreviewed`). A waived review is said on the row by both roads to it,
- *  with the command that reads the change anyway: a trivial task with own calls on said nothing there at all. A task
- *  with nothing on a branch has nothing standing anywhere, so it closes nothing. */
-/** **With nobody to ask, a review that read nothing is filed again once** (go-http, 2026-12-05: refused, and the work sat
- *  unmerged with nobody asked); read nothing again, the work ends unread, which full-auto takes with that note
- *  (`disposition.ts nobodyRead`). The same review's two endings count once. */
+/** **With nobody to ask, a review that gave no answer is filed again once**; with none again, the work ends unread, which
+ *  full-auto takes with that note (`disposition.ts nobodyRead`). The same review's two endings count once. */
 export const readsAgain = (d: { readonly unattended: (() => boolean) | undefined; readonly rowOf: (id: string) => TaskRow | null; readonly start: (row: TaskRow) => unknown; readonly unread: (row: TaskRow) => void }): ((id: string, reviewTaskId: string) => void) => {
   const first = new Map<string, string>();
   return (id, reviewTaskId) => {
@@ -202,6 +198,8 @@ export const readsAgain = (d: { readonly unattended: (() => boolean) | undefined
     if (d.unattended?.() === true && row?.state === 'done' && (was !== reviewTaskId || was === '')) { if (was === undefined) { first.set(id, reviewTaskId); d.start(row); } else d.unread(row); }
   };
 };
+/** A finished task nothing will read (`review.ts unreviewed`): a waived review is said on the row, with the command that reads
+ *  it anyway. A task with nothing on a branch closes nothing. */
 export const endUnreviewed = (bus: EventBus, row: TaskRow, why: Unread): void => {
   if (why === 'waived') bus.emit({ type: 'task.alert', taskId: row.id, kind: 'declared', detail: `review: none · ${notReviewed(row.brief)} — /review ${row.id} reads it anyway` });
   if (row.branch !== null && row.branch !== '') bus.emit({ type: 'task.unreviewed', taskId: row.id, why });

@@ -7,7 +7,7 @@
 // its span and its spend are written the way every screen writes them. The board is one more way of *reading*
 // the crew, so it can never say a thing about a row the sidebar or the chat would say differently.
 import { columnOf } from '../../core/board.js';
-import { followsItsWork, landsElsewhere, nothingOfYours } from './board-waits.js';
+import { followsItsWork, landsElsewhere, nothingOfYours, readyKind, reviewOut } from './board-waits.js';
 import { afterOf } from '../../core/words.js';
 import { executionFor } from '../verification.js';
 import { forTask, offerRow, type Chip } from '../offer.js';
@@ -122,8 +122,7 @@ export const loudKind = (kind: BoardKind): boolean => kind === 'card' || kind ==
 const kindOf = (f: FrameInput, t: TaskNode): Kind | null => {
   const column = columnOf(t.state, { waiting: f.live.waiting.has(t.taskId), review: landsElsewhere(t) });
   if (column === 'needs you') return 'answer';
-  // A finished row waits on your merge — or on the merge queue, which is landing it (`tree.ts inQueue`).
-  if (column === 'ready') return t.inQueue > 0 ? 'landing' : 'merge';
+  if (column === 'ready') return readyKind(t);
   if (column === 'failed') return nothingOfYours(t) ? null : 'failed';
   if (column === 'running') return runningKind(f, t);
   if (column === 'inbox') return t.state === 'paused' ? 'resume' : startingTask(t) ? 'starting' : 'queued';
@@ -152,7 +151,7 @@ const queuedWord = (t: TaskNode): string => {
 
 const wordText = (t: TaskNode, kind: Kind, w: WorkerNode | undefined): string => {
   if (hasLanded(t, kind)) return t.state === 'merged' ? 'landed' : 'on goal';
-  if (kind === 'working') return t.stage === 'verify' ? 'testing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
+  if (kind === 'working') return t.stage === 'verify' ? 'testing' : reviewOut(t) ? 'reviewing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
   return kind === 'queued' ? queuedWord(t) : WORDS[kind];
 };
 const wordInk = (kind: Kind): Ink => kind === 'answer' || kind === 'asks' ? 'warn' : kind === 'merge' ? 'ok' : kind === 'failed' ? 'fail' : 't3';
@@ -183,7 +182,7 @@ const bodyOf = (input: RowInput): string => {
   // A starting row says its step, a queued one what it waits on (row 59) — it showed the brief, and nothing said why.
   const why = currentWords(input);
   const said = why !== '' ? why : t.brief;
-  // A done row's must-fix that no fix task took is said before its summary (S137): it read the summary alone.
+  // A done row's must-fix that no fix task took, or a review that could not read it, is said before its summary (S137): it read the summary alone.
   const body = kind === 'merge' && saysStanding(t.lastAction) ? `${t.lastAction}${SEP}${said}` : said;
   return input.execution === '' ? body : `${body}\n${input.execution}`;
 };

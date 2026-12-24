@@ -12,7 +12,7 @@ import { findingsOf, foundLines } from './findings.js';
 import { fixesOf } from './review.js'; import { mustFixLine, unfixedIn } from './severity.js';
 import { FILED_READ, filedEvent } from './filed-word.js';
 import { namesWork } from '../ui/links.js';
-import { REVIEW_UNREAD } from './reviewed.js';
+import { unreadSaid } from './reviewed.js';
 import { TEST_FILES_NAMES } from './test-files.js'; import { PROVEN } from './verify.js';
 import { shortened } from '../core/phrase.js';
 import { titledText, wholeTitleOf } from '../ui/work-title.js';
@@ -79,8 +79,8 @@ const counted = (found: readonly Finding[]): string => {
 const fixTask = (id: string): string => `fix (Briefy task ${id})`;
 /** What the review found, as a count, and what the one fix round did with it. */
 const reviewed = (store: Store, row: TaskRow): readonly string[] => {
-  const found = findingsOf(store, row.id), left = unfixed(found);
-  if (row.review?.state === 'failed') return [`review: ${[REVIEW_UNREAD, ...left].join(' · ')}`];
+  const found = findingsOf(store, row.id), left = unfixed(found), unread = unreadSaid(store, row);
+  if (unread !== null) return [`review: ${[unread, ...left].join(' · ')}`];
   const fixes = fixesOf(store, row.id);
   // A fix whose round left nothing standing: the PR still says what was fixed (`round-check.ts`).
   if (found.length === 0 && fixes.length > 0) return ['review: its must-fix were fixed and re-checked clean', ...fixes.map((f) => `  - ${fixTask(f.id)}${f.summary === '' ? '' : ` — ${f.summary}`}`)];

@@ -28,6 +28,7 @@ import { prTask } from './pr-open.js';
 import { git as inRepo, mergeTask } from './results.js';
 import { roundClosed, takesItself } from './room-study.js';
 import { blockingIn } from './severity.js';
+import { couldNotRead } from './reviewed.js';
 import { verifyWorktree, type Check } from './verify.js';
 import { plural, unmarked } from '../core/words.js';
 import { shortOfIdentity } from '../providers/models.js';
@@ -51,7 +52,7 @@ export type Checked = { readonly completion?: CompletionRef; readonly passed: bo
 type Found = Pick<Finding, 'path' | 'line' | 'claim'> & { readonly severity: string };
 
 /** What another model found, or why nobody read it. */
-export type Read = { readonly by: string; readonly findings: readonly Found[] } | { readonly none: string };
+export type Read = { readonly by: string; readonly findings: readonly Found[]; readonly unread?: string | undefined } | { readonly none: string };
 
 /** The card's three answers: the work into the branch it lands on, out as a pull request, or back to the room. */
 export const TAKE = 'take it';
@@ -176,10 +177,11 @@ const checkLine = (c: Check): string => `${CHECK_MARK[checkStatus(c)]} ${c.name}
 const readLines = (r: Read): readonly string[] => {
   if ('none' in r) return [`review: none — ${r.none}`];
   const blocking = blockingIn(r.findings);
-  if (blocking.length === 0) return [`review by ${shortOfIdentity(r.by)}: nothing blocks (${String(r.findings.length)} noted)`];
+  const unread = r.unread === undefined ? [] : [couldNotRead(r.unread)];
+  if (blocking.length === 0) return unread.length > 0 ? unread : [`review by ${shortOfIdentity(r.by)}: nothing blocks (${String(r.findings.length)} noted)`];
   const named = blocking.slice(0, NAMED_BLOCKERS).map((f) => `  ✗ ${claimAt({ ...f, claim: oneLine(f.claim) })}`);
   const more = blocking.length > NAMED_BLOCKERS ? [`  …and ${String(blocking.length - NAMED_BLOCKERS)} more — /review <task> reads them all`] : [];
-  return [`review by ${shortOfIdentity(r.by)}: ${String(blocking.length)} blocking`, ...named, ...more];
+  return [...unread, `review by ${shortOfIdentity(r.by)}: ${String(blocking.length)} blocking`, ...named, ...more];
 };
 
 /** The ready card: what the room's CLI claimed, beside what was verified. */
