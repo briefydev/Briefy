@@ -7,9 +7,9 @@
 // it names every path that conflicts and emits `merge.conflicted`, and this files the fix: a task that brings your
 // branch into the work and keeps both sides — on a goal, a task of the goal; on a task's or an agent's work, a task cut
 // from its tip. A new fix only where the last is spent and your branch has moved since, three at most, and never a fix of
-// a fix: no loop. A fix that lands carries the work it was cut from, if that work has not moved since; work that lands by
-// any other route ends its open fixes, whose branches stay. A repo that lands
-// by rebase is told the conflict is its own: a fix that merges your branch in cannot be rebased on it.
+// a fix: no loop. A fix that lands carries the work it was cut from, if that work has not moved since; work that lands
+// another way ends its open fixes. A repo that lands by rebase is told the conflict is its own: a fix that merges your
+// branch in cannot be rebased on it.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { EventBus, Stamped } from '../core/events.js';
@@ -30,7 +30,7 @@ import { wayFor } from './merge-way.js';
 import { WATCHED } from './pr-outside.js';
 import { rowWait } from './row-wait.js';
 import { moveTask, rowSaved } from './task-row.js';
-import { endedForStop } from './task-stop.js';
+import { endedForStop, taskStopRevision } from './task-stop.js';
 import { fileChild } from './accounting-parent.js';
 import { saveFinal } from './kept-saved.js';
 
@@ -64,8 +64,7 @@ type Next = { readonly kind: 'going'; readonly id: string } | { readonly kind: '
 const nextFix = (store: Pick<Store, 'tasks'>, row: Work, tip: string): Next => {
   if (isFrom(row, 'land')) return { kind: 'yours' };
   const fixes = taskRows(store).filter((r) => isFrom(r, 'land') && r.origin?.ref === row.id);
-  // One asked to stop may still be running: it settles nothing any more.
-  const going = fixes.find((f) => (f.stopReason ?? '') === '' && onItsWay(row, f.state));
+  const going = fixes.find((f) => (f.stopReason ?? '') === '' && onItsWay(row, f.state)); // one asked to stop settles nothing
   if (going !== undefined) return { kind: 'going', id: going.id };
   const last = fixes.at(-1);
   return fixes.length < FIX_LIMIT && (last === undefined || last.origin?.facts?.tip !== tip) ? { kind: 'file' } : { kind: 'yours' };
@@ -157,29 +156,29 @@ const carried = async (d: LandFixDeps, e: Of<'task.merged'>): Promise<void> => {
   }
 };
 
-/** Whether the fix is on its way in itself: a merge of it running, the merge queue holding it, or its pull request open —
- *  and where the store cannot say, it is left alone. */
+/** Whether the fix is landing itself: merging, in the merge queue or on an open pull request — or the store cannot say. */
 const landing = (store: Store, fix: TaskRow): boolean => {
   const pr = store.prOf(fix.id);
   return stillMerging(fix.id) || rowWait(fix)?.kind === 'evidence' || !pr.ok || WATCHED.has(pr.value?.state ?? '');
 };
 
+/** A work's own fix not over yet, and not asked to stop. A goal's fix is the goal's. */
+const open = (fix: TaskRow): boolean =>
+  isFrom(fix, 'land') && fix.goalId === null && (fix.stopReason ?? '') === '' && (fix.state === 'done' || !endedForStop(fix.state));
+
 /** **The open fixes of work that has merged without them.** `just` is work whose merge was said this moment; any other is
- *  read back from its row, and there a fix you resumed after a stop is yours and goes on. A goal's fix is the goal's. */
+ *  read back from its row, and there a fix you resumed after a stop is yours and goes on. */
 const overtaken = (store: Store, just = ''): readonly { readonly fix: TaskRow; readonly work: string }[] =>
-  taskRows(store).flatMap((fix) => {
-    const work = fix.origin?.ref ?? '';
-    if (!isFrom(fix, 'land') || fix.goalId !== null || (fix.stopReason ?? '') !== '' || (fix.state !== 'done' && endedForStop(fix.state))) return [];
-    if (work !== just && (fix.stopRevision ?? 0) > 0) return [];
-    return taskIn(store, work)?.state === 'merged' && !landing(store, fix) ? [{ fix, work }] : [];
+  taskRows(store).filter(open).flatMap((fix) => {
+    const work = fix.origin?.ref ?? '', resumed = work !== just && taskStopRevision(fix) > 0;
+    return !resumed && taskIn(store, work)?.state === 'merged' && !landing(store, fix) ? [{ fix, work }] : [];
   });
 
-/** A fix with nothing left to settle, over: a finished one closed where it stands, any other stopped as `/kill` stops it.
- *  Its row keeps its report and its branch. */
+/** A finished fix closed where it stands, any other stopped as `/kill` stops it: its report and its branch stay. */
 const endFix = (d: LandFixDeps, { fix, work }: ReturnType<typeof overtaken>[number]): void => {
   const why = `${STOPPED_BY_BRIEFY}: its work landed without it: task #${work} is merged, so nothing is left to bring in${(fix.branch ?? '') === '' ? '' : `; its branch ${fix.branch ?? ''} is kept`}`;
   if (fix.state === 'done') {
-    const revision = fix.stopRevision ?? 0;
+    const revision = taskStopRevision(fix);
     rowSaved(d.bus, fix.id, moveTask(d, { id: fix.id, expectedState: 'done', expectedStopRevision: revision }, { state: 'failed', fromStates: ['done'], summary: why, lastAction: '', stopReason: why, stopRevision: revision + 1 }, { type: 'task.failed', message: why }));
     return;
   }
@@ -206,10 +205,10 @@ export const createLandFix = (d: LandFixDeps): { readonly stop: () => void } => 
   return {
     stop: d.bus.subscribe((e) => {
       if (e.type === 'merge.conflicted') fileFix(d, e);
-      else if (e.type === 'task.merged') {
-        void carried(d, e);
-        if (overtaken(d.store, e.taskId).length > 0) void sweep(e.taskId);
-      } else if (e.type === 'turn.done') void sweep();
+      else if (e.type === 'turn.done') void sweep();
+      if (e.type !== 'task.merged') return;
+      void carried(d, e);
+      if (overtaken(d.store, e.taskId).length > 0) void sweep(e.taskId);
     }),
   };
 };
