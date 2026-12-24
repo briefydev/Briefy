@@ -154,7 +154,7 @@ describe('the repo’s explicit CLI chat choice', () => {
       const several = turnText(await front.run(`${line} gpt-5.6-luna`));
       for (const id of both) expect(several, line).toContain(id);
       expect(asked('gpt-5.6-luna'), line).toBe(several.trim());
-      expect(turnText(await front.run(`${line} qwen3:8b`)), line).toMatch(/^Chat model(?: is now|:) qwen3:8b · this machine/u);
+      expect(turnText(await front.run(`${line} qwen3:8b`)), line).toMatch(/^Chat model(?: is now|:) qwen3:8b · paid by this machine/u);
       expect([front.candidate, settings.config().roles['/a']], line).toEqual(['ollama:qwen3:8b', { front: 'ollama:qwen3:8b' }]);
     }
   });
