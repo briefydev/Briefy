@@ -177,8 +177,9 @@ describe('a short status with details on request', () => {
       const done = (mode: string): string => { const t = b.store.addTask(`work for ${mode}`, mode); if (!t.ok) throw t.error; const saved = fakeWorkerDone(b.store, t.value, b.bus); if (!saved.ok) throw saved.error; return t.value; };
       const [one, two] = [done('implement'), done('implement')];
       done('review');
-      const kept = b.store.updateTask(done('implement'), { change: { added: 0, removed: 0, files: 0 } });
-      expect(kept.ok).toBe(true);
+      const empty = done('implement');
+      b.bus.emit({ type: 'task.verified', taskId: empty, passed: false, checks: [{ name: 'committed', ok: false, evidence: 'nothing was committed', rule: '', empty: true }] });
+      expect(b.store.updateTask(empty, { change: { added: 0, removed: 0, files: 0 } }).ok).toBe(true);
       expect(text(await b.front.run('/status')).split('\n')).toContain(`Ready to merge: #${one}, #${two} · /merge ${one}`);
     } finally { await b.stop(); }
   });

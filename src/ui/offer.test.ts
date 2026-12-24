@@ -37,9 +37,9 @@ describe('the next move as a chip (T19 row 2)', () => {
       expect(['done', 'running', 'failed'].map((state) => keysOf({ reply: 'task #12', said: '', tasks: [{ ...row('12', state), mode }], selected: '12' })), mode).toEqual([[], ['p'], ['r']]);
     }
   });
-  it('offers no merge and no diff for finished work whose branch changes no file, and both where the count is not in yet', () => {
-    const offered = (files?: number): readonly string[] => keysOf({ reply: 'task #12 done', said: '', tasks: [{ ...row('12', 'done'), ...(files === undefined ? {} : { change: { added: files, removed: 0, files } }) }], selected: '12' });
-    expect([offered(0), offered(1), offered()]).toEqual([[], ['m', 'd'], ['m', 'd']]);
+  it('offers no merge and no diff for a finished task that changed nothing, and both for any other', () => {
+    const offered = (unchanged?: true): readonly string[] => keysOf({ reply: 'task #12 done', said: '', tasks: [{ ...row('12', 'done'), unchanged }], selected: '12' });
+    expect([offered(true), offered()]).toEqual([[], ['m', 'd']]);
   });
   // The walk, 2026-11-30: the film's take stood only under the reply that spelt `#6`; the chat's next answer said `/drop 6`,
   // and the take was drawn nowhere — live and after a restart alike. The newest waiting take is what such an answer is about.

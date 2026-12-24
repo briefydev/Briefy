@@ -174,7 +174,7 @@ export const livePatch = (was: TaskNode, r: BoardRow): Partial<TaskNode> => {
     brief: was.brief === '' ? r.brief : was.brief,
     state, dismissed: r.dismissedAt > 0, summary: r.summary, name: r.name, costUsd: r.costUsd, listUsd: r.listUsd,
     // A full row replaces its facts too: omission is unknown, not the previous head's counts.
-    change: r.change, review: r.review, plan: r.plan, mergedAt: r.mergedAt, goalLandedAt: r.goalLandedAt, tokensSpent: r.tokensSpent,
+    change: r.change, review: r.review, plan: r.plan, mergedAt: r.mergedAt, goalLandedAt: r.goalLandedAt, unchanged: r.unchanged, tokensSpent: r.tokensSpent,
     branch: r.branch ?? was.branch, landsOn: r.landsOn ?? was.landsOn,
     ...kindOfRow(was, r),
     ...(ends ? { endedAt: was.endedAt ?? r.updatedAt, stage: '' } : {}),

@@ -177,7 +177,7 @@ const reviewFor = async (client: Asking, id: string): Promise<string> => {
 /** The footer of a task's report: `m merge it` only while a merge is its next move, by the chat chip's own rule
  *  (`offer.ts waitsOnMerge`) — the report of a merged task said "m merge it" (the fifth walk, 2026-11-29). */
 const reportKeys = (row: Board[number]): readonly Hint[] =>
-  waitsOnMerge({ state: row.state, goal: row.goalId ?? '', mode: row.mode, change: row.change, reviewing: row.reviewing === true }) ? REPORT_KEYS : REPORT_KEYS.filter((k) => k.key !== KEY.merge);
+  waitsOnMerge({ state: row.state, goal: row.goalId ?? '', mode: row.mode, unchanged: row.unchanged, reviewing: row.reviewing === true }) ? REPORT_KEYS : REPORT_KEYS.filter((k) => k.key !== KEY.merge);
 /** **What the task made** (`core/made.ts`), off its own record: the report's Kept says it in the record's own lines. */
 const madeFor = async (client: Asking, id: string): Promise<readonly string[]> =>
   madeLines(madeBy(parsed(await client.call('task.events', { taskId: id, types: [...MADE_TYPES] }), taskEvents) ?? [], id));

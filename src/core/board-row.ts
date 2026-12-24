@@ -17,15 +17,13 @@ export const rowReview = z.object({ state: wireEnum(['none', 'reviewed', 'failed
 /** Its worker's plan: the steps done of all it holds (`worker-plan.ts`). */
 export const rowPlan = z.object({ done: count, total: count });
 export type RowChange = z.infer<typeof rowChange>;
-/** Whether a task's branch was counted and changes no file. Not counted yet is unknown, never nothing. */
-export const changesNothing = (row: { readonly change?: RowChange | undefined }): boolean => row.change?.files === 0;
 export type RowReview = z.infer<typeof rowReview>;
 export type RowPlan = z.infer<typeof rowPlan>;
-type Facts = { readonly change?: RowChange; readonly review?: RowReview; readonly plan?: RowPlan; readonly mergedAt?: number; readonly goalLandedAt?: number; readonly tokensSpent?: number };
+type Facts = { readonly change?: RowChange; readonly review?: RowReview; readonly plan?: RowPlan; readonly mergedAt?: number; readonly goalLandedAt?: number; readonly unchanged?: true; readonly tokensSpent?: number };
 /** A row's facts, each only where it has one: what the kept row holds and the board answers, one reading (R7). */
 export const factsOf = (row: { readonly [K in keyof Facts]?: Facts[K] | undefined }): Facts => ({
   ...(row.change === undefined ? {} : { change: row.change }), ...(row.review === undefined ? {} : { review: row.review }), ...(row.plan === undefined ? {} : { plan: row.plan }),
-  ...(row.mergedAt === undefined ? {} : { mergedAt: row.mergedAt }), ...(row.goalLandedAt === undefined ? {} : { goalLandedAt: row.goalLandedAt }), ...(row.tokensSpent === undefined ? {} : { tokensSpent: row.tokensSpent }),
+  ...(row.mergedAt === undefined ? {} : { mergedAt: row.mergedAt }), ...(row.goalLandedAt === undefined ? {} : { goalLandedAt: row.goalLandedAt }), ...(row.unchanged === undefined ? {} : { unchanged: row.unchanged }), ...(row.tokensSpent === undefined ? {} : { tokensSpent: row.tokensSpent }),
 });
 
 export const boardRow = z.object({
@@ -80,6 +78,8 @@ export const boardRow = z.object({
   mergedAt: z.number().nonnegative().optional(),
   /** When finished work last landed on its goal's branch, while the goal itself is not merged; absent where it did not, and from an older daemon. */
   goalLandedAt: z.number().nonnegative().optional(),
+  /** Finished, and its branch holds no work, so there is nothing to merge (`memory/landings.ts UNCHANGED`); absent where it does, and from an older daemon. */
+  unchanged: z.literal(true).optional(),
   /** The weighted tokens the task has spent over all its runs, as its watch counts them
    *  (`watch.ts Before.kept`): absent before its first leg spends, and from an older daemon — unknown, never a zero. */
   tokensSpent: count.optional(),

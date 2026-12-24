@@ -1,5 +1,4 @@
 // What waits on you on the board, and what does not: the rows `board-model.ts` keeps out of needs you.
-import { changesNothing } from '../../core/board-row.js';
 import { taskWord } from '../../core/words.js';
 import { ASKED_AGAIN, LEFT_BEHIND } from '../../memory/short-jobs.js';
 import type { TaskNode } from '../tree.js';
@@ -7,8 +6,8 @@ import type { TaskNode } from '../tree.js';
 /** **Nothing of it waits on you** (the owner, 2026-10-29: the board said "Needs you 629"): finished work that commits
  *  nothing — an investigation, as a review already was (a `run` may commit: e66's did) — or a goal's, which lands with its goal; and a job Briefy asked
  *  again itself after a restart (`short-jobs.ts LEFT_BEHIND`), which is no failure of yours. 123 investigations, 182
- *  goal tasks and 50 such jobs stood under needs you that day. Nor does work whose branch changes no file. */
-export const landsElsewhere = (t: TaskNode): boolean => t.mode === 'investigate' || t.mode === 'review' || t.goal !== '' || changesNothing(t);
+ *  goal tasks and 50 such jobs stood under needs you that day. Nor does a task that changed nothing. */
+export const landsElsewhere = (t: TaskNode): boolean => t.mode === 'investigate' || t.mode === 'review' || t.goal !== '' || t.unchanged === true;
 /** **Its review is out** (`stage` `review`, from `review.priced` until the verdict, or the board's own word): what the
  *  review finds is not in yet, so nothing says it is ready to merge — the offer (`offer.ts`) and the card alike. */
 export const reviewOut = (t: Pick<TaskNode, 'stage'>): boolean => t.stage === 'review';

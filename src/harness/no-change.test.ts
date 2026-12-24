@@ -3,13 +3,13 @@
 // recourse ends the task done as its report said, the summary's first line quoted in a note.
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Store } from '../memory/store.js';
 import { WITHDRAWN } from './ask.js';
 import { adapterOf, mustBoot, NO_AUTH, rowOf } from '../evals/kit.js';
 import { newestVerdict, verdictGate } from './nothing-ran.js';
 import type { WorkerAdapter, WorkerEvent } from '../workers/adapter.js';
-import { commitAll, fixtureRepo, GREEN, RED_TEST, redRepo } from '../workers/fixture.js';
+import { commitAll, fixtureRepo, gitSync, GREEN, RED_TEST, redRepo } from '../workers/fixture.js';
 import { emptyReport, type Report } from '../workers/report.js';
 import { UNGATED } from '../core/words.js';
 import { ok } from '../core/result.js';
@@ -41,10 +41,18 @@ const fixesWhenSentBack: Work = async (cwd, round) => (round === 1 ? { summary: 
 /** Commits a note beside the red test each time it is sent, and reports that change. */
 const notesBeside: Work = async (cwd, round) => ({ summary: 'done: the sum test passes', changes: await committed(cwd, 'note.txt', `${String(round)}\n`) });
 
+/** A merge that brings a branch in and leaves every file as it stood. */
+const mergesOnly: Work = (cwd) => {
+  gitSync(cwd, ['merge', '-q', '--no-ff', '-m', 'take the branch in', gitSync(cwd, ['commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'its own commit'])]);
+  return Promise.resolve({ summary: 'merged the branch' });
+};
+/** Commits a lock file alone, which no count of a change shows. */
+const locksOnly: Work = async (cwd) => ({ summary: 'updated the lock file', changes: await committed(cwd, 'package-lock.json', '{}\n') });
+
 /** `goal`: task 1 filed as the one part of a running goal. `work`: what its worker does; absent, it reports no change.
  *  `asked`: the judge's model's answer to whether the task asked for a check red before it began to pass; absent, no.
- *  `mustPass`: the declared checks task 1 is filed to turn green. */
-type Held = { readonly goal?: true; readonly work?: Work; readonly asked?: boolean; readonly mustPass?: readonly string[] };
+ *  `mustPass`: the declared checks task 1 is filed to turn green. `counted`: its row is read once its change was counted. */
+type Held = { readonly goal?: true; readonly work?: Work; readonly asked?: boolean; readonly mustPass?: readonly string[]; readonly counted?: true };
 
 /** Where `held` says so, task 1 filed first as the one part of a running goal of `line`. */
 const asGoalPart = (store: Pick<Store, 'addGoal' | 'updateGoal' | 'ensureTask' | 'updateTask'>, line: string, held: Held | undefined): void => {
@@ -56,8 +64,13 @@ const asGoalPart = (store: Pick<Store, 'addGoal' | 'updateGoal' | 'ensureTask' |
   store.updateTask('1', { goalId: goal.value });
 };
 
+/** Waits for task 1's change to be counted, where the test reads the count. */
+const counted = async (b: Parameters<typeof rowOf>[0], held?: Held): Promise<void> => {
+  if (held?.counted === true) await vi.waitFor(() => { expect(rowOf(b, '1')?.change).toBeDefined(); }, { timeout: 10_000 });
+};
+
 /** `line` run as task 1 in `repo` (absent, one that declares no check): what the worker was sent, where the row ended and what was said on it. */
-const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promise<{ readonly sent: readonly string[]; readonly state: string; readonly summary: string; readonly brief: string; readonly failedChecks: readonly string[]; /** What its verdict says no check vouched for. */ readonly gate: string | null; readonly notes: readonly string[]; readonly cards: readonly string[]; readonly judged: number }> => {
+const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promise<{ readonly sent: readonly string[]; readonly state: string; readonly summary: string; readonly brief: string; readonly failedChecks: readonly string[]; /** What its verdict says no check vouched for. */ readonly gate: string | null; readonly files: number | undefined; readonly unchanged: boolean; readonly notes: readonly string[]; readonly cards: readonly string[]; readonly judged: number }> => {
   const cwd = await (repo ?? fixtureRepo({ 'a.txt': 'a\n' }, 'base'));
   const sent: string[] = [], notes: string[] = [], cards: string[] = [];
   let judged = 0;
@@ -71,10 +84,11 @@ const ranWith = async (line: string, held?: Held, repo?: Promise<string>): Promi
   asGoalPart(b.store, line, held);
   if (held?.mustPass !== undefined) b.store.addTaskFrom({ kind: 'delegated', ref: 't1' }, line, 'implement', { mustPass: held.mustPass });
   await b.runner.run('1', line, 'implement');
+  await counted(b, held);
   const row = rowOf(b, '1'), gate = verdictGate(newestVerdict(b.store, '1'));
   await b.stop();
   if (row === null) throw new Error('the run left no task row');
-  return { sent, state: row.state, summary: row.summary, brief: row.brief, failedChecks, gate, notes, cards, judged };
+  return { sent, state: row.state, summary: row.summary, brief: row.brief, failedChecks, gate, files: row.change?.files, unchanged: row.unchanged === true, notes, cards, judged };
 };
 
 describe('a line that asks for no change', () => {
@@ -93,6 +107,16 @@ describe('a line that asks for no change', () => {
     // No red check was passed over: the report said there was nothing to commit, and there was not.
     expect(out.gate).toBe(UNGATED);
   });
+
+  // A change no count shows is still work to merge: only a branch the verdict found empty has nothing in it.
+  it.each([
+    ['an empty branch', undefined, true],
+    ['a lock file alone', locksOnly, false],
+    ['a merge that changes no file', mergesOnly, false],
+  ] as const)('says a finished task changed nothing only of an empty branch: %s', async (_name, work, unchanged) => {
+    const out = await ranWith('Hello', { counted: true, ...(work === undefined ? {} : { work }) });
+    expect([out.state, out.files, out.unchanged]).toEqual(['done', 0, unchanged]);
+  }, 60_000);
 
   // The owner, 2026-12-05: a filed task is never dropped as "nothing to change"; it runs, with a note.
   // The plan's second review (S5): a dropped row is no state a goal settles in, so a goal's part dropped here left its
