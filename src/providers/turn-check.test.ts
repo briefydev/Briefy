@@ -136,6 +136,13 @@ describe('what a turn’s end says of its check', () => {
     }
   });
 
+  it('tells the model once of a red its missing files may explain, and lets the turn end', async () => {
+    const doubt = { ...FAILED, lacks: ['.env'] }, t = await turnOn({ results: [doubt, doubt] });
+    expect(await dueAfterEdit(t)).toContain('in your folder: .env. ');
+    expect(await dueAfterEdit(t)).toBeNull();
+    expect([t.runs.length, t.before]).toEqual([2, []]);
+  });
+
   it('says a check that met its time limit as not checked, and neither sends it back nor runs it on the files before', async () => {
     const t = await turnOn({ results: [{ ok: false, output: 'timed out', stopped: true }], was: FAILED });
     expect(await dueAfterEdit(t)).toBeNull();
@@ -205,12 +212,14 @@ describe('a turn-end check whose script removes and rebuilds its output folder',
     expect(ran.said).toEqual({ error: expect.stringMatching(/^test: failed /u) as unknown });
   }, 60_000);
 
-  onHost('says it could not be checked here, naming the ignored files the copy lacks, and sends nothing back', async () => {
+  onHost('says it could not be checked here, naming the ignored files the copy lacks, and tells the model so once', async () => {
     const env = async (cwd: string): Promise<void> => { await Promise.all([mkdir(join(cwd, '.git/info'), { recursive: true }), mkdir(join(cwd, 'notes'))]); await writeFile(join(cwd, '.git/info/exclude'), '.env\nnotes/\n'); await Promise.all([writeFile(join(cwd, '.env'), 'KEY=s3cret\n'), writeFile(join(cwd, 'notes/a'), 'a\n')]); };
     const needs = `mkdir -p dist; rm -r dist && mkdir dist && { test -f .env || { echo "no .env"; exit 1; }; }`;
     const ran = await lineOf('good, changed\n', needs, env);
-    expect([ran.due, ran.said]).toEqual([null, { error: expect.stringMatching(/^test: could not be checked here, so this change is not checked .*\nit was run in a copy of your files, which does not have the ignored files in your folder: \.env, notes\/\. It did not pass in such a copy before this change either, .*\n/u) as unknown, stopped: true }]);
-    expect(JSON.stringify(ran.said)).not.toContain('s3cret');
+    expect(ran.due).toMatch(/^Briefy ran this project's declared check test after your change, and could not tell whether the change passes:\n.*\nno \.env\n.*in your folder: \.env, notes\/\. .*\nThose missing files may be the cause, or your change may be\./su);
+    expect(ran.due).not.toContain('it failed:');
+    expect(ran.said).toEqual({ error: expect.stringMatching(/^test: could not be checked here, so this change is not checked .*\nit was run in a copy of your files, which does not have the ignored files in your folder: \.env, notes\/\. It did not pass in such a copy before this change either, .*\n/u) as unknown, stopped: true });
+    expect(JSON.stringify([ran.due, ran.said])).not.toContain('s3cret');
     // The same red with those files and without them is the project's own.
     const own = await lineOf('broken\n', 'grep -q good src/a.js || { echo "bad build"; exit 1; }', env);
     expect([own.due?.includes('bad build'), own.said]).toEqual([true, { error: expect.stringMatching(/^test: failed /u) as unknown }]);

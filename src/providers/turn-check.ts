@@ -222,9 +222,11 @@ const whyOf = ({ unrun, lacks = [] }: Ran): readonly string[] => {
   return lacks.length === 0 ? [] : [`it was run in a copy of your files, which does not have the ignored files in your folder: ${lacks.slice(0, NAMED).join(', ')}${more}. It did not pass in such a copy before this change either, so its failure there does not show that the change is wrong`];
 };
 
-/** What the model reads when its turn goes on. */
-const failedReason = (check: DeclaredCheck, output: string): string =>
-  [`Briefy ran this project's declared check ${check.name} after your change, and it failed:`, `$ ${check.run}`, tailOf(output), 'Fix the cause, then finish.'].join('\n');
+/** What the model reads when its turn goes on. A red in doubt (`lacks`) is told as one, for it to judge. */
+const failedReason = (check: DeclaredCheck, r: Ran): string => {
+  const [head, end] = r.lacks === undefined ? ['and it failed:', ['Fix the cause, then finish.']] : ['and could not tell whether the change passes:', [...whyOf(r), 'Those missing files may be the cause, or your change may be. Judge by the output: fix what is yours, then finish.']];
+  return [`Briefy ran this project's declared check ${check.name} after your change, ${head}`, `$ ${check.run}`, tailOf(r.output), ...end].join('\n');
+};
 
 const commandOf = (input: unknown): string | null => (isObject(input) && typeof input['command'] === 'string' && input['background'] !== true ? input['command'].trim() : null);
 
@@ -284,9 +286,9 @@ export const turnCheck = ({ bus, turnId, cwd, checks }: Watched, checking: Check
   const ended = (due: { readonly check: DeclaredCheck; readonly tree: string }, now: Ran, o: { readonly before: boolean; readonly ms: number }): string | null => {
     ran.set(due.check.run.trim(), Promise.resolve(due.tree));
     drawn(due.check, { ...now, ...(o.before ? { note: '· it failed before this turn’s change too, so it is not sent back' } : {}) }, o.ms);
-    if (now.ok || silent(now) || sent || o.before) return null;
+    if (now.ok || (silent(now) && now.lacks === undefined) || sent || o.before) return null;
     sent = true;
-    return failedReason(due.check, now.output);
+    return failedReason(due.check, now);
   };
   /** The check run on the folder as the turn leaves it. */
   const checked = async (check: DeclaredCheck, signal: AbortSignal | undefined): Promise<Ran | null> => {
