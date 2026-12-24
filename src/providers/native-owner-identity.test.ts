@@ -18,7 +18,7 @@ vi.mock('./native-files.js', () => ({
   writeNativeFile: (file: string, value: string) => { files.set(file, value); return Promise.resolve(); },
 }));
 vi.mock('../workers/owned.js', () => ({ heldTable: () => Promise.resolve(ok([])), ownerLives: () => true, sweepStrays: vi.fn() }));
-vi.mock('../workers/owner-mark.js', () => ({ thisOwner: () => ({ pid: 600, start: 42 }), markOf: () => 'fixture-owner' }));
+vi.mock('../workers/owner-mark.js', async (original) => ({ ...(await original<typeof import('../workers/owner-mark.js')>()), thisOwner: () => ({ pid: 600, start: 42 }), markOf: () => 'fixture-owner' }));
 vi.mock('../workers/env.js', () => ({ freePort: () => Promise.resolve(12345) }));
 
 const transport = () => {
