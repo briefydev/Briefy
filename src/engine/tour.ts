@@ -6,6 +6,7 @@ import type { Client } from '../ui/client.js';
 import type { Session } from './session.js';
 import { FAILED, type Tell } from '../ui/live.js';
 import { welcomed } from './attach.js';
+import { reduceEditor } from '../ui/editor.js';
 
 type TourAction = 'start' | 'skip' | 'leave';
 
@@ -16,6 +17,8 @@ export const AGAIN = '/tour';
 
 /** What a line typed during the dry run is told: it has no model to answer it, and its keys are the chips. */
 const HELD = 'this is the dry run — no model answers here. Press d or m when it offers them, or Esc to go back';
+/** And of a line, which waits for a model: never of `/model`, a command with nothing to send. */
+const KEPT = ' to your project, where your line waits in the box';
 
 export type Tour = {
   readonly act: (action: TourAction) => Promise<void>;
@@ -45,7 +48,7 @@ export const createTour = (d: Deps): Tour => {
       d.say(r.ok ? 'the dry run did not start' : r.error, '', FAILED);
       return;
     }
-    s.patch({ tour: { back } });
+    s.patch({ tour: { ...s.state().ui.tour, back } });
     await d.switchRepo(started.data.folder);
   };
   const leave = async (): Promise<void> => {
@@ -58,7 +61,9 @@ export const createTour = (d: Deps): Tour => {
     await d.switchRepo(t.back, { quiet: true });
     // A hint for the moment, in the corner, never a line of your project's chat (the first-time walk, 2026-11-28: the
     // tour's last caption stayed in the conversation it came home to).
-    d.say('now yours — one line, and it runs the same way on a real model', '', { note: 'hint' });
+    const { kept } = t;
+    if (kept !== undefined) s.updateEditor((e) => reduceEditor(e, { type: 'set', text: e.text === '' ? kept : `${e.text}\n${kept}` }));
+    d.say(kept === undefined ? 'now yours — one line, and it runs the same way on a real model' : 'now yours — your line is in the box, Enter sends it', '', { note: 'hint' });
   };
   const skip = async (): Promise<void> => {
     s.patch({ welcome: null });
@@ -81,8 +86,11 @@ export const createTour = (d: Deps): Tour => {
         void start();
         return true;
       }
-      if (s.state().ui.tour === null || line === '' || (line.startsWith('/') && line !== '/model')) return false;
-      d.say(HELD);
+      const { tour } = s.state().ui;
+      if (tour === null || line === '' || (line.startsWith('/') && line !== '/model')) return false;
+      const keeps = !line.startsWith('/');
+      if (keeps) s.patch({ tour: { ...tour, kept: tour.kept === undefined ? line : `${tour.kept}\n${line}` } });
+      d.say(keeps ? `${HELD}${KEPT}` : HELD);
       return true;
     },
   };

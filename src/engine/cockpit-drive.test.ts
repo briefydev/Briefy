@@ -3,7 +3,7 @@
 import { keysCall } from '../core/rpc.js';
 import { describe, expect, it } from 'vitest';
 import type { BoardRow } from '../core/rpc.js';
-import { askedFor, clickOn, daemonAnswers, mount as stand, sent, typeLine, type Stand } from './drive-fixture.js';
+import { askedFor, clickOn, daemonAnswers, hand, mount as stand, sent, typeLine, type Stand } from './drive-fixture.js';
 import { UI } from '../core/budgets.js';
 import { ROW_MENU } from '../ui/screens/row-menu.js';
 import { BOARD_PANE, tabOf } from '../ui/cockpit-tree.js';
@@ -692,5 +692,62 @@ describe('the tab strip (the owner, 2026-10-04: "I havent initiated any worker y
     // It opened an empty tab of its own: `1` on the strip, with nothing in it.
     expect(strip(frame)).toMatch(/briefy\s+\+/);
     app.quit();
+  });
+});
+
+describe.each([{ cols: 60, rows: 24 }, { cols: 80, rows: 24 }, { cols: 140, rows: 40 }])('a line typed while a dialog with no box is up, at $cols columns', (size) => {
+  const opened = async (open: (m: ReturnType<typeof stand>) => void, fronts = frontList()): Promise<ReturnType<typeof stand>> => {
+    const m = stand({ size, fronts, repos: REPOS });
+    await settle();
+    open(m);
+    return m;
+  };
+  const typed = (m: ReturnType<typeof stand>, line: string): void => { for (const ch of line) { m.term.feed(ch); m.app.flush(); } };
+  const picker = (m: ReturnType<typeof stand>): void => { typeLine(m, '/model'); };
+  /** The bar's model name clicked, which opens the usage card; the chat runs on a model the list knows. */
+  const list = frontList(), known = { ...list, fronts: list.fronts.map((f, i) => (i === 0 ? { ...f, id: 'fake:model' } : f)) };
+  const usage = (m: ReturnType<typeof stand>): void => {
+    const at = m.frame().findIndex((l) => l.includes('triage · main')), bar = m.frame()[at] ?? '';
+    click(m.term, bar.search(/\S+ │/u), at);
+    m.app.flush();
+    expect(m.app.state().ui.usage).toEqual({ taskId: null });
+  };
+
+  it.each([
+    ['the usage card', usage],
+    ['the model picker', picker],
+  ] as const)('%s closes for it and it is sent whole', async (_name, open) => {
+    const m = await opened(open, known);
+    try {
+      typed(m, 'fix the login');
+      expect([m.app.state().ui.usage ?? null, m.app.state().ui.picking]).toEqual([null, false]);
+      expect(m.app.state().editor.text).toBe('fix the login');
+      expect(m.frame().join('\n')).toContain('fix the login');
+      m.term.feed('\r');
+      m.app.flush();
+      expect(askedFor(m, 'turn.run')).toEqual([{ input: 'fix the login' }]);
+    } finally { m.app.quit(); }
+  });
+
+  it('a command typed at the model picker lands in the composer on Enter, unsent, and still searches until then', async () => {
+    const m = await opened(picker);
+    try {
+      typed(m, '/role worker');
+      expect(m.app.state().ui.pickQuery).toBe('role worker');
+      expect(m.frame().join('\n')).toContain('No matching models');
+      m.term.feed('\r');
+      await settle();
+      expect([m.app.state().ui.picking, m.app.state().editor.text]).toEqual([false, '/role worker']);
+      expect(m.frame().join('\n')).toContain('/role worker');
+      expect(askedFor(m, 'role.set')).toEqual([]);
+    } finally { m.app.quit(); }
+  });
+
+  it('the first run’s picker stays for its answer and the command waits in the composer', async () => {
+    const m = await opened(() => undefined, frontList({ worker: 'v:small', by: 'follows the model you chose', chosen: false }));
+    try {
+      hand(m, '/role worker');
+      expect([m.app.state().ui.picking, m.app.state().ui.pickQuery ?? null, m.app.state().editor.text]).toEqual([true, null, '/role worker']);
+    } finally { m.app.quit(); }
   });
 });

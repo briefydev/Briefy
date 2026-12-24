@@ -208,9 +208,9 @@ describe('the card, drawn and pointed at', () => {
 
 describe('the card’s keys', () => {
   const ui = { ...keyContext().ui, usage: { taskId: '159' } };
-  it('Enter opens the switch only when the current view offers it; a letter goes nowhere', () => {
+  it('Enter opens the switch only when the current view offers it; a letter the card does not name begins a line', () => {
     expect(routeKey(keyContext({ ui, usageSwitch: true, key: { ...NO_KEYS, return: true } }))).toEqual(expect.arrayContaining([{ type: 'patch', patch: { usage: null } }, { type: 'open-switch', taskId: '159' }]));
-    expect(routeKey(keyContext({ ui, input: 'x' }))).toEqual([]);
+    expect(routeKey(keyContext({ ui, input: 'x' }))).toEqual([{ type: 'patch', patch: { usage: null, focus: 'input' } }, { type: 'edit', action: { type: 'insert', text: 'x' } }]);
   });
 
   it('keeps Enter quiet in the overview and follows live limit changes', () => {

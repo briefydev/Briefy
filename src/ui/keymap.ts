@@ -56,7 +56,7 @@ export type Ui = WheelSet & CommandUi & CardHeld & {
   /** The first run (task row 54): the welcome card while it stands — what the machine already has ready — or null. */
   readonly welcome: { readonly found: readonly string[] } | null;
   /** The dry run while this session is in it: where Esc takes it back to, as `/repo` would name it. */
-  readonly tour: { readonly back: string } | null;
+  readonly tour: { readonly back: string; /** The lines typed in the run, for your project's composer. */ readonly kept?: string } | null;
   readonly focus: Focus;
   /** The surface `?` was pressed on, whose keys the overlay lists while `focus` is `help` (`screens/keys.ts`, slice 6a). */
   readonly keysOn?: KeysOf;
