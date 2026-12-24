@@ -738,7 +738,7 @@ describe('driveGoal', () => {
     const NOT_YET = '{"pass": false, "reason": "the list is still empty"}';
     const MET = '{"pass": true}';
     /** One goal whose batches each miss the checks named for them, and whose validator answers in order. */
-    const goal = async (o: { readonly plans: readonly unknown[]; readonly misses: readonly (string | null)[]; readonly verdicts: readonly string[] }): Promise<{ readonly outcome: Outcome; readonly acts: number; readonly verdicts: number; readonly logged: readonly string[] }> => {
+    const goal = async (o: { readonly plans: readonly unknown[]; readonly misses: readonly (string | null)[]; readonly verdicts: readonly string[] }): Promise<{ readonly outcome: Outcome; readonly acts: number; readonly verdicts: number }> => {
       let batches = 0;
       let verdicts = 0;
       const r = rig({ page: page(), plans: o.plans, run: (steps) => {
@@ -749,19 +749,19 @@ describe('driveGoal', () => {
       } });
       const cheap = (): Promise<Result<string, string>> => { verdicts += 1; return Promise.resolve(ok(o.verdicts[verdicts - 1] ?? NOT_YET)); };
       const outcome = await outcomeOf({ ...r, deps: { ...r.deps, cheap } });
-      return { outcome, acts: r.runs.flat().filter((s) => s.step === 'click').length, verdicts, logged: r.logged };
+      return { outcome, acts: r.runs.flat().filter((s) => s.step === 'click').length, verdicts };
     };
 
     it.each([
       ['another plan replaced it', [expects('milk')], [{ check: 'expect text milk', ok: true }]],
       ['the planner answered that nothing is left to do', [], []],
     ])('does not outvote the validator once %s, and the act runs once', async (_why, next, held) => {
-      const { outcome, acts, verdicts, logged } = await goal({ plans: [{ steps: [adds, settles, expects('Saved')] }, { steps: next }], misses: ['Saved'], verdicts: [NOT_YET, MET] });
+      const { outcome, acts, verdicts } = await goal({ plans: [{ steps: [adds, settles, expects('Saved')] }, { steps: next }], misses: ['Saved'], verdicts: [NOT_YET, MET] });
       expect(outcome.done).toBe(true);
       expect(outcome.line).toMatch(/^done: add milk to the list/u);
       expect(outcome.findings).toEqual([...held, { check: 'add milk to the list', ok: true }]);
       expect([acts, verdicts]).toEqual([1, 2]);
-      expect(logged).toContain('browser: missed in a plan since replaced, set aside as the validator passed the screen — expect text Saved');
+      expect(outcome.line).toContain(' · missed on the way, in a plan since replaced: expect text Saved');
     });
 
     it('is answered when the same check holds later, in the same plan or the next', async () => {
