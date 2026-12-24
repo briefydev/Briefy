@@ -2,6 +2,7 @@
 // before its end, it takes one turn of its own to go on or say how it stands: on full-auto alone, never for news it has read.
 import { onAbort } from '../core/abort.js';
 import { FRONT } from '../core/budgets.js';
+import type { EventBus } from '../core/events.js';
 import { workLabel } from '../core/goal.js';
 import { standing } from '../core/lifecycle.js';
 import { ok } from '../core/result.js';
@@ -15,8 +16,8 @@ import type { TaskControls } from '../tools/types.js';
 const follows = (rows: ReturnType<typeof rowsNamed>, stood: string): string =>
   `${FRONT_ONLY}${EVENT_PREFIX}the work you handed out ${stood} — ${saidOnce(rows.map((row) => ({ of: workLabel(row.id), what: row.state }))).map(({ of, what }) => `${of.join(', ')}: ${what}`).join(' · ')} — go on with what the user asked for, or say in a few lines how it stands`;
 
-export type Handed = { readonly add: (ids: readonly string[]) => void; /** A turn whose filings keep its id: its tasks and its goals, read off their rows, so a goal filed with no task yet is followed too. */ readonly by: (turn: string) => void; /** Whether a turn filed any work, asked as it ends: rows that cannot be read never say it filed none. */ readonly filed: (turn: string) => () => boolean; readonly any: () => boolean; /** The line its turn answers, once each time all of it comes to rest, on news the chat has not read, else null; work told and over is let go. */ readonly rested: (o: { readonly news: boolean }) => string | null; /** A task or goal set going again: followed again where it was handed out and let go. */ readonly resumed: (id: string) => void; readonly drop: () => void };
-export const handedOut = (o: { readonly store: Pick<Store, 'task' | 'goal' | 'workFrom'> }): Handed => {
+export type Handed = { readonly add: (ids: readonly string[]) => void; /** A turn whose filings keep its id: its tasks and its goals, read off their rows, so a goal filed with no task yet is followed too. */ readonly by: (turn: string) => void; /** Whether a turn filed any work, asked as it ends: rows that cannot be read never say it filed none. */ readonly filed: (turn: string) => () => boolean; readonly any: () => boolean; /** The line its turn answers, once each time all of it comes to rest, on news the chat has not read, else null; work told and over is let go. */ readonly rested: (o: { readonly news: boolean }) => string | null; readonly drop: () => void; /** The bus let go, as the chat closes. */ readonly stop: () => void };
+export const handedOut = (o: { readonly bus: Pick<EventBus, 'subscribe'>; readonly store: Pick<Store, 'task' | 'goal' | 'workFrom'> }): Handed => {
   const out = new Set<string>(), turns = new Set<string>();
   /** Work told and over, let go; and what of it a resume took up again, whose own row speaks for it: its goal's may still say how it ended. */
   const past = new Set<string>(), again = new Set<string>();
@@ -33,17 +34,20 @@ export const handedOut = (o: { readonly store: Pick<Store, 'task' | 'goal' | 'wo
     if (told !== null && !held) { for (const id of ids) past.add(id); letGo(); }
     return null;
   };
+  /** Work let go is followed again once a resume sets it going, whichever door that came by. */
+  const stop = o.bus.subscribe((e) => {
+    if (e.type !== 'task.resumed' && e.type !== 'goal.resumed') return;
+    const id = e.type === 'task.resumed' ? e.taskId : e.goalId;
+    // A goal's task is named with its goal: either may have been what was let go.
+    const named = [id, ...rowsNamed(o.store, id).map((row) => row.id)];
+    if (named.some((one) => past.has(one))) for (const one of named) { past.delete(one); again.add(one); }
+  });
   return {
     add: (ids) => { for (const id of ids) out.add(id); },
     by: (turn) => { turns.add(turn); },
     filed: (turn) => () => { const work = o.store.workFrom(turn); return !work.ok || work.value.length > 0; },
     any: () => all().length > 0,
-    rested,
-    resumed: (id) => {
-      // A goal's task is named with its goal: either may have been what was let go.
-      const named = [id, ...rowsNamed(o.store, id).map((row) => row.id)];
-      if (named.some((one) => past.has(one))) for (const one of named) { past.delete(one); again.add(one); }
-    },
+    rested, stop,
     drop: () => { past.clear(); letGo(); },
   };
 };

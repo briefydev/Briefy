@@ -3,13 +3,14 @@ import { describe, expect, it, onTestFinished } from 'vitest';
 import { fakeDone } from './completion-fixture.js';
 import { freshStore } from './fixture.js';
 import { handedOut } from './front-follow.js';
+import { createBus, type EventBus } from '../core/events.js';
 import { FRONT_ONLY } from '../core/words.js';
 import { taskIn, type Origin, type Store } from '../memory/store.js';
 
-const followed = (): { readonly store: Store; readonly handed: ReturnType<typeof handedOut> } => {
-  const store = freshStore();
+const followed = (): { readonly store: Store; readonly bus: EventBus; readonly handed: ReturnType<typeof handedOut> } => {
+  const store = freshStore(), bus = createBus();
   onTestFinished(() => { store.close(); });
-  return { store, handed: handedOut({ store }) };
+  return { store, bus, handed: handedOut({ store, bus }) };
 };
 
 /** …and a goal turn t1 filed there. */
@@ -81,31 +82,32 @@ describe('the work a turn handed out', () => {
   });
 
   it('is followed again once a resume takes it up after it was told as over, and told at its new end', () => {
-    const { store, handed } = followed();
-    const filed = [{ kind: 'delegated', ref: 't1' }, { kind: 'typed', ref: 't0' }].map((origin) => store.addTaskFrom(origin as Origin, 'work', 'implement'));
+    const { store, bus, handed } = followed();
+    const origins: readonly Origin[] = [{ kind: 'delegated', ref: 't1' }, { kind: 'typed', ref: 't0' }];
+    const filed = origins.map((origin) => store.addTaskFrom(origin, 'work', 'implement'));
     const [mine = '', typed = ''] = filed.map((task) => { if (!task.ok) throw task.error; return task.value; });
     handed.by('t1');
     const moved = (state: string): string | null => { expect(store.updateTask(mine, { state }).ok).toBe(true); return handed.rested({ news: true }); };
     expect([moved('failed'), handed.rested({ news: false }), handed.any()]).toEqual([line('has ended', 'failed'), null, false]);
     // Work the chat never handed out is none of its to follow.
-    handed.resumed(typed);
+    bus.emit({ type: 'task.resumed', taskId: typed });
     expect(handed.any()).toBe(false);
-    handed.resumed(mine);
+    bus.emit({ type: 'task.resumed', taskId: mine });
     expect([handed.any(), moved('queued'), moved('running'), moved('merged'), handed.rested({ news: false }), handed.any()]).toEqual([true, null, null, line('has ended', 'merged'), null, false]);
     // …and none of it once the person stopped the chat's own turn.
     handed.drop();
-    handed.resumed(mine);
+    bus.emit({ type: 'task.resumed', taskId: mine });
     expect(handed.any()).toBe(false);
   });
 
   it('is a goal let go, followed again with the task of it a resume took up', () => {
-    const { store, handed, goal } = withGoal();
+    const { store, bus, handed, goal } = withGoal();
     const task = store.addTaskFrom({ kind: 'goal', ref: goal }, 'add the index', 'implement');
     if (!task.ok) throw task.error;
     handed.by('t1');
     expect([store.updateTask(task.value, { goalId: goal, state: 'failed' }).ok, store.updateGoal(goal, { state: 'failed' }).ok]).toEqual([true, true]);
     expect([handed.rested({ news: true }) !== null, handed.rested({ news: false }), handed.any()]).toEqual([true, null, false]);
-    handed.resumed(task.value);
+    bus.emit({ type: 'task.resumed', taskId: task.value });
     // The goal's own row still says how it ended while its task is at work again.
     expect([store.updateTask(task.value, { state: 'queued' }).ok, handed.rested({ news: true })]).toEqual([true, null]);
     expect([store.updateTask(task.value, { state: 'merged' }).ok, handed.rested({ news: true })]).toEqual([true, `${FRONT_ONLY}event: the work you handed out has ended — ${goal}: failed · #${task.value}: merged — go on with what the user asked for, or say in a few lines how it stands`]);
