@@ -17,6 +17,7 @@ import type { Profile } from './modes.js';
 import { createPrRoad } from './pr-auto.js';
 import type { Publishing, PublishingDoor } from '../core/config.js';
 import { publicationService } from './pr-publication-fixture.js';
+import { mergeTask, revertMerge } from './results.js';
 import { answering, bareOrigin, git, readyTask } from './task-fixture.js';
 
 const GITHUB = 'https://github.com/owner/dashboard.git';
@@ -87,6 +88,17 @@ describe('the full-auto road', () => {
     try {
       expect((await road.merge(r.id, {})).ok).toBe(true);
       expect([asker.pending(), asked.some((a) => a.startsWith('pr create'))]).toEqual([[], true]);
+    } finally {
+      await road.stop();
+    }
+  });
+
+  it('publishes nothing whose merge you undid', async () => {
+    const { r, road, asked } = await onTheRoad(door('pr')), own = { store: r.store, bus: createBus() };
+    try {
+      expect([(await mergeTask(own, r.repo, r.id)).ok, (await revertMerge(own, r.repo, r.id)).ok]).toEqual([true, true]);
+      expect(await road.merge(r.id, {})).toEqual({ ok: false, error: `not published — its merge was undone — /pr ${r.id} publishes it` });
+      expect(asked.filter((a) => a.startsWith('pr create'))).toEqual([]);
     } finally {
       await road.stop();
     }

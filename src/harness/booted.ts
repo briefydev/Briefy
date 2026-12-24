@@ -226,7 +226,7 @@ export const fromWorkers = (w: Workers): WorkerSide => (w === null ? NO_WORKERS 
 
 /** The goal runner needs the controls (to start what the plan approves) and the workers (to answer its conflicts). */
 type GoalWorkers = Pick<NonNullable<Workers>, 'assign' | 'offers'> & { readonly runner: Pick<TaskRunner, 'run' | 'running' | 'whenIdle' | 'tell' | 'resume'> };
-export const goalsOf = (deps: { readonly store: Store; readonly bus: EventBus; readonly asker: Asker; readonly tasks: TaskControls; readonly dial: { readonly profile: Profile }; readonly repo: string; readonly jail: JailBackend; readonly setProfile: (p: Profile) => void; readonly workers: GoalWorkers | null }): Goals => {
+export const goalsOf = (deps: { readonly store: Store; readonly bus: EventBus; readonly asker: Asker; readonly tasks: TaskControls; readonly dial: { readonly profile: Profile }; readonly repo: string; readonly jail: JailBackend; readonly setProfile: TaskControls['setProfile']; readonly workers: GoalWorkers | null }): Goals => {
   const w = deps.workers;
   const worker = answerInWorker({ store: deps.store, bus: deps.bus, runner: w?.runner ?? null, ...(w === null ? {} : { reviewer: { assign: w.assign, offers: w.offers } }) });
   return createGoals({
@@ -239,7 +239,7 @@ export const goalsOf = (deps: { readonly store: Store; readonly bus: EventBus; r
     worker,
     start: deps.tasks.start,
     profile: () => deps.dial.profile,
-    setProfile: deps.setProfile,
+    setProfile: deps.setProfile, dialMoves: deps.tasks.dialMoves,
     // The repo this attachment is on, as its tasks have it — not the folder the client stands in. On a bare
     // folder that is '', which is the one word `openBranch` reads to run the goal's tasks with no branch; the raw
     // folder read as a repo there, and every goal on one opened with `no goal branch: … not a git project yet`.

@@ -4,6 +4,7 @@ import { selectOperation, commandForm, lineOf, operationOf, type CommandAction, 
 import { workerOfTab } from '../ui/cockpit-tree.js';
 import { taskChoices } from './command-choices.js';
 import { operationFor, previewName, readingCommand, settingsTarget, specFor } from '../ui/command-spec.js';
+import { knownIn } from '../ui/derive.js';
 import { TABS } from '../ui/settings-rows.js';
 import { barRow, rowsOf, shown, thirdLine, type SettingRow, type SettingsInput } from '../ui/settings-model.js';
 import { SETTINGS_OPEN } from '../ui/settings-keys.js';
@@ -128,7 +129,7 @@ export const openCommandFlow = (s: Session, line: string, changed: () => void = 
   if (spec !== null) return openSpec(s, spec, changed, run);
   const operation = operationFor(name);
   if (operation !== null) { open(s, operation.spec, changed, { index: operation.index, ...(run === undefined ? {} : { run }) }); return true; }
-  if (readingCommand(name, { workers: () => Object.values(s.state().tree.tasks).map((t) => t.name) })) { readCommand(s, name, changed); return true; }
+  if (readingCommand(name, knownIn({ rows: Object.values(s.state().tree.tasks), fronts: s.state().extra.fronts }))) { readCommand(s, name, changed); return true; }
   return false;
 };
 /** `?` on a row: every choice and what it does — the one in force marked, the default said — when a change applies,

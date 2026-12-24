@@ -1,7 +1,7 @@
 // The six limits: how the four sources fold, and the ceiling the machine keeps whatever the owner asks for.
 import { describe, expect, it } from 'vitest';
 import { KILL } from './budgets.js';
-import { asLimitPatch, DEFAULT_LIMITS, fleetLine, holdsNote, limitLines, checkLanes, firstLine, machineBytes, machineHolds, queuedLine, startBytes, resolveLimits, type Machine } from './limits.js';
+import { asLimitPatch, DEFAULT_LIMITS, fleetLine, holdsNote, limitLines, checkLanes, firstLine, doorLine, heldLine, holderOf, machineBytes, machineHolds, queuedLine, startBytes, resolveLimits, type Machine } from './limits.js';
 
 const GB = 1024 * 1024 * 1024;
 /** A machine no ceiling binds on: enough RAM and cores for anything these cases ask for. */
@@ -106,6 +106,19 @@ describe('what the rows and the bar say', () => {
     expect(queuedLine({ here: { running: 4, limit: 9 }, all: { taken: 4, limit: 9 }, place: 1, holds: 9, blocked: 'memory' })).toBe('queued · next for a slot · memory budget in use');
     expect(queuedLine({ here: { running: 4, limit: 9 }, all: { taken: 4, limit: 4 }, place: 1, holds: 9, blocked: 'count', slowed: 'load 2.0 a core' })).toBe('queued · next for a slot · slowed: load 2.0 a core');
     expect(queuedLine({ here: { running: 4, limit: 4 }, all: { taken: 4, limit: 4 }, place: 1, holds: 9, blocked: 'count', slowed: 'memory 5% free' })).toBe('queued · next for a slot · 4 of 4 running');
+  });
+
+  it('reads back what holds a row without its rank, its place or the word slowed', () => {
+    const slot = { here: { running: 1, limit: EIGHT }, all: { taken: 1, limit: 1 }, place: THREE, ...ROOM };
+    expect([
+      queuedLine({ ...slot, rank: 'build', slowed: 'plan 85% used' }), queuedLine({ ...slot, slowed: 'plan 85% used, memory 12% free' }),
+      queuedLine({ ...slot, rank: 'review', lane: 'review', all: { taken: 4, limit: 4 } }), queuedLine({ ...slot, rank: 'build', here: { running: 1, limit: 1 }, all: { taken: 1, limit: 4 } }),
+      queuedLine({ ...slot, rank: 'first', blocked: 'memory' }), queuedLine({ ...slot, slowed: 'task #7 on card "Wait for a slot · or not?"' }),
+      heldLine('goal g3 paused'), doorLine('pid 412 ×200'), 'after #131', 'starting', '',
+    ].map(holderOf)).toEqual([
+      'plan 85% used', 'plan 85% used, memory 12% free', '4 of 4 reviews running', '1 of 1 running here',
+      'memory budget in use', 'task #7 on card "Wait for a slot · or not?"', 'held: goal g3 paused', 'waits for a door', '', '', '',
+    ]);
   });
 
   // S58: a row behind better-ranked work read `2nd for a slot` and nothing said why that went first.

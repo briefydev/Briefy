@@ -7,6 +7,7 @@ import { findingsOf } from './findings.js';
 import { listMemories } from '../memory/view.js';
 import { taskIn } from '../memory/store.js';
 import { dismissSaid } from './dismiss.js';
+import { handlersFor } from './handlers.js';
 import { reviewNotes } from './pr-talk.js';
 import { compileMemory } from '../memory/compile.js';
 import { rowNews } from './row-news.js';
@@ -48,6 +49,13 @@ const leftAlone = async (line: (id: string, other: string) => string): Promise<{
 };
 
 describe('/dismiss typed, where there is no review pane (S155)', () => {
+  it('keeps the reviewer’s claim as nobody’s own words, typed at this machine’s terminal or dismissed in its pane', async () => {
+    const { b, id } = await reviewed();
+    expect((await b.front.run(`/dismiss ${id} 1 counted on purpose`, { here: true })).ok).toBe(true);
+    await handlersFor(b).handlers.get('task.dismiss')?.({ taskId: id, at: 2, why: 'it is named well' }, undefined, () => Promise.resolve('here'));
+    expect(listMemories(b.store, { kind: 'feedback' }).map((m) => m.owner)).toEqual([undefined, undefined]);
+  });
+
   it('updates row and task.row review counts on dismissal while keeping confidence and the reviewed head', async () => {
     const h = bootHarness();
     const review = { state: 'reviewed', blocking: 1, other: 1, confidence: 0.85, upTo: 'reviewed-head' } as const;

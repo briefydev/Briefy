@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { MergeWay } from '../core/prefer.js';
 import { createBus } from '../core/events.js';
 import { createAsker } from './ask.js';
-import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { commitAll, tempRepo } from '../workers/fixture.js';
@@ -32,6 +32,7 @@ import * as integration from './integrate.js';
 import * as results from './results.js';
 import * as verification from './verify.js';
 import * as throwaway from './throwaway.js';
+import * as mergeAfter from './merge-after.js';
 import * as diffBase from './diff-base.js';
 import { evidenceBriefOf } from './merge-queue.js';
 import { fakeDone } from './completion-fixture.js';
@@ -98,7 +99,7 @@ it('lets a goal with an owner-killed task finish, reported as stopped by you, an
     notIntegrated: () => Promise.resolve([]), integratedIds: () => Promise.resolve(new Set(['2'])),
   }));
   vi.spyOn(integration, 'goalReport').mockImplementation((_goal, summary) => Promise.resolve(emptyReport({ summary })));
-  vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue(undefined);
+  vi.spyOn(throwaway, 'reinstallIn').mockResolvedValue({ said: '', without: false });
   vi.spyOn(diffBase, 'diffBase').mockResolvedValue(ok('base'));
   vi.spyOn(results, 'git').mockResolvedValue(ok(''));
   const checks = vi.spyOn(verification, 'verifyWorktree').mockResolvedValue({
@@ -182,6 +183,42 @@ describe('work lands on the branch your setting names, past your checkout (row 9
     const landed = await landElsewhere(git, repo, { ...landing(), message: 'Merge task #1: the work\n\nit quotes acmecode' });
     expect(landed.ok ? [landed.value.dropped, landed.value.why] : landed.error).toEqual([['it quotes acmecode'], 'blocked: names acmecode']);
     expect(sh(repo, ['log', '-1', '--format=%B', 'dev']).trim()).toBe('Merge task #1: the work\n\nTask #1.');
+  });
+
+  /** A checkout of `dev` beside the repo, its packages installed. */
+  const besideWithPackages = (repo: string): string => {
+    const beside = join(mkdtempSync(join(tmpdir(), 'briefy-task-')), 'wt');
+    sh(repo, ['worktree', 'add', '-q', '--detach', beside, 'dev']);
+    mkdirSync(join(beside, 'node_modules'));
+    writeFileSync(join(beside, 'node_modules', '.package-lock.json'), '{}');
+    return beside;
+  };
+  const without = 'the checks ran without node_modules: the main checkout has none finished, and nor does this work';
+  onHost('lands nothing, and calls no check red, where one fails with no packages to run on', async () => {
+    const repo = await repoWith({ 'work.sh': 'exit 1\n' }), dev = tip(repo, 'dev'), red = vi.fn();
+    besideWithPackages(repo);
+    expect(await landElsewhere(git, repo, { ...landing(), onRed: red })).toEqual({ ok: false, error: `task #1 did not merge into dev: not checked on the merged tree — guard not checked (exited 1, saying nothing) · could not be checked for want of packages: ${without}; nothing landed` });
+    expect([tip(repo, 'dev'), red.mock.calls]).toEqual([dev, []]);
+  });
+  onHost('lands a check that passes on the task’s own packages, or on none, and says which', async () => {
+    const lineOf = async (o: { readonly own: boolean }): Promise<string> => {
+      const repo = await repoWith({ 'y.txt': 'y\n' }), beside = besideWithPackages(repo);
+      const landed = await landElsewhere(git, repo, { ...landing(), own: o.own ? beside : null });
+      return landed.ok ? landed.value.line : landed.error;
+    };
+    expect([await lineOf({ own: true }), await lineOf({ own: false })]).toEqual(['guard ✓ · checked with the packages this task installed; Briefy could not install them itself', `guard ✓ · ${without}`]);
+  });
+  it('calls a check that could not run for any other reason red, as ever', async () => {
+    const repo = await repoWith({ 'y.txt': 'y\n' }), red = vi.fn();
+    const ran = vi.spyOn(mergeAfter, 'ranIn').mockResolvedValue([{ name: 'guard', ok: false, unrun: true, notChecked: true, evidence: 'not run' }]);
+    onTestFinished(() => { ran.mockRestore(); });
+    expect(await landElsewhere(git, repo, { ...landing(), onRed: red })).toEqual({ ok: false, error: 'task #1 did not merge into dev: red on the merged tree — guard ✗ (not run); nothing landed' });
+    expect(red.mock.calls).toEqual([['dev', ['guard']]]);
+  });
+  onHost('calls a failure on the task’s own packages red', async () => {
+    const repo = await repoWith({ 'work.sh': 'exit 1\n' }), red = vi.fn();
+    expect((await landElsewhere(git, repo, { ...landing(), own: besideWithPackages(repo), onRed: red })).ok).toBe(false);
+    expect(red.mock.calls).toEqual([['dev', ['guard']]]);
   });
 
   onHost('holds the merge to the repo’s gate before dev moves: red, and dev is where it was', async () => {
@@ -504,6 +541,7 @@ describe('the merge queue (root-fix step 1)', () => {
     expect(await sentBack()).toBe(`the merge queue sent task #${r.id} back: the whole suite did not pass on main with it, so main never had it — it stays done; /merge ${r.id} queues it again`);
     expect([board(r.store, r.id)?.state, board(r.store, r.id)?.landed]).toEqual(['done', '']);
     expect(deps.seen.flatMap((e) => (e.type === 'task.alert' ? [e.kind] : []))).toEqual(['queued', 'queue-out']);
+    expect(deps.seen.filter((e) => e.type === 'merge.red')).toMatchObject([{ taskId: r.id, into: 'main', checks: ['the whole suite'] }]);
     expect(said(await mergeTask(deps, r.repo, r.id))).toMatch(/ waits in the merge queue as /u);
     const entry = onOrigin(r.repo, ref);
     expect(entry).not.toBe('');

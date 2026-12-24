@@ -29,7 +29,7 @@ export const FRONT = {
   recapTurns: 6, // carried into a restarted thread in words, newest, where they do not go whole
   // The most those words may be: six answers of a full field budget and their lines are about half of it.
   carryTokens: 8_000,
-  newsLines: 6, // of the daemon's news the state carries, newest: an event turn is not in the thread (T67 row 2)
+  newsLines: 6, // of the daemon's news the state carries, newest, a line for the front alone counted with the one it is under: an event turn is not in the thread (T67 row 2)
   answerMs: 120_000, // a worker's question waits this long on the chat before it goes to the person (`front-follow.ts chatAnswers`)
   reviewHoldMs: 600_000, // a task's done news waits this long for its review to land with it (`front-wake.ts reviewing`)
   // A line sent while another turn answers waits its turn, first come first served (row 41: ten `briefy say` at
@@ -319,8 +319,8 @@ export const SITE_CARD_MS = 180_000;
 export const RAW = {
   toolOutputChars: 6000, // a tool result longer than this keeps its head and tail (pain 4)
   toolTimeoutMs: 120_000, // one shell command that asks for no other limit
-  toolTimeoutMostMs: 600_000, // the longest a command may ask for: a whole test suite or build
-  outsideMs: 600_000, // one command a worker runs outside the sandbox: a whole SwiftPM or Bazel build (`workers/outside.ts`)
+  toolTimeoutMostMs: 86_400_000, // the longest a command may ask for, a day: a compiler's build and suite run for hours
+  outsideMs: 86_400_000, // one command a worker runs outside the sandbox, a day, said on its card: a whole Xcode or Bazel build (`workers/outside.ts`)
   maxOutputTokens: 4000, // one model round, on a model whose max output the provider table does not name (`outputRoom`)
   // Tool outputs a round is still shown whole once its window is filling; older ones are masked in steps of this
   // (`workers/mask.ts`). The Complexity Trap's tuned M on SWE-bench Verified (2025): a dated option (R23), never a law.

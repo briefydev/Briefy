@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { parsed } from '../core/json.js'; import { placeOf } from '../core/hunks.js';
 import type { Store, TaskRow } from '../memory/store.js';
-import { findingSchema, placeRead, reportIn, type Finding, type Report } from '../workers/report.js';
+import { findingSchema, placeRead, reportIn, type Finding, type Report } from '../workers/report.js'; import { missedForSites } from '../workers/report-missed.js';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { noAnswer, notRead, reviewRan, unreadIn } from './reviewed.js';
 
@@ -70,15 +70,17 @@ export const reviewFindings = (report: Report): Result<readonly Finding[], strin
   return err(report.findings.length > 0 ? lostItemWhy("the reviewer's", report.findings) : 'the reviewer left no valid findings answer');
 };
 
-/** What a full review answered: its findings and what it could not read, or why it is no answer. */
-export const answerIn = (report: Report | null): Result<{ readonly findings: readonly Finding[]; readonly confidence: number | null; readonly unread?: string }, string> => {
+/** What a full review answered: its findings, what it could not read, and the sites it says that was for; or why it is no answer. */
+export const answerIn = (report: Report | null): Result<{ readonly findings: readonly Finding[]; readonly confidence: number | null; readonly unread?: string; readonly sites: readonly string[] }, string> => {
   const why = noAnswer(report);
   if (report === null || why !== null) return err(why ?? '');
   const read = reviewFindings(report), unread = unreadIn(report);
-  return read.ok ? ok({ findings: read.value, confidence: report.confidence, ...(unread === '' ? {} : { unread }) }) : read;
+  return read.ok ? ok({ findings: read.value, confidence: report.confidence, sites: missedForSites(report), ...(unread === '' ? {} : { unread }) }) : read;
 };
 /** Whether the reviewer asked for a session: the report's own field, or the JSON answer an older one left in notes. */
 const asksSession = (report: Report): boolean => report.session ?? reviewJson(report.notes ?? '', z.object({ session: z.literal(true) })) !== null;
+/** Whether this finished review of commit `head` asked for a full one: it wanted a session, or named what it could not read. */
+export const askedInFull = (row: TaskRow, head: string): boolean => { const said = row.state === 'done' && (row.inputState?.head ?? row.base ?? '') === head ? reportOf(row) : null; return said !== null && (asksSession(said) || unreadIn(said) !== ''); };
 
 export const notesOf = (store: Store, row: TaskRow, answer: 'notes' | 'findings'): Result<string, string> => {
   const report = reportOf(row);

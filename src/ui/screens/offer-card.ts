@@ -14,7 +14,7 @@ import { weighty, type Chip } from '../offer.js';
 import { NO_BLOCKERS } from '../forms.js';
 import { wrapPlain } from '../markdown.js';
 import { bold, c, p, row, widthOf, type Cell, type Row } from '../paint/model.js';
-import type { RedOnMerge } from '../proved.js';
+import { redSaid, type RedOnMerge } from '../proved.js';
 import type { Keyed } from '../state.js';
 import { GLYPH } from '../../core/glyphs.js';
 import { plural } from '../../core/words.js';
@@ -142,7 +142,7 @@ const factsOf = (question: Chip, o: { readonly peeks: (taskId: string) => Peek |
   const verdict = verdictOf(o.lines, id);
   const change = peek === null ? [] : [peek.totals === undefined ? [c('t2', plural(peek.files, 'file'))] : changeCells(peek.totals, o.room), ...(peek.locks === undefined ? [] : [[c('t3', peek.locks)]])];
   const red = o.redOnMerge?.[id];
-  return [...change, ...(red === undefined ? [] : [[c('fail', `checks ${GLYPH.failed} ${red.checks.join(', ')} red on the merge into ${red.into}`)]]), ...(verdict === null ? [] : [[c('t3', `review ${verdict.startsWith(NO_BLOCKERS) ? GLYPH.ready : GLYPH.failed} ${verdict}`)]])];
+  return [...change, ...(red === undefined ? [] : [[c('fail', `checks ${GLYPH.failed} ${redSaid(red)}`)]]), ...(verdict === null ? [] : [[c('t3', `review ${verdict.startsWith(NO_BLOCKERS) ? GLYPH.ready : GLYPH.failed} ${verdict}`)]])];
 };
 
 /** The offer under an answer: the decision where it asks one, else its chips; nothing where nothing is offered. */

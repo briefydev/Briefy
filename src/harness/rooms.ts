@@ -19,7 +19,7 @@ import { createRoomRace, repoHead } from './room-race.js';
 import { sweepLedgers, turnLedger, type TurnLedger } from './room-ledger.js';
 import { briefOf, cameBack, tellRoom } from './room-away.js';
 import { roomQuiet, type Quiet } from './room-checks.js';
-import { roomKey, roomLogins, roomRefused } from './room-login.js';
+import { roomKey, roomLogins, roomPays, roomRefused } from './room-login.js';
 import { createRoomMarks } from './room-study.js';
 import { roomRefusals, type RefusalDeps } from './room-quota.js';
 import { leasedCredit } from './credit.js';
@@ -340,7 +340,7 @@ export const createRooms = (o: RoomsOptions): Rooms => {
   };
 
   /** The CLIs a room opens on here, and what each can be started on (`rooms-api.ts offerOf`). */
-  const clis = (): readonly RoomCliOffer[] => o.adapters.filter((a) => a.room !== undefined && readyOf().get(a.capability.id) !== false).map(offerOf);
+  const clis = (): readonly RoomCliOffer[] => o.adapters.filter((a) => a.room !== undefined && readyOf().get(a.capability.id) !== false).map((a) => ({ ...offerOf(a), paid: roomPays(o.store, a.room, a.capability.id) }));
 
   const verdicts = roomVerdicts({ d: { ...o, say }, bus: o.bus, rooms: held, rowOf, letGo: (taskId) => { const h = held.get(taskId); return h === undefined ? Promise.resolve() : letGo(taskId, h); }, raced: (taskId, v) => race.judged(taskId, v) });
   const race = createRoomRace({ bus: o.bus, base: () => repoHead(o.repo), open, done: verdicts.done, card: verdicts.card, say, pick: (text, options) => o.asker.ask(text, options, { dialTakes: true }) });

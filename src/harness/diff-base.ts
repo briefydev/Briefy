@@ -3,7 +3,7 @@
 // nothing — #202 was refused twice as "nothing was committed" with one commit of two files on its branch — and a task
 // that merged main in was charged with main's files (#203's "report omits front-state.ts, spend.ts"). The verifier,
 // the salvaged report and the timed-out leg's check all read their diff from here, through one function.
-import { err, mapErr, ok, type Result } from '../core/result.js';
+import { err, mapErr, mapOk, ok, type Result } from '../core/result.js';
 import { daemonGit } from '../workers/daemon-git.js';
 
 /** Whether git said no rather than failed: exit 1 is `merge-base` with no history in common, `--is-ancestor` with a
@@ -36,8 +36,7 @@ const rowHolds = async (cwd: string, head: string, row: string): Promise<Result<
   if (!usable(row)) return ok(false);
   const here = await asked(cwd, ['rev-parse', '--verify', '--quiet', `${row}^{commit}`]);
   if (!here.ok || here.value === null) return here.ok ? ok(false) : here;
-  const below = await asked(cwd, ['merge-base', '--is-ancestor', row, head]);
-  return below.ok ? ok(below.value !== null) : below;
+  return mapOk(await asked(cwd, ['merge-base', '--is-ancestor', row, head]), (value) => value !== null);
 };
 
 /** A row that never cut a branch and that no identity has stamped (`identity.ts identify`): the only row whose base

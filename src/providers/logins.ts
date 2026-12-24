@@ -2,6 +2,8 @@
 // the variable to set, one line each. `briefy doctor` prints it under a models row that found nothing, and a turn
 // with no model answers with it (`offline.ts`). Here because naming the tools is allowed only here (R18) — which
 // is exactly why both surfaces used to say "a coding CLI" and leave the stranger to guess which.
+import type { AuthStatus } from './auth.js';
+import { discovered } from './catalog.js';
 
 /** One line per path `auth.ts` detects, in the order `auth.ts` reads them. Each sign-in is the vendor's own way (task row
  *  106): Claude Code's own `claude auth login`, which Briefy never reads behind; OpenAI's Sign in with ChatGPT, which
@@ -55,3 +57,14 @@ export const isPlanChat = (id: unknown): boolean => typeof id === 'string' && id
  *  Briefy's ChatGPT plan where they are used, and a shell's key comes with the next `briefy` opened there (`shell-keys.ts`).
  *  Only a Claude plan chat kept in Briefy (`/settings chat keep`) reads that login at the start (`auth.ts detectAuth`). */
 export const SIGN_IN_THEN = 'No restart needed: Briefy sees a new sign-in or `/key` key at once, and a key exported in your shell when you next open briefy there (a Claude plan chat kept in Briefy needs `briefy restart` after a new sign-in)';
+
+/** A discovered catalog is not a login. Explain missing native rows without enabling or changing a route. **Nothing
+ *  where Codex is already a row** (first-time walk, 2026-11-28): the installed CLI's own row stood as choice 2 while
+ *  the card above it said "Codex detected · native login is off in this instance" — a first day's question with no
+ *  answer on the screen. Where Codex is not offered at all, it says so in plain words, with the one step. */
+export const nativePickerNotice = (auth: AuthStatus, o: { readonly enabled: boolean }, fronts: readonly { readonly id: string }[]): string => {
+  if (fronts.some((f) => f.id.startsWith('codex-native-thread:'))) return '';
+  if (auth.nativeCodex?.ok === false) return auth.nativeCodex.error;
+  if (o.enabled) return 'Native Codex is enabled. Restart Briefy after setup to load its models; /codex-login shows setup.';
+  return discovered('codex-thread').length === 0 ? '' : 'Codex is installed but not offered here: its own login is off for this Briefy. /codex-login native shows how to turn it on, then restart Briefy.';
+};

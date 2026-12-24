@@ -6,11 +6,12 @@
 // (`egress-link.ts`), told the same things either way.
 //
 // What it holds is the daemon's to say, by message: each proxy and its workers' passwords, each forwarder and its
-// placeholders and their rooms' authorities. What only the daemon knows it asks for: whether a host off the list may
-// be reached (the card is the daemon's), and the real token behind a placeholder — read at a call, kept here at most
-// `tokenMs` (on the thread, the minute a login's renewal already took to reach a room, `PTY.maskTokenMs`), and dropped
-// at once when a key changes (`stale`). A token stays in this one process: a thread is not another process (design
-// §4.7). What it sees it tells: each placeholder's use, a refused call, a plan's usage, a quota refusal for a room.
+// placeholders and their rooms' authorities. What only the daemon knows it asks for: whether a host off the list, or
+// any host on a strict proxy, may be reached (the card is the daemon's), and the real token behind a placeholder — read
+// at a call, kept here at most `tokenMs` (on the thread, the minute a login's renewal already took to reach a room,
+// `PTY.maskTokenMs`), and dropped at once when a key changes (`stale`). A token stays in this one process: a thread is
+// not another process (design §4.7). What it sees it tells: each placeholder's use, a refused call, a plan's usage, a
+// quota refusal for a room.
 import { createEgress, onList, type Egress, type EgressAsk, type EgressRules } from './egress.js';
 import { doorRefused } from './env.js';
 import { doorFor, localLoginMask, type Holder, type Lease, type LoginMask, type Masked, type Profile, type RealToken } from './login-mask.js';
@@ -81,10 +82,10 @@ export const egressEngine = (tell: (m: FromEngine) => void, o: { readonly tokenM
       tell(question(next));
     });
   /** The policy on the thread: the list here — still told to the daemon, which records each first reach of it, and never
-   *  waited on — and any other host the daemon's to say. */
-  const policyOf = (id: number) => async (at: EgressAsk): Promise<boolean | null> => {
+   *  waited on — and any other host the daemon's to say. On a strict proxy every host is, the list's too. */
+  const policyOf = (id: number, { strict = false }: EgressRules) => async (at: EgressAsk): Promise<boolean | null> => {
     const said = ask(answers, (q) => ({ t: 'ask', q, id, ask: at }));
-    return onList(at.host, at.port) || (await said);
+    return (!strict && onList(at.host, at.port)) || (await said);
   };
   /** The real token behind a placeholder: kept `tokenMs`, unless its vendor just turned it away. */
   const realOf = (id: number, held: Held, placeholder: string): RealToken => async (turnedAway) => {
@@ -120,7 +121,7 @@ export const egressEngine = (tell: (m: FromEngine) => void, o: { readonly tokenM
   };
   const proxy = (m: Extract<ToEngine, { readonly t: 'proxy' }>): void => {
     const codeHosts = m.codeHosts === undefined || m.codeHosts === null ? null : codeHostDoor(authorityFrom(m.codeHosts));
-    const egress = createEgress(policyOf(m.id), codeHosts === null ? undefined : (host, who) => doorFor(host, who) ?? codeHosts(host), m.rules, m.port);
+    const egress = createEgress(policyOf(m.id, m.rules), codeHosts === null ? undefined : (host, who) => doorFor(host, who) ?? codeHosts(host), m.rules, m.port);
     proxies.set(m.id, egress);
     listened(m.id, egress.listening?.() ?? Promise.resolve(egress.port()), egress.bound ?? (() => Promise.resolve(0)));
   };

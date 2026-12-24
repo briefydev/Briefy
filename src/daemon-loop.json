@@ -52,7 +52,7 @@
   "src/harness/safe-update.ts": {"fs": 1},
   "src/clients/self-update.ts": {"fs": 9},
   "src/harness/serve.ts": {"fs": 1},
-  "src/harness/throwaway.ts": {"fs": 2},
+  "src/harness/throwaway.ts": {"fs": 1},
   "src/harness/verify-scope.ts": {"fs": 1},
   "src/harness/work-now.ts": {"fs": 2},
   "src/memory/chat-usage.ts": {"sqlite": 1},

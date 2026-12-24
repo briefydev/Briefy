@@ -183,23 +183,18 @@ export const nameSaid = (name: string): string => {
 };
 
 /** **The checks a branch added of its own**, whatever its base declares (`verify.ts gateOf`), and the contract line's
- *  words for them: the first `ADDED_MAX` it declares (`ownAt`), each held to the longest time one of the project's own
- *  checks may run — its `minutes`, or the verifier's five where it gives none or the base declares none — so a worker's
- *  declaration never decides how long the gate holds the machine. The line says how many more were not run. None where
- *  the base's declaration does not read. They only add proof: what they say is the verdict's `own`, never among its
- *  `checks`, so they never vouch (`verify.ts Verification`). */
+ *  words for them: the first `ADDED_MAX` it declares (`ownAt`), each for the minutes it declares, as a project's check
+ *  is. `ADDED_MAX` bounds how many lanes they hold; a time longer than any the project gives its own is said on the
+ *  line, never cut. The line says how many more were not run. None where the base's declaration does not read. They
+ *  only add proof: what they say is the verdict's `own`, never among its `checks`, so they never vouch
+ *  (`verify.ts Verification`). */
 export const addedAt = async (cwd: string, o: { readonly declared: Declared; readonly base: string; readonly at: string | undefined }): Promise<{ readonly checks: readonly DeclaredCheck[]; readonly said: string }> => {
   if (!contractHolds(o.declared)) return { checks: [], said: '' };
-  const longest = o.declared.checks.length === 0 ? KILL.verifyTimeoutMs : Math.max(...o.declared.checks.map(checkLimitMs));
-  const { checks, more } = heldTo(await ownAt(cwd, { ...o, declared: o.declared.checks }), longest);
-  return { checks, said: checks.length === 0 ? '' : `${ADDED} ${checks.map((c) => nameSaid(c.name)).join(' · ')}, run as the task’s own: no gate until it lands${more}` };
-};
-
-/** The first `ADDED_MAX` checks a branch declares of its own, each held to `longest`, and the words for those left out. */
-const heldTo = (own: readonly DeclaredCheck[], longest: number): { readonly checks: readonly DeclaredCheck[]; readonly more: string } => {
-  const checks = own.slice(0, ADDED_MAX).map((c) => ({ ...c, minutes: Math.min(checkLimitMs(c), longest) / MS_PER_MINUTE }));
-  const left = own.length - checks.length;
-  return { checks, more: left === 0 ? '' : `; it declared ${String(left)} more, not run: a task adds ${String(ADDED_MAX)} checks at most` };
+  const own = await ownAt(cwd, { ...o, declared: o.declared.checks }), checks = own.slice(0, ADDED_MAX), left = own.length - checks.length;
+  const longest = Math.max(KILL.verifyTimeoutMs, ...o.declared.checks.map(checkLimitMs));
+  const named = checks.map((c) => `${nameSaid(c.name)}${checkLimitMs(c) > longest ? ` (may run ${String(c.minutes)} min)` : ''}`);
+  const more = left === 0 ? '' : `; it declared ${String(left)} more, not run: a task adds ${String(ADDED_MAX)} checks at most`;
+  return { checks, said: checks.length === 0 ? '' : `${ADDED} ${named.join(' · ')}, run as the task’s own: no gate until it lands${more}` };
 };
 
 const fromDeclaration = (text: string): Declared => {

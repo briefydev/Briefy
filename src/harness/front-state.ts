@@ -5,7 +5,9 @@
 // since the conversation began, and the news since the last turn. It rides the **message**, not the prefix, so the
 // prefix bytes stay identical across turns and every provider — a stateful vendor session included — sees it.
 import type { TabContext } from '../browser/protocol.js';
-import { FRONT } from '../core/budgets.js';
+import { FRONT } from '../core/budgets.js'; import type { Launch } from '../providers/types.js';
+import type { NewsAbout } from '../core/events.js';
+import { FRONT_ONLY } from '../core/words.js';
 import { taskRows, type TaskRow } from '../memory/store.js';
 import { liveText, stateSaid, type Runs } from '../tools/board.js';
 import type { FrontOptions } from './front.js';
@@ -49,7 +51,7 @@ export const tabText = (c: TabContext | null | undefined): readonly string[] => 
 const newsText = (news: readonly string[], { store, tasks = {} }: Pick<Facts, 'store' | 'tasks'>): readonly string[] => {
   if (news.length === 0) return [];
   const rows = new Map(taskRows(store).map((r) => [r.id, r]));
-  return ['news, newest last:', ...news.map((n) => `  ${n}${rowNow(n, { rows, runs: tasks })}`)];
+  return ['news, newest last:', ...news.flatMap((n) => n.split('\n')).map((n) => `  ${n}${rowNow(n, { rows, runs: tasks })}`)];
 };
 
 /** **What each task a news line names is now** (task row 194): a news line is never corrected, so the front said
@@ -107,18 +109,30 @@ const boardNow = ({ store, tasks }: Pick<Facts, 'store' | 'tasks'>): readonly st
 export const stateText = (o: Facts, context?: TabContext | null, news: readonly string[] = []): string =>
   [HEAD, ...tabText(context), ...boardNow(o), ...cards(o), ...rulesText(o), ...notesText(o), ...(o.repo === undefined || o.repo === '' ? foldersText(o) : []), ...checkoutText(o), nowText(), ...newsText(news, o)].join('\n');
 
-/** **The news the next typed turn reads** (front-door E3): the newest `FRONT.newsLines`, each with whether it was routine.
- *  It kept the newest lines whatever they said, so a burst of routine news — 129 lines in a day on 2026-10-27 — pushed
- *  a failure or a hold out before any turn read it. Over the bound a routine line goes first, oldest first; a line that
- *  wants judgment goes only when nothing routine is left to drop. */
-export type Digest = readonly { readonly line: string; readonly routine: boolean }[];
-export const digested = (was: Digest, said: { readonly lines: readonly string[]; readonly routine: boolean }): Digest => {
-  let kept: Digest = [...was, ...said.lines.map((line) => ({ line, routine: said.routine }))];
+/** **The news the next typed turn reads**: the newest `FRONT.newsLines`, each with whether it was routine and with the
+ *  front's own line under it, which takes no place of its own. Over the bound a routine line goes first, oldest first; a
+ *  line that wants judgment goes only when nothing routine is left to drop. */
+export type Digest = readonly { readonly line: string; readonly routine: boolean; /** What it is about, where its event said. */ readonly about?: readonly NewsAbout[] | undefined }[];
+export const digested = (was: Digest, said: { readonly lines: readonly string[]; readonly routine: boolean; readonly about?: readonly NewsAbout[] | undefined }): Digest => {
+  const items = said.lines.reduce<readonly string[]>((out, line) => (line.startsWith(FRONT_ONLY) && out.length > 0 ? [...out.slice(0, -1), `${out.at(-1) ?? ''}\n${line}`] : [...out, line]), []);
+  let kept: Digest = [...was, ...items.map((line) => ({ line, routine: said.routine, ...(said.about === undefined ? {} : { about: said.about }) }))];
   while (kept.length > FRONT.newsLines) {
     const drop = Math.max(0, kept.findIndex((n) => n.routine));
     kept = kept.filter((_, k) => k !== drop);
   }
   return kept;
+};
+/** **The news lately landed, and what each of the chat's sessions was told of it**: once, and again to a new one or after
+ *  a turn that failed. `of`: only what is about that work alone; a line that names no work is not. */
+export const createNews = (threadOf: (launch?: Launch) => object): { readonly lands: (said: Parameters<typeof digested>[1]) => void; readonly unheard: (launch?: Launch, of?: (id: string) => boolean) => Digest; readonly hears: (launch: Launch | undefined, told: Digest, by?: { readonly bare?: string }) => void; readonly told: (launch: Launch) => boolean } => {
+  let news: Digest = [];
+  const heard = new WeakMap<object, Digest>();
+  return {
+    lands: (said) => { news = digested(news, said); },
+    unheard: (launch, of) => news.filter((line) => heard.get(threadOf(launch))?.includes(line) !== true && (of === undefined || (line.about?.length !== 0 && line.about?.every((a) => of(a.taskId ?? a.goalId ?? '')) === true))),
+    hears: (launch, told, by) => { if (by?.bare === undefined) heard.set(threadOf(launch), [...(heard.get(threadOf(launch)) ?? []), ...told].filter((line) => news.includes(line))); },
+    told: (launch) => heard.has(threadOf(launch)),
+  };
 };
 
 export const stateNow = async (o: Facts, context?: TabContext | null, news: readonly string[] = []): Promise<string> =>

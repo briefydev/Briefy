@@ -101,7 +101,8 @@ rm -rf ~/.briefy     # Briefy's home: settings, store, logs, keys, tool caches, 
    task; for several, the chat lists them as linked tasks on one goal and shows the list before anything runs. Chat runs in a coding
    CLI installed and signed in on its own login, or on your own API key: a folder with no chat
    model yet opens the picker as you enter it, by starting Briefy there or by moving to it, and a line you type
-   there is sent once you pick. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
+   there is sent once you pick. <kbd>Esc</kbd> closes the picker and chooses nothing; your first line then asks which
+   one answers, and is sent once you say, unless you kept your earlier chat with `/settings chat keep`. A key's models stand beside your CLIs in `/model`, for the chat and for tasks; with a key
    and no CLI, the picker lists its models. With neither, the welcome card,
    your first line and `briefy doctor` say so and give the ways on: install a CLI and sign in with it, add a key with
    `/key`, run a local model on Ollama, or add a model server with `/model add`: each stands in `/model` beside your
@@ -145,7 +146,9 @@ nothing else, one bar a row: how full its context is, each limit of its plan wit
 billed in the last 24 hours against your daily ceiling. The last row says how many workers run. The plan's limits are
 what the CLI itself last said while it worked, in the chat or in a worker on the same plan; a limit on one model alone
 shows only while the chat is on that model. A reading half an hour old or more says when it was taken. On an API key
-or a local model there are no plan rows. What nobody reported says **not reported**.
+or a local model there are no plan rows. What nobody reported says **not reported**. A line you type while the card is
+open closes it and goes to the chat input whole, also where it starts with one of the card's own keys.
+<kbd>s</kbd>, then <kbd>Enter</kbd>, asks for the full status.
 Context means the messages, files and instructions the AI is working with. Press <kbd>w</kbd> for the
 workers running now, each with its model, context and cost (plan work marked ≈, as below), and <kbd>Esc</kbd> to go back. Press <kbd>m</kbd> for
 this chat by model since it started or was last cleared: tokens sent new, read from the cache and written, and what
@@ -396,6 +399,9 @@ The reviewer must treat a concrete way around a requested guard as must-fix, eve
   settings give it, a worker on an API key or a local model keeps the model's own, and `/effort own` goes back to that. `/review off` skips the review.
 - **Steer while it runs.** For **Add rate limiting to the upload route** (#3), use `/tell 3 <words>`, `/pause 3`,
   `/resume 3`, `/kill 3`; `/switch 3 <model>` moves a running task to another model.
+  It stays on the task's own CLI where that offers the model. Where several others do and one runs on a key of yours, or
+  Briefy cannot tell what it bills, it moves nothing and lists each with what pays for it, and `/switch 3 <cli>:<model>`
+  picks one. The answer says so when the task lands on a key.
   `/tell` reaches reviewers at a checkpoint too; a resumed reviewer
   keeps its full original brief and your steering. A message counts as taken only once a worker answers the input
   that carried it. Until then it is saved: a leg whose worker never answered hands it to the next leg or the next
@@ -606,8 +612,10 @@ asks whether it may, also where nothing else is named for the role and the work 
 in. The answer holds for that role moving onto that model in that folder; a move onto another model
 asks again. `/role worker clear` runs it on what is here. `/model` opens the picker, one
 tab per role; `/models` prints every model and what each role runs on;
-`/role reviewer <model>` changes one. `/use <model>` changes the chat's: type the
-name the picker shows, or the id `/models` lists where several rows share a name.
+`/role reviewer <model>` changes one, `/use <model>` the chat's, and `/pin <task> <model>` one task's. In each,
+type the name the picker shows, also one with a space in it, or the id `/models` lists. Where several rows share a
+name, Briefy lists their ids with what pays for each and changes nothing. The answer to a choice that runs on an API key
+says so.
 
 Cursor and Copilot say which models they offer only in a chat that is open. The first time you chat on one, its models
 join `/model` under its name, and Briefy keeps the list. Its first row leaves the choice to the CLI. If the CLI no longer
@@ -769,7 +777,8 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
 - **Work that arrives by itself.** `/every night <line>` runs a line on a clock, once you say yes on its card; `/linear` turns labelled Linear issues
   into tasks; `/slack` brings Briefy into a Slack DM. In a repo on GitHub, every open issue labelled `briefy` becomes a
   task while Briefy runs there: it looks every two minutes, at every open issue under the label, files the issue, posts
-  "On it" on it under your login, and its pull request closes it. An issue's words past 4,000 characters are not in the
+  "On it" on it under your login, and its pull request closes it. A GitHub Enterprise host whose name does not say
+  GitHub is looked at once `gh` is signed in to it; any other host is not asked, which `briefy doctor` says. An issue's words past 4,000 characters are not in the
   task's brief: the brief ends with a line saying how much of the issue is shown and where the rest is. A card or an
   answer longer than one Slack or Telegram message arrives as several, nothing left out. A photo sent in Telegram, or a
   JPEG or PNG sent as a file, goes to the chat with its caption; any other kind of message there is answered with why it
@@ -854,7 +863,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   Briefy's proxy. A host passes if it is on a short
   list (model APIs, package registries, git hosts), allowed for this repo, or allowed on a card you answered.
   A task's card also offers “any site for this task”: every site it asks for by name passes with no further card,
-  each one said in the conversation, until the task ends, reads a secret, or Briefy restarts. The task could send project files to any of them.
+  each one said in the conversation, until its work lands, it fails or is stopped, it reads a secret, or Briefy restarts. The task could send project files to any of them.
   On the git hosts and the registries a package is published to (npm, PyPI's upload hosts, crates.io, RubyGems), a
   sandboxed command only reads: a push, a publish, a package taken down or any other write is refused at the request,
   whatever command made it, and no login it sends is passed on. Briefy delivers a task's work itself.
@@ -914,7 +923,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   (`TORCH_HOME`), each where you set the variable or at the tool's own default; on macOS, node-gyp's headers in
   `~/Library/Caches/node-gyp` too. Anything kept in `~/.cache` or `~/Library/Caches` but these and the package managers' downloads is not seen in a
   sandbox: a check that needs it finds it missing, and may fetch it again only from a site its task may reach: the listed hosts, and those you
-  allowed. A red check names the sites it was refused. A file the browser
+  allowed. A red check names the sites it was refused, and says when it tried the network without the proxy. A file the browser
   uploads, drops or pastes for a goal is held to the same line. One from a closed folder is refused: attach it in the
   browser yourself, or drop it into the chat first. Known logins stay hidden inside what is open too, and so does your keychain. A file or
   folder made in your home after the worker starts is hidden as well.
@@ -953,7 +962,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   shell. The search is the vendor's own, on your key, and bills $10 per 1,000 beside the tokens. One turn makes at most
   10, each counts toward `/budget day`, and a turn gets no more than the day's money left pays for. A page an answer
   cites is linked after it.
-- **The chat's commands run in the sandbox.** On a chat with an API key or a local model (Briefy's own chat shell), on
+- **The chat's commands run in the sandbox**, but for your own lines on your plan's own CLI (below). On a chat with an API key or a local model (Briefy's own chat shell), on
   the chat on your plan's own CLI (its shell, and the hooks and servers it starts, through that CLI's own command
   prefix), and on the Codex chat on Briefy's ChatGPT plan or your OpenAI key (its whole Codex process, as a Codex worker
   runs, with a Codex home Briefy keeps for these chats, one shared by all of them (`~/.briefy/vendor/chat-codex`): your
@@ -1063,6 +1072,56 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   is read for a secret in what it would publish, and takes the card unless its line's card already named the push,
   naming what it sends and where. That needs a git that runs hooks set in its config (git 2.55 does, Apple's git 2.50
   does not; `briefy doctor` says so on its git line), and a push with `--no-verify` skips it. Never from a phone.
+- **What you type to the chat on your plan's own CLI runs as you.** On the installed CLI marked ✳ (not the Codex
+  chat), a line you type in a terminal at this machine runs its commands outside the sandbox, with your logins, as that
+  CLI does by itself. So does a turn the chat takes to go on with work, where all of that work leads back to such a
+  line. Your dial sets the CLI's own permission mode: full-auto is its auto mode, auto-edits accepts edits, manual asks,
+  and plan plans. That is so once you set the dial in Briefy's own terminal on this machine, with `/mode` or ↵ on its
+  position, and it holds from your next line, not in the answer already running. A position set anywhere else, or never
+  set, counts as manual for this session (plan stays plan), and what is asked because of it says so. The same is true of
+  full-auto set here and switched on from anywhere else. A project Briefy makes for a line you typed here counts as set
+  here too; one made for anyone else's line does not. While the chat's newest turn ran as you, the status line shows the
+  position that session reads, and that it runs as you. What the CLI's check asks about comes up on a card, on every
+  dial.
+  - **Everything else stays in the sandbox**: a line from a phone, a script, a program Briefy started, the browser's
+    side panel or a `--host` window, a turn about work that did not begin with you, and every worker. The side panel
+    and `--host` windows are yours too, but use the sandbox for now. You signed in over ssh with a terminal counts as
+    you at this machine.
+  - **Work stays yours while only you speak to it.** Once anyone else types something to a task (from a phone, a script or
+    another window; a new name counts) or adds a task to its goal, the chat goes on with that task and its whole goal in
+    the sandbox, for good. Typed words are said once, on the task and in the chat, with where they came from. Picking one
+    of a card's own answers changes nothing, wherever it is picked. A fix that quotes comments on a pull request is
+    others' work from the start. A restart of Briefy does not change whose work it is.
+    A turn the chat takes by itself as you reads only work that is still yours; other cards are only counted.
+  - **Your session reads only what you had Briefy remember.** A rule or fact kept from a phone, a script, a program or
+    a worker, or learned by a browser or app goal, is not read there; the sandbox's session and the workers read it as
+    before, and a browser or app goal you start is planned with what earlier goals learned. `/memory` names those lines.
+    When you ask the chat to undo the forgetting of one, or to take back a line or a command that was not
+    yours, the card quotes it and your session is told only that it was not, and what goes back. To
+    have one read, say it yourself in a terminal on this machine. What you keep with
+    `/import` counts as yours where you typed it and answered its card there. Answered elsewhere, the lines are kept all
+    the same, and a line says they do not count as yours yet. A review finding you dismiss quotes the reviewer, so what is
+    kept of it does not count. What was kept before this version counts as yours.
+  - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
+    and the card goes on waiting.
+  - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
+    conversation. A line from elsewhere never stops a command your line left running. At your next line, your session is
+    told in short what the other was asked, by whom, and what it answered. A turn it takes by itself is told only of
+    work that began with you. The first time after this change your session has no conversation of its own yet, and
+    starts from a short recap of the chat as it was.
+  - **Where it cannot run as you, it runs in the sandbox and one row says why**: the CLI does not take the dial's mode (the
+    row gives the CLI's own reason), its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so). After
+    Briefy restarts, or you change the chat's model or key, the chat takes no turn as you until your next line.
+  - **What still asks first**: every git push, asked by git itself and read for secrets (your yes is for that one push,
+    to that place, and no other, with the commits the branch holds when git starts it, and never in a later turn; a push
+    that replaces commits on the remote asks again and says so, unless the command you
+    said yes to asked for that and the remote still holds there the commit its card named; deleting a branch always asks
+    again), and a publish, a secret or a delete past the project that Briefy reads in the command. `^Z` puts
+    back the files a command changed; where no copy can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.
+  - **What is weaker there than in the sandbox**: a script can read your environment and the hidden folders where logins
+    are kept; a program that publishes some other way than git is checked only by the CLI's own check; a shell
+    command can write git's hooks and settings, and Briefy's own home, so Briefy cannot always tell what such a command
+    does from what you do. Use another dial, or give the work to a worker, where that matters.
 - The chat on your plan's own CLI (not the Codex chat) has the tools that CLI gives by default. What that CLI runs without
   asking, runs here without asking; what it asks leave for, your permission mode answers. The ones that may act later
   or elsewhere, such as a schedule, a workflow or a message to another session, run only on a line you type at your own
@@ -1092,7 +1151,8 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **The chat does not wait on its workers.** It hands work out and ends its answer. On full-auto, once all the work it
   handed out has ended, it takes one turn by itself: it goes on with what you asked, or says how the work ended. What
   a turn handed out is every task and goal it filed, so a goal still being planned is waited on too. Work that is
-  paused or waits on you gets such a turn too, told so, and one more once it has gone on and ended. Below
+  paused or waits on you gets such a turn too, told so, and one more once it has gone on and ended. So does work
+  that was stopped or failed, once you resume it and it ends. Below
   full-auto the news is shown, and the chat reads it with your next line. `Esc` in that turn stops it.
 - **A card holds only the call that raised it.** On an API key, a card you have not answered in 20 seconds leaves the rest
   of the answer free to go on; what the call came to is told to the chat once you answer.
@@ -1124,7 +1184,7 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   before them in words. A local model's chat does the same. A fuller chat costs more a request on a key.
 - **A task's one command outside the sandbox.** A tool that refuses to run inside any sandbox (SwiftPM, Bazel,
   `xcodebuild`) can be run by a task's worker with `briefy outside "<command>"`: one command, as you, with no sandbox,
-  for up to 10 minutes. It is your card on every dial, full-auto too, even for a command that only reads, and that
+  for up to 24 hours, which the card says. It is your card on every dial, full-auto too, even for a command that only reads, and that
   card has no "always": each run is its own card, so the worker is told to give the steps of one build as one command.
   A card nobody answers for 10 minutes is told to the worker as unanswered, not as a no: it goes on, and may ask again.
   If its last card met no answer, its next one stays up with no time limit, after a restart of Briefy too, and the

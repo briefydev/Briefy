@@ -59,7 +59,7 @@ describe('codexHarness', () => {
     expect(JSON.stringify(call.mock.calls)).toMatch(/^\[\["thread\/inject_items",\{"threadId":"t".+touch made\.txt.+ did not run: ./u);
     // Its row says why: the CLI's own notice of a refused command carries no words.
     observe(notice('item/completed', { type: 'commandExecution', id: 'c', command: 'touch made.txt', aggregatedOutput: null, exitCode: null, status: 'declined' }));
-    expect(h.said).toEqual([expect.stringMatching(/^c ".+" true$/u)]);
+    expect(h.said).toEqual([expect.stringMatching(/^c ".+" true refused$/u)]);
     expect(h.permitted).toEqual([{ kind: 'read', path: '/r/README.md' }, { kind: 'read', path: '.' }, { kind: 'shell', command: 'touch made.txt' }]);
     // A request it does not know is refused by the process's own answer, never guessed at.
     expect(await answer('item/permissions/requestApproval', { threadId: 't' })).toBeNull();

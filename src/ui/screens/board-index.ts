@@ -1,11 +1,11 @@
 // Scalar addresses and column widths for the board's fixed-height rows. Stable task speech shares this
 // index with the next immutable row array; the pane resolves only the rows its window actually shows.
 import { widthOf } from '../paint/model.js';
-import type { Verified } from '../verification.js';
+import { redMergeOf, type Verified } from '../verification.js';
 import type { BoardKind, BoardRow, BoardSection } from './board-model.js';
 import type { FrameInput } from './frame.js';
 import type { TaskNode } from '../tree.js';
-import { factsOf } from '../../core/board-row.js';
+import { factsOf, nothingToMerge } from '../../core/board-row.js';
 
 type RowIndex = {
   readonly positions: ReadonlyMap<string, { readonly pos: number; readonly offset: number }>;
@@ -31,12 +31,10 @@ export const boardDay = (now: number): Day => {
   day = { start, end };
   return day;
 };
-/** Work that reads and lands nothing of its own: a review, and a plan its goal's merge marks merged with it (the
- *  first-time walk, 2026-11-28: "Done today" counted the goal's two plans as landed work). */
-const READS_ONLY: ReadonlySet<string> = new Set(['review', 'investigate']);
-/** When a task's work landed: where it was going, or on its goal's branch while the goal is not merged. */
+/** When a task's work landed: where it was going, or on its goal's branch while the goal is not merged. Never for work
+ *  with nothing to land: a review, or a plan without files, which its goal's merge marks merged with it. */
 export const landedAt = (t: TaskNode | undefined): number | undefined =>
-  t === undefined || READS_ONLY.has(t.mode) ? undefined : t.state === 'merged' ? t.mergedAt : t.state === 'done' ? t.goalLandedAt : undefined;
+  t === undefined || nothingToMerge(t) ? undefined : t.state === 'merged' ? t.mergedAt : t.state === 'done' ? t.goalLandedAt : undefined;
 /** Work that is in: merged, or on its goal's branch with nothing of its own asked of you. */
 export const hasLanded = (t: TaskNode, kind: BoardKind): boolean => t.state === 'merged' || kind === 'merge' && landedAt(t) !== undefined;
 export const landedToday = (t: TaskNode, now: number): boolean => {
@@ -65,7 +63,9 @@ export const landedAfter = (rows: readonly BoardRow[], seen: number | undefined)
 
 /** A verdict's own mark: one with no check in it passes too, and that is no pass to draw. */
 const verdictSaid = (verdict: Verified | null | undefined): BoardRow['check'] =>
-  verdict === null || verdict === undefined ? undefined : !verdict.passed ? 'failed' : verdict.ungated === true ? 'not run' : 'passed';
+  verdict === null || verdict === undefined ? undefined : !verdict.passed ? 'failed' : verdict.ungated === true || verdict.checks.length === 0 ? 'not run' : 'passed';
+/** Finished work whose last merge the project's checks held back. */
+const redMergeFor = (watched: FrameInput['watched'], t: TaskNode): boolean => t.state === 'done' && redMergeOf(watched.verification?.[t.taskId]) !== null;
 /** What the quick checks last said, unless a verdict came after them. */
 const quickCheck = ({ checked, checkedSeq }: FrameInput['watched'], taskId: string, verdictSeq: number): boolean | undefined =>
   (checkedSeq?.[taskId] ?? Infinity) < verdictSeq ? undefined : checked?.[taskId];
@@ -73,16 +73,20 @@ const quickCheck = ({ checked, checkedSeq }: FrameInput['watched'], taskId: stri
  *  quick checks read before it. */
 const boardCheck = ({ watched }: Pick<FrameInput, 'watched'>, t: TaskNode): BoardRow['check'] => {
   if (t.stage === 'verify') return 'running';
+  if (redMergeFor(watched, t)) return 'failed';
   const verdict = watched.verification?.[t.taskId]?.verdict;
   const run = quickCheck(watched, t.taskId, verdict?.seq ?? 0);
   return run === undefined ? verdictSaid(verdict) : run ? 'passed' : 'failed';
 };
 
-/** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. */
-export const boardFacts = (f: Pick<FrameInput, 'watched'>, t: TaskNode | undefined): Pick<BoardRow, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent' | 'check'> => {
+/** What a row carries only where its task has it. */
+export const whereSaid = (t: TaskNode): Partial<Pick<TaskNode, 'review' | 'change'>> => ({ ...(t.review === undefined ? {} : { review: t.review }), ...(t.change === undefined ? {} : { change: t.change }) });
+/** A task and a PR that opens it share facts. No task or no check evidence stays unavailable. A red merge marks only a row
+ *  whose next move is that merge: one in review, or landing again, says what it is doing now. */
+export const boardFacts = (f: Pick<FrameInput, 'watched'>, t: TaskNode | undefined, kind?: BoardKind): Pick<BoardRow, 'change' | 'review' | 'plan' | 'mergedAt' | 'goalLandedAt' | 'tokensSpent' | 'check' | 'redOnMerge'> => {
   if (t === undefined) return {};
   const check = boardCheck(f, t);
-  return { ...factsOf(t), ...(check === undefined ? {} : { check }) };
+  return { ...factsOf(t), ...(check === undefined ? {} : { check }), ...(kind === 'merge' && redMergeFor(f.watched, t) ? { redOnMerge: true as const } : {}) };
 };
 
 export const boardIndex = (rows: readonly BoardRow[]): RowIndex => {
@@ -112,6 +116,14 @@ export const boardIndex = (rows: readonly BoardRow[]): RowIndex => {
   indexes.set(rows, value);
   return value;
 };
+
+/** The kinds that stand in the Working lane with nothing running: one waits for its start, one for a press. */
+const AT_REST = ['queued', 'closed'] as const;
+export type Resting = { readonly kind: (typeof AT_REST)[number]; readonly count: number };
+export const restingIn = ({ kinds }: RowIndex): readonly Resting[] =>
+  AT_REST.flatMap((kind) => { const count = kinds.get(kind) ?? 0; return count === 0 ? [] : [{ kind, count }]; });
+/** How many rows of the Working lane are at work: what its heading and the calm line both say. */
+export const workingIn = (index: RowIndex): number => index.sections.running.length - restingIn(index).reduce((n, r) => n + r.count, 0);
 
 /** Work on its goal's branch is said apart: it is in, and not yet where the goal lands. */
 export const landedWords = ({ sections, onGoal }: RowIndex): string => {

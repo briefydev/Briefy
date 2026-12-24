@@ -19,7 +19,7 @@ import { prTask } from './pr-open.js';
 import type { Gh } from './gh.js';
 import { OWN_MARK, readFailure, readFailures, type PrCheck, type PrSaid } from './pr-read.js';
 import { sweptOnto } from './landed.js';
-import type { PrRow, Store, TaskRow } from '../memory/store.js';
+import { taskIn, type PrRow, type Store, type TaskRow } from '../memory/store.js';
 import { seedStore } from '../memory/fixture.js';
 import { shownPrs } from '../memory/store-prs.js';
 import { prsResult } from '../core/rpc.js';
@@ -1543,12 +1543,19 @@ describe('the PR watch, on full-auto', () => {
   it('a comment is fixed and answered, while its inferred lesson is kept nowhere', async () => {
     const s = await commentedOnce('name the flag in kebab-case');
     const fixId = s.started[0] ?? '';
+    expect(taskIn(s.store, fixId)?.origin).toMatchObject({ kind: 'pr-fix', ref: s.id, facts: { others: true } });
     await fixLands(s, fixId, ['name every CLI flag in kebab-case']);
     expect(s.h.calls.some((c) => c[1] === 'comment' && (c.at(-1) ?? '').startsWith('Fixed in'))).toBe(true);
     const kept = s.store.byKind('feedback', s.repo);
     expect(kept.ok ? kept.value.map((m) => m.text) : []).not.toContain('name every CLI flag in kebab-case');
     expect(candidateOf(s, 'name every CLI flag in kebab-case')).toBeUndefined();
     expect(s.cards).toEqual([]);
+    void s.watch.stop();
+  });
+
+  it('a fix of a red check alone quotes nobody, so it stays the work of whoever opened the PR', async () => {
+    const s = await redOnce();
+    expect(taskIn(s.store, s.started[0] ?? '')?.origin).toEqual({ kind: 'pr-fix', ref: s.id });
     void s.watch.stop();
   });
 
@@ -2009,6 +2016,30 @@ describe('the captured GitHub merge boundary', () => {
       expectTaskDone(s);
       expect(mergeSent(s)).toBe(false);
     } finally { answer.mockRestore(); await closeWatch(s.watch, s); }
+  });
+
+  it('asks once about a merge its checks had no packages for, and once more after the install’s retry time, a restart or a moved base', async () => {
+    const s = await stand({ auto: false, answer: 'merge' });
+    const gate = vi.spyOn(prGate, 'gateMerge').mockResolvedValue([{ name: 'test (merged with main)', state: 'pending', url: '', tail: 'no packages here' }]);
+    const real = Date.now.bind(Date), clock = vi.spyOn(Date, 'now'), counts = (): readonly number[] => [gate.mock.calls.length, s.cards.length];
+    let fresh: PrWatch | undefined;
+    try {
+      await watchTicks(s.watch, 3);
+      expect([gate.mock.calls.length, s.cards.length, prState(s), s.started, mergeCommands(s)]).toEqual([1, 1, 'waiting', [], []]);
+      expect(s.said.filter((line) => line.includes('waits — test (merged with main): no packages here. Install the project\'s packages in your main checkout'))).toHaveLength(1);
+      clock.mockImplementation(() => real() + 11 * 60_000);
+      await watchTicks(s.watch, 3);
+      expect(counts()).toEqual([2, 2]);
+      await s.watch.stop();
+      fresh = createPrWatch(s.deps);
+      await watchTicks(fresh, 3);
+      expect(counts()).toEqual([3, 3]);
+      gate.mockResolvedValue([{ name: 'test (merged with main)', state: 'pass', url: '', tail: 'on the task’s packages' }]);
+      git(s.repo, ['commit', '-q', '--allow-empty', '-m', 'the base moves']);
+      git(s.repo, ['push', '-q', 'origin', 'main']);
+      await watchTicks(fresh, 2);
+      expect([gate.mock.calls.length, prState(s), s.said.some((line) => line.includes('on the task’s packages'))]).toEqual([4, 'merged', true]);
+    } finally { clock.mockRestore(); gate.mockRestore(); await fresh?.stop(); await closeWatch(s.watch, s); }
   });
 
   it('sends nothing where the work was stopped while the merged-tree checks ran', async () => {

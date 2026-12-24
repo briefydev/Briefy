@@ -136,7 +136,7 @@ export const rulesParams = z.object({ dir: z.string().min(1), project: z.string(
 const pendingQuestion = z.object({ questionId: z.string(), /** When it was raised; absent from an older daemon. */ at: z.number().optional(), text: z.string(), options: z.array(z.string()), /** The folder it is about, as an attachment is keyed (`core/same-path.ts folderKey`); absent on the machine's own card, and from an older daemon. */ repo: z.string().optional(), input: z.unknown().optional(), taskId: z.string().optional(), goalId: z.string().optional(), /** The chat's call it asks for: a card about another folder is still that chat's. */ callId: z.string().optional(), kind: wireEnum(['permission', 'question', 'plan']).optional().catch(undefined), /** The words are a password (T43): a card restored after a reattach still takes them as dots — the asker always kept the mark, and this schema dropped it. */ secret: z.literal(true).optional(), /** What each answer costs, keyed by the answer: a card restored after a reattach says the same thing it said when it was raised. */ consequences: z.record(z.string(), z.string()).optional(), outcomes: z.record(z.string(), z.string()).optional(), /** A permission's own facts, so a card restored after a reattach still says what it costs and still offers `v` and `e` (R29). */ detail: z.object({ who: z.string(), run: z.string(), reach: z.string(), reversible: z.boolean() }).optional() });
 /** Where a repo stands with full-auto (part E item 3, split 3), as `status` says it on attach and `shadow.changed`
  *  says it after: the dial dialog's rate and whether the switch may be taken. */
-const shadowStatus = z.object({ state: exactEnum(['off', 'shadow', 'live']).catch('off'), line: z.string().default(''), mayConfirm: z.boolean().default(false) });
+const shadowStatus = z.object({ state: exactEnum(['off', 'shadow', 'live']).catch('off'), line: z.string().default(''), mayConfirm: z.boolean().default(false), /** The position was not last set at this machine: work with no sandbox reads it as `core/profile.ts ownDial` does. */ elsewhere: z.literal(true).optional() });
 /** What the cockpit keeps of its edges (T20): the sidebar's columns, the dock's rows, the diff pane's columns. One
  *  shape for the config file, `cockpit.sizes` (which writes it) and `status` (which answers it), so no reader
  *  can want a field the writer never sends (R29). A field left out is that edge at its default. */
@@ -172,7 +172,7 @@ export type StatusResult = z.infer<typeof statusResult>;
 /** What `browser.pair` answers (T33): the human line — the state, or the one load step. `browser.key` answers the
  *  host with `protocol.ts fromHost`; `clients/browser-host.ts` reads it there. */
 export const pairingResult = z.string();
-export const frontParams = z.object({ id: z.string().min(1), fresh: z.boolean().optional() });
+export const frontParams = z.object({ id: z.string().min(1), fresh: z.boolean().optional(), /** Briefy selects it, not the user. */ unasked: z.boolean().optional() });
 /** `priced`: in the R23 table; a row a sign-in offers beyond it says "price unknown" on an API key (2026-09-16).
  *  `local`: a model on this machine, $0 (D18) — a client older than the word reads the row as unknown, not as paid. */
 const frontOption = z.object({ id: z.string(), model: z.string(), mark: z.string().default(''), short: z.string().default(''), quota: exactEnum(['plan', 'api', 'local']), priced: z.boolean().default(true), selected: z.boolean(), /** What pays for it, by name (task row 125). */ paid: z.string().optional(), /** Default connection whose allowance this front shares with its CLI rooms. */ allowanceAdapter: z.string().optional(), /** That plan's windows as the chat's CLI last said them; absent before it says one, and from an older daemon. */ heard: eachOf(heardLimitSchema).optional(), /** Public installed-CLI facts; null means unknown, absence means an older daemon or a legacy row. */ login: z.object({ signedIn: z.boolean().nullable(), billing: exactEnum(['plan', 'api']).nullable(), plan: z.string().nullable() }).optional(), /** A model server's window as it says it: Ollama's as it will serve the model, a server of yours (`/model add`) as its own doors say; null where the server names none, absent for any other row. */ window: z.number().nullable().optional() });
@@ -444,7 +444,7 @@ export const foldersResult = z.array(folder);
 export type FolderWire = z.infer<typeof folder>;
 export type RepoSummaryWire = z.infer<typeof repoSummary>;
 /** Putting a forgotten memory back: the words it said and the kind it was (§12 phase 4). */
-export const restoreParams = z.object({ text: z.string().min(1).max(MEMORY.textMax), kind: z.string().default(''), here: z.boolean().default(false) });
+export const restoreParams = z.object({ text: z.string().min(1).max(MEMORY.textMax), kind: z.string().default(''), here: z.boolean().default(false), owner: z.literal(true).optional() });
 export const forgetParams = z.object({ id: z.number().int().positive() });
 
 /** The one repo a call is about, by its path — `repo.restore`, which `^Z` reaches after a project has left (E7).
