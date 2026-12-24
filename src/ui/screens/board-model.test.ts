@@ -590,11 +590,21 @@ describe('the board’s rows', () => {
     const drawn = pane.lines.slice(0, pane.lines.length).map((cells) => cells.map((cell) => cell.text).join('')).join('\n');
     expect(drawn).toContain('Keep the retry limit');
     expect(board.rows.find((r) => r.key === '1')).toMatchObject({
-      section: 'running', title: 'Keep the retry limit', word: { text: 'queued' }, time: { text: '0m' },
+      section: 'running', title: '1 Keep the retry limit', word: { text: 'queued' }, time: { text: '0m' },
     });
     expect(tree.tasks['1']?.brief).toBe('Keep the retry limit');
     const known = reduceTree(tree, created('1', 'Keep the retry limit\nDone when: retries stop at the limit'));
     expect(reduceTree(known, row).tasks['1']?.brief).toBe('Keep the retry limit\nDone when: retries stop at the limit');
+  });
+
+  it('draws a goal’s task by its plan’s title from its live row, and by its number where the plan gave none', () => {
+    const base = frameInput();
+    const wire = { ...boardRow(0, 'running'), state: 'queued', workerId: null, brief: 'Port the next module: the lexer', goalId: 'g7', at: AT };
+    const rows = [{ ...wire, origin: { kind: 'goal', ref: 'g7', facts: { title: 'Port the lexer' } } }, { ...wire, id: '2', brief: 'Port the next module: the parser', origin: { kind: 'goal', ref: 'g7' } }];
+    const approved = reduceTree(base.live.tree, ev({ type: 'goal.approved', goalId: 'g7', taskIds: ['1', '2'] }));
+    const tree = rows.reduce((t, row, i) => reduceTree(t, ev({ type: 'task.row', taskId: String(i + 1), row })), approved);
+    const board = boardOf({ ...base, live: { ...base.live, tree, now: AT + SECOND, alive: true } }, { focused: true });
+    expect(['1', '2'].map((key) => board.rows.find((r) => r.key === key)?.title)).toEqual(['Port the lexer', '2 Port the next module: the parser']);
   });
 
   it('stands every row in its lane, ranked by what it costs you, retaining work landed today', () => {
@@ -800,7 +810,7 @@ describe('work landed on its goal’s branch', () => {
     const words = boardOf(mixed, { focused: false }).rows.map((r) => `${r.key} ${r.section} ${r.word.text}`);
     expect(words.slice(1)).toEqual(['21 done today landed', '1 done today on goal']);
     const open = { ...mixed, ui: { ...mixed.ui, cockpit: { ...mixed.ui.cockpit, boardView: { folded: { 'done today': false } } } } };
-    expect(drawn(open, 70).filter((line) => line.startsWith('✓ task'))).toEqual([expect.stringMatching(/^✓ task 21: .* landed /u), expect.stringMatching(/^✓ task 1: .* on goal /u)]);
+    expect(drawn(open, 70).filter((line) => /^✓ (?:1 )?task /u.test(line))).toEqual([expect.stringMatching(/^✓ task 21: .* landed /u), expect.stringMatching(/^✓ 1 task 1: .* on goal /u)]);
     const merged = part(0, { state: 'merged', mergedAt: now, goalLandedAt: undefined });
     const tree = reduceTree(mixed.live.tree, ev({ type: 'task.row', taskId: '1', row: merged }));
     expect(calm({ ...mixed, live: { ...mixed.live, tree } }, 70)).toBe('1 working · 2 landed today, the last one 0 min ago');

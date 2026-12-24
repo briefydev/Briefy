@@ -4,6 +4,7 @@ import { MASKED, type EventBus } from '../core/events.js';
 import { onAbort } from '../core/abort.js';
 import { optionSaid, PERMISSION_KEYS } from '../core/words.js';
 import type { SitesAsked } from '../memory/grants.js';
+import { isHere } from '../ui/repo-name.js';
 
 /** What a card is about, so a client can draw and answer it properly: a permission wants a decision, a bare
  *  question wants words, a plan wants an approval. */
@@ -30,8 +31,9 @@ type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; read
  *  not wait on it (`safe-update.ts`). Never on the event: it is the daemon's own fact about the card. */
 type AskedAgain = { readonly kept?: true };
 /** The folder a card is about, as its attachment is keyed: every repo lists every repo's cards, so each says whose it
- *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. */
-type Placed = { readonly repo?: string; /** Of a chat's card for sites. Never on the event. */ readonly sites?: SitesAsked };
+ *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. `raisedIn`: whose chat asked. */
+type Placed = { readonly repo?: string; readonly raisedIn?: string; /** Of a chat's card for sites. Never on the event. */ readonly sites?: SitesAsked };
+
 
 /** A card answered with `e` comes back as this prefix plus the edited JSON — the one edit protocol every card uses. */
 export const EDIT_PREFIX = 'edit:';
@@ -45,6 +47,8 @@ export type Asker = {
    *  itself leaves it out, so its words are never taken as yours (`delivery.ts`). */
   readonly answer: (questionId: string, answer: string, by?: 'owner') => boolean;
   readonly pending: () => readonly PendingQuestion[];
+  /** The open cards this folder's chat is told of, as its windows open them (`opensHere`); `pending` has every repo's. */
+  readonly here: () => readonly PendingQuestion[];
   /** When no client is left to answer, every open question is a "no": a blocked turn must end, not wait forever. One
    *  that `stands` stays up: its worker was already told once that nobody answered. */
   readonly denyAll: () => number;
@@ -172,12 +176,12 @@ const carried = (extra: Carrying): Carried => ({ ...about(extra), ...goalOf(extr
 /** What the **card** keeps, which is a little more than what the event carries: a permission's own facts. The
  *  event has them already (`permission.request`), so the client that was there builds the card from those; this
  *  is for the client that was not — a restart, or a second terminal — which has only `status.pending` (R29). */
+const placed = (extra: AskExtra | undefined): Placed => ({ ...(extra?.repo === undefined ? {} : { repo: extra.repo }), ...(extra?.sites === undefined ? {} : { sites: extra.sites }), ...(extra?.raisedIn === undefined ? {} : { raisedIn: extra.raisedIn }) });
 const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detail?: Detail } & AskedAgain & Placed => ({
   ...carried(extra),
   ...(extra?.detail === undefined ? {} : { detail: extra.detail }),
   ...(extra?.kept === true ? { kept: true } : {}),
-  ...(extra?.repo === undefined ? {} : { repo: extra.repo }),
-  ...(extra?.sites === undefined ? {} : { sites: extra.sites }),
+  ...placed(extra),
 });
 
 /** One open card: how it is answered, what a client restores it from, the task whose stop takes it down ('' for a card
@@ -224,6 +228,7 @@ export const createAsker = (bus: EventBus): Asker => {
     for (const id of ids) close(id, text, why);
     return ids.length;
   };
+  const pending = (): readonly PendingQuestion[] => [...waiting.values()].map((w) => w.question);
   return {
     ask: (text, options, extra) => {
       const signal = extra?.signal;
@@ -242,7 +247,8 @@ export const createAsker = (bus: EventBus): Asker => {
       });
     },
     answer,
-    pending: () => [...waiting.values()].map((w) => w.question),
+    pending,
+    here: pending,
     denyAll: () => closeAll((w) => !w.stands, NO_CLIENT),
     withdraw: (key, cause) => (key === '' ? 0 : closeAll((w) => w.stopsWith === key || w.turn === key, WITHDRAWN, cause === 'stopped' ? STOPPED : NOTHING_WAITS)),
     waitedOn: (taskId) => (taskId === '' ? [] : [...waiting.values()].filter((w) => w.stopsWith === taskId).map((w) => w.question)),
@@ -264,6 +270,7 @@ export const alsoAnswers = (own: Asker, shared: Asker, elsewhere: () => Iterable
     ask: own.ask,
     answer: (questionId, answer, by) => every().some((a) => a.answer(questionId, answer, by)),
     pending: () => every().flatMap((a) => a.pending()),
+    here: () => [...own.here(), ...shared.here()],
     denyAll: () => own.denyAll(),
     withdraw: (taskId, cause) => own.withdraw(taskId, cause),
     waitedOn: (taskId) => own.waitedOn(taskId),
@@ -278,12 +285,12 @@ export const alsoAnswers = (own: Asker, shared: Asker, elsewhere: () => Iterable
  *  `machine` is the machine's as this attachment holds it: the very `asker` of a folder that is no repo, so a reader that
  *  tells the two apart still can (`shadow.ts stop`). */
 export const repoAsker = (bus: EventBus, daemon: { readonly asker: Asker; readonly askers: Set<Answers> }, repo: string, folder: string): { readonly asker: Asker; readonly machine: Asker; readonly drop: () => void } => {
-  const placed = (a: Asker): Asker => ({ ...a, ask: (text, options, extra) => a.ask(text, options, { repo: folder, ...extra }) });
+  const placed = (a: Asker): Asker => ({ ...a, ask: (text, options, extra) => a.ask(text, options, { repo: folder, ...extra }), here: () => a.here().filter((q) => isHere(folder, q.repo) || q.raisedIn === folder) });
   if (repo === '') {
     const machine = placed(daemon.asker);
     return { asker: machine, machine, drop: () => undefined };
   }
-  const own = placed(createAsker(bus));
+  const own = createAsker(bus);
   daemon.askers.add(own);
-  return { asker: alsoAnswers(own, daemon.asker, () => daemon.askers), machine: daemon.asker, drop: () => daemon.askers.delete(own) };
+  return { asker: placed(alsoAnswers(own, daemon.asker, () => daemon.askers)), machine: daemon.asker, drop: () => daemon.askers.delete(own) };
 };

@@ -9,7 +9,7 @@ import { finishedSaid, fleetText } from './front-self.js';
 // (`front-state.ts`) and answers what was asked.
 const ABOUT_BRIEFY = ['what model are you running on?', 'how much have we spent', 'what mode are you in', "what's running", 'status', "what's going on?"];
 it('leaves every question about Briefy itself to the model', () => {
-  expect(ABOUT_BRIEFY.map((line) => [route(line).kind, answeredHere({ asker: { pending: () => [] } }, line)])).toEqual(ABOUT_BRIEFY.map(() => ['chat', null]));
+  expect(ABOUT_BRIEFY.map((line) => [route(line).kind, answeredHere({ asker: { here: () => [] } }, line)])).toEqual(ABOUT_BRIEFY.map(() => ['chat', null]));
 });
 
 // First-time walk, 2026-11-28: `/status` said "12 finished" for three things asked — every review, plan and fix row

@@ -81,7 +81,7 @@ const whereOf = async (input: { readonly command: string; readonly outside?: boo
   saidAsYou(ctx, { jailed: sandbox.ok });
   if (!sandbox.ok) return { open: sandbox.error };
   const desk = deskProgram(input.command);
-  if (desk === undefined) return { sandbox: sandbox.value, asked: { clock, waited: () => cards.waited(LINE) } };
+  if (desk === undefined) return { sandbox: { ...sandbox.value, done: () => { sandbox.value.done(); cards.over(LINE); } }, asked: { clock, waited: () => cards.waited(LINE) } };
   sandbox.value.done();
   return { outside: `${OUTSIDE}: ${desk} reaches your desk, which the sandbox closes` };
 };

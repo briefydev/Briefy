@@ -110,7 +110,7 @@ export const watchAgents = (w: Watch): Agents => {
   const heard = (id: string, n: Notice): void => {
     const c = children.get(id);
     if (c === undefined) return;
-    w.harness?.observe(n);
+    w.harness?.observe(n, w.server);
     observe(n);
     STEPS[n.method]?.(c, n);
     if (n.method === 'turn/started') interrupt(id, c);
