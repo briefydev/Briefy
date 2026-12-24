@@ -12,7 +12,7 @@ import { notFromAPhone } from '../core/relay.js';
 import { riskOf } from '../core/secrets.js';
 import type { HarnessAsk, OwnCall } from '../providers/types.js';
 import { agentShared } from '../workers/agent-homes.js';
-import { keptSecret, secretPlace } from '../workers/jail.js';
+import { keptSecret, secretToRead } from '../workers/jail.js';
 import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
 import { heldPlaces } from './held-places.js';
 import { calledAs, defineTool, inWords, type Permission, type Tool, type ToolContext } from './types.js';
@@ -63,7 +63,7 @@ const editOutside = defineTool({ name: 'edit', description: 'a change outside th
 /** A read, silent as `read_file` is. */
 const read = defineTool({ name: 'read_file', description: 'a read', schema: onPath, permission: 'read', cost: 'io', handler: never });
 
-/** A read of a login or a key (`jail.ts secretPlace`, but for an agent CLI's skills, commands and the like:
+/** A read of a login or a key (`jail.ts secretToRead`, but for an agent CLI's skills, commands and the like:
  *  `agentShared`): what is read goes to the model's vendor, so it
  *  is a card on every dial. No worker may read these at all. */
 const readSecret = defineTool({ name: 'read_file', description: 'a read of a secret', schema: onPath, permission: 'outward', cost: 'io', asked: (i) => `read ${i.path}? It holds secrets.`, handler: never });
@@ -156,7 +156,7 @@ const editTool = async ({ path, change }: Extract<OwnCall, { readonly kind: 'edi
  *  long output of this session's own calls, by where the disk has it: a link there to a login is the login. */
 export const secretRead = (cwd: string, { path: named, saved }: Extract<OwnCall, { readonly kind: 'read' }>): boolean => {
   const path = resolve(cwd, named), given = saved !== undefined && within(onDiskSoFar(saved), onDiskSoFar(path));
-  return (secretPlace(path) && !given && !agentShared(path)) || riskOf(path) === 'secret';
+  return (secretToRead(path) && !given && !agentShared(path)) || riskOf(path) === 'secret';
 };
 
 /** The tool a call is decided as, and the input its card reads: a path as the folder names it where it is inside. A

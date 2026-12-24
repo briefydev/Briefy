@@ -845,9 +845,10 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
   stay closed, and a program installed after a worker starts stays closed to that worker. Everything else there is
   closed too, so a tool that needs its own data files may still not work. To let workers and the chat's commands read a whole folder, name it
   in `~/.briefy/config.json`: `"workerReads": ["~/sdks/kit"]`, read when the daemon starts. They can then read
-  everything in it, and what they read goes to their model. Naming a folder never lets anything be written there. A folder that is, holds or lies in a place
+  everything in it, whatever a file there is called, and what they read goes to their model. The setting covers the chat too,
+  so check the folders you already name in it. Naming a folder never lets anything be written there. A folder that is, holds or lies in a place
   Briefy keeps closed for its logins or keys, or whose path leads through a link, is refused by name, when the daemon starts and in `briefy doctor`; Briefy
-  does not know every app's folder, so name the tool's own and none above it. A repository cannot name one. What the sandbox opens as the worker's own (its checkout, git folders, scratch) is
+  does not know every app's folder, so name the tool's own and none above it. A chat command that opens a file there named as a key or a login still asks. A repository cannot name one. What the sandbox opens as the worker's own (its checkout, git folders, scratch) is
   opened as the path itself: one the worker replaced with a link to another folder opens nothing of that folder in the
   next sandbox, and a link in the repository's installed dependencies or source opens nothing it points at. Your home,
   and the folders on the way to what is open, cannot be listed; the repository folder

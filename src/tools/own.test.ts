@@ -4,12 +4,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { paths } from '../core/paths.js';
 import type { Profile } from '../core/profile.js';
 import { askingPermits, PLANNED } from '../harness/dispatch.js';
 import { createOwnDoor } from '../harness/own-door.js';
 import { gitIn } from '../workers/fixture.js';
+import * as folders from '../workers/named-folders.js';
 import { CONFIG_DIR, FOLDER_SERVERS, FOLDER_SETTINGS } from '../workers/own-config.js';
 import { editFile } from './edit_file.js';
 import { watchedCtx } from './fixture.js';
@@ -63,6 +64,16 @@ describe('ownTool', () => {
     const secret = await ownTool({ kind: 'read', path: join(homedir(), '.ssh', 'id_rsa') }, '/repo');
     expect(secret.tool.permission).toBe('outward');
     expect(secret.tool.askedOf?.(secret.input)).toBe(`read ${join(homedir(), '.ssh', 'id_rsa')}? It holds secrets.`);
+  });
+
+  it('reads a dot folder the user named silently, but a key in it is a card, and so is a change there', async () => {
+    const named = vi.spyOn(folders, 'namedFolders').mockReturnValue([join(homedir(), '.kit')]);
+    try {
+      const asked = async (call: Parameters<typeof ownTool>[0]): Promise<string> => (await ownTool(call, '/repo')).tool.permission;
+      expect([await asked({ kind: 'read', path: join(homedir(), '.kit', 'data') }), await asked({ kind: 'read', path: join(homedir(), '.kit', 'id_rsa') }), await asked({ kind: 'read', path: join(homedir(), '.kits', 'data') })]).toEqual(['read', 'outward', 'outward']);
+      const change = await ownTool({ kind: 'edit', path: join(homedir(), '.kit', 'data') }, '/repo');
+      expect(await change.tool.permissionOf(change.input)).toBe('outward');
+    } finally { named.mockRestore(); }
   });
 
   it('cards any other tool with its name and what it was given', async () => {

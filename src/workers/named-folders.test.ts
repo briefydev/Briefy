@@ -76,6 +76,33 @@ describe('the folders you name for workers and the chat to read', () => {
     expect(built(plainSpec(home, { chat: true })).named).toEqual([join(home, 'sdks/kit')]);
   });
 
+  it('are refused where one holds an app’s sign-ins, and not where it is one tool’s own data', async () => {
+    const home = await homeWith(), data = '~/Library/Application Support';
+    for (const dir of ['Google/Chrome', 'Firefox', 'kit']) put(join(home, 'Library/Application Support', dir, 'x'));
+    const holding = [data, `${data}/Google`, `${data}/Google/Chrome`, `${data}/Firefox`, '~/Library'];
+    expect(nameFolders([...holding, `${data}/kit`], home).map((line) => line.split(' — ')[0])).toEqual(holding);
+    for (const [whose, own] of WHOSE) expect(['kit', 'Firefox'].map((dir) => jailRules(built(plainSpec(home, own))).reads(join(home, 'Library/Application Support', dir, 'x'))), whose).toEqual([true, false]);
+  });
+
+  // A folder opens whole: what a tool reads there is not Briefy's to guess from a file's name.
+  it.each(WHOSE)('open to %s with every file in them, whatever its name', async (_whose, own) => {
+    const home = await homeWith(), key = put(join(home, 'sdks/kit/id_rsa'));
+    nameFolders(['~/sdks'], home);
+    expect(jailRules(built(plainSpec(home, own))).reads(key)).toBe(true);
+  });
+
+  it('close nothing shared without them: the program a chat’s own CLI runs, in a folder beside one or around it', async () => {
+    const home = await homeWith(), program = join(home, 'sdks', 'codex');
+    put(join(program, 'bin', 'codex'));
+    put(join(program, 'data', 'x'));
+    for (const list of [[], ['~/sdks/kit'], ['~/sdks/codex/data']]) {
+      nameFolders(list, home);
+      const s = built(plainSpec(home, { chat: true, shared: [program] }));
+      expect(jailRules(s).reads(join(program, 'bin', 'codex')), String(list)).toBe(true);
+      expect(bwrapArgs({ ...s, backend: 'bwrap' }).join(' '), String(list)).toContain(`--ro-bind ${program} ${program}`);
+    }
+  });
+
   onHost('leave a chat’s project written and what lies beside it read, where one holds the project or lies in it', async () => {
     const home = await homeWith(mkdtempSync(join(dirname(tmpdir()), 'named-'))), project = join(home, 'sdks', 'app');
     onTestFinished(() => { rmSync(home, { recursive: true, force: true }); });
