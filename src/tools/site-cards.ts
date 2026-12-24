@@ -77,7 +77,7 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
         const ms = (end?.at ?? Date.now()) - from;
         if (ids.includes(id) && ms >= SECOND_MS && ms > (longest.get(site)?.ms ?? 0)) longest.set(site, { ms, end });
       }
-      const lines = [...longest].map(([site, { ms, end }]) => `Briefy asked the user about ${site} while this ran and held the connection for ${String(Math.round(ms / SECOND_MS))} s. A time limit the command sets itself ran meanwhile, so a timeout here does not mean the site is down. ${ANSWERED[end?.answer ?? ''] ?? 'No answer came while it ran: running it again asks again.'}`);
+      const lines = [...longest].map(([site, { ms, end }]) => `Briefy asked the user about ${site} while this ran and held the connection for ${String(Math.round(ms / SECOND_MS))} s. A time limit the command sets itself ran meanwhile, so a timeout here does not mean the site is down. ${end === null ? 'No answer yet: its card closes when the command ends, and running it again asks again.' : ANSWERED[end.answer] ?? 'Its card closed with no answer: running it again asks again.'}`);
       return lines.length === 0 ? null : lines.join('\n');
     },
     over: (id) => {
@@ -93,7 +93,7 @@ export const siteCards = (context: () => ToolContext, running: () => readonly Ru
 
 /** **The cards of a harness that runs its own commands**, one way out for all of them: told as each starts and ends. One
  *  left running stays among those a site may be for until its harness says it is over. */
-export const harnessCards = (context: () => ToolContext): SiteCards & { readonly started: (id: string, call: OwnCall) => void; readonly ended: (id: string, failed: boolean) => void } => {
+export const harnessCards = (context: () => ToolContext): SiteCards & { readonly started: (id: string, call: OwnCall) => void; readonly left: (id: string) => void; readonly ended: (id: string, failed: boolean) => void } => {
   const running = new Map<string, { readonly command: string; readonly left: boolean; readonly turnId: string }>();
   const cards = siteCards(context, () => [...running].map(([id, { command }]) => ({ id, command })));
   const over = (id: string): void => { running.delete(id); cards.over(id); };
@@ -106,6 +106,7 @@ export const harnessCards = (context: () => ToolContext): SiteCards & { readonly
       for (const [was, r] of running) if (!r.left && r.turnId !== turnId) running.delete(was);
       if (call.kind === 'shell') running.set(id, { command: call.command, left: call.background === true, turnId });
     },
+    left: (id) => { const r = running.get(id); if (r !== undefined) running.set(id, { ...r, left: true }); },
     ended: (id, failed) => { if (failed || running.get(id)?.left === false) over(id); },
   };
 };

@@ -519,7 +519,7 @@ describe('a publish from the chat’s own shell', () => {
     try {
       const said = JSON.stringify(await at.gate.call('s', 'shell', { command: 'curl -s --max-time 2 https://example.invalid/; echo went on' }));
       expect([asker.pending(), said.includes('went on')]).toEqual([[], true]);
-      expect(said).toContain('No answer came while it ran: running it again asks again.');
+      expect(said).toContain('running it again asks again.');
     } finally { await endTurn(dir, 't1'); }
   }, 60_000);
 
