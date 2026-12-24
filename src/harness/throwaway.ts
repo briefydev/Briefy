@@ -4,12 +4,13 @@
 // developer's checkout or their packages. A merge into your checkout is made in one too, its trial (`merge-into.ts
 // landHere`), so a red gate never touches your branch.
 import { existsSync } from 'node:fs';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { removeTree } from '../core/files.js';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { paths } from '../core/paths.js';
 import { mainCheckoutOf } from '../core/repo.js';
-import { ok, type Result } from '../core/result.js';
+import { err, ok, type Result } from '../core/result.js';
 import { cutClosed, uncut } from '../workers/daemon-git.js';
 import { INSTALLED, packagesFor } from '../workers/check-packages.js';
 import { type Git as Runner } from '../workers/deps.js';
@@ -18,7 +19,7 @@ import { gitWritableOf } from '../workers/checkout-common.js';
 import { PACKAGE_LOCKS } from '../workers/kept-install.js';
 import { command } from './verify.js';
 
-type Throwaway = { readonly dir: string; /** What its packages are, where they may not be the ones its lockfile names; '' otherwise. */ readonly said: string; readonly drop: () => Promise<void> };
+type Throwaway = { readonly dir: string; /** What its packages are, where they may not be the ones its lockfile names; '' otherwise. */ readonly said: string; /** It lacks packages it needs: no check of it is to be run. */ readonly bare: boolean; readonly drop: () => Promise<void> };
 /** The caller's git, whose failure is said in words. */
 type Git = Runner<string>;
 
@@ -53,32 +54,34 @@ export const reinstallIn = async (git: Git, repo: string, dir: string): Promise<
     const tracked = await git(dir, ['ls-files', '--', name]);
     if (tracked.ok && tracked.value.trim() === '') await rm(join(dir, name), { recursive: true, force: true });
   }
-  return packagesFor({ git, repo, dir, install: freshIn });
+  return (await packagesFor({ git, repo, dir, install: freshIn })).said;
 };
 
 /** A detached checkout of `ref`, with the repo's installed packages linked in; `drop` removes it. `git` is the
  *  caller's runner, handed in: the gate's is the one its merge ran on. `packages: false` for one nothing runs in —
  *  a rebase replay's (`merge-way.ts`), where an install would cost more than the replay. `of` is any checkout of the
  *  repo — a task's too: the cut is made from the main one, which holds the store every commit of theirs is in, and
- *  whose packages the jail can read. `base`: the commit its work lands on, never one a task names. */
-export const checkoutAt = async (git: Git, of: string, ref: string, o: { readonly packages?: boolean; readonly base?: string } = {}): Promise<Result<Throwaway, string>> => {
+ *  whose packages the jail can read. `base`: the commit its work lands on, never one a task names. One that lacks
+ *  packages it needs is refused with the reason, but to a caller that takes it `bare`. */
+export const checkoutAt = async (git: Git, of: string, ref: string, o: { readonly packages?: boolean; readonly base?: string; readonly bare?: true } = {}): Promise<Result<Throwaway, string>> => {
   const repo = mainCheckoutOf(of);
-  // Its folder goes with it (a day of gates left 164 empty ones), spelled as its pin is keyed (`cutClosed`, `gitWritableOf`).
-  const home = await realpath(await mkdtemp(join(tmpdir(), 'briefy-checkout-')));
+  // Under Briefy's home, which every other jail is denied. Its folder goes with it, spelled as its pin is keyed (`cutClosed`, `gitWritableOf`).
+  await mkdir(paths.checks, { recursive: true });
+  const home = await realpath(await mkdtemp(join(paths.checks, 'briefy-checkout-')));
   const dir = join(home, 'app');
   const cut = await cutClosed(git, repo, dir, ref);
   if (!cut.ok) {
     await rm(home, { recursive: true, force: true });
     return cut;
   }
-  const said = o.packages === false ? '' : await packagesFor({ git, repo, dir, install: freshIn, fresh: { base: o.base, cut: (at) => checkoutAt(git, repo, at, { packages: false }) } });
-  return ok({
-    dir,
-    said,
-    drop: async () => {
-      await uncut(git, repo, dir);
-      // What a gate ran here may still be writing its cache as it goes.
-      await removeTree(home);
-    },
-  });
+  const has = o.packages === false ? { said: '', bare: false } : await packagesFor({ git, repo, dir, install: freshIn, fresh: { base: o.base, cut: (at) => checkoutAt(git, repo, at, { packages: false }) } });
+  const drop = async (): Promise<void> => {
+    await uncut(git, repo, dir);
+    // What a gate ran here may still be writing its cache as it goes.
+    await removeTree(home);
+  };
+  const said = has.bare ? `could not be checked for want of packages: ${has.said}` : has.said;
+  if (!has.bare || o.bare === true) return ok({ dir, said, bare: has.bare, drop });
+  await drop();
+  return err(said);
 };

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { MergeWay } from '../core/prefer.js';
 import { createBus } from '../core/events.js';
 import { createAsker } from './ask.js';
-import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { commitAll, tempRepo } from '../workers/fixture.js';
@@ -179,6 +179,16 @@ describe('work lands on the branch your setting names, past your checkout (row 9
     const landed = await landElsewhere(git, repo, { ...landing(), message: 'Merge task #1: the work\n\nit quotes acmecode' });
     expect(landed.ok ? [landed.value.dropped, landed.value.why] : landed.error).toEqual([['it quotes acmecode'], 'blocked: names acmecode']);
     expect(sh(repo, ['log', '-1', '--format=%B', 'dev']).trim()).toBe('Merge task #1: the work\n\nTask #1.');
+  });
+
+  it('lands nothing, and calls no check red, where the checks lack packages to run on', async () => {
+    const repo = await repoWith({ 'work.sh': 'exit 0\n' }), dev = tip(repo, 'dev'), red = vi.fn();
+    const beside = join(mkdtempSync(join(tmpdir(), 'briefy-task-')), 'wt');
+    sh(repo, ['worktree', 'add', '-q', '--detach', beside, 'dev']);
+    mkdirSync(join(beside, 'node_modules'));
+    writeFileSync(join(beside, 'node_modules', '.package-lock.json'), '{}');
+    expect(await landElsewhere(git, repo, { ...landing(), onRed: red })).toEqual({ ok: false, error: 'task #1 did not merge into dev: not checked on the merged tree — guard not checked (could not be checked for want of packages: the main checkout has no finished node_modules; install it there, then try again); nothing landed' });
+    expect([tip(repo, 'dev'), red.mock.calls]).toEqual([dev, []]);
   });
 
   onHost('holds the merge to the repo’s gate before dev moves: red, and dev is where it was', async () => {

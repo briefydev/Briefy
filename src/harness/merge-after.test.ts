@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { commitAll, gitIn, tempDir, tempRepo } from '../workers/fixture.js';
 import { freshStore } from './fixture.js';
 import { createBus } from '../core/events.js';
-import { checksLine, gatedRecord, ranIn, runnerIn, verdictSaid } from './merge-after.js';
+import { checksLine, gatedRecord, pinnedWhole, ranIn, runnerIn, verdictSaid } from './merge-after.js';
 import { landWhere } from './merge-into.js';
 import { markMerged } from './landed.js';
 import { git, inCheckout, mergeTask } from './results.js';
@@ -400,6 +400,14 @@ describe('the merge gate and a check’s own files', () => {
   }, 60_000);
 
   // Run only as the landing commit had it, the program a check's command runs passed though the work broke it.
+  onHost('says what the packages of the run with those files were', async () => {
+    const { repo, from } = await worked({ 'check.sh': 'exit 0\n' }, { 'check.sh': 'exit 0 # changed\n' });
+    await mkdir(join(repo, 'node_modules'));
+    await writeFile(join(repo, 'node_modules', '.package-lock.json'), '{}');
+    const row = await pinnedWhole(git, { name: 'boot', run: 'sh check.sh' }, { cwd: repo, ref: 'HEAD', from, paths: ['check.sh'], asLeft: () => Promise.resolve({ name: 'boot', ok: true, evidence: '' }) });
+    expect([row.ok, row.packages]).toEqual([true, "the checks ran on the main checkout's node_modules, which may not be the one this work names"]);
+  }, 60_000);
+
   onHost('holds the merge to the check as the work left its own files too', async () => {
     const { repo, from, sha } = await worked({ 'scripts/boot.sh': 'exit 0\n' }, { 'scripts/boot.sh': 'exit 3\n' });
     const held = await ranIn(git, repo, { sha, from, checks: [{ name: 'boot', run: 'sh scripts/boot.sh' }] });

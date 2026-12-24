@@ -5,6 +5,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync
 import { tmpdir } from 'node:os';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { paths } from '../core/paths.js';
 import { daemonGit, SIGNPOST_MOVED, workerTree } from '../workers/daemon-git.js';
 import { commitAll, gitIn, tempRepo } from '../workers/fixture.js';
 import { git } from './results.js';
@@ -29,6 +30,18 @@ const installedCheckout = async (repo: string): Promise<string> => {
   writeFileSync(join(task, 'node_modules', 'vite', 'bin', 'vite.js'), 'x\n');
   writeFileSync(join(task, 'node_modules', '.package-lock.json'), '{}');
   return task;
+};
+
+/** The main checkout's own packages, installed there now. */
+const installedInMain = (repo: string): void => {
+  mkdirSync(join(repo, 'node_modules', 'clean'), { recursive: true });
+  writeFileSync(join(repo, 'node_modules', 'clean', 'from'), 'the main checkout');
+  writeFileSync(join(repo, 'node_modules', '.package-lock.json'), '{}');
+};
+/** …and its virtualenv. */
+const venvInMain = (repo: string): void => {
+  mkdirSync(join(repo, '.venv'));
+  writeFileSync(join(repo, '.venv', 'pyvenv.cfg'), 'home = /usr\n');
 };
 
 /** A goal beside a finished install, optionally moved elsewhere with a link left in its place. */
@@ -58,28 +71,35 @@ describe('a throwaway checkout', () => {
     expect([existsSync(join(repo, 'node_modules', '.vite', 'deps')), existsSync(join(repo, 'node_modules', 'pkg'))]).toEqual([false, true]);
   });
 
-  // The owner's run, 2026-09-26: work that lands on GitHub leaves the owner's checkout with no packages, and every film
-  // died "the app exited before it answered" — while each task's own checkout had them, installed by its worker.
-  // …cloned, never linked: that checkout is under Briefy's home, which the film's jail may list and never read — `vite.js`
-  // opened EPERM (run 4). A clone is the throwaway's own files.
-  it('clones the packages from a checkout of the repo that has them when the owner’s has none', async () => {
-    const repo = await tempRepo();
-    // A checkout still installing is passed over, listed first as it is: npm makes `.bin` early (proof run 10 copied
-    // one, and main was called red).
-    const midway = join(await mkdtemp(join(tmpdir(), 'briefy-task-')), 'wt');
-    gitIn(repo, ['worktree', 'add', '-q', '--detach', midway, 'HEAD']);
-    mkdirSync(join(midway, 'node_modules', '.bin'), { recursive: true });
-    const task = await installedCheckout(repo);
-    // A checkout whose install never finished is passed over (the demo of 2026-09-26: an empty node_modules and
-    // `vite: command not found`).
-    const failed = join(await mkdtemp(join(tmpdir(), 'briefy-task-')), 'wt');
-    gitIn(repo, ['worktree', 'add', '-q', '--detach', failed, 'HEAD']);
-    mkdirSync(join(failed, 'node_modules', '.tmp'), { recursive: true });
-    const out = await cutAt(repo);
-    const vite = join(out.value.dir, 'node_modules', 'vite', 'bin', 'vite.js');
-    expect([lstatSync(join(out.value.dir, 'node_modules')).isSymbolicLink(), lstatSync(join(out.value.dir, 'node_modules', 'vite')).isSymbolicLink(), existsSync(vite)]).toEqual([false, false, true]);
+  // With no lockfile there is no clean install to make: the main checkout's packages, or none.
+  it('is refused with the reason where only another checkout has the packages, but to a caller that takes it bare', async () => {
+    const repo = await tempRepo(), task = await installedCheckout(repo);
+    const why = 'could not be checked for want of packages: the main checkout has no finished node_modules; install it there, then try again';
+    const cuts = gitIn(repo, ['worktree', 'list']), refused = await checkoutAt(git, repo, 'HEAD');
+    expect([refused, gitIn(repo, ['worktree', 'list'])]).toEqual([{ ok: false, error: why }, cuts]);
+    const out = await checkoutAt(git, repo, 'HEAD', { bare: true });
+    if (!out.ok) throw new Error(out.error);
+    expect([out.value.said, out.value.bare, existsSync(join(out.value.dir, 'node_modules'))]).toEqual([why, true, false]);
     await out.value.drop();
     expect(existsSync(join(task, 'node_modules', 'vite', 'bin', 'vite.js'))).toBe(true);
+  });
+
+  it('says a virtualenv is the main checkout’s, but where it was made for the same lockfile', async () => {
+    const repo = await tempRepo(), said: string[] = [];
+    const commit = (text: string): void => { writeFileSync(join(repo, 'uv.lock'), text); utimesSync(join(repo, 'uv.lock'), 1, 1); commitAll(repo, text); };
+    writeFileSync(join(repo, '.gitignore'), '.venv\n');
+    commit('lock 1');
+    venvInMain(repo);
+    const first = gitIn(repo, ['rev-parse', 'HEAD']).trim();
+    commit('lock 2');
+    for (const ref of ['HEAD', first]) {
+      const out = await checkoutAt(git, repo, ref);
+      if (!out.ok) throw new Error(out.error);
+      said.push(out.value.said);
+      expect(existsSync(join(out.value.dir, '.venv', 'pyvenv.cfg'))).toBe(true);
+      await out.value.drop();
+    }
+    expect(said).toEqual(['', 'the checks ran on the main checkout\'s .venv, which may not be the one this work names']);
   });
 
   /** A repo with a lockfile committed and nothing installed; `commit` lands files on it and answers the commit's sha. */
@@ -103,12 +123,6 @@ describe('a throwaway checkout', () => {
     });
     onTestFinished(() => { npm.mockRestore(); });
     return npm.mock.calls;
-  };
-  /** The main checkout's own packages, installed there now. */
-  const installedInMain = (repo: string): void => {
-    mkdirSync(join(repo, 'node_modules', 'clean'), { recursive: true });
-    writeFileSync(join(repo, 'node_modules', 'clean', 'from'), 'the main checkout');
-    writeFileSync(join(repo, 'node_modules', '.package-lock.json'), '{}');
   };
   /** What a check at `ref` finds: the lockfile its packages came from, and what is said of them. */
   const packagesAt = async (repo: string, ref: string, base?: string): Promise<readonly [string | null, string]> => {
@@ -149,6 +163,42 @@ describe('a throwaway checkout', () => {
     expect([await counted(added, work), await counted(added, work), await counted(after, work)]).toEqual([['lock 2', 2], ['lock 2', 2], ['lock 2', 3]]);
     // Landed: every checkout on that lockfile has it.
     expect([await counted(commit({ 'a.txt': 'yet more' }), added), await counted(commit({ 'a.txt': 'the last' }), added)]).toEqual([['lock 2', 3], ['lock 2', 3]]);
+  });
+
+  it.each(['.npmrc', 'package.json', 'patches/clean.patch'])('installs again for a tree that changes %s beside the same lockfile, and not once it landed', async (file) => {
+    const { repo, commit, first } = await locked(), installs = installing();
+    mkdirSync(join(repo, 'patches'));
+    const changed = commit({ [file]: '{}' });
+    await packagesAt(repo, first, first);
+    expect(installs.length).toBe(1);
+    await packagesAt(repo, changed, first);
+    expect(installs.length).toBe(2);
+    await packagesAt(repo, commit({ 'a.txt': 'after it' }), changed);
+    expect(installs.length).toBe(2);
+  });
+
+  it('never takes the main checkout’s packages as the ones of a tree whose settings differ', async () => {
+    const { repo, commit, first } = await locked();
+    commit({ '.npmrc': 'legacy-peer-deps=true' });
+    installing();
+    installedInMain(repo);
+    expect(await packagesAt(repo, first, first)).toEqual(['lock 1', '']);
+  });
+
+  it('tries a failing install once for the commit work lands on and once for its own tree', async () => {
+    const { repo, commit, first } = await locked(), work = commit({ 'a.txt': 'work' }), installs = installing({ ok: false });
+    const each = [await packagesAt(repo, work, first), await packagesAt(repo, work, first)];
+    expect([each[0]?.[1], each[1], installs.length]).toEqual(['a clean install from package-lock.json failed: the checks ran without the packages it names', each[0], 2]);
+  });
+
+  it('is bare where the work took away the lockfile and the main checkout has no packages', async () => {
+    const { repo, first } = await locked();
+    gitIn(repo, ['rm', '-q', 'package-lock.json']);
+    commitAll(repo, 'no lockfile');
+    const out = await checkoutAt(git, repo, 'HEAD', { base: first, bare: true });
+    if (!out.ok) throw new Error(out.error);
+    await out.value.drop();
+    expect(out.value.bare).toBe(true);
   });
 
   it('installs again where an install wrote past its packages’ folder, which a copy of that folder would lack', async () => {
@@ -203,7 +253,7 @@ describe('a throwaway checkout', () => {
     expect([out.ok, existsSync(ran)]).toEqual([true, false]);
   });
 
-  // It lies in the scratch every jail writes: the daemon's git there goes by the git dir the repo names for it.
+  // Code nobody has read runs in it: the daemon's git there goes by the git dir the repo names for it.
   it('is the daemon’s to read only by the git dir its repo names, from the cut until it is dropped', async () => {
     const repo = await tempRepo();
     const out = await checkoutAt(git, repo, 'HEAD', { packages: false });
@@ -212,6 +262,7 @@ describe('a throwaway checkout', () => {
     writeFileSync(join(out.value.dir, '.git'), `gitdir: ${join(await tempRepo(), '.git')}\n`);
     const read = await daemonGit(out.value.dir, ['rev-parse', 'HEAD']);
     await out.value.drop();
+    expect(dirname(dirname(out.value.dir))).toBe(realpathSync(paths.checks));
     expect([cut, read.ok, !read.ok && read.error.message.includes(SIGNPOST_MOVED), await workerTree(out.value.dir)]).toEqual([true, false, true, false]);
   });
 
@@ -248,7 +299,7 @@ describe("a goal's checkout, before its branch is checked", () => {
     }
   });
 
-  it('lets go of a link to an install that lacks what the tasks added, never following it, and takes a finished one', async () => {
+  it('lets go of a link to an install that lacks what the tasks added, never following it, and takes the main checkout’s alone', async () => {
     const repo = await tempRepo();
     // The pattern git reads as "not ignored" for a link: the test is what git tracks.
     writeFileSync(join(repo, '.gitignore'), 'node_modules/\n');
@@ -257,8 +308,11 @@ describe("a goal's checkout, before its branch is checked", () => {
     const owners = join(await mkdtemp(join(tmpdir(), 'briefy-owner-')), 'node_modules');
     mkdirSync(join(owners, 'old-only'), { recursive: true });
     symlinkSync(owners, join(goal, 'node_modules'));
-    await reinstallIn(git, repo, goal);
-    expect([lstatSync(join(goal, 'node_modules')).isSymbolicLink(), existsSync(join(goal, 'node_modules', 'vite', 'bin', 'vite.js')), existsSync(join(owners, 'old-only'))]).toEqual([false, true, true]);
+    expect(await reinstallIn(git, repo, goal)).toBe('the main checkout has no finished node_modules; install it there, then try again');
+    expect([existsSync(join(goal, 'node_modules')), existsSync(join(owners, 'old-only'))]).toEqual([false, true]);
+    installedInMain(repo);
+    expect(await reinstallIn(git, repo, goal)).toBe('the checks ran on the main checkout\'s node_modules, which may not be the one this work names');
+    expect([existsSync(join(goal, 'node_modules', 'clean', 'from')), existsSync(join(goal, 'node_modules', 'vite'))]).toEqual([true, false]);
   });
 
   it('takes a finished install over the folder a typecheck left, and keeps an install the branch tracks', async () => {
@@ -267,9 +321,10 @@ describe("a goal's checkout, before its branch is checked", () => {
     writeFileSync(join(repo, '.venv', 'kept'), 'the branch’s own\n');
     commitAll(repo, 'a tracked venv');
     const goal = await goalBeside(repo);
+    installedInMain(repo);
     // `tsc -b` in a Vite app writes its build info to `node_modules/.tmp`: a folder, and no install.
     mkdirSync(join(goal, 'node_modules', '.tmp'), { recursive: true });
     await reinstallIn(git, repo, goal);
-    expect([existsSync(join(goal, 'node_modules', 'vite', 'bin', 'vite.js')), existsSync(join(goal, '.venv', 'kept'))]).toEqual([true, true]);
+    expect([existsSync(join(goal, 'node_modules', 'clean', 'from')), existsSync(join(goal, '.venv', 'kept'))]).toEqual([true, true]);
   });
 });

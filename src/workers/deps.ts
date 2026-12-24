@@ -333,9 +333,9 @@ export const LOCKS: readonly string[] = [...INSTALLED_FROM.values()].flat();
 
 /** A checkout's lockfile: where it is, and its text. Two installs from the same bytes are the same install. */
 export type Lock = { readonly file: string; readonly text: string };
-/** The lockfile a checkout holds; null where it holds none. */
-const lockOf = (dir: string): Lock | null => {
-  const file = LOCKS.map((l) => join(dir, l)).find((p) => existsSync(p));
+/** The lockfile a checkout holds, the first of `names`; null where it holds none. */
+export const lockOf = (dir: string, names: readonly string[] = LOCKS): Lock | null => {
+  const file = names.map((l) => join(dir, l)).find((p) => existsSync(p));
   if (file === undefined) return null;
   const text = shortWritten(file);
   return text === null ? null : { file, text: String(text) };
@@ -368,7 +368,7 @@ export const madeFrom = async (dir: string, name: string): Promise<string | null
 export const madeFor = async (dir: string, name: string, lock: Lock): Promise<boolean> => {
   const from = await madeFrom(dir, name);
   if (from !== '') return from === keyOf(lock);
-  const theirs = lockOf(dir);
+  const theirs = lockOf(dir, INSTALLED_FROM.get(name));
   if (theirs?.text !== lock.text) return false;
   const mark = markOf(dir, name);
   const written = await tryCatch(() => stat(theirs.file));

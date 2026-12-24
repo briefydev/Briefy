@@ -148,6 +148,7 @@ const repairRed = async (d: PrWatchDeps, pr: PrRow, checks: PrView['checks']): P
 const greenTogether = async (d: PrWatchDeps, pr: PrRow): Promise<boolean> => {
   const red = await reachingAs(d.cwd, pr.workId, () => gateMerge(git, d.cwd, pr));
   if (red.length === 0) return true;
+  for (const c of red) if (c.state === 'pending') sayPr(d, pr.workId, `${n(pr)}: ${c.name} ${c.tail ?? ''} · ${pr.url}`);
   await repairRed(d, pr, red);
   return false;
 };

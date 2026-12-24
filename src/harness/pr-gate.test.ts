@@ -77,6 +77,12 @@ describe('a PR about to merge', () => {
     expect(request?.[2].checks).toEqual([{ name: 'apart', run: '! (test -f a && test -f b)' }]);
   });
 
+  it('holds the PR, with nothing to repair, where a check could not be checked', async () => {
+    const { repo, pushed, base } = await twoGreenBranches();
+    vi.spyOn(mergeAfter, 'ranIn').mockResolvedValue([{ name: 'apart', ok: false, unrun: true, notChecked: true, evidence: 'no packages' }]);
+    expect(await gateMerge(git, repo, { base, pushed })).toEqual([{ name: `apart (merged with ${base})`, state: 'pending', url: '', tail: 'no packages' }]);
+  });
+
   it('holds the PR when its base declares checks that cannot be read', async () => {
     const { repo, pushed, base } = await twoGreenBranches();
     await commitFiles(repo, { '.briefy.json': '{"checks":[{"name":"missing command"}]}\n' }, 'invalid checks');

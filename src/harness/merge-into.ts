@@ -19,6 +19,7 @@ import { carriedOf } from '../workers/coauthor.js';
 import { DECLARATION, declaredChecks } from './checks.js';
 import { creditOf, uncredited, withCredit, withTrailers } from './credit.js';
 import { checksLine, gatedRecord, ranIn, type Gated } from './merge-after.js';
+import type { Check } from './verify.js';
 import { toQueue } from './merge-queue.js';
 import { checkoutAt } from './throwaway.js';
 import { writeTaskBriefAt } from '../workers/rules-files.js';
@@ -56,6 +57,14 @@ type Placed = Landed & { readonly sha: string; readonly line: string; readonly g
  *  uncredited`); '' where it did not. */
 export type Landed2 = Placed & { readonly omitted: string };
 
+/** Why a merge's checks hold it back: a red one, which is told as red, or one that could not be checked; null where all passed. */
+const notPassed = (g: { readonly label: string; readonly into: string; readonly onRed?: OnRed | undefined }, ran: readonly Check[]): string | null => {
+  if (ran.every((c) => c.ok)) return null;
+  const red = ran.filter((c) => !c.ok && c.notChecked !== true).map((c) => c.name);
+  if (red.length > 0) g.onRed?.(g.into, red);
+  return `${g.label} did not merge into ${g.into}: ${red.length > 0 ? 'red' : 'not checked'} on the merged tree — ${checksLine(ran)}; nothing landed`;
+};
+
 /** **The merge, held to the gate before `into` moves** (S121): a secret it would land (`landed-secrets.ts`), the repo's own checks as `into` declared them at `tip` — never
  *  the ones the branch brought — on the merge `sha` (`merge-after.ts ranIn`), then what holds it back now, and only then
  *  `move`. A red check or a blocker leaves `into` where it was; nothing is reverted, because nothing landed. Green, the gate's
@@ -68,9 +77,9 @@ const gated = async (git: Git, repo: string, g: { readonly id: string; readonly 
   if (secret !== null) return err(`${g.label} did not merge into ${g.into}: ${secret}; nothing landed`);
   const contract = g.queued ? null : await declaredChecks(repo, g.tip);
   const ran = contract === null || contract.checks.length === 0 ? [] : await reachingAs(repo, g.id, () => ranIn(git, repo, { sha: g.sha, from: g.tip, checks: contract.checks }));
-  // Only the checks the project declared run here, and a red one holds the merge back.
-  const red = ran.filter((c) => !c.ok).map((c) => c.name);
-  if (red.length > 0) { g.onRed?.(g.into, red); return err(`${g.label} did not merge into ${g.into}: red on the merged tree — ${checksLine(ran)}; nothing landed`); }
+  // Only the checks the project declared run here, and one that did not pass holds the merge back.
+  const refused = notPassed(g, ran);
+  if (refused !== null) return err(refused);
   const held = await g.still(g.sha);
   if (held !== null) return err(`${g.label} did not merge: ${held}; nothing landed`);
   const moved = await g.move();
@@ -102,7 +111,7 @@ const landHere = async (gits: Gits, repo: string, row: Landable & { readonly id:
   const here = await standing(gits.repo, repo);
   if (!here.ok) return err(`${row.label} did not merge — your checkout's branch could not be read: ${here.error.trim()}`);
   const { on: into, at: tip } = here.value;
-  const trial = await checkoutAt(gits.repo, repo, tip, { base: tip });
+  const trial = await checkoutAt(gits.repo, repo, tip, { base: tip, bare: true });
   if (!trial.ok) return err(`${row.label} did not merge — no trial of the merge could be cut: ${trial.error}`);
   try {
     // The trial's commit runs the repo's own hooks: its evidence check reads the brief this merge carries, there.
