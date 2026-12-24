@@ -8,10 +8,11 @@
 //
 // The branch is still cut at spawn, still named `feat/add-dark-mode`, and still what the UI, `/diff` and the
 // merge read (§5). Only the writing moved out here, to the one side of the fence that is trusted.
-import { type Stats, unwatchFile, watchFile } from 'node:fs';
+import { existsSync, type Stats, unwatchFile, watchFile } from 'node:fs';
 import { join } from 'node:path';
 import { attempt, err, ok, type Result } from '../core/result.js';
 import { daemonGit, pinnedGitdir } from './daemon-git.js';
+import { withRulesAside } from './rules-files.js';
 import { gitDirsOf, type Worktree } from './worktree.js';
 
 /** Where this worktree's HEAD is, and the branch moved to meet it. One owner (R7): the poll, the end of a leg
@@ -40,12 +41,6 @@ export const advanceBranch = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'
   return moved.ok ? ok(head.value) : moved;
 };
 
-/** Whether `branch` still carries the work `landed` brought: a merge commit's second parent, or a rebase's last commit. */
-const carries = async (repo: string, branch: string, landed: string): Promise<boolean> => {
-  const merged = await daemonGit(repo, ['rev-parse', '--verify', '--quiet', `${landed}^2`]);
-  return (await daemonGit(repo, ['merge-base', '--is-ancestor', merged.ok ? merged.value.trim() : landed, branch])).ok;
-};
-
 /** `made` merged into a branch that has commits newer than its landing, as a commit nothing points at yet. */
 const joined = async (repo: string, branch: string, made: string): Promise<Result<string, Error>> => {
   const tree = await daemonGit(repo, ['merge-tree', '--write-tree', branch, made]);
@@ -53,23 +48,33 @@ const joined = async (repo: string, branch: string, made: string): Promise<Resul
   return daemonGit(repo, ['commit-tree', tree.value.trim(), '-p', branch, '-p', made, '-m', `Put the undone work back into ${branch}`]);
 };
 
+/** The branch moved up to `sha`, and the work's own checkout with it: git moves no branch a checkout stands on. What is
+ *  uncommitted or ignored there is kept, or nothing moves. */
+const movedUp = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>, sha: string): Promise<Result<string, Error>> => {
+  if (!existsSync(w.path)) return daemonGit(w.repo, ['branch', '-f', w.branch, sha]);
+  const moved = await withRulesAside(w.path, () => daemonGit(w.path, ['merge', '--ff-only', '--no-overwrite-ignore', sha]));
+  return moved.ok ? advanceBranch(w) : moved;
+};
+
 /** **Undone work merges again**: a merge commit or a rebase leaves the work's commits in the history its revert is on,
- *  where git finds nothing left to merge. The branch moves forward onto the revert `repo` stands on, with one commit that
- *  puts back what stood `before` it, in the words the work `landed` with — merged in where the branch has newer commits.
- *  A squash leaves no commit of the branch's there, so its branch stays as it is. */
-export const workBack = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>, was: { readonly landed: string; readonly before: string }): Promise<Result<string, Error>> => {
-  const inside = (await daemonGit(w.repo, ['merge-base', '--is-ancestor', w.branch, 'HEAD'])).ok;
-  if (!inside && !(await carries(w.repo, w.branch, was.landed))) return ok('');
+ *  where git finds nothing left to merge. The branch moves forward onto the `revert`, the last of its `reverts`, with one
+ *  commit that puts back what they took out, in the words the work `landed` with — merged in where the branch has newer
+ *  commits. All of it is read from the revert, never from HEAD, which may have moved on. A squash brings no commit of the
+ *  branch's: all the two share was in what it landed `onto`, and the branch stays as it is. */
+export const workBack = async (w: Pick<Worktree, 'path' | 'branch' | 'repo'>, was: { readonly landed: string; readonly onto: string; readonly revert: string; readonly reverts: number }): Promise<Result<string, Error>> => {
+  const bases = await daemonGit(w.repo, ['merge-base', '--all', w.branch, was.revert]);
+  if (!bases.ok) return bases;
+  const shared = bases.value.trim().split('\n');
+  const brought = await daemonGit(w.repo, ['rev-list', '-1', ...shared, `^${was.onto}`]);
+  if (!brought.ok || brought.value.trim() === '') return brought;
   const words = await daemonGit(w.repo, ['log', '-1', '--format=%B', was.landed]);
   if (!words.ok) return words;
-  const made = await daemonGit(w.repo, ['commit-tree', `${was.before}^{tree}`, '-p', 'HEAD', '-m', words.value.trim()]);
+  const made = await daemonGit(w.repo, ['commit-tree', `${was.revert}~${String(was.reverts)}^{tree}`, '-p', was.revert, '-m', words.value.trim()]);
   if (!made.ok) return made;
-  const tip = inside ? made : await joined(w.repo, w.branch, made.value.trim());
+  const tip = await daemonGit(w.repo, ['rev-parse', `refs/heads/${w.branch}`]);
   if (!tip.ok) return tip;
-  // git refuses to move a branch some checkout stands on. The work's own moves with it, what is uncommitted there kept.
-  if (w.path === '') return daemonGit(w.repo, ['branch', '-f', w.branch, tip.value.trim()]);
-  const moved = await daemonGit(w.path, ['merge', '--ff-only', tip.value.trim()]);
-  return moved.ok ? advanceBranch(w) : moved;
+  const next = shared.includes(tip.value.trim()) ? made : await joined(w.repo, w.branch, made.value.trim());
+  return next.ok ? movedUp(w, next.value.trim()) : next;
 };
 
 /** How often `followHead` stats `<gitdir>/HEAD`: well inside the few seconds an owner takes to type `git log`. */

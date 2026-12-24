@@ -12,7 +12,7 @@ import { fixLineOf } from './fix-line.js';
 import { dialStill, stillClear, type MergeBy } from './merge-wait.js';
 import { shortHash } from './identity.js';
 import type { Result } from '../core/result.js';
-import { clearCarried, mergeTask } from './results.js';
+import { clearCarried, mergeTask, revertMerge } from './results.js';
 import { board, readyTask, branchOf, commitMore, git, landsByRebase, type Ready } from './task-fixture.js';
 
 const MUST_FIX = [{ path: 'src/a.ts', line: 3, severity: 'must-fix', claim: 'the empty state is missing' }];
@@ -99,6 +99,17 @@ describe('/merge holds back over a must-fix fix still out (S117)', () => {
     expect(auto.ok ? '' : auto.error).toBe(open);
     const own = await merging(r, r.id);
     expect([own.landed, own.said.includes(`taken on your word: ${open.replaceAll('task ', '')}`)]).toEqual([true, true]);
+  });
+
+  it('leaves to you a finished fix whose branch carries work you undid', async () => {
+    const r = await readyTask();
+    expect((await merging(r, r.id)).landed).toBe(true);
+    expect((await revertMerge({ store: r.store, bus: createBus() }, r.repo, r.id)).ok).toBe(true);
+    const fix = fixOf(r, r.id, { state: 'done' });
+    const auto = await mergeTask({ store: r.store, bus: createBus() }, r.repo, fix, { auto: true });
+    expect(auto.ok ? '' : auto.error).toBe(`task #${fix} did not merge: it carries task #${r.id}, whose merge was undone — /merge ${fix} lands it again`);
+    expect(existsSync(join(r.repo, 'WORK.md'))).toBe(false);
+    expect((await merging(r, fix)).landed).toBe(true);
   });
 
   // The #271 shape: the fix is done, and its re-check filed the still-stands round against the task it carries.

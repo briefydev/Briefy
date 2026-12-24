@@ -213,7 +213,7 @@ export const judgedInHome = async (deps: { readonly store: Store; readonly bus: 
 /** What a merge of Briefy's is landing this moment: the sweep leaves it to that merge, whose re-gate may take it back. */
 const merging = new Set<string>();
 
-/** Whether a merge of this work is still finishing — its final still copying among it (`results.ts cannotUndo`). */
+/** Whether a merge of this work is still finishing — its final still copying among it (`results.ts revertMerge`). */
 export const stillMerging = (id: string): boolean => merging.has(id);
 
 export const whileMerging = async <T>(id: string, work: () => Promise<T>): Promise<T> => {
