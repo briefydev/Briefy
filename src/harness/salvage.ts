@@ -11,7 +11,7 @@ import { taskTrace } from '../workers/coauthor.js';
 import { daemonGit } from '../workers/daemon-git.js';
 import { askedKept } from '../workers/secret-yes.js';
 import { answersOnly, emptyReport, NO_REPORT, type Report } from '../workers/report.js';
-import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedWork } from '../workers/worktree.js';
+import { ensureCommitIdentity, IDENTITY_FAILED, ownPaths, uncommittedFiles, uncommittedWork } from '../workers/worktree.js';
 import { keepRulesOut, leftAlone } from '../workers/rules-files.js';
 import { cased, recentSubjects, styleOf, subjectFits, SUBJECT_MAX, type SubjectStyle } from '../workers/subject-style.js';
 import { commitOnly, ON_STDIN, taskChecks, taskDiffBase } from './checks.js';
@@ -306,24 +306,24 @@ export const keptLine = (kept: Result<string | null, string>, left: readonly Sec
   return `${kept.value === null ? '' : ` — its uncommitted work is kept as ${kept.value.slice(0, SHORT)} on its branch`}${named}`;
 };
 
-type Ending = { readonly byYou: ReadonlyMap<string, string>; readonly taskId: string; readonly died?: boolean };
-/** Why a failed task's work is kept, or null where it is left as it is. */
-const keptFor = (error: string, at: Ending): Ended | null => {
-  if (at.byYou.has(at.taskId)) return null;
-  return at.died === true && pausedBy(error) === null ? 'died' : null;
+/** An ending that commits nothing says how many files it left uncommitted, where it left any. */
+const asLeft = async <T>(outcome: Result<T, string>, cwd: string): Promise<Result<T, string>> => {
+  const left = await uncommittedFiles(cwd);
+  return outcome.ok || !left.ok || left.value === 0 ? outcome : err(`${outcome.error} — ${plural(left.value, 'changed file')} uncommitted, kept in its worktree`);
 };
 /** A build task's worker that did something before its session ended: what `keptOn` reads as `died` on a failure. */
 export const diedBuilding = (p: Pick<Progress, 'mode' | 'lease'>, tried: { readonly touched: boolean }): boolean => tried.touched && p.mode === 'implement' && p.lease.answer !== true;
 /** A build whose worker **died** keeps the work its worktree holds (`died`: it did something, then its session ended
- *  in a failure that is not a pause). A kill you asked for, and a pause, leave it as it is, also one made while its
- *  card was up. */
-export const keptOn = async <T>(outcome: Result<T, string>, at: Ending & Asking & { readonly cwd: string; readonly reported?: string | null | undefined }): Promise<Result<T, string>> => {
-  const ended = outcome.ok ? null : keptFor(outcome.error, at);
-  if (outcome.ok || ended === null) return outcome;
-  let left: readonly SecretFile[] = [];
+ *  in a failure that is not a pause). A pause leaves it as it is, and so does a kill you asked for, which says what it
+ *  left (`asLeft`), also one made while its card was up. */
+export const keptOn = async <T>(outcome: Result<T, string>, at: Asking & { readonly byYou: ReadonlyMap<string, string>; readonly taskId: string; readonly died?: boolean; readonly cwd: string; readonly reported?: string | null | undefined }): Promise<Result<T, string>> => {
+  if (outcome.ok || pausedBy(outcome.error) !== null) return outcome;
   const byYou = (): boolean => at.byYou.has(at.taskId);
-  const kept = await keep(at.cwd, at.taskId, { ended, asked: askedToCommit(at, at.taskId), told: (named) => { left = named; }, still: () => (byYou() ? err('stopped by you while its card was up') : ok(null)) });
-  if (!kept.ok && byYou()) return outcome;
+  if (byYou()) return asLeft(outcome, at.cwd);
+  if (at.died !== true) return outcome;
+  let left: readonly SecretFile[] = [];
+  const kept = await keep(at.cwd, at.taskId, { ended: 'died', asked: askedToCommit(at, at.taskId), told: (named) => { left = named; }, still: () => (byYou() ? err('stopped by you while its card was up') : ok(null)) });
+  if (!kept.ok && byYou()) return asLeft(outcome, at.cwd);
   // A report may have saved the files before this leg's final usage crossed the cap. Keep that receipt in the failure.
   const saved = kept.ok && kept.value === null ? ok(at.reported ?? null) : kept;
   return err(`${outcome.error}${keptLine(saved, left)}`);
