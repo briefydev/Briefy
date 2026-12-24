@@ -390,6 +390,16 @@ describe('createRepos', () => {
     });
   });
 
+  it('lists each attached repo with whether it has an origin', async () => {
+    await withTwo(async (stood, other) => {
+      execFileSync('git', ['-C', other, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
+      await attachedTo(stood, other);
+      const listed = await stood.repos.listed();
+      if (!listed.ok) throw new Error(listed.error);
+      expect(listed.value.map((r) => [r.repo === other, r.origin]).sort()).toEqual([[false, false], [true, true]]);
+    });
+  });
+
   it('puts an archived repo back when a task line is filed in it — work is the most explicit act', async () => {
     await withTwo(async (stood, other) => {
       const there = await attachedTo(stood, other);

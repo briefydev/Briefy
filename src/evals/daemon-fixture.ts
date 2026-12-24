@@ -8,7 +8,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { attachRepo, bootShared, type BootOptions, type Shared } from '../harness/boot.js';
 import { closeRepos, createRepos, type Repos, type ReposOptions } from '../harness/repos.js';
-import { withOrigin } from '../harness/repo-rows.js';
 import { firstRun } from '../harness/first-run.js';
 import type { Handler } from '../harness/handlers.js';
 import { fanOut, router, serve, type Wire } from '../harness/serve.js';
@@ -67,7 +66,7 @@ const listen = async (stood: Stood, prefix: string, again?: string): Promise<Lis
   const routed = router(stood.repos).route;
   // The production daemon owns this spanning route even when no first-run flow is active.
   const spanning = new Map(stood.routes);
-  spanning.set('repos.list', () => withOrigin(stood.repos.rows()));
+  spanning.set('repos.list', () => stood.repos.listed());
   const route: typeof routed = (method, params) => spanning.get(method) ?? routed(method, params);
   const clients = new Map<Socket, Wire>();
   const server = createServer((socket) => {

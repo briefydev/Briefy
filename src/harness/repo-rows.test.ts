@@ -65,12 +65,13 @@ describe('reposSummary', () => {
   });
 
   it('says whether an attached repo has an origin, and leaves the others unread', async () => {
-    const [local, published, other] = ['local', 'published', 'other'].map((name) => {
-      const at = mkdtempSync(join(tmpdir(), `briefy-${name}-`));
+    const made = (): string => {
+      const at = mkdtempSync(join(tmpdir(), 'briefy-origin-'));
       execFileSync('git', ['init', '-q', at]);
-      if (name !== 'local') execFileSync('git', ['-C', at, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
       return at;
-    }) as [string, string, string];
+    };
+    const local = made(), published = made(), other = made();
+    for (const at of [published, other]) execFileSync('git', ['-C', at, 'remote', 'add', 'origin', 'https://github.com/o/r.git']);
     const rows = await withOrigin(reposSummary(store(), { ...knows([local, published, other]), attached: [local, published] }));
     if (!rows.ok) throw new Error(rows.error);
     expect(Object.fromEntries(rows.value.map((r) => [r.repo, r.origin]))).toEqual({ [local]: false, [published]: true, [other]: undefined });
