@@ -9,7 +9,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { foreseen } from '../drive/steps.js';
+import { foreseen, pictureStep } from '../drive/steps.js';
 
 /** Where a hand goes: an element's box at a fraction of it, or a point of the viewport in CSS pixels. */
 const point = z.object({ ref: z.string().optional(), dx: z.number().min(0).max(1).optional(), dy: z.number().min(0).max(1).optional(), x: z.number().optional(), y: z.number().optional() });
@@ -44,8 +44,7 @@ export const handStep = z.discriminatedUnion('step', [
   /** Code run in the page, the body of an async function: what it returns is read back. For what no hand
    *  reaches — a value the page keeps, a list read whole, an app's own API. */
   z.object({ step: z.literal('code'), js: z.string().min(1), ...foreseen }),
-  /** The page as it is on the screen now, kept as a file whoever asked for the goal is handed. */
-  z.object({ step: z.literal('picture') }),
+  pictureStep,
 ]);
 export type HandStep = z.infer<typeof handStep>;
 
@@ -78,6 +77,6 @@ export const handSaid = (s: HandStep): string => {
     case 'code':
       return `of ${String(s.js.length)} characters, run in the page`;
     case 'picture':
-      return 'of the page';
+      return 'of the screen';
   }
 };
