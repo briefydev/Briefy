@@ -108,12 +108,20 @@ const rulingOn = (key: string, value: unknown): string => {
 /** The rules of yours that only narrow what a worker may do. */
 const NARROWS: ReadonlySet<string> = new Set(['deny', 'ask']);
 
+/** A path rule from the folder its settings are kept in, and what a path means as a pattern. */
+const FROM_FOLDER = /^(Read|Edit)\(\/(?!\/)/u, PATTERN = /[\\*?[\]]/gu;
+/** A rule as it reads from any settings: a path that starts at `folder` is said from the disk's root. */
+const rootedIn = (folder: string) => (rule: string): string => rule.replace(FROM_FOLDER, (_whole, tool: string) => `${tool}(/${folder.replace(PATTERN, String.raw`\$&`)}/`);
+/** Your `permissions`, each path rule in them said as `rootedIn` says it. */
+export const permissionsFrom = (permissions: unknown, folder: string): Readonly<Record<string, unknown>> =>
+  Object.fromEntries(Object.entries(isObject(permissions) ? permissions : {}).map(([key, value]) => [key, Array.isArray(value) ? value.map((rule: unknown) => (typeof rule === 'string' ? rootedIn(folder)(rule) : rule)) : value]));
+
 /** Your settings as a worker reads them, less your hooks (`own-programs.ts`): the ones that come, your deny and ask rules,
- *  and what Briefy sets itself. */
-export const settingsCarried = (own: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => ({
+ *  and what Briefy sets itself. `folder`: where your settings are kept, so a path rule holds for the paths it does there. */
+export const settingsCarried = (own: Readonly<Record<string, unknown>>, folder: string): Readonly<Record<string, unknown>> => ({
   ...Object.fromEntries(Object.entries(own).filter(([key, value]) => rulingOn(key, value) === COMES)),
   ...FORCED,
-  permissions: isObject(own['permissions']) ? Object.fromEntries(Object.entries(own['permissions']).filter(([key]) => NARROWS.has(key))) : {},
+  permissions: Object.fromEntries(Object.entries(permissionsFrom(own['permissions'], folder)).filter(([key]) => NARROWS.has(key))),
 });
 
 /** A line for each reason a setting of yours stays out, naming every one it holds back. */

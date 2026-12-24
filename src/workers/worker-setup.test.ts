@@ -17,12 +17,15 @@ const hook = [{ hooks: [{ type: 'command', command: 'true' }] }];
 /** What a worker's settings say whatever theirs do. */
 const SET = { disableSkillShellExecution: true, syncClaudeAiSkills: false, syncClaudeAiPlugins: false, disableCommandPluginSources: true };
 
+/** Where their settings are kept. */
+const MINE = '/home/ann/.claude';
+
 /** Stands for the jail's own way to start a plugin's language server (`plugin-languages.ts`). */
 const STARTED = (name: string): string => `/started/${name}`;
 
 describe('the developer’s settings, as a headless worker reads them', () => {
   it('keeps how their agent works, with their deny and ask rules', () => {
-    expect(workerSettings({ model: 'opus', outputStyle: 'Plain', permissions: { deny: ['Read(./.env)'], ask: ['Bash(gh *)'] } }))
+    expect(workerSettings({ model: 'opus', outputStyle: 'Plain', permissions: { deny: ['Read(./.env)'], ask: ['Bash(gh *)'] } }, MINE))
       .toEqual({ model: 'opus', outputStyle: 'Plain', ...SET, permissions: { deny: ['Read(./.env)'], ask: ['Bash(gh *)'] } });
   });
 
@@ -30,14 +33,19 @@ describe('the developer’s settings, as a headless worker reads them', () => {
     const settings = workerSettings({
       env: { MY_TOKEN: 't', CLAUDE_CODE_SHELL_PREFIX: '' }, apiKeyHelper: 'key.sh', otelHeadersHelper: 'otel.sh', statusLine: { command: 'line.sh' }, disableAllHooks: true, sandbox: { enabled: true },
       permissions: { allow: ['Bash(git push *)'], defaultMode: 'bypassPermissions', additionalDirectories: ['/'] }, hooks: { PreToolUse: hook, Stop: hook },
-    });
+    }, MINE);
     expect(settings).toEqual({ hooks: { Stop: hook }, ...SET, permissions: {} });
+  });
+
+  it('hands a worker each path rule of theirs with the paths it has where they keep their settings', () => {
+    const permissions = { ask: ['Edit(src/**)'], deny: ['Read(/keys/**)', 'Read(//etc/**)', 'Edit(~/x)'] };
+    expect(workerSettings({ permissions }, MINE)).toEqual({ ...SET, permissions: { ask: ['Edit(src/**)'], deny: [`Read(/${MINE}/keys/**)`, 'Read(//etc/**)', 'Edit(~/x)'] } });
   });
 
   it('takes every other setting the CLI publishes, and says each it leaves out, one it does not know among them', () => {
     const comes = { effortLevel: 'high', autoCompactEnabled: false, skillOverrides: { deploy: 'off' }, claudeMdExcludes: ['**/old/CLAUDE.md'] };
     const own = { ...comes, $schema: 's', env: { MY_TOKEN: 't' }, apiKeyHelper: 'key.sh', awsAuthRefresh: 'aws.sh', enabledPlugins: { 'kit@m': true }, hooks: {}, madeUpLater: true, permissions: { deny: ['Read(./.env)'], allow: ['Bash'], defaultMode: 'auto' } };
-    expect(workerSettings(own)).toEqual({ ...comes, ...SET, permissions: { deny: ['Read(./.env)'] } });
+    expect(workerSettings(own, MINE)).toEqual({ ...comes, ...SET, permissions: { deny: ['Read(./.env)'] } });
     expect(settingsLeftOut(own)).toEqual([
       'your settings env left out: it can hold a key, or send the session’s sign-in elsewhere',
       'your settings apiKeyHelper, awsAuthRefresh left out: it can name a program the CLI starts outside the sandbox',
@@ -49,16 +57,16 @@ describe('the developer’s settings, as a headless worker reads them', () => {
 
   it('leaves out their list of allowed servers, which would turn off the ones Briefy hands on, and keeps the denied ones', () => {
     const own = { allowedMcpServers: [{ serverName: 'mine' }], deniedMcpServers: [{ serverName: 'other' }] };
-    expect(workerSettings(own)).toEqual({ deniedMcpServers: own.deniedMcpServers, ...SET, permissions: {} });
+    expect(workerSettings(own, MINE)).toEqual({ deniedMcpServers: own.deniedMcpServers, ...SET, permissions: {} });
     expect(settingsLeftOut(own)).toEqual(['your settings allowedMcpServers left out: it would turn off the servers Briefy hands a worker with yours']);
   });
 
   it('takes a switch only at the value that turns something off, and sets itself what would bring in what it has not checked', () => {
     const off = { disableWorkflows: true, enableArtifact: false, isolatePeerMachines: true, disableAutoMode: 'disable' };
-    expect(workerSettings({ ...off, ...SET })).toEqual({ ...off, ...SET, permissions: {} });
+    expect(workerSettings({ ...off, ...SET }, MINE)).toEqual({ ...off, ...SET, permissions: {} });
     expect(settingsLeftOut({ ...off, ...SET })).toEqual([]);
     const on = { disableWorkflows: false, enableArtifact: true, isolatePeerMachines: false, syncClaudeAiPlugins: true, disableCommandPluginSources: false };
-    expect(workerSettings(on)).toEqual({ ...SET, permissions: {} });
+    expect(workerSettings(on, MINE)).toEqual({ ...SET, permissions: {} });
     expect(settingsLeftOut(on)).toEqual([
       'your settings disableWorkflows, enableArtifact, isolatePeerMachines left out: at this value it turns something on; only the value that turns it off comes',
       'your settings syncClaudeAiPlugins, disableCommandPluginSources left out: it can bring in skills, plugins or commands that Briefy has not checked',
@@ -67,7 +75,7 @@ describe('the developer’s settings, as a headless worker reads them', () => {
 
   it('leaves out each list, limit and mapping of theirs that could replace the model or cap the effort Briefy asks for', () => {
     const own = { fallbackModel: ['haiku'], availableModels: ['haiku'], enforceAvailableModels: true, deniedModels: ['opus'], modelOverrides: { a: 'b' }, modelSettings: { a: { maxEffortLevel: 'low' } }, maxEffortLevel: 'low', advisorModel: 'opus' };
-    expect(workerSettings(own)).toEqual({ ...SET, permissions: {} });
+    expect(workerSettings(own, MINE)).toEqual({ ...SET, permissions: {} });
     expect(settingsLeftOut(own)).toEqual([`your settings ${Object.keys(own).join(', ')} left out: Briefy chooses each worker’s model and effort`]);
   });
 
@@ -139,8 +147,8 @@ describe('the developer’s hooks, as a headless worker runs them', () => {
   });
 
   it('writes only those into the worker’s settings, and none where none is left', () => {
-    expect(workerSettings({ hooks: { SessionEnd: [{ hooks: [shell, exec] }], PreToolUse: [{ hooks: [shell] }] } })).toEqual({ hooks: { SessionEnd: [{ hooks: [shell] }] }, ...SET, permissions: {} });
-    expect(workerSettings({ hooks: { Stop: [{ hooks: [http] }] } })).toEqual({ ...SET, permissions: {} });
+    expect(workerSettings({ hooks: { SessionEnd: [{ hooks: [shell, exec] }], PreToolUse: [{ hooks: [shell] }] } }, MINE)).toEqual({ hooks: { SessionEnd: [{ hooks: [shell] }] }, ...SET, permissions: {} });
+    expect(workerSettings({ hooks: { Stop: [{ hooks: [http] }] } }, MINE)).toEqual({ ...SET, permissions: {} });
     expect(jailedHooks('not hooks')).toEqual({ kept: {}, out: [] });
   });
 

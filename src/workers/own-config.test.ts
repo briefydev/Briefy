@@ -29,6 +29,14 @@ describe("the developer's own config, on the terminal they drive", () => {
     expect(readFileSync(join(home, 'CLAUDE.md'), 'utf8')).toBe('answer in plain words');
   });
 
+  it('keeps each path rule with the paths it has where they keep their settings, and their other permissions as they are', async () => {
+    const from = await developer(null), home = await tempDir(), kept = { defaultMode: 'plan', additionalDirectories: ['/work'] };
+    writeFileSync(join(from, '.claude', 'settings.json'), JSON.stringify({ permissions: { ...kept, allow: ['Read(/notes/**)', 'Bash(ls)'], deny: ['Edit(/keys/**)', 'Read(//etc/**)', 'Read(~/x)'] } }));
+    seedOwnConfig(home, from);
+    const settings: unknown = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')), folder = join(from, '.claude');
+    expect(settings).toEqual({ permissions: { ...kept, allow: [`Read(/${folder}/notes/**)`, 'Bash(ls)'], deny: [`Edit(/${folder}/keys/**)`, 'Read(//etc/**)', 'Read(~/x)'] } });
+  });
+
   it('hands over their own MCP servers, and nothing else of the file that lists them', async () => {
     const servers = { docs: { command: 'docs-mcp', args: ['--port', '0'] } };
     const mcp = seedOwnConfig(await tempDir(), await developer(servers));
