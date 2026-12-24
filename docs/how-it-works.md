@@ -1227,6 +1227,11 @@ When you open a CLI yourself, more of it is yours:
   work merges, where new memory is kept, the worker counts and the two spend limits — under `prefer` in
   `~/.briefy/config.json`, by project (`""` for every project). A rule that names one of these is
   told to agents as text and sets nothing. The dialog once kept these as rule lines; each such line it wrote moves to its setting once, at the next start.
+- **A task that waits on you holds no slot.** Once a worker has waited on your card long enough for Briefy to end its
+  process, the row says `waiting on you · parked` and its slot goes to the next task, in any repo. Once you
+  answer, the task goes on in the same session at once, ahead of everything waiting, even where that makes one more
+  than your limit. Its new process needs memory and cores as any start does: where the machine has none left, its row
+  says so until it has. While the process is still there, the slot stays taken.
 - **The queue goes by need.** Of the waiting tasks that can start now, a freed slot goes first to one you put ahead
   with `/first`, then to a review or a review's fix, filed as its own task or sent back into the task's own session,
   then to build work. A review waits only behind other reviews, for a review place:
@@ -1335,7 +1340,10 @@ When you open a CLI yourself, more of it is yours:
   the declared checks that cover the change and that Briefy has no result of. A check the chat ran inside a longer
   command is one of those: that command's end is not the check's. In your folder the check may write only ignored build folders, so one that fails there is run once more in a
   copy of the same files, where it may write, and passes if it passes there; the row says so. The copy holds what git
-  tracks and new files, not files git ignores such as `.env`. Where no copy can be made, the row says that the check
+  tracks and new files, not files git ignores such as `.env`, which are never copied. Where the check fails there in
+  another way than in your folder, the copy lacks ignored files your folder has, and the files from before the change
+  did not pass in such a copy either, the row says that it could not be checked here and names those files. The model is
+  told once what was printed and that those files may be the cause, and judges for itself. Where no copy can be made, the row says that the check
   could not run and why, never that it failed. A red goes back to the model once, with what it printed, for one more go in the same turn; it is never sent back twice. A red
   the files already had when the turn began is said to be from before and is not sent back.
 - **A report with a field missing or wrong is asked for once.** Everything else in it is kept, and the worker is told

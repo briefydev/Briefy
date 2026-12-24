@@ -35,7 +35,7 @@ import { verifyWorktree, type Check } from './verify.js';
 import { plural, unmarked } from '../core/words.js';
 import { shortOfIdentity } from '../providers/models.js';
 import { landsWord } from './lands-on.js';
-import { remotesOf } from './checkout-now.js';
+import { remotesOf } from '../workers/repo-origin.js';
 import { beforeCompletion, completionRevision, recordCompletion } from './task-completion.js';
 import { moveTask, rowSaved } from './task-row.js';
 import { saveDraft } from './kept-saved.js';

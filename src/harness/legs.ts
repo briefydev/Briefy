@@ -291,7 +291,7 @@ const relayWork = (o: LegEnv, p: Progress, ev: Exclude<WorkerEvent, { type: 'tex
       relayUsage(o, p, ev);
       return;
     case 'quota':
-      o.bus.emit({ type: 'worker.quota', adapter: workerId.replace(/-\d+$/u, ''), status: ev.status, utilization: ev.utilization, resetsAt: ev.resetsAt, window: ev.window });
+      o.bus.emit({ ...ev, type: 'worker.quota', adapter: workerId.replace(/-\d+$/u, '') });
       return;
     case 'output': case 'error': return;
   }
