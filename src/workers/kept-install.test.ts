@@ -214,10 +214,15 @@ describe('the packages a task’s own checks run on', () => {
     return { c, given: await provide(c) };
   };
 
-  it('are installed afresh, once, into the checkout’s own folder where its lockfile changed, the main checkout’s left as it was', async () => {
-    const install = installing(), { c, given } = await linkedOn('lock 1', install.run);
+  /** Its rules written, naming what it was given, and its lockfile changed after. */
+  const relocked = async (c: { readonly worktree: string }, given: Installed): Promise<void> => {
     await writeRulesFiles(withShared(compiled, given), c.worktree, 'x');
     await writeFile(join(c.worktree, LOCK), 'lock 2');
+  };
+
+  it('are installed afresh, once, into the checkout’s own folder where its lockfile changed, the main checkout’s left as it was', async () => {
+    const install = installing(), { c, given } = await linkedOn('lock 1', install.run);
+    await relocked(c, given);
     expect(await freshen(c)).toEqual({ said: `node_modules did not match ${LOCK}, so it was installed afresh from it before the checks`, stops: 1 });
     expect(install.ran).toEqual([c.worktree]);
     expect(await installedIn(c.worktree)).toEqual({ linked: [], cloned: ['node_modules'] });
@@ -243,8 +248,7 @@ describe('the packages a task’s own checks run on', () => {
       return false;
     });
     aside.push(`${c.kept}.aside`);
-    await writeRulesFiles(withShared(compiled, given), c.worktree, 'x');
-    await writeFile(join(c.worktree, LOCK), 'lock 2');
+    await relocked(c, given);
     const gone = `node_modules did not match ${LOCK}, and a clean install from it failed: the checks ran without the packages it names`;
     try {
       // Said the same by the next check, which does not ask the installer again.

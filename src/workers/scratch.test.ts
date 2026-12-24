@@ -138,18 +138,19 @@ it('names npm’s cache folder in every jail that writes the tool home, and has 
   expect([named({ temps: [] }), named({ backend: 'off' })]).toEqual([[], []]);
 });
 
+/** `drop` takes `dir` away though a folder in it cannot be removed, and says once what is left. */
+const takesAway = async (dir: string, drop: Parameters<typeof readOnlyInside>[1]): Promise<void> => {
+  expect(await readOnlyInside(dir, drop)).toEqual({ said: 1, unhandled: 0 });
+  expect(existsSync(dir)).toBe(false);
+};
+
 it('is dropped though a folder in it cannot be removed: the daemon stays up, and its log names what is left', async () => {
   const scratches = createScratches(), dir = scratches.for('/a/checkout');
-  expect(await readOnlyInside(dir, () => { scratches.drop('/a/checkout'); })).toEqual({ said: 1, unhandled: 0 });
-  expect(existsSync(dir)).toBe(false);
+  await takesAway(dir, () => { scratches.drop('/a/checkout'); });
 });
 
 // A task dropped by hand and a goal that ends wait for these: one that failed there left the rest of the work undone.
 it.each([
   ['a checkout’s scratch', () => scratchOf('/a/dropped').dir, () => dropScratch('/a/dropped')],
   ['a goal’s files', () => goalFilesOf('g-dropped'), () => dropGoalFiles('g-dropped')],
-])('takes away %s though a folder in it cannot be removed, and whoever waits for it goes on', async (_, at, drop) => {
-  const dir = at();
-  expect(await readOnlyInside(dir, drop)).toEqual({ said: 1, unhandled: 0 });
-  expect(existsSync(dir)).toBe(false);
-});
+])('takes away %s though a folder in it cannot be removed, and whoever waits for it goes on', (_, at, drop) => takesAway(at(), drop));
