@@ -6,6 +6,11 @@ import { seedStore } from '../memory/fixture.js';
 import type { Finding } from '../core/hunks.js';
 import { plainSummary, prTitle, proofBody } from './pr-body.js';
 import { leftUnfixed, setDown } from './severity.js';
+import { verifyWorktree } from './verify.js';
+import { verifiedRows } from './verified-check.js';
+import { emptyReport } from '../workers/report.js';
+import { commitFiles, fixtureRepo, headSha } from '../workers/fixture.js';
+import { unjailed } from '../workers/jail.js';
 
 const BRIEF = 'Build Orders page with status tabs\nDone when: the change is committed on the task branch\nSpec:\nAccept: WHEN the page loads, THE SYSTEM SHALL show every order\nEvidence: report every Accept line';
 const body = (store: ReturnType<typeof seedStore>, summary = 'Added the Orders page.'): string => proofBody(store, { id: '4', brief: BRIEF, summary });
@@ -46,6 +51,21 @@ describe('a PR body a reviewer reads', () => {
     };
     const unproven = { name: 'proven', warning: true } as const, test = { name: 'test', declared: true } as const;
     expect([line(unproven), line(test, unproven), line(test), line({ name: 'proven', declared: true })]).toEqual(['- checks: none declared — this repo names no checks', '- checks: test ✓', '- checks: test ✓', '- checks: proven ✓']);
+  });
+
+  // The verdict is the verifier's own, in a repo whose one check covers only its docs.
+  it('says a declared check that covers none of the change did not run, never that it passed or that none is declared', async () => {
+    const dir = await fixtureRepo({ '.briefy.json': JSON.stringify({ checks: [{ name: 'docs', run: 'true', covers: ['docs/**'] }] }) }, 'base'), base = headSha(dir);
+    await commitFiles(dir, { 'sum.js': 'export const sum = (a, b) => a + b;\n' }, 'add sum');
+    const v = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: emptyReport({ summary: 'add sum', changes: [{ path: 'sum.js', kind: 'added', note: '' }] }), sentBack: () => true });
+    const line = (rows: ReturnType<typeof verifiedRows>): string | undefined => {
+      const store = withReport(0);
+      store.appendEvent({ type: 'task.verified', taskId: '4', passed: true, ungated: v.ungated === true, ...rows, seq: 1, at: 1 });
+      return body(store).split('\n').find((l) => l.startsWith('- checks: '));
+    };
+    const rows = verifiedRows(v), test = { name: 'test', ok: true, evidence: '', rule: '', declared: true as const };
+    expect([line(rows), line({ checks: [...rows.checks, test] }), line({ checks: [{ name: 'checks', ok: false, evidence: '.briefy.json does not read', rule: '' }] })])
+      .toEqual(['- checks: none ran on this change — not run: docs', '- checks: docs not run · test ✓', '- checks: none recorded']);
   });
 
   // GitHub reads `fix #5` in a body as "close issue 5 of this repo at the merge": Briefy's task numbers are not its issues.
