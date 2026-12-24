@@ -7,6 +7,7 @@ import { planned } from './harness/verify-scope.js';
 import { commitFiles, fixtureRepo, tempDir } from './workers/fixture.js';
 import { insideJail } from './workers/jail-fixture.js';
 import { taskTests } from '../scripts/near.mjs';
+import { evenShard } from '../scripts/even-shards.js';
 
 /** A small repo: a hub, a leaf, the leaf's own test, and tests one and two steps out. */
 const FILES: Readonly<Record<string, string>> = {
@@ -326,6 +327,33 @@ describe('a wider pass’s related tests', () => {
     expect(ran).toEqual(['src/lone.ts']);
     expect(out).not.toContain('near:');
   });
+});
+
+describe('the test jobs CI runs side by side', () => {
+  const jobs = (files: readonly string[], seconds?: (file: string) => number) => [1, 2, 3, 4].map((index) => evenShard(files, { index, count: 4 }, seconds));
+  const suite = spawnSync('git', ['ls-files', 'src/*.test.ts', 'src/*.test.tsx'], { encoding: 'utf8' }).stdout.trim().split('\n');
+
+  it('run every test file of the suite once between them, in whatever order the files were found', () => {
+    expect(suite.length).toBeGreaterThan(500);
+    expect(jobs(suite).flat().sort()).toEqual([...suite].sort());
+    expect(jobs([...suite].reverse())).toEqual(jobs(suite));
+  });
+
+  it('are as long as each other, not as many files', () => {
+    const takes: Readonly<Record<string, number>> = { a: 9, b: 6, c: 5, d: 4, e: 3, f: 2, g: 2, h: 1 };
+    const cut = jobs(Object.keys(takes), (file) => takes[file] ?? 0);
+    expect(cut).toEqual([['a'], ['b', 'g'], ['c', 'f', 'h'], ['d', 'e']]);
+  });
+
+  it('leave a job empty where there are fewer files than jobs', () => {
+    expect(jobs(['a', 'b'])).toEqual([['a'], ['b'], [], []]);
+  });
+});
+
+it('cuts the suite by that split where vitest is given a shard', async () => {
+  const { default: config } = await import('../vitest.config.js');
+  const { default: EvenShards } = await import('../scripts/even-shards.js');
+  expect(config.test?.sequence?.sequencer).toBe(EvenShards);
 });
 
 it('keeps the default reporter and records execution, with module start lines only when enabled', async () => {

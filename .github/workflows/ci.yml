@@ -135,7 +135,7 @@ jobs:
         with: { fetch-depth: 0 }
       - id: scope
         run: |
-          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '^(package(-lock)?\.json|vitest\.config\.ts|tsconfig\.json|bunfig\.toml|\.nvmrc|scripts/near\.mts|src/test-near\.ts|\.github/workflows/)'; then
+          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '^(package(-lock)?\.json|vitest\.config\.ts|tsconfig\.json|bunfig\.toml|\.nvmrc|scripts/near\.mts|scripts/even-shards\.ts|src/test-near\.ts|\.github/workflows/)'; then
             echo "full=true" >> "$GITHUB_OUTPUT"
           else
             echo "full=false" >> "$GITHUB_OUTPUT"
@@ -162,8 +162,8 @@ jobs:
         run: bun scripts/near.mts test
 
   # The whole suite in four jobs side by side (2026-11-07): a 2-CPU runner runs one file at a time, and the whole suite
-  # in one job met its 40-min cap on 6 of main's 7 nightly runs. vitest's own `--shard` cuts it by file
-  # (`near.mts suite`). On the commit the merge queue would land, weekly on macOS, on demand/call, or after each
+  # in one job met its 40-min cap on 6 of main's 7 nightly runs. `--shard` cuts it by file, into jobs
+  # that take about as long (`near.mts suite`, `even-shards.ts`). On the commit the merge queue would land, weekly on macOS, on demand/call, or after each
   # landing with FULL_ON_LANDING='true'.
   # Pull requests that change how the suite runs still run all four shards.
   # 45 minutes: a slow runner takes twice a good one's time, and a run cancelled at the cap says nothing of main.

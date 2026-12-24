@@ -125,8 +125,8 @@ const LANE_WORKERS = 2;
  *  Given files of its own it runs those in one pass, as `npm test <file>` always did. A red in either pass is the suite's,
  *  and both passes run whatever the first said, so a full run names every red file. */
 // `--shard=<i>/<n>`: one of n CI jobs side by side (`ci.yml tests`; a private repo's runner has 2 CPUs, so vitest runs
-// one file at a time and the whole suite met the job's 40-min cap, 2026-11-07). vitest's own `--shard` cuts each pass
-// the same way, and a cut holding no browser-lane file passes.
+// one file at a time and the whole suite met the job's 40-min cap, 2026-11-07). `even-shards.ts` cuts each pass by the
+// time its files take, and a cut holding no browser-lane file passes.
 const SHARD = /^--shard=\d+\/\d+$/u;
 const suite = (args: readonly string[]): never => {
   const shard = args.filter((a) => SHARD.test(a));

@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
+import EvenShards from './scripts/even-shards.js';
 import VitestStartReporter from './scripts/vitest-start-reporter.js';
 import { walledHomes } from './src/providers/login-homes.js';
 import { JAILED, socketScratch } from './src/workers/jail-backend.js';
@@ -49,6 +50,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
     reporters: ['default', new VitestStartReporter({ starts: process.env['BRIEFY_VITEST_STARTS'] === '1' })],
+    sequence: { sequencer: EvenShards },
     // A backstop for a test that hangs, never a deadline: at load 30–48 on 2026-10-28 most of the merge queue's red files
     // were tests that ran past 20 s and failed nothing (10 of 15 FAIL lines at 10:15, 7 of 13 at 03:11), and each round
     // sent good work back or halved it. Speed is the scale eval's to prove (AGENTS.md), not a unit test's clock.
