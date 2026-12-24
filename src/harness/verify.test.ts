@@ -134,8 +134,8 @@ describe('verifier gate', () => {
     expect(whole.checks.find((c) => c.name === 'summary')).toEqual({ name: 'summary', ok: true, evidence: '2 changed paths all reported' });
     expect(whole.passed).toBe(true);
     // 2026-11-16: the list is read from the commits (`workers/committed.ts`); a file the worker named besides them is said.
-    const named = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: { ...report(['a.txt', 'b.txt']), unheld: ['c.txt'] } });
-    expect([named.passed, named.checks.find((c) => c.name === 'summary')?.evidence]).toEqual([true, 'warning: report names files its commits do not hold: c.txt']);
+    const named = await verifyWorktree({ jail: unjailed(), cwd: dir, base, mode: 'implement', report: { ...report(['a.txt', 'b.txt']), unheld: ['c.txt', 'a.txt, b.txt'] } });
+    expect([named.passed, named.checks.find((c) => c.name === 'summary')?.evidence]).toEqual([true, 'warning: report lists paths that match no file its commits changed: “c.txt”, “a.txt, b.txt”']);
   });
 
   it('tells the next leg what was only said, under what refused the report', async () => {

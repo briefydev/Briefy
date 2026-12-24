@@ -166,7 +166,7 @@ Review, answer, run, investigate and browse tasks do not save changes. A failed 
 the report; staged excluded files must be resolved before saving. Generated rules stay out while edits to the
 repository's own rules text are kept. Checkpoints and interrupted turns retain their worktree; cap/watch salvage is unchanged.
 For every report, Briefy reads the changed files, their kinds and line counts from the task's commits; the worker's
-few words about each file ride along, and a file it named that the commits do not hold is said on the verdict. On a
+few words about each file ride along, and a path it named that matches no file or folder the commits changed is said on the verdict. On a
 task with a spec the report lists only the acceptance lines the worker did not meet or that do not apply, each with
 why: Briefy runs the repo's checks itself and keeps their output.
 
