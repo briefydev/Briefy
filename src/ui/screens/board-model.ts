@@ -7,8 +7,7 @@
 // its span and its spend are written the way every screen writes them. The board is one more way of *reading*
 // the crew, so it can never say a thing about a row the sidebar or the chat would say differently.
 import { columnOf } from '../../core/board.js';
-import { followsItsWork, landsElsewhere, nothingOfYours, readyKind, reviewOut } from './board-waits.js';
-import { afterOf } from '../../core/words.js';
+import { followsItsWork, landsElsewhere, nothingOfYours, readyKind, reviewOut, waitsOn } from './board-waits.js';
 import { executionFor } from '../verification.js';
 import { forTask, offerRow, type Chip } from '../offer.js';
 import { heldDue } from '../paint/living.js';
@@ -53,6 +52,8 @@ export type BoardRow = Pick<TaskNode, 'change' | 'review' | 'plan' | 'mergedAt' 
   readonly title: string;
   /** The one word at the right: what the row needs, or how long it has run. */
   readonly word: Cell;
+  /** The word is the reason a waiting row waits: it is drawn at every width. */
+  readonly reasoned?: boolean;
   readonly time?: Cell | undefined;
   readonly agent?: string | undefined;
   /** When the word next reads otherwise by the clock, for the list to ask only while the row is in view (`headDue`'s
@@ -142,17 +143,12 @@ const waitedSince = (t: TaskNode, kind: Kind): number => (kind === 'answer' ? (t
  *  detail's first line names. */
 const WORDS: Readonly<Record<Kind, string>> = { answer: 'asks you', asks: 'asks you', merge: 'ready', turn: 'your turn', failed: 'failed', resume: 'resume', working: 'writing', landing: 'landing', starting: 'starting', stopping: 'stopping', closed: 'closed', queued: 'queued' };
 
-/** **A queued row says what it waits on** (row 59): `after 131`, or `after 132+2` for three — the board's ids carry no
- *  `#`, and the word stays short so the titles keep their room. `queued` is left for a slot's wait. */
-const queuedWord = (t: TaskNode): string => {
-  const [first, ...more] = afterOf(t.lastAction);
-  return first === undefined ? WORDS.queued : `after ${first}${more.length === 0 ? '' : `+${String(more.length)}`}`;
-};
-
+const workingWord = (t: TaskNode, w: WorkerNode | undefined): string =>
+  t.stage === 'verify' ? 'testing' : reviewOut(t) ? 'reviewing' : t.state === 'done' ? 'finishing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
 const wordText = (t: TaskNode, kind: Kind, w: WorkerNode | undefined): string => {
   if (hasLanded(t, kind)) return t.state === 'merged' ? 'landed' : 'on goal';
-  if (kind === 'working') return t.stage === 'verify' ? 'testing' : reviewOut(t) ? 'reviewing' : t.state === 'done' ? 'finishing' : w?.now.startsWith('draft') === true ? 'drafting' : 'writing';
-  return kind === 'queued' ? queuedWord(t) : WORDS[kind];
+  if (kind === 'working') return workingWord(t, w);
+  return (kind === 'queued' ? waitsOn(t) : '') || WORDS[kind];
 };
 const wordInk = (kind: Kind): Ink => kind === 'answer' || kind === 'asks' ? 'warn' : kind === 'merge' ? 'ok' : kind === 'failed' ? 'fail' : 't3';
 
@@ -188,9 +184,9 @@ const bodyOf = (input: RowInput): string => {
 };
 
 /** The same for the word: every row's is built, the rows in view ask (`cockpit-board.ts windowed`). */
-const worded = (input: RowInput): Pick<BoardRow, 'word' | 'wordDue' | 'time' | 'agent'> => {
+const worded = (input: RowInput): Pick<BoardRow, 'word' | 'reasoned' | 'wordDue' | 'time' | 'agent'> => {
   const time = heldDue(() => c('t4', boardTime(input.task, input.inspector.now, { landing: input.kind === 'landing' })));
-  return { word: c(wordInk(input.kind), input.word), time: time.value, agent: input.inspector.agent, ...(Number.isFinite(time.asked) ? { wordDue: time.asked } : {}) };
+  return { word: c(wordInk(input.kind), input.word), ...(input.kind === 'queued' && input.word !== WORDS.queued ? { reasoned: true } : {}), time: time.value, agent: input.inspector.agent, ...(Number.isFinite(time.asked) ? { wordDue: time.asked } : {}) };
 };
 
 type RowInput = {
