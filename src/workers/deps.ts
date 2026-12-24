@@ -325,7 +325,7 @@ export const markOf = (dir: string, name: string): number | null => {
 };
 
 /** **The installs a clean install makes again from a lockfile in the same folder**, and those lockfiles: npm's, pnpm's,
- *  yarn's and bun's into `node_modules` (`harness/throwaway.ts FRESH` runs each); uv's into the `.venv` beside it, and
+ *  yarn's and bun's into `node_modules` (`kept-install.ts FRESH` names each); uv's into the `.venv` beside it, and
  *  poetry's where it keeps the environment in the project, which it names `.venv` too. No other installed folder has
  *  one lockfile that makes it again. */
 export const INSTALLED_FROM: ReadonlyMap<string, readonly string[]> = new Map<string, readonly string[]>([[SPREAD, LOCK_FILES], ['.venv', ['uv.lock', 'poetry.lock']]]);
