@@ -132,6 +132,14 @@ describe('the repo’s explicit CLI chat choice', () => {
     return { ...chat(settings, '/a'), requests, settings };
   };
 
+  /** A chat whose pins are heard, on settings that start empty. `over`: the task controls a case needs beside them. */
+  const pinning = (over: (settings: ReturnType<typeof liveConfig>) => Parameters<typeof chat>[3] = () => ({})) => {
+    const pin = vi.fn((target: string, to: string) => ok(`${target} is pinned to ${to}`));
+    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), requests: ChatRequest[] = [];
+    available(requests);
+    return { ...chat(settings, '/a', createRegistry([]), { pin, ...over(settings) }), pin, settings, requests };
+  };
+
   it.each(['read', 'write'] as const)('refuses direct model and tool dispatch when request intake cannot %s', async (failure) => {
     const { front, h, requests } = choosing(liveConfig({ ...DEFAULT_CONFIG, planChat: true }, () => Promise.resolve()));
     if (failure === 'read') vi.spyOn(h.store, 'findRequest').mockReturnValue(err(new Error('ledger unreadable')));
@@ -160,10 +168,7 @@ describe('the repo’s explicit CLI chat choice', () => {
   });
 
   it('takes a shown name with a space in it wherever a model is typed, and leaves a sentence to the chat', async () => {
-    const pin = vi.fn((target: string, to: string) => ok(`${target} is pinned to ${to}`));
-    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), requests: ChatRequest[] = [];
-    available(requests);
-    const { front } = chat(settings, '/a', createRegistry([]), { pin });
+    const { front, pin, settings, requests } = pinning();
     const row = (id: string, name: string, short: string): providers.Candidate => ({ ...offlineCandidate(), id, model: name, short, quota: 'plan', open: () => model(requests) });
     vi.mocked(providers.candidates).mockReturnValue([row('codex-thread:cli', 'default', 'Some CLI · installed CLI'), row('codex-thread:m-1', 'm-1', 'Model One'), row('ollama:opus', 'opus', 'opus'), row('ollama:clear', 'clear', 'clear')]);
     expect(turnText(await front.run('/use Some CLI', { from: 'briefy say' }))).toContain('Chat model is now Some CLI');
@@ -185,13 +190,10 @@ describe('the repo’s explicit CLI chat choice', () => {
   });
 
   it('says what pays where a role or a pin lands on a key, and takes no key for a name another row shares', async () => {
-    const pin = vi.fn((target: string, to: string) => ok(`${target} is pinned to ${to}`));
-    const settings = liveConfig(DEFAULT_CONFIG, () => Promise.resolve()), requests: ChatRequest[] = [];
-    available(requests);
-    const { front } = chat(settings, '/a', createRegistry([]), { pin, roles: () => roleRows({
+    const { front, pin, settings, requests } = pinning((settings) => ({ roles: () => roleRows({
       chosen: settings.config().roles['/a'] ?? {}, taskPin: '', repoPin: '', measured: [],
       adapters: [{ id: 'raw-openai', models: ['key-1', 'm-2'], billed: true }], fronts: [], front: '',
-    }) });
+    }) }));
     const row = (id: string, short: string, quota: 'api' | 'plan'): providers.Candidate => ({ ...offlineCandidate(), id, model: short, short, quota, open: () => model(requests) });
     vi.mocked(providers.candidates).mockReturnValue([row('openai-api:key-1', 'Key One', 'api'), row('acp:cursor:m-2', 'Both', 'plan'), row('openai-api:m-2', 'Both', 'api')]);
     for (const role of ['worker', 'reviewer']) expect(turnText(await front.run(`/role ${role} Key One`))).toContain(`${role} is raw-openai:key-1 · paid by your API key`);
