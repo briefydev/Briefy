@@ -1512,12 +1512,17 @@ describe('a review that could not read the change (row 4)', () => {
     expect([auto.started.length, auto.unread, watched.started.length, watched.unread]).toEqual([1, 0, 0, 0]);
   });
 
-  it('asks once more for each commit the task finishes on, and ends unread only after that second ask', async () => {
-    const h = bootHarness(), started: string[] = [];
+  /** A review loop over a task whose branch, checked out in its repository, changes one file. */
+  const cartReview = async (h: ReturnType<typeof bootHarness>, o: Parameters<typeof reviewing>[2], task: Parameters<typeof filedTask>[2] = {}) => {
     const { repo, base } = await branchedRepo({ files: { 'src/cart.cjs': 'exports.total = 0;\n' }, branch: BRANCH, then: { 'src/cart.cjs': 'exports.total = 1;\n' } });
     gitSync(repo, ['checkout', '-q', BRANCH]);
-    const review = reviewing(h, started, { repo, unattended: true });
-    const id = filedTask(h, 'keep the total', { repo, branch: BRANCH, base, adapter: 'vendor-cli', model: 'model-a' });
+    const started: string[] = [], review = reviewing(h, started, { repo, ...o });
+    return { h, repo, started, review, id: filedTask(h, 'keep the total', { repo, branch: BRANCH, base, adapter: 'vendor-cli', model: 'model-a', ...task }) };
+  };
+  const FINISHED = { state: 'done' as const, report: JSON.stringify(emptyReport({ summary: 'the change' })) };
+
+  it('asks once more for each commit the task finishes on, and ends unread only after that second ask', async () => {
+    const { h, repo, started, review, id } = await cartReview(bootHarness(), { unattended: true });
     // Its done is kept and not announced: the reviews below are the only ones asked for.
     const finishes = (): void => { h.store.updateTask(id, { state: 'queued' }); expect(fakeWorkerDone(h.store, id, createBus()).ok).toBe(true); };
     const fails = (reviewId: string): void => { h.store.updateTask(reviewId, { state: 'failed' }); h.bus.emit({ type: 'task.failed', taskId: reviewId, message: 'it timed out' }); };
@@ -1555,11 +1560,7 @@ describe('a review that could not read the change (row 4)', () => {
     { found: [], chat: '', row: ' · /review' },
     { found: [{ path: 'src/cart.cjs', line: 1, severity: 'nit' as const, claim: 'name it' }], chat: ' · 1 note', row: ' · /review' },
   ])('reads a change once more in full where a review could not, then goes on saying it is not reviewed: $found.length found', async ({ found, chat, row }) => {
-    const h = recordedHarness(), started: string[] = [];
-    const { repo, base } = await branchedRepo({ files: { 'src/cart.cjs': 'exports.total = 0;\n' }, branch: BRANCH, then: { 'src/cart.cjs': 'exports.total = 1;\n' } });
-    gitSync(repo, ['checkout', '-q', BRANCH]);
-    const review = reviewing(h, started, { repo, judge: judgeSaying({ depth: 'session' }).judge });
-    const id = filedTask(h, 'keep the total', { repo, branch: BRANCH, base, state: 'done', adapter: 'vendor-cli', model: 'model-a', report: JSON.stringify(emptyReport({ summary: 'the change' })) });
+    const { h, repo, started, review, id } = await cartReview(recordedHarness(), { judge: judgeSaying({ depth: 'session' }).judge }, FINISHED);
     const report = emptyReport({ summary: 'nothing wrong seen', confidence: 0.9, findings: found, unread: ['book.xlsx, a binary file'] });
     const answers = async (reviewId: string): Promise<void> => {
       await completes(h, reviewId, { repo, report });
