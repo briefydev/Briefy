@@ -192,6 +192,8 @@ export const INSTALLED_PROGRAMS = { depth: 3, entries: 5_000, programs: 200 } as
 /** What a worker, and the daemon's start, wait for one look at folders of yours (`workers/bounded-look.ts`): one that has
  *  not answered by then is a stuck mount, and they go on without it. */
 export const YOUR_FOLDERS_MS = 1_500;
+/** The looks at one home's folders left going at most: the newest, and one that outlived the limit and may never end. */
+export const YOUR_FOLDERS_LOOKS = 2;
 
 /** How hard the plan's pace, the machine's load and its free memory slow new worker starts, never a running one
  *  (`core/pressure.ts`): the load a core carries before measured workers' cores shrink, a bare plan warning's share, the

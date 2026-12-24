@@ -427,7 +427,7 @@ export type WorkerEvent =
    *  `estimateUsd`: the turn so far at list price, where the path prices its requests as they go (a key worker,
    *  `claude-stream.ts`) — what the row says `≈` until the turn's `usage` gives the vendor's own figure. */
   | { readonly type: 'context'; readonly contextTokens: number; readonly model: string | null; readonly estimateUsd?: number }
-  | { readonly type: 'quota'; readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string }
+  | { readonly type: 'quota'; readonly status: 'allowed' | 'allowed_warning' | 'rejected'; readonly utilization: number | null; readonly resetsAt: number | null; readonly window: string; /** Every window the CLI listed beside it, for the usage card alone. */ readonly windows?: import('../core/meter.js').HeardWindow[] }
   | { readonly type: 'output'; readonly output: WorkerOutput; /** `final-message`: a terminal/raw final message, as opposed to SDK or report-tool output, which nothing reads. `prose`: a report written from a worker's words (`report.ts proseReport`), taken on work left to judge, or where the answer is the leg's product (`report.ts answersOnly`). */ readonly source?: 'final-message' | 'prose' }
   | { readonly type: 'error'; readonly message: string; /** Bounded protocol metadata only; never agent text. */ readonly diagnostic?: string; /** What failed, why and what to do now, where the worker knows (`core/fault.ts`). */ readonly fault?: Fault; /** What ended the turn, where its vendor said it as data. */ readonly cause?: Cause };
 

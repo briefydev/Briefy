@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { toolCtx as ctx } from './fixture.js';
 import { tools } from './index.js';
 import { createRegistry } from './registry.js';
-import { defineTool, toolOk } from './types.js';
+import { defineTool, toolOk, type ToolContext } from './types.js';
+import { NO_CLIENT, UNASKED, WITHDRAWN } from '../harness/ask.js';
 import { managed } from '../harness/front-session.js';
 
 describe('registry', () => {
@@ -46,6 +47,16 @@ describe('registry', () => {
     // `delegate` files through the front's own door (`ctx.file`, fix 2) and answers with the door's ack.
     expect(await reg.call('delegate', { task: 'pin node' }, c)).toEqual({ ok: true, value: '→ implement #1: pin node' });
     expect(await reg.call('ask_user', { text: 'merge?', options: ['yes', 'no'] }, c)).toEqual({ ok: true, value: { answer: 'yes' } });
+  });
+
+  it('never gives what nobody answered as an answer', async () => {
+    const c = ctx();
+    const call = (over: Partial<ToolContext>) => tools().call('ask_user', { text: 'merge?', options: ['yes', 'no'] }, { ...c, ...over });
+    const auto = await call({ tasks: { ...c.tasks, profile: () => 'full-auto' } });
+    expect(JSON.stringify(auto)).toMatch(/^\{"ok":true,"value":\{"unanswered":"Briefy did not put this question to the user, so this is not their answer: Briefy is set to full-auto/u);
+    for (const closed of [NO_CLIENT, WITHDRAWN, UNASKED]) {
+      expect(JSON.stringify(await call({ ask: () => Promise.resolve(closed) })), closed).toMatch(/^\{"ok":true,"value":\{"unanswered":"the user has not answered: /u);
+    }
   });
 
   it('asks a question of any number of choices: a key for each of the first eight, and the rest named to type', async () => {

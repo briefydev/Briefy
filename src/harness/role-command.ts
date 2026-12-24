@@ -1,6 +1,5 @@
-// `/role <role> [model|clear]` (16.5b): one role's model shown, chosen or cleared, answered from state, never from a
-// model (R1). Its own file since 2026-11-16, when a pick began to wait for the daemon's one ask of the sign-ins
-// (`discovery.ts fitDiscovered`) and `front-commands.ts` had no line left under its cap.
+// `/role <role> [model|clear]`: one role's model shown, chosen or cleared, answered from state, never from a model.
+import { CLEAR, clearRole } from '../core/commands.js';
 import { err, ok, type Result } from '../core/result.js';
 import { asRole, ROLES, type Role } from '../core/roles.js';
 import { roleParams } from '../core/rpc.js';
@@ -24,14 +23,13 @@ export const chosenChat = async (front: Pick<Front, 'select'>, said: string): Pr
   return r.ok ? r.value : r.error;
 };
 
-/** Keep the existing selector, parser and persistence; only the slash command requires an explicit clear. A pick waits
- *  for the daemon's one ask where the kept list is old or lacks it (`discovery.ts fitDiscovered`, 2026-11-16), so the
- *  answer reads what its sign-in offers today. It waits on the pick as it will be saved, so a later read of the list
- *  knows that pick was already asked about. */
+/** Only the slash command requires an explicit clear. A pick waits for the daemon's one ask where the kept list is old or
+ *  lacks it (`discovery.ts fitDiscovered`), so the answer reads what its sign-in offers today: on the pick as it will be
+ *  saved, so a later read of the list knows it was asked about. */
 const chosenRole = async (o: FrontOptions, front: Front, role: Role, said: string): Promise<Answer> => {
-  if (said.toLowerCase() === AUTO) return `use /role ${role} clear to clear the saved choice`;
-  if (role === 'front' && said !== 'clear') return chosenChat(front, said);
-  const model = roleWord(role, said === 'clear' ? '' : said, { now: o.tasks.roles().find((r) => r.role === role) });
+  if (said.toLowerCase() === AUTO) return `use ${clearRole(role)} to clear the saved choice`;
+  if (role === 'front' && said !== CLEAR) return chosenChat(front, said);
+  const model = roleWord(role, said === CLEAR ? '' : said, { now: o.tasks.roles().find((r) => r.role === role) });
   if (!model.ok) return model;
   await fitDiscovered([model.value]);
   await front.chooseRole(role, model.value);

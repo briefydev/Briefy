@@ -287,7 +287,7 @@ describe('esc hides a card; it never decides it', () => {
   });
 
   it('answers with a word in the corner, and lets the hidden card go', () => {
-    const commands = cardFocusKey({ ...context(), input: 'y' }) ?? [];
+    const commands = cardFocusKey({ ...context(), input: '1' }) ?? [];
     // The corner's word rides the call, said once the daemon answered ok — not on the key (#79, 2026-09-20).
     expect(commands).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'q1', answer: 'allow' }, said: '#58 · allowed once' });
     expect(commands.some((c) => c.type === 'say')).toBe(false);
@@ -330,11 +330,9 @@ describe('the verifier’s card (fix 5)', () => {
     expect(m?.keys?.map((k) => `${k.key} ${k.word}`)).toEqual(['↵ take', '↑↓ select', 'esc hide']);
   });
 
-  it('answers on its own letters', () => {
+  it('goes to each answer on its own letter, and answers nothing', () => {
     const c = keyContext({ question: VERIFY, focus: 'card' });
-    for (const [key, answer] of [['r', 'retry'], ['a', 'accept'], ['k', 'kill']] as const) {
-      expect(cardFocusKey({ ...c, input: key })).toContainEqual({ type: 'call', method: 'question.answer', params: { questionId: 'verify-58-0', answer }, said: `#58 · ${answer}` });
-    }
+    for (const [choice, key] of ['r', 'a', 'k'].entries()) expect(cardFocusKey({ ...c, input: key })).toEqual([{ type: 'patch', patch: { choice } }]);
   });
 });
 

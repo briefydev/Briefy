@@ -126,7 +126,7 @@ export const roomHead = (lastAction: string): string => lastAction.split(' · ')
  *  failure. */
 export const KILLED_BY_YOU = 'killed by you';
 /** Why a call whose card was not a yes did not run: a person's no, or what the card closed with where nobody said no. */
-export const cardRefused = (tool: string, answer: string): string =>
+export const cardRefused = (answer: string, tool: string): string =>
   ['n', 'deny'].includes(answer) ? `denied by user: ${tool}` : `not allowed: ${tool}. Its card closed with “${answer}”`;
 /** **A stop Briefy made itself is never said as yours** (g305, 2026-12-04): an early review no longer wanted read
  *  "killed by you" on a run where the owner stopped nothing. Such a stop's reason opens with this, and so does the

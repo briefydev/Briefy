@@ -2,13 +2,13 @@
 // etc". The week's board read Briefy's own prompts as titles and the chat said `goal g187`, `#2921`.
 import { describe, expect, it } from 'vitest';
 import { c } from './paint/model.js';
-import { rowTitle, shownId, titledCells, titledHead, titledText, titleOf, type Titles } from './work-title.js';
+import { boardTitle, rowTitle, shownId, titledCells, titledHead, titledText, titleOf, type Titles } from './work-title.js';
 import { seedStore } from '../memory/fixture.js';
 import { forRepo } from '../memory/store-repo.js';
 import type { Origin, Store, TaskRow } from '../memory/store.js';
 import { err, ok } from '../core/result.js';
 
-const task = (brief: string, o: { readonly name?: string; readonly reviewOf?: string; readonly goal?: string; readonly mode?: string; readonly door?: string; readonly ref?: string } = {}) => ({ brief, name: o.name ?? '', reviewOf: o.reviewOf ?? null, goal: o.goal ?? '', mode: o.mode ?? (o.reviewOf === undefined || o.door !== undefined ? 'implement' : 'review'), ...(o.door === undefined ? {} : { origin: { kind: o.door, ref: o.ref ?? '' } }) });
+const task = (brief: string, o: { readonly name?: string; readonly reviewOf?: string; readonly goal?: string; readonly mode?: string; readonly door?: string; readonly ref?: string; readonly title?: string } = {}) => ({ brief, name: o.name ?? '', reviewOf: o.reviewOf ?? null, goal: o.goal ?? '', mode: o.mode ?? (o.reviewOf === undefined || o.door !== undefined ? 'implement' : 'review'), ...(o.door === undefined ? {} : { origin: { kind: o.door, ref: o.ref ?? '', facts: { title: o.title } } }) });
 // A fix's opening words, as its filers write them: no title is read off them.
 const LAND_WORDS = 'Bring your branch into this work', FIX_WORDS = 'Resolve the merge into the goal branch';
 const AT: Titles = {
@@ -115,6 +115,24 @@ describe('what a piece of work is called', () => {
     const prompt = 'You are reviewing a change, not fixing it.';
     const rows = { ...AT, tasks: { ...AT.tasks, '2664': task(prompt, { name: 'Review PR #7 · Fix the login' }), '2665': task(prompt, { name: 'Prove PR #7' }), '2666': task(prompt, { reviewOf: '2658', name: 'Mine' }) } };
     expect(['2664', '2665', '2666', '2658'].map((id) => rowTitle(id, rows))).toEqual(['Review PR #7 · Fix the login', 'Prove PR #7', 'Mine', 'dark-mode · add dark mode']);
+  });
+
+  it('tells a goal’s rows apart: your name, then the plan’s title, and the task’s number where it has neither', () => {
+    const open = 'In this Rust workspace, following the rules in AGENTS.md, port the next module of the compiler';
+    const rows: Titles = { goals: { g1: 'port the compiler' }, tasks: {
+      '13': task(`${open}: the lexer.`, { goal: 'g1', door: 'goal', ref: 'g1', title: 'Port the lexer' }),
+      '14': task(`${open}: the parser.`, { goal: 'g1', door: 'goal', ref: 'g1', title: 'Port the parser', name: 'parser' }),
+      '15': task(`${open}: the resolver.`, { goal: 'g1', door: 'goal', ref: 'g1' }),
+      '16': task(`${open}: the emitter.`, { goal: 'g1' }),
+      '17': task('You are reviewing a change', { goal: 'g1', reviewOf: '13' }),
+      '18': task('You are reviewing a change', { goal: 'g1', reviewOf: '15' }),
+      '19': task(`${open}: the linker.`),
+    } };
+    const cut = titleOf('19', rows);
+    expect(['13', '15', '16', '17', '18', '19'].map((id) => boardTitle(id, rows))).toEqual(['Port the lexer', `15 ${cut}`, `16 ${cut}`, 'Review · Port the lexer', `18 Review · ${cut}`, cut]);
+    expect(boardTitle('14', rows).startsWith('parser · ')).toBe(true);
+    // In words a title stands for its id, so no number is said there.
+    expect(titleOf('15', rows)).toBe(cut);
   });
 
   // The owner, 2026-10-29: "we are no more using term goal … briefy is still using it" — an older goal's planning is never
