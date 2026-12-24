@@ -98,7 +98,7 @@ export const reportSchema = z.object({
    *  (`harness/salvage.ts ownWording`), and the repo's own commit-msg hook checks it where it always has, at the
    *  landing. Absent, empty or no message: the headline words the commit, as before. Optional for the reason `brief` is. */
   commit: z.string().optional(),
-  /** Internal provenance, never on the wire (`committed.ts`): the paths the worker named that its commits do not hold —
+  /** Internal provenance, never on the wire (`committed.ts`): the paths the worker named that its commits did not touch —
    *  said by the verifier's summary check, and counted as claimed on an empty branch (`verify.ts`). */
   unheld: z.array(z.string()).optional(),
 });
