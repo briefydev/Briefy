@@ -2,7 +2,7 @@
 // No policy lives here (R7: one reading).
 // What is quoted, a comment, a heredoc body or inside a group is decided once, by `shell-scan.ts`.
 import { CONTINUED, PIPELINES, pipelineOfOpening, STAGES, type Pipeline } from './shell-opener.js';
-import { scan, spliced, stagesWithBodies } from './shell-scan.js';
+import { grouped, scan, spliced, stagesWithBodies } from './shell-scan.js';
 import { wordText } from './shell-word.js';
 
 /** The command as every reader here is written against: trimmed, with runs of whitespace collapsed to one space.
@@ -269,8 +269,14 @@ export const writtenBy = (one: string): string => {
 
 /** The stages of a command as it was written, cut where the shell cuts (never inside a quoted string, a comment or a
  *  body), **the quoted text kept**: emptied first, the fetch in `echo "$(curl …)" | bash` was gone (R20 pass 7). */
-export const stagesOf = (one: string): readonly string[] => {
-  const found = [...scan(one).code.matchAll(CUTS)];
+export const stagesOf = (one: string): readonly string[] => cutWhere(one, scan(one).code);
+/** …cut only outside its groups: `t=$(a; b) && c` is two stages, the first with its substitution whole. */
+export const outerStagesOf = (one: string): readonly string[] => cutWhere(one, grouped(one));
+/** A stage's words, their quotes read: a substitution or a group is part of the word it stands in, a comment none. */
+export const outerWordsOf = (stage: string): readonly string[] =>
+  [...grouped(stage).matchAll(/[^\s;&|]+/gu)].map((m) => wordText(stage, m.index, m.index + m[0].length));
+const cutWhere = (one: string, code: string): readonly string[] => {
+  const found = [...code.matchAll(CUTS)];
   const ends = [...found.map((m) => [m.index, m.index + m[0].length] as const), [one.length, one.length] as const];
   return stagesWithBodies(one, ends.map((_, i) => ends[i - 1]?.[1] ?? 0), ends.map(([end]) => end));
 };
