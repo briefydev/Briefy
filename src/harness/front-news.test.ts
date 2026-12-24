@@ -130,6 +130,12 @@ describe('the front on a model, woken by news', () => {
     }), (line, id) => line.includes(`the work you handed out has ended — #${id}: failed`) && line.includes(`task #${id} failed`));
   });
 
+  /** That job goes on through `states`, and its merge is said. */
+  const lands = (b: Awaited<ReturnType<typeof chatOn>>, id: string, states: readonly string[]): void => {
+    for (const state of states) expect(b.store.updateTask(id, { state }).ok).toBe(true);
+    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+  };
+
   it('writes the closing words of work that waited on you and went on, once each time it comes to rest', async () => {
     handsOut = true;
     const { b, id } = await handedOn('full-auto'), before = sent.length, heard: Stamped[] = [];
@@ -138,8 +144,7 @@ describe('the front on a model, woken by news', () => {
     for (const state of ['running', 'paused']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
     b.bus.emit({ type: 'task.paused', taskId: id, why: 'its plan is spent', lift: `/resume ${id}` });
     await turns(1);
-    for (const state of ['queued', 'running', 'merged']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
-    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+    lands(b, id, ['queued', 'running', 'merged']);
     await turns(2);
     // …in its own words alone: the lines it was given are no part of any turn a screen, a phone or a transcript reads.
     expect(JSON.stringify(heard)).toContain(MODEL_SAID);
@@ -161,8 +166,7 @@ describe('the front on a model, woken by news', () => {
     expect(b.store.updateTask(id, { state: 'queued' }).ok).toBe(true);
     b.bus.emit({ type: 'task.resumed', taskId: id });
     // Nothing the chat reads lands between the resume and the merge.
-    for (const state of ['running', 'merged']) expect(b.store.updateTask(id, { state }).ok).toBe(true);
-    b.bus.emit({ type: 'task.merged', taskId: id, branch: 'feat/split', into: 'main', files: ['split.ts'], auto: true });
+    lands(b, id, ['running', 'merged']);
     await turns(2);
     expect(sent.slice(before).map((line) => [line.includes(`handed out has ended — #${id}: failed`), line.includes(`handed out has ended — #${id}: merged`)])).toEqual([[true, false], [false, true]]);
     await b.stop();
