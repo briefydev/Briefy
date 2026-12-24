@@ -15,6 +15,8 @@ import { tempDir } from '../workers/fixture.js';
 import { freshStore, recording } from './fixture.js';
 import { saveDraft } from './kept-saved.js';
 import { fakeDone } from './completion-fixture.js';
+import { shortHash } from './identity.js';
+import { landedFrom } from './merge-into.js';
 import { mergeTask, revertMerge, withBranch } from './results.js';
 import { bareOrigin, board, branchOf, commitMore, git, keptBy, keptInStore, landsByRebase, readyTask, type Ready } from './task-fixture.js';
 
@@ -380,5 +382,14 @@ describe('undoing work a rebase landed', () => {
     const before = at(r.repo, 'HEAD');
     expect(await undo(r)).toContain('the revert did not apply and was aborted');
     expect([at(r.repo, 'HEAD'), git(r.repo, ['status', '--porcelain']), board(r.store, r.id)?.state]).toEqual([before, '', 'merged']);
+  });
+
+  it('reverts the last commit and says the rest may still be in, where the landing left no record', async () => {
+    const r = await ready();
+    expect(await merge(r)).toContain('merged task #1');
+    const landed = at(r.repo, 'HEAD');
+    git(r.repo, ['update-ref', '-d', landedFrom(landed)]);
+    expect(await undo(r)).toContain(`with a revert commit of ${shortHash(landed)} alone`);
+    expect(files(r)).toEqual(['WORK.md']);
   });
 });
