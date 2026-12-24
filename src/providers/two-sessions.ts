@@ -7,8 +7,8 @@ import type { Stamped } from '../core/events.js';
 import { tryCatch } from '../core/result.js';
 import type { Launch, OpenedOn, Provider, StreamEvent } from './types.js';
 
-/** One session: `permits` puts a permission mode to it, and is false where the CLI does not take it. */
-export type Seat = { readonly provider: Provider; readonly permits: (mode: string) => Promise<boolean> };
+/** One session: `permits` puts a permission mode to it, and answers null where the CLI took it, else why not, as it said. */
+export type Seat = { readonly provider: Provider; readonly permits: (mode: string) => Promise<string | null> };
 type Seats = {
   /** `mine`: whether the turn running now is this session's. */
   readonly open: (launch: Launch, on: OpenedOn, mine: () => boolean) => Seat;
@@ -36,14 +36,13 @@ export const CHECKED = {
   kind: 'no sandbox',
   text: 'What you type here runs as you, with your logins, outside Briefy’s sandbox, and so does the work it leads to. Claude Code’s own permission mode decides each command and asks you on a card where it is not sure. Git asks you at every push. Briefy asks first at a publish, a secret or a delete past the project that it reads in the command itself; inside a script it can miss one.',
 } as const;
-/** The dial's word on full-auto where the chat's newest turn ran as the person (`ui/status.ts`). */
-export const CHECKED_WORD = 'full-auto · Claude checks';
+/** The dial's word where the chat's newest turn ran as the person (`ui/status.ts`): who decides each command, or whose it is. */
+export const asYouWord = (dial: string): string => (dial === 'full-auto' ? 'full-auto · Claude checks' : `${dial} · runs as you`);
 
 /** How long the person's own session may take to start and to answer before their line runs in the sandbox. */
 const SIT_MS = 30_000;
-export const NO_AUTO = 'Claude Code’s auto mode is not available here, so this turn runs in Briefy’s sandbox. On auto-edits or manual you decide each step, and your own lines’ commands run as you.';
 const boxedFor = (why: string): string => `This turn runs in Briefy’s sandbox: ${why}`;
-const refusedMode = (mode: string): string => (mode === 'auto' ? NO_AUTO : boxedFor(`Claude Code did not take its ${mode} mode`));
+const refusedMode = (mode: string, why: string): string => `Claude Code did not take its ${mode} mode (${why})${mode === 'auto' ? '. On auto-edits or manual you decide each step, and your own lines’ commands run as you.' : ''}`;
 
 type Row = NonNullable<Parameters<Parameters<NonNullable<Provider['saved']>['named']>[0]>[2]>;
 type Listener<K extends 'hears' | 'speaks' | 'tune'> = Parameters<NonNullable<Provider[K]>>[0];
@@ -82,24 +81,27 @@ const yoursOn = (open: (on: OpenedOn) => Seat, mode: () => string, level: () => 
   return {
     live: () => live, on: () => on, letGo, start: () => seat ??= start(),
     saved: (id: string, totals: OpenedOn['totals']) => { on = { resume: id, totals }; holds = true; },
-    /** Whether it took the dial's mode, tried once more on a new process where the old one had ended. One that is only
-     *  slow keeps its process once it has answered: commands it left running are in it. */
-    took: async (signal: AbortSignal): Promise<Sat | null> => {
-      const ask = async (): Promise<boolean> => (await (seat ??= start())).permits(mode());
+    /** Its seat once it took the dial's mode, thrown with why where it did not; tried once more on a new process where
+     *  the old one had ended. One that is only slow keeps its process once it has answered: commands it left running are in it. */
+    took: async (signal: AbortSignal): Promise<Sat> => {
+      const ask = async (): Promise<string | null> => (await (seat ??= start())).permits(mode());
       let said = await tryCatch(() => withAbort(ask(), signal));
       if (!said.ok && !signal.aborted) { await letGo(); said = await tryCatch(() => withAbort(ask(), signal)); }
       if (!said.ok) {
         if (!signal.aborted || !holds) await letGo();
         throw said.error;
       }
-      return said.value ? { launch: 'yours', holds } : null;
+      if (said.value !== null) throw new Error(refusedMode(mode(), said.value));
+      return { launch: 'yours', holds };
     },
   };
 };
 
-export const claudeSeats = (o: Seats, on: OpenedOn): Provider => {
+export const twoSeats = (o: Seats, on: OpenedOn): Provider => {
   const heard: Heard = {}, threads = { sandbox: {}, yours: {} }, said = new Set<string>();
-  let last: { readonly launch: Launch; readonly turn: string } = { launch: 'sandbox', turn: '' }, closed = false, notes: string[] = [];
+  /** The one answer to which session a turn is on, given once as it sits: whatever asks later reads it. */
+  let last: { readonly launch: Launch; readonly turn: string } = { launch: 'sandbox', turn: '' };
+  let running: Provider | null = null, closed = false, notes: string[] = [];
   const open = opener(o, heard, () => last);
   let boxAt: OpenedOn = { resume: on.resume, totals: on.totals };
   const otherOf = (at: OpenedOn): Pick<Row, 'other'> => (at.resume === null ? {} : { other: { id: at.resume, totals: at.totals } });
@@ -115,30 +117,37 @@ export const claudeSeats = (o: Seats, on: OpenedOn): Provider => {
   }, o.mode, () => heard.level, on.yours ?? { resume: null });
   let box = boxed();
   const noted = (why: string): void => { if (!said.has(why)) { said.add(why); notes.push(why); } };
-  const sits = async ({ mine }: { readonly mine: boolean }, turn: AbortSignal): Promise<Sat> => {
-    if (!mine || closed) return BOXED;
+  const seated = async (turn: AbortSignal): Promise<Sat> => {
     const sat = await tryCatch(() => yours.took(AbortSignal.any([turn, AbortSignal.timeout(SIT_MS)])));
     if (turn.aborted) return BOXED;
-    if (!sat.ok || sat.value === null) { noted(sat.ok ? refusedMode(o.mode()) : boxedFor(sat.error.message)); return BOXED; }
+    if (!sat.ok) { noted(boxedFor(sat.error.message)); return BOXED; }
     said.clear();
     return sat.value;
   };
+  const sits = async ({ mine }: { readonly mine: boolean }, signal: AbortSignal): Promise<Sat> => {
+    const turn = o.turn(), sat = mine && !closed ? await seated(signal) : BOXED;
+    last = { launch: sat.launch, turn };
+    return sat;
+  };
+  const seat = (): Launch => (last.turn === o.turn() ? last.launch : 'sandbox');
   const now = (): Provider => ((last.launch === 'yours' ? yours.live() : null) ?? box).provider;
   async function* stream(...[req, signal = new AbortController().signal]: Parameters<Provider['stream']>): AsyncGenerator<StreamEvent> {
-    // Asked again here: the front may have opened this chat anew since it asked, after a sign-in that lapsed.
-    last = { launch: (await sits({ mine: req.launch === 'yours' }, signal)).launch, turn: o.turn() };
+    // A turn runs where it sat. One that did not sit here as it says sits now.
+    if (last.turn !== o.turn() || last.launch !== (req.launch ?? 'sandbox')) await sits({ mine: req.launch === 'yours' }, signal);
     const told = notes;
     notes = [];
     for (const text of told) yield { type: 'unmodeled', kind: 'sandbox', text };
-    yield* now().stream(req, signal);
+    running = now();
+    try { yield* running.stream(req, signal); } finally { running = null; }
   }
   const { saved } = box.provider;
   return {
     ...box.provider,
-    stream, sits, threadOf: (launch) => threads[launch ?? 'sandbox'],
+    stream, sits, seat, threadOf: (launch) => threads[launch ?? 'sandbox'],
     expects: () => { if (!closed) void yours.start().catch(() => undefined); },
-    steer: (text) => now().steer?.(text) ?? Promise.resolve(false),
-    unsteer: (text) => now().unsteer?.(text) ?? Promise.resolve(false),
+    // A line joins the answer being written, whichever session writes it, and no other: between two there is none.
+    steer: (text) => running?.steer?.(text) ?? Promise.resolve(false),
+    unsteer: (text) => running?.unsteer?.(text) ?? Promise.resolve(false),
     commands: () => now().commands?.() ?? Promise.resolve([]),
     tune: async (level) => {
       heard.level = level;

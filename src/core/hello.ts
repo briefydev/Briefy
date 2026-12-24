@@ -58,3 +58,11 @@ export type HelloResult = z.infer<typeof helloResult>;
 
 /** What this daemon can do beyond wire 1 with `scale.subscriptions` on; off, it names none of it. */
 export const DAEMON_CAPABILITIES: readonly string[] = [CAN.rows, CAN.topics, CAN.resume, CAN.reviews];
+
+/** A card is the person's to answer, not a process's that Briefy itself started. */
+const CHILD_ANSWERS = 'a program Briefy started cannot answer a card: answer it in Briefy’s own window';
+/** …and one raised where the chat runs as the person is answered where they are. */
+const HERE_ANSWERS = 'this card is for Briefy’s own terminal window on this machine, where the chat runs as you: answer it there. It is still waiting';
+/** Why this caller may not answer a card, or null. */
+export const notAnswered = (who: Who | undefined, card: { readonly here?: true } | undefined): string | null =>
+  who === 'child' ? CHILD_ANSWERS : who !== 'here' && card?.here === true ? HERE_ANSWERS : null;

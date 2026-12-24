@@ -110,8 +110,9 @@ export type OwnDoor = {
   readonly plan?: (plan: string, file: string) => Promise<string | null>;
   /** The launch the person's own line gets, where this door offers one. */
   readonly asYou?: AsYou;
-  /** This door for one of the chat's two sessions: while the other's turn runs (`mine` false), its calls are nobody's. */
-  readonly apart?: (mine: () => boolean) => OwnDoor;
+  /** This door for one of the chat's two sessions: while the other's turn runs (`mine` false), its calls are nobody's. A
+   *  card the person's own session raises is theirs to answer, at this machine (`harness/ask.ts here`). */
+  readonly apart?: (mine: () => boolean, launch: Launch) => OwnDoor;
   /** Briefy's sandbox for the harness's own commands (`tools/sandbox.ts`), or why there is none on this machine. */
   readonly sandbox?: (also?: SandboxAlso) => Promise<Result<OwnSandbox, string>>;
   /** A call about to run, before it runs: drawn in the chat as Briefy's own tools' rows are — `shown` in Briefy's
@@ -277,6 +278,8 @@ export type Provider = {
   /** **Which launch the next turn runs on**, on a path that has two: `yours` only where the turn is the person's own
    *  (`mine`) and the CLI took the dial's mode. `holds`: that launch's conversation holds its turns already. */
   readonly sits?: (turn: { readonly mine: boolean }, signal: AbortSignal) => Promise<{ readonly launch: Launch; readonly holds: boolean }>;
+  /** …and the launch the turn running now was given: the sandbox where it was given none. */
+  readonly seat?: () => Launch;
   /** …opened ahead of the first line: the person's own terminal is here. */
   readonly expects?: () => void;
   /** …and each one's conversation, as a key: what one was told of the news, the other was not. */

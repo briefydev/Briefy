@@ -1,8 +1,8 @@
 // The status line's parts (P2): what the bar says in each state, and where every number on it comes from. The
 // row it feeds was a key table — `^A ? keys  ^A a attach #60` — which said three chords and nothing about the
 // work; these are the facts that replaced them.
+import { asYouWord } from '../providers/two-sessions.js';
 import { describe, expect, it } from 'vitest';
-import { CHECKED_WORD } from '../providers/two-sessions.js';
 import { BUSY, GONE, statusOf, statusSaid, type StatusInput, type StatusLine } from './status.js';
 import { emptyTree, reduceTree, type Tree, type WorkerNode } from './tree.js';
 import { initial, reduce } from './state.js';
@@ -86,10 +86,11 @@ describe('the dial', () => {
     expect(statusOf(inputOf({ profile: 'auto-edits', shadowed: true })).dial?.word).toBe('auto-edits');
   });
 
-  it('says on full-auto that the CLI checks, where the chat’s newest turn ran as you, and never where full-auto is not on', () => {
+  it('says on every dial where the chat’s newest turn ran as you: the CLI checks on full-auto, never where that is not on', () => {
     const word = (launch: 'yours' | 'sandbox', over: Parameters<typeof inputOf>[0]): string | undefined => { const input = inputOf(over); return statusOf({ ...input, screen: { ...input.screen, launch } }).dial?.word; };
-    expect([word('yours', { profile: 'full-auto' }), word('sandbox', { profile: 'full-auto' }), word('yours', { profile: 'manual' }), word('yours', { profile: 'full-auto', shadowed: true })])
-      .toEqual([CHECKED_WORD, 'full-auto', 'manual', 'full-auto · not on']);
+    expect([word('yours', { profile: 'full-auto' }), word('sandbox', { profile: 'full-auto' }), word('yours', { profile: 'full-auto', shadowed: true })])
+      .toEqual([asYouWord('full-auto'), 'full-auto', 'full-auto · not on']);
+    expect((['manual', 'auto-edits'] as const).flatMap((profile) => [word('yours', { profile }), word('sandbox', { profile })])).toEqual(['manual · runs as you', 'manual', 'auto-edits · runs as you', 'auto-edits']);
   });
 
   it('is not on the bar while you hold a terminal\'s keys: its CLI has its own modes, and shift+tab is its key (2026-10-01)', () => {

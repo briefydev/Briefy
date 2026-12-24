@@ -7,6 +7,8 @@ import { tempRepo, until } from '../workers/fixture.js';
 import { chatOn } from './chat-fixture.js';
 import { listeningModel, onlyModel } from './model-fixture.js';
 import type { Launch, Provider, StreamEvent } from '../providers/types.js';
+import { twoSeats } from '../providers/two-sessions.js';
+import { PHONE_FROM } from '../core/relay.js';
 import { EMPTY_USAGE } from '../providers/types.js';
 import { taskIn, type Store } from '../memory/store.js';
 import { withRetryOwner } from './retry-fixture.js';
@@ -40,26 +42,37 @@ const delegating = (): Provider => ({
     yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
   },
 });
-/** …or, where a test says so, one with a session for the person's own lines beside the sandboxed one: each turn's launch
- *  and what it was sent. It hands a job out on a line that starts with `add`. */
-let seated: { readonly launch: Launch | undefined; readonly sent: string }[] | null = null;
-/** Whether the CLI takes the mode for the person's own session. */
-let taken = true;
+/** …or, where a test says so, the chat's two sessions on stand-in ones: each turn's launch and what it was sent. It hands
+ *  a job out on a line that starts with `add`, and makes the call `calls` gives for any other, whose answers are kept. */
+let seated: { readonly launch: Launch; readonly sent: string }[] | null = null;
+/** Whether the CLI takes the mode for the person's own session, each time it is asked; and how a turn there ends. */
+let takes: () => boolean = () => true, ends: (launch: Launch) => StreamEvent | null = () => null;
+let calls: (sent: string) => { readonly name: string; readonly input: unknown } | null = () => null;
+const answers: string[] = [];
 // eslint-disable-next-line @typescript-eslint/require-await
-async function* streamed(event: StreamEvent): AsyncGenerator<StreamEvent> { yield event; yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }; }
-const twoSessions = (turns: NonNullable<typeof seated>): Provider => {
-  const threads = { sandbox: {}, yours: {} };
-  return {
-    ...delegating(),
-    sits: ({ mine }) => Promise.resolve({ launch: mine && taken ? 'yours' : 'sandbox', holds: true }), threadOf: (launch) => threads[launch ?? 'sandbox'],
-    stream: (req) => {
-      const last = req.messages.at(-1), said = last?.role === 'user' ? last.content : '', line = said.split('\n').at(-1) ?? '';
-      if (said !== '') turns.push({ launch: req.launch, sent: said });
-      return streamed(line.startsWith('add ') ? { type: 'tool_call', call: { id: `c${String(turns.length)}`, name: 'delegate', input: { task: line, mode: 'implement' } } } : { type: 'delta', text: MODEL_SAID });
-    },
-  };
+async function* streamed(event: StreamEvent): AsyncGenerator<StreamEvent> { yield event; if (event.type !== 'error') yield { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 }; }
+const calledFor = (sent: string): ReturnType<typeof calls> => {
+  const line = sent.split('\n').at(-1) ?? '';
+  return line.startsWith('add ') ? { name: 'delegate', input: { task: line, mode: 'implement' } } : calls(sent);
 };
-vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: () => onlyModel(MODEL, () => (seated !== null ? twoSessions(seated) : handsOut ? delegating() : listeningModel(sent, () => MODEL_SAID))) }));
+const twoSessions = (turns: NonNullable<typeof seated>, turn: () => string): Provider => twoSeats({
+  mode: () => 'auto', turn,
+  open: (launch) => { let named: ((id: string) => void) | null = null; return { permits: () => Promise.resolve(takes() ? null : 'it is off here'), provider: {
+    ...delegating(),
+    saved: { named: (listener) => { named = listener; } },
+    stream: (req) => {
+      named?.(`saved-${launch}`);
+      const last = req.messages.at(-1);
+      if (last?.role === 'tool') answers.push(last.output);
+      if (last?.role !== 'user') return streamed({ type: 'delta', text: MODEL_SAID });
+      // What the boot asks to see that the model answers is no turn of the chat.
+      if (turn() !== 't0') turns.push({ launch, sent: last.content });
+      const call = calledFor(last.content);
+      return streamed(ends(launch) ?? (call === null ? { type: 'delta', text: MODEL_SAID } : { type: 'tool_call', call: { id: `c${String(turns.length)}`, ...call } }));
+    },
+  } }; },
+}, { resume: null });
+vi.mock(import('../providers/index.js'), async (importOriginal) => ({ ...(await importOriginal()), candidates: (_auth, ctx) => onlyModel(MODEL, () => (seated !== null ? twoSessions(seated, () => ctx.own?.asYou?.turn() ?? '') : handsOut ? delegating() : listeningModel(sent, () => MODEL_SAID))) }));
 
 describe('the front on a model, woken by news', () => {
   // Front-door E3: news is never a model's turn — in the 24 h to 2026-10-27 13:00 129 news turns held the chat 22 min.
@@ -228,25 +241,39 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
       ids.push(...(ran.ok ? ran.value.filed : []));
     }
     for (const id of ids) b.store.updateTask(id, { state: 'running' });
-    const ends = (id: string): void => {
+    const fails = (id: string): void => {
       b.store.updateTask(id, { state: 'failed', summary: `why ${id} failed` });
       b.bus.emit({ type: 'task.failed', taskId: id, message: `why ${id} failed` });
     };
-    return { b, ids, turns, ends, stop: async () => { await b.stop(); seated = null; } };
+    /** These have ended, and the turn the chat takes on them is over: the launch of each turn so far. */
+    const over = async (...ended: readonly string[]): Promise<readonly Launch[]> => {
+      const before = turns.length;
+      ended.forEach(fails);
+      await until(() => turns.length === before + 1, WAIT_MS);
+      await b.front.idle();
+      return turns.map((t) => t.launch);
+    };
+    /** A line of the person's here: the task it filed, and where each of the chat's own turns was said to run. */
+    const typed = async (line: string): Promise<{ readonly id: string; readonly said: readonly unknown[] }> => {
+      const said: unknown[] = [], off = b.bus.subscribe((e) => { if (e.type === 'turn.started' && e.kind === 'chat') said.push(e.launch); });
+      const ran = await b.front.run(line, { here: true });
+      off();
+      return { id: ran.ok ? ran.value.filed[0] ?? '' : '', said };
+    };
+    const asks = (taskId: string): Promise<unknown> => b.front.asked({ taskId, question: 'commas or tabs?', options: [] });
+    /** Work that began with no line of the person's. */
+    const issue = (): string => { const filed = b.store.addTaskFrom({ kind: 'issue', ref: 'github:9' }, 'WORDS OF AN ISSUE', 'implement'); return filed.ok ? filed.value : ''; };
+    return { b, ids, turns, fails, over, typed, asks, issue, stop: async () => { await b.stop(); [seated, takes, ends, calls] = [null, () => true, () => null, () => null]; answers.length = 0; } };
   };
 
   it('runs as the person where all it follows is theirs, told of nothing else, which their next line is', async () => {
-    const { b, ids: [id = ''], turns, ends, stop } = await given([['add split', true]]);
-    const issue = b.store.addTaskFrom({ kind: 'issue', ref: 'github:9' }, 'WORDS OF AN ISSUE', 'implement'), other = issue.ok ? issue.value : '';
+    const { b, ids: [id = ''], turns, fails, over, issue, stop } = await given([['add split', true]]), other = issue();
     const fix = b.store.addTaskFrom({ kind: 'merge-fix', ref: other }, 'WORDS AFTER AN ISSUE', 'implement'), after = fix.ok ? fix.value : '';
     b.store.updateTask(after, { state: 'running' });
-    ends(other);
+    fails(other);
     await b.front.idle();
     expect(turns).toHaveLength(1);
-    ends(id);
-    await until(() => turns.length === 2, WAIT_MS);
-    await b.front.idle();
-    expect(turns[1]?.launch).toBe('yours');
+    expect(await over(id)).toEqual(['yours', 'yours']);
     expect(['the work you handed out has ended', `why ${id} failed`, 'ISSUE', `why ${other} failed`, `#${after}`].map((words) => turns[1]?.sent.includes(words))).toEqual([true, true, false, false, false]);
     await b.front.run('what landed?', { here: true });
     expect([turns[2]?.launch, turns[2]?.sent.includes(`why ${other} failed`), turns[2]?.sent.includes('WORDS AFTER AN ISSUE')]).toEqual(['yours', true, true]);
@@ -257,30 +284,24 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     ['one of its tasks came from another sender’s line', [['add split', true], ['add join', false]]],
     ['none is the person’s', [['add split', false]]],
   ] as const)('runs in the sandbox where %s', async (_why, lines) => {
-    const { b, ids, turns, ends, stop } = await given(lines);
+    const { ids, turns, over, stop } = await given(lines);
     expect([ids.length, turns.map((t) => t.launch)]).toEqual([lines.length, lines.map(([, here]) => (here ? 'yours' : 'sandbox'))]);
-    for (const id of ids) ends(id);
-    await until(() => turns.length === lines.length + 1, WAIT_MS);
-    await b.front.idle();
-    expect(turns.at(-1)?.launch).toBe('sandbox');
+    expect((await over(...ids)).at(-1)).toBe('sandbox');
     await stop();
   });
 
   it('runs in the sandbox for work of a line of theirs that ran in the sandbox', async () => {
-    const { b, turns, ends, stop } = await given([['hello', true]]);
-    taken = false;
-    const ran = await b.front.run('add split', { here: true });
-    taken = true;
-    ends(ran.ok ? ran.value.filed[0] ?? '' : '');
-    await until(() => turns.length === 3, WAIT_MS);
-    await b.front.idle();
-    expect(turns.map((t) => t.launch)).toEqual(['yours', 'sandbox', 'sandbox']);
+    const { over, typed, stop } = await given([['hello', true]]);
+    takes = () => false;
+    const { id } = await typed('add split');
+    takes = () => true;
+    expect(await over(id)).toEqual(['yours', 'sandbox', 'sandbox']);
     await stop();
   });
 
   it('puts a worker’s question to the session whose line filed its task', async () => {
-    const { b, ids: [mine = '', theirs = ''], turns, stop } = await given([['add split', true], ['add join', false]]);
-    for (const taskId of [mine, theirs]) await b.front.asked({ taskId, question: 'commas or tabs?', options: [] });
+    const { ids: [mine = '', theirs = ''], turns, asks, stop } = await given([['add split', true], ['add join', false]]);
+    for (const id of [mine, theirs]) await asks(id);
     expect(turns.slice(2).map((t) => t.launch)).toEqual(['yours', 'sandbox']);
     await stop();
   });
@@ -290,6 +311,90 @@ describe('a turn the chat takes by itself, where the person’s own lines have a
     for (const [line, here] of [['one', true], ['two', false], ['three', true], ['four', true]] as const) await b.front.run(line, here ? { here } : { from: 'a program' });
     const told = turns.map((t) => ['asked: one', 'asked (from a program): two'].map((words) => t.sent.includes(words)));
     expect(told).toEqual([[false, false], [true, false], [false, true], [false, false]]);
+    await stop();
+  });
+
+  it.each([
+    ['nobody else said anything to it', undefined, 'yours'],
+    ['the person said more to it here', { here: true }, 'yours'],
+    ['a phone said something to it', { door: 'remote', from: PHONE_FROM }, 'sandbox'],
+    ['a program said something to it', { from: 'a program' }, 'sandbox'],
+  ] as const)('puts the question and the end of the person’s task to them only where that is so: %s', async (_why, by, launch) => {
+    const { b, ids: [id = ''], over, asks, stop } = await given([['add split', true]]);
+    if (by !== undefined) await b.front.run(`/tell ${id} words for the worker`, by);
+    await asks(id);
+    expect(await over(id)).toEqual(['yours', launch, launch]);
+    await stop();
+  });
+
+  it.each([[false, 'yours'], [true, 'sandbox']] as const)('hears the end of the person’s goal as them, unless another sender’s task joined it: %s', async (joined, launch) => {
+    const { b, ids: [id = ''], over, stop } = await given([['add split', true]]);
+    const origin = taskIn(b.store, id)?.origin;
+    if (origin === undefined) throw new Error('the task has no origin');
+    const goal = b.store.addGoalFrom(origin, 'ship split'), goalId = goal.ok ? goal.value : '';
+    b.store.updateTask(id, { goalId });
+    if (joined) {
+      const other = b.store.addTaskFrom({ kind: 'delegated', ref: 'another turn' }, 'join in', 'implement');
+      b.store.updateTask(other.ok ? other.value : '', { goalId, state: 'failed' });
+    }
+    b.store.updateGoal(goalId, { state: 'failed' });
+    expect(await over(id)).toEqual(['yours', launch]);
+    await stop();
+  });
+
+  it('is said to run where it ran, where the CLI takes the mode and would not a second time', async () => {
+    const { over, typed, stop } = await given([]);
+    let asked = 0;
+    takes = () => { asked += 1; return asked === 1; };
+    const { id, said } = await typed('add split');
+    expect([asked, said]).toEqual([1, ['yours']]);
+    takes = () => true;
+    expect(await over(id)).toEqual(['yours', 'yours']);
+    await stop();
+  });
+
+  it('is the sandbox’s in every way, where its sign-in lapsed and the chat opened again does not take the mode', async () => {
+    const { turns, over, typed, stop } = await given([]);
+    ends = (launch) => { if (launch !== 'yours') return null; takes = () => false; return { type: 'error', message: 'not signed in', cause: { kind: 'login' } }; };
+    const { id, said } = await typed('add split');
+    [ends, takes] = [() => null, () => true];
+    expect([id === '', said]).toEqual([false, ['yours', 'sandbox']]);
+    expect(await over(id)).toEqual(['yours', 'sandbox', 'sandbox']);
+    // The person's session was told none of it: its next line is.
+    await typed('what did you add?');
+    expect([turns[3]?.launch, turns[3]?.sent.includes('asked: add split')]).toEqual(['yours', true]);
+    await stop();
+  });
+
+  it('shows no word of other work, by the board, a report, a trace or a card, on a turn it takes as the person', async () => {
+    const { b, ids: [id = ''], turns, asks, issue, stop } = await given([['add split', true]]), other = issue();
+    b.store.updateTask(other, { state: 'running', lastAction: 'WORDS OF AN ISSUE' });
+    b.bus.emit({ type: 'task.alert', taskId: other, kind: 'declared', detail: 'WORDS OF AN ISSUE' });
+    void b.asker.ask('WORDS OF AN ISSUE', ['y', 'n'], { taskId: other });
+    const reads = [{ name: 'board', input: {} }, { name: 'board', input: { all: true } }, { name: 'board', input: { id: other } }, ...['report', 'trace', 'diff'].map((verb) => ({ name: 'act', input: { verb, id: other } }))];
+    for (const read of reads) {
+      calls = (sent) => (sent.includes('asks: “') ? read : null);
+      await asks(id);
+    }
+    calls = () => null;
+    const own = turns.slice(1);
+    expect(own.map((t) => t.launch)).toEqual(reads.map(() => 'yours'));
+    expect([answers.length > reads.length, [...answers, ...own.map((t) => t.sent)].filter((text) => text.includes('WORDS OF AN ISSUE') || text.includes(`#${other} `))]).toEqual([true, []]);
+    expect(own[0]?.sent).toContain('cards waiting on the user: 1\n  a card about other work');
+    expect(answers.some((text) => text.includes('add split'))).toBe(true);
+    await stop();
+  });
+
+  it.each([[true, true], [false, undefined]] as const)('raises its cards for this machine where it runs as the person: %s', async (here, only) => {
+    const { b, stop } = await given([]);
+    vi.spyOn(b.tasks, 'profile').mockReturnValue('manual');
+    calls = () => ({ name: 'ask_user', input: { text: 'commas or tabs?', options: ['commas', 'tabs'] } });
+    const running = b.front.run('go on', here ? { here } : { from: 'a program' });
+    await until(() => b.asker.pending().length === 1, WAIT_MS);
+    const [card] = b.asker.pending();
+    expect([card?.text, card?.here]).toEqual(['commas or tabs?', only]);
+    b.asker.answer(card?.questionId ?? '', 'tabs');
+    await running;
     await stop();
   });
 });

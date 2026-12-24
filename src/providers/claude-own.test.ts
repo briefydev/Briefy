@@ -90,6 +90,10 @@ describe('wholeHarness', () => {
     };
     expect(await read(files.output)).toBe('read');
     for (const file of [files.link, files.key, files.other, files.log, files.login, join(homedir(), '.ssh', 'id_rsa')]) expect(await read(file), file).toContain('holds secrets, and on full-auto nobody is asked');
+    // Where the chat runs as the person, the same output is no question, and a secret is one.
+    const first = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', dir, 'yours').options.hooks?.PreToolUse?.[0]?.hooks[1];
+    const asks = async (path: string): Promise<boolean> => JSON.stringify(await run(first, { ...pre('Read', { file_path: path }, 'r2'), transcript_path: files.log })).includes('"ask"');
+    expect([await asks(files.output), await asks(files.login)]).toEqual([false, true]);
   });
 
   it('carries CLI ownership into the existing gate and rejects malformed provenance', async () => {
@@ -458,8 +462,6 @@ describe('the chat’s own commands', () => {
     try {
       expect(shell?.said).toContain('Your Bash commands run in Briefy’s sandbox');
       expect((await run('echo "${BRIEFY_PROBE_TOKEN:-unset}"')).stdout).toBe('unset\n');
-      const dial = dialling(paths.socket).map((word) => `'${word}'`).join(' ');
-      await answeringOn(paths.socket, async () => { expect((await run(dial)).stdout).toBe('refused\n'); });
       const pushed = await run('git push https://github.com/briefy-test/none.git HEAD:refs/heads/main');
       expect([pushed.failed, pushed.stderr.includes('Briefy refused a git push on github.com')]).toEqual([true, true]);
       const config = readFileSync(join(dir, '.git', 'config'), 'utf8');
@@ -515,6 +517,17 @@ describe('the chat’s own commands', () => {
     } finally { harness.done?.(); await endTurn(dir, 't1'); }
   }, 60_000);
 
+  inSandbox('are kept from the daemon’s own socket, where it answers, by the launch the chat really gets', async () => {
+    const ctx = toolCtx(await fixtureRepo({ 'a.txt': 'one\n' }, 'base')), harness = wholeHarness(createOwnDoor({ permits: askingPermits, context: () => ctx }), '', ctx.cwd);
+    const prefix = (await harness.shell?.())?.env['CLAUDE_CODE_SHELL_PREFIX'] ?? '', line = dialling(paths.socket).map((word) => `'${word}'`).join(' ');
+    try {
+      await answeringOn(paths.socket, async () => {
+        const said = await new Promise((resolve) => { execFile(prefix, [line], { cwd: ctx.cwd, encoding: 'utf8' }, (_error, stdout) => { resolve(stdout); }); });
+        expect(said).toBe('refused\n');
+      });
+    } finally { harness.done?.(); await endTurn(ctx.cwd, 't1'); }
+  }, 60_000);
+
   // A call its own CLI refuses early never reaches a hook, and is shown from its answer: it is marked too.
   it('are shown as run in the sandbox where they are, one the CLI refused before any hook included', async () => {
     const { door } = heardDoor(), marks: unknown[] = [];
@@ -563,11 +576,12 @@ describe('the launch the person’s own line gets', () => {
 
   it('asks first where Briefy must, where it could not weigh the call, and where the CLI is in another mode than the dial’s', async () => {
     const drifts: boolean[] = [];
-    const says = async (over: Partial<AsYou>, input: Partial<HookInput> = {}, tool = 'Bash'): Promise<unknown> => run(harnessOf(over).harness.options.hooks?.PreToolUse?.[0]?.hooks[1], { ...pre(tool, { command: 'ls' }, 'u1'), ...input } as HookInput);
+    const says = async (over: Partial<AsYou>, input: Readonly<Record<string, unknown>> = {}, tool = 'Bash'): Promise<unknown> => run(harnessOf(over).harness.options.hooks?.PreToolUse?.[0]?.hooks[1], { ...pre(tool, { command: 'ls' }, 'u1'), permission_mode: 'auto', ...input });
     const asks = { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } };
     expect([await says({}), await says({ first: () => Promise.resolve(true) }), await says({ first: () => Promise.reject(new Error('unread')) })]).toEqual([{}, asks, asks]);
-    for (const permission_mode of ['auto', 'default', 'plan']) await says({ first: (_id, _call, drifted) => { drifts.push(drifted); return Promise.resolve(false); } }, { permission_mode });
-    expect(drifts).toEqual([false, true, false]);
+    // A call that names no mode is not known to be in the dial's.
+    for (const permission_mode of ['auto', 'default', 'plan', undefined]) await says({ first: (_id, _call, drifted) => { drifts.push(drifted); return Promise.resolve(false); } }, { permission_mode });
+    expect(drifts).toEqual([false, true, false, true]);
     // Briefy's own tools ask by themselves.
     expect(await says({ first: () => Promise.resolve(true) }, {}, 'mcp__briefy__git')).toEqual({});
   });

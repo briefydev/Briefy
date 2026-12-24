@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tempDir } from '../workers/fixture.js';
 import { openDb } from './db.js';
 import { openStore, type Store, type TaskPatch, type TaskRow } from './store.js';
-import { forRepo } from './store-repo.js';
+import { forRepo, onlyWork } from './store-repo.js';
 import { taskStore } from './store-tasks.js';
 import { SCOPES } from './store-events.js';
 import type { Stamped } from '../core/events.js';
@@ -548,5 +548,21 @@ describe('forRepo: the facts a view lists (row 53)', () => {
     // A repo named is read as asked, and the raw store with none still reads every repo's, as an export does.
     expect(texts(forRepo(store, A).byKind('project', B))).toEqual(['every repo here uses git', 'the site builds with vite']);
     expect(texts(store.byKind('project'))).toHaveLength(3);
+  });
+});
+
+describe('the store showing one piece of work alone', () => {
+  it('lists, finds and tells of that work and nothing of any other', () => {
+    const store = openStore(':memory:');
+    if (!store.ok) throw store.error;
+    const whole = store.value, id = (filed: ReturnType<typeof whole.addTask>): string => { if (!filed.ok) throw filed.error; return filed.value; };
+    const [mine, other, goal] = [id(whole.addTask('mine', 'implement')), id(whole.addTask('other', 'implement')), id(whole.addGoal('another goal'))];
+    for (const [seq, taskId] of [[1, mine], [2, other]] as const) whole.appendEvent({ type: 'task.failed', taskId, message: 'why', seq, at: seq });
+    whole.appendEvent({ type: 'turn.started', turnId: 't1', kind: 'chat', input: 'words of a line', seq: 3, at: 3 });
+    const shown = onlyWork(whole, (each) => each === mine);
+    const count = (r: { readonly ok: boolean; readonly value?: readonly unknown[] }): number => r.value?.length ?? -1;
+    expect([shown.tasks(), shown.goals(), shown.goalTasks(goal), shown.events(mine, 9), shown.events(other, 9), shown.recent(['task.failed', 'turn.started'], 9)].map(count)).toEqual([1, 0, 0, 1, 0, 1]);
+    expect([shown.task(mine), shown.task(other), shown.goal(goal)].map((r) => r.ok && r.value !== null)).toEqual([true, false, false]);
+    whole.close();
   });
 });

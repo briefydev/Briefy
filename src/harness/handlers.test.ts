@@ -334,6 +334,32 @@ describe('the person’s own terminal, connected', () => {
     expect(opened).toEqual([0, 0, 0, 1]);
     await b.stop();
   });
+
+  it('is the one whose words leave a task the person’s alone, said to it or answered on its card', async () => {
+    const b = await frontOn(await tempDir()), { handlers } = handlersFor(b);
+    vi.spyOn(b.tasks, 'tell').mockReturnValue(ok('told'));
+    vi.spyOn(b.tasks, 'keys').mockReturnValue(ok('typed'));
+    const marked: string[] = [];
+    vi.spyOn(b.store, 'heardOthers').mockImplementation((id) => { marked.push(id); return ok(undefined); });
+    const said = async (who: 'here' | 'window' | 'program', n: string): Promise<void> => {
+      const as = (): Promise<typeof who> => Promise.resolve(who);
+      await handlers.get('task.tell')?.({ taskId: `1${n}`, text: 'words' }, undefined, as);
+      await handlers.get('task.keys')?.({ taskId: `2${n}`, bytes: 'words' }, undefined, as);
+      const answered = b.asker.ask('which?', ['a', 'b'], { taskId: `3${n}` });
+      await handlers.get('question.answer')?.({ questionId: b.asker.pending()[0]?.questionId, answer: 'a' }, undefined, as);
+      await answered;
+    };
+    await said('here', '0');
+    expect(marked).toEqual([]);
+    await said('window', '1');
+    await said('program', '2');
+    expect(marked).toEqual(['11', '21', '31', '12', '22', '32']);
+    // Words that cannot be kept as another's are not passed on.
+    vi.spyOn(b.store, 'heardOthers').mockReturnValue(err(new Error('locked')));
+    vi.mocked(b.tasks.tell).mockClear();
+    expect([await handlers.get('task.tell')?.({ taskId: '1', text: 'words' }), vi.mocked(b.tasks.tell).mock.calls.length]).toEqual([err('not passed on: locked'), 0]);
+    await b.stop();
+  });
 });
 
 describe('a pick in the picker', () => {

@@ -24,9 +24,9 @@ export const EVENT_PREFIX = 'event: ';
 
 /** Every card up right now, one line each: what nobody is answering is a fact the front must be able to say. That none
  *  is, only while a task is in play (S62: an older line of its thread said one still waited). */
-const cards = (o: Facts): readonly string[] => {
-  const up = o.asker.pending(), pending = up.filter((q) => o.only?.(q.taskId ?? '') !== false);
-  if (pending.length === 0) return up.length > 0 || liveText(o.store) === '' ? [] : ['cards waiting on the user: none'];
+const cards = (o: Pick<FrontOptions, 'asker' | 'store'>): readonly string[] => {
+  const pending = o.asker.pending();
+  if (pending.length === 0) return liveText(o.store) === '' ? [] : ['cards waiting on the user: none'];
   return [`cards waiting on the user: ${String(pending.length)}`, ...pending.map((q) => `  ${q.taskId === undefined ? '' : `#${q.taskId}: `}${clip(q.text.split('\n')[0] ?? '', CARD_CHARS)}`)];
 };
 
@@ -69,7 +69,7 @@ const rowNow = (line: string, rows: ReadonlyMap<string, TaskRow>): string => {
 
 /** What the state reads of the front, and nothing more: the rows, the cards, and the
  *  prefix with the folder it was built for. */
-type Facts = Pick<FrontOptions, 'store' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly checkout?: string; /** The only work it shows (`ToolContext.onlyWork`): absent, all of it. */ readonly only?: ((id: string) => boolean) | undefined };
+type Facts = Pick<FrontOptions, 'store' | 'asker'> & Partial<Pick<FrontOptions, 'segments' | 'cwd' | 'repo' | 'elsewhere'>> & { readonly checkout?: string };
 
 /** **Where the checkout stands, read at this turn** (S6): the chat said "main stays at 62e74508 … origin doesn't have it
  *  yet" while both were at 1072f8d3, off a git line from earlier in its thread. Nothing where no repo was read. */
@@ -98,15 +98,15 @@ const rulesText = (o: Facts): readonly string[] => {
 
 /** The tasks and goals in play. Nothing where none is: the newest finished ones, the spend, the limits, the model and the
  *  dial are the board tool's to say when they are asked about. */
-const boardNow = ({ store, only }: Facts): readonly string[] => {
-  const live = liveText(store, only);
+const boardNow = (store: Store): readonly string[] => {
+  const live = liveText(store);
   return live === '' ? [] : ['in play:', live];
 };
 
 /** **What changed, and what waits: no more** (2026-12-16). Some 2,200 characters rode on every line the user typed, "hi"
  *  included, and stayed in the agent's thread: the fleet, the limits, the spend, finished tasks, a file listing. */
 export const stateText = (o: Facts, context?: TabContext | null, news: readonly string[] = []): string =>
-  [HEAD, ...tabText(context), ...boardNow(o), ...cards(o), ...rulesText(o), ...notesText(o), ...(o.repo === undefined || o.repo === '' ? foldersText(o) : []), ...checkoutText(o), nowText(), ...newsText(news, o.store)].join('\n');
+  [HEAD, ...tabText(context), ...boardNow(o.store), ...cards(o), ...rulesText(o), ...notesText(o), ...(o.repo === undefined || o.repo === '' ? foldersText(o) : []), ...checkoutText(o), nowText(), ...newsText(news, o.store)].join('\n');
 
 /** **The news the next typed turn reads** (front-door E3): the newest `FRONT.newsLines`, each with whether it was routine.
  *  It kept the newest lines whatever they said, so a burst of routine news — 129 lines in a day on 2026-10-27 — pushed

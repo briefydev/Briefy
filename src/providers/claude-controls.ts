@@ -29,11 +29,12 @@ const afterCall = (matchers: Matchers): NonNullable<BinaryControls['hooks']> => 
 
 /** A permission mode as the CLI says it back, in an answer or on a hook: `manual` is its `default`. */
 export const modeSaid = (mode: string): string => (mode === 'manual' ? 'default' : mode);
-/** Whether an open CLI took `mode`, by its own answer. It throws where the CLI does not run. */
-export const takesMode = async (protocol: Pick<ClaudeProtocol, 'control' | 'alive'>, mode: string): Promise<boolean> => {
+/** Null where an open CLI took `mode`, by its own answer; else why not, in its own words. It throws where the CLI does not run. */
+export const takesMode = async (protocol: Pick<ClaudeProtocol, 'control' | 'alive'>, mode: string): Promise<string | null> => {
   const said = await tryCatch(() => protocol.control({ subtype: 'set_permission_mode', mode }));
   if (!said.ok && !protocol.alive) throw said.error;
-  return said.ok && said.value['mode'] === modeSaid(mode);
+  if (!said.ok) return said.error.message;
+  return said.value['mode'] === modeSaid(mode) ? null : `it is in ${String(said.value['mode'])} mode`;
 };
 
 export const claudeHookReply = async (hooks: BinaryControls['hooks'], input: unknown, signal: AbortSignal): Promise<Readonly<Record<string, unknown>>> => {

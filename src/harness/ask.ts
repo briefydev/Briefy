@@ -27,7 +27,7 @@ type Consequences = Readonly<Record<string, string>>;
 type AskExtra = Carried & { readonly id?: string; readonly detail?: Detail; readonly stopsWithTask?: true; readonly dialTakes?: true; /** It waits for a person however long they are away: the last client going leaves it up. */ readonly stands?: boolean; /** The call stopped: only its own card comes down. */ readonly signal?: AbortSignal; /** The front's turn it was raised in (`front.ts`): the turn over, the card comes down (`withdraw`). */ readonly stopsWithTurn?: string } & AskedAgain & Placed;
 /** Asked again after a restart by what raised it — a boot's scan, a goal's revive, the next attempt — so an update need
  *  not wait on it (`safe-update.ts`). Never on the event: it is the daemon's own fact about the card. */
-type AskedAgain = { readonly kept?: true };
+type AskedAgain = { readonly kept?: true; /** Raised where the chat runs as the person: only the terminal at this machine answers it (`handlers.ts`). */ readonly here?: true };
 /** The folder a card is about, as its attachment is keyed: every repo lists every repo's cards, so each says whose it
  *  is. Absent on the machine's own — a login of yours. On the event it is the stamp, never a field. */
 type Placed = { readonly repo?: string };
@@ -175,7 +175,7 @@ const carried = (extra: Carrying): Carried => ({ ...about(extra), ...goalOf(extr
 const held = (extra: AskExtra | undefined): ReturnType<typeof carried> & { detail?: Detail } & AskedAgain & Placed => ({
   ...carried(extra),
   ...(extra?.detail === undefined ? {} : { detail: extra.detail }),
-  ...(extra?.kept === true ? { kept: true } : {}),
+  ...(extra?.kept === true ? { kept: true } : {}), ...(extra?.here === true ? { here: true } : {}),
   ...(extra?.repo === undefined ? {} : { repo: extra.repo }),
 });
 

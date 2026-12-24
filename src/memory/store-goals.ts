@@ -1,7 +1,7 @@
 // Goals on disk (A1): one row per commanded line — the plan the developer approved, and the state the AO drives it
 // through. Tasks point back with `goal_id`, so the board stays one table and the tree groups by it.
 import { transact, type Db } from './db.js';
-import { originIn, originWriter, selectWithOrigin, type Origin } from './work-origin.js';
+import { originIn, originWriter, ownWork, selectWithOrigin, type Origin } from './work-origin.js';
 import { isGoalId } from '../core/goal.js';
 import { attempt, type Result } from '../core/result.js';
 import { taskIn, type TaskRow, type TaskStore } from './store-tasks.js';
@@ -54,6 +54,12 @@ export const rowsNamed = (store: Pick<TaskStore, 'task'> & Pick<GoalStore, 'goal
   const task = isGoalId(id) ? undefined : taskIn(store, id), goalId = isGoalId(id) ? id : task?.goalId ?? '';
   return [goalId === '' ? undefined : goalIn(store, goalId), task].filter((row) => row !== undefined);
 };
+
+/** `ownWork` on the store as it stands. */
+export const ownWorkIn = (store: () => Pick<TaskStore, 'task' | 'goalTasks'> & Pick<GoalStore, 'goal'>): ReturnType<typeof ownWork> => ownWork({
+  row: (id) => (isGoalId(id) ? goalIn(store(), id) : taskIn(store(), id)),
+  tasks: (goalId) => { const rows = store().goalTasks(goalId); return rows.ok ? rows.value.map((r) => r.id) : null; },
+});
 
 /** v39 (S2): what the merge gate passed — the same column tasks grew, for the same reason `landed` is on both (R7). */
 export const GOALS_V39: readonly string[] = ['ALTER TABLE goals ADD COLUMN gated TEXT'];

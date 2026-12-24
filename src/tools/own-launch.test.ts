@@ -15,7 +15,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 const line = (command: string): OwnCall => ({ kind: 'shell', command, asYou: true });
-const NO_COMMANDS = { first: () => Promise.resolve(false), pushNamed: () => false };
+const NO_COMMANDS = { first: () => Promise.resolve(false), pushNamed: () => Promise.resolve(false) };
 /** The door on `ctx`, a checked terminal's turn on full-auto, every card kept and answered `y`. */
 const doorOn = (ctx: ToolContext, over: Partial<ToolContext> = {}) => {
   const cards: string[] = [];
@@ -23,6 +23,12 @@ const doorOn = (ctx: ToolContext, over: Partial<ToolContext> = {}) => {
   const door = createOwnDoor({ permits: askingPermits, context: () => turn });
   if (door.asYou === undefined) throw new Error('the door has no launch of the person’s own');
   return { cards, door, asYou: door.asYou };
+};
+
+/** The person's launch started on a folder with a remote. */
+const onRemote = async () => {
+  const pair = await remotePair(), on = doorOn(toolCtx(pair.work));
+  return { ...pair, ...on, ...await on.asYou.start() };
 };
 
 describe('the person’s own launch', () => {
@@ -66,8 +72,7 @@ describe('the person’s own launch', () => {
   });
 
   it('asks at a push whatever started it, and once where the command’s own card already named it', async () => {
-    const { work, remote } = await remotePair(), { door, asYou, cards } = doorOn(toolCtx(work));
-    const { env, done } = await asYou.start();
+    const { work, remote, door, asYou, cards, env, done } = await onRemote();
     try {
       expect(await went(work, ['push', 'origin', 'HEAD:by-a-script'], env)).toBe(true);
       expect(cards).toEqual([expect.stringContaining('it publishes: git sends HEAD to refs/heads/by-a-script')]);
@@ -81,6 +86,40 @@ describe('the person’s own launch', () => {
       expect(await went(work, ['push', 'origin', 'HEAD:another'], env)).toBe(true);
       expect(cards).toHaveLength(3);
       expect(branchesIn(remote).split('\n').sort()).toEqual(['another', 'by-a-script', 'named']);
+    } finally { done(); }
+  });
+
+  it('takes a yes for the one push it named: another that starts first asks by itself, and leaves that yes as it was', async () => {
+    const { work, remote, door, asYou, cards, env, done } = await onRemote();
+    try {
+      const approved = line('git push -u origin HEAD:mine');
+      await asYou.first('u1', approved, false);
+      expect([await door.permit(approved, undefined, 'u1', { reason: '', person: true }), cards.length]).toEqual([null, 1]);
+      // The approved command is the only one running here; the push that starts is a script's, left running before it.
+      expect(await went(work, ['push', 'origin', 'HEAD:other'], env)).toBe(true);
+      expect(cards).toEqual([cards[0], expect.stringContaining('git sends HEAD to refs/heads/other')]);
+      expect(await went(work, ['push', '-u', 'origin', 'HEAD:mine'], env)).toBe(true);
+      expect([cards.length, branchesIn(remote).split('\n').sort()]).toEqual([2, ['mine', 'other']]);
+    } finally { done(); }
+  });
+
+  it.each([
+    ['by the branch’s own name', ['push', '-u', 'origin', 'HEAD'], [], 1],
+    ['with nothing named, where the branch has its place', ['push'], ['-u'], 1],
+    ['to a second address', ['push', 'origin', 'HEAD:x'], ['elsewhere'], 2],
+  ] as const)('knows the push a yes was for %s', async (_how, args, setup, asked) => {
+    const { work, remote, door, cards, env, done } = await onRemote();
+    try {
+      if (setup[0] === '-u') expect(await went(work, ['push', '-u', 'origin', 'HEAD'], {})).toBe(true);
+      const call = line(`git ${args.join(' ')}`);
+      expect(await door.permit(call, undefined, 'u1', { reason: '', person: true })).toBeNull();
+      if (setup[0] === 'elsewhere') {
+        expect(await went(work, ['clone', '-q', '--bare', remote, `${remote}-2`], {})).toBe(true);
+        expect(await went(work, ['remote', 'set-url', 'origin', `${remote}-2`], {})).toBe(true);
+      }
+      expect(await went(work, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'two'], {})).toBe(true);
+      expect(await went(work, args, env)).toBe(true);
+      expect(cards).toHaveLength(asked);
     } finally { done(); }
   });
 });

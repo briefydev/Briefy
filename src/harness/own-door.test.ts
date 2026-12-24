@@ -8,7 +8,8 @@ import { lastUndo } from '../core/undo.js';
 import { AS_YOU } from '../tools/as-you.js';
 import { CHECKED } from '../providers/two-sessions.js';
 import { watchedCtx } from '../tools/fixture.js';
-import type { Permits } from './dispatch.js';
+import type { ToolContext } from '../tools/types.js';
+import { askingPermits, type Permits } from './dispatch.js';
 import { createOwnDoor, putBack } from './own-door.js';
 import { factOf } from '../ui/fact.js';
 
@@ -30,12 +31,20 @@ describe('createOwnDoor', () => {
     const { ctx } = watchedCtx('own-door'), whose: unknown[] = [];
     let mine = true;
     const turn = { ...ctx, turnLine: 'go on' };
-    const door = createOwnDoor({ permits: (_tool, _input, on) => { whose.push([on.turnKind, on.turnLine, on.turnFrom]); return Promise.resolve('allow'); }, context: () => turn }).apart?.(() => mine);
+    const door = createOwnDoor({ permits: (_tool, _input, on) => { whose.push([on.turnKind, on.turnLine, on.turnFrom]); return Promise.resolve('allow'); }, context: () => turn }).apart?.(() => mine, 'sandbox');
     const call = { kind: 'edit', path: 'a.ts' } as const;
     await door?.permit(call);
     mine = false;
     await door?.permit(call);
     expect(whose).toEqual([['chat', 'go on', undefined], ['event', '', 'work an earlier line left running']]);
+  });
+
+  it('raises a card of the person’s own session as one for this machine, while its turn runs and after it, and no other’s', async () => {
+    const { ctx } = watchedCtx('own-door'), here: unknown[] = [];
+    const turn: ToolContext = { ...ctx, ask: (_text, _options, extra) => { here.push(extra?.here); return Promise.resolve('n'); } };
+    for (const [launch, mine] of [['yours', true], ['yours', false], ['sandbox', true]] as const)
+      await createOwnDoor({ permits: askingPermits, context: () => turn }).apart?.(() => mine, launch).permit({ kind: 'other', name: 'new', input: {} }, undefined, 'u1', { reason: 'why', person: true });
+    expect(here).toEqual([true, true, undefined]);
   });
 
   it('puts each call to the dial as the tool it is, and hands back a refusal in its own words', async () => {

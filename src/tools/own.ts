@@ -10,7 +10,7 @@ import { err, tryCatch, type Result } from '../core/result.js';
 import { paths } from '../core/paths.js';
 import { notFromAPhone } from '../core/relay.js';
 import { riskOf } from '../core/secrets.js';
-import type { HarnessAsk, OwnCall } from '../providers/types.js';
+import type { HarnessAsk, Launch, OwnCall } from '../providers/types.js';
 import { agentShared } from '../workers/agent-homes.js';
 import { keptSecret, secretPlace } from '../workers/jail.js';
 import { matchedOnDisk, onDiskSoFar } from '../workers/jail-paths.js';
@@ -171,3 +171,11 @@ export const ownTool = async (call: Exclude<OwnCall, { readonly kind: 'shell' }>
       return { tool: call.unknown === true ? otherOwn : other, input: { name: call.name, input: call.input } };
   }
 };
+
+/** **The turn as one of the chat's two sessions has it**. The other session's turn lends its line, its sender's reach and
+ *  the dial to nothing that runs on from this one's; and a card of the person's own session is answered at this machine. */
+export const sessionTurn = (now: ToolContext, { mine, launch }: { readonly mine: boolean; readonly launch: Launch }): ToolContext => ({
+  ...now,
+  ...(launch === 'yours' ? { ask: (text, options, extra) => now.ask(text, options, { ...extra, here: true }) } : {}),
+  ...(mine ? {} : { turnKind: 'event', turnLine: '', turnFrom: 'work an earlier line left running' }),
+});

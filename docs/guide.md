@@ -1015,22 +1015,28 @@ changed has a • after its name, and <kbd>r</kbd> puts it back to the default.
 - **What you type to the chat on your plan's own CLI runs as you.** On the installed CLI marked ✳ (not the Codex
   chat), a line you type in a terminal at this machine runs its commands outside the sandbox, with your logins, as that
   CLI does by itself. So does a turn the chat takes to go on with work, where all of that work leads back to such a
-  line. Your dial sets the CLI's own permission mode: full-auto is its auto mode (the status line says so beside the
-  dial), auto-edits accepts edits, manual asks, and plan plans. What its check asks about comes up on a card, on every
-  dial.
+  line. Your dial sets the CLI's own permission mode: full-auto is its auto mode, auto-edits accepts edits, manual asks,
+  and plan plans. While the chat's newest turn ran as you, the status line says so beside the dial, on every dial. What
+  the CLI's check asks about comes up on a card, on every dial.
   - **Everything else stays in the sandbox**: a line from a phone, a script, a program Briefy started, the browser's
     side panel or a `--host` window, a turn about work that did not begin with you, and every worker. The side panel
     and `--host` windows are yours too, but use the sandbox for now. You signed in over ssh with a terminal counts as
     you at this machine.
+  - **Work stays yours while only you speak to it.** Once anyone else says something to a task (from a phone, a script or
+    another window) or adds a task to its goal, the chat goes on with that task and its whole goal in the sandbox, for
+    good. A turn the chat takes by itself as you reads only work that is still yours; other cards are only counted.
+  - **A card from your session is answered at Briefy's own terminal window on this machine.** Anywhere else is told so,
+    and the card goes on waiting.
   - **The chat keeps two sessions of that CLI**, one for your lines and one for the others, each with its own saved
     conversation. A line from elsewhere never stops a command your line left running. At your next line, your session is
     told in short what the other was asked, by whom, and what it answered. A turn it takes by itself is told only of
     work that began with you. The first time after this change your session has no conversation of its own yet, and
     starts from a short recap of the chat as it was.
-  - **Where it cannot run as you, it runs in the sandbox and one row says why**: the CLI's auto mode is not available to
-    you, its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so). After
+  - **Where it cannot run as you, it runs in the sandbox and one row says why**: the CLI does not take the dial's mode (the
+    row gives the CLI's own reason), its session does not start, or your git runs no hooks set in its config (`briefy doctor` says so). After
     Briefy restarts, or you change the chat's model or key, the chat takes no turn as you until your next line.
-  - **What still asks first**: every git push, asked by git itself and read for secrets, and a publish, a secret or a
+  - **What still asks first**: every git push, asked by git itself and read for secrets (your yes is for that one push,
+    to that place, and no other), and a publish, a secret or a
     delete past the project that Briefy reads in the command. `^Z` puts back the files a command changed; where no copy
     can be kept, a row says so and the CLI's check still decides. An edit inside the folder may run with no card.
   - **What is weaker there than in the sandbox**: a script can read your environment and the hidden folders where logins

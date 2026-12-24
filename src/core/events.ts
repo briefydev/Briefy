@@ -110,8 +110,7 @@ export type NewsAbout = z.infer<typeof newsAbout>;
 /** A paid call about a pull request, made once: what it came to, or with `failed`, why it failed. */
 const paidOnPr = { number: z.number(), said: z.string(), failed: z.literal(true).optional() };
 
-const launchKind = wireEnum(['sandbox', 'yours']);
-const modelTotals = z.record(z.string(), z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheReadInputTokens: z.number(), cacheCreationInputTokens: z.number() }));
+const launchKind = wireEnum(['sandbox', 'yours']), modelTotals = z.record(z.string(), z.object({ inputTokens: z.number(), outputTokens: z.number(), cacheReadInputTokens: z.number(), cacheCreationInputTokens: z.number() }));
 
 const eventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task.correction'), taskId: z.string(), taskAt: z.number(), revision: z.number().int().nonnegative(), retries: z.number().int().nonnegative(), startup: z.number().int().nonnegative(), cause: requestCause }),

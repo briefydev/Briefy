@@ -11,6 +11,8 @@ import { shell } from './shell.js';
 import type { ToolContext } from './types.js';
 import { takeSnap } from '../harness/snapshot.js';
 import { PUBLISHING } from './hard-limit.js';
+import { pushNamed, pushStarted } from './named-push.js';
+import type { Push } from './push-ask.js';
 import { askedOf, limitOn, onlyLooks, skipped, weighed, type Command, type Snap } from './weighed.js';
 
 /** How a command is decided: the tool the dial reads, why it asks where it does, and the project kept before it where
@@ -32,9 +34,8 @@ type Commands = {
   /** Whether Briefy asks before the CLI's own check sees this command (`own-launch.ts`). One it does not ask about, and
    *  that may write, has the project kept first; where no copy can be, that is said once and the check still decides. */
   readonly first: (id: string, call: Command, ctx: ToolContext) => Promise<boolean>;
-  /** Whether the push git starts now is the one a yes was just given to: the only command running, its card having said
-   *  that it publishes. Spent by asking. */
-  readonly pushNamed: () => boolean;
+  /** Whether the push git starts now is the very one a command's yes was given to (`named-push.ts`). Spent by asking. */
+  readonly pushNamed: (push: Push) => Promise<boolean>;
   /** What the model is told of the copy kept before this command, or null where there is none. */
   readonly kept: (id: string) => string | null;
   /** The command's answer came back: what it changed is what `^Z` puts back. */
@@ -44,11 +45,14 @@ type Commands = {
 /** A harness's own commands, put to `decide`, each with the project kept before it where it may lose a file. */
 export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: HarnessAsk) => Promise<string | null>): Commands => {
   const snaps = new Map<string, { readonly snap: Snap; readonly command: string }>();
-  /** The commands of the person's own launch in hand, and those a yes was given to publish. */
-  const running = new Set<string>(), named = new Set<string>(), unkept = new Set<string>();
+  /** The push each command in hand was given a yes for, by the command's call. */
+  const named = new Map<string, string>(), unkept = new Set<string>();
+  const names = async (callId: string | undefined, command: string, cwd: string): Promise<void> => {
+    const push = await pushNamed(command, cwd);
+    if (push !== null && callId !== undefined) named.set(callId, push);
+  };
   return {
     first: async (id, call, ctx) => {
-      running.add(id);
       if ((await limitOn(call, ctx)) !== null) return true;
       if (onlyLooks(call.command, ctx)) return false;
       const snap = await takeSnap(ctx.cwd);
@@ -59,20 +63,19 @@ export const ownCommands = (decide: (d: OwnDecided, ctx: ToolContext, asked: Har
       }
       return false;
     },
-    pushNamed: () => {
-      const [only] = running;
-      return running.size === 1 && only !== undefined && named.delete(only);
+    pushNamed: async (push) => {
+      const started = await pushStarted(push), id = [...named].find(([, one]) => one === started)?.[0];
+      return id !== undefined && named.delete(id);
     },
     permit: async (call, ctx, { callId, asked }) => {
       const { tool, input, snap, why } = await nativeCommand(call, ctx);
       const refused = (asked.person ? null : skipped(why, ctx)) ?? await decide({ tool, input }, ctx, asked);
       if (refused === null && snap !== null && callId !== undefined) snaps.set(callId, { snap, command: call.command });
-      if (refused === null && call.asYou === true && why === PUBLISHING && callId !== undefined) named.add(callId);
+      if (refused === null && call.asYou === true && why === PUBLISHING) await names(callId, call.command, ctx.cwd);
       return refused;
     },
     kept: (id) => (snaps.has(id) ? KEPT_SAID : null),
     settle: (id, { bus, turnId }) => {
-      running.delete(id);
       named.delete(id);
       const kept = taken(snaps, id);
       if (kept !== undefined) void tryCatch(() => settleSnap(kept.snap, kept.command, bus, turnId));

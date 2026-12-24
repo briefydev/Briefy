@@ -12,7 +12,7 @@
 // amending slice 6a): while a CLI you drive, or a worker's terminal you attached to, holds the keys, the hint says the
 // key that gives them back — the one `keys.json` binds to leave, never a spelling of its own. A new user in a CLI had
 // nothing on screen that said how to get out. Every other key stays the `?` overlay's.
-import { CHECKED_WORD } from '../providers/two-sessions.js';
+import { asYouWord } from '../providers/two-sessions.js';
 import { adapterSaid, ON_KEY, ON_KEY_BAR, onKey } from '../core/on-key.js';
 import { lastWorkerOf, taskSpend, type Tree, type WorkerNode } from './tree.js';
 import { modelOf } from './worker-model.js';
@@ -367,7 +367,7 @@ const workerModel = (w: WorkerNode): string => (w.model === '' ? adapterSaid(w.a
 export const SHADOW_WORD = 'full-auto · not on';
 const dialOf = (i: StatusInput): NonNullable<StatusLine['dial']> => {
   if (i.profile === 'full-auto' && i.shadowed === true) return { mark: DIAL_MARK['auto-edits'], word: SHADOW_WORD, key: KEY.cycle };
-  return { mark: DIAL_MARK[i.profile], word: i.profile === 'full-auto' && i.screen.launch === 'yours' ? CHECKED_WORD : i.profile, key: KEY.cycle };
+  return { mark: DIAL_MARK[i.profile], word: i.screen.launch === 'yours' ? asYouWord(i.profile) : i.profile, key: KEY.cycle };
 };
 
 export const statusOf = (i: StatusInput): StatusLine => {

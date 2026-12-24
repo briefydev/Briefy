@@ -60,8 +60,8 @@ import { resumeHandlers } from './resume.js';
 import { frontRequestValue } from './front-request.js';
 import { requestHandlers, withRequestGoal } from './request-look.js';
 import type { z } from 'zod';
-import type { Who } from '../core/hello.js';
-import { lineFrom } from './front-actions.js'; import { lineSender } from '../memory/work-origin.js';
+import { notAnswered, type Who } from '../core/hello.js';
+import { lineFrom } from './front-actions.js'; import { lineSender, saidBy } from '../memory/work-origin.js';
 import { filesOff, forgetRepo, stateOff } from '../workers/diff-hub.js';
 import { paneHandler } from './diff-pane.js';
 import { warmTape } from './jobs.js';
@@ -71,8 +71,6 @@ import { BOOT_AT } from '../core/boot.js';
 export type { Handler } from './taking.js';
 
 
-/** A card is the person's to answer, not a process's that Briefy itself started. */
-const CHILD_ANSWERS = 'a program Briefy started cannot answer a card: answer it in Briefy’s own window';
 const FILES_LIMIT = 2000;
 /** What Briefy does to a repo itself that its kept files and state may not have seen (`diff-hub.ts forgetRepo`). */
 const REPO_CHANGES: ReadonlySet<string> = new Set(['task.merged', 'goal.merged', 'task.reverted', 'repo.renewed', 'repo.initialised', 'repo.left']);
@@ -139,7 +137,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
     const p = tailParams.safeParse(params ?? {});
     return Promise.resolve(p.success ? mapErr(store.recent(REPLAYED_EVENTS, p.data.limit, undefined, sinceStart(store, b.folder)), (e) => e.message) : err('transcript.tail needs {limit?}'));
   });
-  handlers.set('task.tell', taking(tellParams, 'task.tell needs {taskId, text}', (p) => b.tasks.tell(p.taskId, p.text)));
+  handlers.set('task.tell', taking(tellParams, 'task.tell needs {taskId, text}', async (p, who) => saidBy(await who?.(), store, [p.taskId], () => b.tasks.tell(p.taskId, p.text))));
   // A worker's real terminal (M17 17.2): the screen as data — whole, or as what changed since the client's
   // revision (rooms P1a) — and raw keys into it; the vendor's own terminal opened by `^A a` and closed by ^Q.
   handlers.set('task.screen', taking(screenParams, 'task.screen needs {taskId, tail?}', async (p) => {
@@ -151,7 +149,7 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
   handlers.set('task.detach', taking(taskParams, 'task.detach needs {taskId}', (p) => b.tasks.detach(p.taskId)));
   // The agents' calls — `task.room`, `room.clis`, `room.signed`, `task.offers`, `task.switch`, `task.rename` — are
   // `room-handlers.ts`'s (task row 113).
-  handlers.set('task.keys', taking(keysParams, 'task.keys needs {taskId} and its keys as base64 data or as bytes of text', (p) => b.tasks.keys(p.taskId, keysIn(p))));
+  handlers.set('task.keys', taking(keysParams, 'task.keys needs {taskId} and its keys as base64 data or as bytes of text', async (p, who) => saidBy(await who?.(), store, [p.taskId], () => b.tasks.keys(p.taskId, keysIn(p)))));
   handlers.set('task.resize', taking(resizeParams, 'task.resize needs {taskId, cols, rows}', (p) => b.tasks.resize(p.taskId, { cols: p.cols, rows: p.rows })));
   handlers.set('task.pause', taking(taskParams, 'task.pause needs {taskId}', (p) => b.tasks.pause(p.taskId)));
   handlers.set('task.kill', taking(taskParams, 'task.kill needs {taskId}', (p) => b.tasks.kill(p.taskId)));
@@ -326,7 +324,10 @@ const handlers = new Map<string, Handler>([['front.tools', frontToolsHandler(b)]
     return waiting === undefined ? err('no plan is waiting for you') : ok(planPath(waiting.id, waiting.line));
   }));
   handlers.set('rules.export', () => inRepo(async (root) => mapErr(await exportManagedSection(compileMemory(store, b.repo), root, basename(root)), (e) => e.message)));
-  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who) => ((await who?.()) === 'child' ? err(CHILD_ANSWERS) : asker.answer(p.questionId, p.answer, 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId))))));
+  handlers.set('question.answer', taking(answerParams, 'question.answer needs {questionId, answer}', async (p, who) => {
+    const by = await who?.(), card = asker.pending().find((q) => q.questionId === p.questionId), no = notAnswered(by, card);
+    return no !== null ? err(no) : saidBy(by, store, [card?.taskId, card?.goalId], () => (asker.answer(p.questionId, p.answer, 'owner') ? ok(true) : err(closedLine(asker.closed(p.questionId)))));
+  }));
   // **Why a card closed** (row 41), for a client that saw it come down with no answer of its own — `briefy say --wait`
   // at a card: the sentence a late answer is refused with (`ask.ts closedLine`), and never a guess at it.
   handlers.set('question.why', taking(cardParams, 'question.why needs {questionId}', (p) => (asker.pending().some((q) => q.questionId === p.questionId) ? err('that card is still open') : ok(closedLine(asker.closed(p.questionId))))));

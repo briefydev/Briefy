@@ -8,7 +8,7 @@ import { claudeControls } from './claude-controls.js';
 import { wholeHarness, type Shell } from './claude-own.js';
 import { trustedByCli } from './claude-trust.js';
 import { claudeWorkerQuery, type ClaudeQuery } from './claude-protocol.js';
-import { claudeSeats, type Seat } from './two-sessions.js';
+import { twoSeats, type Seat } from './two-sessions.js';
 import { StartRefused } from './claude-start.js';
 import { PERMISSION_MODE } from '../workers/claude-code.js';
 import { claudeSessionProvider, type SessionOptions } from './claude-session.js';
@@ -110,7 +110,7 @@ const claudeChatSeat = (o: ChatOptions, transport?: Transport): Seat => {
   let kept: Promise<'held' | 'gone' | 'failed'> = Promise.resolve('failed');
   const provider = claudeSessionProvider(o, (inbox) => query = chatQuery(o, inbox, transport, (started) => { kept = started.then(() => 'held', lostBy); }));
   const saved = provider.saved === undefined || typeof o.on?.resume !== 'string' ? {} : { saved: { ...provider.saved, kept: () => kept } };
-  return { permits: async (mode) => (await query?.permits?.(mode)) === true, provider: { ...provider, ...saved, async *stream(req, signal) {
+  return { permits: async (mode) => (query?.permits === undefined ? 'it has not started' : query.permits(mode)), provider: { ...provider, ...saved, async *stream(req, signal) {
     if (o.planChat?.() === false) { yield { type: 'error', message: PLAN_CHAT_SETUP }; return; }
     const refused = claudeUserRefusal(req);
     if (refused !== null) { yield { type: 'error', message: refused }; return; }
@@ -142,7 +142,7 @@ export const claudeBinaryCandidates = (ctx: CandidateContext, transport?: Transp
   const open = (model: string) => (on?: OpenedOn): Provider => {
     const { asYou, apart } = ctx.own ?? {};
     if (on === undefined || asYou === undefined || apart === undefined) return seat(model, on).provider;
-    return claudeSeats({ mode: () => PERMISSION_MODE[asYou.dial()], turn: asYou.turn, open: (launch, from, mine) => seat(model, from, apart(mine), launch) }, on);
+    return twoSeats({ mode: () => PERMISSION_MODE[asYou.dial()], turn: asYou.turn, open: (launch, from, mine) => seat(model, from, apart(mine, launch), launch) }, on);
   };
   // **A row for each model its sign-in lists** (the owner, 2026-11-23: "i cant see claude models to select"; Codex's
   // rows named eight, this CLI's one named none). The same installed CLI on the same login, told `--model`

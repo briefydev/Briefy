@@ -175,7 +175,11 @@ describe('the door, in words', () => {
 });
 
 describe('whose work it is', () => {
-  const at = (rows: Readonly<Record<string, Origin>>) => { const own = ownWork((id) => rows[id]); own.add('t1'); return own.traced; };
+  const at = (rows: Readonly<Record<string, Origin & { readonly goalId?: string }>>) => {
+    const own = ownWork({ row: (id) => { const row = rows[id]; return row === undefined ? undefined : { origin: row, goalId: row.goalId ?? null }; }, tasks: (goalId) => Object.keys(rows).filter((id) => rows[id]?.goalId === goalId) });
+    own.add('t1');
+    return own.traced;
+  };
 
   it('is the person’s where every door leads back to a turn that ran as them', () => {
     const traced = at({
@@ -191,5 +195,28 @@ describe('whose work it is', () => {
       5: { kind: 'schedule', ref: '' }, 6: { kind: 'typed', ref: 't2' }, 7: { kind: 'goal-gap', ref: 'gone' }, 8: { kind: 'merge-fix', ref: '9' }, 9: { kind: 'merge-fix', ref: '8' },
     });
     expect(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'unknown', ''].filter(traced)).toEqual([]);
+  });
+
+  it('is not once another sender said something to it, nor is its goal, that goal’s other work or what was filed for it', () => {
+    const goal = { g1: { kind: 'typed', ref: 't1' }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 3: { kind: 'merge-fix', ref: '1' }, 4: { kind: 'typed', ref: 't1' } } as const;
+    const ids = Object.keys(goal);
+    expect(ids.filter((id) => !at(goal)(id))).toEqual([]);
+    expect(ids.filter(at({ ...goal, 2: { ...goal[2], facts: { others: true } } }))).toEqual(['4']);
+    expect(ids.filter(at({ ...goal, g1: { ...goal.g1, facts: { others: true } } }))).toEqual(['4']);
+  });
+
+  it('is not where another sender’s task joined its goal', () => {
+    const traced = at({ g1: { kind: 'delegated', ref: 't1' }, 1: { kind: 'goal', ref: 'g1', goalId: 'g1' }, 2: { kind: 'delegated', ref: 't2', goalId: 'g1' } });
+    expect(['g1', '1', '2'].filter(traced)).toEqual([]);
+  });
+
+  it('keeps what another sender said with the row, beside its facts, and gives a row of no known origin none', () => {
+    const store = opened();
+    const plain = value(store.addTaskFrom({ kind: 'typed', ref: 't1' }, 'a', 'implement')), fix = value(store.addTaskFrom({ kind: 'land', ref: plain, facts: { tip: 'abc' } }, 'b', 'implement'));
+    const none = value(store.addTask('c', 'implement')), goal = value(store.addGoalFrom({ kind: 'typed', ref: 't1' }, 'd'));
+    for (const each of [plain, fix, none, goal]) expect(store.heardOthers(each).ok).toBe(true);
+    const facts = [plain, fix, none].map((each) => value(store.task(each))?.origin?.facts);
+    expect([...facts, value(store.goal(goal))?.origin?.facts]).toEqual([{ others: true }, { tip: 'abc', others: true }, undefined, { others: true }]);
+    store.close();
   });
 });

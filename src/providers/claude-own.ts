@@ -101,14 +101,14 @@ const sandboxed = (own: OwnDoor, state: Sandboxed) => async (): Promise<Shell> =
 };
 /** How the CLI names a server's tool: the user's own, asked about as their CLI's settings say. */
 const SERVER_TOOL = 'mcp__';
+const ranIn = (state: Sandboxed): { readonly jailed?: true; readonly asYou?: true } => (state.asYou !== undefined ? { asYou: true } : state.jailed ? { jailed: true } : {});
 /** A call as the door reads it: a command of the shell marked as run in the sandbox, where it is, and a read with the
  *  folder of the session's own saved outputs. */
 const callIn = (state: Sandboxed) => (tool: string, input: Readonly<Record<string, unknown>>): OwnCall => {
   const call = ownCallOf(tool, input);
   if (call.kind === 'other' && tool !== QUESTION_TOOL && !PLAN_TOOLS.has(tool) && !LOOKS.has(tool) && !tool.startsWith(SERVER_TOOL)) return { ...call, unknown: true };
   if (call.kind === 'read' && state.saved !== undefined) return { ...call, saved: state.saved };
-  if (call.kind !== 'shell' || (state.asYou === undefined && !state.jailed)) return call;
-  return { ...call, ...(state.asYou === undefined ? { jailed: true } : { asYou: true }) };
+  return call.kind === 'shell' ? { ...call, ...ranIn(state) } : call;
 };
 
 /** Only the host can register an SDK server; names and missing provenance grant no ownership. */
@@ -173,14 +173,15 @@ const asksHook =
 /** Briefy's own tools and the CLI's that only look or ask by themselves: none is Briefy's to ask about first. */
 const askedElsewhere = (tool: string): boolean => tool.startsWith('mcp__briefy__') || tool === QUESTION_TOOL || PLAN_TOOLS.has(tool) || LOOKS.has(tool);
 /** **What Briefy asks about before the CLI's own check**, in the person's own launch. A call it could not weigh is asked
- *  about: the CLI goes on past a hook that failed. Its plan mode is stricter than any dial, so it is no other mode. */
+ *  about: the CLI goes on past a hook that failed. A mode the CLI does not name is not taken for the dial's; its plan
+ *  mode is stricter than any dial, so it is no other mode. */
 const firstHook =
   (asYou: AsYou, state: Sandboxed, callOf: CallOf): HookCallback =>
   async (input) => {
     if (input.hook_event_name !== 'PreToolUse' || askedElsewhere(input.tool_name)) return {};
     logNamed(state, input);
     const call = callOf(input.tool_name, isObject(input.tool_input) ? input.tool_input : {}), mode = input.permission_mode;
-    const asks = await tryCatch(() => asYou.first(input.tool_use_id, call, mode !== undefined && mode !== 'plan' && mode !== modeSaid(PERMISSION_MODE[asYou.dial()])));
+    const asks = await tryCatch(() => asYou.first(input.tool_use_id, call, mode !== 'plan' && mode !== modeSaid(PERMISSION_MODE[asYou.dial()])));
     return !asks.ok || asks.value ? { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask' } } : {};
   };
 

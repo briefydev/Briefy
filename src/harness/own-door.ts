@@ -13,7 +13,7 @@ import { taken } from '../core/taken.js';
 import { putEach } from '../core/undo.js';
 import { picturesApart } from '../providers/tool-pictures.js';
 import type { HarnessAsk, OwnCall, OwnDoor } from '../providers/types.js';
-import { askedBy, ownRefusal, ownTool, type OwnDecided } from '../tools/own.js';
+import { askedBy, ownRefusal, ownTool, sessionTurn, type OwnDecided } from '../tools/own.js';
 import { ownLaunch } from '../tools/own-launch.js';
 import { askPerson, askPlan } from '../tools/ask_user.js';
 import { heldInPlan, plannedTurn } from '../tools/planning.js';
@@ -82,8 +82,7 @@ export const createOwnDoor = (o: { readonly permits: Permits; readonly context: 
   const commands = ownCommands(dialled);
   return {
     asYou: ownLaunch({ context: o.context, commands }),
-    // The other session's turn lends its line, its sender's reach and the dial to nothing that runs on from this one's.
-    apart: (mine) => createOwnDoor({ ...o, context: () => (mine() ? o.context() : { ...o.context(), turnKind: 'event', turnLine: '', turnFrom: 'work an earlier line left running' }) }),
+    apart: (mine, launch) => createOwnDoor({ ...o, context: () => sessionTurn(o.context(), { mine: mine(), launch }) }),
     measured: async (id) => {
       const kept = commands.kept(id);
       if (kept !== null) return kept;

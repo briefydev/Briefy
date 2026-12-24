@@ -13,11 +13,11 @@ import { onlyLooks } from './weighed.js';
 
 type Launching = { readonly context: () => ToolContext; readonly commands: Pick<ReturnType<typeof ownCommands>, 'first' | 'pushNamed'>; /** Whether this git asks at a push (`runsConfigHooks`). */ readonly asks?: (git: string) => Promise<boolean> };
 
-/** A push as git starts it: what it sends is read for secrets, then it asks, unless its command's own card named it. */
+/** A push as git starts it: what it sends is read for secrets, then it asks, unless a command's own card named this very push. */
 const pushed = ({ context, commands }: Launching) => async (push: Push): Promise<string | null> => {
   const held = await pushedSecret(push);
   if (held !== null) return `not pushed: ${held}`;
-  if (commands.pushNamed()) return null;
+  if (await commands.pushNamed(push)) return null;
   return await context().ask(`A command this chat runs pushes: ${pushSaid(push)}. Let it?`, ['y', 'n']) === 'y' ? null : 'not pushed: denied by user';
 };
 

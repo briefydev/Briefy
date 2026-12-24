@@ -2,13 +2,17 @@
 // each session is told, kept by and opened on. Counted by the sessions opened and closed, never by time.
 import { describe, expect, it } from 'vitest';
 import type { Stamped } from '../core/events.js';
-import { claudeSeats, NO_AUTO, openedOn, type Seat } from './two-sessions.js';
+import { takesMode } from './claude-controls.js';
+import { twoSeats, openedOn, type Seat } from './two-sessions.js';
 import { EMPTY_USAGE, type ChatRequest, type Launch, type OpenedOn, type Provider, type StreamEvent } from './types.js';
 
 const row = (id: string, of: object = {}, by = 'claude'): Stamped => ({ type: 'front.saved', by, id, ...of, seq: 1, at: 1 });
 type Opened = { readonly launch: Launch; readonly on: OpenedOn; readonly mine: () => boolean };
 const DONE: StreamEvent = { type: 'done', usage: EMPTY_USAGE, finish: 'stop', providerTtftMs: 0 };
 
+/** What the CLI answers where it does not take a mode, and the one note its person reads of it. */
+const OFF = 'Auto mode is turned off by your settings';
+const NOTE = `This turn runs in Briefy’s sandbox: Claude Code did not take its auto mode (${OFF}). On auto-edits or manual you decide each step, and your own lines’ commands run as you.`;
 /** A chat on two stand-in sessions: `takes` answers each permission mode, `kept` what became of a conversation taken up. */
 const chat = (o: { readonly on?: OpenedOn; readonly takes?: (mode: string, asked: number) => boolean; readonly kept?: (on: OpenedOn) => 'held' | 'gone' } = {}) => {
   const opened: Opened[] = [], closed: Launch[] = [], ran: string[] = [], steered: string[] = [], modes: string[] = [], rows: Stamped[] = [];
@@ -18,7 +22,7 @@ const chat = (o: { readonly on?: OpenedOn; readonly takes?: (mode: string, asked
     let named: Parameters<NonNullable<Provider['saved']>['named']>[0] = () => undefined;
     const id = on.resume ?? `${launch}-${String(opened.length)}`;
     return {
-      permits: (mode) => { modes.push(mode); return Promise.resolve((o.takes ?? (() => true))(mode, modes.length)); },
+      permits: (mode) => { modes.push(mode); return Promise.resolve((o.takes ?? (() => true))(mode, modes.length) ? null : OFF); },
       provider: {
         id: 'claude-session', toolMode: 'managed', keepsHistory: true,
         steer: (text) => { steered.push(`${launch}: ${text}`); return Promise.resolve(true); },
@@ -29,7 +33,7 @@ const chat = (o: { readonly on?: OpenedOn; readonly takes?: (mode: string, asked
       },
     };
   };
-  const provider = claudeSeats({ open, mode: () => 'auto', turn: () => turn }, o.on ?? { resume: null });
+  const provider = twoSeats({ open, mode: () => 'auto', turn: () => turn }, o.on ?? { resume: null });
   provider.saved?.named((id, _totals, of) => { rows.push(row(id, of)); });
   /** One turn: `mine`, a line of the person's own. The notes it was given. */
   const line = async (whose: 'mine' | 'theirs', then: () => void = () => undefined): Promise<readonly string[]> => {
@@ -68,14 +72,14 @@ describe('the chat’s two sessions', () => {
     expect([c.opened.map((s) => s.launch), c.ran]).toEqual([['sandbox', 'yours'], ['yours']]);
   });
 
-  it('runs in the sandbox with one note where auto mode is not there, until it is again', async () => {
+  it('runs in the sandbox with one note, in the CLI’s own words, where it does not take auto mode, until it does again', async () => {
     let there = false;
     const c = chat({ takes: () => there });
-    expect([await c.line('mine'), await c.line('mine'), c.ran]).toEqual([[NO_AUTO], [], ['sandbox', 'sandbox']]);
+    expect([await c.line('mine'), await c.line('mine'), c.ran]).toEqual([[NOTE], [], ['sandbox', 'sandbox']]);
     there = true;
     expect([await c.line('mine'), c.ran.at(-1)]).toEqual([[], 'yours']);
     there = false;
-    expect([await c.line('mine'), c.ran.at(-1)]).toEqual([[NO_AUTO], 'sandbox']);
+    expect([await c.line('mine'), c.ran.at(-1)]).toEqual([[NOTE], 'sandbox']);
   });
 
   it('starts the person’s session again once where it ended, and runs in the sandbox, saying why, where that fails too', async () => {
@@ -128,5 +132,32 @@ describe('the chat’s two sessions', () => {
     const c = chat();
     for (const whose of ['mine', 'theirs'] as const) await c.line(whose, () => { void c.provider.steer?.('and a test'); });
     expect(c.steered).toEqual(['yours: and a test', 'sandbox: and a test']);
+  });
+
+  it('takes no line between two turns, nor for one that has not begun', async () => {
+    const c = chat();
+    await c.line('mine');
+    const between = await c.provider.steer?.('and a test');
+    const sat = c.provider.sits?.({ mine: true }, new AbortController().signal);
+    expect([between, await c.provider.steer?.('and a test'), await c.provider.unsteer?.('and a test'), c.steered]).toEqual([false, false, false, []]);
+    await sat;
+  });
+
+  it('settles where a turn runs once, and says that of it for as long as it runs', async () => {
+    const c = chat({ takes: (_mode, asked) => asked === 1 }), seats: unknown[] = [];
+    await c.line('mine', () => { seats.push(c.provider.seat?.()); });
+    expect([c.modes, c.ran, seats, c.provider.seat?.()]).toEqual([['auto'], ['yours'], ['yours'], 'yours']);
+    await c.line('mine', () => { seats.push(c.provider.seat?.()); });
+    expect([c.ran, seats]).toEqual([['yours', 'sandbox'], ['yours', 'sandbox']]);
+  });
+});
+
+describe('the mode put to an open CLI', () => {
+  it('is taken by its own answer alone, and where it is not, why is in its own words', async () => {
+    const asked = (answer: () => Promise<Record<string, unknown>>, alive = true): Promise<string | null> => takesMode({ alive, control: answer }, 'manual');
+    expect(await asked(() => Promise.resolve({ mode: 'default' }))).toBeNull();
+    expect(await asked(() => Promise.resolve({ mode: 'plan' }))).toBe('it is in plan mode');
+    expect(await asked(() => Promise.reject(new Error(OFF)))).toBe(OFF);
+    await expect(asked(() => Promise.reject(new Error('it ended')), false)).rejects.toThrow('it ended');
   });
 });
