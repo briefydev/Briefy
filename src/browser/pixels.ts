@@ -6,10 +6,11 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { paths } from '../core/paths.js';
-import { attempt, err, ok, type Result } from '../core/result.js';
+import { err, ok, tryCatch, type Result } from '../core/result.js';
 import type { Image } from '../providers/types.js';
 
 const run = promisify(execFile);
@@ -30,11 +31,11 @@ const DATA_URL = /^data:image\/\w+;base64,/u;
 export const odiffOn = (env: NodeJS.ProcessEnv = process.env): string | null => (env['PATH'] ?? '').split(delimiter).map((dir) => join(dir, ODIFF)).find((p) => existsSync(p)) ?? null;
 
 /** A picture of a page written in its asker's folder, for this account alone: its path. */
-export const keepPicture = (image: Image, dir: string): Result<string, string> => {
+export const keepPicture = async (image: Image, dir: string): Promise<Result<string, string>> => {
   const kept = join(dir, `${String(Date.now())}-page-${randomUUID()}.${image.mediaType === 'image/jpeg' ? 'jpg' : 'png'}`);
-  const wrote = attempt(() => {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(kept, Buffer.from(image.data, 'base64'), { mode: 0o600, flag: 'wx' });
+  const wrote = await tryCatch(async () => {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await writeFile(kept, Buffer.from(image.data, 'base64'), { mode: 0o600, flag: 'wx' });
   });
   return wrote.ok ? ok(kept) : err(`the picture could not be kept: ${wrote.error.message}`);
 };

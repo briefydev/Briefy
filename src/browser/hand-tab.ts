@@ -55,7 +55,7 @@ export const handsOn = (o: { readonly link: Backend; readonly tabId: () => numbe
       if (o.pictures === undefined) return err('this caller has no folder for a picture');
       // A tab may miss one capture as it draws: asked once more, then the browser's own word stands.
       const first = await captureScreen(o.link, o.tabId()), shot = first.ok ? first : await captureScreen(o.link, o.tabId());
-      const kept = shot.ok ? keepPicture(shot.value, o.pictures) : shot;
+      const kept = shot.ok ? await keepPicture(shot.value, o.pictures) : shot;
       if (kept.ok) o.keep(kept.value);
       return kept;
     },

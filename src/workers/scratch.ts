@@ -154,12 +154,8 @@ export const picturesOf = (checkout: string): string => join(paths.home, CHECKOU
 /** …and the chat's. */
 export const CHAT_PICTURES = join('shots', 'chat');
 export const chatPictures = (): string => join(paths.home, CHAT_PICTURES);
-/** What showed a task's work, for the person alone: no jail reads it. Made as it is asked for. */
-export const taskShots = (taskId: string): string => {
-  const dir = join(paths.home, 'shots', taskId);
-  mkdirSync(dir, { recursive: true });
-  return dir;
-};
+/** What showed a task's work, for the person alone: no jail reads it. */
+export const taskShots = (taskId: string): string => join(paths.home, 'shots', taskId);
 
 export type Scratches = { readonly for: (checkout: string) => string; readonly drop: (checkout: string) => void; readonly close: () => void };
 

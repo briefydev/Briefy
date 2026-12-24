@@ -1,4 +1,5 @@
 // Daemon composition: workers receive the resulting BrowserAccess through SpawnOptions.
+import { mkdirSync } from 'node:fs';
 import { learnSeed, storeSeed } from '../browser/goals.js';
 import { replayFor } from '../browser/replay.js';
 import { sitesFor } from '../browser/sites.js';
@@ -81,6 +82,6 @@ export const browsersOn = (d: Pick<WorkerDeps, 'store' | 'repo' | 'bus' | 'curat
       const task = d.store.task(taskId);
       return task.ok ? task.value : null;
     },
-    shotsFor: taskShots,
+    shotsFor: (taskId) => { const dir = taskShots(taskId); mkdirSync(dir, { recursive: true }); return dir; },
     seed: seedOn(d, profile),
   });
