@@ -68,6 +68,19 @@ describe('a PR body a reviewer reads', () => {
       .toEqual(['- checks: none ran on this change — not run: docs', '- checks: docs not run · test ✓', '- checks: none recorded']);
   });
 
+  // What a check printed is its own words: only the verdict's fields say whether it ran.
+  it('marks a check by the verdict’s fields whatever its output begins with, and names the checks the change itself adds', () => {
+    const line = (checks: readonly { readonly name: string; readonly ok: boolean; readonly evidence: string; readonly declared?: true; readonly notChecked?: true }[], own?: readonly { readonly name: string; readonly ok: boolean; readonly evidence: string }[]): string | undefined => {
+      const store = withReport(0), rows = (of: typeof checks) => of.map((c) => ({ ...c, rule: '' }));
+      store.appendEvent({ type: 'task.verified', taskId: '4', passed: true, checks: rows(checks), ...(own === undefined ? {} : { own: rows(own) }), seq: 1, at: 1 });
+      return body(store).split('\n').find((l) => l.startsWith('- checks: '));
+    };
+    const ran = [{ name: 'test', ok: true, evidence: 'not run: 3 optional suites\n12 passed', declared: true }, { name: 'lint', ok: false, evidence: 'did not run 2 rules; 1 error', declared: true }] as const;
+    const contract = { name: 'checks', ok: true, evidence: 'ungated' };
+    expect([line(ran), line([...ran, { name: 'types', ok: false, evidence: 'no answer', declared: true, notChecked: true }]), line([contract], [{ name: 'render', ok: true, evidence: '' }]), line([contract])])
+      .toEqual(['- checks: test ✓ · lint ✗', '- checks: test ✓ · lint ✗ · types not run', '- checks: none declared before this change — added by it: render ✓', '- checks: none declared — this repo names no checks']);
+  });
+
   // GitHub reads `fix #5` in a body as "close issue 5 of this repo at the merge": Briefy's task numbers are not its issues.
   it('names a fix round by Briefy’s task number in words GitHub reads as no issue, and closes none', () => {
     const store = withReport(0);

@@ -14,7 +14,7 @@ import { FILED_READ, filedEvent } from './filed-word.js';
 import { namesWork } from '../ui/links.js';
 import { unreadSaid } from './reviewed.js';
 import { TEST_FILES_NAMES } from './test-files.js'; import { PROVEN } from './verify.js'; import { newestVerdict } from './nothing-ran.js';
-import { checkStatus } from '../core/check-mark.js'; import { shortened } from '../core/phrase.js';
+import { shortened } from '../core/phrase.js';
 import { titledText, wholeTitleOf } from '../ui/work-title.js';
 
 /** The changes a body lists; the rest are a count. */
@@ -28,15 +28,15 @@ const MARKDOWN_PAIR = 2;
  *  `test ✓ · lint ✓`, never `brief ✓ · committed ✓`. */
 const OWN_CHECKS: ReadonlySet<string> = new Set(['brief', 'committed', 'summary', 'checks', PROVEN, ...TEST_FILES_NAMES, 'suite held', 'assertions', 'constraints']);
 
-/** What ran on this machine, from the last verdict the verifier gave: `test ✓ · lint not run`. A check declared and not run is
- *  no pass, and a repo names no check only where its contract was read and none of its checks is on the verdict. */
+type Ran = NonNullable<ReturnType<typeof newestVerdict>>['checks'][number];
+const idle = (c: Ran): boolean => c.ungated === true || c.notChecked === true;
+const marked = (rows: readonly Ran[]): string => rows.map((c) => `${c.name} ${idle(c) ? 'not run' : c.ok ? '✓' : '✗'}`).join(' · ');
+/** What ran on this machine, from the newest verdict: `test ✓ · lint not run`. A repo names no check only where its contract was read. */
 const checksRan = (store: Store, id: string): string => {
-  const checks = newestVerdict(store, id)?.checks ?? [];
-  const declared = checks.filter((c) => c.declared === true || !OWN_CHECKS.has(c.name));
-  if (declared.length === 0) return checks.some((c) => c.name === 'checks' && c.ok) ? 'none declared — this repo names no checks' : 'none recorded';
-  const idle = (c: (typeof declared)[number]): boolean => checkStatus(c) === 'not run';
-  if (declared.every(idle)) return `none ran on this change — not run: ${declared.map((c) => c.name).join(', ')}`;
-  return declared.map((c) => `${c.name} ${idle(c) ? 'not run' : c.ok ? '✓' : '✗'}`).join(' · ');
+  const v = newestVerdict(store, id), checks = v?.checks ?? [], own = v?.own ?? [], declared = checks.filter((c) => c.declared === true || !OWN_CHECKS.has(c.name));
+  if (declared.length > 0) return declared.every(idle) ? `none ran on this change — not run: ${declared.map((c) => c.name).join(', ')}` : marked(declared);
+  if (!checks.some((c) => c.name === 'checks' && c.ok)) return 'none recorded';
+  return own.length > 0 ? `none declared before this change — added by it: ${marked(own)}` : 'none declared — this repo names no checks';
 };
 
 /** A change's note to its first clause, and never past a line's worth — cut on a word. */
