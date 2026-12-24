@@ -1515,16 +1515,6 @@ describe('driveGoal', () => {
     noFlow(r);
   }));
 
-  it('counts what a goal waited for its worker in the most time it may take', () => withDateClock(async () => {
-    const r = rig({ page: page(), plans: [CLICK_WAIT] });
-    const doors: (number | undefined)[] = [];
-    const askedAt = (asked: number) => outcomeOf({ ...r, deps: { ...r.deps, asked, once: (...args) => { doors.push(args[2]); return r.deps.once(...args); } } });
-    await askedAt(Date.now() - GOAL.mostMs + 30_000);
-    expect(doors).toEqual([30_000]);
-    expect((await askedAt(Date.now() - GOAL.mostMs)).why).toContain('the most time a goal may take (600 s) is spent');
-    expect(doors).toHaveLength(1);
-  }));
-
   it('says the goal’s time is spent where it cut a model’s answer short', () => withDateClock(async () => {
     const r = rig({ page: page(), plans: [CLICK_WAIT], run: (steps) => { vi.setSystemTime(Date.now() + GOAL.ms - 5000); return allDone(steps); } });
     expect((await outcomeOf({ ...r, deps: { ...r.deps, cheap: judgedLate(r) } })).why).toContain('the browser decision did not answer within 5000 ms — the time budget (90 s) since the page last changed is spent');

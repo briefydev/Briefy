@@ -86,8 +86,6 @@ export type DriveDeps = {
    *  chat's row says them (`plan.ts captionOf`). The plan's steps, never the wire's: a kept secret is named, not
    *  filled. */
   readonly stepping?: (steps: readonly PlanStep[]) => void;
-  /** When the goal was asked for, where it waited for a worker before it could start (`allowance.ts`). */
-  readonly asked?: number;
   readonly log: (line: string) => void;
 };
 

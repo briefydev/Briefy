@@ -631,7 +631,7 @@ yes to, and it is never the acceptance a task's work is judged by, as a correcti
   works out the clicks through its extension, a Chromium debug port, or a browser of its own (`/browser`). It goes on
   while the page keeps moving: a goal stops after 25 steps or 90 seconds with nothing changed, or after 250 steps or
   10 minutes in all, and says which. A goal runs on a worker, so it can wait for a worker's place: its row says what
-  holds it, as a queued task's does, and the wait counts in the 10 minutes. A plan used up faster than its time slows
+  holds it, as a queued task's does, and its 10 minutes start once it has one. A plan used up faster than its time slows
   new tasks, never a goal you ask for in the chat; your worker limit and the machine's memory and cores hold both.
   The model
   that plans each press (the planner of a browser or phone goal, or a worker clicking in its own browser) declares

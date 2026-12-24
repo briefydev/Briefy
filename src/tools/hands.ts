@@ -34,7 +34,7 @@ export const chatHands = <T>(ctx: ToolContext, work: (drive: WorkerDrive) => Pro
 /** A read plans nothing and judges nothing: a goal's plan and its check are a browse worker's (`chatHands`). */
 const NO_WORKER: WorkerDrive['once'] = () => Promise.resolve(err('a goal is planned by a browse worker, and this call has none'));
 
-export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGoalDeps, 'sh' | 'tools' | 'eye' | 'fetchApk'> & { readonly sites: Sites | null } & Pick<GoalDeps, 'zoom' | 'looks' | 'present' | 'signal' | 'asked'> => ({
+export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGoalDeps, 'sh' | 'tools' | 'eye' | 'fetchApk'> & { readonly sites: Sites | null } & Pick<GoalDeps, 'zoom' | 'looks' | 'present' | 'signal'> => ({
   ...storeSeed(ctx.store, ctx.repo, Date.now()),
   ...learnSeed(ctx.curator),
   sites: sitesFor({ curator: ctx.curator }),
@@ -42,7 +42,6 @@ export const handsSeed = (ctx: ToolContext, worker?: WorkerDrive): Omit<DeviceGo
   once: worker?.once ?? NO_WORKER,
   cheap: worker?.once ?? NO_WORKER,
   zoom: worker?.zoom ?? null,
-  ...(worker?.asked === undefined ? {} : { asked: worker.asked }),
   decided,
   profile: ctx.tasks.profile,
   mode: 'browse',

@@ -250,13 +250,12 @@ describe('a chat drive on the browse lease', () => {
     const env = { ...r.env, slots, limits: { holds: () => 8, slowed: () => `memory ${String(memory.free)}% free` } };
     const said: string[] = [];
     const drive = chatBrowseOn({ repo: '/repo', store: r.store }, env)({ turnId: 'held-chat', signal: new AbortController().signal });
-    return { r, slots, memory, said, start: (work: Parameters<typeof drive<number | undefined>>[0]) => drive(work, (line) => { said.push(line); }) };
+    return { r, slots, memory, said, start: (work: Parameters<typeof drive<number>>[0]) => drive(work, (line) => { said.push(line); }) };
   };
 
   it('says what holds a waiting goal, again when that changes, and that it starts', async () => {
     const h = await heldByMemory();
-    const asked = Date.now();
-    const result = h.start((drive) => Promise.resolve(ok(drive.asked)));
+    const result = h.start(() => Promise.resolve(ok(1)));
     expect(h.said).toEqual(['queued · next for a slot · slowed: memory 21% free']);
     const moved = (): void => { h.r.bus.emit({ type: 'wip.changed', taken: 1, waiting: 1, limit: 1 }); };
     moved();
@@ -265,8 +264,7 @@ describe('a chat drive on the browse lease', () => {
     moved();
     expect(h.said.slice(1)).toEqual(['queued · next for a slot · slowed: memory 20% free']);
     h.slots.release('/repo', '4');
-    const got = await result;
-    expect(got.ok && (got.value ?? 0) >= asked).toBe(true);
+    expect(await result).toEqual(ok(1));
     expect(h.said.slice(2)).toEqual(['starting']);
     moved();
     expect(h.said).toHaveLength(3);
@@ -302,33 +300,15 @@ describe('a chat drive on the browse lease', () => {
     expect(await result).toEqual(ok(1));
   });
 
-  it('ends a goal still waiting when the whole goal’s time is spent, and names what held it', async () => {
+  it('takes nothing of a goal’s time for its wait: past the most a goal may take, it still starts', async () => {
     vi.useFakeTimers();
     onTestFinished(() => { vi.useRealTimers(); });
     const h = await heldByMemory();
-    const work = vi.fn(() => Promise.resolve(ok(1)));
-    const result = h.start(work);
-    await vi.advanceTimersByTimeAsync(GOAL.mostMs - 1);
+    const result = h.start(() => Promise.resolve(ok(1)));
+    await vi.advanceTimersByTimeAsync(GOAL.mostMs + 1);
     expect(h.slots.state().waiting).toBe(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(await result).toEqual(err('the goal never started: the most time a goal may take (600 s) is spent — queued · next for a slot · slowed: memory 21% free'));
-    expect([h.slots.state().waiting, h.slots.state().taken]).toEqual([0, 1]);
-    expect([work.mock.calls.length, h.r.env.pool.acquire.mock.calls.length]).toEqual([0, 0]);
-  });
-
-  it('ends a goal whose worker does not come up in the goal’s time, and gives back the one that comes late', async () => {
-    vi.useFakeTimers();
-    onTestFinished(() => { vi.useRealTimers(); });
-    const r = browseRig({ capability: { id: 'codex' } });
-    const up = Promise.withResolvers<undefined>();
-    const env = withAcquire(r, async (claim) => { await up.promise; return r.env.pool.acquire(claim); });
-    const work = vi.fn(() => Promise.resolve(ok(1)));
-    const result = chatBrowseOn({ repo: '/repo', store: r.store }, env)({ turnId: 'slow-chat' })(work);
-    await vi.advanceTimersByTimeAsync(GOAL.mostMs);
-    expect(await result).toEqual(err('the goal never started: the most time a goal may take (600 s) is spent'));
-    up.resolve(undefined);
-    await vi.waitFor(() => { expect(env.slots.release).toHaveBeenCalledTimes(1); });
-    expect([work.mock.calls.length, env.pool.release.mock.calls.length]).toEqual([0, 1]);
+    h.slots.release('/repo', '4');
+    expect(await result).toEqual(ok(1));
   });
 
   it.each([

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { err } from '../core/result.js';
 import { device } from './device.js';
 import { NO_CLIENT } from '../harness/ask.js';
-import { workerDrive } from '../drive/worker.js';
 import { handsSeed, noHands } from './hands.js';
 import { browser } from './browser.js';
 import { toolCtx } from './fixture.js';
@@ -33,11 +32,6 @@ describe('browser tool', () => {
     expect(drive).toHaveBeenCalledTimes(2);
     expect(progress.mock.calls).toEqual([['queued'], ['queued']]);
     expect(sealed).toHaveBeenCalledTimes(0);
-  });
-
-  it('hands a goal’s driver the time the goal was asked for', () => {
-    expect(handsSeed(toolCtx(), { ...workerDrive(), asked: 7 }).asked).toBe(7);
-    expect(handsSeed(toolCtx(), workerDrive())).not.toHaveProperty('asked');
   });
 
   it('tells a goal’s card nobody answered from one the user refused', async () => {
