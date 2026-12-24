@@ -5,11 +5,12 @@ import ts from 'typescript';
 import { expect, it, onTestFinished } from 'vitest';
 import { runDirs, testRoot } from '../../vitest.config.js';
 import { JAILED, SOCKET_SCRATCH } from './jail-backend.js';
-import { homeSocketTooLong, inScratch, readyCaches, scratchOf } from './scratch.js';
+import { createScratches, homeSocketTooLong, inScratch, readyCaches, scratchOf } from './scratch.js';
 import { HOST } from '../core/budgets.js';
 import { paths, socketTooLong, toolHome } from '../core/paths.js';
 import { tempDir } from './fixture.js';
 import { real } from './jail-paths.js';
+import { readOnlyInside } from './unremovable-fixture.js';
 
 const CHECKOUT = '/Users/owner/work/repo';
 
@@ -135,4 +136,10 @@ it('names npm’s cache folder in every jail that writes the tool home, and has 
   expect(reaching).toEqual(reaching.map(() => [cache]));
   expect(shut).toEqual(shut.map(() => [cache, 'npm_config_prefer_offline=true']));
   expect([named({ temps: [] }), named({ backend: 'off' })]).toEqual([[], []]);
+});
+
+it('is dropped though a folder in it cannot be removed: the daemon stays up, and its log names what is left', async () => {
+  const scratches = createScratches(), dir = scratches.for('/a/checkout');
+  expect(await readOnlyInside(dir, () => { scratches.drop('/a/checkout'); })).toEqual({ said: 1, unhandled: 0 });
+  expect(existsSync(dir)).toBe(false);
 });

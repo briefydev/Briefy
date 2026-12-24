@@ -30,6 +30,7 @@ import { platform } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { LOCK_FILES } from '../core/changes.js';
+import { removeBehind } from '../core/files.js';
 import { paths } from '../core/paths.js';
 import { reached } from './git-pins.js';
 import { real } from './jail-paths.js';
@@ -300,7 +301,7 @@ export const outOfTheWay = async (dir: string, label: string): Promise<void> => 
     await rm(dir, { recursive: true, force: true });
     return;
   }
-  void rm(moved, { recursive: true, force: true });
+  removeBehind(moved);
 };
 
 /** **A finished task's installed folders, out of its checkout** before it is made a slot (`slots.ts slotFrom`): its

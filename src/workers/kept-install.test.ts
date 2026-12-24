@@ -12,6 +12,7 @@ import { rulesEditedIn, writeRulesFiles } from './rules-files.js';
 import { diskClones } from './fixture.js';
 import { ONE_RULE as compiled } from '../memory/fixture.js';
 import { freshenedFor, installsWith, providedFor } from './kept-install.js';
+import { readOnlyInside } from './unremovable-fixture.js';
 
 const CLONES = diskClones();
 const LOCK = 'package-lock.json';
@@ -202,6 +203,13 @@ describe('the packages a task’s own checks run on', () => {
     expect([rules.includes(sharedRule({ linked: [], cloned: ['node_modules'] })), rules.includes('linked from the main checkout'), await rulesEditedIn(c.worktree)]).toEqual([true, false, []]);
     // Checked again on the same lockfile: nothing more installed, nothing stopped.
     expect([await freshen(c), install.ran.length]).toEqual([{ said: '', stops: 0 }, 1]);
+  });
+
+  it('are installed afresh though a folder in the old ones cannot be removed: the daemon stays up, and its log names what is left', async () => {
+    const install = installing(), { c } = await linkedOn('lock 1', install.run);
+    await writeFile(join(c.worktree, LOCK), 'lock 2');
+    expect(await readOnlyInside(join(c.worktree, 'node_modules'), () => freshen(c))).toEqual({ said: 1, unhandled: 0 });
+    expect([install.ran, existsSync(join(c.worktree, 'node_modules', 'typescript')), existsSync(join(c.worktree, 'node_modules', 'read-only'))]).toEqual([[c.worktree], true, false]);
   });
 
   it('install nothing and stop nothing where the lockfile did not change', async () => {

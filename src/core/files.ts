@@ -3,7 +3,8 @@
 import { readFile, realpath, rm } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { cutAt, pageOf } from './fit.js';
-import { attempt, err, ok, tryCatch, type Result } from './result.js';
+import { attempt, err, ok, toError, tryCatch, type Result } from './result.js';
+import { log } from './log.js';
 import { git } from './git-output.js';
 import { walkFiles } from './walk.js';
 
@@ -183,3 +184,9 @@ export const searchFiles = async (root: string, pattern: string, scope: SearchSc
 const REMOVE_RETRIES = 5;
 const REMOVE_RETRY_MS = 50;
 export const removeTree = (path: string): Promise<void> => rm(path, { recursive: true, force: true, maxRetries: REMOVE_RETRIES, retryDelay: REMOVE_RETRY_MS });
+/** **A folder Briefy set aside, removed behind the work that set it aside.** Nobody waits for it, so it never rejects:
+ *  one that cannot be removed stays, and the daemon's log names it and the reason. Its permissions are left as they are:
+ *  a mode is changed by path, which could follow a link out of the folder. */
+export const removeBehind = (path: string): void => {
+  void removeTree(path).catch((e: unknown) => { attempt(() => { log(`could not remove ${path}, which Briefy had set aside: ${toError(e).message}`); }); });
+};

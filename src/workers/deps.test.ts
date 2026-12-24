@@ -4,7 +4,8 @@ import { lstat, mkdir, mkdtemp, readFile, readlink, symlink, utimes, writeFile }
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { diskClones } from './fixture.js';
-import { freshenInstalled, installedDirs, installedIn, installInto, linkedOf, linkInstalled, sharedRule, withShared } from './deps.js';
+import { freshenInstalled, installedDirs, installedIn, installInto, linkedOf, linkInstalled, sharedRule, vacateInstalled, withShared } from './deps.js';
+import { readOnlyInside } from './unremovable-fixture.js';
 
 /** `node_modules` is given a package: a folder holding none is not an install (`deps.ts holdsPackages`). */
 const repoWith = async (dirs: readonly string[]): Promise<string> => {
@@ -204,6 +205,12 @@ describe('a spare’s own copy of what the repo installed', () => {
     expect(installed).toEqual({ linked: ['node_modules'], cloned: [] });
     expect(await readlink(linkedPackage)).toBe(join(repo, 'node_modules', 'left-pad'));
     expect(sharedRule(await installedIn(worktree))).toContain('node_modules is linked from the main checkout');
+  });
+
+  it('is moved out though a folder in it cannot be removed: the daemon stays up, and its log names what is left', async () => {
+    const worktree = await repoWith(['node_modules']);
+    expect(await readOnlyInside(join(worktree, 'node_modules'), () => vacateInstalled(worktree))).toEqual({ said: 1, unhandled: 0 });
+    expect(existsSync(join(worktree, 'node_modules'))).toBe(false);
   });
 
   it('is traded for a link at the claim once the developer’s own install finished after it was taken', async () => {
