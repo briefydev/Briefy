@@ -4,7 +4,7 @@
 // is in it. Its checks, which run the code it wrote unread, name no door at all (`jail.ts forChecks`). Moved out of
 // `jail.ts` whole.
 import { DOORS } from './env.js';
-import type { Net } from './jail.js';
+import type { Jail, JailSpec, Net } from './jail.js';
 
 const HTTPS_PORT = 443;
 /** Where a process resolves a name on macOS: libuv's getaddrinfo speaks to mDNSResponder over this socket (curl
@@ -42,14 +42,15 @@ const doorsShut = (named: readonly number[] | undefined): readonly string[] => {
   return doors === undefined ? [] : Array.from({ length: DOORS.last - DOORS.first + 1 }, (_, i) => DOORS.first + i).filter((port) => !doors.includes(port)).map((port) => `(deny network-outbound (remote ip "localhost:${String(port)}"))`);
 };
 
-export const sbNet = (net: Net, doors?: readonly number[]): readonly string[] => {
+/** `verifies`: a check's run whose door lets something through (`check-door.ts`), which verifies the TLS it speaks. */
+export const sbNet = (net: Net, doors?: readonly number[], verifies = false): readonly string[] => {
   const local = ['(allow network-inbound (local ip "localhost:*"))', '(allow network-bind (local ip "localhost:*"))', '(allow network-outbound (remote ip "localhost:*"))'];
   const loopback = [...local, `(allow network-outbound (remote unix-socket (path-literal ${sbString(RESOLVER_SOCKET)})))`];
   switch (net) {
     case 'none':
       return ['(deny network*)'];
     case 'local':
-      return ['(deny network*)', ...local, ...doorsShut(doors)];
+      return ['(deny network*)', ...local, ...(verifies ? [TLS_SERVICE] : []), ...doorsShut(doors)];
     case 'loopback':
       return ['(deny network*)', ...loopback, ...doorsShut(doors)];
     case 'proxied':
@@ -59,3 +60,16 @@ export const sbNet = (net: Net, doors?: readonly number[]): readonly string[] =>
   }
 };
 
+
+/** Whether a jail is a check's: localhost, and none of Briefy's doors (`jail.ts forChecks`). */
+export const noDoor = (s: Pick<JailSpec, 'net' | 'doors'>): boolean => s.net === 'local' && s.doors?.length === 0;
+/** A check's commands, each able to be wrapped again with the one door its run is given (`check-door.ts`): `opened` is
+ *  the same jail with that door. Any other jail's, and one with no confinement, as they are. */
+export const checkWrap = (s: Pick<JailSpec, 'net' | 'doors' | 'backend'>, plain: Jail['wrap'], opened: (door: number, open: boolean) => Jail['wrap']): Jail['wrap'] =>
+  !noDoor(s) || s.backend === 'off' ? plain : (file, args) => ({ ...plain(file, args), through: (door, open) => opened(door, open)(file, args) });
+
+/** The host's ports carried into a namespace: a proxied jail's proxy and its doors, or the door of one check's run. */
+export const carriedIn = (s: Pick<JailSpec, 'net' | 'doors' | 'proxy'>): readonly number[] => {
+  if (s.net === 'local') return s.doors ?? [];
+  return s.net === 'proxied' && s.proxy !== undefined && s.proxy > 0 ? [s.proxy, ...(s.doors ?? [])] : [];
+};

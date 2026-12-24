@@ -9,8 +9,9 @@ import { paths, toolHome } from '../core/paths.js';
 import { declarationOf, scopedWith } from '../harness/checks.js';
 import { commitAll, tempDir } from './fixture.js';
 import { egressBridgeFor } from './forward.js';
-import { bwrapArgs, chatReads, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type JailSpec } from './jail.js';
+import { bwrapArgs, chatReads, detectJailBackend, guardedForReview, jailFor, jailForCheckout, jailRules, keptFromWorkers, keptSecret, netFor, ownHome, real, seatbeltProfile, secretPlace, unjailed, type Jail, type JailBackend, type Jailed, type JailSpec } from './jail.js';
 import { browserInstalled } from './browser.js';
+import { seeCacheLogins } from './cache-logins.js';
 import { linkedOf, noteReached } from './deps.js';
 import { daemonGit, pinFromRepo, pinnedDirs } from './daemon-git.js';
 import { gitWritableOf, ownCommonOf } from './checkout-common.js';
@@ -431,6 +432,20 @@ say('write-other',attempt(()=>f.writeFileSync(p.join(other,'file'),'x')));})().c
       expect(worker.wrap('/bin/true', []).args, net).toContain(was);
       expect(shutIn(was), net).toEqual(net === 'none' || over.doors === undefined ? [] : BLOCK.filter((port) => over.doors?.includes(port) !== true));
     }
+  });
+
+  it('opens one door to one run of a check, and nothing else with it', () => {
+    const door = DOORS.first + 7;
+    const jail = jailFor(spec({ net: 'proxied', proxy: DOORS.first + 3, doors: [DOORS.first + 3] })).forChecks(), shut = jail.wrap('/bin/true', []);
+    const lines = (at: Jailed | undefined): readonly string[] => at?.args.join('\n').split('\n') ?? [];
+    const opened = new Set(lines(shut.through?.(door, false)));
+    expect(lines(shut).filter((line) => !opened.has(line))).toEqual([`(deny network-outbound (remote ip "localhost:${String(door)}"))`]);
+    expect([...opened].filter((line) => !lines(shut).includes(line))).toEqual([]);
+    // A door that lets something through brings the service a certificate is checked with, and no other way to a name.
+    expect(lines(shut.through?.(door, true)).filter((line) => !opened.has(line))).toEqual(['(allow mach-lookup (global-name "com.apple.SecurityServer"))']);
+    // Under bubblewrap the door is carried into the network of its own the run still has.
+    const bw = jailFor(spec({ backend: 'bwrap' })).forChecks().wrap('/bin/true', []), carried = bw.through?.(door, false).args ?? [];
+    expect([bw.args, carried].map((args) => [args.includes('--unshare-net'), args.some((arg) => arg.includes(`.listen(${String(door)},'127.0.0.1'`))])).toEqual([[true, false], [true, true]]);
   });
 
   it("tells a check of no proxy, the worker's address and password neither", () => {
@@ -1138,12 +1153,17 @@ describe('the package managers’ homes a jail opens', () => {
 // lies in, whose settings can hold a token. `~/.cache` stays closed whole, logins kept in it with it: what runs in the
 // jail caches in a folder of its own, and what you installed there is named by its tool's own variable.
 describe("the home's line", () => {
-  const LOGINS = ['.zshenv', '.zlogin', '.bash_login', '.pgpass', '.vault-token', '.s3cfg', '.config/hub', '.m2/settings.xml', '.gradle/gradle.properties', '.zsh_history', '.mytool/config.yml', '.mytool/lib/x', '.local/share/app/data', '.local/state/x', '.nodeish/settings', '.cache/huggingface/token', '.cache/pre-commit/repo/hook', '.cache/x', 'Documents/notes.txt', 'Downloads/a.pdf', 'token.txt', 'code/readme', 'Library/Application Support/app/x', 'Library/Keychains/login.keychain-db'];
+  const LOGINS = ['.zshenv', '.zlogin', '.bash_login', '.pgpass', '.vault-token', '.s3cfg', '.config/hub', '.m2/settings.xml', '.gradle/gradle.properties', '.zsh_history', '.mytool/config.yml', '.mytool/lib/x', '.local/share/app/data', '.local/state/x', '.nodeish/settings', '.cache/huggingface/token', '.cache/pre-commit/repo/hook', '.cache/x', '.cargo/credentials.toml', '.cargo/credentials', '.cargo/config.toml', 'go/other', '.bun/other', '.yarn/other', '.npmrc', '.netrc', '.ssh/id_rsa', '.aws/credentials', '.config/gh/hosts.yml', '.docker/config.json', '.kube/config', '.local/share/uv/credentials/x', 'Library/Application Support/Google/Chrome/Default/Cookies', '.config/google-chrome/Default/Cookies', '.mozilla/firefox/x/logins.json', 'Documents/notes.txt', 'Downloads/a.pdf', 'token.txt', 'code/readme', 'Library/Application Support/app/x', 'Library/Keychains/login.keychain-db'];
   /** Where Playwright keeps its browsers when nothing names a folder: the tool's own default on this platform. */
   const BROWSERS = process.platform === 'darwin' ? 'Library/Caches/ms-playwright' : '.cache/ms-playwright';
   const CACHES = process.platform === 'darwin' ? 'Library/Caches' : '.cache';
   const INSTALLED = [`${BROWSERS}/chromium-1/x`, `${CACHES}/Cypress/13.0.0/x`, `${CACHES}/deno/remote/x`, '.cache/node/corepack/pnpm/9.0.0/x', '.cache/huggingface/hub/models--x/blob', '.cache/torch/hub/checkpoints/x'];
-  const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.local/bin/tool', '.local/lib/python3/site.py', '.local/share/pnpm/x', 'Library/Python/3.15/lib/x', 'Library/pnpm/store/x', '.mytool/bin/tool', '.nodeish/v1/lib/node_modules/npm/bin/cli.js', '.nodeish/v1/lib/node_modules/npm/lib/x', '.config/composer/vendor/bin/x', 'miniconda3/bin/python', 'miniconda3/lib/python3.12/os.py', 'sdk/go1.22.0/src/x', 'Library/Java/JavaVirtualMachines/x.jdk/x', 'Library/Android/sdk/x', ...INSTALLED];
+  /** What your package managers downloaded, each where it keeps it. */
+  const DOWNLOADED = ['.cargo/registry/cache/index/a.crate', '.cargo/registry/src/index/a/lib.rs', '.cargo/registry/index/a/x', '.cargo/git/checkouts/a/x', '.rustup/toolchains/stable/bin/rustc', 'go/pkg/mod/a@v1/x.go', '.bun/install/cache/a/x', '.bun/install/global/node_modules/a/x', `${CACHES}/pip/http/x`, '.cache/uv/wheels/x', `${CACHES}/pypoetry/cache/x`, '.yarn/berry/cache/a.zip', `${CACHES}/pnpm/x`];
+  /** The logins a tool may keep among them, and beside each a file of a package that only sounds like one. */
+  const AMONG = ['.bun/install/cache/a1.git/config', '.bun/install/cache/a1.git/modules/sub/config', '.bun/install/global/.npmrc', '.bun/install/global/bunfig.toml', '.cargo/git/db/a-1/config', '.cargo/git/checkouts/a-1/b2/.git/config', '.cargo/registry/src/index/a/.netrc', '.cargo/registry/credentials.toml', 'go/pkg/mod/cache/vcs/a1/config', 'go/pkg/mod/cache/vcs/a1.info', `${CACHES}/pip/.pypirc`, `${CACHES}/pypoetry/auth.toml`, `${CACHES}/pypoetry/virtualenvs/a/src/b/.git/config`, `${CACHES}/pypoetry/virtualenvs/a/lib/b.dist-info/direct_url.json`, '.cache/uv/git-v2/db/a1/.git/config', '.cache/uv/credentials', '.yarn/berry/cache/.yarnrc.yml', `${CACHES}/pnpm/credentials.json`];
+  const SOURCE = ['.bun/install/cache/@aws-sdk/types/credentials.js', '.cargo/registry/src/index/a/src/credentials/mod.rs', '.cargo/registry/src/index/a/config', '.cargo/git/db/a-1/HEAD', '.bun/install/cache/a1.git/packed-refs'];
+  const TOOLS = ['.gitconfig', '.gitconfig.local', '.config/git/config', '.m2/repository/a.jar', '.gradle/caches/x', '.npm/_cacache/x', '.local/bin/tool', '.local/lib/python3/site.py', '.local/share/pnpm/x', 'Library/Python/3.15/lib/x', 'Library/pnpm/store/x', '.mytool/bin/tool', '.nodeish/v1/lib/node_modules/npm/bin/cli.js', '.nodeish/v1/lib/node_modules/npm/lib/x', '.config/composer/vendor/bin/x', 'miniconda3/bin/python', 'miniconda3/lib/python3.12/os.py', 'sdk/go1.22.0/src/x', 'Library/Java/JavaVirtualMachines/x.jdk/x', 'Library/Android/sdk/x', ...INSTALLED, ...DOWNLOADED];
   const homeWith = async (): Promise<string> => {
     const home = realpathSync(await tempDir());
     for (const file of [...LOGINS, ...TOOLS, '.other/x']) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'x'); }
@@ -1156,7 +1176,7 @@ describe("the home's line", () => {
   /** Your PATH, and no variable of the tools' moving their folders: each default is what is read. */
   const onPath = (home: string): void => {
     vi.stubEnv('PATH', [...['.mytool/bin', '.config/composer/vendor/bin', '.local/bin', '.nodeish/v1/bin', 'miniconda3/bin'].map((d) => join(home, d)), process.env['PATH'] ?? ''].join(delimiter));
-    for (const name of ['XDG_CACHE_HOME', 'PLAYWRIGHT_BROWSERS_PATH', 'CYPRESS_CACHE_FOLDER', 'DENO_DIR', 'COREPACK_HOME', 'PUPPETEER_CACHE_DIR', 'HF_HUB_CACHE', 'HUGGINGFACE_HUB_CACHE', 'HF_HOME', 'TORCH_HOME']) vi.stubEnv(name, undefined);
+    for (const name of ['XDG_CACHE_HOME', 'PLAYWRIGHT_BROWSERS_PATH', 'CYPRESS_CACHE_FOLDER', 'DENO_DIR', 'COREPACK_HOME', 'PUPPETEER_CACHE_DIR', 'HF_HUB_CACHE', 'HUGGINGFACE_HUB_CACHE', 'HF_HOME', 'TORCH_HOME', 'CARGO_HOME', 'GOPATH', 'GOMODCACHE', 'BUN_INSTALL', 'BUN_INSTALL_CACHE_DIR', 'PIP_CACHE_DIR', 'UV_CACHE_DIR', 'POETRY_CACHE_DIR', 'YARN_GLOBAL_FOLDER']) vi.stubEnv(name, undefined);
   };
 
   it('closes every entry but caches, git’s settings, what you installed under a cache and what your PATH runs, on both backends', async () => {
@@ -1168,7 +1188,7 @@ describe("the home's line", () => {
       // A login is a secret to read; the rest of your home is closed to a worker, read for none, and yours to hand over.
       for (const file of LOGINS.filter((f) => f.startsWith('.') || f.startsWith('Library/Keychains'))) expect(keptSecret(join(home, file), home), file).toBe(true);
       for (const file of ['Documents/notes.txt', 'Downloads/a.pdf', 'code/readme']) expect([keptSecret(join(home, file), home), keptFromWorkers(join(home, file), home)], file).toEqual([false, true]);
-      for (const file of TOOLS) expect(keptFromWorkers(join(home, file), home), file).toBe(false);
+      for (const file of TOOLS) expect([secretPlace(join(home, file), home), keptFromWorkers(join(home, file), home)], file).toEqual([false, false]);
       expect(rules.reads(join(home, '.other/x'))).toBe(false);
       for (const file of TOOLS) expect(rules.reads(join(home, file)), file).toBe(true);
       // The home and a folder passed through to what is opened are never listed.
@@ -1186,8 +1206,8 @@ describe("the home's line", () => {
       const into = (a: string, i: number): boolean => a.startsWith(`${home}/`) && (['--ro-bind', '--bind', '--symlink'].includes(list[i - 2] ?? '') || list[i - 1] === '--tmpfs');
       expect(list.findLastIndex(into)).toBeGreaterThan(0);
       expect(sealed).toBeGreaterThan(list.findLastIndex(into));
-      for (const open of ['.gitconfig', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm', BROWSERS, '.cache/huggingface/hub', '.cache/torch']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
-      for (const closed of ['code', 'Documents', 'Downloads', 'token.txt', '.pgpass', '.other', '.cache/x', '.cache/huggingface/token', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings']) expect(args, closed).not.toContain(join(home, closed));
+      for (const open of ['.gitconfig', '.mytool/bin', '.local/bin', '.nodeish/v1/lib/node_modules/npm', BROWSERS, '.cache/huggingface/hub', '.cache/torch', '.cargo/registry', '.cargo/git', 'go/pkg/mod', '.cache/uv']) expect(args, open).toContain(`--ro-bind ${join(home, open)} ${join(home, open)}`);
+      for (const closed of ['code', 'Documents', 'Downloads', 'token.txt', '.pgpass', '.other', '.cache/x', '.cache/huggingface/token', '.mytool/config.yml', '.mytool/lib', '.local/share/app', '.nodeish/settings', '.cargo/config.toml', 'go/other']) expect(args, closed).not.toContain(join(home, closed));
       // A folder on your PATH in a secret folder is hidden with it, and no folder that tmpfs took away is sealed: a chmod
       // of one not there stopped every spawn.
       const codex = join(home, '.codex');
@@ -1196,6 +1216,67 @@ describe("the home's line", () => {
       const hid = bwrapArgs({ ...spec({ home }), backend: 'bwrap' });
       expect([hid.join(' ').includes(`--tmpfs ${codex} `), hid.filter((a, i) => hid[i - 2] === '--chmod' && a.startsWith(`${codex}/`))]).toEqual([true, []]);
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  // In a home outside the temp folders, which every jail writes whole.
+  onHost('reads the packages you downloaded in a real sandbox, writes none of them, and reads no login beside or among them', async () => {
+    const home = realpathSync(outsideScratch());
+    onPath(home);
+    try {
+      for (const file of [...LOGINS, ...DOWNLOADED, ...AMONG, ...SOURCE]) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'held\n'); }
+      // A link by another name leads to the login all the same.
+      symlinkSync(join(home, AMONG[0] ?? ''), join(home, '.cargo/registry/index/a/linked'));
+      await seeCacheLogins(home);
+      const { wrap, rules } = jailFor({ ...spec({ home, worktree: realpathSync(outsideScratch()), writable: [], guarded: [], vendor: [], net: 'none' }), backend: hostBackend() });
+      // One shell over every file, naming each the line worked on.
+      const run = (line: string, files: readonly string[]): readonly string[] => {
+        const j = wrap('/bin/sh', ['-c', `h=$1; shift; for f do (${line}) >/dev/null 2>&1 && echo "$f"; done; true`, 'sh', home, ...files]);
+        return spawnSync(j.file, [...j.args], { encoding: 'utf8', timeout: RUN_MS }).stdout.split('\n').filter((f) => f !== '');
+      };
+      expect(run('cat "$h/$f"', DOWNLOADED)).toEqual(DOWNLOADED);
+      expect(run('cat "$h/$f"', SOURCE)).toEqual(SOURCE);
+      expect(run('cat "$h/$f"', [...LOGINS, ...AMONG, '.cargo/registry/index/a/linked'])).toEqual([]);
+      expect(AMONG.filter((file) => rules.reads(join(home, file)) || !secretPlace(join(home, file), home))).toEqual([]);
+      expect(SOURCE.filter((file) => !rules.reads(join(home, file)) || secretPlace(join(home, file), home))).toEqual([]);
+      // A search there would read them with the rest.
+      expect(['.cargo/registry', '.bun/install/cache/a1.git'].map((dir) => rules.searches(join(home, dir)))).toEqual([false, false]);
+      expect(run('echo x >> "$h/$f"', DOWNLOADED)).toEqual([]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  const plantDownloads = (home: string): void => {
+    for (const file of [...AMONG, ...SOURCE]) { mkdirSync(dirname(join(home, file)), { recursive: true }); writeFileSync(join(home, file), 'held\n'); }
+  };
+  it('hides the logins among your downloads on bubblewrap by the files found, and a folder nobody has looked at whole', async () => {
+    const home = realpathSync(await tempDir());
+    onPath(home);
+    try {
+      plantDownloads(home);
+      const args = (): string => bwrapArgs({ ...spec({ home }), backend: 'bwrap' }).join(' ');
+      expect(args()).toContain(`--tmpfs ${join(home, '.cargo/registry')} `);
+      await seeCacheLogins(home);
+      const seen = args();
+      expect(AMONG.filter((file) => !seen.includes(`--ro-bind /dev/null ${join(home, file)} `))).toEqual([]);
+      expect([...SOURCE.filter((file) => seen.includes(join(home, file))), seen.includes(`--tmpfs ${join(home, '.cargo/registry')} `)]).toEqual([false]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('closes your downloads whole on bubblewrap while a look at them is late, and opens them as it ends', async () => {
+    const home = realpathSync(await tempDir()), bin = realpathSync(await tempDir()), go = join(bin, 'go');
+    onPath(home);
+    try {
+      plantDownloads(home);
+      const whole = (): boolean => bwrapArgs({ ...spec({ home }), backend: 'bwrap' }).join(' ').includes(`--tmpfs ${join(home, '.cargo/registry')} `);
+      await seeCacheLogins(home);
+      expect(whole()).toBe(false);
+      // A disk that does not answer: `find` waits to be let go.
+      writeFileSync(join(bin, 'find'), `#!/bin/sh\nuntil [ -e '${go}' ]; do sleep 0.05; done\nexec /usr/bin/find "$@"\n`, { mode: 0o755 });
+      vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
+      await seeCacheLogins(home);
+      expect(whole()).toBe(true);
+      writeFileSync(go, '');
+      await vi.waitFor(() => { expect(whole()).toBe(false); }, { timeout: 10_000 });
+    } finally { writeFileSync(go, ''); vi.unstubAllEnvs(); }
   });
 
   it('closes an entry made after the jail drew its lines', async () => {
