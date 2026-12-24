@@ -1,7 +1,7 @@
 // Front-door E1: an action waits only for earlier actions on what it holds — its task, and the owner's checkout — never
 // for the chat's turn (`turn-queue.test.ts`) and never for an action on something else.
 import { describe, expect, it } from 'vitest';
-import { createActions, holds, isAction, lineFrom } from './front-actions.js';
+import { createActions, holds, isAction, lineFrom, byMachine } from './front-actions.js';
 import { GONE } from './front-lane.js';
 import { createBus } from '../core/events.js';
 import { ok, type Result } from '../core/result.js';
@@ -54,10 +54,16 @@ describe('what an action holds', () => {
 
 describe('who sent a line (E2)', () => {
   it('names every door but the person\'s own composer', () => {
-    expect(lineFrom({ via: 'say' })).toEqual({ from: 'briefy say' });
-    expect(lineFrom({ via: 'mcp' })).toEqual({ from: 'an agent' });
-    expect(lineFrom({ door: 'remote', via: 'say' })).toEqual({ from: 'your phone' });
-    expect(lineFrom({ door: 'here' })).toEqual({});
+    expect(lineFrom({ via: 'say' }, undefined)).toEqual({ from: 'briefy say' });
+    expect(lineFrom({ via: 'mcp' }, 'here')).toEqual({ from: 'an agent' });
+    expect(lineFrom({ door: 'remote', via: 'say' }, 'here')).toEqual({ from: 'your phone' });
+    expect(lineFrom({ door: 'here' }, 'window')).toEqual({});
+    expect(lineFrom({}, 'here')).toEqual({ here: true });
+  });
+
+  it('takes a line from no window of Briefy’s for a program’s, whatever the line says of its door', () => {
+    for (const who of ['program', 'child', undefined] as const) expect(lineFrom({ door: 'here' }, who)).toEqual({ from: 'a program' });
+    expect([byMachine('a program'), byMachine('your phone'), byMachine(undefined)]).toEqual([true, false, false]);
   });
 });
 

@@ -60,7 +60,14 @@ a daemon started, as `say` does — and the board read there says what became of
 - **Where:** `$BRIEFY_HOME/briefy.sock`; with no `BRIEFY_HOME`, `~/.briefy/briefy.sock`. A Unix socket.
 - **No daemon yet:** run `briefy daemon`, or any `briefy` or `briefy say` once — each starts one.
 - **Who may:** the socket sits in Briefy's home, which is the owner's alone (mode 700). Whatever opens it drives
-  Briefy as you, and that includes answering cards. It never listens on the network.
+  Briefy as you, and that includes answering cards. The exception is a program Briefy itself started: it cannot
+  answer one. The socket never listens on the network.
+- **Whose lines are yours:** a line counts as typed by you only on the connection of one of Briefy's own windows: the
+  terminal client, on this machine or through `briefy --host`, or the browser's side panel. The `hello` names the client; it
+  is a label, not proof, and Briefy checks the process behind the connection itself. A line from your own program is a program's line: it is drawn as sent
+  from `a program`, its `!` shell line is refused, and an edit or command the chat makes for it asks with a card where your
+  own line's would not. `/mode full-auto` moves the dial but does not switch full-auto on, and a command of the chat's
+  own CLI is not passed to it. Questions, work and commands that read, such as `/status`, are answered the same.
 
 ## Framing
 
@@ -106,7 +113,8 @@ first run's four, `tour.offer`,
 ```
 
 `turn.run` takes a line exactly as a person types it in the cockpit: a question, a slash command (`/merge 12`),
-or work. The task it files comes back as a `task.created` event.
+or work. The task it files comes back as a `task.created` event. The line above is a program's, not one you typed
+(see "Whose lines are yours").
 A client with no disk on the daemon's machine sends pictures with the line: `"images": [{"mediaType": "image/jpeg", "data": "<base64>"}]`, JPEG or PNG, at most 4, and at most 600,000 base64 characters together. The daemon keeps them and reads them as it reads a picture dropped on the composer.
 An accepted `/merge` keeps its request through restart and reports its outcome as news for each acceptance, including repeated input and work already landed; failed news delivery retries automatically, and unreadable publication receipts postpone delivery to prevent duplicate news.
 
@@ -139,7 +147,7 @@ const call = (method, params = {}) => new Promise((resolve) => {
 
 await call('repo.attach', { cwd: process.cwd() });
 console.log((await call('board.list')).result.length, 'tasks');
-console.log((await call('turn.run', { input: '/status' })).result.text);
+console.log((await call('turn.run', { input: '/status' })).result.text); // a program's line: `!` lines are refused
 socket.end();
 ```
 
@@ -161,7 +169,7 @@ def call(i, method, params=None):
             return m
 
 call(1, 'repo.attach', {'cwd': os.getcwd()})
-print(call(2, 'turn.run', {'input': '/status'})['result']['text'])
+print(call(2, 'turn.run', {'input': '/status'})['result']['text'])  # a program's line: `!` lines are refused
 ```
 
 A shell has `briefy say --json` for this; see the table at the top.
@@ -175,9 +183,9 @@ Params are JSON objects; `?` marks one you may leave out. A method that names a 
 | Method | Params | What it does |
 |---|---|---|
 | `status` | — | the daemon as it stands: its build, the front model, whether a turn runs, the cards waiting (`pending`), the lines waiting for the conversation's turn (`waiting`), quota, the theme, the dial, the paired browser, where an update stands (`update`) |
-| `turn.run` | `input`, `kind?` (`task`), `door?` (`here`, `remote`), `ref?`, `toolOwner?` | A `!` shell line runs only where it was typed at Briefy's own terminal. Returns the reply in `text` and any task IDs in `filed` — and in `tasks` those a wait is on, where they are several. A named request that starts planning before it files a task also returns its `goal` ID. `kind: task` files the line as work. `door: remote` accepts the commands available on a phone and refuses shell commands starting with `!`. `toolOwner` binds the initiating client's MCP bridge as described under `front.tools`. |
-| `turn.steer` | `input` | a line for the answer running now, taken into it where the front's path can (`turn.steered` says where it went in); answers `true` when taken, `false` when it waits for the next turn |
-| `turn.unsteer` | `input` | a line handed over with `turn.steer`, taken back; answers `true` when the answer had not read it, else `false` |
+| `turn.run` | `input`, `kind?` (`task`), `door?` (`here`, `remote`), `ref?`, `toolOwner?` | A `!` shell line runs only on the connection of one of Briefy's own windows: the terminal client or the browser's side panel. Returns the reply in `text` and any task IDs in `filed` — and in `tasks` those a wait is on, where they are several. A named request that starts planning before it files a task also returns its `goal` ID. `kind: task` files the line as work. `door: remote` accepts the commands available on a phone and refuses shell commands starting with `!`. `toolOwner` binds the initiating client's MCP bridge as described under `front.tools`. |
+| `turn.steer` | `input` | a line for the answer running now, taken into it where the front's path can (`turn.steered` says where it went in); answers `true` when taken, `false` when it waits for the next turn. An answer to a line from a terminal client on this machine takes lines from that machine's terminal clients only |
+| `turn.unsteer` | `input` | a line handed over with `turn.steer`, taken back; answers `true` when the answer had not read it, else `false`. Refused, with the reason, where `turn.steer` would not have been taken from you |
 | `turn.join` | `ref` | the answer of the line sent under that `ref` (`turn.run`'s `ref?`), waited on while it still runs: a socket that closed mid-line comes back for it and never sends the line again. A `ref` is kept in the store past a restart (`briefy say --request-id`): the same `ref` again on `turn.run` or `turn.join` answers the first answer, on other words it is refused, and a line a stopped daemon took and never answered is refused with where to look; refused when no daemon ever took the ref |
 | `action.get` | `ref` | Looks up a saved request in the attached folder. Returns `{ref, input, at, phase, answer, filed, goal?}`. The phase is `taken` while answering, `answered` on success, `refused` with a reason in `answer`, or `cut` if the daemon stopped before answering. `filed` lists the tasks it filed or resumed. When a goal started before a task was filed, pass `goal` to `goal.status`. An unknown `ref` returns an error. |
 | `study.get` | `days?` | `/study`'s numbers as data, versioned: `{version: 1, repo, window: {from, to, days}, delivery, slots, reviews}` over the last `days` (1 to 30, default 7). `delivery` is this repo's pieces filed in the window — `filed`, `landed`, `open`, `dropped` — with `lead` (`medianMs`, `p90Ms`, `over`) and `touches` (`median`, `p90`, `untouched`, `total`, `byMachine`, `over`); `slots` is every repo's slot time (`slotMs`, `freeMs`, `waitedMs`, and the gaps it could not count: `downMs`, `unknownMs`, `noCapMs`), and `reviews` the same for the review places, each set against its own tasks' waits. A number that cannot be counted is `{unavailable: why}`, never 0 |

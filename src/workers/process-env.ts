@@ -1,6 +1,7 @@
 // macOS `ps -E` joins argv and environ with spaces, so an argument can impersonate an environment owner mark.
 // KERN_PROCARGS2 keeps the boundary: argc, executable path, padding, exactly argc arguments, then environ.
 // Read only the requested variable; never expose the process environment to callers or logs.
+import { readFile } from 'node:fs/promises';
 import { tryCatch } from '../core/result.js';
 
 const CTL_KERN = 1;
@@ -8,21 +9,28 @@ const KERN_ARGMAX = 8;
 const KERN_PROCARGS2 = 49;
 const INT_BYTES = Int32Array.BYTES_PER_ELEMENT;
 
-/** One nul-terminated entry after another; the last empty entry ends the environment. */
-const variableIn = (bytes: Uint8Array, from: number, name: string): string | null => {
-  const prefix = Buffer.from(`${name}=`);
+/** What one process's environment says of the variables asked for: empty where it was read and holds none of them. */
+export type Variables = ReadonlyMap<string, string>;
+
+/** One nul-terminated entry after another; the last empty entry ends the environment. Null where there is no entry at
+ *  all: the kernel answers a protected program's arguments and leaves its environment out. */
+const variablesIn = (bytes: Uint8Array, from: number, names: readonly string[]): Variables | null => {
+  const wanted = names.map((name) => ({ name, prefix: Buffer.from(`${name}=`) }));
+  const found = new Map<string, string>();
   let at = from;
   while (at < bytes.length && bytes[at] !== 0) {
     const end = bytes.indexOf(0, at);
-    if (end < 0) return null;
-    if (Buffer.from(bytes.subarray(at, at + prefix.length)).equals(prefix)) return Buffer.from(bytes.subarray(at + prefix.length, end)).toString();
+    if (end < 0) return found.size > 0 ? found : null;
+    const entry = Buffer.from(bytes.subarray(at, end));
+    const hit = wanted.find(({ name, prefix }) => !found.has(name) && entry.subarray(0, prefix.length).equals(prefix));
+    if (hit !== undefined) found.set(hit.name, entry.subarray(hit.prefix.length).toString());
     at = end + 1;
   }
-  return null;
+  return at > from ? found : null;
 };
 
-/** The requested environment entry after the kernel's argument count; malformed/truncated data authorizes nothing. */
-const processVariable = (bytes: Uint8Array, name: string): string | null => {
+/** The requested environment entries after the kernel's argument count; malformed/truncated data authorizes nothing. */
+const processVariables = (bytes: Uint8Array, names: readonly string[]): Variables | null => {
   if (bytes.length < INT_BYTES) return null;
   const argc = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getInt32(0, true);
   if (argc < 1 || argc > bytes.length) return null;
@@ -34,13 +42,13 @@ const processVariable = (bytes: Uint8Array, name: string): string | null => {
     if (end < 0) return null;
     at = end + 1;
   }
-  return variableIn(bytes, at, name);
+  return variablesIn(bytes, at, names);
 };
 
-/** Only this variable for each readable process. One reused, cleared buffer bounds memory regardless of table size.
- *  Failed native reads (other users, exits, a jail) leave the process unmarked. Linux uses /proc in owned.ts. */
-export const darwinVariables = async (pids: readonly number[], name: string): Promise<ReadonlyMap<number, string>> => {
-  const found = new Map<number, string>();
+/** Only these variables for each readable process. One reused, cleared buffer bounds memory regardless of table size.
+ *  Failed native reads (other users, exits, a jail) leave the process out. */
+const darwinEnvironments = async (pids: readonly number[], names: readonly string[]): Promise<ReadonlyMap<number, Variables>> => {
+  const found = new Map<number, Variables>();
   if (process.platform !== 'darwin') return found;
   const opened = await tryCatch(async () => {
     const { dlopen } = await import('bun:ffi');
@@ -59,13 +67,31 @@ export const darwinVariables = async (pids: readonly number[], name: string): Pr
     for (const pid of pids) {
       query[2] = pid;
       size[0] = BigInt(bytes.length);
-      const mark = lib.symbols.sysctl(query, query.length, bytes, size, null, 0) === 0 ? processVariable(bytes.subarray(0, Number(size[0])), name) : null;
+      const said = lib.symbols.sysctl(query, query.length, bytes, size, null, 0) === 0 ? processVariables(bytes.subarray(0, Number(size[0])), names) : null;
       bytes.fill(0);
-      if (mark !== null) found.set(pid, mark);
+      if (said !== null) found.set(pid, said);
     }
   } finally {
     bytes.fill(0);
     lib.close();
   }
   return found;
+};
+
+/** One variable's value for each process that has it. Linux uses /proc in owned.ts. */
+export const darwinVariables = async (pids: readonly number[], name: string): Promise<ReadonlyMap<number, string>> =>
+  new Map([...await darwinEnvironments(pids, [name])].flatMap(([pid, said]) => { const value = said.get(name); return value === undefined ? [] : [[pid, value] as const]; }));
+
+const procEnvironment = async (pid: number, names: readonly string[]): Promise<Variables | null> => {
+  const read = await tryCatch(() => readFile(`/proc/${String(pid)}/environ`, 'utf8'));
+  if (!read.ok || read.value === '') return null;
+  const words = read.value.split('\0');
+  return new Map(names.flatMap((name) => { const word = words.findLast((w) => w.startsWith(`${name}=`)); return word === undefined ? [] : [[name, word.slice(name.length + 1)] as const]; }));
+};
+
+/** What the environment of each of `pids` says of `names`; a process whose environment could not be read is not in it. */
+export const environmentsOf = async (pids: readonly number[], names: readonly string[]): Promise<ReadonlyMap<number, Variables>> => {
+  if (process.platform !== 'linux') return darwinEnvironments(pids, names);
+  const read = await Promise.all(pids.map(async (pid) => [pid, await procEnvironment(pid, names)] as const));
+  return new Map(read.flatMap(([pid, said]) => (said === null ? [] : [[pid, said] as const])));
 };

@@ -14,7 +14,7 @@ import { execFile } from 'node:child_process';
 import { realpath, stat } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { err, ok, tryCatch, type Result } from '../core/result.js';
-import { asLaunched } from '../workers/owner-mark.js';
+import { asOpened } from '../workers/owner-mark.js';
 
 /** **What an answer that asked the file manager adds**: that nothing here sees a window. Said where it is true, after the
  *  ask, so the chat that reads it says what was done; the act's description said it before any call, apart from it. */
@@ -30,7 +30,7 @@ export type Shown = { readonly platform: NodeJS.Platform; readonly env: NodeJS.P
 /** The opener run as a person would run it, never marked as the daemon's own child (`workers/owned.ts`): its first
  *  line of complaint where it fails. */
 const ran: Run = (file, args) => new Promise((done) => {
-  execFile(file, [...args], { timeout: SHOW_MS, env: asLaunched(process.env) }, (e, _out, complaint) => {
+  execFile(file, [...args], { timeout: SHOW_MS, env: asOpened(process.env) }, (e, _out, complaint) => {
     done(e === null ? ok(null) : err(complaint.trim().split('\n')[0] ?? e.message));
   });
 });

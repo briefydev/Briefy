@@ -7,7 +7,7 @@ import { rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fanOut, forThisClient, holdsIn, router, serve, watchLoop, type Route, type Wire } from './serve.js';
 import { attachedResult } from '../core/rpc.js';
-import { CAN, helloResult, TERMINAL_CLIENT } from '../core/hello.js';
+import { CAN, helloResult, PANEL_CLIENT, TERMINAL_CLIENT, whoOf, type Peer } from '../core/hello.js';
 import { commandMemory } from './relay-fixture.js';
 import { z } from 'zod';
 import { execFileSync } from 'node:child_process';
@@ -18,7 +18,7 @@ import { everyLook } from './looks.js';
 import { refusal } from '../core/git-fixture.js';
 import { repoKey } from '../core/same-path.js';
 import { standUp } from '../evals/daemon-fixture.js';
-import { births } from './fixture.js';
+import { AT_WINDOW, births } from './fixture.js';
 import { SAMPLE_MS } from '../core/drift.js';
 import { paths } from '../core/paths.js';
 import { err, ok, type Result } from '../core/result.js';
@@ -101,23 +101,28 @@ describe('forThisClient', () => {
   });
 });
 
-/** `serve` on one real connection: the route under test on the daemon's side, one line fed from the client's,
- *  and the first answer read back; the client hangs up after it. The daemon's log is its stderr (`core/log.ts`),
- *  captured whole. */
-const answer = async (route: Route, method: string, said = listen()): Promise<{ readonly answered: string; readonly said: readonly string[] }> => {
+/** `serve` on one real connection, its wire as given: the client's side of it, and both sides closed. */
+const served = async (route: Route, wire: Wire) => {
   const path = join(paths.home, `serve-${String(process.pid)}.sock`);
   await rm(path, { force: true });
   const server = createServer((socket) => {
-    serve(socket, route, { repo: '' });
+    serve(socket, route, wire);
   });
   await new Promise<void>((r) => server.listen(path, r));
   const client = createConnection(path);
   await new Promise<void>((r) => client.once('connect', r));
+  return { client, closed: async () => { client.end(); await new Promise<void>((r) => server.close(() => { r(); })); } };
+};
+
+/** `serve` on one real connection: the route under test on the daemon's side, one line fed from the client's,
+ *  and the first answer read back; the client hangs up after it. The daemon's log is its stderr (`core/log.ts`),
+ *  captured whole. */
+const answer = async (route: Route, method: string, said = listen()): Promise<{ readonly answered: string; readonly said: readonly string[] }> => {
+  const { client, closed } = await served(route, { repo: '' });
   const answered = new Promise<string>((r) => client.once('data', (chunk: Buffer) => { r(chunk.toString('utf8')); }));
   client.write(`${JSON.stringify({ id: 1, method, params: {} })}\n`);
   const line = await answered;
-  client.end();
-  await new Promise<void>((r) => server.close(() => { r(); }));
+  await closed();
   return { answered: line, said: said() };
 };
 
@@ -360,7 +365,7 @@ describe('a bare attachment re-reads its folder around every call', () => {
     const stood = await standUp(repoKey(mkdtempSync(join(tmpdir(), 'briefy-serve-'))));
     try {
       const { route } = router(stood.repos);
-      const call = (method: string, params: Record<string, unknown> = {}) => route(method, { repo: bare, ...params })?.({ repo: bare, ...params }) ?? Promise.resolve(err('no handler'));
+      const call = (method: string, params: Record<string, unknown> = {}) => route(method, { repo: bare, ...params })?.({ repo: bare, ...params }, undefined, AT_WINDOW) ?? Promise.resolve(err('no handler'));
       const heard = births(stood.shared.bus);
       const before = await stood.repos.attach(bare);
       expect(before.ok && before.value.repo).toBe('');
@@ -380,6 +385,83 @@ describe('a bare attachment re-reads its folder around every call', () => {
       const state = await route('repo.state', { repo: other })?.({ repo: other });
       expect(state?.ok).toBe(true);
       expect(heard).toEqual(['hand', 'hand']);
+    } finally {
+      await stood.close();
+    }
+  });
+});
+
+describe('who is on a connection', () => {
+  it('is the hello’s client with what the daemon’s own check proved behind it, and never `here` on the hello alone', () => {
+    const [terminal, panel, say] = [{ client: TERMINAL_CLIENT }, { client: PANEL_CLIENT }, { client: 'say' }];
+    expect([whoOf(terminal, 'here'), whoOf(terminal, 'unknown'), whoOf(terminal, 'self'), whoOf(panel, 'self')]).toEqual(['here', 'window', 'window', 'window']);
+    expect([whoOf(panel, 'here'), whoOf(panel, 'unknown'), whoOf(say, 'self')]).toEqual(['program', 'program', 'program']);
+    expect([whoOf(say, 'here'), whoOf(undefined, 'here'), whoOf(undefined, 'unknown')]).toEqual(['program', 'program', 'program']);
+    expect([whoOf(terminal, 'child'), whoOf(panel, 'child'), whoOf(undefined, 'child')]).toEqual(['child', 'child', 'child']);
+  });
+
+  /** One client's connection to `stood`, its peer checked as `peer`: a call at a time, answered. */
+  const connected = async (stood: Awaited<ReturnType<typeof standUp>>, repo: string, peer?: Peer) => {
+    const { client, closed } = await served(router(stood.repos).route, { repo: '', ...(peer === undefined ? {} : { peer: () => Promise.resolve(peer) }) });
+    let id = 0;
+    const call = (method: string, params: object = {}): Promise<string> => new Promise((said) => {
+      id += 1;
+      client.once('data', (chunk: Buffer) => { said(chunk.toString('utf8')); });
+      client.write(`${JSON.stringify({ id, method, params: { repo, ...params } })}\n`);
+    });
+    const hello = (client: string): Promise<string> => call('hello', { wire: 1, client, capabilities: [] });
+    return { call, hello, close: closed };
+  };
+
+  onHost('runs a `!` line from a terminal that said hello, in a folder that is no repo too, and none from a connection that did not', async () => {
+    const bare = repoKey(mkdtempSync(join(tmpdir(), 'briefy-who-bare-')));
+    const stood = await standUp(bare);
+    const started: (string | undefined)[] = [];
+    stood.shared.bus.subscribe((e) => { if (e.type === 'turn.started') started.push(e.from); });
+    const c = await connected(stood, bare);
+    try {
+      expect(await c.call('turn.run', { input: '!echo ran-$((40+2))' })).toContain('this one came from a program');
+      expect(await c.call('turn.run', { input: '!echo ran-$((40+2))', door: 'here' })).not.toContain('ran-42');
+      expect(await c.call('turn.run', { input: '/status' })).toContain('"result"');
+      await c.hello(TERMINAL_CLIENT);
+      expect(await c.call('turn.run', { input: '!echo ran-$((40+2))' })).toContain('ran-42');
+      expect(started).toEqual(['a program', 'a program', 'a program', undefined]);
+    } finally {
+      await c.close();
+      await stood.close();
+    }
+  });
+
+  onHost('takes a card’s answer from every connection but a process this daemon started', async () => {
+    const folder = repoKey(mkdtempSync(join(tmpdir(), 'briefy-who-card-')));
+    const stood = await standUp(folder);
+    try {
+      for (const [peer, client, takes] of [['child', TERMINAL_CLIENT, false], ['child', undefined, false], ['unknown', undefined, true], ['unknown', 'say', true], ['here', TERMINAL_CLIENT, true], ['self', PANEL_CLIENT, true], [undefined, undefined, true]] as const) {
+        const c = await connected(stood, folder, peer);
+        if (client !== undefined) await c.hello(client);
+        const answered = stood.shared.asker.ask('go on?', ['y', 'n']);
+        const questionId = stood.shared.asker.pending()[0]?.questionId ?? '';
+        const said = await c.call('question.answer', { questionId, answer: 'y' });
+        expect([said.includes('a program Briefy started cannot answer a card'), stood.shared.asker.pending().length], `${String(peer)} ${String(client)}`).toEqual(takes ? [false, 0] : [true, 1]);
+        if (!takes) stood.shared.asker.answer(questionId, 'n');
+        await answered;
+        await c.close();
+      }
+    } finally {
+      await stood.close();
+    }
+  });
+
+  it('is told to the attachment a call waited for, where the folder was between two', async () => {
+    const folder = repoKey(mkdtempSync(join(tmpdir(), 'briefy-who-reboot-')));
+    const stood = await standUp(folder);
+    try {
+      const booted = stood.repos.of(folder);
+      if (booted === null) throw new Error('not attached');
+      const { route } = router({ ...stood.repos, of: () => null, rebooting: () => Promise.resolve(ok(booted)) });
+      const run = route('turn.run', { repo: folder });
+      const said = await run?.({ repo: folder, input: '!echo ran-$((40+2))' }, undefined, AT_WINDOW);
+      expect(JSON.stringify(said)).toContain('ran-42');
     } finally {
       await stood.close();
     }
