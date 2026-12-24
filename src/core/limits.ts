@@ -163,7 +163,7 @@ export const CHECK_BYTES = CHECK_MB * MB;
  *  Checks book their own weighed bytes in the existing check lane, only while running. */
 export const startBytes = (workerBytes?: number): number => workerBytes ?? WORKER_BYTES;
 
-/** What one heavy check may take (`workers/env.ts checkEnv`): a heap in megabytes, and the threads its pools may run.
+/** What one heavy check may take beside other work of Briefy's (`workers/env.ts checkEnv`): a heap in megabytes, and the threads its pools may run.
  *  The heap is each node process's own ceiling, so a runaway dies rather than takes the machine; a check lane books
  *  its weighed tree, never this ceiling.
  *  The machine-wide check queue (`harness/check-lane.ts`) runs as many at once as the cores the daemon leaves hold. */

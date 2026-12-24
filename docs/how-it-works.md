@@ -417,8 +417,9 @@ passed on the same committed tree before is not run again, and still says what t
   it lands on has them, and the chat's turn-end check runs in your checkout, then in a throwaway of it as it stands, those files
   as `HEAD` has them and a new, untracked file among them taken away. The merge line and the reviewer are told which files changed, and the reviewer reads that part
   of the diff.
-- A task adds three checks at most, the first three it declares, and each runs no longer than the longest of the
-  project's own checks may (its `minutes`, or five where it gives none). The line says how many more were not run:
+- A task adds three checks at most, the first three it declares, and each runs for the `minutes` it declares, or five
+  where it gives none. One that may run longer than any of the project's own checks says so on the line,
+  `emulator (may run 90 min)`. The line says how many more were not run:
   `; it declared 2 more, not run: a task adds 3 checks at most`. It says each name on one line, 40 characters at most.
 - A task's own check only adds proof: a red one refuses the work, and a green one keeps its files, but it never vouches
   for the work. What it says is kept apart from the project's checks, in the verdict's `own` list, so nothing that
@@ -1248,7 +1249,11 @@ When you open a CLI yourself, more of it is yours:
   one. A new heavy check waits for a free lane; running checks continue. The load average does not hold a check. During
   verification, a task with a queued check says `checks waiting for room in the machine’s check queue`; a free lane
   says nothing, and the message clears after that task's last parallel wait ends. Waiting uses none of the check's
-  execution timeout or its remaining related-pass budget. This queues checks; your answers do not wait on machine
+  execution timeout or its remaining related-pass budget. A check runs for the `minutes` it declares, from 1 to 1440
+  (a day), or five where it gives none. One that runs beside other work of Briefy's gets two threads and a 2 GB Node.js
+  heap, so several fit on the machine; one that starts with no other checkout's check and no other worker running has
+  neither limit. A check that always needs more says so in its own command, which wins over both:
+  `"run": "NODE_OPTIONS=--max-old-space-size=8192 GOMAXPROCS=8 make check"`. This queues checks; your answers do not wait on machine
   load. Workers' own test-run load constraints remain worker instructions.
 - **Timed-out cases get a run alone.** When a completed verification batch names only
   test-case timeouts, those cases run alone directly, without repeating the batch. Every named failing file gets

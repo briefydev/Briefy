@@ -317,7 +317,7 @@ export const SITE_CARD_MS = 180_000;
 export const RAW = {
   toolOutputChars: 6000, // a tool result longer than this keeps its head and tail (pain 4)
   toolTimeoutMs: 120_000, // one shell command that asks for no other limit
-  toolTimeoutMostMs: 600_000, // the longest a command may ask for: a whole test suite or build
+  toolTimeoutMostMs: 86_400_000, // the longest a command may ask for, a day: a compiler's build and suite run for hours
   outsideMs: 600_000, // one command a worker runs outside the sandbox: a whole SwiftPM or Bazel build (`workers/outside.ts`)
   maxOutputTokens: 4000, // one model round, on a model whose max output the provider table does not name (`outputRoom`)
   // Tool outputs a round is still shown whole once its window is filling; older ones are masked in steps of this
