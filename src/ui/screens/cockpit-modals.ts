@@ -123,7 +123,7 @@ const pickerFor = (f: FrameInput, o: Widths, at: { readonly original: FrontListR
     id: 'picker',
     kind: 'opened',
     ...pickerChrome(fronts, role, { nested }),
-    cells: [...notice, ...drawn.cells, ...(narrowed.indexes.length === 0 ? quiet('No matching models. Change the search or press Esc to clear it.', { room: o.wide, kind: 'opened' }) : [])],
+    cells: [...notice, ...drawn.cells, ...(narrowed.indexes.length === 0 ? quiet(nested ? 'No matching models. Change the search or press Esc to clear it.' : 'No matching models. Esc clears the search; Enter moves it to your line.', { room: o.wide, kind: 'opened' }) : [])],
     picks: [...notice.map(() => null), ...drawn.picks.map((pick) => pick === null ? null : narrowed.indexes[pick] ?? null)],
     at: notice.length + Math.max(0, drawn.picks.indexOf(bar)),
     ...(f.ui.pickQuery === undefined || f.ui.pickQuery === null ? {} : { input: f.ui.pickQuery, placeholder: 'Search models and payment routes', inputMark: '⌕' }),

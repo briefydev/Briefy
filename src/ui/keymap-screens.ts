@@ -103,6 +103,17 @@ export const draftsAtPicker = (c: KeyContext): boolean => {
   return c.input !== '' && c.input !== '/' && !OPTION_DIGITS.includes(c.input);
 };
 
+/** The picker closed, its search with it. */
+export const PICKER_SHUT = { picking: false, pick: -1, pickFor: 0, pickQuery: null } as const;
+/** **Enter on a search that found nothing**: `/role worker` typed at an open picker is a line, not a model's name. It goes
+ *  to the composer as typed, for you to send; the first-run picker, which still needs its answer, stays up. */
+const lineOfSearch = (c: KeyContext): Command[] => {
+  const query = c.ui.pickQuery ?? null;
+  if (!c.key.return || query === null || taskModelPicker(c.ui)) return [];
+  const line = `/${query}`;
+  return [patch(c.fronts?.chosen === true ? PICKER_SHUT : { pickQuery: null, pick: -1 }), { type: 'edit', action: { type: 'insert', text: c.editor.text === '' ? line : `\n${line}` } }];
+};
+
 export const pickerKey = (c: KeyContext): Command[] => {
   if (c.fronts === null) return [];
   const search = pickerSearch(c);
@@ -110,7 +121,7 @@ export const pickerKey = (c: KeyContext): Command[] => {
   const role = taskModelPicker(c.ui) ? 'worker' : pickTarget(c.fronts, c.ui.pickFor);
   const narrowed = searchedPicker(c.fronts, c.ui.pickQuery, role);
   const list = narrowed.list;
-  if (narrowed.indexes.length === 0) return [];
+  if (narrowed.indexes.length === 0) return lineOfSearch(c);
   const mapped = { ...c, ui: { ...c.ui, pick: narrowed.indexes.indexOf(c.ui.pick) } };
   const bar = pickerBar(list, mapped.ui.pick, role);
   const moved = pickerPage(mapped, pickerRows(list)) ?? pickerMove(mapped, list, bar);

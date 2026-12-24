@@ -20,9 +20,10 @@ import { typingIn } from './card-home.js';
 import { closeGuard } from './room-keys.js';
 import { escapeKey } from './keymap-escape.js';
 import { openedKeys } from './keymap-opened.js';
-import { draftsAtPicker, pickerKey } from './keymap-screens.js';
+import { draftsAtPicker, pickerKey, PICKER_SHUT } from './keymap-screens.js';
+import { taskModelPicker } from './task-setup.js';
 import { overTerminal, topModal } from './modal-stack.js';
-import { rangeOf } from './editor.js';
+import { keyToAction, rangeOf } from './editor.js';
 import { secretKeys } from './secret-keys.js';
 import type { ModalId } from './screens/cockpit.js';
 
@@ -50,7 +51,7 @@ const DIALOG_KEYS: Readonly<Record<ModalId, (c: KeyContext) => Command[] | null>
   settings: (c) => (c.ui.settings === null ? null : settingsKey(c, c.ui.settings)),
   dial: dialKey,
   // The card of what an agent has left (task row 115): Enter is its one act, the switch form on its task — the move a used-up
-  // window offers — and every other key is held, so nothing typed under it reaches the line or the CLI beneath.
+  // window offers — and every other key is held from the CLI beneath; on Briefy's own line a letter begins a line (`lineBegun`).
   usage: (c) => {
     const usage = c.ui.usage ?? null;
     if (usage === null) return null;
@@ -60,9 +61,8 @@ const DIALOG_KEYS: Readonly<Record<ModalId, (c: KeyContext) => Command[] | null>
     if (page !== null) return page;
     return c.key.return && usage.taskId !== null && c.usageSwitch === true ? [patch({ usage: null }), { type: 'open-switch', taskId: usage.taskId }] : usageScroll(c);
   },
-  // Letters stay silent on the picker, as they do on the reference CLI's own: its legend names the arrows, Tab,
-  // the digits and Enter, and `pickerKey` answers exactly those.
-  // A line typed at the first-run picker is the one exception: it goes to the draft (`draftsAtPicker`).
+  // The legend names the picker's keys, and `pickerKey` answers exactly those. Any other letter begins a line: the
+  // first-run picker stays up beside it (`draftsAtPicker`), and `/model`'s closes for it (`lineBegun`).
   picker: (c) => (draftsAtPicker(c) ? null : pickerKey(c)),
   // The `/` menu is the composer's own popup: Tab, the arrows and Enter are read by `popupKey` on the way to the
   // draft, and a letter narrows the list by being typed. Nothing to take here.
@@ -124,11 +124,26 @@ const copiesRange = (c: KeyContext): boolean => topModal(c) === null && c.ui.row
 /** A card that waits for the words in a box is opened over it by the leave chord alone, as it is everywhere else. */
 const overBox = (c: KeyContext): readonly Command[] | null => (leaves(c) && typingIn(c.ui) ? asked(c) : null);
 
+/** The dialogs with no box to type in, and what closes each. */
+const UNBOXED: Readonly<Partial<Record<ModalId, Partial<KeyContext['ui']>>>> = {
+  usage: { usage: null }, picker: PICKER_SHUT, dial: { dial: false, dialPick: null }, timeline: { timeline: null },
+};
+const types = ({ input, key }: KeyContext): boolean => input.trim() !== '' && ![key.ctrl, key.meta, key.super, key.return, key.tab, key.escape, key.backspace, key.delete].some(Boolean);
+/** **What is typed at a dialog with no box is a line**, past the keys the dialog names: it closes, and the text goes to
+ *  the composer. Held there, a whole line was dropped with nothing said. Null for a key the dialog has a use for. */
+const lineBegun = (c: KeyContext, top: ModalId): readonly Command[] | null => {
+  const shut = UNBOXED[top];
+  if (shut === undefined || !types(c) || taskModelPicker(c.ui) || DIALOG_KEYS[top](c)?.length !== 0) return null;
+  const action = keyToAction(c.input, c.key);
+  // A worker you speak to keeps the line it is addressed by.
+  return action === null ? null : [patch({ ...shut, ...(c.focus === 'pty' ? {} : { focus: 'input' as const }) }), { type: 'edit', action }];
+};
+
 const beforeComposer = (c: KeyContext, top: ModalId | null): readonly Command[] | null => {
   if (top === null) return lineKeys(c);
   if (top === 'card' && c.question?.secret === true) return secretKeys(c);
   if (top === 'picker' && draftsAtPicker(c)) return null;
-  return FIRST.has(top) ? (overBox(c) ?? onTop(c)) : null;
+  return lineBegun(c, top) ?? (FIRST.has(top) ? (overBox(c) ?? onTop(c)) : null);
 };
 
 const globalNewTask = (c: KeyContext): boolean => c.named === 'f2' && ![c.key.ctrl, c.key.meta, c.key.shift, c.key.super].some(Boolean);

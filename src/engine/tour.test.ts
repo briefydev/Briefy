@@ -6,6 +6,7 @@ import { cwdOf, stand, taskStarted } from './loop-fixture.js';
 import { createSwitch } from './switch.js';
 import { asStamped } from '../core/events.js';
 import { textOf } from '../ui/paint/model.js';
+import { reduceEditor } from '../ui/editor.js';
 import { AGAIN, createTour } from './tour.js';
 
 /** The tour over a stand session, with the daemon's two answers and the switches it asked for written down. */
@@ -40,15 +41,20 @@ const movesOn = (): Client => {
   return { call: (method, params) => Promise.resolve(ok(answer(method, params))), attach: () => undefined, onEvent: () => () => undefined, close: () => undefined };
 };
 
+/** The tour on the real switch, over that daemon. */
+const realMoves = () => {
+  const { s } = stand();
+  const said: string[] = [];
+  const client = movesOn();
+  const say = (t: string): void => { said.push(t); };
+  return { s, said, tour: createTour({ client, session: s, switchRepo: createSwitch({ client, session: s, say, after: () => undefined, adopted: () => undefined }), say }) };
+};
+
 describe('the dry run, from the client (task row 54)', () => {
   // The sixth walk, 2026-11-29: after /tour and Esc the project's chat kept "repo: linkbox6" — the way home was an
   // ordinary move, which says where it landed. The other cases stand a stub in for the switch; this one is the real one.
   it('comes home on the real switch and leaves no line of the move in the project’s chat', async () => {
-    const { s } = stand();
-    const said: string[] = [];
-    const client = movesOn();
-    const say = (t: string): void => { said.push(t); };
-    const tour = createTour({ client, session: s, switchRepo: createSwitch({ client, session: s, say, after: () => undefined, adopted: () => undefined }), say });
+    const { s, said, tour } = realMoves();
     await tour.act('start');
     await tour.act('leave');
     expect(s.state().attached.folder).toBe('/demo');
@@ -92,6 +98,18 @@ describe('the dry run, from the client (task row 54)', () => {
     // `/model` is held too: the run has no model to pick, and "none is signed in here" is not true of the machine.
     t.said.length = 0;
     expect([t.tour.takes('/model'), t.said.length, t.tour.takes('/model add box http://localhost:1')]).toEqual([true, 1, false]);
+  });
+
+  it('gives the lines typed during the run back in your project’s composer, under a draft that waits there', async () => {
+    const { s, said, tour } = realMoves();
+    s.updateEditor((e) => reduceEditor(e, { type: 'set', text: 'half a thought' }));
+    await tour.act('start');
+    expect([tour.takes('add a test'), tour.takes('/model'), tour.takes('then lint it')]).toEqual([true, true, true]);
+    expect(said.at(-1)).toContain('your line waits in the box');
+    expect(s.state().editor.text).toBe('');
+    await tour.act('leave');
+    expect([s.state().attached.folder, s.state().editor.text]).toEqual(['/demo', 'half a thought\nadd a test\nthen lint it']);
+    expect(said.at(-1)).toBe('now yours — your line is in the box, Enter sends it');
   });
 
   // The owner's run, 2026-10-03: `/tour` typed inside the run took the run's own folder as the way home, the new run
